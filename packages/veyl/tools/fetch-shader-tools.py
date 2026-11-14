@@ -17,11 +17,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import stat
 import sys
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +34,9 @@ MAX_BIN_BYTES = 128 << 20
 MAX_NOTICE_BYTES = 4 << 20
 MAX_NOTICE_TOTAL = 32 << 20
 CHUNK = 1 << 20
-WINDOWS_DEVICES = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(10)), *(f'LPT{i}' for i in range(10))}
+_DIGITS = [*'0123456789', '¹', '²', '³']  # Windows also maps COM¹/LPT² etc. to devices
+WINDOWS_DEVICES = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$',
+                   *(f'COM{d}' for d in _DIGITS), *(f'LPT{d}' for d in _DIGITS)}
 
 
 class FetchError(Exception):
@@ -80,7 +84,10 @@ def normalize_entry(raw: str) -> str:
     if any(part in ('', '.', '..') for part in parts):
         raise FetchError(f'unsafe archive entry {raw!r}')
     # Windows strips trailing dots/spaces and maps device names (CON, NUL, COM1...) to devices.
-    if any(part[-1] in '. ' or part.split('.')[0].upper() in WINDOWS_DEVICES for part in parts):
+    if any(part[-1] in '. ' or part.split('.')[0].rstrip(' ').upper() in WINDOWS_DEVICES for part in parts):
+        raise FetchError(f'unsafe archive entry {raw!r}')
+    isreserved = getattr(os.path, 'isreserved', None)  # Python 3.13+ on Windows
+    if isreserved is not None and any(isreserved(part) for part in parts):
         raise FetchError(f'unsafe archive entry {raw!r}')
     return path
 
@@ -115,6 +122,13 @@ def extract(name: str, dep: dict, archive: Path, staging: Path) -> None:
     flat = [Path(p).name.lower() for p in bins]
     if len(set(flat)) != len(flat):
         raise FetchError(f'{name}: pinned binaries collide by file name')
+    try:
+        _extract(name, dep, archive, staging, bins)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
+        raise FetchError(f'{name}: corrupt archive: {error}') from error
+
+
+def _extract(name: str, dep: dict, archive: Path, staging: Path, bins: dict) -> None:
     found: set[str] = set()
     notice_bytes = 0
     with zipfile.ZipFile(archive) as zf:
@@ -184,8 +198,11 @@ def installed_ok(name: str, dep: dict, dest: Path) -> bool:
     stamp = dest / 'pins.txt'
     if not stamp.is_file() or stamp.read_text(encoding='utf-8') != stamp_text(name, dep):
         return False
-    return all((dest / Path(p).name).is_file() and sha256_file(dest / Path(p).name) == sha.lower()
-               for p, sha in dep['files'].items())
+    expected = sorted([Path(p).name for p in dep['files']] + ['licenses', 'pins.txt'])
+    if sorted(p.name for p in dest.iterdir()) != expected:
+        return False  # planted or missing file -> reinstall from the verified archive
+    return all((dest / Path(p).name).is_file() and not (dest / Path(p).name).is_symlink() and
+               sha256_file(dest / Path(p).name) == sha.lower() for p, sha in dep['files'].items())
 
 
 def fetch(root: Path, name: str, dep: dict, archive_override: Path | None) -> Path:
@@ -247,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         pins = load_pins(args.root)
         for name in NAMES:
             fetch(args.root, name, pins[name], overrides.get(name))
-    except (FetchError, OSError, zipfile.BadZipFile) as error:
+    except (FetchError, OSError, zipfile.BadZipFile, zlib.error, EOFError) as error:
         print(f'fetch-shader-tools: {error}', file=sys.stderr)
         return 1
     return 0

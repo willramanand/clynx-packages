@@ -3,10 +3,13 @@ import contextlib
 import hashlib
 import io
 import importlib.util
+import shutil
 import stat
+import struct
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +69,8 @@ class FetchShaderTools(unittest.TestCase):
 
     def test_unsafe_entry_names_rejected_even_if_not_extracted(self):
         for bad in ('../evil.dll', 'a/../../evil', '/abs.dll', 'C:/x.dll', 'c:evil', 'a//b', './x',
-                    'docs/CON', 'third-party/nul.txt', 'bin/tool.exe.', 'bin/tool.exe '):
+                    'docs/CON', 'third-party/nul.txt', 'bin/tool.exe.', 'bin/tool.exe ', 'docs/CONIN$',
+                    'docs/conout$.txt', 'docs/COM¹', 'docs/lpt².txt', 'docs/aux .txt'):
             with self.subTest(bad=bad), self.assertRaises(fetch.FetchError):
                 fetch.normalize_entry(bad)
         with self.assertRaises(fetch.FetchError):
@@ -135,6 +139,130 @@ class FetchShaderTools(unittest.TestCase):
         with self.assertRaises(fetch.FetchError):
             fetch.fetch(root, 't', bad, archive)
         self.assertFalse(dest.with_name(dest.name + '.new').exists())
+
+    def test_download_stream_longer_than_pin_rejected(self):
+        with self.patched_urlopen(b'x' * 11), self.assertRaisesRegex(fetch.FetchError, 'more than the pinned 10'):
+            fetch.download('https://invalid.example/a.zip', self.dir / 'long.part', 10)
+
+    def test_download_stream_shorter_than_pin_rejected(self):
+        with self.patched_urlopen(b'x' * 9), self.assertRaisesRegex(fetch.FetchError, '9 bytes, pin says 10'):
+            fetch.download('https://invalid.example/a.zip', self.dir / 'short.part', 10)
+
+    def test_download_exact_pin_size_accepted(self):
+        with self.patched_urlopen(b'x' * 10):
+            fetch.download('https://invalid.example/a.zip', self.dir / 'ok.part', 10)
+        self.assertEqual((self.dir / 'ok.part').read_bytes(), b'x' * 10)
+
+    @contextlib.contextmanager
+    def patched_urlopen(self, payload: bytes):
+        old = fetch.urllib.request.urlopen
+        fetch.urllib.request.urlopen = lambda url, timeout=None: io.BytesIO(payload)
+        try:
+            yield
+        finally:
+            fetch.urllib.request.urlopen = old
+
+    @contextlib.contextmanager
+    def capped(self, **caps):
+        old = {k: getattr(fetch, k) for k in caps}
+        for k, v in caps.items():
+            setattr(fetch, k, v)
+        try:
+            yield
+        finally:
+            for k, v in old.items():
+                setattr(fetch, k, v)
+
+    def test_oversized_binary_rejected(self):
+        with self.capped(MAX_BIN_BYTES=len(BIN) - 1), self.assertRaisesRegex(fetch.FetchError, 'oversized'):
+            self.extract(GOOD)
+
+    def test_stream_longer_than_declared_size_capped(self):
+        # A lying header size must still be caught while streaming.
+        with self.assertRaisesRegex(fetch.FetchError, 'exceeds 4 bytes'):
+            fetch.copy_bounded(io.BytesIO(b'12345'), self.dir / 'lying', 4)
+
+    def test_notice_total_capped(self):
+        # 'license' (7) + 'notice' (6) = 13 bytes > 12
+        with self.capped(MAX_NOTICE_TOTAL=12), self.assertRaisesRegex(fetch.FetchError, 'notices exceed 12'):
+            self.extract(GOOD)
+        staging = self.dir / 'staging2'
+        staging.mkdir()
+        with self.capped(MAX_NOTICE_TOTAL=13):
+            fetch.extract('t', dep(files={'bin/tool.exe': sha(BIN), 'bin/x64/lib.dll': sha(DLL)}),
+                          make_zip(self.dir / 'n.zip', GOOD), staging)
+
+    def test_corrupt_archive_data_is_fetch_error(self):
+        archive = self.dir / 'corrupt.zip'
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr('bin/tool.exe', BIN * 64)
+            zf.writestr('bin/x64/lib.dll', DLL * 64)
+        data = bytearray(archive.read_bytes())
+        start = data.index(b'bin/tool.exe') + len(b'bin/tool.exe')
+        for i in range(start + 2, start + 12):
+            data[i] ^= 0xFF
+        archive.write_bytes(bytes(data))
+        pins = dep(files={'bin/tool.exe': sha(BIN * 64), 'bin/x64/lib.dll': sha(DLL * 64)})
+        with self.assertRaises(fetch.FetchError):
+            fetch.extract('t', pins, archive, self.staging)
+        # Deflate block header 0b111 (final, reserved type 3) -> zlib.error from the inflater itself.
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr('bin/tool.exe', BIN * 64)
+            zf.writestr('bin/x64/lib.dll', DLL * 64)
+        with zipfile.ZipFile(archive) as zf:
+            info = zf.getinfo('bin/tool.exe')
+        data = bytearray(archive.read_bytes())
+        name_len, extra_len = struct.unpack_from('<HH', data, info.header_offset + 26)
+        data[info.header_offset + 30 + name_len + extra_len] = 0x07
+        archive.write_bytes(bytes(data))
+        shutil.rmtree(self.staging, ignore_errors=True)
+        self.staging.mkdir()
+        with self.assertRaises(fetch.FetchError) as ctx:
+            fetch.extract('t', pins, archive, self.staging)
+        self.assertIsInstance(ctx.exception.__cause__, zlib.error)
+
+    def test_cached_bad_archive_is_deleted_and_refetched(self):
+        root = self.dir / 'root'
+        good_zip = make_zip(self.dir / 'good.zip', GOOD)
+        good_bytes = good_zip.read_bytes()
+        pin = dep(size=len(good_bytes), sha256=sha(good_bytes),
+                  files={'bin/tool.exe': sha(BIN), 'bin/x64/lib.dll': sha(DLL)})
+        download_dir = root / '.local' / 'toolchain' / 'downloads' / 't-v1'
+        download_dir.mkdir(parents=True)
+        (download_dir / 't.zip').write_bytes(b'tampered cache' + good_bytes[14:])
+        (download_dir / 'stray.dll').write_bytes(b'planted')
+        calls = []
+
+        def fake_download(url, target, size):
+            calls.append(target.name)
+            self.assertEqual(sorted(p.name for p in target.parent.iterdir()), [])  # own empty dir
+            target.write_bytes(good_bytes)
+
+        old = fetch.download
+        fetch.download = fake_download
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                dest = fetch.fetch(root, 't', pin, None)
+        finally:
+            fetch.download = old
+        self.assertEqual(calls, ['t.zip.part'])
+        self.assertEqual(sorted(p.name for p in download_dir.iterdir()), ['t.zip'])
+        self.assertEqual((download_dir / 't.zip').read_bytes(), good_bytes)
+        self.assertTrue(fetch.installed_ok('t', pin, dest))
+
+    def test_installed_dir_with_planted_file_is_not_ok(self):
+        root = self.dir / 'root'
+        archive = make_zip(self.dir / 'p.zip', GOOD)
+        data = archive.read_bytes()
+        pin = dep(size=len(data), sha256=sha(data), files={'bin/tool.exe': sha(BIN), 'bin/x64/lib.dll': sha(DLL)})
+        with contextlib.redirect_stdout(io.StringIO()):
+            dest = fetch.fetch(root, 't', pin, archive)
+        self.assertTrue(fetch.installed_ok('t', pin, dest))
+        (dest / 'version.dll').write_bytes(b'planted')
+        self.assertFalse(fetch.installed_ok('t', pin, dest))
+        with contextlib.redirect_stdout(io.StringIO()):
+            fetch.fetch(root, 't', pin, archive)  # reinstall drops the planted file
+        self.assertFalse((dest / 'version.dll').exists())
 
     def test_real_pins_present_and_well_formed(self):
         pins = fetch.load_pins(ROOT)
