@@ -129,13 +129,15 @@ wgpu → rhi map (all 58 entry points):
     https://api.github.com/repos/shader-slang/slang/releases). License Apache-2.0 WITH LLVM-exception
     (https://github.com/shader-slang/slang/blob/master/LICENSE).
   - DXC v1.9.2609 `dxcompiler.dll` (package carries NCSA + MIT + Microsoft license terms "solely for use on
-    Windows" — treat as both; build-time only, never shipped). Exact files, hashes, bootstrap diff: gpu-rhi-r1.1-pins.md.
-  - Both get a sha256 in `dependencies.json` (pattern `:1-11`) and are bootstrapped to `.local/toolchain/`.
+    Windows" — treat as both; build-time only, never shipped). Exact files, hashes: gpu-rhi-r1.1-pins.md.
+  - Both get a sha256 in `dependencies.json` (pattern `:1-11`) and are fetched by `python -I tools/fetch-shader-tools.py` into
+    `.local/toolchain/<name>-<ver>/`.
   - Evidence ran on slangc 2026.1 from Vulkan SDK 1.4.341.1 → R1.1 re-runs the evidence on the pin.
 - DXIL needs downstream DXC (https://github.com/shader-slang/slang/blob/master/docs/user-guide/08-compiling.md).
   - Isolated run (clean PATH) without dxcompiler.dll → "failed to load downstream compiler 'dxc'". With a dirty PATH
     (Vulkan SDK Bin) slangc silently loads another dxcompiler/slang-glslang → different bytes → build-shaders.py
-    runs slangc with PATH = shader dir + System32, `-dxc-path <dir>`, and checks all 5 tool hashes vs the lock.
+    runs slangc with PATH = shader dir + System32, `-dxc-path <dir>`, and checks all 5 tool hashes vs
+    `dependencies.json` (recorded in the lock) before every run.
   - **No dxil.dll**: DXC has had internal validator hashing since v1.8.2502/2505
     (https://github.com/microsoft/DirectXShaderCompiler/releases).
   - D3D12 accepted Slang DXIL built without dxil.dll (Present S_OK, non-zero hash). Warning 52001 appears only when dxc fails to load (then fatal
@@ -345,7 +347,10 @@ R1.1 [O] Shader toolchain.
     diagnostic text = red. Reads capped: manifest 64 KiB, source/depfile 1 MiB, reflection 4 MiB, blob 16 MiB.
   - Packing rule (pins doc risk 3): reflection gives location + type only → attributes packed sequentially in
     location order (4-byte formats), locations must be contiguous from 0, every vertex entry must yield the same
-    list, packed size ≤ manifest stride (Quad: 128 B attrs + 4 B CPU tail = 132).
+    list, packed size ≤ manifest stride (Quad: 128 B attrs + 4 B CPU tail = 132). Optional `c3_fields` (attr →
+    struct field) → per-field `$assert $reflect(Quad.<field>).offset`; C3 identifier collisions = build error.
+  - Entry-point params/results may carry only varying bindings (or none: SV values); an entry `uniform`
+    resource/value sits outside the global parameter list → build error (fixture `off_layout/entry_uniform`).
   - spirv-val = option A: `glslang_validateSPIRV` in the hash-checked `slang-glslang.dll` (ctypes, loaded with
     DLL-dir + System32 search only) + version word == 1.5 assert. Laxer vk1.4 env; naga check covers the gap.
   - Lock schema 1 = tools (version, archive + file sha256), flags, per-target profile/defines, patch flag,
