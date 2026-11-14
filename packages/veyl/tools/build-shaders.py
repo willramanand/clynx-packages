@@ -344,14 +344,34 @@ def fit_bindings(reflection: dict, target: str, manifest: dict, where: str) -> l
         if slot is None:
             raise ShaderError(f'{where}: parameter {name} at space {key[0]} binding {key[1]} is off the shared layout')
         ptype = _obj(param.get('type', {}), where, 'type')
-        if binding.get('kind') != SLOT_KINDS[slot['kind']][target] or ptype.get('kind') != 'resource' or                 ptype.get('baseShape') != slot['kind']:
+        if binding.get('kind') != SLOT_KINDS[slot['kind']][target] or ptype.get('kind') != 'resource' or \
+                ptype.get('baseShape') != slot['kind']:
             raise ShaderError(f'{where}: parameter {name} kind {binding.get("kind")}/{ptype.get("baseShape")} '
                               f'does not fit slot {slot["name"]} ({slot["kind"]})')
+        _check_slot_type(ptype, binding['kind'], f'{where}: parameter {name} on slot {slot["name"]}')
         if name != slot['name']:
             raise ShaderError(f'{where}: parameter {name} sits on slot {slot["name"]}; names must match')
         used.append(slot['name'])
     entry_point(reflection, where)
     return sorted(used)
+
+
+SLOT_TYPE_KEYS = {'kind', 'baseShape', 'resultType', 'sizes', 'access'}
+
+
+def _check_slot_type(ptype: dict, binding_kind: str, where: str) -> None:
+    """Allowlist the resource type: a plain read-only, single-sample, non-array texture. Slang reflects
+    Texture2DArray / Texture2DMS / RWTexture2D / Sampler2D with the same baseShape plus array / multisample /
+    access / combined flags, so any key outside SLOT_TYPE_KEYS (including flags Slang adds later) is refused."""
+    extra = sorted(set(ptype) - SLOT_TYPE_KEYS)
+    if extra:
+        raise ShaderError(f'{where}: resource type flags {extra} do not fit a plain read-only texture slot')
+    if ptype.get('access', 'read') != 'read':
+        raise ShaderError(f'{where}: resource access {ptype["access"]!r} does not fit a read-only texture slot')
+    if 'resultType' in ptype:
+        _obj(ptype['resultType'], where, 'resultType')
+    if 'sizes' in ptype and ptype['sizes'] != [{'kind': binding_kind, 'value': 1}]:
+        raise ShaderError(f'{where}: resource sizes {ptype["sizes"]!r} do not fit one {binding_kind} slot')
 
 
 VARYING_KINDS = ('varyingInput', 'varyingOutput')

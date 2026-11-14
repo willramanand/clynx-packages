@@ -126,7 +126,9 @@ def tex(name, index, space=None, kind='descriptorTableSlot'):
     binding = {'kind': kind, 'index': index}
     if space is not None:
         binding['space'] = space
-    return {'name': name, 'binding': binding, 'type': {'kind': 'resource', 'baseShape': 'texture2D'}}
+    float4 = {'kind': 'vector', 'elementCount': 4, 'elementType': {'kind': 'scalar', 'scalarType': 'float32'}}
+    return {'name': name, 'binding': binding, 'type': {'kind': 'resource', 'baseShape': 'texture2D',
+                                                       'resultType': float4, 'sizes': [{'kind': kind, 'value': 1}]}}
 
 
 def vec(name, location, count=4, scalar='float32'):
@@ -162,6 +164,33 @@ class Reflection(unittest.TestCase):
         del multi['binding']
         with self.assertRaisesRegex(bs.ShaderError, '2 bindings'):
             bs.fit_bindings({'parameters': [multi]}, 'spirv', LAYOUT, 'w')
+
+    def test_resource_type_flags_rejected(self):
+        # Texture2DArray / Texture2DMS / RWTexture2D / Sampler2D share baseShape texture2D (real reflection).
+        cases = {
+            'array': ({'array': True}, 'flags'),
+            'multisample': ({'multisample': True}, 'flags'),
+            'combined': ({'combined': True}, 'flags'),
+            'unknown flag': ({'feedback': True}, 'flags'),
+            'readWrite': ({'access': 'readWrite'}, 'access'),
+            'write': ({'access': 'write'}, 'access'),
+            'two sizes': ({'sizes': [{'kind': 'descriptorTableSlot', 'value': 1},
+                                     {'kind': 'samplerState', 'value': 1}]}, 'sizes'),
+            'count 4': ({'sizes': [{'kind': 'descriptorTableSlot', 'value': 4}]}, 'sizes'),
+            'resultType': ({'resultType': 'float4'}, 'resultType'),
+        }
+        for label, (extra, message) in cases.items():
+            param = tex('atlas', 0)
+            param['type'].update(extra)
+            with self.subTest(label), self.assertRaisesRegex(bs.ShaderError, message):
+                bs.fit_bindings({'parameters': [param], 'entryPoints': [{}]}, 'spirv', LAYOUT, 'w')
+        read = tex('atlas', 0)
+        read['type']['access'] = 'read'
+        bare = tex('atlas', 0)
+        bare['type'] = {'kind': 'resource', 'baseShape': 'texture2D'}
+        for param in (read, bare):
+            self.assertEqual(bs.fit_bindings({'parameters': [param], 'entryPoints': [{}]}, 'spirv', LAYOUT, 'w'),
+                             ['atlas'])
 
     def test_vertex_inputs_packed_in_location_order(self):
         refl = {'entryPoints': [{'parameters': [
@@ -382,6 +411,26 @@ class ToolchainBuild(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn('stray at space 0 binding 5 is off the shared layout', err)
             self.assertEqual(list(Path(temp).iterdir()), [])
+
+    @TOOLS
+    def test_resource_shape_fixture_build_red(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = FIXTURES / 'off_layout' / 'resource_shape.json'
+            rc, err = quiet(bs.main, ['--manifest', str(manifest), '--out', temp])
+            self.assertEqual(rc, 1)
+            self.assertIn("parameter atlas on slot atlas: resource type flags ['array'] do not fit", err)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+        # Same fixture with a plain atlas: the Texture2DMS slot alone must still fail.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = (FIXTURES / 'off_layout' / 'resource_shape.slang').read_text(encoding='utf-8')
+            source = source.replace('Texture2DArray<float4> atlas', 'Texture2D<float4> atlas')
+            (work / 'resource_shape.slang').write_text(source.replace('int4(p, 0, 0)', 'int3(p, 0)'),
+                                                       encoding='utf-8')
+            shutil.copy(FIXTURES / 'off_layout' / 'resource_shape.json', work / 'resource_shape.json')
+            rc, err = quiet(bs.main, ['--manifest', str(work / 'resource_shape.json'), '--out', str(work / 'out')])
+            self.assertEqual(rc, 1)
+            self.assertIn("parameter images on slot images: resource type flags ['multisample'] do not fit", err)
 
     @TOOLS
     def test_entry_uniform_fixture_build_red(self):

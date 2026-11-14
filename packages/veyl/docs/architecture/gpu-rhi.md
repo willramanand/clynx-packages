@@ -351,6 +351,10 @@ R1.1 [O] Shader toolchain.
     struct field) → per-field `$assert $reflect(Quad.<field>).offset`; C3 identifier collisions = build error.
   - Entry-point params/results may carry only varying bindings (or none: SV values); an entry `uniform`
     resource/value sits outside the global parameter list → build error (fixture `off_layout/entry_uniform`).
+  - Slot type allowlist: `texture2D` slot = type keys ⊆ {kind, baseShape, resultType, sizes, access}, access
+    absent/`read`, sizes = one slot of the target kind. Texture2DArray / Texture2DMS / RWTexture2D / Sampler2D
+    reflect the same baseShape + array / multisample / access / combined flags → build error (fixture
+    `off_layout/resource_shape`). resultType (texel type) not yet tied to the slot; R1.2 slot kinds add it.
   - spirv-val = option A: `glslang_validateSPIRV` in the hash-checked `slang-glslang.dll` (ctypes, loaded with
     DLL-dir + System32 search only) + version word == 1.5 assert. Laxer vk1.4 env; naga check covers the gap.
   - Lock schema 1 = tools (version, archive + file sha256), flags, per-target profile/defines, patch flag,
