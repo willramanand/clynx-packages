@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 24/63 · G-F 8/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -37,7 +37,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
 - [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
-- [ ] E-SB-L4a wgpu maxNonSamplerBindings in engine + floor probe, A/B (−30 MiB; no patch; after E-R) — engine-startup-idle-budgets.md L4a
+- [x] E-SB-L4a wgpu maxNonSamplerBindings in engine + floor probe, A/B (−30 MiB; no patch; after E-R) — engine-startup-idle-budgets.md L4a
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
 - [x] E-L layer-boundary check
