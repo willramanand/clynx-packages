@@ -1,5 +1,5 @@
-#ifndef GPUI_C3_INPUT_KEY_TEXT_H
-#define GPUI_C3_INPUT_KEY_TEXT_H
+#ifndef PTAH_INPUT_KEY_TEXT_H
+#define PTAH_INPUT_KEY_TEXT_H
 // Original C adaptation of selected GPUI Windows key-preview behavior. Reference:
 // Zed f0d896f2c18a543335eb155f729d36b624695591, gpui_windows/src/events.rs.
 // No Rust implementation text copied. ToUnicodeEx flag 4 leaves native dead-key

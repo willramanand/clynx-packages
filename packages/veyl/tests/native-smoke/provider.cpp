@@ -277,15 +277,15 @@ struct Owner {
     }
     A11yStatus status() {
         A11yStatus value{};const void* current=provider();require(current!=nullptr,"installed provider absent");
-        require(gc_a11y_status(current,&value)==0,"native bridge status");return value;
+        require(ptah_accessibility_status(current,&value)==0,"native bridge status");return value;
     }
     void publish(A11ySnapshot* snapshot) {
-        require(gc_a11y_publish(provider(),snapshot)==0,"native bridge publish");
+        require(ptah_accessibility_publish(provider(),snapshot)==0,"native bridge publish");
         // UIA-capable operations may reenter. Followup authority is reacquired.
         require(status().revision==snapshot->revision,"published native revision");
     }
     uint32_t drain(A11yRequest* request,uint32_t capacity) {
-        uint32_t count=0;require(gc_a11y_drain(provider(),request,capacity,&count)==0,"native copied action drain");return count;
+        uint32_t count=0;require(ptah_accessibility_drain(provider(),request,capacity,&count)==0,"native copied action drain");return count;
     }
 };
 int child_main() {
@@ -300,7 +300,7 @@ int child_main() {
     try {
         require(sizeof(Input)==platform_input_fact(1),"native Input ABI");
         WindowOptions options{};
-        const auto title=std::string("GPUI-C3 own hidden provider ")+std::to_string(GetCurrentProcessId());
+        const auto title=std::string("Ptah own hidden provider ")+std::to_string(GetCurrentProcessId());
         std::memcpy(options.title,title.data(),title.size());options.title_length=static_cast<uint32_t>(title.size());
         options.width=320;options.height=240;options.x=64;options.y=64;
         options.flags=WINDOW_POSITIONED|WINDOW_TITLEBAR; // Explicitly no SHOW or FOCUS.
@@ -310,9 +310,9 @@ int child_main() {
         require(!IsWindowVisible(owner.hwnd),"created own window is hidden");
         const void* provider=nullptr;A11yTarget target{};uint64_t serial=0;
         require(platform_window_accessibility_get(owner.window,&provider,&target,&serial,1)==1&&!provider,"prepare native token");
-        require(gc_a11y_create(&target,nullptr,&provider)==0&&provider,"AT-first bridge installation");
-        if(platform_window_accessibility_attach(owner.window,target.generation,provider,gc_a11y_message,gc_a11y_release)!=1) {
-            gc_a11y_release(provider);throw std::runtime_error("production provider attachment");
+        require(ptah_accessibility_create(&target,nullptr,&provider)==0&&provider,"AT-first bridge installation");
+        if(platform_window_accessibility_attach(owner.window,target.generation,provider,ptah_accessibility_message,ptah_accessibility_release)!=1) {
+            ptah_accessibility_release(provider);throw std::runtime_error("production provider attachment");
         }
         auto initial=owner.status();require(initial.flags==1&&initial.tree==0&&initial.revision==0&&initial.generation==target.generation&&initial.generation!=0,"installed unbound status");
         owner.exchange.window=owner.hwnd;client=std::thread(client_main,std::ref(owner.exchange));
@@ -323,16 +323,16 @@ int child_main() {
         require(owner.status().demand==activated.demand,"duplicate activation must not increase demand");
         auto snapshot=std::make_unique<A11ySnapshot>();make_snapshot(*snapshot,1,true);
         snapshot->nodes[1].bounds[2]=-1;
-        require(gc_a11y_publish(owner.provider(),snapshot.get())==1,"invalid first full publication rejected");
+        require(ptah_accessibility_publish(owner.provider(),snapshot.get())==1,"invalid first full publication rejected");
         require(owner.status().tree==0&&owner.status().revision==0,"failed first publication preserves unbound placeholder");
         snapshot->nodes[1].bounds[2]=80;owner.publish(snapshot.get());
         snapshot->revision=2;snapshot->focus=999;
-        require(gc_a11y_publish(owner.provider(),snapshot.get())==1,"invalid later full publication rejected");
+        require(ptah_accessibility_publish(owner.provider(),snapshot.get())==1,"invalid later full publication rejected");
         require(owner.status().tree==tree_id&&owner.status().revision==1,"failed later publication preserves prior native tree");
         snapshot->focus=0;snapshot->characters[1]=3;
-        require(gc_a11y_publish(owner.provider(),snapshot.get())==1,"split UTF-8 native character rejected");
+        require(ptah_accessibility_publish(owner.provider(),snapshot.get())==1,"split UTF-8 native character rejected");
         snapshot->characters[1]=2;snapshot->nodes[2].focus_character=5;
-        require(gc_a11y_publish(owner.provider(),snapshot.get())==1,"out-of-range native text selection rejected");
+        require(ptah_accessibility_publish(owner.provider(),snapshot.get())==1,"out-of-range native text selection rejected");
         require(owner.status().revision==1,"malformed text snapshot preserves native publication");
         // Published node/string/character data must be owned by the bridge.
         std::memset(snapshot.get(),0,sizeof(*snapshot));
@@ -358,7 +358,7 @@ int child_main() {
         owner.exchange.phase.store(6,std::memory_order_release);owner.wait_phase(7);
         const auto bounded=owner.status();require(bounded.pending==A11Y_QUEUE&&bounded.dropped==2,"native action queue bounded at 128 with two drops");
         uint32_t zero_count=999;
-        require(gc_a11y_drain(owner.provider(),nullptr,0,&zero_count)==2&&zero_count==999,"zero-capacity drain reports capacity without output writes");
+        require(ptah_accessibility_drain(owner.provider(),nullptr,0,&zero_count)==2&&zero_count==999,"zero-capacity drain reports capacity without output writes");
         require(owner.status().pending==A11Y_QUEUE,"zero-capacity drain preserves pending native requests");
         require(owner.drain(request.get(),A11Y_QUEUE)==A11Y_QUEUE,"drain bounded native action queue");
         for(uint32_t index=0;index<A11Y_QUEUE;++index) {

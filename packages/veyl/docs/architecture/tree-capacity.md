@@ -65,7 +65,7 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
      records what remains.
 6. **Layout**: `ui::layout::Data` `Record`/`children` become stable growable buffers. `NODE_LIMIT = 1<<19` (524288 ≥
    3×nodes cap). The native shim's `LIMIT` and `DEPTH_LIMIT` match the C3 constants and are exported through
-   `gpui_c3_layout_cache_abi` fields 4/5. `backend.c3`'s ABI check refuses mismatch (ABI_MISMATCH), so one value is
+   `ptah_layout_cache_abi` fields 4/5. `backend.c3`'s ABI check refuses mismatch (ABI_MISMATCH), so one value is
    enforced at runtime. Native count checks run before any slice creation or write.
 7. **Snapshot semantics unchanged**:
    - Commit copies candidate→committed for `count` entries, not the whole committed buffer.

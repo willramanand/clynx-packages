@@ -30,7 +30,7 @@ function Build-LayoutNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSo
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive[0].FullName).Hash.ToLowerInvariant()
             if ($hash -ne $package.checksum) { throw "Pinned archive checksum mismatch for $($package.name)." }
         }
-        return @{ Link = @('-z', "$output/release/gpui_c3_layout.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_layout.dll"); Output = $output; Source = $dependency; Captured = $captured }
+        return @{ Link = @('-z', "$output/release/ptah_layout.dll.lib"); RuntimeFiles = @("$output/release/ptah_layout.dll"); Output = $output; Source = $dependency; Captured = $captured }
     } finally {
         $env:CARGO_HOME = $savedCargoHome
         $env:CARGO_TARGET_DIR = $savedTarget

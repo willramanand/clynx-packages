@@ -165,12 +165,12 @@ void platform_idle_sleep_close(void* value){
 // travel through child environment only; absolute System32 PowerShell avoids
 // PATH lookup. Returns 1 spawned, 0 bad input, -1 spawn failure.
 static const wchar_t facade_restart_script[]=
-    L"$pidToWaitFor = $env:GPUI_C3_RESTART_PID\n"
-    L"$exePath = $env:GPUI_C3_RESTART_EXECUTABLE\n"
-    L"$argumentList = $env:GPUI_C3_RESTART_ARGUMENTS\n"
-    L"[Environment]::SetEnvironmentVariable('GPUI_C3_RESTART_PID', $null)\n"
-    L"[Environment]::SetEnvironmentVariable('GPUI_C3_RESTART_EXECUTABLE', $null)\n"
-    L"[Environment]::SetEnvironmentVariable('GPUI_C3_RESTART_ARGUMENTS', $null)\n"
+    L"$pidToWaitFor = $env:PTAH_RESTART_PID\n"
+    L"$exePath = $env:PTAH_RESTART_EXECUTABLE\n"
+    L"$argumentList = $env:PTAH_RESTART_ARGUMENTS\n"
+    L"[Environment]::SetEnvironmentVariable('PTAH_RESTART_PID', $null)\n"
+    L"[Environment]::SetEnvironmentVariable('PTAH_RESTART_EXECUTABLE', $null)\n"
+    L"[Environment]::SetEnvironmentVariable('PTAH_RESTART_ARGUMENTS', $null)\n"
     L"while ($true) {\n"
     L"    $process = Get-Process -Id $pidToWaitFor -ErrorAction SilentlyContinue\n"
     L"    if (-not $process) {\n"
@@ -207,11 +207,11 @@ int platform_app_restart(const char* path,uint32_t path_length,const char* argum
     if(swprintf(command,command_units,L"\"%s\" -NoProfile -NonInteractive -EncodedCommand %s",powershell,encoded)<0)goto done;
     wchar_t pid[16];swprintf(pid,16,L"%lu",(unsigned long)GetCurrentProcessId());
     result=-1;
-    if(SetEnvironmentVariableW(L"GPUI_C3_RESTART_PID",pid)&&SetEnvironmentVariableW(L"GPUI_C3_RESTART_EXECUTABLE",executable)&&SetEnvironmentVariableW(L"GPUI_C3_RESTART_ARGUMENTS",*list?list:NULL)){
+    if(SetEnvironmentVariableW(L"PTAH_RESTART_PID",pid)&&SetEnvironmentVariableW(L"PTAH_RESTART_EXECUTABLE",executable)&&SetEnvironmentVariableW(L"PTAH_RESTART_ARGUMENTS",*list?list:NULL)){
         STARTUPINFOW startup;PROCESS_INFORMATION process;memset(&startup,0,sizeof(startup));memset(&process,0,sizeof(process));startup.cb=sizeof(startup);
         if(CreateProcessW(powershell,command,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&startup,&process)){CloseHandle(process.hThread);CloseHandle(process.hProcess);result=1;}
     }
-    SetEnvironmentVariableW(L"GPUI_C3_RESTART_PID",NULL);SetEnvironmentVariableW(L"GPUI_C3_RESTART_EXECUTABLE",NULL);SetEnvironmentVariableW(L"GPUI_C3_RESTART_ARGUMENTS",NULL);
+    SetEnvironmentVariableW(L"PTAH_RESTART_PID",NULL);SetEnvironmentVariableW(L"PTAH_RESTART_EXECUTABLE",NULL);SetEnvironmentVariableW(L"PTAH_RESTART_ARGUMENTS",NULL);
 done:
     free(command);free(encoded);free(list);free(executable);return result;
 }

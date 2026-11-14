@@ -152,7 +152,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         el::Node root = frame.root()!;
         input::context::KeyContext demo_context = input::context::parse_context("Demo")!;
         frame.named_context(root, &demo_context)!;
-        (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("GPUI C3", 32, white))!;
+        (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("Ptah", 32, white))!;
         String key_hint = platform::capabilities().key_text_preview ? "Ctrl+I adds · Ctrl+K Ctrl+R resets · g h swaps; unmatched g types after 1s" :
             "Ctrl+I adds · Ctrl+K Ctrl+R resets · Ctrl+K alone swaps after 1s";
         (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label(key_hint, 16, muted))!;
@@ -470,7 +470,7 @@ fn void? run_multi(bool smoke)
         entity::Entity{MultiModel} model=models.new({0,i == 1})!; defer model.release()!!;
         ui::view::View{MultiModel} typed=ui::view::clone_entity{MultiModel}(&app,model,&render_multi)!; defer typed.dispose();
         ui::views::AnyView root=ui::view::erase{MultiModel}(&views,&typed)!; defer root.dispose();
-        (void)host.open(&root,i == 1 ? "GPUI C3 | Second window" : "GPUI C3 | First window",480,320)!;
+        (void)host.open(&root,i == 1 ? "Ptah | Second window" : "Ptah | First window",480,320)!;
     }
     desktop::RoutedBatch* batch=mem::new(desktop::RoutedBatch); defer mem::free(batch);
     uint frames=0; ulong start=gpu::ticks();
@@ -511,7 +511,7 @@ fn int main(String[] args)
     bool smoke = args.len > 1 && args[1] == "--smoke";
     if (args.len > 1 && !smoke)
     {
-        io::printn("Usage: gpui-c3 [--smoke|--multi|--multi-smoke]");
+        io::printn("Usage: ptah-counter [--smoke|--multi|--multi-smoke]");
         return 2;
     }
     if (catch err = run(smoke))

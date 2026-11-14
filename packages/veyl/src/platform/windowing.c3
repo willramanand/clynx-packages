@@ -66,7 +66,7 @@ fn Options? Options.canonical(self)
     if((uint)self.chrome>1 || (uint)self.background>4 || (uint)self.initial_state>2 || (self.chrome==ChromeMode.CLIENT&&(self.kind==Kind.POPUP||self.titlebar)))return INVALID_OPTIONS~;
     return self;
 }
-fn Options? options(String title="GPUI C3",uint width=960,uint height=640)
+fn Options? options(String title="Ptah",uint width=960,uint height=640)
 {
     if (!valid_name(title,255)) return INVALID_OPTIONS~;
     Options result={.bounds={0,0,width,height},.resizable=true,.minimizable=true,.show=true,.focus=true,.titlebar=true,.movable=true};

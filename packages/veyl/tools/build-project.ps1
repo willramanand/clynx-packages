@@ -22,16 +22,16 @@ try {
     $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
     $link = $native.Link
     $options = $native.CompilerOptions
-    & $compiler compile @(Get-C3InputArguments $sources) $config.example -O1 $safety @options -o "$output/gpui-c3" @link
+    & $compiler compile @(Get-C3InputArguments $sources) $config.example -O1 $safety @options -o "$output/ptah-counter" @link
     if ($LASTEXITCODE) { throw 'C3 application compilation failed.' }
     if ($Checks) {
         $tests = @()
         foreach ($directory in @($config.testDirectories) + @($backend.testDirectories)) { $tests += Get-ChildItem "$root/$directory" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName }
         $tests = @($tests | ForEach-Object { $_.Substring($sourcePrefix.Length) })
         $verification = $native.Verification
-        & $compiler compile @(Get-C3InputArguments (@($sources)+@($tests))) $config.testEntry -O1 $safety @options -o "$output/gpui-c3-checks" @link @verification
+        & $compiler compile @(Get-C3InputArguments (@($sources)+@($tests))) $config.testEntry -O1 $safety @options -o "$output/ptah-checks" @link @verification
         if ($LASTEXITCODE) { throw 'C3 focused-check compilation failed.' }
     }
     foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
-    Write-Host "Built build/$Target/gpui-c3"
+    Write-Host "Built build/$Target/ptah-counter"
 } finally { Pop-Location }

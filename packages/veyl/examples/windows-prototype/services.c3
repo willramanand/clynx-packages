@@ -21,7 +21,7 @@ fn void? Session.native_service(&self,ui::Action action)
             value.set_service_note("Information dialog already open.");self.publish(value)!;return;
         }
         svc::PromptButton[1] buttons={svc::button("OK",svc::ButtonKind.OK)!};
-        self.info_prompt=self.desktop.prompt_async(self.window,{.level=svc::PromptLevel.INFO,.message=svc::message("Waypoint / GPUI C3 workbench")!,
+        self.info_prompt=self.desktop.prompt_async(self.window,{.level=svc::PromptLevel.INFO,.message=svc::message("Waypoint / Ptah workbench")!,
             .detail=svc::message("Native layout, text, images, focus and input. Sample preparation verifies embedded content on real background workers. No game installation, network service or external process is used.")!},buttons[..])!;
         return;
     }
@@ -128,7 +128,7 @@ fn void? about_prompt_workbench_check() @noinline
     about_action(probe)!;about_refresh(probe)!;
     ensure(probe.info_prompt.token.app && !probe.info_prompt.is_finished()! && check.opened==1 && check.polls==1,
         "Production About returns while the injected prompt Task remains pending");
-    ensure(check.options.message.value()! == "Waypoint / GPUI C3 workbench" && check.button.label.value()! == "OK" && check.button.kind==svc::ButtonKind.OK,
+    ensure(check.options.message.value()! == "Waypoint / Ptah workbench" && check.button.label.value()! == "OK" && check.button.kind==svc::ButtonKind.OK,
         "Production About supplies the expected copied message and button");
     about_action(probe)!;
     ensure(check.opened==1 && about_note(probe,"Information dialog already open."),"Repeated About action deduplicates the pending request");

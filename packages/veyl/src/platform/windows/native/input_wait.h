@@ -1,5 +1,5 @@
-#ifndef GPUI_C3_INPUT_WAIT_H
-#define GPUI_C3_INPUT_WAIT_H
+#ifndef PTAH_INPUT_WAIT_H
+#define PTAH_INPUT_WAIT_H
 // Private wait seam: deterministic failure/argument checks without OS input.
 // The caller owns the window/message queue on its thread.
 typedef DWORD (WINAPI *InputWaitFn)(DWORD, const HANDLE*, DWORD, DWORD, DWORD);

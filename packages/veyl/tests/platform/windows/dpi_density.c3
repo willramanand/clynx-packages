@@ -6,7 +6,7 @@ alias checks=module dpi_density_checks;
 alias dw=module platform::windows::dwrite;
 alias el=module ui::elements;
 extern fn int dpi_metric_mask(char* path,uint length,float em,float density,float x,float y,uint width,uint height,char* output);
-const FIXTURE="C:/repos/gpui-c3/tests/data/fonts/original-metrics.ttf";
+const FIXTURE="tests/data/fonts/original-metrics.ttf";
 struct Ink { uint left,top,right,bottom,count; ulong sum,hash; }
 fn Ink ink(text::Atlas* atlas,text::Run run)
 {

@@ -100,49 +100,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
-name = "gpui-c3-svg"
-version = "0.1.0"
-dependencies = [
- "adler2",
- "arrayref",
- "arrayvec",
- "autocfg",
- "base64",
- "bitflags",
- "bytemuck",
- "cfg-if",
- "crc32fast",
- "data-url",
- "euclid",
- "fdeflate",
- "flate2",
- "float-cmp",
- "imagesize",
- "kurbo",
- "libm",
- "log",
- "memchr",
- "miniz_oxide",
- "num-traits",
- "pico-args",
- "png",
- "polycool",
- "resvg",
- "rgb",
- "roxmltree",
- "simd-adler32",
- "simplecss",
- "siphasher",
- "smallvec",
- "strict-num",
- "svgtypes",
- "tiny-skia",
- "tiny-skia-path",
- "usvg",
- "xmlwriter",
-]
-
-[[package]]
 name = "imagesize"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -223,6 +180,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "ptah-svg"
+version = "0.1.0"
+dependencies = [
+ "adler2",
+ "arrayref",
+ "arrayvec",
+ "autocfg",
+ "base64",
+ "bitflags",
+ "bytemuck",
+ "cfg-if",
+ "crc32fast",
+ "data-url",
+ "euclid",
+ "fdeflate",
+ "flate2",
+ "float-cmp",
+ "imagesize",
+ "kurbo",
+ "libm",
+ "log",
+ "memchr",
+ "miniz_oxide",
+ "num-traits",
+ "pico-args",
+ "png",
+ "polycool",
+ "resvg",
+ "rgb",
+ "roxmltree",
+ "simd-adler32",
+ "simplecss",
+ "siphasher",
+ "smallvec",
+ "strict-num",
+ "svgtypes",
+ "tiny-skia",
+ "tiny-skia-path",
+ "usvg",
+ "xmlwriter",
 ]
 
 [[package]]

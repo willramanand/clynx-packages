@@ -46,7 +46,7 @@ fn void run()
     win::NativeApi real=win::api;defer win::api=real;
     win::api={&write,&read,&delete,&free,&error,&win::native_to16,&to8};
     checks::round_trip();checks::check(frees==1,"Successful Task read copies and frees once");
-    values::Target target=values::target("gpui-c3.fixture:test")!!;
+    values::Target target=values::target("ptah.fixture:test")!!;
     char[win::USERNAME_UNITS+1] too_long;foreach(&byte:too_long)*byte='a';
     uint before=writes;
     checks::check(checks::@fault_is(backend::write(target,values::username((String)too_long[..])!!,values::password(blob[:0])!!),values::CAPACITY) && writes==before,"Windows username unit limit rejects before native write");

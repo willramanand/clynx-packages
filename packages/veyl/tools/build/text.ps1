@@ -22,7 +22,7 @@ function Build-TextNative($Root, [bool]$Bootstrap = $false) {
             if ($archive.Count -ne 1) { throw "Missing/ambiguous text package: $($package.name)." }
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive[0].FullName).Hash.ToLowerInvariant() -ne $package.checksum) { throw "Text package checksum mismatch: $($package.name)." }
         }
-        return @{ Link = @('-z', "$output/release/gpui_c3_text.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_text.dll"); Output = $output }
+        return @{ Link = @('-z', "$output/release/ptah_text.dll.lib"); RuntimeFiles = @("$output/release/ptah_text.dll"); Output = $output }
     } finally {
         $env:CARGO_HOME = $savedCargoHome
         $env:CARGO_TARGET_DIR = $savedTarget

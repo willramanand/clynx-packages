@@ -24,9 +24,9 @@ foreach($record in $build.sources){
     if($record.sha256 -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Build source does not match frozen wave: $($record.path)"}
 }
 if($seen.Count -eq 0){throw 'Build source records are required.'}
-$exe=Resolve-VerificationWorkspacePath $root "$output/gpui-c3-prototype.exe" -MustExist
+$exe=Resolve-VerificationWorkspacePath $root "$output/ptah-prototype.exe" -MustExist
 if($build.binary_sha256 -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $build.binary_sha256){throw 'Prototype binary hash does not match build-inputs.json.'}
-$runtime=@('wgpu_native.dll','gpui_c3_layout.dll','gpui_c3_path.dll','gpui_c3_svg.dll','gpui_c3_text.dll','gpui_c3_image.dll','gpui_c3_accessibility.dll')
+$runtime=@('wgpu_native.dll','ptah_layout.dll','ptah_path.dll','ptah_svg.dll','ptah_text.dll','ptah_image.dll','ptah_accessibility.dll')
 $binaries=@($exe)+@(foreach($dll in $runtime){Resolve-VerificationWorkspacePath $root "$output/$dll" -MustExist})
 $destination=Resolve-VerificationWorkspacePath $root "build/packages/$Name"
 $zip=Resolve-VerificationWorkspacePath $root "build/packages/$Name.zip"
@@ -81,7 +81,7 @@ foreach($file in Get-ChildItem -LiteralPath $notices -File -Recurse){
 $copyRecords=@(foreach($key in $copies.Keys){
     $hash=(Get-FileHash -LiteralPath $copies[$key] -Algorithm SHA256).Hash.ToLowerInvariant()
     if($binaryHashes.ContainsKey($copies[$key]) -and $binaryHashes[$copies[$key]] -ne $hash){throw "Binary changed during import inspection: $key"}
-    if($key -eq 'gpui-c3-prototype.exe' -and $hash -ne $build.binary_sha256){throw 'Prototype binary changed during package preparation.'}
+    if($key -eq 'ptah-prototype.exe' -and $hash -ne $build.binary_sha256){throw 'Prototype binary changed during package preparation.'}
     if($key -eq 'evidence/build-inputs.json' -and $hash -ne $buildHash){throw 'Build input record changed during package preparation.'}
     [ordered]@{path=$key;sha256=$hash}
 })
@@ -94,12 +94,12 @@ foreach($record in $copyRecords){
     if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Input changed while packaging: $($record.path); incomplete folder retained."}
 }
 $readme=@'
-GPUI C3 Windows core prototype candidate - INTERNAL TEST ONLY
+Ptah Windows core prototype candidate - INTERNAL TEST ONLY
 
 Do not redistribute: complete pinned prebuilt wgpu-native binary/transitive
 notices have not been recorded. Included notices do not close this gap.
 
-Run gpui-c3-prototype.exe from this directory; --headless runs window-free checks.
+Run ptah-prototype.exe from this directory; --headless runs window-free checks.
 No compiler, SDK, Cargo, development cache or network setup is needed at startup.
 
 Prerequisites: Windows 10/11 x64 with Windows UCRT/system APIs and a compatible
@@ -120,7 +120,7 @@ not build-time attestations. The source freeze excludes OS/compiler/SDK/caches;
 text-kernel metadata may be external to older captured waves.
 '@
 [IO.File]::WriteAllText("$destination/README.txt",$readme,[Text.UTF8Encoding]::new($false))
-$start=[Diagnostics.ProcessStartInfo]::new("$destination/gpui-c3-prototype.exe")
+$start=[Diagnostics.ProcessStartInfo]::new("$destination/ptah-prototype.exe")
 $start.WorkingDirectory=$destination
 $start.UseShellExecute=$false
 $start.CreateNoWindow=$true

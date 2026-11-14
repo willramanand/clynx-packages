@@ -20,7 +20,7 @@ INVISIBLE = ('d/g.C3', 'd/h.c', 'd/i.h', 'd/j.txt', 'd/k.c3x', 'd/.dot/l.c3')
 @unittest.skipUnless(POWERSHELL, 'PowerShell 7 required')
 class C3InputArguments(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='gpui-c3-inputs-')
+        temporary = tempfile.TemporaryDirectory(prefix='ptah-inputs-')
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / 'root with spaces'
         for path in VISIBLE + INVISIBLE + ('d/m.c3i', 'p/x.c3', 'p/y.c3', 'p/q/z.c3', 'top.c3'):
@@ -54,7 +54,7 @@ class C3InputArguments(unittest.TestCase):
         self.assertEqual(self.collapse(paths), ['d', 'd/.dot/l.c3', 'd/g.C3'])
 
     def test_missing_and_absolute_inputs_pass_through(self):
-        outside = Path(tempfile.gettempdir()) / 'gpui-c3-outside-missing.c3'
+        outside = Path(tempfile.gettempdir()) / 'ptah-outside-missing.c3'
         arguments = self.collapse(['p/x.c3', 'p/y.c3', 'p/q/z.c3', 'p/missing.c3', str(outside)])
         self.assertEqual(arguments, ['p', str(outside).replace('\\', '/'), 'p/missing.c3'])
 

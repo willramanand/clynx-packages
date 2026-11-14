@@ -463,7 +463,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = GetModuleHandleW(NULL);
-    wc.lpszClassName = L"GpuiC3Window";
+    wc.lpszClassName = L"PtahWindow";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) goto fail;
     RECT bounds = {0, 0, (LONG)options->width, (LONG)options->height};

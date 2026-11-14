@@ -22,10 +22,10 @@ fn void run()
     app::PowerMode mode=runtime.power_mode()!!;
     io::printfn("power mode: %s",mode);
     check(!runtime.state.facade.packaged,"Test executable has no package identity");
-    app::IdleSleepGuard guard=runtime.prevent_idle_sleep("gpui-c3 facade smoke")!!;
+    app::IdleSleepGuard guard=runtime.prevent_idle_sleep("ptah facade smoke")!!;
     guard.release()!!;
     check(@fault_is(guard.release(),app::STALE_GUARD),"Released guard is stale");
-    check(@fault_is(runtime.register_url_scheme("gpui-c3-test"),app::UNSUPPORTED),"URL scheme registration is unsupported");
+    check(@fault_is(runtime.register_url_scheme("ptah-test"),app::UNSUPPORTED),"URL scheme registration is unsupported");
     check(runtime.thermal_state()!!==app::ThermalState.NOMINAL,"Thermal state nominal");
     runtime.close()!!; core.close()!!;
     io::printn("App facade native checks passed: ABI facts, keyboard layout, UISettings, power mode, idle request");

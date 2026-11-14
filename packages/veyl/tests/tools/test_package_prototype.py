@@ -38,7 +38,7 @@ class PackagePrototype(unittest.TestCase):
         self.manifest['membership_sha256'] = result.stdout.strip()
         (self.wave / 'manifest.json').write_text(json.dumps(self.manifest))
         exe = b'not executable: refusal fixtures must not launch'
-        (self.output / 'gpui-c3-prototype.exe').write_bytes(exe)
+        (self.output / 'ptah-prototype.exe').write_bytes(exe)
         self.build = dict(sources=[self.files[1]], binary_sha256=hashlib.sha256(exe).hexdigest(),
                           optimization='-O1', safety='--safe=yes', kit_sources=False)
         self.write_build()
@@ -58,7 +58,7 @@ class PackagePrototype(unittest.TestCase):
         self.assertIn('incomplete pinned wgpu', self.run_package())
 
     def test_modified_binary_rejected_before_staging(self):
-        (self.output / 'gpui-c3-prototype.exe').write_bytes(b'changed')
+        (self.output / 'ptah-prototype.exe').write_bytes(b'changed')
         self.assertIn('binary hash does not match', self.run_package('-InternalTestOnly'))
 
     def test_build_must_match_frozen_source(self):
@@ -83,8 +83,8 @@ class PackagePrototype(unittest.TestCase):
         self.assertIn('Duplicate build source', self.run_package('-InternalTestOnly'))
 
     def test_existing_package_is_preserved(self):
-        for dll in ['wgpu_native', 'gpui_c3_layout', 'gpui_c3_path', 'gpui_c3_svg',
-                    'gpui_c3_text', 'gpui_c3_image', 'gpui_c3_accessibility']:
+        for dll in ['wgpu_native', 'ptah_layout', 'ptah_path', 'ptah_svg',
+                    'ptah_text', 'ptah_image', 'ptah_accessibility']:
             (self.output / (dll + '.dll')).write_bytes(b'not loaded')
         sentinel = self.root / 'build/packages/candidate/keep.txt'
         sentinel.parent.mkdir(parents=True)

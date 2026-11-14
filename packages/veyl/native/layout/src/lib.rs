@@ -1,10 +1,10 @@
-//! Private Taffy kernel selected by the Windows GPUI C3 layout engine.
+//! Private Taffy kernel selected by the Windows Ptah layout engine.
 //! Uses Taffy (MIT), https://github.com/DioxusLabs/taffy, pinned to GPUI's 0.15.0.
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ffi::c_void;
 use taffy::prelude::*;
 
-// Mirrors C3 ui::layout::NODE_LIMIT (reported by gpui_c3_layout_cache_abi field 4 and
+// Mirrors C3 ui::layout::NODE_LIMIT (reported by ptah_layout_cache_abi field 4 and
 // checked by the C3 backend). Every export checks count <= LIMIT and capacity >= produced
 // length before writing caller memory; all working storage is heap Vec sized from count.
 const LIMIT: usize = 1 << 19;
@@ -210,7 +210,7 @@ fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::
 /// Layout is computed in temporary owned storage, then copied atomically on success.
 /// Pointers must refer to valid, aligned, nonoverlapping C3-owned slices for this call.
 #[no_mangle]
-pub unsafe extern "C" fn gpui_taffy_probe_layout(nodes: *const Node, count: u32,
+pub unsafe extern "C" fn ptah_layout_probe_layout(nodes: *const Node, count: u32,
     width: f32, height: f32, output: *mut Bounds, capacity: u32) -> i32 {
     if nodes.is_null() || output.is_null() || count == 0 || count as usize > LIMIT || capacity < count
         || !nonnegative(width) || !nonnegative(height) { return 1; }
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn gpui_taffy_probe_layout(nodes: *const Node, count: u32,
 /// The callback and its borrowed context are used synchronously, never retained.
 /// The C3 trampoline contains C3 faults; invalid callback output rejects the whole solve.
 #[no_mangle]
-pub unsafe extern "C" fn gpui_taffy_probe_measured(nodes: *const Node, count: u32, space: *const Space,
+pub unsafe extern "C" fn ptah_layout_probe_measured(nodes: *const Node, count: u32, space: *const Space,
     callback: MeasureFn, context: *mut c_void, output: *mut Bounds, capacity: u32) -> i32 {
     if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
         || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn gpui_taffy_probe_measured(nodes: *const Node, count: u3
 }
 
 #[no_mangle]
-pub extern "C" fn gpui_taffy_probe_abi(field: u32) -> u32 {
+pub extern "C" fn ptah_layout_probe_abi(field: u32) -> u32 {
     match field {
         0 => 2, // ABI revision
         1 => std::mem::size_of::<Node>() as u32,

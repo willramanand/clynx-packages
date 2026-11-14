@@ -23,7 +23,7 @@ if ($LASTEXITCODE) { throw 'Layer-boundary check failed (engine/framework/host).
 if ($LASTEXITCODE) { throw 'Tooling/architecture regression failed.' }
 & "$PSScriptRoot/build.ps1" -Target $Target -Checks -CheckWindow:(!$Headless)
 $output = "$root/build/$Target"
-& "$output/gpui-c3-checks.exe"
+& "$output/ptah-checks.exe"
 if ($LASTEXITCODE) { throw 'Focused checks failed.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
@@ -184,10 +184,10 @@ try {
     }
 } finally { Pop-Location }
 if (!$Headless) {
-    & "$output/gpui-c3.exe" --smoke
+    & "$output/ptah-counter.exe" --smoke
     if ($LASTEXITCODE) { throw 'Native smoke failed.' }
 } else { Write-Host 'Headless mode: native window/input and GPU smoke deferred.' }
 & "$PSScriptRoot/build.ps1" -Target $Target -Checks -Unchecked
-& "$output/gpui-c3-checks.exe"
+& "$output/ptah-checks.exe"
 if ($LASTEXITCODE) { throw 'Unchecked-build focused checks failed.' }
 & "$PSScriptRoot/build.ps1" -Target $Target -Checks

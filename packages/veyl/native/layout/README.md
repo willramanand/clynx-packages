@@ -21,7 +21,7 @@ An already-installed x64 MSVC Rust toolchain, Windows SDK/build tools and the
 project's pinned C3 compiler are required. No global installation occurs. Normal
 Windows builds are offline and verify the four compiled crate archive hashes.
 The helper reuses `.local/cargo-probe` as the project-local Cargo cache; output
-is under `build/layout-native/release`. It copies `gpui_c3_layout.dll` alongside
+is under `build/layout-native/release`. It copies `ptah_layout.dll` alongside
 the application/check executables. Application startup never fetches packages.
 Static linking/release packaging and native macOS/Linux execution remain open.
 
