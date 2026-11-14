@@ -69,9 +69,16 @@ class Mapping(unittest.TestCase):
             self.assertEqual(wanted(), ['diff-check', 'focused-descriptor-heap', 'check'])
 
     def test_cli_says_when_the_focused_check_is_left_out(self):
-        result = Cli.cli(self, '--paths', 'src/render/wgpu/a.c3')
+        with tempfile.TemporaryDirectory(prefix='ptah-gfd-cli-') as empty:
+            result = Cli.cli(self, '--paths', 'src/render/wgpu/a.c3', root=empty)
         self.assertNotIn('descriptor_heap', result.stdout)
         self.assertIn('focused-descriptor-heap skipped', result.stderr)
+
+    def test_cli_offers_the_focused_check_in_this_repo(self):
+        result = Cli.cli(self, '--paths', 'src/render/wgpu/a.c3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('-Entry tests/focused/descriptor_heap.c3', result.stdout)
+        self.assertNotIn('skipped', result.stderr)
 
     def test_experiments_run_check_taffy(self):
         self.assertEqual(keys('experiments/taffy-bridge/src/lib.rs'), ['diff-check', 'check-taffy'])
