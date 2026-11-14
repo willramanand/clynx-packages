@@ -100,6 +100,8 @@ DERIVED (slot). `scope` = row depth 0..8. Code result type == target type.
 
 **CODE DESC, 24 B:** `u32 off, u16 bytes, u16 instrs, u8 kind EXPR|HANDLER, u8 max_stack, u8 scope_depth, u8 flags,
 u32 result_type, u32 comp, u32 arg_schema`.
+- `result_type` = type word (I1). `arg_schema` (I4): `0xFFFFFFFF` = NONE (EXPR; also handler with no event args);
+  else bit 31 set = vocab event id (low 31 bits < vocab event count); else EVNT index < count. NONE tested first.
 
 **STYL:**
 - PROG `{base OP range, ENTRY range ≤ 32, COND range ≤ 32, TRANS range ≤ 8}`.
@@ -141,8 +143,15 @@ MAP `{u8 what SITE|BIND|CODE_PC|ENTRY|TOKEN, u32 index, u16 pc, range}`, sorted 
 - Encoding: u8 opcode + fixed operands (u8/u16/u32 LE, unaligned in the stream). One data table (`isa.c3`) drives
   encoder, verifier, interpreter, dump and AOT.
 - Types: B bool, I i64, F f64, S string, H handle<k>, R record row, L list/model, T? optional.
-- Jumps: u16 offset, forward only, relative to the next instr, must land on an instr boundary inside the code
-  (no backward branch, contract `:104`).
+- **Type word** (I1), u32, used by PUSH_NONE, EQ_O, FLD, SLOT, `result_type`: bits 0-3 base (B=0 I=1 F=2 S=3 H=4 R=5
+  L=6 M=7), bit 7 optional, bits 8-31 ref, other bits 0. Ref = TYPE REC index for R/L/M; for H = string id of the
+  kind name (I2: `image`, `icon`, plugin kinds; no vocab table, writer dedups so id equality = kind equality; id 0
+  invalid); 0 for B/I/F/S. PUSH_NONE / EQ_O operand = the `T?` word (bit 7 set).
+- **Opcode numbers** (I3): dense u8 in ISA table row order (families expand in listed order), 0 = invalid, next = 1.
+  The `isa.c3` table is the numbering; new ops only append (ISA minor, `since`). id ≥ table size → `UNSUPPORTED`.
+- **Jumps** (JMP JF AND OR COAL): u16 unsigned offset, relative to the next instr, so backward is unrepresentable
+  (contract `:104`). target = next_pc + offset; must be < code length and an instr start. Fixtures: jump past the end,
+  jump to exactly the end (no instr there), jump into the middle of an instr → all `UI5143`. Offset 0 legal.
 
 | op | operands | stack | semantics |
 |---|---|---|---|
@@ -150,10 +159,10 @@ MAP `{u8 what SITE|BIND|CODE_PC|ENTRY|TOKEN, u32 index, u16 pc, range}`, sorted 
 | PUSH_NONE | u32 type | → T? | |
 | SLOT | u16 slot | → slot type | own component; L only into LEN_L/EMPTY_L |
 | ROW | u8 d | → R | d < scope_depth |
-| FIELD / OFIELD | u16 f | R → T / R? → T? | f ∈ record |
+| FIELD / OFIELD | u16 f | R → T / R? → T? | f ∈ record. Field type `T?` flattens: result `T?`, never `T??` (I5); records hold no records → `?.` chains one deep |
 | ARG | u8 i | → arg type | handler only (`event.<arg>`) |
 | ADD SUB MUL DIV MOD _I | — | I I → I | saturate; `/0` `%0` → 0 + fallback (D3) |
-| NEG_I ABS_I | — | I → I | saturate (MIN → MAX) |
+| NEG_I | — | I → I | saturate (MIN → MAX). No `ABS_I`/`ABS_F` opcode (C1): `abs` = CALL |
 | ADD SUB MUL DIV MOD NEG _F | — | F (F) → F | non-finite → 0.0 + fallback |
 | CAT | — | S S → S | > 1 MiB → `VM_FAILED` |
 | EQ_B/I/F/S/H | — | x x → B | same type; H same kind; −0 == 0 |
@@ -166,15 +175,16 @@ MAP `{u8 what SITE|BIND|CODE_PC|ENTRY|TOKEN, u32 index, u16 pc, range}`, sorted 
 | HAS / WRAP | — | T? → B / T → T? | |
 | I2F / F2I | — | I→F / F→I | F2I truncates toward 0, saturates |
 | STR_B/I/F | — | x → S | STR_F format = B2 |
-| FMT_I / FMT_F | u32 spec | I/F → S | spec parsed at load (`:99-100`, N ≤ 64) |
-| CALL | u8 builtin | per table | min max clamp abs round floor ceil (I/F), len empty trim contains starts_with ends_with (S), len empty (L), plural |
+| FMT_I / FMT_F | u32 spec | I/F → S | spec string id; ≤ 5 bytes, parsed at load by `fmt_spec.c3` (`:99-100`, N ≤ 64) |
+| CALL | u8 builtin | per table | min max clamp abs (I/F), round floor ceil (F only, C6), len empty trim contains starts_with ends_with (S), len empty (L), plural |
 | RET | — | [x] → | expr end: stack == [result type] |
-| STORE | u16 slot | T → | handler only; own `@state`, same type (D7) |
+| STORE | u16 slot | T → | handler only; own `@state`, same type (D7). Value kinds: scalar, optional, handle, record; never L or M (I6) |
 | EMIT | u16 event, u8 n | n → | handler only; args typed per EVNT / vocab |
 | END | — | [] → | handler end |
 
 - **Cost.** 1 unit per instr. String ops add ⌈bytes touched / 64⌉. Static bound = instr count (forward-only), so
-  compiler `UI2501` (`:112-113`) and the load check are the same rule.
+  compiler `UI2501` (`:112-113`) and the load check are the same rule. Instr counts per construct = the normative
+  cost rule in framework-language.md §Clarifications; the encoder must produce exactly that count (FW-C8 asserts).
 - **Builtins (B2).** `clamp(x,lo,hi) = min(max(x,lo),hi)`; round = half away from zero, F→F; plural n == 1 → one.
 - **Never trap (D3, `:104-111`).**
   - Verifier removes type, stack and index traps; arithmetic is total.
@@ -204,6 +214,7 @@ the C stack.
    - opcode known; operands in range; instrs ≤ 4096, bytes ≤ 32 KiB;
    - stack ≤ max_stack ≤ 64; jump targets on boundaries; type stacks equal at joins;
    - op legal for EXPR vs HANDLER; ROW depth in scope; RET type == DESC type == target type.
+   - Full rule list + codes `UI5140-5154`: §Clarifications 2026-11-13.
 9. Read sets derived from bytecode → derived DAG topo order (Kahn). Cycle → invalid, diag names the chain (contract
    `:77-78`). Token→site map from STYL.
 10. STYL/THEM:
@@ -310,9 +321,9 @@ engine Role / Field / Material / Transition in its own files.
    Check: generator golden; reused/reordered id fixture → generator fails; role set == kebab of
    `src/accessibility/values.c3:24` (renamed-role fixture red).
 3. [O] ISA table + encoder + verifier. Security review.
-   Check: both example corpora verify; one fixture per rule (bad opcode, operand range, mid-instr jump, backward jump,
-   join type mismatch, stack 65, 4097 instrs, STORE in EXPR, ROW out of scope, RET type), each red with the rule
-   disabled; 1e6 random + 1e6 mutated codes → no crash/hang, same verdict on rerun.
+   Check: both example corpora verify; one fixture per rule (bad opcode, operand range, mid-instr jump, jump past end,
+   jump to exactly the end, join type mismatch, stack 65, 4097 instrs, STORE in EXPR, ROW out of scope, RET type),
+   each red with the rule disabled; 1e6 random + 1e6 mutated codes → no crash/hang, same verdict on rerun.
 4. [O] Interpreter `fw::vm`: cells, arena, builtins, fmt, totality, budget, fallback counters.
    Check: per-op goldens (saturation edges, `/0`, `%0`, −0, fmt N = 64, B2 table); 1e5 random closed typed exprs → VM
    result + fallback count == FW-C step 2 constant folder; 1 MiB + 1 CAT → `VM_FAILED` keeps last value; budget + 1 fails.
@@ -354,7 +365,16 @@ Each item has a test.
 - S3 No unchecked index: table-driven test sets every ref field to count, count + 1 and NONE where illegal
   (`ref_eq_count_rejected[kind]`).
 - S4 Bytecode verifier: rule fixtures + random/mutated codes (step 3). The VM trusts only verified code; there is no
-  "unverified" entry point.
+  "unverified" entry point. Caps S-a..S-e (step 3, one fixture each):
+  - S-a DESC ranges ascending, non-overlapping, covering CODE BYTES exactly → total verify work ≤ 16 MiB. Without it,
+    1M descs aimed at one 32 KiB code = 32 GiB of verify work.
+  - S-b one user per DESC (BIND, ONEV or derived SLOT; checked in step 5). Each code verified once, row/arg env taken
+    from that user.
+  - S-c join-snapshot scratch ≤ instrs × 64 × 4 B ≈ 1 MiB, allocated once per load, reused. No recursion; every loop
+    advances the pc.
+  - S-d FMT spec string > 5 bytes rejected before parsing (`UI5152`).
+  - S-e type word: unknown base kind or nonzero reserved bits → `UNSUPPORTED`; ref ≥ count → `BUNDLE_INVALID`
+    (`UI5153`).
 - S5 Runtime resources: string 1 MiB, unit budget, arena (`cat_cap_plus_one`, `budget_plus_one`).
 - S6 Iterative graph walks, nesting depth capped (`deep_nesting_65`, `child_chain_4097`).
 - S7 Hashes detect only: `site_key` duplicates rejected; interface hash = mismatch detection, not auth (D10); CRC is not
@@ -386,6 +406,36 @@ Each item has a test.
   keys excluded → metadata minors keep the hash). FW-A golden `0x5c1fa3d2e8b47706` (`framework-abi.md:153,170`) is
   illustrative: no key subset of the golden JSON hashes to it (full object → `0xb9929e8149313e4d`). Regenerate in
   FW-C step 3.
+
+## Clarifications 2026-11-13 (pre-1.0)
+Gaps found by the pre-BI3 audit; lead accepted all defaults. Format 1.0 + ISA 1.0 unreleased → edits in place, no bump.
+Ids: I = ISA gap (here), C = language vs bundle conflict ([framework-language.md](framework-language.md)
+§Clarifications). Inline patches: type word / opcode numbers / jumps (§ISA), DESC `arg_schema`, OFIELD, STORE, FMT, CALL
+rows, S-a..S-e (§Security review). Dropped `ABS_I` (C1): `abs` = CALL builtin, as vocab rows `abs_i` / `abs_f`.
+- I1 type word, I2 handle kind via kind-name string id, I3 dense opcodes (0 invalid), I4 `arg_schema`, I5 OFIELD
+  flattening, I6 STORE value kinds: see ISA section.
+- `fmt_spec.c3` (`parse_fmt_spec(String) → FmtSpec?`): pure, shared by verifier, VM and FW-C2 `fmt()` check. Owner =
+  BI3 (framework-language.md H8); spec string ≤ 5 bytes (S-d).
+- Cost: encoder instruction count must equal the language cost rule (C11).
+
+**Verifier rules (BI3)**; each = one fixture, red with its `CheckId` off (`-Mutation`):
+- Opcode: id ≥ table size → `UNSUPPORTED`; `since` > stamped minor → `BUNDLE_INVALID` (same as vocab).
+- Operands: truncated → invalid; every index < its count (I64/F64 consts, strings, slots, fields, events, builtins);
+  PUSH_B only 0 or 1.
+- Jumps: target rule above. Every instr reachable (fall-through or jump target). Last reachable instr = RET or END.
+- Stacks at joins: equal depth and equal type words.
+- Op kind: STORE, EMIT, ARG, END handler-only; RET expression-only.
+- L consumed only by CALL `len_l` / `empty_l`. WRAP of an optional invalid. EQ_H needs the same handle kind.
+- RET: stack exactly `[result_type]`. END: stack empty. STORE + EMIT ≤ 32.
+- DESC: kind ∈ {0, 1}; flags = 0; `off + bytes` checked as u64; declared `instrs` == actual count; actual stack ≤
+  `max_stack` ≤ 64; `scope_depth` ≤ 8; `arg_schema` NONE for expressions; `ROW d` < `scope_depth`.
+- Ranges: S-a; user: S-b; scratch: S-c.
+
+**New check codes** (appended to step-1 `UI51xx` list; new `CheckId` rows in `format.c3`):
+`UI5140` desc · `5141` opcode · `5142` operand · `5143` jump · `5144` stack type / underflow · `5145` stack cap ·
+`5146` join · `5147` op illegal for the code kind · `5148` ROW scope · `5149` result type · `5150` instrs / bytes ·
+`5151` unreachable or falls off the end · `5152` fmt spec · `5153` type word · `5154` effects (STORE / EMIT cap, arg
+schema).
 
 ## Implementation notes — step 1 (container core)
 Files: `framework/bundle/{format,bytes,strings,sections}.c3`, one module `fw::bundle` (std only; CRC =

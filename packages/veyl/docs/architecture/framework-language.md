@@ -89,8 +89,9 @@ stmts     = stmt { ";" stmt } ;  stmt = ID "=" expr | "if" "(" expr ")" "{" stmt
 
 ## Expression language
 - Types: `bool`, `i64`, `f64` (always finite), `string` (UTF-8), `T?`, records (field read only), `list<R>`/`model<R>` (only
-  in `@foreach`, `len`, `empty`), `handle<K>` (K = `image`/`icon` or plugin kind; equality and `has` only). No implicit
-  coercion except: integer literal types as f64 where f64 expected (D27).
+  in `@foreach`, `len`, `empty`), `handle<K>` (K = `image`/`icon` or plugin kind; equality only, `has` on `handle<K>?`
+  only, C5). No implicit coercion except: integer literal types as f64 where f64 expected (D27); lifting `T` → `T?`
+  at fixed positions (C2).
 - Literals: `true false none`, `42 0x2A 1_000`, `1.5 1e-3`, `"…"` with `\n \t \" \\ \u{…}` escapes (≤ 64 KiB).
 - Precedence low → high: `?:` (right) · `??` (right) · `||` · `&&` · `== !=` · `< <= > >=` · `+ -` · `* / %` ·
   unary `! -` · postfix `.f`, `?.f`, call. `&&`/`||`/`?:`/`??` short-circuit. `+` on string×string concatenates;
@@ -101,7 +102,8 @@ stmts     = stmt { ";" stmt } ;  stmt = ID "=" expr | "if" "(" expr ")" "{" stmt
   `str(f64)` and bare f64 interpolation = shortest round-trip, `.` decimal, no grouping, exponent form outside
   [1e-6, 1e21) (ECMAScript Number::toString; framework-bundle.md B2).
 - Builtins (fixed, deterministic, pure; additions need decision entry, F3):
-  `min max clamp abs round floor ceil` (num; `round` = half away from zero, f64→f64; `clamp` lo > hi → hi, B2) ·
+  `min max clamp abs` (i64 or f64, same type; `clamp` lo > hi → hi, B2) · `round floor ceil` (f64→f64 only, C6;
+  `round` = half away from zero; i64 arg → `UI2101`, write `f64(i)`) ·
   `f64(i) i64(f) str(x)` · `len empty trim contains starts_with ends_with`
   (string; `len` = Unicode scalars, D14) · `len empty` (list/model) · `has` · `fmt(x, "spec")` · `plural(n, one, other)`.
 - Totality (D3): every well-typed expression yields a value, never traps.
@@ -113,7 +115,8 @@ stmts     = stmt { ";" stmt } ;  stmt = ID "=" expr | "if" "(" expr ")" "{" stmt
   - Resource limit exceeded (1 MiB string result) = only runtime failure: binding keeps last value, transaction
     discarded, `VM_FAILED` names the binding (contract §Bundle).
 - Static cost: no loops, no recursion → compiler computes each expression's instruction count + stack depth.
-  Over 4096 instructions or 64 stack values → compile error `UI2501`, not a runtime limit.
+  Over 4096 instructions or 64 stack values → compile error `UI2501`, not a runtime limit. Counting = normative
+  cost rule (§Clarifications, Cost rule); unit = one code (expression or whole handler, C10).
 
 ## Type checking + diagnostics
 Pipeline: parse → resolve imports (manifest names only, no search path) → declarations → expressions → template schemas
@@ -384,7 +387,9 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 1. [O] Lexer + parser for `.uix` (decls, template, handlers, expressions, `<style>` capture) → AST with byte ranges.
    Security review. Check: parse goldens; every-prefix truncation corpus no crash; each cap ± 1 test.
 2. [O] Expression checker: types, optionals, builtins, constant folding, totality fallbacks, static instruction/stack
-   bound. Check: typed goldens; negative corpus with expected code + range; `UI2501` at 4097 instructions.
+   bound (cost rule, §Clarifications; must equal ISA encoder count), handler statements (component-local: assign
+   own `@state`, emit own `@event`, `if`; H1). Check: typed goldens; negative corpus with expected code + range;
+   `UI2501` at 4097 instructions / stack 65 (per code unit, handler = one unit).
 3. [O] Template + interface + a11y checker: element schemas, attribute typing, slot kinds (F13), `@bind`, `@foreach` key,
    handlers, default roles, `UI33xx`. Check: diagnostics corpus; metadata JSON for Counter + QuickSettings equals FW-A
    schema golden; interface hash stable across template-only edits.
@@ -455,3 +460,64 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 - D26: props without default required at child sites; root props start at type zero value.
 - D27: integer literals adapt to f64 context; no other coercion.
 - D28: no `@foreach` index var, no `+=` in v1; additions = minor version.
+
+## Clarifications 2026-11-13 (pre-1.0)
+Spec gaps found by the pre-FW-C2/BI3 audit; lead accepted all defaults. Language + ISA still 1.0 (unreleased), so no
+bump. Ids: H = FW-C2 gap, C = language vs [framework-bundle.md](framework-bundle.md) conflict (I = ISA gaps, there).
+Bundle side: framework-bundle.md §Clarifications.
+
+**Cost rule** (normative; must equal the ISA encoder's count; FW-C8 asserts equality on every emitted code):
+- 1 instruction each: literal, `none`, slot, row, `event.x`, field.
+- `!=` = EQ + NOT. `>`/`>=` swap operands (no extra op). `&&` / `||` / `??` add 1. Ternary adds 2 (JF + JMP).
+- Implicit wrap (C2) adds 1. CALL / conversion (`f64`, `i64`) / `has` / `fmt` add 1. `str(string)` adds 0 (identity).
+- Interpolation with k parts = parts + (k−1) CAT.
+- Every code ends with +1 RET (expression) or +1 END (handler).
+- Stack depth = max over i of (i + depth(argᵢ)). Count after constant folding.
+- `UI2501` when instrs > 4096 or stack > 64, per code unit; a whole handler = one unit (C10).
+
+**FW-C2 gaps**
+- H1: handler statements are checked in FW-C2, not FW-C3 (component-local data only): assign own `@state` (`UI2201`
+  for prop/derived/row), `emit` own `@event` with typed args, `if` conditions. Child-component events = `UNKNOWN`
+  poison type, no diagnostic until FW-C3.
+- H2: new codes (registry, never reused):
+  - `UI2102` unknown name · `UI2103` unknown field · `UI2105` unknown builtin or bad arity · `UI2106` default not
+    constant · `UI2107` format spec does not fit type · `UI2109` unknown type · `UI2110` duplicate name (incl.
+    shadowing, H6) · `UI2111` `none` without type context · `UI2112` bad type (`list<i64>`, `list<R>?`).
+  - `UI2202` bad assign target · `UI2203` emit unknown event or wrong arity · `UI2204` `event` outside a handler.
+  - `UI2502` warning: constant expression hits a fallback · `UI2503` folded string over 1 MiB · `UI2601` bundle cap
+    exceeded (static note names the cap) · `UI3103` `@foreach` nesting over 8 (C9).
+  - Existing and reused: `UI2101`, `UI2104`, `UI2201`, `UI2501`, `UI1014`.
+- H3: float literal that becomes infinite (`1e400`) → reuse `UI1014`. Integer literal in f64 context rounds to nearest.
+  i64 MIN cannot be written as a literal (parser rejects it); documented, no fix.
+- H4: `Diag.note` was static text only → `Diags` gets an owned, bounded note arena (≤ 160 B per note), so
+  "expected i64, found string" prints. Counts toward the same 100-entry cap.
+- H5: `@import` has no resolver before FW-C6 (manifest). FW-C2 checks one file + an injected env (imported records,
+  `event.<arg>` hook). Real resolution = FW-C6.
+- H6: shadowing (row variable reusing a slot name or outer row name) → `UI2110`.
+- H7: interpolation semantics:
+  - optional → `UI2104`; record, list or handle → `UI2101`; string is itself (`str(string)` = identity).
+  - `x` / `X` on negative i64 = two's-complement hex; `0Nd` width includes the sign; `,d` puts the sign before the
+    groups; `.Nf` rounds the exact binary value, ties away from zero.
+  - `trim` strips Unicode White_Space.
+  - Spec string ≤ 5 bytes (BI3 S-d).
+- H8: `fmt()` spec validation calls `fw::bundle::fmt_spec` (BI3 owns it). If BI3 not merged yet, build `fmt()` last.
+- H9: C3 std float parse/print is unverified. FW-C2 must check `str(f64)` shortest round-trip (try p = 1..17, parse
+  back) against test vectors before relying on std, then ECMAScript layout (B2).
+
+**Conflicts (language vs bundle)**
+- C1: `abs` is a builtin only (`abs_i` / `abs_f` via CALL); no `ABS_I` opcode (bundle doc).
+- C2: implicit wrap `T` → `T?` allowed at these positions only: assignment (`@state`), call/emit argument, join
+  (ternary branches), equality (`T? == T`), default, derived. Costs 1 (cost rule). Nowhere else; operands of
+  arithmetic stay `UI2104`.
+- C3: `??` right side must be plain `T`; left `T?`; result `T`. For a `T?` result write `has(a) ? a : b`.
+  Optional right side → `UI2101`.
+- C4: record equality (and list/model) → `UI2101`; compare fields.
+- C5: `has` needs `T?` (incl. `handle<K>?`); `has` on a non-optional → `UI2101`.
+- C6: `round` / `floor` / `ceil` f64 only (builtin list patched). `min` / `max` / `clamp` / `abs`: i64 or f64.
+- C7: `plural(n, one, other)`: n is i64, branches string. Mixed i64/f64 builtin arguments only via D27 literals;
+  otherwise `UI2101`.
+- C8: interpolation conversions = H7. ISA has STR_B/I/F only; no op for optional / record / handle.
+- C9: `@foreach` nesting ≤ 8 (bundle cap) → `UI3103`.
+- C10: `UI2501` is per code unit; a whole handler (≤ 32 STORE + EMIT) is one unit.
+- C11: checker cost and encoder count must agree (cost rule above); FW-C8 asserts equality on every emitted code,
+  until then both sides test against the same table.
