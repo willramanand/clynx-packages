@@ -37,6 +37,7 @@
     "compiler-checks": {
       "sourceDirectories": [
         "framework/compiler",
+        "framework/bundle",
         "tests/framework/compiler"
       ],
       "output": "framework-checks"

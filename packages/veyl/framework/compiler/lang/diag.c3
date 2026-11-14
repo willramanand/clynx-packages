@@ -45,6 +45,27 @@ enum DiagCode : char (ushort number, String message)
     FORMAT_TOO_WIDE     { 1909, "format width exceeds 64" },
     NAME_TOO_LONG       { 1910, "name exceeds 255 bytes" },
     TOO_MANY_DIAGS      { 1999, "too many diagnostics; parsing stopped" },
+    // UI2xxx = types / kinds (FW-C2; registry: framework-language.md §Clarifications H2).
+    TYPE_MISMATCH       { 2101, "type mismatch" },
+    UNKNOWN_NAME        { 2102, "unknown name" },
+    UNKNOWN_FIELD       { 2103, "unknown field" },
+    OPTIONAL_AS_VALUE   { 2104, "optional value used where a plain value is required" },
+    UNKNOWN_BUILTIN     { 2105, "unknown builtin or wrong argument count" },
+    DEFAULT_NOT_CONST   { 2106, "default value is not a constant expression" },
+    FORMAT_MISMATCH     { 2107, "format spec does not fit the value type" },
+    UNKNOWN_TYPE        { 2109, "unknown type" },
+    DUPLICATE_NAME      { 2110, "duplicate name" },
+    UNTYPED_NONE        { 2111, "'none' needs a type context" },
+    BAD_TYPE            { 2112, "type not allowed here" },
+    READONLY_TARGET     { 2201, "assignment target is not an own @state slot" },
+    BAD_ASSIGN_TARGET   { 2202, "bad assignment target" },
+    BAD_EMIT            { 2203, "emit of an unknown event or with the wrong argument count" },
+    EVENT_OUTSIDE_HANDLER { 2204, "'event' is only available inside an on: handler" },
+    CODE_TOO_LARGE      { 2501, "code exceeds 4096 instructions or 64 stack values" },
+    CONSTANT_FALLBACK   { 2502, "constant expression hits a totality fallback" },   // warning
+    FOLDED_STRING_TOO_LONG { 2503, "constant string exceeds 1 MiB" },
+    BUNDLE_CAP          { 2601, "bundle cap exceeded" },
+    FOREACH_TOO_DEEP    { 3103, "@foreach nesting exceeds 8" },
 }
 
 // Caps (framework-language.md §Security review point; names marked "impl" are FW-C1 choices, see framework-compiler.md).
@@ -59,6 +80,7 @@ const uint MAX_HANDLER_NESTING = 4;
 const uint MAX_FORMAT_WIDTH = 64;
 const uint MAX_NAME_BYTES = 255;      // impl
 const uint MAX_DIAGS = 100;
+const uint MAX_NOTE_BYTES = 160;      // owned note text per diagnostic (H4); longer text is cut at a UTF-8 boundary
 
 struct Diag
 {
@@ -66,16 +88,20 @@ struct Diag
     Severity severity;
     uint start;
     uint end;
-    String note;          // static text only (never owned)
+    String note;          // static text (never owned); empty when the note is owned
+    bool owned_note;      // note text lives in Diags.notes[note_start, note_start + note_len)
+    uint note_start;
+    uint note_len;
     bool has_related;
     uint related_start;
     uint related_end;
 }
 
-// Owns its list; release with free().
+// Owns its list and the note arena (<= MAX_DIAGS x MAX_NOTE_BYTES); release with free().
 struct Diags
 {
     List{Diag} items;
+    List{char} notes;
     bool capped;
     uint limit;           // MAX_DIAGS; tests lower it to reach every stop-at-cap path
 }
@@ -83,6 +109,7 @@ struct Diags
 fn void Diags.init(&self, Allocator allocator)
 {
     self.items.init(allocator);
+    self.notes.init(allocator);
     self.capped = false;
     self.limit = MAX_DIAGS;
 }
@@ -90,6 +117,63 @@ fn void Diags.init(&self, Allocator allocator)
 fn void Diags.free(&self)
 {
     self.items.free();
+    self.notes.free();
+}
+
+<* Note text of `d` (static or owned). *>
+fn String Diags.note_of(&self, Diag* d)
+{
+    if (!d.owned_note) return d.note;
+    if (!d.note_len) return "";
+    return (String)self.notes.array_view()[d.note_start:d.note_len];
+}
+
+<* Like add_with, but copies `text` (cut to MAX_NOTE_BYTES at a UTF-8 boundary) into the owned note arena (H4). *>
+fn bool Diags.add_owned(&self, DiagCode code, Severity severity, uint start, uint end, String text)
+{
+    if (!self.add_with(code, severity, start, end, "")) return false;
+    usz n = text.len;
+    if (n > MAX_NOTE_BYTES)
+    {
+        n = MAX_NOTE_BYTES;
+        while (n > 0 && (text[n] & 0xC0) == 0x80) n--;
+    }
+    Diag* d = self.items.get_ref(self.items.len() - 1);
+    d.owned_note = true;
+    d.note_start = (uint)self.notes.len();
+    d.note_len = (uint)n;
+    for (usz i = 0; i < n; i++) self.notes.push(text[i]);
+    return true;
+}
+
+<* True when the parse stopped on a resource cap / invalid input (FW-C2 runs only without one). *>
+fn bool Diags.has_fatal(&self)
+{
+    if (self.capped) return true;
+    foreach (d : self.items)
+    {
+        switch (d.code)
+        {
+            case INVALID_UTF8:
+            case FILE_TOO_LARGE:
+            case TOO_MANY_TOKENS:
+            case TEMPLATE_TOO_DEEP:
+            case EXPR_TOO_DEEP:
+            case TOO_MANY_ATTRS:
+            case TOO_MANY_DIAGS:
+                return true;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+fn sz Diags.errors(&self)
+{
+    sz n = 0;
+    foreach (d : self.items) if (d.severity == ERROR) n++;
+    return n;
 }
 
 fn sz Diags.len(&self) => self.items.len();
@@ -138,13 +222,14 @@ fn void Diags.render(&self, String source, DString* out)
     SourceMap map;
     map.init(mem, source);
     defer map.free();
-    foreach (d : self.items)
+    foreach (&d : self.items)
     {
         LineCol a = map.line_col(d.start);
         LineCol b = map.line_col(d.end);
         out.appendf("UI%d %d:%d-%d:%d %s%s", d.code.number, a.line, a.col, b.line, b.col,
                     d.severity == WARNING ? "warning: " : "", d.code.message);
-        if (d.note.len) out.appendf(": %s", d.note);
+        String note = self.note_of(d);
+        if (note.len) out.appendf(": %s", note);
         if (d.has_related)
         {
             LineCol ra = map.line_col(d.related_start);
