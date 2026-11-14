@@ -221,7 +221,10 @@ wgpu → rhi map (all 58 entry points):
 ### 9. Fallback
 - Windows: hardware D3D12 FL11_0 → else WARP (`IDXGIFactory4::EnumWarpAdapter`, `System32\d3d10warp.dll`
   present) + diag line `software_adapter`. No wgpu fallback in ship (§11).
-- Linux/macOS (E-RHI2): no Vulkan → open call D (default: clear startup error + diag; lavapipe evaluated then).
+- Linux/macOS (E-RHI2): no hardware Vulkan → lavapipe → clear startup error + diag (open call D).
+- Software adapter (WARP / lavapipe; VMs, RDP, no GPU) → materials take the solid fallback by default (E-M reduced
+  transparency path; Lumen "lite by default"), app may opt back in. Check: R1.3/R1.4 WARP suites + a VM run
+  (human-check backlog).
 
 ### 10. wgpu work we lose → mitigation
 - Auto barriers/state tracking → fixed transition table per pass; GBV in checks.

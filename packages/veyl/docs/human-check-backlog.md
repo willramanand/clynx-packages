@@ -27,3 +27,4 @@ Add rows as waves land; tick with date + evidence path when run.
 | Q15 | Magnifier/Narrator caret tracking at 100/150/200% | — | A11Y-05 | `accessibility.md` | open |
 | Q16 | Windows Voice Access invoke-by-name | Voice Access | A11Y-05 | `accessibility.md` | open |
 | Q17 | Visible + cold (post-reboot) start and settled idle on a second machine with integrated GPU, via `tools/measure-startup-idle.ps1` | iGPU machine, PresentMon optional | E-SB | `engine-startup-idle-budgets.md` | open |
+| Q18 | No-GPU VM: workbench in a Windows VM (Hyper-V/VirtualBox default display, no GPU passthrough) and over RDP starts on WARP, draws, materials show solid fallback, diag logs `software_adapter`; after E-RHI2 same on a Linux VM (lavapipe) | VM host | E-RHI | `gpu-rhi.md` §9 | open |
