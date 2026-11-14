@@ -1,0 +1,3 @@
+@ui 1
+@component t.Neg
+@derived i64 a = "x"
