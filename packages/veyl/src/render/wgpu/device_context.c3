@@ -17,7 +17,7 @@ struct DeviceContext @private
     InstanceFactory factory;
     w::WGPUBackendType requested_backend;
     ulong identity;
-    uint thread,references,non_sampler_bindings;
+    uint thread,references,non_sampler_bindings,state_budget;
     bool subpixel_enabled,force_no_subpixel,pooled;
 }
 // Each UI thread owns its list. Backend callbacks touch only errors in the
@@ -33,6 +33,7 @@ fn void? new_device_context(State* state,w::WGPUBackendType backend,InstanceFact
     context.identity=next_device_identity++;context.factory=factory;
     context.requested_backend=backend;context.force_no_subpixel=state.force_no_subpixel;
     context.non_sampler_bindings=state.non_sampler_bindings;
+    context.state_budget=effective_state_budget(state.descriptor_state_budget);
     state.context=context;
     context.instance=factory?factory():w::wgpuCreateInstance(null);
     state.instance=context.instance;
@@ -80,10 +81,13 @@ fn void clear_device_aliases(State* state) @private
     state.subpixel_enabled=false;
 }
 // New windows join only a context with no recorded errors. Recorded errors
-// never stop existing windows drawing; this is admission policy only.
+// never stop existing windows drawing; this is admission policy only. The
+// pool is per thread (all Apps + shared offscreen), so a device admits at most
+// the States its descriptor heap was sized for; the next State opens a device.
 fn bool matching_device_context(DeviceContext* context,State* state,w::WGPUBackendType backend,InstanceFactory factory) @private =>
     context.thread==state.thread && context.requested_backend==backend && context.factory==factory &&
-    context.force_no_subpixel==state.force_no_subpixel && context.non_sampler_bindings==state.non_sampler_bindings && !context.errors.load() && !context.lost.load();
+    context.force_no_subpixel==state.force_no_subpixel && context.non_sampler_bindings==state.non_sampler_bindings &&
+    context.state_budget==effective_state_budget(state.descriptor_state_budget) && context.references<context.state_budget && !context.errors.load() && !context.lost.load();
 fn void? pin_device_context(State* state,DeviceContext* context) @private
 {
     if(state.context || context.thread!=state.thread || state.thread!=platform::thread_id())return WRONG_THREAD~;

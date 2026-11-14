@@ -37,6 +37,7 @@ struct State @private
     w::WGPURenderPipeline pipeline, subpixel_pipeline;
     bool subpixel_enabled, force_no_subpixel;
     uint non_sampler_bindings; // test seam: 0 = engine bound (descriptor_budget.c3)
+    uint descriptor_state_budget; // test seam: 0 = DESCRIPTOR_STATE_BUDGET States per device
     w::WGPUBuffer buffer;
     w::WGPUTexture atlas;
     w::WGPUTextureView atlas_view;
@@ -240,7 +241,7 @@ fn void? create_pipeline(State* state) @private
     coverage_desc.format=w::TEXTURE_FORMAT_RGBA8_UNORM;
     state.coverage_view=w::wgpuTextureCreateView(state.image_atlas,&coverage_desc);
     if (!state.coverage_view) return INITIALIZATION_FAILED~;
-    w::WGPUBindGroupLayoutEntry[3] entries;
+    w::WGPUBindGroupLayoutEntry[DESCRIPTORS_PER_GROUP] entries;
     foreach (index, &entry : entries)
     {
         *entry = w::init_bind_group_layout_entry();
@@ -250,7 +251,7 @@ fn void? create_pipeline(State* state) @private
         entry.texture.viewDimension = w::TEXTURE_VIEW_DIMENSION_2_D;
     }
     w::WGPUBindGroupLayoutDescriptor group_desc = w::init_bind_group_layout_descriptor();
-    group_desc.entryCount = 3; group_desc.entries = &entries[0];
+    group_desc.entryCount = DESCRIPTORS_PER_GROUP; group_desc.entries = &entries[0];
     w::WGPUBindGroupLayout group = w::wgpuDeviceCreateBindGroupLayout(state.device, &group_desc);
     if (!group) return INITIALIZATION_FAILED~;
     state.atlas_layout=group;
@@ -261,7 +262,7 @@ fn void? create_pipeline(State* state) @private
     if (!pipeline_layout) return INITIALIZATION_FAILED~;
     defer w::wgpuPipelineLayoutRelease(pipeline_layout);
     desc.layout = pipeline_layout;
-    w::WGPUBindGroupEntry[3] bindings;
+    w::WGPUBindGroupEntry[DESCRIPTORS_PER_GROUP] bindings;
     foreach (index, &binding : bindings)
     {
         *binding = w::init_bind_group_entry();
@@ -269,7 +270,7 @@ fn void? create_pipeline(State* state) @private
         binding.textureView = index==2 ? state.coverage_view : (index ? state.image_view : state.atlas_view);
     }
     w::WGPUBindGroupDescriptor binding_desc = w::init_bind_group_descriptor();
-    binding_desc.layout = group; binding_desc.entryCount = 3; binding_desc.entries = &bindings[0];
+    binding_desc.layout = group; binding_desc.entryCount = DESCRIPTORS_PER_GROUP; binding_desc.entries = &bindings[0];
     state.atlas_group = w::wgpuDeviceCreateBindGroup(state.device, &binding_desc);
     if (!state.atlas_group) return INITIALIZATION_FAILED~;
     state.pipeline = w::wgpuDeviceCreateRenderPipeline(state.device, &desc);

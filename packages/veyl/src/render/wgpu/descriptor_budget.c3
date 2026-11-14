@@ -2,7 +2,8 @@
 // wgpu-native leaves maxNonSamplerBindings at 1,000,000, which wgpu-hal dx12
 // turns into one shader-visible CBV/SRV/UAV heap per device (~30.5 MiB at
 // 32 B per descriptor). The renderer binds far fewer, so it asks for a bound
-// derived from what it actually creates. Vulkan accepts and ignores the value.
+// derived from what it actually creates. Vulkan accepts and reports the value;
+// no heap effect expected or measured there.
 module gpu;
 import image,wgpu::raw @public;
 alias budget_w=module wgpu::raw;
@@ -18,8 +19,8 @@ const uint RETIRED_FRAME_BOUND @private=3;
 // pages replaced in each in-flight frame. Conservative: it charges every State
 // its peak at once, though only one State (main thread) builds candidates.
 const uint GROUPS_PER_STATE_PEAK @private=1+image::EXTRA_PAGE_LIMIT*(2+RETIRED_FRAME_BOUND);
-// States sharing one device. The renderer has no cap of its own; this matches
-// the App's CURRENT_WINDOW_LIMIT (the focused descriptor_heap check asserts it).
+// States sharing one device: matching_device_context opens a new device past
+// it. Covers the App's CURRENT_WINDOW_LIMIT ($assert in window_backend.c3).
 const uint DESCRIPTOR_STATE_BUDGET @private=256;
 // Descriptors wgpu takes per device before any renderer group (measured on the
 // pinned dx12 backend; the focused descriptor_heap check pins it).
@@ -34,6 +35,9 @@ $assert NON_SAMPLER_BINDINGS>=NON_SAMPLER_BINDING_NEED : "Descriptor heap bound 
 const uint WGPU_DEFAULT_BINDINGS @private=uint::max;
 
 fn uint effective_non_sampler_bindings(uint requested) @private => requested ? requested : NON_SAMPLER_BINDINGS;
+// Test seam for State.descriptor_state_budget: 0 = DESCRIPTOR_STATE_BUDGET.
+// matching_device_context admits no more States than this per device.
+fn uint effective_state_budget(uint requested) @private => requested ? requested : DESCRIPTOR_STATE_BUDGET;
 
 // Fills limits + native for the device descriptor; returns the pointer to pass
 // as requiredLimits, or null to keep wgpu defaults. Both stay on the caller's

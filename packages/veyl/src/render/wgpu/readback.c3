@@ -19,7 +19,7 @@ struct Offscreen @private
     bool closed;
     bool fault_next_map; // test-only seam; production never sets it
 }
-struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;bool disable_subpixel;uint non_sampler_bindings;}
+struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;bool disable_subpixel;uint non_sampler_bindings,descriptor_state_budget;}
 fn void mapped_pixels(w::WGPUMapAsyncStatus status,w::WGPUStringView message,void* data,void* unused) @private
 {
     MapMailbox* mailbox=data;
@@ -39,7 +39,7 @@ fn void? open_offscreen_device(Offscreen* self,uint width,uint height,PixelBacke
     if (self.anchor || !width || !height || width>512 || height>512) return INVALID_SCENE~;
     self.anchor=self; self.thread=platform::thread_id(); self.width=width; self.height=height;
     self.state=mem::new(State); self.state.thread=self.thread;self.state.force_no_subpixel=selected.disable_subpixel;
-    self.state.non_sampler_bindings=selected.non_sampler_bindings;
+    self.state.non_sampler_bindings=selected.non_sampler_bindings;self.state.descriptor_state_budget=selected.descriptor_state_budget;
     defer catch { destroy(self.state); self.state=null; self.closed=true; }
     if(!share_device || !reuse_offscreen_device(self.state,selected.backend,selected.factory)!)
     {

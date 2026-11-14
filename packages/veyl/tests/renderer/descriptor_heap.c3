@@ -11,8 +11,10 @@ macro bool @fault_is(#expression,fault expected){if(catch error=#expression)retu
 struct DeviceLimits {w::WGPULimits base;uint non_sampler_bindings;}
 fn DeviceLimits limits_of(gpu::Offscreen* device)
 {
+    // Zeroed and filled in place (no struct copy): same_base compares bytes,
+    // so padding must stay zero.
     DeviceLimits result;w::WGPUNativeLimits native=w::init_native_limits();
-    result.base=w::init_limits();result.base.nextInChain=&native.chain;
+    result.base.nextInChain=&native.chain;
     check(w::wgpuDeviceGetLimits(device.state.device,&result.base)==w::STATUS_SUCCESS,"Device limits readable");
     result.base.nextInChain=null;result.non_sampler_bindings=native.maxNonSamplerBindings;
     return result;
@@ -142,9 +144,33 @@ fn void heap_full()
     engine.close()!!;other.close()!!;
 }
 
+// The heap is sized for DESCRIPTOR_STATE_BUDGET States per device and the pool
+// is per thread across Apps, so admission stops at the budget (seam lowers it
+// to 2): limit-1 States joins, the State at the limit opens a new device.
+fn gpu::PixelBackend with_budget(uint budget){gpu::PixelBackend selected=current;selected.descriptor_state_budget=budget;return selected;}
+fn void state_budget()
+{
+    gpu::Offscreen a,b,c,d,e;
+    gpu::open_offscreen_device(&a,8,8,with_budget(2),true)!!;
+    gpu::open_offscreen_device(&b,8,8,with_budget(2),true)!!;
+    check(a.state.context==b.state.context && a.state.context.references==2,"Budget-1 States on a device admits one more State");
+    gpu::open_offscreen_device(&c,8,8,with_budget(2),true)!!;
+    check(c.state.context!=a.state.context && a.state.context.references==2,"A device at its State budget admits no more; the next State opens a device");
+    gpu::open_offscreen_device(&d,8,8,with_budget(2),true)!!;
+    check(d.state.context==c.state.context,"The new device admits States up to its own budget");
+    b.close()!!;
+    gpu::open_offscreen_device(&e,8,8,with_budget(2),true)!!;
+    check(e.state.context==a.state.context && a.state.context.references==2,"A State closing frees one admission");
+    gpu::Offscreen engine;gpu::open_offscreen_device(&engine,8,8,with_budget(0),true)!!;
+    check(engine.state.context!=a.state.context && engine.state.context!=c.state.context,"A different State budget never reuses a device");
+    gpu::Offscreen engine2;gpu::open_offscreen_device(&engine2,8,8,with_budget(0),true)!!;
+    check(engine2.state.context==engine.state.context && engine.state.context.state_budget==gpu::DESCRIPTOR_STATE_BUDGET,"Engine budget States share one device");
+    a.close()!!;c.close()!!;d.close()!!;e.close()!!;engine.close()!!;engine2.close()!!;
+}
+
 fn void run(gpu::PixelBackend backend)
 {
-    current=backend;engine_bound();
+    current=backend;engine_bound();state_budget();
     if(backend.backend==w::BACKEND_TYPE_D3_D12)heap_full();
 }
 fn int main(String[] args)
