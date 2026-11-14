@@ -321,8 +321,8 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
   limits). Bindings: generator adds `wgpuDeviceGetLimits`, `WGPUNativeSType`, `WGPU_(NATIVE_)LIMITS_INIT`.
   - Value: need = reserve 1 (wgpu dx12 takes one descriptor per device, measured) + 3 views per group (atlas, image,
     coverage; no other bindings) × peak groups per State 36 (atlas 1 + 7 live pages + 7 candidates built before old
-    pages close + 7 × 3 pages retired in in-flight frames: frame latency 2 + encoding 1) × 256 States per device
-    (= `gpui::CURRENT_WINDOW_LIMIT`; renderer has no cap) = 27649 → 32768 (next pow2) = 1 MiB heap (vs 16384 in the
+    pages close + 7 × 3 pages retired in in-flight frames: frame latency 2 + encoding 1; assumed, unmeasured, as
+    offscreen capture waits for the GPU) × 256 States per device (= `gpui::CURRENT_WINDOW_LIMIT`; renderer has no cap) = 27649 → 32768 (next pow2) = 1 MiB heap (vs 16384 in the
     plan: that would not cover 256 windows at peak). Conservative: every State charged its peak at once. `$assert`
     fails the build if bound < need; focused check pins the formula and budget ≥ window limit.
   - Measured live need (DX12 offscreen, 1 State): open = reserve + 3; first 7 pages = 25; replacement = 46
@@ -337,11 +337,15 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
     candidates and +1 churn clean, shared device 70 clean / 69 fails as shared loss, different bound never reuses a
     device (bound is in the reuse key). Seam: `PixelBackend.non_sampler_bindings` (0 = engine, `WGPU_DEFAULT_BINDINGS`
     = chain nothing). Red: bound 16384 → `$assert` build error; chain removed → "Device reports exactly the engine
-    bound" fails; submit guard removed → process abort in `wgpuQueueSubmit`.
+    bound" fails; submit guard removed → process abort in `wgpuQueueSubmit`; bound dropped from the reuse key → "A
+    different bound never reuses a device" fails. Not wired into a gate script (like the other focused GPU
+    fixtures): `tools/check-focused-runtime.ps1 -Entry tests/focused/descriptor_heap.c3 -Include
+    tests/renderer/descriptor_heap.c3`.
   - Probe: P-wg requests `FLOOR_NON_SAMPLER_BINDINGS` 32768, ADAPTER appends `non_sampler_bindings`; trailing
     `--wgpu-default-bindings` keeps wgpu default (SB6 unpatched baseline must pass it). `test_floor_probe_log.py`
     fails on engine/probe drift (shown red with 32767).
-  - A/B, dev box (NVIDIA 0x10DE:0x2B85), hidden, interleaved. P-wg 1 window 960×640, N=4 each, zero spread (MiB):
+  - A/B, dev box (NVIDIA 0x10DE:0x2B85), hidden, interleaved. P-wg 1 window 960×640, N=4 each, medians
+    (MiB; GPU local zero spread, private ±1 MiB):
     | stage | default | L4a | Δ |
     |---|---:|---:|---:|
     | device GPU local | 179.69 | 150.13 | −29.56 |
