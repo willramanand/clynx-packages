@@ -49,6 +49,30 @@ class Mapping(unittest.TestCase):
         for path in ('tools/check-framework.ps1', 'tools/check-framework-bundle.ps1', 'tools/gen-fw-vocab.py'):
             self.assertEqual(keys(path), ['diff-check', 'check-layers', 'gen-fw-vocab', 'check-framework-bundle', 'check-framework', 'unittest'], path)
 
+    def test_wgpu_backend_changes_run_the_descriptor_heap_focused_check(self):
+        for path in ('src/render/wgpu/descriptor_budget.c3', 'src/render/wgpu/device.c3', 'tests/focused/descriptor_heap.c3'):
+            self.assertEqual(keys(path)[-2:], ['focused-descriptor-heap', 'check'], path)
+        self.assertEqual(GFD.command_line(GFD.GATES['focused-descriptor-heap']),
+                         "pwsh -NoProfile -File tools/with-gate-lock.ps1 -Run 'pwsh -NoProfile -File tools/check-focused-runtime.ps1 "
+                         "-Entry tests/focused/descriptor_heap.c3 -Include tests/renderer/descriptor_heap.c3'")
+
+    def test_descriptor_heap_check_is_offered_only_once_its_files_exist_in_the_tree(self):
+        with tempfile.TemporaryDirectory(prefix='ptah-gfd-dh-') as temp:
+            root = Path(temp)
+            wanted = lambda: [g.key for g in GFD.gates_for_paths(['src/render/wgpu/a.c3'], None, root)]
+            self.assertEqual(wanted(), ['diff-check', 'check'], 'not merged yet: leave it out, do not run a missing file')
+            (root / 'tests/focused').mkdir(parents=True)
+            (root / 'tests/renderer').mkdir(parents=True)
+            (root / 'tests/focused/descriptor_heap.c3').write_text('x\n')
+            self.assertEqual(wanted(), ['diff-check', 'check'], 'both files are required')
+            (root / 'tests/renderer/descriptor_heap.c3').write_text('x\n')
+            self.assertEqual(wanted(), ['diff-check', 'focused-descriptor-heap', 'check'])
+
+    def test_cli_says_when_the_focused_check_is_left_out(self):
+        result = Cli.cli(self, '--paths', 'src/render/wgpu/a.c3')
+        self.assertNotIn('descriptor_heap', result.stdout)
+        self.assertIn('focused-descriptor-heap skipped', result.stderr)
+
     def test_experiments_run_check_taffy(self):
         self.assertEqual(keys('experiments/taffy-bridge/src/lib.rs'), ['diff-check', 'check-taffy'])
 

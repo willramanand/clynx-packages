@@ -23,6 +23,9 @@ Mapping (a path may feed several gates; `git diff --check` always; a path no rul
   *.slang, tests/tools/shaders/**,
     tools/build-shaders.py, fetch-shader-tools.py, check-shaders.ps1 -> tools/check-shaders.ps1  (heavy)
   experiments/**                             -> tools/check-taffy.ps1                             (heavy)
+  src/render/wgpu/**, tests/{focused,renderer}/descriptor_heap.c3
+                                             -> check-focused-runtime.ps1 -Entry tests/focused/descriptor_heap.c3 (heavy);
+                                                no gate script runs it. Offered only once those files exist in the tree
   docs/**, *.md                              -> roadmap-progress --check
   anything else (examples/**, .gitattributes, .gitignore, ...) -> tools/check.ps1 (fallback; no change goes unchecked)
 Git mode runs `git diff --check <merge-base>` so committed work is covered; --paths has no base and runs it bare.
@@ -47,6 +50,7 @@ class Gate:
     key: str
     argv: tuple[str, ...]   # argv[0] is 'python' or 'pwsh' or 'git' (resolved at run time)
     heavy: bool = False
+    requires: tuple[str, ...] = ()   # repo files that must exist for the gate to be offered (a check not merged yet)
 
 
 # Canonical run order: cheap first, so a cheap red stops the expensive work being waited on.
@@ -60,6 +64,10 @@ GATES = {g.key: g for g in (
     Gate('unittest', ('python', '-m', 'unittest', 'discover', '-s', 'tests/tools'), heavy=True),
     Gate('check-shaders', ('pwsh', '-NoProfile', '-File', 'tools/check-shaders.ps1'), heavy=True),
     Gate('check-taffy', ('pwsh', '-NoProfile', '-File', 'tools/check-taffy.ps1'), heavy=True),
+    # Focused GPU fixture that no gate script runs (tools/check-focused-runtime.ps1 -Entry ... -Include ...).
+    Gate('focused-descriptor-heap', ('pwsh', '-NoProfile', '-File', 'tools/check-focused-runtime.ps1', '-Entry',
+                                     'tests/focused/descriptor_heap.c3', '-Include', 'tests/renderer/descriptor_heap.c3'),
+         heavy=True, requires=('tests/focused/descriptor_heap.c3', 'tests/renderer/descriptor_heap.c3')),
     Gate('check', ('pwsh', '-NoProfile', '-File', 'tools/check.ps1'), heavy=True),
 )}
 ORDER = list(GATES)
@@ -67,6 +75,7 @@ ORDER = list(GATES)
 FRAMEWORK = ('check-framework-bundle', 'check-framework', 'gen-fw-vocab', 'check-layers')
 ENGINE_TOOLS = ('tools/check.ps1', 'tools/lib/cargo-shared.ps1', 'tools/lib/project.ps1', 'tools/lib/quiet-gate.ps1',
                 'tools/lib/verification-wave.ps1')
+DESCRIPTOR_HEAP_FILES = ('tests/focused/descriptor_heap.c3', 'tests/renderer/descriptor_heap.c3')
 SHADER_TOOLS = ('tools/build-shaders.py', 'tools/fetch-shader-tools.py', 'tools/check-shaders.ps1')
 
 
@@ -93,6 +102,8 @@ def explicit_keys(path: str) -> set[str]:
         keys.update(('unittest', 'check-layers'))
     if p.endswith('.slang') or p.startswith('tests/tools/shaders/') or p in SHADER_TOOLS:
         keys.add('check-shaders')
+    if p.startswith('src/render/wgpu/') or p in DESCRIPTOR_HEAP_FILES:
+        keys.add('focused-descriptor-heap')
     if p.startswith('experiments/'):
         keys.add('check-taffy')
     if p.startswith('docs/') or p.endswith('.md'):
@@ -105,12 +116,13 @@ def gate_keys_for_path(path: str) -> set[str]:
     return explicit_keys(path) or {'check'}
 
 
-def gates_for_paths(paths, merge_base: str | None = None) -> list[Gate]:
-    """Ordered, deduped gate list for the changed paths. `git diff --check` is always first (against merge_base if given)."""
+def gates_for_paths(paths, merge_base: str | None = None, root: Path | None = None) -> list[Gate]:
+    """Ordered, deduped gate list for the changed paths. `git diff --check` is always first (against merge_base if given).
+    With `root`, a gate whose `requires` files are not in that tree yet (a check still on another branch) is left out."""
     keys = {'diff-check'}
     for path in paths:
         keys |= gate_keys_for_path(path)
-    gates = [GATES[key] for key in ORDER if key in keys]
+    gates = [GATES[key] for key in ORDER if key in keys and (root is None or all((root / f).is_file() for f in GATES[key].requires))]
     if merge_base:
         gates[0] = Gate('diff-check', ('git', 'diff', '--check', merge_base))
     return gates
@@ -220,8 +232,11 @@ def main(argv=None) -> int:
         paths = changed_paths(root, merge_base)
     else:
         paths = args.paths
-    gates = gates_for_paths(paths, merge_base)
+    gates = gates_for_paths(paths, merge_base, root)
     fallback = fallback_paths(paths)
+    pending = [g.key for g in gates_for_paths(paths, merge_base) if g not in gates]
+    for key in pending:
+        print(f"# {key} skipped: {', '.join(GATES[key].requires)} not in this tree yet", file=sys.stderr)
     note = (f"no rule names {len(fallback)} path(s), so tools/check.ps1 runs: {', '.join(fallback[:8])}"
             f"{' ...' if len(fallback) > 8 else ''}") if fallback else ''
     if args.run:
