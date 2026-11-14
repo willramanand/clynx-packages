@@ -2,6 +2,7 @@
 // Spec: docs/architecture/framework-language.md §Expression language (builtins, F3) + §Clarifications C1/C5-C7, H8.
 // Overload resolution (which vocab BUILTIN_* id or conversion op a call lowers to) lives in expr_check.c3.
 module fw::compiler::lang;
+import fw::bundle;
 
 enum Fn : char (String name, char arity)
 {
@@ -37,12 +38,9 @@ fn Fn? find_fn(String name)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Format spec (framework-language.md §Expression language; H7; framework-bundle.md S-d + BI3 step-3 notes). Grammar
-// (whole string, <= 5 bytes): `d` | `,d` | `x` | `X` | `0` N `d` | `.` N `f` | `.` N `%`; N = 1-2 decimal digits
-// without a leading zero (`0` alone allowed for `.Nf` / `.N%`), N <= 64; `0Nd` needs N >= 1. Same accept set as
-// fw::bundle::parse_fmt_spec (BI3), which the verifier and VM use.
-// TODO(H8): swap this local parser for fw::bundle::parse_fmt_spec once fw/bi3 merges (one call site:
-// parse_num_spec). Local names differ from the bundle's (FmtSpec / FmtKind) so both modules can build together.
+// Format spec (framework-language.md §Expression language; H7, H8; framework-bundle.md S-d). The grammar and accept
+// set are BI3's fw::bundle::parse_fmt_spec (shared with the verifier and VM); parse_num_spec only maps its result to
+// the local kinds the formatter switches on.
 
 enum SpecKind : char
 {
@@ -61,37 +59,20 @@ struct NumSpec
     uint n;
 }
 
-const uint MAX_SPEC_BYTES = 5;
-
 fn bool NumSpec.is_float(self) @inline => self.kind == FIXED || self.kind == PERCENT;
 
 fn NumSpec? parse_num_spec(String spec)
 {
-    if (spec.len == 0 || spec.len > MAX_SPEC_BYTES) return NO_SUCH~;
-    switch (spec)
+    bundle::FmtSpec? s = bundle::parse_fmt_spec(spec);
+    if (catch s) return NO_SUCH~;
+    switch (s.kind)
     {
-        case "d": return { DEC, 0 };
-        case ",d": return { GROUP, 0 };
-        case "x": return { HEX, 0 };
-        case "X": return { HEX_UPPER, 0 };
+        case DEC: return { DEC, 0 };
+        case GROUP: return { GROUP, 0 };
+        case PAD: return { ZERO, s.n };
+        case HEX_LOWER: return { HEX, 0 };
+        case HEX_UPPER: return { HEX_UPPER, 0 };
+        case FIXED: return { FIXED, s.n };
+        case PERCENT: return { PERCENT, s.n };
     }
-    if (spec.len < 3) return NO_SUCH~;
-    SpecKind kind;
-    switch
-    {
-        case spec[0] == '0' && spec[^1] == 'd': kind = ZERO;
-        case spec[0] == '.' && spec[^1] == 'f': kind = FIXED;
-        case spec[0] == '.' && spec[^1] == '%': kind = PERCENT;
-        default: return NO_SUCH~;
-    }
-    String digits = spec[1:spec.len - 2];
-    if (digits.len > 2 || (digits.len == 2 && digits[0] == '0')) return NO_SUCH~;
-    uint n = 0;
-    foreach (c : digits)
-    {
-        if (c < '0' || c > '9') return NO_SUCH~;
-        n = n * 10 + (c - '0');
-    }
-    if (n > MAX_FORMAT_WIDTH || (kind == ZERO && n == 0)) return NO_SUCH~;
-    return { kind, n };
 }

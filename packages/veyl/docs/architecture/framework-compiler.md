@@ -210,8 +210,8 @@ with the named test:
 | Owned note | 160 B | (cut at UTF-8 boundary) | `Diags.add_owned` |
 
 ### Deviations / open calls taken
-- H8: local `parse_num_spec` (grammar identical to BI3 `fw::bundle::fmt_spec`); `TODO(H8)` in builtins.c3 swaps it
-  for the bundle parser once BI3 is merged. FW-C1's parser accepts a wider spec shape (`00d`, `.05f`); the checker
+- H8: `parse_num_spec` calls BI3's `fw::bundle::parse_fmt_spec` (one grammar for checker, verifier and VM) and
+  maps its kinds to the formatter's local `SpecKind`. FW-C1's parser accepts a wider spec shape (`00d`, `.05f`); the checker
   reports those as UI2107.
 - H9: std float print not trusted: `str(f64)` = shortest round-trip (p = 1..17, parsed back), ECMAScript layout;
   verified on powers of two, 20,000 xorshift values and an edge table.
