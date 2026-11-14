@@ -3,7 +3,8 @@ Lanes: max 2 sub-agents (AGENTS.md). Briefs cite docs/builder-checklist.md; writ
 Done: E-R rename on master (tools/rename-ptah.py; --check residual 0). Merged: fw/c1, fw/bi2, rhi/r11, os-shell doc, 1.5H (c7ab54f), fw/bi3 (3965479), fw/c2 (82777ca).
 In flight (output: %TEMP%/claude/919e84c9d78bdf7d/a61c0310-11e6-4eb0-bbb4-e8237aac0962/tasks/<id>.output):
 - E-SB-L4a sb/l4a (wt C:/repos/gpui-c3-wt/l4a): built, gates green, A/B -29.6 MiB GPU (probe), bound 32768 (doc
-  said 16384; 256-window need 27649). Reviewer running. After merge: map src/render/wgpu/** -> descriptor_heap in
+  said 16384; 256-window need 27649). Review PASS w/ 3 shoulds (per-device State cap in reuse key,
+  build-time $assert vs window limit, SB6 doc); builder ace15bbc5d45801b7 fixing. After merge: map src/render/wgpu/** -> descriptor_heap in
   gates-for-diff (tools/speed lane).
 - Tooling-speed tools/speed @ bc9b85c (wt C:/repos/gpui-c3-wt/speed): review FAIL (blocker: cargo mutex key
   per path spelling, junction bypasses lock; gate-map gaps). Builder a887ec043d8bc204a fixing -> fresh verifier. It covers:
@@ -15,7 +16,16 @@ check.ps1; docs only -> roadmap-progress --check + diff --check. Print the comma
 Risk: two worktrees can overwrite each other's DLL in the shared dir. Copy the outputs while holding cargo's lock,
 or share only deps. Measure the cold vs warm rebuild time first.
 Push after each merge with green gates.
-Next after: E-A1 (+ os-shell R-3 host-loop hooks), E-SB-A, R1.2 (Slang migration incl. texel type).
+User 2026-11-14: (1) nested step boxes + (2) both lanes on E1 (G-F) items next.
+Next free slot 1: builder-sonnet "roadmap steps": roadmap-progress.py counts indented `  - [ ] ID` lines as a
+separate `Steps d/t` label (not in Engine/G-F/Framework totals); header line gains it; tests/tools test + red proof.
+ROADMAP: nest steps under items with a merged step (ID = item prefix + step): FW-C C1-C8 (framework-language.md
+§Steps 1-8; C1 C2 done), FW-BI BI1-BI8 (framework-bundle.md:313; 1-3 done), E-SB-A SB1-SB6 (SB4 done), E-RHI1
+R1.1-R1.7 (gpu-rhi.md:326; R1.1 done), E-M M1-M7+M6b (engine-materials.md:204; M2 done). Header rule: nest an
+item's steps when its first step merges. Step titles = doc step title, trimmed to 1 line.
+Then E1 lanes (pick 2 independent, check doc deps first): 1.5H2 NodeData slimming (node-storage.md), 1.5H3 Scene
+capacity (scene-capacity.md), GAP-S state styles (api-gaps-w15.md 2-5), A11Y-N hooks (accessibility.md NOW 1-4),
+2A text-style cascade, E-SB-A SB1-SB3/SB5-SB6. After E1: E-A1 (+ os-shell R-3), R1.2.
 Gates: tools/check.ps1, check-framework(-bundle).ps1 -Fast, gen-fw-vocab.py --check, check-layers.py,
 `python -m unittest discover -s tests/tools` (no -I), check-shaders.ps1, roadmap-progress.py --check.
 Heavy gates via tools/with-gate-lock.ps1 -Run '<cmd>'.
