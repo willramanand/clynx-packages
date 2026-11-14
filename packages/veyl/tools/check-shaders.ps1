@@ -4,6 +4,11 @@
 # 2. off-layout fixtures (global slot, entry-point uniform, array/MS resource shape) must fail the build.
 # 3. wgpu-native (naga spv-in) must accept the committed SPIR-V on DX12 and Vulkan, and must reject the same
 #    shaders built without the Index-0 patch (fix b) -> proves the patch stays load-bearing.
+[CmdletBinding()]
+param()
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/python.ps1"

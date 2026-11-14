@@ -23,6 +23,7 @@ class FocusedPortable(unittest.TestCase):
         (tools / 'build').mkdir()
         (tools / 'check-portable.ps1').write_text(self.script, encoding='utf-8')
         shutil.copy(ROOT / 'tools/lib/project.ps1', tools / 'lib/project.ps1')
+        shutil.copy(ROOT / 'tools/lib/quiet-gate.ps1', tools / 'lib/quiet-gate.ps1')
         (tools / 'check-fp-math.ps1').write_text('', encoding='utf-8')  # IR guard needs c3c
         # Stub wave lib: -Wave yields a fake frozen state; the layer gate records
         # its call and throws when FOCUSED_LAYER_FAIL is set.
@@ -144,6 +145,7 @@ class FocusedRuntimeLayerGate(unittest.TestCase):
         (tools / 'build').mkdir()
         (self.root / 'config').mkdir()
         shutil.copy(ROOT / 'tools/check-focused-runtime.ps1', tools / 'check-focused-runtime.ps1')
+        shutil.copy(ROOT / 'tools/lib/quiet-gate.ps1', tools / 'lib/quiet-gate.ps1')
         (tools / 'lib/project.ps1').write_text('', encoding='utf-8')
         (self.root / 'config/targets.json').write_text('{"targets":{"windows-x64":{}}}', encoding='utf-8')
         (tools / 'lib/verification-wave.ps1').write_text(

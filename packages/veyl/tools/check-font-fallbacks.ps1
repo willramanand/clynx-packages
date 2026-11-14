@@ -1,5 +1,9 @@
 # Focused native font-fallbacks/SDK probe; no window, surface or GPU device.
+[CmdletBinding()]
 param([switch]$Unchecked)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $config=Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json

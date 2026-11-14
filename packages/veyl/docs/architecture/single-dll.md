@@ -50,7 +50,7 @@ native/*/Cargo.{toml,lock}, pin.json, package-prototype.ps1, wgpu.py, c3c 0.8.5_
     The headers must hash to `wgpu.py:16-19`.
 - **Feature trim (D2b).** wgpu-core backends `dx12` + `vulkan`; naga input WGSL only (renderer is WGSL-only:
   `renderer.c3:12-13,180`); no `gles`/`metal`/`glsl`/`spirv`/`webgpu`. Pixel suites already cover Auto/DX12/Vulkan
-  (`check-pattern-pixels.ps1:35`). D3D12 shader compiler: explicit **FXC** (`WGPUDx12Compiler_Fxc`,
+  (`check-pattern-pixels.ps1:39`). D3D12 shader compiler: explicit **FXC** (`WGPUDx12Compiler_Fxc`,
   `wgpu.h:928`) in `gpu_instance.c:5-11`, which today leaves it `Undefined`.
   - Dynamic DXC → `dxcompiler.dll` + `dxil.dll` = extra package DLLs (`wgpu.h:930-939`).
   - Static DXC → a prebuilt fetched at build time → breaks offline.
@@ -103,7 +103,7 @@ Changed:
   removed. pin.json folded into `ptah_native/pin.json`.
 - `tools/build/windows.ps1`: `:2-13` → one `Build-PtahNative`; `:33-35,40,82` packet links; `:133` include path;
   `:144` Link/RuntimeFiles.
-- `tools/check-portable.ps1:10-19,44,55`; `tools/check-taffy.ps1:7`;
+- `tools/check-portable.ps1:14-23,48,59`; `tools/check-taffy.ps1:11`;
   `tests/native-smoke/check-provider.ps1:23,33`.
 - `tools/package-prototype.ps1`: `:29` runtime list; `:38` osNames (drop `opengl32.dll` only if absent after D2b);
   `:52,67-73` evidence/notices from one pin; `:11-12,99-112` README/blocker text (only when 5C is done).

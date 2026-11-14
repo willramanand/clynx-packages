@@ -66,7 +66,7 @@ class CheckRuntimeLivePaths(unittest.TestCase):
             root = Path(temporary) / 'project with spaces'
             for directory in ('tools/lib', 'config', 'src', 'tests/unit'):
                 (root / directory).mkdir(parents=True, exist_ok=True)
-            for file in ('tools/check-runtime.ps1', 'tools/lib/project.ps1', 'tools/lib/verification-wave.ps1'):
+            for file in ('tools/check-runtime.ps1', 'tools/lib/project.ps1', 'tools/lib/verification-wave.ps1', 'tools/lib/quiet-gate.ps1'):
                 shutil.copy(ROOT / file, root / file)
             for file in ('src/main.c3', 'tests/unit/check.c3', 'tests/main.c3'):
                 (root / file).touch()
