@@ -332,6 +332,32 @@ R1.1 [O] Shader toolchain.
   - flip one blob byte → `--check` red;
   - fixture shader with an off-layout binding → build red;
   - drop patch (b) → wgpu SPIR-V test red.
+- Implementation notes (R1.1 done):
+  - Pins: `dependencies.json` `slang`/`dxc` (archive sha256 + size + per-file sha256 + notices).
+    `python -I tools/fetch-shader-tools.py` → own empty download dir `.local/toolchain/downloads/<name>-<ver>/`,
+    size + sha256 before extract, every entry name validated (no abs/drive/`..`/symlink/dup), allowlist-only
+    extract with per-file hash + size caps, staging dir renamed into `.local/toolchain/{slang-v2026.22,
+    dxc-v1.9.2609}/` last. Not wired into `bootstrap.ps1`: blobs committed → normal builds need no slangc.
+  - `tools/build-shaders.py --manifest <dir>/shaders.json [--check|--verify-lock]`: manifest = shared layout
+    (texture slots by space/binding/name) + instance stride (+ optional `c3_struct` → `$assert` size) + entries.
+    Before every run: tool dirs must hold exactly the pinned files (planted DLL → red) + sha256 match. slangc
+    runs argv-only, env `{SystemRoot, PATH=slang dir;System32}`, empty temp cwd, `-dxc-path <dxc dir>`; any
+    diagnostic text = red. Reads capped: manifest 64 KiB, source/depfile 1 MiB, reflection 4 MiB, blob 16 MiB.
+  - Packing rule (pins doc risk 3): reflection gives location + type only → attributes packed sequentially in
+    location order (4-byte formats), locations must be contiguous from 0, every vertex entry must yield the same
+    list, packed size ≤ manifest stride (Quad: 128 B attrs + 4 B CPU tail = 132).
+  - spirv-val = option A: `glslang_validateSPIRV` in the hash-checked `slang-glslang.dll` (ctypes, loaded with
+    DLL-dir + System32 search only) + version word == 1.5 assert. Laxer vk1.4 env; naga check covers the gap.
+  - Lock schema 1 = tools (version, archive + file sha256), flags, per-target profile/defines, patch flag,
+    inputs (depfile, manifest-relative) sha256, outputs sha256. Outputs carry no absolute paths.
+  - Fixture (not production): `tests/tools/shaders/` (`fixture.slang`, committed `generated/` + lock,
+    `off_layout/` negative manifest, `wgpu_spv_check.c`). R1.2 adds `src/render/shaders/shaders.json`.
+  - Gates: `tests/tools/test_build_shaders.py` + `test_fetch_shader_tools.py` (tool cases skip with reason if pins absent);
+    `pwsh tools/check-shaders.ps1` = `--check` + off-layout red + wgpu DX12/Vk accept patched SPIR-V and reject
+    unpatched (`--no-index0-patch`, out-of-tree only).
+  - Evidence re-run on the pin (2026-11-13): fix (a) + (b) → naga 0 errors DX12 + Vulkan; without (b) → 2
+    errors each (`@blend_src`). Slang v2026.22 still drops Index 0 → patch kept. License texts:
+    `third_party/shader-tools.md`.
 R1.2 [O] Migrate quad + subpixel to Slang; wgpu renderer consumes SPIR-V.
 - Check:
   - every `tools/check-*-pixels.ps1` + `check-backend-pixels.ps1` (Auto/DX12/Vulkan) 0 mismatches vs hand-WGSL
