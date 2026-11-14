@@ -108,7 +108,8 @@
     "wgpuBindGroupLayoutRelease",
     "wgpuPipelineLayoutRelease",
     "wgpuDevicePushErrorScope",
-    "wgpuDevicePopErrorScope"
+    "wgpuDevicePopErrorScope",
+    "wgpuDeviceGetLimits"
   ],
   "types": [
     "WGPUAdapter",
@@ -171,6 +172,8 @@
     "WGPUMapAsyncStatus",
     "WGPUMapMode",
     "WGPUMultisampleState",
+    "WGPUNativeLimits",
+    "WGPUNativeSType",
     "WGPUNativeSurfaceGetCurrentTextureStatus",
     "WGPUOptionalBool",
     "WGPUOrigin3D",
@@ -261,7 +264,9 @@
     "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT",
     "WGPU_EXTENT_3D_INIT",
     "WGPU_FRAGMENT_STATE_INIT",
+    "WGPU_LIMITS_INIT",
     "WGPU_MULTISAMPLE_STATE_INIT",
+    "WGPU_NATIVE_LIMITS_INIT",
     "WGPU_ORIGIN_3D_INIT",
     "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT",
     "WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT",
@@ -291,6 +296,6 @@
     "WGPU_VERTEX_BUFFER_LAYOUT_INIT",
     "WGPU_VERTEX_STATE_INIT"
   ],
-  "abi_facts": 970,
-  "default_fields": 293
+  "abi_facts": 991,
+  "default_fields": 332
 }

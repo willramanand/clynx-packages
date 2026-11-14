@@ -3,7 +3,10 @@ module platform::desktop;
 import gpui::desktop;
 import gpu @public, input, platform::wake @public;
 import platform::windowing;
-import accessibility,image;
+import accessibility,image,gpui;
+// L4a: the descriptor heap is sized for DESCRIPTOR_STATE_BUDGET States per
+// device; an App may open CURRENT_WINDOW_LIMIT windows on one device.
+$assert gpu::DESCRIPTOR_STATE_BUDGET>=gpui::CURRENT_WINDOW_LIMIT : "Descriptor State budget below the App window limit";
 struct Target @private { gpu::RendererRegistry registry; gpu::RendererOwner renderer; }
 fn void*? open_target(void* user, String title, uint width, uint height) @private
 {

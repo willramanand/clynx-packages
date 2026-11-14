@@ -7,6 +7,11 @@
 #include "../../../.local/wgpu/include/webgpu/wgpu.h"
 
 #define PROBE "wgpu"
+/* Mirrors the engine bound NON_SAMPLER_BINDINGS (src/render/wgpu/descriptor_budget.c3, L4a);
+   tests/tools/test_floor_probe_log.py fails when the two drift. --wgpu-default-bindings
+   (probe-only, stripped before the common parser) chains nothing: wgpu's 1M default, for A/B. */
+#define FLOOR_NON_SAMPLER_BINDINGS 32768u
+static unsigned non_sampler_bindings = FLOOR_NON_SAMPLER_BINDINGS;
 
 static const char SHADER[] =
     "struct VsOut { @builtin(position) position: vec4f, @location(0) color: vec4f };\n"
@@ -107,7 +112,14 @@ static int match_gpu_memory(void) {
 
 static int request_device(void) {
     WGPUDeviceDescriptor desc = WGPU_DEVICE_DESCRIPTOR_INIT;
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    WGPUNativeLimits native_limits = WGPU_NATIVE_LIMITS_INIT;
     WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    if (non_sampler_bindings) {
+        native_limits.maxNonSamplerBindings = non_sampler_bindings;
+        limits.nextInChain = &native_limits.chain;
+        desc.requiredLimits = &limits;
+    }
     callback.mode = WGPUCallbackMode_AllowProcessEvents;
     callback.callback = device_ready;
     (void)wgpuAdapterRequestDevice(adapter, &desc, callback);
@@ -232,13 +244,22 @@ static int draw_and_present(unsigned index, unsigned* texture_status, unsigned* 
     return 1;
 }
 
+/* The device's effective bound (requested or wgpu default), read back. */
+static unsigned device_bindings(void) {
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    WGPUNativeLimits native_limits = WGPU_NATIVE_LIMITS_INIT;
+    limits.nextInChain = &native_limits.chain;
+    if (!device || wgpuDeviceGetLimits(device, &limits) != WGPUStatus_Success) return 0;
+    return native_limits.maxNonSamplerBindings;
+}
+
 static void print_adapter(unsigned window) {
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     if (wgpuAdapterGetInfo(adapter, &info) != WGPUStatus_Success) return;
     printf("ADAPTER {\"window\":%u,\"backend\":%u,\"adapter_type\":%u,\"vendor_id\":%u,\"device_id\":%u,\"context_identity\":1,\"wgpu_version\":%u,"
-           "\"gpu_memory_matches\":%u,\"gpu_match_luids\":%s,\"gpu_match_ns\":%llu}\n",
+           "\"gpu_memory_matches\":%u,\"gpu_match_luids\":%s,\"gpu_match_ns\":%llu,\"non_sampler_bindings\":%u}\n",
            window, (unsigned)info.backendType, (unsigned)info.adapterType, info.vendorID, info.deviceID, wgpuGetVersion(),
-           gpu_matches, gpu_match_luids, (unsigned long long)gpu_match_ns);
+           gpu_matches, gpu_match_luids, (unsigned long long)gpu_match_ns, device_bindings());
     fflush(stdout);
     wgpuAdapterInfoFreeMembers(info);
 }
@@ -308,8 +329,9 @@ int main(int argc, char** argv) {
     int ok;
     floor_clock_init();
     if (!floor_stage("main_entered", 0)) return 2;
+    if (argc > 1 && !strcmp(argv[argc - 1], "--wgpu-default-bindings")) { non_sampler_bindings = 0; --argc; }
     if (!floor_parse_args(argc, argv, &args)) {
-        fprintf(stderr, "usage: wgpu-floor-probe [--windows 1..16] [--size WxH<=8192] (--exit-after-first-present | --idle-seconds 1..120)\n");
+        fprintf(stderr, "usage: wgpu-floor-probe [--windows 1..16] [--size WxH<=8192] (--exit-after-first-present | --idle-seconds 1..120) [--wgpu-default-bindings]\n");
         return 64;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

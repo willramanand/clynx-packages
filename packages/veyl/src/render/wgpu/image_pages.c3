@@ -32,14 +32,14 @@ fn ExtraImagePage? create_image_page_scoped(State* state,image::Page source) @pr
     if(!result.texture)return RENDER_FAILED~;
     result.view=w::wgpuTextureCreateView(result.texture,null);
     if(!result.view)return RENDER_FAILED~;
-    w::WGPUBindGroupEntry[3] bindings;
+    w::WGPUBindGroupEntry[DESCRIPTORS_PER_GROUP] bindings;
     foreach(index,&binding:bindings)
     {
         *binding=w::init_bind_group_entry();binding.binding=(uint)index;
         binding.textureView=index==0 ? state.atlas_view : (index==1 ? result.view : state.coverage_view);
     }
     w::WGPUBindGroupDescriptor group=w::init_bind_group_descriptor();
-    group.layout=state.atlas_layout;group.entryCount=3;group.entries=&bindings[0];
+    group.layout=state.atlas_layout;group.entryCount=DESCRIPTORS_PER_GROUP;group.entries=&bindings[0];
     result.group=w::wgpuDeviceCreateBindGroup(state.device,&group);
     if(state.page_observer)state.page_observer(state,{});
     if(!result.group||state.context.lost.load())return RENDER_FAILED~;

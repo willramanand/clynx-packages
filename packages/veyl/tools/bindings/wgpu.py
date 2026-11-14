@@ -39,6 +39,7 @@ wgpuDeviceCreateTexture wgpuQueueWriteTexture
 wgpuDeviceCreateBindGroupLayout wgpuDeviceCreatePipelineLayout wgpuDeviceCreateBindGroup
 wgpuRenderPassEncoderSetBindGroup wgpuBindGroupRelease wgpuBindGroupLayoutRelease wgpuPipelineLayoutRelease
 wgpuDevicePushErrorScope wgpuDevicePopErrorScope
+wgpuDeviceGetLimits
 '''.split()
 INITIALIZERS = '''
 WGPU_REQUEST_ADAPTER_OPTIONS_INIT WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT
@@ -55,6 +56,7 @@ WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT WGPU_BIND_GROUP_ENTRY_INIT WGPU_BIND_GROUP_
 WGPU_TEXEL_COPY_TEXTURE_INFO_INIT WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT
 WGPU_TEXEL_COPY_BUFFER_INFO_INIT WGPU_BUFFER_MAP_CALLBACK_INFO_INIT
 WGPU_ADAPTER_INFO_INIT WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT
+WGPU_LIMITS_INIT WGPU_NATIVE_LIMITS_INIT
 '''.split()
 PRIMITIVES = {
     'void': 'void', 'char': 'char', 'int': 'int', 'unsigned int': 'uint',
@@ -203,6 +205,8 @@ def main():
         select_type(node['type']['qualType'])
     # Include native occlusion status for recoverable surface acquisition.
     select_type('WGPUNativeSurfaceGetCurrentTextureStatus')
+    # Native sType tags for chained native structs (WGPUNativeLimits).
+    select_type('WGPUNativeSType')
 
     def callback(typ):
         match = re.fullmatch(r'(.*?)\s*\(\*\)\((.*)\)', typ)
@@ -222,8 +226,13 @@ def main():
         if expression == 'NULL':
             return '(' + expected + ')null' if expected and re.fullmatch(r'struct WGPU\w+Impl \*', aliases.get(expected, '')) else 'null'
         if match := re.fullmatch(r'_wgpu_ENUM_ZERO_INIT\((\w+)\)', expression): return '(' + match[1] + ')0'
+        if match := re.fullmatch(r'\((WGPU\w+)\)(WGPU\w+)', expression):
+            if match[1] not in selected: raise RuntimeError(f'Unknown cast type: {expression}')
+            return '(' + match[1] + ')' + init_expr(match[2])
         if expression.startswith('WGPU'):
             if expression in {'WGPU_STRLEN'}: return 'usz::max'
+            if expression == 'WGPU_LIMIT_U32_UNDEFINED': return 'uint::max'
+            if expression == 'WGPU_LIMIT_U64_UNDEFINED': return 'ulong::max'
             if expression in {'WGPU_DEPTH_SLICE_UNDEFINED', 'WGPU_MIP_LEVEL_COUNT_UNDEFINED', 'WGPU_ARRAY_LAYER_COUNT_UNDEFINED', 'WGPU_COPY_STRIDE_UNDEFINED'}: return 'uint::max'
             if expression == 'WGPU_WHOLE_SIZE': return 'ulong::max'
             if expression == 'WGPU_TRUE': return '1'
