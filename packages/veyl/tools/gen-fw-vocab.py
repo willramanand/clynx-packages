@@ -6,7 +6,11 @@ framework/bundle/vocab.lock.json  =  append-only record of every id ever assigne
 Checks, all fatal:
   - schema: dense ids in listing order, unique lexical names, cross references, known types/kinds/units;
   - stability: every locked row keeps its id, name, since and signature (no reuse, reorder, rename, removal,
-    changed meaning); new rows only append; rows of a frozen minor cannot appear later;
+    changed meaning); new rows only append; rows of a frozen minor cannot appear later; each table keeps its
+    version (format/isa); locked sets (element attrs/events, style_prop units) only grow, element required
+    attrs only shrink;
+  - widths: id counts fit their bundle encoding (builtin <= 256, CALL u8; a11y enum values <= 256, u8;
+    others <= 65536, u16); since <= 255; units <= 32 (u32 mask);
   - versions: since <= the reader minor in framework/bundle/format.c3 (builtins: ISA minor), non-decreasing by id;
   - engine drift: mirrored tables == kebab-case of the engine enum (role set == src/accessibility/values.c3 Role);
     every "engine" name exists in its engine enum. Engine files are read as text only (framework imports no
@@ -47,14 +51,26 @@ PROP_KINDS = ['length', 'number', 'integer', 'color', 'keyword', 'gradient', 'sh
               'font-family', 'string', 'material', 'transition']
 DEGRADES = ['none', 'instant', 'fallback', 'base']  # U4: transition -> instant, material -> fallback, state shadow -> base
 
+# Id caps from the bundle encoding widths. Default u16 operand; builtins ride CALL's u8 operand; a11y enum values
+# (aria-live and friends) are stored as u8.
+ID_CAP = 65536
+TABLE_CAPS = {'builtin': 256}
+VALUE_CAPS = {'a11y_prop': 256}
+SINCE_CAP = 255
+UNIT_CAP = 32
+# Per-row sets locked as data (4th lock field). 'grow': removal is an error; 'shrink': an addition is an error.
+LOCK_SETS = {'element': (('attrs', 'grow'), ('events', 'grow'), ('required', 'shrink')),
+             'style_prop': (('units', 'grow'),)}
+
 KEBAB = re.compile(r'[a-z][a-z0-9]*(-[a-z0-9]+)*\Z')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 SNAKE = re.compile(r'[a-z][a-z0-9_]*\Z')
 UNIT_NAME = re.compile(r'[a-z]+\Z')
 ENGINE_REF = re.compile(r'([A-Za-z]+)\.([A-Z][A-Z0-9_]*)\Z')
 
-LOCK_ABOUT = ('Append-only: every bundle vocabulary id ever assigned, [name, since, signature] by id. Written by '
-              'tools/gen-fw-vocab.py; a hand edit other than an append is a format-major change.')
+LOCK_ABOUT = ('Append-only: every bundle vocabulary id ever assigned, [name, since, signature, sets?] by id, plus '
+              'each table version. Written by tools/gen-fw-vocab.py; a hand edit other than an append is a '
+              'format-major change.')
 
 
 class VocabError(Exception):
@@ -98,13 +114,28 @@ def parse_engine_enum(text: str, enum: str) -> list[str]:
     return members
 
 
+def cap_for(path: str) -> int:
+    """Id cap of a lock path ('builtin', 'a11y_prop/live/values', ...)."""
+    parts = path.split('/')
+    if len(parts) == 1:
+        return TABLE_CAPS.get(parts[0], ID_CAP)
+    return VALUE_CAPS.get(parts[0], ID_CAP)
+
+
+def lock_sets(table: str, row: dict) -> dict | None:
+    fields = LOCK_SETS.get(table)
+    if not fields:
+        return None
+    return {f: sorted(row.get(f, [])) for f, _ in fields}
+
+
 def signature(table: str, row: dict) -> str:
     if table in ('attr', 'bindable', 'a11y_prop'):
         return row['type']
     if table == 'event':
         return ','.join(f'{a[0]}:{a[1]}' for a in row['args'])
     if table == 'style_prop':
-        return row['kind']
+        return row['kind'] + '/' + row['degrade']
     if table == 'unit':
         return row['css']
     if table == 'media':
@@ -187,6 +218,8 @@ class Vocab:
             if not isinstance(since, int) or isinstance(since, bool) or since < 0:
                 self.err(f'{where}: since must be a non-negative int')
                 continue
+            if since > SINCE_CAP:
+                self.err(f'{where} {name!r}: since {since} > {SINCE_CAP} (u8 minor)')
             if since > minor:
                 self.err(f'{where} {name!r}: since {since} > reader minor {minor}')
             if since < last_since:
@@ -194,6 +227,9 @@ class Vocab:
             last_since = max(last_since, since)
             if not isinstance(row.get('retired', False), bool):
                 self.err(f'{where}: retired must be a bool')
+        cap = cap_for(path)
+        if len(rows) > cap:
+            self.err(f'{path}: {len(rows)} ids > cap {cap} (bundle encoding width)')
 
     def _names(self, key: str) -> dict[str, int]:
         return {r['name']: r['id'] for r in self.tables[key]['rows']}
@@ -279,8 +315,8 @@ class Vocab:
             if not isinstance(row.get('engine'), list):
                 self.err(f'{where}: engine must be a list of Enum.MEMBER names')
             self._check_values('style_prop', row, row.get('kind') == 'keyword')
-        if len(self.tables['unit']['rows']) > 32:
-            self.err('unit: more than 32 units do not fit the u32 unit mask')
+        if len(self.tables['unit']['rows']) > UNIT_CAP:
+            self.err(f'unit: more than {UNIT_CAP} units do not fit the u32 unit mask')
         for key in ('unit', 'media'):
             for row in self.tables[key]['rows']:
                 if not isinstance(row.get('css'), str):
@@ -314,7 +350,8 @@ class Vocab:
         out = {}
         for key, _, _ in TABLES:
             rows = self.tables[key]['rows']
-            out[key] = [[r['name'], r.get('since', 0), signature(key, r)] for r in rows]
+            out[key] = [[r['name'], r.get('since', 0), signature(key, r)] + ([lock_sets(key, r)] if key in LOCK_SETS
+                        else []) for r in rows]
             if key in VALUE_TABLES:
                 for r in rows:
                     if 'values' in r:
@@ -322,18 +359,22 @@ class Vocab:
         return out
 
     def check_lock(self, lock: dict) -> dict[str, list]:
-        """Compare against the lock; return the appended lock lists (the lock itself is never rewritten)."""
+        """Compare against the lock; return the appended lock lists (locked entries keep id, name, since, sig)."""
         current = self.lock_lists()
         locked = lock.get('tables', {})
         frozen = lock.get('frozen', {})
+        for key, version in lock.get('versions', {}).items():
+            if key in self.versions and self.versions[key] != version:
+                self.err(f'{key}: version changed {version!r} -> {self.versions[key]!r} (format major)')
         for path, old in locked.items():
             new = current.get(path)
             if new is None:
                 self.err(f'{path}: locked list removed ({len(old)} ids); retire rows instead of deleting')
                 continue
             new_names = [n[0] for n in new]
+            table = path if '/' not in path else None
             for i, entry in enumerate(old):
-                name, since, sig = entry
+                name, since, sig = entry[:3]
                 if i >= len(new):
                     self.err(f'{path}: locked id {i} {name!r} removed; retire it instead')
                     continue
@@ -352,6 +393,8 @@ class Vocab:
                     self.err(f'{path}: id {i} {name!r} since changed {since} -> {cur[1]}')
                 if cur[2] != sig:
                     self.err(f'{path}: id {i} {name!r} meaning changed {sig!r} -> {cur[2]!r} (format major)')
+                if table in LOCK_SETS:
+                    self._check_sets(f'{path}: id {i} {name!r}', table, entry[3] if len(entry) > 3 else {}, cur[3])
         merged = {}
         for path, new in current.items():
             old = locked.get(path, [])
@@ -359,11 +402,21 @@ class Vocab:
             for i in range(len(old), len(new)):
                 if new[i][1] in frozen.get(version, []):
                     self.err(f'{path}: new id {i} {new[i][0]!r} added to frozen {version} minor {new[i][1]}')
-            merged[path] = [list(e) for e in old] + [list(e) for e in new[len(old):]]
+            # Locked id/name/since/sig stay as written; the set field follows the current (checked) rows.
+            merged[path] = [list(e[:3]) + list(new[i][3:]) for i, e in enumerate(old) if i < len(new)]
+            merged[path] += [list(e) for e in old[len(new):]] + [list(e) for e in new[len(old):]]
         for path in locked:
             if path not in merged:
                 merged[path] = locked[path]
         return merged
+
+    def _check_sets(self, where: str, table: str, old: dict, cur: dict) -> None:
+        for field, rule in LOCK_SETS[table]:
+            was, now = set(old.get(field, [])), set(cur[field])
+            if rule == 'grow' and was - now:
+                self.err(f'{where} {field} lost {sorted(was - now)} (sets only grow; old bundles use them)')
+            if rule == 'shrink' and now - was:
+                self.err(f'{where} {field} gained {sorted(now - was)} (old bundles omit them)')
 
     # ---- engine drift ---------------------------------------------------------------------------------------
 
@@ -622,9 +675,10 @@ class Emitter:
         return '\n'.join(self.lines) + '\n'
 
 
-def dump_lock(lock_tables: dict, frozen: dict) -> str:
+def dump_lock(lock_tables: dict, frozen: dict, versions: dict) -> str:
     out = ['{', f'  "about": {json.dumps(LOCK_ABOUT)},',
            f'  "frozen": {json.dumps({"format": frozen.get("format", []), "isa": frozen.get("isa", [])})},',
+           f'  "versions": {json.dumps(versions)},',
            '  "tables": {']
     paths = list(lock_tables)
     for pi, path in enumerate(paths):
@@ -637,6 +691,36 @@ def dump_lock(lock_tables: dict, frozen: dict) -> str:
     return '\n'.join(out) + '\n'
 
 
+def check_lock_shape(lock) -> None:
+    """Reject a malformed lock with a VocabError (never a traceback)."""
+    def bad(msg: str):
+        raise VocabError(f'{LOCK}: {msg}')
+    if not isinstance(lock, dict):
+        bad('top level must be an object')
+    tables = lock.get('tables')
+    if not isinstance(tables, dict):
+        bad('"tables" object missing')
+    frozen = lock.get('frozen', {})
+    if not isinstance(frozen, dict) or any(k not in ('format', 'isa') or not isinstance(m, list)
+                                           or any(not isinstance(x, int) or isinstance(x, bool) for x in m)
+                                           for k, m in frozen.items()):
+        bad('"frozen" must map format/isa to lists of ints')
+    versions = lock.get('versions', {})
+    if not isinstance(versions, dict) or any(m not in ('format', 'isa') for m in versions.values()):
+        bad('"versions" must map table names to "format" or "isa"')
+    for path, entries in tables.items():
+        if not isinstance(entries, list):
+            bad(f'{path}: must be a list of entries')
+        for i, e in enumerate(entries):
+            ok = (isinstance(e, list) and len(e) in (3, 4) and isinstance(e[0], str)
+                  and isinstance(e[1], int) and not isinstance(e[1], bool) and isinstance(e[2], str))
+            if ok and len(e) == 4:
+                ok = isinstance(e[3], dict) and all(
+                    isinstance(x, list) and all(isinstance(n, str) for n in x) for x in e[3].values())
+            if not ok:
+                bad(f'{path}[{i}]: entry must be [name, since, signature, {{sets}}?], got {e!r}')
+
+
 def run(root: Path, check: bool) -> tuple[int, list[str]]:
     msgs: list[str] = []
     try:
@@ -647,8 +731,7 @@ def run(root: Path, check: bool) -> tuple[int, list[str]]:
             lock_path = root / LOCK
             if lock_path.is_file():
                 lock = v._load_json(LOCK)
-                if not isinstance(lock.get('tables'), dict):
-                    raise VocabError(f'{LOCK}: "tables" object missing')
+                check_lock_shape(lock)
             elif check:
                 v.err(f'{LOCK}: missing (run the generator once to create it)')
             merged = v.check_lock(lock)
@@ -657,7 +740,9 @@ def run(root: Path, check: bool) -> tuple[int, list[str]]:
         return 1, [f'gen-fw-vocab: error: {e}']
     if v.errors:
         return 1, [f'gen-fw-vocab: error: {e}' for e in v.errors]
-    lock_text = dump_lock(merged, lock.get('frozen', {}))
+    versions = dict(lock.get('versions', {}))
+    versions.update(v.versions)
+    lock_text = dump_lock(merged, lock.get('frozen', {}), versions)
     gen_text = v.emit()
     lock_file = root / LOCK
     out_file = root / OUTPUT

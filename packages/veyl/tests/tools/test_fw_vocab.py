@@ -119,7 +119,7 @@ class GoldenTests(VocabTestCase):
         self.assertGreen(run(self.t.root))
         new = self.t.load(LOCK)
         self.assertEqual(new['tables']['element'][:-1], old['tables']['element'])
-        self.assertEqual(new['tables']['element'][-1], ['panel', 0, ''])
+        self.assertEqual(new['tables']['element'][-1], ['panel', 0, '', {'attrs': [], 'events': [], 'required': []}])
         self.assertEqual({k: v for k, v in new['tables'].items() if k != 'element'},
                          {k: v for k, v in old['tables'].items() if k != 'element'})
         self.assertIn('const ushort ELEMENT_PANEL = 16;', self.t.path(OUTPUT).read_text(encoding='utf-8'))
@@ -172,10 +172,76 @@ class StabilityTests(VocabTestCase):
         self.assertRed(run(self.t.root), "event: id 10 'scroll' meaning changed")
 
     def test_since_changed_red(self):
+        # Reader minor 1 so the row itself is valid: only the lock guard can catch the moved since.
+        self.t.edit_text(FORMAT_C3, 'const ushort FORMAT_MINOR = 0;', 'const ushort FORMAT_MINOR = 1;')
         d = self.t.load()
         self.rows(d, 'unit')[-1]['since'] = 1
         self.t.save(d)
-        self.assertRed(run(self.t.root), 'since 1 > reader minor 0')
+        r = run(self.t.root)
+        self.assertRed(r, "unit: id 7 'deg' since changed 0 -> 1")
+        self.assertNotIn('reader minor', r.stderr)
+
+    def test_element_attr_removed_red(self):
+        d = self.t.load()
+        vl = next(r for r in self.rows(d, 'element') if r['name'] == 'image')
+        vl['attrs'].remove('fit')
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "element: id 5 'image' attrs lost ['fit']")
+
+    def test_element_event_removed_red(self):
+        d = self.t.load()
+        self.rows(d, 'element')[7]['events'].remove('click')
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "element: id 7 'button' events lost ['click']")
+
+    def test_element_new_required_red(self):
+        d = self.t.load()
+        img = next(r for r in self.rows(d, 'element') if r['name'] == 'image')
+        img['required'] = sorted(set(img.get('required', [])) | {'fit'})
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "element: id 5 'image' required gained ['fit']")
+
+    def test_style_unit_removed_red(self):
+        d = self.t.load()
+        w = next(r for r in self.rows(d, 'style_prop') if r['name'] == 'width')
+        w['units'].remove('rem')
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "style_prop: id 15 'width' units lost ['rem']")
+
+    def test_style_degrade_changed_red(self):
+        d = self.t.load()
+        w = next(r for r in self.rows(d, 'style_prop') if r['name'] == 'width')
+        w['degrade'] = 'base'
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "'width' meaning changed 'length/none' -> 'length/base'")
+
+    def test_set_addition_green_and_lock_follows(self):
+        d = self.t.load()
+        self.rows(d, 'element')[0]['events'].append('focus')      # box gains an event: allowed
+        self.t.save(d)
+        self.assertRed(run(self.t.root, '--check'), 'vocab.lock.json lacks new rows')
+        self.assertGreen(run(self.t.root))
+        self.assertIn('focus', self.t.load(LOCK)['tables']['element'][0][3]['events'])
+        self.assertGreen(run(self.t.root, '--check'))
+
+    def test_table_version_changed_red(self):
+        d = self.t.load()
+        d['tables']['state']['version'] = 'isa'
+        self.t.save(d)
+        self.assertRed(run(self.t.root), "state: version changed 'format' -> 'isa'")
+
+    def test_malformed_lock_entry_red_without_traceback(self):
+        for bad in (['box', 0], 'box', ['box', '0', ''], ['box', 0, '', {'attrs': 'x'}], ['box', True, '']):
+            lock = self.t.load(LOCK)
+            lock['tables']['element'][0] = bad
+            self.t.save(lock, LOCK)
+            r = run(self.t.root)
+            self.assertRed(r, 'vocab.lock.json: element[0]: entry must be')
+            self.assertNotIn('Traceback', r.stderr)
+        lock = self.t.load(LOCK)
+        lock['versions'] = {'element': 'major'}
+        self.t.save(lock, LOCK)
+        self.assertRed(run(self.t.root), '"versions" must map')
 
     def test_new_row_in_frozen_minor_red(self):
         lock = self.t.load(LOCK)
@@ -234,6 +300,20 @@ class SchemaTests(VocabTestCase):
         self.t.save(d)
         self.assertRed(run(self.t.root), "unit[3] 'percent': since 0 < earlier row since 1")
 
+    def test_builtin_cap_red(self):
+        # CALL carries the builtin id as u8: 257 builtins cannot be encoded.
+        def f(t):
+            rows = t['builtin']['rows']
+            for i in range(len(rows), 257):
+                rows.append({'id': i, 'name': f'fn_{i}', 'params': [], 'result': 'bool'})
+        r = self.mutate(f)
+        self.assertRed(r, 'builtin: 257 ids > cap 256')
+
+    def test_since_cap_red(self):
+        def f(t):
+            t['unit']['rows'][-1]['since'] = 256
+        self.assertRed(self.mutate(f), "unit[7] 'deg': since 256 > 255")
+
     def test_constant_collision_red(self):
         def f(t):
             t['attr']['rows'].append({'id': 19, 'name': 'type', 'type': 'string'})   # ATTR_TYPE = table array
@@ -242,8 +322,10 @@ class SchemaTests(VocabTestCase):
 
 class DriftTests(VocabTestCase):
     def test_role_set_is_kebab_of_engine_roles(self):
-        # Independent of the generator: the committed role table == kebab(Role) in the engine source, same order.
-        members = gen.parse_engine_enum((ROOT / ROLE_SRC).read_text(encoding='utf-8'), 'Role')
+        # Independent of the generator's parser: own regex over the engine source, same order.
+        text = (ROOT / ROLE_SRC).read_text(encoding='utf-8')
+        body = re.search(r'\benum\s+Role\b[^{]*\{([^}]*)\}', text).group(1)
+        members = [m.strip() for m in body.split(',') if m.strip()]
         data = json.loads((ROOT / PRIMITIVES).read_text(encoding='utf-8'))
         names = [r['name'] for r in data['tables']['role']['rows']]
         self.assertGreater(len(members), 100)
