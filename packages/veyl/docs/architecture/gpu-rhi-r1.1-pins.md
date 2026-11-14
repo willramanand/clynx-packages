@@ -1,6 +1,6 @@
 # E-RHI R1.1 toolchain pins (research 2026-11-13)
 
-Input for gpu-rhi.md step R1.1. Verified by research lane; archive hashes match GitHub digests. Not yet applied.
+Input for gpu-rhi.md step R1.1. Verified by research lane; archive hashes match GitHub digests. Applied in R1.1 (2026-11-13); deviations (fetch script instead of the bootstrap diff, `.local/toolchain/<name>-<ver>/` dirs) → gpu-rhi.md step R1.1 implementation notes.
 
 R1.1 brief is ready. Both pins exist, both archive hashes match GitHub's published digests, and the smoke tests pass and reproduce. Two doc corrections and one real supply-chain hazard below.
 
