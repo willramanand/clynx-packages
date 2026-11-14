@@ -96,7 +96,10 @@ fn void vocab_nested_values()
 	check(vocab::check_value(A11Y_PROP, live, 3, 0) == UNSUPPORTED, "aria-live value 3 UNSUPPORTED");
 	check(@catch(vocab::value_name(A11Y_PROP, live, 3)) == vocab::NOT_FOUND, "aria-live value 3 has no name");
 	check(vocab::values_of(A11Y_PROP, vocab::A11Y_ARIA_LABEL) == 0, "aria-label has no values");
-	check(vocab::check_value(A11Y_PROP, vocab::A11Y_ARIA_LABEL, 0, 0) == UNSUPPORTED, "value on value-less row UNSUPPORTED");
+	check(vocab::check_value(A11Y_PROP, vocab::A11Y_ARIA_LABEL, 0, 0) == BUNDLE_INVALID, "value on value-less a11y row BUNDLE_INVALID");
+	check(vocab::check_value(ATTR, vocab::ATTR_SRC, 0, 0) == BUNDLE_INVALID, "value on value-less attr row BUNDLE_INVALID");
+	check(vocab::check_value(STYLE_PROP, vocab::PROP_FLEX_GROW, 0, 0) == UNSUPPORTED, "value on value-less style row UNSUPPORTED");
+	check(vocab::check_value(A11Y_PROP, vocab::A11Y_COUNT, 0, 0) == UNSUPPORTED, "value on row past table UNSUPPORTED");
 	check(vocab::values_of(ELEMENT, 0) == 0 && vocab::values_of(A11Y_PROP, vocab::A11Y_COUNT) == 0, "values_of off-table / past end = 0");
 	check((vocab::find_value(STYLE_PROP, vocab::PROP_DISPLAY, "grid") ?? NO) == 1, "display: grid keyword id");
 	check((vocab::find_value(STYLE_PROP, vocab::PROP_WIDTH, "auto") ?? NO) == 0, "width: auto keyword");
@@ -158,6 +161,10 @@ fn void vocab_pinned_rows()
 	check(!vocab::element_has_attr(vocab::ELEMENT_BOX, vocab::ATTR_SRC), "box rejects src");
 	check(vocab::element_has_event(vocab::ELEMENT_BUTTON, vocab::EVENT_CLICK), "button emits click");
 	check(!vocab::element_has_event(vocab::ELEMENT_TEXT, vocab::EVENT_CLICK), "text emits no click");
+	check(!vocab::element_has_attr(vocab::ELEMENT_COUNT, vocab::ATTR_SRC), "element past table: no attr");
+	check(!vocab::element_has_attr(0xFFFF_FFFF, 0), "element id max: no attr");
+	check(!vocab::element_has_event(vocab::ELEMENT_COUNT, vocab::EVENT_CLICK), "element past table: no event");
+	check(!vocab::element_has_event(0xFFFF_FFFF, 0), "element id max: no event");
 	check(vocab::element_has_event(vocab::ELEMENT_TEXT_INPUT, vocab::EVENT_COMMIT), "text-input emits commit");
 	check(vocab::BIND_COUNT == 4, "D6: four bindables");
 	check(vocab::BIND_ELEMENT[vocab::BIND_TEXT_INPUT_VALUE] == vocab::ELEMENT_TEXT_INPUT && vocab::BIND_PROP[vocab::BIND_TEXT_INPUT_VALUE] == "value", "bindable text-input.value");
@@ -168,6 +175,9 @@ fn void vocab_pinned_rows()
 	check(vocab::PROP_DEGRADE[vocab::PROP_WIDTH] == Degrade.NONE, "width never degrades");
 	check(vocab::prop_allows_unit(vocab::PROP_WIDTH, vocab::UNIT_PERCENT) && !vocab::prop_allows_unit(vocab::PROP_WIDTH, vocab::UNIT_MS), "width units");
 	check(!vocab::prop_allows_unit(vocab::PROP_WIDTH, 40), "unit id past mask rejected");
+	check(!vocab::prop_allows_unit(vocab::PROP_WIDTH, vocab::UNIT_COUNT), "unit id past table rejected");
+	check(!vocab::prop_allows_unit(vocab::PROP_COUNT, vocab::UNIT_PX), "prop past table rejected");
+	check(!vocab::prop_allows_unit(0xFFFF_FFFF, vocab::UNIT_PX), "prop id max rejected");
 	check(vocab::UNIT_CSS[vocab::UNIT_PERCENT] == "%", "unit percent css %");
 	check(vocab::MEDIA_COUNT == 3 && (vocab::find(MEDIA, "reduced-motion") ?? NO) == vocab::MEDIA_REDUCED_MOTION, "three media prefs");
 	check((vocab::find(STATE, "focus-visible") ?? NO) == vocab::STATE_FOCUS_VISIBLE, "state focus-visible");

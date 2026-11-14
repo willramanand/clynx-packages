@@ -90,19 +90,30 @@ fn uint? find_value(Table t, uint id, String key)
 	return NOT_FOUND~;
 }
 
-<* Same rule as `check` for a nested value of row `id` (the row itself must already be checked). *>
+<*
+ Same rule as `check` for a nested value of row `id` (the row itself must already be checked; a row past the table
+ is UNSUPPORTED). A value on a row without a value list is BUNDLE_INVALID: attr / a11y rows never gain a list
+ (an enum type is fixed by the row's signature); only a style_prop row may gain keywords later -> UNSUPPORTED.
+*>
 fn LoadStatus check_value(Table t, uint id, uint value, ushort minor)
 {
+	if (id >= count(t)) return UNSUPPORTED;
 	uint size = values_of(t, id);
+	if (size == 0 && t != STYLE_PROP) return BUNDLE_INVALID;
 	return status_for(value, size, value < size ? VALUE_SINCE[value_first(t, id) + value] : 0, minor);
 }
 
-<* Unit `unit` allowed on style prop `prop` (both ids already checked). *>
-fn bool prop_allows_unit(uint prop, uint unit) => unit < 32 && (PROP_UNITS[prop] & (1u << unit)) != 0;
+<* Unit `unit` allowed on style prop `prop`; false for an id past either table. *>
+fn bool prop_allows_unit(uint prop, uint unit)
+{
+	if (prop >= PROP_COUNT || unit >= UNIT_COUNT) return false;
+	return (PROP_UNITS[prop] & (1u << unit)) != 0;
+}
 
-<* Element `elem` accepts attr `attr` (ids already checked). *>
+<* Element `elem` accepts attr `attr`; false for an element id past the table. *>
 fn bool element_has_attr(uint elem, uint attr)
 {
+	if (elem >= ELEMENT_COUNT) return false;
 	uint first = ELEMENT_ATTR_FIRST[elem];
 	for (uint i = 0; i < ELEMENT_ATTR_COUNT[elem]; i++)
 	{
@@ -111,9 +122,10 @@ fn bool element_has_attr(uint elem, uint attr)
 	return false;
 }
 
-<* Element `elem` emits event `event` (ids already checked). *>
+<* Element `elem` emits event `event`; false for an element id past the table. *>
 fn bool element_has_event(uint elem, uint event)
 {
+	if (elem >= ELEMENT_COUNT) return false;
 	uint first = ELEMENT_EVENT_FIRST[elem];
 	for (uint i = 0; i < ELEMENT_EVENT_COUNT[elem]; i++)
 	{
