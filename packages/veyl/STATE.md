@@ -23,7 +23,8 @@ ROADMAP: nest steps under items with a merged step (ID = item prefix + step): FW
 §Steps 1-8; C1 C2 done), FW-BI BI1-BI8 (framework-bundle.md:313; 1-3 done), E-SB-A SB1-SB6 (SB4 done), E-RHI1
 R1.1-R1.7 (gpu-rhi.md:326; R1.1 done), E-M M1-M7+M6b (engine-materials.md:204; M2 done). Header rule: nest an
 item's steps when its first step merges. Step titles = doc step title, trimmed to 1 line.
-Then E1 lanes (pick 2 independent, check doc deps first): 1.5H2 NodeData slimming (node-storage.md), 1.5H3 Scene
+E1 file overlap: 1.5H2, GAP-S, 2A, A11Y-N all edit tree.c3 (Frame.add) -> serial in one lane; 1.5H3 = scene/renderer.
+Lane A: 1.5H3 Scene capacity (after L4a merges; both touch renderer). Lane B: 1.5H2 then GAP-S/2A/A11Y-N. Items: 1.5H2 NodeData slimming (node-storage.md), 1.5H3 Scene
 capacity (scene-capacity.md), GAP-S state styles (api-gaps-w15.md 2-5), A11Y-N hooks (accessibility.md NOW 1-4),
 2A text-style cascade, E-SB-A SB1-SB3/SB5-SB6. After E1: E-A1 (+ os-shell R-3), R1.2.
 Gates: tools/check.ps1, check-framework(-bundle).ps1 -Fast, gen-fw-vocab.py --check, check-layers.py,
