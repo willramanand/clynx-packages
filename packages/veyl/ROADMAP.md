@@ -63,6 +63,7 @@ step merges; the item box ticks when all steps are done.
 - [ ] 2B-2 custom window chrome
 - [ ] 2.5B blend modes + layer groups — blend-layers.md
 - [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency) — engine-materials.md M1-M7 + blur-region hook
+  M6b (os-shell.md R-6)
   - [ ] M1 Scene + UI, CPU only: Material, Backdrop records, mode-10 quad, validation
   - [x] M2 Math + CPU twin: material_math.c3, material_reference.c3
   - [ ] M3 Renderer chain: material.wgsl, fs_backdrop, lazy pipelines (needs 2.5B step 2)
@@ -71,7 +72,6 @@ step merges; the item box ticks when all steps are done.
   - [ ] M6b Blur-region hook (os-shell.md R-6)
   - [ ] M6 Window ACRYLIC
   - [ ] M7 Gate
-  M6b (os-shell.md R-6)
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
