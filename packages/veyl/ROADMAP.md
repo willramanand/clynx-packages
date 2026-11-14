@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 23/63 · G-F 7/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 24/63 · G-F 8/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -42,7 +42,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 ### E2 boundary (G-F)
 - [x] E-L layer-boundary check
 - [x] E-L2 check-layers in focused + frozen-wave checks — owner: next build lane (E-L follow-up)
-- [ ] E-R rename gpui_c3 → ptah
+- [x] E-R rename gpui_c3 → ptah
 - [x] E-A engine API boundary design — engine-abi.md
 - [ ] E-A1 export spike, ptah_get_api, handles, app core, status, diag, strings, callbacks, post — engine-abi.md steps 1-3
 - [ ] E-A2 windows/run, provider seam, plugin registry, allowlist abi::*, C3 host; host-loop hooks (wait source,
