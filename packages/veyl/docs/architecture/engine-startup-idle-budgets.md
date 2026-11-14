@@ -313,7 +313,9 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
     by wgpu-core's 512 KiB zero buffer + 64 MiB upload block (~180 MiB total); 1M-entry view heap 30.5 MiB. Debug /
     validation off (flags 0) → not a factor. After release: 73.5 vs prebuilt 293. Fixes: L4 (#619 backport, needs
     D2a) + L4a (no patch). Residual within B7 (WS margin ~4 MiB). Preliminary: one dGPU box, iGPU (Q17) unmeasured.
-    sb0 baseline (SB6) stays unpatched for honest attribution.
+    sb0 baseline (SB6) stays unpatched for honest attribution — except L4a, merged before SB6: SB6 on master
+    measures engine and probe with L4a on; `--wgpu-default-bindings` / `WGPU_DEFAULT_BINDINGS` serve only an A/B vs
+    the pre-L4a engine (cc0c396).
   - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
     the runner's validation is unit-tested).
 - L4a (2026-11-13, branch sb/l4a): `src/render/wgpu/descriptor_budget.c3` chains `WGPUNativeLimits` on
@@ -322,28 +324,36 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
   - Value: need = reserve 1 (wgpu dx12 takes one descriptor per device, measured) + 3 views per group (atlas, image,
     coverage; no other bindings) × peak groups per State 36 (atlas 1 + 7 live pages + 7 candidates built before old
     pages close + 7 × 3 pages retired in in-flight frames: frame latency 2 + encoding 1; assumed, unmeasured, as
-    offscreen capture waits for the GPU) × 256 States per device (= `gpui::CURRENT_WINDOW_LIMIT`; renderer has no cap) = 27649 → 32768 (next pow2) = 1 MiB heap (vs 16384 in the
-    plan: that would not cover 256 windows at peak). Conservative: every State charged its peak at once. `$assert`
-    fails the build if bound < need; focused check pins the formula and budget ≥ window limit.
+    offscreen capture waits for the GPU) × 256 States per device = 27649 → 32768 (next pow2) = 1 MiB heap (vs
+    16384 in the plan: that would not cover 256 windows at peak). Conservative: every State charged its peak at once.
+    `$assert`s fail the build if bound < need or State budget < `gpui::CURRENT_WINDOW_LIMIT` (`window_backend.c3`);
+    bind arrays and `entryCount` use `DESCRIPTORS_PER_GROUP`.
+  - State budget enforced: the device pool is per thread (all Apps + shared offscreen), the window limit per App →
+    `matching_device_context` admits a State only while `references < state_budget`; the next opens a new device.
   - Measured live need (DX12 offscreen, 1 State): open = reserve + 3; first 7 pages = 25; replacement = 46
     (candidates); 2 States sharing a device = reserve + 2×24 + 21 = 70 (candidate builds never overlap: main thread).
   - Heap full: bind group fails as OOM (Validation, "Not enough memory left") → wgpu-core loses the device → lost
     callback fires on the next wgpu call; wgpu-native `wgpuQueueSubmit` aborts the process on a lost device. Fix:
     `submit_frame` checks `context.lost` after Finish → RENDER_FAILED. Residual race (loss between check and submit)
     is inside wgpu-native, not closable here.
-  - Check: `tests/renderer/descriptor_heap.c3` (focused `descriptor_heap`, 44 checks): device reports exactly 32768
+  - Check: `tests/renderer/descriptor_heap.c3` (focused `descriptor_heap`, 56 checks): device reports exactly 32768
     on DX12 + Vulkan, unchained default 1000000, standard limits identical, 24-round 7-page churn clean; DX12 edges:
     atlas−1 → INITIALIZATION_FAILED, exact/live−1/live/candidates−1 → RENDER_FAILED + loss reported (no abort),
     candidates and +1 churn clean, shared device 70 clean / 69 fails as shared loss, different bound never reuses a
-    device (bound is in the reuse key). Seam: `PixelBackend.non_sampler_bindings` (0 = engine, `WGPU_DEFAULT_BINDINGS`
-    = chain nothing). Red: bound 16384 → `$assert` build error; chain removed → "Device reports exactly the engine
-    bound" fails; submit guard removed → process abort in `wgpuQueueSubmit`; bound dropped from the reuse key → "A
-    different bound never reuses a device" fails. Not wired into a gate script (like the other focused GPU
-    fixtures): `tools/check-focused-runtime.ps1 -Entry tests/focused/descriptor_heap.c3 -Include
-    tests/renderer/descriptor_heap.c3`.
+    device (bound is in the reuse key); State budget (seam 2): budget−1 joins, at budget the next State opens a new
+    device, which then admits up to its own budget, a close frees one admission, a different budget never reuses.
+    Seams: `PixelBackend.non_sampler_bindings` (0 = engine, `WGPU_DEFAULT_BINDINGS` = chain nothing),
+    `PixelBackend.descriptor_state_budget` (0 = 256). Red: bound 16384 → `$assert` build error; budget 255 →
+    window-limit `$assert` build error; chain removed → "Device reports exactly the engine bound" fails; submit guard
+    removed → process abort in `wgpuQueueSubmit`; bound dropped from the reuse key → "A different bound never reuses
+    a device" fails; `references < state_budget` dropped → "A device at its State budget admits no more" fails.
   - Probe: P-wg requests `FLOOR_NON_SAMPLER_BINDINGS` 32768, ADAPTER appends `non_sampler_bindings`; trailing
-    `--wgpu-default-bindings` keeps wgpu default (SB6 unpatched baseline must pass it). `test_floor_probe_log.py`
+    `--wgpu-default-bindings` keeps wgpu default (A/B vs pre-L4a only, see SB4 cause note). `test_floor_probe_log.py`
     fails on engine/probe drift (shown red with 32767).
+  - Follow-ups: windowed churn measurement of retired groups (margin 32768 − 27649 covers 3 retired frames per
+    State, not 4); `descriptor_heap` fixture is in no gate script yet (tools/speed lane adds the diff mapping). Run:
+    `tools/check-focused-runtime.ps1 -Entry tests/focused/descriptor_heap.c3 -Include
+    tests/renderer/descriptor_heap.c3`.
   - A/B, dev box (NVIDIA 0x10DE:0x2B85), hidden, interleaved. P-wg 1 window 960×640, N=4 each, medians
     (MiB; GPU local zero spread, private ±1 MiB):
     | stage | default | L4a | Δ |
