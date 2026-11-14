@@ -66,7 +66,7 @@ Spec = framework-language.md §Security review point, §Expression language, §R
 | Handler nesting | 4 | UI1908 | `stmt_block`, deeper block skipped iteratively | §Reactivity handlers |
 | Format width | 64 | UI1909 | `0Nd` / `.Nf` / `.N%` | §Expression interpolation, §Security |
 | Name length | 255 bytes | UI1910 | identifiers, qnames, tags, attr names, units | **impl choice** (spec silent) |
-| Diagnostics | 100 | UI1999 then stop | `Diags.add` | §Type checking |
+| Diagnostics | 100 | UI1999 then stop | `Diags.add` / `add_warning` (warnings count); `Diags.limit` = MAX_DIAGS, tests lower it | §Type checking |
 | AST walk depth | 256 | (none; structural) | `fix_extents`, `dump` stop below it | **impl choice**: bound = template 64 × 2 + attr + handler 4 × 2 + expr 64 |
 
 Not FW-C1 (later steps): import depth 32, file count 4096, token JSON / manifest caps (step 6), import path rules.
@@ -102,7 +102,7 @@ bounded output.
 | Deep nesting → stack overflow | template 64, expr 64 (counter + height), handler nesting 4 (iterative skip), AST walks capped 256 | `caps` template (elements, blocks), expr (parens, unary, left chain, `??`, member, template path), nesting ±1; `deep_nesting`: 500k `(`, 500k `!`, 500k template `-`, 100k nested `if (c) {` |
 | Wide nodes | 256 attrs | `caps` attributes ±1 |
 | Long strings / names | 64 KiB decoded, 255-byte names | `caps` string literal, attr value (entity-decoded), name ±1 |
-| Diagnostic flood | 100 + UI1999, then stop | `diag_cap` (100 → no UI1999; 150 → 100 + one UI1999) |
+| Diagnostic flood | 100 + UI1999, then stop; every caller checks `fatal` after a diagnostic before scanning on (`text_run` / `path_interp` also refuse to start at a stop) | `diag_cap` (100 → no UI1999; 150 errors / 150 warnings → 100 + one UI1999; cap hit by the stray-declaration warning and by a stray `<`); `corpus_fuzz` low-cap sweep: every prefix at caps 0/1/2/5 and every mutation at one of them, so each diagnostic site is also tested as the one that stops |
 | Malformed UTF-8 | validated first, fatal UI1003 | `unit_cases` invalid / overlong / surrogate / truncated |
 | Out-of-range index | every byte read via `byte()`/`peek()` or after `< len`; diag ranges clamped; node/name/text spans checked | `corpus_fuzz`: every prefix of 7 corpora + 13 byte mutations at every offset; invariants: node + name + text spans in bounds, links valid, children inside parent, height ≤ 64, ≤ 101 diags, render runs |
 | Integer overflow | i64 literal parse checked; format width digits capped | `unit_cases` integer max / overflow; `caps` format width |
@@ -125,6 +125,7 @@ with the named test:
 | template depth (both sites) `+ 1` | template depth (elements) + (blocks) |
 | attributes `+ 1` | attributes: limit+1 must report UI1905 |
 | diag cap `+ 1` | 150 errors → 100 + UI1999; mutation invariants (diag count) |
+| `fatal` checks after the cap-stop sites removed (markup.c3 at 774a415) | low-cap sweep panics (index past source end) |
 | UTF-8 validation removed | invalid / overlong UTF-8 rejected |
 | diag range clamp removed | syntax_edges prefix invariants (diag range) |
 | `fix_extents` removed | recovery goldens differ (child ranges) |
@@ -137,9 +138,10 @@ with the named test:
 | stray-declaration warning removed | misspelled / late declaration warns |
 
 ### Verification (FW-C1)
-- `tools/check-framework.ps1 -Fast` (-O0 --safe=yes) and `tools/check-framework.ps1` (-O1 --safe=yes): 107 checks
-  green (7 goldens; 6,949 prefixes + 90,246 byte mutations under invariants; 17 cap ±1 pairs; 4 deep-nesting runs; diag cap;
-  36 unit cases). -O1 run ≈ 5 s.
+- `tools/check-framework.ps1 -Fast` (-O0 --safe=yes) and `tools/check-framework.ps1` (-O1 --safe=yes): 118 checks
+  green (7 goldens; 6,949 prefixes + 90,246 byte mutations under invariants, each again at a lowered diag cap
+  (prefixes × 4 caps, mutations × 1); 17 cap ±1 pairs; 4 deep-nesting runs; diag cap + cap-stop repros; 36 unit
+  cases). -O1 run ≈ 5 s.
 - `tools/check-portable.ps1 -Fast`: engine suite + framework compiler + bundle checks green.
 - `python -I tools/check-layers.py` clean; `python -I -m unittest discover -s tests/tools`: 166 OK (adds R9
   framework-target test).
