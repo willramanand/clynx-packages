@@ -189,6 +189,9 @@ Done 2026-11-13 on `w15/15h`.
 - Namespace admission (`prepare_namespace`) scanned the node-capacity-sized candidate and committed namespace
   stores per composed component: O(N·capacity). Admitted namespaces are a dense prefix, so State keeps
   `namespace_candidate_count` / `namespace_count`; lookups, frame-start clear and commit touch only those.
+  View-cache replay (`cache_nodes.c3`) appends snapshot namespaces at the count and snapshots read the prefix;
+  commit zeroes committed entries past the new count. Guard: `frame_text_cache` nested replay (failed with
+  CACHE_ALREADY_BOUND before the view cache followed the prefix).
   Remaining cost is O(distinct namespaces) per admission; many distinct view entities in one frame would want a
   hash (not needed by current proof apps).
 - Still O(N²) only behind feature flags: hidden/no-display ancestry (`node_visible/displayed`), a retained focus row,
