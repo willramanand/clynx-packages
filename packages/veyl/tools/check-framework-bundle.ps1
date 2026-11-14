@@ -1,13 +1,17 @@
 param([switch]$Fast, [switch]$Unchecked, [switch]$Mutation)
 # fw::bundle container checks (framework-bundle.md step 1). Framework layer only: compiles framework/bundle +
 # tests/framework/bundle with the C3 stdlib; no engine source, no native libs. R9 keeps framework paths out of
-# config/targets.json, so the source roots live here.
+# config/targets.json, so the source roots live here. First: bundle vocab (primitives.json -> vocab_gen.c3) up to
+# date, ids stable vs vocab.lock.json, engine names undrifted (tools/gen-fw-vocab.py --check, step 2).
 #   -Fast      -O0 (development preflight); default -O1 (optimized milestone check)
 #   -Unchecked --safe=no; default --safe=yes (runtime lifetime/bounds checks stay on in optimized builds)
 #   -Mutation  build with -D FW_BUNDLE_MUTATION: every corrupt fixture re-run with its own check disabled must change
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/project.ps1"
+. "$PSScriptRoot/lib/python.ps1"
+& (Get-ProjectPython) -I "$PSScriptRoot/gen-fw-vocab.py" --check
+if ($LASTEXITCODE) { throw 'Bundle vocab check failed (run tools/gen-fw-vocab.py; see errors above).' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 $roots = @('framework/bundle', 'tests/framework/bundle')
 $optimization = if ($Fast) { '-O0' } else { '-O1' }

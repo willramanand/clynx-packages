@@ -15,6 +15,7 @@ fn int main()
 	$else
 		bundle_checks::container_checks();
 		bundle_checks::strings_checks();
+		bundle_checks::vocab_checks();
 		for (uint i = 0; i < cases.count; i++)
 		{
 			Case* c = &cases.items[i];
