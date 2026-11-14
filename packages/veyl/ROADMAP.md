@@ -6,9 +6,10 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 0/0.
+Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/37.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
-user run recorded. LATER = Backlog, no box. No percentages.
+user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
+step merges; the item box ticks when all steps are done.
 
 ## Engine track
 ### E0 done
@@ -37,6 +38,12 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
 - [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
+  - [ ] SB1 StartupTrace + process-creation anchor
+  - [ ] SB2 LoopCounters + `--production-wait` idle mode
+  - [ ] SB3 GPU memory + cycles in process_memory.c; MEMORY_STAGE; WGPU_REPORT
+  - [x] SB4 P-dx + P-wg probes, same log schema
+  - [ ] SB5 Harness + lib + budgets.json + fixtures
+  - [ ] SB6 Attribution run sb0 on master (post E-R / D0); -Report
 - [x] E-SB-L4a wgpu maxNonSamplerBindings in engine + floor probe, A/B (−30 MiB; no patch; after E-R) — engine-startup-idle-budgets.md L4a
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
@@ -56,6 +63,14 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2B-2 custom window chrome
 - [ ] 2.5B blend modes + layer groups — blend-layers.md
 - [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency) — engine-materials.md M1-M7 + blur-region hook
+  - [ ] M1 Scene + UI, CPU only: Material, Backdrop records, mode-10 quad, validation
+  - [x] M2 Math + CPU twin: material_math.c3, material_reference.c3
+  - [ ] M3 Renderer chain: material.wgsl, fs_backdrop, lazy pipelines (needs 2.5B step 2)
+  - [ ] M4 Batching, nesting, groups, deferred
+  - [ ] M5 Fallback + reduced transparency
+  - [ ] M6b Blur-region hook (os-shell.md R-6)
+  - [ ] M6 Window ACRYLIC
+  - [ ] M7 Gate
   M6b (os-shell.md R-6)
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
@@ -64,6 +79,13 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-RHI1 core: Slang toolchain + migration, D3D12 device, DComp present, quad/sprite/subpixel, recovery; pixels =
   wgpu oracle — gpu-rhi.md R1.1-R1.7 (parallel with 1.5P / 2.5B / E-M; user 2026-11-13: start early); Target/Fence
   kinds, ADOPT desc reserved, API-neutral backend table (os-shell.md R-5, R-17, R-18)
+  - [x] R1.1 Shader toolchain: slangc + dxc pins, build-shaders.py (security review)
+  - [ ] R1.2 Migrate quad + subpixel to Slang; wgpu renderer consumes SPIR-V
+  - [ ] R1.3 RHI core + D3D12 device
+  - [ ] R1.4 Pipelines + passes
+  - [ ] R1.5 Presentation: DComp swapchain, premul, waitable, resize, occlusion
+  - [ ] R1.6 Recovery + multi-window
+  - [ ] R1.7 Phase end: rhi1 vs wg A/B, B1-B9 eval, gates, security review
 - [ ] E-RHI1b feature pipelines (1.5P, 2.5B, E-M as each lands), timestamps, cache-if-over, ship switch (wgpu →
   test-only on Windows) — gpu-rhi.md R2.1-R2.6
 - [ ] 1.5V Levien shadow, placement on active display
@@ -93,8 +115,24 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [x] FW-B language spec approved — framework-language.md (user 2026-11-13, U1-U7 defaults)
 - [x] FW-BD bundle format doc framework-bundle.md: sections, ISA, validation caps (U5; research lane, before FW-C 8)
 - [ ] FW-C compiler front end + bundle writer (early; after FW-B, E-L; step 8 = framework-bundle.md step 7)
+  - [x] FW-C1 Lexer + parser for `.uix` to AST with byte ranges (security review)
+  - [x] FW-C2 Expression checker: types, optionals, builtins, folding, static cost bound, handlers
+  - [ ] FW-C3 Template + interface + a11y checker: schemas, slots, @bind, @foreach key, UI33xx
+  - [ ] FW-C4 Dependency graph: read sets, derived DAG, cycles, row scopes, token map
+  - [ ] FW-C5 CSS subset parser + support table as data + selector/property/value validation
+  - [ ] FW-C6 Manifest + token loader + Lumen tokens.json importer + utility vocabulary (security review)
+  - [ ] FW-C7 Cascade to style programs: layers, specificity, order, condition masks, transitions
+  - [ ] FW-C8 IR lowering + source maps + `ptah check/build` CLI + JSON diagnostics + bundle writer
 - [ ] FW-BI bundle impl: container, vocab, ISA verifier, VM, tables, styles/tokens, load + fuzz — framework-bundle.md
   steps 1-6, 8 (early, B7)
+  - [x] FW-BI1 Container core: format, strings, sections, CRC, caps, UI51xx diag (security review)
+  - [x] FW-BI2 Vocab: stable ids in primitives.json, generator, drift check vs engine names
+  - [x] FW-BI3 ISA table + encoder + verifier (security review)
+  - [ ] FW-BI4 Interpreter fw::vm: cells, arena, builtins, fmt, totality, budget, fallback counters
+  - [ ] FW-BI5 Section write + decode + validate (TYPE..A11Y); deps derivation; interface hash
+  - [ ] FW-BI6 STYL/TOKN/THEM/ASST write + decode + validate; mode index; degrade rules
+  - [ ] FW-BI7 = FW-C step 8: IR to writer, SMAP, `ptah build` emits .uib, `ptah bundle dump|verify`
+  - [ ] FW-BI8 Load pipeline fw::bundle::load + 1e6 mutation fuzz + phase-end security review
 - [ ] FW-E generators C/C3/C++ (early; after FW-B, E-A design)
 - [ ] FW-A host surface over engine ABI — framework-abi.md (after E-A2)
 - [ ] FW-D runtime: validation, VM, store, keyed patches, a11y N5-N7 (after G-F)
