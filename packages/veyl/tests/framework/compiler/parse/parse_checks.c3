@@ -41,6 +41,20 @@ fn Parsed parse_text(String src)
     return p;
 }
 
+<* Same parse with a lowered diagnostic cap, so every error / warning site is also exercised as the one that stops. *>
+fn Parsed parse_text_capped(String src, uint limit)
+{
+    Parsed p;
+    p.ast.init(mem, src);
+    p.diags.init(mem);
+    p.diags.limit = limit;
+    lang::parse(src, &p.ast, &p.diags);
+    return p;
+}
+
+// Lowered caps for the stop-at-cap sweep (0 = the first diagnostic already stops).
+const uint[*] LOW_CAPS = { 0, 1, 2, 5 };
+
 // Corpus files under tests/framework/compiler/parse/: <name>.uix + golden <name>.ast.
 const String[*] CORPUS = { "counter", "quick_settings", "syntax_edges", "crlf", "recovery_decls",
                            "recovery_template", "recovery_handlers" };
@@ -169,7 +183,7 @@ fn String violation(Parsed* p, String src)
             if (p.ast.nodes[c].start < node.start || p.ast.nodes[c].end > node.end) return "child outside parent";
         }
     }
-    if (p.diags.len() > lang::MAX_DIAGS + 1) return "diag count";
+    if (p.diags.len() > (sz)p.diags.limit + 1) return "diag count";
     foreach (d : p.diags.items)
     {
         if (d.start > d.end || d.end > n) return "diag range";
@@ -201,6 +215,10 @@ fn void corpus_fuzz(String root)
         uint bad_prefix = 0;
         String first_bad = "";
         sz first_at = 0;
+        uint bad_capped = 0;     // same inputs with a lowered diagnostic cap (LOW_CAPS)
+        String first_bad_c = "";
+        sz first_at_c = 0;
+        uint first_limit = 0;
         for (sz k = 0; k <= src.len; k++)
         {
             Parsed p = parse_text(src[:k]);
@@ -211,6 +229,18 @@ fn void corpus_fuzz(String root)
                 first_at = k;
             }
             p.free();
+            foreach (limit : LOW_CAPS)
+            {
+                Parsed q = parse_text_capped(src[:k], limit);
+                String qwhy = violation(&q, src[:k]);
+                if (qwhy.len && !bad_capped++)
+                {
+                    first_bad_c = qwhy;
+                    first_at_c = k;
+                    first_limit = limit;
+                }
+                q.free();
+            }
         }
         checks++;
         if (bad_prefix)
@@ -226,7 +256,7 @@ fn void corpus_fuzz(String root)
         char first_m = 0;
         for (sz k = 0; k < src.len; k++)
         {
-            foreach (m : MUTATORS)
+            foreach (mi, m : MUTATORS)
             {
                 buffer[..] = data[..];
                 buffer[k] = m;
@@ -239,7 +269,23 @@ fn void corpus_fuzz(String root)
                     first_m = m;
                 }
                 p.free();
+                uint limit = LOW_CAPS[(k + mi) % LOW_CAPS.len];
+                Parsed q = parse_text_capped((String)buffer, limit);
+                String qwhy = violation(&q, (String)buffer);
+                if (qwhy.len && !bad_capped++)
+                {
+                    first_bad_c = qwhy;
+                    first_at_c = k;
+                    first_limit = limit;
+                }
+                q.free();
             }
+        }
+        checks++;
+        if (bad_capped)
+        {
+            fail(string::tformat("%s low-cap invariants broken in %d cases", name, bad_capped),
+                 string::tformat("(first: offset %d, cap %d, %s)", first_at_c, first_limit, first_bad_c));
         }
         checks++;
         if (bad_mutation)
@@ -495,6 +541,32 @@ fn void diag_cap()
            "150 errors -> 100 diagnostics + UI1999");
     expect(invariants(&p, b.str_view()), "diag cap invariants");
     p.free();
+    // Stops at the cap from inside the template (verifier repros): the warning or error that hits the cap must end
+    // the parse cleanly, with no read past the source and no node past its end.
+    cap_stop_case("100 errors + stray-declaration warning at the cap", a.str_view(), "<box/>\n@componnet\n");
+    cap_stop_case("100 errors + stray '<' at the cap", a.str_view(), "<box>a< b</box>\n");
+    DString w = new_text();
+    defer w.free();
+    w.append_string("@ui 1\n<box/>\n");
+    w.append_string_repeat("@componnet\n", 150);
+    p = parse_text(w.str_view());
+    expect(p.diags.len() == 101 && p.diags.items[100].code == TOO_MANY_DIAGS && p.diags.items[99].severity == WARNING,
+           "150 warnings -> 100 diagnostics + UI1999");
+    expect(invariants(&p, w.str_view()), "warning cap invariants");
+    p.free();
+}
+
+fn void cap_stop_case(String what, String errors, String tail)
+{
+    DString s = new_text();
+    defer s.free();
+    s.append_string(errors);
+    s.append_string(tail);
+    Parsed p = parse_text(s.str_view());
+    defer p.free();
+    expect(p.diags.len() == 101 && p.diags.items[100].code == TOO_MANY_DIAGS, what);
+    String why = violation(&p, s.str_view());
+    if (why.len) fail(what, why);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -94,6 +94,7 @@ fn void Parser.template(&self, uint parent, Term term)
                 continue;
             }
             self.error(UNEXPECTED_CHAR, p, p + 1, "'<' must start a tag; write &lt; for a literal '<'");
+            if (self.fatal) return;   // diagnostic cap reached: stop() moved pos to the end
             self.text_run(parent, term, true);
             continue;
         }
@@ -109,6 +110,7 @@ fn void Parser.template(&self, uint parent, Term term)
 
 fn void Parser.text_run(&self, uint parent, Term term, bool force)
 {
+    if (self.fatal || self.pos >= self.len) return;   // callers scan from pos < len; a stop() moved pos to the end
     uint s = self.pos;
     uint p = s;
     uint mark = (uint)self.ast.strings.len();
@@ -217,6 +219,7 @@ fn void Parser.at_code(&self, uint parent)
             return;
         }
         if (self.ast.at(parent).kind == FILE) self.check_stray_decl(s);
+        if (self.fatal) return;   // the warning hit the diagnostic cap
         self.path_interp(parent);
         return;
     }
@@ -430,6 +433,7 @@ fn uint Parser.skip_attr_tail(&self, uint from)
 <* `@path` (`@a.b.c`; stops at `.` not followed by an identifier). *>
 fn void Parser.path_interp(&self, uint parent)
 {
+    if (self.fatal || self.pos >= self.len) return;
     uint s = self.pos;
     uint p = s + 1;
     uint q = p;

@@ -77,12 +77,14 @@ struct Diags
 {
     List{Diag} items;
     bool capped;
+    uint limit;           // MAX_DIAGS; tests lower it to reach every stop-at-cap path
 }
 
 fn void Diags.init(&self, Allocator allocator)
 {
     self.items.init(allocator);
     self.capped = false;
+    self.limit = MAX_DIAGS;
 }
 
 fn void Diags.free(&self)
@@ -105,7 +107,7 @@ fn sz Diags.count(&self, DiagCode code)
     return n;
 }
 
-<* Adds a diagnostic; once MAX_DIAGS are held, adds UI1999 and reports false (caller stops). *>
+<* Adds a diagnostic; once `limit` (MAX_DIAGS) are held, adds UI1999 and reports false (caller stops). *>
 fn bool Diags.add(&self, DiagCode code, uint start, uint end, String note)
 {
     return self.add_with(code, ERROR, start, end, note);
@@ -120,7 +122,7 @@ fn bool Diags.add_warning(&self, DiagCode code, uint start, uint end, String not
 fn bool Diags.add_with(&self, DiagCode code, Severity severity, uint start, uint end, String note)
 {
     if (self.capped) return false;
-    if (self.items.len() >= MAX_DIAGS)
+    if (self.items.len() >= self.limit)
     {
         self.items.push({ .code = TOO_MANY_DIAGS, .severity = ERROR, .start = start, .end = end, .note = "" });
         self.capped = true;
