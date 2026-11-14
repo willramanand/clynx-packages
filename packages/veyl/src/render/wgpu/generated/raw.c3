@@ -447,6 +447,29 @@ struct WGPUMultisampleState
     WGPUBool alphaToCoverageEnabled;
 }
 
+struct WGPUNativeLimits
+{
+    WGPUChainedStruct chain;
+    uint maxNonSamplerBindings;
+    uint maxBindingArrayElementsPerShaderStage;
+    uint maxBindingArraySamplerElementsPerShaderStage;
+    uint maxMultiviewViewCount;
+}
+
+typedef WGPUNativeSType = uint;
+const WGPUNativeSType S_TYPE_DEVICE_EXTRAS = (WGPUNativeSType)196609;
+const WGPUNativeSType S_TYPE_NATIVE_LIMITS = (WGPUNativeSType)196610;
+const WGPUNativeSType S_TYPE_SHADER_SOURCE_GLSL = (WGPUNativeSType)196611;
+const WGPUNativeSType S_TYPE_INSTANCE_EXTRAS = (WGPUNativeSType)196612;
+const WGPUNativeSType S_TYPE_BIND_GROUP_ENTRY_EXTRAS = (WGPUNativeSType)196613;
+const WGPUNativeSType S_TYPE_BIND_GROUP_LAYOUT_ENTRY_EXTRAS = (WGPUNativeSType)196614;
+const WGPUNativeSType S_TYPE_QUERY_SET_DESCRIPTOR_EXTRAS = (WGPUNativeSType)196615;
+const WGPUNativeSType S_TYPE_SURFACE_CONFIGURATION_EXTRAS = (WGPUNativeSType)196616;
+const WGPUNativeSType S_TYPE_SURFACE_SOURCE_SWAP_CHAIN_PANEL = (WGPUNativeSType)196617;
+const WGPUNativeSType S_TYPE_PRIMITIVE_STATE_EXTRAS = (WGPUNativeSType)196618;
+const WGPUNativeSType S_TYPE_SAMPLER_DESCRIPTOR_EXTRAS = (WGPUNativeSType)196619;
+const WGPUNativeSType NATIVE_S_TYPE_FORCE32 = (WGPUNativeSType)2147483647;
+
 typedef WGPUNativeSurfaceGetCurrentTextureStatus = uint;
 const WGPUNativeSurfaceGetCurrentTextureStatus SURFACE_GET_CURRENT_TEXTURE_STATUS_OCCLUDED = (WGPUNativeSurfaceGetCurrentTextureStatus)196609;
 const WGPUNativeSurfaceGetCurrentTextureStatus NATIVE_SURFACE_GET_CURRENT_TEXTURE_STATUS_FORCE32 = (WGPUNativeSurfaceGetCurrentTextureStatus)2147483647;
@@ -1123,7 +1146,9 @@ fn WGPUDeviceDescriptor init_device_descriptor() => { .nextInChain = null, .labe
 fn WGPUDeviceLostCallbackInfo init_device_lost_callback_info() => { .nextInChain = null, .mode = (WGPUCallbackMode)0, .callback = null, .userdata1 = null, .userdata2 = null };
 fn WGPUExtent3D init_extent3_d() => { .width = 0, .height = 1, .depthOrArrayLayers = 1 };
 fn WGPUFragmentState init_fragment_state() => { .nextInChain = null, .module_ = (WGPUShaderModule)null, .entryPoint = init_string_view(), .constantCount = 0, .constants = null, .targetCount = 0, .targets = null };
+fn WGPULimits init_limits() => { .nextInChain = null, .maxTextureDimension1D = uint::max, .maxTextureDimension2D = uint::max, .maxTextureDimension3D = uint::max, .maxTextureArrayLayers = uint::max, .maxBindGroups = uint::max, .maxBindGroupsPlusVertexBuffers = uint::max, .maxBindingsPerBindGroup = uint::max, .maxDynamicUniformBuffersPerPipelineLayout = uint::max, .maxDynamicStorageBuffersPerPipelineLayout = uint::max, .maxSampledTexturesPerShaderStage = uint::max, .maxSamplersPerShaderStage = uint::max, .maxStorageBuffersPerShaderStage = uint::max, .maxStorageTexturesPerShaderStage = uint::max, .maxUniformBuffersPerShaderStage = uint::max, .maxUniformBufferBindingSize = ulong::max, .maxStorageBufferBindingSize = ulong::max, .minUniformBufferOffsetAlignment = uint::max, .minStorageBufferOffsetAlignment = uint::max, .maxVertexBuffers = uint::max, .maxBufferSize = ulong::max, .maxVertexAttributes = uint::max, .maxVertexBufferArrayStride = uint::max, .maxInterStageShaderVariables = uint::max, .maxColorAttachments = uint::max, .maxColorAttachmentBytesPerSample = uint::max, .maxComputeWorkgroupStorageSize = uint::max, .maxComputeInvocationsPerWorkgroup = uint::max, .maxComputeWorkgroupSizeX = uint::max, .maxComputeWorkgroupSizeY = uint::max, .maxComputeWorkgroupSizeZ = uint::max, .maxComputeWorkgroupsPerDimension = uint::max, .maxImmediateSize = uint::max };
 fn WGPUMultisampleState init_multisample_state() => { .nextInChain = null, .count = 1, .mask = 0xFFFFFFFF, .alphaToCoverageEnabled = 0 };
+fn WGPUNativeLimits init_native_limits() => { .chain = (WGPUChainedStruct){ .next = null, .sType = (WGPUSType)S_TYPE_NATIVE_LIMITS }, .maxNonSamplerBindings = uint::max, .maxBindingArrayElementsPerShaderStage = uint::max, .maxBindingArraySamplerElementsPerShaderStage = uint::max, .maxMultiviewViewCount = uint::max };
 fn WGPUOrigin3D init_origin3_d() => { .x = 0, .y = 0, .z = 0 };
 fn WGPUPipelineLayoutDescriptor init_pipeline_layout_descriptor() => { .nextInChain = null, .label = init_string_view(), .bindGroupLayoutCount = 0, .bindGroupLayouts = null, .immediateSize = 0 };
 fn WGPUPopErrorScopeCallbackInfo init_pop_error_scope_callback_info() => { .nextInChain = null, .mode = (WGPUCallbackMode)0, .callback = null, .userdata1 = null, .userdata2 = null };
@@ -1210,3 +1235,4 @@ extern fn void wgpuBindGroupLayoutRelease(WGPUBindGroupLayout bindGroupLayout) @
 extern fn void wgpuPipelineLayoutRelease(WGPUPipelineLayout pipelineLayout) @cname("wgpuPipelineLayoutRelease");
 extern fn void wgpuDevicePushErrorScope(WGPUDevice device, WGPUErrorFilter filter) @cname("wgpuDevicePushErrorScope");
 extern fn WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackInfo callbackInfo) @cname("wgpuDevicePopErrorScope");
+extern fn WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits* limits) @cname("wgpuDeviceGetLimits");
