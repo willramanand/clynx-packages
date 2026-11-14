@@ -166,6 +166,29 @@ class RoadmapProgress(unittest.TestCase):
                 with self.assertRaises(PROGRESS.RoadmapError):
                     PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n' + step}))
 
+    def test_step_after_section_heading_without_parent_is_an_error(self):
+        text = fixture(replace={'- [ ] FW-C compiler\nConditional, uncounted: FW-H AOT (no box).\n\n## Qualification (user-run)':
+                                '- [ ] FW-C compiler\n## Qualification (user-run)\n  - [ ] S1 orphan after section heading'})
+        with self.assertRaisesRegex(PROGRESS.RoadmapError, 'step without parent'):
+            PROGRESS.parse(text)
+
+    def test_box_line_at_wrong_indent_is_an_error(self):
+        for line in (' - [ ] S1 a', '   - [ ] S1 a', '    - [ ] S1 a', '\t- [ ] S1 a', '  [ ] S1 a', '    [x] S1 a',
+                     ' - [x] S1 a', '    - [X] S1 a'):
+            with self.subTest(line=line):
+                with self.assertRaisesRegex(PROGRESS.RoadmapError, 'exactly two spaces'):
+                    PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n' + line}))
+
+    def test_wrong_indent_cannot_inflate_item_counts(self):
+        with self.assertRaises(PROGRESS.RoadmapError):
+            PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n    - [ ] M7 Gate'}))
+
+    def test_second_box_on_a_step_line_is_an_error(self):
+        for tail in (' [-] note', ' [ ] S2 b', ' [x] S2 b', ' [] note', ' [X] S2 b'):
+            with self.subTest(tail=tail):
+                with self.assertRaisesRegex(PROGRESS.RoadmapError, 'exactly one box'):
+                    PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [ ] S1 Gate' + tail}))
+
     def test_non_box_indented_list_lines_are_ignored(self):
         text = fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [link](docs/x.md) note\n  - [ ] S1 a'})
         self.assertEqual(PROGRESS.parse(text)['Steps'], [0, 1])

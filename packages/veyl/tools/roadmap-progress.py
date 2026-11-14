@@ -22,6 +22,8 @@ Grammar (docs/architecture/two-track-plan.md, section Progress):
   A step line must directly follow its parent item line, its wrapped continuation lines
   (indented, non-box) or another step line; a heading, blank line or unindented line in
   between is the error `step without parent`. Other `  - [` lines (links) are ignored.
+  A step line holds exactly one box. An indented box line (`[ ]` / `[x]`, with or without
+  `- `) at any other indent is the error `step indent must be exactly two spaces`.
 - The header is the single line `Progress (...): <summary>.`; --check compares it with
   the computed summary. No percentages, no weights.
 """
@@ -40,6 +42,7 @@ LOOSE_TAG = re.compile(r'\(([^()]*)\)\s*$')
 LOWER_TAGS = tuple(tag.lower() for tag in TAGS)
 LINE_BOX = re.compile(r'- \[(.)\]')
 STEP_BOX = re.compile(r'  - \[(.)\]')
+INDENTED_BOX = re.compile(r'[ \t]+(?:- )?\[[ xX_-]\]')
 HEADER = re.compile(r'^Progress \([^)]*\): (.+)\.$')
 ORDER = ('Engine', 'G-F', 'G-W', 'Framework', 'Qual', 'Steps')
 
@@ -88,6 +91,8 @@ def parse(text):
             ident = ID.match(line, step.end())
             if not ident:
                 raise RoadmapError(f'line {number}: box without ID')
+            if CANDIDATE.search(line, ident.end()):
+                raise RoadmapError(f'line {number}: step line must hold exactly one box')
             if not parent_open:
                 raise RoadmapError(f'line {number}: step without parent')
             name = ident.group(1)
@@ -97,6 +102,8 @@ def parse(text):
             counts['Steps'][1] += 1
             counts['Steps'][0] += step.group(1) == 'x'
             continue
+        if INDENTED_BOX.match(line):
+            raise RoadmapError(f'line {number}: step indent must be exactly two spaces')
         start = LINE_BOX.match(line)
         if start:
             parent_open = True
