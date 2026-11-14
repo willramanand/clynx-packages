@@ -478,6 +478,7 @@ Bundle side: framework-bundle.md §Clarifications.
   - Leaf (literal, `none`, slot, `event.x` = ARG): 1 instr, depth 1. Row field = ROW + FIELD: 2, depth 1.
     `?.f` = OFIELD: +1, depth unchanged.
   - Calls, binary ops and EMIT args: count = Σ args + ops; depth = max over i of (i + dᵢ).
+  - `>` / `>=`: operands emitted swapped (r then l, into LT / LE) → depth max(d(r), 1 + d(l)); count as above.
   - `&&`, `||`, `??`, `?:`: every operand starts at the base depth → depth = max of the operand depths. Count adds
     +1 (AND / OR), +1 (COAL), +2 (JF + JMP).
   - Interpolation = left fold of CAT: count = parts + (k−1) CAT, each non-string part +1 conversion,
