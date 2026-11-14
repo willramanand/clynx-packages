@@ -97,7 +97,7 @@ fn void modes_and_failure(gpui::App* app)
 {
     li::Registry models; models.init(app)!!; li::State model=models.create(20)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
-    el::Tree tree; tree.init(app)!!; ulong revision=model.revision()!!; uint resources=app.live_resources;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; ulong revision=model.revision()!!; uint resources=app.live_resources;
     (void)draw(&tree,model,handle,60,false)!!;
     check(model.revision()!! == revision && model.summary()!!.unknown == 20 && !handle.info()!!.bound,"Painted discovery abort preserves all original unknowns and unbound snapshot");
     handle.scroll_to_top_of_item(10)!!;
@@ -120,6 +120,10 @@ fn void modes_and_failure(gpui::App* app)
     model.reset(1000)!!; revision=model.revision()!!; handle.set_offset({0,1000000})!!;
     check(@fault_is(draw(&tree,model,handle),el::CAPACITY) && model.revision()!! == revision && model.summary()!!.unknown == 1000 && handle.info()!!.pending,
         "Discovery sample budget rejects distant physical prefix traversal atomically rather than publishing a partial incorrect position");
+    el::Tree wide; wide.init(app)!!; el::ScrollHandle wide_handle=scrolls.create()!!; wide_handle.set_offset({0,1000000})!!;
+    check(@fault_is(draw(&wide,model,wide_handle),el::CAPACITY) && model.revision()!! == revision && model.summary()!!.unknown == 1000,
+        "Discovery sample budget is fixed (VARIABLE_SAMPLE_BUDGET), not scaled by the default tree node cap");
+    wide.close()!!; wide_handle.release()!!;
     handle.scroll_to_top()!!; (void)draw(&tree,model,handle)!!;
     model.reset(5)!!; counts=draw(&tree,model,handle,60,true,0,{},false,true)!!;
     check(counts.samples == 5 && !counts.rows && !model.summary()!!.unknown && !model.summary()!!.height && !handle.info()!!.estimated,

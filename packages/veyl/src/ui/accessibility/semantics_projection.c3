@@ -15,17 +15,25 @@ fn a11y::NodeId? allocate_semantic_id(SemanticTree* runtime) @private
 fn void? prepare_semantic_entries(State* state) @private
 {
     SemanticTree* runtime=state.semantics;
+    if(runtime.draft.used<state.node_count)runtime.draft.used=state.node_count;
+    // Retained identities keep their accessibility node ids (first prior match wins).
+    SemanticEntry[] prior=runtime.current.entries[:runtime.current.used];
+    foreach(i,&old:prior)index_slot(state,old.element,(uint)i);
+    defer foreach(&old:prior)unindex_slot(state,old.element);
     foreach(index,&source:state.nodes[:state.node_count])
     {
         SemanticEntry* entry=&runtime.draft.entries[index];entry.element=source.id;entry.path=source.path;entry.bounds=source.bounds;
         entry.editable=source.style.editable;entry.disabled=source.style.disabled;
-        foreach(old:runtime.current.entries)if(old.element.equals(source.id)){entry.node=old.node;entry.text_run=old.text_run;break;}
+        uint at=indexed_slot(state,source.id);
+        if(at && prior[at-1].element.equals(source.id)){entry.node=prior[at-1].node;entry.text_run=prior[at-1].text_run;}
         if(!entry.node){entry.node=allocate_semantic_id(runtime)!;entry.text_run=allocate_semantic_id(runtime)!;}
     }
 }
-fn void? project_semantic_node(State* state,uint index) @private
+// Pushes and describes one displayed node; returns whether editor text runs
+// follow its children. Kept out of the recursive walk so each tree level costs
+// only project_semantic_node's small frame (Semantics is several KB).
+fn bool? project_semantic_self(State* state,uint index) @noinline @private
 {
-    if(!node_displayed(state,index))return;
     SemanticTree* runtime=state.semantics;SemanticEntry* entry=&runtime.draft.entries[index];NodeData* source=&state.nodes[index];
     sem::Semantics properties;if(entry.description)properties=entry.description.value;
     a11y::Role role=semantic_role(entry);
@@ -64,11 +72,21 @@ fn void? project_semantic_node(State* state,uint index) @private
         String value=(String)state.text[source.text_offset:source.text_length];
         if((role==a11y::Role.LABEL || source.style.editable) && !(properties.string_mask&(1U<<(uint)a11y::StringProperty.VALUE)))frame.text(entry.node,a11y::StringProperty.VALUE,value)!;
     }
-    for(uint child=source.first_child;child;child=state.nodes[child-1].next_sibling)project_semantic_node(state,child-1)!;
+    return entry.exposed && (source.style.editable || properties.has_editor_text);
+}
+fn void? finish_semantic_node(State* state,uint index,bool editor) @noinline @private
+{
     // Drawable invokes a11y_synthetic_children AFTER child prepaint and before
     // popping the parent node. Keep that order even for an editor container.
-    if(entry.exposed && (source.style.editable || properties.has_editor_text))project_editor_text(state,index)!;
-    frame.pop()!;
+    if(editor)project_editor_text(state,index)!;
+    a11y::Frame frame=state.semantics.frame;frame.pop()!;
+}
+fn void? project_semantic_node(State* state,uint index) @private
+{
+    if(!node_displayed(state,index))return;
+    bool editor=project_semantic_self(state,index)!;
+    for(uint child=state.nodes[index].first_child;child;child=state.nodes[child-1].next_sibling)project_semantic_node(state,child-1)!;
+    finish_semantic_node(state,index,editor)!;
 }
 fn void? prepare_semantics(State* state) @private
 {
@@ -82,15 +100,16 @@ fn void? prepare_semantics(State* state) @private
     {
         plan_editor_runs(state)!;project_semantic_node(state,0)!;
         ElementId focused=painted_semantic_focus(state);
-        foreach(entry:runtime.draft.entries)if(entry.exposed && entry.element.equals(focused)){runtime.frame.focus(entry.node)!;break;}
-        foreach(entry:runtime.draft.entries)
+        SemanticEntry[] drafted=runtime.draft.entries[:runtime.draft.used];
+        foreach(&entry:drafted)if(entry.exposed && entry.element.equals(focused)){runtime.frame.focus(entry.node)!;break;}
+        foreach(&entry:drafted)
         {
             if(!entry.exposed || !entry.description)continue;
             if(entry.description.value.active_descendant)(void)runtime.frame.active_descendant(entry.node)!;
             foreach(relation:entry.description.value.relations[:entry.description.value.relation_count])
             {
                 a11y::NodeId target;
-                foreach(other:runtime.draft.entries)if(other.exposed && path_equals(other.path,relation.target)){target=other.node;break;}
+                foreach(&other:drafted)if(other.exposed && path_equals(&other.path,&relation.target)){target=other.node;break;}
                 if(!target)return sem::INVALID_SEMANTICS~;
                 runtime.frame.relate(entry.node,relation.kind,target)!;
             }

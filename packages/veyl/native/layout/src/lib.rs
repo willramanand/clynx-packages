@@ -4,8 +4,20 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ffi::c_void;
 use taffy::prelude::*;
 
-const LIMIT: usize = 4096;
-const DEPTH_LIMIT: usize = 256;
+// Mirrors C3 ui::layout::NODE_LIMIT (reported by ptah_layout_cache_abi field 4 and
+// checked by the C3 backend). Every export checks count <= LIMIT and capacity >= produced
+// length before writing caller memory; all working storage is heap Vec sized from count.
+const LIMIT: usize = 1 << 19;
+// Layout depth: up to two layout levels per C3 element (content + children
+// lay out as grid -> flow), so 2 x ui::elements::DEPTH (256) + 1. Mirrors C3
+// ui::layout::DEPTH_LIMIT (cache ABI field 5, checked by the C3 backend).
+const DEPTH_LIMIT: usize = 2 * 256 + 1;
+
+/// Copies a solved result into caller memory only when it fits the declared capacity.
+unsafe fn copy_out<T: Copy>(values: &[T], output: *mut T, capacity: u32) -> i32 {
+    if values.len() > capacity as usize { return 1; }
+    std::ptr::copy_nonoverlapping(values.as_ptr(), output, values.len()); 0
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -150,14 +162,16 @@ fn solve_tree_boxes(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
         ids[index] = Some(id);
     }
     let ids: Vec<_> = ids.into_iter().map(Option::unwrap).collect();
-    layout_tree_boxes(&mut tree,&ids,available,callback,callback_context)
+    let depth = depths.iter().copied().max().unwrap_or(0);
+    layout_tree_boxes(&mut tree,&ids,depth,available,callback,callback_context)
 }
 // Shared by stateless oracle and retained adapter: identical measurement and
 // output admission, with no callback stored in the native tree.
-fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::NodeId],
+// Taffy recursion depth tracks `depth`; stack::run keeps it off a short caller stack.
+fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::NodeId], depth: usize,
     available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<BoxBounds>,i32> {
     let mut measurement_error = false;
-    tree.compute_layout_with_measure(ids[0], available, |input, _, context, style| {
+    stack::run(depth, || tree.compute_layout_with_measure(ids[0], available, |input, _, context, style| {
         taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, space| {
             let (node, intrinsic) = context.copied().unwrap_or_default();
             let Some(callback) = callback else {
@@ -177,7 +191,7 @@ fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::
             }
             Size { width: result.width, height: result.height }
         })
-    }).map_err(|_| 2)?;
+    }))?.map_err(|_| 2)?;
     if measurement_error { return Err(4); }
     let mut output = Vec::with_capacity(ids.len());
     for &id in ids {
@@ -202,7 +216,7 @@ pub unsafe extern "C" fn ptah_layout_probe_layout(nodes: *const Node, count: u32
         || !nonnegative(width) || !nonnegative(height) { return 1; }
     let available = Size { width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height) };
     match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), available, None, std::ptr::null_mut()))) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Ok(bounds)) => { copy_out(&bounds, output, capacity) }
         Ok(Err(code)) => code,
         Err(_) => 3, // A Rust unwind never crosses the C ABI; allocation abort is not recoverable.
     }
@@ -218,7 +232,7 @@ pub unsafe extern "C" fn ptah_layout_probe_measured(nodes: *const Node, count: u
     let width = match decode_space((*space).width_kind, (*space).width) { Ok(value) => value, Err(code) => return code };
     let height = match decode_space((*space).height_kind, (*space).height) { Ok(value) => value, Err(code) => return code };
     match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), Size { width, height }, callback, context))) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Ok(bounds)) => { copy_out(&bounds, output, capacity) }
         Ok(Err(code)) => code,
         Err(_) => 3,
     }
@@ -243,3 +257,4 @@ pub extern "C" fn ptah_layout_probe_abi(field: u32) -> u32 {
 }
 
 mod rich;
+mod stack;

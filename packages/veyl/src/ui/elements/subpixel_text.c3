@@ -39,7 +39,7 @@ fn void? paint_retained_glyph_line(State* state,NodeData* node,text::StyledTextL
     foreach(&ancestor:state.nodes[:state.node_count])
     {
         if(!ancestor.style.has_text_rendering_mode || ancestor.path.depth<depth)continue;
-        if(path_equals(ancestor.path,node.path) || path_ancestor(ancestor.path,node.path))
+        if(path_equals(&ancestor.path,&node.path) || path_ancestor(&ancestor.path,&node.path))
         {context.mode=ancestor.style.text_rendering_mode;depth=ancestor.path.depth;}
     }
     ui::StyledGlyphLineInfo info=state.staging.prepare_styled_line_glyphs_for_renderer(context,line,

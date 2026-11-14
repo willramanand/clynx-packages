@@ -51,14 +51,14 @@ fn CacheKey cache_key(el::State* state,uint root) @private
     key.glyph_context=state.glyph_context;key.glyph_settings=state.glyph_settings;key.glyph_context_enabled=state.glyph_context_enabled;
     foreach(&node : state.nodes[:state.node_count])
     {
-        if(!el::path_ancestor(node.path,key.path))continue;
+        if(!el::path_ancestor(&node.path,&key.path))continue;
         key.ancestors[key.count++]={node.layout_bounds,node.layout_padding,node.layout_insets,node.style.clips,node.style.scrolls_x,node.style.scrolls,node.style.has_opacity ? node.style.paint_opacity:1,node.style.text_rendering_mode,node.style.has_text_rendering_mode};
     }
     return key;
 }
 fn bool same_cache_key(CacheKey* a,CacheKey* b) @private
 {
-    if(!el::path_equals(a.path,b.path) || a.scale!=b.scale || a.count!=b.count)return false;
+    if(!el::path_equals(&a.path,&b.path) || a.scale!=b.scale || a.count!=b.count)return false;
     if(a.glyph_context_enabled!=b.glyph_context_enabled || !same_cache_value{ui::GlyphRenderContext}(&a.glyph_context,&b.glyph_context) || !same_cache_value{text::SubpixelSettings}(&a.glyph_settings,&b.glyph_settings))return false;
     if(!same_cache_value{ui::Rect}(&a.bounds,&b.bounds) || !same_cache_value{ui::Rect}(&a.viewport,&b.viewport))return false;
     for(uint i=0;i<a.count;i++)if(!same_cache_value{CacheAncestor}(&a.ancestors[i],&b.ancestors[i]))return false;
@@ -70,7 +70,7 @@ fn bool cache_ancestors_supported(el::State* state,uint root) @private
     if(current.anchored.enabled || current.deferred.enabled || current.context_index || current.custom.payload)return false;
     foreach(index,&node : state.nodes[:state.node_count])
     {
-        if(index==root || !el::path_ancestor(node.path,state.nodes[root].path))continue;
+        if(index==root || !el::path_ancestor(&node.path,&state.nodes[root].path))continue;
         if(node.anchored.enabled || node.deferred.enabled)return false;
     }
     return true;

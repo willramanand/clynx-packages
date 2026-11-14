@@ -159,7 +159,7 @@ fn void admission_and_capacity(gpui::App* app)
 {
     li::Registry models; models.init(app)!!; li::State model=models.create(100)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
-    el::Tree tree; tree.init(app)!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!;
     check(@fault_is(draw(&tree,model,handle),li::UNKNOWN_HEIGHT),"Cached-only builder rejects unknown dimensions; measured builder can discover them");
     model.reset_with_uniform_height(100,1)!!;
     check(@fault_is(draw(&tree,model,handle,false,100),el::CAPACITY) && !handle.info()!!.bound,"Excess visible materialization preserves unbound snapshot");
@@ -256,7 +256,7 @@ fn void failure_scopes_and_nested_scroll(gpui::App* app)
 {
     li::Registry models; models.init(app)!!; li::State model=create(&models,10)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle inner=scrolls.create()!!; el::ScrollHandle outer=scrolls.create()!!;
-    el::Tree tree; tree.init(app)!!; (void)draw(&tree,model,inner)!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; (void)draw(&tree,model,inner)!!;
     ulong revision=model.revision()!!;
     tree.@frame({10,20,80,60},el::box((el::Key)1,0).column(0,0); el::Frame frame)
     {

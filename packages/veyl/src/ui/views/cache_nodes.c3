@@ -31,13 +31,13 @@ fn dyn::Description*? capture_cache_description(Frame frame,Node parent,Element 
         cv::CacheRegistry* registry=sink.state;
         for(cv::CacheBuildScope* scope=registry.building;scope;scope=scope.previous)
         {
-            if(scope.state!=state || (!path_equals(state.nodes[scope.root].path,state.nodes[parent.index].path) && !path_ancestor(state.nodes[scope.root].path,state.nodes[parent.index].path)))continue;
+            if(scope.state!=state || (!path_equals(&state.nodes[scope.root].path,&state.nodes[parent.index].path) && !path_ancestor(&state.nodes[scope.root].path,&state.nodes[parent.index].path)))continue;
             return dyn::description(&registry.descriptions,value);
         }
     }
     return null;
 }
-fn bool cache_descendant(State* state,uint root,uint index) @private => root==index || path_ancestor(state.nodes[root].path,state.nodes[index].path);
+fn bool cache_descendant(State* state,uint root,uint index) @private => root==index || path_ancestor(&state.nodes[root].path,&state.nodes[index].path);
 fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) @private
 {
     State* state=validate_frame(frame)!;
@@ -73,17 +73,22 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
     }
     foreach(value : snapshot.namespaces)
     {
-        bool found=false;foreach(candidate : state.namespace_candidates)if(candidate.alive && candidate.token==value.token)found=true;
+        // Candidates are a dense prefix of namespace_candidate_count entries.
+        bool found=false;foreach(candidate : state.namespace_candidates[:state.namespace_candidate_count])if(candidate.alive && candidate.token==value.token)found=true;
         if(found)continue;
-        bool admitted=false;foreach(&candidate : state.namespace_candidates)if(!candidate.alive){*candidate=value;admitted=true;break;}
-        if(!admitted)return CAPACITY~;
+        if(state.namespace_candidate_count>=state.namespace_candidates.len)return CAPACITY~;
+        state.namespace_candidates[state.namespace_candidate_count++]=value;
     }
 }
 fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot* output) @private
 {
-    uint count=0;uint[LIMIT] local;uint[LIMIT] source;
-    for(uint index=0;index<state.node_count;index++)if(cache_descendant(state,root,index)){local[index]=count;source[count++]=index;}
-    if(count>cv::CACHE_NODE_LIMIT)return cv::CacheSkip.NODE_BUDGET;
+    // Snapshots hold at most CACHE_NODE_LIMIT nodes; source maps local -> node.
+    uint count=0;uint[cv::CACHE_NODE_LIMIT] source;
+    for(uint index=0;index<state.node_count;index++)if(cache_descendant(state,root,index))
+    {
+        if(count==cv::CACHE_NODE_LIMIT)return cv::CacheSkip.NODE_BUDGET;
+        source[count++]=index;
+    }
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
@@ -102,8 +107,8 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
         output.nodes[index].value.tracker_revision=0;output.nodes[index].value.tracker_keep=false;
         fault clear_error;output.nodes[index].value.tracker_error=clear_error;
         if(node.uniform)output.nodes[index].value.uniform_plan.offset={state.candidate[node.id.slot-1].offset_x,state.candidate[node.id.slot-1].offset};
-        if(node.uniform_deco_owner)output.nodes[index].value.uniform_deco_owner=local[node.uniform_deco_owner-1]+1;
-        if(node.uniform_deco_group_index)output.nodes[index].value.uniform_deco_group_index=local[node.uniform_deco_group_index-1]+1;
+        if(node.uniform_deco_owner)output.nodes[index].value.uniform_deco_owner=cache_local_index(source[:count],node.uniform_deco_owner-1)+1;
+        if(node.uniform_deco_group_index)output.nodes[index].value.uniform_deco_group_index=cache_local_index(source[:count],node.uniform_deco_group_index-1)+1;
         output.nodes[index].value.context_index=0;
         output.nodes[index].value.custom={};output.nodes[index].value.cache={};
         output.nodes[index].value.deferred={.options=node.deferred.options,.enabled=node.deferred.enabled};
@@ -111,18 +116,27 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
         output.nodes[index].value.style.shadow_styles={};
         if(index)
         {
-            uint parent=0;for(uint p=0;p<count;p++)if(state.nodes[source[p]].path.depth+1==node.path.depth && path_ancestor(state.nodes[source[p]].path,node.path)){parent=p;break;}
+            uint parent=0;for(uint p=0;p<count;p++)if(state.nodes[source[p]].path.depth+1==node.path.depth && path_ancestor(&state.nodes[source[p]].path,&node.path)){parent=p;break;}
             output.nodes[index].parent=parent;
         }
     }
-    Namespace[LIMIT] used;uint namespaces=0;
-    foreach(value : state.namespace_candidates)
-    {
-        if(!value.alive)continue;bool found=false;
-        foreach(&saved : output.nodes)for(uint d=0;d<saved.value.path.depth;d++)if(saved.value.path.namespaces[d]==value.token)found=true;
-        if(found)used[namespaces++]=value;
-    }
+    // Two passes (count, then copy) instead of a node-limit-sized local array.
+    uint namespaces=0;
+    foreach(&value : state.namespace_candidates[:state.namespace_candidate_count])if(cache_namespace_used(output,value))namespaces++;
     output.namespaces=mem::new_array(Namespace,namespaces);
-    foreach(index,value : used[:namespaces])output.namespaces[index]=value;
+    uint written=0;
+    foreach(&value : state.namespace_candidates[:state.namespace_candidate_count])if(cache_namespace_used(output,value))output.namespaces[written++]=*value;
     return cv::CacheSkip.NONE;
+}
+fn bool cache_namespace_used(cv::CacheSnapshot* output,Namespace* value) @private
+{
+    if(!value.alive)return false;
+    foreach(&saved : output.nodes)for(uint d=0;d<saved.value.path.depth;d++)if(saved.value.path.namespaces[d]==value.token)return true;
+    return false;
+}
+// Local snapshot index of a node index (the owner is always a captured descendant).
+fn uint cache_local_index(uint[] source,uint node) @private
+{
+    foreach(local,index : source)if(index==node)return (uint)local;
+    return 0;
 }

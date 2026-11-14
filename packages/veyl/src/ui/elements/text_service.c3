@@ -20,7 +20,7 @@ fn void? begin_tree_text(State* state) @private
         state.window_text.init(binding.system)!;
         state.text_parent=binding.system;state.text_binding=binding.identity;state.text_bound=true;
     }
-    state.text_use_count=0;state.callback_text_active={};
+    state.text_use_count=0;@stable_clear(state.callback_text_active,state.callback_text_active.len);
     if(state.text_bound)state.text_transaction.begin(&state.window_text)!;
 }
 // Borrowed stable service for this admitted frame; the Tree owns its lifetime.
@@ -149,9 +149,9 @@ fn void? capture_cache_text(State* state,uint root,ui::views::CacheSnapshot* out
     if(!state.text_bound)return;
     output.text_index=state.window_text.layout_index()!;
     uint count;
-    foreach(use:state.text_uses[:state.text_use_count])if(path_equals(state.nodes[root].path,use.path) || path_ancestor(state.nodes[root].path,use.path))count++;
+    foreach(use:state.text_uses[:state.text_use_count])if(path_equals(&state.nodes[root].path,&use.path) || path_ancestor(&state.nodes[root].path,&use.path))count++;
     output.text_ranges=mem::new_array(TextLayoutUse,count);uint at;
-    foreach(use:state.text_uses[:state.text_use_count])if(path_equals(state.nodes[root].path,use.path) || path_ancestor(state.nodes[root].path,use.path))output.text_ranges[at++]=use;
+    foreach(use:state.text_uses[:state.text_use_count])if(path_equals(&state.nodes[root].path,&use.path) || path_ancestor(&state.nodes[root].path,&use.path))output.text_ranges[at++]=use;
 }
 fn void? reuse_cache_text(State* state,uint root,ui::views::CacheSnapshot* snapshot) @private
 {

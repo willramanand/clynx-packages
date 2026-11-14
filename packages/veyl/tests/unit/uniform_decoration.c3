@@ -209,7 +209,7 @@ fn void? partial(el::Frame frame, el::Node root)
 fn void failures_and_capacity(gpui::App* app)
 {
     el::ScrollRegistry registry; registry.init(app)!!; el::ScrollHandle handle=registry.create()!!;
-    el::Tree tree; tree.init(app)!!; Stats stats=draw(&tree,handle)!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; Stats stats=draw(&tree,handle)!!;
     tree.@frame({10,20,80,64},el::box((el::Key)1,0).column(0,0); el::Frame frame)
     {
         el::Node list=frame.uniform_list(frame.root()!!,el::box((el::Key)2,64),{100,20,0,false},handle)!!;

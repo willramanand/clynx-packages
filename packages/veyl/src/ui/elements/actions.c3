@@ -54,17 +54,17 @@ fn bool valid_action_listeners(Element element) @private
     }
     return true;
 }
-fn bool ancestor(Path prefix, Path target) @private
+fn bool ancestor(Path* prefix, Path* target) @private
 {
     if (!prefix.depth || prefix.depth > target.depth || target.depth > DEPTH) return false;
     for (uint i = 0; i < prefix.depth; i++) if (!path_segment_equal(prefix,target,i)) return false;
     return true;
 }
-fn void? append_action(State* state, ActionRoute* route, Path origin, uint depth, ActionPhase phase) @private
+fn void? append_action(State* state, ActionRoute* route, Path* origin, uint depth, ActionPhase phase) @private
 {
-    foreach (node : state.actions[:state.action_count])
+    foreach (&node : state.actions[:state.action_count])
     {
-        Path path = state.slots[node.id.slot - 1].path;
+        Path* path = &state.slot_paths[node.id.slot - 1];
         if (path.depth != depth || !ancestor(path, origin)) continue;
         foreach (listener : node.listeners[:node.count])
         {
@@ -81,10 +81,10 @@ fn ActionRoute? action_route_key(Tree* self,ui::Action action,ElementId target,b
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (typed ? concrete==void : !action) return INVALID_ACTION~;
     if (!target.slot) target = state.focused.slot ? state.focused : state.action_root;
-    Slot* origin = resolve(self, target)!;
+    Path* origin = resolve_path(self, target)!;
     ActionRoute result = {.tree = self.identity, .committed_epoch = state.committed_epoch, .origin = target, .action = action,.typed=typed,.concrete=concrete};
-    for (uint depth = 1; depth <= origin.path.depth; depth++) append_action(state, &result, origin.path, depth, ActionPhase.CAPTURE)!;
-    for (uint depth = origin.path.depth; depth > 0; depth--) append_action(state, &result, origin.path, depth, ActionPhase.BUBBLE)!;
+    for (uint depth = 1; depth <= origin.depth; depth++) append_action(state, &result, origin, depth, ActionPhase.CAPTURE)!;
+    for (uint depth = origin.depth; depth > 0; depth--) append_action(state, &result, origin, depth, ActionPhase.BUBBLE)!;
     return result;
 }
 fn ActionRoute? Tree.action_route(&self,ui::Action action,ElementId target={})=>action_route_key(self,action,target,false,void);
@@ -96,12 +96,12 @@ fn ActionStep? Tree.next_action(&self, ActionRoute* route)
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!route || (route.typed ? route.concrete==void : !route.action) || route.count > DEPTH * 2 || route.cursor > route.count) return INVALID_ROUTE~;
     if (route.tree != self.identity || route.committed_epoch != state.committed_epoch) return STALE_ROUTE~;
-    Slot* origin = resolve(self, route.origin)!;
+    Path* origin = resolve_path(self, route.origin)!;
     if (route.blocked || route.stopped || route.cursor == route.count) return {};
     ActionEntry entry = route.entries[route.cursor];
     if (!same_action_key(entry.action,entry.typed,entry.concrete,route.action,route.typed,route.concrete) || entry.phase < ActionPhase.CAPTURE || entry.phase > ActionPhase.BUBBLE) return INVALID_ROUTE~;
-    Slot* handler = resolve(self, entry.handler)!;
-    if (!ancestor(handler.path, origin.path)) return INVALID_ROUTE~;
+    Path* handler = resolve_path(self, entry.handler)!;
+    if (!ancestor(handler, origin)) return INVALID_ROUTE~;
     bool registered = false;
     foreach (node : state.actions[:state.action_count])
     {

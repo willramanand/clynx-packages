@@ -34,7 +34,7 @@ fn bool? capture_deferred_region(State* state,uint index,ScrollDelta shift,ui::R
 fn uint deferred_round(State* state,uint[] output,bool captured_only=true,int layer=-1) @private
 {
     uint count=0;
-    foreach (index,node : state.nodes[:state.node_count])
+    foreach (index,&node : state.nodes[:state.node_count])
     {
         if (!node_displayed(state,(uint)index)) continue;
         if (!node.deferred.enabled || (captured_only && (!node.deferred.captured || node.deferred.prepared))) continue;
@@ -55,7 +55,7 @@ fn void? prepare_deferred_regions(State* state) @private
     for(int layer=0;layer<2;layer++){
       for (uint depth=0;depth<DEFERRED_DEPTH_LIMIT;depth++)
       {
-        uint[LIMIT] pending; uint count=deferred_round(state,pending[..],true,layer);
+        uint[] pending=state.scratch_order; uint count=deferred_round(state,pending,true,layer);
         if (!count) break;
         foreach (index : pending[:count])
         {
@@ -68,7 +68,7 @@ fn void? prepare_deferred_regions(State* state) @private
             entry.prepaint_order=++order; entry.prepared=true;
         }
       }
-      uint[LIMIT] pending;if(deferred_round(state,pending[..],true,layer))return CAPACITY~;
+      if(deferred_round(state,state.scratch_order,true,layer))return CAPACITY~;
     }
 }
 fn uint deferred_paint_rank(State* state,ElementId id,uint[] sorted) @private
@@ -84,7 +84,7 @@ fn uint deferred_paint_rank(State* state,ElementId id,uint[] sorted) @private
 }
 fn void order_deferred_hits(State* state) @private
 {
-    uint[LIMIT] sorted; uint count=deferred_round(state,sorted[..],false);
+    uint[] sorted=state.scratch_order; uint count=deferred_round(state,sorted,false);
     if (!count) return;
     // Keep logical parent indices intact; only target selection uses paint rank.
     foreach (&region : state.candidate_scroll_regions[:state.candidate_scroll_count])
@@ -100,10 +100,10 @@ fn void order_deferred_hits(State* state) @private
 fn uint deferred_owner(State* state,uint index) @private
 {
     uint owner=0; uint depth=0;
-    foreach (candidate,node : state.nodes[:state.node_count])
+    foreach (candidate,&node : state.nodes[:state.node_count])
     {
         if (!node.deferred.enabled) continue;
-        if (((uint)candidate==index || path_ancestor(node.path,state.nodes[index].path)) && node.path.depth>depth)
+        if (((uint)candidate==index || path_ancestor(&node.path,&state.nodes[index].path)) && node.path.depth>depth)
         { owner=(uint)candidate+1; depth=node.path.depth; }
     }
     return owner;
@@ -111,10 +111,11 @@ fn uint deferred_owner(State* state,uint index) @private
 fn void? prepaint_deferred_customs(State* state) @private
 {
     bool has_deferred=false;
-    foreach (node : state.nodes[:state.node_count]) if (node.deferred.enabled) has_deferred=true;
+    foreach (&node : state.nodes[:state.node_count]) if (node.deferred.enabled) has_deferred=true;
     if (!has_deferred) { prepaint_customs(state)!; return; }
-    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
-    uint[LIMIT] owners; uint last_order=0;
+    foreach (index,&node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
+    // Nodes appended by prepaint callbacks keep owner 0, as the old zeroed local did.
+    uint[] owners=state.scratch_index; @stable_clear(owners,owners.len); uint last_order=0;
     for (uint index=0;index<state.node_count;index++)
     {
         owners[index]=deferred_owner(state,index);
@@ -124,7 +125,7 @@ fn void? prepaint_deferred_customs(State* state) @private
     {
         for (uint index=0;index<state.node_count;index++)
         {
-            uint owner=owners[index];
+            uint owner=state.scratch_index[index];
             if ((!owner && order) || (owner && state.nodes[owner-1].deferred.prepaint_order!=order)) continue;
             CustomRecord* record=&state.nodes[index].custom;
             if (!record.payload || record.prepainted) continue;
@@ -141,12 +142,13 @@ fn void? prepaint_deferred_customs(State* state) @private
 }
 fn void? paint_deferred_nodes(State* state) @private
 {
-    uint[LIMIT] pending; uint count=deferred_round(state,pending[..],false);
+    // Dedicated buffer: paint callbacks run while it is iterated.
+    uint[] pending=state.scratch_paint; uint count=deferred_round(state,pending,false);
     foreach (index : pending[:count])
     {
         DeferredRecord* entry=&state.nodes[index].deferred;
         if (!entry.prepared || entry.painting) return DEFERRED_CYCLE~;
         entry.painting=true; defer entry.painting=false;
-        paint_node(state,index)!;
+        paint_node(state,index,ancestor_opacity(state,index))!;
     }
 }

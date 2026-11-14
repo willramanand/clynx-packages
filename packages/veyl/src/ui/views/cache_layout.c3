@@ -16,13 +16,13 @@ fn el::Node? CachedView.mount(self,el::Frame frame,el::Node parent,el::Element d
     el::Path proposed=parent_data.path;
     if(proposed.depth==el::DEPTH)return el::CAPACITY~;
     proposed.keys[proposed.depth]=description.key;proposed.namespaces[proposed.depth++]=admission.value.token;
-    if(data.bound_tree && (data.bound_tree!=frame.tree.identity || !el::path_equals(data.bound_path,proposed)))return CACHE_ALREADY_BOUND~;
+    if(data.bound_tree && (data.bound_tree!=frame.tree.identity || !el::path_equals(&data.bound_path,&proposed)))return CACHE_ALREADY_BOUND~;
     CacheOwner pin=self.token.clone()!;defer catch pin.release()!!;
     dynamic::Description* copy=dynamic::description(&self.registry.descriptions,description)!;defer catch dynamic::drop_description(copy);
     el::ComposeContext scope=el::begin_composition(frame,parent,description,el::NamespaceKind.VIEW,data.entity.value_type,data.entity)!;
     defer el::end_composition(scope)!!;
     el::Node root=scope.root()!;
-    if(data.bound_tree && (data.bound_tree!=frame.tree.identity || !el::path_equals(data.bound_path,state.nodes[root.index].path)))return CACHE_ALREADY_BOUND~;
+    if(data.bound_tree && (data.bound_tree!=frame.tree.identity || !el::path_equals(&data.bound_path,&state.nodes[root.index].path)))return CACHE_ALREADY_BOUND~;
     if(state.nodes[root.index].cache.description)dynamic::drop_description(state.nodes[root.index].cache.description);
     state.nodes[root.index].cache={.data=data,.pin=pin,.description=copy,.epoch=data.epoch};data.busy=true;
     return root;
@@ -49,12 +49,12 @@ fn void? render_cache_miss(el::Frame frame,uint root) @private
     gpui::merge_dependencies(&record.reads,&observer.reads)!;
     record.volatile_read|=observer.volatile_read;record.changed|=observer.changed || observer.failed;
 }
-fn void? resolve_cache_roots(el::Frame frame,uint scope_root=el::LIMIT) @private
+fn void? resolve_cache_roots(el::Frame frame,uint scope_root=uint::max) @private
 {
     el::State* state=el::validate_frame(frame)!;
     for(uint root=0;root<state.node_count;root++)
     {
-        if(scope_root<el::LIMIT && (root==scope_root || !el::cache_descendant(state,scope_root,root)))continue;
+        if(scope_root!=uint::max && (root==scope_root || !el::cache_descendant(state,scope_root,root)))continue;
         el::CacheRecord* record=&state.nodes[root].cache;if(!record.data || record.resolved)continue;
         CacheData* data=record.data;(void)data.view.validate()!;
         record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root) || !el::node_displayed(state,root) || !el::node_visible(state,root);

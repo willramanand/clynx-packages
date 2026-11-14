@@ -46,6 +46,27 @@ fn void? draw(el::Tree* tree,el::Element description,float width,float height,St
         frame.prepaint()!; frame.paint()!; frame.commit()!;
     }!;
 }
+// Own tree and @noinline frame, called from run(): frames() holds hundreds of
+// KB of Element temporaries at -O1, which must not sit under the depth walk on
+// the 1 MB main stack (this check is about the engine's stack, not the test's).
+fn void deep_overflow_chain(text::Font font,text::Font wide) @noinline
+{
+    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
+    text::TextOverflow overflow=text::text_overflow(text::TruncateFrom.END,"A")!!;
+    el::Element mono=el::box((el::Key)2,0).height(el::content()).shaped_label("ABABAB",20,ui::rgb(0xffffff)).font(font).line_height(20).text_overflow(overflow).on_click((ui::Action)1);
+    el::Element paragraph=mono.shaped_label("A\nABAB\nB",20,ui::rgb(0xffffff)).text_wrap().line_clamp(2).text_overflow(overflow);
+    text::TextRun[2] styles={{.length=4,.font=font,.color=ui::rgb(0x000000),.underline=text::decoration()!!},{.length=4,.font=wide,.color=ui::rgb(0x00ff00),.has_background=true,.background=ui::rgb(0x0000ff)}};
+    tree.@frame({0,0,36,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        el::Node parent=frame.root()!!;
+        for (uint level=0;level<el::DEFAULT_DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
+        el::Node leaf=frame.add(parent,paragraph.styled_label("A\nABAB\nB",20,styles[..]).text_wrap().line_clamp(2).text_overflow(text::text_overflow(text::TruncateFrom.END,"A")!!))!!;
+        frame.layout()!!;
+        checks::check(frame.bounds(leaf)!!.height==40 && cached(&tree.state.staging.atlas)=="A\nABA","Default-depth rich overflow/clamp executes with normal process stack");
+        frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
+    }!!;
+    tree.close()!!; app.close()!!;
+}
 fn void frames(text::Font font,text::Font wide)
 {
     gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
@@ -111,16 +132,6 @@ fn void frames(text::Font font,text::Font wide)
         checks::check(frame.bounds(node)!!.height==40 && !sample.state.staging.atlas.paragraph_count && !sample.state.nodes[node.index].text_run.pixel_width,"Measurement-only responsive output computes bounds without raster publication");
     }!!;
     sample.close()!!;
-    styles[0].length=4; styles[1].length=4;
-    tree.@frame({0,0,36,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
-    {
-        el::Node parent=frame.root()!!;
-        for (uint level=0;level<el::DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
-        el::Node leaf=frame.add(parent,paragraph.styled_label("A\nABAB\nB",20,styles[..]).text_wrap().line_clamp(2).text_overflow(text::text_overflow(text::TruncateFrom.END,"A")!!))!!;
-        frame.layout()!!;
-        checks::check(frame.bounds(leaf)!!.height==40 && cached(&tree.state.staging.atlas)=="A\nABA","Depth-16 rich overflow/clamp executes with normal process stack");
-        frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
-    }!!;
     tree.close()!!; app.close()!!;
 }
 fn void run()
@@ -130,7 +141,7 @@ fn void run()
     text::FontFile file=text::font_bytes(&registry,font_fixture::LIGATURE[..])!!;
     text::FontFile wide_file=text::font_bytes(&registry,font_fixture::WIDE[..])!!;
     text::Font font=file.select("GPUI-C3-LigatureFont")!!; text::Font wide=wide_file.select("GPUI-C3-TestFont")!!;
-    atlas_clamps(font); frames(font,wide);
+    atlas_clamps(font); frames(font,wide); deep_overflow_chain(font,wide);
     text::Atlas* stale=mem::new(text::Atlas); defer mem::free(stale); stale.reset()!!;
     text::TextRun[2] hidden={{.length=2,.font=wide,.color=ui::rgb(0xff0000)},{.length=3,.font=font,.color=ui::rgb(0x00ff00)}};
     (void)stale.prepare_paragraph_styled("A\nB\nA",20,30,hidden[..],text::line_options(20)!!,true,text::TextAlignment.START,1)!!;

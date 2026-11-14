@@ -23,10 +23,10 @@ fn void expand_variable_key(NodeData* node, ScrollData* scroll, UniformPlan* pla
 {
     if (node.variable_pending.anchor || node.variable_pending.end || node.tracker_error) return;
     if (!scroll.bound_tree) return;
-    Slot*? target=resolve(scroll.bound_tree,scroll.target);
+    Path*? target=resolve_path(scroll.bound_tree,scroll.target);
     if (catch target) return;
-    Path path=((Slot*)target).path; ui::list::Data* data=node.variable_capture.data;
-    if (path.depth < node.path.depth+2 || !path_ancestor(node.path,path) || path.keys[node.path.depth] != (Key)data.identity) return;
+    Path* path=target; ui::list::Data* data=node.variable_capture.data;
+    if (path.depth < node.path.depth+2 || !path_ancestor(&node.path,path) || path.keys[node.path.depth] != (Key)data.identity) return;
     uint index=variable_find(data,(ulong)path.keys[node.path.depth+1]); if (index == data.count) return;
     double top=variable_prefix(data,index); double bottom=top+data.items[index].size.height;
     double start=math::max(0.0,top-plan.viewport.height-node.variable_options.overdraw);
@@ -81,11 +81,11 @@ fn void? prepare_cached_pending(Frame frame, Node list) @private
 fn void? cancel_variable_pending(Tree* tree, bool[] changed, float[] y) @private
 {
     State* state=tree.state;
-    if (state.tracked_count > LIMIT) return INVALID_ELEMENT~;
+    if (state.tracked_count > state.limits.nodes) return INVALID_ELEMENT~;
     for (uint i=0;i<state.tracked_count;i++)
     {
         TrackedScroll tracked=state.tracked[i];
-        if (!tracked.id.slot || tracked.id.slot > LIMIT) return INVALID_ELEMENT~;
+        if (!tracked.id.slot || tracked.id.slot > changed.len || tracked.id.slot > y.len) return INVALID_ELEMENT~;
         uint slot=tracked.id.slot-1;
         if (changed[slot] && y[slot] != state.slots[slot].offset) (void)scroll_data(tracked.owner)!;
     }

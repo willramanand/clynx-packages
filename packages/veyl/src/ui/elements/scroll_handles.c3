@@ -51,10 +51,10 @@ struct ScrollData @private
     double last_uniform_height;
     float last_uniform_viewport;
     UniformListInfo uniform_info;
-    ScrollChild[LIMIT] children;
+    ScrollChild[] children; // heap; sized by reserve_scroll_children before commit
 }
 struct ScrollResource @private { ScrollData* data; }
-fn void ScrollResource.dispose(&self) { mem::free(self.data.variable_data); mem::free(self.data); *self={}; }
+fn void ScrollResource.dispose(&self) { mem::free(self.data.variable_data); mem::free(self.data.children.ptr); mem::free(self.data); *self={}; }
 alias ScrollLeases = lease::Registry{ScrollResource};
 alias ScrollOwner = lease::Owner{ScrollResource};
 alias ScrollWeak = lease::Weak{ScrollResource};
@@ -157,7 +157,7 @@ fn void? ScrollHandle.scroll_to_bottom(self) { queue_scroll(self,ScrollRequest.B
 fn void? ScrollHandle.reveal_item(self, uint index, RevealOptions alignment={}) { queue_scroll(self,ScrollRequest.INDEX,{},index,{},alignment)!; }
 fn void? ScrollHandle.scroll_to_item(self, uint index) { self.reveal_item(index)!; }
 fn void? ScrollHandle.scroll_to_top_of_item(self, uint index) { self.reveal_item(index,{.y=RevealAlign.START})!; }
-fn bool path_ancestor(Path ancestor, Path child) @private
+fn bool path_ancestor(Path* ancestor, Path* child) @private
 {
     if (!ancestor.depth || ancestor.depth >= child.depth) return false;
     for (uint i=0;i<ancestor.depth;i++) if (!path_segment_equal(ancestor,child,i)) return false;
@@ -167,8 +167,8 @@ fn void? ScrollHandle.reveal(self, ElementId target, RevealOptions alignment={})
 {
     ScrollData* data=scroll_data(self)!;
     if (!data.bound_tree) return SCROLL_NOT_BOUND~;
-    Slot* child=resolve(data.bound_tree,target)!; Slot* parent=resolve(data.bound_tree,data.binding)!;
-    if (!path_ancestor(parent.path,child.path)) return NOT_SCROLL_DESCENDANT~;
+    (void)resolve(data.bound_tree,target)!; (void)resolve(data.bound_tree,data.binding)!;
+    if (!path_ancestor(resolve_path(data.bound_tree,data.binding)!,resolve_path(data.bound_tree,target)!)) return NOT_SCROLL_DESCENDANT~;
     queue_scroll(self,ScrollRequest.KEY,{},0,target,alignment)!;
 }
 fn uint? Tree.reveal(&self, ElementId target, RevealOptions alignment={})
@@ -176,12 +176,13 @@ fn uint? Tree.reveal(&self, ElementId target, RevealOptions alignment={})
     State* state=validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (!valid_reveal(alignment)) return INVALID_ELEMENT~;
-    Slot* child=resolve(self,target)!;
-    bool[LIMIT] selected; uint count=0;
+    Path* child=resolve_path(self,target)!;
+    if (state.tracked_count > state.scratch_flag.len) return INVALID_ELEMENT~;
+    bool[] selected=state.scratch_flag[:state.tracked_count]; @stable_clear(selected,selected.len); uint count=0;
     for (uint i=0;i<state.tracked_count;i++)
     {
-        TrackedScroll tracked=state.tracked[i]; Slot* parent=resolve(self,tracked.id)!;
-        if (!path_ancestor(parent.path,child.path)) continue;
+        TrackedScroll tracked=state.tracked[i]; Path* parent=resolve_path(self,tracked.id)!;
+        if (!path_ancestor(parent,child)) continue;
         request_room(scroll_data(tracked.owner)!)!; selected[i]=true; count++;
     }
     for (uint i=0;i<state.tracked_count;i++)
@@ -235,12 +236,12 @@ fn double reveal_delta(double start, double size, double viewport, double extent
     if (start+size > viewport+extent) return start+size-viewport-extent;
     return 0;
 }
-fn void? apply_scroll_requests(Tree* tree,uint scope_root=LIMIT) @private
+fn void? apply_scroll_requests(Tree* tree,uint scope_root=uint::max) @private
 {
     State* state=tree.state;
-    foreach (index,node : state.nodes[:state.node_count])
+    foreach (index,&node : state.nodes[:state.node_count])
     {
-        if(scope_root<LIMIT && !cache_descendant(state,scope_root,(uint)index))continue;
+        if(scope_root!=uint::max && !cache_descendant(state,scope_root,(uint)index))continue;
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
         if(data.list_source_request && data.request!=ScrollRequest.NONE && !node.variable)
@@ -261,7 +262,7 @@ fn void? apply_scroll_requests(Tree* tree,uint scope_root=LIMIT) @private
     // interleave subtrees. Inner requests must settle before outer projection.
     for (uint i=state.node_count;i>0;i--)
     {
-        if(scope_root<LIMIT && !cache_descendant(state,scope_root,i-1))continue;
+        if(scope_root!=uint::max && !cache_descendant(state,scope_root,i-1))continue;
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
         if ((node.uniform || node.variable) && data.request != ScrollRequest.KEY) continue;
@@ -300,17 +301,17 @@ fn void? apply_scroll_requests(Tree* tree,uint scope_root=LIMIT) @private
         {
             foreach (&candidate : state.nodes[:state.node_count]) if (candidate.id.equals(data.target)) { target=candidate; break; }
             if (!target && pending_decoration_target(tree,data.target)) { node.tracker_keep=true; continue; }
-            if (!target || !path_ancestor(node.path,target.path)) { node.tracker_error=STALE_ELEMENT; continue; }
-            if (node.uniform && uniform_decoration_path(node,target.path)) continue;
+            if (!target || !path_ancestor(&node.path,&target.path)) { node.tracker_error=STALE_ELEMENT; continue; }
+            if (node.uniform && uniform_decoration_path(node,&target.path)) continue;
         }
         double x=target.layout_bounds.x; double y=target.layout_bounds.y;
-        foreach (ancestor : state.nodes[:state.node_count])
+        foreach (&ancestor : state.nodes[:state.node_count])
         {
-            if ((path_equals(node.path,ancestor.path) || path_ancestor(node.path,ancestor.path)) && path_ancestor(ancestor.path,target.path))
+            if ((path_equals(&node.path,&ancestor.path) || path_ancestor(&node.path,&ancestor.path)) && path_ancestor(&ancestor.path,&target.path))
             {
-                if (ancestor.uniform && uniform_decoration_path(&ancestor,target.path)) continue;
+                if (ancestor.uniform && uniform_decoration_path(ancestor,&target.path)) continue;
                 Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x;
-                y-=(double)current.offset-virtual_base(&ancestor);
+                y-=(double)current.offset-virtual_base(ancestor);
             }
         }
         ui::Rect viewport=content_bounds(node);
@@ -326,6 +327,22 @@ fn void? apply_scroll_requests(Tree* tree,uint scope_root=LIMIT) @private
         }
         if (slot.scrollable_x) slot.offset_x=clamp_scroll((double)slot.offset_x+reveal_delta(x,target.layout_bounds.width,viewport.x,viewport.width,data.alignment.x),slot.scroll_min_x,slot.scroll_max_x);
         if (slot.scrollable) slot.offset=clamp_scroll((double)slot.offset+reveal_delta(y,target.layout_bounds.height,viewport.y,viewport.height,data.alignment.y),slot.scroll_min,slot.scroll_max);
+    }
+}
+// publish_scrolls cannot fail, so each tracked container's child snapshot
+// buffer grows here first, in the fallible part of commit. Steady frames reuse it.
+fn void? reserve_scroll_children(State* state) @private
+{
+    foreach (&node : state.nodes[:state.node_count])
+    {
+        if (!node.tracker.registry || node.variable || node.uniform) continue;
+        ScrollData* data=scroll_data(node.tracker)!;
+        sz count=0;
+        for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling) count++;
+        if (count <= data.children.len) continue;
+        sz next=data.children.len*2 > count ? data.children.len*2 : count;
+        if (next < 16) next=16;
+        data.children=alloc::realloc_array_try(mem,data.children.ptr,ScrollChild,next)!;
     }
 }
 fn void publish_scrolls(Tree* tree) @private

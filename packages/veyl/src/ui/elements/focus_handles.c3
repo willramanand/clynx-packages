@@ -23,17 +23,17 @@ fn bool? ElementFocusHandle.contains(self,ElementFocusHandle other)
 {
     (void)element_focus_view(self)!; (void)element_focus_view(other)!;
     if (self.tree!=other.tree || self.id.tree!=other.id.tree) return STALE_ELEMENT~;
-    return ancestor(resolve(self.tree,self.id)!.path,resolve(other.tree,other.id)!.path);
+    return ancestor(resolve_path(self.tree,self.id)!,resolve_path(other.tree,other.id)!);
 }
 fn bool? ElementFocusHandle.contains_focused(self)
 {
     State* state=element_focus_view(self)!;
     if (!state.focused.slot) return false;
-    return ancestor(resolve(self.tree,self.id)!.path,resolve(self.tree,state.focused)!.path);
+    return ancestor(resolve_path(self.tree,self.id)!,resolve_path(self.tree,state.focused)!);
 }
 fn bool? ElementFocusHandle.within_focused(self)
 {
     State* state=element_focus_view(self)!;
     if (!state.focused.slot) return false;
-    return ancestor(resolve(self.tree,state.focused)!.path,resolve(self.tree,self.id)!.path);
+    return ancestor(resolve_path(self.tree,state.focused)!,resolve_path(self.tree,self.id)!);
 }

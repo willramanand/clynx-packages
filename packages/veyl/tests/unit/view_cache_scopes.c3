@@ -31,7 +31,7 @@ fn void? render(entity::Context{Model} model,el::ComposeContext builder)
 }
 fn void Fixture.init(&self)
 {
- self.app.init()!!;self.models.init(&self.app)!!;self.erased.init(&self.app)!!;self.cache.init(&self.app)!!;self.tree.init(&self.app)!!;self.focus=self.app.focus_handle()!!;self.focus.set_tab_stop(true)!!;
+ self.app.init()!!;self.models.init(&self.app)!!;self.erased.init(&self.app)!!;self.cache.init(&self.app)!!;self.tree.init(&self.app,el::LEGACY_TREE_LIMITS)!!;self.focus=self.app.focus_handle()!!;self.focus.set_tab_stop(true)!!;
  for(uint i=0;i<2;i++){self.model[i]=self.models.new({i,0})!!;view::View{Model} typed=view::clone_entity{Model}(&self.app,self.model[i],&render)!!;self.source[i]=view::erase{Model}(&self.erased,&typed)!!;self.cached[i]=self.cache.cache_clone(self.source[i])!!;}
  active=self;
 }

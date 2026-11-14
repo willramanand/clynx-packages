@@ -221,10 +221,10 @@ fn void maximum(el::Tree* tree)
     tree.@frame({0, 0, 100, 100}, el::box((el::Key)1, 0).column(0, 0).on_action(A); el::Frame f)
     {
         el::Node parent = f.root()!!; f.named_context(parent, &context)!!;
-        for (uint i = 1; i < el::DEPTH; i++)
+        for (uint i = 1; i < b::CONTEXT_LIMIT; i++)
         {
             el::Element description = el::box((el::Key)(i + 1), 90).column(0, 0);
-            if (i == el::DEPTH - 1) description = description.on_click(A);
+            if (i == b::CONTEXT_LIMIT - 1) description = description.on_click(A);
             parent = f.add(parent, description)!!; f.named_context(parent, &context)!!;
         }
         f.layout()!!; f.prepaint()!!; f.paint()!!; leaf = f.id(parent)!!; f.commit()!!;

@@ -22,7 +22,7 @@ fn uint scroll_edge_item(ScrollData* data, ScrollAxis axis, ScrollEdge edge) @pr
     if (data.variable) return variable_edge_item(data,axis,edge);
     double position=rect_start(data.viewport,axis);
     if (edge == ScrollEdge.END) position+=rect_extent(data.viewport,axis);
-    uint following=LIMIT; double following_start=0;
+    uint following=uint::max; double following_start=0;
     uint preceding=0; double preceding_end=rect_start(data.children[0].bounds,axis)+rect_extent(data.children[0].bounds,axis);
     for (uint i=0;i<data.snapshot.children;i++)
     {
@@ -30,10 +30,10 @@ fn uint scroll_edge_item(ScrollData* data, ScrollAxis axis, ScrollEdge edge) @pr
         double start=rect_start(bounds,axis); double end=start+rect_extent(bounds,axis);
         bool contains=edge == ScrollEdge.START ? start <= position && position < end : start < position && position <= end;
         if (contains) return i;
-        if (start >= position && (following == LIMIT || start < following_start)) { following=i; following_start=start; }
+        if (start >= position && (following == uint::max || start < following_start)) { following=i; following_start=start; }
         if (end > preceding_end) { preceding=i; preceding_end=end; }
     }
-    return following != LIMIT ? following : preceding;
+    return following != uint::max ? following : preceding;
 }
 fn uint? ScrollHandle.edge_item(self, ScrollAxis axis, ScrollEdge edge)
 {

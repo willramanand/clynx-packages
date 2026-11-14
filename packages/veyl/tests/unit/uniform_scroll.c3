@@ -92,7 +92,7 @@ fn void strategies(gpui::App* app)
 fn void measured_and_rollback(gpui::App* app)
 {
     el::ScrollRegistry registry; registry.init(app)!!; el::ScrollHandle handle=registry.create()!!;
-    el::Tree tree; tree.init(app)!!; handle.set_offset({35,0})!!; draw(&tree,handle)!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; handle.set_offset({35,0})!!; draw(&tree,handle)!!;
     handle.scroll_uniform_to(10,{.strategy=el::UniformScrollStrategy.TOP,.offset_rows=2,.strict=true})!!;
     check(@fault_is(draw(&tree,handle,100,30,100,false,true,true,false,-1,true),ROW_FAILED) && handle.info()!!.pending &&
         !handle.offset()!!.y && handle.uniform_info()!!.spec.item_height == 20,"Failed measured row build preserves request and old height/offset");

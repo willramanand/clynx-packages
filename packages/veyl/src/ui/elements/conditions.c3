@@ -7,22 +7,22 @@ fn void? Frame.named_context(self, Node node, input::context::KeyContext* contex
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* data = validate_node(self, node)!;
     confine_tooltip(state,node.index)!;
-    if (state.uniform_build && !path_equals(state.nodes[state.uniform_row].path,data.path) &&
-        !path_ancestor(state.nodes[state.uniform_row].path,data.path)) return WRONG_PHASE~;
+    if (state.uniform_build && !path_equals(&state.nodes[state.uniform_row].path,&data.path) &&
+        !path_ancestor(&state.nodes[state.uniform_row].path,&data.path)) return WRONG_PHASE~;
     if (!context || !context.valid()) return input::context::INVALID_CONTEXT~;
     state.candidate_named_contexts[node.index] = *context;
     data.context_index = node.index + 1;
 }
-fn void? collect_scopes(State* state, Path target, bindings::ScopePath* output) @private
+fn void? collect_scopes(State* state, Path* target, bindings::ScopePath* output) @private
 {
     output.count = 0;
     for (uint depth = 1; depth <= target.depth; depth++)
     {
         foreach (node : state.actions[:state.action_count])
         {
-            Path path = state.slots[node.id.slot - 1].path;
+            Path* path = &state.slot_paths[node.id.slot - 1];
             if ((!node.context && !node.named_index) || path.depth != depth || !ancestor(path, target)) continue;
-            if (output.count == bindings::CONTEXT_LIMIT || node.named_index > LIMIT) return CAPACITY~;
+            if (output.count == bindings::CONTEXT_LIMIT || node.named_index > state.limits.nodes) return CAPACITY~;
             bindings::ScopeFrame* scope = &output.storage[output.count++];
             *scope = {.numeric = node.context, .has_named = node.named_index != 0};
             if (node.named_index) scope.named = state.named_contexts[node.named_index - 1];
@@ -35,7 +35,7 @@ fn void? Tree.key_scopes(&self, ElementId target, bindings::ScopePath* output)
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    Path path = resolve(self, target)!.path;
+    Path* path = resolve_path(self, target)!;
     bindings::ScopePath* stage = mem::new(bindings::ScopePath); defer mem::free(stage);
     collect_scopes(state, path, stage)!;
     *output = *stage;

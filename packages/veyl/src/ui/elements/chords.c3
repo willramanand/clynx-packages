@@ -69,8 +69,8 @@ fn bool chord_context_retained(State* state) @private
 {
     if (!state.chords.resolver.buffered.count) return true;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
-    if (!origin.equals(state.chords.origin) || !origin.slot || origin.slot > LIMIT) return false;
-    Path target = state.slots[origin.slot - 1].path;
+    if (!origin.equals(state.chords.origin) || !origin.slot || origin.slot > state.slot_capacity) return false;
+    Path* target = &state.slot_paths[origin.slot - 1];
     if (state.chords.named)
     {
         bindings::ScopePath* current = mem::new(bindings::ScopePath); defer mem::free(current);
@@ -83,7 +83,7 @@ fn bool chord_context_retained(State* state) @private
     {
         foreach (node : state.actions[:state.action_count])
         {
-            Path path = state.slots[node.id.slot - 1].path;
+            Path* path = &state.slot_paths[node.id.slot - 1];
             if (!node.context || path.depth != depth || !ancestor(path, target)) continue;
             if (count >= saved.count || saved.storage[count++] != node.context) return false;
         }

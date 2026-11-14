@@ -11,17 +11,18 @@ fn ly::Size? manual_layout_root(Frame frame,Node root,ly::SpaceSize available) @
     available.validate()!;
     prepare_customs(state)!; prepare_content(state)!;
     state.layout_engine.clear()!;
-    LayoutPass pass={.state=state,.root=root.index,.manual_root=true};
+    LayoutPass pass=begin_layout_pass(state);
+    pass.root=root.index;pass.manual_root=true;
     ly::LayoutId id=request_frame_node(&pass,root.index)!;
     measured::compute{LayoutPass}(state.layout_engine,id,available,&pass,&frame_measure)!;
     for (uint index=0;index<state.node_count;index++)
     {
-        if (!pass.included[index]) continue;
-        ly::Bounds bounds=state.layout_engine.bounds(pass.ids[index])!;
+        if (!state.layout_included[index]) continue;
+        ly::Bounds bounds=state.layout_engine.bounds(state.layout_ids[index])!;
         NodeData* node=&state.nodes[index]; node.bounds={bounds.x,bounds.y,bounds.width,bounds.height};
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
         node.layout_bounds=node.bounds;
-        node.layout_insets=state.layout_engine.box_insets(pass.ids[index])!;
+        node.layout_insets=state.layout_engine.box_insets(state.layout_ids[index])!;
         node.layout_padding=math::max(0.0f,math::ceil(node.style.padding-0.5f));
     }
     finish_frame_subtree(state,root.index)!;

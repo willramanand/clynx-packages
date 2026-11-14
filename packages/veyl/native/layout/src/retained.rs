@@ -96,7 +96,8 @@ impl Cache {
         self.parents=parents;self.metadata=metadata.to_vec();self.policy=Some(policy);
         let mut delivery=Delivery{callback,context,calls:0};
         self.stats[5]=self.stats[5].saturating_add(1);
-        let result=layout_tree_boxes(&mut self.tree,&self.ids,available,Some(deliver),&mut delivery as *mut _ as *mut c_void);
+        let depth=depths.iter().copied().max().unwrap_or(0);
+        let result=layout_tree_boxes(&mut self.tree,&self.ids,depth,available,Some(deliver),&mut delivery as *mut _ as *mut c_void);
         self.stats[4]=self.stats[4].saturating_add(delivery.calls);
         result
     }
@@ -109,8 +110,9 @@ unsafe extern "C" fn deliver(input:*const Measurement,output:*mut MeasuredSize,c
 
 #[no_mangle]
 pub extern "C" fn ptah_layout_cache_abi(field:u32)->u32 {
-    match field {0=>4,1=>std::mem::size_of::<MeasureMeta>() as u32,2=>std::mem::align_of::<MeasureMeta>() as u32,
-        3=>std::mem::offset_of!(MeasureMeta,width) as u32,_=>0}
+    match field {0=>5,1=>std::mem::size_of::<MeasureMeta>() as u32,2=>std::mem::align_of::<MeasureMeta>() as u32,
+        3=>std::mem::offset_of!(MeasureMeta,width) as u32,
+        4=>LIMIT as u32,5=>DEPTH_LIMIT as u32,_=>0}
 }
 #[no_mangle]
 pub extern "C" fn ptah_layout_cache_create(version:u32)->*mut c_void {
@@ -142,7 +144,7 @@ pub unsafe extern "C" fn ptah_layout_compute_cached_v4(version:u32,cache:*mut c_
     let cache=&mut *(cache as *mut Cache);
     match catch_unwind(AssertUnwindSafe(||cache.solve(std::slice::from_raw_parts(nodes,count as usize),
         std::slice::from_raw_parts(metadata,count as usize),Size{width,height},(scale,snap),callback,context))) {
-        Ok(Ok(bounds))=>{std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len());0},
+        Ok(Ok(bounds))=>copy_out(&bounds,output,capacity),
         Ok(Err(code))=>{cache.reset();code},Err(_)=>{cache.reset();3}
     }
 }
@@ -301,5 +303,58 @@ mod tests {
             assert_eq!(ptah_layout_cache_stats(0,dangling,dangling as _,7),1);
             ptah_layout_cache_destroy(handle);ptah_layout_cache_destroy(null);
         }
+    }
+    // Security: the raised LIMIT is still enforced before any caller memory is
+    // read, and results are written only when they fit the declared capacity.
+    #[test]
+    fn node_limit_and_output_capacity_are_checked_before_access() {
+        assert_eq!(ptah_layout_cache_abi(4),LIMIT as u32);assert_eq!(ptah_layout_cache_abi(5),DEPTH_LIMIT as u32);
+        unsafe {
+            let handle=ptah_layout_cache_create(1);
+            let node=[packet(u32::MAX,0.0,0.0)];let meta=[MeasureMeta{dynamic:0,width:1.0,height:1.0}];
+            let space=Space{width_kind:0,height_kind:0,width:10.0,height:10.0};
+            let mut sample=Sample{sizes:vec![Size{width:1.0,height:1.0}],fail:false};
+            let context=&mut sample as *mut _ as *mut c_void;
+            let mut out=[BoxBounds::default();1];
+            // count above LIMIT: rejected without touching the 1-element buffers.
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,node.as_ptr(),meta.as_ptr(),(LIMIT+1) as u32,&space,1.0,0,Some(measure),context,out.as_mut_ptr(),(LIMIT+1) as u32),1);
+            // capacity below count: rejected.
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,node.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,out.as_mut_ptr(),0),1);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,node.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,out.as_mut_ptr(),1),0);
+            ptah_layout_cache_destroy(handle);
+            let values=[1u32,2,3];let mut small=[0u32;2];
+            assert_eq!(copy_out(&values,small.as_mut_ptr(),2),1);assert_eq!(small,[0,0]);
+        }
+    }
+    // Above the former 4096 cap: a flat 5000-node tree solves through the cache.
+    #[test]
+    fn trees_above_former_cap_solve() {
+        let count=5000;let mut cache=Cache::new();
+        let mut nodes=vec![packet(u32::MAX,0.0,0.0)];for _ in 1..count{nodes.push(packet(0,4.0,2.0));}
+        let meta=vec![MeasureMeta{dynamic:0,width:4.0,height:2.0};count];
+        let mut sample=Sample{sizes:vec![Size{width:4.0,height:2.0};count],fail:false};
+        let out=solve(&mut cache,&nodes,&meta,&mut sample);assert_eq!(out.len(),count);
+        // Through the C export (the cap lives at the ABI boundary).
+        let space=Space{width_kind:0,height_kind:0,width:100.0,height:100.0};
+        let context=&mut sample as *mut _ as *mut c_void;let mut out=vec![BoxBounds::default();count];
+        unsafe {
+            let handle=ptah_layout_cache_create(1);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),count as u32,&space,1.0,0,Some(measure),context,out.as_mut_ptr(),count as u32),0);
+            ptah_layout_cache_destroy(handle);
+        }
+    }
+    #[test]
+    fn depth_limit_chain_solves_on_a_short_stack() {
+        // 256 KB cannot hold DEPTH_LIMIT Taffy levels (~3.3 KB each); without
+        // stack::run this thread overflows and aborts the test process.
+        let chain=std::thread::Builder::new().stack_size(256*1024).spawn(||{
+            let count=DEPTH_LIMIT+1;let mut cache=Cache::new();
+            let mut nodes=vec![packet(u32::MAX,0.0,0.0)];for i in 1..count{nodes.push(packet(i as u32-1,0.0,0.0));}
+            let meta=vec![MeasureMeta{dynamic:0,width:4.0,height:2.0};count];
+            let mut sample=Sample{sizes:vec![Size{width:4.0,height:2.0};count],fail:false};
+            let out=solve(&mut cache,&nodes,&meta,&mut sample);
+            (out.len(),out[count-1].bounds.width,out[0].bounds.height)
+        }).unwrap().join().unwrap();
+        assert_eq!(chain,(DEPTH_LIMIT+1,4.0,2.0));
     }
 }
