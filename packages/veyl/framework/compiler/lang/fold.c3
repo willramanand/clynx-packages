@@ -833,6 +833,7 @@ fn void Checker.begin_fold(&self) => self.folder.reset();
 fn void Checker.end_fold(&self, uint n, Value v)
 {
     Folder* f = &self.folder;
+    self.out.fold_steps += f.steps;
     if (f.failed)
     {
         Node* x = self.node(f.fail_node);

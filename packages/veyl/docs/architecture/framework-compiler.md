@@ -236,7 +236,7 @@ deterministic output. No code execution, no I/O, no network.
 | Deep `@foreach` | 8 | `foreach_bounds` 8/9 |
 | Bundle-table overflow | caps above | `bundle_caps` each cap ±1 |
 | Diagnostic flood | shared 100 cap | checker fuzz (≤ 101 diags) |
-| Partial walk accepted (AST deeper than the 256 walk bound) | depth guards report UI1904, unit poisoned | `depth_guards`: hand-built PAREN chain, literal at depth 256 folds, 257 and 301 = one UI1904 + poisoned |
+| Partial walk accepted (AST deeper than the 256 walk bound) | depth guards report UI1904, unit poisoned | `depth_guards`: hand-built PAREN chain, literal at depth 255 / 256 folds, 257 and 301 = one UI1904 + poisoned |
 
 Guards shown failing: each guard weakened in the worktree (one string replacement, then `git checkout` restore; cap
 comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-run; every run went red (depth guards: cumulative, the note shows which guard fired next):
@@ -248,6 +248,7 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | 16 MiB budget check removed | fold budget must report UI2503 + note names the budget |
 | `find_bytes` swapped for the naive counted search | contains linear work (67,117,056 compares vs bound 49,152) |
 | `contains` table budget doubled | contains table over the budget fails (UI2503) |
+| `eval_call` reverted to std `String.contains` | contains fold uses the linear search (0 compares; `Checked.fold_steps`) |
 | arena `clear()` in `Folder.reset` removed | fold arena reset per root (both forms report UI2503) |
 | `@foreach` depth `+ 1` | @foreach nesting 9 must report UI3103 |
 | records / fields / content slots / slots / events / event args `+ 1` | each cap: limit+1 must report UI2601 |
@@ -262,13 +263,13 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | type + fold walks widened ×4 (eval reachable) | got the `eval` note; with eval + cost guards also silent: no diagnostic |
 
 ### Verification (FW-C2)
-- `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 284 type checks green (3 typed
+- `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 287 type checks green (3 typed
   goldens; 16 negatives with exact spans; cost 4096/4097 + stack 64/65 in expressions and handlers; 1 MiB ±1; 16 MiB
   budget pair; arena-reset forms; `@foreach` 8/9; 6 bundle caps ±1; folder and fmt tables; spec accept/reject lists;
   shortest round-trip on ~20,000 values; Env injection; unit cases; checker fuzz over 4 corpora: no trap, ≤ 101
   diagnostics, deterministic on every 16th input).
 - Fix round (after master merge with fw/bi3): `contains` linear work + differential + table budget ±1; `>` / `>=`
-  swap depth in all 8 forms; depth guards at 256 / 257 / 301 on a hand-built AST.
+  swap depth in all 8 forms; depth guards at 255 / 256 / 257 / 301 on a hand-built AST; end-to-end contains asserts the fold's compare count.
 - `tools/check-framework-bundle.ps1 -Fast`: 551 passed (348 before the fw/bi3 merge). `tools/check-portable.ps1 -Fast` green.
 - `python -I tools/check-layers.py` clean; `python -m unittest discover -s tests/tools`: 264 OK.
 - Built once with fw/bi3's `framework/bundle/*.c3` dropped in: compiles and passes (no name clash with `FmtSpec`).

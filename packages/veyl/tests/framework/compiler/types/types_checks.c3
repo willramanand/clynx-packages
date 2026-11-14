@@ -427,7 +427,7 @@ fn Run check_deep(uint extra)
 
 fn void depth_guards()
 {
-    uint[3] extras = { lang::MAX_AST_DEPTH - 1, lang::MAX_AST_DEPTH, 300 };
+    uint[4] extras = { lang::MAX_AST_DEPTH - 2, lang::MAX_AST_DEPTH - 1, lang::MAX_AST_DEPTH, 300 };
     foreach (extra : extras)
     {
         Run r = check_deep(extra);
@@ -505,6 +505,8 @@ fn void contains_bounds()
         expect_clean("contains folds", &r);
         CodeUnit* u = unit_of(&r, DERIVED);
         expect(u && u.folded && u.value.b == tail, string::tformat("contains folds to %s", tail ? "true" : "false"));
+        usz work = r.out.fold_steps;
+        expect(work > 0 && work <= 2 * (16385 + 8192), string::tformat("contains fold uses the linear search (%d compares)", work));
     }
     // The KMP table (4 bytes per needle byte) counts against the 16 MiB per-root budget with the arena:
     // arena + 4·m = budget - 1, budget (fold) and budget + 1 (UI2503).

@@ -339,6 +339,7 @@ struct Checked
     List{ConstVal} consts;
     List{char} previews;
     bool ran;             // false when the parse had a fatal error (checker skipped)
+    usz fold_steps;       // contains() byte compares over all fold roots (linear-time proof in tests)
 }
 
 fn void Checked.init(&self, Allocator a)
@@ -349,6 +350,7 @@ fn void Checked.init(&self, Allocator a)
     self.consts.init(a);
     self.previews.init(a);
     self.ran = false;
+    self.fold_steps = 0;
 }
 
 fn void Checked.free(&self)
