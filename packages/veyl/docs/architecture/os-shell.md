@@ -335,7 +335,8 @@ Timing (OS11):
 - OS14 Windows LAYER emulation (AppBar): reserve only [default].
 - OS15 GTK: compositor insists SSD [default] vs respect CSD.
 - OS16 Vortex render path: (a1) adopted device when Vortex = D3D12 / Vulkan, (a2) otherwise [default] vs (a2)
-  always. Needs Vortex's real GPU API (unknown here).
+  always. Lead check 2026-11-13: ProjectVortex `.planning/codebase/STACK.md` = Vulkan 1.3 primary backend, VMA,
+  SDL3 → (a1) needs E-RHI2 Vulkan backend with ADOPT; (a2) via `VK_KHR_external_memory_win32` works earlier.
 - OS17 Hosts without a Ptah backend: (b') host RHI backend table [default] vs (b) high-level draw list.
 - OS18 Host native anchor (`PtahNativeWindow{kind HWND|WL_SURFACE|NONE, value}`) for UIA / IME / clipboard on
   EXTERNAL surfaces [default, opaque input only] vs host-forwarded IME + no a11y.
