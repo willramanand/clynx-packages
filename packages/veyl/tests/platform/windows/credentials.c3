@@ -12,7 +12,7 @@ uint reads,writes,deletes,frees,last_error;
 fn int write(win::Credential* value,uint flags)
 {
     writes++;checks::check(!flags && value.type==win::GENERIC && value.persist==win::LOCAL_MACHINE,"Write uses generic local-machine persistence and zero flags");
-    checks::check(value.target[0]=='g',"Explicit application target crosses private UTF16 boundary");
+    checks::check(value.target[0]=='p',"Explicit application target crosses private UTF16 boundary");
     if(fail_write)return 0;
     stored=*value;uint i;while(value.username[i]){name[i]=value.username[i];i++;}name[i]=0;
     for(i=0;i<value.blob_size;i++)blob[i]=value.blob[i];
