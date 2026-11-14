@@ -203,7 +203,7 @@ with the named test:
 | Parse-fatal gate | any fatal parse diag | (checker skipped) | `check()` entry |
 | Checker walk depth | 256 | (structural, unreachable after UI1904) | every recursive walk |
 | Folded string | 1 MiB | UI2503 | `Folder.room` before any copy |
-| Fold scratch budget | 16 MiB per fold root (**impl**) | UI2503 (note names budget) | `Folder.room`; arena reset per root |
+| Fold scratch budget | 16 MiB peak per fold root: arena + `contains` KMP table (4 B per needle byte) (**impl**) | UI2503 (note names budget) | `Folder.room`, `Folder.contains`; arena reset per root |
 | Code size | 4096 instrs / 64 stack | UI2501 | `end_unit` |
 | `@foreach` nesting | 8 | UI3103 (once) | `foreach_block` |
 | Records / fields / slots / events / event args / content slots | 4096 / 256 / 16384 / 1024 / 16 / 64 | UI2601 | declarations, template walk |
@@ -217,10 +217,13 @@ with the named test:
   verified on powers of two, 20,000 xorshift values and an edge table.
 - `STYLE` bindings type as f64 hints (no unit checks until FW-C3). Unknown assignment target name = UI2102.
 - Handle kinds and imported records only from `Env` (H5); real resolution = FW-C6.
+- FW-D: the runtime `CONTAINS` opcode has the same n·m question (1 MiB string cap → naive search ~1e11-1e12 compares);
+  the VM needs a linear search (or a per-call work charge) too.
 
 ### Security review (FW-C2)
 Input = untrusted workspace source, already bounded by FW-C1 caps. Goals (fuzzed under --safe=yes, not proven): no
-trap, bounded memory (1 MiB per string, 16 MiB scratch per root, arena reset per root), bounded diagnostics (≤ 101),
+trap, bounded memory (1 MiB per string, 16 MiB scratch per root, arena reset per root), bounded time (every fold op linear in
+its operand bytes, operand bytes bounded by the budget), bounded diagnostics (≤ 101),
 deterministic output. No code execution, no I/O, no network.
 
 | Threat | Mitigation | Test (types_checks.c3) |
@@ -228,6 +231,7 @@ deterministic output. No code execution, no I/O, no network.
 | Malformed AST after fatal parse | checker skipped on `has_fatal` | checker fuzz (prefixes + mutations hit fatal paths) |
 | Huge folded strings | 1 MiB check before copy | `string_bounds` 1 MiB ok / +1 byte UI2503 |
 | Quadratic folding memory | 16 MiB budget per root, arena reset per root | `string_bounds` budget pair + reset forms |
+| Quadratic folding time (`contains` on 1 MiB / 512 KiB built under the budget: ~2.7e11 compares with the naive search) | KMP `find_bytes`: ≤ 2·(n + m) compares; table counted against the 16 MiB budget | `contains_bounds`: a^16384 vs a^8191b work ≤ 2·(n + m), differential vs std search on all {a,b} strings ≤ 7/4 bytes, table at budget −1 / 0 / +1 |
 | Oversized code | 4096 / 64 per unit | `cost_bounds` 4096/4097, 64/65 (expr + handler) |
 | Deep `@foreach` | 8 | `foreach_bounds` 8/9 |
 | Bundle-table overflow | caps above | `bundle_caps` each cap ±1 |
@@ -241,6 +245,8 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | `has_fatal` gate removed | fatal parse diagnostic skips the checker |
 | 1 MiB check removed | folded string 1 MiB + 1 must report UI2503 |
 | 16 MiB budget check removed | fold budget must report UI2503 + note names the budget |
+| `find_bytes` swapped for the naive counted search | contains linear work (67,117,056 compares vs bound 49,152) |
+| `contains` table budget doubled | contains table over the budget fails (UI2503) |
 | arena `clear()` in `Folder.reset` removed | fold arena reset per root (both forms report UI2503) |
 | `@foreach` depth `+ 1` | @foreach nesting 9 must report UI3103 |
 | records / fields / content slots / slots / events / event args `+ 1` | each cap: limit+1 must report UI2601 |

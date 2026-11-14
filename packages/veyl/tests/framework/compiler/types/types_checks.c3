@@ -4,6 +4,7 @@ module fw::tests::types;
 import std::io;
 import std::io::file;
 import std::core::dstring;
+import std::collections::list;
 import fw::compiler::lang;
 
 uint failures;
@@ -70,6 +71,7 @@ fn uint run(String root, bool update)
     negatives(root);
     cost_bounds();
     string_bounds();
+    contains_bounds();
     foreach_bounds();
     bundle_caps();
     folder_tables();
@@ -372,6 +374,98 @@ fn void string_bounds()
         Run r = check_text(src.str_view());
         defer r.free();
         expect_clean("fold arena reset per root", &r);
+    }
+}
+
+// contains() folds in linear time (KMP): a^n vs a^(m-1)b costs ~n·m byte compares with the naive search.
+fn void contains_bounds()
+{
+    List{uint} table;
+    table.init(mem);
+    defer table.free();
+    // Differential vs std String.contains over every {a,b} string: haystack 0..7 bytes, needle 0..4 bytes.
+    char[7] hb;
+    char[4] nb;
+    uint diffs = 0;
+    for (uint hl = 0; hl <= 7; hl++)
+    {
+        for (uint hbits = 0; hbits < (1u << hl); hbits++)
+        {
+            for (uint i = 0; i < hl; i++) hb[i] = (hbits >> i) & 1 ? 'b' : 'a';
+            String h = (String)hb[:hl];
+            for (uint nl = 0; nl <= 4; nl++)
+            {
+                for (uint nbits = 0; nbits < (1u << nl); nbits++)
+                {
+                    for (uint i = 0; i < nl; i++) nb[i] = (nbits >> i) & 1 ? 'b' : 'a';
+                    String n = (String)nb[:nl];
+                    usz steps = 0;
+                    if (lang::find_bytes(h, n, &table, &steps) != h.contains(n)) diffs++;
+                }
+            }
+        }
+    }
+    expect(diffs == 0, string::tformat("find_bytes matches std contains on all {a,b} strings (%d diffs)", diffs));
+    // Work bound on the adversarial pair: <= 2·(n + m) compares (naive search: ~n·m = 6.7e7 here).
+    DString hay;
+    hay.init(mem);
+    defer hay.free();
+    hay.append_char_repeat('a', 16384);
+    DString needle;
+    needle.init(mem);
+    defer needle.free();
+    needle.append_char_repeat('a', 8191);
+    needle.append_char('b');
+    {
+        usz steps = 0;
+        bool found = lang::find_bytes(hay.str_view(), needle.str_view(), &table, &steps);
+        expect(!found && steps <= 2 * (16384 + 8192), string::tformat("contains a^16384 / a^8191b: linear work (%d compares)", steps));
+        hay.append_char('b');
+        steps = 0;
+        found = lang::find_bytes(hay.str_view(), needle.str_view(), &table, &steps);
+        expect(found && steps <= 2 * (16385 + 8192), string::tformat("contains a^16384b / a^8191b: found, linear work (%d compares)", steps));
+    }
+    // End to end through the folder: both answers fold.
+    bool[2] bools = { false, true };
+    foreach (tail : bools)
+    {
+        String src = string::tformat("@ui 1\n@component t.Contains\n@derived bool c = contains(\"%s%s\", \"%s\")\n",
+                                     hay.str_view()[:16384], tail ? "b" : "", needle.str_view());
+        Run r = check_text(src);
+        defer r.free();
+        expect_clean("contains folds", &r);
+        CodeUnit* u = unit_of(&r, DERIVED);
+        expect(u && u.folded && u.value.b == tail, string::tformat("contains folds to %s", tail ? "true" : "false"));
+    }
+    // The KMP table (4 bytes per needle byte) counts against the 16 MiB per-root budget with the arena:
+    // arena + 4·m = budget - 1, budget (fold) and budget + 1 (UI2503).
+    int[3] deltas = { -1, 0, 1 };
+    foreach (d : deltas)
+    {
+        Folder f;
+        f.init(mem);
+        defer f.free();
+        Value h = f.string(0, hay.str_view());
+        Value n = f.string(0, needle.str_view());
+        usz target = (usz)((sz)lang::FOLD_BUDGET - 4 * needle.len() + d);
+        DString pad;
+        pad.init(mem);
+        defer pad.free();
+        pad.append_char_repeat('p', 1024 * 1024);
+        while ((usz)f.arena.len() < target)
+        {
+            usz k = target - (usz)f.arena.len();
+            f.string(0, pad.str_view()[:k < 1024 * 1024 ? k : 1024 * 1024]);
+        }
+        bool found = f.contains(0, h, n);
+        if (d <= 0)
+        {
+            expect(!f.failed && found, string::tformat("contains at budget %+d folds", d));
+        }
+        else
+        {
+            expect(f.failed && f.fail_note.contains("16 MiB"), "contains table over the budget fails (UI2503)");
+        }
     }
 }
 

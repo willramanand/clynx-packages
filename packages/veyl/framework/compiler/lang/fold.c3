@@ -3,6 +3,8 @@
 // framework-bundle.md §ISA (the VM must compute the same values; FW-D cross-checks against this folder).
 // Security: folded strings are capped at 1 MiB (UI2503, checked before any copy) and each fold root has a 16 MiB
 // scratch budget (UI2503) — both before allocation, so untrusted source cannot grow compiler memory without bound.
+// Time: every folded operation is linear in its operand bytes (contains = KMP, not the naive O(n·m) search), and
+// operand bytes are bounded by the budget, so a fold root costs O(16 MiB) work.
 module fw::compiler::lang;
 import std::io;
 import std::math;
@@ -11,7 +13,42 @@ import std::core::dstring;
 import fw::bundle::vocab;
 
 const usz MAX_FOLD_STRING = 1024 * 1024;          // = runtime string cap (framework-bundle.md caps table)
-const usz FOLD_BUDGET = 16 * 1024 * 1024;         // impl: scratch bytes appended per fold root
+const usz FOLD_BUDGET = 16 * 1024 * 1024;         // impl: peak scratch bytes per fold root (arena + contains table)
+
+<* Linear-time substring test (Knuth-Morris-Pratt): at most 2·(hay.len + needle.len) byte compares, counted in
+   `steps`. `table` is caller scratch, resized to needle.len entries. An empty needle is contained in every string. *>
+fn bool find_bytes(String hay, String needle, List{uint}* table, usz* steps)
+{
+    usz m = needle.len;
+    if (m == 0) return true;
+    if (m > hay.len) return false;
+    table.clear();
+    table.push(0);
+    uint k = 0;
+    for (usz i = 1; i < m; i++)
+    {
+        while (k && needle[i] != needle[k])
+        {
+            k = (*table)[(sz)(k - 1)];
+            (*steps)++;
+        }
+        (*steps)++;
+        if (needle[i] == needle[k]) k++;
+        table.push(k);
+    }
+    k = 0;
+    foreach (c : hay)
+    {
+        while (k && c != needle[k])
+        {
+            k = (*table)[(sz)(k - 1)];
+            (*steps)++;
+        }
+        (*steps)++;
+        if (c == needle[k] && ++k == m) return true;
+    }
+    return false;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pure formatting helpers (shared with tests; no allocation beyond the output DString).
@@ -461,6 +498,8 @@ struct Value
 struct Folder
 {
     List{char} arena;
+    List{uint} kmp;      // contains() scratch; counted against FOLD_BUDGET while in use
+    usz steps;           // contains() byte compares in this fold root (linear-time proof)
     DString tmp;
     uint fallbacks;
     String reason;
@@ -472,6 +511,7 @@ struct Folder
 fn void Folder.init(&self, Allocator a)
 {
     self.arena.init(a);
+    self.kmp.init(a);
     self.tmp.init(a);
     self.reset();
 }
@@ -479,12 +519,15 @@ fn void Folder.init(&self, Allocator a)
 fn void Folder.free(&self)
 {
     self.arena.free();
+    self.kmp.free();
     self.tmp.free();
 }
 
 fn void Folder.reset(&self)
 {
     self.arena.clear();
+    self.kmp.clear();
+    self.steps = 0;
     self.fallbacks = 0;
     self.reason = "";
     self.failed = false;
@@ -520,6 +563,18 @@ fn bool Folder.room(&self, uint node, usz n)
     if ((usz)self.arena.len() + n > FOLD_BUDGET) return self.fail(node, "constant folding scratch budget (16 MiB) exceeded");
     self.arena.reserve((sz)n);
     return true;
+}
+
+<* contains(hay, needle) in linear time. The KMP table (4 bytes per needle byte) counts against the per-root budget
+   together with the arena, so peak scratch stays <= FOLD_BUDGET. *>
+fn bool Folder.contains(&self, uint node, Value hay, Value needle)
+{
+    if (self.failed) return false;
+    if (needle.len && needle.len <= hay.len && (usz)self.arena.len() + (usz)needle.len * 4 > FOLD_BUDGET)
+    {
+        return self.fail(node, "constant folding scratch budget (16 MiB) exceeded");
+    }
+    return find_bytes(self.view(hay), self.view(needle), &self.kmp, &self.steps);
 }
 
 fn Value Folder.string(&self, uint node, String s)
@@ -1039,7 +1094,10 @@ fn Value Checker.eval_call(&self, uint n, uint depth)
             String s = f.view(v[0]);
             String t = trim_white_space(s);
             return { .kind = STRING, .s = v[0].s + (uint)(t.ptr - s.ptr), .len = (uint)t.len };
-        case vocab::BUILTIN_CONTAINS: return v_bool(f.view(v[0]).contains(f.view(v[1])));
+        case vocab::BUILTIN_CONTAINS:
+            bool b = f.contains(n, v[0], v[1]);
+            if (f.failed) return V_POISON;
+            return v_bool(b);
         case vocab::BUILTIN_STARTS_WITH: return v_bool(f.view(v[0]).starts_with(f.view(v[1])));
         case vocab::BUILTIN_ENDS_WITH: return v_bool(f.view(v[0]).ends_with(f.view(v[1])));
         case vocab::BUILTIN_PLURAL: return v[0].i == 1 ? v[1] : v[2];
