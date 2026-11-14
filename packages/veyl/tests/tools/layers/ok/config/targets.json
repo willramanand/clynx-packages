@@ -3,6 +3,15 @@
     "src/ui",
     "src/gpu"
   ],
+  "frameworkTargets": {
+    "compiler-checks": {
+      "sourceDirectories": [
+        "framework/compiler",
+        "tests/framework"
+      ],
+      "output": "framework-checks"
+    }
+  },
   "targets": {
     "windows-x64": {
       "sourceDirectories": [
