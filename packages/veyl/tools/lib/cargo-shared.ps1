@@ -48,7 +48,8 @@ function Resolve-RealPath {
 
 function Invoke-SharedCargoBuild {
     # Builds ManifestDir/Cargo.toml into SharedTarget under the per-dir lock, then copies the top-level release files
-    # into OutputRoot/release. Leaves cargo's exit code (or 1 on a lock/copy failure) in $LASTEXITCODE; emits nothing.
+    # into OutputRoot/release. Leaves cargo's exit code in $LASTEXITCODE (callers check it) and emits nothing; a lock
+    # timeout or a failed copy-out throws instead.
     param(
         [Parameter(Mandatory)][string]$Cargo,
         [Parameter(Mandatory)][string]$ManifestDir,
@@ -58,8 +59,10 @@ function Invoke-SharedCargoBuild {
         [int]$LockTimeoutMinutes = 30
     )
     $manifest = Join-Path $ManifestDir 'Cargo.toml'
-    $shared = [IO.Path]::GetFullPath($SharedTarget).TrimEnd('\', '/')
-    New-Item -ItemType Directory -Path $shared, (Join-Path $OutputRoot 'release') -Force | Out-Null
+    New-Item -ItemType Directory -Path $SharedTarget, (Join-Path $OutputRoot 'release') -Force | Out-Null
+    # One spelling per directory: <main>/.local and <worktree>/.local (a junction) name the same dir, and the lock key,
+    # CARGO_TARGET_DIR and the stamp must agree across them or two worktrees would not exclude each other.
+    $shared = (Resolve-RealPath $SharedTarget).TrimEnd('\', '/')
     $key = [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($shared.ToLowerInvariant()))) -replace '-', ''
     $mutex = [System.Threading.Mutex]::new($false, "Global\ptah-cargo-shared-$($key.Substring(0, 16))")
     $held = $false

@@ -55,10 +55,11 @@ class SharedCargoTarget(unittest.TestCase):
     def out(self, name):
         return self.base / name / 'build/k-native'
 
-    def start(self, name, extra_env=None):
+    def start(self, name, extra_env=None, shared=None):
+        shared = shared or self.shared
         script = (f". '{HELPER}'; $env:CARGO_TARGET_DIR='sentinel-must-be-restored'; "
                   f"Invoke-SharedCargoBuild -Cargo '{CARGO.as_posix()}' -ManifestDir '{self.sources[name].as_posix()}' "
-                  f"-SharedTarget '{self.shared.as_posix()}' -OutputRoot '{self.out(name).as_posix()}' | Out-Null; "
+                  f"-SharedTarget '{Path(shared).as_posix()}' -OutputRoot '{self.out(name).as_posix()}' | Out-Null; "
                   "if ($env:CARGO_TARGET_DIR -ne 'sentinel-must-be-restored') { throw 'leaked CARGO_TARGET_DIR' }; exit $LASTEXITCODE")
         return subprocess.Popen([POWERSHELL, '-NoProfile', '-NonInteractive', '-Command', script], env={**self.env, **(extra_env or {})},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -102,6 +103,25 @@ class SharedCargoTarget(unittest.TestCase):
             self.write_source(self.sources['a'], expected[0])
             self.write_source(self.sources['b'], expected[1])
             processes = [self.start('a', slow), self.start('b', slow)]
+            for process in processes:
+                output, _ = process.communicate(timeout=300)
+                self.assertEqual(process.returncode, 0, output)
+            self.assertEqual((dll_value(self.out('a') / 'release/ptah_k.dll'), dll_value(self.out('b') / 'release/ptah_k.dll')), expected)
+
+    def test_one_shared_dir_reached_through_a_junction_still_serialises(self):
+        # <main>/.local and <worktree>/.local are the same directory under two spellings. The lock and the stamp must be
+        # keyed on the real path, or the two builders race and one copies the other's DLL.
+        real = self.base / 'real'
+        real.mkdir()
+        link = self.base / 'link'
+        made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(real)], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        self.addCleanup(lambda: os.rmdir(link))  # removes the junction only, never the target
+        slow = {'PTAH_CARGO_SHARED_COPY_DELAY_MS': '2500'}
+        for expected in ((17, 29), (29, 17)):
+            self.write_source(self.sources['a'], expected[0])
+            self.write_source(self.sources['b'], expected[1])
+            processes = [self.start('a', slow, real / 'shared'), self.start('b', slow, link / 'shared')]
             for process in processes:
                 output, _ = process.communicate(timeout=300)
                 self.assertEqual(process.returncode, 0, output)
