@@ -125,17 +125,18 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   lavapipe Windows build, SwiftShader, Mesa Dozen on D3D12/WARP.
 
 ### 0.2 repo build + gate (`pwsh -NoProfile -File tools/check.ps1` → 9/9 GREEN, ~10 s warm)
-- Gate steps (time-bounded, one line each): c3c pin → `fetch-deps -Verify` → generators `--check` → build `rhift` +
-  `rhift-dll` → C3 tests safe + `--safe=no -O3` → C11 host `/MT` + DLL host → C3 host → feasibility `run.ps1`.
-  Clean clone: `tools/fetch-deps.ps1` first. Timings: build 1.5 s, tests 0.8 / 1.8 s, probes 3.9 s, rest < 0.5 s.
-- Red proofs: `$env:C3C` = 0.7.10 → pin refuse; stdx edit / untracked `.c3` / other commit / same-mtime edit → verify
-  red (re-hashes `stdx.c3l` blobs); planted failing test → both test steps red; 1 s step limit → child tree killed.
-- M0-OC5: no c3c option drops dbghelp. Root = stdlib `std::os::win32::init_exception_handler` (`@init`, unconditional)
-  → `exception_handler` → `print_backtrace` → `Sym*`. `--panic-msg=no`, `--show-backtrace=no`, `-Oz`, `--panicfn` keep
-  it; `--use-stdlib=no` drops it but stdx imports `std` → not viable. → delay-load. Static host link line:
-  `rhift.lib dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll` (gate: KERNEL32 only, dbghelp delay). DLL target carries
-  it in `link-args`. Same `@init` sets a process-wide `SetUnhandledExceptionFilter` + hooks `builtin::panic` in hosts.
-- M0-OC6 fixed: `windef` (`src/rhift/rhift.def`) on both targets → c3c stops `dllexport` on `@export`; static lib keeps
-  the symbol, no `/EXPORT` (post-build strip not needed). Gate: lib `/directives` no `/EXPORT`, static host exports
-  none, DLL exports exactly `rhift_get_api`. Without windef → red (proved). `@cname` alone → stripped (strip-unused).
-- c3c quirks: DLL `/IMPLIB` lands in cwd → overridden in `link-args`; unknown project keys only warn → gate fails on them.
+- Steps (time-bounded, one line each): c3c pin → `fetch-deps -Verify` → generators `--check` → build lib + dll → C3
+  tests safe + `--safe=no -O3` → C11 host `/MT` + DLL host → C3 host → `run.ps1`. Clean clone: `fetch-deps.ps1` first.
+  Timings: build 1.5 s, tests 0.8 / 1.9 s, probes 3.9 s, rest < 0.5 s.
+- Red proofs: c3c 0.7.10; stdx edit / untracked `.c3` / other commit / same-mtime edit (blob re-hash); non-checkout
+  `.local/stdx`; `-`-leading repo; planted failing test (both modes); step limit → tree killed; pipe-holding grandchild.
+- M0-OC5: no c3c option drops dbghelp. Root = stdlib `win32::init_exception_handler` (`@init`, unconditional) →
+  `print_backtrace` → `Sym*`; `--panic-msg=no` / `--show-backtrace=no` / `-Oz` / `--panicfn` keep it; `--use-stdlib=no`
+  drops it but stdx needs `std`. → delay-load: static host adds `dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll`
+  (gate: KERNEL32 only); DLL carries it in `link-args`.
+- Same `@init` sets process-wide `SetUnhandledExceptionFilter` (chains to prior = CRT's) + hooks `builtin::panic`; no
+  option. Scratch-proved: compare-and-restore at instance create (public `win32::previous_filter` / `previous_panic`,
+  only if `&win32::exception_handler` still active) → 0.3.
+- M0-OC6 fixed: `windef` (`src/rhift/rhift.def`) both targets → no `dllexport`; static lib keeps symbol, no `/EXPORT`.
+  Gate: lib no `/EXPORT` (+ `/INCLUDE:` control), static host exports none, DLL exactly `rhift_get_api`; no windef → red.
+- c3c quirks: DLL `/IMPLIB` lands in cwd → overridden in `link-args`; unknown project keys only warn → gate fails.
