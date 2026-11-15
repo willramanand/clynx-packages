@@ -20,13 +20,20 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
     generated fn signatures (COM aliases, Vulkan externs).
 - [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge)
 
+## Lane S: RQ-13 shader tool (design `docs/architecture/rq13-shader-tool.md`; parallel to M0)
+- [ ] S1 Pins + fetch (slangc, dxc, spirv-val), tool-dir exact-file check
+- [ ] S2 Manifest compile → DXIL + SPIR-V, fix-ups, spirv-val, lock + `--check`, determinism
+- [ ] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
+- [ ] S4 Generated host code C / C++ / C3 with size + offset asserts
+- [ ] S5 Shared Slang modules, dump; dev hot reload later
+
 ## M1 T0 on D3D12 (design doc per phase, written at M0 end)
 - [ ] 1.1 Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire (stdx R2, home Rhift); close-after-lost leak-free drain
 - [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
 - [ ] 1.5 Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
-- [ ] 1.6 RQ-13 shader tool (seed Ptah R1.1): pinned slangc/dxc/spirv-val, manifest, reflection → layout, C/C++/C3 gen, lock
+- [ ] 1.6 RQ-13 shader tool = Lane S (S1-S4 done before 1.7)
 - [ ] 1.7 Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
 - [ ] 1.8 Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
 - [ ] 1.9 Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
