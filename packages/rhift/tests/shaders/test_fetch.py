@@ -542,6 +542,137 @@ class Install(Base):
                     fetch.fetch(root, 't', dict(dep, sha256='1' * 64), None)
                 self.assertEqual(self.contents(target), before)
 
+    # Mid-fetch parent swaps: a local writer replaces .local or .local/toolchain with a junction to `elsewhere`
+    # between fetch's own checks. Every later create / rmtree / rename must re-check and leave elsewhere intact.
+    SWAP_AT = ('.local', '.local/toolchain')
+
+    def relink(self, root: Path, rel: str, target: Path) -> None:
+        """Move root/rel aside and put a junction to target in its place."""
+        link = root / rel
+        os.rename(link, root / (rel + '.moved'))
+        result = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(target)], capture_output=True)
+        if result.returncode:
+            self.skipTest(f'mklink /J failed: {result.stderr!r}')
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+
+    def swap_case(self, index: int, where: str, keep: tuple[str, ...], preinstall: bool):
+        """Fresh root (+ installed tool forced to reinstall) and elsewhere/ holding keep files (paths under root)."""
+        if os.name != 'nt':
+            self.skipTest('junctions are Windows only')
+        archive, dep = self.pinned_archive(name=f'swap-{index}.zip')
+        root = self.dir / f'root-swap-{index}'
+        root.mkdir()
+        if preinstall:
+            tool = fetch.fetch(root, 't', dep, archive)
+            (tool.dir / tc.STAMP).write_bytes(b'{}')  # stamp red -> fetch reinstalls
+        else:
+            (root / '.local' / 'toolchain').mkdir(parents=True)
+        elsewhere = self.dir / f'elsewhere-swap-{index}'
+        elsewhere.mkdir()
+        for rel in keep:
+            path = self.behind(rel, where, elsewhere)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f'keep {rel}'.encode())
+        return root, archive, dep, elsewhere
+
+    def test_parent_swapped_mid_extract_then_failure_never_deletes_through_it(self):
+        keep = ('.local/toolchain/t-v1.new/keep.txt', '.local/toolchain/t-v1.old/keep.txt')
+        for index, where in enumerate(self.SWAP_AT):
+            with self.subTest(where):
+                root, archive, dep, elsewhere = self.swap_case(index, where, keep, preinstall=False)
+                before = self.contents(elsewhere)
+                real_extract = fetch.extract
+
+                def bad_extract(name, pinned, handle, staging, _root=root, _where=where, _el=elsewhere):
+                    real_extract(name, pinned, handle, staging)
+                    self.relink(_root, _where, _el)
+                    raise RuntimeError('boom')
+
+                with unittest.mock.patch.object(fetch, 'extract', bad_extract), \
+                        self.assertRaisesRegex(RuntimeError, '^boom$'):  # original error, not masked
+                    fetch.fetch(root, 't', dep, archive)
+                self.assertEqual(self.contents(elsewhere), before)
+
+    def test_parent_swapped_mid_swap_never_renames_or_deletes_through_it(self):
+        keep = ('.local/toolchain/t-v1.new/keep.txt', '.local/toolchain/t-v1.old/keep.txt')
+        for index, where in enumerate(self.SWAP_AT):
+            with self.subTest(where):
+                root, archive, dep, elsewhere = self.swap_case(10 + index, where, keep, preinstall=True)
+                before = self.contents(elsewhere)
+                real_rename, calls = Path.rename, []
+
+                def rename(self_path, target, _root=root, _where=where, _el=elsewhere):
+                    calls.append(self_path.name)
+                    if self_path.name.endswith('.new'):  # second rename point: staging -> dest
+                        self.relink(_root, _where, _el)
+                        raise PermissionError('simulated')
+                    return real_rename(self_path, target)
+
+                with unittest.mock.patch.object(Path, 'rename', rename), \
+                        self.assertRaisesRegex(fetch.FetchError, 'install swap failed'):
+                    fetch.fetch(root, 't', dep, archive)
+                self.assertEqual(calls, ['t-v1', 't-v1.new'])  # dest parked, then the staging rename failed
+                self.assertEqual(self.contents(elsewhere), before)  # no .old -> dest restore, no .new rmtree
+
+    def test_parent_swapped_after_extract_never_written_through(self):
+        keep = ('.local/toolchain/t-v1/keep.txt', '.local/toolchain/t-v1.new/keep.txt',
+                '.local/toolchain/t-v1.old/keep.txt')
+        for hook in ('extract', 'verify_tool_dir'):  # just before the stamp write / just before the swap
+            for index, where in enumerate(self.SWAP_AT):
+                for preinstall in (False, True):
+                    with self.subTest(hook=hook, where=where, preinstall=preinstall):
+                        case = 20 + 4 * (hook == 'verify_tool_dir') + 2 * index + preinstall
+                        root, archive, dep, elsewhere = self.swap_case(case, where, (), preinstall)
+                        owner = fetch if hook == 'extract' else tc
+                        real, state = getattr(owner, hook), {}
+
+                        def hooked(*args, _real=real, _root=root, _where=where, _el=elsewhere, _state=state):
+                            result = _real(*args)
+                            staging = args[3] if len(args) == 4 else args[2]
+                            if staging.name.endswith('.new') and not _state:
+                                moved = _root / (_where + '.moved')
+                                self.relink(_root, _where, _el)
+                                shutil.copytree(moved, _el, dirs_exist_ok=True, symlinks=True)  # mirrored tree
+                                for rel in keep:
+                                    path = self.behind(rel, _where, _el)
+                                    path.parent.mkdir(parents=True, exist_ok=True)
+                                    path.write_bytes(f'keep {rel}'.encode())
+                                _state['before'] = self.contents(_el)
+                            return result
+
+                        with unittest.mock.patch.object(owner, hook, hooked), \
+                                self.assertRaisesRegex(fetch.FetchError, 'link / junction'):
+                            fetch.fetch(root, 't', dep, archive)
+                        self.assertEqual(self.contents(elsewhere), state['before'])
+
+    def test_stamp_never_overwrites_a_planted_file(self):
+        archive, dep = self.pinned_archive()
+        real_extract = fetch.extract
+
+        def planting_extract(name, pinned, handle, staging):
+            written = real_extract(name, pinned, handle, staging)
+            (staging / tc.STAMP).write_bytes(b'planted')
+            return written
+
+        with unittest.mock.patch.object(fetch, 'extract', planting_extract), \
+                self.assertRaisesRegex(fetch.FetchError, 'refusing to overwrite'):
+            fetch.fetch(self.root, 't', dep, archive)
+        dest = tc.install_dir(self.root, 't', dep)
+        self.assertFalse(dest.exists())
+        self.assertFalse(dest.with_name(dest.name + '.new').exists())
+
+    def test_installed_tool_with_junction_at_staging_or_old_is_red(self):
+        for index, leaf in enumerate(('t-v1.new', 't-v1.old')):
+            with self.subTest(leaf):
+                root = self.dir / f'root-leaf-{index}'
+                root.mkdir()
+                archive, dep = self.pinned_archive(name=f'leaf-{index}.zip')
+                fetch.fetch(root, 't', dep, archive)
+                tc.verify_tool(root, 't', dep)
+                self.parent_junction(root, f'.local/toolchain/{leaf}', f'leaf-{index}')
+                with self.assertRaisesRegex(ToolchainError, 'link / junction'):
+                    tc.verify_tool(root, 't', dep)
+
     def test_require_plain_refuses_paths_outside_root(self):
         for path in (self.dir / 'other', self.root / '..' / 'other'):
             with self.subTest(str(path)), self.assertRaisesRegex(ToolchainError, 'not under|not a plain path'):

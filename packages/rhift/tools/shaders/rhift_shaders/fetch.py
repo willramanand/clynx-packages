@@ -303,7 +303,7 @@ def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None
             _plain(root, staging)
             written = extract(name, dep, handle, staging)
             stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
-            (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
+            _write_stamp(root, staging, stamp)
             tc.verify_tool_dir(name, dep, staging)
         except BaseException:
             _discard(root, staging)
@@ -312,6 +312,16 @@ def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None
     tool = tc.verify_tool(root, name, dep)
     _log(f'{name} {dep["version"]}: installed at {dest}')
     return tool
+
+
+def _write_stamp(root: Path, staging: Path, stamp: dict) -> None:
+    """Exclusive create: never overwrite a file planted in staging (or behind a link swapped in mid-extract)."""
+    target = _plain(root, staging / tc.STAMP)
+    try:
+        with target.open('x', encoding='utf-8', newline='\n') as out:
+            out.write(json.dumps(stamp, indent=1) + '\n')
+    except FileExistsError as error:
+        raise FetchError(f'{target}: already exists in fresh staging; refusing to overwrite') from error
 
 
 def _swap_in(root: Path, staging: Path, dest: Path, old: Path) -> None:
