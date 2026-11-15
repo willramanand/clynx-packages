@@ -100,6 +100,31 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   verify-tools when fetched. Real tools: pinned spirv-val accepts / rejects hand-built modules, agrees with SDK copy.
 - Licenses: `third_party/shader-tools.md`; SPIRV-Tools LICENSE committed (CI zip has none).
 
+### S2 (prototype, done)
+- Modules `manifest.py` (schema 1, 64 KiB cap, unknown keys red, argv strings allowlisted: no `-` lead, no space;
+  paths relative inside manifest dir, no `..` / device names; output names case-fold unique), `fixups.py`
+  (Ptah `patch_index0` port + `vertex_id_semantic` define → `SV_VulkanVertexID` / `SV_VertexID`), `compile.py`
+  (build / check / write), `lock.py`. CLI `compile <manifest> [--check]`; `--root` = tool root, independent of
+  manifest dir.
+- Per run: `verify_tools` first; slangc + spirv-val argv only, env `{SystemRoot, PATH=tool dir;System32}`, fresh empty
+  temp cwd, stdin closed, 120 s timeout, output capped 64 KiB; rc != 0 or any output = red. Flags `-warnings-as-errors
+  all -fvk-use-entrypoint-name -matrix-layout-<manifest>`; DXIL `-dxc-path <dxc dir>`; source passed absolute.
+- Diagnostics: slangc `error[E..]: msg` + `--> path:line:col` (and GNU `path(line):`) → `rel:line:col: error[E..]: msg`
+  first, then raw text with manifest / temp dir prefixes stripped.
+- Checks: SPIR-V version word == profile, spirv-val `--target-env vulkan1.3` after fix-ups; DXIL = `DXBC` + nonzero
+  hash (pinned dxc signs; unsigned → red). Depfile inputs (incl. imported modules) must lie in manifest dir →
+  hashed into lock.
+- Lock: sorted keys, LF, ASCII; manifest name + sha256, `Toolchain.lock_entry()`, flags, tier, per-target profile /
+  env / merged defines, fix-ups + `applied` notes, entries, inputs, outputs. `--check` builds in temp, red on
+  differing / missing / extra file in output dir + differing lock. `write` drops stale `.dxil/.spv`, lock last.
+- Tests `tests/shaders/test_compile.py` (28): fixture `fixtures/basic` (VS/PS via imported module + CS, both
+  fix-ups on) → 6 blobs + lock; spirv-val green; two builds from different dirs byte-identical, no abs path in
+  lock; `--check` green / red on flipped byte, lock edit, missing, extra, source edit; `fixtures/bad` →
+  `bad.slang:4:12: error[E30015]`; unfetched root red; symlinked source red; 39 bad-manifest subtests (lock must end `.lock.json`: never overwrites manifest / source).
+- Deviations: WGSL target rejected ("not yet", S-OC3 deferred); reflection JSON not requested (S3); `tier` /
+  `host_code` validated + recorded only. No real dual-source shader fixture (Index-0 patch tested on hand-built
+  SPIR-V). Prototype: no mutant / red-proof round, no security review yet (hardening milestone).
+
 ### S1 security review (untrusted archive + supply chain)
 | Mitigation | Test (`tests/shaders/test_fetch.py`) |
 |---|---|
