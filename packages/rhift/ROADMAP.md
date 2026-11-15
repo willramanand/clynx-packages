@@ -1,0 +1,42 @@
+# Rhift roadmap
+
+Requirements: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language C3 on stdx (pinned).
+Each step: builder (worktree) → reviewer → merge; one subagent at a time.
+
+## M0 Foundation (design `docs/architecture/m0-foundation.md`)
+- [ ] 0.1 Feasibility slice: C3 static lib → C11 link; C3 → D3D12 COM on WARP; C3 → vulkan-1 (1.3 device)
+- [ ] 0.2 Repo build + gate (`tools/check.ps1`, pinned C3 + stdx fetch/verify)
+- [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
+- [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
+- [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge)
+
+## M1 T0 on D3D12 (design doc per phase, written at M0 end)
+- [ ] 1.1 Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
+- [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
+- [ ] 1.3 Serial-keyed deferred retire (stdx R2, home Rhift); close-after-lost leak-free drain
+- [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
+- [ ] 1.5 Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
+- [ ] 1.6 RQ-13 shader tool (seed Ptah R1.1): pinned slangc/dxc/spirv-val, manifest, reflection → layout, C/C++/C3 gen, lock
+- [ ] 1.7 Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
+- [ ] 1.8 Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
+- [ ] 1.9 Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
+- [ ] 1.10 Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
+- [ ] 1.11 Offscreen + readback, pixel goldens (RQ-10 part)
+- [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
+- [ ] 1.13 Pipeline cache: SHA-256 (stdx R5), header validation, fixtures (§Security)
+- [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); stdx R3 trigger if lookup > budget
+
+## M2 T0 on Vulkan (parity)
+- [ ] 2.1 Vulkan backend for 1.1-1.12 (Win32 surface; Wayland/X11 compiled), software Vulkan in CI (M0-OC4)
+- [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
+- [ ] 2.3 Dev-only hazard tracker (§Security)
+
+## M3 T1 3D core · M4 T2 scale · M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
+- Step lists written when M2 closes. T3 / T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
+
+## stdx triggers (stdx repo builds; record here when fired)
+- R3 flat table + lock-free read: fires if 1.14 microbench shows handle lookup > 5%.
+- R4 never-abort audit: before ABI freeze (end M2).
+
+## Sign-off (per milestone; user runs manual part)
+- M0: `pwsh -NoProfile -File tools/check.ps1` green; feasibility notes reviewed by user.

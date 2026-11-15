@@ -1,0 +1,98 @@
+# M0 Foundation: toolchain, feasibility, ABI core (design doc)
+
+Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language = C3
+(user 2026-11-15, RQ-OC2) on stdx (`C:/repos/stdx`, tag `0.2.0-pre.1`). stdx design input:
+`stdx:docs/architecture/rhift-needs.md` (R1-R5).
+
+## Problem
+- Three facts unverified, whole roadmap rests on them:
+  1. C3 static lib exports C symbols (`rhift_get_api`) a C11 program built with `cl` links + calls, no extra DLL (B5).
+  2. C3 calls COM vtables directly (D3D12 device on WARP) without a C shim.
+  3. C3 calls `vulkan-1` (instance, physical devices, device with 1.3 features).
+- Ptah precedent: `ptah:tools/bindings/dwrite.py` selects COM slots from hash-pinned SDK headers → generated C3;
+  Ptah `gpu-rhi.md` §2 rejected hand-declared vtables (silent ABI drift). → Rhift generates bindings, never hand-writes.
+- ABI core shape (status, handles, size-first descs, function table) must exist before any backend code.
+
+## Approach
+### Toolchain + deps
+- C3 0.8.5_1 pinned (`dependencies.json`: version, url, archive sha256, local exe sha256). `tools/c3c.ps1` resolves
+  `$env:C3C`, else `C:/workspace/veyra-reset-inputs/c3/c3c.exe`; refuses if `c3c --version` ≠ pin.
+  PATH `c3c` = 0.7.10 → never used.
+- stdx pinned by commit (`e85c4ee5…`, tag `0.2.0-pre.1`). `tools/fetch-deps.ps1` → `git clone` into
+  `.local/stdx`, checkout commit, verify `git rev-parse HEAD`. Build = `--libdir .local --lib stdx`.
+- Only stdx `try_*` / fault-returning calls on ABI paths (stdx R4 not done → `fail::@abort` reachable otherwise).
+- stdx `mem::lifetime` = process-global cell table → conflicts with "no global state besides the instance" (§ABI).
+  Rule: Rhift core does not use `mem::lifetime` / `ArenaRef`; per-instance tables only. Revisit with stdx if needed.
+- No edits to stdx or Ptah from this repo. stdx gap → record trigger in ROADMAP (stdx Wave 4R list).
+
+### Step 0.1 feasibility slice (`probes/feasibility/`, throwaway-grade but committed as evidence)
+- (a) `export_lib.c3`: `@export("rhift_get_api")` returning a table with one fn; static lib; `abi_link_test.c`
+  built with `cl /std:c11 /W4 /WX` links it, calls it, exits 0. Record: required link libs, CRT model, DLL list
+  (`dumpbin /dependents` → only system DLLs). Same for C3 `dynamic-lib` (optional DLL, §ABI).
+- (b) `d3d12_warp.c3`: `CreateDXGIFactory2` → `EnumWarpAdapter` → `D3D12CreateDevice(FL11_0)` →
+  `CreateCommandQueue` → `CreateFence` → signal + wait → Release all. Vtable slots via a minimal generator prototype
+  (`tools/bindings/d3d12.py`, pattern of `ptah:tools/bindings/dwrite.py`, SDK header sha256 pinned) — not hand slots.
+- (c) `vulkan_min.c3`: `vkCreateInstance` (1.3) → enumerate physical devices → pick → `vkCreateDevice` with
+  dynamicRendering + synchronization2 + timelineSemaphore → timeline semaphore signal/wait → destroy. Declarations
+  from a minimal `vk.xml` generator prototype (`$VULKAN_SDK/share/vulkan/registry/vk.xml`, sha256 pinned).
+  Hardware ICD OK here; lavapipe not in SDK → CI software Vulkan = open item (0.1 records options).
+- Pass = all three run green. Any fail → stop, report to user (C-shim question reopens, RQ-OC2).
+
+### Step 0.2 repo build + gate
+- `project.json` targets: `rhift` static-lib, `rhift-dll` dynamic-lib, `test`. `tools/check.ps1` = one gate:
+  pin check → fetch-deps verify → build lib → C3 tests (safe + `--safe=no -O3`) → C ABI test (`cl`) → generator
+  `--check` (bindings byte-identical). Gate steps time-bounded; output filtered to failures.
+
+### Step 0.3 ABI core on None backend
+- `include/rhift/rhift.h` hand-written C11 ground truth (pattern Ptah `engine-abi.md` D11) + C3 mirror; size/offset
+  asserts both sides (C `_Static_assert`, C3 `$assert`), plus a generated cross-check test.
+- `RhiftStatus` (int32): OK, INVALID_ARG, STALE_HANDLE, WRONG_DEVICE, WRONG_THREAD, OUT_OF_MEMORY, UNSUPPORTED,
+  LOST, OUT_OF_DATE, NOT_READY, TIMEOUT, INTERNAL. Append-only.
+- `rhift_get_api(uint32 version, const RhiftApiV1** out)` → table; every entry returns status; out-params only.
+- Descs: `uint32 size` first; reserved bits / unknown size → UNSUPPORTED or INVALID_ARG; larger size accepted only if
+  tail bytes zero (forward growth).
+- Handles (stdx R1, home Rhift): one `uint64` per typed handle (`typedef struct { uint64_t v; } RhiftBuffer;` per
+  type); layout index 24 / generation 24 / table id 16 (4R-OC1 default); 0 never valid; table id from a per-instance
+  counter, exhausted → status. Backed by stdx SlotMap (`try_*`) or own fixed table; builder picks, records decision.
+- Instance + device on backend NONE: create/close, adapter enum (one fake), buffer create/destroy (no memory), handle
+  checks: stale / foreign-device / zero / wrong-type → status, never abort/UB, checks on in `--safe=no -O3`.
+- Thread rule hook: command list records thread id (stdx `sync` thread identity) → WRONG_THREAD.
+- Fault isolation: no `fail::@abort` reachable from ABI input — grep gate + test per check.
+
+### Step 0.4 binding generators
+- Grow 0.1 prototypes into `tools/bindings/{d3d12,dxgi,dcomp,vulkan}.py`: allowlist of interfaces/methods (D3D12) and
+  commands/structs/enums (Vulkan, feature-scoped by version + extension list), pinned input hashes, generated
+  `src/backend/*/generated/*.c3` committed, `--check` byte-identical, C layout test per generated struct
+  (`cl` compiles SDK headers + offsetof vs C3 `$reflect`).
+
+### Step 0.5 fuzz + test harness
+- ABI fuzz target over every `rhift_` entry on NONE backend; random descs/handles/sizes; corpus `fuzz/corpus/`.
+  Gate runs short count; merge runs 1e6 (§Security).
+
+## File map
+| Path | Step |
+|---|---|
+| `dependencies.json`, `tools/c3c.ps1`, `tools/fetch-deps.ps1` | 0.1-0.2 |
+| `probes/feasibility/*` | 0.1 |
+| `project.json`, `tools/check.ps1` | 0.2 |
+| `include/rhift/rhift.h`, `src/rhift/{abi,status,handle,instance,device}.c3`, `src/backend/none/*.c3` | 0.3 |
+| `tests/c/abi_test.c`, `tests/*.c3` | 0.3 |
+| `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
+| `fuzz/*` | 0.5 |
+
+## Verification
+- 0.1: three probes exit 0; `dumpbin /dependents` output recorded in implementation notes.
+- 0.2: `tools/check.ps1` green from clean clone; wrong C3 version → red; tampered stdx checkout → red.
+- 0.3: tests per status path (stale, foreign, zero, wrong type, bad size, reserved bit, wrong thread) green in both
+  build modes; C test calls through table; each guard shown red on a planted bug.
+- 0.4: two generator runs byte-identical; flipped header hash → red; layout tests green.
+- 0.5: 1e6 fuzz iterations clean; seeded crash input reproduces.
+
+## Open calls (defaults taken)
+- M0-OC1 COM/Vulkan from C3 directly via generated bindings [default] vs thin C shims (Ptah gpu-rhi A). Decided by 0.1.
+- M0-OC2 `rhift.h` hand-written + layout cross-check [default] vs generated from C3.
+- M0-OC3 Handle64 layout 24/24/16 [default] vs range-partitioned 40/24 (stdx 4R-OC1).
+- M0-OC4 Software Vulkan in CI: SwiftShader or Mesa lavapipe build, pinned + hashed (0.1 records options).
+
+## Implementation notes
+(filled per step)

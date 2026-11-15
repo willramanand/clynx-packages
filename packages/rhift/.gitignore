@@ -1,0 +1,10 @@
+/build/
+/.local/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.lib
+*.dll
+*.exp
+__pycache__/
