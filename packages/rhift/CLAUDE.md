@@ -12,3 +12,4 @@ Planning: `ROADMAP.md` + `STATE.md`. Requirements: `docs/architecture/rhift-requ
 - Prototype first (user 2026-11-15): per step, builder merges on gate green + basic tests; no reviewer/verifier,
   no red-proof/mutant rounds. Thorough review + testing = ROADMAP "H Hardening" after prototype works.
   Keep anyway: never delete/write outside repo, user data safe.
+- Push to GitHub `willramanand/rhift` (private, MIT) after every merged step (user 2026-11-15). No CI yet.
