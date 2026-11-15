@@ -148,6 +148,10 @@ def install_dir(root: Path, name: str, dep: dict) -> Path:
     return root / '.local' / 'toolchain' / f'{name}-{dep["version"]}'
 
 
+def download_dir(root: Path, name: str, dep: dict) -> Path:
+    return root / '.local' / 'toolchain' / 'downloads' / f'{name}-{dep["version"]}'
+
+
 def stamp_identity(name: str, dep: dict) -> dict:
     return {'schema': STAMP_SCHEMA, 'name': name, 'version': dep['version'], 'archive_sha256': dep['sha256']}
 
@@ -316,7 +320,10 @@ def _read_stamp(name: str, dep: dict, dest: Path) -> dict:
 
 def verify_tool(root: Path, name: str, dep: dict) -> Tool:
     """Red unless the installed tool dir holds exactly the pinned + stamped files with matching sha256."""
-    dest = require_plain(root, install_dir(root, name, dep))
+    dest = install_dir(root, name, dep)
+    for path in (dest, dest.with_name(dest.name + '.new'), dest.with_name(dest.name + '.old'),
+                 download_dir(root, name, dep)):  # every path fetch writes for this tool
+        require_plain(root, path)
     if not os.path.lexists(dest):
         raise ToolchainError(f'{name} {dep["version"]}: not fetched ({dest}); run rhift-shaders fetch')
     return verify_tool_dir(name, dep, dest)

@@ -140,6 +140,7 @@ def _extract(name: str, dep: dict, archive, staging: Path) -> dict[str, str]:
                 if notice_bytes > MAX_NOTICE_TOTAL:
                     raise FetchError(f'{name}: notices exceed {MAX_NOTICE_TOTAL} bytes')
                 rel = f'{tc.LICENSES}/{name}/{path}'
+                tc.require_plain(staging, (staging / rel).parent, FetchError)  # licenses/<name>/... before mkdir
                 target = _inside(staging, staging / rel)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(info) as source:
@@ -244,8 +245,17 @@ def _remove_tree(root: Path, path: Path) -> None:
     shutil.rmtree(path)
 
 
+def _discard(root: Path, path: Path) -> None:
+    """Rollback removal: best effort, never through a link / junction, never masks the original error."""
+    try:
+        _plain(root, path)
+    except ToolchainError:
+        return
+    shutil.rmtree(path, ignore_errors=True)
+
+
 def download_dir(root: Path, name: str, dep: dict) -> Path:
-    return root / '.local' / 'toolchain' / 'downloads' / f'{name}-{dep["version"]}'
+    return tc.download_dir(root, name, dep)
 
 
 def _cached_archive(root: Path, name: str, dep: dict, folder: Path) -> Path:
@@ -292,12 +302,11 @@ def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None
         try:
             _plain(root, staging)
             written = extract(name, dep, handle, staging)
-            _plain(root, staging / tc.LICENSES / name)
             stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
             (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
             tc.verify_tool_dir(name, dep, staging)
         except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
+            _discard(root, staging)
             raise
     _swap_in(root, staging, dest, old)
     tool = tc.verify_tool(root, name, dep)
@@ -316,9 +325,15 @@ def _swap_in(root: Path, staging: Path, dest: Path, old: Path) -> None:
             parked = True
         staging.rename(dest)
     except BaseException as error:
-        shutil.rmtree(staging, ignore_errors=True)
+        _discard(root, staging)
         if parked and not os.path.lexists(dest):
-            old.rename(dest)
+            try:
+                _plain(root, old)
+                _plain(root, dest)
+            except ToolchainError:
+                pass  # a link appeared mid-swap: leave old parked rather than rename through it
+            else:
+                old.rename(dest)
         if isinstance(error, OSError):
             raise FetchError(f'{dest}: install swap failed, previous dir kept: {error}') from error
         raise

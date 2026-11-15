@@ -297,6 +297,20 @@ class EntryNames(Base):
 class Extraction(Base):
     """M8-M11: allowlist extraction, per-file hash, size caps, corrupt data."""
 
+    def test_junction_at_licenses_refused_before_mkdir(self):
+        if os.name != 'nt':
+            self.skipTest('junctions are Windows only')
+        target = self.dir / 'elsewhere-licenses'
+        target.mkdir()
+        link = self.staging / tc.LICENSES
+        result = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(target)], capture_output=True)
+        if result.returncode:
+            self.skipTest(f'mklink /J failed: {result.stderr!r}')
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        with self.assertRaisesRegex(fetch.FetchError, 'link / junction'):
+            self.extract(GOOD)
+        self.assertEqual(list(target.iterdir()), [])  # no licenses/<name>/ created behind it
+
     def test_happy_path_allowlist_only(self):
         written = self.extract(GOOD)
         files = sorted(p.relative_to(self.staging).as_posix() for p in self.staging.rglob('*') if p.is_file())
@@ -508,17 +522,18 @@ class Install(Base):
                 for path, data in planted.items():
                     self.assertEqual(path.read_bytes(), data)
                 self.assertEqual(self.contents(target), before)  # nothing created behind the junction
-                with self.assertRaises(ToolchainError):
+                with self.assertRaisesRegex(ToolchainError, 'link / junction'):
                     tc.verify_tool(root, 't', dep)
 
     def test_valid_tool_behind_parent_junction_is_red(self):
         _, dep, tool = self.install()
-        for index, link_rel in enumerate(self.PARENTS[:2]):  # the tool dir's own parents
+        for index, link_rel in enumerate(self.PARENTS):
             with self.subTest(link_rel):
                 root = self.dir / f'root-verify-{index}'
                 root.mkdir()
                 target = self.parent_junction(root, link_rel, f'verify-{index}')
-                shutil.copytree(tool.dir, self.behind('.local/toolchain/t-v1', link_rel, target))
+                rel = '.local/toolchain/t-v1'
+                shutil.copytree(tool.dir, self.behind(rel, link_rel, target) or root / rel)
                 self.assertEqual(tc.verify_tool_dir('t', dep, tc.install_dir(root, 't', dep)).files, tool.files)
                 before = self.contents(target)
                 with self.assertRaisesRegex(ToolchainError, 'link / junction'):
@@ -531,6 +546,9 @@ class Install(Base):
         for path in (self.dir / 'other', self.root / '..' / 'other'):
             with self.subTest(str(path)), self.assertRaisesRegex(ToolchainError, 'not under|not a plain path'):
                 tc.require_plain(self.root, path)
+        self.parent_junction(self.root, '.local', 'resolve')
+        with unittest.mock.patch.object(tc, 'is_link', return_value=False),                 self.assertRaisesRegex(ToolchainError, 'resolves outside'):  # link check missed it: resolve backstop
+            tc.require_plain(self.root, self.root / '.local' / 'toolchain')
 
     def test_cached_bad_archive_refetched_into_empty_dir(self):
         archive, dep = self.pinned_archive()
@@ -696,7 +714,9 @@ class VerifyTools(Base):
         if result.returncode:
             self.skipTest(f'mklink /J failed: {result.stderr!r}')
         try:
-            self.red(dep, 'link / junction')
+            self.red(dep, 'link / junction')  # require_plain fires first in verify_tool
+            with self.assertRaisesRegex(ToolchainError, 'not a plain directory'):
+                tc.verify_tool_dir('t', dep, tool.dir)  # leaf check of verify_tool_dir on its own
             with self.assertRaisesRegex(fetch.FetchError, 'junction'):
                 fetch.fetch(self.root, 't', dict(dep, sha256='1' * 64), None)
             self.assertTrue((real / 'tool.exe').exists())  # never deleted through the junction
