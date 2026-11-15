@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/36.
+Progress (`tools/roadmap-progress.py`): Engine 25/69 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/36.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
 step merges; the item box ticks when all steps are done.
@@ -107,6 +107,16 @@ step merges; the item box ticks when all steps are done.
 - [ ] TXT text stack S1-S8 — text-stack.md
 - [ ] E-OS1 Wayland driver L1-L3 (evidence for G-W platform-boundary decision) — os-shell.md
 - [ ] E-OS2 Linux text/RHI/shell/embed/a11y L4-L8 (after G-W) — os-shell.md
+### E6 polish: perf + size pass (non-gate; after E-SB-A, 4B, E-D; user 2026-11-15)
+- [ ] P0 perf inventory: one JSON over proof apps (heap + GPU bytes, frame CPU/GPU per phase, bundle bytes per
+  component, startup, idle wakes/CPU, input latency); reuse E-SB-A harness + scene-capacity-results.json;
+  design doc polish-perf.md
+- [ ] P1 memory pass: top measured heap/GPU consumers, A/B vs P0, regression guards
+- [ ] P2 frame-time pass: hottest profile scopes (text shaping, atlas upload, batching, layout), A/B vs P0
+- [ ] P3 bundle-size pass: per-component size map (ptah.dll/wgpu, Rust a11y, Unicode tables, shaders), LTO/strip/
+  opt-size, drop unused; after E-D, E-RHI1b
+- [ ] P4 startup + idle + input-latency pass, A/B vs P0
+- [ ] P5 CI budget gates: committed budgets per metric, fail on regression
 ### Gates
 - [ ] G-F framework-runtime gate → unlocks FW-D
 - [ ] G-W Windows engine gate → unlocks FW-I, public release
