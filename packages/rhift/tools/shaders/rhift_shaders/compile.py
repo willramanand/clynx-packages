@@ -2,7 +2,8 @@
 
 Chain per entry x target: verify pinned tools (S1, every run) -> slangc (argv only, env = SystemRoot + PATH
 (tool dir; System32), empty temp cwd, stdin closed, timeout, `-warnings-as-errors all`, any diagnostic = red,
-mapped to manifest-relative `file:line:col`) -> capped blob read -> SPIR-V fix-ups + version check + spirv-val
+mapped to manifest-relative `file:line:col`) -> capped blob read + reflection JSON (4 MiB cap) fitted to the
+entry's declared layout (S3, reflect.py) -> SPIR-V fix-ups + version check + spirv-val
 (same isolation) / DXIL container check -> depfile inputs (must lie inside the manifest dir) -> lock.
 Everything is built in memory from a temp dir; nothing lands beside the manifest unless `write` is called.
 The lock holds no absolute paths, so the same tree builds byte-identical outputs + lock wherever it lives.
@@ -20,6 +21,7 @@ from . import ShaderError, ToolchainError
 from . import fixups as fx
 from . import lock as lock_mod
 from . import manifest as mf
+from . import reflect as rf
 from . import toolchain as tc
 
 MAX_SOURCE_BYTES = 1 << 20
@@ -135,7 +137,7 @@ def flags(manifest: dict) -> list[str]:
 
 
 def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, entry: dict, target: str,
-                 notes: dict, inputs: dict) -> bytes:
+                 notes: dict, inputs: dict, models: dict) -> bytes:
     rel_out = mf.output_name(manifest, entry, target)
     where = f'{entry["source"]}:{entry["entry"]} [{target}]'
     source = tc.require_plain(base, base / entry['source'], ShaderError)
@@ -144,13 +146,14 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     read_capped(source, MAX_SOURCE_BYTES, where)
     stem = work / f'{entry["name"]}.{mf.EXT[target]}'
     blob_path, dep_path = stem, stem.with_name(stem.name + '.d')
+    refl_path = stem.with_name(stem.name + '.refl.json')  # temp work dir only, never output_dir
     spec = manifest['targets'][target]
     args = [str(source), '-entry', entry['entry'], '-stage', entry['stage'], '-target', target,
             '-profile', spec['profile'], *flags(manifest)]
     args += [f'-D{key}={value}' for key, value in target_defines(manifest, target).items()]
     if target == 'dxil':
         args += ['-dxc-path', str(chain.dxc_dir)]  # a dir: slang loads dxcompiler.dll from it
-    args += ['-o', str(blob_path), '-depfile', str(dep_path)]
+    args += ['-o', str(blob_path), '-reflection-json', str(refl_path), '-depfile', str(dep_path)]
     rc, output = run_tool(chain.slangc, args)
     if rc != 0 or output:
         kind = f'slangc rc={rc}' if rc else 'slangc printed diagnostics'
@@ -158,6 +161,10 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     blob = read_capped(blob_path, MAX_BLOB_BYTES, where)
     if not blob:
         raise ShaderError(f'{where}: empty blob')
+    reflection = rf.parse_json(read_capped(refl_path, rf.MAX_REFLECTION_BYTES, where), where)
+    models.setdefault(entry['name'], {})[target] = rf.fit(
+        reflection, target, entry['layout'], manifest['layouts'][entry['layout']],
+        f'entry {entry["name"]} [{target}]')
     if target == 'spirv':
         if manifest['fixups']['index0_dual_source']:
             blob, note = fx.patch_index0(blob)
@@ -193,15 +200,16 @@ def build(manifest_path: Path, root: Path | None = None, deps_path: Path | None 
     files: dict[str, bytes] = {}
     inputs: dict[str, str] = {}
     notes: dict[str, str] = {}
+    models: dict[str, dict] = {}
     with tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
         work = Path(temp).resolve()
         for entry in manifest['entries']:
             for target in entry['targets']:
                 files[mf.output_name(manifest, entry, target)] = _compile_one(
-                    chain, manifest, base, work, entry, target, notes, inputs)
+                    chain, manifest, base, work, entry, target, notes, inputs, models)
     lock = lock_mod.make(manifest, manifest_path.name, sha256_bytes(manifest_bytes), chain.lock_entry(),
                          flags(manifest), {t: target_defines(manifest, t) for t in manifest['targets']},
-                         inputs, {rel: sha256_bytes(data) for rel, data in files.items()}, notes)
+                         inputs, {rel: sha256_bytes(data) for rel, data in files.items()}, notes, models)
     files[manifest['lock']] = lock
     return files
 

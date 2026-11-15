@@ -47,7 +47,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(manifest['targets']['spirv']['env'], 'vulkan1.3')
 
     def entry(self, **changes) -> dict:
-        entry = {'name': 'a_ps', 'source': 'a.slang', 'entry': 'ps_main', 'stage': 'fragment'}
+        entry = {'name': 'a_ps', 'source': 'a.slang', 'entry': 'ps_main', 'stage': 'fragment', 'layout': 'raster'}
         entry.update(changes)
         return entry
 
@@ -212,7 +212,8 @@ class Helpers(unittest.TestCase):
     def test_lock_is_canonical(self):
         manifest = mf.parse(encode(base_manifest()))
         args = (manifest, 'shaders.json', '0' * 64, {}, ['-x'], {'dxil': {}, 'spirv': {}},
-                {'b.slang': '1', 'a.slang': '2'}, {'out/z.spv': '3', 'out/a.spv': '4'}, {})
+                {'b.slang': '1', 'a.slang': '2'}, {'out/z.spv': '3', 'out/a.spv': '4'}, {},
+                {e['name']: {} for e in manifest['entries']})
         data = lk.make(*args)
         self.assertEqual(data, lk.make(*args))
         self.assertNotIn(b'\r', data)
@@ -220,6 +221,8 @@ class Helpers(unittest.TestCase):
         lock = json.loads(data)
         self.assertEqual(list(lock['inputs']), ['a.slang', 'b.slang'])
         self.assertEqual(lock['schema'], lk.SCHEMA)
+        self.assertEqual(lock['layouts'], manifest['layouts'])
+        self.assertEqual(lock['entries']['tri_ps']['layout'], 'raster')
 
 
 def _toolchain():
@@ -283,6 +286,33 @@ class RealCompile(unittest.TestCase):
                 self.assertEqual(fx.spirv_words(data)[:2], [fx.SPIRV_MAGIC, 0x00010600])
             elif rel.endswith('.dxil'):
                 cm.check_dxil(data, rel)
+
+    def test_layout_and_reflection_model_in_lock(self):
+        lock = json.loads(self.files['shaders.lock.json'])
+        manifest = mf.load(self.first)
+        self.assertEqual(lock['layouts'], manifest['layouts'])
+        self.assertEqual(lock['layouts']['raster']['sets'][0]['bindings'][2]['static'],
+                         {'filter': 'linear', 'address': 'clamp'})
+        ps = lock['entries']['tri_ps']
+        self.assertEqual(ps['layout'], 'raster')
+        for target in ('dxil', 'spirv'):
+            model = ps['reflection'][target]
+            self.assertEqual([(b['set'], b['binding'], b['name'], b['kind']) for b in model['bindings']],
+                             [(0, 0, 'frame', 'uniform_buffer'), (0, 1, 'albedo', 'texture'),
+                              (0, 2, 'linear_clamp', 'sampler')])
+            self.assertEqual(model['bindings'][0]['size'], 80)
+            self.assertEqual((model['bindings'][1]['shape'], model['bindings'][1]['texel']), ('2d', 'float4'))
+            self.assertEqual(model['outputs'], [{'location': 0, 'name': 'result', 'semantic': 'SV_TARGET',
+                                                 'semantic_index': 0, 'type': 'float4'}])
+        # push constants: scalar layout on SPIR-V (16 B), cbuffer packing on DXIL (12 B); both <= declared 16
+        self.assertEqual(ps['reflection']['spirv']['push_constants'], {'name': 'push', 'size': 16})
+        self.assertEqual(ps['reflection']['dxil']['push_constants'], {'name': 'push', 'size': 12})
+        vs_out = lock['entries']['tri_vs']['reflection']['spirv']['outputs']
+        self.assertEqual([(o['name'], o['location']) for o in vs_out], [('pos', None), ('color', 0), ('uv', 1)])
+        cs = lock['entries']['fill_cs']['reflection']['dxil']
+        self.assertEqual(cs['thread_group_size'], [64, 1, 1])
+        self.assertEqual([(b['name'], b['access'], b['stride']) for b in cs['bindings']],
+                         [('data', 'read_write', 4), ('items', 'read', 32)])
 
     def test_spirv_val_accepts_every_spirv_output(self):
         for rel in sorted(r for r in self.files if r.endswith('.spv')):
