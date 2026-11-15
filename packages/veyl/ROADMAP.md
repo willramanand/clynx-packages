@@ -80,8 +80,8 @@ step merges; the item box ticks when all steps are done.
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
 - [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
-- [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo (separate project, user 2026-11-15;
-  consumed as pinned dep in dependencies.json) — rhi-requirements.md; integration plan decided later
+- [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo, two consumers: Ptah + ProjectVortex
+  (separate project, user 2026-11-15; pinned dep) — rhi-requirements.md draft; user review, then hand to RHI repo
 - [ ] E-RHI1 integrate external RHI (D3D12 + DComp) behind the backend table; pixels = wgpu oracle. RHI itself built
   in its own repo, not here (user 2026-11-15); R1.1 Slang toolchain merged here earlier — gpu-rhi.md (reference)
 - [ ] E-RHI1b ship switch wgpu → test-only on Windows once external RHI carries 1.5P / 2.5B / E-M pipelines
@@ -100,8 +100,8 @@ step merges; the item box ticks when all steps are done.
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
-- [ ] E-RHI2 integrate external RHI Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then wgpu
-  test-only everywhere (backend built in RHI repo)
+- [ ] E-RHI2 integrate external RHI Vulkan backend on Linux, macOS via MoltenVK, vs wgpu oracle; then wgpu
+  test-only everywhere (Vulkan backend itself is first-class on Windows too, for Vortex; built in RHI repo)
 - [ ] TXT text stack S1-S8 — text-stack.md
 - [ ] E-OS1 Wayland driver L1-L3 (evidence for G-W platform-boundary decision) — os-shell.md
 - [ ] E-OS2 Linux text/RHI/shell/embed/a11y L4-L8 (after G-W) — os-shell.md
