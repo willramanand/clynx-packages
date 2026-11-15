@@ -130,6 +130,8 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - M0-OC4 Software Vulkan in CI: decided (user 2026-11-15) = Mesa lavapipe (Linux distro Mesa; Windows prebuilt Mesa
   pinned + hashed). SwiftShader rejected (1.3 coverage doubt), Dozen rejected (Vulkan on D3D12 muddles parity suite).
   Verify lavapipe 1.3 conformance + Windows build source in a research step before 2.1.
+  Local: WSL Ubuntu 24.04 has Mesa 25.2.8 lavapipe (`lvp_icd.json`, user 2026-11-15) → Linux lavapipe runs now
+  (step 0.2c); Windows lavapipe build only needed if Windows-native software Vulkan is wanted.
 - M0-OC5 dbghelp.dll (C3 stdlib backtrace): decided (user 2026-11-15) = drop via c3c option if one exists, else
   delay-load as permanent answer (ABI paths never panic → never loaded). Hosts add `/DELAYLOAD:dbghelp.dll
   delayimp.lib` (documented). Ptah = C3 → already links stdlib → ~0 marginal. Real check = B5 measure at 1.14.
