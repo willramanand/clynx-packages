@@ -149,7 +149,7 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   64-bit image atomics (visibility-buffer raster).
 - **T4 frontier + vendor (each its own bit; built or bridged through NRI per RQ-OC7):** D3D12 work graphs (+ Vulkan
   equivalent when ratified); cooperative vectors / matrices (neural shading); upscalers DLSS-SR/RR, FSR, XeSS,
-  MetalFX; frame generation (DLSS-FG, FSR-FG); low latency (NVIDIA Reflex, AMD Anti-Lag 2).
+  MetalFX (needs native Metal, RQ-OC10); frame generation (DLSS-FG, FSR-FG); low latency (NVIDIA Reflex, AMD Anti-Lag 2).
 - Tiers = named bundles; the `device_open` mask is **per feature bit**, so a consumer takes T1 + chosen T3 bits
   without the rest. Feature present in caps → enable; requested but missing → `device_open` fails naming the
   feature, never silent downgrade. Consumers own fallback policy (e.g. Vortex min spec: compute raster when mesh
@@ -179,7 +179,14 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   Both backends are needed **on Windows**, so Vulkan is no longer "before second OS" work.
 - Parity rule: every T0-T2 feature on both backends, one conformance suite (§Verification) for both.
 - Backend chosen at `device_open`; one process may open both (tests, A/B).
-- No WebGPU backend. Ptah keeps wgpu as its pixel oracle in its own tests, outside the RHI.
+- **Backend scope (user 2026-11-15): D3D12 + Vulkan only.** Native Metal = possible later backend (RQ-OC10);
+  macOS runs on Vulkan via MoltenVK until then.
+- No D3D11 backend: every Windows 10+ GPU Ptah/Vortex target has D3D12 FL11_0, and WARP covers software fallback.
+- No WebGPU / GL backend: no web or GL target planned. Ptah keeps wgpu as its pixel oracle in its own tests,
+  outside the RHI.
+- Metal-ready core: core ABI concepts must map to Metal 4 without redesign (explicit barriers → Metal 4 barriers,
+  descriptor tables / bindless → argument tables, heaps/placed resources → MTLHeap + residency sets, timeline fences
+  → MTLSharedEvent, CAMetalLayer already in the window union). Anything Vulkan/D3D12-only stays behind a feature bit.
 
 ## Threading
 - Device + resource creation/destruction: thread-safe (internally locked; cheap path for main-thread-only users).
@@ -263,7 +270,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 
 ## Non-goals
 - No render graph compiler, scene graph, material system, runtime shader compiler in ship, windowing or input.
-- No WebGPU/GL/Metal-native backends (macOS via MoltenVK).
+- No D3D11, WebGPU or GL backends. No native Metal backend for now (macOS via MoltenVK; RQ-OC10).
 - No hidden policy (implicit barriers, implicit keep-alive, RHI-owned threads).
 
 ## Open calls (defaults taken; user may overrule; RQ-OC IDs avoid clashing with gpu-rhi.md A-E)
@@ -304,6 +311,9 @@ Measured on the same machine against floor probes; never gate on absolute number
 - RQ-OC9 Next-gen scope (user 2026-11-15): T3 + T4 specified now (per-feature bits, min-spec classes) instead of
   reserved; built on Vortex demand or when a Ptah feature needs one. Supersedes the old "T3 later, reserved" line.
   Vortex's min-spec rejection (`NGR:361-367`) now means "fallback required", not "never".
+- RQ-OC10 Native Metal backend: deferred, possible later (user 2026-11-15). Trigger: MoltenVK measurably misses a
+  macOS budget or blocks a needed feature (Metal 4 / MetalFX). Then: RQ-13 tool adds Metal output (Slang → MSL or
+  Metal IR) and the conformance suite gains a Metal column. MetalFX (T4) is unavailable until then.
 
 ## Ptah-side follow-ups (no work scheduled now)
 - Integration plan item when the Rhift repo has T0 on D3D12: adapter replacing the wgpu renderer behind
