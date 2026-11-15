@@ -125,6 +125,37 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   `host_code` validated + recorded only. No real dual-source shader fixture (Index-0 patch tested on hand-built
   SPIR-V). Prototype: no mutant / red-proof round, no security review yet (hardening milestone).
 
+### S3 (prototype, done)
+- Modules `layout.py` (manifest `layouts`, schema + slot rules in its docstring = contract for M1 1.7
+  `RhiftPipelineLayoutDesc`), `reflect.py` (reflection → model + fit). Manifest: `layouts` required, each entry
+  `layout` required (names a declared one). slangc gets `-reflection-json` into the temp work dir (never
+  `output_dir`), read capped 4 MiB, JSON errors (incl. recursion) → red.
+- Slot identity (set, binding): Vulkan set/binding; D3D `register(<class><binding>, space<set>)`, class by kind
+  (uniform_buffer b, texture + ro storage t, rw storage + storage_texture u, sampler s). Probe: `vk::binding` alone
+  → DXIL auto per-class regs in space 0; `register` alone → E39029 + SPIR-V collisions → shaders must carry both.
+- Kinds: uniform_buffer {dynamic_offset}, texture / storage_texture {shape 1d|2d|2d_array|3d|cube|cube_array,
+  texel}, storage_buffer {access read|read_write, stride; 0 = byte-address}, sampler {static: {filter, address} |
+  null}. Push constants {name, size ≤ 128, d3d_space, d3d_register}; D3D slot must not coincide with a declared
+  (set, binding). dynamic_offset + static = declared-only (reflection blind), copied to lock.
+- Fit: every module global (Slang lists all, used or not) on a declared slot, same name, exact kind + shape / texel
+  / access / stride, one per slot, DXIL register class matches kind. Push: SPIR-V `pushConstantBuffer` (+ Slang's
+  shadow slot == declared D3D slot), DXIL cbuffer at declared D3D slot; reflected size ≤ declared. Red: loose
+  global uniforms (`$Globals`), entry-level uniforms (Ptah `_check_entry_node` port + entry scope kind), unknown
+  type flags (allowlist), arrays / parameter blocks / multisample / comparison samplers ("not yet").
+- Model per entry × target (no cross-target equality: push 16 B SPIR-V scalar vs 12 B DXIL; vertex-id semantic
+  differs): bindings (+ reflected cbuffer size), push {name, size}, inputs / outputs {name, semantic,
+  semantic_index, location | null for SV}, thread_group_size. Lock: `layouts` + `entries.<name>.{layout,
+  reflection}`.
+- Fixture `basic` now uses layouts `raster` (frame cbuffer dyn-offset, albedo 2d float4, static sampler, push) +
+  `compute` (rw uint stride 4, ro struct stride 32). Probe find: std430 `uint3` after `uint` → 48 B SPIR-V vs
+  32 B DXIL stride → fit red until struct agrees on both targets.
+- Tests `tests/shaders/test_layout.py` (24): schema 25 bad-layout subtests; canned fit (both targets) incl. slot
+  taken twice, rw-as-texture, D3D class, push rules, malformed; real compiles red: off-layout binding, wrong kind,
+  wrong shape, entry-level uniform, loose global (each asserts entry + binding + reason; shown failing with fit
+  disabled); happy single entry. `test_compile.py` +1 lock/model test. Gate 124 tests (1 opt-in skip).
+- Deviations: bindless tier, resource arrays, comparison samplers, multisample not yet (red). No mutant round /
+  reviewer (prototype).
+
 ### S1 security review (untrusted archive + supply chain)
 | Mitigation | Test (`tests/shaders/test_fetch.py`) |
 |---|---|
