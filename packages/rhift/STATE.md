@@ -7,4 +7,4 @@ Pass → C3 stays (user prefers C3 long term), stdx + fetch-deps removed. Hard f
 0.2b reviewer must re-check gate clean/fresh-artifact logic (25efe7d, de47613; never independently verified).
 Then 0.3 ABI core (static + DLL both: size-first desc + versioned table tests).
 Toolchain: `tools/c3c.ps1` (0.8.5_1, hash-checked). c3c bug: lib + absolute `-o` fails → build from output dir.
-Constraint: max one subagent at a time (serial builder → reviewer → verifier).
+Lanes: max 2 builders in parallel (user 2026-11-15), each own worktree; reviewer/verifier per lane.
