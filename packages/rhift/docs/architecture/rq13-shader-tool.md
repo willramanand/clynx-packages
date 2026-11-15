@@ -96,7 +96,7 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   sha256, no paths); S2 calls it before every compile. Tool dir = flat bins + `licenses/<name>/` + `pins.json`
   stamp (hash of every file; bins + notice-set digest must equal dependencies.json). CLI `fetch [--only N]
   [--archive N=PATH]`, `verify-tools`.
-- Gate `pwsh tools/check-shaders.ps1`: 65 unit tests (1 opt-in skip: `RHIFT_SHADERS_NET=1` real fetch) +
+- Gate `pwsh tools/check-shaders.ps1`: 66 unit tests (1 opt-in skip: `RHIFT_SHADERS_NET=1` real fetch) +
   verify-tools when fetched. Real tools: pinned spirv-val accepts / rejects hand-built modules, agrees with SDK copy.
 - Licenses: `third_party/shader-tools.md`; SPIRV-Tools LICENSE committed (CI zip has none).
 
@@ -116,10 +116,10 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 | corrupt / smuggled zip data → red, not crash | `test_corrupt_archive_data_is_fetch_error`, `test_local_header_name_mismatch_rejected` |
 | staging renamed last; old dir parked as `.old` and restored if either rename fails; failure leaves no staging | `test_fetch_with_local_archive_installs_atomically`, `test_failed_install_keeps_previous_dest`, `test_swap_fails_on_open_file_keeps_dest`, `test_swap_fails_on_staging_rename_restores_dest` |
 | verify-tools red on extra / missing / changed file, extra dir, symlink, junction, NTFS alternate data stream (file, subdir, tool dir), foreign stamp; edited stamp cannot launder a bin, root file or notice (`notices_sha256` pinned) | `VerifyTools` (15 tests), `test_notice_set_differs_from_pin_rejected`, `Cli` (planted `dxil.dll`) |
-| no create / rmtree / rename through a link / junction at any component below root (`.local`, `.local/toolchain`, `downloads`, `downloads/<tool>`, tool dir, `.new`, `.old`, `licenses/`; `toolchain.require_plain`), nor outside root; verify-tools red on a junctioned parent | `test_junction_tool_dir_is_red`, `test_junction_at_staging_old_or_downloads_never_followed`, `test_junction_at_any_parent_never_followed_by_fetch`, `test_valid_tool_behind_parent_junction_is_red`, `test_require_plain_refuses_paths_outside_root` |
+| no create / rmtree / rename through a link / junction at any component below root (`.local`, `.local/toolchain`, `downloads`, `downloads/<tool>`, tool dir, `.new`, `.old`, `licenses/`; `toolchain.require_plain`, also on rollback; `licenses/` before mkdir), nor outside root (lexical + resolve backstop); verify-tools red on a link at any component of tool dir / `.new` / `.old` / downloads | `test_junction_tool_dir_is_red`, `test_junction_at_staging_old_or_downloads_never_followed`, `test_junction_at_any_parent_never_followed_by_fetch`, `test_valid_tool_behind_parent_junction_is_red`, `test_require_plain_refuses_paths_outside_root`, `test_junction_at_licenses_refused_before_mkdir` |
 | pins validated (version charset, https, hex sha, notices digest, size bounds, paths, flat-name collisions, reserved names) | `test_bad_pins_rejected` (20 subtests), `test_deps_read_capped` |
 - Red proofs (mutation, then restored): drop casefold / extra-file / archive-sha / symlink / `:` / stream cap /
-  notice-digest / swap rollback / staging cleanup / redirect-hop / `_remove_tree` link / archive link / ADS check / parent-component walk (leaf-only) / `extract(archive path)` →
+  notice-digest / swap rollback / staging cleanup / redirect-hop / `_remove_tree` link / archive link / ADS check / parent-component walk (leaf-only) / resolve backstop / verify downloads walk / `verify_tool_dir` leaf link / licenses pre-mkdir guard / `extract(archive path)` →
   named tests red. Gate: planted `dxil.dll` → `check-shaders.ps1` exit 1. CLI: planted `version.dll` in slang dir → verify-tools exit 1; flipped byte in dxc archive →
   fetch exit 1, no dir installed.
 - Residual: tools run with the host's MSVC runtime from System32 (spirv-val, slangc); provenance attestation not
