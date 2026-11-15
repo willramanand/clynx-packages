@@ -13,7 +13,8 @@ const int STATUS_INVALID_ARG = 1;
 const int STATUS_UNSUPPORTED = 6;
 
 <*
- Build identity tag; stdx-derived so the stdx dependency is compiled into every target.
+ Build identity tag via stdx: the stdx import resolves in every target; exercised by the unit test (the lib
+ strips it until the 0.3 ABI uses stdx).
 *>
 fn uint version_tag() => hash::mix32(VERSION_PACKED);
 

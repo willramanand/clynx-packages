@@ -74,9 +74,9 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 |---|---|
 | `dependencies.json`, `tools/c3c.ps1`, `tools/fetch-deps.ps1` | 0.1-0.2 |
 | `probes/feasibility/*` | 0.1 |
-| `project.json`, `tools/check.ps1` | 0.2 |
+| `project.json`, `tools/check.ps1`, `src/rhift/{rhift.c3,rhift.def}`, `tests/unit/*.c3`, `tests/c/abi_link.c`, `tests/c3host/main.c3` | 0.2 |
 | `include/rhift/rhift.h`, `src/rhift/{abi,status,handle,instance,device}.c3`, `src/backend/none/*.c3` | 0.3 |
-| `tests/c/abi_test.c`, `tests/*.c3` | 0.3 |
+| `tests/c/abi_test.c`, `tests/unit/*.c3` | 0.3 |
 | `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
 | `fuzz/*` | 0.5 |
 
