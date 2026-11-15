@@ -7,7 +7,8 @@ Pins live in `dependencies.json` (keys in NAMES). An installed tool dir is
 - `pins.json`, the install stamp: pin identity + sha256 of every other file in the dir.
 The notice set is pinned too (`notices_sha256` = digest over sorted path + sha256), so a stamp edited to cover a
 planted file under licenses/ is still red.
-Anything else in the tree (planted DLL, symlink, junction, missing or changed file) -> ToolchainError.
+Anything else in the tree (planted DLL, symlink, junction, NTFS alternate data stream, missing or changed
+file) -> ToolchainError.
 """
 from __future__ import annotations
 
@@ -202,10 +203,54 @@ def is_link(path: Path) -> bool:
     return bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
 
 
+def alt_streams(path: Path) -> list[str]:
+    """Names of NTFS alternate data streams on a file or dir (Windows; [] elsewhere). Unreadable -> error."""
+    if os.name != 'nt':
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class FindStreamData(ctypes.Structure):
+        _fields_ = [('StreamSize', ctypes.c_longlong), ('cStreamName', ctypes.c_wchar * (260 + 36))]
+
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # KnownDLL: always from System32
+    find_first = kernel32.FindFirstStreamW
+    find_first.argtypes = [wintypes.LPCWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    find_first.restype = wintypes.HANDLE
+    find_next = kernel32.FindNextStreamW
+    find_next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    find_next.restype = wintypes.BOOL
+    find_close = kernel32.FindClose
+    find_close.argtypes = [wintypes.HANDLE]
+    invalid = wintypes.HANDLE(-1).value
+    error_handle_eof = 38
+    data = FindStreamData()
+    handle = find_first(str(path), 0, ctypes.byref(data), 0)
+    if handle == invalid:
+        error = ctypes.get_last_error()
+        if error == error_handle_eof:  # no streams at all (typical for a plain dir)
+            return []
+        raise ToolchainError(f'{path}: cannot enumerate streams (Windows error {error})')
+    names = []
+    try:
+        while True:
+            if data.cStreamName not in ('::$DATA',):
+                names.append(data.cStreamName)
+            if not find_next(handle, ctypes.byref(data)):
+                error = ctypes.get_last_error()
+                if error != error_handle_eof:
+                    raise ToolchainError(f'{path}: cannot enumerate streams (Windows error {error})')
+                return names
+    finally:
+        find_close(handle)
+
+
 def _walk(top: Path) -> tuple[set[str], set[str]]:
     """Every file + dir under top as relative posix paths. Links / reparse points / specials -> error."""
     files: set[str] = set()
     dirs: set[str] = set()
+    if alt_streams(top):
+        raise ToolchainError(f'{top}: carries alternate data streams {alt_streams(top)}')
     pending = [top]
     while pending:
         current = pending.pop()
@@ -216,6 +261,9 @@ def _walk(top: Path) -> tuple[set[str], set[str]]:
                 if is_link(path):
                     raise ToolchainError(f'{top}: {rel} is a link / reparse point')
                 mode = os.lstat(path).st_mode
+                streams = alt_streams(path)
+                if streams:
+                    raise ToolchainError(f'{top}: {rel} carries alternate data streams {streams}')
                 if stat.S_ISDIR(mode):
                     dirs.add(rel)
                     pending.append(path)

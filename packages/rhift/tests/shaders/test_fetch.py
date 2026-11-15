@@ -6,6 +6,7 @@ Each mitigation in the S1 security review (rq13-shader-tool.md, Implementation n
 from __future__ import annotations
 
 import contextlib
+import email.message
 import hashlib
 import io
 import json
@@ -18,6 +19,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
 import warnings
 import zipfile
 import zlib
@@ -156,12 +159,64 @@ class ArchiveChecks(Base):
         class Response(io.BytesIO):
             url = final
 
-        old = fetch.urllib.request.urlopen
-        fetch.urllib.request.urlopen = lambda url, timeout=None: Response(payload)
+        old = fetch._open
+        fetch._open = lambda url: Response(payload)
         try:
             yield
         finally:
-            fetch.urllib.request.urlopen = old
+            fetch._open = old
+
+    def test_redirect_hop_to_http_refused_before_follow(self):
+        # Fake https server: first hop 302 -> http (plaintext), which must never be requested.
+        requested = []
+
+        class FakeHttps(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                requested.append(req.full_url)
+                headers = email.message.Message()
+                headers['Location'] = 'http://mirror.example/a.zip'
+                response = urllib.response.addinfourl(io.BytesIO(b''), headers, req.full_url, 302)
+                response.msg = 'Found'
+                return response
+
+        opener = fetch.build_opener(FakeHttps)
+        with self.assertRaisesRegex(fetch.FetchError, 'redirect to non-https http://mirror.example'):
+            opener.open('https://invalid.example/a.zip', timeout=5)
+        self.assertEqual(requested, ['https://invalid.example/a.zip'])
+
+    def test_https_to_https_redirect_followed(self):
+        requested = []
+
+        class FakeHttps(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                requested.append(req.full_url)
+                headers = email.message.Message()
+                code = 200
+                if len(requested) == 1:
+                    headers['Location'] = 'https://mirror.example/a.zip'
+                    code = 302
+                response = urllib.response.addinfourl(io.BytesIO(b'ok'), headers, req.full_url, code)
+                response.msg = 'OK'
+                return response
+
+        with fetch.build_opener(FakeHttps).open('https://invalid.example/a.zip', timeout=5) as response:
+            self.assertEqual(response.read(), b'ok')
+        self.assertEqual(requested, ['https://invalid.example/a.zip', 'https://mirror.example/a.zip'])
+
+    def test_opener_has_no_plain_http(self):
+        with self.assertRaisesRegex(fetch.FetchError, 'plain http refused'):
+            fetch.build_opener().open('http://127.0.0.1:9/a.zip', timeout=5)
+
+    def test_symlinked_archive_override_rejected(self):
+        archive, dep = self.pinned_archive()
+        link = self.dir / 'link.zip'
+        try:
+            os.symlink(archive, link)
+        except OSError as error:
+            self.skipTest(f'cannot create symlinks here: {error}')
+        with self.assertRaisesRegex(fetch.FetchError, 'not a plain file'):
+            fetch.fetch(self.root, 't', dep, link)
+        self.assertFalse(tc.install_dir(self.root, 't', dep).exists())
 
 
 class EntryNames(Base):
@@ -322,6 +377,70 @@ class Install(Base):
         after = {p.relative_to(tool.dir).as_posix(): p.read_bytes() for p in tool.dir.rglob('*') if p.is_file()}
         self.assertEqual(after, before)
 
+    def contents(self, folder: Path) -> dict:
+        return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+
+    def test_swap_fails_on_open_file_keeps_dest(self):
+        if os.name != 'nt':
+            self.skipTest('open files block a dir rename only on Windows')
+        archive, dep, tool = self.install()
+        (tool.dir / 'planted.dll').write_bytes(b'x')  # forces a reinstall
+        before = self.contents(tool.dir)
+        with (tool.dir / 'tool.exe').open('rb'):  # first rename point: dest -> .old fails
+            with self.assertRaisesRegex(fetch.FetchError, 'install swap failed'):
+                fetch.fetch(self.root, 't', dep, archive)
+        self.assertEqual(self.contents(tool.dir), before)
+        self.assertFalse(tool.dir.with_name(tool.dir.name + '.new').exists())
+        self.assertFalse(tool.dir.with_name(tool.dir.name + '.old').exists())
+
+    def test_swap_fails_on_staging_rename_restores_dest(self):
+        archive, dep, tool = self.install()
+        (tool.dir / 'planted.dll').write_bytes(b'x')
+        before = self.contents(tool.dir)
+        real_rename = Path.rename
+
+        def failing_rename(self_path, target):
+            if self_path.name.endswith('.new'):  # second rename point: staging -> dest
+                raise PermissionError('simulated')
+            return real_rename(self_path, target)
+
+        Path.rename = failing_rename
+        try:
+            with self.assertRaisesRegex(fetch.FetchError, 'install swap failed'):
+                fetch.fetch(self.root, 't', dep, archive)
+        finally:
+            Path.rename = real_rename
+        self.assertEqual(self.contents(tool.dir), before)
+        self.assertFalse(tool.dir.with_name(tool.dir.name + '.new').exists())
+        self.assertFalse(tool.dir.with_name(tool.dir.name + '.old').exists())
+
+    def junction(self, link: Path) -> Path:
+        if os.name != 'nt':
+            self.skipTest('junctions are Windows only')
+        target = self.dir / f'target-{link.name}'
+        target.mkdir()
+        (target / 'keep.txt').write_bytes(b'keep')
+        link.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(target)], capture_output=True)
+        if result.returncode:
+            self.skipTest(f'mklink /J failed: {result.stderr!r}')
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        return target
+
+    def test_junction_at_staging_old_or_downloads_never_followed(self):
+        archive, dep = self.pinned_archive()
+        dest = tc.install_dir(self.root, 't', dep)
+        for label, link, override in (('staging', dest.with_name(dest.name + '.new'), archive),
+                                      ('old', dest.with_name(dest.name + '.old'), archive),
+                                      ('downloads', fetch.download_dir(self.root, 't', dep), None)):
+            with self.subTest(label):
+                target = self.junction(link)
+                with self.assertRaisesRegex(fetch.FetchError, 'link / junction'):
+                    fetch.fetch(self.root, 't', dep, override)
+                self.assertEqual((target / 'keep.txt').read_bytes(), b'keep')
+                self.assertFalse(dest.exists())
+                os.rmdir(link)
+
     def test_cached_bad_archive_refetched_into_empty_dir(self):
         archive, dep = self.pinned_archive()
         good_bytes = archive.read_bytes()
@@ -462,6 +581,19 @@ class VerifyTools(Base):
         except OSError as error:
             self.skipTest(f'cannot create symlinks here: {error}')
         self.red(dep, 'link / reparse point')
+
+    def test_alternate_data_stream_is_red(self):
+        if os.name != 'nt':
+            self.skipTest('NTFS alternate data streams are Windows only')
+        _, dep, tool = self.install()
+        for label, carrier in (('file', 'tool.exe'), ('dir', 'licenses'), ('tool dir', '')):
+            stream = f'{tool.dir / carrier if carrier else tool.dir}:evil.dll'
+            with self.subTest(label):
+                with open(stream, 'wb') as out:
+                    out.write(b'MZ planted')
+                self.red(dep, 'alternate data streams')
+                os.remove(stream)
+                tc.verify_tool(self.root, 't', dep)
 
     def test_junction_tool_dir_is_red(self):
         if os.name != 'nt':

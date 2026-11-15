@@ -3,14 +3,16 @@
 Untrusted-archive rules (security review: docs/architecture/rq13-shader-tool.md, Implementation notes S1):
 - each tool downloads into its own new, empty dir `.local/toolchain/downloads/<name>-<version>/`; a cached
   archive is reused only if it is the dir's sole entry and passes the checks below;
-- https only (redirects included); size checked against the pin while streaming, size + sha256 of the whole
-  archive before any parsing; the archive is only ever read as data, nothing in the download dir runs;
+- https only: plain-http handler refused and every redirect hop refused unless https (before it is followed);
+  size checked against the pin while streaming; size + sha256 of the whole archive from the same open handle the
+  zip parser then reads (no re-open by path); the archive is only ever read as data, nothing in it runs;
 - every entry name is validated (no absolute / drive / `..` / NUL / device / trailing-dot names) even if not
   extracted; symlink entries, duplicates (exact, case-folded, slash-normalized, file-vs-dir) reject the archive;
 - allowlist-only extraction: pinned binaries (each re-hashed against its own sha256) + license notices; streamed
   size caps per entry and in total; a missing pinned binary rejects the archive;
 - extraction goes to a fresh staging dir, stamped (pins.json), verified like an installed dir, and renamed into
-  place last; on any failure the staging dir is removed and the previous tool dir is left untouched.
+  place last (old dir parked as `.old`, restored if the swap fails); on any failure the staging dir is removed
+  and the previous tool dir is left in place; no rmtree ever runs through a link / junction.
 """
 from __future__ import annotations
 
@@ -102,9 +104,10 @@ def scan_entries(name: str, infos: list[zipfile.ZipInfo]) -> list[tuple[str, zip
     return out
 
 
-def extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, str]:
+def extract(name: str, dep: dict, archive, staging: Path) -> dict[str, str]:
     """Allowlist-extract `archive` into empty `staging`: bins flat, notices under licenses/<name>/.
 
+    `archive` is a path or an open binary handle (fetch passes the handle it hashed).
     Returns {relative posix path: sha256} for every written file."""
     try:
         return _extract(name, dep, archive, staging)
@@ -113,7 +116,7 @@ def extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, str
         raise FetchError(f'{name}: corrupt archive: {error}') from error
 
 
-def _extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, str]:
+def _extract(name: str, dep: dict, archive, staging: Path) -> dict[str, str]:
     bins = dict(dep['files'])
     written: dict[str, str] = {}
     notice_bytes = 0
@@ -147,11 +150,35 @@ def _extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, st
     return written
 
 
+class _NoPlainHttp(urllib.request.HTTPHandler):
+    """Replaces urllib's http handler: no plaintext request ever leaves the process."""
+
+    def http_open(self, req):
+        raise FetchError(f'{req.full_url}: plain http refused')
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse a redirect hop to anything but https before urllib follows it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith('https://'):
+            raise FetchError(f'{req.full_url}: redirect to non-https {newurl} refused')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def build_opener(*extra) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoPlainHttp, _HttpsOnlyRedirect, *extra)
+
+
+def _open(url: str):
+    return build_opener().open(url, timeout=TIMEOUT_S)
+
+
 def download(url: str, target: Path, size: int) -> None:
-    """Stream url -> new file target; red on non-https (incl. redirects) or a byte count != pin."""
+    """Stream url -> new file target; red on non-https (any hop) or a byte count != pin."""
     if not url.startswith('https://'):
         raise FetchError(f'{url}: only https downloads are allowed')
-    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response, target.open('xb') as out:
+    with _open(url) as response, target.open('xb') as out:
         final = getattr(response, 'url', url) or url
         if not str(final).startswith('https://'):
             raise FetchError(f'{url}: redirected to non-https {final}')
@@ -168,15 +195,38 @@ def download(url: str, target: Path, size: int) -> None:
         raise FetchError(f'{url}: {written} bytes, pin says {size}')
 
 
-def verify_archive(name: str, dep: dict, archive: Path) -> None:
+def open_archive(name: str, archive: Path):
+    """Open the archive once (no link, regular file); the caller verifies + parses this same handle."""
     if tc.is_link(archive) or not archive.is_file():
         raise FetchError(f'{name}: {archive} is not a plain file')
-    actual = archive.stat().st_size
+    handle = archive.open('rb')
+    if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        handle.close()
+        raise FetchError(f'{name}: {archive} is not a plain file')
+    return handle
+
+
+def verify_handle(name: str, dep: dict, handle) -> None:
+    """Size + sha256 of an open archive handle against the pin; leaves the handle at offset 0."""
+    actual = os.fstat(handle.fileno()).st_size
     if actual != dep['size']:
         raise FetchError(f'{name}: archive is {actual} bytes, pin says {dep["size"]}')
-    digest = tc.sha256_file(archive)
-    if digest != dep['sha256']:
-        raise FetchError(f'{name}: archive sha256 {digest} does not match dependencies.json')
+    handle.seek(0)
+    digest = hashlib.sha256()
+    read = 0
+    for block in iter(lambda: handle.read(CHUNK), b''):
+        read += len(block)
+        digest.update(block)
+    if read != dep['size']:
+        raise FetchError(f'{name}: archive read {read} bytes, pin says {dep["size"]}')
+    if digest.hexdigest() != dep['sha256']:
+        raise FetchError(f'{name}: archive sha256 {digest.hexdigest()} does not match dependencies.json')
+    handle.seek(0)
+
+
+def verify_archive(name: str, dep: dict, archive: Path) -> None:
+    with open_archive(name, archive) as handle:
+        verify_handle(name, dep, handle)
 
 
 def _remove_tree(path: Path) -> None:
@@ -221,31 +271,50 @@ def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None
     dest = tc.install_dir(root, name, dep)
     if os.path.lexists(dest) and tc.is_link(dest):
         raise FetchError(f'{dest} is a link / junction; remove it by hand')
+    staging = dest.with_name(dest.name + '.new')
+    old = dest.with_name(dest.name + '.old')
+    _remove_tree(staging)  # link / junction guard runs before any download or extraction
+    _remove_tree(old)
     if archive_override is not None:
         archive = archive_override
     else:
         archive = _cached_archive(name, dep, download_dir(root, name, dep))
-    verify_archive(name, dep, archive)
-    staging = dest.with_name(dest.name + '.new')
-    _remove_tree(staging)
-    staging.mkdir(parents=True)
-    try:
-        written = extract(name, dep, archive, staging)
-        stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
-        (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
-        tc.verify_tool_dir(name, dep, staging)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    old = dest.with_name(dest.name + '.old')
-    _remove_tree(old)
-    if os.path.lexists(dest):
-        dest.rename(old)
-    staging.rename(dest)
-    _remove_tree(old)
+    with open_archive(name, archive) as handle:
+        verify_handle(name, dep, handle)
+        staging.mkdir(parents=True)
+        try:
+            written = extract(name, dep, handle, staging)
+            stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
+            (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
+            tc.verify_tool_dir(name, dep, staging)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+    _swap_in(staging, dest, old)
     tool = tc.verify_tool(root, name, dep)
     _log(f'{name} {dep["version"]}: installed at {dest}')
     return tool
+
+
+def _swap_in(staging: Path, dest: Path, old: Path) -> None:
+    """dest -> old, staging -> dest; on failure put old back and drop staging. Then remove old (best effort)."""
+    parked = False
+    try:
+        if os.path.lexists(dest):
+            dest.rename(old)
+            parked = True
+        staging.rename(dest)
+    except BaseException as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        if parked and not os.path.lexists(dest):
+            old.rename(dest)
+        if isinstance(error, OSError):
+            raise FetchError(f'{dest}: install swap failed, previous dir kept: {error}') from error
+        raise
+    try:
+        _remove_tree(old)
+    except OSError as error:  # e.g. a file in the old dir still open; next fetch retries the removal
+        _log(f'{old}: not removed yet ({error})')
 
 
 def fetch_all(root: Path, pins: dict[str, dict], overrides: dict[str, Path] | None = None) -> tc.Toolchain:
