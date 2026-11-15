@@ -8,3 +8,6 @@ Planning: `ROADMAP.md` + `STATE.md`. Requirements: `docs/architecture/rhift-requ
 - Never edit `C:/repos/stdx` or `C:/repos/ptah`; stdx gaps → ROADMAP "stdx triggers".
 - Bindings (D3D12/DXGI/DComp/Vulkan) generated from hash-pinned inputs, never hand-written vtable slots.
 - Gate: `pwsh -NoProfile -File tools/check.ps1` (clean clone: `tools/fetch-deps.ps1` first).
+- Prototype first (user 2026-11-15): per step, builder merges on gate green + basic tests; no reviewer/verifier,
+  no red-proof/mutant rounds. Thorough review + testing = ROADMAP "H Hardening" after prototype works.
+  Keep anyway: never delete/write outside repo, user data safe.

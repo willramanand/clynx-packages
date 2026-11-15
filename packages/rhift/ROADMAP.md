@@ -1,7 +1,7 @@
 # Rhift roadmap
 
 Requirements: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language C3 on stdx (pinned).
-Each step: builder (worktree) → reviewer → merge; one subagent at a time.
+Each step: builder (worktree) → gate green → merge; max 2 lanes. Review deferred to H Hardening.
 
 ## M0 Foundation (design `docs/architecture/m0-foundation.md`)
 - [x] 0.1 Feasibility slice: C3 static lib → C11 link; C3 → D3D12 COM on WARP; C3 → vulkan-1 (1.3 device)
@@ -21,10 +21,10 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
   - From 0.1: `vulkan.py` api filter (vulkansc skip) everywhere + `supported="disabled"` extensions; cl check of
     generated fn signatures (COM aliases, Vulkan externs).
-- [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge)
+- [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge) → moved to H.3
 
 ## Lane S: RQ-13 shader tool (design `docs/architecture/rq13-shader-tool.md`; parallel to M0)
-- [ ] S1 Pins + fetch (slangc, dxc, spirv-val), tool-dir exact-file check
+- [x] S1 Pins + fetch (slangc, dxc, spirv-val), tool-dir exact-file check
 - [ ] S2 Manifest compile → DXIL + SPIR-V, fix-ups, spirv-val, lock + `--check`, determinism
 - [ ] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
 - [ ] S4 Generated host code C / C++ / C3 with size + offset asserts
@@ -45,6 +45,11 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
 - [ ] 1.13 Pipeline cache: SHA-256 (stdx R5), header validation, fixtures (§Security)
 - [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); stdx R3 trigger if lookup > budget
+
+## H Hardening (after prototype = M1 triangle on screen + readback golden; user 2026-11-15)
+- [ ] H.1 Reviewer + fresh verifier over everything since 0.2b; fix findings
+- [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
+- [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)
 
 ## M2 T0 on Vulkan (parity)
 - [ ] 2.1 Vulkan backend for 1.1-1.12 (Win32 surface; Wayland/X11 compiled), lavapipe in CI (M0-OC4; research 1.3 + Windows build first)
