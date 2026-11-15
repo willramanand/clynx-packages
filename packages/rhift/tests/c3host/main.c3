@@ -5,16 +5,20 @@ import std::io;
 
 extern fn CInt rhift_get_api(uint version, void** out) @cname("rhift_get_api");
 
+// RhiftStatus values (m0-foundation.md §Step 0.3); deliberately not imported from rhift: the host sees only C.
+const CInt STATUS_INVALID_ARG = 1;
+const CInt STATUS_UNSUPPORTED = 6;
+
 fn int main()
 {
 	void* table = (void*)(uptr)1;
 	CInt status = rhift_get_api(1, &table);
-	if (status != 6 || table != null)
+	if (status != STATUS_UNSUPPORTED || table != null)
 	{
-		io::eprintfn("rhift_get_api(1): status=%d table=%p (want 6, null)", status, table);
+		io::eprintfn("rhift_get_api(1): status=%d table=%p (want UNSUPPORTED, null)", status, table);
 		return 1;
 	}
-	if (rhift_get_api(1, null) != 1)
+	if (rhift_get_api(1, null) != STATUS_INVALID_ARG)
 	{
 		io::eprintn("rhift_get_api(1, null) != INVALID_ARG");
 		return 2;
