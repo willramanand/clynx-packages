@@ -24,6 +24,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - stdx `mem::lifetime` = process-global cell table → conflicts with "no global state besides the instance" (§ABI).
   Rule: Rhift core does not use `mem::lifetime` / `ArenaRef`; per-instance tables only. Revisit with stdx if needed.
 - No edits to stdx or Ptah from this repo. stdx gap → record trigger in ROADMAP (stdx Wave 4R list).
+- Superseded by M0-OC8 (pending 0.2b probe): no C3 stdlib, no stdx in Rhift core.
 
 ### Step 0.1 feasibility slice (`probes/feasibility/`, throwaway-grade but committed as evidence)
 - (a) `export_lib.c3`: `@export("rhift_get_api")` returning a table with one fn; static lib; `abi_link_test.c`
@@ -42,6 +43,40 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - `project.json` targets: `rhift` static-lib, `rhift-dll` dynamic-lib, `test`. `tools/check.ps1` = one gate:
   pin check → fetch-deps verify → build lib → C3 tests (safe + `--safe=no -O3`) → C ABI test (`cl`) → generator
   `--check` (bindings byte-identical). Gate steps time-bounded; output filtered to failures.
+
+### Step 0.2b no-stdlib probe + platform interface (user 2026-11-15, M0-OC8)
+- Why: every 0.1/0.2 problem came from the C3 stdlib, not the language: load-time dbghelp, process-wide exception
+  filter + panic hook with no off switch (OC5, OC7), two stdlib copies when Ptah links Rhift statically.
+  User call: drop C3 stdlib + stdx from Rhift core; own minimal runtime behind platform interfaces.
+- Rule: `src/**` never imports `std::` or `stdx::`; lib + DLL built with `--use-stdlib=no`. Gate greps imports and
+  dumpbin-checks the result (load-time imports = KERNEL32 only for D3D12 path; no dbghelp; no exception filter
+  installed — host test reads `SetUnhandledExceptionFilter` previous value before/after load).
+- Tests may use std (test binaries only), compiling the same `src/**`; if c3c can't mix (no-stdlib sources in a
+  stdlib test build), own tiny test harness → probe decides.
+- Platform interface (PAL) = `rhift::pal` module set; all OS-specific code lives only under `src/pal/<os>/`.
+  Core + backends call `pal::` only, never Win32/POSIX directly (D3D12/DXGI/DComp backend is Windows-only by
+  nature: it may call Win32 for HWND/handles, but OS services — memory, locks, time, events, libs — still via PAL).
+  - Selection at compile time (`$if env::WIN32` / `env::POSIX` module per target), static calls, no fn-pointer
+    dispatch on hot paths (Principle 7). Contract = one interface file `src/pal/pal.c3` declaring every function +
+    types (opaque, size-asserted); each OS module implements all of it; conformance test per OS.
+  - Surface (minimal, grow on demand): memory (host allocator callbacks from instance desc → default = OS heap
+    `HeapAlloc` / `malloc`; aligned alloc; page reserve/commit only if needed), atomics (C3 builtins; wrapped so
+    ordering is explicit), mutex (SRWLOCK / pthread_mutex), thread id, monotonic time (QPC / clock_gettime ns),
+    wait objects (Win32 event / eventfd-or-futex) for fence waits + waitable swapchain handle export, dynamic library
+    load (`vulkan-1.dll` / `libvulkan.so.1` / MoltenVK), debug output + bounded diag log sink, panic/trap
+    (`--panicfn` → own handler: log + `__debugbreak`/trap, never touches process handlers), memcpy/memset intrinsics.
+  - Runtime host hooks (ABI-level interfaces, not PAL): allocator callbacks + diag log callback in instance desc.
+  - POSIX module: compiled-only on Windows (cross-target compile check) until a Linux CI exists.
+- Probe pass (all must hold, else fallback = plain C11 behind same `rhift.h`; report to user):
+  1. Language features without stdlib: faults/optionals, `defer`, slices, generics, contracts (safe build), `$reflect`
+     asserts, own panic fn; `--safe=no -O3` + safe both build.
+  2. PAL Win32: mutex, atomics, thread id, QPC, event wait, LoadLibrary, aligned alloc — tested.
+  3. dbghelp gone, no exception filter / panic hook installed (host test), DLL + static.
+  4. Links into C host (`/MT`, no extra libs) and into a C3 host with its own stdlib, no duplicate symbols.
+  5. 0.1 D3D12 + Vulkan probes rebuilt no-stdlib (via PAL for LoadLibrary/events) still pass.
+  6. POSIX PAL module compiles for linux-x64 target.
+- On pass: remove stdx from `dependencies.json`, `fetch-deps.ps1`, gate (keep the hardened fetch code for later
+  git deps if any, else delete); CLAUDE.md + ROADMAP updated. stdx R1/R2/R5 equivalents built in Rhift (`src/core/`).
 
 ### Step 0.3 ABI core on None backend
 - `include/rhift/rhift.h` hand-written C11 ground truth (pattern Ptah `engine-abi.md` D11) + C3 mirror; size/offset
@@ -106,6 +141,8 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   Set → instance create compare-and-restores previous filter (only if C3's is still active) + resets `builtin::panic`.
   Default off: no hidden process change; Ptah shares one C3 stdlib copy → restoring would drop Ptah's own handler.
   Vortex sets it. Lands in 0.3.
+- M0-OC8 Drop C3 stdlib + stdx from core (user 2026-11-15) → own runtime behind PAL (§Step 0.2b). If 0.2b probe
+  passes, OC5 (dbghelp) and OC7 (crash handler flag) become moot (nothing to delay-load or restore); else plain C11.
 
 ## Implementation notes
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)

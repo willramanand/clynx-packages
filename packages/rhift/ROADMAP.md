@@ -11,8 +11,9 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
   - From 0.1: drop load-time `dbghelp.dll` import (try `--panicfn`, `--use-stdlib=no`, else delay-load, M0-OC5).
   - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → fix: static exports nothing, DLL via `.def` (M0-OC6).
   - From 0.1: C3-host link test (C3 program + own stdlib linking the Rhift static lib) into the gate.
+- [ ] 0.2b No-stdlib probe + platform interface (PAL): `--use-stdlib=no`, no stdx; pass → C3 stays, fail → C11 (M0-OC8)
 - [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
-  - Opt-in instance flag: restore host crash handler (M0-OC7), default off; test both settings.
+  - Opt-in instance flag: restore host crash handler (M0-OC7) — moot if 0.2b passes.
   - Later (on trouble): gate kills timed-out grandchildren via Windows job objects.
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
   - From 0.1: `vulkan.py` api filter (vulkansc skip) everywhere + `supported="disabled"` extensions; cl check of
