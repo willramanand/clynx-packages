@@ -107,6 +107,13 @@ const uint CP_UTF8 = 65001;
 const uint MB_ERR_INVALID_CHARS = 0x8;
 const uint LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = 0x1000;
 
+// `X:\...` / `X:/...` or UNC / device (`\\...`); a rooted `\x` is drive-relative → not absolute.
+fn bool path_is_absolute(char* n)
+{
+	bool drive = ((n[0] | 0x20) >= 'a' && (n[0] | 0x20) <= 'z') && n[1] == ':' && (n[2] == '\\' || n[2] == '/');
+	return drive || (n[0] == '\\' && n[1] == '\\');
+}
+
 fn Library? lib_open(char* name)
 {
 	if (!name) return pal::INVALID_ARGUMENT~;

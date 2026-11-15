@@ -123,11 +123,25 @@ fn WaitResult? Event.wait(&self, ulong timeout_ns) => os::event_wait(self, timeo
 fn void* Event.native(&self) @inline => os::event_native(self);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Dynamic libraries. `name` is NUL-terminated UTF-8, <= MAX_PATH_BYTES. Search: application dir + system dirs
-// (never the cwd: no DLL planting).
+// Dynamic libraries. `name` is NUL-terminated UTF-8, <= MAX_PATH_BYTES: either a bare file name (searched in the
+// application dir + system dirs, never the cwd: no DLL planting) or an absolute path. Relative paths (any `/`, `\`
+// or `:`, or `.` / `..`) are refused: they would resolve against the cwd (`C:x.dll` is drive-relative).
 const usz MAX_PATH_BYTES = 1024;
 
-fn Library? lib_open(char* name) => os::lib_open(name);
+fn Library? lib_open(char* name)
+{
+	if (!name || !name[0]) return INVALID_ARGUMENT~;
+	usz len = 0;
+	bool separator = false;
+	while (name[len])
+	{
+		if (name[len] == '/' || name[len] == '\\' || name[len] == ':') separator = true;
+		if (++len > MAX_PATH_BYTES) return INVALID_ARGUMENT~;
+	}
+	bool dots = name[0] == '.' && (len == 1 || (len == 2 && name[1] == '.'));
+	if ((separator || dots) && !os::path_is_absolute(name)) return INVALID_ARGUMENT~;
+	return os::lib_open(name);
+}
 fn void* lib_symbol(Library lib, char* name) => os::lib_symbol(lib, name);
 fn void lib_close(Library lib) => os::lib_close(lib);
 

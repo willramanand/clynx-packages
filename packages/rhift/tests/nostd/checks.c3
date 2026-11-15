@@ -278,6 +278,18 @@ fn void check_libs(Harness* h)
 	h.check(@fault_of(pal::lib_open(&name)) == pal::INVALID_ARGUMENT, "lib_open over MAX_PATH_BYTES → INVALID_ARGUMENT");
 	name[pal::MAX_PATH_BYTES] = 0;
 	h.check(@fault_of(pal::lib_open(&name)) == pal::NOT_FOUND, "lib_open at MAX_PATH_BYTES → NOT_FOUND");
+	// Relative names resolve against the cwd → refused; absolute paths pass through to the OS.
+	char*[7] relative = { "sub/x.dll", "sub\\x.dll", "..\\x.dll", "./x.dll", ".", "..", "C:x.dll" };
+	foreach (r : relative)
+	{
+		h.check(@fault_of(pal::lib_open(r)) == pal::INVALID_ARGUMENT, "lib_open relative → INVALID_ARGUMENT");
+	}
+	$if $feat(WIN32):
+		char* absent = "C:\\rhift_nope\\x.dll";
+	$else
+		char* absent = "/rhift_nope/x.so";
+	$endif
+	h.check(@fault_of(pal::lib_open(absent)) == pal::NOT_FOUND, "lib_open absolute missing → NOT_FOUND");
 	$if $feat(WIN32):
 		char[4] bad_utf8 = { 0xFF, 'a', 0, 0 };
 		h.check(@fault_of(pal::lib_open(&bad_utf8)) == pal::INVALID_ARGUMENT, "lib_open invalid UTF-8 → INVALID_ARGUMENT");
@@ -295,6 +307,35 @@ fn void check_text(Harness* h)
 	TextBuf full;
 	for (int i = 0; i < 100; i++) full.put("0123456789");
 	h.check(full.len == text::TEXT_CAPACITY && full.truncated, "text buffer truncates, never overflows");
+}
+
+// No-cwd DLL search (gate-driven): run with cwd = a dir holding `rhift_planted.dll`, argv[1] = its absolute path.
+// The bare name must not resolve (cwd not searched); the absolute path must (positive control: file loadable).
+// Bare lookup first: once loaded, a bare name would match the already-loaded module.
+fn uint cwd_check(char* planted_abs)
+{
+	Harness h;
+	$if $feat(WIN32):
+		char* bare = "rhift_planted.dll";
+	$else
+		char* bare = "rhift_planted.so";
+	$endif
+	h.check(@fault_of(pal::lib_open(bare)) == pal::NOT_FOUND, "lib_open bare name planted in cwd → NOT_FOUND");
+	bool loaded = false;
+	if (try lib = pal::lib_open(planted_abs))
+	{
+		loaded = true;
+		pal::lib_close(lib);
+	}
+	h.check(loaded, "lib_open planted absolute path loads");
+	TextBuf b;
+	b.put("nostd cwd: ");
+	b.put_uint(h.run);
+	b.put(" checks, ");
+	b.put_uint(h.failed);
+	b.put(" failed\n");
+	pal::stderr_write(b.view());
+	return h.failed;
 }
 
 fn uint selftest() @export("rhift_nostd_selftest")

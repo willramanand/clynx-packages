@@ -136,6 +136,8 @@ fn WaitResult? event_wait(Event* e, ulong timeout_ns)
 fn void* event_native(Event* e) @inline => (void*)(uptr)state_of(e).fd;
 
 // ---------------------------------------------------------------------------------------------------------------
+fn bool path_is_absolute(char* n) => n[0] == '/';
+
 fn Library? lib_open(char* name)
 {
 	if (!name || !name[0]) return pal::INVALID_ARGUMENT~;  // dlopen("") would return the main program

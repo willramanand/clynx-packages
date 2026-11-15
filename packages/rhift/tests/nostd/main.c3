@@ -3,4 +3,9 @@
 module rhift_nostd_main;
 import rhift_nostd;
 
-fn int entry(int argc, char** argv) @export("main") => (int)rhift_nostd::selftest();
+// argv[1] = planted DLL path → the no-cwd search check instead (tools/check.ps1 runs it from the plant dir).
+fn int entry(int argc, char** argv) @export("main")
+{
+	if (argc > 1) return (int)rhift_nostd::cwd_check(argv[1]);
+	return (int)rhift_nostd::selftest();
+}

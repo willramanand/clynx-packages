@@ -257,10 +257,21 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         Assert-Imports $a.NostdExe @('kernel32.dll')
         # Exit = failed-check count: accept any code here, then report the harness's own FAIL lines.
         $text = Invoke-Tool $a.NostdExe @() (Split-Path $a.NostdExe) @(0..255)
-        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 45) {
+        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 55) {
             $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd selftest' | Select-Object -First 10)
-            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= 45 checks, 0 failed:`n$($fails -join "`n")"
+            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= 55 checks, 0 failed:`n$($fails -join "`n")"
         }
+    }
+    # No-cwd DLL search: a loadable DLL planted in the cwd (cwd != exe dir) must not resolve by bare name.
+    if (!$script:dll) { throw 'no rhift.dll to plant: build step failed' }
+    $plant = Join-Path (Split-Path $a.NostdExe) 'cwdplant'
+    Remove-Item -Recurse -Force $plant -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force $plant | Out-Null
+    Copy-Item $script:dll "$plant/rhift_planted.dll"
+    $text = Invoke-Tool $a.NostdExe @((Resolve-Path "$plant/rhift_planted.dll").Path) $plant @(0..255)
+    if ($script:exitCode -or $text -notmatch 'nostd cwd: 2 checks, 0 failed') {
+        $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd cwd' | Select-Object -First 5)
+        throw "nostd cwd-plant exit $($script:exitCode):`n$($fails -join "`n")"
     }
     # Own panic (safe build): compiler-generated panics reach rhift::pal::panic::panic_fn, which logs then traps.
     $start = [DateTime]::UtcNow
