@@ -125,11 +125,11 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   lavapipe Windows build, SwiftShader, Mesa Dozen on D3D12/WARP.
 
 ### 0.2 repo build + gate (`pwsh -NoProfile -File tools/check.ps1` → 9/9 GREEN, ~10 s warm)
-- Steps (time-bounded, one line each): c3c pin → `fetch-deps -Verify` → generators `--check` → build lib + dll → C3
-  tests safe + `--safe=no -O3` → C11 host `/MT` + DLL host → C3 host → `run.ps1`. Clean clone: `fetch-deps.ps1` first.
-  Timings: build 1.5 s, tests 0.8 / 1.9 s, probes 3.9 s, rest < 0.5 s.
-- Red proofs: c3c 0.7.10; stdx edit / untracked `.c3` / other commit / same-mtime edit (blob re-hash); non-checkout
-  `.local/stdx`; `-`-leading repo; planted failing test (both modes); step limit → tree killed; pipe-holding grandchild.
+- Steps (time-bounded): c3c pin → `fetch-deps -Verify` → generators `--check` → clean build lib + dll (1.8 s) → C3
+  tests safe + `--safe=no -O3` (0.8 / 1.9 s) → C11 `/MT` + DLL hosts → C3 host (`-z` full path) → `run.ps1` (3.8 s).
+- Red proofs: c3c 0.7.10; stdx edit / untracked `.c3` / other commit / same-mtime edit; `.local/stdx` non-checkout /
+  gitfile / linked worktree / exported `GIT_DIR`; `-` repo; sha+`\n`; failing test; step limit; pipe-holding grandchild;
+  no windef + moved output (paths from `project.json`, dirs wiped, mtime >= start); no `/IMPLIB`; stale lib.
 - M0-OC5: no c3c option drops dbghelp. Root = stdlib `win32::init_exception_handler` (`@init`, unconditional) →
   `print_backtrace` → `Sym*`; `--panic-msg=no` / `--show-backtrace=no` / `-Oz` / `--panicfn` keep it; `--use-stdlib=no`
   drops it but stdx needs `std`. → delay-load: static host adds `dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll`
