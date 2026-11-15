@@ -24,12 +24,13 @@ HEADERS = {
     'shared/dxgi1_4.h': '69f8a3028afe3560fbb026dbdc3dfa923e17d4a8bfe93173a1737a522fd95e11',
 }
 INTERFACES = {
-    'IDXGIFactory4': ['Release', 'EnumWarpAdapter'],
-    'IDXGIAdapter1': ['Release'],
-    'ID3D12Device': ['Release', 'CreateCommandQueue', 'CreateFence'],
-    'ID3D12CommandQueue': ['Release', 'Signal'],
-    'ID3D12Fence': ['Release', 'GetCompletedValue', 'SetEventOnCompletion'],
+    'IDXGIFactory4': ['EnumWarpAdapter'],
+    'IDXGIAdapter1': [],
+    'ID3D12Device': ['CreateCommandQueue', 'CreateFence'],
+    'ID3D12CommandQueue': ['Signal'],
+    'ID3D12Fence': ['GetCompletedValue', 'SetEventOnCompletion'],
 }
+IUNKNOWN = ['AddRef', 'Release']  # shared slots, checked identical on every interface above
 FUNCTIONS = {'CreateDXGIFactory2': 'create_dxgi_factory2', 'D3D12CreateDevice': 'd3d12_create_device'}  # C -> C3
 ENUM_CONSTANTS = [
     'D3D_FEATURE_LEVEL_11_0',
@@ -81,7 +82,9 @@ class Api:
                     m = re.fullmatch(r'(\w+)\s*(?:=\s*(.+))?', item, re.S)
                     if not m: raise RuntimeError(f'enum item not understood: {ename}: {item!r}')
                     member, expr = m.groups()
-                    value = self.eval_enum(expr.strip()) if expr else value + 1
+                    # None = not a literal/known member; implicit successors stay unknown. Only an allowlisted
+                    # unknown constant is an error (raised at selection).
+                    value = self.eval_enum(expr.strip()) if expr else (None if value is None else value + 1)
                     self.enums[member] = value
             for sname, body in re.findall(r'typedef struct (\w+)\s*\{([^{}]*)\}\s*\1\s*;', text, re.S):
                 fields = []
@@ -215,6 +218,23 @@ def generate():
         ret, params = api.functions[fname]
         c3.append(f'extern {fn_sig(api, ret, params, fname, local)} @cname("{fname}");')
     c3.append('')
+    # Shared IUnknown slots: every allowlisted interface must agree on index + signature; asserted per interface.
+    for method in IUNKNOWN:
+        forms = set()
+        for iface in INTERFACES:
+            if iface not in api.vtbls: raise RuntimeError(f'interface not found: {iface}')
+            names = [s[0] for s in api.vtbls[iface]]
+            if names.count(method) != 1: raise RuntimeError(f'{iface}.{method}: found {names.count(method)} slots')
+            index = names.index(method)
+            _, ret, params = api.vtbls[iface][index]
+            forms.add((index, fn_sig(api, ret, params, f'{iface}.{method}')))  # `This` maps to void* self
+            cc.append(f'_Static_assert(offsetof({iface}Vtbl, {method}) == {index} * sizeof(void *), '
+                      f'"{iface}.{method}");')
+        if len(forms) != 1: raise RuntimeError(f'IUnknown.{method} differs across interfaces: {forms}')
+        index, sig = forms.pop()
+        c3.append(f'const usz IUNKNOWN_{method.upper()} = {index};')
+        c3.append(f'alias FnIUnknown_{method} = {sig};')
+    c3.append('')
     # IIDs, slots, signatures.
     iid_checks = []
     for iface, methods in INTERFACES.items():
@@ -238,7 +258,7 @@ def generate():
         c3.append('')
     cc += ['', 'int main(void)', '{', '    int failures = 0;'] + iid_checks + [
         '    if (failures) return 1;',
-        f'    puts("d3d12_check: {sum(len(m) for m in INTERFACES.values())} slots, {len(STRUCTS)} structs, '
+        f'    puts("d3d12_check: {sum(len(m) for m in INTERFACES.values()) + len(IUNKNOWN) * len(INTERFACES)} slots, {len(STRUCTS)} structs, '
         f'{len(ENUM_CONSTANTS)} enums, {len(INTERFACES)} IIDs match SDK");',
         '    return 0;', '}']
     return {OUT_C3: '\n'.join(c3).rstrip() + '\n', OUT_C: '\n'.join(cc) + '\n'}

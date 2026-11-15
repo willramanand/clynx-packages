@@ -17,10 +17,10 @@ struct ComObject { void** vtbl; }
 
 macro void* slot(void* object, usz index) => ((ComObject*)object).vtbl[index];
 
-fn void release(void** object, usz release_slot)
+fn void release(void** object)
 {
     if (!*object) return;
-    ((d3d12::FnID3D12Fence_Release)slot(*object, release_slot))(*object);
+    ((d3d12::FnIUnknown_Release)slot(*object, d3d12::IUNKNOWN_RELEASE))(*object);
     *object = null;
 }
 
@@ -42,11 +42,11 @@ fn int run()
     defer
     {
         if (event) close_handle(event);
-        release(&fence, d3d12::ID3D12FENCE_RELEASE);
-        release(&queue, d3d12::ID3D12COMMANDQUEUE_RELEASE);
-        release(&device, d3d12::ID3D12DEVICE_RELEASE);
-        release(&adapter, d3d12::IDXGIADAPTER1_RELEASE);
-        release(&factory, d3d12::IDXGIFACTORY4_RELEASE);
+        release(&fence);
+        release(&queue);
+        release(&device);
+        release(&adapter);
+        release(&factory);
     }
 
     if (failed("CreateDXGIFactory2", d3d12::create_dxgi_factory2(0, &d3d12::iid_IDXGIFactory4, &factory))) return 1;

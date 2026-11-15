@@ -17,7 +17,7 @@ fn bool failed(String what, vulkan::VkResult result)
     return true;
 }
 
-fn uint version_major(uint v) => v >> 22;
+fn uint version_major(uint v) => (v >> 22) & 0x7F;  // VK_API_VERSION_MAJOR (variant in bits 29-31)
 fn uint version_minor(uint v) => (v >> 12) & 0x3FF;
 
 struct Candidate

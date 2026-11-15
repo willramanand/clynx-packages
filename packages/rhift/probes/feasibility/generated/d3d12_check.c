@@ -27,15 +27,20 @@ _Static_assert(offsetof(D3D12_COMMAND_QUEUE_DESC, Priority) == 4, "D3D12_COMMAND
 _Static_assert(offsetof(D3D12_COMMAND_QUEUE_DESC, Flags) == 8, "D3D12_COMMAND_QUEUE_DESC.Flags offset");
 _Static_assert(offsetof(D3D12_COMMAND_QUEUE_DESC, NodeMask) == 12, "D3D12_COMMAND_QUEUE_DESC.NodeMask offset");
 
-_Static_assert(offsetof(IDXGIFactory4Vtbl, Release) == 2 * sizeof(void *), "IDXGIFACTORY4_RELEASE");
+_Static_assert(offsetof(IDXGIFactory4Vtbl, AddRef) == 1 * sizeof(void *), "IDXGIFactory4.AddRef");
+_Static_assert(offsetof(IDXGIAdapter1Vtbl, AddRef) == 1 * sizeof(void *), "IDXGIAdapter1.AddRef");
+_Static_assert(offsetof(ID3D12DeviceVtbl, AddRef) == 1 * sizeof(void *), "ID3D12Device.AddRef");
+_Static_assert(offsetof(ID3D12CommandQueueVtbl, AddRef) == 1 * sizeof(void *), "ID3D12CommandQueue.AddRef");
+_Static_assert(offsetof(ID3D12FenceVtbl, AddRef) == 1 * sizeof(void *), "ID3D12Fence.AddRef");
+_Static_assert(offsetof(IDXGIFactory4Vtbl, Release) == 2 * sizeof(void *), "IDXGIFactory4.Release");
+_Static_assert(offsetof(IDXGIAdapter1Vtbl, Release) == 2 * sizeof(void *), "IDXGIAdapter1.Release");
+_Static_assert(offsetof(ID3D12DeviceVtbl, Release) == 2 * sizeof(void *), "ID3D12Device.Release");
+_Static_assert(offsetof(ID3D12CommandQueueVtbl, Release) == 2 * sizeof(void *), "ID3D12CommandQueue.Release");
+_Static_assert(offsetof(ID3D12FenceVtbl, Release) == 2 * sizeof(void *), "ID3D12Fence.Release");
 _Static_assert(offsetof(IDXGIFactory4Vtbl, EnumWarpAdapter) == 27 * sizeof(void *), "IDXGIFACTORY4_ENUMWARPADAPTER");
-_Static_assert(offsetof(IDXGIAdapter1Vtbl, Release) == 2 * sizeof(void *), "IDXGIADAPTER1_RELEASE");
-_Static_assert(offsetof(ID3D12DeviceVtbl, Release) == 2 * sizeof(void *), "ID3D12DEVICE_RELEASE");
 _Static_assert(offsetof(ID3D12DeviceVtbl, CreateCommandQueue) == 8 * sizeof(void *), "ID3D12DEVICE_CREATECOMMANDQUEUE");
 _Static_assert(offsetof(ID3D12DeviceVtbl, CreateFence) == 36 * sizeof(void *), "ID3D12DEVICE_CREATEFENCE");
-_Static_assert(offsetof(ID3D12CommandQueueVtbl, Release) == 2 * sizeof(void *), "ID3D12COMMANDQUEUE_RELEASE");
 _Static_assert(offsetof(ID3D12CommandQueueVtbl, Signal) == 14 * sizeof(void *), "ID3D12COMMANDQUEUE_SIGNAL");
-_Static_assert(offsetof(ID3D12FenceVtbl, Release) == 2 * sizeof(void *), "ID3D12FENCE_RELEASE");
 _Static_assert(offsetof(ID3D12FenceVtbl, GetCompletedValue) == 8 * sizeof(void *), "ID3D12FENCE_GETCOMPLETEDVALUE");
 _Static_assert(offsetof(ID3D12FenceVtbl, SetEventOnCompletion) == 9 * sizeof(void *), "ID3D12FENCE_SETEVENTONCOMPLETION");
 
@@ -48,6 +53,6 @@ int main(void)
     { static const unsigned char d4[8] = { 0x8c, 0xfc, 0x5b, 0xaa, 0xe0, 0x76, 0x16, 0xed }; failures += check_iid("ID3D12CommandQueue", &IID_ID3D12CommandQueue, 0x0ec870a6ul, 0x5d7e, 0x4c22, d4); }
     { static const unsigned char d4[8] = { 0xad, 0xf6, 0xbe, 0x5a, 0x60, 0xd9, 0x5a, 0x76 }; failures += check_iid("ID3D12Fence", &IID_ID3D12Fence, 0x0a753dcful, 0xc4d8, 0x4b91, d4); }
     if (failures) return 1;
-    puts("d3d12_check: 11 slots, 1 structs, 5 enums, 5 IIDs match SDK");
+    puts("d3d12_check: 16 slots, 1 structs, 5 enums, 5 IIDs match SDK");
     return 0;
 }
