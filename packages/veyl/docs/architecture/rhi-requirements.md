@@ -36,7 +36,7 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
 | Queries + debug | timestamps diag-only, DRED (P) | per-pass timestamps + overlay, debug labels, fence/acquire wait ms (T) |
 | Device lost | must recover in-process, no latch (P, `gpu-rhi.md` §6) | clean fatal OK (T, `NGR:365`) |
 | Threading | main-thread owns all (P, AGENTS.md) | render thread owns device; game thread extracts frames (T, `Own`) |
-| Shaders | Slang offline → DXIL / SPIR-V / WGSL, reflection lock (T, R1.1) | Slang, 44 files, reflection tests (T) |
+| Shaders | Slang offline → DXIL / SPIR-V / WGSL, reflection lock (T, R1.1) | Slang, 44 files, reflection tests (T) → both on RQ-13 tool |
 | Interop | ADOPT host device, EXTERNAL target, fence import/export (P, `ptah:docs/architecture/os-shell.md` R-5/R-17/R-18) | raw Vulkan escape hatches (T, `CreateRawVulkanGraphicsPipeline`, `GetFrameCommandBuffer`) |
 | Min spec | WARP / lavapipe fallback (P, §9) | GTX 1060 / RX 580, 1080p 60 fps (T, `NGR:21`) |
 
@@ -74,8 +74,8 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
 - **RQ-4 Resources.** Buffers (vertex, index, uniform, storage, indirect, copy). Textures 1D/2D/2D-array/3D/cube,
   mips, MSAA, depth/stencil, storage; views with format reinterpretation (sRGB view of UNORM). Bounds-checked
   `texture_write(rect, bytes, row_pitch)` + buffer write at the ABI (§Security). Debug names.
-- **RQ-5 Shaders + pipelines.** Input = precompiled blobs (DXIL, SPIR-V) + reflection; no runtime compiler in the
-  RHI. Graphics pipelines (blend incl. premultiplied, depth, raster, MSAA, dynamic rendering, no render-pass
+- **RQ-5 Shaders + pipelines.** Runtime input = precompiled blobs (DXIL, SPIR-V) + generated layout from RQ-13; no
+  runtime compiler in shipped builds. Graphics pipelines (blend incl. premultiplied, depth, raster, MSAA, dynamic rendering, no render-pass
   objects); compute pipelines (tier). Pipeline cache blob in/out with header validation before the driver sees bytes.
 - **RQ-6 Binding model.** General layouts: push constants / root constants, per-draw dynamic-offset uniforms,
   descriptor tables/sets, static samplers. Bindless tier: one large shader-visible heap, partially bound,
@@ -102,6 +102,19 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   shim).
 - **RQ-12 Diagnostics.** Validation layer toggle, GPU markers, per-object debug names, bounded diag log callback
   (no user content), implicit-layer list on Vulkan.
+- **RQ-13 Shader toolchain (Slang; user 2026-11-15).** Slang is the one shader language for the RHI and both
+  consumers. The RHI repo ships an offline tool (CLI + library) that consumers call from their builds:
+  - Pinned `slangc` + `dxc` (+ `spirv-val`), fetched by sha256 + size, allowlist extract, exact-file check before
+    every run (seed: Ptah R1.1 `ptah:tools/build-shaders.py`, `ptah:tools/fetch-shader-tools.py`).
+  - Manifest per consumer (entries, stages, defines, targets, tier) → per-backend outputs: DXIL (D3D12), SPIR-V
+    (Vulkan, MoltenVK); optional WGSL for Ptah's wgpu oracle; backend fix-ups applied by the tool, never by hand.
+  - Reflection → RHI binding layout (RQ-6) checked against the declared pipeline layout; mismatch = build error.
+  - Generated host code: layout/constant/vertex structs + binding slot enums for C (ABI), C++ (Vortex), C3 (Ptah),
+    with size/offset static asserts on both sides.
+  - Lock file: tool versions + flags + per-output sha256; `--check` red on drift; two runs byte-identical.
+  - Shared Slang modules for common code (color/premul, sRGB, packing) importable by both consumers.
+  - Dev-only (opt-in, never in ship): Slang API hot reload → recompile + pipeline swap, same validation path.
+  - Diagnostics: errors mapped to source file:line; per-target disassembly/stats dump for review.
 
 ## Feature tiers (opt-in mask at `device_open`)
 - **T0 UI core** (always): graphics, 1 direct queue, 2D textures + mips + views, render-to-texture + copies (Ptah
@@ -172,7 +185,9 @@ Measured on the same machine against floor probes; never gate on absolute number
 - Pipeline cache: size cap (8 MiB) before read; header (magic, version, backend, vendor, device, driver version,
   shader-lock hash) + payload SHA-256 checked before the driver sees bytes (drivers may crash on corrupt blobs);
   discard + rebuild on any mismatch; atomic temp + rename; written only after first frame.
-- Shader blobs: only from consumer build outputs (hash-locked in each repo); RHI does not fetch or compile.
+- Shader blobs: only from consumer build outputs (hash-locked in each repo); runtime never fetches or compiles.
+- RQ-13 tool = supply chain: pinned + hashed compilers, build-time only, not shipped; dev hot reload only in dev
+  builds and only from local sources.
 - Diag logs bounded, no user content. Vulkan implicit layers = third-party code in-process, recorded, not a boundary.
 - Each mitigation has a test (fixtures: truncated/oversize/bad-magic cache, out-of-range rect, stale handle).
 
@@ -183,9 +198,11 @@ Measured on the same machine against floor probes; never gate on absolute number
   report clean).
 - Perf probes: startup floor (P-dx / P-vk), idle wakeups, per-pass timestamps; Ptah B1-B8, Vortex slice budgets.
 - Validation layers clean (incl. `VK_LAYER_VALIDATE_SYNC`, D3D12 GBV) on every suite run.
+- Shader tool (RQ-13): two runs byte-identical; flipped output byte → `--check` red; off-layout binding → build red;
+  planted DLL in tool dir → red; generated C / C++ / C3 structs pass size + offset asserts in each language.
 
 ## Non-goals
-- No render graph compiler, scene graph, material system, shader compiler, windowing or input.
+- No render graph compiler, scene graph, material system, runtime shader compiler in ship, windowing or input.
 - No WebGPU/GL/Metal-native backends (macOS via MoltenVK).
 - No hidden policy (implicit barriers, implicit keep-alive, RHI-owned threads).
 
@@ -207,4 +224,5 @@ Measured on the same machine against floor probes; never gate on absolute number
 ## Ptah-side follow-ups (no work scheduled now)
 - Integration plan item when the RHI repo has T0 on D3D12: adapter replacing the wgpu renderer behind
   `BackendPreference`, B1-B8 measurement, wgpu kept as oracle.
-- Ptah R1.1 Slang toolchain stays; it produces the blobs the RHI consumes.
+- Ptah R1.1 Slang toolchain = seed for RQ-13; once the RHI repo ships the tool, Ptah moves its manifests onto it
+  and retires its own copy (WGSL oracle output kept).
