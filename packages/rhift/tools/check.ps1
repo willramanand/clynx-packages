@@ -4,8 +4,25 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
-$lib = "$root/build/rhift/rhift.lib"
-$dllDir = "$root/build/rhift/dll"
+# Gated artifacts come from project.json (c3c's output resolution), never from hardcoded paths: a stale file at an
+# old path must not be gated when the project builds somewhere else.
+function Get-Artifacts {
+    $p = Get-Content -LiteralPath "$root/project.json" -Raw | ConvertFrom-Json
+    $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
+    $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
+    if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
+    $stDir = & $full ($st.output ?? $p.output); $dlDir = & $full ($dl.output ?? $p.output)
+    $stName = $st.name ?? 'rhift'; $dlName = $dl.name ?? 'rhift-dll'
+    # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
+    $imp = @($dl.'link-args' | Where-Object { "$_" -like '/IMPLIB:*' })
+    if ($imp.Count -ne 1) { throw 'project.json rhift-dll link-args need exactly one /IMPLIB:<path>' }
+    [pscustomobject]@{
+        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = & $full $imp[0].Substring(8)
+        DllName = "$dlName.dll"; Dirs = @($stDir, $dlDir) | Sort-Object -Unique
+        # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
+        Strays = @("$root/$dlName.lib", "$root/$dlName.exp", "$root/$stName.lib", "$root/$stName.exp")
+    }
+}
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 . "$root/tools/lib/python.ps1"
@@ -96,7 +113,11 @@ function Step([string]$name, [int]$seconds, [scriptblock]$body) {
 
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $pwsh = (Get-Process -Id $PID).Path
+# Fresh gate output every run: no host exe or copied DLL from an earlier run can be gated.
+if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
+$lib = $dll = $impLib = $dllName = $null  # set only by a passing build step
+function Assert-Built { if (!$script:lib) { throw 'no artifacts: build step failed' } }
 try { $msvc = Get-Msvc; $python = Get-Python }
 catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
 
@@ -113,16 +134,35 @@ Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
 }
 Step 'build rhift static-lib + dll' 300 {
+    $start = [DateTime]::UtcNow
+    $a = Get-Artifacts
+    # Clean build: remove every gated artifact location first (only under build/ or the root strays).
+    $buildDir = [System.IO.Path]::GetFullPath("$root/build")
+    foreach ($d in $a.Dirs) {
+        if (!$d.StartsWith("$buildDir$([System.IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "project.json output $d is outside build/: refusing to clean it"
+        }
+        if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+    }
+    foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
     C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
+    foreach ($f in $a.Lib, $a.Dll, $a.ImpLib) {
+        if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
+        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
+    }
+    foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { throw "build left stray $f (implib not redirected)" } }
+    $script:dllName = $a.DllName; $script:impLib = $a.ImpLib; $script:dll = $a.Dll
+    $lib = $a.Lib
     # Static lib must not embed /EXPORT (a host exe would re-export it); only the DLL exports, via rhift.def.
     $dirs = Invoke-Tool $msvc.Dumpbin @('/nologo', '/directives', $lib)
     # Positive control: the lib always carries compiler_rt /INCLUDE: directives, so an empty dump cannot pass.
     if ($dirs -notmatch '/INCLUDE:') { throw 'rhift.lib /directives shows no /INCLUDE: (dump not understood)' }
     if ($dirs -match '(?i)/EXPORT') { throw "rhift.lib embeds /EXPORT:`n$(($dirs -split "`n") -match '(?i)/EXPORT' -join "`n")" }
-    $exports = Get-Exports "$dllDir/rhift.dll"
+    $exports = Get-Exports $dll
     if (($exports -join ',') -ne 'rhift_get_api') { throw "rhift.dll exports [$($exports -join ', ')]; want [rhift_get_api]" }
     # dbghelp: C3 stdlib @init exception handler → backtrace → Sym*; delay-loaded so it maps only on a crash.
-    Assert-Imports "$dllDir/rhift.dll" @('kernel32.dll') @('dbghelp.dll')
+    Assert-Imports $dll @('kernel32.dll') @('dbghelp.dll')
+    $script:lib = $lib
 }
 foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; Args = @('--safe=no', '-O3') })) {
     Step "C3 tests ($($mode.Name))" 300 {
@@ -133,6 +173,7 @@ foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; A
     }
 }
 Step 'C ABI link (cl /std:c11 /W4 /WX /MT) + DLL allowlist' 180 {
+    Assert-Built
     # Static host, documented link line: rhift.lib dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll.
     $exe = Build-Cl 'abi_link_mt' @('/MT') @($lib, 'dbghelp.lib', 'delayimp.lib', '/DELAYLOAD:dbghelp.dll')
     Assert-Run $exe 'abi_link: rhift_get_api stub OK'
@@ -140,18 +181,19 @@ Step 'C ABI link (cl /std:c11 /W4 /WX /MT) + DLL allowlist' 180 {
     $e = Get-Exports $exe
     if ($e) { throw "static host exe re-exports [$($e -join ', ')]; want none" }
     # DLL host: imports rhift.dll + kernel32 only.
-    $exe = Build-Cl 'abi_link_dll' @('/MT', '/DRHIFT_DLL') @("$dllDir/rhift.lib")
-    Copy-Item -LiteralPath "$dllDir/rhift.dll" -Destination (Split-Path $exe) -Force
+    $exe = Build-Cl 'abi_link_dll' @('/MT', '/DRHIFT_DLL') @($impLib)
+    Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
     Assert-Run $exe 'abi_link: rhift_get_api stub OK'
-    Assert-Imports $exe @('kernel32.dll', 'rhift.dll')
+    Assert-Imports $exe @('kernel32.dll', $dllName)
 }
 Step 'C3-host link (C3 program + own stdlib + rhift.lib)' 180 {
+    Assert-Built
     $dir = "$out/c3host"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
     C3 @('compile', "$root/tests/c3host/main.c3", '-o', "$dir/c3host", '--wincrt=static', '--no-headers',
-        '-L', (Split-Path $lib), '-l', 'rhift')
-    # -l rhift must bind the static lib, never the DLL import lib.
+        '-z', $lib)
+    # Linked by full path (no -L/-l search); still assert it bound the static lib, never the DLL import lib.
     $d = Get-Dependents-Bounded "$dir/c3host.exe"
-    if ($d.Load -contains 'rhift.dll') { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
+    if ($d.Load -contains $dllName) { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
     Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub OK'
 }
 Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
