@@ -141,7 +141,8 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   / access / stride, one per slot, DXIL register class matches kind. Push: SPIR-V `pushConstantBuffer` (+ Slang's
   shadow slot == declared D3D slot), DXIL cbuffer at declared D3D slot; reflected size ≤ declared. Red: loose
   global uniforms (`$Globals`), entry-level uniforms (Ptah `_check_entry_node` port + entry scope kind), unknown
-  type flags (allowlist), arrays / parameter blocks / multisample / comparison samplers ("not yet").
+  type flags (allowlist), arrays / parameter blocks / multisample ("not yet"). Probed real shapes 1d/2d/2d_array/3d/cube/cube_array +
+  `multisample` key; `SamplerComparisonState` reflects = `SamplerState` → undetectable, fits `sampler`.
 - Model per entry × target (no cross-target equality: push 16 B SPIR-V scalar vs 12 B DXIL; vertex-id semantic
   differs): bindings (+ reflected cbuffer size), push {name, size}, inputs / outputs {name, semantic,
   semantic_index, location | null for SV}, thread_group_size. Lock: `layouts` + `entries.<name>.{layout,
@@ -153,8 +154,11 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   taken twice, rw-as-texture, D3D class, push rules, malformed; real compiles red: off-layout binding, wrong kind,
   wrong shape, entry-level uniform, loose global (each asserts entry + binding + reason; shown failing with fit
   disabled); happy single entry. `test_compile.py` +1 lock/model test. Gate 124 tests (1 opt-in skip).
-- Deviations: bindless tier, resource arrays, comparison samplers, multisample not yet (red). No mutant round /
-  reviewer (prototype).
+- Deviations: bindless tier, resource arrays, multisample not yet (red); comparison sampler not distinguishable
+  (user review: static comparison sampler needs a declared-only flag later). Varyings scalar / vector only (matrix /
+  array varying red). Negative cases = temp variants of `basic`, not committed fixture dirs. `layouts` + entry
+  `layout` now required, manifest + lock schema stay 1 (unreleased prototype). `storage_texture` kind added beyond
+  brief (RQ-6 general). No mutant round / reviewer (prototype).
 
 ### S1 security review (untrusted archive + supply chain)
 | Mitigation | Test (`tests/shaders/test_fetch.py`) |

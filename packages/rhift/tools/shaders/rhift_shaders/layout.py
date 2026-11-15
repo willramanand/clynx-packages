@@ -37,7 +37,8 @@ Kinds and their keys (all required unless marked):
 push_constants: name, size (4..128, multiple of 4; reflected size per target must be <= size), d3d_space,
 d3d_register (0..63).
 Names are identifiers, unique within a layout (push constants included); reflection names must equal them.
-Not yet (red): resource arrays / bindless, multisampled textures, parameter blocks.
+Not yet (red): resource arrays / bindless, multisampled textures, parameter blocks. Comparison samplers reflect
+like plain samplers (undetectable) -> they fit a `sampler` slot; a static comparison sampler is not expressible yet.
 """
 from __future__ import annotations
 

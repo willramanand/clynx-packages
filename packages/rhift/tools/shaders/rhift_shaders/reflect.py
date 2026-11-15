@@ -107,7 +107,8 @@ def _describe(ptype, where: str) -> dict:
     if kind == 'samplerState':
         extra = sorted(set(ptype) - SAMPLER_KEYS)
         if extra:
-            raise ShaderError(f'{where}: sampler type flags {extra} unsupported (comparison samplers not yet)')
+            raise ShaderError(f'{where}: sampler type flags {extra} unsupported')
+        # SamplerComparisonState reflects exactly like SamplerState (slang v2026.22): it fits a `sampler` slot.
         _check_single(ptype, where)
         return {'kind': 'sampler'}
     if kind != 'resource':
