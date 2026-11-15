@@ -111,8 +111,8 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 | `probes/feasibility/*` | 0.1 |
 | `project.json`, `tools/check.ps1`, `src/rhift/{rhift.c3,rhift.def}`, `tests/unit/*.c3`, `tests/c/abi_link.c`, `tests/c3host/main.c3` | 0.2 |
 | `src/pal/{pal,panic}.c3`, `src/pal/{win32,posix}/os.c3`, `src/pal/win32/kernel32.c3` (gen), `src/core/text.c3`, `tools/bindings/win32.py`, `tests/c/{kernel32_check,filter_check}.c`, `tests/nostd/*`, `tests/nostd_panic/*` | 0.2b |
-| `include/rhift/rhift.h`, `src/rhift/{abi,status,handle,instance,device}.c3`, `src/backend/none/*.c3` | 0.3 |
-| `tests/c/abi_test.c`, `tests/unit/*.c3` | 0.3 |
+| `include/rhift.h`, `src/rhift/{abi,status,instance,device}.c3`, `src/core/handle.c3`, `src/backend/none/none.c3` | 0.3 |
+| `tests/c/abi_test.c` (replaces 0.2 `abi_link.c`), `tests/unit/*.c3` | 0.3 |
 | `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
 | `fuzz/*` | 0.5 |
 
@@ -212,3 +212,26 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   src + checks.c3 (export roots whole PAL); every POSIX `@cname` declared in `.ll` (ELF strtab tail-merges `write`).
 - Tests: stdlib runner compiles no-stdlib src fine (4 tests, both modes) + nostd harness. Gate grep: no std/stdx,
   `extern fn` + OS-module imports only in `src/pal/`. `$$builtin` warns (no off switch). Diag log sink → 0.3.
+### 0.3 ABI core on None backend (`tools/check.ps1` → 14/14 GREEN, ~12 s warm; prototype mode: no red-proof rounds)
+- Header `include/rhift.h` (brief path; doc said `include/rhift/`). C3 mirror `src/rhift/abi.c3`: same size/offset
+  literals in `_Static_assert` + `$assert`. Generated cross-check deferred → 0.4 generators.
+- ABI decisions: `RhiftInstance` = only pointer (magic-checked: null / garbage / double destroy → INVALID_ARG;
+  use-after-destroy = host contract, like `FILE*`). Device, buffer, command list = Handle64 in ONE per-instance
+  table; every entry takes the instance first. Bits: index 24 | gen 24 | type tag 16 (brief; doc's "table id" →
+  tag = object type, slot stores owner device → WRONG_DEVICE). Cross-instance handles undetected (no global state).
+- Status mapping (no new codes): zero / wrong type → INVALID_ARG; released / forged index / wrong gen → STALE_HANDLE;
+  other device's child → WRONG_DEVICE; table full → OUT_OF_MEMORY; gen wrap → slot retired.
+- `rhift_get_api(version)`: 1 → static table (`size` first, append-only); 0 / 2 / other → UNSUPPORTED + null.
+  Major = new table. `status_name` entry (unknown → "?" + INVALID_ARG).
+- Descs: one reader `read_desc(src, min, known, dst)`: < min or > 4 KiB → INVALID_ARG, zeroed copy of prefix, nonzero
+  tail → UNSUPPORTED. min < known path unit-tested with a synthetic grown desc (all v1 structs have min = known).
+  Reserved flags / fields / unknown usage bits / feature mask on NONE → UNSUPPORTED.
+- Threading: create / destroy under instance SRWLOCK; queries + `command_list_end` read slots unlocked (table never
+  moves; racing destroy = host bug, revisit with real record paths). `command_list_end` vs `pal::thread_id` →
+  WRONG_THREAD. Device destroy releases its children (RQ-11 close-after-lost leak-free); instance destroy frees all.
+- Instance desc carries host allocator (both or neither; `alloc_user` alone → INVALID_ARG). Diag log callback not
+  added yet (grows via size-first tail when needed).
+- Not done (doc 0.3 text): adapter enum (needs out-struct array convention, lands with first real backend).
+- Tests: `tests/c/abi_test.c` 118 checks, static + DLL (gate floor ≥ 110); unit tests 8 (status paths, table
+  retire, wrong thread via std thread) safe + `--safe=no -O3`; `filter_check.c` + C3 host round-trip via the table.
+  Gate rule: no `@require` / `@ensure` / `[&in]` / `!!` under `src/rhift/`, `src/backend/`.
