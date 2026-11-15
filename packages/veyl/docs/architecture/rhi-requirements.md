@@ -197,7 +197,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 - Pixel tests: readback goldens; Ptah additionally A/Bs its profile vs the wgpu oracle in Ptah's own suites.
 - Fault tests: injected device removal, allocation failure, swapchain loss → statuses, no leaks (debug-layer leak
   report clean).
-- Perf probes: startup floor (P-dx / P-vk), idle wakeups, per-pass timestamps; Ptah B1-B8, Vortex slice budgets.
+- Perf probes: startup floor (P-dx / P-vk; P-nri comparison, RQ-OC7), idle wakeups, per-pass timestamps; Ptah B1-B8, Vortex slice budgets.
 - Validation layers clean (incl. `VK_LAYER_VALIDATE_SYNC`, D3D12 GBV) on every suite run.
 - Shader tool (RQ-13): two runs byte-identical; flipped output byte → `--check` red; off-layout binding → build red;
   planted DLL in tool dir → red; generated C / C++ / C3 structs pass size + offset asserts in each language.
@@ -221,6 +221,24 @@ Measured on the same machine against floor probes; never gate on absolute number
   each consumer.
 - RQ-OC5 D3D12 floor: FL11_0 + enhanced barriers when available, legacy barriers otherwise (Win10 drivers).
 - RQ-OC6 Vulkan floor: 1.3 core (dynamic rendering, sync2, timeline semaphores) for both consumers.
+- RQ-OC7 Build own vs NVIDIA NRI (user 2026-11-15): decided — **build own Rhift**; NRI
+  (`github.com/NVIDIA-RTX/NRI`, MIT, v192 2026-11-12) = reference, comparison probe, optional T3 bridge. Not the base.
+  - NRI covers: C-compatible headers, static lib, D3D12 + Vulkan + MoltenVK + Metal 4, D3D12/VK wrapper (adopt)
+    extensions, explicit barriers (enhanced on D3D12, sync2 on VK), explicit memory + VMA/D3D12MA helpers,
+    DXIL/SPIR-V blobs only, swapchain (HWND/X11/Wayland/Metal, WAITABLE flag), RT, mesh shaders, upscalers, Reflex.
+  - Why own: Principle 6 checked handles + RQ-11 close-after-lost leak-free + §Security bounds/cache validation must be
+    core contract (NRI = raw pointers, lost = diagnostics only); Principle 2 + B5/B6/B8 enforced by design, not proven
+    against a broad compiled-in feature set; DComp composition + premul (RQ-9) first-class (absent in NRI); append-only
+    ABI (§ABI) not stacked on a fast-moving upstream (v191 → v192 in 2 weeks); RQ-10 dmabuf/SYNC_FD export shaped for
+    os-shell / VeryaOS. Dev time not a factor (user rule).
+  - NRI's real edge = driver hardening across vendors/driver versions. Mitigation: port backend workarounds case by
+    case with MIT attribution (§Attribution rules as for GPUI ports); consult NRI D3D12/VK mappings when building RQ-6
+    binding + RQ-8 barriers.
+  - Comparison probe: P-nri (NRI D3D12 floor app) beside P-dx / P-vk in §Verification perf probes; Rhift T0 must be no
+    worse than P-nri on B1/B2/B5/B6/B8 on the same machine.
+  - T3 bridge (later, optional): Rhift feature wrapping NRI upscaler / RT extensions through native-handle export
+    (Principle 4), only if Vortex lifts its T3 min-spec rejection (`NGR:361-367`). Unverified: NRI wrapper function
+    names for adopt + export, NRI API break rate.
 
 ## Ptah-side follow-ups (no work scheduled now)
 - Integration plan item when the Rhift repo has T0 on D3D12: adapter replacing the wgpu renderer behind
