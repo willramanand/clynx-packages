@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/69 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/36.
+Progress (`tools/roadmap-progress.py`): Engine 25/69 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 9/40.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
 step merges; the item box ticks when all steps are done.
@@ -35,6 +35,10 @@ step merges; the item box ticks when all steps are done.
 - [x] GAP-G1 colour helpers — api-gaps-w15.md step 1
 - [ ] GAP-S state styles H0+S1-S3 — api-gaps-w15.md steps 2-5
 - [ ] A11Y-N a11y hooks N1-N4 — accessibility.md NOW 1-4
+  - [x] N1 a11y-dump/1 text + JSON dump
+  - [ ] N2 overflow policy (A6), tree.c3 commit hook (after 1.5H3)
+  - [ ] N3 builtins EXPAND/COLLAPSE/SCROLL_INTO_VIEW + element CLICK (A3)
+  - [ ] N4 virtual/keyed row semantics, focused-row pin (A5)
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
 - [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
