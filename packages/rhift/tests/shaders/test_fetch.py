@@ -464,6 +464,74 @@ class Install(Base):
                 self.assertFalse(dest.exists())
                 os.rmdir(link)
 
+    # Paths (under root) a link-following fetch would create into or delete; planted behind each parent junction.
+    KEEP = ('.local/toolchain/t-v1/keep.txt', '.local/toolchain/t-v1.new/keep.txt',
+            '.local/toolchain/t-v1.old/keep.txt', '.local/toolchain/downloads/t-v1/keep.txt')
+    PARENTS = ('.local', '.local/toolchain', '.local/toolchain/downloads')
+
+    def parent_junction(self, root: Path, rel: str, label: str) -> Path:
+        """Junction root/rel -> a fresh dir outside root; returns that dir."""
+        if os.name != 'nt':
+            self.skipTest('junctions are Windows only')
+        link, target = root / rel, self.dir / f'elsewhere-{label}'
+        target.mkdir()
+        link.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(target)], capture_output=True)
+        if result.returncode:
+            self.skipTest(f'mklink /J failed: {result.stderr!r}')
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        return target
+
+    def behind(self, rel: str, link_rel: str, target: Path) -> Path | None:
+        return target / rel[len(link_rel) + 1:] if rel.startswith(link_rel + '/') else None
+
+    def test_junction_at_any_parent_never_followed_by_fetch(self):
+        archive, dep = self.pinned_archive()
+        for index, link_rel in enumerate(self.PARENTS):
+            with self.subTest(link_rel):
+                root = self.dir / f'root-fetch-{index}'
+                root.mkdir()
+                target = self.parent_junction(root, link_rel, f'fetch-{index}')
+                planted = {}
+                for rel in self.KEEP:
+                    path = self.behind(rel, link_rel, target)
+                    if path is not None:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(f'keep {rel}'.encode())
+                        planted[path] = path.read_bytes()
+                self.assertTrue(planted)
+                before = self.contents(target)
+                override = None if link_rel.endswith('downloads') else archive
+                with unittest.mock.patch.object(fetch, 'download', side_effect=AssertionError('no download')), \
+                        self.assertRaisesRegex(fetch.FetchError, 'link / junction'):
+                    fetch.fetch(root, 't', dep, override)
+                for path, data in planted.items():
+                    self.assertEqual(path.read_bytes(), data)
+                self.assertEqual(self.contents(target), before)  # nothing created behind the junction
+                with self.assertRaises(ToolchainError):
+                    tc.verify_tool(root, 't', dep)
+
+    def test_valid_tool_behind_parent_junction_is_red(self):
+        _, dep, tool = self.install()
+        for index, link_rel in enumerate(self.PARENTS[:2]):  # the tool dir's own parents
+            with self.subTest(link_rel):
+                root = self.dir / f'root-verify-{index}'
+                root.mkdir()
+                target = self.parent_junction(root, link_rel, f'verify-{index}')
+                shutil.copytree(tool.dir, self.behind('.local/toolchain/t-v1', link_rel, target))
+                self.assertEqual(tc.verify_tool_dir('t', dep, tc.install_dir(root, 't', dep)).files, tool.files)
+                before = self.contents(target)
+                with self.assertRaisesRegex(ToolchainError, 'link / junction'):
+                    tc.verify_tool(root, 't', dep)
+                with self.assertRaisesRegex(fetch.FetchError, 'link / junction'):
+                    fetch.fetch(root, 't', dict(dep, sha256='1' * 64), None)
+                self.assertEqual(self.contents(target), before)
+
+    def test_require_plain_refuses_paths_outside_root(self):
+        for path in (self.dir / 'other', self.root / '..' / 'other'):
+            with self.subTest(str(path)), self.assertRaisesRegex(ToolchainError, 'not under|not a plain path'):
+                tc.require_plain(self.root, path)
+
     def test_cached_bad_archive_refetched_into_empty_dir(self):
         archive, dep = self.pinned_archive()
         good_bytes = archive.read_bytes()
@@ -628,7 +696,7 @@ class VerifyTools(Base):
         if result.returncode:
             self.skipTest(f'mklink /J failed: {result.stderr!r}')
         try:
-            self.red(dep, 'not a plain directory')
+            self.red(dep, 'link / junction')
             with self.assertRaisesRegex(fetch.FetchError, 'junction'):
                 fetch.fetch(self.root, 't', dict(dep, sha256='1' * 64), None)
             self.assertTrue((real / 'tool.exe').exists())  # never deleted through the junction

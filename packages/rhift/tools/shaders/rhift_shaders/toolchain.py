@@ -200,7 +200,34 @@ def is_link(path: Path) -> bool:
         return True
     if getattr(info, 'st_reparse_tag', 0):  # junctions + other reparse points (Windows)
         return True
-    return bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
+    if bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+        return True
+    isjunction = getattr(os.path, 'isjunction', None)
+    return bool(isjunction and isjunction(path))
+
+
+def require_plain(root: Path, target: Path, error: type[ToolchainError] = ToolchainError) -> Path:
+    """Red unless every existing component from root (exclusive) down to target is a plain dir / file.
+
+    Walks each parent (`.local`, `.local/toolchain`, `downloads`, ...), not just the leaf: a link / junction /
+    reparse point anywhere below root would redirect creates, renames and rmtrees outside the repo. Also red
+    if target is not lexically under root or resolves outside it. Call before every create / rmtree / rename."""
+    try:
+        parts = target.relative_to(root).parts
+    except ValueError:
+        raise error(f'{target}: not under {root}') from None
+    if any(part in ('', '.', '..') for part in parts):
+        raise error(f'{target}: not a plain path under {root}')
+    current = root
+    for part in parts:
+        current = current / part
+        if not os.path.lexists(current):
+            break  # nothing below a missing component exists yet
+        if is_link(current):
+            raise error(f'{current} is a link / junction; remove it by hand')
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise error(f'{target}: resolves outside {root}')
+    return target
 
 
 def alt_streams(path: Path) -> list[str]:
@@ -289,7 +316,7 @@ def _read_stamp(name: str, dep: dict, dest: Path) -> dict:
 
 def verify_tool(root: Path, name: str, dep: dict) -> Tool:
     """Red unless the installed tool dir holds exactly the pinned + stamped files with matching sha256."""
-    dest = install_dir(root, name, dep)
+    dest = require_plain(root, install_dir(root, name, dep))
     if not os.path.lexists(dest):
         raise ToolchainError(f'{name} {dep["version"]}: not fetched ({dest}); run rhift-shaders fetch')
     return verify_tool_dir(name, dep, dest)

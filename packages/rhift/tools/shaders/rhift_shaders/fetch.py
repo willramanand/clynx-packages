@@ -12,7 +12,9 @@ Untrusted-archive rules (security review: docs/architecture/rq13-shader-tool.md,
   size caps per entry and in total; a missing pinned binary rejects the archive;
 - extraction goes to a fresh staging dir, stamped (pins.json), verified like an installed dir, and renamed into
   place last (old dir parked as `.old`, restored if the swap fails); on any failure the staging dir is removed
-  and the previous tool dir is left in place; no rmtree ever runs through a link / junction.
+  and the previous tool dir is left in place; no create / rmtree / rename ever runs through a link / junction:
+  every component from the repo root down (`.local`, `.local/toolchain`, `downloads`, `downloads/<tool>`, tool
+  dir, `.new`, `.old`, `licenses/`) is checked before each such step (`toolchain.require_plain`).
 """
 from __future__ import annotations
 
@@ -229,12 +231,16 @@ def verify_archive(name: str, dep: dict, archive: Path) -> None:
         verify_handle(name, dep, handle)
 
 
-def _remove_tree(path: Path) -> None:
-    """Remove a bootstrap-owned dir; never follow or delete through a link / junction."""
+def _plain(root: Path, path: Path) -> Path:
+    """Every component from root down to path is a plain dir / file (no link / junction), inside root."""
+    return tc.require_plain(root, path, FetchError)
+
+
+def _remove_tree(root: Path, path: Path) -> None:
+    """Remove a bootstrap-owned dir; never follow or delete through a link / junction (leaf or any parent)."""
+    _plain(root, path)
     if not os.path.lexists(path):
         return
-    if tc.is_link(path):
-        raise FetchError(f'{path} is a link / junction; remove it by hand')
     shutil.rmtree(path)
 
 
@@ -242,21 +248,23 @@ def download_dir(root: Path, name: str, dep: dict) -> Path:
     return root / '.local' / 'toolchain' / 'downloads' / f'{name}-{dep["version"]}'
 
 
-def _cached_archive(name: str, dep: dict, folder: Path) -> Path:
+def _cached_archive(root: Path, name: str, dep: dict, folder: Path) -> Path:
     """Reuse the cached archive only if it is the dir's sole entry and verifies; else re-download."""
-    archive = folder / f'{name}.zip'
+    archive = _plain(root, folder / f'{name}.zip')
     try:
-        if folder.is_dir() and not tc.is_link(folder) and [p.name for p in folder.iterdir()] == [archive.name]:
+        if folder.is_dir() and [p.name for p in folder.iterdir()] == [archive.name]:
             verify_archive(name, dep, archive)
             return archive
     except (OSError, ToolchainError):
         pass
-    _remove_tree(folder)
+    _remove_tree(root, folder)
     folder.mkdir(parents=True)
+    _plain(root, folder)
     _log(f'Fetching {name} {dep["version"]} (shader build tool, never shipped)')
     part = folder / f'{name}.zip.part'
     download(dep['url'], part, dep['size'])
-    part.rename(archive)
+    _plain(root, part)
+    part.rename(_plain(root, archive))
     return archive
 
 
@@ -268,36 +276,39 @@ def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None
         return tool
     except ToolchainError:
         pass
-    dest = tc.install_dir(root, name, dep)
-    if os.path.lexists(dest) and tc.is_link(dest):
-        raise FetchError(f'{dest} is a link / junction; remove it by hand')
+    dest = _plain(root, tc.install_dir(root, name, dep))
     staging = dest.with_name(dest.name + '.new')
     old = dest.with_name(dest.name + '.old')
-    _remove_tree(staging)  # link / junction guard runs before any download or extraction
-    _remove_tree(old)
+    _remove_tree(root, staging)  # link / junction guard runs before any download or extraction
+    _remove_tree(root, old)
     if archive_override is not None:
         archive = archive_override
     else:
-        archive = _cached_archive(name, dep, download_dir(root, name, dep))
+        archive = _cached_archive(root, name, dep, download_dir(root, name, dep))
     with open_archive(name, archive) as handle:
         verify_handle(name, dep, handle)
+        _plain(root, staging)
         staging.mkdir(parents=True)
         try:
+            _plain(root, staging)
             written = extract(name, dep, handle, staging)
+            _plain(root, staging / tc.LICENSES / name)
             stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
             (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
             tc.verify_tool_dir(name, dep, staging)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
-    _swap_in(staging, dest, old)
+    _swap_in(root, staging, dest, old)
     tool = tc.verify_tool(root, name, dep)
     _log(f'{name} {dep["version"]}: installed at {dest}')
     return tool
 
 
-def _swap_in(staging: Path, dest: Path, old: Path) -> None:
+def _swap_in(root: Path, staging: Path, dest: Path, old: Path) -> None:
     """dest -> old, staging -> dest; on failure put old back and drop staging. Then remove old (best effort)."""
+    for path in (staging, dest, old):
+        _plain(root, path)
     parked = False
     try:
         if os.path.lexists(dest):
@@ -312,7 +323,7 @@ def _swap_in(staging: Path, dest: Path, old: Path) -> None:
             raise FetchError(f'{dest}: install swap failed, previous dir kept: {error}') from error
         raise
     try:
-        _remove_tree(old)
+        _remove_tree(root, old)
     except OSError as error:  # e.g. a file in the old dir still open; next fetch retries the removal
         _log(f'{old}: not removed yet ({error})')
 
