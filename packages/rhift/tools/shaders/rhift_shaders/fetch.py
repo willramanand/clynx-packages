@@ -1,0 +1,251 @@
+"""Fetch the pinned shader tools into `.local/toolchain/` (RQ-13 S1).
+
+Untrusted-archive rules (security review: docs/architecture/rq13-shader-tool.md, Implementation notes S1):
+- each tool downloads into its own new, empty dir `.local/toolchain/downloads/<name>-<version>/`; a cached
+  archive is reused only if it is the dir's sole entry and passes the checks below;
+- https only (redirects included); size checked against the pin while streaming, size + sha256 of the whole
+  archive before any parsing; the archive is only ever read as data, nothing in the download dir runs;
+- every entry name is validated (no absolute / drive / `..` / NUL / device / trailing-dot names) even if not
+  extracted; symlink entries, duplicates (exact, case-folded, slash-normalized, file-vs-dir) reject the archive;
+- allowlist-only extraction: pinned binaries (each re-hashed against its own sha256) + license notices; streamed
+  size caps per entry and in total; a missing pinned binary rejects the archive;
+- extraction goes to a fresh staging dir, stamped (pins.json), verified like an installed dir, and renamed into
+  place last; on any failure the staging dir is removed and the previous tool dir is left untouched.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import sys
+import urllib.request
+import zipfile
+import zlib
+from pathlib import Path
+
+from . import ToolchainError
+from . import toolchain as tc
+
+MAX_ENTRIES = 100_000
+MAX_BIN_BYTES = 128 << 20
+MAX_NOTICE_BYTES = 4 << 20
+MAX_NOTICE_TOTAL = 32 << 20
+CHUNK = 1 << 20
+TIMEOUT_S = 60
+
+
+class FetchError(ToolchainError):
+    pass
+
+
+def _log(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def is_symlink(info: zipfile.ZipInfo) -> bool:
+    mode = info.external_attr >> 16
+    return info.create_system == 3 and stat.S_ISLNK(mode)
+
+
+def notice_target(path: str, notices: list[str]) -> bool:
+    return any(path == item or (item.endswith('/') and path.startswith(item)) for item in notices)
+
+
+def copy_bounded(source, target: Path, limit: int) -> str:
+    """Stream source -> new file target (exclusive create); red past `limit` bytes. Returns sha256."""
+    digest = hashlib.sha256()
+    written = 0
+    with target.open('xb') as out:
+        while True:
+            block = source.read(CHUNK)
+            if not block:
+                break
+            written += len(block)
+            if written > limit:
+                raise FetchError(f'{target.name}: entry exceeds {limit} bytes')
+            digest.update(block)
+            out.write(block)
+    return digest.hexdigest()
+
+
+def _inside(staging: Path, target: Path) -> Path:
+    resolved = target.resolve()
+    if not resolved.is_relative_to(staging.resolve()):
+        raise FetchError(f'{target}: escapes the staging dir')
+    return target
+
+
+def scan_entries(name: str, infos: list[zipfile.ZipInfo]) -> list[tuple[str, zipfile.ZipInfo]]:
+    """Validate every entry of the archive (extracted or not). Returns (normalized path, info) for files."""
+    if len(infos) > MAX_ENTRIES:
+        raise FetchError(f'{name}: archive has {len(infos)} entries (cap {MAX_ENTRIES})')
+    seen: dict[str, bool] = {}  # case-folded path without trailing slash -> is_dir
+    out = []
+    for info in infos:
+        path = tc.normalize_entry(info.filename)
+        if is_symlink(info):
+            raise FetchError(f'{name}: symlink entry {path}')
+        is_dir = path.endswith('/')
+        key = path.rstrip('/').casefold()
+        if key in seen:
+            raise FetchError(f'{name}: duplicate entry {path}')
+        seen[key] = is_dir
+        if not is_dir:
+            out.append((path, info))
+    for path, _ in out:  # a file may not also be the parent of another entry
+        parts = path.casefold().split('/')
+        for i in range(1, len(parts)):
+            if seen.get('/'.join(parts[:i])) is False:
+                raise FetchError(f'{name}: duplicate entry {path} (parent is a file)')
+    return out
+
+
+def extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, str]:
+    """Allowlist-extract `archive` into empty `staging`: bins flat, notices under licenses/<name>/.
+
+    Returns {relative posix path: sha256} for every written file."""
+    try:
+        return _extract(name, dep, archive, staging)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, NotImplementedError,
+            RuntimeError, ValueError) as error:
+        raise FetchError(f'{name}: corrupt archive: {error}') from error
+
+
+def _extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, str]:
+    bins = dict(dep['files'])
+    written: dict[str, str] = {}
+    notice_bytes = 0
+    with zipfile.ZipFile(archive) as zf:
+        for path, info in scan_entries(name, zf.infolist()):
+            if path in bins:
+                if info.file_size > MAX_BIN_BYTES:
+                    raise FetchError(f'{name}: {path} oversized')
+                rel = tc.flat_name(path)
+                with zf.open(info) as source:
+                    digest = copy_bounded(source, _inside(staging, staging / rel), MAX_BIN_BYTES)
+                if digest != bins[path]:
+                    raise FetchError(f'{name}: {path} sha256 {digest} != pin {bins[path]}')
+                written[rel] = digest
+            elif notice_target(path, dep['notices']):
+                if info.file_size > MAX_NOTICE_BYTES:
+                    raise FetchError(f'{name}: notice {path} oversized')
+                notice_bytes += info.file_size
+                if notice_bytes > MAX_NOTICE_TOTAL:
+                    raise FetchError(f'{name}: notices exceed {MAX_NOTICE_TOTAL} bytes')
+                rel = f'{tc.LICENSES}/{name}/{path}'
+                target = _inside(staging, staging / rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as source:
+                    written[rel] = copy_bounded(source, target, MAX_NOTICE_BYTES)
+    missing = sorted(set(tc.flat_name(p) for p in bins) - set(written))
+    if missing:
+        raise FetchError(f'{name}: archive lacks pinned binaries {missing}')
+    return written
+
+
+def download(url: str, target: Path, size: int) -> None:
+    """Stream url -> new file target; red on non-https (incl. redirects) or a byte count != pin."""
+    if not url.startswith('https://'):
+        raise FetchError(f'{url}: only https downloads are allowed')
+    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response, target.open('xb') as out:
+        final = getattr(response, 'url', url) or url
+        if not str(final).startswith('https://'):
+            raise FetchError(f'{url}: redirected to non-https {final}')
+        written = 0
+        while True:
+            block = response.read(CHUNK)
+            if not block:
+                break
+            written += len(block)
+            if written > size:
+                raise FetchError(f'{url}: more than the pinned {size} bytes')
+            out.write(block)
+    if written != size:
+        raise FetchError(f'{url}: {written} bytes, pin says {size}')
+
+
+def verify_archive(name: str, dep: dict, archive: Path) -> None:
+    if tc.is_link(archive) or not archive.is_file():
+        raise FetchError(f'{name}: {archive} is not a plain file')
+    actual = archive.stat().st_size
+    if actual != dep['size']:
+        raise FetchError(f'{name}: archive is {actual} bytes, pin says {dep["size"]}')
+    digest = tc.sha256_file(archive)
+    if digest != dep['sha256']:
+        raise FetchError(f'{name}: archive sha256 {digest} does not match dependencies.json')
+
+
+def _remove_tree(path: Path) -> None:
+    """Remove a bootstrap-owned dir; never follow or delete through a link / junction."""
+    if not os.path.lexists(path):
+        return
+    if tc.is_link(path):
+        raise FetchError(f'{path} is a link / junction; remove it by hand')
+    shutil.rmtree(path)
+
+
+def download_dir(root: Path, name: str, dep: dict) -> Path:
+    return root / '.local' / 'toolchain' / 'downloads' / f'{name}-{dep["version"]}'
+
+
+def _cached_archive(name: str, dep: dict, folder: Path) -> Path:
+    """Reuse the cached archive only if it is the dir's sole entry and verifies; else re-download."""
+    archive = folder / f'{name}.zip'
+    try:
+        if folder.is_dir() and not tc.is_link(folder) and [p.name for p in folder.iterdir()] == [archive.name]:
+            verify_archive(name, dep, archive)
+            return archive
+    except (OSError, ToolchainError):
+        pass
+    _remove_tree(folder)
+    folder.mkdir(parents=True)
+    _log(f'Fetching {name} {dep["version"]} (shader build tool, never shipped)')
+    part = folder / f'{name}.zip.part'
+    download(dep['url'], part, dep['size'])
+    part.rename(archive)
+    return archive
+
+
+def fetch(root: Path, name: str, dep: dict, archive_override: Path | None = None) -> tc.Tool:
+    """Install one pinned tool (no-op if the installed dir already verifies). Returns the verified Tool."""
+    try:
+        tool = tc.verify_tool(root, name, dep)
+        _log(f'{name} {dep["version"]}: ready at {tool.dir}')
+        return tool
+    except ToolchainError:
+        pass
+    dest = tc.install_dir(root, name, dep)
+    if os.path.lexists(dest) and tc.is_link(dest):
+        raise FetchError(f'{dest} is a link / junction; remove it by hand')
+    if archive_override is not None:
+        archive = archive_override
+    else:
+        archive = _cached_archive(name, dep, download_dir(root, name, dep))
+    verify_archive(name, dep, archive)
+    staging = dest.with_name(dest.name + '.new')
+    _remove_tree(staging)
+    staging.mkdir(parents=True)
+    try:
+        written = extract(name, dep, archive, staging)
+        stamp = dict(tc.stamp_identity(name, dep), files=dict(sorted(written.items())))
+        (staging / tc.STAMP).write_text(json.dumps(stamp, indent=1) + '\n', encoding='utf-8', newline='\n')
+        tc.verify_tool_dir(name, dep, staging)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    old = dest.with_name(dest.name + '.old')
+    _remove_tree(old)
+    if os.path.lexists(dest):
+        dest.rename(old)
+    staging.rename(dest)
+    _remove_tree(old)
+    tool = tc.verify_tool(root, name, dep)
+    _log(f'{name} {dep["version"]}: installed at {dest}')
+    return tool
+
+
+def fetch_all(root: Path, pins: dict[str, dict], overrides: dict[str, Path] | None = None) -> tc.Toolchain:
+    overrides = overrides or {}
+    return tc.Toolchain({name: fetch(root, name, dep, overrides.get(name)) for name, dep in pins.items()})
