@@ -19,9 +19,9 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   options, not code paths. Copy with attribution note (same author; Ptah Apache-2.0).
 
 ### S1 pins + fetch
-- `dependencies.json` `slang` (v2026.22, pins as Ptah), `dxc` (v1.9.2609), `spirv_tools` (spirv-val; source (decided S1, see notes):
-  Khronos SPIRV-Tools release artifact or Vulkan SDK component, pinned sha256 + size; fallback = Ptah option A
-  `glslang_validateSPIRV` in hash-checked `slang-glslang.dll`, record why).
+- `dependencies.json` `slang` (v2026.22, pins as Ptah), `dxc` (v1.9.2609), `spirv_tools` (v2026.4 spirv-val +
+  spirv-dis from Khronos SPIRV-Tools CI build #203 of the tag commit, pinned sha256 + size; why + fallback in
+  Implementation notes S1).
 - `rhift-shaders fetch`: own empty download dir per tool, size + sha256 before extract, entry-name validation (no
   abs / drive / `..` / symlink / dup), allowlist extract with per-file hash + size caps, staging dir renamed last
   → `.local/toolchain/<name>-<ver>/`.
@@ -96,7 +96,7 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   sha256, no paths); S2 calls it before every compile. Tool dir = flat bins + `licenses/<name>/` + `pins.json`
   stamp (hash of every file; bins + notice-set digest must equal dependencies.json). CLI `fetch [--only N]
   [--archive N=PATH]`, `verify-tools`.
-- Gate `pwsh tools/check-shaders.ps1`: 53 unit tests (1 opt-in skip: `RHIFT_SHADERS_NET=1` real fetch) +
+- Gate `pwsh tools/check-shaders.ps1`: 61 unit tests (1 opt-in skip: `RHIFT_SHADERS_NET=1` real fetch) +
   verify-tools when fetched. Real tools: pinned spirv-val accepts / rejects hand-built modules, agrees with SDK copy.
 - Licenses: `third_party/shader-tools.md`; SPIRV-Tools LICENSE committed (CI zip has none).
 
@@ -104,9 +104,9 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 | Mitigation | Test (`tests/shaders/test_fetch.py`) |
 |---|---|
 | own empty download dir per tool; cache reused only as sole verified entry | `test_cached_bad_archive_refetched_into_empty_dir`, `test_valid_cache_with_stray_file_is_wiped` |
-| https only, redirects included | `test_download_requires_https_including_redirects`, `Pins` (`http url`) |
+| https only: plain-http handler replaced, each redirect hop refused unless https before it is followed | `test_redirect_hop_to_http_refused_before_follow`, `test_https_to_https_redirect_followed`, `test_opener_has_no_plain_http`, `test_download_requires_https_including_redirects`, `Pins` (`http url`) |
 | stream capped at pinned size; short stream red | `test_download_stream_longer_than_pin_rejected`, `..._shorter_...`, `..._exact_...` |
-| size + sha256 before parsing | `test_wrong_size_rejected_before_extract`, `test_tampered_archive_rejected`, `Cli` |
+| size + sha256 before parsing, on the same open handle the zip parser reads; archive must be a plain file (no link) | `test_wrong_size_rejected_before_extract`, `test_tampered_archive_rejected`, `test_symlinked_archive_override_rejected`, `Cli` |
 | every entry name validated, extracted or not (abs / drive / UNC / ADS / `..` / `.` / empty / NUL / control / device / trailing dot+space / length) | `test_each_unsafe_name_rejected` (24 subtests), `test_unsafe_name_in_unextracted_entry_rejects_archive` |
 | symlink entry red | `test_symlink_entry_rejected` |
 | duplicates red: exact, case-folded, slash-normalized, file vs dir / parent | `test_exact_duplicate_rejected`, `test_case_duplicate_rejected`, `test_slash_normalized_duplicate_rejected`, `test_file_vs_dir_clash_rejected` |
@@ -114,12 +114,15 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 | per-file sha256; missing bin red | `test_tampered_binary_rejected`, `test_missing_binary_rejected` |
 | caps: bin, notice, notice total, entry count, streamed (lying header) | `test_oversized_binary_rejected`, `test_oversized_notice_rejected`, `test_notice_total_capped`, `test_entry_count_capped`, `test_stream_longer_than_declared_size_capped` |
 | corrupt / smuggled zip data → red, not crash | `test_corrupt_archive_data_is_fetch_error`, `test_local_header_name_mismatch_rejected` |
-| staging renamed last; failure leaves no staging + old dir intact | `test_fetch_with_local_archive_installs_atomically`, `test_failed_install_keeps_previous_dest` |
-| verify-tools red on extra / missing / changed file, extra dir, symlink, junction, foreign stamp; edited stamp cannot launder a bin, root file or notice (`notices_sha256` pinned) | `VerifyTools` (14 tests), `test_notice_set_differs_from_pin_rejected`, `Cli` (planted `dxil.dll`) |
-| never delete through a junction | `test_junction_tool_dir_is_red` |
-| pins validated (version charset, https, hex sha, size bounds, paths, flat-name collisions, reserved names) | `test_bad_pins_rejected` (18 subtests), `test_deps_read_capped` |
-- Red proofs (mutation, then restored): drop casefold / extra-file / archive-sha / symlink / `:` / stream cap / notice-digest check
-  → named tests red. Gate: planted `dxil.dll` → `check-shaders.ps1` exit 1. CLI: planted `version.dll` in slang dir → verify-tools exit 1; flipped byte in dxc archive →
+| staging renamed last; old dir parked as `.old` and restored if either rename fails; failure leaves no staging | `test_fetch_with_local_archive_installs_atomically`, `test_failed_install_keeps_previous_dest`, `test_swap_fails_on_open_file_keeps_dest`, `test_swap_fails_on_staging_rename_restores_dest` |
+| verify-tools red on extra / missing / changed file, extra dir, symlink, junction, NTFS alternate data stream (file, subdir, tool dir), foreign stamp; edited stamp cannot launder a bin, root file or notice (`notices_sha256` pinned) | `VerifyTools` (15 tests), `test_notice_set_differs_from_pin_rejected`, `Cli` (planted `dxil.dll`) |
+| never delete through a link / junction (tool dir, `.new`, `.old`, downloads dir) | `test_junction_tool_dir_is_red`, `test_junction_at_staging_old_or_downloads_never_followed` |
+| pins validated (version charset, https, hex sha, notices digest, size bounds, paths, flat-name collisions, reserved names) | `test_bad_pins_rejected` (20 subtests), `test_deps_read_capped` |
+- Red proofs (mutation, then restored): drop casefold / extra-file / archive-sha / symlink / `:` / stream cap /
+  notice-digest / swap rollback / staging cleanup / redirect-hop / `_remove_tree` link / archive link / ADS check →
+  named tests red. Gate: planted `dxil.dll` → `check-shaders.ps1` exit 1. CLI: planted `version.dll` in slang dir → verify-tools exit 1; flipped byte in dxc archive →
   fetch exit 1, no dir installed.
 - Residual: tools run with the host's MSVC runtime from System32 (spirv-val, slangc); provenance attestation not
-  signature-checked (sha256 pin is the trust anchor); pins in git are the root of trust.
+  signature-checked (sha256 pin is the trust anchor); pins in git are the root of trust; verify-tools → exec is
+  a check-then-use window (a local writer of `.local/` could swap a file between S2's verify and its run; same
+  trust as the repo checkout itself).

@@ -2,6 +2,7 @@
 # §Verification). Nonzero exit on any failure.
 # 1. python unit tests (tests/shaders; no network; real-tool cases skip with reason when not fetched).
 # 2. verify-tools when any pinned tool dir exists (fetched by: python -I tools/shaders/rhift-shaders.py fetch).
+#    All or nothing: none fetched -> SKIP; any fetched -> all three must verify (a partial fetch is red).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$root/tools/lib/python.ps1"
