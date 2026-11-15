@@ -24,6 +24,7 @@ extern fn int poll(PollFd* fds, ulong nfds, int timeout_ms) @cname("poll");
 extern fn sz read(int fd, void* buf, usz count) @cname("read");
 extern fn sz write(int fd, void* buf, usz count) @cname("write");
 extern fn int close(int fd) @cname("close");
+extern fn int* errno_location() @cname("__errno_location");  // glibc + musl
 
 extern fn void* dlopen(char* file, int mode) @cname("dlopen");
 extern fn void* dlsym(void* handle, char* name) @cname("dlsym");
@@ -37,6 +38,7 @@ const int CLOCK_MONOTONIC = 1;
 const int EFD_CLOEXEC = 0x80000;
 const int EFD_NONBLOCK = 0x800;
 const short POLLIN = 1;
+const int EINTR = 4;
 const int RTLD_NOW = 2;
 const int RTLD_LOCAL = 0;
 
@@ -83,6 +85,7 @@ macro EventState* state_of(Event* e) => (EventState*)&e.opaque;
 fn void? event_init(Event* e, bool manual_reset)
 {
 	pal::mem_set(e, 0, Event::size);
+	state_of(e).fd = -1;  // never fd 0 (stdin): a failed init must not close / expose it
 	int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	if (fd < 0) return pal::OS_ERROR~;
 	*state_of(e) = { .fd = fd, .manual = manual_reset };
@@ -110,6 +113,7 @@ fn void? event_reset(Event* e)
 fn WaitResult? event_wait(Event* e, ulong timeout_ns)
 {
 	EventState* s = state_of(e);
+	if (s.fd < 0) return pal::OS_ERROR~;  // poll skips negative fds: an infinite wait would never return
 	ulong start = time_now_ns();
 	while (true)
 	{
@@ -125,7 +129,11 @@ fn WaitResult? event_wait(Event* e, ulong timeout_ns)
 		PollFd p = { .fd = s.fd, .events = POLLIN };
 		int r = poll(&p, 1, ms);
 		if (r == 0) return TIMEOUT;
-		if (r < 0) return pal::OS_ERROR~;  // EINTR included: caller retries with its own deadline
+		if (r < 0)
+		{
+			if (*errno_location() == EINTR) continue;  // signal: poll again with the remaining time
+			return pal::OS_ERROR~;
+		}
 		if (s.manual) return SIGNALED;
 		ulong count;
 		if (read(s.fd, &count, ulong::size) == ulong::size) return SIGNALED;
@@ -133,7 +141,12 @@ fn WaitResult? event_wait(Event* e, ulong timeout_ns)
 	}
 }
 
-fn void* event_native(Event* e) @inline => (void*)(uptr)state_of(e).fd;
+// fd as a pointer-sized int; null when not initialised (fd -1).
+fn void* event_native(Event* e) @inline
+{
+	int fd = state_of(e).fd;
+	return fd < 0 ? null : (void*)(uptr)fd;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 fn bool path_is_absolute(char* n) => n[0] == '/';
