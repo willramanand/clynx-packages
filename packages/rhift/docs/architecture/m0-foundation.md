@@ -143,6 +143,9 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   Vortex sets it. Lands in 0.3.
 - M0-OC8 Drop C3 stdlib + stdx from core (user 2026-11-15) → own runtime behind PAL (§Step 0.2b). If 0.2b probe
   passes, OC5 (dbghelp) and OC7 (crash handler flag) become moot (nothing to delay-load or restore); else plain C11.
+  User preference (2026-11-15): C3 long term. C11 only on a hard probe fail with no workaround, not on friction.
+  Tripwires to revisit later (any → re-ask user): compiler bug blocks a step with no workaround; hot-path
+  microbench misses ≤ 5% due to language; C3 version churn breaks consumers through the pin.
 
 ## Implementation notes
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)
