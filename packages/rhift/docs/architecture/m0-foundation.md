@@ -98,9 +98,9 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)
 - M0-OC1 → default holds (generated bindings, no C shim). Output `probes/feasibility/generated/` (0.4: `src/backend/`).
 - (a) `static-lib` + `@export("rhift_get_api")` → `cl /std:c11 /W4 /WX` links + calls table. Link: `<lib>.lib dbghelp.lib`
-  (C3 stdlib backtrace refs `Sym*`; `-Oz` / `--show-backtrace=no` keep it). Lib has no `/DEFAULTLIB` → CRT = host's.
+  (C3 stdlib backtrace refs `Sym*`; `-Oz` / `--show-backtrace=no` keep it: scratch-only). No `/DEFAULTLIB` → host CRT.
 - DLLs (dumpbin, asserted): `/MT` → KERNEL32 + dbghelp; `/MT /DELAYLOAD:dbghelp.dll delayimp.lib` → KERNEL32 only;
-  `/MD` → + VCRUNTIME140 + api-ms-win-crt-* (host's). `dynamic-lib --wincrt=static`: exports only `rhift_get_api`, deps
+  `/MD` (printed, not asserted) → + VCRUNTIME140 + api-ms-win-crt-*. `dynamic-lib --wincrt=static`: exports only `rhift_get_api`, deps
   KERNEL32 + dbghelp, works. `--panicfn` / `--use-stdlib=no` (drop dbghelp) untried → 0.2.
 - Quirks: lib embeds `/EXPORT:rhift_get_api` → static host exe re-exports it (+ .lib/.exp); lib carries C3 stdlib +
   compiler_rt (`/INCLUDE:__divti3`…), C3 host + own stdlib still links (scratch test). `static-lib`/`dynamic-lib` with

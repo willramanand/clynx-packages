@@ -6,8 +6,15 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 ## M0 Foundation (design `docs/architecture/m0-foundation.md`)
 - [ ] 0.1 Feasibility slice: C3 static lib → C11 link; C3 → D3D12 COM on WARP; C3 → vulkan-1 (1.3 device)
 - [ ] 0.2 Repo build + gate (`tools/check.ps1`, pinned C3 + stdx fetch/verify)
+  - From 0.1: Windows SDK 10.0.26100.0 + root and Vulkan SDK 1.4.341.1 pins duplicated in `tools/lib/msvc.ps1`,
+    `tools/bindings/{d3d12,vulkan}.py`, `probes/feasibility/run.ps1` → move into `dependencies.json`.
+  - From 0.1: drop load-time `dbghelp.dll` import (try `--panicfn`, `--use-stdlib=no`, else document delay-load).
+  - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → decide (`--windef` / accept).
+  - From 0.1: C3-host link test (C3 program + own stdlib linking the Rhift static lib) into the gate.
 - [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
+  - From 0.1: `vulkan.py` api filter (vulkansc skip) everywhere + `supported="disabled"` extensions; cl check of
+    generated fn signatures (COM aliases, Vulkan externs).
 - [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge)
 
 ## M1 T0 on D3D12 (design doc per phase, written at M0 end)
