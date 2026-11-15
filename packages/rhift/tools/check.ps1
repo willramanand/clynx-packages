@@ -142,8 +142,8 @@ Step 'build rhift static-lib + dll' 300 {
         if (!$d.StartsWith("$buildDir$([System.IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) {
             throw "project.json output $d is outside build/: refusing to clean it"
         }
-        if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     }
+    foreach ($d in $a.Dirs) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
     foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
     C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
     foreach ($f in $a.Lib, $a.Dll, $a.ImpLib) {
