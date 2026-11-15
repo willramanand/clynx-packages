@@ -15,7 +15,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 0.2c Linux via WSL Ubuntu 24.04 (gcc 13, glibc headers, Mesa 25.2.8 lavapipe): pinned linux c3c, POSIX PAL
   externs + layouts checked by gcc (like kernel32_check), nostd harness + tests run on Linux, Vulkan probe on lavapipe;
   gate step when WSL present (skip with reason otherwise). Runs as 2nd lane after 0.3, parallel to M1.
-- [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (own table), checked handles, thread check
+- [x] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (own table), checked handles, thread check
   - Opt-in instance flag: restore host crash handler (M0-OC7) — moot if 0.2b passes.
   - Later (on trouble): gate kills timed-out grandchildren via Windows job objects.
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
@@ -82,6 +82,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race; hand-written layout cross-check (→ 0.4 generated).
 - S2: vertex_id_semantic fix valid only with firstVertex = 0 (Ptah fix a); base-vertex consumers differ D3D12 vs Vulkan → decide before M3 draws with base vertex. No real dual-source fixture.
 - 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
 - Never-abort audit before ABI freeze (end M2).
