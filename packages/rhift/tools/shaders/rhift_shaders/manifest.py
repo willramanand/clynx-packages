@@ -17,7 +17,9 @@ Schema 1:
     "spirv": {"profile": "spirv_1_6", "env": "vulkan1.3", "defines": {...}}
   },
   "fixups": {"index0_dual_source": false, "vertex_id_semantic": "MY_VERTEX_ID"},   # optional
+  "layouts": {"main": {...}},             # declared pipeline layouts (S3; schema + slot rules in layout.py)
   "entries": [{"name": "tri_vs", "source": "tri.slang", "entry": "vs_main", "stage": "vertex",
+               "layout": "main",                       # names a declared layout; reflection must fit it
                "targets": ["dxil", "spirv"]}]          # entry targets optional (default: all manifest targets)
 }
 """
@@ -28,6 +30,7 @@ import re
 from pathlib import Path
 
 from . import ShaderError
+from . import layout as lay
 from . import toolchain as tc
 
 SCHEMA = 1
@@ -50,11 +53,11 @@ TIER = re.compile(r'T[0-9]')
 REL_PATH = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}){0,7}')
 
 TOP_KEYS = {'schema', 'output_dir', 'lock', 'tier', 'host_code', 'matrix_layout', 'defines', 'targets', 'fixups',
-            'entries'}
-REQUIRED = ('schema', 'output_dir', 'lock', 'targets', 'entries')
+            'layouts', 'entries'}
+REQUIRED = ('schema', 'output_dir', 'lock', 'targets', 'layouts', 'entries')
 TARGET_KEYS = {'dxil': {'profile', 'defines'}, 'spirv': {'profile', 'env', 'defines'}}
 FIXUP_KEYS = {'index0_dual_source', 'vertex_id_semantic'}
-ENTRY_KEYS = {'name', 'source', 'entry', 'stage', 'targets'}
+ENTRY_KEYS = {'name', 'source', 'entry', 'stage', 'layout', 'targets'}
 
 
 def _fail(message: str):
@@ -126,7 +129,7 @@ def _fixups(obj) -> dict:
     return {'index0_dual_source': index0, 'vertex_id_semantic': vertex_id}
 
 
-def _entries(obj, targets: dict) -> list:
+def _entries(obj, targets: dict, layouts: dict) -> list:
     if not isinstance(obj, list) or not 0 < len(obj) <= MAX_ENTRIES:
         _fail(f'entries must be a list of 1..{MAX_ENTRIES}')
     names = set()
@@ -134,7 +137,7 @@ def _entries(obj, targets: dict) -> list:
     for index, entry in enumerate(obj):
         where = f'entries[{index}]'
         entry = _keys(entry, ENTRY_KEYS, where)
-        for key in ('name', 'source', 'entry', 'stage'):
+        for key in ('name', 'source', 'entry', 'stage', 'layout'):
             if key not in entry:
                 _fail(f'{where} lacks {key}')
         if not isinstance(entry['name'], str) or not NAME.fullmatch(entry['name']):
@@ -149,13 +152,15 @@ def _entries(obj, targets: dict) -> list:
             _fail(f'{where}.entry {entry["entry"]!r} must be an identifier')
         if not isinstance(entry['stage'], str) or entry['stage'] not in STAGES:
             _fail(f'{where}.stage {entry["stage"]!r} must be one of {list(STAGES)}')
+        if not isinstance(entry['layout'], str) or entry['layout'] not in layouts:
+            _fail(f'{where}.layout {entry["layout"]!r} names no declared layout {sorted(layouts)}')
         wanted = entry.get('targets', list(targets))
         if not isinstance(wanted, list) or not wanted or \
                 not all(isinstance(name, str) and name in targets for name in wanted) or \
                 len(set(wanted)) != len(wanted):
             _fail(f'{where}.targets must be a non-empty subset of the manifest targets {list(targets)}')
         out.append({'name': entry['name'], 'source': source, 'entry': entry['entry'], 'stage': entry['stage'],
-                    'targets': [name for name in TARGET_NAMES if name in wanted]})
+                    'layout': entry['layout'], 'targets': [name for name in TARGET_NAMES if name in wanted]})
     return out
 
 
@@ -187,10 +192,12 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
     if not isinstance(layout, str) or layout not in MATRIX_LAYOUTS:
         _fail(f'matrix_layout must be one of {list(MATRIX_LAYOUTS)}')
     targets = _targets(raw['targets'])
+    layouts = lay.parse_layouts(raw['layouts'])
     manifest = {
         'schema': SCHEMA, 'output_dir': output_dir, 'lock': lock, 'tier': tier, 'host_code': list(host),
         'matrix_layout': layout, 'defines': _defines(raw.get('defines'), 'defines'), 'targets': targets,
-        'fixups': _fixups(raw.get('fixups')), 'entries': _entries(raw['entries'], targets),
+        'fixups': _fixups(raw.get('fixups')), 'layouts': layouts,
+        'entries': _entries(raw['entries'], targets, layouts),
     }
     return manifest  # entry names are lowercase-only + unique -> output names never case-collide
 
