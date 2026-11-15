@@ -162,7 +162,7 @@ function Assert-Run([string]$exe, [string]$expect, [string[]]$arguments = @()) {
 }
 function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX') + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
+    Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
         "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
     "$dir/$name.exe"
 }
@@ -175,6 +175,14 @@ function Assert-Undef([string]$lib) {
     if (!$undef) { throw "$(Split-Path $lib -Leaf): no UNDEF externals parsed (dumpbin /symbols not understood)" }
     $bad = @($undef | Where-Object { $script:allowUndef -cnotcontains $_ })
     if ($bad) { throw "$(Split-Path $lib -Leaf) needs non-allowlisted symbol(s): $($bad -join ', ')" }
+}
+# tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
+function Assert-AbiTest([string]$exe) {
+    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 110) {
+        $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 110 checks, 0 failed:`n$($fails -join "`n")"
+    }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
 function Assert-Fresh([string[]]$files, [DateTime]$start) {
@@ -249,7 +257,9 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
         @{ Why = 'rhift::pal module outside src/pal/'; Re = '\bmodule\s+rhift\s*::\s*pal\b'; Allowed = $inPal },
         @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } },
         @{ Why = 'compile-time source / exec / name splicing'; Re = '\$(include|exec|embed|eval|evaltype)\b'; Allowed = { $false } },
-        @{ Why = 'compiler builtin outside src/pal/'; Re = '\$\$'; Allowed = $inPal }
+        @{ Why = 'compiler builtin outside src/pal/'; Re = '\$\$'; Allowed = $inPal },
+        # ABI paths validate host input with explicit code: contracts trap in safe builds and vanish under --safe=no.
+        @{ Why = 'contract / `!!` on an ABI path (src/rhift, src/backend)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $rel -notlike 'src/rhift/*' -and $rel -notlike 'src/backend/*' } }
     )
     $bad = [System.Collections.Generic.List[string]]::new()
     # Every file under src/, any extension: c3c compiles .c3i (and $include reads anything), so only .c3 sources and
@@ -385,7 +395,7 @@ Step 'module isolation backstop (windows-x64 IR: non-PAL modules reach no OS sym
     }
     $mixed = @($otherMods.Keys | Where-Object { $palMods.ContainsKey($_) })
     if ($mixed) { throw "module(s) declared both in and outside src/pal/: $($mixed -join ', ')" }
-    foreach ($want in 'rhift', 'rhift.core.text', 'rhift.pal', 'rhift.pal.os') {
+    foreach ($want in 'rhift', 'rhift.core.text', 'rhift.core.handle', 'rhift.backend.none', 'rhift.pal', 'rhift.pal.os') {
         if (!$ir.ContainsKey($want)) { throw "no $want.ll in $irDir (isolation compile not understood)" }
     }
     $osMods = @('rhift.pal.os', 'rhift.pal.kernel32')
@@ -420,18 +430,18 @@ foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; A
         }
     }
 }
-Step 'C ABI link (cl /std:c11 /W4 /WX /MT, no extra libs) + DLL allowlist' 180 {
+Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + DLL' 180 {
     Assert-Built
     # Static host, documented link line: rhift.lib only.
-    $exe = Build-Cl 'abi_link_mt' 'abi_link.c' @('/MT') @($lib)
-    Assert-Run $exe 'abi_link: rhift_get_api stub OK'
+    $exe = Build-Cl 'abi_test_mt' 'abi_test.c' @('/MT') @($lib)
+    Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll')
     $e = Get-Exports $exe
     if ($e) { throw "static host exe re-exports [$($e -join ', ')]; want none" }
     # DLL host: imports rhift.dll + kernel32 only.
-    $exe = Build-Cl 'abi_link_dll' 'abi_link.c' @('/MT', '/DRHIFT_DLL') @($impLib)
+    $exe = Build-Cl 'abi_test_dll' 'abi_test.c' @('/MT', '/DRHIFT_DLL') @($impLib)
     Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
-    Assert-Run $exe 'abi_link: rhift_get_api stub OK'
+    Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll', $dllName)
 }
 Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {
@@ -454,7 +464,7 @@ Step 'C3-host link (C3 program + own stdlib + rhift_nostd.lib)' 180 {
     # Linked by full path (no -L/-l search); still assert it bound the static lib, never the DLL import lib.
     $d = Get-Dependents-Bounded "$dir/c3host.exe"
     if ($d.Load -contains $dllName) { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
-    Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub + no-stdlib selftest OK via static lib'
+    Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api table + instance round trip + no-stdlib selftest OK via static lib'
 }
 Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
     Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/probes/feasibility/run.ps1")
