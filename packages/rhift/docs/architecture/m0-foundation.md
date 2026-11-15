@@ -101,6 +101,11 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - M0-OC6 Static re-export of `rhift_get_api`: decided (user 2026-11-15) = fix. Static lib exports nothing; DLL target
   exports via `.def` / `--windef`. Needs C3 C-name-without-export attribute; fallback = strip `/EXPORT` from lib
   `.drectve` post-build (keep `/INCLUDE:__divti3`), gate-checked. Must land before ABI freeze.
+- M0-OC7 C3 stdlib process-wide exception filter + panic hook (installed at static init / DLL load, no off switch):
+  decided (user 2026-11-15) = opt-in instance desc flag (e.g. `RHIFT_INSTANCE_RESTORE_CRASH_HANDLER`), default off.
+  Set → instance create compare-and-restores previous filter (only if C3's is still active) + resets `builtin::panic`.
+  Default off: no hidden process change; Ptah shares one C3 stdlib copy → restoring would drop Ptah's own handler.
+  Vortex sets it. Lands in 0.3.
 
 ## Implementation notes
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)
