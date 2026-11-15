@@ -26,7 +26,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 ## Lane S: RQ-13 shader tool (design `docs/architecture/rq13-shader-tool.md`; parallel to M0)
 - [x] S1 Pins + fetch (slangc, dxc, spirv-val), tool-dir exact-file check
 - [x] S2 Manifest compile → DXIL + SPIR-V, fix-ups, spirv-val, lock + `--check`, determinism
-- [ ] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
+- [x] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
 - [ ] S4 Generated host code C / C++ / C3 with size + offset asserts
 - [ ] S5 Shared Slang modules, dump; dev hot reload later
 
@@ -82,6 +82,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
 - 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race; hand-written layout cross-check (→ 0.4 generated).
 - S2: vertex_id_semantic fix valid only with firstVertex = 0 (Ptah fix a); base-vertex consumers differ D3D12 vs Vulkan → decide before M3 draws with base vertex. No real dual-source fixture.
 - 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
