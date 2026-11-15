@@ -250,7 +250,7 @@ def main():
     args = parser.parse_args()
     for path, content in generate().items():
         if args.check:
-            if not path.exists() or path.read_text(encoding='utf-8') != content:
+            if not path.exists() or path.read_bytes() != content.encode('utf-8'):
                 raise SystemExit(f'generated file differs: {path.relative_to(ROOT)} (run tools/bindings/d3d12.py)')
         else:
             path.parent.mkdir(parents=True, exist_ok=True)

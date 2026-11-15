@@ -21,7 +21,7 @@ function Invoke-Bounded([string]$exe, [int]$seconds = 30) {
     $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -NoNewWindow -PassThru `
         -RedirectStandardOutput $log -RedirectStandardError $err
     if (!$p.WaitForExit($seconds * 1000)) { $p.Kill(); throw "$(Split-Path $exe -Leaf) exceeded ${seconds}s" }
-    $text = ((Get-Content -LiteralPath $log -Raw) + (Get-Content -LiteralPath $err -Raw)).Trim()
+    $text = "$(Get-Content -LiteralPath $log -Raw)$(Get-Content -LiteralPath $err -Raw)".Trim()
     if ($p.ExitCode) { throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode):`n$text" }
     Write-Host "    $($text -replace "`n", "`n    ")"
 }
