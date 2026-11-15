@@ -7,14 +7,17 @@ variants are taken (vulkansc duplicates dropped). Grow into the full feature-sco
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK_VERSION = '1.4.341.1'
-SDK = Path(os.environ.get('VULKAN_SDK') or rf'C:\VulkanSDK\{SDK_VERSION}')
+SDK_PIN = json.loads((ROOT / 'dependencies.json').read_text(encoding='utf-8'))['vulkan_sdk']
+SDK_VERSION = SDK_PIN['version']
+# $VULKAN_SDK may relocate the SDK; vk.xml identity stays pinned by REGISTRY_SHA256.
+SDK = Path(os.environ.get('VULKAN_SDK') or SDK_PIN['root'])
 REGISTRY = SDK / 'share/vulkan/registry/vk.xml'
 REGISTRY_SHA256 = '6839cfab5984681a9d589ce3eeb27501df8a0fe902148fee736397925dea5b68'
 COMMANDS = [

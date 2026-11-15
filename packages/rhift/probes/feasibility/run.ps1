@@ -8,7 +8,9 @@ $c3c = "$root/tools/c3c.ps1"
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 $msvc = Get-Msvc
-$vulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { 'C:/VulkanSDK/1.4.341.1' }
+$vulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else {
+    (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root
+}
 . "$root/tools/lib/python.ps1"
 $python = Get-Python
 New-Item -ItemType Directory -Force -Path $out | Out-Null
