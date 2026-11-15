@@ -32,3 +32,6 @@ third_party/shader-tools/** -text whitespace=cr-at-eol,-blank-at-eof,-trailing-s
 **/shaders/generated/*.c3 text eol=lf
 *.spv binary
 *.dxil binary
+
+# a11y-dump/1 goldens are embedded and byte-compared by tests/unit/accessibility_dump.c3, so LF on every checkout.
+tests/goldens/** text eol=lf
