@@ -19,5 +19,59 @@
   "vulkan_sdk": {
     "version": "1.4.341.1",
     "root": "C:/VulkanSDK/1.4.341.1"
+  },
+  "slang": {
+    "version": "v2026.22",
+    "url": "https://github.com/shader-slang/slang/releases/download/v2026.22/slang-2026.22-windows-x86_64.zip",
+    "sha256": "dd0c4a86bd44cdb7e9cf712af0c8ebf2fff1bba19fa5e3c128ff87384e8ff17b",
+    "size": 64105029,
+    "files": {
+      "bin/slangc.exe": "8ae8e2683a90427e07207864921492f620ff171d1a7a990fb120a5f66cfe5ef6",
+      "bin/slang-compiler.dll": "e789248bf32683474b3777bc0bcded47a1ef03467dabf58f7e826ddf642b091b",
+      "bin/slang-glslang.dll": "f22191fa329af74dd2fc20d9937726b5fd20b8111b3572da1149e0a54a0e5e05",
+      "bin/slang-glsl-module.dll": "d162b6c216e2c06c3634b643e10acc28692a9416e6b5803937b479818b2ebf7f"
+    },
+    "notices": [
+      "LICENSE",
+      "LICENSES/",
+      "third-party-notices/"
+    ],
+    "notices_sha256": "623cc3e3527bddb3b073545f1af652d4d3e143042527c9d7aba0da3ec190b95b",
+    "license": "Apache-2.0 WITH LLVM-exception"
+  },
+  "dxc": {
+    "version": "v1.9.2609",
+    "url": "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip",
+    "sha256": "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1",
+    "size": 32287592,
+    "files": {
+      "bin/x64/dxcompiler.dll": "0689e2fee0a1c9df8662a59680469f24e2a3ad7ce6bbbcc9284f7a83172bfc59"
+    },
+    "notices": [
+      "LICENSE-LLVM.txt",
+      "LICENCE-MIT.txt",
+      "LICENSE-MS.txt"
+    ],
+    "notices_sha256": "0dd736f54df8e837390ba654bed5fe37eb1e5521c982113befe2a4435f1b1e52",
+    "license": "NCSA + MIT + Microsoft Software License Terms (Windows only); build-time only"
+  },
+  "spirv_tools": {
+    "version": "v2026.4",
+    "url": "https://storage.googleapis.com/spirv-tools/artifacts/prod/graphics_shader_compiler/spirv_tools/windows-vs2022-amd64-release/continuous/203/20260910-063444/install.zip",
+    "sha256": "8be84e1d3242b92be4ad43d5a2db5b929ed073df6976e191797918ea4a3b0fd8",
+    "size": 150348116,
+    "files": {
+      "install/bin/spirv-val.exe": "77d64aff86a5ec7b22dcae6c36f55565e772468b2f7378bb265ccd4d03bf1a60",
+      "install/bin/spirv-dis.exe": "edbc614483ba78927bb8d1f71610dfac1f2e6e6081810842bd11b64b7025602e"
+    },
+    "notices": [],
+    "notices_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "license": "Apache-2.0 (archive has no notice; text from the tagged commit: third_party/shader-tools/spirv_tools/LICENSE)",
+    "provenance": {
+      "commit": "ef96ed763b43b59b33b31b362f09a02b729fa1c9",
+      "tag": "v2026.4",
+      "build": "Khronos SPIRV-Tools Kokoro CI windows-vs2022-amd64-release continuous #203",
+      "attestation": "https://storage.googleapis.com/spirv-tools/artifacts/prod/graphics_shader_compiler/spirv_tools/windows-vs2022-amd64-release/continuous/203/20260910-063444/15fd7028-5aee-4dba-8e7a-7cff8292c4b6.intoto.jsonl"
+    }
   }
 }

@@ -19,9 +19,9 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   options, not code paths. Copy with attribution note (same author; Ptah Apache-2.0).
 
 ### S1 pins + fetch
-- `dependencies.json` `slang` (v2026.22, pins as Ptah), `dxc` (v1.9.2609), `spirv_tools` (spirv-val; source TBD:
-  Khronos SPIRV-Tools release artifact or Vulkan SDK component, pinned sha256 + size; fallback = Ptah option A
-  `glslang_validateSPIRV` in hash-checked `slang-glslang.dll`, record why).
+- `dependencies.json` `slang` (v2026.22, pins as Ptah), `dxc` (v1.9.2609), `spirv_tools` (v2026.4 spirv-val +
+  spirv-dis from Khronos SPIRV-Tools CI build #203 of the tag commit, pinned sha256 + size; why + fallback in
+  Implementation notes S1).
 - `rhift-shaders fetch`: own empty download dir per tool, size + sha256 before extract, entry-name validation (no
   abs / drive / `..` / symlink / dup), allowlist extract with per-file hash + size caps, staging dir renamed last
   → `.local/toolchain/<name>-<ver>/`.
@@ -76,9 +76,56 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 
 ## Open calls (defaults taken)
 - S-OC1 spirv-val source: pinned SPIRV-Tools artifact [default] vs Ptah option A (glslang validate in slang DLL).
+  → decided S1: Khronos CI artifact of the v2026.4 tag (see Implementation notes S1).
 - S-OC2 Python tool [default] vs C3 tool (C3 would share code with Rhift, but subprocess/JSON/zip need std; build-
   time only → Python fine).
 - S-OC3 WGSL output: optional target kept for Ptah oracle [default]; Slang WGSL bugs (Ptah §3) documented.
 
 ## Implementation notes
-(filled per step)
+### S1 (done)
+- Pins `dependencies.json` `slang` v2026.22 + `dxc` v1.9.2609 (as Ptah) + `spirv_tools` v2026.4 (`spirv-val.exe`,
+  `spirv-dis.exe`): archive sha256 + size + per-file sha256 + notices + `notices_sha256`; extra keys
+  (`license`, `provenance`) ignored.
+- S-OC1: SPIRV-Tools GitHub releases have no assets; README names the Vulkan SDK (installer only) as official.
+  Khronos Kokoro CI keeps per-build zips (`storage.googleapis.com/spirv-tools/.../continuous/<n>/<ts>/install.zip`);
+  build #203 = tag commit `ef96ed76`, SLSA in-toto subject sha256 == pin. spirv-val static (MSVC runtime only),
+  `--version` = v2026.4. Risk: README calls CI zips "untested automated builds"; renamed jobs lost their history
+  (vs2019 job gone) → URL may vanish → fetch red, never drift; cached archive / `--archive` keep working.
+  Fallback if it vanishes: Ptah option A or source build.
+- API: `toolchain.verify_tools(root) -> Toolchain` (`.slangc`, `.dxc_dir`, `.spirv_val`, `.lock_entry()` = versions +
+  sha256, no paths); S2 calls it before every compile. Tool dir = flat bins + `licenses/<name>/` + `pins.json`
+  stamp (hash of every file; bins + notice-set digest must equal dependencies.json). CLI `fetch [--only N]
+  [--archive N=PATH]`, `verify-tools`.
+- Gate `pwsh tools/check-shaders.ps1`: 71 unit tests (1 opt-in skip: `RHIFT_SHADERS_NET=1` real fetch) +
+  verify-tools when fetched. Real tools: pinned spirv-val accepts / rejects hand-built modules, agrees with SDK copy.
+- Licenses: `third_party/shader-tools.md`; SPIRV-Tools LICENSE committed (CI zip has none).
+
+### S1 security review (untrusted archive + supply chain)
+| Mitigation | Test (`tests/shaders/test_fetch.py`) |
+|---|---|
+| own empty download dir per tool; cache reused only as sole verified entry | `test_cached_bad_archive_refetched_into_empty_dir`, `test_valid_cache_with_stray_file_is_wiped` |
+| https only: plain-http handler replaced, each redirect hop refused unless https before it is followed | `test_redirect_hop_to_http_refused_before_follow`, `test_https_to_https_redirect_followed`, `test_opener_has_no_plain_http`, `test_download_requires_https_including_redirects`, `Pins` (`http url`) |
+| stream capped at pinned size; short stream red | `test_download_stream_longer_than_pin_rejected`, `..._shorter_...`, `..._exact_...` |
+| size + sha256 before parsing, on the same open handle the zip parser reads; archive must be a plain file (no link) | `test_wrong_size_rejected_before_extract`, `test_tampered_archive_rejected`, `test_zip_parser_reads_the_verified_handle_not_the_path`, `test_symlinked_archive_override_rejected`, `Cli` |
+| every entry name validated, extracted or not (abs / drive / UNC / ADS / `..` / `.` / empty / NUL / control / device / trailing dot+space / length) | `test_each_unsafe_name_rejected` (24 subtests), `test_unsafe_name_in_unextracted_entry_rejects_archive` |
+| symlink entry red | `test_symlink_entry_rejected` |
+| duplicates red: exact, case-folded, slash-normalized, file vs dir / parent | `test_exact_duplicate_rejected`, `test_case_duplicate_rejected`, `test_slash_normalized_duplicate_rejected`, `test_file_vs_dir_clash_rejected` |
+| allowlist extract (pinned bins flat + notices only) | `test_happy_path_allowlist_only` |
+| per-file sha256; missing bin red | `test_tampered_binary_rejected`, `test_missing_binary_rejected` |
+| caps: bin, notice, notice total, entry count, streamed (lying header) | `test_oversized_binary_rejected`, `test_oversized_notice_rejected`, `test_notice_total_capped`, `test_entry_count_capped`, `test_stream_longer_than_declared_size_capped` |
+| corrupt / smuggled zip data → red, not crash | `test_corrupt_archive_data_is_fetch_error`, `test_local_header_name_mismatch_rejected` |
+| staging renamed last; old dir parked as `.old` and restored if either rename fails; failure leaves no staging | `test_fetch_with_local_archive_installs_atomically`, `test_failed_install_keeps_previous_dest`, `test_swap_fails_on_open_file_keeps_dest`, `test_swap_fails_on_staging_rename_restores_dest` |
+| verify-tools red on extra / missing / changed file, extra dir, symlink, junction, NTFS alternate data stream (file, subdir, tool dir), foreign stamp; edited stamp cannot launder a bin, root file or notice (`notices_sha256` pinned) | `VerifyTools` (15 tests), `test_notice_set_differs_from_pin_rejected`, `Cli` (planted `dxil.dll`) |
+| no create / rmtree / rename through a link / junction at any component below root (`.local`, `.local/toolchain`, `downloads`, `downloads/<tool>`, tool dir, `.new`, `.old`, `licenses/`; `toolchain.require_plain`, re-checked at each step so a parent swapped to a junction mid-fetch (after extract, before the stamp, before / between the swap renames, on rollback) is refused; `licenses/` before mkdir), nor outside root (lexical + resolve backstop); `pins.json` exclusive create; verify-tools red on a link at any component of tool dir / `.new` / `.old` / downloads | `test_junction_tool_dir_is_red`, `test_junction_at_staging_old_or_downloads_never_followed`, `test_junction_at_any_parent_never_followed_by_fetch`, `test_valid_tool_behind_parent_junction_is_red`, `test_require_plain_refuses_paths_outside_root`, `test_junction_at_licenses_refused_before_mkdir`, `test_parent_swapped_mid_extract_then_failure_never_deletes_through_it`, `test_parent_swapped_mid_swap_never_renames_or_deletes_through_it`, `test_parent_swapped_after_extract_never_written_through`, `test_stamp_never_overwrites_a_planted_file`, `test_installed_tool_with_junction_at_staging_or_old_is_red` |
+| pins validated (version charset, https, hex sha, notices digest, size bounds, paths, flat-name collisions, reserved names) | `test_bad_pins_rejected` (20 subtests), `test_deps_read_capped` |
+- Red proofs (mutation, then restored): drop casefold / extra-file / archive-sha / symlink / `:` / stream cap /
+  notice-digest / swap rollback / staging cleanup / redirect-hop / `_remove_tree` link / archive link / ADS check / parent-component walk (leaf-only) / resolve backstop / verify downloads walk / `verify_tool_dir` leaf link / licenses pre-mkdir guard / `extract(archive path)` / bare rollback rmtree / swap pre-check / unguarded `.old` restore / verify `.new` or `.old` dropped / stamp overwrite / stamp re-check →
+  named tests red. Gate: planted `dxil.dll` → `check-shaders.ps1` exit 1. CLI: planted `version.dll` in slang dir → verify-tools exit 1; flipped byte in dxc archive →
+  fetch exit 1, no dir installed.
+- Residual: tools run with the host's MSVC runtime from System32 (spirv-val, slangc); provenance attestation not
+  signature-checked (sha256 pin is the trust anchor); pins in git are the root of trust; verify-tools → exec is
+  a check-then-use window (a local writer of `.local/` could swap a file between S2's verify and its run; same
+  trust as the repo checkout itself); fetch's own check → act windows: each `require_plain` → mkdir / rmtree /
+  rename is microseconds, and the extract runs between staging's check and the stamp / swap re-checks (a local
+  writer of `.local/` that swaps a parent to a junction inside one of those windows can still redirect that one
+  step; needs write access to `.local/`, same trust as above).
