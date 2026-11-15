@@ -65,6 +65,7 @@ import animation_checks, frame_scheduler_checks, frame_scheduler_probe_checks;
 import spring_checks, style_refinement_checks;
 import anchored_checks, path_facade_checks;
 import accessibility_checks, accessibility_action_checks, manual_element_checks;
+import accessibility_dump_checks;
 import path_aa_checks, view_cache_checks, grid_element_checks, window_observation_checks;
 import window_lifecycle_checks, test_context_checks, window_chrome_checks;
 import native_window_chrome_checks;
@@ -233,7 +234,7 @@ fn void run()
     animation_checks::run(); frame_scheduler_checks::run(); frame_scheduler_probe_checks::run();
     spring_checks::run(); style_refinement_checks::run();
     anchored_checks::run(); path_facade_checks::run();
-    accessibility_checks::run(); accessibility_action_checks::run(); manual_element_checks::run();
+    accessibility_checks::run(); accessibility_action_checks::run(); manual_element_checks::run(); accessibility_dump_checks::run();
     path_aa_checks::run(); view_cache_checks::run(); grid_element_checks::run(); window_observation_checks::run();
     window_lifecycle_checks::run();
     desktop_dpi_checks::run();element_listeners_checks::run();window_modal_checks::run();opacity_checks::run();
