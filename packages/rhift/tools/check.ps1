@@ -219,9 +219,11 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         C3 (@('build', 'nostd') + $mode)
         Assert-Fresh @($a.NostdExe) $start
         Assert-Imports $a.NostdExe @('kernel32.dll')
-        $text = Invoke-Tool $a.NostdExe @() (Split-Path $a.NostdExe)
-        if ($text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 40) {
-            throw "nostd ($($mode -join ' ')) did not report >= 40 checks, 0 failed"
+        # Exit = failed-check count: accept any code here, then report the harness's own FAIL lines.
+        $text = Invoke-Tool $a.NostdExe @() (Split-Path $a.NostdExe) @(0..255)
+        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 45) {
+            $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd selftest' | Select-Object -First 10)
+            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= 45 checks, 0 failed:`n$($fails -join "`n")"
         }
     }
     # Own panic (safe build): compiler-generated panics reach rhift::pal::panic::panic_fn, which logs then traps.

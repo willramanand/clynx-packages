@@ -138,7 +138,12 @@ fn void* event_native(Event* e) @inline => (void*)(uptr)state_of(e).fd;
 // ---------------------------------------------------------------------------------------------------------------
 fn Library? lib_open(char* name)
 {
-	if (!name) return pal::INVALID_ARGUMENT~;
+	if (!name || !name[0]) return pal::INVALID_ARGUMENT~;  // dlopen("") would return the main program
+	usz len = 0;
+	while (name[len])
+	{
+		if (++len > pal::MAX_PATH_BYTES) return pal::INVALID_ARGUMENT~;
+	}
 	void* h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
 	if (!h) return pal::NOT_FOUND~;
 	return (Library)h;

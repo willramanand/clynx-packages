@@ -270,6 +270,18 @@ fn void check_libs(Harness* h)
 	pal::lib_close(lib);
 	h.check(@fault_of(pal::lib_open("rhift_no_such_library.dll")) == pal::NOT_FOUND, "lib_open missing → NOT_FOUND");
 	h.check(@fault_of(pal::lib_open(null)) == pal::INVALID_ARGUMENT, "lib_open null → INVALID_ARGUMENT");
+	h.check(@fault_of(pal::lib_open("")) == pal::INVALID_ARGUMENT, "lib_open empty → INVALID_ARGUMENT");
+	// Length bound (stack conversion buffer): MAX_PATH_BYTES accepted (not found), one more byte refused.
+	char[pal::MAX_PATH_BYTES + 2] name;
+	pal::mem_set(&name, 'a', pal::MAX_PATH_BYTES + 1);
+	name[pal::MAX_PATH_BYTES + 1] = 0;
+	h.check(@fault_of(pal::lib_open(&name)) == pal::INVALID_ARGUMENT, "lib_open over MAX_PATH_BYTES → INVALID_ARGUMENT");
+	name[pal::MAX_PATH_BYTES] = 0;
+	h.check(@fault_of(pal::lib_open(&name)) == pal::NOT_FOUND, "lib_open at MAX_PATH_BYTES → NOT_FOUND");
+	$if $feat(WIN32):
+		char[4] bad_utf8 = { 0xFF, 'a', 0, 0 };
+		h.check(@fault_of(pal::lib_open(&bad_utf8)) == pal::INVALID_ARGUMENT, "lib_open invalid UTF-8 → INVALID_ARGUMENT");
+	$endif
 }
 
 fn void check_text(Harness* h)

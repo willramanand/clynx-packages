@@ -119,7 +119,8 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 ## Verification
 - 0.1: three probes exit 0; `dumpbin /dependents` output recorded in implementation notes.
 - 0.2: `tools/check.ps1` green from clean clone; wrong C3 version → red; tampered stdx checkout → red.
-- 0.2b: gate green; planted std import / extern / POSIX error / harness fail / panic hook / ungenerated extern → red;
+- 0.2b: gate green; planted std import / extern / OS-module import / OS module outside `pal/<os>/` / POSIX error /
+  unused POSIX extern / harness fail / lib_open bound off-by-one / panic hook / ungenerated extern → red;
   0.2 artifacts (stdlib) → filter + dbghelp + UNDEF checks red.
 - 0.3: tests per status path (stale, foreign, zero, wrong type, bad size, reserved bit, wrong thread) green in both
   build modes; C test calls through table; each guard shown red on a planted bug.
@@ -195,13 +196,13 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - Build: project.json `use-stdlib: false` + `panicfn: rhift::pal::panic::panic_fn`; test target overrides both. Exes:
   `no-entry` + `@export("main")`. Gone: `CInt`/`String`/`ZString`/`isz`/`@catch`/`env::`/`.max`; no compiler_rt.
 - 1 `tests/nostd/checks.c3`: faults/`??`/rethrow, defer + `defer (catch)`, slices, generics, contracts, `$reflect` →
-  43 checks, 0 failed, safe + `--safe=no -O3`. Own panic (contract, bounds) → "rhift panic: … (file:line in fn)" →
+  47 checks, 0 failed, safe + `--safe=no -O3`. Own panic (contract, bounds) → "rhift panic: … (file:line in fn)" →
   debugger + stderr → trap 0xC000001D. panicfn = full-path global fn-ptr, param type literally `String` → local
   typedef in `rhift::pal::panic` (imported by nothing: no ambiguity in stdlib builds).
 - 2 PAL (`src/pal/pal.c3`, static forwards to `rhift::pal::os` by `@feat`): Allocator callback hook (aligned ≤ 4096,
   misaligned result refused), atomics, SRWLOCK, thread id, QPC ns, Event, lib open (UTF-8→16, never cwd), debug /
-  stderr write, trap. kernel32 externs generated: `tools/bindings/win32.py` → C3 + `kernel32_check.c` (`_Generic`
-  exact SDK fn-ptr type + type size/sign; 23 fns).
+  stderr write, trap; lib_open refuses null / empty / > 1024 B / bad UTF-8. kernel32 externs generated:
+  `tools/bindings/win32.py` → C3 + `kernel32_check.c` (`_Generic` exact SDK fn-ptr type + size/sign; 23 fns).
 - 3 `filter_check.c`: static (vs CRT `__scrt_unhandled_exception_filter` at main + after calls) + DLL (before/after
   load + call) → untouched; 0.2 lib + DLL → red. 4 C `/MT` host: rhift.lib alone, KERNEL32 only; lib UNDEF ⊆ kernel32
   gen names + mem* (0.2 lib: 30 extra → red); DLL KERNEL32, no delay. C3 host + stdlib + rhift_nostd.lib: no dups.
