@@ -4,10 +4,48 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
+# build/ and everything below it must be plain directories + files: a junction / symlink there would turn the clean
+# step (and c3c's writes) into deletes / writes outside the repo, whatever the path strings say.
+function Assert-NoReparse {
+    $b = Join-Path $root 'build'
+    if (!(Test-Path -LiteralPath $b)) { return }
+    $hits = @(@(Get-Item -LiteralPath $b -Force) + @(Get-ChildItem -LiteralPath $b -Recurse -Force -Attributes ReparsePoint) |
+        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint })
+    if ($hits) { throw "reparse point (junction / symlink) under the build tree: $($hits[0].FullName): refused" }
+}
+# project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
+# any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
+$projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
+$targetKeys = @('type', 'name', 'output', 'windef', 'link-args', 'no-entry', 'sources', 'use-stdlib', 'panicfn')
+$targetTypes = @{ rhift = 'static-lib'; 'rhift-dll' = 'dynamic-lib'; nostd = 'executable'; 'nostd-panic' = 'executable'
+    'nostd-lib' = 'static-lib'; test = 'test' }
 # Gated artifacts come from project.json (c3c's output resolution), never from hardcoded paths: a stale file at an
 # old path must not be gated when the project builds somewhere else.
 function Get-Artifacts {
+    Assert-NoReparse
     $p = Get-Content -LiteralPath "$root/project.json" -Raw | ConvertFrom-Json
+    $bad = @($p.PSObject.Properties.Name | Where-Object { $projectKeys -cnotcontains $_ })
+    if ($bad) { throw "project.json key(s) not allowlisted: $($bad -join ', '): refused" }
+    $names = @($p.targets.PSObject.Properties.Name)
+    if ((@($names | Sort-Object) -join ',') -cne (@($targetTypes.Keys | Sort-Object) -join ',')) {
+        throw "project.json targets [$($names -join ', ')], want exactly [$(($targetTypes.Keys | Sort-Object) -join ', ')]"
+    }
+    # Inputs (sources, windef): repo-relative under src/ or tests/, no `..`, no rooted / drive / UNC form.
+    $inRepo = { param($v, $what)
+        if ("$v" -cnotmatch '\A(src|tests)/[A-Za-z0-9_./*-]+\z' -or "$v" -match '\.\.') { throw "project.json $what '$v' is not a repo input path: refused" } }
+    foreach ($k in 'sources', 'test-sources') { foreach ($v in @($p.$k)) { & $inRepo $v $k } }
+    foreach ($t in $p.targets.PSObject.Properties) {
+        $bad = @($t.Value.PSObject.Properties.Name | Where-Object { $targetKeys -cnotcontains $_ })
+        if ($bad) { throw "project.json target $($t.Name) key(s) not allowlisted: $($bad -join ', '): refused" }
+        if ($t.Value.type -cne $targetTypes[$t.Name]) { throw "project.json target $($t.Name) type '$($t.Value.type)': want $($targetTypes[$t.Name])" }
+        foreach ($v in @($t.Value.sources)) { if ($null -ne $v) { & $inRepo $v "$($t.Name) sources" } }
+        if ($null -ne $t.Value.windef) { & $inRepo $t.Value.windef "$($t.Name) windef" }
+        # Linker flags can name output files (/MAP:, /PDB:, /OUT: ...): only rhift-dll's single /IMPLIB: (checked below).
+        if ($null -ne $t.Value.'link-args' -and $t.Name -cne 'rhift-dll') { throw "project.json target $($t.Name) link-args: refused" }
+    }
+    foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
+        if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
+    }
     $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
     $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
@@ -40,8 +78,10 @@ function Get-Artifacts {
     $nsName = & $named $ns 'nostd' 'nostd'; $npName = & $named $np 'nostd-panic' 'nostd-panic'
     $nlName = & $named $nl 'nostd-lib' 'nostd-lib'
     # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
-    $imp = @($dl.'link-args' | Where-Object { "$_" -like '/IMPLIB:*' })
-    if ($imp.Count -ne 1) { throw 'project.json rhift-dll link-args need exactly one /IMPLIB:<path>' }
+    $imp = @($dl.'link-args')
+    if ($imp.Count -ne 1 -or "$($imp[0])" -cnotmatch '\A/IMPLIB:build/[A-Za-z0-9_./-]+\.lib\z') {
+        throw "project.json rhift-dll link-args must be exactly [/IMPLIB:build/<path>.lib], got [$($imp -join ', ')]"
+    }
     $impLib = & $inBuild (& $full $imp[0].Substring(8)) 'rhift-dll /IMPLIB'
     # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
     $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
@@ -167,6 +207,7 @@ function Step([string]$name, [int]$seconds, [scriptblock]$body) {
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $pwsh = (Get-Process -Id $PID).Path
 # Fresh gate output every run: no host exe or copied DLL from an earlier run can be gated.
+try { Assert-NoReparse } catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $lib = $dll = $impLib = $dllName = $nostdLib = $null  # set only by a passing build step
@@ -195,24 +236,35 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     Assert-Run $exe 'kernel32_check: '
 }
 Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
-    # Whole-file scan (constructs may span lines) over code with comments + string literals blanked (newlines kept
-    # for line numbers). Externs live only in the two OS binding files: kernel32.c3 is generated + cl-checked,
-    # posix/os.c3 is the POSIX module; any other extern would bypass both.
+    # Whole-file scan (constructs may span lines) over code with `//` + `/* */` comments and string literals blanked
+    # (newlines kept for line numbers). `<* *>` contracts are code (@require compiles) and stay. Externs live only in
+    # the two OS binding files: kernel32.c3 is generated + cl-checked, posix/os.c3 is the POSIX module; any other
+    # extern would bypass both. Regexes leak; the isolation step (IR symbols per module) is the backstop.
     $externFiles = @('src/pal/win32/kernel32.c3', 'src/pal/posix/os.c3')
+    $inPal = { $rel -like 'src/pal/*' }
     $rules = @(
         @{ Why = 'std/stdx'; Re = '(?<![\w:])(std|stdx)\s*::|\bimport\b[^;]*(?<![\w:])(std|stdx)\s*[;,]'; Allowed = { $false } },
-        @{ Why = 'extern outside the OS binding files'; Re = '\bextern\b'; Allowed = { $externFiles -contains $rel } },
-        @{ Why = 'OS module use outside src/pal/'; Re = '(?<![\w:])(os|kernel32)\s*::|\brhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/*' } },
-        @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } }
+        @{ Why = 'extern / @cname / @extern outside the OS binding files'; Re = '\bextern\b|@cname\b|@extern\b'; Allowed = { $externFiles -contains $rel } },
+        @{ Why = 'OS module use outside src/pal/'; Re = '\b(os|kernel32)\s*::|::\s*(os|kernel32)\b'; Allowed = $inPal },
+        @{ Why = 'rhift::pal module outside src/pal/'; Re = '\bmodule\s+rhift\s*::\s*pal\b'; Allowed = $inPal },
+        @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } },
+        @{ Why = 'compile-time source / exec / name splicing'; Re = '\$(include|exec|embed|eval|evaltype)\b'; Allowed = { $false } },
+        @{ Why = 'compiler builtin outside src/pal/'; Re = '\$\$'; Allowed = $inPal }
     )
     $bad = [System.Collections.Generic.List[string]]::new()
-    $files = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Filter '*.c3')
+    # Every file under src/, any extension: c3c compiles .c3i (and $include reads anything), so only .c3 sources and
+    # the DLL's .def may exist there.
+    $files = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force)
+    foreach ($f in $files) {
+        if ($f.Extension -cnotin '.c3', '.def') { $bad.Add("$([System.IO.Path]::GetRelativePath($root, $f.FullName)): not a .c3 / .def file") }
+    }
+    $files = @($files | Where-Object Extension -ceq '.c3')
     if ($files.Count -lt 6) { throw "only $($files.Count) .c3 files under src/ (scan not understood)" }
     foreach ($f in $files) {
         $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
         $raw = [System.IO.File]::ReadAllText($f.FullName)
         $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
-        $code = [regex]::Replace($raw, '/\*.*?\*/|<\*.*?\*>|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
+        $code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
         foreach ($r in $rules) {
             if (& $r.Allowed) { continue }
             foreach ($m in [regex]::Matches($code, $r.Re)) {
@@ -307,6 +359,57 @@ Step 'POSIX PAL cross-compiles (linux-x64, compile-only)' 180 {
     if ($missing) { throw "rhift.pal.os.ll (linux-x64) does not call POSIX extern(s): $($missing -join ', ')" }
     if ($declared -ccontains 'QueryPerformanceCounter') { throw 'rhift.pal.os (linux-x64) is the Win32 module' }
     if (Test-Path -LiteralPath "$dir/obj/linux-x64/rhift.pal.kernel32.o") { throw 'kernel32 module compiled for linux-x64' }
+}
+Step 'module isolation backstop (windows-x64 IR: non-PAL modules reach no OS symbol)' 180 {
+    # Structural, not textual: compile src/** exactly as rhift.lib does (every file c3c would take, so .c3i too)
+    # to per-module IR, then every symbol a non-PAL module references (declare / external global) must be an LLVM
+    # intrinsic or defined by a Rhift module other than the OS ones (rhift.pal.os / rhift.pal.kernel32). An OS
+    # call smuggled past the src scan ($include, .c3i, alias, contract, ...) shows up here as a declare.
+    $dir = "$out/isolation"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $src = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force | Where-Object Extension -cin '.c3', '.c3i' |
+        ForEach-Object FullName)
+    C3 (@('compile-only') + $src + @('--use-stdlib=no', '--panicfn', 'rhift::pal::panic::panic_fn', '--target',
+        'windows-x64', '--emit-llvm')) $dir
+    $irDir = "$dir/llvm/windows-x64"
+    $ir = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $irDir -File -Filter '*.ll')) { $ir[$f.BaseName] = [System.IO.File]::ReadAllText($f.FullName) }
+    # Modules declared by src/pal files = the PAL; a module name also declared outside src/pal would hide there.
+    $palMods = @{}; $otherMods = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force | Where-Object Extension -cin '.c3', '.c3i')) {
+        $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+        $code = [regex]::Replace([System.IO.File]::ReadAllText($f.FullName), '/\*.*?\*/|//[^\n]*', ' ', 'Singleline')
+        foreach ($m in [regex]::Matches($code, '\bmodule\s+([\w:\s]+?)\s*(?:@|<|;)')) {
+            $name = ($m.Groups[1].Value -replace '\s', '') -replace '::', '.'
+            if ($rel -like 'src/pal/*') { $palMods[$name] = 1 } else { $otherMods[$name] = 1 }
+        }
+    }
+    $mixed = @($otherMods.Keys | Where-Object { $palMods.ContainsKey($_) })
+    if ($mixed) { throw "module(s) declared both in and outside src/pal/: $($mixed -join ', ')" }
+    foreach ($want in 'rhift', 'rhift.core.text', 'rhift.pal', 'rhift.pal.os') {
+        if (!$ir.ContainsKey($want)) { throw "no $want.ll in $irDir (isolation compile not understood)" }
+    }
+    $osMods = @('rhift.pal.os', 'rhift.pal.kernel32')
+    $defined = @{}
+    foreach ($mod in $ir.Keys) {
+        if ($osMods -ccontains $mod) { continue }
+        foreach ($m in [regex]::Matches($ir[$mod], '(?m)^define [^@]*@("[^"]+"|[\w.$]+)\(|^@("[^"]+"|[\w.$]+) = (?!external)')) {
+            $defined["$($m.Groups[1].Value)$($m.Groups[2].Value)".Trim('"')] = $mod
+        }
+    }
+    $bad = [System.Collections.Generic.List[string]]::new()
+    $checked = 0
+    foreach ($mod in $ir.Keys) {
+        if ($palMods.ContainsKey($mod)) { continue }
+        if (!$otherMods.ContainsKey($mod)) { $bad.Add("$mod.ll: module not declared by any src/ file outside src/pal/"); continue }
+        $checked++
+        foreach ($m in [regex]::Matches($ir[$mod], '(?m)^declare [^@]*@("[^"]+"|[\w.$]+)\(|^@("[^"]+"|[\w.$]+) = external ')) {
+            $sym = "$($m.Groups[1].Value)$($m.Groups[2].Value)".Trim('"')
+            if ($sym -clike 'llvm.*' -or $defined.ContainsKey($sym)) { continue }
+            $bad.Add("${mod}: references $sym (not a non-OS Rhift symbol)")
+        }
+    }
+    if ($checked -lt 2) { throw "only $checked non-PAL module(s) in the IR (rhift, rhift.core.text expected)" }
+    if ($bad) { throw "module isolation:`n$($bad -join "`n")" }
 }
 foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; Args = @('--safe=no', '-O3') })) {
     Step "C3 tests, stdlib runner over no-stdlib src ($($mode.Name))" 300 {
