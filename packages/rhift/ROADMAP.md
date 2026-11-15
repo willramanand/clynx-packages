@@ -4,7 +4,7 @@ Requirements: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language C3
 Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 
 ## M0 Foundation (design `docs/architecture/m0-foundation.md`)
-- [ ] 0.1 Feasibility slice: C3 static lib → C11 link; C3 → D3D12 COM on WARP; C3 → vulkan-1 (1.3 device)
+- [x] 0.1 Feasibility slice: C3 static lib → C11 link; C3 → D3D12 COM on WARP; C3 → vulkan-1 (1.3 device)
 - [ ] 0.2 Repo build + gate (`tools/check.ps1`, pinned C3 + stdx fetch/verify)
   - From 0.1: Windows SDK 10.0.26100.0 + root and Vulkan SDK 1.4.341.1 pins duplicated in `tools/lib/msvc.ps1`,
     `tools/bindings/{d3d12,vulkan}.py`, `probes/feasibility/run.ps1` → move into `dependencies.json`.
