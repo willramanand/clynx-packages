@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/70 · G-F 9/20 · G-W 2/25 · Framework 2/11 · Qual 0/15 · Steps 8/33.
+Progress (`tools/roadmap-progress.py`): Engine 25/70 · G-F 9/20 · G-W 2/23 · Framework 2/11 · Qual 0/15 · Steps 8/33.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
 step merges; the item box ticks when all steps are done.
@@ -82,9 +82,6 @@ step merges; the item box ticks when all steps are done.
 - [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
 - [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo, two consumers: Ptah + ProjectVortex
   (separate project, user 2026-11-15; pinned dep) — rhi-requirements.md draft; user review, then hand to RHI repo
-- [ ] E-RHI1 integrate external RHI (D3D12 + DComp) behind the backend table; pixels = wgpu oracle. RHI itself built
-  in its own repo, not here (user 2026-11-15); R1.1 Slang toolchain merged here earlier — gpu-rhi.md (reference)
-- [ ] E-RHI1b ship switch wgpu → test-only on Windows once external RHI carries 1.5P / 2.5B / E-M pipelines
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
@@ -95,10 +92,14 @@ step merges; the item box ticks when all steps are done.
 - [ ] 5C packaging + third-party notices
 - [ ] E-D single ptah.dll: one Rust crate → static ptah.dll (§E-D); wgpu-from-source + MemoryHints backport (L4)
   dropped 2026-11-13 (user: no working around wgpu) → E-RHI1 replaces
-- [ ] E-SB-B budget ladder L1-L3 + L4a (only if over); verdict V1-V5 superseded by E-RHI (user 2026-11-13) → R1.7
-  regression guards — engine-startup-idle-budgets.md SB7-SB13
+- [ ] E-SB-B budget ladder L1-L3 + L4a (only if over); verdict V1-V5 superseded by E-RHI (user 2026-11-13) →
+  E-RHI1 integration A/B; regression guards — engine-startup-idle-budgets.md SB7-SB13
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
+- [ ] E-RHI1 integrate external RHI (D3D12 + DComp) behind the backend table; pixels = wgpu oracle. RHI itself built
+  in its own repo, not here (user 2026-11-15); R1.1 Slang toolchain merged here earlier — gpu-rhi.md (reference)
+- [ ] E-RHI1b ship switch wgpu → test-only on Windows once external RHI carries 1.5P / 2.5B / E-M pipelines
+  (E-RHI1 / E-RHI1b non-gate, user 2026-11-15: G-W + release do not wait on the external RHI repo)
 - [ ] 1.5L Linux portable lane
 - [ ] E-RHI2 integrate external RHI Vulkan backend on Linux, macOS via MoltenVK, vs wgpu oracle; then wgpu
   test-only everywhere (Vulkan backend itself is first-class on Windows too, for Vortex; built in RHI repo)

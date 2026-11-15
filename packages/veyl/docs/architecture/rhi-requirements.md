@@ -190,9 +190,9 @@ Measured on the same machine against floor probes; never gate on absolute number
 - No hidden policy (implicit barriers, implicit keep-alive, RHI-owned threads).
 
 ## Open calls (defaults taken; user may overrule; RQ-OC IDs avoid clashing with gpu-rhi.md A-E)
-- RQ-OC1 Vortex adoption: Vortex D317 says Vulkan-only, stop neutrality work. Default: the shared RHI makes
-  adoption possible (Vulkan backend + native export = incremental migration); whether/when Vortex adopts is decided
-  in the Vortex repo. Ptah makes no Vortex roadmap changes.
+- RQ-OC1 Vortex adoption: decided (user 2026-11-15) — Vortex adopts the shared RHI. Its D317 (Vulkan-only, stop
+  neutrality work) assumed neutrality was unneeded; a second consumer changes that. Migration = incremental via the
+  Vulkan backend + native export; the Vortex-side plan lives in the Vortex repo. Ptah makes no Vortex roadmap changes.
 - RQ-OC2 Implementation language: reverses `gpu-rhi.md` open call A (thin C shims + C3 policy, chosen for an
   in-repo layer). Default now: RHI repo decides internally (C, C++ or C3); ABI stays C. Budget impact: C++ must link
   the CRT statically or share the host's, add no DLL (B5), no exceptions/RTTI across the ABI.
