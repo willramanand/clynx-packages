@@ -14,7 +14,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 0.2b No-stdlib probe + platform interface (PAL): `--use-stdlib=no`, no stdx; pass → C3 stays, fail → C11 (M0-OC8)
 - [ ] 0.2c Linux via WSL Ubuntu 24.04 (gcc 13, glibc headers, Mesa 25.2.8 lavapipe): pinned linux c3c, POSIX PAL
   externs + layouts checked by gcc (like kernel32_check), nostd harness + tests run on Linux, Vulkan probe on lavapipe;
-  gate step when WSL present (skip with reason otherwise)
+  gate step when WSL present (skip with reason otherwise). Runs as 2nd lane after 0.3, parallel to M1.
 - [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
   - Opt-in instance flag: restore host crash handler (M0-OC7) — moot if 0.2b passes.
   - Later (on trouble): gate kills timed-out grandchildren via Windows job objects.
@@ -46,13 +46,20 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 1.13 Pipeline cache: SHA-256 (stdx R5), header validation, fixtures (§Security)
 - [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); stdx R3 trigger if lookup > budget
 
-## H Hardening (after prototype = M1 triangle on screen + readback golden; user 2026-11-15)
-- [ ] H.1 Reviewer + fresh verifier over everything since 0.2b; fix findings
+## V Vulkan triangle prototype (after M1 triangle; user 2026-11-15)
+- Same path as M1 up to triangle + readback golden, on Vulkan (Windows + lavapipe on Linux), lane S SPIR-V.
+- ABI changes Vulkan forces land here, before H.
+- [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
+- [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
+- [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
+
+## H Hardening (after V: prototype = triangle + golden on D3D12 and Vulkan; user 2026-11-15)
+- [ ] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
 - [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
 - [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)
 
 ## M2 T0 on Vulkan (parity)
-- [ ] 2.1 Vulkan backend for 1.1-1.12 (Win32 surface; Wayland/X11 compiled), lavapipe in CI (M0-OC4; research 1.3 + Windows build first)
+- [ ] 2.1 Vulkan backend rest of 1.1-1.12 beyond V (lost, cache, etc.), lavapipe in CI (M0-OC4)
 - [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
 - [ ] 2.3 Dev-only hazard tracker (§Security)
 
