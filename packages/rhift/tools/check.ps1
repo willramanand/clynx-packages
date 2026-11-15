@@ -134,6 +134,9 @@ Step 'C3-host link (C3 program + own stdlib + rhift.lib)' 180 {
     $dir = "$out/c3host"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
     C3 @('compile', "$root/tests/c3host/main.c3", '-o', "$dir/c3host", '--wincrt=static', '--no-headers',
         '-L', (Split-Path $lib), '-l', 'rhift')
+    # -l rhift must bind the static lib, never the DLL import lib.
+    $d = Get-Dependents $msvc "$dir/c3host.exe"
+    if ($d.Load -contains 'rhift.dll') { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
     Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub OK'
 }
 Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
