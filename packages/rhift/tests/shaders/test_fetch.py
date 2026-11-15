@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.request
 import urllib.response
 import warnings
@@ -133,6 +134,28 @@ class ArchiveChecks(Base):
         dest = tc.install_dir(self.root, 't', dep)
         self.assertFalse(dest.exists())
         self.assertFalse(dest.with_name(dest.name + '.new').exists())
+
+    def test_zip_parser_reads_the_verified_handle_not_the_path(self):
+        """Archive opened once: the zip parser gets the very handle verify_handle hashed (no re-open by path)."""
+        archive, dep = self.pinned_archive()
+        verified, parsed = [], []
+        real_verify, real_zipfile = fetch.verify_handle, zipfile.ZipFile
+
+        def spy_verify(name, pinned, handle):
+            real_verify(name, pinned, handle)
+            verified.append(handle)
+
+        def spy_zipfile(file, *args, **kwargs):
+            parsed.append(file)
+            return real_zipfile(file, *args, **kwargs)
+
+        with unittest.mock.patch.object(fetch, 'verify_handle', spy_verify), \
+                unittest.mock.patch.object(fetch.zipfile, 'ZipFile', spy_zipfile):
+            fetch.fetch(self.root, 't', dep, archive)
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(len(parsed), 1)
+        self.assertIs(parsed[0], verified[0])
+        self.assertNotIsInstance(parsed[0], (str, os.PathLike))
 
     def test_download_stream_longer_than_pin_rejected(self):
         with self.patched_urlopen(b'x' * 11), self.assertRaisesRegex(fetch.FetchError, 'more than the pinned 10'):
