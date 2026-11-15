@@ -22,13 +22,21 @@ function Invoke-Tool([string]$exe, [string[]]$arguments, [string]$cwd = $root) {
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $p = [System.Diagnostics.Process]::Start($psi)
     $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
-    if (!$p.WaitForExit($left)) {
-        $p.Kill($true); $p.WaitForExit(); $script:toolFailed = $true
-        throw "$(Split-Path $exe -Leaf) $($arguments -join ' ') killed: step time limit ($script:limit s)"
+    $what = "$(Split-Path $exe -Leaf) $($arguments -join ' ')"
+    $exited = $p.WaitForExit($left)
+    if (!$exited) { try { $p.Kill($true) } catch {} }
+    # A grandchild (mspdbsrv, VCTIP, ...) may inherit the pipes and keep them open after the child exits:
+    # bound the reads by the remaining step time too, never block on them.
+    $left = [Math]::Max(0, [int]($script:deadline - [DateTime]::UtcNow).TotalMilliseconds)
+    $drained = [System.Threading.Tasks.Task]::WaitAll(@($so, $se), $(if ($exited) { $left } else { 2000 }))
+    $text = if ($drained) { ($so.Result + $se.Result) -replace '\x1b\[[0-9;]*m', '' } else { '' }
+    if (!$exited -or !$drained) {
+        $script:toolFailed = $true
+        $why = if ($exited) { 'output pipe still open after exit (inherited by a grandchild?)' } else { 'killed' }
+        $script:log += "`n> $what ($why)`n$text"
+        throw "$what $(if ($exited) { $why } else { 'killed' }): step time limit ($script:limit s)"
     }
-    $p.WaitForExit()
-    $text = ($so.Result + $se.Result) -replace '\x1b\[[0-9;]*m', ''
-    $script:log += "`n> $(Split-Path $exe -Leaf) $($arguments -join ' ')`n$text"
+    $script:log += "`n> $what`n$text"
     if ($p.ExitCode) { $script:toolFailed = $true; throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode)" }
     $text
 }
@@ -43,8 +51,12 @@ function Get-Exports([string]$image) {
     @(($lines -split "`r?`n") | Where-Object { $_ -match '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]{8}\s+(\S+)' } |
         ForEach-Object { ($_.Trim() -split '\s+')[3] })
 }
+function Get-Dependents-Bounded([string]$image) {
+    if (!(Test-Path -LiteralPath $image -PathType Leaf)) { throw "dumpbin target not found: $image" }
+    ConvertFrom-Dependents $image ((Invoke-Tool $msvc.Dumpbin @('/nologo', '/dependents', $image)) -split "`r?`n")
+}
 function Assert-Imports([string]$image, [string[]]$load, [string[]]$delay = @()) {
-    $d = Get-Dependents $msvc $image
+    $d = Get-Dependents-Bounded $image
     $got = @($d.Load | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object)
     $gotDelay = @($d.Delay | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object)
     if (($got -join ',') -ne (($load | Sort-Object) -join ',') -or ($gotDelay -join ',') -ne (($delay | Sort-Object) -join ',')) {
@@ -88,7 +100,8 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 try { $msvc = Get-Msvc; $python = Get-Python }
 catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
 
-Step 'c3c pin (dependencies.json version + exe sha256)' 30 {
+$c3cPin = if ($env:C3C) { "version only, `$env:C3C=$env:C3C not hashed" } else { 'version + sha256 of dependencies.json local_exe' }
+Step "c3c pin ($c3cPin)" 30 {
     $v = C3 @('--version')
     if ($v -notmatch 'C3 Compiler Version:') { throw 'c3c --version output not understood' }
 }
@@ -103,6 +116,8 @@ Step 'build rhift static-lib + dll' 300 {
     C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
     # Static lib must not embed /EXPORT (a host exe would re-export it); only the DLL exports, via rhift.def.
     $dirs = Invoke-Tool $msvc.Dumpbin @('/nologo', '/directives', $lib)
+    # Positive control: the lib always carries compiler_rt /INCLUDE: directives, so an empty dump cannot pass.
+    if ($dirs -notmatch '/INCLUDE:') { throw 'rhift.lib /directives shows no /INCLUDE: (dump not understood)' }
     if ($dirs -match '(?i)/EXPORT') { throw "rhift.lib embeds /EXPORT:`n$(($dirs -split "`n") -match '(?i)/EXPORT' -join "`n")" }
     $exports = Get-Exports "$dllDir/rhift.dll"
     if (($exports -join ',') -ne 'rhift_get_api') { throw "rhift.dll exports [$($exports -join ', ')]; want [rhift_get_api]" }
@@ -135,7 +150,7 @@ Step 'C3-host link (C3 program + own stdlib + rhift.lib)' 180 {
     C3 @('compile', "$root/tests/c3host/main.c3", '-o', "$dir/c3host", '--wincrt=static', '--no-headers',
         '-L', (Split-Path $lib), '-l', 'rhift')
     # -l rhift must bind the static lib, never the DLL import lib.
-    $d = Get-Dependents $msvc "$dir/c3host.exe"
+    $d = Get-Dependents-Bounded "$dir/c3host.exe"
     if ($d.Load -contains 'rhift.dll') { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
     Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub OK'
 }
