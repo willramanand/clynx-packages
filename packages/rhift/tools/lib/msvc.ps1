@@ -1,6 +1,9 @@
-# Locate MSVC x64 tools via vswhere + the pinned Windows SDK. Dot-source, then call Get-Msvc.
-$script:SdkRoot = "${env:ProgramFiles(x86)}/Windows Kits/10"
-$script:SdkVersion = '10.0.26100.0'
+# Locate MSVC x64 tools via vswhere + the pinned Windows SDK (dependencies.json windows_sdk). Dot-source, then
+# call Get-Msvc.
+$script:SdkPin = (Get-Content -LiteralPath "$(Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)/dependencies.json" -Raw |
+    ConvertFrom-Json).windows_sdk
+$script:SdkRoot = $script:SdkPin.root
+$script:SdkVersion = $script:SdkPin.version
 function Get-Msvc {
     $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
     if (!(Test-Path -LiteralPath $vswhere)) { throw 'vswhere.exe not found; Visual Studio is required.' }

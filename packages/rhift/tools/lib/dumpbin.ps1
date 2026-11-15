@@ -3,6 +3,11 @@ function Get-Dependents($Msvc, [string]$Image) {
     if (!(Test-Path -LiteralPath $Image -PathType Leaf)) { throw "dumpbin target not found: $Image" }
     $lines = & $Msvc.Dumpbin /nologo /dependents $Image 2>&1
     if ($LASTEXITCODE) { throw "dumpbin /dependents failed (exit $LASTEXITCODE) for ${Image}:`n$($lines | Out-String)" }
+    ConvertFrom-Dependents $Image $lines
+}
+
+# Parse `dumpbin /dependents` output (callers that bound the dumpbin run themselves, e.g. tools/check.ps1).
+function ConvertFrom-Dependents([string]$Image, [string[]]$lines) {
     $deps = @(); $delay = @(); $section = $null
     foreach ($line in $lines) {
         if ($line -match 'Image has the following dependencies') { $section = 'deps'; continue }

@@ -19,7 +19,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   `$env:C3C`, else `C:/workspace/veyra-reset-inputs/c3/c3c.exe`; refuses if `c3c --version` ≠ pin.
   PATH `c3c` = 0.7.10 → never used.
 - stdx pinned by commit (`e85c4ee5…`, tag `0.2.0-pre.1`). `tools/fetch-deps.ps1` → `git clone` into
-  `.local/stdx`, checkout commit, verify `git rev-parse HEAD`. Build = `--libdir .local --lib stdx`.
+  `.local/stdx`, checkout commit, verify `git rev-parse HEAD`. Build = `--libdir .local/stdx --lib stdx` (project.json `dependency-search-paths`).
 - Only stdx `try_*` / fault-returning calls on ABI paths (stdx R4 not done → `fail::@abort` reachable otherwise).
 - stdx `mem::lifetime` = process-global cell table → conflicts with "no global state besides the instance" (§ABI).
   Rule: Rhift core does not use `mem::lifetime` / `ArenaRef`; per-instance tables only. Revisit with stdx if needed.
@@ -109,9 +109,9 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 |---|---|
 | `dependencies.json`, `tools/c3c.ps1`, `tools/fetch-deps.ps1` | 0.1-0.2 |
 | `probes/feasibility/*` | 0.1 |
-| `project.json`, `tools/check.ps1` | 0.2 |
+| `project.json`, `tools/check.ps1`, `src/rhift/{rhift.c3,rhift.def}`, `tests/unit/*.c3`, `tests/c/abi_link.c`, `tests/c3host/main.c3` | 0.2 |
 | `include/rhift/rhift.h`, `src/rhift/{abi,status,handle,instance,device}.c3`, `src/backend/none/*.c3` | 0.3 |
-| `tests/c/abi_test.c`, `tests/*.c3` | 0.3 |
+| `tests/c/abi_test.c`, `tests/unit/*.c3` | 0.3 |
 | `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
 | `fuzz/*` | 0.5 |
 
@@ -168,3 +168,20 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   SDK `vulkan-1.lib` → load-time dep on `vulkan-1.dll`; real backend loads it dynamically (D3D12-only hosts start).
 - M0-OC4: no software ICD here (NVIDIA only). Options (pinned + hashed; 1.3 coverage of each unverified): Mesa
   lavapipe Windows build, SwiftShader, Mesa Dozen on D3D12/WARP.
+
+### 0.2 repo build + gate (`pwsh -NoProfile -File tools/check.ps1` → 9/9 GREEN, ~10 s warm)
+- Steps (time-bounded): c3c pin → `fetch-deps -Verify` → generators `--check` → clean build lib + dll (1.8 s) → C3
+  tests safe + `--safe=no -O3` (0.8 / 1.9 s) → C11 `/MT` + DLL hosts → C3 host (`-z` full path) → `run.ps1` (3.8 s).
+- Red proofs: c3c 0.7.10; stdx edit / untracked `.c3` / other commit / same-mtime edit; `.local/stdx` non-checkout /
+  gitfile / linked worktree / exported `GIT_DIR`; `-` repo; sha+`\n`; failing test; step limit; pipe-holding grandchild;
+  no windef + moved output (paths from `project.json`, dirs wiped, mtime >= start); no `/IMPLIB`; stale lib.
+- M0-OC5: no c3c option drops dbghelp. Root = stdlib `win32::init_exception_handler` (`@init`, unconditional) →
+  `print_backtrace` → `Sym*`; `--panic-msg=no` / `--show-backtrace=no` / `-Oz` / `--panicfn` keep it; `--use-stdlib=no`
+  drops it but stdx needs `std`. → delay-load: static host adds `dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll`
+  (gate: KERNEL32 only); DLL carries it in `link-args`.
+- Same `@init` sets process-wide `SetUnhandledExceptionFilter` (chains to prior = CRT's) + hooks `builtin::panic`; no
+  option. Scratch-proved: compare-and-restore at instance create (public `win32::previous_filter` / `previous_panic`,
+  only if `&win32::exception_handler` still active) → 0.3.
+- M0-OC6 fixed: `windef` (`src/rhift/rhift.def`) both targets → no `dllexport`; static lib keeps symbol, no `/EXPORT`.
+  Gate: lib no `/EXPORT` (+ `/INCLUDE:` control), static host exports none, DLL exactly `rhift_get_api`; no windef → red.
+- c3c quirks: DLL `/IMPLIB` lands in cwd → overridden in `link-args`; unknown project keys only warn → gate fails.
