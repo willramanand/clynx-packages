@@ -10,9 +10,11 @@ typedef String = inline char[];
 alias PanicFn = fn void(String message, String file, String function, int line);
 
 PanicFn panic_fn = &panic;
+int in_panic;  // 1 once any thread entered panic: a panic while logging (or a second thread) traps at once
 
 fn void panic(String message, String file, String function, int line)
 {
+	if (pal::atomic_cas(&in_panic, 0, 1, SEQ_CST, SEQ_CST) != 0) pal::trap();
 	TextBuf buf;
 	buf.put("rhift panic: ");
 	buf.put(message);

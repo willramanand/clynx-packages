@@ -67,7 +67,7 @@ fn void*? mem_alloc(Allocator* a, usz size, usz alignment)
 *>
 fn void mem_free(Allocator* a, void* p)
 {
-	if (p) a.free_fn(a.user, p);
+	if (p && a.free_fn) a.free_fn(a.user, p);  // null free_fn: mem_alloc never succeeded through `a`
 }
 
 // Memory intrinsics: lower to llvm.mem* (inline or a call to the host CRT's memcpy/memset/memmove; Rhift never
@@ -80,16 +80,45 @@ macro void mem_set(void* dst, char value, usz len) => $$memset(dst, value, len, 
 // Atomics: C3 builtins, ordering always explicit (no defaults). Ordinals match the LLVM orderings c3c expects.
 enum Ordering : int { NOT_ATOMIC, UNORDERED, RELAXED, ACQUIRE, RELEASE, ACQ_REL, SEQ_CST }
 
-macro atomic_load(ptr, Ordering $order) => $$atomic_load(ptr, false, $order.ordinal, 0);
-macro void atomic_store(ptr, value, Ordering $order) => $$atomic_store(ptr, ($Typeof(*ptr))value, false, $order.ordinal, 0);
-macro atomic_fetch_add(ptr, value, Ordering $order) => $$atomic_fetch_add(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
-macro atomic_fetch_sub(ptr, value, Ordering $order) => $$atomic_fetch_sub(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
+// Orderings LLVM rejects (UB / verifier error) are compile errors here: no RELEASE / ACQ_REL load, no ACQUIRE /
+// ACQ_REL store, CAS failure ordering a load ordering no stronger than success; never NOT_ATOMIC / UNORDERED.
+macro bool @is_atomic(Ordering $o) @const => $o != Ordering.NOT_ATOMIC && $o != Ordering.UNORDERED;
+macro atomic_load(ptr, Ordering $order)
+{
+	$assert @is_atomic($order) && $order != Ordering.RELEASE && $order != Ordering.ACQ_REL : "atomic_load: invalid ordering";
+	return $$atomic_load(ptr, false, $order.ordinal, 0);
+}
+macro void atomic_store(ptr, value, Ordering $order)
+{
+	$assert @is_atomic($order) && $order != Ordering.ACQUIRE && $order != Ordering.ACQ_REL : "atomic_store: invalid ordering";
+	$$atomic_store(ptr, ($Typeof(*ptr))value, false, $order.ordinal, 0);
+}
+macro atomic_fetch_add(ptr, value, Ordering $order)
+{
+	$assert @is_atomic($order) : "atomic_fetch_add: invalid ordering";
+	return $$atomic_fetch_add(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
+}
+macro atomic_fetch_sub(ptr, value, Ordering $order)
+{
+	$assert @is_atomic($order) : "atomic_fetch_sub: invalid ordering";
+	return $$atomic_fetch_sub(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
+}
 <*
  Strong CAS; returns the value seen at *ptr (== expected on success).
 *>
 macro atomic_cas(ptr, expected, desired, Ordering $success, Ordering $failure)
-	=> $$compare_exchange(ptr, ($Typeof(*ptr))expected, ($Typeof(*ptr))desired, false, false, $success.ordinal, $failure.ordinal, 0);
-macro void atomic_fence(Ordering $order) => $$fence($order.ordinal);
+{
+	$assert @is_atomic($success) : "atomic_cas: invalid success ordering";
+	$assert $failure == Ordering.RELAXED
+		|| ($failure == Ordering.ACQUIRE && $success != Ordering.RELAXED && $success != Ordering.RELEASE)
+		|| ($failure == Ordering.SEQ_CST && $success == Ordering.SEQ_CST) : "atomic_cas: failure ordering invalid or stronger than success";
+	return $$compare_exchange(ptr, ($Typeof(*ptr))expected, ($Typeof(*ptr))desired, false, false, $success.ordinal, $failure.ordinal, 0);
+}
+macro void atomic_fence(Ordering $order)
+{
+	$assert $order == Ordering.ACQUIRE || $order == Ordering.RELEASE || $order == Ordering.ACQ_REL || $order == Ordering.SEQ_CST : "atomic_fence: invalid ordering";
+	$$fence($order.ordinal);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Mutex (non-recursive; SRWLOCK / pthread_mutex_t). init before use, destroy after.
