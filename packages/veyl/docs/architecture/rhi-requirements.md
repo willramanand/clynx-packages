@@ -57,6 +57,11 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
    single shared root signature / fixed transition table / 4096-entry descriptor ring become Ptah profile values.
 6. **Explicit lifetime, checked handles.** `{index, generation}` handles; stale/foreign handle → error status (never
    UB), checks on in optimized builds. Deferred destruction keyed to submission serials. No refcount claims.
+7. **Performance by measurement (user 2026-11-15).** Goal = raw-API speed with Principle 6 checks on. Hot-path CPU
+   cost per call (draw, indexed/indirect draw, dispatch, barrier batch, descriptor write, push constants, submit,
+   present) ≤ 5% over hand-written raw D3D12 / Vulkan doing the same work, release build, checks on (RQ-OC8; measured
+   by the §Verification microbench suite). No per-call heap allocation, locks or hashing on record paths. Each tier
+   has GPU frame-time acceptance on its min-spec class (§Feature tiers), not only "no slower than before".
 
 ## Core API (requirements RQ-n; Rhift repo owns the exact shape)
 - **RQ-1 Instance/adapter/device.** Enumerate adapters (LUID, vendor, device, driver version, software flag),
@@ -70,6 +75,8 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   raw committed probe 25.6 MiB GPU local vs wgpu 186.9) or SUBALLOC (VMA / D3D12MA class, configurable block size;
   Vortex today; Ptah escalation if > 256 live allocations or measured fragmentation). Usages {device, upload
   sequential-write, readback, dedicated}; placed/aliased heap for a fixed pool (Ptah 2.5B layer pool ≤ 64 MiB);
+  transient aliasing: resources placed in one heap with caller-declared lifetime ranges (first/last use) may share
+  memory, with the aliasing barrier emitted by the caller or the RQ-8 helper (render-graph transients, Vortex);
   persistently mapped upload ring helper; budget query (DXGI QueryVideoMemoryInfo /
   VK_EXT_memory_budget); per-heap stats for diag. Allocation failure → status, never abort.
 - **RQ-4 Resources.** Buffers (vertex, index, uniform, storage, indirect, copy). Textures 1D/2D/2D-array/3D/cube,
@@ -88,8 +95,13 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   depth att read/write, copy src/dst, indirect args, present} per subresource; backend maps to Vulkan sync2 and
   D3D12 enhanced barriers (legacy ResourceBarrier fallback for Win10 drivers). Optional helper that derives barriers
   from per-pass access declarations (serves Vortex D316 and Ptah's fixed table alike); never mandatory.
+  Barriers are submitted as batches (one `barrier(list)` call → one native call), never one native call per
+  transition. Split barriers: begin/end pairs (D3D12 split / enhanced sync points, Vulkan events or sync2 stage
+  scoping) so transitions overlap unrelated work. Dev-only hazard tracker (§Security) validates them.
 - **RQ-9 Presentation.** Swapchain per native window; formats + color space; alpha modes opaque | premultiplied;
-  present modes FIFO | mailbox | immediate; frame-latency waitable handle (exposed as OS handle so host loops can
+  present modes FIFO | mailbox | immediate; HDR output: color spaces sRGB, scRGB (FP16 linear), HDR10 (PQ, BT.2020)
+  + HDR metadata (mastering luminance, MaxCLL/MaxFALL) + display capability query (peak/min nits, wide gamut),
+  re-queried on monitor change; frame-latency waitable handle (exposed as OS handle so host loops can
   wait on it only while a frame is pending — Ptah idle budget B8); resize; occlusion/minimize = skip, not error.
   Windows: DComp composition swapchain (D3D12 backend) and HWND flip fallback; Vulkan backend: VkSurface (Win32,
   Wayland, X11, Metal via MoltenVK).
@@ -125,12 +137,42 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
   Ptah (incl. planned 1.5P paths, 2.5B blend layers, E-M materials) needs only T0. T0 must run on **both**
   backends (Ptah inside Vortex = Vulkan on Windows).
 - **T1 3D core:** depth/stencil, MSAA, 2D arrays, 3D, cube, read-write storage buffers/textures, compute pipelines,
-  indirect + multi-draw indirect + first-instance, anisotropy.
-- **T2 scale:** bindless heap, indirect count, copy queue, async compute queue, timeline cross-queue sync.
-- **T3 later (reserved bits, UNSUPPORTED until built):** mesh/task shaders, ray query/RT, VRS, sparse. Vortex rejects
-  all for its min spec (`NGR:361-367`); bits keep the ABI stable if that changes.
-Each tier: features present in caps → enable; requested but missing → `device_open` fails with which feature, never
-silent downgrade.
+  indirect + multi-draw indirect + first-instance, anisotropy, wave/subgroup ops (SM6.0 / Vulkan subgroup
+  basic+vote+ballot+arithmetic+shuffle), 16-bit storage + FP16/INT16 shader types, 64-bit integer buffer atomics.
+- **T2 scale:** bindless heap, indirect count, copy queue, async compute queue, timeline cross-queue sync, buffer
+  device address (Vulkan BDA / D3D12 GPU virtual address as root/raw pointer), descriptor buffers
+  (VK_EXT_descriptor_buffer; D3D12 maps to SM6.6 directly indexed heaps), transient aliasing (RQ-3).
+- **T3 next-gen (each feature its own bit; specified now, UNSUPPORTED until built):** mesh/task shaders;
+  device-generated commands (VK_EXT_device_generated_commands / D3D12 ExecuteIndirect incl. state changes);
+  ray query + ray-tracing pipelines + acceleration structures (build, update, compaction, instancing); shader
+  execution reordering; opacity micromaps; VRS (per-draw + image); sparse/tiled resources; sampler feedback;
+  64-bit image atomics (visibility-buffer raster).
+- **T4 frontier + vendor (each its own bit; built or bridged through NRI per RQ-OC7):** D3D12 work graphs (+ Vulkan
+  equivalent when ratified); cooperative vectors / matrices (neural shading); upscalers DLSS-SR/RR, FSR, XeSS,
+  MetalFX; frame generation (DLSS-FG, FSR-FG); low latency (NVIDIA Reflex, AMD Anti-Lag 2).
+- Tiers = named bundles; the `device_open` mask is **per feature bit**, so a consumer takes T1 + chosen T3 bits
+  without the rest. Feature present in caps → enable; requested but missing → `device_open` fails naming the
+  feature, never silent downgrade. Consumers own fallback policy (e.g. Vortex min spec: compute raster when mesh
+  shaders are absent); the RHI never emulates a missing feature.
+- Min-spec class per feature (to verify by Rhift research before each tier's build; GPU generations, not exact SKUs):
+  | Feature | Lowest class (NVIDIA / AMD / Intel) |
+  |---|---|
+  | T0, T1 (incl. wave ops, 16-bit storage, 64-bit buffer atomics) | Pascal / Polaris / Gen9 (Vortex min spec GTX 1060 / RX 580) |
+  | FP16 arithmetic at full rate | Turing / Vega / Gen11 (Pascal consumer = slow FP16: storage yes, math via FP32) |
+  | T2 BDA, bindless, async compute, copy queue | Pascal / Polaris / Gen9 |
+  | T2 descriptor buffers | verify per vendor driver |
+  | T3 mesh/task, RT, VRS, sampler feedback | Turing / RDNA2 / Arc |
+  | T3 SER, opacity micromaps | Ada (hardware) / verify AMD + Intel |
+  | T3 64-bit image atomics, device-generated commands | verify per vendor driver |
+  | T4 work graphs | Ampere / RDNA3 (SM6.8) — verify |
+  | T4 cooperative vectors | RTX-class tensor hardware — verify (spec still moving) |
+  | T4 DLSS-SR/RR, Reflex | Turing (DLSS) / Maxwell+ (Reflex), NVIDIA only |
+  | T4 FSR, XeSS (DP4a) | any T1 GPU |
+  | T4 DLSS-FG / FSR-FG | Ada / any T1 GPU |
+- Per-tier acceptance (Principle 7): T0 = Ptah §Budgets; T1-T2 = Vortex slice frame budgets on its min spec once
+  baselined (`NGR` §8-§9); T3-T4 = each feature's pass A/B vs its fallback path on the lowest class that has it.
+- Principle 2 holds: bits off → no extensions, features, allocations, threads or code paths at frame time. Ptah
+  (T0 only) pays nothing for T1-T4.
 
 ## Backends + platform order
 - D3D12 (Windows; Ptah default) and Vulkan 1.3 (Windows + Linux; MoltenVK macOS; Vortex default) both first-class.
@@ -141,7 +183,9 @@ silent downgrade.
 
 ## Threading
 - Device + resource creation/destruction: thread-safe (internally locked; cheap path for main-thread-only users).
-- Command recording: any thread, one command list per thread at a time, pools per thread.
+- Command recording: any thread, one command list per thread at a time, pools per thread. Each command list
+  records its recording thread id; a call from another thread → error status (cheap check, on in optimized
+  builds, Principle 6).
 - Queue submit + present: externally synchronized by the caller (one thread per queue at a time). Ptah = main thread
   for everything; Vortex = render thread submits, workers record.
 - No RHI-owned threads (Ptah B8 idle budget). Optional background pipeline-compile helper = caller-driven.
@@ -190,7 +234,18 @@ Measured on the same machine against floor probes; never gate on absolute number
 - RQ-13 tool = supply chain: pinned + hashed compilers, build-time only, not shipped; dev hot reload only in dev
   builds and only from local sources.
 - Diag logs bounded, no user content. Vulkan implicit layers = third-party code in-process, recorded, not a boundary.
-- Each mitigation has a test (fixtures: truncated/oversize/bad-magic cache, out-of-range rect, stale handle).
+- GPU-side robustness: opt-in `ROBUST` bit, on by default whenever the bindless tier is enabled. Vulkan:
+  robustBufferAccess2 + robustImageAccess2 + nullDescriptor; D3D12: bounds-checked descriptor-table views instead of
+  raw root descriptors for any index a shader computes. Out-of-range bindless index → defined result (zero / null
+  descriptor), not UB. BDA (T2) pointers bypass robustness by nature: documented, and dev builds wrap them with a
+  shader-side bounds assert from the RQ-13 tool.
+- Dev-only hazard tracker (never in ship builds, zero cost when off): per-subresource state per command list,
+  checks declared barriers (RQ-8) at submit, reports missing/redundant transitions and aliasing overlaps with pass
+  debug labels.
+- ABI fuzz target: every `rhift_` entry point with random descs/handles/sizes on the None + WARP backends; 1e6
+  iterations clean at merge (Ptah convention), corpus kept in repo.
+- Each mitigation has a test (fixtures: truncated/oversize/bad-magic cache, out-of-range rect, stale handle,
+  wrong-thread command list, out-of-range bindless index reads zero under ROBUST).
 
 ## Verification (Rhift repo)
 - Conformance suite per tier, both backends, headless (WARP + lavapipe in CI, hardware on dev machines).
@@ -198,6 +253,10 @@ Measured on the same machine against floor probes; never gate on absolute number
 - Fault tests: injected device removal, allocation failure, swapchain loss → statuses, no leaks (debug-layer leak
   report clean).
 - Perf probes: startup floor (P-dx / P-vk; P-nri comparison, RQ-OC7), idle wakeups, per-pass timestamps; Ptah B1-B8, Vortex slice budgets.
+- Microbench suite (Principle 7): each hot-path call vs a raw D3D12 / Vulkan twin doing the same work, release
+  build, checks on; red if > 5% CPU over raw (RQ-OC8). Same suite runs against NRI where it has the call.
+- Hardware matrix: each T1-T4 feature runs its conformance + perf tests on the lowest class in §Feature tiers
+  before it leaves UNSUPPORTED; lower classes must fail `device_open` cleanly.
 - Validation layers clean (incl. `VK_LAYER_VALIDATE_SYNC`, D3D12 GBV) on every suite run.
 - Shader tool (RQ-13): two runs byte-identical; flipped output byte → `--check` red; off-layout binding → build red;
   planted DLL in tool dir → red; generated C / C++ / C3 structs pass size + offset asserts in each language.
@@ -222,7 +281,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 - RQ-OC5 D3D12 floor: FL11_0 + enhanced barriers when available, legacy barriers otherwise (Win10 drivers).
 - RQ-OC6 Vulkan floor: 1.3 core (dynamic rendering, sync2, timeline semaphores) for both consumers.
 - RQ-OC7 Build own vs NVIDIA NRI (user 2026-11-15): decided — **build own Rhift**; NRI
-  (`github.com/NVIDIA-RTX/NRI`, MIT, v192 2026-11-12) = reference, comparison probe, optional T3 bridge. Not the base.
+  (`github.com/NVIDIA-RTX/NRI`, MIT, v192 2026-11-12) = reference, comparison probe, optional T3/T4 bridge. Not the base.
   - NRI covers: C-compatible headers, static lib, D3D12 + Vulkan + MoltenVK + Metal 4, D3D12/VK wrapper (adopt)
     extensions, explicit barriers (enhanced on D3D12, sync2 on VK), explicit memory + VMA/D3D12MA helpers,
     DXIL/SPIR-V blobs only, swapchain (HWND/X11/Wayland/Metal, WAITABLE flag), RT, mesh shaders, upscalers, Reflex.
@@ -236,9 +295,15 @@ Measured on the same machine against floor probes; never gate on absolute number
     binding + RQ-8 barriers.
   - Comparison probe: P-nri (NRI D3D12 floor app) beside P-dx / P-vk in §Verification perf probes; Rhift T0 must be no
     worse than P-nri on B1/B2/B5/B6/B8 on the same machine.
-  - T3 bridge (later, optional): Rhift feature wrapping NRI upscaler / RT extensions through native-handle export
-    (Principle 4), only if Vortex lifts its T3 min-spec rejection (`NGR:361-367`). Unverified: NRI wrapper function
+  - T3/T4 bridge (optional): Rhift feature bits backed by NRI upscaler / low-latency / RT extensions through
+    native-handle export (Principle 4), chosen per feature vs building it (RQ-OC9). Unverified: NRI wrapper function
     names for adopt + export, NRI API break rate.
+- RQ-OC8 CPU overhead bound (Principle 7): default ≤ 5% over raw API per hot-path call, release build, checks on.
+  If a Principle 6 check alone breaches it, fix the check's cost (cheaper layout, batching); never turn the check off
+  in optimized builds. User may tighten or loosen the number.
+- RQ-OC9 Next-gen scope (user 2026-11-15): T3 + T4 specified now (per-feature bits, min-spec classes) instead of
+  reserved; built on Vortex demand or when a Ptah feature needs one. Supersedes the old "T3 later, reserved" line.
+  Vortex's min-spec rejection (`NGR:361-367`) now means "fallback required", not "never".
 
 ## Ptah-side follow-ups (no work scheduled now)
 - Integration plan item when the Rhift repo has T0 on D3D12: adapter replacing the wgpu renderer behind
