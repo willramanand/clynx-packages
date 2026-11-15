@@ -96,23 +96,22 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 
 ## Implementation notes
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)
-- M0-OC1 → default holds: C3 calls COM vtables + `vulkan-1` directly via generated bindings, no C shim. Generated
-  output in `probes/feasibility/generated/` for 0.1; 0.4 moves it to `src/backend/*/generated/`.
+- M0-OC1 → default holds (generated bindings, no C shim). Output `probes/feasibility/generated/` (0.4: `src/backend/`).
 - (a) `static-lib` + `@export("rhift_get_api")` → `cl /std:c11 /W4 /WX` links + calls table. Link: `<lib>.lib dbghelp.lib`
   (C3 stdlib backtrace refs `Sym*`; `-Oz` / `--show-backtrace=no` keep it). Lib has no `/DEFAULTLIB` → CRT = host's.
 - DLLs (dumpbin, asserted): `/MT` → KERNEL32 + dbghelp; `/MT /DELAYLOAD:dbghelp.dll delayimp.lib` → KERNEL32 only;
-  `/MD` → + VCRUNTIME140 + api-ms-win-crt-* (host's CRT). `dynamic-lib --wincrt=static`: exports only `rhift_get_api`,
-  deps KERNEL32 + dbghelp, works.
+  `/MD` → + VCRUNTIME140 + api-ms-win-crt-* (host's). `dynamic-lib --wincrt=static`: exports only `rhift_get_api`, deps
+  KERNEL32 + dbghelp, works. `--panicfn` / `--use-stdlib=no` (drop dbghelp) untried → 0.2.
 - Quirks: lib embeds `/EXPORT:rhift_get_api` → static host exe re-exports it (+ .lib/.exp); lib carries C3 stdlib +
   compiler_rt (`/INCLUDE:__divti3`…), C3 host + own stdlib still links (scratch test). `static-lib`/`dynamic-lib` with
   absolute `-o` fails (`Failed to create directory .\headers\windows-x64\<abs>`, even `--no-headers`) → relative `-o`
   from output dir. 0.8.5 syntax: `T::size`, `$reflect(T.f).offset` (no `.sizeof` / `$offsetof`).
 - (b) `tools/bindings/d3d12.py`: slots from C `<I>Vtbl` blocks, one per `DECLSPEC_XFGVIRT` (struct-return
   `#if !defined(_WIN32)`/`#else` twins → `#else`); IIDs (`MIDL_INTERFACE`), signatures, enums, struct generated.
-  `generated/d3d12_check.c` (cl vs SDK): static-asserts slots/layout/enums + IID compare; planted slot → C2338.
-  DXGI headers live in `Include/<v>/shared/`, not `um/`.
+  `d3d12_check.c` (cl vs SDK) asserts slots/layout/enums + IIDs; planted slot → C2338. DXGI headers in `shared/`.
+  Not yet checked by cl: generated fn signatures (COM aliases, Vulkan externs) → 0.4.
 - (c) `tools/bindings/vulkan.py`: vulkansc variants dropped; ext enum = 1e9+(ext-1)·1000+offset; 18 structs
   (transitive, complete), 17 enums, 14 commands; `vulkan_check.c` vs `vulkan.h`; planted offset → C2338. Probe links
   SDK `vulkan-1.lib` → load-time dep on `vulkan-1.dll`; real backend loads it dynamically (D3D12-only hosts start).
-- M0-OC4: no software ICD here (NVIDIA only). Options, all pinned + hashed: Mesa lavapipe Windows build (1.3),
-  SwiftShader (1.3 coverage to verify), Mesa Dozen on D3D12/WARP (1.3 coverage unverified).
+- M0-OC4: no software ICD here (NVIDIA only). Options (pinned + hashed; 1.3 coverage of each unverified): Mesa
+  lavapipe Windows build, SwiftShader, Mesa Dozen on D3D12/WARP.
