@@ -1,6 +1,6 @@
 # Rhift roadmap
 
-Requirements: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language C3 on stdx (pinned).
+Requirements: `docs/architecture/rhift-requirements.md` (E-RHI-REQ). Language C3, no stdlib, own PAL.
 Each step: builder (worktree) → gate green → merge; max 2 lanes. Review deferred to H Hardening.
 
 ## M0 Foundation (design `docs/architecture/m0-foundation.md`)
@@ -11,11 +11,11 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   - From 0.1: drop load-time `dbghelp.dll` import (try `--panicfn`, `--use-stdlib=no`, else delay-load, M0-OC5).
   - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → fix: static exports nothing, DLL via `.def` (M0-OC6).
   - From 0.1: C3-host link test (C3 program + own stdlib linking the Rhift static lib) into the gate.
-- [ ] 0.2b No-stdlib probe + platform interface (PAL): `--use-stdlib=no`, no stdx; pass → C3 stays, fail → C11 (M0-OC8)
+- [x] 0.2b No-stdlib probe + platform interface (PAL): `--use-stdlib=no`, no stdx; pass → C3 stays, fail → C11 (M0-OC8)
 - [ ] 0.2c Linux via WSL Ubuntu 24.04 (gcc 13, glibc headers, Mesa 25.2.8 lavapipe): pinned linux c3c, POSIX PAL
   externs + layouts checked by gcc (like kernel32_check), nostd harness + tests run on Linux, Vulkan probe on lavapipe;
   gate step when WSL present (skip with reason otherwise). Runs as 2nd lane after 0.3, parallel to M1.
-- [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
+- [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (own table), checked handles, thread check
   - Opt-in instance flag: restore host crash handler (M0-OC7) — moot if 0.2b passes.
   - Later (on trouble): gate kills timed-out grandchildren via Windows job objects.
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
@@ -33,7 +33,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 ## M1 T0 on D3D12 (design doc per phase, written at M0 end)
 - [ ] 1.1 Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
-- [ ] 1.3 Serial-keyed deferred retire (stdx R2, home Rhift); close-after-lost leak-free drain
+- [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
 - [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
 - [ ] 1.5 Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
 - [ ] 1.6 RQ-13 shader tool = Lane S (S1-S4 done before 1.7)
@@ -43,8 +43,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 1.10 Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [ ] 1.11 Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
-- [ ] 1.13 Pipeline cache: SHA-256 (stdx R5), header validation, fixtures (§Security)
-- [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); stdx R3 trigger if lookup > budget
+- [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
+- [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); flat table + lock-free read if lookup > budget
 
 ## V Vulkan triangle prototype (after M1 triangle; user 2026-11-15)
 - Same path as M1 up to triangle + readback golden, on Vulkan (Windows + lavapipe on Linux), lane S SPIR-V.
@@ -66,9 +66,9 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 ## M3 T1 3D core · M4 T2 scale · M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
 - Step lists written when M2 closes. T3 / T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
 
-## stdx triggers (stdx repo builds; record here when fired)
-- R3 flat table + lock-free read: fires if 1.14 microbench shows handle lookup > 5%.
-- R4 never-abort audit: before ABI freeze (end M2).
+## Deferred to H
+- 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
+- Never-abort audit before ABI freeze (end M2).
 
 ## Sign-off (per milestone; user runs manual part)
 - M0: `pwsh -NoProfile -File tools/check.ps1` green; feasibility notes reviewed by user.

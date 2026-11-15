@@ -1,4 +1,4 @@
-# M0 step 0.1 feasibility runner: builds + runs probes (a) C ABI link, (b) D3D12 WARP, (c) Vulkan 1.3.
+# M0 step 0.1 feasibility runner (rebuilt no-stdlib on the PAL in 0.2b): builds + runs probes (a) C ABI link, (b) D3D12 WARP, (c) Vulkan 1.3.
 # Prints PASS/FAIL per probe; exits nonzero if any fails. Output goes to build/feasibility (gitignored).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -47,22 +47,28 @@ Probe 'generators' {
     Write-Host '    d3d12 + vulkan generated files byte-identical to committed'
 }
 
+# 0.2b: every C3 probe builds with --use-stdlib=no (as src/** does). (a) needs no PAL; (b)/(c) link the PAL sources
+# and load their system DLLs at runtime through it (no import libs).
+$nostd = @('--wincrt=static', '--no-headers', '--use-stdlib=no')
+# Whole PAL + core (as rhift.lib builds them; @feat picks the OS module), so a new PAL file needs no edit here.
+$pal = @(Get-ChildItem -LiteralPath "$root/src/pal", "$root/src/core" -Recurse -File -Filter '*.c3' |
+    ForEach-Object { $_.FullName })
+if ($pal.Count -lt 5) { throw "PAL glob found $($pal.Count) .c3 files under src/pal + src/core" }
+$palExe = @('--no-entry', '--panicfn', 'rhift::pal::panic::panic_fn')
+
 Probe 'a-abi-link' {
     $lib = "$out/a/rhift_probe"; New-Item -ItemType Directory -Force -Path "$out/a" | Out-Null
     # c3c 0.8.5 quirk: library builds with an absolute -o fail creating headers/<abs path> even with --no-headers,
     # so build from inside the output dir with a relative name.
     Push-Location "$out/a"
-    try { Invoke-Checked 'c3c static-lib' { & $c3c static-lib "$probe/export_lib.c3" -o rhift_probe --wincrt=static --no-headers } }
+    try { Invoke-Checked 'c3c static-lib' { & $c3c static-lib "$probe/export_lib.c3" -o rhift_probe @nostd } }
     finally { Pop-Location }
     $src = @("$probe/abi_link_test.c")
-    # Static CRT (/MT): only system DLLs allowed. dbghelp comes from the C3 stdlib backtrace/panic path.
-    $exe = Build-Cl 'abi_link_mt' $src @('/MT') @("$lib.lib", 'dbghelp.lib')
-    Invoke-Bounded $exe; Assert-Dependents $msvc $exe @('kernel32.dll', 'dbghelp.dll')
-    # Same, dbghelp delay-loaded: load-time imports drop to kernel32 only (dbghelp loads only on panic).
-    $exe = Build-Cl 'abi_link_mt_delay' $src @('/MT') @("$lib.lib", 'dbghelp.lib', 'delayimp.lib', '/DELAYLOAD:dbghelp.dll')
+    # Static CRT (/MT), no extra libs: no-stdlib C3 has no dbghelp (0.1 needed dbghelp / delayimp for the stdlib).
+    $exe = Build-Cl 'abi_link_mt' $src @('/MT') @("$lib.lib")
     Invoke-Bounded $exe; Assert-Dependents $msvc $exe @('kernel32.dll')
     # Host-shared CRT (/MD): the C3 lib carries no /DEFAULTLIB, so it takes the host's CRT; VC redist DLLs appear.
-    $exe = Build-Cl 'abi_link_md' $src @('/MD') @("$lib.lib", 'dbghelp.lib')
+    $exe = Build-Cl 'abi_link_md' $src @('/MD') @("$lib.lib")
     Invoke-Bounded $exe
     $md = Get-Dependents $msvc $exe; Write-Host "    abi_link_md load (info, host CRT): $($md.Load -join ', ')"
 }
@@ -70,13 +76,13 @@ Probe 'a-abi-link' {
 Probe 'a-abi-link-dll' {
     $dir = "$out/abi_link_dll"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Push-Location $dir  # see static-lib quirk above
-    try { Invoke-Checked 'c3c dynamic-lib' { & $c3c dynamic-lib "$probe/export_lib.c3" -o rhift_probe --wincrt=static --no-headers } }
+    try { Invoke-Checked 'c3c dynamic-lib' { & $c3c dynamic-lib "$probe/export_lib.c3" -o rhift_probe @nostd } }
     finally { Pop-Location }
     $exports = (& $msvc.Dumpbin /nologo /exports "$dir/rhift_probe.dll") -match '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]{8}\s+(\S+)'
     $names = @($exports | ForEach-Object { ($_ -split '\s+')[4] })
     Write-Host "    rhift_probe.dll exports: $($names -join ', ')"
     if (($names -join ',') -ne 'rhift_get_api') { throw "unexpected DLL exports: $($names -join ', ')" }
-    Assert-Dependents $msvc "$dir/rhift_probe.dll" @('kernel32.dll', 'dbghelp.dll')
+    Assert-Dependents $msvc "$dir/rhift_probe.dll" @('kernel32.dll')
     $exe = Build-Cl 'abi_link_dll' @("$probe/abi_link_test.c") @('/MT', '/DRHIFT_PROBE_DLL') @("$dir/rhift_probe.lib")
     Invoke-Bounded $exe
 }
@@ -85,16 +91,18 @@ Probe 'b-d3d12-warp' {
     $exe = Build-Cl 'd3d12_check' @("$probe/generated/d3d12_check.c") @('/MT') @('dxguid.lib')
     Invoke-Bounded $exe
     $dir = "$out/d3d12_warp"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" "$probe/generated/d3d12.c3" -o "$dir/d3d12_warp" --wincrt=static --no-headers -l d3d12 -l dxgi }
+    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" "$probe/generated/d3d12.c3" @pal -o "$dir/d3d12_warp" @nostd @palExe }
     Invoke-Bounded "$dir/d3d12_warp.exe"
+    Assert-Dependents $msvc "$dir/d3d12_warp.exe" @('kernel32.dll')  # d3d12 / dxgi via pal::lib_open only
 }
 
 Probe 'c-vulkan-1.3' {
     $exe = Build-Cl 'vulkan_check' @("$probe/generated/vulkan_check.c") @('/MT', "/I$vulkanSdk/Include") @()
     Invoke-Bounded $exe
     $dir = "$out/vulkan_min"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$probe/generated/vulkan.c3" -o "$dir/vulkan_min" --wincrt=static --no-headers -L "$vulkanSdk/Lib" -l vulkan-1 }
+    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$probe/generated/vulkan.c3" @pal -o "$dir/vulkan_min" @nostd @palExe }
     Invoke-Bounded "$dir/vulkan_min.exe"
+    Assert-Dependents $msvc "$dir/vulkan_min.exe" @('kernel32.dll')  # vulkan-1 via pal::lib_open only
 }
 
 Write-Host ''

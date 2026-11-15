@@ -24,7 +24,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - stdx `mem::lifetime` = process-global cell table → conflicts with "no global state besides the instance" (§ABI).
   Rule: Rhift core does not use `mem::lifetime` / `ArenaRef`; per-instance tables only. Revisit with stdx if needed.
 - No edits to stdx or Ptah from this repo. stdx gap → record trigger in ROADMAP (stdx Wave 4R list).
-- Superseded by M0-OC8 (pending 0.2b probe): no C3 stdlib, no stdx in Rhift core.
+- Superseded by M0-OC8 (0.2b probe passed): no C3 stdlib, no stdx in Rhift core; stdx pin + fetch-deps removed.
 
 ### Step 0.1 feasibility slice (`probes/feasibility/`, throwaway-grade but committed as evidence)
 - (a) `export_lib.c3`: `@export("rhift_get_api")` returning a table with one fn; static lib; `abi_link_test.c`
@@ -88,10 +88,10 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   tail bytes zero (forward growth).
 - Handles (stdx R1, home Rhift): one `uint64` per typed handle (`typedef struct { uint64_t v; } RhiftBuffer;` per
   type); layout index 24 / generation 24 / table id 16 (4R-OC1 default); 0 never valid; table id from a per-instance
-  counter, exhausted → status. Backed by stdx SlotMap (`try_*`) or own fixed table; builder picks, records decision.
+  counter, exhausted → status. Backed by own fixed per-instance table (no stdx, M0-OC8).
 - Instance + device on backend NONE: create/close, adapter enum (one fake), buffer create/destroy (no memory), handle
   checks: stale / foreign-device / zero / wrong-type → status, never abort/UB, checks on in `--safe=no -O3`.
-- Thread rule hook: command list records thread id (stdx `sync` thread identity) → WRONG_THREAD.
+- Thread rule hook: command list records thread id (`pal::thread_id`) → WRONG_THREAD.
 - Fault isolation: no `fail::@abort` reachable from ABI input — grep gate + test per check.
 
 ### Step 0.4 binding generators
@@ -107,9 +107,10 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 ## File map
 | Path | Step |
 |---|---|
-| `dependencies.json`, `tools/c3c.ps1`, `tools/fetch-deps.ps1` | 0.1-0.2 |
+| `dependencies.json`, `tools/c3c.ps1` (`tools/fetch-deps.ps1` removed in 0.2b) | 0.1-0.2 |
 | `probes/feasibility/*` | 0.1 |
 | `project.json`, `tools/check.ps1`, `src/rhift/{rhift.c3,rhift.def}`, `tests/unit/*.c3`, `tests/c/abi_link.c`, `tests/c3host/main.c3` | 0.2 |
+| `src/pal/{pal,panic}.c3`, `src/pal/{win32,posix}/os.c3`, `src/pal/win32/kernel32.c3` (gen), `src/core/text.c3`, `tools/bindings/win32.py`, `tests/c/{kernel32_check,filter_check}.c`, `tests/nostd/*`, `tests/nostd_panic/*` | 0.2b |
 | `include/rhift/rhift.h`, `src/rhift/{abi,status,handle,instance,device}.c3`, `src/backend/none/*.c3` | 0.3 |
 | `tests/c/abi_test.c`, `tests/unit/*.c3` | 0.3 |
 | `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
@@ -118,6 +119,9 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 ## Verification
 - 0.1: three probes exit 0; `dumpbin /dependents` output recorded in implementation notes.
 - 0.2: `tools/check.ps1` green from clean clone; wrong C3 version → red; tampered stdx checkout → red.
+- 0.2b: gate green; planted std import / extern / OS-module import / OS module outside `pal/<os>/` / POSIX error /
+  unused POSIX extern / harness fail / lib_open bound off-by-one / panic hook / ungenerated extern → red;
+  0.2 artifacts (stdlib) → filter + dbghelp + UNDEF checks red.
 - 0.3: tests per status path (stale, foreign, zero, wrong type, bad size, reserved bit, wrong thread) green in both
   build modes; C test calls through table; each guard shown red on a planted bug.
 - 0.4: two generator runs byte-identical; flipped header hash → red; layout tests green.
@@ -132,13 +136,13 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   Verify lavapipe 1.3 conformance + Windows build source in a research step before 2.1.
   Local: WSL Ubuntu 24.04 has Mesa 25.2.8 lavapipe (`lvp_icd.json`, user 2026-11-15) → Linux lavapipe runs now
   (step 0.2c); Windows lavapipe build only needed if Windows-native software Vulkan is wanted.
-- M0-OC5 dbghelp.dll (C3 stdlib backtrace): decided (user 2026-11-15) = drop via c3c option if one exists, else
+- M0-OC5 [moot after 0.2b: no stdlib → no dbghelp] dbghelp.dll (C3 stdlib backtrace): decided (user 2026-11-15) = drop via c3c option if one exists, else
   delay-load as permanent answer (ABI paths never panic → never loaded). Hosts add `/DELAYLOAD:dbghelp.dll
   delayimp.lib` (documented). Ptah = C3 → already links stdlib → ~0 marginal. Real check = B5 measure at 1.14.
 - M0-OC6 Static re-export of `rhift_get_api`: decided (user 2026-11-15) = fix. Static lib exports nothing; DLL target
   exports via `.def` / `--windef`. Needs C3 C-name-without-export attribute; fallback = strip `/EXPORT` from lib
   `.drectve` post-build (keep `/INCLUDE:__divti3`), gate-checked. Must land before ABI freeze.
-- M0-OC7 C3 stdlib process-wide exception filter + panic hook (installed at static init / DLL load, no off switch):
+- M0-OC7 [moot after 0.2b: no stdlib → no filter installed, nothing to restore] C3 stdlib process-wide exception filter + panic hook (installed at static init / DLL load, no off switch):
   decided (user 2026-11-15) = opt-in instance desc flag (e.g. `RHIFT_INSTANCE_RESTORE_CRASH_HANDLER`), default off.
   Set → instance create compare-and-restores previous filter (only if C3's is still active) + resets `builtin::panic`.
   Default off: no hidden process change; Ptah shares one C3 stdlib copy → restoring would drop Ptah's own handler.
@@ -187,3 +191,24 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - M0-OC6 fixed: `windef` (`src/rhift/rhift.def`) both targets → no `dllexport`; static lib keeps symbol, no `/EXPORT`.
   Gate: lib no `/EXPORT` (+ `/INCLUDE:` control), static host exports none, DLL exactly `rhift_get_api`; no windef → red.
 - c3c quirks: DLL `/IMPLIB` lands in cwd → overridden in `link-args`; unknown project keys only warn → gate fails.
+
+### 0.2b no-stdlib probe + PAL (`tools/check.ps1` → 13/13 GREEN, ~12 s warm) → C3 stays, OC5 + OC7 moot
+- Build: project.json `use-stdlib: false` + `panicfn: rhift::pal::panic::panic_fn`; test target overrides both. Exes:
+  `no-entry` + `@export("main")`. Gone: `CInt`/`String`/`ZString`/`isz`/`@catch`/`env::`/`.max`; no compiler_rt.
+- 1 `tests/nostd/checks.c3`: faults/`??`/rethrow, defer + `defer (catch)`, slices, generics, contracts, `$reflect` →
+  55 checks, 0 failed, safe + `--safe=no -O3`. Own panic (contract, bounds) → "rhift panic: … (file:line in fn)" →
+  debugger + stderr → trap 0xC000001D. panicfn = full-path global fn-ptr, param type literally `String` → local
+  typedef in `rhift::pal::panic` (imported by nothing: no ambiguity in stdlib builds).
+- 2 PAL (`src/pal/pal.c3`, static forwards to `rhift::pal::os` by `@feat`): Allocator callback hook (aligned ≤ 4096,
+  misaligned result refused), atomics, SRWLOCK, thread id, QPC ns, Event, lib open (UTF-8→16, never cwd), debug /
+  stderr write, trap; lib_open refuses null / empty / > 1024 B / bad UTF-8 /
+  relative (`/` `\` `:` `.` `..` unless absolute); gate plants DLL in cwd ≠ exe dir → bare name NOT_FOUND. kernel32 externs generated:
+  `tools/bindings/win32.py` → C3 + `kernel32_check.c` (`_Generic` exact SDK fn-ptr type + size/sign; 23 fns).
+- 3 `filter_check.c`: static (vs CRT `__scrt_unhandled_exception_filter` at main + after calls) + DLL (before/after
+  load + call) → untouched; 0.2 lib + DLL → red. 4 C `/MT` host: rhift.lib alone, KERNEL32 only; lib UNDEF ⊆ kernel32
+  gen names + mem* (0.2 lib: 30 extra → red); DLL KERNEL32, no delay. C3 host + stdlib + rhift_nostd.lib: no dups.
+- 5 probes (a)-(c) no-stdlib; d3d12/dxgi/vulkan-1 via `pal::lib_open` (+ `vkGet*ProcAddr`, PFN via `$Typeof(&extern)`,
+  hand `PfnGetInstanceProcAddr` → 0.4 gen) → KERNEL32 only, 5/5 PASS. 6 POSIX: `compile-only --target linux-x64`
+  src + checks.c3 (export roots whole PAL); every POSIX `@cname` declared in `.ll` (ELF strtab tail-merges `write`).
+- Tests: stdlib runner compiles no-stdlib src fine (4 tests, both modes) + nostd harness. Gate grep: no std/stdx,
+  `extern fn` + OS-module imports only in `src/pal/`. `$$builtin` warns (no off switch). Diag log sink → 0.3.

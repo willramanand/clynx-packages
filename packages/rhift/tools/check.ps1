@@ -1,26 +1,101 @@
 # Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
 # process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
-# failing output only. Prereq on a clean clone: tools/fetch-deps.ps1 (the gate only verifies, never fetches).
+# failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
+# build/ and everything below it must be plain directories + files: a junction / symlink there would turn the clean
+# step (and c3c's writes) into deletes / writes outside the repo, whatever the path strings say.
+function Assert-NoReparse {
+    $b = Join-Path $root 'build'
+    if (!(Test-Path -LiteralPath $b)) { return }
+    $hits = @(@(Get-Item -LiteralPath $b -Force) + @(Get-ChildItem -LiteralPath $b -Recurse -Force -Attributes ReparsePoint) |
+        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint })
+    if ($hits) { throw "reparse point (junction / symlink) under the build tree: $($hits[0].FullName): refused" }
+}
+# project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
+# any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
+$projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
+$targetKeys = @('type', 'name', 'output', 'windef', 'link-args', 'no-entry', 'sources', 'use-stdlib', 'panicfn')
+$targetTypes = @{ rhift = 'static-lib'; 'rhift-dll' = 'dynamic-lib'; nostd = 'executable'; 'nostd-panic' = 'executable'
+    'nostd-lib' = 'static-lib'; test = 'test' }
 # Gated artifacts come from project.json (c3c's output resolution), never from hardcoded paths: a stale file at an
 # old path must not be gated when the project builds somewhere else.
 function Get-Artifacts {
+    Assert-NoReparse
     $p = Get-Content -LiteralPath "$root/project.json" -Raw | ConvertFrom-Json
+    $bad = @($p.PSObject.Properties.Name | Where-Object { $projectKeys -cnotcontains $_ })
+    if ($bad) { throw "project.json key(s) not allowlisted: $($bad -join ', '): refused" }
+    $names = @($p.targets.PSObject.Properties.Name)
+    if ((@($names | Sort-Object) -join ',') -cne (@($targetTypes.Keys | Sort-Object) -join ',')) {
+        throw "project.json targets [$($names -join ', ')], want exactly [$(($targetTypes.Keys | Sort-Object) -join ', ')]"
+    }
+    # Inputs (sources, windef): repo-relative under src/ or tests/, no `..`, no rooted / drive / UNC form.
+    $inRepo = { param($v, $what)
+        if ("$v" -cnotmatch '\A(src|tests)/[A-Za-z0-9_./*-]+\z' -or "$v" -match '\.\.') { throw "project.json $what '$v' is not a repo input path: refused" } }
+    foreach ($k in 'sources', 'test-sources') { foreach ($v in @($p.$k)) { & $inRepo $v $k } }
+    foreach ($t in $p.targets.PSObject.Properties) {
+        $bad = @($t.Value.PSObject.Properties.Name | Where-Object { $targetKeys -cnotcontains $_ })
+        if ($bad) { throw "project.json target $($t.Name) key(s) not allowlisted: $($bad -join ', '): refused" }
+        if ($t.Value.type -cne $targetTypes[$t.Name]) { throw "project.json target $($t.Name) type '$($t.Value.type)': want $($targetTypes[$t.Name])" }
+        foreach ($v in @($t.Value.sources)) { if ($null -ne $v) { & $inRepo $v "$($t.Name) sources" } }
+        if ($null -ne $t.Value.windef) { & $inRepo $t.Value.windef "$($t.Name) windef" }
+        # Linker flags can name output files (/MAP:, /PDB:, /OUT: ...): only rhift-dll's single /IMPLIB: (checked below).
+        if ($null -ne $t.Value.'link-args' -and $t.Name -cne 'rhift-dll') { throw "project.json target $($t.Name) link-args: refused" }
+    }
+    foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
+        if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
+    }
     $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
     $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
-    $stDir = & $full ($st.output ?? $p.output); $dlDir = & $full ($dl.output ?? $p.output)
-    $stName = $st.name ?? 'rhift'; $dlName = $dl.name ?? 'rhift-dll'
+    $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
+    if (!$ns -or !$np -or !$nl) { throw 'project.json lacks targets nostd / nostd-panic / nostd-lib' }
+    # Every path below is built from project.json, which a branch can change: contain each one before any step
+    # deletes, builds into or runs it (build/ for outputs, the repo root for c3c's stray implib files).
+    $buildDir = & $full 'build'
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $inBuild = { param($path, $what)
+        if (!$path.StartsWith("$buildDir$sep", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "project.json $what $path is outside build/: refused"
+        }
+        $path }
+    $named = { param($t, $default, $what)
+        $n = "$($t.name ?? $default)"
+        if ($n -cnotmatch '\A[A-Za-z0-9_-]+\z') { throw "project.json $what name '$n' is not a plain file name: refused" }
+        $n }
+    # Every target that c3c may build (incl. test) writes to its output or the global one.
+    & $inBuild (& $full $p.output) 'global output' | Out-Null
+    foreach ($t in $p.targets.PSObject.Properties) {
+        if ($t.Value.output) { & $inBuild (& $full $t.Value.output) "$($t.Name) output" | Out-Null }
+    }
+    $stDir = & $inBuild (& $full ($st.output ?? $p.output)) 'rhift output'
+    $dlDir = & $inBuild (& $full ($dl.output ?? $p.output)) 'rhift-dll output'
+    $nsDir = & $inBuild (& $full ($ns.output ?? $p.output)) 'nostd output'
+    $npDir = & $inBuild (& $full ($np.output ?? $p.output)) 'nostd-panic output'
+    $nlDir = & $inBuild (& $full ($nl.output ?? $p.output)) 'nostd-lib output'
+    $stName = & $named $st 'rhift' 'rhift'; $dlName = & $named $dl 'rhift-dll' 'rhift-dll'
+    $nsName = & $named $ns 'nostd' 'nostd'; $npName = & $named $np 'nostd-panic' 'nostd-panic'
+    $nlName = & $named $nl 'nostd-lib' 'nostd-lib'
     # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
-    $imp = @($dl.'link-args' | Where-Object { "$_" -like '/IMPLIB:*' })
-    if ($imp.Count -ne 1) { throw 'project.json rhift-dll link-args need exactly one /IMPLIB:<path>' }
+    $imp = @($dl.'link-args')
+    if ($imp.Count -ne 1 -or "$($imp[0])" -cnotmatch '\A/IMPLIB:build/[A-Za-z0-9_./-]+\.lib\z') {
+        throw "project.json rhift-dll link-args must be exactly [/IMPLIB:build/<path>.lib], got [$($imp -join ', ')]"
+    }
+    $impLib = & $inBuild (& $full $imp[0].Substring(8)) 'rhift-dll /IMPLIB'
+    # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
+    $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
+        $f = & $full $_
+        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
+            throw "stray path $f is not directly in the repo root: refused"
+        }
+        $f }
     [pscustomobject]@{
-        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = & $full $imp[0].Substring(8)
-        DllName = "$dlName.dll"; Dirs = @($stDir, $dlDir) | Sort-Object -Unique
-        # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
-        Strays = @("$root/$dlName.lib", "$root/$dlName.exp", "$root/$stName.lib", "$root/$stName.exp")
+        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = $impLib
+        DllName = "$dlName.dll"
+        NostdExe = "$nsDir/$nsName.exe"; PanicExe = "$npDir/$npName.exe"; NostdLib = "$nlDir/$nlName.lib"
+        Dirs = @($stDir, $dlDir, $nsDir, $npDir, $nlDir) | Sort-Object -Unique
+        Strays = $strays
     }
 }
 . "$root/tools/lib/msvc.ps1"
@@ -28,8 +103,8 @@ function Get-Artifacts {
 . "$root/tools/lib/python.ps1"
 
 # Run one child process bounded by the current step deadline; stdout+stderr captured (async reads, no pipe
-# deadlock). Throws on timeout or nonzero exit; returns the captured text.
-function Invoke-Tool([string]$exe, [string[]]$arguments, [string]$cwd = $root) {
+# deadlock). Throws on timeout or an exit code not in $okExit; returns the captured text ($script:exitCode = code).
+function Invoke-Tool([string]$exe, [string[]]$arguments, [string]$cwd = $root, [int[]]$okExit = @(0)) {
     $left = [int]($script:deadline - [DateTime]::UtcNow).TotalMilliseconds
     if ($left -le 0) { throw "step deadline passed before: $exe" }
     $psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
@@ -54,7 +129,8 @@ function Invoke-Tool([string]$exe, [string[]]$arguments, [string]$cwd = $root) {
         throw "$what $(if ($exited) { $why } else { 'killed' }): step time limit ($script:limit s)"
     }
     $script:log += "`n> $what`n$text"
-    if ($p.ExitCode) { $script:toolFailed = $true; throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode)" }
+    $script:exitCode = $p.ExitCode
+    if ($okExit -notcontains $p.ExitCode) { $script:toolFailed = $true; throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode)" }
     $text
 }
 function C3([string[]]$arguments, [string]$cwd = $root) {
@@ -80,15 +156,32 @@ function Assert-Imports([string]$image, [string[]]$load, [string[]]$delay = @())
         throw "$(Split-Path $image -Leaf) imports load [$($got -join ', ')] delay [$($gotDelay -join ', ')]; want load [$($load -join ', ')] delay [$($delay -join ', ')]"
     }
 }
-function Assert-Run([string]$exe, [string]$expect) {
-    $text = Invoke-Tool $exe @() (Split-Path $exe)
+function Assert-Run([string]$exe, [string]$expect, [string[]]$arguments = @()) {
+    $text = Invoke-Tool $exe $arguments (Split-Path $exe)
     if ($text -notmatch [regex]::Escape($expect)) { throw "$(Split-Path $exe -Leaf) output lacks '$expect'" }
 }
-function Build-Cl([string]$name, [string[]]$clArgs, [string[]]$linkArgs) {
+function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX') + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
-        "$root/tests/c/abi_link.c", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
+        "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
     "$dir/$name.exe"
+}
+# A no-stdlib Rhift lib may leave unresolved only the kernel32 functions the generated PAL declares (cl-checked
+# vs the SDK) + the mem* intrinsics LLVM lowers to (host CRT provides them; Rhift never defines them).
+function Assert-Undef([string]$lib) {
+    $sym = Invoke-Tool $msvc.Dumpbin @('/nologo', '/symbols', $lib)
+    $undef = @(($sym -split "`r?`n") | Where-Object { $_ -match '\sUNDEF\s.*\sExternal\s+\|\s+(\S+)' } |
+        ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+    if (!$undef) { throw "$(Split-Path $lib -Leaf): no UNDEF externals parsed (dumpbin /symbols not understood)" }
+    $bad = @($undef | Where-Object { $script:allowUndef -cnotcontains $_ })
+    if ($bad) { throw "$(Split-Path $lib -Leaf) needs non-allowlisted symbol(s): $($bad -join ', ')" }
+}
+# Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
+function Assert-Fresh([string[]]$files, [DateTime]$start) {
+    foreach ($f in $files) {
+        if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
+        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
+    }
 }
 
 $results = [System.Collections.Generic.List[object]]::new()
@@ -114,87 +207,254 @@ function Step([string]$name, [int]$seconds, [scriptblock]$body) {
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $pwsh = (Get-Process -Id $PID).Path
 # Fresh gate output every run: no host exe or copied DLL from an earlier run can be gated.
+try { Assert-NoReparse } catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$lib = $dll = $impLib = $dllName = $null  # set only by a passing build step
+$lib = $dll = $impLib = $dllName = $nostdLib = $null  # set only by a passing build step
 function Assert-Built { if (!$script:lib) { throw 'no artifacts: build step failed' } }
+function Assert-Nostd { if (!$script:nostdLib) { throw 'no rhift_nostd.lib: no-stdlib harness step failed' } }
 try { $msvc = Get-Msvc; $python = Get-Python }
 catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
+# 0xC000001D (STATUS_ILLEGAL_INSTRUCTION): llvm.trap = how the Rhift panic hook ends the process.
+$trapExit = -1073741795
+$allowUndef = @('memcpy', 'memset', 'memmove', 'memcmp', '__chkstk', '_fltused') +
+    @([regex]::Matches((Get-Content -LiteralPath "$root/src/pal/win32/kernel32.c3" -Raw), '@cname\("(\w+)"\)') |
+        ForEach-Object { $_.Groups[1].Value })
 
 $c3cPin = if ($env:C3C) { "version only, `$env:C3C=$env:C3C not hashed" } else { 'version + sha256 of dependencies.json local_exe' }
 Step "c3c pin ($c3cPin)" 30 {
     $v = C3 @('--version')
     if ($v -notmatch 'C3 Compiler Version:') { throw 'c3c --version output not understood' }
 }
-Step 'stdx pin (fetch-deps -Verify)' 60 {
-    Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/fetch-deps.ps1", '-Verify')
-}
 Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
+    Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
 }
-Step 'build rhift static-lib + dll' 300 {
-    $start = [DateTime]::UtcNow
-    $a = Get-Artifacts
-    # Clean build: remove every gated artifact location first (only under build/ or the root strays).
-    $buildDir = [System.IO.Path]::GetFullPath("$root/build")
-    foreach ($d in $a.Dirs) {
-        if (!$d.StartsWith("$buildDir$([System.IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) {
-            throw "project.json output $d is outside build/: refusing to clean it"
+Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
+    $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
+    Assert-Run $exe 'kernel32_check: '
+}
+Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
+    # Whole-file scan (constructs may span lines) over code with `//` + `/* */` comments and string literals blanked
+    # (newlines kept for line numbers). `<* *>` contracts are code (@require compiles) and stay. Externs live only in
+    # the two OS binding files: kernel32.c3 is generated + cl-checked, posix/os.c3 is the POSIX module; any other
+    # extern would bypass both. Regexes leak; the isolation step (IR symbols per module) is the backstop.
+    $externFiles = @('src/pal/win32/kernel32.c3', 'src/pal/posix/os.c3')
+    $inPal = { $rel -like 'src/pal/*' }
+    $rules = @(
+        @{ Why = 'std/stdx'; Re = '(?<![\w:])(std|stdx)\s*::|\bimport\b[^;]*(?<![\w:])(std|stdx)\s*[;,]'; Allowed = { $false } },
+        @{ Why = 'extern / @cname / @extern outside the OS binding files'; Re = '\bextern\b|@cname\b|@extern\b'; Allowed = { $externFiles -contains $rel } },
+        @{ Why = 'OS module use outside src/pal/'; Re = '\b(os|kernel32)\s*::|::\s*(os|kernel32)\b'; Allowed = $inPal },
+        @{ Why = 'rhift::pal module outside src/pal/'; Re = '\bmodule\s+rhift\s*::\s*pal\b'; Allowed = $inPal },
+        @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } },
+        @{ Why = 'compile-time source / exec / name splicing'; Re = '\$(include|exec|embed|eval|evaltype)\b'; Allowed = { $false } },
+        @{ Why = 'compiler builtin outside src/pal/'; Re = '\$\$'; Allowed = $inPal }
+    )
+    $bad = [System.Collections.Generic.List[string]]::new()
+    # Every file under src/, any extension: c3c compiles .c3i (and $include reads anything), so only .c3 sources and
+    # the DLL's .def may exist there.
+    $files = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force)
+    foreach ($f in $files) {
+        if ($f.Extension -cnotin '.c3', '.def') { $bad.Add("$([System.IO.Path]::GetRelativePath($root, $f.FullName)): not a .c3 / .def file") }
+    }
+    $files = @($files | Where-Object Extension -ceq '.c3')
+    if ($files.Count -lt 6) { throw "only $($files.Count) .c3 files under src/ (scan not understood)" }
+    foreach ($f in $files) {
+        $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+        $raw = [System.IO.File]::ReadAllText($f.FullName)
+        $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
+        $code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
+        foreach ($r in $rules) {
+            if (& $r.Allowed) { continue }
+            foreach ($m in [regex]::Matches($code, $r.Re)) {
+                $line = $code.Substring(0, $m.Index).Split("`n").Count
+                $bad.Add("${rel}:${line}: $($r.Why): $(($raw.Split("`n")[$line - 1]).Trim())")
+            }
         }
     }
+    if ($bad) { throw "src/** rule violations:`n$($bad -join "`n")" }
+}
+Step 'build rhift static-lib + dll (no stdlib)' 300 {
+    $start = [DateTime]::UtcNow
+    $a = Get-Artifacts
+    # Clean build: remove every gated artifact location first (Get-Artifacts contained each: under build/, or a
+    # stray file directly in the repo root).
     foreach ($d in $a.Dirs) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
     foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
     C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
-    foreach ($f in $a.Lib, $a.Dll, $a.ImpLib) {
-        if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
-        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
-    }
+    Assert-Fresh @($a.Lib, $a.Dll, $a.ImpLib) $start
     foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { throw "build left stray $f (implib not redirected)" } }
     $script:dllName = $a.DllName; $script:impLib = $a.ImpLib; $script:dll = $a.Dll
     $lib = $a.Lib
     # Static lib must not embed /EXPORT (a host exe would re-export it); only the DLL exports, via rhift.def.
     $dirs = Invoke-Tool $msvc.Dumpbin @('/nologo', '/directives', $lib)
-    # Positive control: the lib always carries compiler_rt /INCLUDE: directives, so an empty dump cannot pass.
+    # Positive control: the lib always carries /INCLUDE: directives (llvm.used: the panicfn global), so an empty
+    # dump cannot pass.
     if ($dirs -notmatch '/INCLUDE:') { throw 'rhift.lib /directives shows no /INCLUDE: (dump not understood)' }
     if ($dirs -match '(?i)/EXPORT') { throw "rhift.lib embeds /EXPORT:`n$(($dirs -split "`n") -match '(?i)/EXPORT' -join "`n")" }
+    Assert-Undef $lib
     $exports = Get-Exports $dll
     if (($exports -join ',') -ne 'rhift_get_api') { throw "rhift.dll exports [$($exports -join ', ')]; want [rhift_get_api]" }
-    # dbghelp: C3 stdlib @init exception handler → backtrace → Sym*; delay-loaded so it maps only on a crash.
-    Assert-Imports $dll @('kernel32.dll') @('dbghelp.dll')
+    # No stdlib → no dbghelp (0.2's stdlib @init crash handler), no delay-load: kernel32 only.
+    Assert-Imports $dll @('kernel32.dll')
     $script:lib = $lib
 }
+Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)' 300 {
+    $a = Get-Artifacts
+    foreach ($mode in @(@(), @('--safe=no', '-O3'))) {
+        $start = [DateTime]::UtcNow
+        C3 (@('build', 'nostd') + $mode)
+        Assert-Fresh @($a.NostdExe) $start
+        Assert-Imports $a.NostdExe @('kernel32.dll')
+        # Exit = failed-check count: accept any code here, then report the harness's own FAIL lines.
+        $text = Invoke-Tool $a.NostdExe @() (Split-Path $a.NostdExe) @(0..255)
+        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 55) {
+            $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd selftest' | Select-Object -First 10)
+            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= 55 checks, 0 failed:`n$($fails -join "`n")"
+        }
+    }
+    # No-cwd DLL search: a loadable DLL planted in the cwd (cwd != exe dir) must not resolve by bare name.
+    if (!$script:dll) { throw 'no rhift.dll to plant: build step failed' }
+    $plant = Join-Path (Split-Path $a.NostdExe) 'cwdplant'
+    Remove-Item -Recurse -Force $plant -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force $plant | Out-Null
+    Copy-Item $script:dll "$plant/rhift_planted.dll"
+    $text = Invoke-Tool $a.NostdExe @((Resolve-Path "$plant/rhift_planted.dll").Path) $plant @(0..255)
+    if ($script:exitCode -or $text -notmatch 'nostd cwd: 2 checks, 0 failed') {
+        $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd cwd' | Select-Object -First 5)
+        throw "nostd cwd-plant exit $($script:exitCode):`n$($fails -join "`n")"
+    }
+    # Own panic (safe build): compiler-generated panics reach rhift::pal::panic::panic_fn, which logs then traps.
+    $start = [DateTime]::UtcNow
+    C3 @('build', 'nostd-panic')
+    Assert-Fresh @($a.PanicExe) $start
+    foreach ($case in @(@{ Arg = 'c'; Want = 'rhift panic: @require "x > 0" violated' }, @{ Arg = 'b'; Want = 'rhift panic: Array index out of bounds' })) {
+        $text = Invoke-Tool $a.PanicExe @($case.Arg) (Split-Path $a.PanicExe) @($trapExit)
+        if ($text -notmatch [regex]::Escape($case.Want)) { throw "nostd-panic $($case.Arg) output lacks '$($case.Want)'" }
+    }
+    $start = [DateTime]::UtcNow
+    C3 @('build', 'nostd-lib')
+    Assert-Fresh @($a.NostdLib) $start
+    Assert-Undef $a.NostdLib  # whole PAL is live here (exported selftest), so this is the full kernel32 surface
+    $script:nostdLib = $a.NostdLib
+}
+Step 'POSIX PAL cross-compiles (linux-x64, compile-only)' 180 {
+    $dir = "$out/posix"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    # checks.c3 exports the selftest, which reaches every PAL function: without it c3c emits only what the
+    # panic path uses, and most of the POSIX module would never be compiled to code.
+    $src = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Filter '*.c3' | ForEach-Object FullName) +
+        @("$root/tests/nostd/checks.c3")
+    C3 (@('compile-only') + $src + @('--use-stdlib=no', '--panicfn', 'rhift::pal::panic::panic_fn', '--target',
+        'linux-x64', '--emit-llvm')) $dir
+    $os = "$dir/obj/linux-x64/rhift.pal.os.o"; $ir = "$dir/llvm/linux-x64/rhift.pal.os.ll"
+    foreach ($f in $os, $ir) { if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "no ${f}: POSIX os module not compiled" } }
+    # IR, not the ELF string table (tail-merged: `write` hides inside `stderr_write`): every POSIX extern the
+    # module declares must be called, i.e. the whole module was code-generated for linux-x64.
+    $declared = @([regex]::Matches((Get-Content -LiteralPath $ir -Raw), '(?m)^declare [^@]*@(\w+)\(') | ForEach-Object { $_.Groups[1].Value })
+    $want = @([regex]::Matches((Get-Content -LiteralPath "$root/src/pal/posix/os.c3" -Raw), '@cname\("(\w+)"\)') |
+        ForEach-Object { $_.Groups[1].Value })
+    if ($want.Count -lt 10) { throw "src/pal/posix/os.c3: only $($want.Count) @cname externs parsed" }
+    $missing = @($want | Where-Object { $declared -cnotcontains $_ })
+    if ($missing) { throw "rhift.pal.os.ll (linux-x64) does not call POSIX extern(s): $($missing -join ', ')" }
+    if ($declared -ccontains 'QueryPerformanceCounter') { throw 'rhift.pal.os (linux-x64) is the Win32 module' }
+    if (Test-Path -LiteralPath "$dir/obj/linux-x64/rhift.pal.kernel32.o") { throw 'kernel32 module compiled for linux-x64' }
+}
+Step 'module isolation backstop (windows-x64 IR: non-PAL modules reach no OS symbol)' 180 {
+    # Structural, not textual: compile src/** exactly as rhift.lib does (every file c3c would take, so .c3i too)
+    # to per-module IR, then every symbol a non-PAL module references (declare / external global) must be an LLVM
+    # intrinsic or defined by a Rhift module other than the OS ones (rhift.pal.os / rhift.pal.kernel32). An OS
+    # call smuggled past the src scan ($include, .c3i, alias, contract, ...) shows up here as a declare.
+    $dir = "$out/isolation"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $src = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force | Where-Object Extension -cin '.c3', '.c3i' |
+        ForEach-Object FullName)
+    C3 (@('compile-only') + $src + @('--use-stdlib=no', '--panicfn', 'rhift::pal::panic::panic_fn', '--target',
+        'windows-x64', '--emit-llvm')) $dir
+    $irDir = "$dir/llvm/windows-x64"
+    $ir = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $irDir -File -Filter '*.ll')) { $ir[$f.BaseName] = [System.IO.File]::ReadAllText($f.FullName) }
+    # Modules declared by src/pal files = the PAL; a module name also declared outside src/pal would hide there.
+    $palMods = @{}; $otherMods = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Force | Where-Object Extension -cin '.c3', '.c3i')) {
+        $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+        $code = [regex]::Replace([System.IO.File]::ReadAllText($f.FullName), '/\*.*?\*/|//[^\n]*', ' ', 'Singleline')
+        foreach ($m in [regex]::Matches($code, '\bmodule\s+([\w:\s]+?)\s*(?:@|<|;)')) {
+            $name = ($m.Groups[1].Value -replace '\s', '') -replace '::', '.'
+            if ($rel -like 'src/pal/*') { $palMods[$name] = 1 } else { $otherMods[$name] = 1 }
+        }
+    }
+    $mixed = @($otherMods.Keys | Where-Object { $palMods.ContainsKey($_) })
+    if ($mixed) { throw "module(s) declared both in and outside src/pal/: $($mixed -join ', ')" }
+    foreach ($want in 'rhift', 'rhift.core.text', 'rhift.pal', 'rhift.pal.os') {
+        if (!$ir.ContainsKey($want)) { throw "no $want.ll in $irDir (isolation compile not understood)" }
+    }
+    $osMods = @('rhift.pal.os', 'rhift.pal.kernel32')
+    $defined = @{}
+    foreach ($mod in $ir.Keys) {
+        if ($osMods -ccontains $mod) { continue }
+        foreach ($m in [regex]::Matches($ir[$mod], '(?m)^define [^@]*@("[^"]+"|[\w.$]+)\(|^@("[^"]+"|[\w.$]+) = (?!external)')) {
+            $defined["$($m.Groups[1].Value)$($m.Groups[2].Value)".Trim('"')] = $mod
+        }
+    }
+    $bad = [System.Collections.Generic.List[string]]::new()
+    $checked = 0
+    foreach ($mod in $ir.Keys) {
+        if ($palMods.ContainsKey($mod)) { continue }
+        if (!$otherMods.ContainsKey($mod)) { $bad.Add("$mod.ll: module not declared by any src/ file outside src/pal/"); continue }
+        $checked++
+        foreach ($m in [regex]::Matches($ir[$mod], '(?m)^declare [^@]*@("[^"]+"|[\w.$]+)\(|^@("[^"]+"|[\w.$]+) = external ')) {
+            $sym = "$($m.Groups[1].Value)$($m.Groups[2].Value)".Trim('"')
+            if ($sym -clike 'llvm.*' -or $defined.ContainsKey($sym)) { continue }
+            $bad.Add("${mod}: references $sym (not a non-OS Rhift symbol)")
+        }
+    }
+    if ($checked -lt 2) { throw "only $checked non-PAL module(s) in the IR (rhift, rhift.core.text expected)" }
+    if ($bad) { throw "module isolation:`n$($bad -join "`n")" }
+}
 foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; Args = @('--safe=no', '-O3') })) {
-    Step "C3 tests ($($mode.Name))" 300 {
+    Step "C3 tests, stdlib runner over no-stdlib src ($($mode.Name))" 300 {
+        Get-Artifacts | Out-Null  # contains every project.json output (test target included) before building
         $text = C3 (@('test', 'test') + $mode.Args)
         if ($text -notmatch 'Test Result: PASSED: (\d+) passed, 0 failed' -or [int]$Matches[1] -lt 1) {
             throw 'test runner did not report PASSED with >= 1 test'
         }
     }
 }
-Step 'C ABI link (cl /std:c11 /W4 /WX /MT) + DLL allowlist' 180 {
+Step 'C ABI link (cl /std:c11 /W4 /WX /MT, no extra libs) + DLL allowlist' 180 {
     Assert-Built
-    # Static host, documented link line: rhift.lib dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll.
-    $exe = Build-Cl 'abi_link_mt' @('/MT') @($lib, 'dbghelp.lib', 'delayimp.lib', '/DELAYLOAD:dbghelp.dll')
+    # Static host, documented link line: rhift.lib only.
+    $exe = Build-Cl 'abi_link_mt' 'abi_link.c' @('/MT') @($lib)
     Assert-Run $exe 'abi_link: rhift_get_api stub OK'
-    Assert-Imports $exe @('kernel32.dll') @('dbghelp.dll')
+    Assert-Imports $exe @('kernel32.dll')
     $e = Get-Exports $exe
     if ($e) { throw "static host exe re-exports [$($e -join ', ')]; want none" }
     # DLL host: imports rhift.dll + kernel32 only.
-    $exe = Build-Cl 'abi_link_dll' @('/MT', '/DRHIFT_DLL') @($impLib)
+    $exe = Build-Cl 'abi_link_dll' 'abi_link.c' @('/MT', '/DRHIFT_DLL') @($impLib)
     Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
     Assert-Run $exe 'abi_link: rhift_get_api stub OK'
     Assert-Imports $exe @('kernel32.dll', $dllName)
 }
-Step 'C3-host link (C3 program + own stdlib + rhift.lib)' 180 {
-    Assert-Built
+Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {
+    Assert-Built; Assert-Nostd
+    $exe = Build-Cl 'filter_static' 'filter_check.c' @('/MT') @($lib)
+    Assert-Run $exe 'filter_check: static link + calls leave the unhandled-exception filter untouched'
+    # Whole PAL + no-stdlib checks linked into a plain /MT C host, no extra libs, run from C.
+    $exe = Build-Cl 'filter_selftest' 'filter_check.c' @('/MT', '/DRHIFT_SELFTEST') @($nostdLib)
+    Assert-Run $exe 'filter_check: static link + calls leave the unhandled-exception filter untouched'
+    Assert-Imports $exe @('kernel32.dll')
+    $exe = Build-Cl 'filter_dll' 'filter_check.c' @('/MT', '/DRHIFT_DLL') @()
+    Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
+    Assert-Run $exe 'filter_check: dll load + call leave the unhandled-exception filter untouched'
+}
+Step 'C3-host link (C3 program + own stdlib + rhift_nostd.lib)' 180 {
+    Assert-Nostd
     $dir = "$out/c3host"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
     C3 @('compile', "$root/tests/c3host/main.c3", '-o', "$dir/c3host", '--wincrt=static', '--no-headers',
-        '-z', $lib)
+        '-z', $nostdLib)
     # Linked by full path (no -L/-l search); still assert it bound the static lib, never the DLL import lib.
     $d = Get-Dependents-Bounded "$dir/c3host.exe"
     if ($d.Load -contains $dllName) { throw 'c3host.exe imports rhift.dll: linked the DLL import lib, not the static lib' }
-    Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub OK'
+    Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub + no-stdlib selftest OK via static lib'
 }
 Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
     Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/probes/feasibility/run.ps1")

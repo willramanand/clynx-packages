@@ -1,12 +1,12 @@
 {
   "langrev": "1",
   "version": "0.0.1",
-  "dependency-search-paths": [".local/stdx"],
-  "dependencies": ["stdx"],
   "sources": ["src/**"],
   "test-sources": ["tests/unit/**"],
   "output": "build/rhift",
   "wincrt": "static",
+  "use-stdlib": false,
+  "panicfn": "rhift::pal::panic::panic_fn",
   "targets": {
     "rhift": { "type": "static-lib", "windef": "src/rhift/rhift.def" },
     "rhift-dll": {
@@ -14,8 +14,16 @@
       "name": "rhift",
       "output": "build/rhift/dll",
       "windef": "src/rhift/rhift.def",
-      "link-args": ["/DELAYLOAD:dbghelp.dll", "delayimp.lib", "/IMPLIB:build/rhift/dll/rhift.lib"]
+      "link-args": ["/IMPLIB:build/rhift/dll/rhift.lib"]
     },
-    "test": { "type": "test" }
+    "nostd": { "type": "executable", "no-entry": true, "output": "build/rhift/nostd", "sources": ["tests/nostd/**"] },
+    "nostd-panic": { "type": "executable", "no-entry": true, "output": "build/rhift/nostd", "sources": ["tests/nostd_panic/**"] },
+    "nostd-lib": {
+      "type": "static-lib",
+      "name": "rhift_nostd",
+      "output": "build/rhift/nostd",
+      "sources": ["tests/nostd/checks.c3"]
+    },
+    "test": { "type": "test", "use-stdlib": true, "panicfn": "std::core::builtin::panic" }
   }
 }
