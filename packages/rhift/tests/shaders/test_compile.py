@@ -1,0 +1,372 @@
+"""Manifest compile (RQ-13 S2): manifest validation, fix-ups, diagnostics, depfile, lock, and real compiles.
+
+Real-tool cases skip with a reason when the pinned tools are not fetched
+(`python -I tools/shaders/rhift-shaders.py fetch`). Fixtures: tests/shaders/fixtures/{basic,bad}; every build runs
+on a temp copy, never in tree.
+"""
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / 'fixtures'
+sys.path.insert(0, str(ROOT / 'tools' / 'shaders'))
+
+from rhift_shaders import ShaderError, ToolchainError  # noqa: E402
+from rhift_shaders import compile as cm  # noqa: E402
+from rhift_shaders import fixups as fx  # noqa: E402
+from rhift_shaders import lock as lk  # noqa: E402
+from rhift_shaders import manifest as mf  # noqa: E402
+from rhift_shaders import toolchain as tc  # noqa: E402
+
+
+def base_manifest(**changes) -> dict:
+    data = json.loads((FIXTURES / 'basic' / 'shaders.json').read_text(encoding='utf-8'))
+    data.update(changes)
+    return data
+
+
+def encode(data) -> bytes:
+    return json.dumps(data).encode('utf-8')
+
+
+class Manifest(unittest.TestCase):
+    def test_fixture_parses_with_defaults(self):
+        manifest = mf.load(FIXTURES / 'basic' / 'shaders.json')
+        self.assertEqual([e['name'] for e in manifest['entries']], ['tri_vs', 'tri_ps', 'fill_cs'])
+        self.assertEqual(manifest['entries'][2]['targets'], ['dxil', 'spirv'])
+        self.assertEqual(manifest['matrix_layout'], 'row_major')
+        self.assertEqual(manifest['targets']['spirv']['env'], 'vulkan1.3')
+
+    def entry(self, **changes) -> dict:
+        entry = {'name': 'a_ps', 'source': 'a.slang', 'entry': 'ps_main', 'stage': 'fragment'}
+        entry.update(changes)
+        return entry
+
+    def test_bad_manifests_rejected(self):
+        cases = {
+            'unknown top key': base_manifest(extra=1),
+            'schema 2': base_manifest(schema=2),
+            'schema true': base_manifest(schema=True),
+            'missing entries': {k: v for k, v in base_manifest().items() if k != 'entries'},
+            'wgsl target': base_manifest(targets={'wgsl': {'profile': 'x'}}),
+            'empty targets': base_manifest(targets={}),
+            'bad dxil profile': base_manifest(targets={'dxil': {'profile': 'sm_5_0'}}),
+            'option in profile': base_manifest(targets={'dxil': {'profile': '-o'}}),
+            'bad spirv env': base_manifest(targets={'spirv': {'profile': 'spirv_1_6', 'env': 'vulkan1.1'}}),
+            'unknown target key': base_manifest(targets={'dxil': {'profile': 'sm_6_0', 'flags': ['-x']}}),
+            'define value space': base_manifest(defines={'A': 'x -o y'}),
+            'define key dash': base_manifest(defines={'-A': '1'}),
+            'output_dir dotdot': base_manifest(output_dir='../out'),
+            'output_dir absolute': base_manifest(output_dir='C:/out'),
+            'lock in output_dir': base_manifest(lock='out/shaders.lock.json'),
+            'device name': base_manifest(output_dir='nul'),
+            'tier': base_manifest(tier='X1'),
+            'host_code': base_manifest(host_code=['rust']),
+            'matrix layout': base_manifest(matrix_layout='diagonal'),
+            'fixup unknown': base_manifest(fixups={'nope': True}),
+            'fixup not bool': base_manifest(fixups={'index0_dual_source': 'yes'}),
+            'fixup clash name': base_manifest(fixups={'vertex_id_semantic': 'A B'}),
+            'source dotdot': base_manifest(entries=[self.entry(source='../a.slang')]),
+            'source dash': base_manifest(entries=[self.entry(source='-o.slang')]),
+            'source not slang': base_manifest(entries=[self.entry(source='a.hlsl')]),
+            'entry option': base_manifest(entries=[self.entry(entry='-o')]),
+            'stage': base_manifest(entries=[self.entry(stage='geometry')]),
+            'dup name': base_manifest(entries=[self.entry(), self.entry()]),
+            'case collision': base_manifest(entries=[self.entry(), self.entry(name='a_Ps')]),
+            'entry target not declared': base_manifest(targets={'dxil': {'profile': 'sm_6_0'}},
+                                                       entries=[self.entry(targets=['spirv'])]),
+            'unknown entry key': base_manifest(entries=[self.entry(args='-x')]),
+            'no entries': base_manifest(entries=[]),
+        }
+        for label, data in cases.items():
+            with self.subTest(label):
+                with self.assertRaises(ShaderError):
+                    mf.parse(encode(data))
+
+    def test_not_json_rejected(self):
+        with self.assertRaises(ShaderError):
+            mf.parse(b'\xff{')
+
+    def test_read_capped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'shaders.json'
+            path.write_bytes(b' ' * (mf.MAX_MANIFEST_BYTES + 1))
+            with self.assertRaises(ShaderError):
+                mf.load(path)
+
+    def test_fixup_define_clash_red(self):
+        manifest = mf.parse(encode(base_manifest(defines={'FIXTURE_VERTEX_ID': 'x'})))
+        with self.assertRaises(ShaderError):
+            cm.target_defines(manifest, 'spirv')
+
+    def test_vertex_id_defines_per_target(self):
+        manifest = mf.parse(encode(base_manifest()))
+        self.assertEqual(cm.target_defines(manifest, 'spirv')['FIXTURE_VERTEX_ID'], 'SV_VulkanVertexID')
+        self.assertEqual(cm.target_defines(manifest, 'dxil')['FIXTURE_VERTEX_ID'], 'SV_VertexID')
+
+
+def _instr(opcode: int, *words: int) -> list[int]:
+    return [(len(words) + 1) << 16 | opcode, *words]
+
+
+def dual_source_module(partner_index: int | None = None) -> bytes:
+    """Decorations of two Output vars at Location 0; %2 has Index 1, %1 (partner) has none / partner_index."""
+    body = [
+        *_instr(71, 1, fx.DECORATION_LOCATION, 0),
+        *([] if partner_index is None else _instr(71, 1, fx.DECORATION_INDEX, partner_index)),
+        *_instr(71, 2, fx.DECORATION_LOCATION, 0),
+        *_instr(71, 2, fx.DECORATION_INDEX, 1),
+        *_instr(59, 9, 1, fx.STORAGE_OUTPUT),
+        *_instr(59, 9, 2, fx.STORAGE_OUTPUT),
+    ]
+    header = [fx.SPIRV_MAGIC, 0x00010600, 0, 10, 0]
+    return struct.pack(f'<{len(header) + len(body)}I', *header, *body)
+
+
+def decorations(blob: bytes) -> list[tuple[int, ...]]:
+    return [tuple(ops) for _, op, ops in fx.spirv_instructions(fx.spirv_words(blob)) if op == fx.OP_DECORATE]
+
+
+class Fixups(unittest.TestCase):
+    def test_index0_inserted_after_partner_location(self):
+        patched, note = fx.patch_index0(dual_source_module())
+        self.assertEqual(note, 'inserted Index 0 x1')
+        self.assertEqual(decorations(patched)[:2], [(1, fx.DECORATION_LOCATION, 0), (1, fx.DECORATION_INDEX, 0)])
+
+    def test_index0_already_present_is_noted_not_duplicated(self):
+        blob = dual_source_module(partner_index=0)
+        patched, note = fx.patch_index0(blob)
+        self.assertEqual(patched, blob)
+        self.assertIn('upstream fixed', note)
+
+    def test_partner_with_other_index_red(self):
+        with self.assertRaises(ShaderError):
+            fx.patch_index0(dual_source_module(partner_index=2))
+
+    def test_no_dual_source_untouched(self):
+        blob = struct.pack('<5I', fx.SPIRV_MAGIC, 0x00010600, 0, 1, 0)
+        self.assertEqual(fx.patch_index0(blob), (blob, ''))
+
+    def test_malformed_spirv_red(self):
+        for label, blob in {'short': b'\x03\x02\x23\x07', 'bad magic': b'\0' * 20,
+                            'zero wc': struct.pack('<6I', fx.SPIRV_MAGIC, 0x10600, 0, 1, 0, 0),
+                            'overrun': struct.pack('<6I', fx.SPIRV_MAGIC, 0x10600, 0, 1, 0, 9 << 16 | 71)}.items():
+            with self.subTest(label), self.assertRaises(ShaderError):
+                fx.patch_index0(blob)
+
+
+class Helpers(unittest.TestCase):
+    def test_diagnostic_mapped_to_relative_file_line(self):
+        base = Path(tempfile.gettempdir()).resolve() / 'proj'
+        output = (f'error[E30015]: undefined identifier\n --> {base / "sub" / "x.slang"}:3:12\n  |\n'
+                  f'3 | return y;\n')
+        text = cm.map_diagnostics(output, base)
+        self.assertTrue(text.startswith('sub/x.slang:3:12: error[E30015]: undefined identifier'), text)
+        self.assertNotIn(str(base), text)
+
+    def test_gnu_style_diagnostic_mapped(self):
+        base = Path(tempfile.gettempdir()).resolve() / 'proj'
+        text = cm.map_diagnostics(f'{base / "x.slang"}(7): error 30015: nope', base)
+        self.assertTrue(text.startswith('x.slang:7: error: nope'), text)
+
+    def test_depfile_relative_and_escaped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp).resolve()
+            (base / 'a b').mkdir()
+            one = str(base / 'x.slang').replace('\\', '\\\\').replace(':', '\\:')
+            two = str(base / 'a b' / 'y.slang').replace('\\', '\\\\').replace(':', '\\:').replace(' ', '\\ ')
+            data = f'out.spv: {one} {two}\n'.encode()
+            self.assertEqual(cm.parse_depfile(data, base, 'w'), ['a b/y.slang', 'x.slang'])
+
+    def test_depfile_input_outside_manifest_dir_red(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp).resolve() / 'm'
+            outside = str(Path(temp).resolve() / 'evil.slang').replace('\\', '\\\\').replace(':', '\\:')
+            with self.assertRaises(ShaderError):
+                cm.parse_depfile(f'o: {outside}\n'.encode(), base, 'w')
+            with self.assertRaises(ShaderError):
+                cm.parse_depfile(b'no separator', base, 'w')
+
+    def test_dxil_container_checks(self):
+        cm.check_dxil(b'DXBC' + b'\1' * 16 + b'\0' * 16, 'w')
+        for blob in (b'DXBC' + b'\0' * 28, b'SPV!' + b'\1' * 28, b'DXBC'):
+            with self.subTest(blob[:8]), self.assertRaises(ShaderError):
+                cm.check_dxil(blob, 'w')
+
+    def test_lock_is_canonical(self):
+        manifest = mf.parse(encode(base_manifest()))
+        args = (manifest, 'shaders.json', '0' * 64, {}, ['-x'], {'dxil': {}, 'spirv': {}},
+                {'b.slang': '1', 'a.slang': '2'}, {'out/z.spv': '3', 'out/a.spv': '4'}, {})
+        data = lk.make(*args)
+        self.assertEqual(data, lk.make(*args))
+        self.assertNotIn(b'\r', data)
+        self.assertTrue(data.endswith(b'}\n'))
+        lock = json.loads(data)
+        self.assertEqual(list(lock['inputs']), ['a.slang', 'b.slang'])
+        self.assertEqual(lock['schema'], lk.SCHEMA)
+
+
+def _toolchain():
+    try:
+        return tc.verify_tools(ROOT)
+    except ToolchainError as error:
+        if 'not fetched' in str(error):
+            raise unittest.SkipTest(f'shader tools not fetched: {error}')
+        raise
+
+
+def copy_fixture(name: str, parent: Path) -> Path:
+    dest = parent / name
+    shutil.copytree(FIXTURES / name, dest)
+    shutil.rmtree(dest / 'out', ignore_errors=True)
+    return dest / 'shaders.json'
+
+
+def run_cli(*args: str) -> tuple[int, str]:
+    sys.path.insert(0, str(ROOT / 'tools' / 'shaders'))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('rhift_shaders_cli', ROOT / 'tools' / 'shaders' / 'rhift-shaders.py')
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = cli.main(['--root', str(ROOT), *args])
+    return rc, out.getvalue() + err.getvalue()
+
+
+class RealCompile(unittest.TestCase):
+    """One build of the fixture shared by the cases (slangc is slow); each case works on its own copy."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.chain = _toolchain()
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.temp.name).resolve()
+        cls.first = copy_fixture('basic', cls.dir / 'one')
+        cls.files = cm.build(cls.first, ROOT)
+        cm.write(cls.first, cls.files)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def fresh_copy(self, label: str) -> Path:
+        dest = self.dir / label
+        shutil.copytree(self.first.parent, dest)
+        return dest / 'shaders.json'
+
+    def test_outputs_and_lock(self):
+        names = {f'out/{e}.{x}' for e in ('tri_vs', 'tri_ps', 'fill_cs') for x in ('dxil', 'spv')}
+        self.assertEqual(set(self.files), names | {'shaders.lock.json'})
+        lock = json.loads(self.files['shaders.lock.json'])
+        self.assertEqual(set(lock['outputs']), names)
+        self.assertEqual(set(lock['inputs']), {'tri.slang', 'common.slang', 'fill.slang'})
+        self.assertEqual(lock['tools'], self.chain.lock_entry())
+        for rel, data in self.files.items():
+            if rel.endswith('.spv'):
+                self.assertEqual(fx.spirv_words(data)[:2], [fx.SPIRV_MAGIC, 0x00010600])
+            elif rel.endswith('.dxil'):
+                cm.check_dxil(data, rel)
+
+    def test_spirv_val_accepts_every_spirv_output(self):
+        for rel in sorted(r for r in self.files if r.endswith('.spv')):
+            with self.subTest(rel):
+                rc, output = cm.run_tool(self.chain.spirv_val, ['--target-env', 'vulkan1.3',
+                                                                str(self.first.parent / rel)])
+                self.assertEqual(rc, 0, output)
+
+    def test_two_runs_from_different_dirs_byte_identical(self):
+        second = copy_fixture('basic', self.dir / 'two' / 'deeper path')
+        files = cm.build(second, ROOT)
+        self.assertEqual(files, self.files)
+        lock = files['shaders.lock.json'].decode('ascii')
+        for path in (self.dir, second.parent, ROOT):
+            for form in (str(path), str(path).replace('\\', '/'), str(path).replace('\\', '\\\\')):
+                self.assertNotIn(form, lock)
+
+    def test_check_green_on_fresh_tree(self):
+        self.assertEqual(cm.check(self.first, ROOT), [])
+        rc, output = run_cli('compile', '--check', str(self.first))
+        self.assertEqual(rc, 0, output)
+
+    def test_check_red_on_flipped_output_byte(self):
+        manifest = self.fresh_copy('flip')
+        blob = manifest.parent / 'out' / 'tri_ps.spv'
+        data = bytearray(blob.read_bytes())
+        data[len(data) // 2] ^= 0x01
+        blob.write_bytes(bytes(data))
+        self.assertEqual(cm.check(manifest, ROOT), ['out/tri_ps.spv: differs from a fresh build'])
+        rc, output = run_cli('compile', '--check', str(manifest))
+        self.assertEqual(rc, 1)
+        self.assertIn('out/tri_ps.spv: differs', output)
+
+    def test_check_red_on_lock_edit_missing_and_extra(self):
+        manifest = self.fresh_copy('drift')
+        lock = manifest.parent / 'shaders.lock.json'
+        lock.write_bytes(lock.read_bytes().replace(b'"T0"', b'"T1"'))
+        (manifest.parent / 'out' / 'fill_cs.dxil').unlink()
+        (manifest.parent / 'out' / 'stale.spv').write_bytes(b'x')
+        self.assertEqual(cm.check(manifest, ROOT), [
+            'out/fill_cs.dxil: missing (a fresh build produces it)',
+            'shaders.lock.json: differs from a fresh build',
+            'out/stale.spv: not a build output',
+        ])
+
+    def test_write_drops_stale_blobs(self):
+        manifest = self.fresh_copy('stale')
+        (manifest.parent / 'out' / 'old.dxil').write_bytes(b'x')
+        cm.write(manifest, self.files)
+        self.assertFalse((manifest.parent / 'out' / 'old.dxil').exists())
+        self.assertEqual(cm.check(manifest, ROOT), [])
+
+    def test_source_edit_changes_lock_input(self):
+        manifest = self.fresh_copy('edit')
+        common = manifest.parent / 'common.slang'
+        common.write_bytes(common.read_bytes() + b'\n// edited\n')
+        problems = cm.check(manifest, ROOT)
+        self.assertIn('shaders.lock.json: differs from a fresh build', problems)
+
+    def test_bad_shader_error_maps_to_file_line(self):
+        manifest = copy_fixture('bad', self.dir / 'bad')
+        with self.assertRaises(ShaderError) as caught:
+            cm.build(manifest, ROOT)
+        message = str(caught.exception)
+        self.assertIn('bad.slang:4:12: error[E30015]: undefined identifier', message)
+        self.assertNotIn(str(manifest.parent), message)
+        self.assertFalse((manifest.parent / 'out').exists())
+        rc, output = run_cli('compile', str(manifest))
+        self.assertEqual(rc, 1)
+        self.assertIn('bad.slang:4:12:', output)
+
+    def test_unfetched_tool_root_red_before_compile(self):
+        manifest = self.fresh_copy('nofetch')
+        empty = self.dir / 'empty-root'
+        empty.mkdir()
+        shutil.copy(ROOT / 'dependencies.json', empty / 'dependencies.json')
+        with self.assertRaisesRegex(ToolchainError, 'not fetched'):
+            cm.build(manifest, empty)
+
+    def test_source_link_refused(self):
+        manifest = self.fresh_copy('link')
+        target = self.dir / 'outside.slang'
+        shutil.copy(manifest.parent / 'fill.slang', target)
+        (manifest.parent / 'fill.slang').unlink()
+        try:
+            (manifest.parent / 'fill.slang').symlink_to(target)
+        except OSError as error:
+            self.skipTest(f'cannot create symlink: {error}')
+        with self.assertRaises(ShaderError):
+            cm.build(manifest, ROOT)
+
+
+if __name__ == '__main__':
+    unittest.main()

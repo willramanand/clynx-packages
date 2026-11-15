@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "output_dir": "out",
+  "lock": "shaders.lock.json",
+  "tier": "T0",
+  "defines": {"SCALE": "1.0"},
+  "targets": {
+    "dxil": {"profile": "sm_6_0"},
+    "spirv": {"profile": "spirv_1_6", "env": "vulkan1.3"}
+  },
+  "fixups": {"index0_dual_source": true, "vertex_id_semantic": "FIXTURE_VERTEX_ID"},
+  "entries": [
+    {"name": "tri_vs", "source": "tri.slang", "entry": "vs_main", "stage": "vertex"},
+    {"name": "tri_ps", "source": "tri.slang", "entry": "ps_main", "stage": "fragment"},
+    {"name": "fill_cs", "source": "fill.slang", "entry": "cs_main", "stage": "compute"}
+  ]
+}
