@@ -6,12 +6,6 @@
     "local_exe": "C:/workspace/veyra-reset-inputs/c3/c3c.exe",
     "local_exe_sha256": "9ca6b7468cf54e124fe8e7bc8df50b56e0a82a53def2b9c148dd60cbea6f9be7"
   },
-  "stdx": {
-    "repo": "https://github.com/willramanand/c3-stdx.git",
-    "local_repo": "C:/repos/stdx",
-    "tag": "0.2.0-pre.1",
-    "commit": "e85c4ee5e5e42122994996cc6526877a72123bde"
-  },
   "windows_sdk": {
     "version": "10.0.26100.0",
     "root": "C:/Program Files (x86)/Windows Kits/10"
