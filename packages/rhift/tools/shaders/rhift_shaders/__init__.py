@@ -8,3 +8,7 @@ Design: docs/architecture/rq13-shader-tool.md. Fetch hardening ported from Ptah 
 
 class ToolchainError(Exception):
     """Any pin, fetch or verification failure. Callers treat it as a red build."""
+
+
+class ShaderError(ToolchainError):
+    """Manifest, compile, validation or lock failure (RQ-13 S2). A red build."""
