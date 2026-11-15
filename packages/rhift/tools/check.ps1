@@ -1,0 +1,146 @@
+# Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
+# process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
+# failing output only. Prereq on a clean clone: tools/fetch-deps.ps1 (the gate only verifies, never fetches).
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$out = "$root/build/gate"
+$lib = "$root/build/rhift/rhift.lib"
+$dllDir = "$root/build/rhift/dll"
+. "$root/tools/lib/msvc.ps1"
+. "$root/tools/lib/dumpbin.ps1"
+. "$root/tools/lib/python.ps1"
+
+# Run one child process bounded by the current step deadline; stdout+stderr captured (async reads, no pipe
+# deadlock). Throws on timeout or nonzero exit; returns the captured text.
+function Invoke-Tool([string]$exe, [string[]]$arguments, [string]$cwd = $root) {
+    $left = [int]($script:deadline - [DateTime]::UtcNow).TotalMilliseconds
+    if ($left -le 0) { throw "step deadline passed before: $exe" }
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
+    foreach ($a in $arguments) { $psi.ArgumentList.Add($a) }
+    $psi.WorkingDirectory = $cwd
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
+    if (!$p.WaitForExit($left)) {
+        $p.Kill($true); $p.WaitForExit(); $script:toolFailed = $true
+        throw "$(Split-Path $exe -Leaf) $($arguments -join ' ') killed: step time limit ($script:limit s)"
+    }
+    $p.WaitForExit()
+    $text = ($so.Result + $se.Result) -replace '\x1b\[[0-9;]*m', ''
+    $script:log += "`n> $(Split-Path $exe -Leaf) $($arguments -join ' ')`n$text"
+    if ($p.ExitCode) { $script:toolFailed = $true; throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode)" }
+    $text
+}
+function C3([string[]]$arguments, [string]$cwd = $root) {
+    $text = Invoke-Tool $pwsh (@('-NoProfile', '-File', "$root/tools/c3c.ps1") + $arguments) $cwd
+    # Unknown project.json keys are only a c3c warning; a typo (e.g. windef) would silently change the ABI.
+    if ($text -match 'Unknown parameter') { throw "c3c: unknown project parameter:`n$(($text -split "`n") -match 'Unknown parameter' -join "`n")" }
+    $text
+}
+function Get-Exports([string]$image) {
+    $lines = Invoke-Tool $msvc.Dumpbin @('/nologo', '/exports', $image)
+    @(($lines -split "`r?`n") | Where-Object { $_ -match '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]{8}\s+(\S+)' } |
+        ForEach-Object { ($_.Trim() -split '\s+')[3] })
+}
+function Assert-Imports([string]$image, [string[]]$load, [string[]]$delay = @()) {
+    $d = Get-Dependents $msvc $image
+    $got = @($d.Load | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object)
+    $gotDelay = @($d.Delay | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object)
+    if (($got -join ',') -ne (($load | Sort-Object) -join ',') -or ($gotDelay -join ',') -ne (($delay | Sort-Object) -join ',')) {
+        throw "$(Split-Path $image -Leaf) imports load [$($got -join ', ')] delay [$($gotDelay -join ', ')]; want load [$($load -join ', ')] delay [$($delay -join ', ')]"
+    }
+}
+function Assert-Run([string]$exe, [string]$expect) {
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch [regex]::Escape($expect)) { throw "$(Split-Path $exe -Leaf) output lacks '$expect'" }
+}
+function Build-Cl([string]$name, [string[]]$clArgs, [string[]]$linkArgs) {
+    $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX') + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
+        "$root/tests/c/abi_link.c", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
+    "$dir/$name.exe"
+}
+
+$results = [System.Collections.Generic.List[object]]::new()
+function Step([string]$name, [int]$seconds, [scriptblock]$body) {
+    $script:log = ''; $script:limit = $seconds; $script:toolFailed = $false
+    $script:deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $ok = $true; $msg = ''
+    try { & $body | Out-Null } catch { $ok = $false; $msg = $_.Exception.Message }
+    $t = '{0,5:N1}s' -f $sw.Elapsed.TotalSeconds
+    $results.Add([pscustomobject]@{ Name = $name; Ok = $ok; Time = $t })
+    if ($ok) { Write-Host "PASS $t  $name"; return }
+    Write-Host "FAIL $t  $name"
+    Write-Host "     $($msg -replace "`n", "`n     ")"
+    # Assertion failures carry their own message; a failed tool adds its error-looking lines (else log tail).
+    if (!$script:toolFailed) { return }
+    $lines = @(($script:log -split "`r?`n") | Where-Object { $_.Trim() })
+    $hits = @($lines | Where-Object { $_ -match 'error|fail|unresolved|differs|mismatch|not match|refus|pinned|violation|!=' })
+    $show = if ($hits) { $hits | Select-Object -First 25 } else { $lines | Select-Object -Last 25 }
+    foreach ($l in $show) { Write-Host "     | $l" }
+}
+
+$total = [System.Diagnostics.Stopwatch]::StartNew()
+$pwsh = (Get-Process -Id $PID).Path
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+try { $msvc = Get-Msvc; $python = Get-Python }
+catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
+
+Step 'c3c pin (dependencies.json version + exe sha256)' 30 {
+    $v = C3 @('--version')
+    if ($v -notmatch 'C3 Compiler Version:') { throw 'c3c --version output not understood' }
+}
+Step 'stdx pin (fetch-deps -Verify)' 60 {
+    Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/fetch-deps.ps1", '-Verify')
+}
+Step 'generators --check (byte-identical)' 120 {
+    Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
+    Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
+}
+Step 'build rhift static-lib + dll' 300 {
+    C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
+    # Static lib must not embed /EXPORT (a host exe would re-export it); only the DLL exports, via rhift.def.
+    $dirs = Invoke-Tool $msvc.Dumpbin @('/nologo', '/directives', $lib)
+    if ($dirs -match '(?i)/EXPORT') { throw "rhift.lib embeds /EXPORT:`n$(($dirs -split "`n") -match '(?i)/EXPORT' -join "`n")" }
+    $exports = Get-Exports "$dllDir/rhift.dll"
+    if (($exports -join ',') -ne 'rhift_get_api') { throw "rhift.dll exports [$($exports -join ', ')]; want [rhift_get_api]" }
+    # dbghelp: C3 stdlib @init exception handler → backtrace → Sym*; delay-loaded so it maps only on a crash.
+    Assert-Imports "$dllDir/rhift.dll" @('kernel32.dll') @('dbghelp.dll')
+}
+foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; Args = @('--safe=no', '-O3') })) {
+    Step "C3 tests ($($mode.Name))" 300 {
+        $text = C3 (@('test', 'test') + $mode.Args)
+        if ($text -notmatch 'Test Result: PASSED: (\d+) passed, 0 failed' -or [int]$Matches[1] -lt 1) {
+            throw 'test runner did not report PASSED with >= 1 test'
+        }
+    }
+}
+Step 'C ABI link (cl /std:c11 /W4 /WX /MT) + DLL allowlist' 180 {
+    # Static host, documented link line: rhift.lib dbghelp.lib delayimp.lib /DELAYLOAD:dbghelp.dll.
+    $exe = Build-Cl 'abi_link_mt' @('/MT') @($lib, 'dbghelp.lib', 'delayimp.lib', '/DELAYLOAD:dbghelp.dll')
+    Assert-Run $exe 'abi_link: rhift_get_api stub OK'
+    Assert-Imports $exe @('kernel32.dll') @('dbghelp.dll')
+    $e = Get-Exports $exe
+    if ($e) { throw "static host exe re-exports [$($e -join ', ')]; want none" }
+    # DLL host: imports rhift.dll + kernel32 only.
+    $exe = Build-Cl 'abi_link_dll' @('/MT', '/DRHIFT_DLL') @("$dllDir/rhift.lib")
+    Copy-Item -LiteralPath "$dllDir/rhift.dll" -Destination (Split-Path $exe) -Force
+    Assert-Run $exe 'abi_link: rhift_get_api stub OK'
+    Assert-Imports $exe @('kernel32.dll', 'rhift.dll')
+}
+Step 'C3-host link (C3 program + own stdlib + rhift.lib)' 180 {
+    $dir = "$out/c3host"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    C3 @('compile', "$root/tests/c3host/main.c3", '-o', "$dir/c3host", '--wincrt=static', '--no-headers',
+        '-L', (Split-Path $lib), '-l', 'rhift')
+    Assert-Run "$dir/c3host.exe" 'c3host: rhift_get_api stub OK'
+}
+Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
+    Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/probes/feasibility/run.ps1")
+}
+
+$failed = @($results | Where-Object { !$_.Ok })
+Write-Host ('{0}: {1}/{2} steps passed in {3:N1}s' -f $(if ($failed) { 'GATE RED' } else { 'GATE GREEN' }),
+    ($results.Count - $failed.Count), $results.Count, $total.Elapsed.TotalSeconds)
+exit [int]($failed.Count -ne 0)
