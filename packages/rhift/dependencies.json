@@ -36,6 +36,7 @@
       "LICENSES/",
       "third-party-notices/"
     ],
+    "notices_sha256": "623cc3e3527bddb3b073545f1af652d4d3e143042527c9d7aba0da3ec190b95b",
     "license": "Apache-2.0 WITH LLVM-exception"
   },
   "dxc": {
@@ -51,6 +52,7 @@
       "LICENCE-MIT.txt",
       "LICENSE-MS.txt"
     ],
+    "notices_sha256": "0dd736f54df8e837390ba654bed5fe37eb1e5521c982113befe2a4435f1b1e52",
     "license": "NCSA + MIT + Microsoft Software License Terms (Windows only); build-time only"
   },
   "spirv_tools": {
@@ -63,6 +65,7 @@
       "install/bin/spirv-dis.exe": "edbc614483ba78927bb8d1f71610dfac1f2e6e6081810842bd11b64b7025602e"
     },
     "notices": [],
+    "notices_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "license": "Apache-2.0 (archive has no notice; text from the tagged commit: third_party/shader-tools/spirv_tools/LICENSE)",
     "provenance": {
       "commit": "ef96ed763b43b59b33b31b362f09a02b729fa1c9",

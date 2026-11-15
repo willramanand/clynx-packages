@@ -142,6 +142,8 @@ def _extract(name: str, dep: dict, archive: Path, staging: Path) -> dict[str, st
     missing = sorted(set(tc.flat_name(p) for p in bins) - set(written))
     if missing:
         raise FetchError(f'{name}: archive lacks pinned binaries {missing}')
+    if tc.notices_digest(name, written) != dep['notices_sha256']:
+        raise FetchError(f'{name}: archive notices differ from the pinned notices_sha256')
     return written
 
 

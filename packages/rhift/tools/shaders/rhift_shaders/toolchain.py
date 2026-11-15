@@ -5,6 +5,8 @@ Pins live in `dependencies.json` (keys in NAMES). An installed tool dir is
 - the pinned binaries, flat (file name of each `files` key), each hashed against dependencies.json;
 - `licenses/<name>/...` notice copies from the archive;
 - `pins.json`, the install stamp: pin identity + sha256 of every other file in the dir.
+The notice set is pinned too (`notices_sha256` = digest over sorted path + sha256), so a stamp edited to cover a
+planted file under licenses/ is still red.
 Anything else in the tree (planted DLL, symlink, junction, missing or changed file) -> ToolchainError.
 """
 from __future__ import annotations
@@ -84,7 +86,7 @@ def flat_name(path: str) -> str:
 def _check_pin(name: str, dep) -> dict:
     if not isinstance(dep, dict):
         raise ToolchainError(f'dependencies.json lacks {name}')
-    for key in ('version', 'url', 'sha256', 'size', 'files', 'notices'):
+    for key in ('version', 'url', 'sha256', 'size', 'files', 'notices', 'notices_sha256'):
         if key not in dep:
             raise ToolchainError(f'dependencies.json {name} lacks {key}')
     if not isinstance(dep['version'], str) or not _VERSION.fullmatch(dep['version']):
@@ -93,6 +95,8 @@ def _check_pin(name: str, dep) -> dict:
         raise ToolchainError(f'{name}: url must be https')
     if not isinstance(dep['sha256'], str) or not _HEX64.fullmatch(dep['sha256']):
         raise ToolchainError(f'{name}: sha256 must be 64 lowercase hex digits')
+    if not isinstance(dep['notices_sha256'], str) or not _HEX64.fullmatch(dep['notices_sha256']):
+        raise ToolchainError(f'{name}: notices_sha256 must be 64 lowercase hex digits')
     size = dep['size']
     if not (type(size) is int and 0 < size <= MAX_ARCHIVE_BYTES):
         raise ToolchainError(f'{name}: pinned size out of bounds (1..{MAX_ARCHIVE_BYTES})')
@@ -130,6 +134,13 @@ def load_pins(deps_path: Path, names: tuple[str, ...] = NAMES) -> dict[str, dict
     if not isinstance(data, dict):
         raise ToolchainError(f'{deps_path}: top level must be an object')
     return {name: _check_pin(name, data.get(name)) for name in names}
+
+
+def notices_digest(name: str, files: dict) -> str:
+    """Digest of the notice set: sorted `<archive path>\0<sha256>\n` lines of files under licenses/<name>/."""
+    prefix = f'{LICENSES}/{name}/'
+    lines = sorted(f'{rel[len(prefix):]}\0{digest}\n' for rel, digest in files.items() if rel.startswith(prefix))
+    return hashlib.sha256(''.join(lines).encode('utf-8')).hexdigest()
 
 
 def install_dir(root: Path, name: str, dep: dict) -> Path:
@@ -262,6 +273,8 @@ def verify_tool_dir(name: str, dep: dict, dest: Path) -> Tool:
         actual = sha256_file(dest / rel)
         if actual != digest:
             raise ToolchainError(f'{name}: {rel} sha256 {actual} != pinned {digest}')
+    if notices_digest(name, stamped) != dep['notices_sha256']:
+        raise ToolchainError(f'{name}: notice files differ from the pinned notices_sha256')
     return Tool(name, dep['version'], dep['sha256'], dest, dict(stamped))
 
 

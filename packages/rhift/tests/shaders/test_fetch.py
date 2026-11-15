@@ -36,6 +36,10 @@ DLL = b'MZ fake pinned dll'
 FILES = {'bin/tool.exe': hashlib.sha256(BIN).hexdigest(), 'bin/x64/lib.dll': hashlib.sha256(DLL).hexdigest()}
 GOOD = [('bin/tool.exe', BIN), ('bin\\x64\\lib.dll', DLL), ('LICENSE', b'license'),
         ('third-party/a.txt', b'notice'), ('docs/unlisted.md', b'ignored'), ('bin/other.dll', b'ignored')]
+# Notice-set digest of GOOD (sorted "<path>\0<sha256>\n" lines), spelled out independently of the code under test.
+NOTICES_SHA256 = hashlib.sha256(
+    f'LICENSE\0{hashlib.sha256(b"license").hexdigest()}\n'
+    f'third-party/a.txt\0{hashlib.sha256(b"notice").hexdigest()}\n'.encode()).hexdigest()
 
 
 def sha(data: bytes) -> str:
@@ -44,7 +48,7 @@ def sha(data: bytes) -> str:
 
 def pin(**over) -> dict:
     value = {'version': 'v1', 'url': 'https://invalid.example/x.zip', 'sha256': '0' * 64, 'size': 1,
-             'files': dict(FILES), 'notices': ['LICENSE', 'third-party/']}
+             'files': dict(FILES), 'notices': ['LICENSE', 'third-party/'], 'notices_sha256': NOTICES_SHA256}
     value.update(over)
     return value
 
@@ -226,6 +230,15 @@ class Extraction(Base):
         entries = [(n, b'MZ tampered' if n == 'bin/tool.exe' else d) for n, d in GOOD]
         with self.assertRaisesRegex(fetch.FetchError, 'bin/tool.exe sha256'):
             self.extract(entries)
+
+    def test_notice_set_differs_from_pin_rejected(self):
+        changed = [(n, b'other license' if n == 'LICENSE' else d) for n, d in GOOD]
+        extra = GOOD + [('third-party/b.dll', b'MZ')]
+        for label, entries in (('changed', changed), ('extra', extra)):
+            shutil.rmtree(self.staging)
+            self.staging.mkdir()
+            with self.subTest(label), self.assertRaisesRegex(fetch.FetchError, 'notices_sha256'):
+                self.extract(entries)
 
     def test_missing_binary_rejected(self):
         with self.assertRaisesRegex(fetch.FetchError, 'lacks pinned'):
@@ -414,6 +427,30 @@ class VerifyTools(Base):
         (tool.dir / tc.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
         self.red(dep, 'dependencies.json sha256')
 
+    def launder(self, tool, rel: str, data: bytes):
+        """Plant a file AND add it to the stamp, as an attacker with write access to the dir would."""
+        target = tool.dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        stamp = json.loads((tool.dir / tc.STAMP).read_text(encoding='utf-8'))
+        stamp['files'][rel] = sha(data)
+        (tool.dir / tc.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+
+    def test_stamp_cannot_launder_a_root_file(self):
+        _, dep, tool = self.install()
+        self.launder(tool, 'version.dll', b'planted')
+        self.red(dep, 'unexpected version.dll')
+
+    def test_stamp_cannot_launder_a_notice_file(self):
+        _, dep, tool = self.install()
+        self.launder(tool, 'licenses/t/evil.dll', b'planted')
+        self.red(dep, 'notices_sha256')
+
+    def test_stamp_cannot_launder_a_changed_notice(self):
+        _, dep, tool = self.install()
+        self.launder(tool, 'licenses/t/LICENSE', b'changed')
+        self.red(dep, 'notices_sha256')
+
     def test_stamp_for_other_pin_is_red(self):
         _, dep, _ = self.install()
         self.red(dict(dep, sha256='1' * 64), 'does not match the pin')
@@ -469,6 +506,8 @@ class Pins(Base):
             'reserved stamp name': pin(files={'bin/pins.json': '0' * 64}),
             'reserved licenses name': pin(files={'bin/licenses': '0' * 64}),
             'bad file sha': pin(files={'bin/x.dll': 'nothex'}),
+            'bad notices sha': pin(notices_sha256='0' * 63),
+            'missing notices sha': {k: v for k, v in pin().items() if k != 'notices_sha256'},
             'empty files': pin(files={}),
             'unsafe notice': pin(notices=['../LICENSE']),
             'notice is a binary': pin(notices=['bin/tool.exe']),
