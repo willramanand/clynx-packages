@@ -2,6 +2,34 @@
 // Plain Win32 C functions used by the PAL; only src/pal/win32/ may import this module.
 module rhift::pal::kernel32 @feat(WIN32);
 
+// Type map facts (same table as the cl check): each C3 type has the size + signedness of its SDK type.
+$assert int::size == 4 && int::min < 0 : "BOOL -> int";
+$assert char::size == 1 && char::min == 0 : "BOOLEAN -> char";
+$assert uint::size == 4 && uint::min == 0 : "DWORD -> uint";
+$assert void*::size == 8 : "FARPROC -> void*: pointer size";
+$assert void*::size == 8 : "HANDLE -> void*: pointer size";
+$assert void*::size == 8 : "HMODULE -> void*: pointer size";
+$assert long*::size == 8 : "LARGE_INTEGER * -> long*: pointer size";
+$assert long::size == 8 && long::min < 0 : "LARGE_INTEGER * -> long*: pointee LONGLONG";
+$assert char*::size == 8 : "LPCCH -> char*: pointer size";
+$assert char::size == 1 : "LPCCH -> char*: pointee CHAR";
+$assert char*::size == 8 : "LPCSTR -> char*: pointer size";
+$assert char::size == 1 : "LPCSTR -> char*: pointee CHAR";
+$assert void*::size == 8 : "LPCVOID -> void*: pointer size";
+$assert ushort*::size == 8 : "LPCWSTR -> ushort*: pointer size";
+$assert ushort::size == 2 && ushort::min == 0 : "LPCWSTR -> ushort*: pointee WCHAR";
+$assert uint*::size == 8 : "LPDWORD -> uint*: pointer size";
+$assert uint::size == 4 && uint::min == 0 : "LPDWORD -> uint*: pointee DWORD";
+$assert void*::size == 8 : "LPOVERLAPPED -> void*: pointer size";
+$assert void*::size == 8 : "LPSECURITY_ATTRIBUTES -> void*: pointer size";
+$assert void*::size == 8 : "LPVOID -> void*: pointer size";
+$assert ushort*::size == 8 : "LPWSTR -> ushort*: pointer size";
+$assert ushort::size == 2 && ushort::min == 0 : "LPWSTR -> ushort*: pointee WCHAR";
+$assert void*::size == 8 : "PSRWLOCK -> void*: pointer size";
+$assert usz::size == 8 && usz::min == 0 : "SIZE_T -> usz";
+$assert uint::size == 4 && uint::min == 0 : "UINT -> uint";
+$assert int::size == 4 && int::min < 0 : "int -> int";
+
 extern fn void* get_process_heap() @cname("GetProcessHeap");
 extern fn void* heap_alloc(void* heap, uint flags, usz bytes) @cname("HeapAlloc");
 extern fn int heap_free(void* heap, uint flags, void* mem) @cname("HeapFree");

@@ -4,7 +4,9 @@ One table -> two outputs, so the C3 declarations and their checks cannot drift:
   - src/pal/win32/kernel32.c3: `extern fn` declarations (C3 types) for the plain Win32 C functions the PAL uses.
   - tests/c/kernel32_check.c: C11 program cl compiles against the pinned Windows SDK. Each prototype is checked
     with `_Generic(&Fn, <exact SDK fn-pointer type>: 1)` (return + every parameter type + order + WINAPI), and each
-    SDK type used is checked for size + signedness against the C3 type it maps to.
+    SDK type used is checked for size + signedness against its kind (and, for typed pointers, the pointee's).
+  The C3 side of the same table is checked too: kernel32.c3 carries `$assert`s that each mapped C3 type (and
+  pointee) has the kind's size + signedness, so a wrong C3 mapping fails the C3 build, a wrong kind fails cl.
 COM (D3D12/DXGI/DComp) and Vulkan stay in their own generators. Grow FUNCTIONS on demand; never hand-edit outputs.
 """
 import argparse
@@ -15,29 +17,31 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT_C3 = ROOT / 'src/pal/win32/kernel32.c3'
 OUT_C = ROOT / 'tests/c/kernel32_check.c'
 
-# SDK type -> (C3 type, kind). kind: 'u<N>' / 's<N>' = integer of N bytes and that signedness, 'ptr' = pointer.
+# SDK type -> (C3 type, kind, pointee). kind: 'u<N>' / 's<N>' = integer of N bytes and that signedness,
+# 'x<N>' = N bytes, signedness irrelevant (byte strings), 'ptr' = pointer. pointee = (SDK pointee type, kind) for
+# typed C3 pointers (C3 reads / writes through them); None for void* (opaque to C3, layout via POINTEES).
 TYPES = {
-    'void': ('void', 'void'),
-    'BOOL': ('int', 's4'),
-    'BOOLEAN': ('char', 'u1'),
-    'int': ('int', 's4'),
-    'UINT': ('uint', 'u4'),
-    'DWORD': ('uint', 'u4'),
-    'SIZE_T': ('usz', 'u8'),
-    'HANDLE': ('void*', 'ptr'),
-    'HMODULE': ('void*', 'ptr'),
-    'FARPROC': ('void*', 'ptr'),
-    'LPVOID': ('void*', 'ptr'),
-    'LPCVOID': ('void*', 'ptr'),
-    'LPCSTR': ('char*', 'ptr'),
-    'LPCCH': ('char*', 'ptr'),
-    'LPCWSTR': ('ushort*', 'ptr'),
-    'LPWSTR': ('ushort*', 'ptr'),
-    'LPDWORD': ('uint*', 'ptr'),
-    'PSRWLOCK': ('void*', 'ptr'),
-    'LARGE_INTEGER *': ('long*', 'ptr'),
-    'LPSECURITY_ATTRIBUTES': ('void*', 'ptr'),
-    'LPOVERLAPPED': ('void*', 'ptr'),
+    'void': ('void', 'void', None),
+    'BOOL': ('int', 's4', None),
+    'BOOLEAN': ('char', 'u1', None),
+    'int': ('int', 's4', None),
+    'UINT': ('uint', 'u4', None),
+    'DWORD': ('uint', 'u4', None),
+    'SIZE_T': ('usz', 'u8', None),
+    'HANDLE': ('void*', 'ptr', None),
+    'HMODULE': ('void*', 'ptr', None),
+    'FARPROC': ('void*', 'ptr', None),
+    'LPVOID': ('void*', 'ptr', None),
+    'LPCVOID': ('void*', 'ptr', None),
+    'LPCSTR': ('char*', 'ptr', ('CHAR', 'x1')),
+    'LPCCH': ('char*', 'ptr', ('CHAR', 'x1')),
+    'LPCWSTR': ('ushort*', 'ptr', ('WCHAR', 'u2')),
+    'LPWSTR': ('ushort*', 'ptr', ('WCHAR', 'u2')),
+    'LPDWORD': ('uint*', 'ptr', ('DWORD', 'u4')),
+    'PSRWLOCK': ('void*', 'ptr', None),
+    'LARGE_INTEGER *': ('long*', 'ptr', ('LONGLONG', 's8')),  # QuadPart
+    'LPSECURITY_ATTRIBUTES': ('void*', 'ptr', None),
+    'LPOVERLAPPED': ('void*', 'ptr', None),
 }
 # Pointee layout facts the C3 side relies on (pointer params whose pointee C3 reads or writes).
 POINTEES = [('SRWLOCK', 8, 8), ('LARGE_INTEGER', 8, 8)]
@@ -94,15 +98,55 @@ def c_check(name, ret, params):
     return f'_Static_assert(_Generic(&{name}, {ret} (WINAPI *)({args}): 1, default: 0), "{name} prototype");'
 
 
-def type_check(sdk, c3, kind):
+def int_kind(kind):
+    return kind[0], int(kind[1:])
+
+
+def type_check(sdk, c3, kind, pointee):
+    """C side: the SDK type (+ pointee) has the kind."""
     if kind == 'void':
-        return None
+        return []
     if kind == 'ptr':
-        return f'_Static_assert(sizeof({sdk}) == sizeof(void *), "{sdk} -> {c3}: pointer size");'
-    sign, size = kind[0], int(kind[1:])
+        out = [f'_Static_assert(sizeof({sdk}) == sizeof(void *), "{sdk} -> {c3}: pointer size");']
+        if pointee:
+            name, pk = pointee
+            sign, size = int_kind(pk)
+            out.append(f'_Static_assert(sizeof(*({sdk})0) == {size} && sizeof({name}) == {size}, "{sdk} pointee {name}: {size} byte(s)");')
+            if sign != 'x':
+                rel = '<' if sign == 's' else '>'
+                out.append(f'_Static_assert(({name})-1 {rel} 0, "{sdk} pointee {name}: {"signed" if sign == "s" else "unsigned"}");')
+        return out
+    sign, size = int_kind(kind)
     rel = '<' if sign == 's' else '>'
-    return (f'_Static_assert(sizeof({sdk}) == {size} && ({sdk})-1 {rel} 0, '
-            f'"{sdk} -> {c3}: {size}-byte {"signed" if sign == "s" else "unsigned"}");')
+    return [f'_Static_assert(sizeof({sdk}) == {size} && ({sdk})-1 {rel} 0, '
+            f'"{sdk} -> {c3}: {size}-byte {"signed" if sign == "s" else "unsigned"}");']
+
+
+def c3_int_assert(c3, kind, what):
+    sign, size = int_kind(kind)
+    cond = f'{c3}::size == {size}'
+    if sign == 's':
+        cond += f' && {c3}::min < 0'
+    elif sign == 'u':
+        cond += f' && {c3}::min == 0'
+    return f'$assert {cond} : "{what}";'
+
+
+def c3_type_check(sdk, c3, kind, pointee):
+    """C3 side: the mapped C3 type (+ pointee) has the same kind."""
+    if kind == 'void':
+        return [] if c3 == 'void' else [f'$assert false : "{sdk}: void must map to void";']
+    if kind == 'ptr':
+        if not c3.endswith('*'):
+            raise SystemExit(f'{sdk}: pointer kind needs a C3 pointer type, got {c3}')
+        out = [f'$assert {c3}::size == 8 : "{sdk} -> {c3}: pointer size";']
+        target = c3[:-1]
+        if pointee:
+            out.append(c3_int_assert(target, pointee[1], f'{sdk} -> {c3}: pointee {pointee[0]}'))
+        elif target != 'void':
+            raise SystemExit(f'{sdk}: typed C3 pointer {c3} needs a pointee kind')
+        return out
+    return [c3_int_assert(c3, kind, f'{sdk} -> {c3}')]
 
 
 def generate():
@@ -113,11 +157,13 @@ def generate():
     c3 = ['// GENERATED by tools/bindings/win32.py; do not edit. Checked by tests/c/kernel32_check.c (cl vs pinned SDK).',
           '// Plain Win32 C functions used by the PAL; only src/pal/win32/ may import this module.',
           'module rhift::pal::kernel32 @feat(WIN32);', '']
-    c3 += [c3_decl(*f) for f in FUNCTIONS]
+    c3 += ['// Type map facts (same table as the cl check): each C3 type has the size + signedness of its SDK type.']
+    c3 += [a for t in used for a in c3_type_check(t, *TYPES[t])]
+    c3 += [''] + [c3_decl(*f) for f in FUNCTIONS]
     cc = ['/* GENERATED by tools/bindings/win32.py; do not edit. cl /std:c11 against the pinned SDK: every Win32',
           '   prototype in src/pal/win32/kernel32.c3 matches the SDK exactly, every SDK type matches its C3 mapping. */',
           '#define WIN32_LEAN_AND_MEAN', '#include <windows.h>', '#include <stdio.h>', '']
-    cc += [c for t in used if (c := type_check(t, *TYPES[t]))]
+    cc += [c for t in used for c in type_check(t, *TYPES[t])]
     cc += [f'_Static_assert(sizeof({n}) == {s} && _Alignof({n}) == {a}, "{n} layout");' for n, s, a in POINTEES]
     cc += [''] + [c_check(*f) for f in FUNCTIONS]
     cc += ['', 'int main(void)', '{',
