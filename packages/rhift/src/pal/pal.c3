@@ -1,0 +1,149 @@
+// Rhift platform interface (PAL) contract. Core + backends reach the OS only through `rhift::pal`; all
+// OS-specific code lives in exactly one `rhift::pal::os` module per OS, selected at compile time by `@feat`
+// (src/pal/win32/ = WIN32, src/pal/posix/ = POSIX). Every function below forwards statically to `os::` (no fn
+// pointers): an OS module that misses a function fails this file's compile for that target (conformance).
+// Built with --use-stdlib=no: no `std::` / `stdx::` anywhere under src/ (gate-checked).
+module rhift::pal;
+import rhift::pal::os;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Faults (internal; ABI entry points map them to RhiftStatus).
+faultdef OUT_OF_MEMORY, INVALID_ARGUMENT, OS_ERROR, NOT_FOUND;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Opaque OS objects: fixed size + alignment on every OS; each OS module asserts its native object fits.
+struct Mutex @align(8) { char[64] opaque; }
+struct Event @align(8) { char[16] opaque; }
+typedef Library = void*;
+
+$assert Mutex::size == 64 && Mutex::alignment == 8;
+$assert Event::size == 16 && Event::alignment == 8;
+
+enum WaitResult : char { SIGNALED, TIMEOUT }
+
+const ulong WAIT_INFINITE = ulong::max;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Memory. Allocator = host callback hook point (instance desc, 0.3); default = OS heap. Callbacks get the
+// alignment and must honour it (or return null). Rhift never calls the OS heap directly: always via an Allocator.
+alias AllocFn = fn void*(void* user, usz size, usz alignment);
+alias FreeFn = fn void(void* user, void* ptr);
+
+struct Allocator
+{
+	AllocFn alloc_fn;
+	FreeFn free_fn;
+	void* user;
+}
+
+const usz MAX_ALIGNMENT = 4096;
+
+fn bool is_valid_alignment(usz alignment) @inline => alignment && alignment <= MAX_ALIGNMENT && !(alignment & (alignment - 1));
+
+<*
+ Default allocator: OS heap (HeapAlloc / posix_memalign), aligned.
+*>
+fn Allocator os_allocator() => { .alloc_fn = &os::heap_alloc_aligned, .free_fn = &os::heap_free_aligned, .user = null };
+
+<*
+ Allocate `size` bytes aligned to `alignment` (power of two, <= MAX_ALIGNMENT) through `a`.
+ @param [&in] a
+*>
+fn void*? mem_alloc(Allocator* a, usz size, usz alignment)
+{
+	if (!size || !is_valid_alignment(alignment) || !a.alloc_fn || !a.free_fn) return INVALID_ARGUMENT~;
+	void* p = a.alloc_fn(a.user, size, alignment);
+	if (!p) return OUT_OF_MEMORY~;
+	if ((uptr)p & (alignment - 1))
+	{
+		a.free_fn(a.user, p);  // a callback that ignores alignment is a host bug: refuse, never misuse
+		return OUT_OF_MEMORY~;
+	}
+	return p;
+}
+
+<*
+ @param [&in] a
+*>
+fn void mem_free(Allocator* a, void* p)
+{
+	if (p) a.free_fn(a.user, p);
+}
+
+// Memory intrinsics: lower to llvm.mem* (inline or a call to the host CRT's memcpy/memset/memmove; Rhift never
+// defines those symbols, so a host never sees duplicates).
+macro void mem_copy(void* dst, void* src, usz len) => $$memcpy(dst, src, len, false, (usz)0, (usz)0);
+macro void mem_move(void* dst, void* src, usz len) => $$memmove(dst, src, len, false, (usz)0, (usz)0);
+macro void mem_set(void* dst, char value, usz len) => $$memset(dst, value, len, false, (usz)0);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Atomics: C3 builtins, ordering always explicit (no defaults). Ordinals match the LLVM orderings c3c expects.
+enum Ordering : int { NOT_ATOMIC, UNORDERED, RELAXED, ACQUIRE, RELEASE, ACQ_REL, SEQ_CST }
+
+macro atomic_load(ptr, Ordering $order) => $$atomic_load(ptr, false, $order.ordinal, 0);
+macro void atomic_store(ptr, value, Ordering $order) => $$atomic_store(ptr, ($Typeof(*ptr))value, false, $order.ordinal, 0);
+macro atomic_fetch_add(ptr, value, Ordering $order) => $$atomic_fetch_add(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
+macro atomic_fetch_sub(ptr, value, Ordering $order) => $$atomic_fetch_sub(ptr, ($Typeof(*ptr))value, false, $order.ordinal, $Typeof(*ptr)::size);
+<*
+ Strong CAS; returns the value seen at *ptr (== expected on success).
+*>
+macro atomic_cas(ptr, expected, desired, Ordering $success, Ordering $failure)
+	=> $$compare_exchange(ptr, ($Typeof(*ptr))expected, ($Typeof(*ptr))desired, false, false, $success.ordinal, $failure.ordinal, 0);
+macro void atomic_fence(Ordering $order) => $$fence($order.ordinal);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mutex (non-recursive; SRWLOCK / pthread_mutex_t). init before use, destroy after.
+fn void Mutex.init(&self) => os::mutex_init(self);
+fn void Mutex.destroy(&self) => os::mutex_destroy(self);
+fn void Mutex.lock(&self) @inline => os::mutex_lock(self);
+fn bool Mutex.try_lock(&self) @inline => os::mutex_try_lock(self);
+fn void Mutex.unlock(&self) @inline => os::mutex_unlock(self);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Threads + time.
+fn ulong thread_id() @inline => os::thread_id();
+<*
+ Monotonic nanoseconds (QPC / CLOCK_MONOTONIC); arbitrary epoch, never goes backwards.
+*>
+fn ulong time_now_ns() @inline => os::time_now_ns();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Wait objects (fence waits, waitable swapchain export). Auto-reset unless `manual_reset`.
+fn void? Event.init(&self, bool manual_reset) => os::event_init(self, manual_reset);
+fn void Event.destroy(&self) => os::event_destroy(self);
+fn void? Event.signal(&self) => os::event_signal(self);
+fn void? Event.reset(&self) => os::event_reset(self);
+<*
+ Wait up to `timeout_ns` (WAIT_INFINITE = forever; rounded up to the OS tick unit).
+*>
+fn WaitResult? Event.wait(&self, ulong timeout_ns) => os::event_wait(self, timeout_ns);
+<*
+ OS handle for APIs that signal it directly (HANDLE for ID3D12Fence::SetEventOnCompletion; eventfd on POSIX).
+*>
+fn void* Event.native(&self) @inline => os::event_native(self);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dynamic libraries. `name` is NUL-terminated UTF-8, <= MAX_PATH_BYTES. Search: application dir + system dirs
+// (never the cwd: no DLL planting).
+const usz MAX_PATH_BYTES = 1024;
+
+fn Library? lib_open(char* name) => os::lib_open(name);
+fn void* lib_symbol(Library lib, char* name) => os::lib_symbol(lib, name);
+fn void lib_close(Library lib) => os::lib_close(lib);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Debug output. debug_write → debugger (OutputDebugStringA / stderr on POSIX); stderr_write → process stderr
+// (panic path + test hosts only; a library never writes stderr otherwise). Both bounded, never allocate.
+fn void debug_write(char[] text) => os::debug_write(text);
+fn void stderr_write(char[] text) => os::stderr_write(text);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Trap (explicit abort; also the tail of the panic hook in src/pal/panic.c3).
+<*
+ Break into an attached debugger, then terminate via an illegal instruction (exit 0xC000001D / SIGILL).
+*>
+fn void trap()
+{
+	if (os::debugger_present()) $$breakpoint();
+	$$trap();
+}

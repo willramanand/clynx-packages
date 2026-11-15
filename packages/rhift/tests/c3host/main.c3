@@ -1,9 +1,11 @@
-// 0.2 C3-host link test: a C3 program (own stdlib copy) links the Rhift static lib and calls rhift_get_api
-// through the C symbol. Both images carry C3 stdlib code; duplicates must resolve (weak_odr / comdat).
+// C3-host link test: a C3 program with its own stdlib links a no-stdlib Rhift static lib and calls it through
+// the C symbols only. Gate links rhift_nostd.lib (src/** + tests/nostd/checks.c3: the whole PAL) so a symbol
+// clash between Rhift and the host's stdlib / CRT (memcpy, main, panic, ...) is a link error here.
 module rhift_c3host;
 import std::io;
 
 extern fn CInt rhift_get_api(uint version, void** out) @cname("rhift_get_api");
+extern fn uint rhift_nostd_selftest() @cname("rhift_nostd_selftest");
 
 // RhiftStatus values (m0-foundation.md §Step 0.3); deliberately not imported from rhift: the host sees only C.
 const CInt STATUS_INVALID_ARG = 1;
@@ -23,6 +25,12 @@ fn int main()
 		io::eprintn("rhift_get_api(1, null) != INVALID_ARG");
 		return 2;
 	}
-	io::printn("c3host: rhift_get_api stub OK via static lib");
+	uint failed = rhift_nostd_selftest();
+	if (failed)
+	{
+		io::eprintfn("rhift_nostd_selftest: %d failed", failed);
+		return 3;
+	}
+	io::printn("c3host: rhift_get_api stub + no-stdlib selftest OK via static lib");
 	return 0;
 }
