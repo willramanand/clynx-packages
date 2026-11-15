@@ -1,5 +1,10 @@
 # E-RHI: own thin GPU layer (D3D12 now, Vulkan/MoltenVK next, wgpu = pixel oracle)
 
+> **Status 2026-11-15 (user):** the RHI is now built by a separate dedicated project in its own repo, consumed by
+> Ptah as a pinned dependency over a C ABI. Ptah's scope: requirements + C ABI contract only (E-RHI-REQ,
+> `rhi-requirements.md`); integration plan decided later. R1.1 (Slang toolchain) stays merged here; R1.2-R1.7,
+> R2, R3 below are reference input for the RHI project, not Ptah steps.
+
 User decisions 2026-11-13 (ROADMAP.md:61-63,72-73,78):
 - own GPU layer; wgpu becomes the pixel oracle;
 - Slang offline shaders;

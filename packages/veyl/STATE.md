@@ -11,7 +11,9 @@ Running:
 - Remove wt C:/repos/ptah-wt/a11y-n1 (unlink .local junction first).
 Serial after 1.5H3 (share stable_buffer/tree/storage/cache): 1.5H2 (node-storage.md), GAP-S (api-gaps-w15.md
 2-5), 2A (text-style-cascade.md; check W1.5B prerequisite first). E-SB-A SB1-3/5-6 (SB1 touches renderer.c3,
-SB3 process_memory.c -> not beside 1.5H3). After E1: E-A1 (+ os-shell R-3), R1.2.
+SB3 process_memory.c -> not beside 1.5H3). After E1: E-A1 (+ os-shell R-3).
+RHI (user 2026-11-15): built in a separate repo/project (pinned dep, C ABI). Ptah only writes E-RHI-REQ
+(rhi-requirements.md: requirements + C ABI contract; research slice, can run in a free lane). No R1.2+ here.
 Follow-up (non-blocking): changed tools/check-<x>.ps1 should map to running <x> itself (now only unittest+layers).
 Gates: tools/check.ps1, check-framework(-bundle).ps1 -Fast, gen-fw-vocab.py --check, check-layers.py,
 `python -m unittest discover -s tests/tools` (no -I), check-shaders.ps1, roadmap-progress.py --check.

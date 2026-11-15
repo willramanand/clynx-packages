@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/69 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 9/40.
+Progress (`tools/roadmap-progress.py`): Engine 25/70 · G-F 9/20 · G-W 2/25 · Framework 2/11 · Qual 0/15 · Steps 8/33.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
 step merges; the item box ticks when all steps are done.
@@ -80,18 +80,11 @@ step merges; the item box ticks when all steps are done.
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
 - [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
-- [ ] E-RHI1 core: Slang toolchain + migration, D3D12 device, DComp present, quad/sprite/subpixel, recovery; pixels =
-  wgpu oracle — gpu-rhi.md R1.1-R1.7 (parallel with 1.5P / 2.5B / E-M; user 2026-11-13: start early); Target/Fence
-  kinds, ADOPT desc reserved, API-neutral backend table (os-shell.md R-5, R-17, R-18)
-  - [x] R1.1 Shader toolchain: slangc + dxc pins, build-shaders.py (security review)
-  - [ ] R1.2 Migrate quad + subpixel to Slang; wgpu renderer consumes SPIR-V
-  - [ ] R1.3 RHI core + D3D12 device
-  - [ ] R1.4 Pipelines + passes
-  - [ ] R1.5 Presentation: DComp swapchain, premul, waitable, resize, occlusion
-  - [ ] R1.6 Recovery + multi-window
-  - [ ] R1.7 Phase end: rhi1 vs wg A/B, B1-B9 eval, gates, security review
-- [ ] E-RHI1b feature pipelines (1.5P, 2.5B, E-M as each lands), timestamps, cache-if-over, ship switch (wgpu →
-  test-only on Windows) — gpu-rhi.md R2.1-R2.6
+- [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo (separate project, user 2026-11-15;
+  consumed as pinned dep in dependencies.json) — rhi-requirements.md; integration plan decided later
+- [ ] E-RHI1 integrate external RHI (D3D12 + DComp) behind the backend table; pixels = wgpu oracle. RHI itself built
+  in its own repo, not here (user 2026-11-15); R1.1 Slang toolchain merged here earlier — gpu-rhi.md (reference)
+- [ ] E-RHI1b ship switch wgpu → test-only on Windows once external RHI carries 1.5P / 2.5B / E-M pipelines
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
@@ -107,7 +100,8 @@ step merges; the item box ticks when all steps are done.
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
-- [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then wgpu test-only everywhere — gpu-rhi.md R3
+- [ ] E-RHI2 integrate external RHI Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then wgpu
+  test-only everywhere (backend built in RHI repo)
 - [ ] TXT text stack S1-S8 — text-stack.md
 - [ ] E-OS1 Wayland driver L1-L3 (evidence for G-W platform-boundary decision) — os-shell.md
 - [ ] E-OS2 Linux text/RHI/shell/embed/a11y L4-L8 (after G-W) — os-shell.md
