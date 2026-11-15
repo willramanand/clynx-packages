@@ -1,10 +1,11 @@
 """SPIR-V / define fix-ups for known Slang output gaps (RQ-13 S2). Ported from Ptah R1.1
 (`ptah:tools/build-shaders.py` patch_index0 + PTAH_VERTEX_ID, same author, Apache-2.0), made manifest options.
 
-- index0_dual_source: Slang emits `Index 1` on the second dual-source blend output but no `Index 0` on its
-  partner at the same Location; Vulkan requires both. Inserts `OpDecorate <partner> Index 0`.
-- vertex_id_semantic: a define naming the vertex-id semantic per target (SV_VulkanVertexID on SPIR-V = raw
-  gl_VertexIndex incl. base vertex, SV_VertexID on DXIL), so one source sees the same id on both back ends.
+- index0_dual_source: Slang drops `Index 0` on the dual-source partner (even with `[[vk::index(0)]]`) while
+  emitting `Index 1` at the same Location; consumers (naga) reject that. Inserts `OpDecorate <partner> Index 0`.
+- vertex_id_semantic: `SV_VertexID` on SPIR-V pulls in the DrawParameters capability (naga rejects it) and dxc
+  rejects `SV_VulkanVertexID`, so a define names the semantic per target (SV_VulkanVertexID = BuiltIn VertexIndex
+  on SPIR-V, SV_VertexID on DXIL). Ptah: equal semantics only while firstVertex = 0 (gpu-rhi.md §3 fix a).
 """
 from __future__ import annotations
 

@@ -98,7 +98,7 @@ def _targets(obj) -> dict:
         _fail('targets must be a non-empty object')
     out = {}
     for name, spec in obj.items():
-        if name not in TARGET_NAMES:
+        if not isinstance(name, str) or name not in TARGET_NAMES:
             _fail(f'target {name!r} unsupported (S2 builds {list(TARGET_NAMES)}; wgsl not yet)')
         spec = _keys(spec, TARGET_KEYS[name], f'targets.{name}')
         profile = spec.get('profile')
@@ -108,7 +108,7 @@ def _targets(obj) -> dict:
         target = {'profile': profile, 'defines': _defines(spec.get('defines'), f'targets.{name}.defines')}
         if name == 'spirv':
             env = spec.get('env', 'vulkan1.3')
-            if env not in SPIRV_ENVS:
+            if not isinstance(env, str) or env not in SPIRV_ENVS:
                 _fail(f'targets.spirv.env {env!r} must be one of {list(SPIRV_ENVS)}')
             target['env'] = env
         out[name] = target
@@ -147,11 +147,12 @@ def _entries(obj, targets: dict) -> list:
             _fail(f'{where}.source must be a .slang file')
         if not isinstance(entry['entry'], str) or not IDENT.fullmatch(entry['entry']):
             _fail(f'{where}.entry {entry["entry"]!r} must be an identifier')
-        if entry['stage'] not in STAGES:
+        if not isinstance(entry['stage'], str) or entry['stage'] not in STAGES:
             _fail(f'{where}.stage {entry["stage"]!r} must be one of {list(STAGES)}')
         wanted = entry.get('targets', list(targets))
-        if not isinstance(wanted, list) or not wanted or len(set(wanted)) != len(wanted) or \
-                any(name not in targets for name in wanted):
+        if not isinstance(wanted, list) or not wanted or \
+                not all(isinstance(name, str) and name in targets for name in wanted) or \
+                len(set(wanted)) != len(wanted):
             _fail(f'{where}.targets must be a non-empty subset of the manifest targets {list(targets)}')
         out.append({'name': entry['name'], 'source': source, 'entry': entry['entry'], 'stage': entry['stage'],
                     'targets': [name for name in TARGET_NAMES if name in wanted]})
@@ -172,16 +173,18 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
         _fail(f'schema {SCHEMA} expected, got {raw["schema"]!r}')
     output_dir = rel_path(raw['output_dir'], 'output_dir')
     lock = rel_path(raw['lock'], 'lock')
+    if not lock.endswith('.lock.json'):
+        _fail(f'lock {lock!r} must end in .lock.json (never a source or the manifest)')
     if lock == output_dir or lock.startswith(output_dir + '/'):
         _fail('lock must not live inside output_dir')
     tier = raw.get('tier', 'T0')
     if not isinstance(tier, str) or not TIER.fullmatch(tier):
         _fail(f'tier {tier!r} must be T0..T9')
     host = raw.get('host_code', [])
-    if not isinstance(host, list) or len(set(map(str, host))) != len(host) or any(h not in HOST_LANGS for h in host):
+    if not isinstance(host, list) or not all(isinstance(h, str) and h in HOST_LANGS for h in host) or             len(set(host)) != len(host):
         _fail(f'host_code must be a list of distinct {list(HOST_LANGS)}')
     layout = raw.get('matrix_layout', 'row_major')
-    if layout not in MATRIX_LAYOUTS:
+    if not isinstance(layout, str) or layout not in MATRIX_LAYOUTS:
         _fail(f'matrix_layout must be one of {list(MATRIX_LAYOUTS)}')
     targets = _targets(raw['targets'])
     manifest = {
@@ -189,10 +192,7 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
         'matrix_layout': layout, 'defines': _defines(raw.get('defines'), 'defines'), 'targets': targets,
         'fixups': _fixups(raw.get('fixups')), 'entries': _entries(raw['entries'], targets),
     }
-    outputs = [output_name(manifest, entry, target) for entry in manifest['entries'] for target in entry['targets']]
-    if len({name.casefold() for name in outputs}) != len(outputs):
-        _fail('entry names collide on a case-insensitive file system')
-    return manifest
+    return manifest  # entry names are lowercase-only + unique -> output names never case-collide
 
 
 def load(path: Path) -> dict:

@@ -120,7 +120,7 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 - Tests `tests/shaders/test_compile.py` (28): fixture `fixtures/basic` (VS/PS via imported module + CS, both
   fix-ups on) → 6 blobs + lock; spirv-val green; two builds from different dirs byte-identical, no abs path in
   lock; `--check` green / red on flipped byte, lock edit, missing, extra, source edit; `fixtures/bad` →
-  `bad.slang:4:12: error[E30015]`; unfetched root red; symlinked source red; 32 bad-manifest subtests.
+  `bad.slang:4:12: error[E30015]`; unfetched root red; symlinked source red; 39 bad-manifest subtests (lock must end `.lock.json`: never overwrites manifest / source).
 - Deviations: WGSL target rejected ("not yet", S-OC3 deferred); reflection JSON not requested (S3); `tier` /
   `host_code` validated + recorded only. No real dual-source shader fixture (Index-0 patch tested on hand-built
   SPIR-V). Prototype: no mutant / red-proof round, no security review yet (hardening milestone).
