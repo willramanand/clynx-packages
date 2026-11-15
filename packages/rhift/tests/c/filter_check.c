@@ -9,7 +9,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-typedef int32_t (*GetApiFn)(uint32_t version, const void **out);
+#include "rhift.h"
+
+typedef RhiftStatus (*GetApiFn)(uint32_t version, const RhiftApiV1 **out);
 
 static LPTOP_LEVEL_EXCEPTION_FILTER read_filter(void)
 {
@@ -18,10 +20,17 @@ static LPTOP_LEVEL_EXCEPTION_FILTER read_filter(void)
     return f;
 }
 
+/* Table + a None-backend instance / device round trip: the ABI paths a host runs first. */
 static int call_get_api(GetApiFn get_api)
 {
-    const void *table = (const void *)&table;
-    return get_api(1, &table) == 6 /* RHIFT_UNSUPPORTED */ && table == NULL;
+    const RhiftApiV1 *t = NULL;
+    if (get_api(RHIFT_API_VERSION_1, &t) != RHIFT_OK || !t) return 0;
+    RhiftInstanceDesc d = { sizeof d, 0, RHIFT_BACKEND_NONE, 0, NULL, NULL, NULL };
+    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftInstance inst = NULL;
+    RhiftDevice dev;
+    return t->instance_create(&d, &inst) == RHIFT_OK && t->device_create(inst, &dd, &dev) == RHIFT_OK &&
+        t->device_destroy(inst, dev) == RHIFT_OK && t->instance_destroy(inst) == RHIFT_OK;
 }
 
 static int same(const char *when, LPTOP_LEVEL_EXCEPTION_FILTER want, LPTOP_LEVEL_EXCEPTION_FILTER got)
@@ -46,7 +55,6 @@ int main(void)
     return 0;
 }
 #else
-int32_t rhift_get_api(uint32_t version, const void **out);
 #ifdef RHIFT_SELFTEST
 uint32_t rhift_nostd_selftest(void);
 #endif
