@@ -7,4 +7,4 @@ Planning: `ROADMAP.md` + `STATE.md`. Requirements: `docs/architecture/rhift-requ
 - stdx: pinned commit in `dependencies.json`; only `try_*` / fault-returning calls on ABI paths; no `mem::lifetime`.
 - Never edit `C:/repos/stdx` or `C:/repos/ptah`; stdx gaps → ROADMAP "stdx triggers".
 - Bindings (D3D12/DXGI/DComp/Vulkan) generated from hash-pinned inputs, never hand-written vtable slots.
-- Gate: `pwsh -NoProfile -File tools/check.ps1` (from step 0.2).
+- Gate: `pwsh -NoProfile -File tools/check.ps1` (clean clone: `tools/fetch-deps.ps1` first).
