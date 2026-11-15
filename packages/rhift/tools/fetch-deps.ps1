@@ -5,6 +5,14 @@ param([switch]$Verify)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $dest = [System.IO.Path]::GetFullPath("$root/.local/stdx")
+# Git env (exported e.g. to hooks in linked worktrees) would redirect every call to another repo: scrub it, and stop
+# repo discovery at .local so `git -C .local/stdx` can never fall through to the enclosing rhift repo.
+foreach ($v in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS',
+    'GIT_CONFIG_COUNT') {
+    Remove-Item -LiteralPath "Env:$v" -ErrorAction SilentlyContinue
+}
+$env:GIT_CEILING_DIRECTORIES = Split-Path $dest
 
 function Invoke-Git([string[]]$gitArgs) {
     $out = & git -c core.autocrlf=false @gitArgs 2>&1
@@ -15,7 +23,7 @@ function Invoke-Git([string[]]$gitArgs) {
 # dependencies.json values reach git argv: refuse option-looking values (e.g. --upload-pack=<cmd>).
 function Get-Pin {
     $pin = (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).stdx
-    if ("$($pin.commit)" -notmatch '^[0-9a-f]{40}$') { throw "dependencies.json stdx.commit is not a full 40-hex sha: $($pin.commit)" }
+    if ("$($pin.commit)" -cnotmatch '\A[0-9a-f]{40}\z') { throw "dependencies.json stdx.commit is not a full 40-hex sha: $($pin.commit)" }
     foreach ($k in 'repo', 'local_repo') {
         if ("$($pin.$k)".StartsWith('-')) { throw "dependencies.json stdx.$k starts with '-': refused" }
     }
@@ -23,12 +31,18 @@ function Get-Pin {
     $pin
 }
 
-# .local/stdx must be the top level of its own repo; otherwise `git -C` walks up into the enclosing rhift repo.
+# .local/stdx must be a standalone repo: its own top level AND its own git dir (a .git directory, not a gitfile /
+# linked worktree pointing at another repo's objects, refs or config).
 function Assert-OwnCheckout {
-    $top = & git -C $dest rev-parse --show-toplevel 2>$null
-    $ok = !$LASTEXITCODE -and $top -and
-        ([System.IO.Path]::GetFullPath("$top".Trim()).TrimEnd('\', '/') -eq $dest.TrimEnd('\', '/'))
-    if (!$ok) { throw ".local/stdx exists but is not its own git checkout; move it away and rerun tools/fetch-deps.ps1" }
+    $gitDir = [System.IO.Path]::GetFullPath("$dest/.git").TrimEnd([char]92, [char]47)
+    $msg = ".local/stdx exists but is not its own git checkout; move it away and rerun tools/fetch-deps.ps1"
+    if (!(Test-Path -LiteralPath $gitDir -PathType Container)) { throw "$msg (.git missing or a gitfile)" }
+    $out = @(& git -C $dest rev-parse --path-format=absolute --show-toplevel --absolute-git-dir --git-common-dir 2>$null)
+    if ($LASTEXITCODE -or $out.Count -ne 3) { throw $msg }
+    $norm = { param($p) [System.IO.Path]::GetFullPath("$p".Trim()).TrimEnd([char]92, [char]47) }
+    if ((& $norm $out[0]) -ne $dest.TrimEnd([char]92, [char]47) -or (& $norm $out[1]) -ne $gitDir -or (& $norm $out[2]) -ne $gitDir) {
+        throw "$msg (top $($out[0]), git dir $($out[1]), common dir $($out[2]))"
+    }
 }
 
 function Test-Checkout($pin) {
@@ -72,7 +86,7 @@ try {
         $dirty = @(Invoke-Git @('-C', $dest, 'status', '--porcelain', '--untracked-files=all', '--ignored'))
         if ($head -ne $pin.commit) {
             if ($dirty) { throw "stdx at $head, not moved to pin $($pin.commit): tree dirty (inspect .local/stdx)" }
-            & git -C $dest cat-file -e "$($pin.commit)^{commit}" 2>$null
+            & git -C $dest cat-file -e "$($pin.commit)^{commit}" 2>$null  # env scrubbed + Assert-OwnCheckout above
             if ($LASTEXITCODE) { Invoke-Git @('-C', $dest, 'fetch', '--quiet', 'origin') | Out-Null }
             Invoke-Git @('-C', $dest, 'checkout', '--quiet', '--detach', $pin.commit) | Out-Null
         }
