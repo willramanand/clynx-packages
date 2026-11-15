@@ -13,21 +13,49 @@ function Get-Artifacts {
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
     $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
     if (!$ns -or !$np -or !$nl) { throw 'project.json lacks targets nostd / nostd-panic / nostd-lib' }
-    $stDir = & $full ($st.output ?? $p.output); $dlDir = & $full ($dl.output ?? $p.output)
-    $nsDir = & $full ($ns.output ?? $p.output); $npDir = & $full ($np.output ?? $p.output)
-    $nlDir = & $full ($nl.output ?? $p.output)
-    $stName = $st.name ?? 'rhift'; $dlName = $dl.name ?? 'rhift-dll'
+    # Every path below is built from project.json, which a branch can change: contain each one before any step
+    # deletes, builds into or runs it (build/ for outputs, the repo root for c3c's stray implib files).
+    $buildDir = & $full 'build'
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $inBuild = { param($path, $what)
+        if (!$path.StartsWith("$buildDir$sep", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "project.json $what $path is outside build/: refused"
+        }
+        $path }
+    $named = { param($t, $default, $what)
+        $n = "$($t.name ?? $default)"
+        if ($n -cnotmatch '\A[A-Za-z0-9_-]+\z') { throw "project.json $what name '$n' is not a plain file name: refused" }
+        $n }
+    # Every target that c3c may build (incl. test) writes to its output or the global one.
+    & $inBuild (& $full $p.output) 'global output' | Out-Null
+    foreach ($t in $p.targets.PSObject.Properties) {
+        if ($t.Value.output) { & $inBuild (& $full $t.Value.output) "$($t.Name) output" | Out-Null }
+    }
+    $stDir = & $inBuild (& $full ($st.output ?? $p.output)) 'rhift output'
+    $dlDir = & $inBuild (& $full ($dl.output ?? $p.output)) 'rhift-dll output'
+    $nsDir = & $inBuild (& $full ($ns.output ?? $p.output)) 'nostd output'
+    $npDir = & $inBuild (& $full ($np.output ?? $p.output)) 'nostd-panic output'
+    $nlDir = & $inBuild (& $full ($nl.output ?? $p.output)) 'nostd-lib output'
+    $stName = & $named $st 'rhift' 'rhift'; $dlName = & $named $dl 'rhift-dll' 'rhift-dll'
+    $nsName = & $named $ns 'nostd' 'nostd'; $npName = & $named $np 'nostd-panic' 'nostd-panic'
+    $nlName = & $named $nl 'nostd-lib' 'nostd-lib'
     # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
     $imp = @($dl.'link-args' | Where-Object { "$_" -like '/IMPLIB:*' })
     if ($imp.Count -ne 1) { throw 'project.json rhift-dll link-args need exactly one /IMPLIB:<path>' }
+    $impLib = & $inBuild (& $full $imp[0].Substring(8)) 'rhift-dll /IMPLIB'
+    # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
+    $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
+        $f = & $full $_
+        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
+            throw "stray path $f is not directly in the repo root: refused"
+        }
+        $f }
     [pscustomobject]@{
-        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = & $full $imp[0].Substring(8)
+        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = $impLib
         DllName = "$dlName.dll"
-        NostdExe = "$nsDir/$($ns.name ?? 'nostd').exe"; PanicExe = "$npDir/$($np.name ?? 'nostd-panic').exe"
-        NostdLib = "$nlDir/$($nl.name ?? 'nostd-lib').lib"
+        NostdExe = "$nsDir/$nsName.exe"; PanicExe = "$npDir/$npName.exe"; NostdLib = "$nlDir/$nlName.lib"
         Dirs = @($stDir, $dlDir, $nsDir, $npDir, $nlDir) | Sort-Object -Unique
-        # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
-        Strays = @("$root/$dlName.lib", "$root/$dlName.exp", "$root/$stName.lib", "$root/$stName.exp")
+        Strays = $strays
     }
 }
 . "$root/tools/lib/msvc.ps1"
@@ -167,17 +195,30 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     Assert-Run $exe 'kernel32_check: '
 }
 Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
+    # Whole-file scan (constructs may span lines) over code with comments + string literals blanked (newlines kept
+    # for line numbers). Externs live only in the two OS binding files: kernel32.c3 is generated + cl-checked,
+    # posix/os.c3 is the POSIX module; any other extern would bypass both.
+    $externFiles = @('src/pal/win32/kernel32.c3', 'src/pal/posix/os.c3')
+    $rules = @(
+        @{ Why = 'std/stdx'; Re = '(?<![\w:])(std|stdx)\s*::|\bimport\b[^;]*(?<![\w:])(std|stdx)\s*[;,]'; Allowed = { $false } },
+        @{ Why = 'extern outside the OS binding files'; Re = '\bextern\b'; Allowed = { $externFiles -contains $rel } },
+        @{ Why = 'OS module use outside src/pal/'; Re = '(?<![\w:])(os|kernel32)\s*::|\brhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/*' } },
+        @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } }
+    )
     $bad = [System.Collections.Generic.List[string]]::new()
-    foreach ($f in Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Filter '*.c3') {
+    $files = @(Get-ChildItem -LiteralPath "$root/src" -Recurse -File -Filter '*.c3')
+    if ($files.Count -lt 6) { throw "only $($files.Count) .c3 files under src/ (scan not understood)" }
+    foreach ($f in $files) {
         $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
-        $n = 0
-        foreach ($line in Get-Content -LiteralPath $f.FullName) {
-            $n++
-            $code = ($line -replace '//.*$', '')
-            if ($code -match '(?<![\w:])(std|stdx)::|^\s*import\b.*(?<![\w:])(std|stdx)\b') { $bad.Add("${rel}:${n}: std/stdx: $($line.Trim())") }
-            if ($code -match '\bextern\s+fn\b' -and $rel -notlike 'src/pal/*') { $bad.Add("${rel}:${n}: extern fn outside src/pal/") }
-            if ($code -match '\bimport\b.*\brhift::pal::(kernel32|os)\b' -and $rel -notlike 'src/pal/*') { $bad.Add("${rel}:${n}: OS module import outside src/pal/") }
-            if ($code -match '^\s*module\s+rhift::pal::(os|kernel32)\b' -and $rel -notlike 'src/pal/win32/*' -and $rel -notlike 'src/pal/posix/*') { $bad.Add("${rel}:${n}: OS module outside src/pal/<os>/") }
+        $raw = [System.IO.File]::ReadAllText($f.FullName)
+        $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
+        $code = [regex]::Replace($raw, '/\*.*?\*/|<\*.*?\*>|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
+        foreach ($r in $rules) {
+            if (& $r.Allowed) { continue }
+            foreach ($m in [regex]::Matches($code, $r.Re)) {
+                $line = $code.Substring(0, $m.Index).Split("`n").Count
+                $bad.Add("${rel}:${line}: $($r.Why): $(($raw.Split("`n")[$line - 1]).Trim())")
+            }
         }
     }
     if ($bad) { throw "src/** rule violations:`n$($bad -join "`n")" }
@@ -185,13 +226,8 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
 Step 'build rhift static-lib + dll (no stdlib)' 300 {
     $start = [DateTime]::UtcNow
     $a = Get-Artifacts
-    # Clean build: remove every gated artifact location first (only under build/ or the root strays).
-    $buildDir = [System.IO.Path]::GetFullPath("$root/build")
-    foreach ($d in $a.Dirs) {
-        if (!$d.StartsWith("$buildDir$([System.IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) {
-            throw "project.json output $d is outside build/: refusing to clean it"
-        }
-    }
+    # Clean build: remove every gated artifact location first (Get-Artifacts contained each: under build/, or a
+    # stray file directly in the repo root).
     foreach ($d in $a.Dirs) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
     foreach ($f in $a.Strays) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
     C3 @('build', 'rhift'); C3 @('build', 'rhift-dll')
@@ -263,6 +299,7 @@ Step 'POSIX PAL cross-compiles (linux-x64, compile-only)' 180 {
 }
 foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; Args = @('--safe=no', '-O3') })) {
     Step "C3 tests, stdlib runner over no-stdlib src ($($mode.Name))" 300 {
+        Get-Artifacts | Out-Null  # contains every project.json output (test target included) before building
         $text = C3 (@('test', 'test') + $mode.Args)
         if ($text -notmatch 'Test Result: PASSED: (\d+) passed, 0 failed' -or [int]$Matches[1] -lt 1) {
             throw 'test runner did not report PASSED with >= 1 test'
