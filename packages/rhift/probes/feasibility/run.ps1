@@ -50,8 +50,10 @@ Probe 'generators' {
 # 0.2b: every C3 probe builds with --use-stdlib=no (as src/** does). (a) needs no PAL; (b)/(c) link the PAL sources
 # and load their system DLLs at runtime through it (no import libs).
 $nostd = @('--wincrt=static', '--no-headers', '--use-stdlib=no')
-$pal = @('pal/pal.c3', 'pal/panic.c3', 'pal/win32/os.c3', 'pal/win32/kernel32.c3', 'pal/posix/os.c3', 'core/text.c3') |
-    ForEach-Object { "$root/src/$_" }
+# Whole PAL + core (as rhift.lib builds them; @feat picks the OS module), so a new PAL file needs no edit here.
+$pal = @(Get-ChildItem -LiteralPath "$root/src/pal", "$root/src/core" -Recurse -File -Filter '*.c3' |
+    ForEach-Object { $_.FullName })
+if ($pal.Count -lt 5) { throw "PAL glob found $($pal.Count) .c3 files under src/pal + src/core" }
 $palExe = @('--no-entry', '--panicfn', 'rhift::pal::panic::panic_fn')
 
 Probe 'a-abi-link' {
