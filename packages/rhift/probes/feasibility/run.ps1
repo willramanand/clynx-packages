@@ -6,6 +6,7 @@ $probe = $PSScriptRoot
 $out = "$root/build/feasibility"
 $c3c = "$root/tools/c3c.ps1"
 . "$root/tools/lib/msvc.ps1"
+. "$root/tools/lib/dumpbin.ps1"
 $msvc = Get-Msvc
 $vulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { 'C:/VulkanSDK/1.4.341.1' }
 . "$root/tools/lib/python.ps1"
@@ -24,23 +25,6 @@ function Invoke-Bounded([string]$exe, [int]$seconds = 30) {
     $text = "$(Get-Content -LiteralPath $log -Raw)$(Get-Content -LiteralPath $err -Raw)".Trim()
     if ($p.ExitCode) { throw "$(Split-Path $exe -Leaf) exit $($p.ExitCode):`n$text" }
     Write-Host "    $($text -replace "`n", "`n    ")"
-}
-function Get-Dependents([string]$image) {
-    $lines = & $msvc.Dumpbin /nologo /dependents $image
-    $deps = @(); $delay = @(); $section = $null
-    foreach ($line in $lines) {
-        if ($line -match 'Image has the following dependencies') { $section = 'deps'; continue }
-        if ($line -match 'Image has the following delay load dependencies') { $section = 'delay'; continue }
-        if ($line -match 'Summary') { break }
-        if ($line -match '^\s+(\S+\.dll)\s*$') { if ($section -eq 'delay') { $delay += $Matches[1] } else { $deps += $Matches[1] } }
-    }
-    [pscustomobject]@{ Load = $deps; Delay = $delay }
-}
-function Assert-Dependents([string]$image, [string[]]$allowed) {
-    $d = Get-Dependents $image
-    $bad = @($d.Load | Where-Object { $allowed -notcontains $_.ToLowerInvariant() })
-    Write-Host "    $(Split-Path $image -Leaf) load: $($d.Load -join ', ')$(if ($d.Delay) { "; delay: $($d.Delay -join ', ')" })"
-    if ($bad) { throw "$(Split-Path $image -Leaf) depends on non-allowlisted DLL(s): $($bad -join ', ')" }
 }
 function Build-Cl([string]$name, [string[]]$sources, [string[]]$clArgs, [string[]]$linkArgs) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -71,14 +55,14 @@ Probe 'a-abi-link' {
     $src = @("$probe/abi_link_test.c")
     # Static CRT (/MT): only system DLLs allowed. dbghelp comes from the C3 stdlib backtrace/panic path.
     $exe = Build-Cl 'abi_link_mt' $src @('/MT') @("$lib.lib", 'dbghelp.lib')
-    Invoke-Bounded $exe; Assert-Dependents $exe @('kernel32.dll', 'dbghelp.dll')
+    Invoke-Bounded $exe; Assert-Dependents $msvc $exe @('kernel32.dll', 'dbghelp.dll')
     # Same, dbghelp delay-loaded: load-time imports drop to kernel32 only (dbghelp loads only on panic).
     $exe = Build-Cl 'abi_link_mt_delay' $src @('/MT') @("$lib.lib", 'dbghelp.lib', 'delayimp.lib', '/DELAYLOAD:dbghelp.dll')
-    Invoke-Bounded $exe; Assert-Dependents $exe @('kernel32.dll')
+    Invoke-Bounded $exe; Assert-Dependents $msvc $exe @('kernel32.dll')
     # Host-shared CRT (/MD): the C3 lib carries no /DEFAULTLIB, so it takes the host's CRT; VC redist DLLs appear.
     $exe = Build-Cl 'abi_link_md' $src @('/MD') @("$lib.lib", 'dbghelp.lib')
     Invoke-Bounded $exe
-    $md = Get-Dependents $exe; Write-Host "    abi_link_md load (info, host CRT): $($md.Load -join ', ')"
+    $md = Get-Dependents $msvc $exe; Write-Host "    abi_link_md load (info, host CRT): $($md.Load -join ', ')"
 }
 
 Probe 'a-abi-link-dll' {
@@ -90,7 +74,7 @@ Probe 'a-abi-link-dll' {
     $names = @($exports | ForEach-Object { ($_ -split '\s+')[4] })
     Write-Host "    rhift_probe.dll exports: $($names -join ', ')"
     if (($names -join ',') -ne 'rhift_get_api') { throw "unexpected DLL exports: $($names -join ', ')" }
-    Assert-Dependents "$dir/rhift_probe.dll" @('kernel32.dll', 'dbghelp.dll')
+    Assert-Dependents $msvc "$dir/rhift_probe.dll" @('kernel32.dll', 'dbghelp.dll')
     $exe = Build-Cl 'abi_link_dll' @("$probe/abi_link_test.c") @('/MT', '/DRHIFT_PROBE_DLL') @("$dir/rhift_probe.lib")
     Invoke-Bounded $exe
 }
