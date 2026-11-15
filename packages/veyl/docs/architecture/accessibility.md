@@ -100,9 +100,10 @@ Stale stamp, unadvertised action, bad payload → reject (existing). Custom hand
 RangeValue/Increment/Decrement: later, with a slider primitive.
 
 ## Diagnostics / inspector
-- `accessibility::dump(Snapshot*, mode)` → `a11y-dump/1` text (goldens) + JSON (inspector/LSP). One line per node:
-  depth, role, name, value, states, actions, author_id, id/incarnation; geometry only with `--geometry`. Fields follow
-  upstream `window/a11y/debug.rs`.
+- `accessibility::dump(Snapshot*, DumpMode, char[] output, bool geometry=false) → String?` → `a11y-dump/1` text (goldens) +
+  JSON (inspector/LSP). One line per node: depth, role, name, value, states, actions, author_id, id/incarnation;
+  geometry only with `geometry=true` (`--geometry`). Fields follow upstream `window/a11y/debug.rs`. Caller buffer
+  (`dump_size` gives the exact need; too small → `CAPACITY`); invalid/null snapshot → `INVALID_SNAPSHOT`.
 - Runtime codes (mapped through source maps): `UI5301` a11y capacity exceeded (scene still committed), `UI5302`
   interactive element evaluated to empty name, `UI5303` focus on element with no node, `UI5304` AT action rejected
   (stale/unsupported, counter only), `UI5305` AT edit rejected during IME composition.
@@ -290,3 +291,13 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
   (not sent; user decision 2026-11-13: no upstream PR, fix stays vendored).
 - Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree
   runs of `check-provider.ps1` need the main tree or a non-wave runner.
+- A11Y-N1 (`accessibility::dump`, 2026-11-15): `src/accessibility/dump.c3`. Preorder over parent links, siblings in
+  snapshot order (not array position); runs `Snapshot.valid()` first so bad text/char/relation refs fail closed.
+  Text: `a11y-dump/1` + `revision= nodes= focus= real_focus=` header, then `ROLE #id.incarnation` + present
+  string props (`LABEL` prints as `name`), `states=[..]`, `actions=[..]`, `numbers=[..]`, `indices=[..]`, `chars`,
+  `selection`, `relations`; strings escape quote, backslash, `\n \r \t`, other C0/DEL as `\u00xx`, UTF-8 passes
+  through. JSON: one node object per line; every u64 is its exact decimal (parsers using doubles lose precision
+  above 2^53); doubles are the shortest of 15-17 significant digits that round-trip, `-0` prints `0`. Store/tree
+  identity omitted (global counter); `revision` kept. Goldens `tests/goldens/a11y-dump/*` (`eol=lf`, `$embed`ded) over
+  the `accessibility.c3` model fixture and the `element_semantics` button/focus/focus-scope fixtures; focused entry
+  `tests/focused/accessibility_dump.c3` (needs `src/testing/*` + the fixture modules via `-Include`).
