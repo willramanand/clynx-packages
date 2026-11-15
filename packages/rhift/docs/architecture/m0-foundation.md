@@ -88,10 +88,10 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   tail bytes zero (forward growth).
 - Handles (stdx R1, home Rhift): one `uint64` per typed handle (`typedef struct { uint64_t v; } RhiftBuffer;` per
   type); layout index 24 / generation 24 / table id 16 (4R-OC1 default); 0 never valid; table id from a per-instance
-  counter, exhausted → status. Backed by stdx SlotMap (`try_*`) or own fixed table; builder picks, records decision.
+  counter, exhausted → status. Backed by own fixed per-instance table (no stdx, M0-OC8).
 - Instance + device on backend NONE: create/close, adapter enum (one fake), buffer create/destroy (no memory), handle
   checks: stale / foreign-device / zero / wrong-type → status, never abort/UB, checks on in `--safe=no -O3`.
-- Thread rule hook: command list records thread id (stdx `sync` thread identity) → WRONG_THREAD.
+- Thread rule hook: command list records thread id (`pal::thread_id`) → WRONG_THREAD.
 - Fault isolation: no `fail::@abort` reachable from ABI input — grep gate + test per check.
 
 ### Step 0.4 binding generators
@@ -196,12 +196,13 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - Build: project.json `use-stdlib: false` + `panicfn: rhift::pal::panic::panic_fn`; test target overrides both. Exes:
   `no-entry` + `@export("main")`. Gone: `CInt`/`String`/`ZString`/`isz`/`@catch`/`env::`/`.max`; no compiler_rt.
 - 1 `tests/nostd/checks.c3`: faults/`??`/rethrow, defer + `defer (catch)`, slices, generics, contracts, `$reflect` →
-  47 checks, 0 failed, safe + `--safe=no -O3`. Own panic (contract, bounds) → "rhift panic: … (file:line in fn)" →
+  55 checks, 0 failed, safe + `--safe=no -O3`. Own panic (contract, bounds) → "rhift panic: … (file:line in fn)" →
   debugger + stderr → trap 0xC000001D. panicfn = full-path global fn-ptr, param type literally `String` → local
   typedef in `rhift::pal::panic` (imported by nothing: no ambiguity in stdlib builds).
 - 2 PAL (`src/pal/pal.c3`, static forwards to `rhift::pal::os` by `@feat`): Allocator callback hook (aligned ≤ 4096,
   misaligned result refused), atomics, SRWLOCK, thread id, QPC ns, Event, lib open (UTF-8→16, never cwd), debug /
-  stderr write, trap; lib_open refuses null / empty / > 1024 B / bad UTF-8. kernel32 externs generated:
+  stderr write, trap; lib_open refuses null / empty / > 1024 B / bad UTF-8 /
+  relative (`/` `\` `:` `.` `..` unless absolute); gate plants DLL in cwd ≠ exe dir → bare name NOT_FOUND. kernel32 externs generated:
   `tools/bindings/win32.py` → C3 + `kernel32_check.c` (`_Generic` exact SDK fn-ptr type + size/sign; 23 fns).
 - 3 `filter_check.c`: static (vs CRT `__scrt_unhandled_exception_filter` at main + after calls) + DLL (before/after
   load + call) → untouched; 0.2 lib + DLL → red. 4 C `/MT` host: rhift.lib alone, KERNEL32 only; lib UNDEF ⊆ kernel32
