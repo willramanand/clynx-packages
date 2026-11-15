@@ -64,7 +64,22 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 2.3 Dev-only hazard tracker (§Security)
 
 ## M3 T1 3D core · M4 T2 scale · M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
-- Step lists written when M2 closes. T3 / T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
+- Step lists written when M2 closes. T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
+
+## M6 T3 next-gen (user 2026-11-15: planned, not trigger-gated; overrides RQ-OC9 for T3)
+Needs M3 (compute, storage) + M4 (BDA, bindless). Design doc `docs/architecture/m6-t3.md` at M4 end. Each step:
+both backends, own feature bit, caps-gated (missing → `device_open` names it), conformance + golden tests on local
+RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane S: Slang stages + reflection per step.
+- [ ] 6.1 Acceleration structures: BLAS/TLAS build, update, compaction, instancing, size queries; ray query (inline RT)
+- [ ] 6.2 Ray-tracing pipelines + shader binding tables (raygen/miss/hit groups/callable), pipeline library
+- [ ] 6.3 Mesh + task/amplification shaders (pipelines, draw-mesh direct + indirect)
+- [ ] 6.4 Device-generated commands (VK_EXT_device_generated_commands / ExecuteIndirect with state changes)
+- [ ] 6.5 VRS: per-draw rate + shading-rate image (+ combiners)
+- [ ] 6.6 Sparse / tiled resources: buffers + textures, page mapping on queue, residency
+- [ ] 6.7 64-bit image atomics (visibility-buffer raster sample)
+- [ ] 6.8 Sampler feedback (D3D12; Vulkan no equivalent → UNSUPPORTED there, documented)
+- [ ] 6.9 Opacity micromaps + shader execution reordering (VK_EXT_opacity_micromap / NV SER; DXR 1.2 / SM 6.9)
+- [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
 - 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
