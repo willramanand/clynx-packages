@@ -1,8 +1,8 @@
 // Deterministic text / JSON dump of a copied accessibility Snapshot (`a11y-dump/1`).
 // Design: docs/architecture/accessibility.md (Diagnostics / inspector, Format bumps).
 // Field selection follows the shape of GPUI window/a11y/debug.rs at f0d896f2 (Zed Industries, Apache-2.0);
-// the format, ordering and escaping are original. Output order is depth-first preorder over the parent links with
-// siblings in snapshot order, so two dumps of equal snapshots are byte-equal. Geometry is opt-in because logical
+// the format, ordering and escaping are original. Output order is depth-first preorder: nesting from the parent
+// links, siblings in array order (data_valid: parent before child), so two dumps of equal snapshots are byte-equal. Geometry is opt-in because logical
 // and device bounds change with window size and scale, which would make tree goldens brittle.
 // Text mode: one node per line, indent = depth. JSON mode: one node object per line. Every u64 (ids, incarnations,
 // indices) is its exact decimal; JSON consumers that parse numbers as doubles lose precision above 2^53.
@@ -249,7 +249,7 @@ fn void dump_focus(DumpWriter* w,Data* data,bool json) @private
 }
 fn usz? dump_run(Snapshot* snapshot,DumpMode mode,char[] output,bool geometry) @private
 {
-    if ((uint)mode>1) return INVALID_REQUEST~;
+    if ((uint)mode>=enum_count(DumpMode)) return INVALID_REQUEST~;
     // Same gate as every other reader: structure, text/character/relation refs and focus are checked before any
     // index below is trusted. Bad refs would otherwise read outside the snapshot text pool.
     if (!snapshot || !snapshot.valid()!) return INVALID_SNAPSHOT~;
@@ -275,14 +275,15 @@ fn usz? dump_run(Snapshot* snapshot,DumpMode mode,char[] output,bool geometry) @
         if (next>=data.count) { if (!top) break; top--; continue; }
         cursor[top]=next+1; top++; stack[top]=next; cursor[top]=next+1;
         if (json) { w.put(",\n"); json_node(w,snapshot,&data.nodes[next],top,geometry); } else { text_node(w,snapshot,&data.nodes[next],top,geometry); }
-        }
+    }
     if (json) w.put("\n  ]\n}\n");
     return writer.len;
 }
 // Exact byte size dump() needs for these arguments; a counting pass with no output buffer.
 fn usz? dump_size(Snapshot* snapshot,DumpMode mode,bool geometry=false) => dump_run(snapshot,mode,{},geometry);
 // Writes the dump into output and returns the written prefix. CAPACITY when output is too small (size via
-// dump_size); INVALID_SNAPSHOT for a null or structurally invalid snapshot; gpui::WRONG_THREAD off the owner thread.
+// dump_size); INVALID_SNAPSHOT for a null or structurally invalid snapshot; INVALID_REQUEST for an unknown mode;
+// gpui::WRONG_THREAD off the owner thread.
 fn String? dump(Snapshot* snapshot,DumpMode mode,char[] output,bool geometry=false)
 {
     usz size=dump_run(snapshot,mode,output,geometry)!;

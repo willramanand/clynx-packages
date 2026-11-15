@@ -11,6 +11,8 @@ const char[*] BUTTON_TEXT=$embed("../goldens/a11y-dump/element_button.txt");
 const char[*] FOCUS_TEXT=$embed("../goldens/a11y-dump/element_focus.txt");
 const char[*] FOCUS_JSON=$embed("../goldens/a11y-dump/element_focus.json");
 const char[*] FOCUS_GEOMETRY_TEXT=$embed("../goldens/a11y-dump/element_focus.geometry.txt");
+const char[*] ESCAPES_TEXT=$embed("../goldens/a11y-dump/escapes.txt");
+const char[*] ESCAPES_JSON=$embed("../goldens/a11y-dump/escapes.json");
 const char[*] TRAPS_TEXT=$embed("../goldens/a11y-dump/element_traps.txt");
 fn void check(bool value,String message){if(!value){io::eprintfn("A11Y DUMP CHECK FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
@@ -24,6 +26,14 @@ fn ax::Snapshot* workbench()
 {
     gpui::App app;app.init()!!;ax::Store store;store.init(&app)!!;(void)store.request_active(true)!!;
     ax::Frame frame=store.begin_frame("Workbench ✓")!!;ac::build(frame)!!;check(frame.commit()!!,"Workbench fixture publishes");
+    ax::Snapshot* snapshot=mem::new(ax::Snapshot);store.copy_snapshot(snapshot)!!;store.dispose();app.close()!!;return snapshot;
+}
+// One label whose value hits every escape branch: quote, backslash, tab, C0 (0x1f), DEL (0x7f), plus valid UTF-8.
+fn ax::Snapshot* escapes()
+{
+    gpui::App app;app.init()!!;ax::Store store;store.init(&app)!!;(void)store.request_active(true)!!;
+    ax::Frame frame=store.begin_frame("")!!;(void)frame.leaf((ax::NodeId)1,ax::Role.LABEL)!!;
+    frame.text((ax::NodeId)1,ax::StringProperty.VALUE,"a\"b\\c\t\x1f\x7f é")!!;check(frame.commit()!!,"Escape fixture publishes");
     ax::Snapshot* snapshot=mem::new(ax::Snapshot);store.copy_snapshot(snapshot)!!;store.dispose();app.close()!!;return snapshot;
 }
 // 0 = one button, 1 = focus/active-descendant/clipped fixture at scale 2, 2 = focus-scope fixture.
@@ -66,6 +76,10 @@ fn void goldens()
     expect("workbench.geometry.txt",bench,ax::DumpMode.TEXT,true,WORKBENCH_GEOMETRY_TEXT[..]);
     expect("workbench.geometry.json",bench,ax::DumpMode.JSON,true,WORKBENCH_GEOMETRY_JSON[..]);
     mem::free(bench);
+    ax::Snapshot* esc_fixture=escapes();
+    expect("escapes.txt",esc_fixture,ax::DumpMode.TEXT,false,ESCAPES_TEXT[..]);
+    expect("escapes.json",esc_fixture,ax::DumpMode.JSON,false,ESCAPES_JSON[..]);
+    mem::free(esc_fixture);
     ax::Snapshot* button=element_snapshot(0);expect("element_button.txt",button,ax::DumpMode.TEXT,false,BUTTON_TEXT[..]);mem::free(button);
     ax::Snapshot* focus=element_snapshot(1);
     expect("element_focus.txt",focus,ax::DumpMode.TEXT,false,FOCUS_TEXT[..]);

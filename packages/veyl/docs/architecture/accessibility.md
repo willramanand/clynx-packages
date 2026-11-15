@@ -291,13 +291,14 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
   (not sent; user decision 2026-11-13: no upstream PR, fix stays vendored).
 - Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree
   runs of `check-provider.ps1` need the main tree or a non-wave runner.
-- A11Y-N1 (`accessibility::dump`, 2026-11-15): `src/accessibility/dump.c3`. Preorder over parent links, siblings in
-  snapshot order (not array position); runs `Snapshot.valid()` first so bad text/char/relation refs fail closed.
+- A11Y-N1 (`accessibility::dump`, 2026-11-15): `src/accessibility/dump.c3`. Preorder: nesting from parent links, siblings
+  in array order (`data_valid`: parent before child); runs `Snapshot.valid()` first so bad text/char/relation refs fail closed.
   Text: `a11y-dump/1` + `revision= nodes= focus= real_focus=` header, then `ROLE #id.incarnation` + present
   string props (`LABEL` prints as `name`), `states=[..]`, `actions=[..]`, `numbers=[..]`, `indices=[..]`, `chars`,
   `selection`, `relations`; strings escape quote, backslash, `\n \r \t`, other C0/DEL as `\u00xx`, UTF-8 passes
   through. JSON: one node object per line; every u64 is its exact decimal (parsers using doubles lose precision
   above 2^53); doubles are the shortest of 15-17 significant digits that round-trip, `-0` prints `0`. Store/tree
   identity omitted (global counter); `revision` kept. Goldens `tests/goldens/a11y-dump/*` (`eol=lf`, `$embed`ded) over
-  the `accessibility.c3` model fixture and the `element_semantics` button/focus/focus-scope fixtures; focused entry
-  `tests/focused/accessibility_dump.c3` (needs `src/testing/*` + the fixture modules via `-Include`).
+  the `accessibility.c3` model fixture, an escape fixture (`"`, `\`, 0x1f, 0x7f) and the `element_semantics` button/focus/focus-scope
+  fixtures; focused entry `tests/focused/accessibility_dump.c3`, run with `-Include` = `tests/unit/{accessibility_source_facts,accessibility,desktop,
+  element_semantics,accessibility_dump}.c3` + every `src/testing/*.c3` (pass as `@(...)` via `pwsh -Command`).
