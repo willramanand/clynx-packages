@@ -1,7 +1,8 @@
-# RHI requirements + C ABI contract (E-RHI-REQ)
+# Rhift: shared RHI requirements + C ABI contract (E-RHI-REQ)
 
-Status: draft 2026-11-15 (lead). User 2026-11-15: the RHI is built by a separate dedicated project in its own repo,
-consumed as a pinned dependency over a C ABI, and must serve **two consumers**: Ptah (this repo, native UI) and
+Status: draft 2026-11-15 (lead). Proposed project name: **Rhift** (user 2026-11-15). The RHI is built by a
+separate dedicated project in its own repo, consumed as a pinned dependency over a C ABI, and must serve
+**two consumers**: Ptah (this repo, native UI) and
 ProjectVortex (the user's C++ voxel game engine, Vulkan 1.3). Ptah's scope here = requirements + ABI contract only;
 Ptah integration plan decided later. Paths: `ptah:` = Ptah repo, `vortex:` = ProjectVortex repo.
 `ptah:docs/architecture/gpu-rhi.md` = Ptah's earlier in-repo design, now reference input (policy → §Profiles;
@@ -57,7 +58,7 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
 6. **Explicit lifetime, checked handles.** `{index, generation}` handles; stale/foreign handle → error status (never
    UB), checks on in optimized builds. Deferred destruction keyed to submission serials. No refcount claims.
 
-## Core API (requirements RQ-n; RHI repo owns the exact shape)
+## Core API (requirements RQ-n; Rhift repo owns the exact shape)
 - **RQ-1 Instance/adapter/device.** Enumerate adapters (LUID, vendor, device, driver version, software flag),
   high-performance pick, WARP/lavapipe allowed. `device_open(desc)`: mode OWN | ADOPT; feature mask (§Tiers); queue
   request list; frames-in-flight 1-8; debug/validation + GPU markers flags. Caps + limits query (Vortex
@@ -103,7 +104,7 @@ mechanism → §Core). Self-contained for the RHI project: budget numbers inline
 - **RQ-12 Diagnostics.** Validation layer toggle, GPU markers, per-object debug names, bounded diag log callback
   (no user content), implicit-layer list on Vulkan.
 - **RQ-13 Shader toolchain (Slang; user 2026-11-15).** Slang is the one shader language for the RHI and both
-  consumers. The RHI repo ships an offline tool (CLI + library) that consumers call from their builds:
+  consumers. The Rhift repo ships an offline tool (CLI + library) that consumers call from their builds:
   - Pinned `slangc` + `dxc` (+ `spirv-val`), fetched by sha256 + size, allowlist extract, exact-file check before
     every run (seed: Ptah R1.1 `ptah:tools/build-shaders.py`, `ptah:tools/fetch-shader-tools.py`).
   - Manifest per consumer (entries, stages, defines, targets, tier) → per-backend outputs: DXIL (D3D12), SPIR-V
@@ -145,7 +146,7 @@ silent downgrade.
   for everything; Vortex = render thread submits, workers record.
 - No RHI-owned threads (Ptah B8 idle budget). Optional background pipeline-compile helper = caller-driven.
 
-## Profiles (policy lives in each consumer, listed so the RHI repo can test both)
+## Profiles (policy lives in each consumer, listed so the Rhift repo can test both)
 - **Ptah:** T0 only; D3D12 + DComp premul on Windows; 2 frames; 1 queue; one shared layout (root CBV dyn-offset,
   SRV table ×4, root SRV storage, static linear-clamp sampler); 4096-entry descriptor ring; fixed per-pass
   transition table; latency 1 waitable; WARP fallback; in-process recovery. Acceptance = §Budgets B1-B8
@@ -174,7 +175,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 | B8 | settled idle ≤ 0.1 wakes/s, 0 presents, CPU ≤ 2 ticks / 30 s → no RHI threads; waitable only while pending |
 
 ## ABI + versioning
-- `rhi_get_api(version)` returns a function table (pattern: Ptah `engine-abi.md`); struct descs carry `size` first
+- `rhift_get_api(version)` (C symbol prefix `rhift_`, header `rhift.h`) returns a function table (pattern: Ptah `engine-abi.md`); struct descs carry `size` first
   field for forward growth; enums append-only; reserved bits → UNSUPPORTED.
 - Major bump = new table name; consumers pin by commit in `dependencies.json` (Ptah) / CMake (Vortex).
 - Static library + optional DLL; no exceptions across the boundary; no global state besides the instance.
@@ -191,7 +192,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 - Diag logs bounded, no user content. Vulkan implicit layers = third-party code in-process, recorded, not a boundary.
 - Each mitigation has a test (fixtures: truncated/oversize/bad-magic cache, out-of-range rect, stale handle).
 
-## Verification (RHI repo)
+## Verification (Rhift repo)
 - Conformance suite per tier, both backends, headless (WARP + lavapipe in CI, hardware on dev machines).
 - Pixel tests: readback goldens; Ptah additionally A/Bs its profile vs the wgpu oracle in Ptah's own suites.
 - Fault tests: injected device removal, allocation failure, swapchain loss → statuses, no leaks (debug-layer leak
@@ -211,7 +212,7 @@ Measured on the same machine against floor probes; never gate on absolute number
   neutrality work) assumed neutrality was unneeded; a second consumer changes that. Migration = incremental via the
   Vulkan backend + native export; the Vortex-side plan lives in the Vortex repo. Ptah makes no Vortex roadmap changes.
 - RQ-OC2 Implementation language: reverses `gpu-rhi.md` open call A (thin C shims + C3 policy, chosen for an
-  in-repo layer). Default now: RHI repo decides internally (C, C++ or C3); ABI stays C. Budget impact: C++ must link
+  in-repo layer). Default now: Rhift repo decides internally (C, C++ or C3); ABI stays C. Budget impact: C++ must link
   the CRT statically or share the host's, add no DLL (B5), no exceptions/RTTI across the ABI.
 - RQ-OC3 Allocator: keeps `gpu-rhi.md` open call B for Ptah (own committed + ring) via RQ-3 COMMITTED; SUBALLOC
   (VMA / D3D12MA, MIT) for Vortex now. Budget impact: default SUBALLOC block sizes would breach B6/B7 GPU local
@@ -222,7 +223,7 @@ Measured on the same machine against floor probes; never gate on absolute number
 - RQ-OC6 Vulkan floor: 1.3 core (dynamic rendering, sync2, timeline semaphores) for both consumers.
 
 ## Ptah-side follow-ups (no work scheduled now)
-- Integration plan item when the RHI repo has T0 on D3D12: adapter replacing the wgpu renderer behind
+- Integration plan item when the Rhift repo has T0 on D3D12: adapter replacing the wgpu renderer behind
   `BackendPreference`, B1-B8 measurement, wgpu kept as oracle.
-- Ptah R1.1 Slang toolchain = seed for RQ-13; once the RHI repo ships the tool, Ptah moves its manifests onto it
+- Ptah R1.1 Slang toolchain = seed for RQ-13; once the Rhift repo ships the tool, Ptah moves its manifests onto it
   and retires its own copy (WGSL oracle output kept).

@@ -80,8 +80,9 @@ step merges; the item box ticks when all steps are done.
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
 - [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
-- [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo, two consumers: Ptah + ProjectVortex
-  (separate project, user 2026-11-15; pinned dep) — rhi-requirements.md draft; user review, then hand to RHI repo
+- [ ] E-RHI-REQ requirements + C ABI contract for the external RHI repo (proposed name Rhift), two consumers:
+  Ptah + ProjectVortex (separate project, user 2026-11-15; pinned dep) — rhi-requirements.md draft; user
+  review, then hand to the Rhift repo
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
