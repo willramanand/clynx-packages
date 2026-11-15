@@ -15,7 +15,7 @@
       "name": "rhift",
       "output": "build/rhift/dll",
       "windef": "src/rhift/rhift.def",
-      "link-args": ["/DELAYLOAD:dbghelp.dll", "delayimp.lib"]
+      "link-args": ["/DELAYLOAD:dbghelp.dll", "delayimp.lib", "/IMPLIB:build/rhift/dll/rhift.lib"]
     },
     "test": { "type": "test" }
   }
