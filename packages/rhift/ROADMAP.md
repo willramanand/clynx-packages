@@ -8,8 +8,8 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 - [ ] 0.2 Repo build + gate (`tools/check.ps1`, pinned C3 + stdx fetch/verify)
   - From 0.1: Windows SDK 10.0.26100.0 + root and Vulkan SDK 1.4.341.1 pins duplicated in `tools/lib/msvc.ps1`,
     `tools/bindings/{d3d12,vulkan}.py`, `probes/feasibility/run.ps1` → move into `dependencies.json`.
-  - From 0.1: drop load-time `dbghelp.dll` import (try `--panicfn`, `--use-stdlib=no`, else document delay-load).
-  - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → decide (`--windef` / accept).
+  - From 0.1: drop load-time `dbghelp.dll` import (try `--panicfn`, `--use-stdlib=no`, else delay-load, M0-OC5).
+  - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → fix: static exports nothing, DLL via `.def` (M0-OC6).
   - From 0.1: C3-host link test (C3 program + own stdlib linking the Rhift static lib) into the gate.
 - [ ] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (stdx R1), checked handles, thread check
 - [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
@@ -34,7 +34,7 @@ Each step: builder (worktree) → reviewer → merge; one subagent at a time.
 - [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); stdx R3 trigger if lookup > budget
 
 ## M2 T0 on Vulkan (parity)
-- [ ] 2.1 Vulkan backend for 1.1-1.12 (Win32 surface; Wayland/X11 compiled), software Vulkan in CI (M0-OC4)
+- [ ] 2.1 Vulkan backend for 1.1-1.12 (Win32 surface; Wayland/X11 compiled), lavapipe in CI (M0-OC4; research 1.3 + Windows build first)
 - [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
 - [ ] 2.3 Dev-only hazard tracker (§Security)
 

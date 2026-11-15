@@ -92,7 +92,15 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - M0-OC1 COM/Vulkan from C3 directly via generated bindings [default] vs thin C shims (Ptah gpu-rhi A). Decided by 0.1.
 - M0-OC2 `rhift.h` hand-written + layout cross-check [default] vs generated from C3.
 - M0-OC3 Handle64 layout 24/24/16 [default] vs range-partitioned 40/24 (stdx 4R-OC1).
-- M0-OC4 Software Vulkan in CI: SwiftShader or Mesa lavapipe build, pinned + hashed (0.1 records options).
+- M0-OC4 Software Vulkan in CI: decided (user 2026-11-15) = Mesa lavapipe (Linux distro Mesa; Windows prebuilt Mesa
+  pinned + hashed). SwiftShader rejected (1.3 coverage doubt), Dozen rejected (Vulkan on D3D12 muddles parity suite).
+  Verify lavapipe 1.3 conformance + Windows build source in a research step before 2.1.
+- M0-OC5 dbghelp.dll (C3 stdlib backtrace): decided (user 2026-11-15) = drop via c3c option if one exists, else
+  delay-load as permanent answer (ABI paths never panic → never loaded). Hosts add `/DELAYLOAD:dbghelp.dll
+  delayimp.lib` (documented). Ptah = C3 → already links stdlib → ~0 marginal. Real check = B5 measure at 1.14.
+- M0-OC6 Static re-export of `rhift_get_api`: decided (user 2026-11-15) = fix. Static lib exports nothing; DLL target
+  exports via `.def` / `--windef`. Needs C3 C-name-without-export attribute; fallback = strip `/EXPORT` from lib
+  `.drectve` post-build (keep `/INCLUDE:__divti3`), gate-checked. Must land before ABI freeze.
 
 ## Implementation notes
 ### 0.1 feasibility (`pwsh -NoProfile -File probes/feasibility/run.ps1` → 5/5 PASS, RTX 5090 + WARP)
