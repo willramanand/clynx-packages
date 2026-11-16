@@ -36,7 +36,7 @@ SDK = Path(os.environ.get('VULKAN_SDK') or PIN['root'])  # may relocate; file id
 REGISTRY = 'share/vulkan/registry/vk.xml'
 FEATURES = ['VK_VERSION_1_0', 'VK_VERSION_1_1', 'VK_VERSION_1_2', 'VK_VERSION_1_3']
 EXTENSIONS = ['VK_KHR_surface', 'VK_KHR_win32_surface', 'VK_KHR_wayland_surface', 'VK_KHR_xlib_surface',
-              'VK_KHR_swapchain', 'VK_EXT_debug_utils']
+              'VK_KHR_swapchain', 'VK_EXT_debug_utils', 'VK_KHR_maintenance5']
 MODULE = 'rhift::backend::vulkan::gen'
 OUT_C3 = ROOT / 'src/backend/vulkan/gen/vulkan.c3'
 OUT_C = ROOT / 'tests/c/layout_vulkan.c'
@@ -229,7 +229,8 @@ class Gen:
             self.want(n)
         for c in sel.commands:
             cmd = self.reg.commands[c]
-            if cmd.get('alias'): continue
+            if cmd.get('alias') in sel.commands: continue
+            if cmd.get('alias'): cmd = self.reg.commands[cmd.get('alias')]  # alias of an unselected (later) command
             self.want(cmd.find('proto/type').text)
             for p in cmd.findall('param'):
                 if for_vulkan(p): self.want(p.find('type').text)
@@ -395,6 +396,23 @@ def generate():
         if target is None or depth > 8: raise SystemExit(f'{tname}: enum alias {v[1]} not resolved')
         return resolve(tname, target, depth + 1)
 
+    # An extension alias of a value only a later core version defines (VK_KHR_maintenance5's *_KHR names for 1.4
+    # values) has no target in the selection: it takes the value the defining (unselected) block gives the target
+    # (registry definition, extnumber / offset), so the alias name is emitted and checked vs the SDK as any other.
+    unselected = {}  # enum name -> (element, extension number) over every feature / extension block
+    for blk in list(reg.features.values()) + list(reg.extensions.values()):
+        number = blk.get('number') if blk.tag == 'extension' else None
+        for req in blk.findall('require'):
+            for el in req.findall('enum'):
+                if el.get('extends') and not el.get('alias') and for_vulkan(el):
+                    unselected.setdefault(el.get('name'), (el, number))
+    for tname, vals in values.items():
+        defined = {n for n, _ in vals}
+        for i, (n, v) in enumerate(vals):
+            if isinstance(v, tuple) and v[1] not in defined and v[1] in unselected:
+                el, number = unselected[v[1]]
+                vals[i] = (n, ext_value(el, number))
+
     c3.append('')
     c3.append('// Types (registry order).')
     pfn_lines, struct_blocks = [], []
@@ -472,14 +490,19 @@ def generate():
     levels = {'global': [], 'instance': [], 'device': []}
     for cname in sel.commands:
         cmd = reg.commands[cname]
-        if cmd.get('alias'):
+        if cmd.get('alias') in sel.commands:
             c3.append(f'alias PFN_{cname} = PFN_{cmd.get("alias")};')
             target = reg.commands[cmd.get('alias')]
         else:
+            # An alias of a command only a later core version selects (VK_KHR_maintenance5 → 1.4) takes the target's
+            # signature under its own name.
+            defined = reg.commands[cmd.get('alias')] if cmd.get('alias') else cmd
+            dname = defined.get('name') or defined.find('proto/name').text
+            cmd = defined
             proto = cmd.find('proto')
             params = [p for p in cmd.findall('param') if for_vulkan(p)]
             c3.append(f'alias PFN_{cname} = {gen.fn_type(proto.find("type").text, proto.find("type").tail, params, cname)};')
-            ret = text_of(proto).replace(cname, '').strip()
+            ret = text_of(proto).replace(dname, '').strip()
             cparams = ', '.join(text_of(p) for p in params) or 'void'
             cc.append(f'_Static_assert(_Generic((PFN_{cname})0, {ret} (VKAPI_PTR *)({cparams}): 1, default: 0), "{cname}");')
             counts['sigs'] += 1

@@ -53,7 +53,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] VK-1.2 Vulkan queues/submit/serials/timeline wait (add `vulkan::` arms to `backend_queue_*` in `src/rhift/backend.c3`); re-enable `test_two_devices` + queue.c on Vulkan
 - [x] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
 - [x] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
-- [ ] VK-1.7 Vulkan set layouts + VkPipelineLayout (dyn-offset UB within limit), SPIR-V modules by entry, dynamic rendering formats, dynamic viewport/scissor; gate Vulkan steps build tests/c/gpu/pipeline.c
+- [x] VK-1.7 Vulkan set layouts + VkPipelineLayout (dyn-offset UB within limit), SPIR-V modules by entry, dynamic rendering formats, dynamic viewport/scissor; gate Vulkan steps build tests/c/gpu/pipeline.c
+- [ ] VK-1.8 Vulkan command lists/passes/draws/copies/barriers (sync2); negative-height viewport (ABI = D3D y-up); culled-triangle golden confirms front face
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
@@ -87,6 +88,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
 - 1.7: core reads shader blob words via *(uint*) on host ptr → misaligned blob may trap in safe mode (fix: byte reads); untested serializer error, CreateRootSignature fail, PSO E_INVALIDARG, OOM paths.
 - 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
 - VK-1.5a: one VkDeviceMemory per resource (maxMemoryAllocationCount cap, → suballocate); untested OOM / bind / map failure, no-memory-type, format-unsupported.
