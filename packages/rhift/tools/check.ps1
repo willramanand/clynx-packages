@@ -199,8 +199,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
 Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_dcomp.cpp)' 180 {
     $exe = Build-Cl 'layout_d3d12' 'layout_d3d12.c' @('/MT') @('dxguid.lib')
     $text = Invoke-Tool $exe @() (Split-Path $exe)
-    if ($text -notmatch 'layout_d3d12: (\d+) static checks, (\d+) GUIDs match SDK' -or [int]$Matches[1] -lt 8000 -or [int]$Matches[2] -lt 100) {
-        throw "layout_d3d12 output not understood or below floor (8000 static checks, 100 GUIDs): $($text.Trim())"
+    if ($text -notmatch 'layout_d3d12: (\d+) static checks, (\d+) GUIDs match SDK' -or [int]$Matches[1] -lt 8270 -or [int]$Matches[2] -lt 100) {
+        throw "layout_d3d12 output not understood or below floor (8270 static checks, 100 GUIDs): $($text.Trim())"
     }
     $exe = Build-Cl 'layout_dcomp' 'layout_dcomp.cpp' @('/MT') @() @('/TP', '/std:c++17', '/EHsc')
     $text = Invoke-Tool $exe @() (Split-Path $exe)
