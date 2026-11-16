@@ -170,6 +170,7 @@ fn int group_create(void* native_device, void* layout, LayoutSet* s, BindItem* i
 		.pSetLayouts = &l.set_layouts[s.set],
 	};
 	gen::VkResult r = dev.vkd.allocateDescriptorSets(dev.device, &ai, &g.set);
+	r = made(r, (ulong)g.set != 0);  // H.3j G26: a null set would be written + bound
 	if (r != gen::VK_SUCCESS)
 	{
 		pal::mem_free(dev.inst.alloc, g);

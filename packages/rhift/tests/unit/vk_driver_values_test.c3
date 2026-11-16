@@ -154,7 +154,7 @@ fn void World.init(&self)
 	d.vkd.destroyPipeline = &fk_destroy_pipeline;
 	d.vkd.createDescriptorPool = &fk_create_pool;
 	d.vkd.destroyDescriptorPool = &fk_destroy_pool;
-	d.vkd.allocateDescriptorSets = (gen::PFN_vkAllocateDescriptorSets)&fk_noop;
+	d.vkd.allocateDescriptorSets = &fk_allocate_sets;
 	d.vkd.freeDescriptorSets = (gen::PFN_vkFreeDescriptorSets)&fk_noop;
 	d.vkd.updateDescriptorSets = (gen::PFN_vkUpdateDescriptorSets)&fk_noop;
 	d.vkd.cmdBindDescriptorSets = (gen::PFN_vkCmdBindDescriptorSets)&fk_noop;
@@ -532,6 +532,12 @@ fn gen::VkResult fk_create_pool(gen::VkDevice dv, gen::VkDescriptorPoolCreateInf
 }
 
 fn void fk_destroy_pool(gen::VkDevice dv, gen::VkDescriptorPool h, gen::VkAllocationCallbacks* ac) => destroyed((ulong)h);
+
+fn gen::VkResult fk_allocate_sets(gen::VkDevice dv, gen::VkDescriptorSetAllocateInfo* ai, gen::VkDescriptorSet* out)
+{
+	for (uint i = 0; i < ai.descriptorSetCount; i++) out[i] = (gen::VkDescriptorSet)next_handle();
+	return gen::VK_SUCCESS;
+}
 
 fn gen::VkResult fk_create_command_pool(gen::VkDevice dv, gen::VkCommandPoolCreateInfo* ci, gen::VkAllocationCallbacks* ac,
 	gen::VkCommandPool* out)
@@ -1063,6 +1069,33 @@ fn void h3j_null_descriptor_pool() @test
 	fk.null_at = 1;
 	null_handle(&w, vulkan::device_bind_open(&w.d, 64, 16));
 	test::eq(w.d.descriptor_capacity, 0u);
+}
+
+// G26: vkAllocateDescriptorSets VK_SUCCESS with a null set (an empty set: no writes, the handle is the only output).
+fn void h3j_null_descriptor_set() @test
+{
+	LayoutSet set = { .set = 0 };
+	for (uint at = 1; at <= 2; at++)
+	{
+		World w;
+		w.init();
+		w.d.descriptor_pool = (gen::VkDescriptorPool)0x55;
+		w.d.descriptor_capacity = 16;
+		w.d.sampler_capacity = 16;
+		NativeLayout l = { .dev = &w.d };
+		void* g;
+		fk.null_at = at;  // 1 = the set (null), 2 = past it (honest)
+		int status = vulkan::group_create(&w.d, &l, &set, null, null, 0, &g);
+		if (at == 1)
+		{
+			null_handle(&w, status);
+			test::@check(!g, "group out");
+			continue;
+		}
+		test::eq(status, rhift::STATUS_OK);
+		test::@check(g != null, "honest group");
+		vulkan::group_destroy(g);
+	}
 }
 
 // G18 + G19: vkCreateCommandPool, vkAllocateCommandBuffers (a null VkCommandBuffer never begun).
