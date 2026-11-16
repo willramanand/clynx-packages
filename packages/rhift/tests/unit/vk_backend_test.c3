@@ -18,6 +18,23 @@ fn void c9_status_map() @test
 	test::eq(vulkan::status_of(gen::VK_ERROR_UNKNOWN), rhift::STATUS_INTERNAL);
 }
 
+// H.2d: mutable-format refusal (no real driver lacks VK_KHR_swapchain_mutable_format) + the view-format list it counts.
+fn void h2d_mutable_format_refusal() @test
+{
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS + 1] out;
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS] none;
+	test::eq(vulkan::view_format_list(gen::VK_FORMAT_B8G8R8A8_UNORM, &none, &out), 1u);
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS] same = { gen::VK_FORMAT_B8G8R8A8_UNORM, 0, gen::VK_FORMAT_B8G8R8A8_UNORM, 0 };
+	test::eq(vulkan::view_format_list(gen::VK_FORMAT_B8G8R8A8_UNORM, &same, &out), 1u);  // only the image format
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS] srgb = { gen::VK_FORMAT_B8G8R8A8_SRGB, gen::VK_FORMAT_B8G8R8A8_SRGB, 0, 0 };
+	test::eq(vulkan::view_format_list(gen::VK_FORMAT_B8G8R8A8_UNORM, &srgb, &out), 2u);
+	test::eq(out[0], gen::VK_FORMAT_B8G8R8A8_UNORM);
+	test::eq(out[1], gen::VK_FORMAT_B8G8R8A8_SRGB);
+	test::@check(vulkan::view_formats_refused(2, false), "SRGB view without the extension: refused");
+	test::@check(!vulkan::view_formats_refused(2, true), "with the extension: MUTABLE_FORMAT");
+	test::@check(!vulkan::view_formats_refused(1, false), "image format only: no extension needed");
+}
+
 // C2 / C4: allocation guard (5090: maxMemoryAllocationCount 2^32-1, so the count edge is unit-only).
 fn void c2_c4_allocation_fits() @test
 {

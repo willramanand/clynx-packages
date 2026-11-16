@@ -10,7 +10,7 @@
   "layout_vulkan_signatures": 260,
   "layout_vulkan_sdk_headers": {"windows": 18, "linux": 18},
   "nostd": {"windows": 59, "linux": 57},
-  "c3_unit_tests": {"windows": 31, "linux": 29},
+  "c3_unit_tests": {"windows": 32, "linux": 30},
   "posix_event_test": {"linux": 13},
   "blob_check": 104,
   "bindings_tests": 30,
