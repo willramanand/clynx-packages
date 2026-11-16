@@ -34,8 +34,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.1 (P) Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [x] 1.2 (P) Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
-- [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
-- [ ] 1.5 Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
+- [x] 1.4 (P, as 1.5a) Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
+- [x] 1.5 (P, as 1.5a) Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
 - [ ] 1.6 RQ-13 shader tool = Lane S (S1-S4 done before 1.7)
 - [ ] 1.7 Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
 - [ ] 1.8 Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
@@ -52,6 +52,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - V trailing lane (lead 2026-11-15): each M1 P step mirrored on Vulkan right after it lands. [x] VK-1.1 device open.
 - [x] VK-1.2 Vulkan queues/submit/serials/timeline wait (add `vulkan::` arms to `backend_queue_*` in `src/rhift/backend.c3`); re-enable `test_two_devices` + queue.c on Vulkan
 - [x] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
+- [ ] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
@@ -85,6 +86,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
 - VK-1.2: untested: Vulkan adapter below T0, device lost, D3D12 no-debug-layer path; lavapipe gpu_device 61 vs floor 60; D3D12 caps concurrent waiters at 8, Vulkan none.
 - 1.2: two D3D12 instances in one process share native device; RHIFT_SUBMIT_FLAG_TEST_HOLD test hook; teardown wait capped 10 s.
 - 1.1: adapter-type probe device costs ~155 ms/adapter at instance create; same D3D12 device per adapter → 2 RhiftDevices on one adapter = false leak report (fix 1.2+); debug-layer-missing SKIP path untested; driver shader caches under %LOCALAPPDATA%.
