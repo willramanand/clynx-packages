@@ -766,7 +766,7 @@ if ($linux.Skip) { Write-Host "SKIP        Linux suite (WSL): $($linux.Skip)" }
 else {
     Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh$(if ($Sweep) { ' --sweep' }))" $(if ($Sweep) { 1800 } else { 900 }) {
         $text = Invoke-Tool 'wsl.exe' (@('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') + $(if ($Sweep) { @('--sweep') } else { @() })) $root @(0, 1)
-        if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 12) {
+        if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 15) {
             $script:toolFailed = $true
             throw "check-linux.sh exit $($script:exitCode): $((($text -split "`r?`n") -match '^(FAIL|check-linux:)') -join '; ')"
         }
