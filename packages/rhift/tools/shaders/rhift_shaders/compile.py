@@ -19,6 +19,8 @@ from pathlib import Path
 
 from . import ShaderError, ToolchainError
 from . import fixups as fx
+from . import gen_c, gen_c3
+from . import hostgen
 from . import lock as lock_mod
 from . import manifest as mf
 from . import reflect as rf
@@ -137,7 +139,7 @@ def flags(manifest: dict) -> list[str]:
 
 
 def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, entry: dict, target: str,
-                 notes: dict, inputs: dict, models: dict) -> bytes:
+                 notes: dict, inputs: dict, models: dict, raw: dict) -> bytes:
     rel_out = mf.output_name(manifest, entry, target)
     where = f'{entry["source"]}:{entry["entry"]} [{target}]'
     source = tc.require_plain(base, base / entry['source'], ShaderError)
@@ -162,6 +164,7 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     if not blob:
         raise ShaderError(f'{where}: empty blob')
     reflection = rf.parse_json(read_capped(refl_path, rf.MAX_REFLECTION_BYTES, where), where)
+    raw.setdefault(entry['name'], {})[target] = reflection  # S4 host structs
     models.setdefault(entry['name'], {})[target] = rf.fit(
         reflection, target, entry['layout'], manifest['layouts'][entry['layout']],
         f'entry {entry["name"]} [{target}]')
@@ -201,15 +204,22 @@ def build(manifest_path: Path, root: Path | None = None, deps_path: Path | None 
     inputs: dict[str, str] = {}
     notes: dict[str, str] = {}
     models: dict[str, dict] = {}
+    raw: dict[str, dict] = {}
     with tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
         work = Path(temp).resolve()
         for entry in manifest['entries']:
             for target in entry['targets']:
                 files[mf.output_name(manifest, entry, target)] = _compile_one(
-                    chain, manifest, base, work, entry, target, notes, inputs, models)
+                    chain, manifest, base, work, entry, target, notes, inputs, models, raw)
+    host = None
+    if manifest['host_code']:  # S4: host structs / slots / blob table, hashed into the lock like any output
+        host = hostgen.build(manifest, raw, models, {rel: sha256_bytes(data) for rel, data in files.items()})
+        emitters = {'c': gen_c.emit, 'c3': gen_c3.emit}
+        for group, rel in mf.host_outputs(manifest).items():
+            files[rel] = emitters[group](host)
     lock = lock_mod.make(manifest, manifest_path.name, sha256_bytes(manifest_bytes), chain.lock_entry(),
                          flags(manifest), {t: target_defines(manifest, t) for t in manifest['targets']},
-                         inputs, {rel: sha256_bytes(data) for rel, data in files.items()}, notes, models)
+                         inputs, {rel: sha256_bytes(data) for rel, data in files.items()}, notes, models, host)
     files[manifest['lock']] = lock
     return files
 
@@ -254,7 +264,7 @@ def write(manifest_path: Path, files: dict) -> None:
     out = tc.require_plain(base, base / manifest['output_dir'], ShaderError)
     out.mkdir(parents=True, exist_ok=True)
     for rel in _output_files(base, manifest):
-        if rel not in files and rel.rsplit('.', 1)[-1] in mf.EXT.values():
+        if rel not in files and rel.rsplit('.', 1)[-1] in (*mf.EXT.values(), *mf.HOST_EXT):
             (base / rel).unlink()
     for rel, data in sorted(files.items(), key=lambda item: item[0] == manifest['lock']):
         path = tc.require_plain(base, base / rel, ShaderError)
