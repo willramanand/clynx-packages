@@ -238,7 +238,7 @@ s_gpu_vulkan() {
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
     cp "$OUT/lib/librhift.so" .
     local t floor
-    for t in device:103 queue:571 resource:173 pipeline:135 command:151 golden:193; do
+    for t in device:103 queue:571 resource:173 pipeline:135 command:197 golden:226; do
         floor=${t#*:}; t=${t%%:*}
         run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
         [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"
