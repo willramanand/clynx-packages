@@ -18,6 +18,9 @@ struct NativeInstance
 	uint adapter_count;
 	void*[MAX_ADAPTERS] adapters;  // IDXGIAdapter1
 	AdapterInfo[MAX_ADAPTERS] info;
+	// D3D12CreateDevice hands back the SAME ID3D12Device for an adapter while one is alive, so a second RhiftDevice on
+	// an adapter shares the first one's NativeDevice (refs); the live-object check runs when the last one closes.
+	NativeDevice*[MAX_ADAPTERS] devices;
 }
 
 fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
