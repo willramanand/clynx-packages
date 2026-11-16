@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Rhift Linux suite (M0 step 0.2c): pinned Linux c3c + gcc + glibc + Mesa lavapipe. Run from Windows by
+# tools/check.ps1 through WSL (`wsl -d <distro> --cd <repo> -e bash tools/check-linux.sh`), or directly on a Linux
+# box. Every write goes under build/linux/ (TMPDIR, caches included) plus the c3c install in .local/c3-linux/.
+# Prints one PASS / FAIL line per step (+ failing output), then `check-linux: GREEN|RED n/m`; exit 0 only on GREEN.
+set -euo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+OUT=$ROOT/build/linux
+STEP_LIMIT=${RHIFT_LINUX_STEP_LIMIT:-300}   # seconds per command
+
+# build/ must hold plain dirs + files only: a symlink there would redirect the rm -rf below (and on drvfs it becomes
+# a reparse point that the Windows gate refuses).
+for p in "$ROOT/build" "$OUT"; do
+    if [ -L "$p" ]; then echo "check-linux: $p is a symlink: refused"; echo 'check-linux: RED 0/0'; exit 1; fi
+done
+rm -rf "$OUT"
+mkdir -p "$OUT/tmp" "$OUT/cache"
+export TMPDIR=$OUT/tmp XDG_CACHE_HOME=$OUT/cache MESA_SHADER_CACHE_DISABLE=true
+ulimit -c 0   # panic / trap runs: no core files
+
+PAL_FLAGS=(--use-stdlib=no --panicfn rhift::pal::panic::panic_fn)
+mapfile -t SRC < <(find "$ROOT/src" -name '*.c3' | LC_ALL=C sort)
+CFLAGS=(-std=c11 -Wall -Wextra -Werror -pedantic "-I$ROOT/include")
+C3C=''
+
+run() { timeout --kill-after=5 "$STEP_LIMIT" "$@"; }
+c3() { run "$C3C" "$@"; }
+die() { echo "$*" >&2; return 1; }
+# expect <regex> <file>: file has a line matching (grep -E); else fail with its matching / last lines.
+expect() { sed -i 's/\x1b\[[0-9;]*m//g' "$2"; grep -Eq "$1" "$2" || die "output lacks /$1/: $(grep -Ei 'fail|error' "$2" | head -5 || tail -5 "$2")"; }
+# Undefined symbols of a static lib ⊆ the POSIX @cname externs (gcc-checked) + the mem* intrinsics.
+assert_undef() {
+    local allow bad
+    allow=$(grep -o '@cname("[A-Za-z_0-9]*")' "$ROOT/src/pal/posix/os.c3" | sed 's/@cname("\(.*\)")/\1/'; printf '%s\n' memcpy memset memmove memcmp)
+    bad=$(nm -u "$1" | awk 'NF==2 && $1=="U" {print $2}' | LC_ALL=C sort -u | grep -vxF "$allow" || true)
+    [ -n "$(nm -u "$1" | awk '$1=="U"')" ] || die "$(basename "$1"): no undefined symbols parsed (nm not understood)"
+    [ -z "$bad" ] || die "$(basename "$1") needs non-allowlisted symbol(s): $(echo $bad)"
+}
+needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
+
+PASSED=0; TOTAL=0
+step() {
+    local name=$1; shift
+    local log="$OUT/step$TOTAL.log" t0=$SECONDS
+    TOTAL=$((TOTAL + 1))
+    # Not `if ( ... )`: bash ignores errexit inside a tested compound command, so a failing line would not stop it.
+    local rc=0
+    set +e; ( set -euo pipefail; "$@" ) > "$log" 2>&1; rc=$?; set -e
+    if [ $rc -eq 0 ]; then
+        PASSED=$((PASSED + 1)); printf 'PASS %4ss  %s\n' $((SECONDS - t0)) "$name"
+    else
+        printf 'FAIL %4ss  %s\n' $((SECONDS - t0)) "$name"
+        grep -Ei 'error|fail|undefined|refus|lacks|want|mismatch|timeout|killed' "$log" | head -20 | sed 's/^/     | /' || true
+        tail -5 "$log" | sed 's/^/     ~ /'
+    fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+s_toolchain() {
+    for t in gcc nm readelf timeout python3; do command -v "$t" > /dev/null || die "missing tool: $t"; done
+    C3C=$(run python3 -I "$ROOT/tools/fetch-c3-linux.py")
+    local want
+    want=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["c3_linux"]["version"].lstrip("v"))' "$ROOT/dependencies.json")
+    "$C3C" --version > "$OUT/c3c-version.txt"
+    grep -Eq "^C3 Compiler Version: +${want//./\\.}\$" "$OUT/c3c-version.txt" || die "c3c is not pinned $want: $(head -1 "$OUT/c3c-version.txt")"
+    echo "$C3C" > "$OUT/c3c-path.txt"
+}
+s_posix_check() {
+    local d=$OUT/posix_check; mkdir -p "$d"
+    run gcc "${CFLAGS[@]}" -o "$d/posix_check" "$ROOT/tests/c/posix_check.c"
+    run "$d/posix_check" | tee "$d/out.txt"
+    expect '^posix_check: [0-9]+ prototypes' "$d/out.txt"
+}
+s_build() {
+    local d=$OUT/lib; mkdir -p "$d"; cd "$d"
+    printf '{ global: rhift_get_api; local: *; };\n' > rhift.ver
+    c3 static-lib "${SRC[@]}" "${PAL_FLAGS[@]}" -o rhift
+    c3 dynamic-lib "${SRC[@]}" "${PAL_FLAGS[@]}" -o librhift -z "--version-script=$d/rhift.ver" -z --as-needed -z -soname=librhift.so
+    [ -f rhift.a ] && [ -f librhift.so ] || die 'build did not produce rhift.a + librhift.so'
+    local exports
+    exports=$(nm -D --defined-only librhift.so | awk '{print $NF}' | tr '\n' ' ' | sed 's/ $//')
+    [ "$exports" = rhift_get_api ] || die "librhift.so exports [$exports]; want [rhift_get_api]"
+    [ "$(needed librhift.so)" = libc.so.6 ] || die "librhift.so NEEDED [$(needed librhift.so)]; want [libc.so.6]"
+    readelf -d librhift.so | grep -q 'SONAME.*\[librhift.so\]' || die 'librhift.so lacks SONAME librhift.so'
+    assert_undef rhift.a
+}
+s_nostd() {
+    local d=$OUT/nostd; mkdir -p "$d"; cd "$d"
+    local mode
+    for mode in safe fast; do
+        local extra=(); [ $mode = fast ] && extra=(--safe=no -O3)
+        rm -f nostd
+        c3 compile "${SRC[@]}" "$ROOT"/tests/nostd/*.c3 "${PAL_FLAGS[@]}" --no-entry "${extra[@]}" -o nostd
+        run ./nostd < /dev/null 2> "out-$mode.txt" || die "nostd ($mode) exit $?: $(grep 'nostd FAIL' "out-$mode.txt" | head -5)"
+        expect '^nostd selftest: (5[3-9]|[6-9][0-9]|[0-9]{3,}) checks, 0 failed' "out-$mode.txt"
+    done
+    # No-cwd library search: a loadable .so planted in the cwd must not resolve by bare name; its absolute path must.
+    mkdir -p plant
+    cp "$OUT/lib/librhift.so" plant/rhift_planted.so
+    (cd plant && run ../nostd "$d/plant/rhift_planted.so" < /dev/null 2> ../cwd.txt) || die "nostd cwd-plant exit: $(cat cwd.txt)"
+    expect '^nostd cwd: 2 checks, 0 failed' cwd.txt
+}
+s_panic() {
+    local d=$OUT/nostd_panic; mkdir -p "$d"; cd "$d"
+    c3 compile "${SRC[@]}" "$ROOT"/tests/nostd_panic/*.c3 "${PAL_FLAGS[@]}" --no-entry -o nostd_panic
+    local arg want rc
+    for arg in c b; do
+        [ $arg = c ] && want='rhift panic: @require "x > 0" violated' || want='rhift panic: Array index out of bounds'
+        rc=0; run ./nostd_panic $arg < /dev/null 2> "out-$arg.txt" || rc=$?
+        [ $rc -eq 132 ] || die "nostd_panic $arg exit $rc; want 132 (SIGILL trap)"
+        grep -qF "$want" "out-$arg.txt" || die "nostd_panic $arg output lacks '$want'"
+    done
+}
+s_unit() {
+    local d=$OUT/unit; mkdir -p "$d"; cd "$d"
+    local mode
+    for mode in safe fast; do
+        local extra=(); [ $mode = fast ] && extra=(--safe=no -O3)
+        c3 compile-test "${SRC[@]}" "$ROOT"/tests/unit/*.c3 "${extra[@]}" < /dev/null > "out-$mode.txt" 2>&1 || die "unit ($mode) failed: $(tail -5 "out-$mode.txt")"
+        expect 'Test Result: PASSED: ([8-9]|[1-9][0-9]+) passed, 0 failed' "out-$mode.txt"
+    done
+}
+s_event() {
+    local d=$OUT/event; mkdir -p "$d"; cd "$d"
+    c3 static-lib "${SRC[@]}" "$ROOT/tests/nostd/checks.c3" "${PAL_FLAGS[@]}" -o rhift_nostd
+    assert_undef rhift_nostd.a   # whole PAL live here (exported selftest)
+    run gcc "${CFLAGS[@]}" -o posix_event_test "$ROOT/tests/c/posix_event_test.c" rhift_nostd.a
+    run ./posix_event_test < /dev/null > out.txt 2>&1 || die "posix_event_test exit $?: $(cat out.txt)"
+    cat out.txt
+    expect '^posix_event_test: (1[3-9]|[2-9][0-9]) checks, 0 failed' out.txt
+}
+abi_run() {
+    run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 110)}' || die "$(basename "$1"): want >= 110 checks, 0 failed: $(tail -3 "$1.txt")"
+}
+s_abi() {
+    local d=$OUT/abi; mkdir -p "$d"; cd "$d"
+    run gcc "${CFLAGS[@]}" -o abi_test_static "$ROOT/tests/c/abi_test.c" "$OUT/lib/rhift.a"
+    abi_run "$d/abi_test_static"
+    [ "$(needed abi_test_static)" = libc.so.6 ] || die "abi_test_static NEEDED [$(needed abi_test_static)]; want [libc.so.6]"
+    local dyn; dyn=$(nm -D --defined-only abi_test_static | grep -c rhift || true)
+    [ "$dyn" = 0 ] || die 'static host exports rhift symbols dynamically'
+    cp "$OUT/lib/librhift.so" .
+    run gcc "${CFLAGS[@]}" -DRHIFT_DLL -o abi_test_so "$ROOT/tests/c/abi_test.c" -L. -lrhift -Wl,-rpath,'$ORIGIN'
+    abi_run "$d/abi_test_so"
+    [ "$(needed abi_test_so)" = 'libc.so.6 librhift.so' ] || die "abi_test_so NEEDED [$(needed abi_test_so)]; want [libc.so.6 librhift.so]"
+    nm abi_test_so | grep -q ' T rhift_get_api' && die 'abi_test_so carries its own rhift_get_api (static copy)' || true
+}
+s_vulkan() {
+    local d=$OUT/vulkan; mkdir -p "$d"; cd "$d"
+    local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
+    [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
+    # Production bindings (src/backend/vulkan/gen/vulkan.c3) are part of SRC.
+    c3 compile "${SRC[@]}" "$ROOT/probes/feasibility/vulkan_min.c3" "${PAL_FLAGS[@]}" --no-entry -o vulkan_min
+    [ "$(needed vulkan_min)" = libc.so.6 ] || die "vulkan_min NEEDED [$(needed vulkan_min)]; want [libc.so.6] (loader via pal::lib_open only)"
+    VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd run ./vulkan_min llvmpipe < /dev/null > out.txt 2>&1 || die "vulkan_min exit $?: $(cat out.txt)"
+    cat out.txt
+    expect "^vulkan_min: device 'llvmpipe" out.txt
+}
+
+step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
+if [ -f "$OUT/c3c-path.txt" ]; then
+    C3C=$(cat "$OUT/c3c-path.txt")
+    step 'POSIX externs + layouts + constants match glibc (gcc posix_check.c)' s_posix_check
+    step 'build rhift.a + librhift.so (no stdlib; .so exports rhift_get_api only, NEEDED libc)' s_build
+    step 'no-stdlib harness (safe + --safe=no -O3) + no-cwd .so search' s_nostd
+    step 'own panic → stderr + SIGILL trap (contract, bounds)' s_panic
+    step 'C3 unit tests, stdlib runner (safe + --safe=no -O3)' s_unit
+    step 'POSIX Event: fd = -1 sentinel (RLIMIT_NOFILE 0) + poll EINTR retry (gcc host)' s_event
+    step 'C ABI test via rhift.h (gcc -std=c11 -Werror): static + shared' s_abi
+    step 'Vulkan 1.3 probe on Mesa lavapipe (PAL-loaded libvulkan.so.1)' s_vulkan
+fi
+if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 9 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
+echo "check-linux: RED $PASSED/$TOTAL"; exit 1
