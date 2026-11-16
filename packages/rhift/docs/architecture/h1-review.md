@@ -11,7 +11,7 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 | A2 | HIGH | queue.c3:76-158; device.c3:65-78 | unlocked device_wait_idle / queue_submit(empty) / serial_completed / queue_wait / device_caps race device_destroy → null deref (NONE) / freed native queue | per-device busy count taken under lock, destroy waits (bounded); recheck gen after unlock; test concurrent destroy | fixed (5e34154) |
 | A3 | MED | swapchain.c3:194,231,249 | acquire without submit → stuck (present needs SUBMITTED, resize needs IDLE) | resize allowed from ACQUIRED (drops acquire) + header rule | fixed (3a6f161) |
 | A4 | MED | bind.c3:268-279 | TEXTURE entry: view format texel class not checked vs binding texel → int format sampled as float | INVALID_ARG on mismatch + test | fixed (ed18afd) |
-| A5 | LOW | command.c3:162,238 | OS thread-id reuse defeats WRONG_THREAD | PAL TLS token per thread | defer (OS TLS externs = tools/bindings, lane D; see H.1 fix A) |
+| A5 | LOW | command.c3:162,238 | OS thread-id reuse defeats WRONG_THREAD | PAL TLS token per thread | fixed (d59deaf; see H.1 A5 notes) |
 | A6 | LOW | swapchain.c3:205 | INTERNAL after backend acquire leaves state IDLE (Vulkan held image/semaphore) | keep ACQUIRED on that path | fixed (3a6f161; untested) |
 | A7 | LOW | command.c3:920-929; rhift.h:420-430 | submit failure → lists DEAD, undocumented; DEAD entries fill pool | header text + recycle DEAD in list_begin | fixed (40d25a2) |
 | A8 | LOW | rhift.h:574-576; bind.c3 | uniform range 0 = to end → INVALID_ARG when > 65536 | header: 0 = min(to end, 65536) clamp | fixed (9ce52b1) |
@@ -138,9 +138,8 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 - A4: TEXTURE entry refuses an R32_UINT view (the only integer T0 format; binding texel is FLOAT / HALF by rule).
 - A5: not fixed. Compiler `tlocal` works on Windows but on Linux pulls `__tls_get_addr` (NEEDED ld-linux, gate
   allowlist red); OS TLS (TlsAlloc / pthread_key_*) needs generated externs in tools/bindings (lane D). Spike patch
-  kept out of tree; its test (thread-id reuse after join) showed the bug red on Linux 8/8. Next: lane D adds the
-  externs, then `pal::thread_token()` (TLS slot holding a process-unique counter) replaces `pal::thread_id()` in
-  command.c3.
+  kept out of tree; its test (thread-id reuse after join) showed the bug red on Linux 8/8. Fixed later: see "H.1 A5"
+  below.
 - A6: core `index >= count` and Vulkan `i >= s.count` INTERNAL paths drop the image first (state IDLE consistent).
   Untested: needs a driver handing out an out-of-range index.
 - A7: failed submit stores the queue's next serial on its DEAD entries; command_list_begin (last resort after idle /
@@ -151,3 +150,24 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
   truncation).
 - Floors: abi_test 1584 -> 1603 (Windows + Linux); gpu pipeline 132 -> 135 (D3D12, Vulkan, lavapipe); gpu present
   D3D12 2052 -> 2546, Vulkan hw 1090 -> 1803, lavapipe 1400 -> 1792.
+
+## H.1 A5 — implementation notes (branch h/h1-a5-tls)
+
+- `pal::thread_token()`: nonzero process-unique 64-bit token per thread = counter (`atomic_fetch_add`) taken on the
+  thread's first call, kept in an OS TLS slot. Never reissued -> exited thread's token never matches a later thread.
+  Pools store it (`Slot.thread`); `command_list_begin` + `Instance.recording` compare it. `pal::thread_id()` stays
+  for backend diagnostics (D3D12 report thread, Vulkan closing thread; lane B scope).
+- OS TLS, not compiler `tlocal` (Linux `__tls_get_addr` -> ld-linux NEEDED, gate red). Externs generated:
+  win32.py `TlsAlloc / TlsFree / TlsGetValue / TlsSetValue` (cl vs SDK), posix.py `pthread_key_create / _delete /
+  getspecific / setspecific` + types `pthread_key_t`, `pthread_key_t *`, `void (*)(void *)` (gcc vs glibc 2.39;
+  libc.so.6 since 2.34, NEEDED unchanged). OS layer thin (`os::tls_slot_alloc / free / get / set`); once-init +
+  counter in pal.c3.
+- Slot init lock-free: load slot+1; none -> allocate, CAS 0 -> slot+1; CAS loser frees its slot, uses the winner's.
+  Never freed after (decision): tokens must stay valid while any pool lives; freeing at last instance destroy races
+  a concurrent first call. Cost = one OS TLS slot per loaded Rhift (leaks on DLL unload).
+- Failure (slots exhausted / set fails) -> token 0: `command_pool_create` returns OUT_OF_MEMORY (before the lock);
+  stored tokens never 0, so a thread whose lookup fails gets WRONG_THREAD, never a 0 == 0 match.
+- Test: abi_test `test_thread_reuse` (8 rounds: thread A creates pool + begins list, exits; thread B begin + end ->
+  WRONG_THREAD; main end -> WRONG_THREAD). Old OS-id check: Linux red 8/8 (16 fails: begin + end each round);
+  Windows green on old code (id not reused promptly; test still guards). nostd: token stable + nonzero.
+- Floors: abi_test 1604 -> 1670 (Windows + Linux); nostd 55 / 53 -> 56 / 54.
