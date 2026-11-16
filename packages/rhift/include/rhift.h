@@ -9,8 +9,8 @@
      RHIFT_MAX_DESC_SIZE -> INVALID_ARG; larger than this library knows -> accepted only if the unknown tail is all
      zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED;
      an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value).
-     Test-only flags (RHIFT_*_FLAG_TEST_*: TEST_HOLD, TEST_SUBOPTIMAL) are bit 31 of their field (H.2b OC7) and need
-     RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED); TEST_HOOKS itself is the opt-in switch, an ordinary bit.
+     Test-only flags (RHIFT_*_FLAG_TEST_*: TEST_HOOKS, TEST_HOLD, TEST_SUBOPTIMAL) are bit 31 of their field (H.2b OC7);
+     TEST_HOLD / TEST_SUBOPTIMAL need RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED).
    - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*): instance_destroy waits (<= 10 s)
      for calls already inside the library; a call that has not entered yet when it starts is the host's to prevent
      (the pointer is freed on OK: any later use of it is the host's use-after-free). While it waits, calls on the
@@ -152,7 +152,7 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
 #define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
 #define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
 #define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u
-#define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x8u
+#define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x80000000u /* test-only; 0x8 until H.2b (0x8 now unassigned) */
 #define RHIFT_INSTANCE_FLAG_SYNC_VALIDATION 0x10u
 
 /* Log levels (log_fn). */

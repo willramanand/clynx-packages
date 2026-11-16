@@ -140,8 +140,13 @@ static void test_instance_desc(void)
     EXPECT(api->instance_create(&big.d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
     /* Fields. */
-    d = instance_desc(); d.flags = 0x80000000u; /* unknown bit */
+    d = instance_desc(); d.flags = 0x40000000u; /* unknown bit */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    /* H.2b OC7: TEST_HOOKS is bit 31 like every test-only bit; its old value 0x8 is now unassigned. */
+    EXPECT_TRUE(RHIFT_INSTANCE_FLAG_TEST_HOOKS == 0x80000000u);
+    d = instance_desc(); d.flags = 0x8u;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(inst == NULL);
     d = instance_desc(); d.flags = 0x20u; /* first unassigned bit (0x10 = SYNC_VALIDATION since H0e) */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
