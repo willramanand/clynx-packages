@@ -339,3 +339,15 @@ lock schema change. Floors only rise.
   AdapterInfo / DeviceCaps reserved are outputs. INVALID_ARG from driver results: D3D12 PSO E_INVALIDARG and Vulkan
   NATIVE_WINDOW_IN_USE (both named); d3d12 device_open adapter_index guard is behind the core check (unreachable).
   No other mismatch.
+
+### H.2e (never-abort baseline)
+Detail + tables: docs/architecture/never-abort.md.
+- Contract / `!!` gate rule now all of src (core text.c3 put_uint `@require`, pal mem_alloc / mem_free `[&in]` →
+  explicit checks; red on old: panic 0xC000001D safe, 0xC0000005 unsafe). Ratchet `enum-cast` + `unreachable`,
+  allowlist tools/never-abort-allow.txt (empty). Linux gate has no src scan (Windows step covers src).
+- Alloc sweep (env RHIFT_TEST_ALLOC_SWEEP=1, floors `alloc_sweep_*`): abi_test NONE (safe + `--safe=no -O3`), gpu
+  resource + command on D3D12 WARP + lavapipe. Found: Vulkan extension probe OOM read as "not offered" → instance /
+  device create UNSUPPORTED (or presentation silently off); fixed → OUT_OF_MEMORY. No trap, no leak found.
+- Driver / runtime value guards (Vulkan counts, names, heap index; D3D12 info-queue message, root error blob, adapter
+  loop; QPF 0) have no red test: no fake ICD / DXGI shim (H.3 fuzz).
+- S1 mutation walk = gate step (check-shaders.ps1, floor 15). rhift.h "checked first" wording narrowed (H.2b residual).
