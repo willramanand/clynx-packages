@@ -125,7 +125,7 @@ struct BufferDesc
 	uint usage;
 	ulong byte_size;
 	uint memory;
-	uint reserved0;
+	uint flags;
 }
 
 struct TextureDesc
@@ -177,7 +177,8 @@ struct FenceOp
 {
 	Fence fence;
 	ulong value;
-	ulong reserved0;
+	uint stages;
+	uint reserved0;
 }
 
 struct SubmitDesc

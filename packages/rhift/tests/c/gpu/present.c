@@ -15,7 +15,8 @@
               NOT_READY until a real resize.
      minimize measured, not asserted beyond {OK, NOT_READY} (DWM decides; doc 1.10 P notes).
      H0d      present modes FIFO / MAILBOX / IMMEDIATE: each OK (frames + resize + image_count) or UNSUPPORTED with
-              its INFO reason (FIFO + D3D12 MAILBOX must be OK); WAITABLE max_latency 1 (D3D12: acquire waits with a
+              its INFO reason (FIFO + D3D12 MAILBOX + Linux software Vulkan (lavapipe X11: 4+ images, cap 8 since
+              2.4g) MAILBOX must be OK); WAITABLE max_latency 1 (D3D12: acquire waits with a
               finite timeout, then the host waits on swapchain_wait_handle + acquire(0), then resize; Vulkan:
               UNSUPPORTED); DCOMP + PREMULTIPLIED on a fresh WS_EX_NOREDIRECTIONBITMAP window (D3D12 OK, Vulkan
               UNSUPPORTED / INVALID_ARG off Win32); TEST_SUBOPTIMAL (TEST_HOOKS instance) -> flag at the next acquire,
@@ -549,9 +550,16 @@ static void h0d_run(Ctx *c, RhiftSwapchain sc, Win *wnd, int frames, uint64_t ti
     EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
 }
 
+static int g_software; /* the tested adapter is RHIFT_ADAPTER_TYPE_SOFTWARE */
+
 static void test_h0d(Ctx *c, Win *wnd)
 {
     int d3d = test_backend() == RHIFT_BACKEND_D3D12;
+#ifdef _WIN32
+    int mailbox_required = d3d;
+#else
+    int mailbox_required = g_software; /* lavapipe X11 offers MAILBOX with 4+ images (refused by the old cap of 3) */
+#endif
     static const char *names[3] = { "fifo", "mailbox", "immediate" };
 
     /* modes: create = query. FIFO always; D3D12 MAILBOX (SyncInterval 0, no tearing) always. */
@@ -561,7 +569,7 @@ static void test_h0d(Ctx *c, Win *wnd)
         RhiftSwapchain sc = { 0 };
         double t0 = now_ms();
         RhiftStatus s = h0d_create(c, &sd, &sc);
-        if (m == RHIFT_PRESENT_FIFO || (d3d && m == RHIFT_PRESENT_MAILBOX)) EXPECT(s, RHIFT_OK);
+        if (m == RHIFT_PRESENT_FIFO || (mailbox_required && m == RHIFT_PRESENT_MAILBOX)) EXPECT(s, RHIFT_OK);
         if (s == RHIFT_OK) h0d_run(c, sc, wnd, H0D_FRAMES, RHIFT_TIMEOUT_INFINITE, NULL);
         printf("  mode %s: %s, %.1f ms\n", names[m], s == RHIFT_OK ? "OK (frames + resize)" : "UNSUPPORTED", now_ms() - t0);
     }
@@ -884,6 +892,7 @@ int main(void)
             info.size = sizeof info;
             api->adapter_info(inst, adapter, &info);
             printf("  testing adapter %u: %s\n", adapter, info.name);
+            g_software = info.type == RHIFT_ADAPTER_TYPE_SOFTWARE;
             ran = test_device(inst, adapter, debug, blobs, &wnd);
             win_close(&wnd); /* after the swapchain (the window outlives it: host contract) */
         }

@@ -87,7 +87,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBuffer
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftBufferDesc *)0)->byte_size) == 8, "RhiftBufferDesc.byte_size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, memory) == 16 && sizeof(((RhiftBufferDesc *)0)->memory) == 4, "RhiftBufferDesc.memory");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, reserved0) == 20 && sizeof(((RhiftBufferDesc *)0)->reserved0) == 4, "RhiftBufferDesc.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, flags) == 20 && sizeof(((RhiftBufferDesc *)0)->flags) == 4, "RhiftBufferDesc.flags");
 RHIFT_STATIC_ASSERT(sizeof(RhiftTextureDesc) == 88 && RHIFT_ALIGNOF(RhiftTextureDesc) == 4, "RhiftTextureDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, size) == 0 && sizeof(((RhiftTextureDesc *)0)->size) == 4, "RhiftTextureDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, flags) == 4 && sizeof(((RhiftTextureDesc *)0)->flags) == 4, "RhiftTextureDesc.flags");
@@ -124,7 +124,8 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(sizeof(RhiftFenceOp) == 24 && RHIFT_ALIGNOF(RhiftFenceOp) == 8, "RhiftFenceOp layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, fence) == 0 && sizeof(((RhiftFenceOp *)0)->fence) == 8, "RhiftFenceOp.fence");
 RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, value) == 8 && sizeof(((RhiftFenceOp *)0)->value) == 8, "RhiftFenceOp.value");
-RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 16 && sizeof(((RhiftFenceOp *)0)->reserved0) == 8, "RhiftFenceOp.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, stages) == 16 && sizeof(((RhiftFenceOp *)0)->stages) == 4, "RhiftFenceOp.stages");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 20 && sizeof(((RhiftFenceOp *)0)->reserved0) == 4, "RhiftFenceOp.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftSubmitDesc) == 56 && RHIFT_ALIGNOF(RhiftSubmitDesc) == 8, "RhiftSubmitDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, size) == 0 && sizeof(((RhiftSubmitDesc *)0)->size) == 4, "RhiftSubmitDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, flags) == 4 && sizeof(((RhiftSubmitDesc *)0)->flags) == 4, "RhiftSubmitDesc.flags");
@@ -424,6 +425,7 @@ _Static_assert(RHIFT_ADAPTER_NAME_BYTES == 128, "RHIFT_ADAPTER_NAME_BYTES");
 _Static_assert(RHIFT_ADAPTER_FLAG_T0 == 1, "RHIFT_ADAPTER_FLAG_T0");
 _Static_assert(RHIFT_T0_MIN_TEXTURE_2D == 16384, "RHIFT_T0_MIN_TEXTURE_2D");
 _Static_assert(RHIFT_T0_MIN_COLOR_ATTACHMENTS == 8, "RHIFT_T0_MIN_COLOR_ATTACHMENTS");
+_Static_assert(RHIFT_DEVICE_FLAG_NO_ROBUST == 1, "RHIFT_DEVICE_FLAG_NO_ROBUST");
 _Static_assert(RHIFT_DEFAULT_DESCRIPTOR_CAPACITY == 4096, "RHIFT_DEFAULT_DESCRIPTOR_CAPACITY");
 _Static_assert(RHIFT_MAX_DESCRIPTOR_CAPACITY == 1000000, "RHIFT_MAX_DESCRIPTOR_CAPACITY");
 _Static_assert(RHIFT_DEFAULT_SAMPLER_CAPACITY == 256, "RHIFT_DEFAULT_SAMPLER_CAPACITY");
@@ -448,6 +450,8 @@ _Static_assert(RHIFT_MAX_BUFFER_SIZE == 1099511627776ull, "RHIFT_MAX_BUFFER_SIZE
 _Static_assert(RHIFT_MEMORY_DEVICE == 0, "RHIFT_MEMORY_DEVICE");
 _Static_assert(RHIFT_MEMORY_UPLOAD == 1, "RHIFT_MEMORY_UPLOAD");
 _Static_assert(RHIFT_MEMORY_READBACK == 2, "RHIFT_MEMORY_READBACK");
+_Static_assert(RHIFT_BUFFER_FLAG_CONCURRENT == 1, "RHIFT_BUFFER_FLAG_CONCURRENT");
+_Static_assert(RHIFT_BUFFER_FLAG_DEDICATED == 2, "RHIFT_BUFFER_FLAG_DEDICATED");
 _Static_assert(RHIFT_FORMAT_UNDEFINED == 0, "RHIFT_FORMAT_UNDEFINED");
 _Static_assert(RHIFT_FORMAT_RGBA8_UNORM == 1, "RHIFT_FORMAT_RGBA8_UNORM");
 _Static_assert(RHIFT_FORMAT_RGBA8_SRGB == 2, "RHIFT_FORMAT_RGBA8_SRGB");
@@ -468,6 +472,8 @@ _Static_assert(RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT == 2, "RHIFT_TEXTURE_USAGE_C
 _Static_assert(RHIFT_TEXTURE_USAGE_COPY_SRC == 4, "RHIFT_TEXTURE_USAGE_COPY_SRC");
 _Static_assert(RHIFT_TEXTURE_USAGE_COPY_DST == 8, "RHIFT_TEXTURE_USAGE_COPY_DST");
 _Static_assert(RHIFT_MAX_VIEW_FORMATS == 4, "RHIFT_MAX_VIEW_FORMATS");
+_Static_assert(RHIFT_TEXTURE_FLAG_CONCURRENT == 1, "RHIFT_TEXTURE_FLAG_CONCURRENT");
+_Static_assert(RHIFT_TEXTURE_FLAG_DEDICATED == 2, "RHIFT_TEXTURE_FLAG_DEDICATED");
 _Static_assert(RHIFT_TEXTURE_FLAG_CLEAR_VALUE == 4, "RHIFT_TEXTURE_FLAG_CLEAR_VALUE");
 _Static_assert(RHIFT_QUEUE_GRAPHICS == 0, "RHIFT_QUEUE_GRAPHICS");
 _Static_assert(RHIFT_QUEUE_COMPUTE == 1, "RHIFT_QUEUE_COMPUTE");
@@ -617,7 +623,7 @@ _Static_assert(RHIFT_WINDOW_XCB == 4, "RHIFT_WINDOW_XCB");
 _Static_assert(RHIFT_WINDOW_METAL_LAYER == 5, "RHIFT_WINDOW_METAL_LAYER");
 _Static_assert(RHIFT_WINDOW_DCOMP_VISUAL == 6, "RHIFT_WINDOW_DCOMP_VISUAL");
 _Static_assert(RHIFT_WINDOW_VK_SURFACE == 7, "RHIFT_WINDOW_VK_SURFACE");
-_Static_assert(RHIFT_MAX_SWAPCHAIN_IMAGES == 3, "RHIFT_MAX_SWAPCHAIN_IMAGES");
+_Static_assert(RHIFT_MAX_SWAPCHAIN_IMAGES == 8, "RHIFT_MAX_SWAPCHAIN_IMAGES");
 _Static_assert(RHIFT_ALPHA_OPAQUE == 0, "RHIFT_ALPHA_OPAQUE");
 _Static_assert(RHIFT_ALPHA_PREMULTIPLIED == 1, "RHIFT_ALPHA_PREMULTIPLIED");
 _Static_assert(RHIFT_PRESENT_FIFO == 0, "RHIFT_PRESENT_FIFO");
@@ -694,7 +700,7 @@ _Static_assert(_Generic(((RhiftBufferDesc *)0)->size, uint32_t: 1, default: 0), 
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->usage, uint32_t: 1, default: 0), "RhiftBufferDesc.usage type");
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->byte_size, uint64_t: 1, default: 0), "RhiftBufferDesc.byte_size type");
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->memory, uint32_t: 1, default: 0), "RhiftBufferDesc.memory type");
-_Static_assert(_Generic(((RhiftBufferDesc *)0)->reserved0, uint32_t: 1, default: 0), "RhiftBufferDesc.reserved0 type");
+_Static_assert(_Generic(((RhiftBufferDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftBufferDesc.flags type");
 _Static_assert(_Generic(((RhiftTextureDesc *)0)->size, uint32_t: 1, default: 0), "RhiftTextureDesc.size type");
 _Static_assert(_Generic(((RhiftTextureDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftTextureDesc.flags type");
 _Static_assert(_Generic(((RhiftTextureDesc *)0)->dim, uint32_t: 1, default: 0), "RhiftTextureDesc.dim type");
@@ -726,7 +732,8 @@ _Static_assert(_Generic(((RhiftCommandListDesc *)0)->size, uint32_t: 1, default:
 _Static_assert(_Generic(((RhiftCommandListDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftCommandListDesc.flags type");
 _Static_assert(_Generic(((RhiftFenceOp *)0)->fence, RhiftFence: 1, default: 0), "RhiftFenceOp.fence type");
 _Static_assert(_Generic(((RhiftFenceOp *)0)->value, uint64_t: 1, default: 0), "RhiftFenceOp.value type");
-_Static_assert(_Generic(((RhiftFenceOp *)0)->reserved0, uint64_t: 1, default: 0), "RhiftFenceOp.reserved0 type");
+_Static_assert(_Generic(((RhiftFenceOp *)0)->stages, uint32_t: 1, default: 0), "RhiftFenceOp.stages type");
+_Static_assert(_Generic(((RhiftFenceOp *)0)->reserved0, uint32_t: 1, default: 0), "RhiftFenceOp.reserved0 type");
 _Static_assert(_Generic(((RhiftSubmitDesc *)0)->size, uint32_t: 1, default: 0), "RhiftSubmitDesc.size type");
 _Static_assert(_Generic(((RhiftSubmitDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftSubmitDesc.flags type");
 _Static_assert(_Generic(((RhiftSubmitDesc *)0)->lists, const RhiftCommandList *: 1, default: 0), "RhiftSubmitDesc.lists type");
@@ -973,6 +980,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 967 static checks match rhift.h (46 structs, 238 defines)");
+    puts("layout_abi: 974 static checks match rhift.h (46 structs, 243 defines)");
     return 0;
 }

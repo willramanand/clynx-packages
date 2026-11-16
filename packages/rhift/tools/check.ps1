@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1475) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1572) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1475 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1572 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).

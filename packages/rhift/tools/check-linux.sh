@@ -132,7 +132,7 @@ s_event() {
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1475)}' || die "$(basename "$1"): want >= 1475 checks, 0 failed: $(tail -3 "$1.txt")"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1572)}' || die "$(basename "$1"): want >= 1572 checks, 0 failed: $(tail -3 "$1.txt")"
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"
@@ -252,7 +252,7 @@ present_run() {
         cat "$exe.skip.txt"
         return 0
     }
-    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1090
+    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1400
     expect 'goldens 1 compared' "$exe.txt"
 }
 s_gpu_present() {

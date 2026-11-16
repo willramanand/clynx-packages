@@ -73,7 +73,7 @@ fn int buffer_create(Instance* inst, Device device, BufferDesc* desc, Buffer* ou
 	int status = read_desc(desc, BUFFER_DESC_MIN_SIZE, BufferDesc::size, &d);
 	if (status) return status;
 	if (!d.usage || !d.byte_size || d.byte_size > MAX_BUFFER_SIZE) return STATUS_INVALID_ARG;
-	if (d.usage & ~BUFFER_USAGE_ALL || d.reserved0) return STATUS_UNSUPPORTED;
+	if (d.usage & ~BUFFER_USAGE_ALL || d.flags) return STATUS_UNSUPPORTED;  // CONCURRENT / DEDICATED reserved (F6)
 	// Usage x memory: the one matrix every backend meets (D3D12 UPLOAD stays GENERIC_READ, READBACK stays COPY_DEST).
 	switch (d.memory)
 	{

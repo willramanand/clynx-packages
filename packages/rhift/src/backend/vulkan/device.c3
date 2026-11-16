@@ -31,7 +31,7 @@ struct NativeDevice
 	uint sampler_capacity;
 }
 
-fn int device_open(void* native_instance, uint adapter_index, void** out)
+fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
 {
 	*out = null;
 	NativeInstance* ni = native_instance;

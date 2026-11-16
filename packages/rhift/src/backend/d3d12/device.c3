@@ -28,7 +28,7 @@ struct NativeDevice
 	ShaderHeaps* shader_heaps; // shader-visible CBV / SRV / UAV + sampler heaps (bindgroup.c3)
 }
 
-fn int device_open(void* native_instance, uint adapter_index, void** out)
+fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
 {
 	*out = null;
 	NativeInstance* ni = native_instance;
