@@ -18,6 +18,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 import urllib.request
@@ -213,6 +215,40 @@ class ArchiveChecks(Base):
             self.assertEqual((self.dir / 'fast.part').read_bytes(), b'x' * 100)
         finally:
             fetch._open, fetch._clock, fetch.DOWNLOAD_DEADLINE_S = saved
+
+    def test_download_deadline_covers_a_stalled_open(self):
+        # H.2c (R135): connect / TLS / headers happen inside open, before any body read checks the clock. A stub open
+        # that stalls for 3 s (bounded, so old code ends by assertion instead of hanging) against a 0.3 s deadline
+        # must be red near the deadline, and the response that arrives late must be closed, never leaked.
+        release = threading.Event()
+        closed = threading.Event()
+
+        class Late(io.BytesIO):
+            url = None
+
+            def close(self):
+                closed.set()
+                super().close()
+
+        def stalled_open(url):
+            release.wait(3)
+            return Late(b'x' * 10)
+
+        start = time.monotonic()
+        with self.capped(_open=stalled_open, DOWNLOAD_DEADLINE_S=0.3), \
+                self.assertRaisesRegex(fetch.FetchError, r'deadline of 0\.3 s passed while opening'):
+            fetch.download('https://invalid.example/a.zip', self.dir / 'stall.part', 10)
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertFalse((self.dir / 'stall.part').exists())
+        release.set()
+        self.assertTrue(closed.wait(5), 'late response not closed')
+
+    def test_download_open_error_propagates(self):
+        def failing_open(url):
+            raise fetch.FetchError(f'{url}: plain http refused')
+
+        with self.capped(_open=failing_open), self.assertRaisesRegex(fetch.FetchError, 'plain http refused'):
+            fetch.download('https://invalid.example/a.zip', self.dir / 'err.part', 10)
 
     @contextlib.contextmanager
     def patched_urlopen(self, payload: bytes, final: str | None = None):

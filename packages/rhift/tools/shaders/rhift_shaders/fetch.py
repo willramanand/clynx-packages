@@ -24,6 +24,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 import time
 import urllib.request
 import zipfile
@@ -180,13 +181,52 @@ def _open(url: str):
     return build_opener().open(url, timeout=TIMEOUT_S)
 
 
+def _open_bounded(url: str, deadline: float):
+    """_open(url) bounded by the download deadline (H.2c): connect, TLS and a server dripping its headers all
+    happen inside open, before any body read could check the clock. The open runs on a daemon worker; past the
+    deadline it is abandoned (FetchError) and a response that arrives late is closed by the worker itself."""
+    lock = threading.Lock()
+    done = threading.Event()
+    box: dict = {}
+
+    def work():
+        try:
+            response = _open(url)
+        except BaseException as error:  # handed to the caller below
+            with lock:
+                box['error'] = error
+            done.set()
+            return
+        with lock:
+            if box.get('abandoned'):
+                response.close()
+            else:
+                box['response'] = response
+        done.set()
+
+    threading.Thread(target=work, name='rhift-shaders-open', daemon=True).start()
+    done.wait(max(0.0, deadline - _clock()))
+    with lock:
+        if 'response' in box:
+            if _clock() > deadline:
+                box['response'].close()
+            else:
+                return box['response']
+        elif 'error' in box:
+            raise box['error']
+        box['abandoned'] = True
+    raise FetchError(f'{url}: download deadline of {DOWNLOAD_DEADLINE_S} s passed while opening '
+                     '(connect / TLS / headers)')
+
+
 def download(url: str, target: Path, size: int) -> None:
     """Stream url -> new file target; red on non-https (any hop), a byte count != pin, or past the wall-clock
-    deadline. read1 = at most one socket read per block, so the deadline is checked at least every TIMEOUT_S."""
+    deadline, which starts before the open (connect / TLS / headers count). read1 = at most one socket read per
+    block, so the deadline is checked at least every TIMEOUT_S while streaming."""
     if not url.startswith('https://'):
         raise FetchError(f'{url}: only https downloads are allowed')
     deadline = _clock() + DOWNLOAD_DEADLINE_S
-    with _open(url) as response, target.open('xb') as out:
+    with _open_bounded(url, deadline) as response, target.open('xb') as out:
         final = getattr(response, 'url', url) or url
         if not str(final).startswith('https://'):
             raise FetchError(f'{url}: redirected to non-https {final}')

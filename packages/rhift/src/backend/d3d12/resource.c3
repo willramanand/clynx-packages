@@ -4,8 +4,6 @@
 module rhift::backend::d3d12 @feat(WIN32);
 import rhift, rhift::pal, rhift::core::text, rhift::backend::d3d12::gen;
 
-const uint DEFAULT_SHADER_4_COMPONENT_MAPPING = 0x1688;  // D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 1, 2, 3) (macro)
-
 struct NativeBuffer
 {
 	NativeDevice* dev;
@@ -251,7 +249,7 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 			gen::D3D12ShaderResourceViewDesc srv = {
 				.format = f,
 				.viewDimension = gen::D3D12_SRV_DIMENSION_TEXTURE2D,
-				.shader4ComponentMapping = DEFAULT_SHADER_4_COMPONENT_MAPPING,
+				.shader4ComponentMapping = gen::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
 			};
 			srv.texture2D = { .mostDetailedMip = mip_base, .mipLevels = mip_count, .planeSlice = 0,
 				.resourceMinLODClamp = 0 };

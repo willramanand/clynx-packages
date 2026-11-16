@@ -25,7 +25,11 @@ fn void panic(String message, String file, String function, int line)
 	buf.put(" in ");
 	buf.put(function);
 	buf.put(")\n");
+	// One message per panic (H.2c): POSIX has no debugger channel (os::debug_write is stderr there), so only Win32
+	// writes both.
+	$if $feat(WIN32):
 	os::debug_write(buf.view());
+	$endif
 	os::stderr_write(buf.view());
 	pal::trap();
 }

@@ -214,7 +214,7 @@ fn void write_descriptor(NativeDevice* dev, LayoutBinding* b, BindItem* it, usz 
 			gen::D3D12ShaderResourceViewDesc srv = {
 				.format = b.stride ? gen::DXGI_FORMAT_UNKNOWN : gen::DXGI_FORMAT_R32_TYPELESS,
 				.viewDimension = gen::D3D12_SRV_DIMENSION_BUFFER,
-				.shader4ComponentMapping = DEFAULT_SHADER_4_COMPONENT_MAPPING,
+				.shader4ComponentMapping = gen::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
 			};
 			srv.buffer = { .firstElement = it.offset / unit, .numElements = (uint)(it.range / unit),
 				.structureByteStride = b.stride, .flags = b.stride ? 0 : gen::D3D12_BUFFER_SRV_FLAG_RAW };

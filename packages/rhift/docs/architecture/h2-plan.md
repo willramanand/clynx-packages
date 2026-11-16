@@ -282,3 +282,16 @@ lock schema change. Floors only rise.
   (≤ 10 s) for calls already inside the library; a call that has not entered yet when it starts is the host's to
   prevent. While it waits, calls on the instance's devices -> STALE_HANDLE, device_create and a second
   instance_destroy -> INVALID_ARG; on timeout it returns TIMEOUT + ERROR and the instance stays alive and usable."
+
+### H.2c (supply chain + gate)
+- Done (h/h2c-supply): items 1-10; walk + mitigation tables in rq13 §S1 "H.2c verify". Found + fixed: unpinned
+  `vk_video/*.h` in the cl Vulkan check; Linux panic printed twice (POSIX debug = stderr).
+- Present on WSLg `:0` (in-gate 3/4 red, standalone 1/25, `swapchain_resize` -> OUT_OF_DATE) once item 6 dropped the
+  retry: harness race, pulled forward from H.2d. WSLg XWayland has a window manager -> XResizeWindow applies after
+  XSync (measured: lag on most resizes, ~1 ms, worst 98 ms) -> surface currentExtent old -> library rule correct.
+  Fix: present.c `win_settle` polls XGetGeometry (bounded 2 s) after map / resize; asserted call never retried.
+  Deterministic check: `swapchain_resize` to a size the window does not have yet -> 8 (OUT_OF_DATE), same size
+  after the window settled -> 0. Linux present floor 1794 -> 1823 (one check per settle).
+- SDK `Include/` shadowing: `tools/bindings/include_closure.py` checks every header cl (`/showIncludes`) / gcc
+  (`-MD`) opened under the SDK root (lexical path: links / junctions under the root count) is a sha256 pin.
+  Planted `Include/stdint.h`: old gate green, closure red. Floor `layout_vulkan_sdk_headers` 18 / 18.

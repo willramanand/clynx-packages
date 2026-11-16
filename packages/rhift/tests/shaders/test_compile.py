@@ -522,6 +522,25 @@ class RealCompile(unittest.TestCase):
         self.assertFalse((manifest.parent / 'out' / 'old.dxil').exists())
         self.assertEqual(cm.check(manifest, ROOT), [])
 
+    def test_write_refuses_manifest_edited_since_build(self):
+        # H.2c (R135): write placed outputs by a re-read of the manifest, so an edit between build and write moved
+        # them (here: output_dir 'out' -> 'moved') under a lock hashing the old bytes. Now refused, nothing written.
+        manifest = self.fresh_copy('edited')
+        before = {p.relative_to(manifest.parent).as_posix(): p.read_bytes()
+                  for p in manifest.parent.rglob('*') if p.is_file()}
+        edited = manifest.read_bytes().replace(b'"output_dir": "out"', b'"output_dir": "moved"')
+        self.assertNotEqual(edited, manifest.read_bytes())
+        manifest.write_bytes(edited)
+        before['shaders.json'] = edited
+        with self.assertRaisesRegex(ShaderError, 'changed since build'):
+            cm.write(manifest, self.files)
+        after = {p.relative_to(manifest.parent).as_posix(): p.read_bytes()
+                 for p in manifest.parent.rglob('*') if p.is_file()}
+        self.assertEqual(after, before)
+        self.assertFalse((manifest.parent / 'moved').exists())
+        with self.assertRaisesRegex(ShaderError, 'must come from build'):
+            cm.write(manifest, dict(self.files))
+
     def test_source_edit_changes_lock_input(self):
         manifest = self.fresh_copy('edit')
         common = manifest.parent / 'common.slang'

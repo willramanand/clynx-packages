@@ -5,100 +5,7 @@ param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adap
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
-# build/ and everything below it must be plain directories + files: a junction / symlink there would turn the clean
-# step (and c3c's writes) into deletes / writes outside the repo, whatever the path strings say.
-function Assert-NoReparse {
-    $b = Join-Path $root 'build'
-    if (!(Test-Path -LiteralPath $b)) { return }
-    $hits = @(@(Get-Item -LiteralPath $b -Force) + @(Get-ChildItem -LiteralPath $b -Recurse -Force -Attributes ReparsePoint) |
-        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint })
-    if ($hits) { throw "reparse point (junction / symlink) under the build tree: $($hits[0].FullName): refused" }
-}
-# project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
-# any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
-$projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
-$targetKeys = @('type', 'name', 'output', 'windef', 'link-args', 'no-entry', 'sources', 'use-stdlib', 'panicfn')
-$targetTypes = @{ rhift = 'static-lib'; 'rhift-dll' = 'dynamic-lib'; nostd = 'executable'; 'nostd-panic' = 'executable'
-    'nostd-lib' = 'static-lib'; test = 'test' }
-# Gated artifacts come from project.json (c3c's output resolution), never from hardcoded paths: a stale file at an
-# old path must not be gated when the project builds somewhere else.
-function Get-Artifacts {
-    Assert-NoReparse
-    $p = Get-Content -LiteralPath "$root/project.json" -Raw | ConvertFrom-Json
-    $bad = @($p.PSObject.Properties.Name | Where-Object { $projectKeys -cnotcontains $_ })
-    if ($bad) { throw "project.json key(s) not allowlisted: $($bad -join ', '): refused" }
-    $names = @($p.targets.PSObject.Properties.Name)
-    if ((@($names | Sort-Object) -join ',') -cne (@($targetTypes.Keys | Sort-Object) -join ',')) {
-        throw "project.json targets [$($names -join ', ')], want exactly [$(($targetTypes.Keys | Sort-Object) -join ', ')]"
-    }
-    # Inputs (sources, windef): repo-relative under src/ or tests/, no `..`, no rooted / drive / UNC form.
-    $inRepo = { param($v, $what)
-        if ("$v" -cnotmatch '\A(src|tests)/[A-Za-z0-9_./*-]+\z' -or "$v" -match '\.\.') { throw "project.json $what '$v' is not a repo input path: refused" } }
-    foreach ($k in 'sources', 'test-sources') { foreach ($v in @($p.$k)) { & $inRepo $v $k } }
-    foreach ($t in $p.targets.PSObject.Properties) {
-        $bad = @($t.Value.PSObject.Properties.Name | Where-Object { $targetKeys -cnotcontains $_ })
-        if ($bad) { throw "project.json target $($t.Name) key(s) not allowlisted: $($bad -join ', '): refused" }
-        if ($t.Value.type -cne $targetTypes[$t.Name]) { throw "project.json target $($t.Name) type '$($t.Value.type)': want $($targetTypes[$t.Name])" }
-        foreach ($v in @($t.Value.sources)) { if ($null -ne $v) { & $inRepo $v "$($t.Name) sources" } }
-        if ($null -ne $t.Value.windef) { & $inRepo $t.Value.windef "$($t.Name) windef" }
-        # Linker flags can name output files (/MAP:, /PDB:, /OUT: ...): only rhift-dll's single /IMPLIB: (checked below).
-        if ($null -ne $t.Value.'link-args' -and $t.Name -cne 'rhift-dll') { throw "project.json target $($t.Name) link-args: refused" }
-    }
-    foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
-        if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
-    }
-    $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
-    $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
-    if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
-    $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
-    if (!$ns -or !$np -or !$nl) { throw 'project.json lacks targets nostd / nostd-panic / nostd-lib' }
-    # Every path below is built from project.json, which a branch can change: contain each one before any step
-    # deletes, builds into or runs it (build/ for outputs, the repo root for c3c's stray implib files).
-    $buildDir = & $full 'build'
-    $sep = [System.IO.Path]::DirectorySeparatorChar
-    $inBuild = { param($path, $what)
-        if (!$path.StartsWith("$buildDir$sep", [StringComparison]::OrdinalIgnoreCase)) {
-            throw "project.json $what $path is outside build/: refused"
-        }
-        $path }
-    $named = { param($t, $default, $what)
-        $n = "$($t.name ?? $default)"
-        if ($n -cnotmatch '\A[A-Za-z0-9_-]+\z') { throw "project.json $what name '$n' is not a plain file name: refused" }
-        $n }
-    # Every target that c3c may build (incl. test) writes to its output or the global one.
-    & $inBuild (& $full $p.output) 'global output' | Out-Null
-    foreach ($t in $p.targets.PSObject.Properties) {
-        if ($t.Value.output) { & $inBuild (& $full $t.Value.output) "$($t.Name) output" | Out-Null }
-    }
-    $stDir = & $inBuild (& $full ($st.output ?? $p.output)) 'rhift output'
-    $dlDir = & $inBuild (& $full ($dl.output ?? $p.output)) 'rhift-dll output'
-    $nsDir = & $inBuild (& $full ($ns.output ?? $p.output)) 'nostd output'
-    $npDir = & $inBuild (& $full ($np.output ?? $p.output)) 'nostd-panic output'
-    $nlDir = & $inBuild (& $full ($nl.output ?? $p.output)) 'nostd-lib output'
-    $stName = & $named $st 'rhift' 'rhift'; $dlName = & $named $dl 'rhift-dll' 'rhift-dll'
-    $nsName = & $named $ns 'nostd' 'nostd'; $npName = & $named $np 'nostd-panic' 'nostd-panic'
-    $nlName = & $named $nl 'nostd-lib' 'nostd-lib'
-    # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
-    $imp = @($dl.'link-args')
-    if ($imp.Count -ne 1 -or "$($imp[0])" -cnotmatch '\A/IMPLIB:build/[A-Za-z0-9_./-]+\.lib\z') {
-        throw "project.json rhift-dll link-args must be exactly [/IMPLIB:build/<path>.lib], got [$($imp -join ', ')]"
-    }
-    $impLib = & $inBuild (& $full $imp[0].Substring(8)) 'rhift-dll /IMPLIB'
-    # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
-    $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
-        $f = & $full $_
-        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
-            throw "stray path $f is not directly in the repo root: refused"
-        }
-        $f }
-    [pscustomobject]@{
-        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = $impLib
-        DllName = "$dlName.dll"
-        NostdExe = "$nsDir/$nsName.exe"; PanicExe = "$npDir/$npName.exe"; NostdLib = "$nlDir/$nlName.lib"
-        Dirs = @($stDir, $dlDir, $nsDir, $npDir, $nlDir) | Sort-Object -Unique
-        Strays = $strays
-    }
-}
+. "$root/tools/lib/contain.ps1"
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 . "$root/tools/lib/python.ps1"
@@ -164,8 +71,8 @@ function Assert-Run([string]$exe, [string]$expect, [string[]]$arguments = @()) {
 }
 function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs, [string[]]$lang = @('/std:c11')) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Tool $msvc.Cl (@('/nologo') + $lang + @('/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
-        "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
+    $script:clOut = Invoke-Tool $msvc.Cl (@('/nologo') + $lang + @('/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
+        "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs)
     "$dir/$name.exe"
 }
 # A no-stdlib Rhift lib may leave unresolved only the kernel32 functions the generated PAL declares (cl-checked
@@ -186,14 +93,6 @@ function Assert-AbiTest([string]$exe) {
         throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= $(Floor 'abi_test') checks, 0 failed:`n$($fails -join "`n")"
     }
 }
-# Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
-function Assert-Fresh([string[]]$files, [DateTime]$start) {
-    foreach ($f in $files) {
-        if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
-        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
-    }
-}
-
 $results = [System.Collections.Generic.List[object]]::new()
 function Step([string]$name, [int]$seconds, [scriptblock]$body) {
     $script:log = ''; $script:limit = $seconds; $script:toolFailed = $false
@@ -245,6 +144,13 @@ Step "c3c pin ($c3cPin)" 30 {
     $v = C3 @('--version')
     if ($v -notmatch 'C3 Compiler Version:') { throw 'c3c --version output not understood' }
 }
+# H.2c: the containment functions every later step relies on (tools/lib/contain.ps1), tested against temp roots.
+Step 'gate containment tests (tests/gate/contain_test.ps1: project.json allowlist, build-tree links, fresh artifacts)' 60 {
+    $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tests/gate/contain_test.ps1") $root @(0..255)
+    if ($script:exitCode -or $text -notmatch 'contain_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt (Floor 'gate_contain_checks')) {
+        throw "contain_test exit $($script:exitCode), want >= $(Floor 'gate_contain_checks') checks, 0 failed:`n$((($text -split "`r?`n") -match 'contain_test') -join "`n")"
+    }
+}
 Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/abi.py", '--check')
@@ -293,8 +199,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
 Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_dcomp.cpp)' 180 {
     $exe = Build-Cl 'layout_d3d12' 'layout_d3d12.c' @('/MT') @('dxguid.lib')
     $text = Invoke-Tool $exe @() (Split-Path $exe)
-    if ($text -notmatch 'layout_d3d12: (\d+) static checks, (\d+) GUIDs match SDK' -or [int]$Matches[1] -lt 8000 -or [int]$Matches[2] -lt 100) {
-        throw "layout_d3d12 output not understood or below floor (8000 static checks, 100 GUIDs): $($text.Trim())"
+    if ($text -notmatch 'layout_d3d12: (\d+) static checks, (\d+) GUIDs match SDK' -or [int]$Matches[1] -lt 8270 -or [int]$Matches[2] -lt 100) {
+        throw "layout_d3d12 output not understood or below floor (8270 static checks, 100 GUIDs): $($text.Trim())"
     }
     $exe = Build-Cl 'layout_dcomp' 'layout_dcomp.cpp' @('/MT') @() @('/TP', '/std:c++17', '/EHsc')
     $text = Invoke-Tool $exe @() (Split-Path $exe)
@@ -306,7 +212,15 @@ Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_
 # type kinds cl-checked against the pinned SDK headers (the generators step verified their sha256 at the same root).
 Step 'Vulkan bindings match SDK (cl layout_vulkan.c)' 180 {
     $vkSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root }
-    $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', "/I$vkSdk/Include") @()
+    $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', '/showIncludes', "/I$vkSdk/Include") @()
+    # H.2c: /I<SDK>/Include is searched before the system headers, so a file planted there (Include/stdint.h) would
+    # shadow one unseen: every header cl opened under the SDK root must be a sha256 pin (include_closure.py).
+    $deps = "$out/layout_vulkan/includes.txt"
+    [System.IO.File]::WriteAllText($deps, $script:clOut)
+    $closure = Invoke-Tool $python @('-I', "$root/tools/bindings/include_closure.py", '--root', $vkSdk, '--format', 'msvc', $deps) $root @(0, 1)
+    if ($closure -notmatch 'include_closure: (\d+) SDK headers opened, all pinned' -or [int]$Matches[1] -lt (Floor 'layout_vulkan_sdk_headers')) {
+        throw "layout_vulkan include closure: $($closure.Trim())"
+    }
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_vulkan: (\d+) static \+ (\d+) runtime checks match SDK \((\d+) structs, (\d+) signatures\)' -or
         [int]$Matches[1] -lt (Floor 'layout_vulkan_static') -or [int]$Matches[2] -lt (Floor 'layout_vulkan_runtime') -or
@@ -389,6 +303,7 @@ Step 'build rhift static-lib + dll (no stdlib)' 300 {
 Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)' 300 {
     $a = Get-Artifacts
     foreach ($mode in @(@(), @('--safe=no', '-O3'))) {
+        Remove-Artifacts @($a.NostdExe)
         $start = [DateTime]::UtcNow
         C3 (@('build', 'nostd') + $mode)
         Assert-Fresh @($a.NostdExe) $start
@@ -412,13 +327,20 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         throw "nostd cwd-plant exit $($script:exitCode):`n$($fails -join "`n")"
     }
     # Own panic (safe build): compiler-generated panics reach rhift::pal::panic::panic_fn, which logs then traps.
+    Remove-Artifacts @($a.PanicExe)
     $start = [DateTime]::UtcNow
     C3 @('build', 'nostd-panic')
     Assert-Fresh @($a.PanicExe) $start
     foreach ($case in @(@{ Arg = 'c'; Want = 'rhift panic: @require "x > 0" violated' }, @{ Arg = 'b'; Want = 'rhift panic: Array index out of bounds' })) {
         $text = Invoke-Tool $a.PanicExe @($case.Arg) (Split-Path $a.PanicExe) @($trapExit)
         if ($text -notmatch [regex]::Escape($case.Want)) { throw "nostd-panic $($case.Arg) output lacks '$($case.Want)'" }
+        $n = ([regex]::Matches($text, 'rhift panic:')).Count
+        if ($n -ne 1) { throw "nostd-panic $($case.Arg): $n 'rhift panic:' messages, want exactly 1" }
     }
+    # H.2c: a panic while one is in progress (in_panic set) traps at once, printing nothing.
+    $text = Invoke-Tool $a.PanicExe @('r') (Split-Path $a.PanicExe) @($trapExit)
+    if ($text -match 'rhift panic') { throw "nostd-panic r (re-entry) printed a message, want a silent trap: $($text.Trim())" }
+    Remove-Artifacts @($a.NostdLib)
     $start = [DateTime]::UtcNow
     C3 @('build', 'nostd-lib')
     Assert-Fresh @($a.NostdLib) $start
@@ -600,6 +522,29 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # 1.10 manual demo (tests/c/demo/triangle_window.c, run by tools/demo.ps1): compiled + import-checked, never run.
         $exe = Build-Cl 'demo_triangle_window' 'demo/triangle_window.c' @('/MT') @($lib, 'user32.lib')
         Assert-Imports $exe @('kernel32.dll', 'user32.dll')
+        # H.2c (R135): the demo loads blobs through gpu_blob.h (sha256 vs gpu_shaders.h). `blobs` mode: committed
+        # blobs verify; a copy of tests/c + the blob dir with every blob byte-flipped (gpu_blob.h finds blobs next
+        # to its own __FILE__) is refused with gpu_blob's sha256 FAIL line, exit 1.
+        $text = Invoke-Tool $exe @('blobs') (Split-Path $exe)
+        if ($text -notmatch 'demo blobs: 4 of 4 verified') { throw "demo blobs: committed blobs not verified:`n$($text.Trim())" }
+        $tamper = "$out/demo_tamper"
+        foreach ($d in 'tests/c/demo', 'tests/c/gpu', 'tests/gpu/shaders/out') {
+            New-Item -ItemType Directory -Force -Path "$tamper/$d" | Out-Null
+            Copy-Item -Path "$root/$d/*" -Destination "$tamper/$d" -Force
+        }
+        $blobs = @(Get-ChildItem -LiteralPath "$tamper/tests/gpu/shaders/out" -File | Where-Object Extension -cin '.dxil', '.spv')
+        if ($blobs.Count -lt 4) { throw "demo tamper: only $($blobs.Count) blobs copied" }
+        foreach ($b in $blobs) {
+            $bytes = [System.IO.File]::ReadAllBytes($b.FullName); $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 1
+            [System.IO.File]::WriteAllBytes($b.FullName, $bytes)
+        }
+        $dir = "$tamper/build"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX', "/I$root/include", '/MT', "/Fo$dir/", "/Fe$dir/demo_tamper.exe",
+            "$tamper/tests/c/demo/triangle_window.c", '/link') + $msvc.LibPaths + @($lib, 'user32.lib')) | Out-Null
+        $text = Invoke-Tool "$dir/demo_tamper.exe" @('blobs') $dir @(0..255)
+        if ($script:exitCode -ne 1 -or $text -notmatch 'gpu_blob: FAIL .* sha256' -or $text -notmatch 'demo blobs: 0 of 4 verified') {
+            throw "demo blobs: tampered copy not refused (exit $($script:exitCode)):`n$($text.Trim())"
+        }
     } finally {
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
@@ -735,7 +680,7 @@ if ($linux.Skip) { Write-Host "SKIP        Linux suite (WSL): $($linux.Skip)" }
 else {
     Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh)" 900 {
         $text = Invoke-Tool 'wsl.exe' @('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') $root @(0, 1)
-        if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 11) {
+        if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 12) {
             $script:toolFailed = $true
             throw "check-linux.sh exit $($script:exitCode): $((($text -split "`r?`n") -match '^(FAIL|check-linux:)') -join '; ')"
         }

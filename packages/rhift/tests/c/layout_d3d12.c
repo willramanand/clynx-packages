@@ -3340,6 +3340,7 @@ _Static_assert((unsigned long long)(D3D12_DEFAULT_SCISSOR_ENDX) == 0ull, "D3D12_
 _Static_assert((unsigned long long)(D3D12_DEFAULT_SCISSOR_ENDY) == 0ull, "D3D12_DEFAULT_SCISSOR_ENDY");
 _Static_assert((unsigned long long)(D3D12_DEFAULT_SCISSOR_STARTX) == 0ull, "D3D12_DEFAULT_SCISSOR_STARTX");
 _Static_assert((unsigned long long)(D3D12_DEFAULT_SCISSOR_STARTY) == 0ull, "D3D12_DEFAULT_SCISSOR_STARTY");
+_Static_assert((unsigned long long)(D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING) == 5768ull, "D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING");
 _Static_assert((unsigned long long)(D3D12_DEFAULT_STENCIL_READ_MASK) == 255ull, "D3D12_DEFAULT_STENCIL_READ_MASK");
 _Static_assert((unsigned long long)(D3D12_DEFAULT_STENCIL_REFERENCE) == 0ull, "D3D12_DEFAULT_STENCIL_REFERENCE");
 _Static_assert((unsigned long long)(D3D12_DEFAULT_STENCIL_WRITE_MASK) == 255ull, "D3D12_DEFAULT_STENCIL_WRITE_MASK");
@@ -8487,6 +8488,6 @@ int main(void)
     { static const unsigned char d4[8] = { 0x87, 0x42, 0xAC, 0xB0, 0xBF, 0x85, 0xC2, 0x00 }; failures += check_guid("WKPDID_D3DDebugObjectName", &WKPDID_D3DDebugObjectName, 0x429B8C22ul, 0x9188, 0x4B0C, d4); }
     { static const unsigned char d4[8] = { 0x85, 0x66, 0x70, 0xCA, 0xF2, 0xA9, 0xB7, 0x41 }; failures += check_guid("WKPDID_D3DDebugObjectNameW", &WKPDID_D3DDebugObjectNameW, 0x4CCA5FD8ul, 0x921F, 0x42C8, d4); }
     if (failures) return 1;
-    puts("layout_d3d12: 8269 static checks, 107 GUIDs match SDK");
+    puts("layout_d3d12: 8270 static checks, 107 GUIDs match SDK");
     return 0;
 }

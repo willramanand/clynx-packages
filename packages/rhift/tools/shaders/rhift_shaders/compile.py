@@ -199,7 +199,18 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     return blob
 
 
-def build(manifest_path: Path, root: Path | None = None, deps_path: Path | None = None) -> dict:
+class BuildFiles(dict):
+    """build() result: {manifest-relative path: bytes} (a plain dict for comparisons) + the manifest it was built
+    from, parsed (`manifest`) and as the exact bytes parsed (`manifest_bytes`). `write` places files by this
+    manifest, never by a re-read (H.2c, R135: an edit between build and write must not move outputs)."""
+
+    def __init__(self, files: dict, manifest: dict, manifest_bytes: bytes):
+        super().__init__(files)
+        self.manifest = manifest
+        self.manifest_bytes = manifest_bytes
+
+
+def build(manifest_path: Path, root: Path | None = None, deps_path: Path | None = None) -> BuildFiles:
     """Compile every entry x target in memory. Returns {manifest-relative path: bytes}, the lock included.
 
     `root` holds .local/toolchain + dependencies.json (default: the Rhift repo); it is independent of the
@@ -234,7 +245,7 @@ def _build(manifest_path: Path, manifest: dict, manifest_bytes: bytes, root: Pat
                          flags(manifest), {t: target_defines(manifest, t) for t in manifest['targets']},
                          inputs, {rel: sha256_bytes(data) for rel, data in files.items()}, notes, models, host)
     files[manifest['lock']] = lock
-    return files
+    return BuildFiles(files, manifest, manifest_bytes)
 
 
 def _output_files(base: Path, manifest: dict) -> list[str]:
@@ -278,11 +289,23 @@ def _generated(path: Path) -> bool:
         return False
 
 
-def write(manifest_path: Path, files: dict) -> None:
-    """Write build outputs beside the manifest; drop stale blobs in output_dir; lock written last."""
+def write(manifest_path: Path, files: BuildFiles) -> None:
+    """Write build outputs beside the manifest; drop stale blobs in output_dir; lock written last.
+
+    Layout (output_dir, lock name) comes from the manifest `files` was built from, never a re-read. The manifest
+    on disk must still hold exactly those bytes: an edit since the build is refused (rebuild), never written under
+    a lock that hashes other bytes."""
+    if not isinstance(files, BuildFiles):
+        raise ShaderError('write: files must come from build() (they carry the manifest they were built from)')
     manifest_path = Path(manifest_path).resolve()
     base = manifest_path.parent
-    manifest = mf.load(manifest_path)
+    manifest = files.manifest
+    try:
+        current = tc.read_capped(manifest_path, mf.MAX_MANIFEST_BYTES)
+    except (OSError, tc.ToolchainError) as error:
+        raise ShaderError(f'manifest: {manifest_path}: {error}') from error
+    if current != files.manifest_bytes:
+        raise ShaderError(f'manifest: {manifest_path.name} changed since build; nothing written (run compile again)')
     out = tc.require_plain(base, base / manifest['output_dir'], ShaderError)
     out.mkdir(parents=True, exist_ok=True)
     for rel in _output_files(base, manifest):

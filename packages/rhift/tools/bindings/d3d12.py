@@ -175,11 +175,32 @@ def parse_type(text, where):
     return base, ptrs.count('*') + ptrs.count('&'), name, dims, '&' in ptrs
 
 
+def expand_macros(expr, macros, depth=8):
+    """Expand calls of integer function-like #defines (name -> (params, body)) in a #define expression, e.g.
+    D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0,1,2,3) (H.2c). Each argument
+    and each expansion is parenthesized; nesting is bounded. Unknown calls stay (the caller's eval then refuses)."""
+    for _ in range(depth):
+        m = next((m for m in re.finditer(r'\b(\w+)\s*\(', expr) if m.group(1) in macros), None)
+        if m is None: return expr
+        params, body = macros[m.group(1)]
+        level, i = 1, m.end()
+        while i < len(expr) and level:
+            level += {'(': 1, ')': -1}.get(expr[i], 0); i += 1
+        if level: raise ExprError(f'unbalanced call of {m.group(1)}: {expr!r}')
+        args = [a.strip() for a in split_top(expr[m.end():i - 1], ',')]
+        if len(args) != len(params): raise ExprError(f'{m.group(1)}: {len(args)} argument(s), want {len(params)}')
+        sub = dict(zip(params, args))
+        out = re.sub(r'\b\w+\b', lambda w: f'({sub[w.group(0)]})' if w.group(0) in sub else w.group(0), body)
+        expr = f'{expr[:m.start()]}({out}){expr[i:]}'
+    raise ExprError(f'macro expansion deeper than {depth}: {expr!r}')
+
+
 class Api:
     def __init__(self, sources):
         self.aggs, self.enums, self.typedefs, self.interface_names = {}, {}, {}, set()
         self.funcptrs, self.ifaces, self.functions, self.defines, self.guids = set(), {}, {}, {}, {}
         self.consts = {}  # every enum member / define value seen (expression resolution)
+        self.macros = {}  # function-like #define name -> (params, body), for expand_macros
         self.enum_order = []
         self.tags = {}
         for rel, text in sources:
@@ -211,10 +232,14 @@ class Api:
                 self.functions.setdefault(name, ('HRESULT', split_top(params, ','), fam, 'STDAPICALLTYPE'))
             for name, args in re.findall(r'\bDEFINE_GUID\(\s*(\w+)\s*,([^)]*)\)', text):
                 if not name.startswith('IID_'): self.guids.setdefault(name, ([int(a.strip(), 16) for a in args.split(',')], fam))
+            joined = re.sub(r'\\[ \t]*\n', ' ', text)  # line continuations (multi-line function-like macros)
+            for name, params, body in re.findall(r'(?m)^[ \t]*#[ \t]*define[ \t]+(\w+)\(([\w, \t]*)\)[ \t]+([^\n]*?)[ \t]*$', joined):
+                if name.startswith(DEFINE_PREFIXES): self.macros.setdefault(name, ([p.strip() for p in params.split(',')], body))
             for name, expr in re.findall(r'(?m)^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+([^\n]*?)[ \t]*$', text):
                 if not name.startswith(DEFINE_PREFIXES) or '(' in name: continue
                 try:
-                    v = eval_c_int(expr, self.consts, casts=('UINT', 'INT', 'HRESULT', 'DWORD', 'ULONG'))
+                    v = eval_c_int(expand_macros(expr, self.macros), self.consts,
+                                   casts=('UINT', 'INT', 'HRESULT', 'DWORD', 'ULONG'))
                 except ExprError:
                     continue
                 self.defines.setdefault(name, (v, fam)); self.consts.setdefault(name, v)

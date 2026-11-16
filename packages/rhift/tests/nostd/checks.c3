@@ -177,6 +177,17 @@ fn void check_memory(Harness* h)
 	c.misalign = true;
 	h.check(@fault_of(pal::mem_alloc(&hook, 64, 64)) == pal::OUT_OF_MEMORY && c.frees == 2,
 		"misaligning callback refused + freed");
+	// H.2c (R167): a null free_fn is refused before alloc_fn runs and never called by mem_free; mem_free(null) is a no-op.
+	c.misalign = false;
+	uint allocs0 = c.allocs;
+	pal::Allocator no_free = { .alloc_fn = &counting_alloc, .free_fn = null, .user = &c };
+	h.check(@fault_of(pal::mem_alloc(&no_free, 64, 64)) == pal::INVALID_ARGUMENT && c.allocs == allocs0,
+		"alloc refuses a null free_fn before calling alloc_fn");
+	pal::mem_free(&no_free, &c);  // calling the null free_fn would crash the harness
+	h.check(c.allocs == allocs0, "mem_free with a null free_fn is a no-op");
+	uint frees0 = c.frees;
+	pal::mem_free(&hook, null);
+	h.check(c.frees == frees0, "mem_free(null) never calls free_fn");
 
 	char[16] src = "0123456789abcde";
 	char[16] dst;

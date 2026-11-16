@@ -1,19 +1,16 @@
 /* M1 step 1.10 P manual demo: a triangle in a host-owned, resizable Win32 window, presented through rhift.h only.
-   Not run by the gate (it compiles + import-checks it). Run: pwsh -NoProfile -File tools/demo.ps1 [-Adapter hw]
+   The gate compiles + import-checks it and runs only its `blobs` mode (sha256-verified blob load, no window). Run: pwsh -NoProfile -File tools/demo.ps1 [-Adapter hw]
    [-Backend d3d12|vulkan] [-Frames N]. Close the window (or Esc) to quit. Resize / minimize the window: WM_SIZE ->
    swapchain_resize; an OUT_OF_DATE acquire / present / resize (Vulkan surface moved on) -> resize again.
    Environment as the GPU tests: RHIFT_TEST_BACKEND (d3d12 | vulkan), RHIFT_TEST_ADAPTER (warp | hw). Optional argv[1] =
-   frame count, then exit (0 = until closed). Exit code 0 = clean (no failed calls, no ERROR log lines).
+   frame count, then exit (0 = until closed); argv[1] = blobs: verify the shader blobs, then exit. Exit code 0 = clean (no failed calls, no ERROR log lines).
    H0d options (environment, set by tools/demo.ps1): RHIFT_DEMO_PRESENT fifo | mailbox | immediate (-Present),
    RHIFT_DEMO_WAITABLE=1 (-Waitable: WAITABLE max_latency 1, acquire waits with a 2 s timeout; wait_ns stats printed),
    RHIFT_DEMO_DCOMP=1 (-DComp: WS_EX_NOREDIRECTIONBITMAP window, composition DCOMP + PREMULTIPLIED, a half-transparent
    clear: the desktop shows through around the opaque triangle). A refused shape prints its status (create = query). */
 #include "../gpu/gpu_common.h"
-#include "../gpu/golden_pam.h"
+#include "../gpu/gpu_blob.h"
 #include <math.h>
-#include "../../gpu/shaders/out/gpu_shaders.h"
-
-#define MAX_BLOB_BYTES (1u << 20)
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
@@ -47,27 +44,34 @@ static void pump(void)
     }
 }
 
-static int load_blob(const char *name, RhiftShaderBlob *out, uint32_t index)
+/* Shader blobs load through gpu_blob.h (H.2c, R135): read + SHA-256 checked against gpu_shaders.h's generated
+   table, so a stale or edited blob is refused before it reaches the driver. Container per backend. */
+static int demo_blob(uint32_t index, int vk, RhiftShaderBlob *out)
 {
-    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES];
-    if (!golden_root(root, sizeof root) || !golden_join(path, sizeof path, root, "tests/gpu/shaders/out/", name))
-        return 0;
-    FILE *f = golden_fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "demo: cannot open %s\n", path);
-        return 0;
-    }
-    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
-    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
-    fclose(f);
-    if (!buf || !n || n == MAX_BLOB_BYTES) {
-        free(buf);
-        return 0;
-    }
-    out->bytes = buf;
-    out->byte_size = n;
+    Blob b;
+    if (!load_blob(index, vk, &b)) return 0;
+    out->bytes = b.bytes;
+    out->byte_size = b.size;
     out->entry = gpu_shaders_blobs[index].entry;
     return 1;
+}
+
+/* `triangle_window blobs`: load + verify every blob the demo uses in both containers, then exit (no window, no
+   device). The gate runs it on the committed blobs (exit 0) and on a tampered copy (refused, exit 1). */
+static int check_blobs(void)
+{
+    static const uint32_t used[2] = { GPU_SHADERS_BLOB_ATTR_VS, GPU_SHADERS_BLOB_TRI_PS };
+    int ok = 0;
+    for (int i = 0; i < 2; i++)
+        for (int vk = 0; vk < 2; vk++) {
+            RhiftShaderBlob blob;
+            if (demo_blob(used[i], vk, &blob)) {
+                ok++;
+                free((void *)blob.bytes);
+            }
+        }
+    printf("demo blobs: %d of 4 verified\n", ok);
+    return ok == 4 ? 0 : 1;
 }
 
 typedef struct Push {
@@ -91,6 +95,7 @@ int main(int argc, char **argv)
 {
     g_test = "demo";
     gpu_log_init();
+    if (argc > 1 && !strcmp(argv[1], "blobs")) return check_blobs();
     long frames_wanted = argc > 1 ? strtol(argv[1], NULL, 10) : 0;
     const char *mode_env = env_or("RHIFT_DEMO_PRESENT", "fifo");
     uint32_t mode = RHIFT_PRESENT_FIFO;
@@ -108,10 +113,10 @@ int main(int argc, char **argv)
     RhiftShaderBlob vs, ps;
     memset(&vs, 0, sizeof vs);
     memset(&ps, 0, sizeof ps);
-    int i0 = GPU_SHADERS_BLOB_ATTR_VS, i1 = GPU_SHADERS_BLOB_TRI_PS;
-    if (!load_blob(vk ? gpu_shaders_blobs[i0].spirv : gpu_shaders_blobs[i0].dxil, &vs, (uint32_t)i0) ||
-        !load_blob(vk ? gpu_shaders_blobs[i1].spirv : gpu_shaders_blobs[i1].dxil, &ps, (uint32_t)i1))
+    if (!demo_blob(GPU_SHADERS_BLOB_ATTR_VS, vk, &vs) || !demo_blob(GPU_SHADERS_BLOB_TRI_PS, vk, &ps)) {
+        free((void *)vs.bytes);
         return 1;
+    }
 
     RhiftInstanceDesc id = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
     RhiftInstance inst = NULL;
