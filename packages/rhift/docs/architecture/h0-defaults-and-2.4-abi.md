@@ -554,10 +554,13 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 - Measured (debug layer, 0 errors, all goldens compared, both models, WARP + 5090): command 151, golden 154 (5 goldens),
   present 2384, device 129; GBV (5090) command clean both models. Vulkan 5090 (sync validation): device 104, command 151.
 - Gate: D3D12 step runs command + golden + present (static) again under LEGACY on each adapter and asserts each run's
-  model; GBV step adds a D3D12 LEGACY row. Floors: abi_test 1293 → 1367; D3D12 device 129, command 151, golden 154,
-  present 2384; Vulkan device 104, command 151, golden 153; GBV 132 → 151; lavapipe device 103, command 151, golden 153
-  (Linux not run here: device = old floor + measured Windows delta).
+  model; GBV step adds a D3D12 LEGACY row. Floors = measured: abi_test 1293 → 1367; D3D12 device 129, command 151,
+  golden 154; Vulkan device 104, command 151, golden 153; GBV 132 → 151; lavapipe (gate's WSL run) device 103, command
+  151, golden 153. D3D12 present 2050 → 2052: measured 2384 (+2 model checks) minus H0d's optional-mode + minimize
+  slack.
 - Lead: 2.4f merged meanwhile (golden count 6, `additive`): golden floor + `goldens 5 compared` strings need the merge
   bump; re-run `python tools/bindings/abi.py` after merge (both touch rhift.h).
-- Untested: Linux gate; an adapter without enhanced barriers (only via the flag); enhanced aliasing / split barriers (not
-  in the ABI); buffer barriers on sub-ranges.
+- `committed_create` is the only D3D12 resource-create path (grep: no placed / reserved), so every enhanced-path
+  texture starts in layout COMMON.
+- Untested: an adapter without enhanced barriers (only via the flag); enhanced aliasing / split barriers (not in the
+  ABI); buffer barriers on sub-ranges.
