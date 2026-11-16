@@ -135,6 +135,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	}
 	// H0e: SYNC_VALIDATION / GPU_VALIDATION (core: only with DEBUG) = validation layer settings validate_sync /
 	// gpuav_enable through VK_EXT_layer_settings (the layer's own extension; VkValidationFeaturesEXT is deprecated).
+	// Older layers (Ubuntu 24.04 ships 1.3.275) do not advertise layer_settings but offer VK_EXT_validation_features:
+	// fall back to its SYNCHRONIZATION_VALIDATION / GPU_ASSISTED enables (same layer behaviour, older mechanism).
 	gen::VkBool32 on = 1;
 	gen::VkLayerSettingEXT[2] settings;
 	uint setting_count;
@@ -154,15 +156,43 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		.settingCount = setting_count,
 		.pSettings = &settings[0],
 	};
+	gen::VkValidationFeatureEnableEXT[3] enables;
+	gen::VkValidationFeaturesEXT features = {
+		.sType = gen::VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
+		.pNext = &messenger_info,
+		.pEnabledValidationFeatures = &enables[0],
+	};
+	void* chain = ni.debug ? (void*)&messenger_info : null;
+	char[] mechanism;
 	if (setting_count)
 	{
-		if (!has_extension(ni, VALIDATION_LAYER, gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME))
+		if (has_extension(ni, VALIDATION_LAYER, gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME))
 		{
-			say(ni.log, rhift::LOG_WARNING, "SYNC_VALIDATION / GPU_VALIDATION unsupported: validation layer lacks ",
-				cstr(gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME));
+			extensions[extension_count++] = gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME;
+			chain = &layer_settings;
+			mechanism = "layer_settings";
+		}
+		else if (has_extension(ni, VALIDATION_LAYER, gen::VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME))
+		{
+			if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION)
+			{
+				enables[features.enabledValidationFeatureCount++] = gen::VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+			}
+			if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION)
+			{
+				enables[features.enabledValidationFeatureCount++] = gen::VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT;
+				enables[features.enabledValidationFeatureCount++] = gen::VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT;
+			}
+			extensions[extension_count++] = gen::VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME;
+			chain = &features;
+			mechanism = "validation_features";
+		}
+		else
+		{
+			say(ni.log, rhift::LOG_WARNING, "SYNC_VALIDATION / GPU_VALIDATION unsupported: validation layer lacks "
+				"VK_EXT_layer_settings and ", cstr(gen::VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME));
 			return rhift::STATUS_UNSUPPORTED;
 		}
-		extensions[extension_count++] = gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME;
 	}
 	ni.crash_info = (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO) != 0;  // per adapter: device_open (VK_EXT_device_fault)
 	add_surface_extensions(ni, &extensions, &extension_count);
@@ -173,7 +203,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	};
 	gen::VkInstanceCreateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-		.pNext = setting_count ? (void*)&layer_settings : ni.debug ? (void*)&messenger_info : null,
+		.pNext = chain,
 		.pApplicationInfo = &app,
 		.enabledLayerCount = layer_count,
 		.ppEnabledLayerNames = &layers[0],
@@ -204,8 +234,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		r = ni.vki.createDebugUtilsMessengerEXT(ni.instance, &messenger_info, null, &ni.messenger);
 		if (r != gen::VK_SUCCESS) return fail(ni.log, "vkCreateDebugUtilsMessengerEXT", r);
 	}
-	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION) say(ni.log, rhift::LOG_INFO, "synchronization validation on (validate_sync)");
-	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) say(ni.log, rhift::LOG_INFO, "GPU-assisted validation on (gpuav_enable)");
+	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION) say(ni.log, rhift::LOG_INFO, "synchronization validation on (", mechanism, ")");
+	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) say(ni.log, rhift::LOG_INFO, "GPU-assisted validation on (", mechanism, ")");
 	if (ni.surface && (!ni.vki.destroySurfaceKHR || !ni.vki.getPhysicalDeviceSurfaceSupportKHR
 		|| !ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR || !ni.vki.getPhysicalDeviceSurfaceFormatsKHR
 		|| (ni.win32_surface && !ni.vki.createWin32SurfaceKHR) || (ni.xlib_surface && !ni.vki.createXlibSurfaceKHR)
