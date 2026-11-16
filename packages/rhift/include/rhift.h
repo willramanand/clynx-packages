@@ -17,11 +17,12 @@
      that began it; recording calls from any other thread -> WRONG_THREAD. Lists of different pools may record on
      different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
      Destroying an object while another thread records a list that references it: that recording call or the submit
-     returns STALE_HANDLE (or OK if it already completed its use), never UB. The host allocator callbacks
+     returns STALE_HANDLE (or OK if it already completed its use), never UB. queue_submit / swapchain_present on one
+     queue are host-synchronized (one thread per queue at a time). The library owns no threads. The host allocator callbacks
      (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
      they must be thread-safe.
-   - Lifetime (F14): objects reached without a list reference (bind group entries, later bindless array slots, heap
-     indices and device addresses) are kept alive by the host until every submission using them completed; the
+   - Lifetime (F14): objects reached without a checked reference (later: bindless array slots, heap indices and
+     device addresses) are kept alive by the host until every submission using them completed; the
      library retires their memory + heap index by serial (M2 1.3), never reuses them earlier; under ROBUST a stale
      slot reads the null descriptor.
    - Blocking destroys (marked "may wait (bounded)"): until deferred retire (M2 1.3) such a destroy waits for the
@@ -394,7 +395,8 @@ typedef struct RhiftCommandListDesc {
 
 /* Fence wait / signal element (cross-queue sync lands in F; waits / signals must be empty until then: non-empty ->
    UNSUPPORTED). `stages` (M2 2.4g, F2): pipeline stages a wait blocks (0 = all commands; D3D12 always waits for the
-   whole queue); RHIFT_STAGE_* bits land with fences (M4 4.3), every nonzero value -> UNSUPPORTED until then. On a
+   whole queue); its pipeline-stage bits are defined with fences (M4 4.3; not the RHIFT_STAGE_* shader stages), every
+   nonzero value -> UNSUPPORTED until then. On a
    signal `stages` must be 0.
    Timeline rules (M2 2.4g, F4; enforced when fences land, all INVALID_ARG): a fence is a monotonic u64 timeline; a
    signal value must exceed the fence's highest pending or host signal; value - completed must not exceed the device's

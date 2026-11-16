@@ -253,8 +253,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
     $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
-        [int]$Matches[1] -lt 160 -or [int]$Matches[2] -lt 10 -or [int]$Matches[3] -lt 40) {
-        throw "layout_abi output not understood or below floor (160 static checks, 10 structs, 40 defines): $($text.Trim())"
+        [int]$Matches[1] -lt 974 -or [int]$Matches[2] -lt 46 -or [int]$Matches[3] -lt 243) {
+        throw "layout_abi output not understood or below floor (974 static checks, 46 structs, 243 defines): $($text.Trim())"
     }
 }
 # Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID
