@@ -299,7 +299,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 
 ### H.3j (lane B: Vulkan driver values)
 - Inventory → never-abort.md "Driver values (H.3j, Vulkan)": 55 guarded rows (E01–E28 + E30 bounds / strings /
-  enums, G01–G26 null-on-success + lie checks) + 7 justified rows. Classes: count, index, string / NUL, size /
+  enums, G01–G26 null-on-success + lie checks) + 8 justified rows (E29 already bounded). Classes: count, index, string / NUL, size /
   alignment, null handle on VK_SUCCESS, enum.
 - `made(r, have)` (vk.c3): VK_SUCCESS + null out-handle → NULL_HANDLE_ON_SUCCESS → one ERROR "(driver contract)" →
   INTERNAL. Every counted create goes through it (G03, G05, G07–G22, G26). `memory_alloc` takes `min_size`: driver
@@ -324,5 +324,4 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   54 mutants, 54 red in safe mode, 53 in no-safe (E20 safe-only). E27 / E28 = `default` arms (no removable
   guard; pinned by h3j_unknown_enums).
 - Floors: c3_unit_tests 35/33 → 72/70 (+37). Shared file with lane A (`tools/floors.json`, one line).
-- No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (no fake runtime), on_message strings (E29,
-  step l).
+- No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (step k).

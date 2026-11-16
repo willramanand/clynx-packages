@@ -92,7 +92,7 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 | unreadable garbage pointers | rhift.h:16 lifetime contract (host owns validity) |
 | vulkan swapchain image count (2nd call) | now guarded in the backend too (H.3j G23); core swapchain.c3:173/345 still refuse 0 or > MAX (INTERNAL) |
 | COM success with null out-param (d3d12 factory, debug, root blob, swapchain buffer, allocator / list) | runtime contract (S_OK => valid pointer); Microsoft runtime, not a third-party driver; H.3 fuzz / review |
-| vulkan null fn pointers | every vkg / vki / vkd entry checked at load (device.c3:332-378, instance.c3:94/100/231-252) |
+| vulkan null fn pointers | every vkg / vki / vkd entry checked at load (device.c3:333-379, instance.c3:94/100/231-252) |
 | pal / core own state (handle tables, rings, own counters) | internal invariants, no host operand |
 
 ## Driver values (H.3j, Vulkan)
@@ -166,10 +166,11 @@ Justified (no guard):
 |---|---|
 | vkCreateInstance VK_SUCCESS + null | instance proc lookup on null returns null fn pointers -> core_commands_ok fails -> UNSUPPORTED |
 | debug messenger / surface null on success | stored only, checked != 0 before destroy; never dereferenced |
-| E29 on_message strings (instance.c3:479) | pMessage from the layer's own callback; bounding = H.3 step l (log path) |
+| E29 on_message strings (instance.c3:483 / :511) | already null-checked + `cstr_bounded` (id 256 B, text MAX_LOG_BYTES); a buffer shorter than the bound without NUL = unreadable-pointer class (layer contract) |
 | vkWaitSemaphores early VK_SUCCESS | completed serial re-read and clamped (G25) before any release |
 | driver writing past the capacity passed in | outside any guard's reach (memory corruption in the driver itself) |
 | `req.alignment`, maxColorAttachments | not consumed (allocation per resource at offset 0; attachments bounded by MAX_COLOR_TARGETS at core command.c3:344; caps pass the value through, floor-checked >= 8 at device.c3:187) |
+| limits / surface caps used only in comparisons (surface min / max extent, min / max image count, usage, composite alpha, currentTransform; maxMemoryAllocationSize / Count, heap size; descriptor limits pipeline.c3:124-132; apiVersion; maxImageDimension2D, maxMemoryAllocationCount passed to caps) | a value only refuses or admits: never an index, divisor, loop bound or allocation size; one that admits too much = the driver's own VU, not host memory |
 | vkGetPhysicalDevice* features / bools | read as VkBool32 != 0; any value is a valid bool |
 
 ## Open (H.3)
