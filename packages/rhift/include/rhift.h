@@ -77,15 +77,16 @@ extern "C" {
      STALE_HANDLE   a destroyed or never-issued handle (entries taking handles).
      WRONG_DEVICE   an object of another device than the one passed / the list's (entries taking 2+ handles).
      WRONG_THREAD   recording calls off the list's thread; command_list_begin off the pool's thread.
-     OUT_OF_MEMORY  host allocator, object table or driver memory exhausted, on entries that create or allocate (every
-                    *_create, device_queue, command_list_begin, a recording call adding a list object past
-                    max_list_objects, queue_submit, swapchain_resize).
-     INTERNAL       a driver result Rhift cannot map or a broken internal invariant (+ an ERROR line), on any entry
-                    that reaches a backend; the objects passed stay valid unless the entry says otherwise.
+     OUT_OF_MEMORY  host allocator, object table or driver memory exhausted, on entries that allocate or call the
+                    driver (e.g. a recording call adding a list object past max_list_objects).
+     INTERNAL       a broken internal invariant, or a driver failure (below), on entries that reach a backend; the
+                    objects passed stay valid unless the entry says otherwise.
      LOST           the device was removed (hang / reset / driver update): any later call on that device or its
                     objects that reaches the driver.
-   Not universal (only where an entry or desc rule names them): UNSUPPORTED (plus the desc rules above: unknown flag
-   bits, nonzero unknown tail, reserved fields), OUT_OF_DATE, NOT_READY, TIMEOUT. */
+   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver reports the call unsupported), else INTERNAL,
+   always with an ERROR line. Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown
+   tail, reserved fields), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry or desc names
+   them. */
 typedef int32_t RhiftStatus;
 #define RHIFT_OK 0
 #define RHIFT_INVALID_ARG 1
@@ -1004,7 +1005,9 @@ typedef struct RhiftNativeWindow {
    RhiftDeviceCaps.max_texture_2d. image_count 0 = 2, else 2 .. RHIFT_MAX_SWAPCHAIN_IMAGES.
    Optional shape (H0d), create = query: a mode / alpha / composition / WAITABLE this backend or window system cannot
    do -> UNSUPPORTED (nothing made, reason logged at INFO); the host retries with a plainer desc (Rhift never
-   downgrades silently). Values out of range -> INVALID_ARG.
+   downgrades silently). Values out of range -> INVALID_ARG. Vulkan: OUT_OF_DATE when width / height lie outside the
+   surface's current extent (the window resized meanwhile) or the surface is lost: create again with the window's
+   current size.
      present_mode  FIFO everywhere. MAILBOX: D3D12 SyncInterval 0 without tearing (windowed flip model: DWM shows the
                    newest frame); Vulkan VK_PRESENT_MODE_MAILBOX_KHR when the surface offers it. IMMEDIATE (may tear):
                    D3D12 ALLOW_TEARING + SyncInterval 0 when DXGI reports tearing support, never with DCOMP; Vulkan
@@ -1182,8 +1185,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
        occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first (see swapchain_resize for a lost
-       surface); TIMEOUT after timeout_ns; UNSUPPORTED only as a mapped driver refusal (D3D12 Present test:
-       DXGI_ERROR_UNSUPPORTED class, + an ERROR line; the swapchain stays valid, treat as INTERNAL).
+       surface); TIMEOUT after timeout_ns.
        `*out` zeroed (past `size`) on anything but OK.
        WAITABLE: the frame-latency object is a counting wait (each successful wait takes one frame slot), so exactly
        one party waits per frame. timeout_ns != 0: acquire waits on it (<= timeout_ns, else TIMEOUT with nothing
@@ -1195,8 +1197,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                      uint64_t timeout_ns, RhiftSwapchainImage *out);
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE
-       (resize; see swapchain_resize for a lost surface); UNSUPPORTED only as in swapchain_acquire. The acquired image
-       is released whatever the result. */
+       (resize; see swapchain_resize for a lost surface). The acquired image is released whatever the result. */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
        that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
