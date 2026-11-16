@@ -7,6 +7,8 @@ the ground truth: cl `/showIncludes` ("Note: including file: <path>") on Windows
 on Linux. Headers outside the SDK root (compiler / Windows SDK / libc) are not this check's business, except a
 `vulkan/` or `vk_video/` header from anywhere else (a distro copy picked up for a header the SDK root lacks) -> red.
 H.3h: the gates compile against a snapshot of exactly the pinned headers and run this over it (sdk_snapshot.py).
+H.3i: a path spelled differently from the root (device / UNC / admin-share / short-name forms) is placed by file
+identity, so a planted header cannot pass for "outside the root" through its spelling.
 
 Usage: python -I include_closure.py --root <SDK root> --format msvc|make <compiler output or .d file>
 Exit 0 + "include_closure: N SDK headers opened, all pinned" or a SystemExit naming each unpinned / changed file.
@@ -55,19 +57,73 @@ def norm(path):
     return os.path.normcase(os.path.abspath(path))
 
 
+def _identity(path):
+    """(volume, file ID) of an existing path, links followed; None when absent or the file system has no file IDs."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (st.st_dev, st.st_ino) if st.st_ino else None
+
+
+class _Under:
+    """Places a reported path under the SDK root. Lexical first (the spelling the root was given in). H.3i: the
+    compiler may report another spelling of the same directory (`\\\\?\\C:\\…`, `\\\\?\\UNC\\…`, `\\\\localhost\\C$\\…`, an
+    8.3 short name, a bind mount / symlinked parent): a lexical miss then walks the path's ancestors and compares each
+    one's file identity with the root's, so a planted header spelled differently is still under the root."""
+
+    def __init__(self, root):
+        self.root_n = norm(root)
+        self.prefix = self.root_n.rstrip(os.sep) + os.sep
+        self._root = root
+        self._root_id = False  # not looked up yet (a lexical hit never needs it: no I/O for the common case)
+        self._ids = {}
+
+    def _id(self, d):
+        if d not in self._ids:
+            self._ids[d] = _identity(d)
+        return self._ids[d]
+
+    def rel(self, n):
+        """normcased rel (os.sep) of normalized path `n` under the root, '' for the root itself, None if outside."""
+        if n == self.root_n:
+            return ''
+        if n.startswith(self.prefix):
+            return n[len(self.prefix):]
+        if self._root_id is False:
+            self._root_id = _identity(self._root)
+        if self._root_id is None:
+            # No identity for the root: another spelling cannot be placed. Fail closed for the spellings that can
+            # alias a local directory (device / UNC forms); plain drive / POSIX paths stay lexical.
+            return '?' if n.startswith(('\\\\', '//')) else None
+        parts, cur = [], n
+        while True:
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                return None
+            parts.append(os.path.basename(cur))
+            cur = parent
+            if self._id(cur) == self._root_id:
+                return os.sep.join(reversed(parts))
+
+
 def closure(paths, root, pins):
     """Returns (sdk_rels_opened, problems). `pins` = {rel posix path: sha256}."""
-    root_n = norm(root)
-    pin_by_norm = {norm(Path(root) / rel): rel for rel in pins}
+    under = _Under(root)
+    pin_by_rel = {os.path.normcase(rel.replace('/', os.sep)): rel for rel in pins}
     opened, problems = [], []
     for p in dict.fromkeys(paths):
         n = norm(p)
-        if n != root_n and not n.startswith(root_n.rstrip(os.sep) + os.sep):
+        r = under.rel(n)
+        if r == '?':
+            problems.append(f'path spelling not comparable with the SDK root (root has no file identity): {p}')
+            continue
+        if r is None:
             # H.3h: a Vulkan header the SDK root lacks would resolve to a system copy (/usr/include/vulkan) unseen.
             if os.path.basename(os.path.dirname(n)) in VULKAN_DIRS:
                 problems.append(f'Vulkan header opened outside the SDK root: {p}')
             continue
-        rel = pin_by_norm.get(n)
+        rel = pin_by_rel.get(r)
         if rel is None:
             problems.append(f'unpinned file under the SDK root opened: {p}')
             continue
