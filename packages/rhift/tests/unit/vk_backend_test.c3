@@ -49,3 +49,12 @@ fn void c5_pool_sampler_count() @test
 	test::eq(vulkan::pool_sampler_count(1, 64), 65u);
 	test::eq(vulkan::pool_sampler_count(0xFFFF_FFF0, 64), 0xFFFF_FFFFu);
 }
+
+// C18: colour attachments count toward maxPerStageResources (5090 / lavapipe limits are huge: unit-only).
+fn void c18_stage_fits() @test
+{
+	test::@check(vulkan::stage_fits(120, 8, 128), "exactly at the limit");
+	test::@check(!vulkan::stage_fits(121, 8, 128), "colour attachments push it over");
+	test::@check(vulkan::stage_fits(128, 0, 128), "no attachments");
+	test::@check(!vulkan::stage_fits(0xFFFF_FFFF, 8, 0xFFFF_FFFF), "no wrap");
+}
