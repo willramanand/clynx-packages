@@ -514,7 +514,7 @@ Step 'GPU device + queue + resource + pipeline tests on D3D12 WARP (+ -Hardware:
     try {
         $env:RHIFT_TEST_BACKEND = 'd3d12'
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
-        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 44 })) {
+        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 })) {
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
                 $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
@@ -542,13 +542,13 @@ Step 'GPU device + queue + resource + pipeline tests on D3D12 WARP (+ -Hardware:
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
 }
-# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a: the same GPU suite (device + queue + resource) on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
+# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a / VK-1.7: the same GPU suite (device + queue + resource + pipeline) on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
 # runs only under -Hardware (first hardware device; RTX 5090 here); the gate's software Vulkan coverage is the Linux
 # suite's lavapipe step. DEBUG must be on when the SDK registers VK_LAYER_KHRONOS_validation (HKLM ExplicitLayers);
 # without the layer the suite runs non-DEBUG (own-count leak check only) and the step prints SKIP for debug.
-if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
+if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
 else {
-    Step 'GPU device + queue + resource tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
+    Step 'GPU device + queue + resource + pipeline tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
         Assert-Built
         if (!(Test-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll" -PathType Leaf)) { throw 'no System32 vulkan-1.dll (Vulkan loader): -Hardware needs a Vulkan driver' }
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
@@ -557,8 +557,8 @@ else {
         $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
         try {
             $env:RHIFT_TEST_BACKEND = 'vulkan'; $env:RHIFT_TEST_ADAPTER = 'hw'
-            # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c.
-            foreach ($tst in @(@{ Test = 'device'; Floor = 60 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 })) {
+            # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c.
+            foreach ($tst in @(@{ Test = 'device'; Floor = 60 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 })) {
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) },
                                  @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
                     $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link

@@ -72,6 +72,7 @@ _Static_assert(VK_KHR_WAYLAND_SURFACE_SPEC_VERSION == 6u, "VK_KHR_WAYLAND_SURFAC
 _Static_assert(VK_KHR_XLIB_SURFACE_SPEC_VERSION == 6u, "VK_KHR_XLIB_SURFACE_SPEC_VERSION");
 _Static_assert(VK_KHR_SWAPCHAIN_SPEC_VERSION == 70u, "VK_KHR_SWAPCHAIN_SPEC_VERSION");
 _Static_assert(VK_EXT_DEBUG_UTILS_SPEC_VERSION == 2u, "VK_EXT_DEBUG_UTILS_SPEC_VERSION");
+_Static_assert(VK_KHR_MAINTENANCE_5_SPEC_VERSION == 1u, "VK_KHR_MAINTENANCE_5_SPEC_VERSION");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_LOAD) == 0, "VK_ATTACHMENT_LOAD_OP_LOAD");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_CLEAR) == 1, "VK_ATTACHMENT_LOAD_OP_CLEAR");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_DONT_CARE) == 2, "VK_ATTACHMENT_LOAD_OP_DONT_CARE");
@@ -442,6 +443,8 @@ _Static_assert((int)(VK_FORMAT_ASTC_10x8_SFLOAT_BLOCK) == 1000066010, "VK_FORMAT
 _Static_assert((int)(VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK) == 1000066011, "VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK");
 _Static_assert((int)(VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK) == 1000066012, "VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK");
 _Static_assert((int)(VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK) == 1000066013, "VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK");
+_Static_assert((int)(VK_FORMAT_A1B5G5R5_UNORM_PACK16_KHR) == 1000470000, "VK_FORMAT_A1B5G5R5_UNORM_PACK16_KHR");
+_Static_assert((int)(VK_FORMAT_A8_UNORM_KHR) == 1000470001, "VK_FORMAT_A8_UNORM_KHR");
 _Static_assert((unsigned)(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) == 1u, "VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT");
 _Static_assert((unsigned)(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) == 2u, "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT");
 _Static_assert((unsigned)(VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT) == 4u, "VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT");
@@ -907,6 +910,14 @@ _Static_assert((int)(VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_TAG_INFO_EXT) == 10001
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT) == 1000128002, "VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT");
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT) == 1000128003, "VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT");
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT) == 1000128004, "VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT");
+_Static_assert((int)(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR) == 1000470000, "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_PROPERTIES_KHR) == 1000470001, "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_PROPERTIES_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR) == 1000470003, "VK_STRUCTURE_TYPE_RENDERING_AREA_INFO_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR) == 1000470004, "VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR) == 1000338002, "VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR) == 1000338003, "VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR) == 1000470005, "VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR) == 1000470006, "VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_COMMAND) == 0, "VK_SYSTEM_ALLOCATION_SCOPE_COMMAND");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_OBJECT) == 1, "VK_SYSTEM_ALLOCATION_SCOPE_OBJECT");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_CACHE) == 2, "VK_SYSTEM_ALLOCATION_SCOPE_CACHE");
@@ -1330,6 +1341,10 @@ _Static_assert(offsetof(VkCopyDescriptorSet, dstBinding) == 40 && sizeof(((VkCop
 _Static_assert(offsetof(VkCopyDescriptorSet, dstArrayElement) == 44 && sizeof(((VkCopyDescriptorSet *)0)->dstArrayElement) == 4, "VkCopyDescriptorSet.dstArrayElement");
 _Static_assert(offsetof(VkCopyDescriptorSet, descriptorCount) == 48 && sizeof(((VkCopyDescriptorSet *)0)->descriptorCount) == 4, "VkCopyDescriptorSet.descriptorCount");
 _Static_assert(sizeof(VkCopyDescriptorSet) == 56 && _Alignof(VkCopyDescriptorSet) == 8, "VkCopyDescriptorSet layout");
+_Static_assert(offsetof(VkBufferUsageFlags2CreateInfo, sType) == 0 && sizeof(((VkBufferUsageFlags2CreateInfo *)0)->sType) == 4, "VkBufferUsageFlags2CreateInfo.sType");
+_Static_assert(offsetof(VkBufferUsageFlags2CreateInfo, pNext) == 8 && sizeof(((VkBufferUsageFlags2CreateInfo *)0)->pNext) == 8, "VkBufferUsageFlags2CreateInfo.pNext");
+_Static_assert(offsetof(VkBufferUsageFlags2CreateInfo, usage) == 16 && sizeof(((VkBufferUsageFlags2CreateInfo *)0)->usage) == 8, "VkBufferUsageFlags2CreateInfo.usage");
+_Static_assert(sizeof(VkBufferUsageFlags2CreateInfo) == 24 && _Alignof(VkBufferUsageFlags2CreateInfo) == 8, "VkBufferUsageFlags2CreateInfo layout");
 _Static_assert(offsetof(VkBufferCreateInfo, sType) == 0 && sizeof(((VkBufferCreateInfo *)0)->sType) == 4, "VkBufferCreateInfo.sType");
 _Static_assert(offsetof(VkBufferCreateInfo, pNext) == 8 && sizeof(((VkBufferCreateInfo *)0)->pNext) == 8, "VkBufferCreateInfo.pNext");
 _Static_assert(offsetof(VkBufferCreateInfo, flags) == 16 && sizeof(((VkBufferCreateInfo *)0)->flags) == 4, "VkBufferCreateInfo.flags");
@@ -1544,6 +1559,10 @@ _Static_assert(offsetof(VkComputePipelineCreateInfo, layout) == 72 && sizeof(((V
 _Static_assert(offsetof(VkComputePipelineCreateInfo, basePipelineHandle) == 80 && sizeof(((VkComputePipelineCreateInfo *)0)->basePipelineHandle) == 8, "VkComputePipelineCreateInfo.basePipelineHandle");
 _Static_assert(offsetof(VkComputePipelineCreateInfo, basePipelineIndex) == 88 && sizeof(((VkComputePipelineCreateInfo *)0)->basePipelineIndex) == 4, "VkComputePipelineCreateInfo.basePipelineIndex");
 _Static_assert(sizeof(VkComputePipelineCreateInfo) == 96 && _Alignof(VkComputePipelineCreateInfo) == 8, "VkComputePipelineCreateInfo layout");
+_Static_assert(offsetof(VkPipelineCreateFlags2CreateInfo, sType) == 0 && sizeof(((VkPipelineCreateFlags2CreateInfo *)0)->sType) == 4, "VkPipelineCreateFlags2CreateInfo.sType");
+_Static_assert(offsetof(VkPipelineCreateFlags2CreateInfo, pNext) == 8 && sizeof(((VkPipelineCreateFlags2CreateInfo *)0)->pNext) == 8, "VkPipelineCreateFlags2CreateInfo.pNext");
+_Static_assert(offsetof(VkPipelineCreateFlags2CreateInfo, flags) == 16 && sizeof(((VkPipelineCreateFlags2CreateInfo *)0)->flags) == 8, "VkPipelineCreateFlags2CreateInfo.flags");
+_Static_assert(sizeof(VkPipelineCreateFlags2CreateInfo) == 24 && _Alignof(VkPipelineCreateFlags2CreateInfo) == 8, "VkPipelineCreateFlags2CreateInfo layout");
 _Static_assert(offsetof(VkVertexInputBindingDescription, binding) == 0 && sizeof(((VkVertexInputBindingDescription *)0)->binding) == 4, "VkVertexInputBindingDescription.binding");
 _Static_assert(offsetof(VkVertexInputBindingDescription, stride) == 4 && sizeof(((VkVertexInputBindingDescription *)0)->stride) == 4, "VkVertexInputBindingDescription.stride");
 _Static_assert(offsetof(VkVertexInputBindingDescription, inputRate) == 8 && sizeof(((VkVertexInputBindingDescription *)0)->inputRate) == 4, "VkVertexInputBindingDescription.inputRate");
@@ -2537,6 +2556,27 @@ _Static_assert(offsetof(VkPhysicalDeviceMaintenance4Properties, sType) == 0 && s
 _Static_assert(offsetof(VkPhysicalDeviceMaintenance4Properties, pNext) == 8 && sizeof(((VkPhysicalDeviceMaintenance4Properties *)0)->pNext) == 8, "VkPhysicalDeviceMaintenance4Properties.pNext");
 _Static_assert(offsetof(VkPhysicalDeviceMaintenance4Properties, maxBufferSize) == 16 && sizeof(((VkPhysicalDeviceMaintenance4Properties *)0)->maxBufferSize) == 8, "VkPhysicalDeviceMaintenance4Properties.maxBufferSize");
 _Static_assert(sizeof(VkPhysicalDeviceMaintenance4Properties) == 24 && _Alignof(VkPhysicalDeviceMaintenance4Properties) == 8, "VkPhysicalDeviceMaintenance4Properties layout");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Features, sType) == 0 && sizeof(((VkPhysicalDeviceMaintenance5Features *)0)->sType) == 4, "VkPhysicalDeviceMaintenance5Features.sType");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Features, pNext) == 8 && sizeof(((VkPhysicalDeviceMaintenance5Features *)0)->pNext) == 8, "VkPhysicalDeviceMaintenance5Features.pNext");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Features, maintenance5) == 16 && sizeof(((VkPhysicalDeviceMaintenance5Features *)0)->maintenance5) == 4, "VkPhysicalDeviceMaintenance5Features.maintenance5");
+_Static_assert(sizeof(VkPhysicalDeviceMaintenance5Features) == 24 && _Alignof(VkPhysicalDeviceMaintenance5Features) == 8, "VkPhysicalDeviceMaintenance5Features layout");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, sType) == 0 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->sType) == 4, "VkPhysicalDeviceMaintenance5Properties.sType");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, pNext) == 8 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->pNext) == 8, "VkPhysicalDeviceMaintenance5Properties.pNext");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, earlyFragmentMultisampleCoverageAfterSampleCounting) == 16 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->earlyFragmentMultisampleCoverageAfterSampleCounting) == 4, "VkPhysicalDeviceMaintenance5Properties.earlyFragmentMultisampleCoverageAfterSampleCounting");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, earlyFragmentSampleMaskTestBeforeSampleCounting) == 20 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->earlyFragmentSampleMaskTestBeforeSampleCounting) == 4, "VkPhysicalDeviceMaintenance5Properties.earlyFragmentSampleMaskTestBeforeSampleCounting");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, depthStencilSwizzleOneSupport) == 24 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->depthStencilSwizzleOneSupport) == 4, "VkPhysicalDeviceMaintenance5Properties.depthStencilSwizzleOneSupport");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, polygonModePointSize) == 28 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->polygonModePointSize) == 4, "VkPhysicalDeviceMaintenance5Properties.polygonModePointSize");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, nonStrictSinglePixelWideLinesUseParallelogram) == 32 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->nonStrictSinglePixelWideLinesUseParallelogram) == 4, "VkPhysicalDeviceMaintenance5Properties.nonStrictSinglePixelWideLinesUseParallelogram");
+_Static_assert(offsetof(VkPhysicalDeviceMaintenance5Properties, nonStrictWideLinesUseParallelogram) == 36 && sizeof(((VkPhysicalDeviceMaintenance5Properties *)0)->nonStrictWideLinesUseParallelogram) == 4, "VkPhysicalDeviceMaintenance5Properties.nonStrictWideLinesUseParallelogram");
+_Static_assert(sizeof(VkPhysicalDeviceMaintenance5Properties) == 40 && _Alignof(VkPhysicalDeviceMaintenance5Properties) == 8, "VkPhysicalDeviceMaintenance5Properties layout");
+_Static_assert(offsetof(VkRenderingAreaInfo, sType) == 0 && sizeof(((VkRenderingAreaInfo *)0)->sType) == 4, "VkRenderingAreaInfo.sType");
+_Static_assert(offsetof(VkRenderingAreaInfo, pNext) == 8 && sizeof(((VkRenderingAreaInfo *)0)->pNext) == 8, "VkRenderingAreaInfo.pNext");
+_Static_assert(offsetof(VkRenderingAreaInfo, viewMask) == 16 && sizeof(((VkRenderingAreaInfo *)0)->viewMask) == 4, "VkRenderingAreaInfo.viewMask");
+_Static_assert(offsetof(VkRenderingAreaInfo, colorAttachmentCount) == 20 && sizeof(((VkRenderingAreaInfo *)0)->colorAttachmentCount) == 4, "VkRenderingAreaInfo.colorAttachmentCount");
+_Static_assert(offsetof(VkRenderingAreaInfo, pColorAttachmentFormats) == 24 && sizeof(((VkRenderingAreaInfo *)0)->pColorAttachmentFormats) == 8, "VkRenderingAreaInfo.pColorAttachmentFormats");
+_Static_assert(offsetof(VkRenderingAreaInfo, depthAttachmentFormat) == 32 && sizeof(((VkRenderingAreaInfo *)0)->depthAttachmentFormat) == 4, "VkRenderingAreaInfo.depthAttachmentFormat");
+_Static_assert(offsetof(VkRenderingAreaInfo, stencilAttachmentFormat) == 36 && sizeof(((VkRenderingAreaInfo *)0)->stencilAttachmentFormat) == 4, "VkRenderingAreaInfo.stencilAttachmentFormat");
+_Static_assert(sizeof(VkRenderingAreaInfo) == 40 && _Alignof(VkRenderingAreaInfo) == 8, "VkRenderingAreaInfo layout");
 _Static_assert(offsetof(VkDescriptorSetLayoutSupport, sType) == 0 && sizeof(((VkDescriptorSetLayoutSupport *)0)->sType) == 4, "VkDescriptorSetLayoutSupport.sType");
 _Static_assert(offsetof(VkDescriptorSetLayoutSupport, pNext) == 8 && sizeof(((VkDescriptorSetLayoutSupport *)0)->pNext) == 8, "VkDescriptorSetLayoutSupport.pNext");
 _Static_assert(offsetof(VkDescriptorSetLayoutSupport, supported) == 16 && sizeof(((VkDescriptorSetLayoutSupport *)0)->supported) == 4, "VkDescriptorSetLayoutSupport.supported");
@@ -3384,6 +3424,19 @@ _Static_assert(offsetof(VkCommandBufferInheritanceRenderingInfo, depthAttachment
 _Static_assert(offsetof(VkCommandBufferInheritanceRenderingInfo, stencilAttachmentFormat) == 44 && sizeof(((VkCommandBufferInheritanceRenderingInfo *)0)->stencilAttachmentFormat) == 4, "VkCommandBufferInheritanceRenderingInfo.stencilAttachmentFormat");
 _Static_assert(offsetof(VkCommandBufferInheritanceRenderingInfo, rasterizationSamples) == 48 && sizeof(((VkCommandBufferInheritanceRenderingInfo *)0)->rasterizationSamples) == 4, "VkCommandBufferInheritanceRenderingInfo.rasterizationSamples");
 _Static_assert(sizeof(VkCommandBufferInheritanceRenderingInfo) == 56 && _Alignof(VkCommandBufferInheritanceRenderingInfo) == 8, "VkCommandBufferInheritanceRenderingInfo layout");
+_Static_assert(offsetof(VkImageSubresource2, sType) == 0 && sizeof(((VkImageSubresource2 *)0)->sType) == 4, "VkImageSubresource2.sType");
+_Static_assert(offsetof(VkImageSubresource2, pNext) == 8 && sizeof(((VkImageSubresource2 *)0)->pNext) == 8, "VkImageSubresource2.pNext");
+_Static_assert(offsetof(VkImageSubresource2, imageSubresource) == 16 && sizeof(((VkImageSubresource2 *)0)->imageSubresource) == 12, "VkImageSubresource2.imageSubresource");
+_Static_assert(sizeof(VkImageSubresource2) == 32 && _Alignof(VkImageSubresource2) == 8, "VkImageSubresource2 layout");
+_Static_assert(offsetof(VkSubresourceLayout2, sType) == 0 && sizeof(((VkSubresourceLayout2 *)0)->sType) == 4, "VkSubresourceLayout2.sType");
+_Static_assert(offsetof(VkSubresourceLayout2, pNext) == 8 && sizeof(((VkSubresourceLayout2 *)0)->pNext) == 8, "VkSubresourceLayout2.pNext");
+_Static_assert(offsetof(VkSubresourceLayout2, subresourceLayout) == 16 && sizeof(((VkSubresourceLayout2 *)0)->subresourceLayout) == 40, "VkSubresourceLayout2.subresourceLayout");
+_Static_assert(sizeof(VkSubresourceLayout2) == 56 && _Alignof(VkSubresourceLayout2) == 8, "VkSubresourceLayout2 layout");
+_Static_assert(offsetof(VkDeviceImageSubresourceInfo, sType) == 0 && sizeof(((VkDeviceImageSubresourceInfo *)0)->sType) == 4, "VkDeviceImageSubresourceInfo.sType");
+_Static_assert(offsetof(VkDeviceImageSubresourceInfo, pNext) == 8 && sizeof(((VkDeviceImageSubresourceInfo *)0)->pNext) == 8, "VkDeviceImageSubresourceInfo.pNext");
+_Static_assert(offsetof(VkDeviceImageSubresourceInfo, pCreateInfo) == 16 && sizeof(((VkDeviceImageSubresourceInfo *)0)->pCreateInfo) == 8, "VkDeviceImageSubresourceInfo.pCreateInfo");
+_Static_assert(offsetof(VkDeviceImageSubresourceInfo, pSubresource) == 24 && sizeof(((VkDeviceImageSubresourceInfo *)0)->pSubresource) == 8, "VkDeviceImageSubresourceInfo.pSubresource");
+_Static_assert(sizeof(VkDeviceImageSubresourceInfo) == 32 && _Alignof(VkDeviceImageSubresourceInfo) == 8, "VkDeviceImageSubresourceInfo layout");
 _Static_assert(_Generic((PFN_vkCreateInstance)0, VkResult (VKAPI_PTR *)(const VkInstanceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkInstance* pInstance): 1, default: 0), "vkCreateInstance");
 _Static_assert(_Generic((PFN_vkDestroyInstance)0, void (VKAPI_PTR *)(VkInstance instance, const VkAllocationCallbacks* pAllocator): 1, default: 0), "vkDestroyInstance");
 _Static_assert(_Generic((PFN_vkEnumeratePhysicalDevices)0, VkResult (VKAPI_PTR *)(VkInstance instance, uint32_t* pPhysicalDeviceCount, VkPhysicalDevice* pPhysicalDevices): 1, default: 0), "vkEnumeratePhysicalDevices");
@@ -3630,6 +3683,10 @@ _Static_assert(_Generic((PFN_vkCmdInsertDebugUtilsLabelEXT)0, void (VKAPI_PTR *)
 _Static_assert(_Generic((PFN_vkCreateDebugUtilsMessengerEXT)0, VkResult (VKAPI_PTR *)(VkInstance instance, const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDebugUtilsMessengerEXT* pMessenger): 1, default: 0), "vkCreateDebugUtilsMessengerEXT");
 _Static_assert(_Generic((PFN_vkDestroyDebugUtilsMessengerEXT)0, void (VKAPI_PTR *)(VkInstance instance, VkDebugUtilsMessengerEXT messenger, const VkAllocationCallbacks* pAllocator): 1, default: 0), "vkDestroyDebugUtilsMessengerEXT");
 _Static_assert(_Generic((PFN_vkSubmitDebugUtilsMessageEXT)0, void (VKAPI_PTR *)(VkInstance instance, VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageTypes, const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData): 1, default: 0), "vkSubmitDebugUtilsMessageEXT");
+_Static_assert(_Generic((PFN_vkCmdBindIndexBuffer2KHR)0, void (VKAPI_PTR *)(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, VkIndexType indexType): 1, default: 0), "vkCmdBindIndexBuffer2KHR");
+_Static_assert(_Generic((PFN_vkGetRenderingAreaGranularityKHR)0, void (VKAPI_PTR *)(VkDevice device, const VkRenderingAreaInfo* pRenderingAreaInfo, VkExtent2D* pGranularity): 1, default: 0), "vkGetRenderingAreaGranularityKHR");
+_Static_assert(_Generic((PFN_vkGetDeviceImageSubresourceLayoutKHR)0, void (VKAPI_PTR *)(VkDevice device, const VkDeviceImageSubresourceInfo* pInfo, VkSubresourceLayout2* pLayout): 1, default: 0), "vkGetDeviceImageSubresourceLayoutKHR");
+_Static_assert(_Generic((PFN_vkGetImageSubresourceLayout2KHR)0, void (VKAPI_PTR *)(VkDevice device, VkImage image, const VkImageSubresource2* pSubresource, VkSubresourceLayout2* pLayout): 1, default: 0), "vkGetImageSubresourceLayout2KHR");
 _Static_assert(sizeof(VkAccessFlagBits) == 4, "VkAccessFlagBits: u4");
 _Static_assert(sizeof(VkAccessFlagBits2) == 8, "VkAccessFlagBits2: u8");
 _Static_assert(sizeof(VkAccessFlags) == 4 && ((VkAccessFlags)-1 > 0), "VkAccessFlags: u4");
@@ -3646,7 +3703,9 @@ _Static_assert(sizeof(VkBuffer) == 8, "VkBuffer: x8");
 _Static_assert(sizeof(VkBufferCreateFlagBits) == 4, "VkBufferCreateFlagBits: u4");
 _Static_assert(sizeof(VkBufferCreateFlags) == 4 && ((VkBufferCreateFlags)-1 > 0), "VkBufferCreateFlags: u4");
 _Static_assert(sizeof(VkBufferUsageFlagBits) == 4, "VkBufferUsageFlagBits: u4");
+_Static_assert(sizeof(VkBufferUsageFlagBits2) == 8, "VkBufferUsageFlagBits2: u8");
 _Static_assert(sizeof(VkBufferUsageFlags) == 4 && ((VkBufferUsageFlags)-1 > 0), "VkBufferUsageFlags: u4");
+_Static_assert(sizeof(VkBufferUsageFlags2) == 8 && ((VkBufferUsageFlags2)-1 > 0), "VkBufferUsageFlags2: u8");
 _Static_assert(sizeof(VkBufferView) == 8, "VkBufferView: x8");
 _Static_assert(sizeof(VkBufferViewCreateFlags) == 4 && ((VkBufferViewCreateFlags)-1 > 0), "VkBufferViewCreateFlags: u4");
 _Static_assert(sizeof(VkChromaLocation) == 4, "VkChromaLocation: s4");
@@ -3779,7 +3838,9 @@ _Static_assert(sizeof(VkPipelineCacheHeaderVersion) == 4, "VkPipelineCacheHeader
 _Static_assert(sizeof(VkPipelineColorBlendStateCreateFlagBits) == 4, "VkPipelineColorBlendStateCreateFlagBits: u4");
 _Static_assert(sizeof(VkPipelineColorBlendStateCreateFlags) == 4 && ((VkPipelineColorBlendStateCreateFlags)-1 > 0), "VkPipelineColorBlendStateCreateFlags: u4");
 _Static_assert(sizeof(VkPipelineCreateFlagBits) == 4, "VkPipelineCreateFlagBits: u4");
+_Static_assert(sizeof(VkPipelineCreateFlagBits2) == 8, "VkPipelineCreateFlagBits2: u8");
 _Static_assert(sizeof(VkPipelineCreateFlags) == 4 && ((VkPipelineCreateFlags)-1 > 0), "VkPipelineCreateFlags: u4");
+_Static_assert(sizeof(VkPipelineCreateFlags2) == 8 && ((VkPipelineCreateFlags2)-1 > 0), "VkPipelineCreateFlags2: u8");
 _Static_assert(sizeof(VkPipelineCreationFeedbackFlagBits) == 4, "VkPipelineCreationFeedbackFlagBits: u4");
 _Static_assert(sizeof(VkPipelineCreationFeedbackFlags) == 4 && ((VkPipelineCreationFeedbackFlags)-1 > 0), "VkPipelineCreationFeedbackFlags: u4");
 _Static_assert(sizeof(VkPipelineDepthStencilStateCreateFlagBits) == 4, "VkPipelineDepthStencilStateCreateFlagBits: u4");
@@ -3893,6 +3954,7 @@ int main(void)
     if (strcmp(VK_KHR_XLIB_SURFACE_EXTENSION_NAME, "VK_KHR_xlib_surface") != 0) { fprintf(stderr, "VK_KHR_XLIB_SURFACE_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_swapchain") != 0) { fprintf(stderr, "VK_KHR_SWAPCHAIN_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, "VK_EXT_debug_utils") != 0) { fprintf(stderr, "VK_EXT_DEBUG_UTILS_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_KHR_MAINTENANCE_5_EXTENSION_NAME, "VK_KHR_maintenance5") != 0) { fprintf(stderr, "VK_KHR_MAINTENANCE_5_EXTENSION_NAME\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_NONE != 0ull) { fprintf(stderr, "VK_ACCESS_2_NONE\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT != 1ull) { fprintf(stderr, "VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_INDEX_READ_BIT != 2ull) { fprintf(stderr, "VK_ACCESS_2_INDEX_READ_BIT\n"); failures++; }
@@ -3967,10 +4029,45 @@ int main(void)
     if ((uint64_t)VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT != 4294967296ull) { fprintf(stderr, "VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT\n"); failures++; }
     if ((uint64_t)VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT != 8589934592ull) { fprintf(stderr, "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT\n"); failures++; }
     if ((uint64_t)VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_CUBIC_BIT != 8192ull) { fprintf(stderr, "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_CUBIC_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DISABLE_OPTIMIZATION_BIT != 1ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DISABLE_OPTIMIZATION_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_ALLOW_DERIVATIVES_BIT != 2ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_ALLOW_DERIVATIVES_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DERIVATIVE_BIT != 4ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DERIVATIVE_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT != 8ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT != 16ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT != 256ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT != 512ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_NO_PROTECTED_ACCESS_BIT != 134217728ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_NO_PROTECTED_ACCESS_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_PROTECTED_ACCESS_ONLY_BIT != 1073741824ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_PROTECTED_ACCESS_ONLY_BIT\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DISABLE_OPTIMIZATION_BIT_KHR != 1ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DISABLE_OPTIMIZATION_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_ALLOW_DERIVATIVES_BIT_KHR != 2ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_ALLOW_DERIVATIVES_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DERIVATIVE_BIT_KHR != 4ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DERIVATIVE_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT_KHR != 8ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_VIEW_INDEX_FROM_DEVICE_INDEX_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT_KHR != 16ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_DISPATCH_BASE_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_KHR != 256ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT_KHR != 512ull) { fprintf(stderr, "VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT != 1ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_TRANSFER_DST_BIT != 2ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_TRANSFER_DST_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT != 4ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT != 8ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT != 16ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT != 32ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT != 64ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT != 128ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT != 256ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT_KHR != 1ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_TRANSFER_DST_BIT_KHR != 2ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_TRANSFER_DST_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT_KHR != 4ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_UNIFORM_TEXEL_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT_KHR != 8ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_STORAGE_TEXEL_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT_KHR != 16ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_UNIFORM_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT_KHR != 32ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_STORAGE_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT_KHR != 64ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_INDEX_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT_KHR != 128ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_VERTEX_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT_KHR != 256ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_INDIRECT_BUFFER_BIT_KHR\n"); failures++; }
+    if ((uint64_t)VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT_KHR != 131072ull) { fprintf(stderr, "VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT_KHR\n"); failures++; }
     if (failures) return 1;
 #ifdef RHIFT_REAL_XLIB
     puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");
 #endif
-    puts("layout_vulkan: 3840 static + 81 runtime checks match SDK (300 structs, 253 signatures)");
+    puts("layout_vulkan: 3901 static + 117 runtime checks match SDK (308 structs, 257 signatures)");
     return 0;
 }

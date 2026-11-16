@@ -287,7 +287,7 @@ fn int backend_layout_create(Instance* inst, Slot* device, PipelineLayoutDesc* d
 	{
 		case BACKEND_NONE: return none::layout_create(d, out);
 		case BACKEND_D3D12: return d3d12::layout_create(native, d, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::layout_create(native, d, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -298,6 +298,7 @@ fn void backend_layout_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::layout_destroy(native);
 		case BACKEND_D3D12: d3d12::layout_destroy(native);
+		case BACKEND_VULKAN: vulkan::layout_destroy(native);
 	}
 }
 
@@ -313,7 +314,7 @@ fn int backend_pipeline_create(Instance* inst, Slot* device, void* layout, Graph
 	{
 		case BACKEND_NONE: return none::pipeline_create(layout, d, out);
 		case BACKEND_D3D12: return d3d12::pipeline_create(native, layout, d, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::pipeline_create(native, layout, d, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -324,5 +325,6 @@ fn void backend_pipeline_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::pipeline_destroy(native);
 		case BACKEND_D3D12: d3d12::pipeline_destroy(native);
+		case BACKEND_VULKAN: vulkan::pipeline_destroy(native);
 	}
 }
