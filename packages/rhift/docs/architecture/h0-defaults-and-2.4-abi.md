@@ -325,5 +325,9 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   `VK_KHRONOS_VALIDATION_VALIDATE_SYNC`, requires the "synchronization validation on" line. New -Hardware step:
   `gpu/command.c` under GPU_VALIDATION on the 5090, D3D12 GBV + Vulkan GPU-AV (+ sync), INFO line + 0 errors + floor.
   Floors: abi_test 1093 → 1144; device 105 → 116 (D3D12), 79 → 91 (Vulkan Windows), 79 → 90 (lavapipe).
-- Untested: syncval negative control (flag proven to reach the layer by its INFO line only, no seeded hazard);
-  DRED / device_fault payload on a real loss (1.12).
+- Activation evidence (5090, gpu_device hw): Vulkan GPU-AV on = the layer's own vkCreateInstance warning ("Both GPU
+  Assisted Validation and Normal Core Check Validation are enabled") + its gpuav option-disabling lines; D3D12 GBV
+  device create 134 → 172 ms. Gate checks rhift's own INFO lines only (printed after the setter, not layer-confirmed).
+- Untested: syncval negative control (no seeded hazard); refusal paths (no ID3D12Debug1, layer without
+  VK_EXT_layer_settings, no DRED settings); GBV on WARP; DRED QI on a non-DRED device; DRED / device_fault payload on
+  a real loss (1.12).
