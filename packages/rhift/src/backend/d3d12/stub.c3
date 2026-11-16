@@ -43,3 +43,30 @@ fn int queue_completed(void* native, ulong* out) => rhift::STATUS_UNSUPPORTED;
 fn int queue_wait(void* native, ulong serial, ulong timeout_ns) => rhift::STATUS_UNSUPPORTED;
 
 fn void queue_flush(void* native) {}
+
+// Resources (M1 1.4 / 1.5): unreachable here, same names as the WIN32 module (resource.c3).
+fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapped)
+{
+	*out = null;
+	*mapped = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void buffer_destroy(void* native) {}
+
+fn int texture_create(void* native_device, TextureDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void texture_destroy(void* native) {}
+
+fn int view_create(void* native_device, void* texture, uint usage, uint format, uint mip_base, uint mip_count,
+	void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void view_destroy(void* native) {}

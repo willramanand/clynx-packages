@@ -1,0 +1,343 @@
+// Resource entries (M1 1.4 / 1.5 P): buffers (memory DEVICE / UPLOAD / READBACK, persistent map, bounded write),
+// 2D textures, texture views. Each slot (owner = device) holds a core object in `data` (BufferObj / TextureObj /
+// ViewObj) that carries what validation needs plus the backend object (`native`). Every entry runs under the instance
+// mutex (create / destroy / query / write alike): a core object is freed only under it, so no entry can read one a
+// concurrent destroy frees. Destroying a buffer / texture / view first drains the device's queues (blocking-destroy
+// stand-in, M1-OC7; queue.c3 device_drain). A view names its texture by slot index (owner stays the device, so
+// owned_slot + the device teardown sweep work unchanged); texture_destroy releases its views first.
+module rhift;
+import rhift::pal, rhift::core::handle;
+
+struct BufferObj
+{
+	ulong byte_size;
+	uint usage;
+	uint memory;
+	void* mapped;   // UPLOAD / READBACK: CPU address for the buffer's life; DEVICE: null
+	void* native;   // backend buffer object
+}
+
+struct TextureObj
+{
+	uint format;
+	uint usage;
+	uint width;
+	uint height;
+	uint mips;
+	uint[4] view_formats;
+	void* native;
+}
+
+struct ViewObj
+{
+	uint texture;   // slot index of the texture
+	uint format;
+	uint mip_base;
+	uint mip_count;
+	void* native;
+}
+
+<*
+ Texel class for view-format compatibility: RGBA8 UNORM / SRGB share one, BGRA8 UNORM / SRGB another, every other
+ known format its own. 0 = unknown format.
+*>
+fn uint format_class(uint format)
+{
+	switch (format)
+	{
+		case FORMAT_RGBA8_UNORM:
+		case FORMAT_RGBA8_SRGB: return 100;
+		case FORMAT_BGRA8_UNORM:
+		case FORMAT_BGRA8_SRGB: return 101;
+		default: return format >= 1 && format <= FORMAT_LAST ? format : 0;
+	}
+}
+
+fn void* Instance.obj_alloc(&self, usz size, usz alignment)
+{
+	void* p = pal::mem_alloc(&self.alloc, size, alignment) ?? null;
+	if (p) pal::mem_set(p, 0, size);
+	return p;
+}
+
+// ---- buffers ----
+
+fn int buffer_create(Instance* inst, Device device, BufferDesc* desc, Buffer* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = {};
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	BufferDesc d;
+	int status = read_desc(desc, BUFFER_DESC_MIN_SIZE, BufferDesc::size, &d);
+	if (status) return status;
+	if (!d.usage || !d.byte_size || d.byte_size > MAX_BUFFER_SIZE) return STATUS_INVALID_ARG;
+	if (d.usage & ~BUFFER_USAGE_ALL || d.reserved0) return STATUS_UNSUPPORTED;
+	// Usage x memory: the one matrix every backend meets (D3D12 UPLOAD stays GENERIC_READ, READBACK stays COPY_DEST).
+	switch (d.memory)
+	{
+		case MEMORY_DEVICE: break;
+		case MEMORY_UPLOAD: if (d.usage & (BUFFER_USAGE_STORAGE | BUFFER_USAGE_COPY_DST)) return STATUS_INVALID_ARG;
+		case MEMORY_READBACK: if (d.usage != BUFFER_USAGE_COPY_DST) return STATUS_INVALID_ARG;
+		default: return STATUS_INVALID_ARG;
+	}
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* dev;
+	status = inst.device_slot(device, &dev);
+	if (status) return status;
+	ulong h = inst.table.alloc(TYPE_BUFFER, handle::index_of(device.v));
+	if (!h) return STATUS_OUT_OF_MEMORY;
+	uint index = handle::index_of(h);
+	BufferObj* b = inst.obj_alloc(BufferObj::size, BufferObj::alignment);
+	if (!b)
+	{
+		inst.table.release(index);
+		return STATUS_OUT_OF_MEMORY;
+	}
+	b.byte_size = d.byte_size;
+	b.usage = d.usage;
+	b.memory = d.memory;
+	status = backend_buffer_create(inst, dev, &d, &b.native, &b.mapped);
+	if (status)
+	{
+		pal::mem_free(&inst.alloc, b);
+		inst.table.release(index);
+		return status;
+	}
+	inst.table.slots[index].data = (ulong)(uptr)b;
+	out.v = h;
+	return STATUS_OK;
+}
+
+fn int buffer_destroy(Instance* inst, Device device, Buffer buffer)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
+	if (status) return status;
+	device_drain(inst, s.owner);
+	resource_free(inst, s);
+	inst.table.release(handle::index_of(buffer.v));
+	return STATUS_OK;
+}
+
+fn int buffer_byte_size(Instance* inst, Device device, Buffer buffer, ulong* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = 0;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
+	if (status) return status;
+	*out = ((BufferObj*)(uptr)s.data).byte_size;
+	return STATUS_OK;
+}
+
+fn int buffer_map(Instance* inst, Device device, Buffer buffer, void** out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = null;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
+	if (status) return status;
+	BufferObj* b = (BufferObj*)(uptr)s.data;
+	if (b.memory == MEMORY_DEVICE || !b.mapped) return STATUS_INVALID_ARG;
+	*out = b.mapped;
+	return STATUS_OK;
+}
+
+fn int buffer_write(Instance* inst, Device device, Buffer buffer, ulong offset, void* bytes, ulong byte_count)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
+	if (status) return status;
+	BufferObj* b = (BufferObj*)(uptr)s.data;
+	if (b.memory != MEMORY_UPLOAD || !b.mapped) return STATUS_INVALID_ARG;
+	// Trust boundary: never offset + count (wraps); both against the size.
+	if (offset > b.byte_size || byte_count > b.byte_size - offset) return STATUS_INVALID_ARG;
+	if (!byte_count) return STATUS_OK;
+	if (!bytes) return STATUS_INVALID_ARG;
+	pal::mem_copy((char*)b.mapped + (usz)offset, bytes, (usz)byte_count);
+	return STATUS_OK;
+}
+
+// ---- textures ----
+
+fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = {};
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	TextureDesc d;
+	int status = read_desc(desc, TextureDesc::size, TextureDesc::size, &d);
+	if (status) return status;
+	if (d.flags || d.reserved0) return STATUS_UNSUPPORTED;
+	if (d.dim > TEXTURE_DIM_CUBE) return STATUS_INVALID_ARG;
+	if (d.dim != TEXTURE_DIM_2D) return STATUS_UNSUPPORTED;  // 1D / 3D / cube: later
+	if (!format_class(d.format)) return STATUS_INVALID_ARG;
+	if (!d.usage) return STATUS_INVALID_ARG;
+	if (d.usage & ~TEXTURE_USAGE_ALL) return STATUS_UNSUPPORTED;
+	if (!d.width || !d.height) return STATUS_INVALID_ARG;
+	if (d.memory > MEMORY_READBACK) return STATUS_INVALID_ARG;
+	if (d.memory != MEMORY_DEVICE) return STATUS_UNSUPPORTED;
+	if (d.depth_or_layers > 1 || d.mip_count > 1 || d.sample_count > 1) return STATUS_UNSUPPORTED;  // arrays, mips, MSAA: later
+	foreach (f : d.view_formats)
+	{
+		if (f && format_class(f) != format_class(d.format)) return STATUS_INVALID_ARG;
+	}
+	d.depth_or_layers = 1;
+	d.mip_count = 1;
+	d.sample_count = 1;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* dev;
+	status = inst.device_slot(device, &dev);
+	if (status) return status;
+	DeviceCaps caps;
+	backend_device_caps(inst, dev, &caps);
+	if (d.width > caps.max_texture_2d || d.height > caps.max_texture_2d) return STATUS_INVALID_ARG;
+	ulong h = inst.table.alloc(TYPE_TEXTURE, handle::index_of(device.v));
+	if (!h) return STATUS_OUT_OF_MEMORY;
+	uint index = handle::index_of(h);
+	TextureObj* t = inst.obj_alloc(TextureObj::size, TextureObj::alignment);
+	if (!t)
+	{
+		inst.table.release(index);
+		return STATUS_OUT_OF_MEMORY;
+	}
+	t.format = d.format;
+	t.usage = d.usage;
+	t.width = d.width;
+	t.height = d.height;
+	t.mips = d.mip_count;
+	t.view_formats = d.view_formats;
+	status = backend_texture_create(inst, dev, &d, &t.native);
+	if (status)
+	{
+		pal::mem_free(&inst.alloc, t);
+		inst.table.release(index);
+		return status;
+	}
+	inst.table.slots[index].data = (ulong)(uptr)t;
+	out.v = h;
+	return STATUS_OK;
+}
+
+fn int texture_destroy(Instance* inst, Device device, Texture texture)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, texture.v, TYPE_TEXTURE, &s);
+	if (status) return status;
+	device_drain(inst, s.owner);
+	uint index = handle::index_of(texture.v);
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* v = &inst.table.slots[i];
+		if (v.type != TYPE_TEXTURE_VIEW || ((ViewObj*)(uptr)v.data).texture != index) continue;
+		resource_free(inst, v);
+		inst.table.release(i);
+	}
+	resource_free(inst, s);
+	inst.table.release(index);
+	return STATUS_OK;
+}
+
+fn int texture_view_create(Instance* inst, Device device, Texture texture, TextureViewDesc* desc, TextureView* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = {};
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	TextureViewDesc d;
+	int status = read_desc(desc, TextureViewDesc::size, TextureViewDesc::size, &d);
+	if (status) return status;
+	if (d.flags || d.reserved0) return STATUS_UNSUPPORTED;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* ts;
+	status = inst.owned_slot(device, texture.v, TYPE_TEXTURE, &ts);
+	if (status) return status;
+	TextureObj* t = (TextureObj*)(uptr)ts.data;
+	if (!(t.usage & (TEXTURE_USAGE_SAMPLED | TEXTURE_USAGE_COLOR_ATTACHMENT))) return STATUS_INVALID_ARG;
+	uint format = d.format ? d.format : t.format;
+	if (format != t.format)
+	{
+		bool listed = false;
+		foreach (f : t.view_formats) if (f == format) listed = true;
+		if (!listed) return STATUS_INVALID_ARG;
+		return STATUS_UNSUPPORTED;  // listed cast format (e.g. sRGB view of UNORM): F (TYPELESS / MUTABLE_FORMAT)
+	}
+	if (d.mip_base >= t.mips) return STATUS_INVALID_ARG;
+	uint count = d.mip_count ? d.mip_count : t.mips - d.mip_base;
+	if (count > t.mips - d.mip_base) return STATUS_INVALID_ARG;
+	Slot* dev;
+	inst.device_slot(device, &dev);
+	ulong h = inst.table.alloc(TYPE_TEXTURE_VIEW, handle::index_of(device.v));
+	if (!h) return STATUS_OUT_OF_MEMORY;
+	uint index = handle::index_of(h);
+	ViewObj* v = inst.obj_alloc(ViewObj::size, ViewObj::alignment);
+	if (!v)
+	{
+		inst.table.release(index);
+		return STATUS_OUT_OF_MEMORY;
+	}
+	v.texture = handle::index_of(texture.v);
+	v.format = format;
+	v.mip_base = d.mip_base;
+	v.mip_count = count;
+	status = backend_view_create(inst, dev, t.native, t.usage, format, d.mip_base, count, &v.native);
+	if (status)
+	{
+		pal::mem_free(&inst.alloc, v);
+		inst.table.release(index);
+		return status;
+	}
+	inst.table.slots[index].data = (ulong)(uptr)v;
+	out.v = h;
+	return STATUS_OK;
+}
+
+fn int texture_view_destroy(Instance* inst, Device device, TextureView view)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, view.v, TYPE_TEXTURE_VIEW, &s);
+	if (status) return status;
+	device_drain(inst, s.owner);
+	resource_free(inst, s);
+	inst.table.release(handle::index_of(view.v));
+	return STATUS_OK;
+}
+
+<*
+ Free the core object (+ its backend object) of a buffer / texture / view slot; `data` = 0 after. Other types: no-op.
+ The caller releases the slot; a texture's views must already be gone.
+*>
+fn void resource_free(Instance* inst, Slot* s)
+{
+	void* obj = (void*)(uptr)s.data;
+	if (!obj) return;
+	switch (s.type)
+	{
+		case TYPE_BUFFER: backend_buffer_destroy(inst, ((BufferObj*)obj).native);
+		case TYPE_TEXTURE: backend_texture_destroy(inst, ((TextureObj*)obj).native);
+		case TYPE_TEXTURE_VIEW: backend_view_destroy(inst, ((ViewObj*)obj).native);
+		default: return;
+	}
+	pal::mem_free(&inst.alloc, obj);
+	s.data = 0;
+}

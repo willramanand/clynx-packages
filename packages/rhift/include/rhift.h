@@ -17,7 +17,7 @@
    - Sized out structs (RhiftAdapterInfo, RhiftDeviceCaps): the host sets `size` (>= 4, <= RHIFT_MAX_DESC_SIZE, else
      INVALID_ARG); the library writes min(size, known) bytes, zero-fills the rest and leaves `size` as the host set it.
    - Pre-freeze growth (until end of M2): v1 descs gain tail fields in place; the M0 size stays the accepted minimum
-     (InstanceDesc 40, DeviceDesc 24), new fields read as 0 from an older host. */
+     (InstanceDesc 40, DeviceDesc 24, BufferDesc 16), new fields read as 0 from an older host. */
 #ifndef RHIFT_H
 #define RHIFT_H
 
@@ -71,6 +71,8 @@ typedef struct RhiftCommandList { uint64_t v; } RhiftCommandList;
 typedef struct RhiftQueue { uint64_t v; } RhiftQueue;
 typedef struct RhiftFence { uint64_t v; } RhiftFence;           /* no entry creates one yet (fences land in F) */
 typedef struct RhiftSwapchain { uint64_t v; } RhiftSwapchain;   /* no entry creates one yet (presentation: 1.10) */
+typedef struct RhiftTexture { uint64_t v; } RhiftTexture;
+typedef struct RhiftTextureView { uint64_t v; } RhiftTextureView;
 
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
@@ -141,10 +143,16 @@ typedef struct RhiftDeviceDesc {
     uint32_t reserved0;       /* 0 */
     uint32_t adapter_index;   /* index into the instance's adapter snapshot (adapter_count); 0 = first */
     uint32_t mode;            /* RHIFT_DEVICE_MODE_* */
+    uint32_t memory_strategy; /* RHIFT_MEMORY_STRATEGY_* (M1 1.4) */
+    uint32_t reserved1;       /* 0 */
 } RhiftDeviceDesc;
 
 #define RHIFT_DEVICE_MODE_OWN 0u   /* Rhift creates + owns the native device */
 #define RHIFT_DEVICE_MODE_ADOPT 1u /* host-provided native device: UNSUPPORTED (later) */
+/* COMMITTED: one dedicated allocation per buffer / texture. SUBALLOC (placed in library heaps): UNSUPPORTED (later);
+   unknown -> INVALID_ARG. */
+#define RHIFT_MEMORY_STRATEGY_COMMITTED 0u
+#define RHIFT_MEMORY_STRATEGY_SUBALLOC 1u
 
 /* Device limits (T0 subset; grows at its end). */
 typedef struct RhiftDeviceCaps {
@@ -167,11 +175,81 @@ typedef struct RhiftDeviceCaps {
 #define RHIFT_BUFFER_USAGE_COPY_DST 0x40u
 #define RHIFT_MAX_BUFFER_SIZE (1ull << 40)
 
+/* Memory (M1 1.4), on buffer + texture descs. DEVICE: GPU-local, no CPU access. UPLOAD: CPU-write / GPU-read; usage
+   must not include STORAGE or COPY_DST. READBACK: GPU-write (copy) / CPU-read; usage must be exactly COPY_DST. A usage
+   outside those sets -> INVALID_ARG. UPLOAD + READBACK buffers are mapped for their whole life (buffer_map); textures
+   are DEVICE only (UPLOAD / READBACK textures -> UNSUPPORTED). Unknown value -> INVALID_ARG. */
+#define RHIFT_MEMORY_DEVICE 0u
+#define RHIFT_MEMORY_UPLOAD 1u
+#define RHIFT_MEMORY_READBACK 2u
+
 typedef struct RhiftBufferDesc {
     uint32_t size;
     uint32_t usage;     /* RHIFT_BUFFER_USAGE_*, nonzero */
     uint64_t byte_size; /* 1 .. RHIFT_MAX_BUFFER_SIZE */
+    uint32_t memory;    /* RHIFT_MEMORY_* (M1 1.4; 0 = DEVICE) */
+    uint32_t reserved0; /* 0 */
 } RhiftBufferDesc;
+
+/* Texel formats (M1 1.5). 0 = UNDEFINED (never valid where a format is required). Depth formats: T1. */
+#define RHIFT_FORMAT_UNDEFINED 0u
+#define RHIFT_FORMAT_RGBA8_UNORM 1u
+#define RHIFT_FORMAT_RGBA8_SRGB 2u
+#define RHIFT_FORMAT_BGRA8_UNORM 3u
+#define RHIFT_FORMAT_BGRA8_SRGB 4u
+#define RHIFT_FORMAT_R8_UNORM 5u
+#define RHIFT_FORMAT_RG8_UNORM 6u
+#define RHIFT_FORMAT_RGBA16_FLOAT 7u
+#define RHIFT_FORMAT_R32_FLOAT 8u
+#define RHIFT_FORMAT_R32_UINT 9u
+#define RHIFT_FORMAT_RGBA32_FLOAT 10u
+
+/* Texture dimension: 2D only in T0 (1D / 3D / CUBE -> UNSUPPORTED; unknown -> INVALID_ARG). */
+#define RHIFT_TEXTURE_DIM_2D 0u
+#define RHIFT_TEXTURE_DIM_1D 1u
+#define RHIFT_TEXTURE_DIM_3D 2u
+#define RHIFT_TEXTURE_DIM_CUBE 3u
+
+#define RHIFT_TEXTURE_USAGE_SAMPLED 0x01u
+#define RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT 0x02u
+#define RHIFT_TEXTURE_USAGE_COPY_SRC 0x04u
+#define RHIFT_TEXTURE_USAGE_COPY_DST 0x08u
+#define RHIFT_MAX_VIEW_FORMATS 4u
+
+/* Textures start UNDEFINED (contents + state; barriers: 1.9). width / height 1 .. RhiftDeviceCaps.max_texture_2d,
+   else INVALID_ARG. depth_or_layers / mip_count / sample_count: 0 or 1 (= 1) in T0, more -> UNSUPPORTED.
+   view_formats: extra formats views may use (0 = unused entry); each must be a known format of the same texel class
+   as `format` (RGBA8 UNORM / SRGB, BGRA8 UNORM / SRGB; every other format is its own class), else INVALID_ARG.
+   Views in a listed format other than `format` itself: UNSUPPORTED until format casting lands (F). */
+typedef struct RhiftTextureDesc {
+    uint32_t size;
+    uint32_t flags;           /* reserved: 0 */
+    uint32_t dim;             /* RHIFT_TEXTURE_DIM_* */
+    uint32_t format;          /* RHIFT_FORMAT_*, not UNDEFINED */
+    uint32_t usage;           /* RHIFT_TEXTURE_USAGE_*, nonzero */
+    uint32_t width;
+    uint32_t height;
+    uint32_t depth_or_layers; /* 0 = 1 */
+    uint32_t mip_count;       /* 0 = 1 */
+    uint32_t sample_count;    /* 0 = 1 */
+    uint32_t memory;          /* RHIFT_MEMORY_*: DEVICE */
+    uint32_t reserved0;       /* 0 */
+    uint32_t view_formats[4]; /* RHIFT_MAX_VIEW_FORMATS */
+} RhiftTextureDesc;
+
+/* A view of one texture: usable as a sampled image (texture usage SAMPLED) and / or a color attachment
+   (COLOR_ATTACHMENT); a texture with neither -> INVALID_ARG. format 0 = the texture's format; any other format must be
+   the texture's or listed in its view_formats, else INVALID_ARG. Mips [mip_base, mip_base + mip_count) must lie in the
+   texture (mip_count 0 = to the last mip), else INVALID_ARG. A view dies with its texture (texture_destroy makes its
+   views' handles stale) and with its device. */
+typedef struct RhiftTextureViewDesc {
+    uint32_t size;
+    uint32_t flags;     /* reserved: 0 */
+    uint32_t format;    /* RHIFT_FORMAT_*; 0 = the texture's */
+    uint32_t mip_base;
+    uint32_t mip_count; /* 0 = the rest */
+    uint32_t reserved0; /* 0 */
+} RhiftTextureViewDesc;
 
 typedef struct RhiftCommandListDesc {
     uint32_t size;
@@ -226,7 +304,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / lists / queues; first waits (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / lists / queues; first waits (bounded) for its submitted work */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
@@ -257,6 +335,22 @@ typedef struct RhiftApiV1 {
                               uint64_t timeout_ns);
     /* Blocks until everything submitted on every queue of the device completed (or LOST). */
     RhiftStatus (*device_wait_idle)(RhiftInstance instance, RhiftDevice device);
+    /* M1 1.4 / 1.5. Destroying a buffer / texture first waits (bounded) for the device's submitted work (blocking
+       stand-in until deferred retire). */
+    /* UPLOAD / READBACK buffer: `*out` = its CPU address, valid until the buffer dies (persistent map; the same
+       address every call). DEVICE buffer -> INVALID_ARG. Host contract: no access through it after destroy. */
+    RhiftStatus (*buffer_map)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer, void **out);
+    /* Copies `byte_count` bytes to [offset, offset + byte_count) of an UPLOAD buffer (else INVALID_ARG); a range past
+       the buffer's end (overflow-checked) or NULL bytes with a nonzero count -> INVALID_ARG. 0 bytes = OK, no-op. */
+    RhiftStatus (*buffer_write)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer, uint64_t offset,
+                                const void *bytes, uint64_t byte_count);
+    RhiftStatus (*texture_create)(RhiftInstance instance, RhiftDevice device, const RhiftTextureDesc *desc,
+                                  RhiftTexture *out);
+    /* + its views. */
+    RhiftStatus (*texture_destroy)(RhiftInstance instance, RhiftDevice device, RhiftTexture texture);
+    RhiftStatus (*texture_view_create)(RhiftInstance instance, RhiftDevice device, RhiftTexture texture,
+                                       const RhiftTextureViewDesc *desc, RhiftTextureView *out);
+    RhiftStatus (*texture_view_destroy)(RhiftInstance instance, RhiftDevice device, RhiftTextureView view);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -277,6 +371,10 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftFence) == 8 && RHIFT_ALIGNOF(RhiftFence) == 8, "
 RHIFT_STATIC_ASSERT(offsetof(RhiftFence, v) == 0 && sizeof(((RhiftFence *)0)->v) == 8, "RhiftFence.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchain) == 8 && RHIFT_ALIGNOF(RhiftSwapchain) == 8, "RhiftSwapchain layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchain, v) == 0 && sizeof(((RhiftSwapchain *)0)->v) == 8, "RhiftSwapchain.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftTexture) == 8 && RHIFT_ALIGNOF(RhiftTexture) == 8, "RhiftTexture layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTexture, v) == 0 && sizeof(((RhiftTexture *)0)->v) == 8, "RhiftTexture.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftTextureView) == 8 && RHIFT_ALIGNOF(RhiftTextureView) == 8, "RhiftTextureView layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureView, v) == 0 && sizeof(((RhiftTextureView *)0)->v) == 8, "RhiftTextureView.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -298,7 +396,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid) == 32 && sizeof(((RhiftAdap
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid_valid) == 40 && sizeof(((RhiftAdapterInfo *)0)->luid_valid) == 4, "RhiftAdapterInfo.luid_valid");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved0) == 44 && sizeof(((RhiftAdapterInfo *)0)->reserved0) == 4, "RhiftAdapterInfo.reserved0");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, name) == 48 && sizeof(((RhiftAdapterInfo *)0)->name) == 128, "RhiftAdapterInfo.name");
-RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 32 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 40 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, features) == 8 && sizeof(((RhiftDeviceDesc *)0)->features) == 8, "RhiftDeviceDesc.features");
@@ -306,6 +404,8 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, frames_in_flight) == 16 && sizeof(
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved0) == 20 && sizeof(((RhiftDeviceDesc *)0)->reserved0) == 4, "RhiftDeviceDesc.reserved0");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, adapter_index) == 24 && sizeof(((RhiftDeviceDesc *)0)->adapter_index) == 4, "RhiftDeviceDesc.adapter_index");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, mode) == 28 && sizeof(((RhiftDeviceDesc *)0)->mode) == 4, "RhiftDeviceDesc.mode");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, memory_strategy) == 32 && sizeof(((RhiftDeviceDesc *)0)->memory_strategy) == 4, "RhiftDeviceDesc.memory_strategy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved1) == 36 && sizeof(((RhiftDeviceDesc *)0)->reserved1) == 4, "RhiftDeviceDesc.reserved1");
 RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 32 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, size) == 0 && sizeof(((RhiftDeviceCaps *)0)->size) == 4, "RhiftDeviceCaps.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_texture_2d) == 4 && sizeof(((RhiftDeviceCaps *)0)->max_texture_2d) == 4, "RhiftDeviceCaps.max_texture_2d");
@@ -315,10 +415,33 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_row_pitch_align) == 16 && siz
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_offset_align) == 20 && sizeof(((RhiftDeviceCaps *)0)->copy_offset_align) == 4, "RhiftDeviceCaps.copy_offset_align");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_color_attachments) == 24 && sizeof(((RhiftDeviceCaps *)0)->max_color_attachments) == 4, "RhiftDeviceCaps.max_color_attachments");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, reserved0) == 28 && sizeof(((RhiftDeviceCaps *)0)->reserved0) == 4, "RhiftDeviceCaps.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 16 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 24 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftBufferDesc *)0)->byte_size) == 8, "RhiftBufferDesc.byte_size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, memory) == 16 && sizeof(((RhiftBufferDesc *)0)->memory) == 4, "RhiftBufferDesc.memory");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, reserved0) == 20 && sizeof(((RhiftBufferDesc *)0)->reserved0) == 4, "RhiftBufferDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftTextureDesc) == 64 && RHIFT_ALIGNOF(RhiftTextureDesc) == 4, "RhiftTextureDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, size) == 0 && sizeof(((RhiftTextureDesc *)0)->size) == 4, "RhiftTextureDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, flags) == 4 && sizeof(((RhiftTextureDesc *)0)->flags) == 4, "RhiftTextureDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, dim) == 8 && sizeof(((RhiftTextureDesc *)0)->dim) == 4, "RhiftTextureDesc.dim");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, format) == 12 && sizeof(((RhiftTextureDesc *)0)->format) == 4, "RhiftTextureDesc.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, usage) == 16 && sizeof(((RhiftTextureDesc *)0)->usage) == 4, "RhiftTextureDesc.usage");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, width) == 20 && sizeof(((RhiftTextureDesc *)0)->width) == 4, "RhiftTextureDesc.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, height) == 24 && sizeof(((RhiftTextureDesc *)0)->height) == 4, "RhiftTextureDesc.height");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, depth_or_layers) == 28 && sizeof(((RhiftTextureDesc *)0)->depth_or_layers) == 4, "RhiftTextureDesc.depth_or_layers");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, mip_count) == 32 && sizeof(((RhiftTextureDesc *)0)->mip_count) == 4, "RhiftTextureDesc.mip_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, sample_count) == 36 && sizeof(((RhiftTextureDesc *)0)->sample_count) == 4, "RhiftTextureDesc.sample_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, memory) == 40 && sizeof(((RhiftTextureDesc *)0)->memory) == 4, "RhiftTextureDesc.memory");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, reserved0) == 44 && sizeof(((RhiftTextureDesc *)0)->reserved0) == 4, "RhiftTextureDesc.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, view_formats) == 48 && sizeof(((RhiftTextureDesc *)0)->view_formats) == 16, "RhiftTextureDesc.view_formats");
+RHIFT_STATIC_ASSERT(sizeof(RhiftTextureViewDesc) == 24 && RHIFT_ALIGNOF(RhiftTextureViewDesc) == 4, "RhiftTextureViewDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, size) == 0 && sizeof(((RhiftTextureViewDesc *)0)->size) == 4, "RhiftTextureViewDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, flags) == 4 && sizeof(((RhiftTextureViewDesc *)0)->flags) == 4, "RhiftTextureViewDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, format) == 8 && sizeof(((RhiftTextureViewDesc *)0)->format) == 4, "RhiftTextureViewDesc.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_base) == 12 && sizeof(((RhiftTextureViewDesc *)0)->mip_base) == 4, "RhiftTextureViewDesc.mip_base");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_count) == 16 && sizeof(((RhiftTextureViewDesc *)0)->mip_count) == 4, "RhiftTextureViewDesc.mip_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, reserved0) == 20 && sizeof(((RhiftTextureViewDesc *)0)->reserved0) == 4, "RhiftTextureViewDesc.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
@@ -337,7 +460,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 160 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 208 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -359,6 +482,12 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_submit) == 128 && sizeof(((RhiftA
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_serial_completed) == 136 && sizeof(((RhiftApiV1 *)0)->queue_serial_completed) == 8, "RhiftApiV1.queue_serial_completed");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_wait) == 144 && sizeof(((RhiftApiV1 *)0)->queue_wait) == 8, "RhiftApiV1.queue_wait");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_wait_idle) == 152 && sizeof(((RhiftApiV1 *)0)->device_wait_idle) == 8, "RhiftApiV1.device_wait_idle");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, buffer_map) == 160 && sizeof(((RhiftApiV1 *)0)->buffer_map) == 8, "RhiftApiV1.buffer_map");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, buffer_write) == 168 && sizeof(((RhiftApiV1 *)0)->buffer_write) == 8, "RhiftApiV1.buffer_write");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_create) == 176 && sizeof(((RhiftApiV1 *)0)->texture_create) == 8, "RhiftApiV1.texture_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_destroy) == 184 && sizeof(((RhiftApiV1 *)0)->texture_destroy) == 8, "RhiftApiV1.texture_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_view_create) == 192 && sizeof(((RhiftApiV1 *)0)->texture_view_create) == 8, "RhiftApiV1.texture_view_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_view_destroy) == 200 && sizeof(((RhiftApiV1 *)0)->texture_view_destroy) == 8, "RhiftApiV1.texture_view_destroy");
 #endif
 /* END GENERATED layout pins */
 
