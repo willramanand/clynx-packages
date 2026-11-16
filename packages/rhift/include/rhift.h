@@ -1141,9 +1141,12 @@ typedef struct RhiftApiV1 {
        barrier to PRESENT) -> queue_submit on the swapchain's queue with the swapchain in `swapchains` ->
        swapchain_present. One image at a time: acquire again before present -> INVALID_ARG; present without a submit
        that listed the swapchain since acquire -> INVALID_ARG. A swapchain's calls are not called concurrently with
-       each other (host contract, as Vulkan); P runs them under the instance lock (present may block on vsync).
-       Present holds its queue's submit lock while the OS takes the frame, so it may delay its queue's submits (other
-       threads) by up to one vblank. */
+       each other (host contract, as Vulkan); a swapchain call made anyway while its acquire / present is still
+       running on another thread -> INVALID_ARG. Acquire's and present's waits run without the instance lock (H.1):
+       other threads keep recording + submitting meanwhile; device_destroy waits for them (TIMEOUT after 10 s, device
+       kept: a long-timeout acquire blocks it that long). D3D12: a removed device ends a waiting acquire with LOST
+       (checked every 100 ms). Present holds its queue's submit lock while the OS takes the frame, so it may delay its
+       queue's submits (other threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
     /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. Any state: an
