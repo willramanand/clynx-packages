@@ -148,6 +148,47 @@ def ext_value(e, number):
     return None
 
 
+def command_definition(reg, cmd):
+    """The element holding a command's signature: itself, or the command it aliases (H.2c: an alias of a command only a
+    later core version selects, VK_KHR_maintenance5 -> 1.4). A missing / non-vulkan target or an alias chain is red,
+    never a guessed signature."""
+    target = cmd.get('alias')
+    if target is None: return cmd
+    defined = reg.commands.get(target)
+    if defined is None: raise SystemExit(f'vk.xml: command {cmd.get("name")} aliases {target}: not found (api vulkan)')
+    if defined.get('alias') or defined.find('proto') is None:
+        raise SystemExit(f'vk.xml: command {cmd.get("name")} aliases {target}, itself an alias: chain not supported')
+    return defined
+
+
+def promote_enum_aliases(reg, values):
+    """An extension alias of a value only a later core version defines (VK_KHR_maintenance5's *_KHR names for 1.4
+    values) has no target in the selection: it takes the value the defining (unselected) block gives the target
+    (registry definition, extnumber / offset), so the alias name is emitted and checked vs the SDK as any other.
+    `values`: enum type -> [(name, value or ('alias', target))], updated in place. H.2c: a target name defined twice
+    with different values is red (first-wins would pick one silently); a target defined nowhere stays an alias, which
+    resolve() then refuses."""
+    unselected = {}  # enum name -> (element, extension number) over every feature / extension block
+    num = lambda v: int(v, 0) if isinstance(v, str) and re.fullmatch(r'-?(0x[0-9A-Fa-f]+|[0-9]+)', v) else v
+    for blk in list(reg.features.values()) + list(reg.extensions.values()):
+        number = blk.get('number') if blk.tag == 'extension' else None
+        for req in blk.findall('require'):
+            for el in req.findall('enum'):
+                if not el.get('extends') or el.get('alias') or not for_vulkan(el): continue
+                name = el.get('name')
+                if name in unselected:
+                    a, b = num(ext_value(*unselected[name])), num(ext_value(el, number))
+                    if a != b: raise SystemExit(f'vk.xml: enum {name} defined with different values ({a} vs {b})')
+                    continue
+                unselected[name] = (el, number)
+    for tname, vals in values.items():
+        defined = {n for n, _ in vals}
+        for i, (n, v) in enumerate(vals):
+            if isinstance(v, tuple) and v[1] not in defined and v[1] in unselected:
+                el, number = unselected[v[1]]
+                vals[i] = (n, ext_value(el, number))
+
+
 class Selection:
     """Union of the selected features' + extensions' <require> blocks (api + depends filtered)."""
     def __init__(self, reg):
@@ -233,7 +274,7 @@ class Gen:
         for c in sel.commands:
             cmd = self.reg.commands[c]
             if cmd.get('alias') in sel.commands: continue
-            if cmd.get('alias'): cmd = self.reg.commands[cmd.get('alias')]  # alias of an unselected (later) command
+            cmd = command_definition(self.reg, cmd)  # alias of an unselected (later) command
             self.want(cmd.find('proto/type').text)
             for p in cmd.findall('param'):
                 if for_vulkan(p): self.want(p.find('type').text)
@@ -399,22 +440,7 @@ def generate():
         if target is None or depth > 8: raise SystemExit(f'{tname}: enum alias {v[1]} not resolved')
         return resolve(tname, target, depth + 1)
 
-    # An extension alias of a value only a later core version defines (VK_KHR_maintenance5's *_KHR names for 1.4
-    # values) has no target in the selection: it takes the value the defining (unselected) block gives the target
-    # (registry definition, extnumber / offset), so the alias name is emitted and checked vs the SDK as any other.
-    unselected = {}  # enum name -> (element, extension number) over every feature / extension block
-    for blk in list(reg.features.values()) + list(reg.extensions.values()):
-        number = blk.get('number') if blk.tag == 'extension' else None
-        for req in blk.findall('require'):
-            for el in req.findall('enum'):
-                if el.get('extends') and not el.get('alias') and for_vulkan(el):
-                    unselected.setdefault(el.get('name'), (el, number))
-    for tname, vals in values.items():
-        defined = {n for n, _ in vals}
-        for i, (n, v) in enumerate(vals):
-            if isinstance(v, tuple) and v[1] not in defined and v[1] in unselected:
-                el, number = unselected[v[1]]
-                vals[i] = (n, ext_value(el, number))
+    promote_enum_aliases(reg, values)
 
     c3.append('')
     c3.append('// Types (registry order).')
@@ -499,7 +525,7 @@ def generate():
         else:
             # An alias of a command only a later core version selects (VK_KHR_maintenance5 → 1.4) takes the target's
             # signature under its own name.
-            defined = reg.commands[cmd.get('alias')] if cmd.get('alias') else cmd
+            defined = command_definition(reg, cmd)
             dname = defined.get('name') or defined.find('proto/name').text
             cmd = defined
             proto = cmd.find('proto')

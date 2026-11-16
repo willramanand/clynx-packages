@@ -47,7 +47,19 @@
       "Include/vulkan/vulkan_win32.h": "44b000b0ed817cd82b8242f317a7db7e841dcc352103cc86ef48a13af63fe070",
       "Include/vulkan/vulkan_xlib.h": "25b689032e9594d6ede0483e009ca47eb918a7265b044a3dea1d807a7f1f9c56",
       "Include/vulkan/vulkan_wayland.h": "e7a5c86176e3553f62bead239bec5119e2aba5905a9df987a39e958c623e4c2f",
-      "Include/vulkan/vulkan_xcb.h": "4adc043b601c2d4ab757d43874e55523f22f5cdf174c48a05ddf13a790e642ad"
+      "Include/vulkan/vulkan_xcb.h": "4adc043b601c2d4ab757d43874e55523f22f5cdf174c48a05ddf13a790e642ad",
+      "Include/vk_video/vulkan_video_codec_av1std.h": "4507d6630d60cd54bc27bd5fd25ef496589153b0e1cbe39d7b0fb787fb496116",
+      "Include/vk_video/vulkan_video_codec_av1std_decode.h": "501c8e5a35877a25c0dd75a980f874bb8249daacad69b2ca298c3102cfbeb5f1",
+      "Include/vk_video/vulkan_video_codec_av1std_encode.h": "0fe434b225676b7668287136d1da620182c04809756c1bf5f323ead00f869d4b",
+      "Include/vk_video/vulkan_video_codec_h264std.h": "b37b96706863769376f0279961344d5cb505f1481ace7342bea428df6bb45136",
+      "Include/vk_video/vulkan_video_codec_h264std_decode.h": "f0a9beae6a4a4655556d566f7df1f65cd63d3882822114f8d489a0bfb03f7b5a",
+      "Include/vk_video/vulkan_video_codec_h264std_encode.h": "be516b4b8b97dd57dd4628240a11daf5da6bdf248b48dd264a6e9aa152d77e10",
+      "Include/vk_video/vulkan_video_codec_h265std.h": "40618f6d7e27dfb4ce98537d585276a7308914a892a667f27e39bb5d36c7eb8d",
+      "Include/vk_video/vulkan_video_codec_h265std_decode.h": "deb0dca982d61e445b261068ea4e26b8c8501f6bbe0a25a6b40a8c5bc020a83a",
+      "Include/vk_video/vulkan_video_codec_h265std_encode.h": "de03085ce0d704b2dab0149b097fd504b5159ae147d8577012bf234a29433793",
+      "Include/vk_video/vulkan_video_codec_vp9std.h": "3e233ddb1eee787ff663a29e7449a191f2cc7381cf078011ece6f69dfb70aec2",
+      "Include/vk_video/vulkan_video_codec_vp9std_decode.h": "f079ed20e8e88fadc89f82572deefbd30dad2ede7569c0ced95f8c1f18cb4d27",
+      "Include/vk_video/vulkan_video_codecs_common.h": "8da2219805fb7f2f0a08a2bd6b9e881bc60eee1d1247f4d5a4cdf34fd27fd2ac"
     }
   },
   "slang": {
