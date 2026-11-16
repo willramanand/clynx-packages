@@ -6,16 +6,41 @@
 #include <stdio.h>
 #include <string.h>
 #include <vulkan/vulkan_core.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+/* Win32 stand-ins for the gcc (Linux) run; checked only against real windows.h under _WIN32. */
+typedef void *HINSTANCE, *HWND, *HMONITOR, *HANDLE;
+typedef uint32_t DWORD;
+typedef const unsigned short *LPCWSTR;
+typedef struct _SECURITY_ATTRIBUTES SECURITY_ATTRIBUTES;
+#endif
 #include <vulkan/vulkan_win32.h>
-/* Xlib stand-ins (LP64 X11: XID = unsigned long = 8 bytes); real Xlib check: Linux CI (0.2c). */
+#ifdef RHIFT_REAL_XLIB
+#include <X11/Xlib.h>
+#else
+/* Xlib stand-ins (LP64 X11: XID = unsigned long = 8 bytes); real check: RHIFT_REAL_XLIB (Linux suite). */
 typedef struct _XDisplay Display;
 typedef uint64_t Window;
 typedef uint64_t VisualID;
+#endif
 #include <vulkan/vulkan_xlib.h>
 struct wl_display;
 struct wl_surface;
 #include <vulkan/vulkan_wayland.h>
+
+#ifdef _WIN32
+_Static_assert(sizeof(HINSTANCE) == 8, "HINSTANCE: ptr (real header)");
+_Static_assert(sizeof(HWND) == 8, "HWND: ptr (real header)");
+_Static_assert(sizeof(HMONITOR) == 8, "HMONITOR: ptr (real header)");
+_Static_assert(sizeof(HANDLE) == 8, "HANDLE: ptr (real header)");
+_Static_assert(sizeof(DWORD) == 4 && ((DWORD)-1 > 0), "DWORD: u4 (real header)");
+_Static_assert(sizeof(LPCWSTR) == 8, "LPCWSTR: ptr (real header)");
+#endif
+#ifdef RHIFT_REAL_XLIB
+_Static_assert(sizeof(Window) == 8 && ((Window)-1 > 0), "Window: u8 (real header)");
+_Static_assert(sizeof(VisualID) == 8 && ((VisualID)-1 > 0), "VisualID: u8 (real header)");
+#endif
 
 _Static_assert(VK_MAX_PHYSICAL_DEVICE_NAME_SIZE == 256u, "VK_MAX_PHYSICAL_DEVICE_NAME_SIZE");
 _Static_assert(VK_UUID_SIZE == 16u, "VK_UUID_SIZE");
@@ -3943,6 +3968,9 @@ int main(void)
     if ((uint64_t)VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT != 8589934592ull) { fprintf(stderr, "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT\n"); failures++; }
     if ((uint64_t)VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_CUBIC_BIT != 8192ull) { fprintf(stderr, "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_CUBIC_BIT\n"); failures++; }
     if (failures) return 1;
+#ifdef RHIFT_REAL_XLIB
+    puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");
+#endif
     puts("layout_vulkan: 3840 static + 81 runtime checks match SDK (300 structs, 253 signatures)");
     return 0;
 }
