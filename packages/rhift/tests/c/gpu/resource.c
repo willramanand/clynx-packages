@@ -1,10 +1,11 @@
 /* M1 step 1.5a GPU test (1.4 P + 1.5 P): committed buffers on every memory kind, persistent maps, bounded writes, 2D
-   textures + views on a real backend, through rhift.h only (static lib or RHIFT_DLL). Default WARP (gate);
-   RHIFT_TEST_ADAPTER=hw = first hardware adapter. Instance flag DEBUG (non-DEBUG fallback + SKIP line when the debug
-   layer is missing). Covers: each buffer usage on DEVICE, UPLOAD / READBACK map + write, write past the end,
+   textures + views on a real backend, through rhift.h only (static lib or RHIFT_DLL). RHIFT_TEST_BACKEND = d3d12
+   (default) | vulkan (VK-1.5a); default the software adapter (WARP / lavapipe, gate), RHIFT_TEST_ADAPTER=hw = first
+   hardware adapter. Instance flag DEBUG (non-DEBUG fallback + SKIP line when the debug / validation layer is
+   missing). Covers: each buffer usage on DEVICE, UPLOAD / READBACK map + write, write past the end,
    offset + size overflow, DEVICE map / write -> INVALID_ARG, texture size 0 / over max -> INVALID_ARG, non-2D ->
    UNSUPPORTED, every format, view format not listed -> INVALID_ARG, view cascade on texture destroy, device destroy
-   with live resources; 0 errors; clean live check. Vulkan: resources not implemented yet -> SKIP line. */
+   with live resources; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
 
 static const RhiftApiV1 *api;
@@ -189,7 +190,10 @@ static void test_textures(RhiftInstance inst, RhiftDevice dev)
     /* st / at / ct + sv / av left live: device_destroy frees them (views first). */
 }
 
-static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
+/* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). shared: two devices on one
+   adapter share one native device (D3D12, checked at the last destroy); Vulkan opens a VkDevice per RhiftDevice, so
+   each destroy logs its own check. */
+static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -200,13 +204,13 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
     test_textures(inst, dev);
     printf("  resource suite on one device: %.1f ms\n", now_ms() - t0);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
-    if (debug) {
+    if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
     EXPECT(api->device_destroy(inst, dev), RHIFT_STALE_HANDLE);
 
-    /* Two devices on one adapter (one shared native device): resources on both, destroyed in either order. */
+    /* Two devices on one adapter (D3D12: one shared native device): resources on both, destroyed in either order. */
     RhiftDevice a = { 0 }, b = { 0 };
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
     EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
@@ -220,10 +224,14 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
     EXPECT(api->texture_view_create(inst, b, tb, &vd, &vb), RHIFT_OK);
     EXPECT(api->texture_view_create(inst, a, tb, &vd, &va), RHIFT_WRONG_DEVICE);
     EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    if (live) {
+        EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 1 : 2));
+        if (!shared) EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
     EXPECT(api->texture_view_destroy(inst, b, vb), RHIFT_OK);
     EXPECT(api->device_destroy(inst, b), RHIFT_OK);
-    if (debug) {
-        EXPECT_TRUE(g_log.live_lines == live_before + 2);
+    if (live) {
+        EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 2 : 3));
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
 }
@@ -253,13 +261,8 @@ int main(void)
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
     }
 
-    uint32_t adapter = UINT32_MAX;
-    if (backend != RHIFT_BACKEND_D3D12) {
-        printf("  SKIP resource: buffers / textures / views not implemented on this backend yet (Vulkan lane)\n");
-    } else {
-        adapter = pick_adapter(api, inst, hw);
-        if (adapter == UINT32_MAX) printf("  SKIP resource: no %s adapter\n", hw ? "hardware" : "software");
-    }
+    uint32_t adapter = pick_adapter(api, inst, hw);
+    if (adapter == UINT32_MAX) printf("  SKIP resource: no %s adapter\n", hw ? "hardware" : "software");
     int ran = adapter != UINT32_MAX;
     if (ran) {
         RhiftAdapterInfo info;
@@ -267,7 +270,7 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug);
+        test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN, backend == RHIFT_BACKEND_D3D12);
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
 
