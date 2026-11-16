@@ -1,0 +1,240 @@
+// D3D12 queue (M1 1.2): one DIRECT ID3D12CommandQueue + one ID3D12Fence per queue; the fence IS the serial timeline.
+// Submit = (ExecuteCommandLists, from 1.8) then Signal(fence, ++submitted) under the queue lock, so fence values and
+// submission order agree. Wait = fast path on GetCompletedValue, else SetEventOnCompletion on a pooled event + a
+// deadline loop that re-reads the fence (an event wake alone is never trusted: a stale registration from an earlier
+// timed-out wait may fire a reused event). Events live as long as the queue (never closed while a registration can
+// still fire). Completed == UINT64_MAX = device removed → LOST (1.12 builds on it).
+// TEST_HOLD (instance TEST_HOOKS): the queue GPU-waits on a second fence the CPU signals at the next plain submit /
+// flush / close, so a serial stays deterministically pending.
+module rhift::backend::d3d12 @feat(WIN32);
+import rhift, rhift::pal, rhift::backend::d3d12::gen;
+
+const uint WAIT_EVENTS = 8;  // concurrent queue_wait callers per queue; more → OUT_OF_MEMORY
+
+struct NativeQueue
+{
+	NativeDevice* dev;
+	void* queue;        // ID3D12CommandQueue
+	void* fence;        // ID3D12Fence: the serial timeline
+	void* hold_fence;   // ID3D12Fence, made on the first TEST_HOLD submit
+	pal::Mutex lock;    // submit order, hold state, the event pool
+	bool lock_ok;
+	ulong submitted;    // last serial handed out (written under the lock, read atomically)
+	ulong hold_value;   // last value the queue waits for on hold_fence
+	bool hold_pending;  // hold_fence not yet signaled up to hold_value
+	pal::Event[WAIT_EVENTS] events;
+	uint events_made;
+	uint events_busy;   // bitmask of events in use
+}
+
+fn int queue_open(void* native_device, uint type, uint index, void** out)
+{
+	*out = null;
+	if (type != rhift::QUEUE_GRAPHICS || index != 0) return rhift::STATUS_UNSUPPORTED;  // T0: GRAPHICS 0 only
+	NativeDevice* d = native_device;
+	NativeQueue* q = pal::mem_alloc(d.inst.alloc, NativeQueue::size, NativeQueue::alignment) ?? null;
+	if (!q) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(q, 0, NativeQueue::size);
+	q.dev = d;
+	q.lock.init();
+	q.lock_ok = true;
+	int status = make_queue(q);
+	if (status)
+	{
+		queue_close(q);
+		return status;
+	}
+	*out = q;
+	return rhift::STATUS_OK;
+}
+
+fn int make_queue(NativeQueue* q) @private
+{
+	NativeDevice* d = q.dev;
+	gen::D3D12CommandQueueDesc desc = {
+		.type = gen::D3D12_COMMAND_LIST_TYPE_DIRECT,
+		.priority = gen::D3D12_COMMAND_QUEUE_PRIORITY_NORMAL,
+		.flags = gen::D3D12_COMMAND_QUEUE_FLAG_NONE,
+	};
+	int hr = ((gen::FnID3D12Device_CreateCommandQueue)slot(d.device, gen::ID3D12DEVICE_CREATECOMMANDQUEUE))(
+		d.device, &desc, &gen::iid_ID3D12CommandQueue, &q.queue);
+	if (hr < 0) return fail(d.log, "ID3D12Device::CreateCommandQueue", hr);
+	hr = ((gen::FnID3D12Device_CreateFence)slot(d.device, gen::ID3D12DEVICE_CREATEFENCE))(
+		d.device, 0, gen::D3D12_FENCE_FLAG_NONE, &gen::iid_ID3D12Fence, &q.fence);
+	if (hr < 0) return fail(d.log, "ID3D12Device::CreateFence", hr);
+	for (uint i = 0; i < WAIT_EVENTS; i++)
+	{
+		if (catch q.events[i].init(false))
+		{
+			say(d.log, rhift::LOG_ERROR, "wait event not creatable");
+			return rhift::STATUS_INTERNAL;
+		}
+		q.events_made++;
+	}
+	return rhift::STATUS_OK;
+}
+
+<*
+ The device drained this queue first (device_teardown); close = release the natives, then the events (nothing can
+ fire them any more).
+*>
+fn void queue_close(void* native)
+{
+	NativeQueue* q = native;
+	if (!q) return;
+	if (q.hold_pending) release_hold(q);
+	release(&q.hold_fence);
+	release(&q.fence);
+	release(&q.queue);
+	for (uint i = 0; i < q.events_made; i++) q.events[i].destroy();
+	if (q.lock_ok) q.lock.destroy();
+	pal::mem_free(q.dev.inst.alloc, q);
+}
+
+<*
+ CPU-signal the hold fence up to the last held value so the queue goes on. Caller holds the lock (or is closing).
+*>
+fn void release_hold(NativeQueue* q) @private
+{
+	if (!q.hold_pending) return;
+	((gen::FnID3D12Fence_Signal)slot(q.hold_fence, gen::ID3D12FENCE_SIGNAL))(q.hold_fence, q.hold_value);
+	q.hold_pending = false;
+}
+
+fn int queue_submit(void* native, uint flags, ulong* serial)
+{
+	NativeQueue* q = native;
+	Log* log = q.dev.log;
+	q.lock.lock();
+	defer q.lock.unlock();
+	if (flags & rhift::SUBMIT_FLAG_TEST_HOLD)
+	{
+		if (!q.hold_fence)
+		{
+			int hr = ((gen::FnID3D12Device_CreateFence)slot(q.dev.device, gen::ID3D12DEVICE_CREATEFENCE))(
+				q.dev.device, 0, gen::D3D12_FENCE_FLAG_NONE, &gen::iid_ID3D12Fence, &q.hold_fence);
+			if (hr < 0) return fail(log, "ID3D12Device::CreateFence (hold)", hr);
+		}
+		int hr = ((gen::FnID3D12CommandQueue_Wait)slot(q.queue, gen::ID3D12COMMANDQUEUE_WAIT))(
+			q.queue, q.hold_fence, q.hold_value + 1);
+		if (hr < 0) return fail(log, "ID3D12CommandQueue::Wait (hold)", hr);
+		q.hold_value++;
+		q.hold_pending = true;
+	}
+	else
+	{
+		release_hold(q);
+	}
+	// 1.8: ExecuteCommandLists(lists) goes here, before the Signal.
+	ulong next = q.submitted + 1;
+	int hr = ((gen::FnID3D12CommandQueue_Signal)slot(q.queue, gen::ID3D12COMMANDQUEUE_SIGNAL))(q.queue, q.fence, next);
+	if (hr < 0) return fail(log, "ID3D12CommandQueue::Signal", hr);
+	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
+	*serial = next;
+	return rhift::STATUS_OK;
+}
+
+fn ulong queue_submitted(void* native) => pal::atomic_load(&((NativeQueue*)native).submitted, pal::Ordering.ACQUIRE);
+
+fn ulong fence_completed(NativeQueue* q) @private
+	=> ((gen::FnID3D12Fence_GetCompletedValue)slot(q.fence, gen::ID3D12FENCE_GETCOMPLETEDVALUE))(q.fence);
+
+fn int queue_completed(void* native, ulong* out)
+{
+	*out = 0;
+	ulong done = fence_completed((NativeQueue*)native);
+	if (done == ulong::max) return rhift::STATUS_LOST;  // device removed
+	*out = done;
+	return rhift::STATUS_OK;
+}
+
+fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
+{
+	NativeQueue* q = native;
+	ulong done = fence_completed(q);
+	if (done == ulong::max) return rhift::STATUS_LOST;
+	if (done >= serial) return rhift::STATUS_OK;
+	if (!timeout_ns) return rhift::STATUS_TIMEOUT;
+	ulong start = pal::time_now_ns();
+	bool infinite = timeout_ns == rhift::TIMEOUT_INFINITE || timeout_ns > ulong::max - start;
+	ulong deadline = infinite ? 0 : start + timeout_ns;
+	int index = take_event(q);
+	if (index < 0)
+	{
+		say(q.dev.log, rhift::LOG_ERROR, "queue_wait: more concurrent waiters than wait events");
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
+	pal::Event* event = &q.events[index];
+	int status = rhift::STATUS_OK;
+	for (;;)
+	{
+		if (catch event.reset())
+		{
+			status = rhift::STATUS_INTERNAL;
+			break;
+		}
+		int hr = ((gen::FnID3D12Fence_SetEventOnCompletion)slot(q.fence, gen::ID3D12FENCE_SETEVENTONCOMPLETION))(
+			q.fence, serial, event.native());
+		if (hr < 0)
+		{
+			status = fail(q.dev.log, "ID3D12Fence::SetEventOnCompletion", hr);
+			break;
+		}
+		ulong remaining = pal::WAIT_INFINITE;
+		if (!infinite)
+		{
+			ulong now = pal::time_now_ns();
+			remaining = now >= deadline ? 0 : deadline - now;
+		}
+		pal::WaitResult? waited = event.wait(remaining);
+		if (catch waited)
+		{
+			status = rhift::STATUS_INTERNAL;
+			break;
+		}
+		done = fence_completed(q);
+		if (done == ulong::max)
+		{
+			status = rhift::STATUS_LOST;
+			break;
+		}
+		if (done >= serial) break;
+		if (!infinite && pal::time_now_ns() >= deadline)
+		{
+			status = rhift::STATUS_TIMEOUT;
+			break;
+		}
+	}
+	give_event(q, index);
+	return status;
+}
+
+fn int take_event(NativeQueue* q) @private
+{
+	q.lock.lock();
+	defer q.lock.unlock();
+	for (uint i = 0; i < q.events_made; i++)
+	{
+		if (!(q.events_busy & (1u << i)))
+		{
+			q.events_busy |= 1u << i;
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+fn void give_event(NativeQueue* q, int index) @private
+{
+	q.lock.lock();
+	q.events_busy &= ~(1u << (uint)index);
+	q.lock.unlock();
+}
+
+fn void queue_flush(void* native)
+{
+	NativeQueue* q = native;
+	q.lock.lock();
+	release_hold(q);
+	q.lock.unlock();
+}

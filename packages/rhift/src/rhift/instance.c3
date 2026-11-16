@@ -75,11 +75,10 @@ fn int instance_destroy(Instance* inst)
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	inst.magic = 0;
-	// Every object still alive goes with the table; native devices first, then the native instance.
+	// Every object still alive goes with the table; native devices (children first, queue.c3), then the native instance.
 	for (uint i = 0; i < inst.table.high_water; i++)
 	{
-		Slot* s = &inst.table.slots[i];
-		if (s.type == TYPE_DEVICE) backend_device_close(inst, s);
+		if (inst.table.slots[i].type == TYPE_DEVICE) device_teardown(inst, i);
 	}
 	backend_instance_close(inst);
 	pal::Allocator a = inst.alloc;

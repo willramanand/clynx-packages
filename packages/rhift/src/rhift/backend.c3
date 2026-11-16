@@ -82,3 +82,95 @@ fn void backend_device_caps(Instance* inst, Slot* device, DeviceCaps* out)
 		case BACKEND_D3D12: d3d12::device_caps(native, out);
 	}
 }
+
+// ---- M1 1.2: queues. `queue` = a TYPE_QUEUE slot (its `data` = the backend queue object); every hook is per queue. ----
+
+fn int backend_queue_open(Instance* inst, Slot* device, uint type, uint index, void** out)
+{
+	*out = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::queue_open(&inst.alloc, type, index, out);
+		case BACKEND_D3D12: return d3d12::queue_open(native, type, index, out);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ Release a backend queue object (not yet waited on: the caller drained it, device_teardown).
+*>
+fn void backend_queue_close(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::queue_close(native);
+		case BACKEND_D3D12: d3d12::queue_close(native);
+	}
+}
+
+<*
+ Submit with `flags` (SUBMIT_FLAG_*, validated by the core): `*serial` = the queue's next serial on OK.
+*>
+fn int backend_queue_submit(Instance* inst, Slot* queue, uint flags, ulong* serial)
+{
+	void* native = (void*)(uptr)queue.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::queue_submit(native, flags, serial);
+		case BACKEND_D3D12: return d3d12::queue_submit(native, flags, serial);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn ulong backend_queue_submitted(Instance* inst, Slot* queue)
+{
+	void* native = (void*)(uptr)queue.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::queue_submitted(native);
+		case BACKEND_D3D12: return d3d12::queue_submitted(native);
+		default: return 0;
+	}
+}
+
+<*
+ `*out` = highest completed serial; LOST (out 0) on a removed device.
+*>
+fn int backend_queue_completed(Instance* inst, Slot* queue, ulong* out)
+{
+	void* native = (void*)(uptr)queue.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::queue_completed(native, out);
+		case BACKEND_D3D12: return d3d12::queue_completed(native, out);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ OK once `serial` (1..submitted, checked by the core) completed; TIMEOUT after `timeout_ns`; LOST on a removed device.
+*>
+fn int backend_queue_wait(Instance* inst, Slot* queue, ulong serial, ulong timeout_ns)
+{
+	void* native = (void*)(uptr)queue.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::queue_wait(native, serial, timeout_ns);
+		case BACKEND_D3D12: return d3d12::queue_wait(native, serial, timeout_ns);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ Let held (TEST_HOLD) work complete, so a drain cannot wait on a submission only the host could release.
+*>
+fn void backend_queue_flush(Instance* inst, Slot* queue)
+{
+	void* native = (void*)(uptr)queue.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::queue_flush(native);
+		case BACKEND_D3D12: d3d12::queue_flush(native);
+	}
+}

@@ -12,12 +12,14 @@ const uint BUFFER_USAGE_ALL = BUFFER_USAGE_VERTEX | BUFFER_USAGE_INDEX | BUFFER_
 const ushort TYPE_DEVICE = 1;
 const ushort TYPE_BUFFER = 2;
 const ushort TYPE_COMMAND_LIST = 3;
+const ushort TYPE_QUEUE = 4;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
 const uint DEVICE_DESC_MIN_SIZE = 24;
 const uint INSTANCE_FLAGS_ALL = INSTANCE_FLAG_DEBUG | INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO |
 	INSTANCE_FLAG_TEST_HOOKS;
+const uint SUBMIT_FLAGS_ALL = SUBMIT_FLAG_TEST_HOLD;
 const uint INSTANCE_FLAGS_LATER = INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO;  // defined, UNSUPPORTED (F)
 
 alias LogFn = fn void(void* user, uint level, char* msg, usz len);
@@ -25,6 +27,9 @@ alias LogFn = fn void(void* user, uint level, char* msg, usz len);
 struct Device { ulong v; }
 struct Buffer { ulong v; }
 struct CommandList { ulong v; }
+struct Queue { ulong v; }
+struct Fence { ulong v; }
+struct Swapchain { ulong v; }
 
 struct InstanceDesc
 {
@@ -89,6 +94,27 @@ struct CommandListDesc
 	uint flags;
 }
 
+struct FenceOp
+{
+	Fence fence;
+	ulong value;
+	ulong reserved0;
+}
+
+struct SubmitDesc
+{
+	uint size;
+	uint flags;
+	CommandList* lists;
+	FenceOp* waits;
+	FenceOp* signals;
+	Swapchain* swapchains;
+	uint list_count;
+	uint wait_count;
+	uint signal_count;
+	uint swapchain_count;
+}
+
 alias StatusNameFn = fn int(int status, char** out);
 alias InstanceCreateFn = fn int(InstanceDesc* desc, Instance** out);
 alias InstanceDestroyFn = fn int(Instance* instance);
@@ -103,6 +129,11 @@ alias CommandListDestroyFn = fn int(Instance* instance, Device device, CommandLi
 alias AdapterCountFn = fn int(Instance* instance, uint* out);
 alias AdapterInfoFn = fn int(Instance* instance, uint index, AdapterInfo* out);
 alias DeviceCapsFn = fn int(Instance* instance, Device device, DeviceCaps* out);
+alias DeviceQueueFn = fn int(Instance* instance, Device device, uint type, uint index, Queue* out);
+alias QueueSubmitFn = fn int(Instance* instance, Queue queue, SubmitDesc* desc, ulong* out_serial);
+alias QueueSerialCompletedFn = fn int(Instance* instance, Device device, Queue queue, ulong* out);
+alias QueueWaitFn = fn int(Instance* instance, Device device, Queue queue, ulong serial, ulong timeout_ns);
+alias DeviceWaitIdleFn = fn int(Instance* instance, Device device);
 
 struct ApiV1
 {
@@ -122,6 +153,11 @@ struct ApiV1
 	AdapterCountFn adapter_count;
 	AdapterInfoFn adapter_info;
 	DeviceCapsFn device_caps;
+	DeviceQueueFn device_queue;
+	QueueSubmitFn queue_submit;
+	QueueSerialCompletedFn queue_serial_completed;
+	QueueWaitFn queue_wait;
+	DeviceWaitIdleFn device_wait_idle;
 }
 
 ApiV1 api_v1 @private = {
@@ -141,6 +177,11 @@ ApiV1 api_v1 @private = {
 	.adapter_count = &adapter_count,
 	.adapter_info = &adapter_info,
 	.device_caps = &device_caps,
+	.device_queue = &device_queue,
+	.queue_submit = &queue_submit,
+	.queue_serial_completed = &queue_serial_completed,
+	.queue_wait = &queue_wait,
+	.device_wait_idle = &device_wait_idle,
 };
 
 <*

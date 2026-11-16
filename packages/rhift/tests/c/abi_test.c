@@ -353,6 +353,228 @@ static void test_exhaustion(void)
     EXPECT(api->instance_destroy(inst), RHIFT_OK); /* with live objects */
 }
 
+/* Queues + submission serials on NONE (M1 1.2): device_queue, submit / completed / wait / wait_idle validation, the
+   TEST_HOLD pending path, per-device scope, teardown with a pending submit, allocator balance. */
+static RhiftSubmitDesc submit_desc(void)
+{
+    RhiftSubmitDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    return d;
+}
+
+static void test_queues(RhiftInstance inst)
+{
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice a, b, zero_dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
+
+    /* device_queue: lazy singleton per (type, index); T0 = GRAPHICS 0. */
+    RhiftQueue q = { 1 }, again, qb, zero_q = { 0 };
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->device_queue(NULL, a, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(q.v == 0);
+    EXPECT(api->device_queue(inst, zero_dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_INVALID_ARG);
+    EXPECT(api->device_queue(inst, a, 3, 0, &q), RHIFT_INVALID_ARG); /* unknown type */
+    EXPECT(api->device_queue(inst, a, UINT32_MAX, 0, &q), RHIFT_INVALID_ARG);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_COMPUTE, 0, &q), RHIFT_UNSUPPORTED);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_COPY, 0, &q), RHIFT_UNSUPPORTED);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 1, &q), RHIFT_UNSUPPORTED);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, UINT32_MAX, &q), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(q.v == 0);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    EXPECT_TRUE(q.v != 0);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &again), RHIFT_OK);
+    EXPECT_TRUE(again.v == q.v);
+    EXPECT(api->device_queue(inst, b, RHIFT_QUEUE_GRAPHICS, 0, &qb), RHIFT_OK);
+    EXPECT_TRUE(qb.v != 0 && qb.v != q.v);
+
+    /* Empty submits: serials 1, 2, 3 per queue, independent between queues. */
+    RhiftSubmitDesc sd = submit_desc();
+    uint64_t s1 = 99, s2 = 99, s3 = 99, sb = 99;
+    EXPECT(api->queue_submit(inst, q, &sd, &s1), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sd, &s2), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sd, &s3), RHIFT_OK);
+    EXPECT_TRUE(s1 == 1 && s2 == 2 && s3 == 3);
+    EXPECT(api->queue_submit(inst, qb, &sd, &sb), RHIFT_OK);
+    EXPECT_TRUE(sb == 1);
+
+    /* completed / wait. */
+    uint64_t done = 99;
+    EXPECT(api->queue_serial_completed(inst, a, q, &done), RHIFT_OK);
+    EXPECT_TRUE(done >= 3);
+    EXPECT(api->queue_serial_completed(inst, a, q, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_wait(inst, a, q, 1, 0), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, a, q, 3, 0), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, a, q, 3, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, a, q, 4, 0), RHIFT_INVALID_ARG); /* never issued */
+    EXPECT(api->queue_wait(inst, a, q, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_wait(inst, a, q, UINT64_MAX, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_wait(inst, b, qb, 2, 0), RHIFT_INVALID_ARG); /* qb issued only 1 */
+
+    /* Wrong device / handle kinds. */
+    EXPECT(api->queue_wait(inst, b, q, 1, 0), RHIFT_WRONG_DEVICE);
+    EXPECT(api->queue_serial_completed(inst, b, q, &done), RHIFT_WRONG_DEVICE);
+    EXPECT_TRUE(done == 0);
+    EXPECT(api->queue_wait(inst, a, qb, 1, 0), RHIFT_WRONG_DEVICE);
+    EXPECT(api->queue_wait(inst, a, zero_q, 1, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_wait(inst, zero_dev, q, 1, 0), RHIFT_INVALID_ARG);
+    RhiftQueue dev_as_queue = { a.v };
+    EXPECT(api->queue_wait(inst, a, dev_as_queue, 1, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_submit(inst, dev_as_queue, &sd, &sb), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_submit(inst, zero_q, &sd, &sb), RHIFT_INVALID_ARG);
+    RhiftQueue forged = { (q.v & ~0xFFFFFFull) | 0xFFFFFFull }; /* index past the table */
+    EXPECT(api->queue_submit(inst, forged, &sd, &sb), RHIFT_STALE_HANDLE);
+    EXPECT(api->queue_submit(inst, q, &sd, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_submit(NULL, q, &sd, &sb), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(sb == 0);
+
+    /* Submit desc: size-first, flags, counts at the trust boundary, non-empty arrays refused. */
+    uint64_t out = 99;
+    EXPECT(api->queue_submit(inst, q, NULL, &out), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(out == 0);
+    sd = submit_desc(); sd.size = 8;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.size = RHIFT_MAX_DESC_SIZE + 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    struct { RhiftSubmitDesc d; uint64_t tail[2]; } big;
+    memset(&big, 0, sizeof big);
+    big.d = submit_desc();
+    big.d.size = sizeof big;
+    EXPECT(api->queue_submit(inst, q, &big.d, &out), RHIFT_OK); /* zero tail: a newer host */
+    EXPECT_TRUE(out == 4);
+    big.tail[1] = 1;
+    EXPECT(api->queue_submit(inst, q, &big.d, &out), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(out == 0);
+    sd = submit_desc(); sd.flags = 0x80;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    sd = submit_desc(); sd.flags = RHIFT_SUBMIT_FLAG_TEST_HOLD; /* this instance has no TEST_HOOKS */
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    RhiftCommandList lists[2] = { { 1 }, { 2 } };
+    RhiftFenceOp ops[2];
+    memset(ops, 0, sizeof ops);
+    RhiftSwapchain chains[1] = { { 1 } };
+    sd = submit_desc(); sd.lists = lists; sd.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED); /* lists land in 1.8 */
+    sd = submit_desc(); sd.waits = ops; sd.wait_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    sd = submit_desc(); sd.signals = ops; sd.signal_count = 2;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    sd = submit_desc(); sd.swapchains = chains; sd.swapchain_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    sd = submit_desc(); sd.list_count = 1; /* count without an array */
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.wait_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.signal_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.swapchain_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    /* Over the caps: INVALID_ARG before any array is read. */
+    sd = submit_desc(); sd.lists = lists; sd.list_count = RHIFT_MAX_SUBMIT_LISTS + 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.lists = lists; sd.list_count = UINT32_MAX;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.waits = ops; sd.wait_count = RHIFT_MAX_SUBMIT_FENCE_OPS + 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.signals = ops; sd.signal_count = RHIFT_MAX_SUBMIT_FENCE_OPS + 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    sd = submit_desc(); sd.swapchains = chains; sd.swapchain_count = RHIFT_MAX_SUBMIT_SWAPCHAINS + 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_wait(inst, a, q, 5, 0), RHIFT_INVALID_ARG); /* no refusal issued a serial */
+    EXPECT(api->queue_wait(inst, a, q, 4, 0), RHIFT_OK);
+
+    /* device_wait_idle. */
+    EXPECT(api->device_wait_idle(inst, a), RHIFT_OK);
+    EXPECT(api->device_wait_idle(inst, zero_dev), RHIFT_INVALID_ARG);
+    EXPECT(api->device_wait_idle(NULL, a), RHIFT_INVALID_ARG);
+    RhiftDevice queue_as_dev = { q.v };
+    EXPECT(api->device_wait_idle(inst, queue_as_dev), RHIFT_INVALID_ARG);
+
+    /* Destroying a device takes its queue; the other device's queue stays. */
+    EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    sd = submit_desc();
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_STALE_HANDLE);
+    EXPECT(api->queue_wait(inst, a, q, 1, 0), RHIFT_STALE_HANDLE);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &again), RHIFT_STALE_HANDLE);
+    EXPECT(api->device_wait_idle(inst, a), RHIFT_STALE_HANDLE);
+    EXPECT(api->queue_submit(inst, qb, &sd, &sb), RHIFT_OK);
+    EXPECT_TRUE(sb == 2);
+    EXPECT(api->device_destroy(inst, b), RHIFT_OK);
+}
+
+/* TEST_HOLD (instance TEST_HOOKS): a held serial stays pending (TIMEOUT at 0 and at a short deadline), the next plain
+   submit completes it; device_wait_idle and destroy never hang on it; the allocator stays balanced. */
+static void test_queue_hold(void)
+{
+    RhiftInstanceDesc d = instance_desc();
+    d.flags = RHIFT_INSTANCE_FLAG_TEST_HOOKS;
+    d.alloc_fn = count_alloc;
+    d.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev;
+    RhiftQueue q;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftSubmitDesc plain = submit_desc(), hold = submit_desc();
+    hold.flags = RHIFT_SUBMIT_FLAG_TEST_HOLD;
+    uint64_t s1 = 0, s2 = 0, s3 = 0, done = 99;
+    EXPECT(api->queue_submit(inst, q, &plain, &s1), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &hold, &s2), RHIFT_OK);
+    EXPECT_TRUE(s1 == 1 && s2 == 2);
+    EXPECT(api->queue_wait(inst, dev, q, 1, 0), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, 2, 0), RHIFT_TIMEOUT);
+    EXPECT(api->queue_wait(inst, dev, q, 2, 1000000), RHIFT_TIMEOUT);
+    EXPECT(api->queue_serial_completed(inst, dev, q, &done), RHIFT_OK);
+    EXPECT_TRUE(done == 1);
+    EXPECT(api->queue_submit(inst, q, &plain, &s3), RHIFT_OK); /* releases the hold */
+    EXPECT_TRUE(s3 == 3);
+    EXPECT(api->queue_wait(inst, dev, q, 2, 0), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, 3, 0), RHIFT_OK);
+    EXPECT(api->queue_serial_completed(inst, dev, q, &done), RHIFT_OK);
+    EXPECT_TRUE(done == 3);
+    /* wait_idle on a held serial releases it instead of hanging. */
+    EXPECT(api->queue_submit(inst, q, &hold, &s1), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, s1, 0), RHIFT_TIMEOUT);
+    EXPECT(api->device_wait_idle(inst, dev), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, s1, 0), RHIFT_OK);
+    /* Destroy with a held submission pending: bounded, no hang. */
+    EXPECT(api->queue_submit(inst, q, &hold, &s1), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    /* Instance destroy with a pending submission on a live device. */
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &hold, &s1), RHIFT_OK);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    EXPECT_TRUE(g_allocs == g_frees && g_allocs > 0);
+}
+
+/* A queue slot counts against max_objects; a full table is OUT_OF_MEMORY and the native queue is not leaked. */
+static void test_queue_exhaustion(void)
+{
+    RhiftInstanceDesc d = instance_desc();
+    d.max_objects = 1;
+    d.alloc_fn = count_alloc;
+    d.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev;
+    RhiftQueue q = { 1 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OUT_OF_MEMORY);
+    EXPECT_TRUE(q.v == 0);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftStatus status; };
 #ifdef _WIN32
 static DWORD WINAPI end_on_other_thread(LPVOID p)
@@ -417,8 +639,11 @@ int main(void)
         test_handles(inst);
         test_threads(inst);
         test_adapters_caps(inst);
+        test_queues(inst);
         EXPECT(api->instance_destroy(inst), RHIFT_OK);
     }
+    test_queue_hold();
+    test_queue_exhaustion();
     test_exhaustion();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;

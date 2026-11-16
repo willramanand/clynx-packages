@@ -9,6 +9,12 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftBuffer) == 8 && RHIFT_ALIGNOF(RhiftBuffer) == 8,
 RHIFT_STATIC_ASSERT(offsetof(RhiftBuffer, v) == 0 && sizeof(((RhiftBuffer *)0)->v) == 8, "RhiftBuffer.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandList) == 8 && RHIFT_ALIGNOF(RhiftCommandList) == 8, "RhiftCommandList layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandList, v) == 0 && sizeof(((RhiftCommandList *)0)->v) == 8, "RhiftCommandList.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftQueue) == 8 && RHIFT_ALIGNOF(RhiftQueue) == 8, "RhiftQueue layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftQueue, v) == 0 && sizeof(((RhiftQueue *)0)->v) == 8, "RhiftQueue.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftFence) == 8 && RHIFT_ALIGNOF(RhiftFence) == 8, "RhiftFence layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFence, v) == 0 && sizeof(((RhiftFence *)0)->v) == 8, "RhiftFence.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchain) == 8 && RHIFT_ALIGNOF(RhiftSwapchain) == 8, "RhiftSwapchain layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchain, v) == 0 && sizeof(((RhiftSwapchain *)0)->v) == 8, "RhiftSwapchain.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -54,7 +60,22 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftB
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 120 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftFenceOp) == 24 && RHIFT_ALIGNOF(RhiftFenceOp) == 8, "RhiftFenceOp layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, fence) == 0 && sizeof(((RhiftFenceOp *)0)->fence) == 8, "RhiftFenceOp.fence");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, value) == 8 && sizeof(((RhiftFenceOp *)0)->value) == 8, "RhiftFenceOp.value");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 16 && sizeof(((RhiftFenceOp *)0)->reserved0) == 8, "RhiftFenceOp.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSubmitDesc) == 56 && RHIFT_ALIGNOF(RhiftSubmitDesc) == 8, "RhiftSubmitDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, size) == 0 && sizeof(((RhiftSubmitDesc *)0)->size) == 4, "RhiftSubmitDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, flags) == 4 && sizeof(((RhiftSubmitDesc *)0)->flags) == 4, "RhiftSubmitDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, lists) == 8 && sizeof(((RhiftSubmitDesc *)0)->lists) == 8, "RhiftSubmitDesc.lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, waits) == 16 && sizeof(((RhiftSubmitDesc *)0)->waits) == 8, "RhiftSubmitDesc.waits");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signals) == 24 && sizeof(((RhiftSubmitDesc *)0)->signals) == 8, "RhiftSubmitDesc.signals");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchains) == 32 && sizeof(((RhiftSubmitDesc *)0)->swapchains) == 8, "RhiftSubmitDesc.swapchains");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((RhiftSubmitDesc *)0)->list_count) == 4, "RhiftSubmitDesc.list_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 160 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -71,6 +92,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_list_destroy) == 88 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_count) == 96 && sizeof(((RhiftApiV1 *)0)->adapter_count) == 8, "RhiftApiV1.adapter_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_info) == 104 && sizeof(((RhiftApiV1 *)0)->adapter_info) == 8, "RhiftApiV1.adapter_info");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_caps) == 112 && sizeof(((RhiftApiV1 *)0)->device_caps) == 8, "RhiftApiV1.device_caps");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_queue) == 120 && sizeof(((RhiftApiV1 *)0)->device_queue) == 8, "RhiftApiV1.device_queue");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_submit) == 128 && sizeof(((RhiftApiV1 *)0)->queue_submit) == 8, "RhiftApiV1.queue_submit");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_serial_completed) == 136 && sizeof(((RhiftApiV1 *)0)->queue_serial_completed) == 8, "RhiftApiV1.queue_serial_completed");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_wait) == 144 && sizeof(((RhiftApiV1 *)0)->queue_wait) == 8, "RhiftApiV1.queue_wait");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_wait_idle) == 152 && sizeof(((RhiftApiV1 *)0)->device_wait_idle) == 8, "RhiftApiV1.device_wait_idle");
 _Static_assert(RHIFT_OK == 0, "RHIFT_OK");
 _Static_assert(RHIFT_INVALID_ARG == 1, "RHIFT_INVALID_ARG");
 _Static_assert(RHIFT_STALE_HANDLE == 2, "RHIFT_STALE_HANDLE");
@@ -111,9 +137,20 @@ _Static_assert(RHIFT_BUFFER_USAGE_INDIRECT == 16, "RHIFT_BUFFER_USAGE_INDIRECT")
 _Static_assert(RHIFT_BUFFER_USAGE_COPY_SRC == 32, "RHIFT_BUFFER_USAGE_COPY_SRC");
 _Static_assert(RHIFT_BUFFER_USAGE_COPY_DST == 64, "RHIFT_BUFFER_USAGE_COPY_DST");
 _Static_assert(RHIFT_MAX_BUFFER_SIZE == 1099511627776ull, "RHIFT_MAX_BUFFER_SIZE");
+_Static_assert(RHIFT_QUEUE_GRAPHICS == 0, "RHIFT_QUEUE_GRAPHICS");
+_Static_assert(RHIFT_QUEUE_COMPUTE == 1, "RHIFT_QUEUE_COMPUTE");
+_Static_assert(RHIFT_QUEUE_COPY == 2, "RHIFT_QUEUE_COPY");
+_Static_assert(RHIFT_TIMEOUT_INFINITE == 18446744073709551615ull, "RHIFT_TIMEOUT_INFINITE");
+_Static_assert(RHIFT_SUBMIT_FLAG_TEST_HOLD == 1, "RHIFT_SUBMIT_FLAG_TEST_HOLD");
+_Static_assert(RHIFT_MAX_SUBMIT_LISTS == 256, "RHIFT_MAX_SUBMIT_LISTS");
+_Static_assert(RHIFT_MAX_SUBMIT_FENCE_OPS == 64, "RHIFT_MAX_SUBMIT_FENCE_OPS");
+_Static_assert(RHIFT_MAX_SUBMIT_SWAPCHAINS == 16, "RHIFT_MAX_SUBMIT_SWAPCHAINS");
 _Static_assert(_Generic(((RhiftDevice *)0)->v, uint64_t: 1, default: 0), "RhiftDevice.v type");
 _Static_assert(_Generic(((RhiftBuffer *)0)->v, uint64_t: 1, default: 0), "RhiftBuffer.v type");
 _Static_assert(_Generic(((RhiftCommandList *)0)->v, uint64_t: 1, default: 0), "RhiftCommandList.v type");
+_Static_assert(_Generic(((RhiftQueue *)0)->v, uint64_t: 1, default: 0), "RhiftQueue.v type");
+_Static_assert(_Generic(((RhiftFence *)0)->v, uint64_t: 1, default: 0), "RhiftFence.v type");
+_Static_assert(_Generic(((RhiftSwapchain *)0)->v, uint64_t: 1, default: 0), "RhiftSwapchain.v type");
 _Static_assert(_Generic(((RhiftInstanceDesc *)0)->size, uint32_t: 1, default: 0), "RhiftInstanceDesc.size type");
 _Static_assert(_Generic(((RhiftInstanceDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftInstanceDesc.flags type");
 _Static_assert(_Generic(((RhiftInstanceDesc *)0)->backend, uint32_t: 1, default: 0), "RhiftInstanceDesc.backend type");
@@ -153,6 +190,19 @@ _Static_assert(_Generic(((RhiftBufferDesc *)0)->usage, uint32_t: 1, default: 0),
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->byte_size, uint64_t: 1, default: 0), "RhiftBufferDesc.byte_size type");
 _Static_assert(_Generic(((RhiftCommandListDesc *)0)->size, uint32_t: 1, default: 0), "RhiftCommandListDesc.size type");
 _Static_assert(_Generic(((RhiftCommandListDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftCommandListDesc.flags type");
+_Static_assert(_Generic(((RhiftFenceOp *)0)->fence, RhiftFence: 1, default: 0), "RhiftFenceOp.fence type");
+_Static_assert(_Generic(((RhiftFenceOp *)0)->value, uint64_t: 1, default: 0), "RhiftFenceOp.value type");
+_Static_assert(_Generic(((RhiftFenceOp *)0)->reserved0, uint64_t: 1, default: 0), "RhiftFenceOp.reserved0 type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->size, uint32_t: 1, default: 0), "RhiftSubmitDesc.size type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftSubmitDesc.flags type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->lists, const RhiftCommandList *: 1, default: 0), "RhiftSubmitDesc.lists type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->waits, const RhiftFenceOp *: 1, default: 0), "RhiftSubmitDesc.waits type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->signals, const RhiftFenceOp *: 1, default: 0), "RhiftSubmitDesc.signals type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->swapchains, const RhiftSwapchain *: 1, default: 0), "RhiftSubmitDesc.swapchains type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->list_count, uint32_t: 1, default: 0), "RhiftSubmitDesc.list_count type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->wait_count, uint32_t: 1, default: 0), "RhiftSubmitDesc.wait_count type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->signal_count, uint32_t: 1, default: 0), "RhiftSubmitDesc.signal_count type");
+_Static_assert(_Generic(((RhiftSubmitDesc *)0)->swapchain_count, uint32_t: 1, default: 0), "RhiftSubmitDesc.swapchain_count type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->size, uint32_t: 1, default: 0), "RhiftApiV1.size type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->version, uint32_t: 1, default: 0), "RhiftApiV1.version type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->status_name, RhiftStatus (*)(RhiftStatus, const char **): 1, default: 0), "RhiftApiV1.status_name type");
@@ -169,10 +219,15 @@ _Static_assert(_Generic(((RhiftApiV1 *)0)->command_list_destroy, RhiftStatus (*)
 _Static_assert(_Generic(((RhiftApiV1 *)0)->adapter_count, RhiftStatus (*)(RhiftInstance, uint32_t *): 1, default: 0), "RhiftApiV1.adapter_count type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->adapter_info, RhiftStatus (*)(RhiftInstance, uint32_t, RhiftAdapterInfo *): 1, default: 0), "RhiftApiV1.adapter_info type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->device_caps, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftDeviceCaps *): 1, default: 0), "RhiftApiV1.device_caps type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->device_queue, RhiftStatus (*)(RhiftInstance, RhiftDevice, uint32_t, uint32_t, RhiftQueue *): 1, default: 0), "RhiftApiV1.device_queue type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->queue_submit, RhiftStatus (*)(RhiftInstance, RhiftQueue, const RhiftSubmitDesc *, uint64_t *): 1, default: 0), "RhiftApiV1.queue_submit type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->queue_serial_completed, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftQueue, uint64_t *): 1, default: 0), "RhiftApiV1.queue_serial_completed type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->queue_wait, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftQueue, uint64_t, uint64_t): 1, default: 0), "RhiftApiV1.queue_wait type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->device_wait_idle, RhiftStatus (*)(RhiftInstance, RhiftDevice): 1, default: 0), "RhiftApiV1.device_wait_idle type");
 _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApiV1 **): 1, default: 0), "rhift_get_api type");
 
 int main(void)
 {
-    puts("layout_abi: 167 static checks match rhift.h (10 structs, 40 defines)");
+    puts("layout_abi: 222 static checks match rhift.h (15 structs, 48 defines)");
     return 0;
 }
