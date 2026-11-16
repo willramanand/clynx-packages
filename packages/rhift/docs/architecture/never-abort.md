@@ -18,15 +18,18 @@ Baseline at H.2e (OC8); M2 2.6 re-audits the delta over M2 code before the freez
   instance_destroy; GPU: live-object check 0 leaked. tests/c/abi_test.c (NONE, 11 scenarios),
   tests/c/gpu/alloc_sweep.h bodies:
   - resource: buffers, textures, many_views, many_samplers (8 creates each: same path as the full 5000 / 4100, linear
-    cost), views_growth + samplers_growth (full counts: descriptor heap chains grow) swept sparsely = one run per
-    distinct (size, alignment) allocation shape of the clean run + the last call (~10 of ~13000 calls).
+    cost), views_growth + samplers_growth (full counts: descriptor heap chains grow) swept sparsely = the first and
+    the last call of each (size, alignment) allocation shape of the clean run (a chain-growing site's last call lies
+    past its growth point).
   - command: render, mip_copy, buffer_decay, uint_clear.
   - queue: serials, refusals, pending, blocked_waiters (16 threads), held_destroy, two_devices, destroy_during_wait.
   - pipeline: layouts, pipelines, static_samplers.
   - present: fifo, srgb_view, waitable (swapchain on the test window: 3 frames, resize, 2 frames, destroy).
   Unreached run: the injected call is never made (D3D12 allocates its wait event only when the fence is not done yet:
-  GPU timing); not a failure unless a status differs. Bulk loops EXPECT each call while sweeping (first deviation =
-  the OOM itself).
+  GPU timing). Tolerated (unless a status differs) only in queue + present (`g_sweep_unreached_ok`); a failure in every
+  other suite. Bulk loops EXPECT each call while sweeping (first deviation = the OOM itself). Present waitable: the
+  clean run's create status (OK, or UNSUPPORTED where the backend lacks WAITABLE) is what every injected run must
+  match, so an OOM misread as UNSUPPORTED is a deviation.
   Gate modes: default = subset (abi_test safe + `--safe=no -O3`; gpu resource + command + queue); `check.ps1 -Sweep`
   (implied by `-Hardware`) and `check-linux.sh --sweep` = full (+ gpu pipeline + present). GPU on D3D12 WARP
   (check.ps1) and lavapipe (check-linux.sh). Floors `alloc_sweep_*` = run counts (per mode: the keys a mode runs).
@@ -35,12 +38,12 @@ Baseline at H.2e (OC8); M2 2.6 re-audits the delta over M2 code before the freez
 | suite | runs | failed | notes |
 |---|---|---|---|
 | abi_test NONE, safe + `--safe=no -O3` | 1050 | 0 | 1 absorbed run (queue_exhaustion: freed slot retried) |
-| gpu_resource D3D12 WARP | 518 | 0 | 5 absorbed (buffers: failing call on a path with a fallback) |
+| gpu_resource D3D12 WARP | 526 | 0 | 5 absorbed (buffers: failing call on a path with a fallback) |
 | gpu_command D3D12 WARP | 396 | 0 | ERROR "queue_wait: wait event allocation failed" = OOM path's own line |
 | gpu_queue D3D12 WARP (subset) | 152-154 | 0 | a few unreached (wait event); count varies with GPU timing: floor 145 |
 | gpu_pipeline D3D12 WARP (full) | 472 | 0 | |
-| gpu_present D3D12 WARP (full) | 372 (6 runs) | 0 | found the device_drain use-after-free (below); clean-run calls vary (63-65 fifo, wait event): floor 350 |
-| lavapipe: resource / command / queue / pipeline / present | 406 / 432 / 216 / 516 / 322 | 0 | present waitable UNSUPPORTED there |
+| gpu_present D3D12 WARP (full) | 368-372 | 0 | found the device_drain use-after-free (below); clean-run calls vary (63-65 fifo, wait event): floor 350 |
+| lavapipe: resource / command / queue / pipeline / present | 418 / 432 / 216 / 516 / 322 | 0 | present waitable UNSUPPORTED there |
 
 Gate time (WARP): sweep step ~210 s before; subset adds queue (~40 s) + resource growth bodies; full adds pipeline
 (~135 s) + present (~115 s). Linux full sweep ~90 s.
@@ -90,5 +93,6 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 ## Open (H.3)
 - Driver-value guards have no red test (needs a fake ICD / DXGI shim): H.3 fuzz.
 - Sweep: gpu device / golden suites not swept (device create + golden draws covered by the other bodies); growth
-  bodies sparse (one run per allocation shape), not every call.
+  bodies sparse (first + last call per allocation shape), not every call. The device_drain guard (present sweep)
+  runs only under -Sweep / -Hardware and SKIPs without a desktop / display.
 - M2 2.6: delta audit + sweep over M2 code before the freeze (OC8).
