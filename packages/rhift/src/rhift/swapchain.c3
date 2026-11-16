@@ -1,0 +1,371 @@
+// Presentation entries (M1 1.10 P): swapchain create / destroy / acquire / present / resize / wait_handle. A swapchain
+// slot (type TYPE_SWAPCHAIN, owner = device) holds a SwapchainObj; its images are ordinary device-owned TEXTURE slots
+// (TextureObj.swapchain = swapchain slot + 1) each with one TEXTURE_VIEW slot in view_format (ViewObj.swapchain set),
+// so command lists, barriers and submit re-checks treat them like any texture and a resize / destroy turns every old
+// handle STALE (the slots are released and re-made). Host destroy on those slots -> INVALID_ARG (resource.c3).
+// Frame protocol (state): IDLE -acquire-> ACQUIRED -submit listing it (queue.c3)-> SUBMITTED -present-> IDLE.
+// Every entry runs under the instance mutex (calls on one swapchain are not concurrent: host contract).
+module rhift;
+import rhift::pal, rhift::core::handle;
+
+const uint SC_IDLE = 0;
+const uint SC_ACQUIRED = 1;
+const uint SC_SUBMITTED = 2;
+
+struct SwapchainObj
+{
+	uint queue;      // queue slot index (same device; queues live as long as their device)
+	uint width;
+	uint height;
+	uint format;
+	uint view_format;
+	uint[4] view_formats;
+	uint usage;
+	uint count;      // image count
+	uint state;      // SC_*
+	uint current;    // acquired image index
+	bool zero;       // zero extent (resize 0): acquire -> NOT_READY
+	bool occluded;   // last present said occluded: acquire tests first
+	bool broken;     // image re-make failed after a resize: acquire -> OUT_OF_DATE until a good resize
+	bool has_images;
+	uint[MAX_SWAPCHAIN_IMAGES] textures;  // image texture slot indices (valid while has_images)
+	uint[MAX_SWAPCHAIN_IMAGES] views;     // their view slot indices
+	void* native;
+}
+
+<*
+ Window check shared by every backend: kind known, fields the kind does not use zero. T0: WIN32_HWND only (other
+ known kinds -> UNSUPPORTED; Vulkan V.3 widens this).
+*>
+fn int window_check(NativeWindow* w) @private
+{
+	if (w.reserved0 || w.reserved1) return STATUS_INVALID_ARG;
+	switch (w.kind)
+	{
+		case WINDOW_WIN32_HWND:
+			if (!w.window || w.window_id) return STATUS_INVALID_ARG;
+			return STATUS_OK;
+		case WINDOW_WAYLAND:
+			if (!w.display || !w.window || w.window_id) return STATUS_INVALID_ARG;
+			return STATUS_UNSUPPORTED;
+		case WINDOW_XLIB:
+		case WINDOW_XCB:
+			if (!w.display || w.window || !w.window_id) return STATUS_INVALID_ARG;
+			return STATUS_UNSUPPORTED;
+		case WINDOW_METAL_LAYER:
+		case WINDOW_DCOMP_VISUAL:
+			if (w.display || !w.window || w.window_id) return STATUS_INVALID_ARG;
+			return STATUS_UNSUPPORTED;
+		case WINDOW_VK_SURFACE:
+			if (w.display || w.window || !w.window_id) return STATUS_INVALID_ARG;
+			return STATUS_UNSUPPORTED;
+		default: return STATUS_INVALID_ARG;
+	}
+}
+
+fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDesc* desc, Swapchain* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = {};
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	SwapchainDesc d;
+	int status = read_desc(desc, SwapchainDesc::size, SwapchainDesc::size, &d);
+	if (status) return status;
+	status = window_check(&d.window);
+	if (status) return status;
+	if (d.flags & ~SWAPCHAIN_FLAG_WAITABLE) return STATUS_UNSUPPORTED;
+	if (!(d.flags & SWAPCHAIN_FLAG_WAITABLE) && d.max_latency) return STATUS_INVALID_ARG;
+	if ((d.flags & SWAPCHAIN_FLAG_WAITABLE) && (!d.max_latency || d.max_latency > 16)) return STATUS_INVALID_ARG;
+	switch (d.format)
+	{
+		case FORMAT_BGRA8_UNORM:
+		case FORMAT_RGBA8_UNORM: break;
+		case FORMAT_RGBA16_FLOAT: return STATUS_UNSUPPORTED;  // HDR: F
+		default: return STATUS_INVALID_ARG;
+	}
+	foreach (f : d.view_formats)
+	{
+		if (f && format_class(f) != format_class(d.format)) return STATUS_INVALID_ARG;
+	}
+	if (!d.view_format) d.view_format = d.format;
+	if (d.view_format != d.format)
+	{
+		bool listed = false;
+		foreach (f : d.view_formats) if (f == d.view_format) listed = true;
+		if (!listed) return STATUS_INVALID_ARG;
+	}
+	if (!(d.usage & TEXTURE_USAGE_COLOR_ATTACHMENT)) return STATUS_INVALID_ARG;
+	if (d.usage & ~TEXTURE_USAGE_ALL || d.usage & TEXTURE_USAGE_SAMPLED) return STATUS_UNSUPPORTED;
+	if (!d.width || !d.height) return STATUS_INVALID_ARG;
+	if (!d.image_count) d.image_count = 2;
+	if (d.image_count < 2 || d.image_count > MAX_SWAPCHAIN_IMAGES) return STATUS_INVALID_ARG;
+	if (d.alpha > ALPHA_PREMULTIPLIED || d.present_mode > PRESENT_IMMEDIATE || d.composition > COMPOSITION_DCOMP)
+	{
+		return STATUS_INVALID_ARG;
+	}
+	// P: OPAQUE + FIFO + no composition + not WAITABLE; the rest of the shape lands in F.
+	if (d.alpha != ALPHA_OPAQUE || d.present_mode != PRESENT_FIFO || d.composition != COMPOSITION_NONE || d.flags)
+	{
+		return STATUS_UNSUPPORTED;
+	}
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* dev;
+	status = inst.device_slot(device, &dev);
+	if (status) return status;
+	Slot* q;
+	status = inst.owned_slot(device, queue.v, TYPE_QUEUE, &q);
+	if (status) return status;
+	if (q.state >> 8 != QUEUE_GRAPHICS) return STATUS_INVALID_ARG;
+	DeviceCaps caps;
+	backend_device_caps(inst, dev, &caps);
+	if (d.width > caps.max_texture_2d || d.height > caps.max_texture_2d) return STATUS_INVALID_ARG;
+	uint owner = handle::index_of(device.v);
+	ulong h = inst.table.alloc(TYPE_SWAPCHAIN, owner);
+	if (!h) return STATUS_OUT_OF_MEMORY;
+	uint index = handle::index_of(h);
+	SwapchainObj* sc = inst.obj_alloc(SwapchainObj::size, SwapchainObj::alignment);
+	if (!sc)
+	{
+		inst.table.release(index);
+		return STATUS_OUT_OF_MEMORY;
+	}
+	sc.queue = handle::index_of(queue.v);
+	sc.width = d.width;
+	sc.height = d.height;
+	sc.format = d.format;
+	sc.view_format = d.view_format;
+	sc.view_formats = d.view_formats;
+	sc.usage = d.usage;
+	sc.count = d.image_count;
+	status = backend_swapchain_create(inst, dev, q, &d, &sc.native);
+	if (!status) status = images_make(inst, dev, index, sc);
+	if (status)
+	{
+		images_free(inst, sc);
+		if (sc.native) backend_swapchain_destroy(inst, sc.native);
+		pal::mem_free(&inst.alloc, sc);
+		inst.table.release(index);
+		return status;
+	}
+	inst.table.slots[index].data = (ulong)(uptr)sc;
+	out.v = h;
+	return STATUS_OK;
+}
+
+fn int swapchain_destroy(Instance* inst, Device device, Swapchain swapchain)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	if (status) return status;
+	device_drain(inst, s.owner);
+	resource_free(inst, s);
+	inst.table.release(handle::index_of(swapchain.v));
+	return STATUS_OK;
+}
+
+fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulong timeout_ns, SwapchainImage* out)
+{
+	uint host_size;
+	int status = out_begin(out, &host_size);
+	if (status) return status;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	if (status) return status;
+	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
+	if (sc.state != SC_IDLE) return STATUS_INVALID_ARG;  // one image at a time
+	if (sc.zero) return STATUS_NOT_READY;
+	if (sc.broken || !sc.has_images) return STATUS_OUT_OF_DATE;
+	uint index;
+	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, &index);
+	if (status == STATUS_NOT_READY) return status;  // still occluded
+	sc.occluded = false;
+	if (status) return status;
+	if (index >= sc.count) return STATUS_INTERNAL;
+	sc.state = SC_ACQUIRED;
+	sc.current = index;
+	SwapchainImage img;
+	img.index = index;
+	Slot* t = &inst.table.slots[sc.textures[index]];
+	Slot* v = &inst.table.slots[sc.views[index]];
+	img.texture.v = handle::make(TYPE_TEXTURE, t.generation, sc.textures[index]);
+	img.view.v = handle::make(TYPE_TEXTURE_VIEW, v.generation, sc.views[index]);
+	out_finish(out, host_size, &img, SwapchainImage::size);
+	return STATUS_OK;
+}
+
+fn int swapchain_present(Instance* inst, Device device, Swapchain swapchain)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	if (status) return status;
+	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
+	if (sc.state != SC_SUBMITTED) return STATUS_INVALID_ARG;  // nothing acquired, or acquired but never submitted
+	sc.state = SC_IDLE;  // released whatever the result
+	status = backend_swapchain_present(inst, sc.native, &inst.table.slots[sc.queue]);
+	if (status == STATUS_NOT_READY) sc.occluded = true;
+	return status;
+}
+
+fn int swapchain_resize(Instance* inst, Device device, Swapchain swapchain, uint width, uint height)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	if (status) return status;
+	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
+	if (sc.state != SC_IDLE) return STATUS_INVALID_ARG;
+	Slot* dev;
+	inst.device_slot(device, &dev);
+	DeviceCaps caps;
+	backend_device_caps(inst, dev, &caps);
+	if (width > caps.max_texture_2d || height > caps.max_texture_2d) return STATUS_INVALID_ARG;
+	device_drain(inst, s.owner);
+	images_free(inst, sc);
+	sc.width = width;
+	sc.height = height;
+	sc.occluded = false;
+	if (!width || !height)
+	{
+		// Minimized: keep the native buffers (DXGI refuses a zero resize); acquire -> NOT_READY until a real extent.
+		sc.zero = true;
+		return STATUS_OK;
+	}
+	sc.zero = false;
+	status = backend_swapchain_resize(inst, sc.native, width, height);
+	if (!status) status = images_make(inst, dev, handle::index_of(swapchain.v), sc);
+	if (status) images_free(inst, sc);
+	sc.broken = status != STATUS_OK;
+	return status;
+}
+
+fn int swapchain_wait_handle(Instance* inst, Device device, Swapchain swapchain, ulong* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = 0;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* s;
+	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	if (status) return status;
+	return STATUS_INVALID_ARG;  // WAITABLE is refused at create in P (F), so no swapchain here is WAITABLE
+}
+
+<*
+ Make the image texture + view slots of `sc` (slot `index`) from the backend's current buffers. On failure the made
+ ones stay recorded for images_free.
+*>
+fn int images_make(Instance* inst, Slot* dev, uint index, SwapchainObj* sc) @private
+{
+	uint owner = inst.table.slots[index].owner;
+	sc.has_images = true;
+	for (uint i = 0; i < sc.count; i++)
+	{
+		sc.textures[i] = handle::NO_SLOT;
+		sc.views[i] = handle::NO_SLOT;
+	}
+	for (uint i = 0; i < sc.count; i++)
+	{
+		ulong th = inst.table.alloc(TYPE_TEXTURE, owner);
+		if (!th) return STATUS_OUT_OF_MEMORY;
+		uint ti = handle::index_of(th);
+		TextureObj* t = inst.obj_alloc(TextureObj::size, TextureObj::alignment);
+		if (!t)
+		{
+			inst.table.release(ti);
+			return STATUS_OUT_OF_MEMORY;
+		}
+		t.format = sc.format;
+		t.usage = sc.usage;
+		t.width = sc.width;
+		t.height = sc.height;
+		t.mips = 1;
+		t.view_formats = sc.view_formats;
+		t.swapchain = index + 1;
+		inst.table.slots[ti].data = (ulong)(uptr)t;
+		sc.textures[i] = ti;
+		int status = backend_swapchain_image(inst, dev, sc.native, i, &t.native);
+		if (status) return status;
+		ulong vh = inst.table.alloc(TYPE_TEXTURE_VIEW, owner);
+		if (!vh) return STATUS_OUT_OF_MEMORY;
+		uint vi = handle::index_of(vh);
+		ViewObj* v = inst.obj_alloc(ViewObj::size, ViewObj::alignment);
+		if (!v)
+		{
+			inst.table.release(vi);
+			return STATUS_OUT_OF_MEMORY;
+		}
+		v.texture = ti;
+		v.format = sc.view_format;
+		v.mip_count = 1;
+		v.swapchain = true;
+		inst.table.slots[vi].data = (ulong)(uptr)v;
+		sc.views[i] = vi;
+		status = backend_view_create(inst, dev, t.native, sc.usage, sc.view_format, 0, 1, &v.native);
+		if (status) return status;
+	}
+	return STATUS_OK;
+}
+
+<*
+ Release the image slots of `sc` (each texture's views first, host-made ones included); the native buffers' last
+ references go with them. Caller drained the queue.
+*>
+fn void images_free(Instance* inst, SwapchainObj* sc) @private
+{
+	if (!sc.has_images) return;
+	for (uint i = 0; i < sc.count; i++)
+	{
+		uint ti = sc.textures[i];
+		if (ti == handle::NO_SLOT) continue;
+		texture_free_views(inst, ti);
+		resource_free(inst, &inst.table.slots[ti]);
+		inst.table.release(ti);
+	}
+	sc.has_images = false;
+}
+
+<*
+ resource_free arm: images, then the native swapchain, then the object.
+*>
+fn void swapchain_free(Instance* inst, SwapchainObj* sc)
+{
+	images_free(inst, sc);
+	backend_swapchain_destroy(inst, sc.native);
+	pal::mem_free(&inst.alloc, sc);
+}
+
+<*
+ queue_submit (caller holds the instance mutex): every swapchain live, of `q`'s device (else WRONG_DEVICE), made on
+ `q`, holding an acquired image, listed once (else INVALID_ARG). `handles` = the host array, copied first.
+*>
+fn int submit_swapchains_check(Instance* inst, Slot* q, uint q_index, Swapchain* list, uint count,
+	SwapchainObj** objs)
+{
+	ulong[MAX_SUBMIT_SWAPCHAINS] handles;
+	for (uint i = 0; i < count; i++) handles[i] = list[i].v;
+	for (uint i = 0; i < count; i++)
+	{
+		Slot* s;
+		int status = check_status(inst.table.lookup(handles[i], TYPE_SWAPCHAIN, &s));
+		if (status) return status;
+		if (s.owner != q.owner) return STATUS_WRONG_DEVICE;
+		SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
+		if (sc.queue != q_index || sc.state != SC_ACQUIRED) return STATUS_INVALID_ARG;
+		for (uint j = 0; j < i; j++) if (handles[j] == handles[i]) return STATUS_INVALID_ARG;
+		objs[i] = sc;
+	}
+	return STATUS_OK;
+}

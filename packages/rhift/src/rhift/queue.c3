@@ -70,24 +70,32 @@ fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_se
 		d.signal_count > MAX_SUBMIT_FENCE_OPS || d.swapchain_count > MAX_SUBMIT_SWAPCHAINS) return STATUS_INVALID_ARG;
 	if ((d.list_count && !d.lists) || (d.wait_count && !d.waits) || (d.signal_count && !d.signals) ||
 		(d.swapchain_count && !d.swapchains)) return STATUS_INVALID_ARG;
-	// Fences are F, swapchains are 1.10: refused, never ignored.
-	if (d.wait_count || d.signal_count || d.swapchain_count) return STATUS_UNSUPPORTED;
+	// Fences are F: refused, never ignored.
+	if (d.wait_count || d.signal_count) return STATUS_UNSUPPORTED;
 	if ((d.flags & SUBMIT_FLAG_TEST_HOLD) && !(inst.flags & INSTANCE_FLAG_TEST_HOOKS)) return STATUS_UNSUPPORTED;
-	if (!d.list_count)
+	if (!d.list_count && !d.swapchain_count)
 	{
 		Slot* q;
 		status = inst.queue_slot(queue, &q);
 		if (status) return status;
 		return backend_queue_submit(inst, q, d.flags, out_serial);
 	}
-	// Lists (1.8): their core objects are freed only under the instance mutex, so validation + submit hold it (lock
-	// order: instance, then the backend queue lock).
+	// Lists (1.8) + swapchains (1.10): their core objects are freed only under the instance mutex, so validation +
+	// submit hold it (lock order: instance, then the backend queue lock). Swapchains are checked first: a refused
+	// swapchain leaves the lists unsubmitted.
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* q;
 	status = inst.queue_slot(queue, &q);
 	if (status) return status;
-	return submit_lists(inst, q, d.lists, d.list_count, d.flags, out_serial);
+	SwapchainObj*[MAX_SUBMIT_SWAPCHAINS] scs;
+	status = submit_swapchains_check(inst, q, handle::index_of(queue.v), d.swapchains, d.swapchain_count, &scs[0]);
+	if (status) return status;
+	status = d.list_count ? submit_lists(inst, q, d.lists, d.list_count, d.flags, out_serial)
+		: backend_queue_submit(inst, q, d.flags, out_serial);
+	if (status) return status;
+	for (uint i = 0; i < d.swapchain_count; i++) scs[i].state = SC_SUBMITTED;
+	return STATUS_OK;
 }
 
 fn int queue_serial_completed(Instance* inst, Device device, Queue queue, ulong* out)
@@ -161,6 +169,15 @@ fn void device_teardown(Instance* inst, uint index)
 	{
 		Slot* s = &inst.table.slots[i];
 		if (s.type != TYPE_TEXTURE_VIEW || s.owner != index) continue;
+		resource_free(inst, s);
+		inst.table.release(i);
+	}
+	// Swapchains next: each releases its image texture slots (which the sweep below must not reach first), then the
+	// native swapchain (before its queue + the device close).
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* s = &inst.table.slots[i];
+		if (s.type != TYPE_SWAPCHAIN || s.owner != index) continue;
 		resource_free(inst, s);
 		inst.table.release(i);
 	}

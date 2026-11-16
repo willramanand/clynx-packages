@@ -121,3 +121,24 @@ fn void cmd_copy_texture_to_buffer(void* native, void* texture, uint format, uin
 fn int cmd_barrier(void* native, BarrierItem* items, uint count) => rhift::STATUS_UNSUPPORTED;
 
 fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ulong* serial) => rhift::STATUS_UNSUPPORTED;
+
+// Presentation (M1 1.10): unreachable here, same names as the WIN32 module (swapchain.c3).
+fn int swapchain_create(void* native_device, void* native_queue, SwapchainDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void swapchain_destroy(void* native) {}
+
+fn int swapchain_image(void* native_device, void* native, uint index, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn int swapchain_acquire(void* native, bool test, uint* index) => rhift::STATUS_UNSUPPORTED;
+
+fn int swapchain_present(void* native, void* native_queue) => rhift::STATUS_UNSUPPORTED;
+
+fn int swapchain_resize(void* native, uint width, uint height) => rhift::STATUS_UNSUPPORTED;

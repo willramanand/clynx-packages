@@ -171,3 +171,37 @@ fn int list_create(void** out)
 }
 
 fn void list_destroy(void* native) {}
+
+// Presentation (M1 1.10 P): a virtual swapchain (no window is touched); images = NONE textures, handed out round
+// robin, so the core's frame protocol + handle lifetimes run GPU-less.
+struct NoneSwapchain
+{
+	uint count;
+	uint next;
+}
+
+fn int swapchain_create(pal::Allocator* a, SwapchainDesc* d, void** out)
+{
+	*out = null;
+	NoneSwapchain* s = pal::mem_alloc(a, NoneSwapchain::size, NoneSwapchain::alignment) ?? null;
+	if (!s) return rhift::STATUS_OUT_OF_MEMORY;
+	s.count = d.image_count;
+	s.next = 0;
+	*out = s;
+	return rhift::STATUS_OK;
+}
+
+fn void swapchain_destroy(pal::Allocator* a, void* native)
+{
+	if (native) pal::mem_free(a, native);
+}
+
+fn int swapchain_acquire(void* native, uint* index)
+{
+	NoneSwapchain* s = native;
+	*index = s.next;
+	s.next = (s.next + 1) % s.count;
+	return rhift::STATUS_OK;
+}
+
+fn int swapchain_present(void* native) => rhift::STATUS_OK;

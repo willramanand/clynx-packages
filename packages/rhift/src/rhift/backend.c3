@@ -530,3 +530,87 @@ fn int backend_queue_submit_lists(Instance* inst, Slot* queue, uint flags, void*
 		default: return STATUS_INTERNAL;
 	}
 }
+
+// ---- presentation (M1 1.10 P): D3D12 + NONE; Vulkan = V.3 (UNSUPPORTED until then). ----
+
+<*
+ Native swapchain for a validated desc on `queue` (a GRAPHICS queue of `device`).
+*>
+fn int backend_swapchain_create(Instance* inst, Slot* device, Slot* queue, SwapchainDesc* d, void** out)
+{
+	*out = null;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::swapchain_create(&inst.alloc, d, out);
+		case BACKEND_D3D12: return d3d12::swapchain_create((void*)(uptr)device.data, (void*)(uptr)queue.data, d, out);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ Release the native swapchain (its images' backend textures already gone).
+*>
+fn void backend_swapchain_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::swapchain_destroy(&inst.alloc, native);
+		case BACKEND_D3D12: d3d12::swapchain_destroy(native);
+	}
+}
+
+<*
+ Backend texture (as backend_texture_create makes) wrapping image `index` of the swapchain's current buffers.
+*>
+fn int backend_swapchain_image(Instance* inst, Slot* device, void* native, uint index, void** out)
+{
+	*out = null;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::texture_create(null, out);
+		case BACKEND_D3D12: return d3d12::swapchain_image((void*)(uptr)device.data, native, index, out);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ `*index` = the image to draw into now. `test`: the last present was occluded -> ask first (NOT_READY = still).
+*>
+fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, uint* index)
+{
+	*index = 0;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::swapchain_acquire(native, index);
+		case BACKEND_D3D12: return d3d12::swapchain_acquire(native, test, index);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ Queue the present of the acquired image on the swapchain's queue (after its submitted work). OK / NOT_READY
+ (occluded) / OUT_OF_DATE / LOST.
+*>
+fn int backend_swapchain_present(Instance* inst, void* native, Slot* queue)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::swapchain_present(native);
+		case BACKEND_D3D12: return d3d12::swapchain_present(native, (void*)(uptr)queue.data);
+		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ New nonzero extent; the images' backend textures are gone and the queue is idle.
+*>
+fn int backend_swapchain_resize(Instance* inst, void* native, uint width, uint height)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return STATUS_OK;
+		case BACKEND_D3D12: return d3d12::swapchain_resize(native, width, height);
+		default: return STATUS_INTERNAL;
+	}
+}
