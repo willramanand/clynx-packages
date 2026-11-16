@@ -3744,6 +3744,7 @@ _Static_assert((unsigned long long)(DXGI_USAGE_RENDER_TARGET_OUTPUT) == 32ull, "
 _Static_assert((unsigned long long)(DXGI_USAGE_SHADER_INPUT) == 16ull, "DXGI_USAGE_SHADER_INPUT");
 _Static_assert((unsigned long long)(DXGI_USAGE_SHARED) == 128ull, "DXGI_USAGE_SHARED");
 _Static_assert((unsigned long long)(DXGI_USAGE_UNORDERED_ACCESS) == 1024ull, "DXGI_USAGE_UNORDERED_ACCESS");
+_Static_assert((long long)(E_ACCESSDENIED) == (-2147024891), "E_ACCESSDENIED");
 _Static_assert((long long)(E_FAIL) == (-2147467259), "E_FAIL");
 _Static_assert((long long)(E_INVALIDARG) == (-2147024809), "E_INVALIDARG");
 _Static_assert((long long)(E_NOINTERFACE) == (-2147467262), "E_NOINTERFACE");
@@ -8488,6 +8489,6 @@ int main(void)
     { static const unsigned char d4[8] = { 0x87, 0x42, 0xAC, 0xB0, 0xBF, 0x85, 0xC2, 0x00 }; failures += check_guid("WKPDID_D3DDebugObjectName", &WKPDID_D3DDebugObjectName, 0x429B8C22ul, 0x9188, 0x4B0C, d4); }
     { static const unsigned char d4[8] = { 0x85, 0x66, 0x70, 0xCA, 0xF2, 0xA9, 0xB7, 0x41 }; failures += check_guid("WKPDID_D3DDebugObjectNameW", &WKPDID_D3DDebugObjectNameW, 0x4CCA5FD8ul, 0x921F, 0x42C8, d4); }
     if (failures) return 1;
-    puts("layout_d3d12: 8270 static checks, 107 GUIDs match SDK");
+    puts("layout_d3d12: 8271 static checks, 107 GUIDs match SDK");
     return 0;
 }

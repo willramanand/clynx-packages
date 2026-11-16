@@ -77,7 +77,7 @@ FUNCTIONS = [  # DLL exports, as PFN aliases (resolved at runtime)
     'DCompositionCreateDevice', 'DCompositionCreateDevice2', 'DCompositionCreateDevice3',
 ]
 HRESULTS = [  # winerror.h codes the backend maps (first definition = the _WIN32 one; cl confirms)
-    'S_OK', 'S_FALSE', 'E_FAIL', 'E_INVALIDARG', 'E_OUTOFMEMORY', 'E_NOINTERFACE', 'E_NOTIMPL',
+    'S_OK', 'S_FALSE', 'E_FAIL', 'E_INVALIDARG', 'E_OUTOFMEMORY', 'E_NOINTERFACE', 'E_NOTIMPL', 'E_ACCESSDENIED',
     'DXGI_ERROR_INVALID_CALL', 'DXGI_ERROR_NOT_FOUND', 'DXGI_ERROR_MORE_DATA', 'DXGI_ERROR_UNSUPPORTED',
     'DXGI_ERROR_DEVICE_REMOVED', 'DXGI_ERROR_DEVICE_HUNG', 'DXGI_ERROR_DEVICE_RESET', 'DXGI_ERROR_WAS_STILL_DRAWING',
     'DXGI_ERROR_DRIVER_INTERNAL_ERROR', 'DXGI_ERROR_ACCESS_LOST', 'DXGI_ERROR_WAIT_TIMEOUT',

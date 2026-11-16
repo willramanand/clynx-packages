@@ -123,6 +123,31 @@ fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
 }
 
 <*
+ The swapchain's view-format list: `base` first, then each host view format (UNDEFINED = empty slot) not listed yet.
+ Returns the count (1 = no other view format: no MUTABLE_FORMAT).
+*>
+fn uint view_format_list(gen::VkFormat base, gen::VkFormat[rhift::MAX_VIEW_FORMATS]* host,
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS + 1]* out)
+{
+	(*out)[0] = base;
+	uint count = 1;
+	foreach (vf : *host)
+	{
+		if (vf == gen::VK_FORMAT_UNDEFINED) continue;
+		bool dup;
+		for (uint i = 0; i < count; i++) if ((*out)[i] == vf) dup = true;
+		if (!dup) (*out)[count++] = vf;
+	}
+	return count;
+}
+
+<*
+ H.2d: view formats other than the image format need VK_KHR_swapchain_mutable_format (create refuses UNSUPPORTED
+ without it; every driver rhift runs on has it, so only the unit test drives the refusal).
+*>
+fn bool view_formats_refused(uint count, bool mutable_ext) => count > 1 && !mutable_ext;
+
+<*
  Surface checks done once at create: the queue family can present to it, the format (SRGB_NONLINEAR) + usage +
  composite alpha are offered, view formats need the mutable-format extension when they differ.
 *>
@@ -159,17 +184,10 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 		say(dev.log, rhift::LOG_WARNING, "swapchain: surface does not offer the image format (SRGB_NONLINEAR)");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	s.view_formats[0] = s.format;
-	s.view_format_count = 1;
-	foreach (f : d.view_formats)
-	{
-		if (!f) continue;
-		gen::VkFormat vf = vk_format(f);
-		bool dup;
-		for (uint i = 0; i < s.view_format_count; i++) if (s.view_formats[i] == vf) dup = true;
-		if (!dup) s.view_formats[s.view_format_count++] = vf;
-	}
-	if (s.view_format_count > 1 && !dev.mutable_format)
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS] host;
+	foreach (i, f : d.view_formats) host[i] = f ? vk_format(f) : gen::VK_FORMAT_UNDEFINED;
+	s.view_format_count = view_format_list(s.format, &host, &s.view_formats);
+	if (view_formats_refused(s.view_format_count, dev.mutable_format))
 	{
 		say(dev.log, rhift::LOG_WARNING, "swapchain: view formats need ", cstr(gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME));
 		return rhift::STATUS_UNSUPPORTED;

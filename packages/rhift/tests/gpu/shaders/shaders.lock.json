@@ -587,11 +587,11 @@
       },
       {
         "dxil": "attr_vs.dxil",
-        "dxil_sha256": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
+        "dxil_sha256": "dfb389b29fdde5134a8426581c5c9008a3f2928a8d3fa38e99d0c10813ceb262",
         "entry": "vs_attr",
         "name": "attr_vs",
         "spirv": "attr_vs.spv",
-        "spirv_sha256": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
+        "spirv_sha256": "1e86e831c490786fa15a354dcb83bf32b79fe1ab7519ae7357e746dbe903d2cb",
         "stage": "vertex"
       },
       {
@@ -890,7 +890,7 @@
   },
   "inputs": {
     "tex.slang": "f104fa19a04c5766f13db2440960950745a61078d220572b6c871ba0a64a433b",
-    "tri.slang": "c52452f1db1ed7975a89e5459a1adf0b24c07d3a1fc38e176921b49dbac5031d"
+    "tri.slang": "a0ab93ca7295d673661e53985065154a7f927b4a8be9cca49544df9d469465a9"
   },
   "layouts": {
     "tex": {
@@ -944,9 +944,9 @@
     "sha256": "02a2e4c993218537e3c1d2303b445943bf2830d8e7584bc34dd92fe2fae101f8"
   },
   "outputs": {
-    "out/attr_vs.dxil": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
-    "out/attr_vs.spv": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
-    "out/gpu_shaders.h": "40e33585aa655690dcd9e960b27c694f6b8b75b38003f7bf27d33420f40126e6",
+    "out/attr_vs.dxil": "dfb389b29fdde5134a8426581c5c9008a3f2928a8d3fa38e99d0c10813ceb262",
+    "out/attr_vs.spv": "1e86e831c490786fa15a354dcb83bf32b79fe1ab7519ae7357e746dbe903d2cb",
+    "out/gpu_shaders.h": "ecf4b10bfe33e0dfb3cb3807d45c6b80bc6df52121fdfe7d976b8ce60e17cc6b",
     "out/ids_vs.dxil": "1db092f1748c0829112b2d1240926cedeca1c76fb1d41065c2d87b7a2ef44ec9",
     "out/ids_vs.spv": "b54ea20206fd6fa7f7fa36e265402b4a3cab118822e7346d21ff6ac2c75a0aef",
     "out/tex_ps.dxil": "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6",
