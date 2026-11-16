@@ -27,6 +27,7 @@ struct ShaderHeaps
 {
 	GpuHeap views;     // CBV / SRV / UAV
 	GpuHeap samplers;
+	bool warned;       // H0-26 WARNING given (a later device asked more than granted)
 }
 
 struct NativeSampler
@@ -103,7 +104,17 @@ fn void shader_heaps_close(NativeDevice* d)
 fn int device_bind_open(void* native, uint descriptors, uint samplers)
 {
 	NativeDevice* d = native;
-	if (d.shader_heaps) return rhift::STATUS_OK;  // shared native device: the first device_create sized it
+	if (d.shader_heaps)  // shared native device: the first device_create sized it (H0-26)
+	{
+		ShaderHeaps* shared = d.shader_heaps;
+		if (!shared.warned && (descriptors > shared.views.capacity || samplers > shared.samplers.capacity))
+		{
+			shared.warned = true;
+			say(d.log, rhift::LOG_WARNING, "heap pair per adapter, first opener sizes it, shared: ",
+				"a later device asked more capacity than granted (RhiftDeviceCaps reports the granted sizes)");
+		}
+		return rhift::STATUS_OK;
+	}
 	ShaderHeaps* sh = pal::mem_alloc(d.inst.alloc, ShaderHeaps::size, ShaderHeaps::alignment) ?? null;
 	if (!sh) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(sh, 0, ShaderHeaps::size);

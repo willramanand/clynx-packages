@@ -27,6 +27,8 @@ struct NativeDevice
 	bool swapchain;            // VK_KHR_swapchain enabled (instance surface on + device offers it; VK-1.10)
 	bool mutable_format;       // VK_KHR_swapchain_mutable_format enabled (sRGB views of UNORM swapchain images)
 	gen::VkDescriptorPool descriptor_pool;  // bind groups (bindgroup.c3)
+	uint descriptor_capacity;  // the pool's sizes (device_bind_open): caps report them
+	uint sampler_capacity;
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -318,6 +320,22 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_offset_align = pow2_at_least((ulong)l.optimalBufferCopyOffsetAlignment, 4);
 	out.max_color_attachments = l.maxColorAttachments;
 	out.storage_offset_align = pow2_at_least((ulong)l.minStorageBufferOffsetAlignment, 4);
+	// 2.4a tail: bits = the optional features enabled at open (what features_ok gates on); ENHANCED_BARRIERS 0 until
+	// H0b. READBACK_CACHED: the device has a HOST_VISIBLE | COHERENT | CACHED type (the READBACK pick prefers it; a
+	// resource's memoryTypeBits could still exclude it).
+	if (d.fill_mode_non_solid) out.flags |= rhift::CAPS_FLAG_WIREFRAME;
+	if (d.independent_blend) out.flags |= rhift::CAPS_FLAG_INDEPENDENT_BLEND;
+	if (d.maintenance5) out.flags |= rhift::CAPS_FLAG_POINT_LIST;
+	uint cached = gen::VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | gen::VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+		| gen::VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+	if (first_type(d, 0xFFFF_FFFF, cached) != NO_MEMORY_TYPE) out.flags |= rhift::CAPS_FLAG_READBACK_CACHED;
+	uint dyn = l.maxDescriptorSetUniformBuffersDynamic;
+	out.max_dynamic_uniform_buffers = dyn < rhift::MAX_DYNAMIC_OFFSETS ? dyn : rhift::MAX_DYNAMIC_OFFSETS;
+	out.max_memory_allocations = l.maxMemoryAllocationCount;
+	out.descriptor_capacity = d.descriptor_capacity;
+	out.sampler_capacity = d.sampler_capacity;
+	out.max_pool_lists = rhift::MAX_POOL_LISTS;
+	out.max_list_objects = rhift::MAX_LIST_OBJECTS;
 }
 
 <*

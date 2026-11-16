@@ -17,6 +17,7 @@ struct NativeDevice
 	uint cookie;
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
+	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
 	// Live-object report window (device_close).
 	bool live_report;
 	ulong report_thread;
@@ -74,6 +75,10 @@ fn int open_device(NativeDevice* d, void* adapter) @private
 		say(d.log, rhift::LOG_ERROR, "adapter lacks root signature 1.1 (T0 requirement)");
 		return rhift::STATUS_UNSUPPORTED;
 	}
+	gen::D3D12HeapProperties hp;
+	((gen::FnID3D12Device_GetCustomHeapProperties)slot(d.device, gen::ID3D12DEVICE_GETCUSTOMHEAPPROPERTIES))(
+		d.device, &hp, 0, gen::D3D12_HEAP_TYPE_READBACK);
+	d.readback_cached = hp.cpuPageProperty == gen::D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
 	if (!d.info_queue1) drain(d);
 	return rhift::STATUS_OK;
 }
@@ -256,4 +261,17 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_offset_align = gen::D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
 	out.max_color_attachments = gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
 	out.storage_offset_align = 16;  // raw SRV firstElement is in 4-byte units; 16 = the portable floor
+	// 2.4a tail. Wireframe / per-target blend / point lists are core at FL11_0. ENHANCED_BARRIERS: 0 until H0b.
+	NativeDevice* d = native;
+	out.flags = rhift::CAPS_FLAG_WIREFRAME | rhift::CAPS_FLAG_INDEPENDENT_BLEND | rhift::CAPS_FLAG_POINT_LIST;
+	if (d.readback_cached) out.flags |= rhift::CAPS_FLAG_READBACK_CACHED;
+	out.max_dynamic_uniform_buffers = rhift::MAX_DYNAMIC_OFFSETS;  // root CBVs, within the root budget
+	out.max_memory_allocations = 0xFFFF_FFFF;                      // committed resources: no fixed count
+	if (d.shader_heaps)  // granted sizes of the adapter's shared pair (first opener sized it, H0-26)
+	{
+		out.descriptor_capacity = d.shader_heaps.views.capacity;
+		out.sampler_capacity = d.shader_heaps.samplers.capacity;
+	}
+	out.max_pool_lists = rhift::MAX_POOL_LISTS;
+	out.max_list_objects = rhift::MAX_LIST_OBJECTS;
 }

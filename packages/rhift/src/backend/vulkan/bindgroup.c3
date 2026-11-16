@@ -50,6 +50,8 @@ fn int device_bind_open(void* native, uint descriptors, uint samplers)
 		return quiet_oom(d, "vkCreateDescriptorPool", r);
 	}
 	d.live_children++;
+	d.descriptor_capacity = descriptors;
+	d.sampler_capacity = samplers;
 	return rhift::STATUS_OK;
 }
 
