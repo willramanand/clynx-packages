@@ -26,18 +26,18 @@
 
 #ifdef _WIN32
 typedef CRITICAL_SECTION GpuLock;
-static void gpu_lock_init(GpuLock *l) { InitializeCriticalSection(l); }
-static void gpu_lock(GpuLock *l) { EnterCriticalSection(l); }
-static void gpu_unlock(GpuLock *l) { LeaveCriticalSection(l); }
+static inline void gpu_lock_init(GpuLock *l) { InitializeCriticalSection(l); }
+static inline void gpu_lock(GpuLock *l) { EnterCriticalSection(l); }
+static inline void gpu_unlock(GpuLock *l) { LeaveCriticalSection(l); }
 #else
 typedef pthread_mutex_t GpuLock;
-static void gpu_lock_init(GpuLock *l) { pthread_mutex_init(l, NULL); }
-static void gpu_lock(GpuLock *l) { pthread_mutex_lock(l); }
-static void gpu_unlock(GpuLock *l) { pthread_mutex_unlock(l); }
+static inline void gpu_lock_init(GpuLock *l) { pthread_mutex_init(l, NULL); }
+static inline void gpu_lock(GpuLock *l) { pthread_mutex_lock(l); }
+static inline void gpu_unlock(GpuLock *l) { pthread_mutex_unlock(l); }
 #endif
 
 /* Bounded copy, always NUL-terminated (truncates). */
-static void copy_str(char *dst, size_t cap, const char *src)
+static inline void copy_str(char *dst, size_t cap, const char *src)
 {
     size_t n = strlen(src);
     if (n >= cap) n = cap - 1;
@@ -48,7 +48,7 @@ static void copy_str(char *dst, size_t cap, const char *src)
 static int g_run, g_failed;
 static const char *g_test = "gpu";
 
-static void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
+static inline void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
 {
     g_run++;
     if (got == want) return;
@@ -71,7 +71,7 @@ typedef struct GpuLog {
 
 static GpuLog g_log;
 
-static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
+static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
 {
     GpuLog *l = (GpuLog *)user;
     gpu_lock(&l->lock);
@@ -88,9 +88,9 @@ static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
     gpu_unlock(&l->lock);
 }
 
-static void gpu_log_init(void) { gpu_lock_init(&g_log.lock); }
+static inline void gpu_log_init(void) { gpu_lock_init(&g_log.lock); }
 
-static void gpu_log_counts(int *errors, int *warnings)
+static inline void gpu_log_counts(int *errors, int *warnings)
 {
     gpu_lock(&g_log.lock);
     *errors = g_log.errors;
@@ -100,7 +100,7 @@ static void gpu_log_counts(int *errors, int *warnings)
 
 /* ---- environment ---- */
 
-static const char *env_or(const char *name, const char *fallback)
+static inline const char *env_or(const char *name, const char *fallback)
 {
     static char buf[2][64];
     static int slot;
@@ -116,7 +116,7 @@ static const char *env_or(const char *name, const char *fallback)
 #endif
 }
 
-static uint32_t test_backend(void)
+static inline uint32_t test_backend(void)
 {
     const char *b = env_or("RHIFT_TEST_BACKEND", "d3d12");
     if (!strcmp(b, "d3d12")) return RHIFT_BACKEND_D3D12;
@@ -126,7 +126,7 @@ static uint32_t test_backend(void)
 }
 
 /* 1 = hardware adapter wanted, 0 = the software adapter (D3D12 WARP, Vulkan lavapipe / any CPU device). */
-static int test_wants_hw(void)
+static inline int test_wants_hw(void)
 {
     const char *a = env_or("RHIFT_TEST_ADAPTER", "warp");
     if (!strcmp(a, "warp")) return 0;
@@ -135,7 +135,7 @@ static int test_wants_hw(void)
     exit(250);
 }
 
-static double now_ms(void)
+static inline double now_ms(void)
 {
 #ifdef _WIN32
     LARGE_INTEGER f, t;
@@ -149,7 +149,7 @@ static double now_ms(void)
 #endif
 }
 
-static const char *adapter_type_name(uint32_t t)
+static inline const char *adapter_type_name(uint32_t t)
 {
     switch (t) {
     case RHIFT_ADAPTER_TYPE_SOFTWARE: return "software";
@@ -160,7 +160,7 @@ static const char *adapter_type_name(uint32_t t)
 }
 
 /* Index of the adapter the environment asks for, or UINT32_MAX. */
-static uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
+static inline uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
 {
     uint32_t n = 0;
     if (api->adapter_count(inst, &n) != RHIFT_OK) return UINT32_MAX;
@@ -174,6 +174,29 @@ static uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
         return i;
     }
     return UINT32_MAX;
+}
+
+/* ---- descs ---- */
+
+static inline RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
+{
+    RhiftInstanceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.backend = backend;
+    d.flags = flags;
+    d.log_fn = gpu_log_fn;
+    d.log_user = &g_log;
+    return d;
+}
+
+static inline RhiftDeviceDesc device_desc(uint32_t adapter)
+{
+    RhiftDeviceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.adapter_index = adapter;
+    return d;
 }
 
 #endif

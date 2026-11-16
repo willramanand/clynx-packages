@@ -1,0 +1,170 @@
+// Queue entries (M1 1.2): device_queue, queue_submit, queue_serial_completed, queue_wait, device_wait_idle, and the
+// device teardown shared by device_destroy / instance_destroy. A queue is a device-owned singleton per (type, index):
+// the slot (type TYPE_QUEUE, owner = device, state = type << 8 | index, data = backend object) is made on the first
+// device_queue call and reused after. Serial timeline = per queue (backend.c3 hooks): submit 1, 2, ...; completes in
+// order. Creation under the instance mutex; submit / query / wait read their slot unlocked (the table never moves) and
+// never take the instance mutex while blocking.
+module rhift;
+import rhift::pal, rhift::core::handle;
+
+const ulong DESTROY_WAIT_NS = 10_000_000_000;  // blocking-destroy stand-in bound: 10 s per queue, then log + go on
+const uint MAX_IDLE_QUEUES = 8;                // device_wait_idle snapshot (T0 opens at most one queue per device)
+
+fn int device_queue(Instance* inst, Device device, uint type, uint index, Queue* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = {};
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	if (type > QUEUE_COPY) return STATUS_INVALID_ARG;
+	if (index > 0xFF) return STATUS_UNSUPPORTED;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	Slot* dev;
+	int status = inst.device_slot(device, &dev);
+	if (status) return status;
+	uint owner = handle::index_of(device.v);
+	ushort key = (ushort)(type << 8 | index);
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* q = &inst.table.slots[i];
+		if (q.type == TYPE_QUEUE && q.owner == owner && q.state == key)
+		{
+			out.v = handle::make(TYPE_QUEUE, q.generation, i);
+			return STATUS_OK;
+		}
+	}
+	void* native;
+	status = backend_queue_open(inst, dev, type, index, &native);
+	if (status) return status;
+	ulong h = inst.table.alloc(TYPE_QUEUE, owner);
+	if (!h)
+	{
+		backend_queue_close(inst, native);
+		return STATUS_OUT_OF_MEMORY;
+	}
+	Slot* s = &inst.table.slots[handle::index_of(h)];
+	s.state = key;
+	s.data = (ulong)(uptr)native;
+	out.v = h;
+	return STATUS_OK;
+}
+
+<*
+ Queue handle -> its slot; no device given (the submit entry has none).
+*>
+fn int Instance.queue_slot(&self, Queue queue, Slot** out) @inline
+	=> check_status(self.table.lookup(queue.v, TYPE_QUEUE, out));
+
+fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_serial)
+{
+	if (!out_serial) return STATUS_INVALID_ARG;
+	*out_serial = 0;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	SubmitDesc d;
+	int status = read_desc(desc, SubmitDesc::size, SubmitDesc::size, &d);
+	if (status) return status;
+	if (d.flags & ~SUBMIT_FLAGS_ALL) return STATUS_UNSUPPORTED;
+	// Counts bound what the host can make us read (trust boundary): checked before any array is touched.
+	if (d.list_count > MAX_SUBMIT_LISTS || d.wait_count > MAX_SUBMIT_FENCE_OPS ||
+		d.signal_count > MAX_SUBMIT_FENCE_OPS || d.swapchain_count > MAX_SUBMIT_SWAPCHAINS) return STATUS_INVALID_ARG;
+	if ((d.list_count && !d.lists) || (d.wait_count && !d.waits) || (d.signal_count && !d.signals) ||
+		(d.swapchain_count && !d.swapchains)) return STATUS_INVALID_ARG;
+	// Command lists record nothing yet (1.8), fences are F, swapchains are 1.10: refused, never ignored.
+	if (d.list_count || d.wait_count || d.signal_count || d.swapchain_count) return STATUS_UNSUPPORTED;
+	if ((d.flags & SUBMIT_FLAG_TEST_HOLD) && !(inst.flags & INSTANCE_FLAG_TEST_HOOKS)) return STATUS_UNSUPPORTED;
+	Slot* q;
+	status = inst.queue_slot(queue, &q);
+	if (status) return status;
+	return backend_queue_submit(inst, q, d.flags, out_serial);
+}
+
+fn int queue_serial_completed(Instance* inst, Device device, Queue queue, ulong* out)
+{
+	if (!out) return STATUS_INVALID_ARG;
+	*out = 0;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	Slot* q;
+	int status = inst.owned_slot(device, queue.v, TYPE_QUEUE, &q);
+	if (status) return status;
+	return backend_queue_completed(inst, q, out);
+}
+
+fn int queue_wait(Instance* inst, Device device, Queue queue, ulong serial, ulong timeout_ns)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	Slot* q;
+	int status = inst.owned_slot(device, queue.v, TYPE_QUEUE, &q);
+	if (status) return status;
+	// Serial 0 and anything past the last submitted one was never issued by this queue.
+	if (!serial || serial > backend_queue_submitted(inst, q)) return STATUS_INVALID_ARG;
+	return backend_queue_wait(inst, q, serial, timeout_ns);
+}
+
+<*
+ Wait until every queue of the device has completed all it submitted. The queue list is snapshotted under the mutex;
+ the (possibly long) waits run without it.
+*>
+fn int device_wait_idle(Instance* inst, Device device)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	Slot*[MAX_IDLE_QUEUES] queues;
+	uint n = 0;
+	inst.lock.lock();
+	Slot* dev;
+	int status = inst.device_slot(device, &dev);
+	if (!status)
+	{
+		uint owner = handle::index_of(device.v);
+		for (uint i = 0; i < inst.table.high_water && n < MAX_IDLE_QUEUES; i++)
+		{
+			Slot* q = &inst.table.slots[i];
+			if (q.type == TYPE_QUEUE && q.owner == owner) queues[n++] = q;
+		}
+	}
+	inst.lock.unlock();
+	if (status) return status;
+	int result = STATUS_OK;
+	for (uint i = 0; i < n; i++)
+	{
+		backend_queue_flush(inst, queues[i]);
+		ulong last = backend_queue_submitted(inst, queues[i]);
+		if (!last) continue;
+		int s = backend_queue_wait(inst, queues[i], last, TIMEOUT_INFINITE);
+		if (s && !result) result = s;
+	}
+	return result;
+}
+
+<*
+ Close the device at `index` (caller holds the instance mutex, or is instance_destroy): the blocking-destroy stand-in
+ (M1-OC7: until deferred retire lands, destroying GPU objects waits for the device's last submitted serial; bounded
+ so a hung GPU cannot hang the host), then every child (queues release their native object), then the native device.
+*>
+fn void device_teardown(Instance* inst, uint index)
+{
+	Slot* dev = &inst.table.slots[index];
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* q = &inst.table.slots[i];
+		if (q.type != TYPE_QUEUE || q.owner != index) continue;
+		backend_queue_flush(inst, q);
+		ulong last = backend_queue_submitted(inst, q);
+		if (!last) continue;
+		if (backend_queue_wait(inst, q, last, DESTROY_WAIT_NS) == STATUS_TIMEOUT)
+		{
+			inst.log.line(LOG_ERROR, "rhift: queue still busy after 10 s while its device is destroyed: releasing anyway");
+		}
+	}
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* s = &inst.table.slots[i];
+		if (!s.type || s.type == TYPE_DEVICE || s.owner != index) continue;
+		if (s.type == TYPE_QUEUE)
+		{
+			backend_queue_close(inst, (void*)(uptr)s.data);
+			s.data = 0;
+		}
+		inst.table.release(i);
+	}
+	backend_device_close(inst, dev);
+}

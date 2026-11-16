@@ -9,27 +9,6 @@
 
 static const RhiftApiV1 *api;
 
-static RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
-{
-    RhiftInstanceDesc d;
-    memset(&d, 0, sizeof d);
-    d.size = sizeof d;
-    d.backend = backend;
-    d.flags = flags;
-    d.log_fn = gpu_log_fn;
-    d.log_user = &g_log;
-    return d;
-}
-
-static RhiftDeviceDesc device_desc(uint32_t adapter)
-{
-    RhiftDeviceDesc d;
-    memset(&d, 0, sizeof d);
-    d.size = sizeof d;
-    d.adapter_index = adapter;
-    return d;
-}
-
 static void test_adapters(RhiftInstance inst, uint32_t backend)
 {
     uint32_t n = 0;
@@ -122,6 +101,42 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
     }
 }
 
+/* Two RhiftDevices on one adapter share the one ID3D12Device D3D12 hands back. The first destroy must not run the
+   live-object check (the other device and its queue are alive: that was a false leak report); the last one does. */
+static void test_two_devices(RhiftInstance inst, uint32_t adapter, int debug)
+{
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice a = { 0 }, b = { 0 };
+    RhiftQueue qa, qb;
+    uint64_t serial = 0;
+    RhiftSubmitDesc sd;
+    memset(&sd, 0, sizeof sd);
+    sd.size = sizeof sd;
+    int errors0, warnings0, errors1, warnings1;
+    int live_before = g_log.live_lines;
+    gpu_log_counts(&errors0, &warnings0);
+    EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
+    EXPECT_TRUE(a.v != 0 && b.v != 0 && a.v != b.v);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &qa), RHIFT_OK);
+    EXPECT(api->device_queue(inst, b, RHIFT_QUEUE_GRAPHICS, 0, &qb), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, qb, &sd, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, b, qb, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0);                    /* no false leak report */
+    EXPECT_TRUE(g_log.live_lines == live_before);       /* no live check yet: b still holds the native device */
+    EXPECT(api->queue_submit(inst, qb, &sd, &serial), RHIFT_OK); /* b unaffected */
+    EXPECT(api->queue_wait(inst, b, qb, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, b), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0);
+    if (debug) {
+        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+        EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
+}
+
 int main(void)
 {
     g_test = "gpu_device";
@@ -162,6 +177,7 @@ int main(void)
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
         test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
+        test_two_devices(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }

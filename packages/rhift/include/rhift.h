@@ -68,6 +68,9 @@ typedef struct RhiftInstanceT *RhiftInstance;
 typedef struct RhiftDevice { uint64_t v; } RhiftDevice;
 typedef struct RhiftBuffer { uint64_t v; } RhiftBuffer;
 typedef struct RhiftCommandList { uint64_t v; } RhiftCommandList;
+typedef struct RhiftQueue { uint64_t v; } RhiftQueue;
+typedef struct RhiftFence { uint64_t v; } RhiftFence;           /* no entry creates one yet (fences land in F) */
+typedef struct RhiftSwapchain { uint64_t v; } RhiftSwapchain;   /* no entry creates one yet (presentation: 1.10) */
 
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
@@ -175,6 +178,47 @@ typedef struct RhiftCommandListDesc {
     uint32_t flags; /* reserved: 0 */
 } RhiftCommandListDesc;
 
+/* Queues + submission serials (M1 1.2). A queue is a device-owned singleton per (type, index): device_queue returns
+   the same handle on every call and it dies with its device. T0: GRAPHICS 0 only, every other pair -> UNSUPPORTED
+   (an unknown type -> INVALID_ARG). Each queue_submit gets the next serial of ITS queue (1, 2, ...): a monotonic
+   timeline that completes in order. queue_wait / queue_serial_completed take the owning device too: a queue of
+   another device -> WRONG_DEVICE. */
+#define RHIFT_QUEUE_GRAPHICS 0u
+#define RHIFT_QUEUE_COMPUTE 1u
+#define RHIFT_QUEUE_COPY 2u
+#define RHIFT_TIMEOUT_INFINITE 0xFFFFFFFFFFFFFFFFull /* queue_wait timeout_ns: no deadline */
+
+/* Fence wait / signal element (cross-queue sync lands in F; waits / signals must be empty until then). */
+typedef struct RhiftFenceOp {
+    RhiftFence fence;
+    uint64_t value;
+    uint64_t reserved0; /* 0 */
+} RhiftFenceOp;
+
+/* Counts bound what a host can make the library read: lists <= RHIFT_MAX_SUBMIT_LISTS, waits / signals <=
+   RHIFT_MAX_SUBMIT_FENCE_OPS, swapchains <= RHIFT_MAX_SUBMIT_SWAPCHAINS, else INVALID_ARG; a nonzero count with a
+   NULL array -> INVALID_ARG. Non-empty lists / waits / signals / swapchains -> UNSUPPORTED until their steps land
+   (command lists: 1.8, swapchains: 1.10, fences: F). An empty submit is valid: it only advances the serial.
+   TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
+   submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
+#define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x1u
+#define RHIFT_MAX_SUBMIT_LISTS 256u
+#define RHIFT_MAX_SUBMIT_FENCE_OPS 64u
+#define RHIFT_MAX_SUBMIT_SWAPCHAINS 16u
+
+typedef struct RhiftSubmitDesc {
+    uint32_t size;
+    uint32_t flags; /* RHIFT_SUBMIT_FLAG_* */
+    const RhiftCommandList *lists;
+    const RhiftFenceOp *waits;
+    const RhiftFenceOp *signals;
+    const RhiftSwapchain *swapchains;
+    uint32_t list_count;
+    uint32_t wait_count;
+    uint32_t signal_count;
+    uint32_t swapchain_count;
+} RhiftSubmitDesc;
+
 typedef struct RhiftApiV1 {
     uint32_t size;    /* sizeof the table this library ships (>= the host's sizeof(RhiftApiV1)) */
     uint32_t version; /* RHIFT_API_VERSION_1 */
@@ -182,7 +226,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / lists */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / lists / queues; first waits (bounded) for its submitted work */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
@@ -198,6 +242,21 @@ typedef struct RhiftApiV1 {
     /* index >= adapter_count -> INVALID_ARG. */
     RhiftStatus (*adapter_info)(RhiftInstance instance, uint32_t index, RhiftAdapterInfo *out);
     RhiftStatus (*device_caps)(RhiftInstance instance, RhiftDevice device, RhiftDeviceCaps *out);
+    /* M1 1.2. type RHIFT_QUEUE_*; the same (type, index) returns the same handle. */
+    RhiftStatus (*device_queue)(RhiftInstance instance, RhiftDevice device, uint32_t type, uint32_t index,
+                                RhiftQueue *out);
+    /* `*out_serial` = this submission's serial (0 on failure). Records nothing yet: see RhiftSubmitDesc. */
+    RhiftStatus (*queue_submit)(RhiftInstance instance, RhiftQueue queue, const RhiftSubmitDesc *desc,
+                                uint64_t *out_serial);
+    /* Highest serial completed on the queue (0 = none); LOST once the device is removed (`*out` 0). */
+    RhiftStatus (*queue_serial_completed)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
+                                          uint64_t *out);
+    /* OK once `serial` completed; TIMEOUT after timeout_ns (0 = poll; RHIFT_TIMEOUT_INFINITE = no deadline); serial 0
+       or past the last submitted -> INVALID_ARG; LOST on a removed device. */
+    RhiftStatus (*queue_wait)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue, uint64_t serial,
+                              uint64_t timeout_ns);
+    /* Blocks until everything submitted on every queue of the device completed (or LOST). */
+    RhiftStatus (*device_wait_idle)(RhiftInstance instance, RhiftDevice device);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -212,6 +271,12 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftBuffer) == 8 && RHIFT_ALIGNOF(RhiftBuffer) == 8,
 RHIFT_STATIC_ASSERT(offsetof(RhiftBuffer, v) == 0 && sizeof(((RhiftBuffer *)0)->v) == 8, "RhiftBuffer.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandList) == 8 && RHIFT_ALIGNOF(RhiftCommandList) == 8, "RhiftCommandList layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandList, v) == 0 && sizeof(((RhiftCommandList *)0)->v) == 8, "RhiftCommandList.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftQueue) == 8 && RHIFT_ALIGNOF(RhiftQueue) == 8, "RhiftQueue layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftQueue, v) == 0 && sizeof(((RhiftQueue *)0)->v) == 8, "RhiftQueue.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftFence) == 8 && RHIFT_ALIGNOF(RhiftFence) == 8, "RhiftFence layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFence, v) == 0 && sizeof(((RhiftFence *)0)->v) == 8, "RhiftFence.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchain) == 8 && RHIFT_ALIGNOF(RhiftSwapchain) == 8, "RhiftSwapchain layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchain, v) == 0 && sizeof(((RhiftSwapchain *)0)->v) == 8, "RhiftSwapchain.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -257,7 +322,22 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftB
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 120 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftFenceOp) == 24 && RHIFT_ALIGNOF(RhiftFenceOp) == 8, "RhiftFenceOp layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, fence) == 0 && sizeof(((RhiftFenceOp *)0)->fence) == 8, "RhiftFenceOp.fence");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, value) == 8 && sizeof(((RhiftFenceOp *)0)->value) == 8, "RhiftFenceOp.value");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 16 && sizeof(((RhiftFenceOp *)0)->reserved0) == 8, "RhiftFenceOp.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSubmitDesc) == 56 && RHIFT_ALIGNOF(RhiftSubmitDesc) == 8, "RhiftSubmitDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, size) == 0 && sizeof(((RhiftSubmitDesc *)0)->size) == 4, "RhiftSubmitDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, flags) == 4 && sizeof(((RhiftSubmitDesc *)0)->flags) == 4, "RhiftSubmitDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, lists) == 8 && sizeof(((RhiftSubmitDesc *)0)->lists) == 8, "RhiftSubmitDesc.lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, waits) == 16 && sizeof(((RhiftSubmitDesc *)0)->waits) == 8, "RhiftSubmitDesc.waits");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signals) == 24 && sizeof(((RhiftSubmitDesc *)0)->signals) == 8, "RhiftSubmitDesc.signals");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchains) == 32 && sizeof(((RhiftSubmitDesc *)0)->swapchains) == 8, "RhiftSubmitDesc.swapchains");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((RhiftSubmitDesc *)0)->list_count) == 4, "RhiftSubmitDesc.list_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 160 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -274,6 +354,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_list_destroy) == 88 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_count) == 96 && sizeof(((RhiftApiV1 *)0)->adapter_count) == 8, "RhiftApiV1.adapter_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_info) == 104 && sizeof(((RhiftApiV1 *)0)->adapter_info) == 8, "RhiftApiV1.adapter_info");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_caps) == 112 && sizeof(((RhiftApiV1 *)0)->device_caps) == 8, "RhiftApiV1.device_caps");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_queue) == 120 && sizeof(((RhiftApiV1 *)0)->device_queue) == 8, "RhiftApiV1.device_queue");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_submit) == 128 && sizeof(((RhiftApiV1 *)0)->queue_submit) == 8, "RhiftApiV1.queue_submit");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_serial_completed) == 136 && sizeof(((RhiftApiV1 *)0)->queue_serial_completed) == 8, "RhiftApiV1.queue_serial_completed");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, queue_wait) == 144 && sizeof(((RhiftApiV1 *)0)->queue_wait) == 8, "RhiftApiV1.queue_wait");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_wait_idle) == 152 && sizeof(((RhiftApiV1 *)0)->device_wait_idle) == 8, "RhiftApiV1.device_wait_idle");
 #endif
 /* END GENERATED layout pins */
 

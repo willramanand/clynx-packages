@@ -39,3 +39,69 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_offset_align = 512;
 	out.max_color_attachments = 8;
 }
+
+// ---- queues (M1 1.2): a serial timeline with no GPU. A submit completes at once (completed == submitted); with
+// TEST_HOLD it stays pending until the next plain submit / flush, so TIMEOUT paths run GPU-less. Waiting on a held
+// serial returns TIMEOUT immediately (nothing else could release it on this thread). ----
+
+struct NoneQueue
+{
+	pal::Allocator* alloc;
+	pal::Mutex lock;
+	ulong submitted;
+	ulong completed;
+}
+
+fn int queue_open(pal::Allocator* a, uint type, uint index, void** out)
+{
+	*out = null;
+	if (type != rhift::QUEUE_GRAPHICS || index != 0) return rhift::STATUS_UNSUPPORTED;  // T0: GRAPHICS 0 only
+	NoneQueue* q = pal::mem_alloc(a, NoneQueue::size, NoneQueue::alignment) ?? null;
+	if (!q) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(q, 0, NoneQueue::size);
+	q.alloc = a;
+	q.lock.init();
+	*out = q;
+	return rhift::STATUS_OK;
+}
+
+fn void queue_close(void* native)
+{
+	NoneQueue* q = native;
+	if (!q) return;
+	q.lock.destroy();
+	pal::mem_free(q.alloc, q);
+}
+
+fn int queue_submit(void* native, uint flags, ulong* serial)
+{
+	NoneQueue* q = native;
+	q.lock.lock();
+	defer q.lock.unlock();
+	ulong next = q.submitted + 1;
+	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
+	if (!(flags & rhift::SUBMIT_FLAG_TEST_HOLD)) pal::atomic_store(&q.completed, next, pal::Ordering.RELEASE);
+	*serial = next;
+	return rhift::STATUS_OK;
+}
+
+fn ulong queue_submitted(void* native) => pal::atomic_load(&((NoneQueue*)native).submitted, pal::Ordering.ACQUIRE);
+
+fn int queue_completed(void* native, ulong* out)
+{
+	*out = pal::atomic_load(&((NoneQueue*)native).completed, pal::Ordering.ACQUIRE);
+	return rhift::STATUS_OK;
+}
+
+fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
+{
+	return pal::atomic_load(&((NoneQueue*)native).completed, pal::Ordering.ACQUIRE) >= serial ? rhift::STATUS_OK : rhift::STATUS_TIMEOUT;
+}
+
+fn void queue_flush(void* native)
+{
+	NoneQueue* q = native;
+	q.lock.lock();
+	defer q.lock.unlock();
+	pal::atomic_store(&q.completed, q.submitted, pal::Ordering.RELEASE);
+}

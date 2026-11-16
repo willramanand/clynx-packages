@@ -43,6 +43,14 @@ const uint BUFFER_USAGE_INDIRECT = 0x10;
 const uint BUFFER_USAGE_COPY_SRC = 0x20;
 const uint BUFFER_USAGE_COPY_DST = 0x40;
 const ulong MAX_BUFFER_SIZE = 0x10000000000;
+const uint QUEUE_GRAPHICS = 0;
+const uint QUEUE_COMPUTE = 1;
+const uint QUEUE_COPY = 2;
+const ulong TIMEOUT_INFINITE = 0xFFFFFFFFFFFFFFFF;
+const uint SUBMIT_FLAG_TEST_HOLD = 1;
+const uint MAX_SUBMIT_LISTS = 0x100;
+const uint MAX_SUBMIT_FENCE_OPS = 0x40;
+const uint MAX_SUBMIT_SWAPCHAINS = 0x10;
 
 // Layout + member types (same numbers as tests/c/layout_abi.c and the header pins).
 $assert Device::size == 8 && Device::alignment == 8 && Device::members.len == 1 : "Device layout";
@@ -54,6 +62,15 @@ $assert $Typeof((Buffer){}.v)::typeid == ulong::typeid : "Buffer.v type";
 $assert CommandList::size == 8 && CommandList::alignment == 8 && CommandList::members.len == 1 : "CommandList layout";
 $assert $reflect(CommandList.v).offset == 0 : "CommandList.v offset";
 $assert $Typeof((CommandList){}.v)::typeid == ulong::typeid : "CommandList.v type";
+$assert Queue::size == 8 && Queue::alignment == 8 && Queue::members.len == 1 : "Queue layout";
+$assert $reflect(Queue.v).offset == 0 : "Queue.v offset";
+$assert $Typeof((Queue){}.v)::typeid == ulong::typeid : "Queue.v type";
+$assert Fence::size == 8 && Fence::alignment == 8 && Fence::members.len == 1 : "Fence layout";
+$assert $reflect(Fence.v).offset == 0 : "Fence.v offset";
+$assert $Typeof((Fence){}.v)::typeid == ulong::typeid : "Fence.v type";
+$assert Swapchain::size == 8 && Swapchain::alignment == 8 && Swapchain::members.len == 1 : "Swapchain layout";
+$assert $reflect(Swapchain.v).offset == 0 : "Swapchain.v offset";
+$assert $Typeof((Swapchain){}.v)::typeid == ulong::typeid : "Swapchain.v type";
 $assert InstanceDesc::size == 56 && InstanceDesc::alignment == 8 && InstanceDesc::members.len == 9 : "InstanceDesc layout";
 $assert $reflect(InstanceDesc.size).offset == 0 : "InstanceDesc.size offset";
 $assert $Typeof((InstanceDesc){}.size)::typeid == uint::typeid : "InstanceDesc.size type";
@@ -135,7 +152,35 @@ $assert $reflect(CommandListDesc.size).offset == 0 : "CommandListDesc.size offse
 $assert $Typeof((CommandListDesc){}.size)::typeid == uint::typeid : "CommandListDesc.size type";
 $assert $reflect(CommandListDesc.flags).offset == 4 : "CommandListDesc.flags offset";
 $assert $Typeof((CommandListDesc){}.flags)::typeid == uint::typeid : "CommandListDesc.flags type";
-$assert ApiV1::size == 120 && ApiV1::alignment == 8 && ApiV1::members.len == 16 : "ApiV1 layout";
+$assert FenceOp::size == 24 && FenceOp::alignment == 8 && FenceOp::members.len == 3 : "FenceOp layout";
+$assert $reflect(FenceOp.fence).offset == 0 : "FenceOp.fence offset";
+$assert $Typeof((FenceOp){}.fence)::typeid == Fence::typeid : "FenceOp.fence type";
+$assert $reflect(FenceOp.value).offset == 8 : "FenceOp.value offset";
+$assert $Typeof((FenceOp){}.value)::typeid == ulong::typeid : "FenceOp.value type";
+$assert $reflect(FenceOp.reserved0).offset == 16 : "FenceOp.reserved0 offset";
+$assert $Typeof((FenceOp){}.reserved0)::typeid == ulong::typeid : "FenceOp.reserved0 type";
+$assert SubmitDesc::size == 56 && SubmitDesc::alignment == 8 && SubmitDesc::members.len == 10 : "SubmitDesc layout";
+$assert $reflect(SubmitDesc.size).offset == 0 : "SubmitDesc.size offset";
+$assert $Typeof((SubmitDesc){}.size)::typeid == uint::typeid : "SubmitDesc.size type";
+$assert $reflect(SubmitDesc.flags).offset == 4 : "SubmitDesc.flags offset";
+$assert $Typeof((SubmitDesc){}.flags)::typeid == uint::typeid : "SubmitDesc.flags type";
+$assert $reflect(SubmitDesc.lists).offset == 8 : "SubmitDesc.lists offset";
+$assert $Typeof((SubmitDesc){}.lists)::typeid == CommandList*::typeid : "SubmitDesc.lists type";
+$assert $reflect(SubmitDesc.waits).offset == 16 : "SubmitDesc.waits offset";
+$assert $Typeof((SubmitDesc){}.waits)::typeid == FenceOp*::typeid : "SubmitDesc.waits type";
+$assert $reflect(SubmitDesc.signals).offset == 24 : "SubmitDesc.signals offset";
+$assert $Typeof((SubmitDesc){}.signals)::typeid == FenceOp*::typeid : "SubmitDesc.signals type";
+$assert $reflect(SubmitDesc.swapchains).offset == 32 : "SubmitDesc.swapchains offset";
+$assert $Typeof((SubmitDesc){}.swapchains)::typeid == Swapchain*::typeid : "SubmitDesc.swapchains type";
+$assert $reflect(SubmitDesc.list_count).offset == 40 : "SubmitDesc.list_count offset";
+$assert $Typeof((SubmitDesc){}.list_count)::typeid == uint::typeid : "SubmitDesc.list_count type";
+$assert $reflect(SubmitDesc.wait_count).offset == 44 : "SubmitDesc.wait_count offset";
+$assert $Typeof((SubmitDesc){}.wait_count)::typeid == uint::typeid : "SubmitDesc.wait_count type";
+$assert $reflect(SubmitDesc.signal_count).offset == 48 : "SubmitDesc.signal_count offset";
+$assert $Typeof((SubmitDesc){}.signal_count)::typeid == uint::typeid : "SubmitDesc.signal_count type";
+$assert $reflect(SubmitDesc.swapchain_count).offset == 52 : "SubmitDesc.swapchain_count offset";
+$assert $Typeof((SubmitDesc){}.swapchain_count)::typeid == uint::typeid : "SubmitDesc.swapchain_count type";
+$assert ApiV1::size == 160 && ApiV1::alignment == 8 && ApiV1::members.len == 21 : "ApiV1 layout";
 $assert $reflect(ApiV1.size).offset == 0 : "ApiV1.size offset";
 $assert $Typeof((ApiV1){}.size)::typeid == uint::typeid : "ApiV1.size type";
 $assert $reflect(ApiV1.version).offset == 4 : "ApiV1.version offset";
@@ -154,6 +199,11 @@ $assert $reflect(ApiV1.command_list_destroy).offset == 88 : "ApiV1.command_list_
 $assert $reflect(ApiV1.adapter_count).offset == 96 : "ApiV1.adapter_count offset";
 $assert $reflect(ApiV1.adapter_info).offset == 104 : "ApiV1.adapter_info offset";
 $assert $reflect(ApiV1.device_caps).offset == 112 : "ApiV1.device_caps offset";
+$assert $reflect(ApiV1.device_queue).offset == 120 : "ApiV1.device_queue offset";
+$assert $reflect(ApiV1.queue_submit).offset == 128 : "ApiV1.queue_submit offset";
+$assert $reflect(ApiV1.queue_serial_completed).offset == 136 : "ApiV1.queue_serial_completed offset";
+$assert $reflect(ApiV1.queue_wait).offset == 144 : "ApiV1.queue_wait offset";
+$assert $reflect(ApiV1.device_wait_idle).offset == 152 : "ApiV1.device_wait_idle offset";
 
 // Signatures: C3 converts a function pointer implicitly only between equal signatures (parameter names
 // ignored), so each assignment below fails to compile if the mirror drifts from the header.
@@ -174,6 +224,11 @@ alias AbiSigApiV1_command_list_destroy @private = fn int(Instance* instance, Dev
 alias AbiSigApiV1_adapter_count @private = fn int(Instance* instance, uint* out);
 alias AbiSigApiV1_adapter_info @private = fn int(Instance* instance, uint index, AdapterInfo* out);
 alias AbiSigApiV1_device_caps @private = fn int(Instance* instance, Device device, DeviceCaps* out);
+alias AbiSigApiV1_device_queue @private = fn int(Instance* instance, Device device, uint type, uint index, Queue* out);
+alias AbiSigApiV1_queue_submit @private = fn int(Instance* instance, Queue queue, SubmitDesc* desc, ulong* out_serial);
+alias AbiSigApiV1_queue_serial_completed @private = fn int(Instance* instance, Device device, Queue queue, ulong* out);
+alias AbiSigApiV1_queue_wait @private = fn int(Instance* instance, Device device, Queue queue, ulong serial, ulong timeout_ns);
+alias AbiSigApiV1_device_wait_idle @private = fn int(Instance* instance, Device device);
 alias AbiSigExport_rhift_get_api @private = fn int(uint version, ApiV1** out);
 
 fn void abi_signature_checks() @private
@@ -181,6 +236,9 @@ fn void abi_signature_checks() @private
 	Device device_v;
 	Buffer buffer_v;
 	CommandList commandlist_v;
+	Queue queue_v;
+	Fence fence_v;
+	Swapchain swapchain_v;
 	InstanceDesc instancedesc_v;
 	AbiSigInstanceDesc_alloc_fn instancedesc_alloc_fn = instancedesc_v.alloc_fn;
 	AbiSigInstanceDesc_free_fn instancedesc_free_fn = instancedesc_v.free_fn;
@@ -190,6 +248,8 @@ fn void abi_signature_checks() @private
 	DeviceCaps devicecaps_v;
 	BufferDesc bufferdesc_v;
 	CommandListDesc commandlistdesc_v;
+	FenceOp fenceop_v;
+	SubmitDesc submitdesc_v;
 	ApiV1 apiv1_v;
 	AbiSigApiV1_status_name apiv1_status_name = apiv1_v.status_name;
 	AbiSigApiV1_instance_create apiv1_instance_create = apiv1_v.instance_create;
@@ -205,5 +265,10 @@ fn void abi_signature_checks() @private
 	AbiSigApiV1_adapter_count apiv1_adapter_count = apiv1_v.adapter_count;
 	AbiSigApiV1_adapter_info apiv1_adapter_info = apiv1_v.adapter_info;
 	AbiSigApiV1_device_caps apiv1_device_caps = apiv1_v.device_caps;
+	AbiSigApiV1_device_queue apiv1_device_queue = apiv1_v.device_queue;
+	AbiSigApiV1_queue_submit apiv1_queue_submit = apiv1_v.queue_submit;
+	AbiSigApiV1_queue_serial_completed apiv1_queue_serial_completed = apiv1_v.queue_serial_completed;
+	AbiSigApiV1_queue_wait apiv1_queue_wait = apiv1_v.queue_wait;
+	AbiSigApiV1_device_wait_idle apiv1_device_wait_idle = apiv1_v.device_wait_idle;
 	AbiSigExport_rhift_get_api export_rhift_get_api = &get_api;
 }

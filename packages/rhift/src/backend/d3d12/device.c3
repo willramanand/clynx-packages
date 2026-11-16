@@ -15,6 +15,8 @@ struct NativeDevice
 	void* info_queue;    // ID3D12InfoQueue (DEBUG only)
 	void* info_queue1;   // ID3D12InfoQueue1 when the callback is registered
 	uint cookie;
+	uint adapter_index;
+	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
 	// Live-object report window (device_close).
 	bool live_report;
 	ulong report_thread;
@@ -27,17 +29,28 @@ fn int device_open(void* native_instance, uint adapter_index, void** out)
 {
 	*out = null;
 	NativeInstance* ni = native_instance;
+	if (adapter_index >= ni.adapter_count) return rhift::STATUS_INVALID_ARG;
+	NativeDevice* shared = ni.devices[adapter_index];
+	if (shared)
+	{
+		shared.refs++;
+		*out = shared;
+		return rhift::STATUS_OK;
+	}
 	NativeDevice* d = pal::mem_alloc(ni.alloc, NativeDevice::size, NativeDevice::alignment) ?? null;
 	if (!d) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(d, 0, NativeDevice::size);
 	d.inst = ni;
 	d.log = ni.log;
+	d.adapter_index = adapter_index;
+	d.refs = 1;
 	int status = open_device(d, ni.adapters[adapter_index]);
 	if (status)
 	{
 		device_close(d);
 		return status;
 	}
+	ni.devices[adapter_index] = d;
 	*out = d;
 	return rhift::STATUS_OK;
 }
@@ -156,6 +169,12 @@ fn void device_close(void* native)
 {
 	NativeDevice* d = native;
 	if (!d) return;
+	if (d.refs > 1)
+	{
+		d.refs--;  // another RhiftDevice still uses this native device
+		return;
+	}
+	if (d.inst.devices[d.adapter_index] == d) d.inst.devices[d.adapter_index] = null;
 	if (d.info_queue && d.device) report_live(d);
 	if (d.info_queue1)
 	{

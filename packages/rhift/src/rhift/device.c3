@@ -46,14 +46,9 @@ fn int device_destroy(Instance* inst, Device device)
 	Slot* dev;
 	int status = inst.device_slot(device, &dev);
 	if (status) return status;
-	// Children go with their device (close-after-lost must be safe + leak-free, RQ-11).
+	// Children go with their device (close-after-lost must be safe + leak-free, RQ-11); queue.c3.
 	uint index = handle::index_of(device.v);
-	for (uint i = 0; i < inst.table.high_water; i++)
-	{
-		Slot* s = &inst.table.slots[i];
-		if (s.type && s.type != TYPE_DEVICE && s.owner == index) inst.table.release(i);
-	}
-	backend_device_close(inst, dev);
+	device_teardown(inst, index);
 	inst.table.release(index);
 	return STATUS_OK;
 }
