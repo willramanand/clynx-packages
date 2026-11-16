@@ -24,6 +24,7 @@ struct NativeLayout
 	uint sampler_count;
 	gen::VkSampler* samplers;  // immutable samplers (static), sampler_count
 	uint push_bytes;
+	uint stage_resources;  // H.1 C18: non-sampler descriptors (all visible to the fragment stage)
 }
 
 struct NativePipeline
@@ -93,7 +94,7 @@ fn bool over_limit(NativeDevice* dev, uint need, uint limit, char[] what) @priva
 <*
  Device limits for the whole layout (every binding visible to every stage, so per-stage limits see the totals).
 *>
-fn bool layout_fits(NativeDevice* dev, PipelineLayoutDesc* d, uint set_layouts) @private
+fn bool layout_fits(NativeDevice* dev, PipelineLayoutDesc* d, uint set_layouts, uint* stage_resources) @private
 {
 	uint samplers;
 	uint uniform;
@@ -137,9 +138,19 @@ fn bool layout_fits(NativeDevice* dev, PipelineLayoutDesc* d, uint set_layouts) 
 	if (over_limit(dev, sampled, sampled_limit, "sampled images")) return false;
 	if (over_limit(dev, images, image_limit, "storage images")) return false;
 	if (over_limit(dev, samplers, sampler_limit, "samplers")) return false;
-	if (over_limit(dev, uniform + storage + sampled + images, l.maxPerStageResources, "per-stage resources")) return false;
+	*stage_resources = uniform + storage + sampled + images;
+	if (!stage_fits(*stage_resources, 0, l.maxPerStageResources))
+	{
+		over_limit(dev, *stage_resources, l.maxPerStageResources, "per-stage resources");
+		return false;
+	}
 	return true;
 }
+
+<*
+ H.1 C18: maxPerStageResources counts the fragment stage's non-sampler descriptors plus its colour attachments.
+*>
+fn bool stage_fits(uint descriptors, uint colors, uint limit) @inline => (ulong)descriptors + colors <= limit;
 
 fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 {
@@ -158,12 +169,14 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 			if (s.bindings[j].flags & rhift::BINDING_FLAG_STATIC_SAMPLER) statics++;
 		}
 	}
-	if (!layout_fits(dev, d, set_layouts)) return rhift::STATUS_UNSUPPORTED;
+	uint stage_resources;
+	if (!layout_fits(dev, d, set_layouts, &stage_resources)) return rhift::STATUS_UNSUPPORTED;
 	NativeLayout* l = pal::mem_alloc(dev.inst.alloc, NativeLayout::size, NativeLayout::alignment) ?? null;
 	if (!l) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(l, 0, NativeLayout::size);
 	l.dev = dev;
 	l.push_bytes = d.push ? d.push.size : 0;
+	l.stage_resources = stage_resources;
 	int status = build_layout(dev, l, d, set_layouts, total, statics);
 	if (status)
 	{
@@ -216,6 +229,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 				.borderColor = gen::VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
 			};
 			gen::VkSampler* slot = &l.samplers[l.sampler_count];
+			if (!count_fits(dev.samplers, dev.limits.maxSamplerAllocationCount)) return rhift::STATUS_OUT_OF_MEMORY;  // H.1 C19
 			gen::VkResult r = dev.vkd.createSampler(dev.device, &si, null, slot);
 			if (r != gen::VK_SUCCESS)
 			{
@@ -224,6 +238,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 			}
 			l.sampler_count++;
 			dev.live_children++;
+			dev.samplers++;
 			scratch[j].pImmutableSamplers = slot;
 		}
 		gen::VkDescriptorSetLayoutCreateInfo info = {
@@ -280,6 +295,7 @@ fn void layout_destroy(void* native)
 	{
 		dev.vkd.destroySampler(dev.device, l.samplers[i], null);
 		dev.live_children--;
+		dev.samplers--;
 	}
 	if (l.samplers) pal::mem_free(dev.inst.alloc, l.samplers);
 	pal::mem_free(dev.inst.alloc, l);
@@ -440,6 +456,12 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 	NativeDevice* dev = native_device;
 	NativeLayout* l = layout;
 	if (!features_ok(dev, d)) return rhift::STATUS_UNSUPPORTED;
+	if (!stage_fits(l.stage_resources, d.color_count, dev.limits.maxPerStageResources))  // H.1 C18
+	{
+		over_limit(dev, l.stage_resources + d.color_count, dev.limits.maxPerStageResources,
+			"per-stage resources with colour attachments");
+		return rhift::STATUS_UNSUPPORTED;
+	}
 	gen::VkVertexInputBindingDescription[rhift::MAX_VERTEX_STREAMS] streams;
 	gen::VkVertexInputAttributeDescription[rhift::MAX_VERTEX_ATTRS] attrs;
 	for (uint i = 0; i < d.stream_count; i++)

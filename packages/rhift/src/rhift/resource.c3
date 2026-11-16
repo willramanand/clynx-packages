@@ -55,6 +55,29 @@ fn uint format_class(uint format)
 	}
 }
 
+<*
+ Texel kind of a format (TEXEL_FLOAT / HALF / INT / UINT: what a shader reads, what a clear value converts to). Every
+ known format is listed (unit test: none returns 0), so a new integer format cannot silently take the float path.
+ 0 = unknown format.
+*>
+fn uint format_texel(uint format)
+{
+	switch (format)
+	{
+		case FORMAT_RGBA8_UNORM:
+		case FORMAT_RGBA8_SRGB:
+		case FORMAT_BGRA8_UNORM:
+		case FORMAT_BGRA8_SRGB:
+		case FORMAT_R8_UNORM:
+		case FORMAT_RG8_UNORM:
+		case FORMAT_R32_FLOAT:
+		case FORMAT_RGBA32_FLOAT: return TEXEL_FLOAT;
+		case FORMAT_RGBA16_FLOAT: return TEXEL_HALF;
+		case FORMAT_R32_UINT: return TEXEL_UINT;
+		default: return 0;
+	}
+}
+
 fn void* Instance.obj_alloc(&self, usz size, usz alignment)
 {
 	void* p = pal::mem_alloc(&self.alloc, size, alignment) ?? null;

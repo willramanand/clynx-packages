@@ -107,6 +107,20 @@ static void test_buffers(RhiftInstance inst, RhiftDevice dev)
     RhiftBuffer bb = { 0 };
     EXPECT(api->buffer_create(inst, dev, &big, &bb), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, dev, bb), RHIFT_OK);
+    /* H.1 C2: RHIFT_MAX_BUFFER_SIZE (2^40) passes core validation but no adapter holds it in one allocation:
+       OUT_OF_MEMORY before any driver call that breaks a limit (Vulkan: maxBufferSize / maxMemoryAllocationSize /
+       heap size; the validation layer reported the old allocateMemory past the heap), no ERROR line, handle zero.
+       Vulkan only: D3D12 has no such guard yet (debug layer ERRORs; NVIDIA removed the device; H.1 lane C report). */
+    int errors_before = g_log.errors;
+    for (uint32_t m = RHIFT_MEMORY_DEVICE; test_backend() == RHIFT_BACKEND_VULKAN && m <= RHIFT_MEMORY_READBACK; m++) {
+        uint32_t usage = m == RHIFT_MEMORY_DEVICE ? RHIFT_BUFFER_USAGE_STORAGE
+                       : m == RHIFT_MEMORY_UPLOAD ? RHIFT_BUFFER_USAGE_COPY_SRC : RHIFT_BUFFER_USAGE_COPY_DST;
+        RhiftBufferDesc huge = buffer_desc(usage, RHIFT_MAX_BUFFER_SIZE, m);
+        RhiftBuffer hb = { 0 };
+        EXPECT(api->buffer_create(inst, dev, &huge, &hb), RHIFT_OUT_OF_MEMORY);
+        EXPECT_TRUE(hb.v == 0);
+    }
+    EXPECT_TRUE(g_log.errors == errors_before);
     EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
 
     /* H.1 B9: RHIFT_MAX_BUFFER_SIZE (2^40) passes the core but fits no adapter: OUT_OF_MEMORY without a driver error
@@ -219,6 +233,39 @@ static void test_textures(RhiftInstance inst, RhiftDevice dev)
     /* st / at / ct + sv / av left live: device_destroy frees them (views first). */
 }
 
+/* H.1 C19: 4100 samplers, past the RTX 5090's maxSamplerAllocationCount (4000): each create OK, or OUT_OF_MEMORY
+   once the device limit is reached (never past it: the validation layer flagged the old 4001st vkCreateSampler);
+   no ERROR line; destroying them frees the count (a new sampler is OK again). */
+static void test_many_samplers(RhiftInstance inst, RhiftDevice dev)
+{
+    enum { N = 4100 };
+    static RhiftSampler smp[N];
+    RhiftSamplerDesc sd;
+    memset(&sd, 0, sizeof sd);
+    sd.size = sizeof sd;
+    int errors_before = g_log.errors;
+    int made = 0, oom = 0, other = 0;
+    for (int i = 0; i < N; i++) {
+        memset(&smp[i], 0, sizeof smp[i]);
+        RhiftStatus s = api->sampler_create(inst, dev, &sd, &smp[i]);
+        if (s == RHIFT_OK) made += oom == 0;  /* OK after an OOM would be counted as other */
+        else if (s == RHIFT_OUT_OF_MEMORY) oom++;
+        else other++;
+        if (s == RHIFT_OK && oom) other++;
+    }
+    printf("  %d samplers made, %d OUT_OF_MEMORY\n", made, oom);
+    EXPECT_TRUE(other == 0);
+    EXPECT_TRUE(made + oom == N);
+    EXPECT_TRUE(made >= 4000); /* every T0 adapter here (5090 4000, lavapipe / WARP more) */
+    EXPECT_TRUE(g_log.errors == errors_before);
+    int bad_destroy = 0;
+    for (int i = 0; i < made; i++) bad_destroy += api->sampler_destroy(inst, dev, smp[i]) != RHIFT_OK;
+    EXPECT_TRUE(bad_destroy == 0);
+    RhiftSampler again = { 0 };
+    EXPECT(api->sampler_create(inst, dev, &sd, &again), RHIFT_OK);
+    EXPECT(api->sampler_destroy(inst, dev, again), RHIFT_OK);
+}
+
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). shared: two devices on one
    adapter share one native device (D3D12, checked at the last destroy); Vulkan opens a VkDevice per RhiftDevice, so
    each destroy logs its own check. */
@@ -266,6 +313,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shar
     test_buffers(inst, dev);
     test_textures(inst, dev);
     test_many_views(inst, dev);
+    test_many_samplers(inst, dev);
     printf("  resource suite on one device: %.1f ms\n", now_ms() - t0);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     if (live) {

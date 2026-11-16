@@ -38,25 +38,25 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 
 | # | Sev | Where | Defect | Fix | Status |
 |---|-----|-------|--------|-----|--------|
-| C1 | HIGH | vulkan/command.c3:165 | clear writes `.float32` for every format; R32_UINT clear 1.0 → 0x3F800000 (D3D12 stores 1) | pass view format; UINT/SINT fill per D3D rule (trunc, clamp, NaN→0); GPU test R32_UINT 1/7/2^31 both backends | open |
-| C2 | HIGH | vulkan/resource.c3:70-88; memory.c3:56-61 | sizes unbounded vs maxBufferSize / maxMemoryAllocationSize / heap size → VU violation | read limits at open, refuse OUT_OF_MEMORY pre-driver; test 2^40 | open |
-| C3 | HIGH | vulkan/swapchain.c3:89-91 | WINDOW_VK_SURFACE always foreign-instance (no VkInstance export) → commonparent violation | UNSUPPORTED until adopt/export; header text | open |
-| C4 | HIGH | vulkan/memory.c3:47-69; vk.c3:27-42 | no maxMemoryAllocationCount count; TOO_MANY_OBJECTS → INTERNAL | live alloc counter, refuse OOM at limit; map TOO_MANY_OBJECTS/FRAGMENTATION → OOM | open |
-| C5 | MED | vulkan/bindgroup.c3:32-45 | static samplers consume SAMPLER pool descriptors → ~256 groups cap | pool sampler entry = samplers + static count | open |
-| C6 | MED | vulkan/device.c3:116-170 | T0 floor misses maxUniformBufferRange ≥ 65536 (or clamp), maxFramebufferWidth/Height ≥ 16384 | add to T0Facts + vk_floor_test | open |
+| C1 | HIGH | vulkan/command.c3:165 | clear writes `.float32` for every format; R32_UINT clear 1.0 → 0x3F800000 (D3D12 stores 1) | pass view format; UINT/SINT fill per D3D rule (trunc, clamp, NaN→0); GPU test R32_UINT 1/7/2^31 both backends | fixed (915ee34, 18b1f61) |
+| C2 | HIGH | vulkan/resource.c3:70-88; memory.c3:56-61 | sizes unbounded vs maxBufferSize / maxMemoryAllocationSize / heap size → VU violation | read limits at open, refuse OUT_OF_MEMORY pre-driver; test 2^40 | fixed (c7da1cd) |
+| C3 | HIGH | vulkan/swapchain.c3:89-91 | WINDOW_VK_SURFACE always foreign-instance (no VkInstance export) → commonparent violation | UNSUPPORTED until adopt/export; header text | fixed (63c9aa4) |
+| C4 | HIGH | vulkan/memory.c3:47-69; vk.c3:27-42 | no maxMemoryAllocationCount count; TOO_MANY_OBJECTS → INTERNAL | live alloc counter, refuse OOM at limit; map TOO_MANY_OBJECTS/FRAGMENTATION → OOM | fixed (c7da1cd, c282315) |
+| C5 | MED | vulkan/bindgroup.c3:32-45 | static samplers consume SAMPLER pool descriptors → ~256 groups cap | pool sampler entry = samplers + static count | fixed (dec27ab) |
+| C6 | MED | vulkan/device.c3:116-170 | T0 floor misses maxUniformBufferRange ≥ 65536 (or clamp), maxFramebufferWidth/Height ≥ 16384 | add to T0Facts + vk_floor_test | fixed (f123bd7) |
 | C7 | MED | vulkan/swapchain.c3:409-417,464-466 + core | instance mutex held across blocking acquire / present (INFINITE allowed) → recorders stall | core drops mutex around backend wait (pin swapchain state); one shared deadline | fixed (B lane): core unlock + Vulkan shared deadline |
 | C8 | MED | vulkan/swapchain.c3:338-344 | destroy with acquired unsubmitted image → semaphore destroyed w/ pending signal | consume via empty waiting submit, wait, free (ties A3) | closed: 3a6f161 (A3 drop consumes the semaphore before destroy) |
-| C9 | MED | vulkan/vk.c3:27-42 | SURFACE_LOST / NATIVE_WINDOW_IN_USE / TOO_MANY_OBJECTS / FRAGMENTATION / OUT_OF_POOL_MEMORY → INTERNAL | map to OUT_OF_DATE (doc) / INVALID_ARG / OOM | open |
-| C10 | MED | vulkan/instance.c3:145-151,237 | layer setting names unchecked; INFO says on regardless | seeded syncval hazard test must yield 1 error | open |
-| C11 | LOW | vulkan/swapchain.c3:427,474 | binary semaphores left signaled on error paths | consume via empty submit or recreate | open |
-| C12 | LOW | vulkan/barrier.c3:106; core command.c3:725 | PRESENT layout on non-swapchain / headless texture | core refuses PRESENT on non-swapchain textures | open |
-| C13 | LOW | vulkan/queue.c3:144-147 | live_children++ unlocked on TEST_HOLD path | atomic or create hold at queue_open | open |
-| C14 | LOW | vulkan/device.c3:80-84 | Vulkan11/12/13Features chained on <1.3 devices | chain per api version | open |
-| C15 | LOW | vulkan/instance.c3:220-242; swapchain.c3:220 | several instance fn ptrs not null-checked | add to checks | open |
-| C16 | LOW | vulkan/queue.c3:84; swapchain.c3:334; device.c3:360 | vkQueueWaitIdle/DeviceWaitIdle unbounded after core gave up | timeline wait w/ deadline + log | open |
-| C17 | LOW | vulkan/device.c3:362-376 | leak count = instance-wide validation delta | filter by object handle / message id | open |
-| C18 | LOW | vulkan/pipeline.c3:140 | maxPerStageResources sum omits colour attachments | include | open |
-| C19 | LOW | vulkan sampler paths | maxSamplerAllocationCount not tracked | count in sampler_create + build_layout | open |
+| C9 | MED | vulkan/vk.c3:27-42 | SURFACE_LOST / NATIVE_WINDOW_IN_USE / TOO_MANY_OBJECTS / FRAGMENTATION / OUT_OF_POOL_MEMORY → INTERNAL | map to OUT_OF_DATE (doc) / INVALID_ARG / OOM | fixed (c282315, 34c01a7) |
+| C10 | MED | vulkan/instance.c3:145-151,237 | layer setting names unchecked; INFO says on regardless | seeded syncval hazard test must yield 1 error | fixed (84bcc2e) |
+| C11 | LOW | vulkan/swapchain.c3:427,474 | binary semaphores left signaled on error paths | consume via empty submit or recreate | fixed (f673ba5, b561b15) |
+| C12 | LOW | vulkan/barrier.c3:106; core command.c3:725 | PRESENT layout on non-swapchain / headless texture | core refuses PRESENT on non-swapchain textures | fixed (327e64f) |
+| C13 | LOW | vulkan/queue.c3:144-147 | live_children++ unlocked on TEST_HOLD path | atomic or create hold at queue_open | fixed (f673ba5) |
+| C14 | LOW | vulkan/device.c3:80-84 | Vulkan11/12/13Features chained on <1.3 devices | chain per api version | fixed (972fa8d) |
+| C15 | LOW | vulkan/instance.c3:220-242; swapchain.c3:220 | several instance fn ptrs not null-checked | add to checks | fixed (972fa8d) |
+| C16 | LOW | vulkan/queue.c3:84; swapchain.c3:334; device.c3:360 | vkQueueWaitIdle/DeviceWaitIdle unbounded after core gave up | timeline wait w/ deadline + log | fixed (f673ba5, b561b15, 8693c80) |
+| C17 | LOW | vulkan/device.c3:362-376 | leak count = instance-wide validation delta | filter by object handle / message id | fixed (893b6f0, b561b15) |
+| C18 | LOW | vulkan/pipeline.c3:140 | maxPerStageResources sum omits colour attachments | include | fixed (4c77c2b) |
+| C19 | LOW | vulkan sampler paths | maxSamplerAllocationCount not tracked | count in sampler_create + build_layout | fixed (dec27ab) |
 
 ## Slice B — D3D12 backend
 
@@ -89,6 +89,36 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
   1800 s wall clock + `read1` blocks; D11 counts `struct` + `union` bodies vs parsed (mismatch red); D8 rejects
   non-IDENT semantics + non-printable-ASCII literals.
 - DK1 deferred (H.3); DK2 doc only. Red-proofs per commit body.
+### H.1 fix C notes (branch `h/h1-fix-c`)
+- Red-proofs per commit body. GPU red on old code: C1 (6 fails), C2/C4 (heap-size VUIDs), C3 (invalid surface VUID +
+  0xC0000005), C9 (unit), C10 (mutated setting name → 0 errors), C12 (abi_test 2 fails), C19 (VUID-04110).
+  Unit-only (`tests/unit/vk_backend_test.c3`, 5090 / lavapipe cannot go red): C5, C14, C15, C17, C18, C2/C4 count edge,
+  C1 out-of-range. Untested (no deterministic trigger on real adapters): C11 (driver rejecting present w/ OOM), C13
+  (counter race), C16 (GPU never completing after core's drain: core flushes TEST_HOLD before resize / destroy, so
+  the hold cannot stage it) — queue / present / device / command stay green. C17 leak leg proven by mutant (skip
+  vkDestroySampler → "10 leaked", gpu_resource red).
+- Calls taken: C1 integer clear = D3D rule (trunc, clamp to [0, 2^32-1], NaN → 0), GPU test in-range only; C2 refuse
+  = quiet OUT_OF_MEMORY (no ERROR line; hosts probe sizes), GPU test Vulkan only; C3 UNSUPPORTED + INFO until instance
+  export / adopt lands; C5 pool SAMPLER = sampler_capacity + descriptor_capacity (one static per set worst case);
+  C6 floor (T0 refuses), not a clamp; C12 INVALID_ARG on every backend (core); C16 bounds 1 s at queue close (after
+  core's 10 s drain), 10 s at swapchain destroy / resize; stall → device `wedged`: ERROR, no wait-idle, semaphores /
+  swapchain / VkDevice / VkInstance + loader leaked (never destroyed in use); a stall at resize = TIMEOUT (retry);
+  C11 consume only on present OUT_OF_HOST/DEVICE_MEMORY (other errors still run the wait per spec); C17 leak errors =
+  validation errors raised on the thread inside vkDestroyDevice (object-list match fails: layer names its own
+  VkDevice; device destroy serialized by the instance mutex).
+- D3D12 findings seen, not fixed (slice B / later): 2^40 buffer on WARP logs debug-layer ERRORs, NVIDIA removes the
+  device (no size refusal pre-driver); NVIDIA wraps a 5e9 uint clear where WARP clamps (D3D rule says clamp). D3D12
+  command test now logs 7 "no clear value" WARNs from the C1 cases (expected, not errors).
+- Floors raised to measured (after merging lane A): abi_test 1604, c3_unit_tests 24; inline GPU: D3D12 resource 180 /
+  command 208, Vulkan resource 187 / pipeline 140 / command 208 / present 1805.
+- Merge with lane A: Vulkan acquire `i >= count` path = A6's `swapchain_drop` (replaces C11's acquire leg); C11 present
+  OOM consume uses A3's `queue_consume` (wait-only submit + serial).
+  C8 (destroy with acquired, unsubmitted image) looks covered by A3's drop at destroy / teardown: confirm + close in the
+  C7/C8/B4 step.
+- Verifier round: wedged instance close destroys the messenger + frees the backend instance before leaking VkInstance
+  (was a UAF via the dangling core log; 8693c80, untestable: needs a wedge); rhift.h swapchain_resize lists results:
+  OUT_OF_DATE again at the window's size = surface lost → destroy + recreate, TIMEOUT (C16) (34c01a7); C1 clear keys
+  on core `format_texel` (every format has a kind, unit-checked; SINT ready) (18b1f61). c3_unit_tests 25.
 
 ## H.1 fix A — implementation notes (branch h/h1-fix-a)
 

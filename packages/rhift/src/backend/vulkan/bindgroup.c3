@@ -34,7 +34,7 @@ fn int device_bind_open(void* native, uint descriptors, uint samplers)
 		{ .type = gen::VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .descriptorCount = descriptors },
 		{ .type = gen::VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = descriptors },
 		{ .type = gen::VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .descriptorCount = descriptors },
-		{ .type = gen::VK_DESCRIPTOR_TYPE_SAMPLER, .descriptorCount = samplers },
+		{ .type = gen::VK_DESCRIPTOR_TYPE_SAMPLER, .descriptorCount = pool_sampler_count(samplers, descriptors) },
 	};
 	gen::VkDescriptorPoolCreateInfo ci = {
 		.sType = gen::VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -53,6 +53,17 @@ fn int device_bind_open(void* native, uint descriptors, uint samplers)
 	d.descriptor_capacity = descriptors;
 	d.sampler_capacity = samplers;
 	return rhift::STATUS_OK;
+}
+
+<*
+ H.1 C5: the pool's SAMPLER descriptors. Immutable (static) samplers still take pool SAMPLER descriptors when a set is
+ allocated, while D3D12 static samplers live in the root signature and cost no heap slot; so the pool reserves one
+ static sampler per set (maxSets = descriptor_capacity) on top of the dynamic `samplers` budget. Sets averaging more
+ than one static sampler can still exhaust it (OUT_OF_MEMORY + the "descriptor pool full" WARNING). Saturates.
+*>
+fn uint pool_sampler_count(uint samplers, uint descriptors) @inline
+{
+	return samplers > 0xFFFF_FFFF - descriptors ? 0xFFFF_FFFF : samplers + descriptors;
 }
 
 <*
@@ -90,6 +101,11 @@ fn int sampler_create(void* native_device, SamplerDesc* d, void** out)
 		.maxLod = gen::VK_LOD_CLAMP_NONE,
 		.borderColor = gen::VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
 	};
+	if (!count_fits(dev.samplers, dev.limits.maxSamplerAllocationCount))  // H.1 C19: quiet like a driver OOM
+	{
+		pal::mem_free(dev.inst.alloc, s);
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
 	gen::VkResult r = dev.vkd.createSampler(dev.device, &si, null, &s.sampler);
 	if (r != gen::VK_SUCCESS)
 	{
@@ -97,6 +113,7 @@ fn int sampler_create(void* native_device, SamplerDesc* d, void** out)
 		return quiet_oom(dev, "vkCreateSampler", r);
 	}
 	dev.live_children++;
+	dev.samplers++;
 	*out = s;
 	return rhift::STATUS_OK;
 }
@@ -108,6 +125,7 @@ fn void sampler_destroy(void* native)
 	NativeDevice* dev = s.dev;
 	dev.vkd.destroySampler(dev.device, s.sampler, null);
 	dev.live_children--;
+	dev.samplers--;
 	pal::mem_free(dev.inst.alloc, s);
 }
 
