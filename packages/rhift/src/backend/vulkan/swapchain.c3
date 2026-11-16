@@ -1,5 +1,5 @@
 // Vulkan presentation (VK-1.10, mirror of D3D12 1.10 P): a VkSurfaceKHR from the host's window (WIN32_HWND, XLIB,
-// XCB, WAYLAND; VK_SURFACE = the host's own surface, never destroyed here) + a VkSwapchainKHR on it (FIFO / MAILBOX /
+// XCB, WAYLAND; VK_SURFACE = UNSUPPORTED until instance export / adopt, H.1 C3) + a VkSwapchainKHR on it (FIFO / MAILBOX /
 // IMMEDIATE when the surface offers the mode, OPAQUE / INHERIT or PRE_MULTIPLIED composite alpha, SRGB_NONLINEAR, the core's image format; MUTABLE_FORMAT + a format list when a view format
 // differs: VK_KHR_swapchain_mutable_format). Images = NativeTextures borrowing the swapchain's VkImages.
 // Sync per frame: acquire signals a binary semaphore from a ring of MAX_SWAPCHAIN_IMAGES + 1 (a slot is reused only
@@ -87,8 +87,10 @@ fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
 	switch (w.kind)
 	{
 		case rhift::WINDOW_VK_SURFACE:
-			s.surface = (gen::VkSurfaceKHR)w.window_id;
-			return rhift::STATUS_OK;
+			// H.1 C3: a host surface comes from the host's VkInstance, never Rhift's (no instance export / adopt
+			// yet), so using it breaks VkSurfaceKHR commonparent rules. UNSUPPORTED until adopt / export lands.
+			say(s.dev.log, rhift::LOG_INFO, "swapchain: WINDOW_VK_SURFACE unsupported (surface of a foreign VkInstance)");
+			return rhift::STATUS_UNSUPPORTED;
 		case rhift::WINDOW_WIN32_HWND:
 			if (!ni.win32_surface) return rhift::STATUS_UNSUPPORTED;
 			gen::VkWin32SurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,

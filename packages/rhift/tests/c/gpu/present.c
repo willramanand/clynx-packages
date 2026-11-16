@@ -660,6 +660,17 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     report_barrier_model(api, inst, c.dev, test_backend());
     EXPECT(api->device_queue(inst, c.dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
 
+    /* H.1 C3: a host VkSurfaceKHR cannot belong to Rhift's own VkInstance (no instance export / adopt yet), so
+       WINDOW_VK_SURFACE is UNSUPPORTED on every backend, before any driver call (old Vulkan used the foreign handle). */
+    RhiftSwapchainDesc vs = sc_desc(wnd, 0);
+    vs.window.kind = RHIFT_WINDOW_VK_SURFACE;
+    vs.window.display = NULL;
+    vs.window.window = NULL;
+    vs.window.window_id = 3;
+    RhiftSwapchain vsc = { 0 };
+    EXPECT(api->swapchain_create(inst, c.dev, c.q, &vs, &vsc), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(vsc.v == 0);
+
     RhiftSwapchainDesc sd = sc_desc(wnd, 0);
     RhiftSwapchain sc = { 0 };
     RhiftStatus s = api->swapchain_create(inst, c.dev, c.q, &sd, &sc);

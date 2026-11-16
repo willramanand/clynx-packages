@@ -931,7 +931,8 @@ typedef struct RhiftBarrier {
      XCB          display = xcb_connection_t*, window_id = xcb_window_t
      METAL_LAYER  window = CAMetalLayer*
      DCOMP_VISUAL window = host IDCompositionVisual* (Rhift sets the swapchain as its content)
-     VK_SURFACE   window_id = host VkSurfaceKHR (Vulkan only; the host keeps it alive)
+     VK_SURFACE   window_id = host VkSurfaceKHR: reserved, UNSUPPORTED on every backend (a host surface belongs to
+                  the host's VkInstance, never Rhift's; until an instance export / adopt API)
    T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. The window must outlive
    the swapchain (host contract). */
 #define RHIFT_WINDOW_WIN32_HWND 1u
