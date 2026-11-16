@@ -1,4 +1,5 @@
-// Fixture: fullscreen-ish triangle, vertex id via the vertex_id_semantic fix-up define.
+// Fixture: fullscreen-ish triangle, vertex id via the vertex_id_semantic fix-up define + SV_InstanceID (2.4h B6: both
+// lower to id - base on SPIR-V).
 // Layout `raster`: set 0 = frame cbuffer (dynamic offset) + albedo texture + static sampler; push constants.
 import common;
 
@@ -17,10 +18,10 @@ struct VsOut {
 };
 
 [shader("vertex")]
-VsOut vs_main(uint vid : FIXTURE_VERTEX_ID) {
+VsOut vs_main(uint vid : FIXTURE_VERTEX_ID, uint iid : SV_InstanceID) {
     VsOut o;
     float2 p = float2(float(vid & 1u), float(vid >> 1u));
-    o.pos = mul(frame.mvp, float4(p * 2.0 - 1.0 + push.offset, 0.0, 1.0));
+    o.pos = mul(frame.mvp, float4(p * 2.0 - 1.0 + push.offset + float(iid) * 0.25, 0.0, 1.0));
     o.color = corner_color(p);
     o.uv = p;
     return o;

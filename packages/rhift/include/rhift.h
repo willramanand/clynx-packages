@@ -1108,9 +1108,10 @@ typedef struct RhiftApiV1 {
     /* offset, size % 4 == 0; size > 0; offset + size <= the pipeline layout's push size. */
     RhiftStatus (*cmd_push_constants)(RhiftInstance instance, RhiftCommandList list, uint32_t offset, uint32_t size,
                                       const void *bytes);
-    /* first_vertex / first_instance: shaders see vertex / instance ids WITHOUT the base on D3D12 (DXIL) but WITH it on
-       Vulkan (SPIR-V); portable shaders draw with 0 (lane S vertex_id fix-up). Each bound per-vertex (per-instance)
-       stream must hold (first + count - 1) * stride + its attributes' end bytes. 0 vertices / instances = no-op. */
+    /* first_vertex / first_instance (2.4h B6): SV_VertexID / SV_InstanceID EXCLUDE the base on every backend (vertex i of
+       the draw sees i, instance j sees j; lane S lowers them to id - base on SPIR-V and refuses SPIR-V reading a raw
+       id; the Vulkan T0 floor enables shaderDrawParameters). Streams fetch WITH the base: per-vertex element
+       first_vertex + i, per-instance element first_instance + j. Each bound per-vertex (per-instance) stream must hold (first + count - 1) * stride + its attributes' end bytes. 0 vertices / instances = no-op. */
     RhiftStatus (*cmd_draw)(RhiftInstance instance, RhiftCommandList list, uint32_t vertex_count,
                             uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance);
     /* Region `copy` of a COPY_SRC texture -> a COPY_DST buffer (rules: RhiftBufferTextureCopy; NULL -> INVALID_ARG). */

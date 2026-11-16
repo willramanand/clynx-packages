@@ -24,6 +24,10 @@
      additive  (2.4f) triangle scene + the blend quad drawn with RHIFT_BLEND_CUSTOM: colour ONE / ONE ADD, alpha ONE /
                ZERO ADD, write_disable B. Quad colour k/255 exact (sums are integers): red saturates over the
                triangle, green adds, blue keeps the destination, alpha = the source's 128 (exact).
+     base_vertex (2.4h B6, ids_vs + tri_ps, cull NONE) clear A + one draw of 3 vertices x 3 instances with
+               first_vertex 5, first_instance 7: the stream holds the triangle at elements 5..7 (junk elsewhere),
+               each vertex's uv.x = the id it must see (0..2); instance j shifts right by 16 px. Ids that include
+               the base (old SPIR-V) or a stream fetch without it move vertices / triangles off-screen (exact).
    Clear value (H0c, H0-2): the UNORM target carries TEXTURE_FLAG_CLEAR_VALUE = colour A, so every clear of it matches
    (D3D12 debug layer: no clear WARNING; the clear scene asserts 0 new warnings when debug is on). The srgb_view
    target has no clear value: D3D12 debug must warn on its clear (control).
@@ -141,7 +145,8 @@ static void texel(uint32_t i, uint32_t j, uint8_t *out)
     out[3] = 255;
 }
 
-enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_SRGB, SCENE_ADDITIVE, SCENE_COUNT };
+enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_SRGB, SCENE_ADDITIVE, SCENE_BASE_VERTEX,
+       SCENE_COUNT };
 typedef struct Scene {
     const char *name;
     uint32_t tol; /* per-channel tolerance vs golden and vs analytic */
@@ -149,9 +154,17 @@ typedef struct Scene {
 /* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on clear + triangle; blend differs by exactly 1 on
    every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. textured:
    exact on WARP, lavapipe and the 5090 (doc 1.7b P). srgb_view: exact everywhere (doc H0c P). additive: integer
-   sums, exact everywhere (doc 2.4f P). */
+   sums, exact everywhere (doc 2.4f P). base_vertex: flat colour, exact (doc 2.4h P). */
 static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 }, { "textured", 0 },
-                                             { "srgb_view", 0 }, { "additive", 0 } };
+                                             { "srgb_view", 0 }, { "additive", 0 }, { "base_vertex", 0 } };
+
+/* base_vertex scene (2.4h B6): triangle pixel corners (instance 0), instances shifted right by IDS_SHIFT px. */
+#define IDS_FIRST_VERTEX 5u
+#define IDS_FIRST_INSTANCE 7u
+#define IDS_INSTANCES 3u
+#define IDS_SHIFT 16.0 /* = 0.5 NDC (ids_vs) */
+#define IDS_VB_COUNT 12u
+static const Px k_ids_tri[3] = { { 4, 8 }, { 14, 8 }, { 4, 40 } };
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
 static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
@@ -184,6 +197,17 @@ static void analytic(int scene, uint8_t *img)
                 uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
                 memcpy(p, inside(&k_verts[0], cx, cy) ? k_srgb_tri_b : k_srgb_clear_b, 4);
                 inside(&k_verts[3], cx, cy); /* culled: only the tie check */
+                continue;
+            }
+            if (scene == SCENE_BASE_VERTEX) {
+                uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
+                int in = 0;
+                for (uint32_t j = 0; j < IDS_INSTANCES; j++) {
+                    Px t[3];
+                    for (int k = 0; k < 3; k++) { t[k] = k_ids_tri[k]; t[k].x += IDS_SHIFT * j; }
+                    in |= inside(t, cx, cy);
+                }
+                for (int i = 0; i < 4; i++) p[i] = unorm8(in ? (double)unorm8(k_tri[i]) / 255.0 : c[i]);
                 continue;
             }
             if (scene == SCENE_TEXTURED) {
@@ -267,7 +291,8 @@ typedef struct Ctx {
     RhiftTextureView view;
     RhiftBuffer rb, vb;
     RhiftPipelineLayout layout;
-    RhiftPipeline cull, blend, additive;
+    RhiftPipeline cull, blend, additive, ids;
+    RhiftBuffer ids_vb; /* base_vertex scene */
     const uint8_t *mapped;
     uint32_t tex_access; /* current access of tex (0 = never used) */
     const float *clear, *tri; /* tex's clear + triangle colours */
@@ -356,6 +381,12 @@ static int render(Ctx *c, int scene, uint8_t *img)
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->additive), RHIFT_OK);
         push_color(c, l, k_add);
         EXPECT(api->cmd_draw(c->inst, l, 6, 1, 6, 0), RHIFT_OK);
+    }
+    if (scene == SCENE_BASE_VERTEX) {
+        EXPECT(api->cmd_set_pipeline(c->inst, l, c->ids), RHIFT_OK);
+        EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->ids_vb, &off), RHIFT_OK);
+        push_color(c, l, k_tri);
+        EXPECT(api->cmd_draw(c->inst, l, 3, IDS_INSTANCES, IDS_FIRST_VERTEX, IDS_FIRST_INSTANCE), RHIFT_OK);
     }
     EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
     b = barrier(RHIFT_BARRIER_KIND_TEXTURE, c->tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
@@ -594,7 +625,17 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &c->group), RHIFT_OK);
 }
 
+static RhiftPipeline make_pipeline_vs(Ctx *c, const Blob *vs, uint32_t vs_index, const Blob *ps, uint32_t cull,
+                                      const RhiftColorTarget *target);
+
 static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, const RhiftColorTarget *target)
+{
+    return make_pipeline_vs(c, &blobs[0], GPU_SHADERS_BLOB_ATTR_VS, &blobs[1], cull, target);
+}
+
+/* attr_vs and ids_vs share the AttrIn stream (same locations / offsets / stride: asserted in test_device). */
+static RhiftPipeline make_pipeline_vs(Ctx *c, const Blob *vs, uint32_t vs_index, const Blob *ps, uint32_t cull,
+                                      const RhiftColorTarget *target)
 {
     RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
     RhiftVertexAttr attrs[2] = {
@@ -608,8 +649,8 @@ static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, con
     memset(&pd, 0, sizeof pd);
     pd.size = sizeof pd;
     pd.layout = c->layout;
-    pd.vertex = shader(&blobs[0], GPU_SHADERS_BLOB_ATTR_VS);
-    pd.fragment = shader(&blobs[1], GPU_SHADERS_BLOB_TRI_PS);
+    pd.vertex = shader(vs, vs_index);
+    pd.fragment = shader(ps, GPU_SHADERS_BLOB_TRI_PS);
     pd.streams = &stream;
     pd.stream_count = 1;
     pd.attrs = attrs;
@@ -709,6 +750,30 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     c.srgb_cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, &srgb);
     c.additive = make_pipeline(&c, blobs, RHIFT_CULL_NONE, &additive);
     setup_textured(&c, blobs);
+    /* base_vertex: ids_vs over the attr_vs stream layout; triangle at elements [5, 8), junk (uv.x 99, far
+       position) elsewhere so a fetch without the base lands off-screen too. */
+    EXPECT_TRUE(GPU_SHADERS_IDS_VS_VERTEX_STRIDE == GPU_SHADERS_ATTR_VS_VERTEX_STRIDE &&
+                GPU_SHADERS_IDS_VS_IN_POSITION_LOCATION == GPU_SHADERS_ATTR_VS_IN_POSITION_LOCATION &&
+                GPU_SHADERS_IDS_VS_IN_UV_LOCATION == GPU_SHADERS_ATTR_VS_IN_UV_LOCATION &&
+                GPU_SHADERS_IDS_VS_IN_POSITION_OFFSET == GPU_SHADERS_ATTR_VS_IN_POSITION_OFFSET &&
+                GPU_SHADERS_IDS_VS_IN_UV_OFFSET == GPU_SHADERS_ATTR_VS_IN_UV_OFFSET);
+    c.ids = make_pipeline_vs(&c, &blobs[4], GPU_SHADERS_BLOB_IDS_VS, &blobs[1], RHIFT_CULL_NONE, &opaque);
+    gpu_shaders_ids_vs_vertex ids[IDS_VB_COUNT];
+    for (uint32_t i = 0; i < IDS_VB_COUNT; i++) {
+        ids[i].position[0] = -4.0f;
+        ids[i].position[1] = -4.0f;
+        ids[i].uv[0] = 99.0f;
+        ids[i].uv[1] = 0.0f;
+    }
+    for (uint32_t k = 0; k < 3; k++) {
+        gpu_shaders_ids_vs_vertex *v = &ids[IDS_FIRST_VERTEX + k];
+        v->position[0] = (float)(k_ids_tri[k].x / 32.0 - 1.0);
+        v->position[1] = (float)(1.0 - k_ids_tri[k].y / 32.0);
+        v->uv[0] = (float)k;
+    }
+    RhiftBufferDesc ibd = { sizeof ibd, RHIFT_BUFFER_USAGE_VERTEX, sizeof ids, RHIFT_MEMORY_UPLOAD, 0 };
+    EXPECT(api->buffer_create(inst, c.dev, &ibd, &c.ids_vb), RHIFT_OK);
+    EXPECT(api->buffer_write(inst, c.dev, c.ids_vb, 0, ids, sizeof ids), RHIFT_OK);
 
     static uint8_t img[IMG_BYTES];
     double t0 = now_ms();
@@ -770,11 +835,12 @@ int main(void)
     EXPECT_TRUE((QUAD_MAX - QUAD_MIN) % TEX == 0);
 
 #define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
-    Blob blobs[4];
+    Blob blobs[5];
     int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[0]);
     loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[1]);
     loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_VS), &blobs[2]);
     loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_PS), &blobs[3]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_IDS_VS), &blobs[4]);
 #undef BLOB_FILE
     EXPECT_TRUE(loaded);
 
@@ -808,7 +874,7 @@ int main(void)
         ran = test_device(inst, adapter, backend, debug, blobs);
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
-    for (int i = 0; i < 4; i++) free(blobs[i].bytes);
+    for (int i = 0; i < 5; i++) free(blobs[i].bytes);
 
     int errors, warnings;
     gpu_log_counts(&errors, &warnings);

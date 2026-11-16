@@ -117,7 +117,7 @@ class Manifest(unittest.TestCase):
 
     def test_vertex_id_defines_per_target(self):
         manifest = mf.parse(encode(base_manifest()))
-        self.assertEqual(cm.target_defines(manifest, 'spirv')['FIXTURE_VERTEX_ID'], 'SV_VulkanVertexID')
+        self.assertEqual(cm.target_defines(manifest, 'spirv')['FIXTURE_VERTEX_ID'], 'SV_VertexID')  # B6
         self.assertEqual(cm.target_defines(manifest, 'dxil')['FIXTURE_VERTEX_ID'], 'SV_VertexID')
 
 
@@ -169,6 +169,33 @@ class Fixups(unittest.TestCase):
                             'overrun': struct.pack('<6I', fx.SPIRV_MAGIC, 0x10600, 0, 1, 0, 9 << 16 | 71)}.items():
             with self.subTest(label), self.assertRaises(ShaderError):
                 fx.patch_index0(blob)
+
+
+def builtin_module(*builtins: int) -> bytes:
+    """OpDecorate %n BuiltIn b for each b (decorations only: check_draw_ids reads nothing else)."""
+    body = [w for n, b in enumerate(builtins, 1) for w in _instr(71, n, fx.DECORATION_BUILTIN, b)]
+    header = [fx.SPIRV_MAGIC, 0x00010600, 0, len(builtins) + 1, 0]
+    return struct.pack(f'<{len(header) + len(body)}I', *header, *body)
+
+
+class DrawIds(unittest.TestCase):
+    """2.4h B6: ids must exclude first_vertex / first_instance on SPIR-V as on DXIL."""
+
+    def test_ids_with_base_ok(self):
+        for builtins in ((), (fx.BUILTIN_VERTEX_INDEX, fx.BUILTIN_BASE_VERTEX),
+                         (fx.BUILTIN_INSTANCE_INDEX, fx.BUILTIN_BASE_INSTANCE),
+                         (fx.BUILTIN_BASE_VERTEX, fx.BUILTIN_VERTEX_INDEX, fx.BUILTIN_BASE_INSTANCE,
+                          fx.BUILTIN_INSTANCE_INDEX)):
+            with self.subTest(builtins):
+                fx.check_draw_ids(builtin_module(*builtins))
+
+    def test_raw_index_red(self):
+        for builtins, what in (((fx.BUILTIN_VERTEX_INDEX,), 'vertex'), ((fx.BUILTIN_INSTANCE_INDEX,), 'instance'),
+                               ((fx.BUILTIN_VERTEX_INDEX, fx.BUILTIN_BASE_INSTANCE, fx.BUILTIN_INSTANCE_INDEX),
+                                'vertex'),
+                               ((fx.BUILTIN_INSTANCE_INDEX, fx.BUILTIN_BASE_VERTEX), 'instance')):
+            with self.subTest(builtins), self.assertRaisesRegex(ShaderError, f'{what} id read without its base'):
+                fx.check_draw_ids(builtin_module(*builtins))
 
 
 class Helpers(unittest.TestCase):
@@ -286,6 +313,29 @@ class RealCompile(unittest.TestCase):
                 self.assertEqual(fx.spirv_words(data)[:2], [fx.SPIRV_MAGIC, 0x00010600])
             elif rel.endswith('.dxil'):
                 cm.check_dxil(data, rel)
+
+    def test_vertex_ids_exclude_base_on_spirv(self):
+        # B6 (spirv-dis equivalent): SV_VertexID / SV_InstanceID = VertexIndex - BaseVertex / InstanceIndex -
+        # BaseInstance, DrawParameters capability (Rhift's Vulkan T0 floor enables shaderDrawParameters).
+        words = fx.spirv_words(self.files['out/tri_vs.spv'])
+        builtins = {ops[2] for _, op, ops in fx.spirv_instructions(words)
+                    if op == fx.OP_DECORATE and ops[1] == fx.DECORATION_BUILTIN}
+        self.assertTrue({fx.BUILTIN_VERTEX_INDEX, fx.BUILTIN_BASE_VERTEX, fx.BUILTIN_INSTANCE_INDEX,
+                         fx.BUILTIN_BASE_INSTANCE} <= builtins, builtins)
+        ops = [op for _, op, _ in fx.spirv_instructions(words)]
+        self.assertIn((17, 4427), {(op, o[0]) for _, op, o in fx.spirv_instructions(words) if op == 17})  # DrawParameters
+        self.assertGreaterEqual(ops.count(130), 2)  # OpISub x2 (id - base)
+
+    def test_raw_vulkan_instance_id_red(self):
+        manifest = self.fresh_copy('rawid')
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+        del data['targets']['dxil']  # dxc rejects SV_Vulkan*; the SPIR-V check is under test
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        src = manifest.parent / 'tri.slang'
+        src.write_text(src.read_text(encoding='utf-8').replace('iid : SV_InstanceID', 'iid : SV_VulkanInstanceID'),
+                       encoding='utf-8')
+        with self.assertRaisesRegex(ShaderError, r'tri\.slang:vs_main \[spirv\]: SPIR-V: instance id read without'):
+            cm.build(manifest, ROOT)
 
     def test_layout_and_reflection_model_in_lock(self):
         lock = json.loads(self.files['shaders.lock.json'])

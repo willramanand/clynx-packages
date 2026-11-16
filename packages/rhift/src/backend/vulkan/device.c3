@@ -1,6 +1,6 @@
-// Vulkan native device on a snapshot adapter: T0 requirements = device API ≥ 1.3 + dynamicRendering, synchronization2
-// (1.3 features), timelineSemaphore (1.2 features) + a graphics queue family (graphics + compute preferred), else
-// UNSUPPORTED with one ERROR line naming every missing piece. Leak check at close: own child counts (always) + the
+// Vulkan native device on a snapshot adapter: T0 requirements (t0_floor) = device API ≥ 1.3 + dynamicRendering,
+// synchronization2, timelineSemaphore, shaderDrawParameters, fullDrawIndexUint32 + a graphics + compute queue family +
+// limit floors, else UNSUPPORTED with one ERROR line naming every missing piece. Leak check at close: own child counts (always) + the
 // validation layer's errors around vkDestroyDevice (DEBUG; it reports every child left alive), proven reachable by a
 // heartbeat message sent through the same messenger right after.
 module rhift::backend::vulkan;
@@ -51,59 +51,125 @@ fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, 
 }
 
 <*
+ Facts the T0 floor reads (queried by t0_check; built by hand in tests/unit to drive t0_floor below the floor).
+*>
+struct T0Facts
+{
+	uint api;
+	bool dynamic_rendering;
+	bool synchronization2;
+	bool timeline_semaphore;
+	bool shader_draw_parameters;  // B6: SV_VertexID / SV_InstanceID = VertexIndex - BaseVertex (DrawParameters)
+	bool full_draw_index_uint32;  // 32-bit indices up to 2^32 - 1 (D3D12 always)
+	uint max_image_2d;
+	uint max_color_attachments;
+	uint[2] max_viewport_dimensions;
+	float[2] viewport_bounds;
+	uint family_count;
+	uint[MAX_QUEUE_FAMILIES] family_flags;
+	uint[MAX_QUEUE_FAMILIES] family_queues;
+}
+
+<*
  T0 check of one physical device (snapshot flag + device_open share it): every missing piece appended to `missing`;
  returns the queue family to use (NO_FAMILY when none fits). T0 = met when `missing` stays empty.
 *>
 fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf* missing)
 {
-	if (version_core(api) < gen::VK_API_VERSION_1_3)
-	{
-		missing.put(" Vulkan 1.");
-		missing.put_uint(version_minor(api));
-		missing.put(" < 1.3;");
-	}
+	T0Facts f = { .api = api };
 	gen::VkPhysicalDeviceVulkan13Features f13 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 	gen::VkPhysicalDeviceVulkan12Features f12 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13 };
-	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f12 };
+	gen::VkPhysicalDeviceVulkan11Features f11 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12 };
+	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11 };
 	ni.vki.getPhysicalDeviceFeatures2(pd, &f2);
-	if (!f13.dynamicRendering) missing.put(" dynamicRendering");
-	if (!f13.synchronization2) missing.put(" synchronization2");
-	if (!f12.timelineSemaphore) missing.put(" timelineSemaphore");
+	f.dynamic_rendering = f13.dynamicRendering != 0;
+	f.synchronization2 = f13.synchronization2 != 0;
+	f.timeline_semaphore = f12.timelineSemaphore != 0;
+	f.shader_draw_parameters = f11.shaderDrawParameters != 0;
+	f.full_draw_index_uint32 = f2.features.fullDrawIndexUint32 != 0;
 	uint count = MAX_QUEUE_FAMILIES;
 	gen::VkQueueFamilyProperties[MAX_QUEUE_FAMILIES] families;
 	ni.vki.getPhysicalDeviceQueueFamilyProperties(pd, &count, &families[0]);
 	if (count > MAX_QUEUE_FAMILIES) count = MAX_QUEUE_FAMILIES;
-	uint family = NO_FAMILY;
-	for (uint pass = 0; pass < 2 && family == NO_FAMILY; pass++)
+	f.family_count = count;
+	for (uint i = 0; i < count; i++)
 	{
-		uint want = pass == 0 ? gen::VK_QUEUE_GRAPHICS_BIT | gen::VK_QUEUE_COMPUTE_BIT : gen::VK_QUEUE_GRAPHICS_BIT;
-		for (uint i = 0; i < count; i++)
-		{
-			if ((families[i].queueFlags & want) == want && families[i].queueCount > 0)
-			{
-				family = i;
-				break;
-			}
-		}
+		f.family_flags[i] = families[i].queueFlags;
+		f.family_queues[i] = families[i].queueCount;
 	}
-	if (family == NO_FAMILY) missing.put(" graphics queue");
-	// T0 caps floor (Vulkan spec minimums are lower: 4096 / 4).
 	gen::VkPhysicalDeviceProperties props;
 	ni.vki.getPhysicalDeviceProperties(pd, &props);
-	if (props.limits.maxImageDimension2D < rhift::T0_MIN_TEXTURE_2D)
+	f.max_image_2d = props.limits.maxImageDimension2D;
+	f.max_color_attachments = props.limits.maxColorAttachments;
+	f.max_viewport_dimensions = props.limits.maxViewportDimensions;
+	f.viewport_bounds = props.limits.viewportBoundsRange;
+	return t0_floor(&f, missing);
+}
+
+<*
+ The T0 floor over queried facts (pure; 2.4h B7): Vulkan 1.3 + dynamicRendering, synchronization2, timelineSemaphore,
+ shaderDrawParameters, fullDrawIndexUint32; a graphics + compute queue family (compute dispatch on GRAPHICS lists:
+ no graphics-only fallback); maxImageDimension2D >= 16384, maxColorAttachments >= 8, maxViewportDimensions >= 16384
+ both axes, viewportBoundsRange covering the core viewport bounds [-32768, 32767] (H0-18; Vulkan spec minimums are
+ lower). Returns the queue family (first graphics + compute one), NO_FAMILY when none.
+*>
+fn uint t0_floor(T0Facts* f, TextBuf* missing)
+{
+	if (version_core(f.api) < gen::VK_API_VERSION_1_3)
+	{
+		missing.put(" Vulkan 1.");
+		missing.put_uint(version_minor(f.api));
+		missing.put(" < 1.3;");
+	}
+	if (!f.dynamic_rendering) missing.put(" dynamicRendering");
+	if (!f.synchronization2) missing.put(" synchronization2");
+	if (!f.timeline_semaphore) missing.put(" timelineSemaphore");
+	if (!f.shader_draw_parameters) missing.put(" shaderDrawParameters");
+	if (!f.full_draw_index_uint32) missing.put(" fullDrawIndexUint32");
+	uint family = NO_FAMILY;
+	uint want = gen::VK_QUEUE_GRAPHICS_BIT | gen::VK_QUEUE_COMPUTE_BIT;
+	uint count = f.family_count < MAX_QUEUE_FAMILIES ? f.family_count : MAX_QUEUE_FAMILIES;
+	for (uint i = 0; i < count; i++)
+	{
+		if ((f.family_flags[i] & want) == want && f.family_queues[i] > 0)
+		{
+			family = i;
+			break;
+		}
+	}
+	if (family == NO_FAMILY) missing.put(" graphics+compute queue family");
+	if (f.max_image_2d < rhift::T0_MIN_TEXTURE_2D)
 	{
 		missing.put(" maxImageDimension2D ");
-		missing.put_uint(props.limits.maxImageDimension2D);
+		missing.put_uint(f.max_image_2d);
 		missing.put(" < 16384;");
 	}
-	if (props.limits.maxColorAttachments < rhift::T0_MIN_COLOR_ATTACHMENTS)
+	if (f.max_color_attachments < rhift::T0_MIN_COLOR_ATTACHMENTS)
 	{
 		missing.put(" maxColorAttachments ");
-		missing.put_uint(props.limits.maxColorAttachments);
+		missing.put_uint(f.max_color_attachments);
 		missing.put(" < 8;");
+	}
+	uint vmin = f.max_viewport_dimensions[0] < f.max_viewport_dimensions[1] ? f.max_viewport_dimensions[0] : f.max_viewport_dimensions[1];
+	if (vmin < T0_MIN_VIEWPORT_DIMENSION)
+	{
+		missing.put(" maxViewportDimensions ");
+		missing.put_uint(vmin);
+		missing.put(" < 16384;");
+	}
+	// `!(a <= b)` form: a NaN bound fails too.
+	if (!(f.viewport_bounds[0] <= rhift::VIEWPORT_MIN) || !(f.viewport_bounds[1] >= rhift::VIEWPORT_MAX))
+	{
+		missing.put(" viewportBoundsRange [");
+		missing.put_int(f.viewport_bounds[0] > -1e9f && f.viewport_bounds[0] < 1e9f ? (long)f.viewport_bounds[0] : 0);
+		missing.put(", ");
+		missing.put_int(f.viewport_bounds[1] > -1e9f && f.viewport_bounds[1] < 1e9f ? (long)f.viewport_bounds[1] : 0);
+		missing.put("] lacks [-32768, 32767];");
 	}
 	return family;
 }
+
+const uint T0_MIN_VIEWPORT_DIMENSION = 16384;
 
 fn int open_device(NativeDevice* d, uint index) @private
 {
@@ -122,7 +188,10 @@ fn int open_device(NativeDevice* d, uint index) @private
 		.sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = 1, .synchronization2 = 1 };
 	gen::VkPhysicalDeviceVulkan12Features e12 = {
 		.sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &e13, .timelineSemaphore = 1 };
-	gen::VkPhysicalDeviceFeatures2 e2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &e12 };
+	gen::VkPhysicalDeviceVulkan11Features e11 = {
+		.sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &e12, .shaderDrawParameters = 1 };
+	gen::VkPhysicalDeviceFeatures2 e2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &e11 };
+	e2.features.fullDrawIndexUint32 = 1;
 	// Optional 1.0 features pipelines use when present (absent → those pipelines UNSUPPORTED, pipeline.c3).
 	gen::VkPhysicalDeviceFeatures have;
 	ni.vki.getPhysicalDeviceFeatures(pd, &have);

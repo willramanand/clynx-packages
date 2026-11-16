@@ -49,6 +49,24 @@ GPU_SHADERS_STATIC_ASSERT(offsetof(gpu_shaders_attr_vs_vertex, uv) == 8, "gpu_sh
 #define GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC "TEXCOORD"
 #define GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC_INDEX 0u
 
+/* Vertex entry ids_vs: one interleaved stream, location order, packed. */
+typedef struct gpu_shaders_ids_vs_vertex {
+    float position[2];
+    float uv[2];
+} gpu_shaders_ids_vs_vertex;
+GPU_SHADERS_STATIC_ASSERT(sizeof(gpu_shaders_ids_vs_vertex) == 16, "gpu_shaders_ids_vs_vertex size");
+GPU_SHADERS_STATIC_ASSERT(offsetof(gpu_shaders_ids_vs_vertex, position) == 0, "gpu_shaders_ids_vs_vertex.position offset");
+GPU_SHADERS_STATIC_ASSERT(offsetof(gpu_shaders_ids_vs_vertex, uv) == 8, "gpu_shaders_ids_vs_vertex.uv offset");
+#define GPU_SHADERS_IDS_VS_VERTEX_STRIDE 16u
+#define GPU_SHADERS_IDS_VS_IN_POSITION_LOCATION 0u
+#define GPU_SHADERS_IDS_VS_IN_POSITION_OFFSET 0u
+#define GPU_SHADERS_IDS_VS_IN_POSITION_SEMANTIC "POSITION"
+#define GPU_SHADERS_IDS_VS_IN_POSITION_SEMANTIC_INDEX 0u
+#define GPU_SHADERS_IDS_VS_IN_UV_LOCATION 1u
+#define GPU_SHADERS_IDS_VS_IN_UV_OFFSET 8u
+#define GPU_SHADERS_IDS_VS_IN_UV_SEMANTIC "TEXCOORD"
+#define GPU_SHADERS_IDS_VS_IN_UV_SEMANTIC_INDEX 0u
+
 /* Vertex entry tex_vs: one interleaved stream, location order, packed. */
 typedef struct gpu_shaders_tex_vs_vertex {
     float position[2];
@@ -105,15 +123,17 @@ typedef struct gpu_shaders_blob {
     const char *spirv;
     const char *spirv_sha256;
 } gpu_shaders_blob;
-#define GPU_SHADERS_BLOB_COUNT 5u
+#define GPU_SHADERS_BLOB_COUNT 6u
 #define GPU_SHADERS_BLOB_TRI_VS 0u
 #define GPU_SHADERS_BLOB_ATTR_VS 1u
-#define GPU_SHADERS_BLOB_TRI_PS 2u
-#define GPU_SHADERS_BLOB_TEX_VS 3u
-#define GPU_SHADERS_BLOB_TEX_PS 4u
-static const gpu_shaders_blob gpu_shaders_blobs[5] = {
-    {"tri_vs", "vs_main", GPU_SHADERS_STAGE_VERTEX, "tri_vs.dxil", "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401", "tri_vs.spv", "be6e7f572c5e7dae830b5384818b83af9555ba66650c43d206c9e6a5c7d597c0"},
+#define GPU_SHADERS_BLOB_IDS_VS 2u
+#define GPU_SHADERS_BLOB_TRI_PS 3u
+#define GPU_SHADERS_BLOB_TEX_VS 4u
+#define GPU_SHADERS_BLOB_TEX_PS 5u
+static const gpu_shaders_blob gpu_shaders_blobs[6] = {
+    {"tri_vs", "vs_main", GPU_SHADERS_STAGE_VERTEX, "tri_vs.dxil", "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401", "tri_vs.spv", "9f13ca24b4934a451971e2fe7eb2ab9c7ab0cbdac0e50a1805203ebf5a3792d0"},
     {"attr_vs", "vs_attr", GPU_SHADERS_STAGE_VERTEX, "attr_vs.dxil", "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30", "attr_vs.spv", "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491"},
+    {"ids_vs", "vs_ids", GPU_SHADERS_STAGE_VERTEX, "ids_vs.dxil", "1db092f1748c0829112b2d1240926cedeca1c76fb1d41065c2d87b7a2ef44ec9", "ids_vs.spv", "b54ea20206fd6fa7f7fa36e265402b4a3cab118822e7346d21ff6ac2c75a0aef"},
     {"tri_ps", "ps_main", GPU_SHADERS_STAGE_FRAGMENT, "tri_ps.dxil", "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca", "tri_ps.spv", "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0"},
     {"tex_vs", "vs_tex", GPU_SHADERS_STAGE_VERTEX, "tex_vs.dxil", "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1", "tex_vs.spv", "381933563c95f6d72640b514131cc18bbcf49cde2078a7949880e65104891847"},
     {"tex_ps", "ps_tex", GPU_SHADERS_STAGE_FRAGMENT, "tex_ps.dxil", "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6", "tex_ps.spv", "ed0915b12712d03d5b69c4d9e39bb63b3bddc0615ab3aab3a173c753625e171e"},
