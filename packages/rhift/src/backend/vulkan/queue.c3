@@ -58,6 +58,7 @@ fn int make_timeline(NativeDevice* d, gen::VkSemaphore* out) @private
 	};
 	gen::VkSemaphoreCreateInfo info = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type_info };
 	gen::VkResult r = d.vkd.createSemaphore(d.device, &info, null, out);
+	r = made(r, (ulong)*out != 0);  // H.3j G20
 	if (r != gen::VK_SUCCESS)
 	{
 		*out = (gen::VkSemaphore)0;
@@ -268,9 +269,15 @@ fn int queue_completed(void* native, ulong* out, bool quiet)
 	ulong done;
 	gen::VkResult r = q.dev.vkd.getSemaphoreCounterValue(q.dev.device, q.timeline, &done);
 	if (r != gen::VK_SUCCESS) return quiet ? status_of(r) : fail(q.dev.log, "vkGetSemaphoreCounterValue", r);
-	*out = done;
+	*out = clamp_completed(done, queue_submitted(q));  // H.3j G25
 	return rhift::STATUS_OK;
 }
+
+<*
+ H.3j G25: a timeline value past the last serial handed out is never reported (a driver lie, or the submit racing
+ the `submitted` store): completed <= submitted, so nothing is read as done before its submit returned. Pure.
+*>
+fn ulong clamp_completed(ulong done, ulong submitted) @inline => done < submitted ? done : submitted;
 
 fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 {

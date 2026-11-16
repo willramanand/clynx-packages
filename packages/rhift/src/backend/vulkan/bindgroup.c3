@@ -46,6 +46,7 @@ fn int device_bind_open(void* native, uint descriptors, uint samplers)
 		.pPoolSizes = &sizes,
 	};
 	gen::VkResult r = d.vkd.createDescriptorPool(d.device, &ci, null, &d.descriptor_pool);
+	r = made(r, (ulong)d.descriptor_pool != 0);  // H.3j G17
 	if (r != gen::VK_SUCCESS)
 	{
 		d.descriptor_pool = (gen::VkDescriptorPool)0;
@@ -114,6 +115,7 @@ fn int sampler_create(void* native_device, SamplerDesc* d, void** out)
 		return rhift::STATUS_OUT_OF_MEMORY;
 	}
 	gen::VkResult r = dev.vkd.createSampler(dev.device, &si, null, &s.sampler);
+	r = made(r, (ulong)s.sampler != 0);  // H.3j G11
 	if (r != gen::VK_SUCCESS)
 	{
 		pal::mem_free(dev.inst.alloc, s);

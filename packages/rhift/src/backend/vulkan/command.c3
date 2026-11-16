@@ -34,6 +34,7 @@ fn int list_create(void* native_device, uint queue_type, void** out)
 		.queueFamilyIndex = d.graphics_family,
 	};
 	gen::VkResult r = d.vkd.createCommandPool(d.device, &pool_info, null, &l.pool);
+	r = made(r, (ulong)l.pool != 0);  // H.3j G18
 	if (r != gen::VK_SUCCESS)
 	{
 		l.pool = (gen::VkCommandPool)0;
@@ -48,6 +49,7 @@ fn int list_create(void* native_device, uint queue_type, void** out)
 		.commandBufferCount = 1,
 	};
 	r = d.vkd.allocateCommandBuffers(d.device, &alloc_info, &l.cb);
+	r = made(r, (void*)l.cb != null);  // H.3j G19: vkBeginCommandBuffer(null) would crash the loader
 	if (r != gen::VK_SUCCESS)
 	{
 		l.cb = (gen::VkCommandBuffer)null;

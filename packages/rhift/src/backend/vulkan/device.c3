@@ -110,7 +110,7 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 	uint count = MAX_QUEUE_FAMILIES;
 	gen::VkQueueFamilyProperties[MAX_QUEUE_FAMILIES] families;
 	ni.vki.getPhysicalDeviceQueueFamilyProperties(pd, &count, &families[0]);
-	if (count > MAX_QUEUE_FAMILIES) count = MAX_QUEUE_FAMILIES;
+	if (count > MAX_QUEUE_FAMILIES) count = MAX_QUEUE_FAMILIES;  // H.3j E13
 	f.family_count = count;
 	for (uint i = 0; i < count; i++)
 	{
@@ -168,10 +168,10 @@ fn uint t0_floor(T0Facts* f, TextBuf* missing)
 	if (!f.full_draw_index_uint32) missing.put(" fullDrawIndexUint32");
 	uint family = NO_FAMILY;
 	uint want = gen::VK_QUEUE_GRAPHICS_BIT | gen::VK_QUEUE_COMPUTE_BIT;
-	uint count = f.family_count < MAX_QUEUE_FAMILIES ? f.family_count : MAX_QUEUE_FAMILIES;
+	uint count = f.family_count < MAX_QUEUE_FAMILIES ? f.family_count : MAX_QUEUE_FAMILIES;  // H.3j E14
 	for (uint i = 0; i < count; i++)
 	{
-		if ((f.family_flags[i] & want) == want && f.family_queues[i] > 0)
+		if ((f.family_flags[i] & want) == want && f.family_queues[i] > 0)  // H.3j E15: a family with 0 queues skipped
 		{
 			family = i;
 			break;
@@ -323,6 +323,7 @@ fn int open_device(NativeDevice* d, uint index) @private
 		.ppEnabledExtensionNames = extension_count ? &extensions[0] : null,
 	};
 	gen::VkResult r = ni.vki.createDevice(pd, &info, null, &d.device);
+	r = made(r, (void*)d.device != null);  // H.3j G03: vkGetDeviceProcAddr(null) would crash the loader
 	if (r != gen::VK_SUCCESS)
 	{
 		d.device = (gen::VkDevice)null;
@@ -348,6 +349,11 @@ fn int open_device(NativeDevice* d, uint index) @private
 		return rhift::STATUS_INTERNAL;
 	}
 	d.vkd.getDeviceQueue(d.device, family, 0, &d.graphics_queue);
+	if (!d.graphics_queue)
+	{
+		say(d.log, rhift::LOG_ERROR, name, ": vkGetDeviceQueue returned a null queue (driver contract)");  // H.3j G04
+		return rhift::STATUS_INTERNAL;
+	}
 	d.graphics_family = family;
 	// Maintenance3/4 properties are core in 1.1 / 1.3 (the T0 floor guarantees 1.3).
 	gen::VkPhysicalDeviceMaintenance4Properties m4 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES };
@@ -392,7 +398,7 @@ fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char*
 	uint count;
 	if (ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, null) != gen::VK_SUCCESS) return false;
 	if (!count) return false;
-	if (count > MAX_DEVICE_EXTENSIONS) count = MAX_DEVICE_EXTENSIONS;
+	if (count > MAX_DEVICE_EXTENSIONS) count = MAX_DEVICE_EXTENSIONS;  // H.3j E10: no allocation sized by a lie
 	usz bytes = (usz)count * gen::VkExtensionProperties::size;
 	gen::VkExtensionProperties* list = pal::mem_alloc(ni.alloc, bytes, gen::VkExtensionProperties::alignment) ?? null;
 	if (!list)
@@ -404,8 +410,9 @@ fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char*
 	uint cap = count;
 	gen::VkResult r = ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, list);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
-	for (uint i = 0; i < count && i < cap; i++)  // H.2e: never trust the 2nd count past the allocation
+	for (uint i = 0; i < count && i < cap; i++)  // H.2e / H.3j E11: never trust the 2nd count past the allocation
 	{
+		// H.3j E12: name bounded by its array
 		if (str_eq(cstr_bounded((char*)&list[i].extensionName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}
 	return false;
@@ -491,7 +498,8 @@ fn void device_caps(void* native, DeviceCaps* out)
 	NativeDevice* d = native;
 	gen::VkPhysicalDeviceLimits* l = &d.limits;
 	out.max_texture_2d = l.maxImageDimension2D;
-	out.max_push_bytes = l.maxPushConstantsSize < 128 ? l.maxPushConstantsSize : 128;  // ABI T0 value (spec floor 128)
+	out.max_push_bytes = l.maxPushConstantsSize < 128 ? l.maxPushConstantsSize : 128;  // ABI T0 value (spec floor 128); H.3j E24
+	// H.3j E25: alignments a power of two in [floor, 2^31] whatever the driver reports (core divides by them)
 	out.uniform_offset_align = pow2_at_least((ulong)l.minUniformBufferOffsetAlignment, 1);
 	out.copy_row_pitch_align = pow2_at_least((ulong)l.optimalBufferCopyRowPitchAlignment, 1);
 	out.copy_offset_align = pow2_at_least((ulong)l.optimalBufferCopyOffsetAlignment, 4);
@@ -507,7 +515,7 @@ fn void device_caps(void* native, DeviceCaps* out)
 		| gen::VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 	if (first_type(d, 0xFFFF_FFFF, cached) != NO_MEMORY_TYPE) out.flags |= rhift::CAPS_FLAG_READBACK_CACHED;
 	uint dyn = l.maxDescriptorSetUniformBuffersDynamic;
-	out.max_dynamic_uniform_buffers = dyn < rhift::MAX_DYNAMIC_OFFSETS ? dyn : rhift::MAX_DYNAMIC_OFFSETS;
+	out.max_dynamic_uniform_buffers = dyn < rhift::MAX_DYNAMIC_OFFSETS ? dyn : rhift::MAX_DYNAMIC_OFFSETS;  // H.3j E26
 	out.max_memory_allocations = l.maxMemoryAllocationCount;
 	out.descriptor_capacity = d.descriptor_capacity;
 	out.sampler_capacity = d.sampler_capacity;

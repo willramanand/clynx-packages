@@ -13,7 +13,7 @@ const uint NO_MEMORY_TYPE = 0xFFFF_FFFF;
 fn uint first_type(NativeDevice* d, uint bits, uint want) @private
 {
 	gen::VkPhysicalDeviceMemoryProperties* p = &d.memory_props;
-	for (uint i = 0; i < p.memoryTypeCount && i < 32; i++)
+	for (uint i = 0; i < p.memoryTypeCount && i < 32; i++)  // H.3j E16: VK_MAX_MEMORY_TYPES (and the 32-bit mask)
 	{
 		if (bits & (1u << i) && (p.memoryTypes[i].propertyFlags & want) == want) return i;
 	}
@@ -42,11 +42,19 @@ fn uint memory_type(NativeDevice* d, uint memory, uint bits)
 <*
  vkAllocateMemory for `req` on the type `memory` names; `*out` = the allocation (counted in live_children).
  Out of memory → OUT_OF_MEMORY without an ERROR line (a host-sized request, as D3D12); no fitting type → ERROR +
- UNSUPPORTED.
+ UNSUPPORTED. `min_size`: the bytes the resource needs (a buffer's byte_size: the host writes that much through the
+ persistent map); a driver size below it or 0 → ERROR + INTERNAL (H.3j G06). req.alignment is not read: every
+ allocation is dedicated and bound at offset 0.
 *>
-fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req, char[] what, gen::VkDeviceMemory* out)
+fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req, ulong min_size, char[] what,
+	gen::VkDeviceMemory* out)
 {
 	*out = (gen::VkDeviceMemory)0;
+	if (!req.size || req.size < min_size)  // H.3j G06
+	{
+		say(d.log, rhift::LOG_ERROR, what, ": driver memory requirements smaller than the resource (driver contract)");
+		return rhift::STATUS_INTERNAL;
+	}
 	uint type = memory_type(d, memory, req.memoryTypeBits);
 	if (type == NO_MEMORY_TYPE)
 	{
@@ -54,7 +62,7 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 		return rhift::STATUS_UNSUPPORTED;
 	}
 	uint heap_index = d.memory_props.memoryTypes[type].heapIndex;
-	if (heap_index >= d.memory_props.memoryHeapCount || heap_index >= gen::VK_MAX_MEMORY_HEAPS)
+	if (heap_index >= d.memory_props.memoryHeapCount || heap_index >= gen::VK_MAX_MEMORY_HEAPS)  // H.3j E17
 	{
 		say(d.log, rhift::LOG_ERROR, what, ": driver memory type names a heap past the heap list");  // H.2e
 		return rhift::STATUS_UNSUPPORTED;
@@ -70,6 +78,7 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 		.memoryTypeIndex = type,
 	};
 	gen::VkResult r = d.vkd.allocateMemory(d.device, &info, null, out);
+	r = made(r, (ulong)*out != 0);  // H.3j G07
 	if (r != gen::VK_SUCCESS)
 	{
 		*out = (gen::VkDeviceMemory)0;
@@ -110,6 +119,7 @@ fn int map_persistent(NativeDevice* d, gen::VkDeviceMemory m, void** out)
 {
 	*out = null;
 	gen::VkResult r = d.vkd.mapMemory(d.device, m, 0, gen::VK_WHOLE_SIZE, 0, out);
+	r = made(r, (void*)*out != null);  // H.3j G08: the host writes through this pointer
 	if (r != gen::VK_SUCCESS)
 	{
 		*out = null;

@@ -330,15 +330,23 @@ fn int snapshot(NativeInstance* ni) @private
 	{
 		return fail(ni.log, "vkEnumeratePhysicalDevices", r);
 	}
-	if (count > MAX_ADAPTERS) count = MAX_ADAPTERS;
+	if (count > MAX_ADAPTERS) count = MAX_ADAPTERS;  // H.3j E01: never trust a count past found[]
 	// Stable sort by rank: 4 passes, enumeration order kept inside each rank. Each device's rank is read once (H.2e:
 	// a driver answering differently per pass could add one device several times, past MAX_ADAPTERS).
 	uint[MAX_ADAPTERS] ranks;
 	for (uint i = 0; i < count; i++)
 	{
+		if (!found[i])
+		{
+			// H.3j G01: a null VkPhysicalDevice (unwritten slot under an over-count, or a lie) would crash the loader's
+			// next trampoline: dropped (rank 4 is never added).
+			ranks[i] = 4;
+			say(ni.log, rhift::LOG_WARNING, "driver listed a null physical device: dropped");
+			continue;
+		}
 		gen::VkPhysicalDeviceProperties props;
 		ni.vki.getPhysicalDeviceProperties(found[i], &props);
-		ranks[i] = rank_of(props.deviceType);
+		ranks[i] = rank_of(props.deviceType);  // H.3j E02: read once per device
 	}
 	for (uint rank = 0; rank < 4; rank++)
 	{
@@ -374,7 +382,7 @@ fn uint type_of(gen::VkPhysicalDeviceType t) @private
 
 fn void add_adapter(NativeInstance* ni, gen::VkPhysicalDevice device) @private
 {
-	if (ni.adapter_count >= MAX_ADAPTERS) return;
+	if (ni.adapter_count >= MAX_ADAPTERS) return;  // H.3j E03
 	gen::VkPhysicalDeviceIDProperties id = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES };
 	gen::VkPhysicalDeviceProperties2 p2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &id };
 	ni.vki.getPhysicalDeviceProperties2(device, &p2);
@@ -398,9 +406,11 @@ fn void add_adapter(NativeInstance* ni, gen::VkPhysicalDevice device) @private
 	if (!missing.len) info.flags = rhift::ADAPTER_FLAG_T0;
 	gen::VkPhysicalDeviceMemoryProperties mem;
 	ni.vki.getPhysicalDeviceMemoryProperties(device, &mem);
-	for (uint i = 0; i < mem.memoryHeapCount && i < gen::VK_MAX_MEMORY_HEAPS; i++)
+	for (uint i = 0; i < mem.memoryHeapCount && i < gen::VK_MAX_MEMORY_HEAPS; i++)  // H.3j E04
 	{
-		if (mem.memoryHeaps[i].flags & gen::VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) info.vram_bytes += mem.memoryHeaps[i].size;
+		if (!(mem.memoryHeaps[i].flags & gen::VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) continue;
+		ulong size = mem.memoryHeaps[i].size;
+		info.vram_bytes = size > ulong::max - info.vram_bytes ? ulong::max : info.vram_bytes + size;  // H.3j G02: saturate
 	}
 	copy_utf8(((char*)&p.deviceName[0])[:p.deviceName.len], &info.name);
 	ni.devices[ni.adapter_count] = device;
@@ -414,7 +424,7 @@ fn void add_adapter(NativeInstance* ni, gen::VkPhysicalDevice device) @private
 fn void copy_utf8(char[] src, char[] dst) @private
 {
 	usz n;
-	while (n < src.len && src[n]) n++;
+	while (n < src.len && src[n]) n++;  // H.3j E05: an unterminated name stops at the array end
 	if (n > dst.len - 1)
 	{
 		n = dst.len - 1;
@@ -430,8 +440,9 @@ fn bool has_layer(NativeInstance* ni, char* name) @private
 	gen::VkLayerProperties[MAX_LAYERS] layers;
 	gen::VkResult r = ni.vkg.enumerateInstanceLayerProperties(&count, &layers[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
-	for (uint i = 0; i < count && i < MAX_LAYERS; i++)
+	for (uint i = 0; i < count && i < MAX_LAYERS; i++)  // H.3j E06
 	{
+		// H.3j E07: name bounded by its array
 		if (str_eq(cstr_bounded((char*)&layers[i].layerName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}
 	return false;
@@ -453,8 +464,9 @@ fn bool has_extension(NativeInstance* ni, char* layer, char* name) @private
 	defer pal::mem_free(ni.alloc, list);
 	gen::VkResult r = ni.vkg.enumerateInstanceExtensionProperties(layer, &count, &(*list)[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
-	for (uint i = 0; i < count && i < MAX_EXTENSIONS; i++)
+	for (uint i = 0; i < count && i < MAX_EXTENSIONS; i++)  // H.3j E08
 	{
+		// H.3j E09: name bounded by its array
 		if (str_eq(cstr_bounded((char*)&(*list)[i].extensionName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}
 	return false;
