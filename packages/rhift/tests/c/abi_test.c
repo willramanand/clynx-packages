@@ -140,8 +140,13 @@ static void test_instance_desc(void)
     EXPECT(api->instance_create(&big.d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
     /* Fields. */
-    d = instance_desc(); d.flags = 0x80000000u; /* unknown bit */
+    d = instance_desc(); d.flags = 0x40000000u; /* unknown bit */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    /* H.2b OC7: TEST_HOOKS is bit 31 like every test-only bit; its old value 0x8 is now unassigned. */
+    EXPECT_TRUE(RHIFT_INSTANCE_FLAG_TEST_HOOKS == 0x80000000u);
+    d = instance_desc(); d.flags = 0x8u;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(inst == NULL);
     d = instance_desc(); d.flags = 0x20u; /* first unassigned bit (0x10 = SYNC_VALIDATION since H0e) */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
@@ -622,6 +627,12 @@ static void test_queue_hold(void)
     RhiftSubmitDesc plain = submit_desc(), hold = submit_desc();
     hold.flags = RHIFT_SUBMIT_FLAG_TEST_HOLD;
     uint64_t s1 = 0, s2 = 0, s3 = 0, done = 99;
+    /* OC7: a test-only flag is bit 31 of its field; bit 0 (TEST_HOLD before H.2b) is an unknown bit, also here. */
+    EXPECT_TRUE(RHIFT_SUBMIT_FLAG_TEST_HOLD == 0x80000000u && RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL == 0x80000000u);
+    RhiftSubmitDesc low = submit_desc();
+    low.flags = 0x1u;
+    EXPECT(api->queue_submit(inst, q, &low, &s1), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(s1 == 0);
     EXPECT(api->queue_submit(inst, q, &plain, &s1), RHIFT_OK);
     EXPECT(api->queue_submit(inst, q, &hold, &s2), RHIFT_OK);
     EXPECT_TRUE(s1 == 1 && s2 == 2);
@@ -950,13 +961,35 @@ static void test_resources(void)
     EXPECT_TRUE(sizeof td == 88 && offsetof(RhiftTextureDesc, clear_color) == 64 &&
                 offsetof(RhiftTextureDesc, clear_depth) == 80 && offsetof(RhiftTextureDesc, clear_stencil) == 84);
     EXPECT_TRUE(RHIFT_TEXTURE_FLAG_CLEAR_VALUE == 0x4u);
+    /* H.2b OC3: CLEAR_VALUE needs COLOR_ATTACHMENT usage; clear_* fields the texture does not use must be 0 (bytes:
+       -0.0 counts as set). Color formats: clear_depth / clear_stencil unused. */
     td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
-    td.clear_color[0] = 0.25f; td.clear_color[3] = 1.0f; td.clear_depth = 1.0f; td.clear_stencil = 7;
+    td.clear_color[0] = 0.25f; td.clear_color[3] = 1.0f;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG); /* SAMPLED only */
+    memset(td.clear_color, 0, sizeof td.clear_color);
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG); /* also with a zero value */
+    td.usage = RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+    td.clear_color[0] = 0.25f; td.clear_color[3] = 1.0f;
     EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK);
     EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
-    td.flags = 0; /* clear_* ignored without the flag */
-    EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK);
+    td.clear_depth = 1.0f;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG); /* depth value on a color format */
+    td.clear_depth = 0; td.clear_stencil = 7;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.clear_stencil = 0;
+    td.flags = 0; /* a clear value without the flag */
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    memset(td.clear_color, 0, sizeof td.clear_color); td.clear_color[2] = -0.0f;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.clear_color[2] = 0; td.clear_depth = 0.5f;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.clear_depth = 0; td.clear_stencil = 1;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.clear_stencil = 0;
+    EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK); /* all zero without the flag */
     EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    EXPECT_TRUE(tbad.v == 0);
+    td.usage = RHIFT_TEXTURE_USAGE_SAMPLED;
     struct { RhiftTextureDesc d; uint32_t extra; } wide_td;
     memset(&wide_td, 0, sizeof wide_td);
     wide_td.d = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 4, 4);
@@ -965,8 +998,13 @@ static void test_resources(void)
     EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
     wide_td.extra = 1;
     EXPECT(api->texture_create(inst, dev, &wide_td.d, &tbad), RHIFT_UNSUPPORTED);
-    wide_td.d.size = 64; /* old host: tail not read (extra / clear_* past 64 ignored) */
-    wide_td.d.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    wide_td.d.size = 64; /* old host: tail not read (extra / clear_* past 64 never seen: no clear value) */
+    wide_td.d.clear_color[0] = 1.0f;
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    wide_td.d.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE; /* SAMPLED only: refused at any size */
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &tbad), RHIFT_INVALID_ARG);
+    wide_td.d.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT; /* 64 B + flag = clear value 0 */
     EXPECT(api->texture_create(inst, dev, &wide_td.d, &t2), RHIFT_OK);
     EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
     wide_td.d.size = 60;
@@ -1378,6 +1416,13 @@ static void test_pipelines(void)
     pd.colors[1].format = RHIFT_FORMAT_RGBA8_UNORM; /* unused entry not zero */
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.colors[1].format = 0;
+    /* H.2b: reserved0 nonzero -> UNSUPPORTED on every entry, used or unused (was INVALID_ARG when unused); checked
+       before the unused entry's other fields. */
+    pd.colors[1].reserved0 = 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.colors[1].format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.colors[1].format = 0; pd.colors[1].reserved0 = 0;
     pd.colors[0].format = RHIFT_FORMAT_R32_UINT; pd.colors[0].blend = RHIFT_BLEND_ALPHA;
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
@@ -1729,6 +1774,15 @@ static void test_commands(void)
         EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
     }
     v2 = vp; v2.x = 32767.0f; /* x + width past the D3D12 bound */
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    /* H.2b OC2: width / height <= 16384 (the T0 floor every backend meets), even with x + width inside the bound. */
+    v2 = vp; v2.x = -16384.0f; v2.width = 16384.0f; v2.height = 16384.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_OK);
+    v2.x = -16385.0f; v2.width = 16385.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2.x = -16384.0f; v2.width = 16384.0f; v2.y = -20000.0f; v2.height = 20000.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2 = vp; v2.width = 16384.5f;
     EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
     EXPECT(api->cmd_set_scissor(inst, list, &sc), RHIFT_OK);
     RhiftRect2D s2 = { 0x7FFFFFFFu, 0, 1, 1 };
@@ -2234,9 +2288,9 @@ static void test_swapchains(void)
     d = base; d.window.window_id = 5; /* a field HWND does not use */
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.window.reserved0 = 1;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* reserved -> UNSUPPORTED (H.2b) */
     d = base; d.window.reserved1 = 1;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* reserved -> UNSUPPORTED (H.2b) */
     d = base; d.window.kind = RHIFT_WINDOW_WAYLAND; d.window.display = (void *)(uintptr_t)8;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* known kind, T0: HWND only */
     d = base; d.window.kind = RHIFT_WINDOW_XLIB; d.window.display = (void *)(uintptr_t)8; d.window.window = NULL;
@@ -2610,11 +2664,14 @@ static void test_bind_groups(void)
     st.filter = RHIFT_FILTER_NEAREST; st.address = RHIFT_ADDRESS_CLAMP;
     RhiftLayoutSet sets[2] = { { 0, 5, b, 0, 0 }, { 2, 1, &st, 0, 0 } };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, sets, 2, 0 };
-    RhiftPipelineLayout layout = { 0 }, twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
+    RhiftPipelineLayout layout = { 0 }, twin = { 0 }, stage_twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
     for (int k = 0; k < 5; k++) b[k].count = 1; /* count 1 == count 0: the twin still has an identical list */
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &twin), RHIFT_OK);
     for (int k = 0; k < 5; k++) b[k].count = 0;
+    b[4].stages = RHIFT_STAGE_FRAGMENT; /* R143: differs from `layout` in one binding's stages only */
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &stage_twin), RHIFT_OK);
+    b[4].stages = 0;
     EXPECT(api->pipeline_layout_create(inst, other, &ld, &olayout), RHIFT_OK);
     b[1].access = RHIFT_ACCESS_READ_WRITE;
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &rw_layout), RHIFT_UNSUPPORTED); /* B9: no STORAGE_RW */
@@ -2632,7 +2689,7 @@ static void test_bind_groups(void)
     memset(&e5[4], 0, sizeof e5[4]);
     e5[4].binding = 4; e5[4].handle = ub2.v; e5[4].offset = 256; e5[4].range = 0;
     RhiftBindGroupDesc gd = { sizeof gd, 0, layout, 0, 5, e5, 0 };
-    RhiftBindGroup group = { 0 }, twin_group = { 0 }, sgroup = { 0 }, gbad = { 0 };
+    RhiftBindGroup group = { 0 }, twin_group = { 0 }, stage_group = { 0 }, sgroup = { 0 }, gbad = { 0 };
     RhiftBindGroupDesc g2 = gd;
 
     /* Desc-level rules. */
@@ -2700,6 +2757,8 @@ static void test_bind_groups(void)
     EXPECT(api->bind_group_create(inst, dev, &gd, &group), RHIFT_OK);
     g2 = gd; g2.layout = twin;
     EXPECT(api->bind_group_create(inst, dev, &g2, &twin_group), RHIFT_OK);
+    g2.layout = stage_twin;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &stage_group), RHIFT_OK);
     RhiftBindGroupDesc sgd = { sizeof sgd, 0, layout, 2, 0, NULL, 0 };
     RhiftBindEntry stat = { 0 };
     stat.binding = 0; stat.handle = smp.v;
@@ -2710,6 +2769,7 @@ static void test_bind_groups(void)
     EXPECT(api->bind_group_destroy(inst, other, group), RHIFT_WRONG_DEVICE);
     /* The group keeps its layout alive. */
     EXPECT(api->pipeline_layout_destroy(inst, dev, twin), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, stage_twin), RHIFT_OK);
 
     /* Pipeline + list. */
     RhiftGraphicsPipelineDesc pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
@@ -2792,6 +2852,7 @@ static void test_bind_groups(void)
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);  /* set 2 (static sampler only) unbound */
     EXPECT(api->cmd_bind_group(inst, list, 2, sgroup, 0, NULL), RHIFT_OK);
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(inst, list, 0, stage_group, 1, dyn), RHIFT_INVALID_ARG); /* stages differ: no fit */
     EXPECT(api->cmd_bind_group(inst, list, 0, twin_group, 1, dyn), RHIFT_OK);    /* identical binding list */
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
     EXPECT(api->cmd_set_pipeline(inst, list, pipe), RHIFT_OK);                   /* groups stay bound */
@@ -2836,6 +2897,7 @@ static void test_bind_groups(void)
     EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_OK);
 
     EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
+    EXPECT(api->bind_group_destroy(inst, dev, stage_group), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* sgroup, layouts, resources freed with it */
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     EXPECT_TRUE(g_allocs == g_frees);

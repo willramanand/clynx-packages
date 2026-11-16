@@ -8,21 +8,30 @@
    - Descs start with `uint32_t size` (= sizeof the struct the host compiled against). Smaller than v1 or above
      RHIFT_MAX_DESC_SIZE -> INVALID_ARG; larger than this library knows -> accepted only if the unknown tail is all
      zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED;
-     an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value).
-   - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*). Every other object is a checked
-     64-bit handle in the instance's table: index 24 | generation 24 | type tag 16; 0 is never valid.
-     Zero / wrong type -> INVALID_ARG, destroyed or never-issued -> STALE_HANDLE, other device's -> WRONG_DEVICE.
-     Never a crash, in every build mode. Handles from another instance are not detected (no global state).
-   - Threading (frozen at M2 2.4g, F15): creation / destruction thread-safe. A command list is recorded on the thread
-     that began it; recording calls from any other thread -> WRONG_THREAD. Lists of different pools may record on
-     different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
+     an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value);
+     exception: an unassigned InstanceDesc.backend id -> UNSUPPORTED (a newer header may name a backend this library
+     lacks; same answer as D3D12 off Windows).
+     Test-only flags (RHIFT_*_FLAG_TEST_*: TEST_HOOKS, TEST_HOLD, TEST_SUBOPTIMAL) are bit 31 of their field (H.2b OC7);
+     TEST_HOLD / TEST_SUBOPTIMAL need RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED).
+   - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*): instance_destroy waits (<= 10 s)
+     for calls already inside the library; a call that has not entered yet when it starts is the host's to prevent
+     (the pointer is freed on OK: any later use of it is the host's use-after-free). While it waits, calls on the
+     instance's devices -> STALE_HANDLE, device_create and a second instance_destroy -> INVALID_ARG; on timeout it
+     returns TIMEOUT + an ERROR line and the instance stays alive and usable (H.2a).
+     Every other object is a checked 64-bit handle in the instance's table: index 24 | generation 24 | type tag 16;
+     0 is never valid. Zero / wrong type -> INVALID_ARG, destroyed or never-issued -> STALE_HANDLE, other device's ->
+     WRONG_DEVICE. Never a crash, in every build mode. Handles from another instance are not detected (no global
+     state): one that happens to match a live handle of this instance names that object (a host bug, never a crash).
+   - Threading (frozen at M2 2.4g, F15): creation / destruction thread-safe (instance_destroy: above). A command list
+     is recorded on the thread that began it; recording calls from any other thread -> WRONG_THREAD. Lists of
+     different pools may record on different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
      Destroying an object while another thread records a list that references it: that recording call or the submit
      returns STALE_HANDLE (or OK if it already completed its use), never UB. device_destroy racing calls on that
      device from other threads (device_wait_idle, queue_wait, ...): calls that already looked the device up finish first
      (destroy waits for them, bounded: 10 s, then TIMEOUT and the device stays alive); later ones -> STALE_HANDLE (H.1).
      queue_submit / swapchain_present on one queue are host-synchronized (one thread per queue at a time). The library
-     owns no threads. The host allocator callbacks (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
-     they must be thread-safe.
+     owns no threads. The host allocator callbacks (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls
+     into Rhift, also outside any library lock, so they must be thread-safe.
    - Lifetime (F14): objects reached without a checked reference (later: bindless array slots, heap indices and
      device addresses) are kept alive by the host until every submission using them completed; the
      library retires their memory + heap index by serial (M2 1.3), never reuses them earlier; under ROBUST a stale
@@ -63,7 +72,26 @@ extern "C" {
 #define RHIFT_IMPORT
 #endif
 
-/* Status (int32). Append-only: numbers never change or get reused. */
+/* Status (int32). Append-only: numbers never change or get reused.
+   Universal set (H.2b): any entry may return these where they apply; per-entry comments name only the other
+   (extra) statuses an entry returns, plus details (out values, what stays valid).
+     INVALID_ARG    a NULL / malformed argument or desc, a zero / wrong-type handle, a broken rule.
+     STALE_HANDLE   a destroyed or never-issued handle (entries taking handles).
+     WRONG_DEVICE   an object of another device than the one passed / the list's (entries taking 2+ handles).
+     WRONG_THREAD   recording calls off the list's thread; command_list_begin off the pool's thread.
+     OUT_OF_MEMORY  host allocator, object table or driver memory exhausted, on entries that allocate or call the
+                    driver (e.g. a recording call adding a list object past max_list_objects).
+     INTERNAL       a broken internal invariant, or a driver failure (below), on entries that reach a backend; the
+                    objects passed stay valid unless the entry says otherwise.
+     LOST           the device was removed (hang / reset / driver update): any later call on that device or its
+                    objects that reaches the driver.
+   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver or the device's capabilities / format
+   features do not support it), else INTERNAL, usually with an ERROR line (an out-of-memory result may come without
+   one); on swapchain entries also OUT_OF_DATE (surface lost) and INVALID_ARG (the window is in use by another
+   swapchain / API); on graphics_pipeline_create also INVALID_ARG (D3D12: the runtime refuses the desc, e.g. a shader /
+   layout mismatch the core cannot prove). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown tail,
+   reserved fields, unassigned backend id), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry
+   or desc names them. */
 typedef int32_t RhiftStatus;
 #define RHIFT_OK 0
 #define RHIFT_INVALID_ARG 1
@@ -99,7 +127,8 @@ typedef struct RhiftCommandPool { uint64_t v; } RhiftCommandPool;
 typedef struct RhiftSampler { uint64_t v; } RhiftSampler;         /* sampler_create (M1 1.7b) */
 typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_create (M1 1.7b) */
 
-/* Backends. */
+/* Backends. 0 -> INVALID_ARG; any other unassigned id -> UNSUPPORTED (not INVALID_ARG: forward compat, see the
+   enum rule above). */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
 #define RHIFT_BACKEND_D3D12 2u  /* Windows only (UNSUPPORTED elsewhere) */
 #define RHIFT_BACKEND_VULKAN 3u /* Vulkan 1.3+ (loader at instance_create; UNSUPPORTED without one) */
@@ -113,7 +142,7 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
    - GPU_CRASH_INFO: D3D12 DRED auto-breadcrumbs + page-fault reporting (no layer needed). Vulkan VK_EXT_device_fault,
      a per-adapter extension: instance_create accepts the flag, device_create is UNSUPPORTED on an adapter without
      it. Fault payload reporting (log_fn) arrives with the device-lost path (M1 1.12); today enablement only.
-   - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD).
+   - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD, RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL).
    - SYNC_VALIDATION (needs DEBUG; Vulkan only): synchronization validation (validation layer setting validate_sync via
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
    D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
@@ -128,7 +157,7 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
 #define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
 #define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
 #define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u
-#define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x8u
+#define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x80000000u /* test-only; 0x8 until H.2b (0x8 now unassigned) */
 #define RHIFT_INSTANCE_FLAG_SYNC_VALIDATION 0x10u
 
 /* Log levels (log_fn). */
@@ -343,9 +372,11 @@ typedef struct RhiftBufferDesc {
    (e.g. an sRGB view of an RGBA8_UNORM texture: writes encode, reads decode; the bytes stay the texture's). D3D12
    creates such a texture TYPELESS, Vulkan MUTABLE_FORMAT + a format list (castable textures may be slower).
    TEXTURE_FLAG_CLEAR_VALUE: clear_color (color formats; clear_depth / clear_stencil for depth formats, none yet) is
-   the value the texture is expected to be cleared with (D3D12 optimized clear value, in `format`; Vulkan ignores
-   it). A hint only: clearing with any other value is legal (D3D12: may be slower, debug layer WARNING). Without the
-   flag, or on a texture without COLOR_ATTACHMENT usage, the clear_* fields are ignored.
+   the value the texture is expected to be cleared with (D3D12 optimized clear value, in `format`; Vulkan has no such
+   hint and drops it after the checks). A hint only: clearing with any other value is legal (D3D12: may be slower,
+   debug layer WARNING). The flag needs COLOR_ATTACHMENT usage; without the flag every clear_* field must be 0, with
+   it the fields the format does not use (color: clear_depth / clear_stencil) must be 0; compared as bytes (-0.0 is
+   set); else INVALID_ARG (H.2b OC3).
    Size-first tail: a host desc of 64 bytes (no clear_* fields) stays valid (= no clear value). */
 typedef struct RhiftTextureDesc {
     uint32_t size;
@@ -441,7 +472,7 @@ typedef struct RhiftFenceOp {
    submit is valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
-#define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x1u
+#define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x80000000u /* test-only (TEST_HOOKS); bit 0 until H.2b */
 #define RHIFT_MAX_SUBMIT_LISTS 256u
 #define RHIFT_MAX_SUBMIT_FENCE_OPS 64u
 #define RHIFT_MAX_SUBMIT_SWAPCHAINS 16u
@@ -637,9 +668,10 @@ typedef struct RhiftBindGroupDesc {
    unique locations < RHIFT_MAX_VERTEX_ATTRS, stream < stream_count, offset % 4 == 0, offset + format size <= stride
    (stride 0: <= RHIFT_MAX_VERTEX_STRIDE); semantic = D3D12 semantic name (identifier, 1 .. 63 bytes, no trailing
    digit: the index is semantic_index; Vulkan ignores it, checked everywhere). Color targets: colors[0 .. color_count)
-   each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0. T0: depth
-   (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face CCW, fill
-   SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
+   each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0 (reserved0
+   nonzero -> UNSUPPORTED on any entry, checked first; any other nonzero field of an unused entry -> INVALID_ARG).
+   T0: depth (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face
+   CCW, fill SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
 #define RHIFT_MAX_SHADER_BLOB_BYTES (16u << 20)
 #define RHIFT_MAX_SHADER_ENTRY_BYTES 256u /* entry incl. its NUL */
 #define RHIFT_MAX_SEMANTIC_BYTES 64u      /* semantic incl. its NUL */
@@ -700,7 +732,8 @@ typedef struct RhiftBindGroupDesc {
 #define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR 15u /* reserved (dual source): UNSUPPORTED */
 #define RHIFT_BLEND_FACTOR_SRC1_ALPHA 16u           /* reserved (dual source): UNSUPPORTED */
 #define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA 17u /* reserved (dual source): UNSUPPORTED */
-/* Blend ops. 0 / above MAX -> INVALID_ARG under CUSTOM. MIN / MAX ignore the factors (which must still be valid). */
+/* Blend ops. 0 / above MAX -> INVALID_ARG under CUSTOM. MIN / MAX do not use the factors (both APIs define it so);
+   the factors are still checked. */
 #define RHIFT_BLEND_OP_ADD 1u
 #define RHIFT_BLEND_OP_SUBTRACT 2u         /* src - dst */
 #define RHIFT_BLEND_OP_REVERSE_SUBTRACT 3u /* dst - src */
@@ -734,7 +767,8 @@ typedef struct RhiftVertexAttr {
     uint32_t reserved0; /* 0 */
 } RhiftVertexAttr;
 
-/* 40 B (M2 2.4f). Check order per used target: reserved0 / unknown write_disable bit -> UNSUPPORTED; format, blend
+/* 40 B (M2 2.4f). reserved0 nonzero -> UNSUPPORTED on every entry, used or unused (H.2b). Check order per used
+   target: reserved0 / unknown write_disable bit -> UNSUPPORTED; format, blend
    enum, blendable format, factor / op rules -> INVALID_ARG; reserved factor -> UNSUPPORTED. Targets with different
    blend state (blend, factors, ops, write_disable) need caps RHIFT_CAPS_FLAG_INDEPENDENT_BLEND, else UNSUPPORTED. */
 typedef struct RhiftColorTarget {
@@ -797,8 +831,9 @@ typedef struct RhiftRect2D {
     uint32_t height;
 } RhiftRect2D;
 
-/* D3D convention (y down from the top-left, depth 0..1); width / height > 0, min_depth <= max_depth in [0, 1];
-   every value finite, x, y, x + width, y + height in [-32768, 32767] (else INVALID_ARG). */
+/* D3D convention (y down from the top-left, depth 0..1); width / height in (0, 16384] (RHIFT_T0_MIN_TEXTURE_2D: the
+   viewport size every backend takes, H.2b), min_depth <= max_depth in [0, 1]; every value finite, x, y, x + width,
+   y + height in [-32768, 32767] (else INVALID_ARG). */
 typedef struct RhiftViewport {
     float x;
     float y;
@@ -857,12 +892,14 @@ typedef struct RhiftColorAttachment {
     RhiftTextureView view;
     uint32_t load_op;  /* RHIFT_LOAD_OP_* */
     uint32_t store_op; /* RHIFT_STORE_OP_* */
-    float clear[4];
+    float clear[4];     /* used only when load_op == CLEAR; otherwise not read (a host may reuse the struct, as in
+                           D3D12 / Vulkan) */
     uint32_t reserved0; /* 0 */
     uint32_t reserved1; /* 0 */
 } RhiftColorAttachment;
 
-/* Dynamic rendering: area nonzero and inside every attachment; 1 .. RHIFT_MAX_COLOR_TARGETS distinct views. */
+/* Dynamic rendering: area nonzero and inside every attachment; 1 .. RHIFT_MAX_COLOR_TARGETS distinct views.
+   color_count 0 = attachment-less rendering: UNSUPPORTED until T1 (a host can fall back to a dummy target). */
 typedef struct RhiftRenderingDesc {
     uint32_t size;
     uint32_t flags; /* reserved: 0 */
@@ -942,7 +979,8 @@ typedef struct RhiftBarrier {
 /* Presentation (M1 1.10). The HOST owns the native window (Rhift never creates one); a swapchain presents into it on
    one queue of its device. RhiftNativeWindow = tagged platform window (a struct, not a C union: fields a kind does not
    use must be 0, else INVALID_ARG). Kinds:
-     WIN32_HWND   window = HWND (Vulkan also needs display = the window's HINSTANCE; D3D12 ignores display)
+     WIN32_HWND   window = HWND (Vulkan also needs display = the window's HINSTANCE; D3D12 does not read display, any
+                  value: one portable desc carries what Vulkan needs)
      WAYLAND      display = wl_display*, window = wl_surface*
      XLIB         display = Display*, window_id = Window
      XCB          display = xcb_connection_t*, window_id = xcb_window_t
@@ -950,8 +988,9 @@ typedef struct RhiftBarrier {
      DCOMP_VISUAL window = host IDCompositionVisual* (Rhift sets the swapchain as its content)
      VK_SURFACE   window_id = host VkSurfaceKHR: reserved, UNSUPPORTED on every backend (a host surface belongs to
                   the host's VkInstance, never Rhift's; until an instance export / adopt API)
-   T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. The window must outlive
-   the swapchain (host contract). */
+   T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. reserved0 / reserved1
+   nonzero -> UNSUPPORTED (checked first; was INVALID_ARG until H.2b). The window must outlive the swapchain (host
+   contract). */
 #define RHIFT_WINDOW_WIN32_HWND 1u
 #define RHIFT_WINDOW_WAYLAND 2u
 #define RHIFT_WINDOW_XLIB 3u
@@ -977,7 +1016,9 @@ typedef struct RhiftNativeWindow {
    RhiftDeviceCaps.max_texture_2d. image_count 0 = 2, else 2 .. RHIFT_MAX_SWAPCHAIN_IMAGES.
    Optional shape (H0d), create = query: a mode / alpha / composition / WAITABLE this backend or window system cannot
    do -> UNSUPPORTED (nothing made, reason logged at INFO); the host retries with a plainer desc (Rhift never
-   downgrades silently). Values out of range -> INVALID_ARG.
+   downgrades silently). Values out of range -> INVALID_ARG. Vulkan: OUT_OF_DATE when width / height lie outside the
+   surface's current extent (the window resized meanwhile) or the surface is lost: create again with the window's
+   current size.
      present_mode  FIFO everywhere. MAILBOX: D3D12 SyncInterval 0 without tearing (windowed flip model: DWM shows the
                    newest frame); Vulkan VK_PRESENT_MODE_MAILBOX_KHR when the surface offers it. IMMEDIATE (may tear):
                    D3D12 ALLOW_TEARING + SyncInterval 0 when DXGI reports tearing support, never with DCOMP; Vulkan
@@ -1050,7 +1091,7 @@ typedef struct RhiftApiV1 {
     uint32_t version; /* RHIFT_API_VERSION_1 */
     RhiftStatus (*status_name)(RhiftStatus status, const char **out_name); /* unknown -> INVALID_ARG, "?" */
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
-    RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
+    RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds; waits (<= 10 s) for calls already inside (TIMEOUT: instance kept; see the header rules) */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
     RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work and for calls on it in flight on other threads (TIMEOUT after 10 s: device kept) */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
@@ -1075,14 +1116,14 @@ typedef struct RhiftApiV1 {
     /* `*out_serial` = this submission's serial (0 on failure). Runs its lists (1.8): see RhiftSubmitDesc. */
     RhiftStatus (*queue_submit)(RhiftInstance instance, RhiftQueue queue, const RhiftSubmitDesc *desc,
                                 uint64_t *out_serial);
-    /* Highest serial completed on the queue (0 = none); LOST once the device is removed (`*out` 0). */
+    /* Highest serial completed on the queue (0 = none; `*out` 0 on LOST). */
     RhiftStatus (*queue_serial_completed)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                           uint64_t *out);
     /* OK once `serial` completed; TIMEOUT after timeout_ns (0 = poll; RHIFT_TIMEOUT_INFINITE = no deadline); serial 0
-       or past the last submitted -> INVALID_ARG; LOST on a removed device. */
+       or past the last submitted -> INVALID_ARG. */
     RhiftStatus (*queue_wait)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue, uint64_t serial,
                               uint64_t timeout_ns);
-    /* Blocks until everything submitted on every queue of the device completed (or LOST). */
+    /* Blocks until everything submitted on every queue of the device completed. */
     RhiftStatus (*device_wait_idle)(RhiftInstance instance, RhiftDevice device);
     /* M1 1.4 / 1.5. Destroying a buffer / texture may wait (bounded) for the device's submitted work (blocking
        stand-in until deferred retire). */
@@ -1104,6 +1145,8 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*pipeline_layout_create)(RhiftInstance instance, RhiftDevice device,
                                           const RhiftPipelineLayoutDesc *desc, RhiftPipelineLayout *out);
     RhiftStatus (*pipeline_layout_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipelineLayout layout);
+    /* graphics_pipeline_create: D3D12 runtime refusing the desc (E_INVALIDARG: shader signature / layout mismatch)
+       -> INVALID_ARG + ERROR line. Vulkan has no such check until core shader <-> layout validation (M2 parity). */
     RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
                                             const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
     RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
@@ -1113,6 +1156,7 @@ typedef struct RhiftApiV1 {
                                        RhiftCommandPool *out);
     RhiftStatus (*command_pool_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandPool pool);
     /* Recording calls (owning thread only, else WRONG_THREAD; on an ended list -> INVALID_ARG). */
+    /* color_count 0 = attachment-less rendering: UNSUPPORTED until T1. */
     RhiftStatus (*cmd_begin_rendering)(RhiftInstance instance, RhiftCommandList list, const RhiftRenderingDesc *desc);
     RhiftStatus (*cmd_end_rendering)(RhiftInstance instance, RhiftCommandList list);
     RhiftStatus (*cmd_set_pipeline)(RhiftInstance instance, RhiftCommandList list, RhiftPipeline pipeline);
@@ -1155,7 +1199,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
        occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first (see swapchain_resize for a lost
-       surface); TIMEOUT after timeout_ns; LOST.
+       surface); TIMEOUT after timeout_ns.
        `*out` zeroed (past `size`) on anything but OK.
        WAITABLE: the frame-latency object is a counting wait (each successful wait takes one frame slot), so exactly
        one party waits per frame. timeout_ns != 0: acquire waits on it (<= timeout_ns, else TIMEOUT with nothing
@@ -1167,20 +1211,28 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                      uint64_t timeout_ns, RhiftSwapchainImage *out);
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE
-       (resize; see swapchain_resize for a lost surface); LOST. The acquired image is released whatever the result. */
+       (resize; see swapchain_resize for a lost surface). The acquired image is released whatever the result. */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
        that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
-       resized mid-frame): OK, the acquired image is given back unused (H.1); WAITABLE with a host-side wait
-       (timeout_ns 0) then skips its next wait on the handle (the dropped frame's slot is still free). Waits for the
+       resized mid-frame): OK, the acquired image is given back unused (H.1; WAITABLE: see the end). Waits for the
        swapchain queue; old image handles go STALE. width or height 0 (minimized) = OK, acquire returns NOT_READY
        until a nonzero resize; above max_texture_2d -> INVALID_ARG.
-       Results: OK; INVALID_ARG; OUT_OF_DATE = the new extent is outside what the window's surface allows right now
+       Extras: OUT_OF_DATE = the new extent is outside what the window's surface allows right now
        (resize again with the window's current size) or the surface itself is lost (Vulkan SURFACE_LOST: the window
        was destroyed / recreated): if a resize to the window's current size still returns OUT_OF_DATE, destroy the
        swapchain and create a new one for the window (resizing again cannot recover a lost surface); TIMEOUT = the
        swapchain queue did not go idle within its bound (old swapchain kept, acquire returns OUT_OF_DATE until a
-       resize returns OK: retry later); OUT_OF_MEMORY; LOST. */
+       resize returns OK: retry later); UNSUPPORTED = the surface now needs a shape Rhift cannot make (Vulkan: more
+       images than RHIFT_MAX_SWAPCHAIN_IMAGES for its present mode) or the driver refused the resize: destroy the
+       swapchain and create one with a plainer desc. Any failure past the argument checks leaves no images (old
+       handles STALE): acquire returns OUT_OF_DATE until a resize returns OK.
+       WAITABLE after a dropped frame (H.2b): the dropped frame's slot carries over to the next frame, so the party
+       that waited for the dropped frame also owns the next one. Acquire waited (timeout_ns != 0): the next acquire
+       also passes timeout_ns != 0 (it takes the carried slot without waiting). The host waited (timeout_ns 0): it
+       skips its next wait on the handle and acquires with timeout_ns 0. Switching sides on that frame unbalances
+       the slot count (one frame of extra latency, or with max_latency 1 a wait that cannot end before a present:
+       TIMEOUT, or a hang for an infinite wait): switch only after the next frame was presented. */
     RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                     uint32_t width, uint32_t height);
     /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE: DXGI's frame-latency waitable object), owned by

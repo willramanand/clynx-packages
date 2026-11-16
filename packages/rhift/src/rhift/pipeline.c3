@@ -456,8 +456,9 @@ fn int graphics_pipeline_create(Instance* inst, Device device, GraphicsPipelineD
 		ColorTarget* c = &d.colors[i];
 		if (i >= d.color_count)
 		{
+			if (c.reserved0) return STATUS_UNSUPPORTED;  // reserved -> UNSUPPORTED on every entry (H.2b)
 			if (c.format || c.blend || c.src_color || c.dst_color || c.color_op || c.src_alpha || c.dst_alpha ||
-				c.alpha_op || c.write_disable || c.reserved0) return STATUS_INVALID_ARG;
+				c.alpha_op || c.write_disable) return STATUS_INVALID_ARG;
 			continue;
 		}
 		status = color_target_check(c);

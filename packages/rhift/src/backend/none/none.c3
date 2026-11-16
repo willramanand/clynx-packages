@@ -116,7 +116,8 @@ fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 	// H.2a: a held serial is waited for like on a GPU (1 ms naps up to the deadline), so another thread's release /
 	// destroy can end the wait and a thread can be parked inside queue_wait deterministically (lifetime tests).
 	pal::Event nap;  // only a bounded sleep: never signaled
-	if (catch nap.init(false)) return rhift::STATUS_TIMEOUT;
+	// OS event create failed: INTERNAL, not TIMEOUT (device_wait_idle / infinite waits never TIMEOUT per rhift.h).
+	if (catch nap.init(false)) return rhift::STATUS_INTERNAL;
 	defer nap.destroy();
 	ulong start = pal::time_now_ns();
 	ulong deadline = timeout_ns > ulong::max - start ? ulong::max : start + timeout_ns;

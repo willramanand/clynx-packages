@@ -43,14 +43,14 @@ struct SwapchainObj
 }
 
 <*
- Window check shared by every backend: kind known, fields the kind does not use zero (shape first), then the
+ Window check shared by every backend: reserved zero (else UNSUPPORTED), kind known, fields the kind does not use zero (shape first), then the
  backend's kinds: D3D12 / NONE take WIN32_HWND only; Vulkan (VK-1.10) takes WIN32_HWND (+ display = HINSTANCE),
  WAYLAND, XLIB, XCB, VK_SURFACE (whether this OS's loader has the platform surface is the backend's call:
  UNSUPPORTED). METAL_LAYER / DCOMP_VISUAL: UNSUPPORTED everywhere in T0.
 *>
 fn int window_check(uint backend, NativeWindow* w) @private
 {
-	if (w.reserved0 || w.reserved1) return STATUS_INVALID_ARG;
+	if (w.reserved0 || w.reserved1) return STATUS_UNSUPPORTED;  // reserved -> UNSUPPORTED like every desc (H.2b)
 	bool vk = backend == BACKEND_VULKAN;
 	switch (w.kind)
 	{
