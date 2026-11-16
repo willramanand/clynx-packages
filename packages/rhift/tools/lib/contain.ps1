@@ -14,6 +14,18 @@ function Assert-NoReparse {
     $hard = @(Get-ChildItem -LiteralPath $b -Recurse -File -Force | Where-Object LinkType -ceq 'HardLink')
     if ($hard) { throw "hard-linked file (link count > 1) under the build tree: $($hard[0].FullName): refused" }
 }
+# H.3i: one spelling for every contained path. GetFullPath leaves `..` unresolved under the `\\?\` / `\\?\UNC\`
+# prefixes (a `\\?\` repo root let output 'build\..\..\x' pass the build/ prefix test) and a mixed `/` `\` spelling
+# fails the prefix test of a good path: fold device forms to the plain drive / `\\server\share` form, then
+# GetFullPath; anything else (\\?\GLOBALROOT, \\.\pipe, a relative result) is refused.
+function ConvertTo-PlainPath([string]$path) {
+    $s = $path.Replace('/', '\')
+    $ci = [StringComparison]::OrdinalIgnoreCase
+    if ($s.StartsWith('\\?\UNC\', $ci) -or $s.StartsWith('\\.\UNC\', $ci)) { $s = '\\' + $s.Substring(8) }
+    elseif ($s.StartsWith('\\?\') -or $s.StartsWith('\\.\')) { $s = $s.Substring(4) }
+    if ($s -notmatch '\A([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)') { throw "path '$path' is not a drive or \\server\share path: refused" }
+    [System.IO.Path]::GetFullPath($s)
+}
 # project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
 # any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
 $projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
@@ -47,7 +59,7 @@ function Get-Artifacts {
     foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
         if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
     }
-    $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
+    $full = { param($rel) ConvertTo-PlainPath ([System.IO.Path]::Combine($root, "$rel")) }
     $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
     $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
@@ -87,7 +99,7 @@ function Get-Artifacts {
     # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
     $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
         $f = & $full $_
-        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
+        if ([System.IO.Path]::GetDirectoryName($f) -ne (ConvertTo-PlainPath $root).TrimEnd($sep)) {
             throw "stray path $f is not directly in the repo root: refused"
         }
         $f }
