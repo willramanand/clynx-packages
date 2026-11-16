@@ -182,3 +182,29 @@ fn void c7_acquire_shared_deadline() @test
 	ulong start = ulong::max - 10;
 	test::eq(vulkan::acquire_left(ulong::max - 1, start, start + 5), 5ul);  // saturated deadline: max - now
 }
+
+// H.2f (R139): no-INDEPENDENT_BLEND path (every test adapter reports independentBlend): per-target blend state
+// refused, identical states (formats may differ) and single targets accepted; with the feature anything goes.
+fn void h2f_blend_fits_without_independent_blend() @test
+{
+	rhift::GraphicsPipelineDesc d;
+	d.color_count = 2;
+	d.colors[0] = { .format = rhift::FORMAT_RGBA8_UNORM, .blend = rhift::BLEND_CUSTOM, .src_color = rhift::BLEND_FACTOR_ONE,
+		.dst_color = rhift::BLEND_FACTOR_ONE, .src_alpha = rhift::BLEND_FACTOR_ONE, .dst_alpha = rhift::BLEND_FACTOR_ONE };
+	d.colors[1] = d.colors[0];
+	d.colors[1].format = rhift::FORMAT_RGBA8_SRGB;
+	test::@check(vulkan::blend_fits(&d, false), "identical blend, formats differ");
+	d.colors[1].color_op = rhift::BLEND_OP_MIN;
+	test::@check(!vulkan::blend_fits(&d, false), "color op differs");
+	test::@check(vulkan::blend_fits(&d, true), "independentBlend on");
+	d.colors[1] = d.colors[0];
+	d.colors[1].write_disable = rhift::WRITE_DISABLE_G;
+	test::@check(!vulkan::blend_fits(&d, false), "write mask differs");
+	d.colors[1] = d.colors[0];
+	d.colors[1].blend = rhift::BLEND_NONE;
+	test::@check(!vulkan::blend_fits(&d, false), "blend on / off differs");
+	d.color_count = 1;
+	test::@check(vulkan::blend_fits(&d, false), "one target");
+	d.color_count = 0;
+	test::@check(vulkan::blend_fits(&d, false), "depth-only / no targets");
+}

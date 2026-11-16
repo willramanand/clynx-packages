@@ -418,6 +418,24 @@ fn void module_destroy(NativeDevice* dev, gen::VkShaderModule* m) @private
 }
 
 <*
+ H.2f (R139): independentBlend off -> every attachment state identical (blend, factors, ops, write mask; format may
+ differ). Pure: the unit test drives the caps-off path no test adapter has (WARP / lavapipe / the 5090 all report it).
+*>
+fn bool blend_fits(GraphicsPipelineDesc* d, bool independent_blend)
+{
+	if (independent_blend) return true;
+	for (uint i = 1; i < d.color_count; i++)
+	{
+		ColorTarget* a = &d.colors[i];
+		ColorTarget* b = &d.colors[0];
+		if (a.blend != b.blend || a.src_color != b.src_color || a.dst_color != b.dst_color || a.color_op != b.color_op
+			|| a.src_alpha != b.src_alpha || a.dst_alpha != b.dst_alpha || a.alpha_op != b.alpha_op
+			|| a.write_disable != b.write_disable) return false;
+	}
+	return true;
+}
+
+<*
  Optional device features a desc needs (enabled at device open when present): missing → WARNING + UNSUPPORTED.
 *>
 fn bool features_ok(NativeDevice* dev, GraphicsPipelineDesc* d) @private
@@ -432,17 +450,7 @@ fn bool features_ok(NativeDevice* dev, GraphicsPipelineDesc* d) @private
 		say(dev.log, rhift::LOG_WARNING, "point lists need VK_KHR_maintenance5 (shaders write no PointSize): UNSUPPORTED");
 		return false;
 	}
-	// independentBlend off: every attachment state identical (blend, factors, ops, write mask; format may differ).
-	bool mixed;
-	for (uint i = 1; i < d.color_count; i++)
-	{
-		ColorTarget* a = &d.colors[i];
-		ColorTarget* b = &d.colors[0];
-		if (a.blend != b.blend || a.src_color != b.src_color || a.dst_color != b.dst_color || a.color_op != b.color_op
-			|| a.src_alpha != b.src_alpha || a.dst_alpha != b.dst_alpha || a.alpha_op != b.alpha_op
-			|| a.write_disable != b.write_disable) mixed = true;
-	}
-	if (mixed && !dev.independent_blend)
+	if (!blend_fits(d, dev.independent_blend))
 	{
 		say(dev.log, rhift::LOG_WARNING, "per-target blend needs independentBlend (not supported): UNSUPPORTED");
 		return false;
