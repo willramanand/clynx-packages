@@ -1893,8 +1893,21 @@ static void test_bind_groups(void)
     EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
     EXPECT(api->command_list_end(inst, list), RHIFT_OK);
 
-    EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
+    /* A list reusing the destroyed list's pool entry inherits no bound group. */
     EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+    RhiftCommandList l2 = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &l2), RHIFT_OK);
+    EXPECT(api->cmd_begin_rendering(inst, l2, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, l2, pipe), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, l2, 3, 1, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_group(inst, l2, 0, twin_group, 1, dyn), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(inst, l2, 2, sgroup, 0, NULL), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, l2, 3, 1, 0, 0), RHIFT_STALE_HANDLE); /* twin_group still names the dead sampler */
+    EXPECT(api->cmd_end_rendering(inst, l2), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, l2), RHIFT_OK);
+    EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_OK);
+
+    EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* sgroup, layouts, resources freed with it */
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     EXPECT_TRUE(g_allocs == g_frees);
