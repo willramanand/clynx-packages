@@ -128,7 +128,7 @@ s_nostd() {
     mkdir -p plant
     cp "$OUT/lib/librhift.so" plant/rhift_planted.so
     (cd plant && run ../nostd "$d/plant/rhift_planted.so" < /dev/null 2> ../cwd.txt) || die "nostd cwd-plant exit: $(cat cwd.txt)"
-    expect '^nostd cwd: 2 checks, 0 failed' cwd.txt
+    expect '^nostd cwd: 5 checks, 0 failed' cwd.txt
 }
 s_panic() {
     local d=$OUT/nostd_panic; mkdir -p "$d"; cd "$d"

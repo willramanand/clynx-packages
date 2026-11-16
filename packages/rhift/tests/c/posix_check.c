@@ -61,6 +61,8 @@ _Static_assert(POLLIN == 1, "POLLIN == 1");
 _Static_assert(EINTR == 4, "EINTR == 4");
 _Static_assert(RTLD_NOW == 2, "RTLD_NOW == 2");
 _Static_assert(RTLD_LOCAL == 0, "RTLD_LOCAL == 0");
+_Static_assert(RTLD_LAZY == 1, "RTLD_LAZY == 1");
+_Static_assert(RTLD_NOLOAD == 4, "RTLD_NOLOAD == 4");
 
 _Static_assert(_Generic(&posix_memalign, int (*)(void **, size_t, size_t): 1, default: 0), "posix_memalign prototype");
 _Static_assert(_Generic(&free, void (*)(void *): 1, default: 0), "free prototype");
@@ -87,6 +89,6 @@ _Static_assert(_Generic(&dlclose, int (*)(void *): 1, default: 0), "dlclose prot
 
 int main(void)
 {
-    puts("posix_check: 22 prototypes, 20 types, 2 structs, 1 opaque, 7 constants match glibc");
+    puts("posix_check: 22 prototypes, 20 types, 2 structs, 1 opaque, 9 constants match glibc");
     return 0;
 }

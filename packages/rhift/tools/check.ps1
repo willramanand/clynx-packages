@@ -357,7 +357,7 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
     New-Item -ItemType Directory -Force $plant | Out-Null
     Copy-Item $script:dll "$plant/rhift_planted.dll"
     $text = Invoke-Tool $a.NostdExe @((Resolve-Path "$plant/rhift_planted.dll").Path) $plant @(0..255)
-    if ($script:exitCode -or $text -notmatch 'nostd cwd: 2 checks, 0 failed') {
+    if ($script:exitCode -or $text -notmatch 'nostd cwd: 5 checks, 0 failed') {
         $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd cwd' | Select-Object -First 5)
         throw "nostd cwd-plant exit $($script:exitCode):`n$($fails -join "`n")"
     }

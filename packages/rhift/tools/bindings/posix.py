@@ -67,6 +67,8 @@ CONSTANTS = [
     ('EINTR', 'int', 4),
     ('RTLD_NOW', 'int', 2),
     ('RTLD_LOCAL', 'int', 0),
+    ('RTLD_LAZY', 'int', 1),
+    ('RTLD_NOLOAD', 'int', 4),
 ]
 
 # C3 name, C name, return type, [(param type, param name)]. Grouped by area.

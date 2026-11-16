@@ -47,6 +47,8 @@ const short POLLIN = 1;
 const int EINTR = 4;
 const int RTLD_NOW = 2;
 const int RTLD_LOCAL = 0;
+const int RTLD_LAZY = 1;
+const int RTLD_NOLOAD = 4;
 
 extern fn int posix_memalign(void** out, usz alignment, usz size) @cname("posix_memalign");
 extern fn void free(void* ptr) @cname("free");
@@ -211,6 +213,19 @@ fn void* lib_symbol(Library lib, char* name) => lib && name ? dlsym((void*)lib, 
 fn void lib_close(Library lib)
 {
 	if (lib) dlclose((void*)lib);
+}
+
+fn bool lib_resident(char* name)
+{
+	void* h = dlopen(name, RTLD_LAZY | RTLD_NOLOAD);  // found -> one more reference: dropped at once
+	if (!h) return false;
+	dlclose(h);
+	return true;
+}
+
+fn void sleep_ms(uint ms)
+{
+	(void)poll(null, 0, ms > (uint)int::max ? int::max : (int)ms);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

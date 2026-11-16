@@ -136,22 +136,41 @@ fn bool path_is_absolute(char* n)
 	return drive || (n[0] == '\\' && n[1] == '\\');
 }
 
-fn Library? lib_open(char* name)
+// UTF-8 `name` (<= MAX_PATH_BYTES) -> NUL-terminated UTF-16 in `wide`; false on an invalid or too-long name.
+fn bool widen(char* name, ushort[pal::MAX_PATH_BYTES + 1]* wide) @private
 {
-	if (!name) return pal::INVALID_ARGUMENT~;
+	if (!name) return false;
 	usz len = 0;
 	while (name[len])
 	{
-		if (++len > pal::MAX_PATH_BYTES) return pal::INVALID_ARGUMENT~;
+		if (++len > pal::MAX_PATH_BYTES) return false;
 	}
+	int n = kernel32::multi_byte_to_wide_char(CP_UTF8, MB_ERR_INVALID_CHARS, name, (int)len, wide, (int)pal::MAX_PATH_BYTES);
+	if (n <= 0) return false;
+	(*wide)[n] = 0;
+	return true;
+}
+
+fn Library? lib_open(char* name)
+{
 	ushort[pal::MAX_PATH_BYTES + 1] wide;
-	int n = kernel32::multi_byte_to_wide_char(CP_UTF8, MB_ERR_INVALID_CHARS, name, (int)len, &wide, (int)pal::MAX_PATH_BYTES);
-	if (n <= 0) return pal::INVALID_ARGUMENT~;
-	wide[n] = 0;
+	if (!widen(name, &wide)) return pal::INVALID_ARGUMENT~;
 	void* h = kernel32::load_library_ex_w(&wide, null, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 	if (!h) return pal::NOT_FOUND~;
 	return (Library)h;
 }
+
+const uint GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT = 0x2;
+
+fn bool lib_resident(char* name)
+{
+	ushort[pal::MAX_PATH_BYTES + 1] wide;
+	if (!widen(name, &wide)) return false;
+	void* h;
+	return kernel32::get_module_handle_ex_w(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, &wide, &h) != 0 && h;
+}
+
+fn void sleep_ms(uint ms) => kernel32::sleep(ms);
 
 fn void* lib_symbol(Library lib, char* name) => lib && name ? kernel32::get_proc_address((void*)lib, name) : null;
 
