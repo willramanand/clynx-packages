@@ -397,8 +397,8 @@ lock schema change. Floors only rise.
   1 ONE / ONE ADD per-target blend), `instanced` (4 instances, per_instance stream, first_instance 3), `clear_cast`
   (castable UNORM + CLEAR_VALUE cleared through SRGB view). Static-sampler layouts re-render `linear` + `address`
   against the same goldens.
-- Counts: golden D3D12 646 (was 303), Vulkan hw 645 (302); new `gpu_limits` 182 WARP + hw; lavapipe golden 645, limits
-  182. Floors raised (also blob_check 104 -> 152, c3 unit 34 win / 32 linux), pins `goldens 17 compared, 0 recorded`.
+- Counts: golden D3D12 646 (was 303), Vulkan hw 645 (302); new `gpu_limits` 204 WARP + hw; lavapipe golden 645, limits
+  204. Floors raised (also blob_check 104 -> 152, c3 unit 34 win / 32 linux), pins `goldens 17 compared, 0 recorded`.
 - Non-golden (`test_stage_layouts` in golden.c, rest in new tests/c/gpu/limits.c): identical-layout reuse renders
   exact; FRAGMENT-only layout renders exact, group of the VERTEX|FRAGMENT layout on it -> INVALID_ARG; buffer
   sub-range copies (4 writes incl. overlap, 2 reads; RhiftBarrier has no range -> whole-buffer barriers between);
@@ -419,14 +419,17 @@ lock schema change. Floors only rise.
   sizes its ranges from them, Vulkan charges `NativeDevice.view_slots / sampler_slots` before
   vkAllocateDescriptorSets -> OUT_OF_MEMORY + WARNING "vulkan: descriptor pool full (RhiftDeviceDesc.<capacity>)".
   limits.c asserts the same count everywhere: (5,64) 2, (64,1) 1 on WARP, hw D3D12, hw Vulkan, lavapipe.
-  Unit `h2f_group_budget_rule` (slot rule + overflow-safe `slots_fit`). Left: D3D12 ranges are contiguous
-  (fragmentation can refuse earlier); Vulkan still caps live sets at descriptor_capacity (a group of only dynamic
-  buffers / static samplers costs D3D12 nothing) and the driver pool can still refuse (generic "capacities" WARNING).
+  Second follow-up: every group charges >= 1 descriptor slot (`group_view_slots` = max(1, views)), so Vulkan's
+  live-set cap (maxSets = descriptor_capacity) is the shared rule; D3D12 takes the 1-slot minimum as a real heap slot
+  (never written / bound: no table param). Dynamic-UB-only groups, capacity 3: old D3D12 WARP 128 groups (4 failed),
+  now 3 on every backend. Unit `h2f_group_budget_rule` (slot rule incl. minimum + overflow-safe `slots_fit`). Left:
+  D3D12 ranges are contiguous (fragmentation can refuse earlier); the Vulkan driver pool can still refuse on its own
+  (per-type sizes, static samplers past one per set: generic "capacities" WARNING).
 - rhift.h text for the lead (RhiftDeviceDesc capacity block, after "report what was granted."): "A bind group
-  charges one descriptor_capacity slot per binding that is neither a sampler nor RHIFT_BINDING_FLAG_DYNAMIC_OFFSET and
-  one sampler_capacity slot per dynamic (non-static) sampler; a group that does not fit -> OUT_OF_MEMORY + a WARNING
-  line, at the same count on both backends (D3D12 takes contiguous ranges: fragmentation can refuse earlier). Vulkan
-  also holds at most descriptor_capacity live bind groups."
+  charges one descriptor_capacity slot per binding that is neither a sampler nor RHIFT_BINDING_FLAG_DYNAMIC_OFFSET,
+  at least one per group, and one sampler_capacity slot per dynamic (non-static) sampler; a group that does not fit
+  -> OUT_OF_MEMORY + a WARNING line, at the same count on both backends (D3D12 takes contiguous ranges:
+  fragmentation can refuse earlier)."
 - Backend edit (flag): vulkan pipeline.c3 `blend_fits(desc, independent_blend)` pure, features_ok calls it; unit
   test `h2f_blend_fits_without_independent_blend` (op / mask / on-off differ refused, format-only differ + 1 target ok).
   Budget rule above: D3D12 bindgroup.c3 + Vulkan bindgroup.c3 / device.c3 edits (flag).
