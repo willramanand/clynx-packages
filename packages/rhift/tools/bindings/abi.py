@@ -27,7 +27,7 @@ NOT_VALUES = {'RHIFT_H', 'RHIFT_IMPORT', 'RHIFT_STATIC_ASSERT', 'RHIFT_ALIGNOF'}
 EXPORTS = {'rhift_get_api': 'get_api'}  # C export -> C3 function (module rhift)
 FN_TYPEDEFS = {'RhiftAllocFn': 'pal::AllocFn', 'RhiftFreeFn': 'pal::FreeFn', 'RhiftLogFn': 'LogFn'}  # C fn typedef -> C3 alias
 SCALARS = {'uint32_t': ('uint', 4), 'uint64_t': ('ulong', 8), 'int32_t': ('int', 4), 'size_t': ('usz', 8),
-           'char': ('char', 1), 'uint8_t': ('char', 1)}
+           'char': ('char', 1), 'uint8_t': ('char', 1), 'float': ('float', 4)}
 PTR = 8
 
 
