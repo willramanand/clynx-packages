@@ -506,7 +506,7 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
 # (Graphics Tools, System32 d3d12SDKLayers.dll) is installed, so the live-object check is proven; without it the suite
 # runs non-DEBUG and the step prints SKIP (doc Verification plan). -Hardware: same suite again on the first hardware
 # adapter (local opt-in, RTX 5090 here).
-Step 'GPU device + queue + resource + pipeline tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
+Step 'GPU device + queue + resource + pipeline + command tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
@@ -514,7 +514,7 @@ Step 'GPU device + queue + resource + pipeline tests on D3D12 WARP (+ -Hardware:
     try {
         $env:RHIFT_TEST_BACKEND = 'd3d12'
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
-        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 44 })) {
+        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 44 }, @{ Test = 'command'; Floor = 65 })) {
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
                 $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link

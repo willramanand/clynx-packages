@@ -1,0 +1,338 @@
+/* M1 steps 1.8 P + 1.9 P GPU test: command pools / lists, dynamic rendering, draws, copies + barriers on a real
+   backend, through rhift.h only (static lib or RHIFT_DLL). Renders the 1.7 triangle (tri.slang tri_vs / tri_ps, flat
+   colour from push constants) offscreen into a 64x64 RGBA8 target, copies it to a READBACK buffer and checks pixels
+   well inside / outside each shape (exact bytes: positions are binary fractions, colours 0 / 1).
+   Frame 1 (one list): barrier none -> COLOR_ATTACHMENT, CLEAR blue, green triangle, barrier -> COPY_SRC, full copy.
+   Frame 2 (two lists, one submit; frame 1's pool entry reused): list A = barrier COPY_SRC -> COLOR_ATTACHMENT, LOAD,
+   scissor top-left quadrant + red big triangle, full scissor + yellow triangle from a vertex buffer (attr_vs);
+   list B = barrier -> COPY_SRC + a partial copy (rect 16,16 40x40). 0 errors (debug layer validates the barrier
+   states; 1 WARNING per device: ClearRenderTargetView without an optimized clear value, M1-OC4); clean live check. Vulkan: command recording not implemented yet -> SKIP line. */
+#include "gpu_common.h"
+#include "../../gpu/shaders/out/gpu_shaders.h"
+
+static const RhiftApiV1 *api;
+
+#define MAX_BLOB_BYTES (1u << 20)
+#define TARGET 64u
+#define PITCH 256u
+
+typedef struct Blob {
+    uint8_t *bytes;
+    size_t size;
+} Blob;
+
+/* tests/gpu/shaders/out/<name>, located from this file's path. 1 = loaded. */
+static int load_blob(const char *name, Blob *out)
+{
+    out->bytes = NULL;
+    out->size = 0;
+    char path[1024];
+    const char *file = __FILE__;
+    size_t dir = 0;
+    for (size_t i = 0; file[i]; i++)
+        if (file[i] == '/' || file[i] == '\\') dir = i + 1;
+    const char *rel = "../../gpu/shaders/out/";
+    if (dir + strlen(rel) + strlen(name) + 1 > sizeof path) return 0;
+    memcpy(path, file, dir);
+    memcpy(path + dir, rel, strlen(rel));
+    memcpy(path + dir + strlen(rel), name, strlen(name) + 1);
+    FILE *f = NULL;
+#ifdef _WIN32
+    if (fopen_s(&f, path, "rb")) f = NULL;
+#else
+    f = fopen(path, "rb");
+#endif
+    if (!f) {
+        fprintf(stderr, "gpu_command: cannot open %s\n", path);
+        return 0;
+    }
+    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
+    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
+    fclose(f);
+    if (!buf || !n || n == MAX_BLOB_BYTES) {
+        free(buf);
+        return 0;
+    }
+    out->bytes = buf;
+    out->size = n;
+    return 1;
+}
+
+static RhiftShaderBlob shader(const Blob *b, uint32_t index)
+{
+    RhiftShaderBlob s;
+    s.bytes = b->bytes;
+    s.byte_size = b->size;
+    s.entry = gpu_shaders_blobs[index].entry;
+    return s;
+}
+
+typedef struct Push {
+    float color[4];
+    float offset[2];
+    float scale[2];
+} Push;
+
+static RhiftBarrier tex_barrier(RhiftTexture t, uint32_t before, uint32_t after)
+{
+    RhiftBarrier b;
+    memset(&b, 0, sizeof b);
+    b.kind = RHIFT_BARRIER_KIND_TEXTURE;
+    b.handle = t.v;
+    b.access_before = before;
+    b.access_after = after;
+    return b;
+}
+
+/* Pixel (x, y) of a readback image whose row 0 / column 0 is texel (x0, y0). */
+static void expect_pixel(const uint8_t *img, uint32_t x0, uint32_t y0, uint32_t x, uint32_t y, uint32_t rgba,
+                         int line)
+{
+    const uint8_t *p = img + (size_t)(y - y0) * PITCH + (size_t)(x - x0) * 4;
+    uint32_t got = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    if (got != rgba) printf("  pixel (%u, %u): got %08X, want %08X\n", x, y, got, rgba);
+    check_status(got == rgba ? 0 : 1, 0, "expect_pixel", line);
+}
+
+#define BLUE 0x0000FFFFu
+#define GREEN 0x00FF00FFu
+#define RED 0xFF0000FFu
+#define YELLOW 0xFFFF00FFu
+
+static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
+{
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+
+    /* Target, readback, vertex buffer. */
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.format = RHIFT_FORMAT_RGBA8_UNORM;
+    td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    td.width = TARGET;
+    td.height = TARGET;
+    RhiftTexture tex = { 0 };
+    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftTextureView view = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, PITCH * TARGET, RHIFT_MEMORY_READBACK, 0 };
+    RhiftBuffer rb = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &rd, &rb), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(inst, dev, rb, &mapped), RHIFT_OK);
+    /* attr_vs: position + uv per vertex; a small triangle in the bottom-right quadrant -> pixels (40,56) (56,56)
+       (48,40). */
+    const float verts[12] = { 0.25f, -0.75f, 0, 0, 0.75f, -0.75f, 0, 0, 0.5f, -0.25f, 0, 0 };
+    RhiftBufferDesc vbd = { sizeof vbd, RHIFT_BUFFER_USAGE_VERTEX, sizeof verts, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer vb = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &vbd, &vb), RHIFT_OK);
+    EXPECT(api->buffer_write(inst, dev, vb, 0, verts, sizeof verts), RHIFT_OK);
+
+    /* Pipelines: tri (vertex id) + attr (vertex stream), one push layout. */
+    RhiftPushConstantsDesc push = { GPU_SHADERS_TRI_PUSH_SIZE, GPU_SHADERS_TRI_PUSH_D3D_SPACE,
+                                    GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout layout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+    RhiftGraphicsPipelineDesc pd;
+    memset(&pd, 0, sizeof pd);
+    pd.size = sizeof pd;
+    pd.layout = layout;
+    pd.vertex = shader(&blobs[0], GPU_SHADERS_BLOB_TRI_VS);
+    pd.fragment = shader(&blobs[2], GPU_SHADERS_BLOB_TRI_PS);
+    pd.color_count = 1;
+    pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    RhiftPipeline tri = { 0 }, attr = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &tri), RHIFT_OK);
+    RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
+    RhiftVertexAttr attrs[2] = {
+        { GPU_SHADERS_ATTR_VS_IN_POSITION_LOCATION, GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC_INDEX,
+          GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_POSITION_OFFSET,
+          0, 0 },
+        { GPU_SHADERS_ATTR_VS_IN_UV_LOCATION, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC_INDEX, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC,
+          RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_UV_OFFSET, 0, 0 },
+    };
+    pd.vertex = shader(&blobs[1], GPU_SHADERS_BLOB_ATTR_VS);
+    pd.streams = &stream; pd.stream_count = 1;
+    pd.attrs = attrs; pd.attr_count = 2;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &attr), RHIFT_OK);
+
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = view;
+    ca.load_op = RHIFT_LOAD_OP_CLEAR;
+    ca.store_op = RHIFT_STORE_OP_STORE;
+    ca.clear[2] = 1.0f; ca.clear[3] = 1.0f; /* blue */
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, TARGET, TARGET }, &ca, 1, 0 };
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftSubmitDesc sub;
+    memset(&sub, 0, sizeof sub);
+    sub.size = sizeof sub;
+    uint64_t serial = 0;
+    double t0 = now_ms();
+
+    /* Frame 1. */
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    RhiftBarrier b = tex_barrier(tex, 0, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, list, tri), RHIFT_OK);
+    Push green = { { 0, 1, 0, 1 }, { 0, 0 }, { 1, 1 } }; /* pixels (16,48) (48,48) (32,16) */
+    EXPECT(api->cmd_push_constants(inst, list, 0, sizeof green, &green), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, PITCH), RHIFT_OK);
+    RhiftBarrier hb;
+    memset(&hb, 0, sizeof hb);
+    hb.kind = RHIFT_BARRIER_KIND_BUFFER; hb.handle = rb.v;
+    hb.access_before = RHIFT_ACCESS_BIT_COPY_DST; hb.access_after = RHIFT_ACCESS_BIT_HOST_READ;
+    EXPECT(api->cmd_barrier(inst, list, &hb, 1), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    sub.lists = &list; sub.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    const uint8_t *img = (const uint8_t *)mapped;
+    if (img) {
+        expect_pixel(img, 0, 0, 32, 40, GREEN, __LINE__); /* inside */
+        expect_pixel(img, 0, 0, 32, 20, GREEN, __LINE__); /* near the apex */
+        expect_pixel(img, 0, 0, 2, 2, BLUE, __LINE__);
+        expect_pixel(img, 0, 0, 61, 61, BLUE, __LINE__);
+        expect_pixel(img, 0, 0, 32, 8, BLUE, __LINE__);   /* above the apex */
+        expect_pixel(img, 0, 0, 32, 52, BLUE, __LINE__);  /* below the base */
+        expect_pixel(img, 0, 0, 12, 40, BLUE, __LINE__);  /* left of the left edge */
+    }
+
+    /* Frame 2: two lists in one submit; frame 1's entry comes back (its serial completed). */
+    RhiftCommandList la = { 0 }, lb = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &la), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &lb), RHIFT_OK);
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    EXPECT(api->cmd_barrier(inst, la, &b, 1), RHIFT_OK);
+    ca.load_op = RHIFT_LOAD_OP_LOAD;
+    EXPECT(api->cmd_begin_rendering(inst, la, &rdesc), RHIFT_OK);
+    RhiftRect2D quadrant = { 0, 0, TARGET / 2, TARGET / 2 };
+    EXPECT(api->cmd_set_scissor(inst, la, &quadrant), RHIFT_OK);
+    RhiftViewport vp = { 0, 0, (float)TARGET, (float)TARGET, 0, 1 };
+    EXPECT(api->cmd_set_viewport(inst, la, &vp), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, la, tri), RHIFT_OK);
+    Push red = { { 1, 0, 0, 1 }, { 0, 0 }, { 2, 2 } }; /* (-1,-1) (1,-1) (0,1): clipped to the quadrant */
+    EXPECT(api->cmd_push_constants(inst, la, 0, sizeof red, &red), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, la, 3, 1, 0, 0), RHIFT_OK);
+    RhiftRect2D full = { 0, 0, TARGET, TARGET };
+    EXPECT(api->cmd_set_scissor(inst, la, &full), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, la, attr), RHIFT_OK);
+    Push yellow = { { 1, 1, 0, 1 }, { 0, 0 }, { 1, 1 } };
+    EXPECT(api->cmd_push_constants(inst, la, 0, sizeof yellow, &yellow), RHIFT_OK);
+    uint64_t off = 0;
+    EXPECT(api->cmd_bind_vertex_buffers(inst, la, 0, 1, &vb, &off), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, la, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, la), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, la), RHIFT_OK);
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(inst, lb, &b, 1), RHIFT_OK);
+    RhiftRect2D part = { 16, 16, 40, 40 };
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, lb, tex, 0, &part, rb, 0, PITCH), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, lb), RHIFT_OK);
+    RhiftCommandList two[2] = { la, lb };
+    sub.lists = two; sub.list_count = 2;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_STALE_HANDLE); /* consumed */
+    if (img) {
+        expect_pixel(img, 16, 16, 28, 28, RED, __LINE__);     /* big triangle, inside the scissor */
+        expect_pixel(img, 16, 16, 17, 17, BLUE, __LINE__);    /* scissor, outside the big triangle */
+        expect_pixel(img, 16, 16, 32, 40, GREEN, __LINE__);   /* frame 1 kept (LOAD), outside the scissor */
+        expect_pixel(img, 16, 16, 40, 24, BLUE, __LINE__);    /* outside the scissor: big triangle clipped */
+        expect_pixel(img, 16, 16, 48, 52, YELLOW, __LINE__);  /* vertex-buffer triangle */
+        expect_pixel(img, 16, 16, 54, 42, BLUE, __LINE__);    /* right of it */
+    }
+    printf("  two frames (record + submit + wait + readback): %.1f ms\n", now_ms() - t0);
+
+    /* Live pool + recording list + objects at device destroy (the cascade drains + frees them). */
+    RhiftCommandList open = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &open), RHIFT_OK);
+    EXPECT(api->cmd_barrier(inst, open, &b, 0), RHIFT_OK);
+}
+
+static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs)
+{
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    int live_before = g_log.live_lines;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    test_render(inst, dev, blobs);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    if (debug) {
+        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+        EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
+}
+
+int main(void)
+{
+    g_test = "gpu_command";
+    gpu_log_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
+    if (!api) return 255;
+    uint32_t backend = test_backend();
+    int hw = test_wants_hw();
+
+    Blob blobs[3];
+    int loaded = load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].dxil, &blobs[0]);
+    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_ATTR_VS].dxil, &blobs[1]);
+    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_PS].dxil, &blobs[2]);
+    EXPECT_TRUE(loaded);
+
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance inst = NULL;
+    RhiftStatus s = api->instance_create(&d, &inst);
+    int debug = s == RHIFT_OK;
+    if (s == RHIFT_UNSUPPORTED) {
+        printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
+        d = instance_desc(backend, 0);
+        s = api->instance_create(&d, &inst);
+    }
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) {
+        fprintf(stderr, "gpu_command: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
+    }
+
+    uint32_t adapter = UINT32_MAX;
+    if (backend != RHIFT_BACKEND_D3D12) {
+        printf("  SKIP command: command recording not implemented on this backend yet (Vulkan lane)\n");
+    } else if (loaded) {
+        adapter = pick_adapter(api, inst, hw);
+        if (adapter == UINT32_MAX) printf("  SKIP command: no %s adapter\n", hw ? "hardware" : "software");
+    }
+    int ran = adapter != UINT32_MAX;
+    if (ran) {
+        RhiftAdapterInfo info;
+        memset(&info, 0, sizeof info);
+        info.size = sizeof info;
+        api->adapter_info(inst, adapter, &info);
+        printf("  testing adapter %u: %s\n", adapter, info.name);
+        test_device(inst, adapter, debug, blobs);
+    }
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    for (int i = 0; i < 3; i++) free(blobs[i].bytes);
+
+    int errors, warnings;
+    gpu_log_counts(&errors, &warnings);
+    EXPECT_TRUE(errors == 0);
+    EXPECT_TRUE(g_log.bad_lines == 0);
+    printf("gpu_command: %d checks, %d failed (backend %s, adapter %s, debug %s, device %s, %d errors, %d warnings)\n",
+           g_run, g_failed, backend == RHIFT_BACKEND_D3D12 ? "d3d12" : "vulkan", hw ? "hw" : "warp",
+           debug ? "on" : "off", ran ? "ran" : "skipped", errors, warnings);
+    if (g_log.live_lines) printf("  last live check: %s\n", g_log.live);
+    return g_failed > 200 ? 200 : g_failed;
+}
