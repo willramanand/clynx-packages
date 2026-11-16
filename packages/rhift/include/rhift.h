@@ -84,7 +84,8 @@ extern "C" {
      LOST           the device was removed (hang / reset / driver update): any later call on that device or its
                     objects that reaches the driver.
    A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver reports the call unsupported), else INTERNAL,
-   always with an ERROR line. Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown
+   usually with an ERROR line (an out-of-memory result may come without one); on swapchain entries also OUT_OF_DATE
+   (surface lost) and INVALID_ARG (the window is in use by another swapchain / API). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown
    tail, reserved fields), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry or desc names
    them. */
 typedef int32_t RhiftStatus;
