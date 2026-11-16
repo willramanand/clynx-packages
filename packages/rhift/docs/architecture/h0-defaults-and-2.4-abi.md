@@ -570,3 +570,44 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   ONE_MINUS_SRC_ALPHA (SRC_ALPHA = ALPHA preset: no pixel check) and for MIN / MAX /
   SUBTRACT / REVERSE_SUBTRACT direction (creation only); write_disable pixels only for B (additive golden); demo
   (`tests/c/demo/triangle_window.c`) source-compatible, not built here (H0d lane owns it).
+
+### 2.4g P (contracts + reserves text: F1-F4, F6, F8, F13-F15, F17, B8, B11, H0-15/29/31-34)
+- Renames, same layout (abi.py regen; pin diff = these only, no offset change): `RhiftFenceOp.reserved0` u64 @16 →
+  `stages` u32 @16 + `reserved0` u32 @20 (F2); `RhiftBufferDesc.reserved0` @20 → `flags` (F6). New defines:
+  `RHIFT_BUFFER_FLAG_CONCURRENT 0x1` / `DEDICATED 0x2`, `RHIFT_TEXTURE_FLAG_CONCURRENT 0x1` / `DEDICATED 0x2`,
+  `RHIFT_DEVICE_FLAG_NO_ROBUST 0x1` (all reserved → UNSUPPORTED; existing checks already refuse them: buffer
+  `d.flags`, texture `TEXTURE_FLAGS_ALL`, device `d.flags`). `RHIFT_MAX_SWAPCHAIN_IMAGES` 3 → 8.
+- Code: `MAX_IDLE_QUEUES` 8 → 12 (`queue.c3`, F1 / X8); `backend_device_open` + the 4 backend `device_open`s take
+  `DeviceDesc* desc` after `adapter_index` (F8; unused yet). Swapchain arrays (core `Swapchain`, Vulkan images /
+  present semaphores / ACQUIRE_RING 9) follow the constant; D3D12 bufferCount ≤ 8 < DXGI max 16.
+- Header texts: F1 + F3 (queue block), F2 + F4 (FenceOp block), F6 (flag block), F8 bit ranges + F17 (device flags
+  block), F13 + H0-34 (DeviceDesc capacity comment), F14 / F15 / H0-15 / H0-32 + allocator thread safety (top rules;
+  "first waits (bounded)" → "may wait (bounded)" ×6), H0-29 (frames_in_flight), H0-31 (UB bind entry), H0-33 (pool
+  block), B8 (pipeline blob block). B11 in m1-d3d12-t0.md 1.13 + §Format.
+- Open call (F4 shape): text only; `RhiftFenceDesc` is a new struct with a new entry (4.3 appends both post-freeze), so
+  nothing to reserve now. `max_timeline_delta` named as a 4.3 caps tail (u64: does not fit today's u32 reserved0).
+- Open call (F2 signals): `stages` must be 0 on a signal (stricter now, can relax later).
+- Open call (F13 / H0-34 wording): D3D12 heap pair is per NativeDevice = per adapter per INSTANCE
+  (`NativeInstance.devices[]`); the ID3D12Device itself is per process, so two instances share it (removal = LOST for
+  both) but each has its own heap pair / queues / objects. Text says exactly that.
+- Open call (H0-31): Vulkan has no 256-B rounding and no robustness, so "reads past range stay inside the buffer" is
+  D3D12-only; header states host contract (read inside `range`) + the D3D12 guarantee, Vulkan past-range = OOB until
+  ROBUST.
+- Open call (B8): no blob feature scan exists (`pipeline.c3` checks the container only); text = rule + "lands M3 3.2";
+  NONE runs the same scan then (NONE tests catch feature leaks too).
+- Open call (B11): 96-B header had 4 B pad, a u64 does not fit → v1 header 104 B, `features` @24 (8-aligned after
+  driver version), rest shifted; 1.13 unbuilt so still v1.
+- Open call (F8 device_open arg): `DeviceDesc*` (not just flags) so features / later tails reach backends with no
+  further signature change. H0b (parallel) changes the same signature to `uint flags` + `device.c3:15`
+  `DEVICE_FLAGS_ALL`: lead merge = keep `desc`, H0b reads `desc.flags`; `DEVICE_FLAGS_ALL` must exclude 0x1.
+- Tests: abi_test: features bit 0 / 15 / 16 / 21 / 31 / 32 / 47 / 48 / 62 / 63 → UNSUPPORTED; NO_ROBUST + unknown
+  device flag → UNSUPPORTED; buffer flags 0x1 / 0x2 / 0x4 → UNSUPPORTED + offset; texture flags via the new names;
+  FenceOp offsets + stages ≠ 0 (UNSUPPORTED, but any fence op is until 4.3: not a real proof of the stages check);
+  NONE swapchain image_count 8 OK (acquire reports 8), 9 INVALID_ARG. gpu/present.c: MAILBOX must be OK on Linux
+  software Vulkan (lavapipe X11) as well as D3D12.
+- Measured: lavapipe X11 MAILBOX now OK (frames + resize; was refused by the cap of 3): gpu_present 1403 → 1709
+  checks, IMMEDIATE OK too. abi_test 1572 (Windows + Linux). Gate 20/20, `-Hardware` 22/22 GREEN (incl. WSL lavapipe).
+- Floors: abi_test 1475 → 1572 (check.ps1, check-linux.sh); lavapipe present 1090 → 1400 (check-linux.sh: measured
+  minus the optional IMMEDIATE run, 305). Windows Vulkan present floor unchanged (5090 MAILBOX stays optional).
+- Untested: `stages` check alone (masked by fence ops UNSUPPORTED); 8-image swapchain on real D3D12 / Vulkan (NONE
+  only); device_open `desc` unused by backends yet.
