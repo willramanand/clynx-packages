@@ -611,3 +611,8 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   minus the optional IMMEDIATE run, 305). Windows Vulkan present floor unchanged (5090 MAILBOX stays optional).
 - Untested: `stages` check alone (masked by fence ops UNSUPPORTED); 8-image swapchain on real D3D12 / Vulkan (NONE
   only); device_open `desc` unused by backends yet.
+- Follow-up (self-review): FenceOp `stages` bits named as pipeline stages defined with fences (not RHIFT_STAGE_*
+  shader stages); F14 text no longer lists bind group entries (groups are checked refs: STALE_HANDLE at draw /
+  submit); §Threading bullet now carries the requirements rules it lacked (submit / present host-synchronized per
+  queue, no library threads). layout_abi floor 160 / 10 / 40 → 974 / 46 / 243 (check.ps1). m3-t1 B11 "fits in the
+  pad" corrected.
