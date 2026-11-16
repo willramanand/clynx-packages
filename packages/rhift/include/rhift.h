@@ -384,8 +384,9 @@ typedef struct RhiftSubmitDesc {
    count with a NULL array. Slots are intervals per register class: a binding of `count` N takes registers
    binding .. binding + N - 1 of its class in its set, intervals must not overlap, and a runtime array
    (RHIFT_BINDING_COUNT_RUNTIME) is the highest binding of its class in its set (Vulkan: the highest binding number
-   of the set). T0: count 0 / 1 only, so intervals are single registers. Not yet supported (UNSUPPORTED, checked
-   after the INVALID_ARG rules of the binding): count > 1 or RUNTIME (binding arrays, T2), flags PARTIALLY_BOUND /
+   of the set). T0: count 0 / 1 only, so intervals are single registers. Not yet supported (UNSUPPORTED; per binding
+   after that binding's own INVALID_ARG field rules; layout flags before everything, set flags before any binding):
+   count > 1 or RUNTIME (binding arrays, T2), flags PARTIALLY_BOUND /
    UPDATE_AFTER_BIND, shapes 2D_MS / 2D_MS_ARRAY (M3 MSAA), compare != 0, max_anisotropy > 1, a READ_WRITE storage
    buffer or any STORAGE_TEXTURE (both need the STORAGE_RW device feature, B9; no device enables features yet), set
    flags (UPDATE_AFTER_BIND) and layout flags (DESCRIPTOR_HEAP). Contract for when they land: no DYNAMIC_OFFSET uniform
@@ -501,9 +502,9 @@ typedef struct RhiftSamplerDesc {
      RHIFT_MAX_UNIFORM_RANGE (0 = to the end of the buffer; DYNAMIC_OFFSET bindings need an explicit range);
      offset + range <= byte size (overflow-checked).
    - STORAGE_BUFFER (access READ): a STORAGE buffer; offset % storage_offset_align and % 4 (stride 0) or % stride;
-     range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE -> UNSUPPORTED (T1).
+     range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE: refused at layout create (B9).
    - TEXTURE: a texture view of a SAMPLED texture; shape 2D (else UNSUPPORTED); texel FLOAT / HALF for the T0
-     (unorm / float) formats (else INVALID_ARG). STORAGE_TEXTURE -> UNSUPPORTED (T1).
+     (unorm / float) formats (else INVALID_ARG). STORAGE_TEXTURE: refused at layout create (B9).
    - SAMPLER (non-static): a sampler. offset / range 0.
    array_index: reserved for binding arrays (0, else UNSUPPORTED). Objects of another device -> WRONG_DEVICE. The
    group keeps its layout alive; the resources it names must outlive its use (a draw / submit whose group names a
