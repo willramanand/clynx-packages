@@ -3,7 +3,8 @@
 # failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
 # -Hardware: GPU suite also on the first hardware adapter (local opt-in). -Sweep: full host-allocator failure sweep
 # (H.2e: + gpu pipeline + present, here and in the Linux suite); -Hardware implies it. Default: the sweep subset.
-param([switch]$Hardware, [switch]$Sweep)
+# -AllowNoDebugLayer (H.3i): GPU validation step passes with every row SKIPped (no debug layer); default red.
+param([switch]$Hardware, [switch]$Sweep, [switch]$AllowNoDebugLayer)
 $ErrorActionPreference = 'Stop'
 if ($Hardware) { $Sweep = [switch]$true }
 $root = Split-Path $PSScriptRoot -Parent
@@ -716,8 +717,10 @@ Step "GPU validation (D3D12 GBV on WARP$(if ($Hardware) { ' + hw, Vulkan GPU-AV 
                    Layer = (Test-Path -LiteralPath $key) -and [bool](@((Get-Item -LiteralPath $key).GetValueNames()) |
                        Where-Object { $_ -like '*VkLayer_khronos_validation.json' -and (Test-Path -LiteralPath $_ -PathType Leaf) }) })
         }
+        $ran = 0
         foreach ($r in $runs) {
             if (!$r.Layer) { Write-Host "       SKIP GPU validation ($($r.Backend), $($r.Adapter)): debug / validation layer not installed"; continue }
+            $ran++
             $env:RHIFT_TEST_ADAPTER = $r.Adapter
             $env:RHIFT_TEST_BACKEND = $r.Backend; $env:RHIFT_TEST_INSTANCE_FLAGS = $r.Flags; $env:RHIFT_TEST_DEVICE_FLAGS = $r.DevFlags
             $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
@@ -729,6 +732,11 @@ Step "GPU validation (D3D12 GBV on WARP$(if ($Hardware) { ' + hw, Vulkan GPU-AV 
                 $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_command|validation|barrier model' | Select-Object -First 15)
                 throw "gpu_command ($($r.Backend), $($r.Adapter), $($r.Flags), device flags '$($r.DevFlags)') exit $($script:exitCode), want >= 279 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean$(if ($r.Model) { ", '$($r.Model)'" }):`n$($lines -join "`n")"
             }
+        }
+        # H.3i (h1 D2 pattern): every row SKIP = this step proved nothing; red unless the caller opts in.
+        if (!$ran) {
+            if (!$AllowNoDebugLayer) { throw "all $($runs.Count) GPU validation rows SKIPped (no D3D12 debug layer d3d12SDKLayers.dll / Vulkan validation layer): GBV never ran. Install Graphics Tools (Windows optional feature) or pass -AllowNoDebugLayer" }
+            Write-Host "       SKIP GPU validation: all $($runs.Count) rows SKIPped, accepted by -AllowNoDebugLayer (GBV / GPU-AV not run)"
         }
     } finally {
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
