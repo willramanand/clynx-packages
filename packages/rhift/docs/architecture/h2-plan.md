@@ -494,3 +494,15 @@ Detail + tables: docs/architecture/never-abort.md.
     nap event (also device / instance destroy waits); TIMEOUT line prints the real bound. Unit test red on old (3 != 1).
   - gpu_common.h g_failed atomic. Floors: device D3D12 198, Vulkan hw 141, Linux 140; nostd 64 / 62, cwd 5.
   - Untested: the no-event sleep branch (event create cannot be forced to fail).
+- Verifier follow-up (031023f + e621612; check.ps1 -Hardware 26/26, 996 s, sweeps + Linux --sweep green):
+  - Residency checked at both ends under reg_lock (`reset_tools_if_unloaded`): last close (unloaded with it) + first
+    open (host held past the last close, freed later). open_native: lock -> check -> lib_open -> holders++ in one
+    region (lib_open ran outside the lock before). Blind spot (rhift.h + registry.c3): host holds past the last close,
+    frees + reloads before the next instance -> looks resident, tools taken as on (WARNING "no ID3D12InfoQueue").
+  - device.c: host-release stage in `test_debug_after_last_instance` + `test_tools_after_last_instance(host)` (red on
+    e600a8a: 4 failed of 210); `test_tools_while_host_holds` runs before any debug device (a debug device pins
+    d3d12.dll, a plain one does not; red on e35fe1a close-only reset: 2 failed); B1 DEBUG-only first, GBV variant last
+    (mutant `need_debug ||` dropped: 3 failed, device removed).
+  - drain_poll: LOST after a quiet query logs one ERROR (Vulkan OOM then loss). Untested (NONE cannot return LOST).
+  - Floors: device D3D12 210, Vulkan hw 142, Linux 141. Vulkan "warp" (no sw adapter on Windows, not gated):
+    `test_debug_after_last_instance` device_create fails there (2 failed); hw / lavapipe fine.
