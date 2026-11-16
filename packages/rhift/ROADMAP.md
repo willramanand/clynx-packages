@@ -56,7 +56,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] VK-1.7 Vulkan set layouts + VkPipelineLayout (dyn-offset UB within limit), SPIR-V modules by entry, dynamic rendering formats, dynamic viewport/scissor; gate Vulkan steps build tests/c/gpu/pipeline.c
 - [x] VK-1.8 Vulkan command lists/passes/draws/copies/barriers (sync2); negative-height viewport (ABI = D3D y-up); culled-triangle golden confirms front face
 - [ ] 1.7b Bind groups (D3D12 + Vulkan together): per m1 1.7 + M3 doc "Design now for 1.7b" + M4 F13 (one device-wide shader-visible heap); triangle samples a texture, golden
-- [ ] VK-1.10 Vulkan present (Win32 surface; Xlib / XCB / Wayland compiled; suboptimal / out-of-date); gate Vulkan lists add present
+- [x] VK-1.10 Vulkan present (Win32 surface; Xlib / XCB / Wayland compiled; suboptimal / out-of-date); gate Vulkan lists add present
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- VK-1.10: no SUBOPTIMAL resize hint in ABI (OK + INFO log once; host resizes on window events); Vulkan rotation check = "images rotate" only (cold 5090 run 16/30, cause unknown); extent outside surface range → OUT_OF_DATE, not clamped; Linux test via runtime-loaded libX11 + own Xvfb (WSLg X socket read-only), minimize untested (no WM); untested: XCB / Wayland / VK_SURFACE on GPU, 3-image chain, SUBOPTIMAL, surface lost, mutable-format refusal, acquire-then-destroy w/o submit, lavapipe validation; live drag-resize / minimize = user check.
 - VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
 - 1.10: test window can't hide (64×64 topmost flash during gate); present holds queue lock (submits wait ≤ vblank / ~2 s covered); untested: no desktop / locked / RDP, NOT_READY, OUT_OF_DATE after failed resize, 2nd swapchain same window, LOST in present, window destroyed first; waitable latency, DComp, premul, HDR, mailbox = F.
 - 1.11: goldens = PAM per scene (clear, triangle exact; blend tol 1, 5090 at limit, no headroom); front face = CW as seen in image, pinned by triangle.pam; doc said --update-golden .new.pam, built RHIFT_GOLDEN_RECORD=1 → build/golden/.
