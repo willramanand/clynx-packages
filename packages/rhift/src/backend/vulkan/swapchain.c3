@@ -414,6 +414,18 @@ fn void note_suboptimal(NativeSwapchain* s, bool* suboptimal) @private
 	say(s.dev.log, rhift::LOG_INFO, "swapchain SUBOPTIMAL (flag set at acquire): the host should resize to the window extent");
 }
 
+<*
+ H.1 C7 shared deadline (pure; unit-tested): what the acquire may still wait after the slot's queue wait that began at
+ start and ended at now. 0 (poll) and INFINITE pass through; a finite timeout gets deadline - now, 0 once past it, so
+ the two waits together stay about timeout_ns, never 2x. Deadline saturates at ulong::max.
+*>
+fn ulong acquire_left(ulong timeout_ns, ulong start, ulong now)
+{
+	if (!timeout_ns || timeout_ns == rhift::TIMEOUT_INFINITE) return timeout_ns;
+	ulong deadline = timeout_ns > ulong::max - start ? ulong::max : start + timeout_ns;
+	return now < deadline ? deadline - now : 0;
+}
+
 fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index, bool* suboptimal)
 {
 	NativeSwapchain* s = native;
@@ -426,16 +438,10 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 	// deadline covers both waits (the acquire gets what the queue wait left).
 	if (s.acquire_serial[slot])
 	{
-		bool finite = timeout_ns && timeout_ns != rhift::TIMEOUT_INFINITE;
 		ulong start = pal::time_now_ns();
-		ulong deadline = timeout_ns > ulong::max - start ? ulong::max : start + timeout_ns;
 		int status = queue_wait(s.q, s.acquire_serial[slot], timeout_ns);
 		if (status) return status;
-		if (finite)
-		{
-			ulong now = pal::time_now_ns();
-			timeout_ns = now < deadline ? deadline - now : 0;
-		}
+		timeout_ns = acquire_left(timeout_ns, start, pal::time_now_ns());
 	}
 	uint i;
 	gen::VkResult r = dev.vkd.acquireNextImageKHR(dev.device, s.swapchain, timeout_ns, s.acquire[slot], (gen::VkFence)0, &i);

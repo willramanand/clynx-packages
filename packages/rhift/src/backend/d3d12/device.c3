@@ -18,9 +18,10 @@ struct NativeDevice
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
 	bool registered;     // one holder of `device` in the process-wide registry (registry.c3)
-	pal::Mutex drain_lock; // drain's count / get / clear sequence (present drains outside the instance mutex: H.1 B4)
+	LiveDevice* entry;   // that registry entry (while registered): its drain lock orders drain() across instances
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
 	ulong va_limit;      // 2^MaxGPUVirtualAddressBitsPerResource (H.1 B9: buffer_create refuses >= this)
+	bool mem_unknown_said; // H.2a OC6: INFO line for an adapter reporting 0 memory, once
 	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
 	// opener did not ask for LEGACY_BARRIERS. device10 (enhanced only) = CreateCommittedResource3 for textures.
 	bool enhanced_supported;
@@ -82,7 +83,11 @@ fn int open_device(NativeDevice* d, void* adapter, bool legacy) @private
 	reg_lock();
 	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
 	bool dred_at_create;
-	if (hr >= 0) d.registered = reg_add(d.device, &dred_at_create);
+	if (hr >= 0)
+	{
+		d.entry = reg_add(d.device, &dred_at_create);
+		d.registered = d.entry != null;
+	}
 	reg_unlock();
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
 	if (!d.registered)
@@ -242,9 +247,11 @@ fn void on_message(NativeDevice* d, gen::D3D12MessageSeverity severity, gen::D3D
 *>
 fn void drain(NativeDevice* d) @private
 {
-	if (!d.info_queue) return;
-	d.drain_lock.lock();  // zero = SRWLOCK_INIT (NativeDevice is zeroed at alloc); no destroy needed
-	defer d.drain_lock.unlock();
+	if (!d.info_queue || !d.entry) return;
+	// H.2a OC5: the stored messages belong to the ID3D12Device, which other instances' NativeDevices share (present
+	// drains outside the instance mutex too: H.1 B4), so the count / get / clear sequence locks the registry entry.
+	d.entry.drain.lock();
+	defer d.entry.drain.unlock();
 	void* q = d.info_queue;
 	ulong n = ((gen::FnID3D12InfoQueue_GetNumStoredMessages)slot(q, gen::ID3D12INFOQUEUE_GETNUMSTOREDMESSAGES))(q);
 	gen::FnID3D12InfoQueue_GetMessage get = (gen::FnID3D12InfoQueue_GetMessage)slot(q, gen::ID3D12INFOQUEUE_GETMESSAGE);
@@ -309,6 +316,8 @@ fn void device_close(void* native)
 	release(&d.info_queue);
 	release(&d.device);
 	if (d.registered) reg_drop(identity);
+	d.entry = null;
+	d.registered = false;
 	reg_unlock();
 	pal::mem_free(d.inst.alloc, d);
 }

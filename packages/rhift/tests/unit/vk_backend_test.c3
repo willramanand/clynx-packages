@@ -150,3 +150,18 @@ fn void c1_format_texel() @test
 	test::eq(rhift::clear_int(7.9f), 7);
 	test::eq(rhift::clear_int(2147483520.0f), 0x7FFF_FF80);
 }
+
+// H.2a (H.1 C7 coverage): acquire after a slot queue wait shares one deadline: the two waits together stay about
+// timeout, never 2x. Poll + INFINITE pass through; a deadline past ulong::max saturates.
+fn void c7_acquire_shared_deadline() @test
+{
+	ulong ms = 1_000_000;
+	test::eq(vulkan::acquire_left(50 * ms, 1000 * ms, 1030 * ms), 20 * ms);  // queue wait took 30 of 50
+	test::eq(vulkan::acquire_left(50 * ms, 1000 * ms, 1050 * ms), 0ul);      // spent: acquire polls
+	test::eq(vulkan::acquire_left(50 * ms, 1000 * ms, 2000 * ms), 0ul);
+	test::eq(vulkan::acquire_left(50 * ms, 1000 * ms, 1000 * ms), 50 * ms);  // queue wait was instant
+	test::eq(vulkan::acquire_left(0, 1000 * ms, 1030 * ms), 0ul);
+	test::eq(vulkan::acquire_left(rhift::TIMEOUT_INFINITE, 1000 * ms, 9000 * ms), rhift::TIMEOUT_INFINITE);
+	ulong start = ulong::max - 10;
+	test::eq(vulkan::acquire_left(ulong::max - 1, start, start + 5), 5ul);  // saturated deadline: max - now
+}

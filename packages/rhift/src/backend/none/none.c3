@@ -54,7 +54,7 @@ fn void device_caps(void* native, DeviceCaps* out)
 
 // ---- queues (M1 1.2): a serial timeline with no GPU. A submit completes at once (completed == submitted); with
 // TEST_HOLD it stays pending until the next plain submit / flush, so TIMEOUT paths run GPU-less. Waiting on a held
-// serial returns TIMEOUT immediately (nothing else could release it on this thread). ----
+// serial waits up to its timeout (another thread's plain submit / flush / destroy releases it), as on a GPU. ----
 
 struct NoneQueue
 {
@@ -110,7 +110,24 @@ fn int queue_completed(void* native, ulong* out)
 
 fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 {
-	return pal::atomic_load(&((NoneQueue*)native).completed, pal::Ordering.ACQUIRE) >= serial ? rhift::STATUS_OK : rhift::STATUS_TIMEOUT;
+	NoneQueue* q = native;
+	if (pal::atomic_load(&q.completed, pal::Ordering.ACQUIRE) >= serial) return rhift::STATUS_OK;
+	if (!timeout_ns) return rhift::STATUS_TIMEOUT;
+	// H.2a: a held serial is waited for like on a GPU (1 ms naps up to the deadline), so another thread's release /
+	// destroy can end the wait and a thread can be parked inside queue_wait deterministically (lifetime tests).
+	pal::Event nap;  // only a bounded sleep: never signaled
+	if (catch nap.init(false)) return rhift::STATUS_TIMEOUT;
+	defer nap.destroy();
+	ulong start = pal::time_now_ns();
+	ulong deadline = timeout_ns > ulong::max - start ? ulong::max : start + timeout_ns;
+	while (pal::atomic_load(&q.completed, pal::Ordering.ACQUIRE) < serial)
+	{
+		ulong now = pal::time_now_ns();
+		if (now >= deadline) return rhift::STATUS_TIMEOUT;
+		ulong left = deadline - now;
+		(void)nap.wait(left < 1_000_000 ? left : 1_000_000);
+	}
+	return rhift::STATUS_OK;
 }
 
 fn void queue_flush(void* native)

@@ -80,18 +80,18 @@ const ulong CPU_VISIBLE_BUFFER_LIMIT = 0xFFFF0000;
  H.1 B9: sizes no allocation on this adapter can hold are refused before the driver sees them (on an RTX 5090 a
  2^40-byte CreateCommittedResource removed the device; WARP logged debug-layer errors). Bounds: the per-resource GPU
  VA range, the CPU-visible buffer limit, and dedicated + shared adapter memory (64 KiB placement granularity).
- Sizes under these that still do not fit right now stay the driver's E_OUTOFMEMORY.
+ Sizes under these that still do not fit right now stay the driver's E_OUTOFMEMORY. H.2a (OC6): an adapter that
+ reports 0 dedicated + 0 shared memory (unknown, not empty) skips the memory bound only (INFO once per device).
 *>
 fn int buffer_fits(NativeDevice* dev, BufferDesc* d) @private
 {
-	ulong size = (d.byte_size + 0xFFFF) & ~(ulong)0xFFFF;  // byte_size <= 2^40: no wrap
-	char[] why;
-	if (size > dev.inst.mem_bytes[dev.adapter_index]) why = "larger than the adapter's dedicated + shared memory";
-	if (d.memory != rhift::MEMORY_DEVICE && size >= CPU_VISIBLE_BUFFER_LIMIT)
+	ulong mem = dev.inst.mem_bytes[dev.adapter_index];
+	if (!mem && !dev.mem_unknown_said)
 	{
-		why = "past the CPU-visible buffer limit (4 GiB - 64 KiB)";
+		dev.mem_unknown_said = true;  // buffer_create runs under the instance mutex; one NativeDevice per instance
+		say(dev.log, rhift::LOG_INFO, "adapter reports 0 dedicated + 0 shared memory: buffer sizes not bounded by memory");
 	}
-	if (size >= dev.va_limit) why = "past the per-resource GPU virtual address range";
+	char[] why = buffer_fit_why(d.byte_size, d.memory, mem, dev.va_limit);
 	if (!why.len) return rhift::STATUS_OK;
 	TextBuf t;
 	t.put("rhift d3d12: buffer_create OUT_OF_MEMORY: ");
@@ -100,6 +100,23 @@ fn int buffer_fits(NativeDevice* dev, BufferDesc* d) @private
 	t.put(why);
 	dev.log.line(rhift::LOG_WARNING, t.view());
 	return rhift::STATUS_OUT_OF_MEMORY;
+}
+
+<*
+ buffer_fits' bounds as a pure function (unit-tested): the refusal reason, or "" when `byte_size` fits.
+ `mem_bytes` 0 = the adapter did not report its memory: that bound is skipped.
+*>
+fn char[] buffer_fit_why(ulong byte_size, uint memory, ulong mem_bytes, ulong va_limit)
+{
+	ulong size = (byte_size + 0xFFFF) & ~(ulong)0xFFFF;  // byte_size <= 2^40: no wrap
+	char[] why;
+	if (mem_bytes && size > mem_bytes) why = "larger than the adapter's dedicated + shared memory";
+	if (memory != rhift::MEMORY_DEVICE && size >= CPU_VISIBLE_BUFFER_LIMIT)
+	{
+		why = "past the CPU-visible buffer limit (4 GiB - 64 KiB)";
+	}
+	if (size >= va_limit) why = "past the per-resource GPU virtual address range";
+	return why;
 }
 
 fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapped)

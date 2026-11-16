@@ -1,6 +1,8 @@
 // Device-scoped entries: device + caps (buffers / textures / views: resource.c3; pools + lists: command.c3).
-// Creation / destruction under the instance mutex (thread-safe); queries read their slot unlocked (the table never
-// moves).
+// Every entry looks its slot up under the instance mutex (creation / destruction / device_caps hold it throughout).
+// The calls that block (queue_wait, device_wait_idle, empty queue_submit, swapchain acquire / present) run the backend
+// with the mutex dropped inside the device's in-call count; device_destroy and instance_destroy wait for that count
+// (H.1 A2, H.2a).
 module rhift;
 import rhift::pal, rhift::core::handle;
 
@@ -24,6 +26,7 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	if (descriptors > MAX_DESCRIPTOR_CAPACITY || samplers > MAX_SAMPLER_CAPACITY) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
+	if (inst.dying) return STATUS_INVALID_ARG;  // H.2a: instance_destroy is waiting for this instance's calls
 	ulong h = inst.table.alloc(TYPE_DEVICE, handle::NO_SLOT);
 	if (!h) return STATUS_OUT_OF_MEMORY;
 	Slot* s = &inst.table.slots[handle::index_of(h)];
@@ -65,13 +68,16 @@ fn int device_quiesce(Instance* inst, uint index) @private
 	pal::Event nap;  // only a bounded sleep: never signaled
 	bool napping = true;
 	if (catch nap.init(false)) napping = false;
-	ulong deadline = pal::time_now_ns() + DESTROY_WAIT_NS;
+	ulong start = pal::time_now_ns();
+	ulong deadline = inst.destroy_wait_ns > ulong::max - start ? ulong::max : start + inst.destroy_wait_ns;
+	inst.quiescing++;  // H.2a: instance_destroy waits for this nap too (it must not free the instance under it)
 	while (dev.thread & ~DEVICE_DYING && pal::time_now_ns() < deadline)
 	{
 		inst.lock.unlock();
 		if (napping) (void)nap.wait(1_000_000);
 		inst.lock.lock();
 	}
+	inst.quiescing--;
 	if (napping) nap.destroy();
 	if (!(dev.thread & ~DEVICE_DYING)) return STATUS_OK;
 	dev.thread &= ~DEVICE_DYING;

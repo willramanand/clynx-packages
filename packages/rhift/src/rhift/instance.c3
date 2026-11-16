@@ -18,6 +18,13 @@ struct Instance
 	uint flags;
 	Log log;
 	void* native;        // backend instance (backend.c3); null on NONE
+	// H.2a lifetime (mutex only): instance_destroy sets `dying` while it waits for unlocked calls (every device /
+	// queue lookup -> STALE_HANDLE, device_create -> INVALID_ARG); `quiescing` = device_destroy calls napping in
+	// device_quiesce with the mutex dropped (instance_destroy waits for them too). `destroy_wait_ns` bounds both waits
+	// (DESTROY_WAIT_NS; unit tests shorten it to reach the TIMEOUT paths).
+	bool dying;
+	uint quiescing;
+	ulong destroy_wait_ns;
 }
 
 fn bool instance_ok(Instance* inst) @inline => inst && inst.magic == INSTANCE_MAGIC;  // free fn: no implicit &self non-null contract
@@ -67,14 +74,76 @@ fn int instance_create(InstanceDesc* desc, Instance** out)
 		return status;
 	}
 	inst.lock.init();
+	inst.destroy_wait_ns = DESTROY_WAIT_NS;
 	inst.magic = INSTANCE_MAGIC;
 	*out = inst;
 	return STATUS_OK;
 }
 
+<*
+ H.2a (OC1): calls already inside the backend without the mutex (queue_wait, device_wait_idle, empty queue_submit,
+ swapchain acquire / present) and device_destroy calls napping in device_quiesce must leave before anything is freed.
+ Under the mutex: mark the instance dying (every device / queue lookup -> STALE_HANDLE, so no new call enters),
+ release held (TEST_HOLD) work, then wait with the mutex dropped (1 ms naps, one destroy_wait_ns deadline over all
+ devices). Timeout -> ERROR + TIMEOUT, instance kept and usable. Calls not yet inside when destroy begins are the
+ host's contract (rhift.h: no call may race instance_destroy).
+*>
+fn int instance_quiesce(Instance* inst) @private
+{
+	inst.dying = true;
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* q = &inst.table.slots[i];
+		if (q.type == TYPE_QUEUE) backend_queue_flush(inst, q);
+	}
+	if (!instance_busy(inst)) return STATUS_OK;
+	pal::Event nap;  // only a bounded sleep: never signaled
+	bool napping = true;
+	if (catch nap.init(false)) napping = false;
+	ulong start = pal::time_now_ns();
+	ulong deadline = inst.destroy_wait_ns > ulong::max - start ? ulong::max : start + inst.destroy_wait_ns;
+	while (instance_busy(inst) && pal::time_now_ns() < deadline)
+	{
+		inst.lock.unlock();
+		if (napping) (void)nap.wait(1_000_000);
+		inst.lock.lock();
+	}
+	if (napping) nap.destroy();
+	if (!instance_busy(inst)) return STATUS_OK;
+	inst.dying = false;
+	inst.log.line(LOG_ERROR, "rhift: instance_destroy: calls on the instance still running after 10 s: instance kept");
+	return STATUS_TIMEOUT;
+}
+
+<*
+ Caller holds the mutex: any device's in-call count, or a device_destroy napping in device_quiesce.
+*>
+fn bool instance_busy(Instance* inst) @private
+{
+	if (inst.quiescing) return true;
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* s = &inst.table.slots[i];
+		if (s.type == TYPE_DEVICE && s.thread & ~DEVICE_DYING) return true;
+	}
+	return false;
+}
+
 fn int instance_destroy(Instance* inst)
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	if (inst.dying)
+	{
+		inst.lock.unlock();
+		return STATUS_INVALID_ARG;  // another instance_destroy is waiting (only it may free)
+	}
+	int status = instance_quiesce(inst);
+	if (status)
+	{
+		inst.lock.unlock();
+		return status;
+	}
 	inst.magic = 0;
 	// Every object still alive goes with the table; native devices (children first, queue.c3), then the native instance.
 	for (uint i = 0; i < inst.table.high_water; i++)
@@ -82,6 +151,7 @@ fn int instance_destroy(Instance* inst)
 		if (inst.table.slots[i].type == TYPE_DEVICE) device_teardown(inst, i);
 	}
 	backend_instance_close(inst);
+	inst.lock.unlock();  // no call is inside any more and none may start (host contract): the mutex can go
 	pal::Allocator a = inst.alloc;
 	inst.table.free(&a);
 	inst.lock.destroy();
@@ -105,13 +175,14 @@ fn int check_status(Check c) @inline
 const ulong DEVICE_DYING = 1ul << 63;
 
 <*
- Live device slot for `device`, else its status. A device being destroyed is already stale.
+ Live device slot for `device`, else its status. A device being destroyed (or any device of an instance being
+ destroyed, H.2a) is already stale.
 *>
 fn int Instance.device_slot(&self, Device device, Slot** out)
 {
 	int status = check_status(self.table.lookup(device.v, TYPE_DEVICE, out));
 	if (status) return status;
-	if ((*out).thread & DEVICE_DYING)
+	if ((*out).thread & DEVICE_DYING || self.dying)
 	{
 		*out = null;
 		return STATUS_STALE_HANDLE;
