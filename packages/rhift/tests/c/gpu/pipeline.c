@@ -1,0 +1,321 @@
+/* M1 step 1.7 P GPU test: pipeline layouts (root signature 1.1) + graphics pipelines (PSOs) on a real backend, through
+   rhift.h only (static lib or RHIFT_DLL). Shaders = the lane S manifest outputs checked in under tests/gpu/shaders/out
+   (tri.slang: tri_vs / attr_vs / tri_ps, push block 32 B at b0 space7), loaded by the generated blob table relative
+   to this source file (__FILE__: the gate compiles by full path). Default WARP (gate); RHIFT_TEST_ADAPTER=hw = first
+   hardware adapter. Covers: push size 6 / 132 / 0 -> INVALID_ARG, duplicate binding -> INVALID_ARG, root budget ->
+   UNSUPPORTED + WARNING, typed sets (root CBV, tables, static sampler) -> real root signature, truncated / bad-magic /
+   unsigned DXIL + SPIR-V on D3D12 -> INVALID_ARG before the driver (0 errors), triangle + vertex-attr + VS-only +
+   blend / topology / raster variants, layout destroyed before its pipelines, device destroy with live pipelines;
+   0 errors; clean live check. Vulkan: pipelines not implemented yet -> SKIP line. */
+#include "gpu_common.h"
+#include "../../gpu/shaders/out/gpu_shaders.h"
+
+static const RhiftApiV1 *api;
+static int g_warnings_expected;
+
+#define MAX_BLOB_BYTES (1u << 20)
+
+typedef struct Blob {
+    uint8_t *bytes;
+    size_t size;
+} Blob;
+
+/* tests/gpu/shaders/out/<name>, located from this file's path. 1 = loaded. */
+static int load_blob(const char *name, Blob *out)
+{
+    out->bytes = NULL;
+    out->size = 0;
+    char path[1024];
+    const char *file = __FILE__;
+    size_t dir = 0;
+    for (size_t i = 0; file[i]; i++)
+        if (file[i] == '/' || file[i] == '\\') dir = i + 1;
+    const char *rel = "../../gpu/shaders/out/";
+    if (dir + strlen(rel) + strlen(name) + 1 > sizeof path) return 0;
+    memcpy(path, file, dir);
+    memcpy(path + dir, rel, strlen(rel));
+    memcpy(path + dir + strlen(rel), name, strlen(name) + 1);
+    FILE *f = NULL;
+#ifdef _WIN32
+    if (fopen_s(&f, path, "rb")) f = NULL;
+#else
+    f = fopen(path, "rb");
+#endif
+    if (!f) {
+        fprintf(stderr, "gpu_pipeline: cannot open %s\n", path);
+        return 0;
+    }
+    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
+    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
+    fclose(f);
+    if (!buf || !n || n == MAX_BLOB_BYTES) {
+        free(buf);
+        return 0;
+    }
+    out->bytes = buf;
+    out->size = n;
+    return 1;
+}
+
+static RhiftShaderBlob shader(const Blob *b, uint32_t index)
+{
+    RhiftShaderBlob s;
+    s.bytes = b->bytes;
+    s.byte_size = b->size;
+    s.entry = gpu_shaders_blobs[index].entry;
+    return s;
+}
+
+static RhiftGraphicsPipelineDesc tri_desc(RhiftPipelineLayout layout, const Blob *vs, const Blob *ps)
+{
+    RhiftGraphicsPipelineDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.layout = layout;
+    d.vertex = shader(vs, GPU_SHADERS_BLOB_TRI_VS);
+    d.fragment = shader(ps, GPU_SHADERS_BLOB_TRI_PS);
+    d.color_count = 1;
+    d.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    return d;
+}
+
+static void test_layouts(RhiftInstance inst, RhiftDevice dev)
+{
+    RhiftPushConstantsDesc push = { GPU_SHADERS_TRI_PUSH_SIZE, GPU_SHADERS_TRI_PUSH_D3D_SPACE,
+                                    GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout l = { 0 }, bad = { 0 };
+    push.size = 6;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    push.size = 132;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    push.size = 0;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(bad.v == 0);
+    push.size = GPU_SHADERS_TRI_PUSH_SIZE;
+
+    /* Typed sets -> a real root signature: set 0 = UB b0, dynamic UB b1 (root CBV), texture t2, read storage
+       buffer t3, read-write storage buffer u4, storage texture u5, static sampler s6, dynamic sampler s7; set 2 =
+       sampler only (its own sampler table). */
+    RhiftLayoutBinding b[8];
+    memset(b, 0, sizeof b);
+    b[0].binding = 0; b[0].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+    b[1].binding = 1; b[1].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER; b[1].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    b[2].binding = 2; b[2].kind = RHIFT_BINDING_KIND_TEXTURE; b[2].shape = RHIFT_SHAPE_2D; b[2].texel = RHIFT_TEXEL_FLOAT;
+    b[2].texel_components = 4;
+    b[3].binding = 3; b[3].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[3].access = RHIFT_ACCESS_READ; b[3].stride = 16;
+    b[4].binding = 4; b[4].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[4].access = RHIFT_ACCESS_READ_WRITE;
+    b[5].binding = 5; b[5].kind = RHIFT_BINDING_KIND_STORAGE_TEXTURE; b[5].shape = RHIFT_SHAPE_2D;
+    b[5].texel = RHIFT_TEXEL_FLOAT; b[5].texel_components = 4;
+    b[6].binding = 6; b[6].kind = RHIFT_BINDING_KIND_SAMPLER; b[6].flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
+    b[6].filter = RHIFT_FILTER_LINEAR; b[6].address = RHIFT_ADDRESS_WRAP;
+    b[7].binding = 7; b[7].kind = RHIFT_BINDING_KIND_SAMPLER;
+    RhiftLayoutBinding s2 = { 0 };
+    s2.binding = 0; s2.kind = RHIFT_BINDING_KIND_SAMPLER;
+    RhiftLayoutSet sets[2] = { { 0, 8, b, 0 }, { 2, 1, &s2, 0 } };
+    RhiftPipelineLayoutDesc sd = { sizeof sd, 0, &push, sets, 2, 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[7].binding = 6; /* duplicate binding */
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    b[7].binding = 7;
+
+    /* Root budget: push 128 B (32 DWORDs) + 17 dynamic UBs (34) = 66 > 64. */
+    RhiftLayoutBinding dyn[17];
+    memset(dyn, 0, sizeof dyn);
+    for (uint32_t i = 0; i < 17; i++) {
+        dyn[i].binding = i; dyn[i].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+        dyn[i].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    }
+    RhiftPushConstantsDesc big = { 128, 7, 0, 0 };
+    RhiftLayoutSet dset = { 0, 17, dyn, 0 };
+    RhiftPipelineLayoutDesc bd = { sizeof bd, 0, &big, &dset, 1, 0 };
+    int warnings_before, errors;
+    gpu_log_counts(&errors, &warnings_before);
+    EXPECT(api->pipeline_layout_create(inst, dev, &bd, &bad), RHIFT_UNSUPPORTED);
+    int warnings_after;
+    gpu_log_counts(&errors, &warnings_after);
+    EXPECT_TRUE(warnings_after == warnings_before + 1);
+    g_warnings_expected++;
+    dset.binding_count = 16; /* 64: fits exactly */
+    EXPECT(api->pipeline_layout_create(inst, dev, &bd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+}
+
+static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, const Blob *avs, const Blob *ps,
+                           const Blob *vs_spv)
+{
+    RhiftPushConstantsDesc push = { GPU_SHADERS_TRI_PUSH_SIZE, GPU_SHADERS_TRI_PUSH_D3D_SPACE,
+                                    GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout layout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+
+    /* The 1.8 / 1.11 triangle pipeline. */
+    RhiftGraphicsPipelineDesc pd = tri_desc(layout, vs, ps);
+    RhiftPipeline tri = { 0 }, bad = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &tri), RHIFT_OK);
+    EXPECT_TRUE(tri.v != 0);
+
+    /* Container checks before the driver (no ERROR line). */
+    uint8_t *copy = (uint8_t *)malloc(vs->size);
+    if (copy) {
+        memcpy(copy, vs->bytes, vs->size);
+        pd.vertex.bytes = copy;
+        pd.vertex.byte_size = vs->size - 1; /* truncated: header size != byte_size */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
+        pd.vertex.byte_size = vs->size;
+        copy[0] = 'X'; /* bad magic */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
+        copy[0] = vs->bytes[0];
+        memset(copy + 4, 0, 16); /* unsigned (zero digest) */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
+        EXPECT_TRUE(bad.v == 0);
+        free(copy);
+    }
+    pd.vertex = shader(vs_spv, GPU_SHADERS_BLOB_TRI_VS); /* SPIR-V on D3D12 */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
+    pd.vertex = shader(vs, GPU_SHADERS_BLOB_TRI_VS);
+
+    /* Vertex-attribute pipeline from the generated vertex layout. */
+    RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
+    RhiftVertexAttr attrs[2] = {
+        { GPU_SHADERS_ATTR_VS_IN_POSITION_LOCATION, GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC_INDEX,
+          GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_POSITION_OFFSET,
+          0, 0 },
+        { GPU_SHADERS_ATTR_VS_IN_UV_LOCATION, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC_INDEX, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC,
+          RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_UV_OFFSET, 0, 0 },
+    };
+    RhiftGraphicsPipelineDesc ad = tri_desc(layout, avs, ps);
+    ad.vertex.entry = gpu_shaders_blobs[GPU_SHADERS_BLOB_ATTR_VS].entry;
+    ad.streams = &stream; ad.stream_count = 1;
+    ad.attrs = attrs; ad.attr_count = 2;
+    RhiftPipeline attr = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &ad, &attr), RHIFT_OK);
+
+    /* VS-only, blend / topology / raster / format variants. */
+    RhiftPipeline v[6];
+    memset(v, 0, sizeof v);
+    pd = tri_desc(layout, vs, ps);
+    memset(&pd.fragment, 0, sizeof pd.fragment);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[0]), RHIFT_OK);
+    pd = tri_desc(layout, vs, ps);
+    pd.colors[0].blend = RHIFT_BLEND_ALPHA;
+    pd.colors[0].format = RHIFT_FORMAT_BGRA8_SRGB;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[1]), RHIFT_OK);
+    pd.colors[0].blend = RHIFT_BLEND_PREMULTIPLIED;
+    pd.colors[0].format = RHIFT_FORMAT_RGBA16_FLOAT;
+    pd.color_count = 2;
+    pd.colors[1].format = RHIFT_FORMAT_R32_UINT;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[2]), RHIFT_OK);
+    pd = tri_desc(layout, vs, ps);
+    pd.topology = RHIFT_TOPOLOGY_LINE_LIST;
+    pd.fill_mode = RHIFT_FILL_WIREFRAME;
+    pd.cull_mode = RHIFT_CULL_BACK;
+    pd.front_face = RHIFT_FRONT_FACE_CW;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[3]), RHIFT_OK);
+    pd.topology = RHIFT_TOPOLOGY_POINT_LIST;
+    pd.cull_mode = RHIFT_CULL_FRONT;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[4]), RHIFT_OK);
+    pd.topology = RHIFT_TOPOLOGY_TRIANGLE_STRIP;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &v[5]), RHIFT_OK);
+    pd.depth_format = RHIFT_FORMAT_R32_FLOAT;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_UNSUPPORTED);
+    pd.depth_format = 0;
+
+    /* Layout destroyed first: its pipelines stay usable + destroyable. */
+    EXPECT(api->pipeline_layout_destroy(inst, dev, layout), RHIFT_OK);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_STALE_HANDLE);
+    EXPECT(api->pipeline_destroy(inst, dev, tri), RHIFT_OK);
+    EXPECT(api->pipeline_destroy(inst, dev, tri), RHIFT_STALE_HANDLE);
+    EXPECT(api->pipeline_destroy(inst, dev, v[0]), RHIFT_OK);
+    /* attr + v[1..5] stay live for the device-destroy cascade. */
+    (void)attr;
+}
+
+static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs)
+{
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    int live_before = g_log.live_lines;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    double t0 = now_ms();
+    test_layouts(inst, dev);
+    test_pipelines(inst, dev, &blobs[0], &blobs[1], &blobs[2], &blobs[3]);
+    printf("  pipeline suite on one device: %.1f ms\n", now_ms() - t0);
+    /* Live pipelines + a live layout at device destroy. */
+    RhiftPushConstantsDesc push = { 16, 0, 0, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout l = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &l), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    if (debug) {
+        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+        EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_STALE_HANDLE);
+}
+
+int main(void)
+{
+    g_test = "gpu_pipeline";
+    gpu_log_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
+    if (!api) return 255;
+    uint32_t backend = test_backend();
+    int hw = test_wants_hw();
+
+    /* Blobs: tri_vs, attr_vs, tri_ps (DXIL) + tri_vs (SPIR-V) from the manifest outputs. */
+    Blob blobs[4];
+    int loaded = load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].dxil, &blobs[0]);
+    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_ATTR_VS].dxil, &blobs[1]);
+    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_PS].dxil, &blobs[2]);
+    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].spirv, &blobs[3]);
+    EXPECT_TRUE(loaded);
+
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance inst = NULL;
+    RhiftStatus s = api->instance_create(&d, &inst);
+    int debug = s == RHIFT_OK;
+    if (s == RHIFT_UNSUPPORTED) {
+        printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
+        d = instance_desc(backend, 0);
+        s = api->instance_create(&d, &inst);
+    }
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) {
+        fprintf(stderr, "gpu_pipeline: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
+    }
+
+    uint32_t adapter = UINT32_MAX;
+    if (backend != RHIFT_BACKEND_D3D12) {
+        printf("  SKIP pipeline: pipeline layouts / pipelines not implemented on this backend yet (Vulkan lane)\n");
+    } else if (loaded) {
+        adapter = pick_adapter(api, inst, hw);
+        if (adapter == UINT32_MAX) printf("  SKIP pipeline: no %s adapter\n", hw ? "hardware" : "software");
+    }
+    int ran = adapter != UINT32_MAX;
+    if (ran) {
+        RhiftAdapterInfo info;
+        memset(&info, 0, sizeof info);
+        info.size = sizeof info;
+        api->adapter_info(inst, adapter, &info);
+        printf("  testing adapter %u: %s\n", adapter, info.name);
+        test_device(inst, adapter, debug, blobs);
+    }
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    for (int i = 0; i < 4; i++) free(blobs[i].bytes);
+
+    int errors, warnings;
+    gpu_log_counts(&errors, &warnings);
+    EXPECT_TRUE(errors == 0);
+    EXPECT_TRUE(g_log.bad_lines == 0);
+    printf("gpu_pipeline: %d checks, %d failed (backend %s, adapter %s, debug %s, device %s, %d errors, %d warnings, "
+           "%d expected)\n",
+           g_run, g_failed, backend == RHIFT_BACKEND_D3D12 ? "d3d12" : "vulkan", hw ? "hw" : "warp",
+           debug ? "on" : "off", ran ? "ran" : "skipped", errors, warnings, g_warnings_expected);
+    if (g_log.live_lines) printf("  last live check: %s\n", g_log.live);
+    return g_failed > 200 ? 200 : g_failed;
+}
