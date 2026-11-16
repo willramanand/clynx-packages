@@ -17,7 +17,10 @@ struct NativeDevice
 	uint cookie;
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
+	bool registered;     // one holder of `device` in the process-wide registry (registry.c3)
+	pal::Mutex drain_lock; // drain's count / get / clear sequence (present drains outside the instance mutex: H.1 B4)
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
+	ulong va_limit;      // 2^MaxGPUVirtualAddressBitsPerResource (H.1 B9: buffer_create refuses >= this)
 	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
 	// opener did not ask for LEGACY_BARRIERS. device10 (enhanced only) = CreateCommittedResource3 for textures.
 	bool enhanced_supported;
@@ -75,19 +78,32 @@ fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, 
 
 fn int open_device(NativeDevice* d, void* adapter, bool legacy) @private
 {
+	// H.1 B1: create + register under the registry lock, so no debug layer is switched on in between.
+	reg_lock();
 	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
+	bool dred_at_create;
+	if (hr >= 0) d.registered = reg_add(d.device, &dred_at_create);
+	reg_unlock();
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
+	if (!d.registered)
+	{
+		say(d.log, rhift::LOG_ERROR, "device_create OUT_OF_MEMORY: process-wide D3D12 device registry full");
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
 	adapter_fill(d.inst, d.adapter_index, d.device);  // lazy adapter probe (H0f): this device answers it for free
-	if (d.inst.debug) attach_debug(d);
 	if (d.inst.crash_info)
 	{
-		// GPU_CRASH_INFO (H0e): enablement check = the device answers ID3D12DeviceRemovedExtendedData (the interface the
-		// device-lost path reads breadcrumbs + page fault from, M1 1.12). Not proven to fail on a non-DRED device.
-		void* dred = query(d.device, &gen::iid_ID3D12DeviceRemovedExtendedData);
-		say(d.log, dred ? rhift::LOG_INFO : rhift::LOG_WARNING,
-			dred ? "GPU crash info on (DRED)" : "GPU_CRASH_INFO requested but the device has no DRED");
-		release(&dred);
+		// GPU_CRASH_INFO (H0e, H.1 B7): DRED applies only to devices created after its settings, and D3D12CreateDevice
+		// hands back another instance's live device on this adapter. The registry knows whether DRED was on when this
+		// device was created; a device answering ID3D12DeviceRemovedExtendedData does not prove DRED was on at its creation.
+		if (!dred_at_create)
+		{
+			say(d.log, rhift::LOG_WARNING, "device_create UNSUPPORTED: GPU_CRASH_INFO asked but this adapter's D3D12 device (shared with another live instance) was created without DRED");
+			return rhift::STATUS_UNSUPPORTED;
+		}
+		say(d.log, rhift::LOG_INFO, "GPU crash info on (DRED)");
 	}
+	if (d.inst.debug) attach_debug(d);
 	uint missing = t0_missing(d.device);
 	if (missing & T0_NO_SM_6_0)
 	{
@@ -103,6 +119,14 @@ fn int open_device(NativeDevice* d, void* adapter, bool legacy) @private
 	((gen::FnID3D12Device_GetCustomHeapProperties)slot(d.device, gen::ID3D12DEVICE_GETCUSTOMHEAPPROPERTIES))(
 		d.device, &hp, 0, gen::D3D12_HEAP_TYPE_READBACK);
 	d.readback_cached = hp.cpuPageProperty == gen::D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+	gen::D3D12FeatureDataGpuVirtualAddressSupport va;
+	hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(d.device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
+		d.device, gen::D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT, &va,
+		(uint)gen::D3D12FeatureDataGpuVirtualAddressSupport::size);
+	// 40 bits = the FL11_0 floor (D3D12 spec); a failed query keeps that floor.
+	uint bits = hr >= 0 && va.maxGPUVirtualAddressBitsPerResource >= 40 && va.maxGPUVirtualAddressBitsPerResource < 64
+		? va.maxGPUVirtualAddressBitsPerResource : 40;
+	d.va_limit = (ulong)1 << bits;
 	pick_barriers(d, legacy);
 	if (!d.info_queue1) drain(d);
 	return rhift::STATUS_OK;
@@ -219,6 +243,8 @@ fn void on_message(NativeDevice* d, gen::D3D12MessageSeverity severity, gen::D3D
 fn void drain(NativeDevice* d) @private
 {
 	if (!d.info_queue) return;
+	d.drain_lock.lock();  // zero = SRWLOCK_INIT (NativeDevice is zeroed at alloc); no destroy needed
+	defer d.drain_lock.unlock();
 	void* q = d.info_queue;
 	ulong n = ((gen::FnID3D12InfoQueue_GetNumStoredMessages)slot(q, gen::ID3D12INFOQUEUE_GETNUMSTOREDMESSAGES))(q);
 	gen::FnID3D12InfoQueue_GetMessage get = (gen::FnID3D12InfoQueue_GetMessage)slot(q, gen::ID3D12INFOQUEUE_GETMESSAGE);
@@ -252,7 +278,28 @@ fn void device_close(void* native)
 	if (d.inst.devices[d.adapter_index] == d) d.inst.devices[d.adapter_index] = null;
 	shader_heaps_close(d);  // before the live-object report: the heaps are not leaks
 	release(&d.device10);
-	if (d.info_queue && d.device) report_live(d);
+	// Registry lock across report + release + drop (H.1 B1 / B6): no other instance can open this device mid-report
+	// (its objects would read as leaks), and no debug layer is switched on before the device is really gone.
+	reg_lock();
+	void* identity = d.device;
+	uint holders = d.registered ? reg_holders(identity) : 0;
+	if (d.info_queue && d.device)
+	{
+		if (holders <= 1)
+		{
+			report_live(d);
+		}
+		else
+		{
+			// H.1 B6: other instances' objects on this shared device are not this instance's leaks: only the last
+			// holder reports (when it is a DEBUG instance; else the check is skipped).
+			TextBuf t;
+			t.put("rhift d3d12: live-objects report deferred: ");
+			t.put_uint((ulong)(holders - 1));
+			t.put(" other instance(s) still hold this adapter's D3D12 device");
+			d.log.line(rhift::LOG_INFO, t.view());
+		}
+	}
 	if (d.info_queue1)
 	{
 		((gen::FnID3D12InfoQueue1_UnregisterMessageCallback)slot(d.info_queue1, gen::ID3D12INFOQUEUE1_UNREGISTERMESSAGECALLBACK))(
@@ -261,6 +308,8 @@ fn void device_close(void* native)
 	}
 	release(&d.info_queue);
 	release(&d.device);
+	if (d.registered) reg_drop(identity);
+	reg_unlock();
 	pal::mem_free(d.inst.alloc, d);
 }
 

@@ -228,6 +228,7 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	d.depth_or_layers = 1;
 	if (!d.mip_count) d.mip_count = 1;
 	d.sample_count = 1;
+	clear_canon(d.format, &d.clear_color);  // the D3D12 optimized clear value must equal the canonical clear
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* dev;
@@ -262,6 +263,52 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	out.v = h;
 	return STATUS_OK;
 }
+
+<*
+ H.1 B10: canonical clear colour for a target format, applied before any backend sees it so D3D12 and Vulkan agree.
+ Integer (R32_UINT) components: NaN / <= 0 -> 0, truncate toward zero, saturate at 4294967040 (the largest float below
+ 2^32: ClearRenderTargetView takes floats, so 2^32 - 1 is not expressible; NVIDIA D3D12 wraps larger values mod 2^32
+ where WARP clamps). Float / UNORM / sRGB formats pass through.
+*>
+fn void clear_canon(uint format, float[4]* c)
+{
+	switch (format_texel(format))
+	{
+		case TEXEL_UINT:
+			for (uint i = 0; i < 4; i++) (*c)[i] = (float)clear_uint((*c)[i]);
+		case TEXEL_INT:
+			for (uint i = 0; i < 4; i++) (*c)[i] = (float)clear_int((*c)[i]);
+		default:
+			break;
+	}
+}
+
+<*
+ One rule for an unsigned-integer clear component (core canonicalization and the Vulkan clear value both use it): NaN /
+ <= 0 -> 0, truncate toward zero, saturate at 4294967040 = 0xFFFFFF00 (the largest float below 2^32, so the result
+ round-trips through a float exactly; D3D12 clears through floats). Idempotent.
+*>
+fn uint clear_uint(float f)
+{
+	if (!(f > 0.0f)) return 0;  // NaN, negative, zero
+	if (f >= CLEAR_UINT_MAX) return 0xFFFF_FF00;
+	return (uint)f;             // in range: truncates toward zero
+}
+
+<*
+ Signed counterpart: NaN -> 0, truncate toward zero, saturate at [-2^31, 2147483520 = 0x7FFFFF80] (the largest float
+ below 2^31). Idempotent. No signed-integer format exists yet; kept with clear_uint so a new one has its rule.
+*>
+fn int clear_int(float f)
+{
+	if (f != f) return 0;  // NaN
+	if (f >= CLEAR_INT_MAX) return 0x7FFF_FF80;
+	if (f <= -2147483648.0f) return (int)0x8000_0000u;
+	return (int)f;
+}
+
+const float CLEAR_UINT_MAX = 4294967040.0f;
+const float CLEAR_INT_MAX = 2147483520.0f;
 
 fn int texture_destroy(Instance* inst, Device device, Texture texture)
 {

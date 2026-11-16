@@ -118,8 +118,13 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
    D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
    instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
-   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Vulkan: all
-   per instance / device. */
+   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
+   the debug layer on removes every live D3D12 device, so a DEBUG or GPU_VALIDATION instance_create while any device
+   of another Rhift instance is alive is UNSUPPORTED + WARNING when the tool is not already on (create debug instances
+   first; Rhift cannot see devices the host made itself). GPU_CRASH_INFO: device_create is UNSUPPORTED + WARNING when
+   the adapter's device is shared with a live instance and was created before DRED was on. While instances share a
+   debug device, each debug-layer message reaches every DEBUG sharer's log_fn, and the live-object check runs only
+   when the last sharer destroys its device (skipped when that one is not a DEBUG instance). Vulkan: all per instance / device. */
 #define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
 #define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
 #define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u
@@ -845,7 +850,9 @@ typedef struct RhiftBufferTextureCopy {
 #define RHIFT_STORE_OP_DONT_CARE 1u /* contents after end undefined (D3D12 P: kept) */
 
 /* One color attachment: a view of a COLOR_ATTACHMENT texture (barrier it to RHIFT_ACCESS_BIT_COLOR_ATTACHMENT first).
-   CLEAR clears the render area to `clear` (rgba, the view's format). */
+   CLEAR clears the render area to `clear` (rgba, the view's format). Integer formats (R32_UINT) take each component
+   truncated toward zero, NaN / negative -> 0, saturated at 4294967040 (the largest float below 2^32: D3D12 clears
+   through floats, so 2^32 - 1 is not reachable); TextureDesc.clear_color is canonicalized the same way. */
 typedef struct RhiftColorAttachment {
     RhiftTextureView view;
     uint32_t load_op;  /* RHIFT_LOAD_OP_* */
@@ -1135,9 +1142,12 @@ typedef struct RhiftApiV1 {
        barrier to PRESENT) -> queue_submit on the swapchain's queue with the swapchain in `swapchains` ->
        swapchain_present. One image at a time: acquire again before present -> INVALID_ARG; present without a submit
        that listed the swapchain since acquire -> INVALID_ARG. A swapchain's calls are not called concurrently with
-       each other (host contract, as Vulkan); P runs them under the instance lock (present may block on vsync).
-       Present holds its queue's submit lock while the OS takes the frame, so it may delay its queue's submits (other
-       threads) by up to one vblank. */
+       each other (host contract, as Vulkan); a swapchain call made anyway while its acquire / present is still
+       running on another thread -> INVALID_ARG. Acquire's and present's waits run without the instance lock (H.1):
+       other threads keep recording + submitting meanwhile; device_destroy waits for them (TIMEOUT after 10 s, device
+       kept: a long-timeout acquire blocks it that long). D3D12: a removed device ends a waiting acquire with LOST
+       (checked every 100 ms). Present holds its queue's submit lock while the OS takes the frame, so it may delay its
+       queue's submits (other threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
     /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. Any state: an

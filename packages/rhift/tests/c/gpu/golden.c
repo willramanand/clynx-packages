@@ -278,6 +278,8 @@ typedef struct Ctx {
     RhiftBuffer quad_vb;
     RhiftBindGroup group;
     uint32_t dyn_offset; /* = uniform_offset_align */
+    RhiftTextureView albedo; /* volatile test (H.1 B3) */
+    RhiftSampler nearest;
 } Ctx;
 
 typedef struct Push {
@@ -593,6 +595,8 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     e[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; e[3].handle = smp.v;
     RhiftBindGroupDesc gd = { sizeof gd, 0, c->tex_layout, GPU_SHADERS_TEX_TINT_SET, 4, e, 0 };
     EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &c->group), RHIFT_OK);
+    c->albedo = view;
+    c->nearest = smp;
 }
 
 static RhiftPipeline make_pipeline_vs(Ctx *c, const Blob *vs, uint32_t vs_index, const Blob *ps, uint32_t cull,
@@ -643,6 +647,211 @@ static void swap_srgb(Ctx *c)
     uint32_t a = c->tex_access; c->tex_access = c->srgb_access; c->srgb_access = a;
     const float *f = c->clear; c->clear = c->srgb_clear; c->srgb_clear = f;
     f = c->tri; c->tri = c->srgb_tri; c->srgb_tri = f;
+}
+
+/* H.1 B3: buffers rewritten between draws of one list, same pipeline + group (no re-bind). Draw 1 (left half of the
+   quad) reads tint A / add A; copies then write tint B = 0 / add B = k_vol_b into the same DEVICE buffers; draw 2
+   (right half) must read B. D3D12 root signature 1.1 defaults CBV / SRV data to STATIC_WHILE_SET_AT_EXECUTE, which
+   lets a driver keep A for draw 2; the backend marks them DATA_VOLATILE. */
+static const uint8_t k_vol_b[4] = { 10, 20, 30, 255 };
+
+static void test_volatile(Ctx *c)
+{
+    const uint64_t ub_bytes = 256;
+    RhiftBufferDesc ubd = { sizeof ubd, RHIFT_BUFFER_USAGE_UNIFORM | RHIFT_BUFFER_USAGE_COPY_DST, ub_bytes,
+                            RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST, 16,
+                            RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBufferDesc std = { sizeof std, RHIFT_BUFFER_USAGE_COPY_SRC, 64, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer ub = { 0 }, sb = { 0 }, staging = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &ubd, &ub), RHIFT_OK);
+    EXPECT(api->buffer_create(c->inst, c->dev, &sbd, &sb), RHIFT_OK);
+    EXPECT(api->buffer_create(c->inst, c->dev, &std, &staging), RHIFT_OK);
+    /* staging: [0] tint A, [16] add A, [32] tint B, [48] add B */
+    float vals[4][4] = { { 0 } };
+    memcpy(vals[0], k_scale, sizeof vals[0]);
+    vals[1][2] = (float)(ADD_BLUE / 255.0);
+    for (int i = 0; i < 4; i++) vals[3][i] = (float)(k_vol_b[i] / 255.0);
+    EXPECT(api->buffer_write(c->inst, c->dev, staging, 0, vals, sizeof vals), RHIFT_OK);
+
+    RhiftBindEntry e[4];
+    memset(e, 0, sizeof e);
+    e[0].binding = GPU_SHADERS_TEX_TINT_BINDING; e[0].handle = ub.v; e[0].range = 16;
+    e[1].binding = GPU_SHADERS_TEX_ADDS_BINDING; e[1].handle = sb.v; e[1].range = 16;
+    e[2].binding = GPU_SHADERS_TEX_ALBEDO_BINDING; e[2].handle = c->albedo.v;
+    e[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; e[3].handle = c->nearest.v;
+    RhiftBindGroupDesc gd = { sizeof gd, 0, c->tex_layout, GPU_SHADERS_TEX_TINT_SET, 4, e, 0 };
+    RhiftBindGroup group = { 0 };
+    EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &group), RHIFT_OK);
+
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    EXPECT(api->command_list_begin(c->inst, c->pool, &cd, &l), RHIFT_OK);
+    RhiftBarrier b[2] = { barrier(RHIFT_BARRIER_KIND_BUFFER, ub.v, 0, RHIFT_ACCESS_BIT_COPY_DST),
+                          barrier(RHIFT_BARRIER_KIND_BUFFER, sb.v, 0, RHIFT_ACCESS_BIT_COPY_DST) };
+    EXPECT(api->cmd_barrier(c->inst, l, b, 2), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(c->inst, l, staging, 0, ub, 0, 16), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(c->inst, l, staging, 16, sb, 0, 16), RHIFT_OK);
+    b[0] = barrier(RHIFT_BARRIER_KIND_BUFFER, ub.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_UNIFORM);
+    b[1] = barrier(RHIFT_BARRIER_KIND_BUFFER, sb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_STORAGE_READ);
+    RhiftBarrier tb = barrier(RHIFT_BARRIER_KIND_TEXTURE, c->tex.v, c->tex_access, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    tb.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    RhiftBarrier all[3] = { b[0], b[1], tb };
+    EXPECT(api->cmd_barrier(c->inst, l, all, 3), RHIFT_OK);
+
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = c->view;
+    ca.load_op = RHIFT_LOAD_OP_CLEAR;
+    ca.store_op = RHIFT_STORE_OP_STORE;
+    memcpy(ca.clear, c->clear, sizeof ca.clear);
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, TARGET, TARGET }, &ca, 1, 0 };
+    EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
+    uint64_t off = 0;
+    uint32_t dyn = 0;
+    const uint32_t mid = (QUAD_MIN + QUAD_MAX) / 2;
+    RhiftRect2D left = { 0, 0, mid, TARGET }, right = { mid, 0, TARGET - mid, TARGET };
+    EXPECT(api->cmd_set_pipeline(c->inst, l, c->tex_pipe), RHIFT_OK);
+    EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->quad_vb, &off), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(c->inst, l, 0, group, 1, &dyn), RHIFT_OK);
+    EXPECT(api->cmd_set_scissor(c->inst, l, &left), RHIFT_OK);
+    EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
+
+    b[0] = barrier(RHIFT_BARRIER_KIND_BUFFER, ub.v, RHIFT_ACCESS_BIT_UNIFORM, RHIFT_ACCESS_BIT_COPY_DST);
+    b[1] = barrier(RHIFT_BARRIER_KIND_BUFFER, sb.v, RHIFT_ACCESS_BIT_STORAGE_READ, RHIFT_ACCESS_BIT_COPY_DST);
+    EXPECT(api->cmd_barrier(c->inst, l, b, 2), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(c->inst, l, staging, 32, ub, 0, 16), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(c->inst, l, staging, 48, sb, 0, 16), RHIFT_OK);
+    b[0] = barrier(RHIFT_BARRIER_KIND_BUFFER, ub.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_UNIFORM);
+    b[1] = barrier(RHIFT_BARRIER_KIND_BUFFER, sb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_STORAGE_READ);
+    EXPECT(api->cmd_barrier(c->inst, l, b, 2), RHIFT_OK);
+
+    ca.load_op = RHIFT_LOAD_OP_LOAD;
+    EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_set_scissor(c->inst, l, &right), RHIFT_OK);
+    EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_OK); /* same pipeline + group: no re-bind */
+    EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
+
+    tb = barrier(RHIFT_BARRIER_KIND_TEXTURE, c->tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(c->inst, l, &tb, 1), RHIFT_OK);
+    c->tex_access = RHIFT_ACCESS_BIT_COPY_SRC;
+    RhiftBarrier rb = barrier(RHIFT_BARRIER_KIND_BUFFER, c->rb.v, RHIFT_ACCESS_BIT_HOST_READ, RHIFT_ACCESS_BIT_COPY_DST);
+    EXPECT(api->cmd_barrier(c->inst, l, &rb, 1), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, &(RhiftBufferTextureCopy){
+            .size = sizeof(RhiftBufferTextureCopy), .texture = c->tex, .buffer = c->rb, .row_pitch = PITCH }), RHIFT_OK);
+    rb = barrier(RHIFT_BARRIER_KIND_BUFFER, c->rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+    EXPECT(api->cmd_barrier(c->inst, l, &rb, 1), RHIFT_OK);
+    if (!run_list(c, l) || !c->mapped) return;
+
+    static uint8_t want[IMG_BYTES];
+    analytic(SCENE_TEXTURED, want);
+    int bad = 0, first_x = -1, first_y = -1;
+    for (uint32_t y = 0; y < TARGET; y++) {
+        for (uint32_t x = 0; x < TARGET; x++) {
+            const uint8_t *got = c->mapped + (size_t)y * PITCH + x * 4;
+            const uint8_t *exp = want + ((size_t)y * TARGET + x) * 4;
+            if (x >= mid && x >= QUAD_MIN && x < QUAD_MAX && y >= QUAD_MIN && y < QUAD_MAX) exp = k_vol_b;
+            if (memcmp(got, exp, 4)) {
+                if (!bad) { first_x = (int)x; first_y = (int)y; }
+                bad++;
+            }
+        }
+    }
+    if (bad) {
+        const uint8_t *g = c->mapped + (size_t)first_y * PITCH + first_x * 4;
+        printf("    volatile: %d bad pixels, first (%d,%d) = %u %u %u %u\n", bad, first_x, first_y, g[0], g[1], g[2],
+               g[3]);
+    }
+    check_status(bad, 0, "volatile: buffers rewritten between draws read fresh (no re-bind)", __LINE__);
+}
+
+/* H.1 B10: out-of-range R32_UINT clears are canonicalized by the core (rhift.h RhiftColorAttachment): saturate at
+   4294967040, NaN / negative -> 0, truncate. Before, NVIDIA D3D12 wrapped 5e9 to 0x2A05F200 where WARP clamped to
+   0xFFFFFFFF. The texture's clear value (5e9) is canonicalized too, so the four saturating clears raise no D3D12
+   clear-value mismatch WARNING. One list: per case clear a 4x4 target, copy it to its own readback slot. */
+static float f32_bits(uint32_t u)
+{
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
+static void test_uint_clear_range(Ctx *c, int debug)
+{
+    enum { CASES = 7, SAT = 4, SLOT = 1024 };
+    const float clear[CASES] = { 5e9f, f32_bits(0x7F800000u) /* +inf */, 4294967296.0f, 4294967040.0f,
+                                 f32_bits(0x7FC00000u) /* NaN */, f32_bits(0xFF800000u) /* -inf */, 3.99f };
+    static const uint32_t want[CASES] = { 0xFFFFFF00u, 0xFFFFFF00u, 0xFFFFFF00u, 0xFFFFFF00u, 0u, 0u, 3u };
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    td.format = RHIFT_FORMAT_R32_UINT;
+    td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    td.width = 4;
+    td.height = 4;
+    td.clear_color[0] = 5e9f;
+    RhiftTexture tex = { 0 };
+    EXPECT(api->texture_create(c->inst, c->dev, &td, &tex), RHIFT_OK);
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftTextureView view = { 0 };
+    EXPECT(api->texture_view_create(c->inst, c->dev, tex, &vd, &view), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, CASES * SLOT, RHIFT_MEMORY_READBACK, 0 };
+    RhiftBuffer rb = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &rd, &rb), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(c->inst, c->dev, rb, &mapped), RHIFT_OK);
+
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    EXPECT(api->command_list_begin(c->inst, c->pool, &cd, &l), RHIFT_OK);
+    int e, w0, w1 = 0;
+    gpu_log_counts(&e, &w0);
+    for (uint32_t k = 0; k < CASES; k++) {
+        RhiftBarrier b = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, k ? RHIFT_ACCESS_BIT_COPY_SRC : 0,
+                                 RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+        b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+        RhiftColorAttachment ca;
+        memset(&ca, 0, sizeof ca);
+        ca.view = view;
+        ca.load_op = RHIFT_LOAD_OP_CLEAR;
+        ca.store_op = RHIFT_STORE_OP_STORE;
+        ca.clear[0] = clear[k];
+        RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, 4, 4 }, &ca, 1, 0 };
+        EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
+        EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
+        if (k + 1 == SAT) gpu_log_counts(&e, &w1);
+        b = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+        RhiftBufferTextureCopy cp;
+        memset(&cp, 0, sizeof cp);
+        cp.size = sizeof cp;
+        cp.texture = tex;
+        cp.buffer = rb;
+        cp.row_pitch = PITCH;
+        cp.offset = (uint64_t)k * SLOT;
+        EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, &cp), RHIFT_OK);
+    }
+    if (debug) check_status(w1 - w0, 0, "uint clear: saturating clears match the canonical clear value", __LINE__);
+    RhiftBarrier hb = barrier(RHIFT_BARRIER_KIND_BUFFER, rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+    EXPECT(api->cmd_barrier(c->inst, l, &hb, 1), RHIFT_OK);
+    if (!run_list(c, l) || !mapped) return;
+    for (uint32_t k = 0; k < CASES; k++) {
+        int bad = 0;
+        uint32_t got = 0;
+        for (uint32_t y = 0; y < 4; y++) {
+            for (uint32_t x = 0; x < 4; x++) {
+                memcpy(&got, (const uint8_t *)mapped + k * SLOT + y * PITCH + x * 4, 4);
+                if (got != want[k]) bad++;
+            }
+        }
+        if (bad) printf("    uint clear case %u: got 0x%08X want 0x%08X\n", k, got, want[k]);
+        check_status(bad, 0, "uint clear: canonical value in every texel", __LINE__);
+    }
+    EXPECT(api->texture_destroy(c->inst, c->dev, tex), RHIFT_OK);
+    EXPECT(api->buffer_destroy(c->inst, c->dev, rb), RHIFT_OK);
 }
 
 /* 1 = scenes ran, 0 = backend cannot record yet (SKIP printed). */
@@ -762,6 +971,8 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
         if (s == SCENE_SRGB) swap_srgb(&c);
     }
     printf("  %d scenes (record + submit + wait + readback + compare): %.1f ms\n", SCENE_COUNT, now_ms() - t0);
+    test_volatile(&c);
+    test_uint_clear_range(&c, debug);
 
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade frees the pool + objects */
     if (debug) {

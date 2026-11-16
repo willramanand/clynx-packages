@@ -551,9 +551,9 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
-        foreach ($tst in @(@{ Test = 'device'; Floor = 129; Model = $true }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 180 }, @{ Test = 'pipeline'; Floor = 135 },
-                           @{ Test = 'command'; Floor = 208; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 193; Model = $true; Legacy = $true },
-                           @{ Test = 'present'; Floor = 2546; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+        foreach ($tst in @(@{ Test = 'device'; Floor = 163; Model = $true }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 191 }, @{ Test = 'pipeline'; Floor = 140 },
+                           @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 281; Model = $true; Legacy = $true },
+                           @{ Test = 'present'; Floor = 2571; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
@@ -626,7 +626,7 @@ else {
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 104 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 187 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 208 }, @{ Test = 'golden'; Floor = 193 },
+            foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 280 },
                                @{ Test = 'present'; Floor = 1805; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -691,11 +691,11 @@ else {
                 $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
                 $ok = !$script:exitCode -and
                     $text -match "gpu_command: (\d+) checks, 0 failed \(backend $($r.Backend), adapter hw, debug on, device ran, 0 errors" -and
-                    [int]$Matches[1] -ge 151 -and $text -match [regex]::Escape($r.Line) -and $text -match 'live-object check: 0 leaked' -and
+                    [int]$Matches[1] -ge 279 -and $text -match [regex]::Escape($r.Line) -and $text -match 'live-object check: 0 leaked' -and
                     (!$r.Model -or $text -match [regex]::Escape($r.Model))
                 if (!$ok) {
                     $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_command|validation|barrier model' | Select-Object -First 15)
-                    throw "gpu_command ($($r.Backend), $($r.Flags), device flags '$($r.DevFlags)') exit $($script:exitCode), want >= 151 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean$(if ($r.Model) { ", '$($r.Model)'" }):`n$($lines -join "`n")"
+                    throw "gpu_command ($($r.Backend), $($r.Flags), device flags '$($r.DevFlags)') exit $($script:exitCode), want >= 279 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean$(if ($r.Model) { ", '$($r.Model)'" }):`n$($lines -join "`n")"
                 }
             }
         } finally {

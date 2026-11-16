@@ -4,7 +4,8 @@
 // so command lists, barriers and submit re-checks treat them like any texture and a resize / destroy turns every old
 // handle STALE (the slots are released and re-made). Host destroy on those slots -> INVALID_ARG (resource.c3).
 // Frame protocol (state): IDLE -acquire-> ACQUIRED -submit listing it (queue.c3)-> SUBMITTED -present-> IDLE.
-// Every entry runs under the instance mutex (calls on one swapchain are not concurrent: host contract).
+// Every entry runs under the instance mutex, except the backend acquire / present waits (SC_ACQUIRING / SC_PRESENTING
+// pin the swapchain meanwhile: H.1 B4 / C7).
 // H0d: optional shape (modes / DCOMP / PREMULTIPLIED / WAITABLE) is the backend's call at create (UNSUPPORTED =
 // query); core keeps the SUBOPTIMAL latch (a present's suboptimal is reported at the next acquire, cleared by resize)
 // and the WAITABLE rule (acquire waits on the frame-latency object only when timeout_ns != 0).
@@ -14,6 +15,8 @@ import rhift::pal, rhift::core::handle;
 const uint SC_IDLE = 0;
 const uint SC_ACQUIRED = 1;
 const uint SC_SUBMITTED = 2;
+const uint SC_ACQUIRING = 3;   // backend acquire running without the instance mutex (H.1 B4 / C7)
+const uint SC_PRESENTING = 4;  // backend present running without the instance mutex
 
 struct SwapchainObj
 {
@@ -173,32 +176,39 @@ fn int swapchain_destroy(Instance* inst, Device device, Swapchain swapchain)
 	Slot* s;
 	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
 	if (status) return status;
+	uint state = ((SwapchainObj*)(uptr)s.data).state;
+	if (state == SC_ACQUIRING || state == SC_PRESENTING) return STATUS_INVALID_ARG;  // in flight on another thread
 	device_drain(inst, s.owner);
 	resource_free(inst, s);
 	inst.table.release(handle::index_of(swapchain.v));
 	return STATUS_OK;
 }
 
+<*
+ H.1 B4 / C7: the backend acquire (frame-latency / semaphore waits, up to timeout_ns, INFINITE allowed) runs without the
+ instance mutex, so other threads' submits / recording go on meanwhile (a submit on another thread can be what frees
+ the image). The swapchain is pinned in SC_ACQUIRING (destroy / resize / a second acquire -> INVALID_ARG) and the
+ device in its in-call count (device_destroy waits for it, up to its 10 s bound).
+*>
 fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulong timeout_ns, SwapchainImage* out)
 {
 	uint host_size;
 	int status = out_begin(out, &host_size);
 	if (status) return status;
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	inst.lock.lock();
-	defer inst.lock.unlock();
-	Slot* s;
-	status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+	SwapchainObj* sc;
+	Slot* dev;
+	status = acquire_begin(inst, device, swapchain, &sc, &dev);
 	if (status) return status;
-	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
-	if (sc.state != SC_IDLE) return STATUS_INVALID_ARG;  // one image at a time
-	if (sc.zero) return STATUS_NOT_READY;
-	if (sc.broken || !sc.has_images) return STATUS_OUT_OF_DATE;
 	uint index;
 	ulong wait_ns;
 	bool suboptimal;
 	bool wait = (sc.flags & SWAPCHAIN_FLAG_WAITABLE) && timeout_ns;  // 0: the host waited (or does not pace)
 	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, timeout_ns, wait, &index, &wait_ns, &suboptimal);
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	dev.thread--;  // device_leave, under the mutex already held
+	sc.state = SC_IDLE;
 	if (status == STATUS_NOT_READY) return status;  // still occluded
 	sc.occluded = false;
 	if (status) return status;
@@ -224,19 +234,56 @@ fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulo
 	return STATUS_OK;
 }
 
-fn int swapchain_present(Instance* inst, Device device, Swapchain swapchain)
+<*
+ Under the mutex: the swapchain's acquire preconditions, then pin it (SC_ACQUIRING) + enter the device.
+*>
+fn int acquire_begin(Instance* inst, Device device, Swapchain swapchain, SwapchainObj** out, Slot** dev) @private
 {
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* s;
 	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
 	if (status) return status;
 	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
-	if (sc.state != SC_SUBMITTED) return STATUS_INVALID_ARG;  // nothing acquired, or acquired but never submitted
-	sc.state = SC_IDLE;  // released whatever the result
+	if (sc.state != SC_IDLE) return STATUS_INVALID_ARG;  // one image at a time (also: an acquire / present in flight)
+	if (sc.zero) return STATUS_NOT_READY;
+	if (sc.broken || !sc.has_images) return STATUS_OUT_OF_DATE;
+	sc.state = SC_ACQUIRING;
+	*dev = &inst.table.slots[s.owner];
+	inst.device_enter(*dev);
+	*out = sc;
+	return STATUS_OK;
+}
+
+<*
+ H.1 B4 / C7: the backend present (a vsync'd present can block up to a vblank; the backend's queue lock orders it with
+ other submits) runs without the instance mutex, pinned in SC_PRESENTING + the device's in-call count like acquire.
+*>
+fn int swapchain_present(Instance* inst, Device device, Swapchain swapchain)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	SwapchainObj* sc;
+	Slot* dev;
+	Slot* q;
+	{
+		inst.lock.lock();
+		defer inst.lock.unlock();
+		Slot* s;
+		int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
+		if (status) return status;
+		sc = (SwapchainObj*)(uptr)s.data;
+		if (sc.state != SC_SUBMITTED) return STATUS_INVALID_ARG;  // nothing acquired, or acquired but never submitted
+		sc.state = SC_PRESENTING;
+		q = &inst.table.slots[sc.queue];  // queues live as long as their device (in-call count below)
+		dev = &inst.table.slots[s.owner];
+		inst.device_enter(dev);
+	}
 	bool suboptimal;
-	status = backend_swapchain_present(inst, sc.native, &inst.table.slots[sc.queue], &suboptimal);
+	int status = backend_swapchain_present(inst, sc.native, q, &suboptimal);
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	dev.thread--;
+	sc.state = SC_IDLE;  // released whatever the result
 	if (status == STATUS_NOT_READY) sc.occluded = true;
 	if (!status && (suboptimal || sc.flags & SWAPCHAIN_FLAG_TEST_SUBOPTIMAL)) sc.suboptimal = true;
 	return status;
@@ -252,6 +299,7 @@ fn int swapchain_resize(Instance* inst, Device device, Swapchain swapchain, uint
 	if (status) return status;
 	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
 	if (sc.state == SC_SUBMITTED) return STATUS_INVALID_ARG;  // present it first
+	if (sc.state == SC_ACQUIRING || sc.state == SC_PRESENTING) return STATUS_INVALID_ARG;  // in flight on another thread
 	Slot* dev;
 	inst.device_slot(device, &dev);
 	DeviceCaps caps;

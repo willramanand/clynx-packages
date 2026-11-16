@@ -91,8 +91,11 @@ fn int queue_submit(void* native, uint flags, ulong* serial)
 	q.lock.lock();
 	defer q.lock.unlock();
 	ulong next = q.submitted + 1;
-	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
+	// Completed before submitted: a reader that sees `submitted` (device_wait_idle reads it unlocked, then waits for
+	// it) must see that serial completed too; the other order let it observe the gap and get TIMEOUT (H.1, flaky
+	// device_destroy_races_unlocked_calls).
 	if (!(flags & rhift::SUBMIT_FLAG_TEST_HOLD)) pal::atomic_store(&q.completed, next, pal::Ordering.RELEASE);
+	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
 	*serial = next;
 	return rhift::STATUS_OK;
 }
