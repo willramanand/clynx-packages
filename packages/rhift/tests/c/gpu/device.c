@@ -20,18 +20,23 @@ static void test_adapters(RhiftInstance inst, uint32_t backend)
         memset(&info, 0xcc, sizeof info);
         info.size = sizeof info;
         EXPECT(api->adapter_info(inst, i, &info), RHIFT_OK);
-        EXPECT_TRUE(info.size == sizeof info && info.reserved0 == 0);
+        EXPECT_TRUE(info.size == sizeof info && (info.flags & ~RHIFT_ADAPTER_FLAG_T0) == 0 && info.reserved1 == 0);
+        static const uint8_t zero[16] = { 0 };
         if (backend == RHIFT_BACKEND_D3D12) {
             EXPECT_TRUE(info.luid_valid == 1);
+            EXPECT_TRUE(info.uuid_valid == 0 && !memcmp(info.uuid, zero, sizeof info.uuid));
         } else {
-            static const uint8_t zero[8] = { 0 };
-            EXPECT_TRUE(info.luid_valid == 1 || (info.luid_valid == 0 && !memcmp(info.luid, zero, sizeof zero)));
+            EXPECT_TRUE(info.luid_valid == 1 || (info.luid_valid == 0 && !memcmp(info.luid, zero, sizeof info.luid)));
+            EXPECT_TRUE(info.uuid_valid == 1); /* VkPhysicalDeviceIDProperties::deviceUUID: always set */
         }
+        if (backend == RHIFT_BACKEND_D3D12 && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE)
+            EXPECT_TRUE(info.flags & RHIFT_ADAPTER_FLAG_T0); /* WARP meets T0 */
         EXPECT_TRUE(info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
-        /* UNKNOWN only for a hardware adapter that cannot make an FL11_0 device (never the one under test). */
+        /* type = kind only (UNKNOWN: D3D12 no FL11_0 probe device, Vulkan VIRTUAL_GPU / OTHER); usable = FLAG_T0. */
         EXPECT_TRUE(info.type <= RHIFT_ADAPTER_TYPE_DISCRETE);
-        printf("  adapter %u: %s [%s] vendor 0x%04x device 0x%04x vram %llu MiB driver 0x%016llx luid %02x%02x%02x%02x%02x%02x%02x%02x\n",
-               i, info.name, adapter_type_name(info.type), info.vendor_id, info.device_id,
+        printf("  adapter %u: %s [%s%s] vendor 0x%04x device 0x%04x vram %llu MiB driver 0x%016llx luid %02x%02x%02x%02x%02x%02x%02x%02x\n",
+               i, info.name, adapter_type_name(info.type), (info.flags & RHIFT_ADAPTER_FLAG_T0) ? ", T0" : ", not T0",
+               info.vendor_id, info.device_id,
                (unsigned long long)(info.vram_bytes >> 20), (unsigned long long)info.driver_version, info.luid[7],
                info.luid[6], info.luid[5], info.luid[4], info.luid[3], info.luid[2], info.luid[1], info.luid[0]);
         if (info.type == RHIFT_ADAPTER_TYPE_SOFTWARE) {
@@ -85,7 +90,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
         memset(&caps, 0xcc, sizeof caps);
         caps.size = sizeof caps;
         EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
-        EXPECT_TRUE(caps.max_texture_2d >= 16384 && caps.max_push_bytes >= 128 && caps.max_color_attachments >= 8);
+        EXPECT_TRUE(caps.max_texture_2d >= RHIFT_T0_MIN_TEXTURE_2D && caps.max_push_bytes >= 128 && caps.max_color_attachments >= RHIFT_T0_MIN_COLOR_ATTACHMENTS);
         EXPECT_TRUE(caps.uniform_offset_align >= 1 && caps.uniform_offset_align <= 256 &&
                     (caps.uniform_offset_align & (caps.uniform_offset_align - 1)) == 0);
         EXPECT_TRUE(caps.copy_row_pitch_align >= 1 && (caps.copy_row_pitch_align & (caps.copy_row_pitch_align - 1)) == 0);
@@ -101,9 +106,10 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
     }
 }
 
-/* Two RhiftDevices on one adapter share the one ID3D12Device D3D12 hands back. The first destroy must not run the
-   live-object check (the other device and its queue are alive: that was a false leak report); the last one does. */
-static void test_two_devices(RhiftInstance inst, uint32_t adapter, int debug)
+/* Two RhiftDevices on one adapter. D3D12 (shared): both hold the one ID3D12Device D3D12 hands back; the first destroy
+   must not run the live-object check (the other device and its queue are alive: that was a false leak report), the
+   last one does. Vulkan: a VkDevice each, so every destroy logs its own clean check (live: always). */
+static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice a = { 0 }, b = { 0 };
@@ -125,14 +131,15 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int debug)
     EXPECT(api->device_destroy(inst, a), RHIFT_OK);
     gpu_log_counts(&errors1, &warnings1);
     EXPECT_TRUE(errors1 == errors0);                    /* no false leak report */
-    EXPECT_TRUE(g_log.live_lines == live_before);       /* no live check yet: b still holds the native device */
+    if (shared) EXPECT_TRUE(g_log.live_lines == live_before); /* no live check yet: b still holds the native device */
+    else if (live) EXPECT_TRUE(g_log.live_lines == live_before + 1 && strstr(g_log.live, ": 0 leaked (") != NULL);
     EXPECT(api->queue_submit(inst, qb, &sd, &serial), RHIFT_OK); /* b unaffected */
     EXPECT(api->queue_wait(inst, b, qb, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
     EXPECT(api->device_destroy(inst, b), RHIFT_OK);
     gpu_log_counts(&errors1, &warnings1);
     EXPECT_TRUE(errors1 == errors0);
-    if (debug) {
-        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+    if (live) {
+        EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 1 : 2));
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
 }
@@ -176,8 +183,9 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
-        if (backend == RHIFT_BACKEND_D3D12) test_two_devices(inst, adapter, debug); /* Vulkan: needs queues (VK-1.2) */
+        int live = debug || backend == RHIFT_BACKEND_VULKAN;
+        test_device(inst, adapter, live);
+        test_two_devices(inst, adapter, live, backend == RHIFT_BACKEND_D3D12);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }

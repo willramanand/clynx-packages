@@ -54,8 +54,11 @@ struct AdapterInfo
 	ulong vram_bytes;
 	char[8] luid;
 	uint luid_valid;
-	uint reserved0;
+	uint flags;
 	char[128] name;
+	char[16] uuid;
+	uint uuid_valid;
+	uint reserved1;
 }
 
 struct DeviceDesc

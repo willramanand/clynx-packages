@@ -25,7 +25,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, free_fn) == 24 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, alloc_user) == 32 && sizeof(((RhiftInstanceDesc *)0)->alloc_user) == 8, "RhiftInstanceDesc.alloc_user");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_fn) == 40 && sizeof(((RhiftInstanceDesc *)0)->log_fn) == 8, "RhiftInstanceDesc.log_fn");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_user) == 48 && sizeof(((RhiftInstanceDesc *)0)->log_user) == 8, "RhiftInstanceDesc.log_user");
-RHIFT_STATIC_ASSERT(sizeof(RhiftAdapterInfo) == 176 && RHIFT_ALIGNOF(RhiftAdapterInfo) == 8, "RhiftAdapterInfo layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftAdapterInfo) == 200 && RHIFT_ALIGNOF(RhiftAdapterInfo) == 8, "RhiftAdapterInfo layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, size) == 0 && sizeof(((RhiftAdapterInfo *)0)->size) == 4, "RhiftAdapterInfo.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, type) == 4 && sizeof(((RhiftAdapterInfo *)0)->type) == 4, "RhiftAdapterInfo.type");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vendor_id) == 8 && sizeof(((RhiftAdapterInfo *)0)->vendor_id) == 4, "RhiftAdapterInfo.vendor_id");
@@ -34,8 +34,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, driver_version) == 16 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vram_bytes) == 24 && sizeof(((RhiftAdapterInfo *)0)->vram_bytes) == 8, "RhiftAdapterInfo.vram_bytes");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid) == 32 && sizeof(((RhiftAdapterInfo *)0)->luid) == 8, "RhiftAdapterInfo.luid");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid_valid) == 40 && sizeof(((RhiftAdapterInfo *)0)->luid_valid) == 4, "RhiftAdapterInfo.luid_valid");
-RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved0) == 44 && sizeof(((RhiftAdapterInfo *)0)->reserved0) == 4, "RhiftAdapterInfo.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, flags) == 44 && sizeof(((RhiftAdapterInfo *)0)->flags) == 4, "RhiftAdapterInfo.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, name) == 48 && sizeof(((RhiftAdapterInfo *)0)->name) == 128, "RhiftAdapterInfo.name");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid) == 176 && sizeof(((RhiftAdapterInfo *)0)->uuid) == 16, "RhiftAdapterInfo.uuid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid_valid) == 192 && sizeof(((RhiftAdapterInfo *)0)->uuid_valid) == 4, "RhiftAdapterInfo.uuid_valid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved1) == 196 && sizeof(((RhiftAdapterInfo *)0)->reserved1) == 4, "RhiftAdapterInfo.reserved1");
 RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 32 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");
@@ -127,6 +130,9 @@ _Static_assert(RHIFT_ADAPTER_TYPE_SOFTWARE == 1, "RHIFT_ADAPTER_TYPE_SOFTWARE");
 _Static_assert(RHIFT_ADAPTER_TYPE_INTEGRATED == 2, "RHIFT_ADAPTER_TYPE_INTEGRATED");
 _Static_assert(RHIFT_ADAPTER_TYPE_DISCRETE == 3, "RHIFT_ADAPTER_TYPE_DISCRETE");
 _Static_assert(RHIFT_ADAPTER_NAME_BYTES == 128, "RHIFT_ADAPTER_NAME_BYTES");
+_Static_assert(RHIFT_ADAPTER_FLAG_T0 == 1, "RHIFT_ADAPTER_FLAG_T0");
+_Static_assert(RHIFT_T0_MIN_TEXTURE_2D == 16384, "RHIFT_T0_MIN_TEXTURE_2D");
+_Static_assert(RHIFT_T0_MIN_COLOR_ATTACHMENTS == 8, "RHIFT_T0_MIN_COLOR_ATTACHMENTS");
 _Static_assert(RHIFT_DEVICE_MODE_OWN == 0, "RHIFT_DEVICE_MODE_OWN");
 _Static_assert(RHIFT_DEVICE_MODE_ADOPT == 1, "RHIFT_DEVICE_MODE_ADOPT");
 _Static_assert(RHIFT_BUFFER_USAGE_VERTEX == 1, "RHIFT_BUFFER_USAGE_VERTEX");
@@ -168,8 +174,11 @@ _Static_assert(_Generic(((RhiftAdapterInfo *)0)->driver_version, uint64_t: 1, de
 _Static_assert(_Generic(((RhiftAdapterInfo *)0)->vram_bytes, uint64_t: 1, default: 0), "RhiftAdapterInfo.vram_bytes type");
 _Static_assert(_Generic(&((RhiftAdapterInfo *)0)->luid, uint8_t (*)[8]: 1, default: 0), "RhiftAdapterInfo.luid type");
 _Static_assert(_Generic(((RhiftAdapterInfo *)0)->luid_valid, uint32_t: 1, default: 0), "RhiftAdapterInfo.luid_valid type");
-_Static_assert(_Generic(((RhiftAdapterInfo *)0)->reserved0, uint32_t: 1, default: 0), "RhiftAdapterInfo.reserved0 type");
+_Static_assert(_Generic(((RhiftAdapterInfo *)0)->flags, uint32_t: 1, default: 0), "RhiftAdapterInfo.flags type");
 _Static_assert(_Generic(&((RhiftAdapterInfo *)0)->name, char (*)[128]: 1, default: 0), "RhiftAdapterInfo.name type");
+_Static_assert(_Generic(&((RhiftAdapterInfo *)0)->uuid, uint8_t (*)[16]: 1, default: 0), "RhiftAdapterInfo.uuid type");
+_Static_assert(_Generic(((RhiftAdapterInfo *)0)->uuid_valid, uint32_t: 1, default: 0), "RhiftAdapterInfo.uuid_valid type");
+_Static_assert(_Generic(((RhiftAdapterInfo *)0)->reserved1, uint32_t: 1, default: 0), "RhiftAdapterInfo.reserved1 type");
 _Static_assert(_Generic(((RhiftDeviceDesc *)0)->size, uint32_t: 1, default: 0), "RhiftDeviceDesc.size type");
 _Static_assert(_Generic(((RhiftDeviceDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftDeviceDesc.flags type");
 _Static_assert(_Generic(((RhiftDeviceDesc *)0)->features, uint64_t: 1, default: 0), "RhiftDeviceDesc.features type");
@@ -228,6 +237,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 222 static checks match rhift.h (15 structs, 48 defines)");
+    puts("layout_abi: 231 static checks match rhift.h (15 structs, 51 defines)");
     return 0;
 }

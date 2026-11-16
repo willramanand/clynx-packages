@@ -60,24 +60,42 @@ fn int open_device(NativeDevice* d, void* adapter) @private
 	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
 	if (d.inst.debug) attach_debug(d);
-	gen::FnID3D12Device_CheckFeatureSupport check = (gen::FnID3D12Device_CheckFeatureSupport)slot(d.device,
-		gen::ID3D12DEVICE_CHECKFEATURESUPPORT);
-	gen::D3D12FeatureDataShaderModel sm = { .highestShaderModel = gen::D3D_SHADER_MODEL_6_0 };
-	hr = check(d.device, gen::D3D12_FEATURE_SHADER_MODEL, &sm, (uint)gen::D3D12FeatureDataShaderModel::size);
-	if (hr < 0 || sm.highestShaderModel < gen::D3D_SHADER_MODEL_6_0)
+	uint missing = t0_missing(d.device);
+	if (missing & T0_NO_SM_6_0)
 	{
 		say(d.log, rhift::LOG_ERROR, "adapter lacks shader model 6.0 (T0 requirement)");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	gen::D3D12FeatureDataRootSignature rs = { .highestVersion = gen::D3D_ROOT_SIGNATURE_VERSION_1_1 };
-	hr = check(d.device, gen::D3D12_FEATURE_ROOT_SIGNATURE, &rs, (uint)gen::D3D12FeatureDataRootSignature::size);
-	if (hr < 0 || rs.highestVersion < gen::D3D_ROOT_SIGNATURE_VERSION_1_1)
+	if (missing & T0_NO_RS_1_1)
 	{
 		say(d.log, rhift::LOG_ERROR, "adapter lacks root signature 1.1 (T0 requirement)");
 		return rhift::STATUS_UNSUPPORTED;
 	}
 	if (!d.info_queue1) drain(d);
 	return rhift::STATUS_OK;
+}
+
+const uint T0_NO_SM_6_0 = 1;
+const uint T0_NO_RS_1_1 = 2;
+// T0 caps floor: FL11_0 fixes these (device_caps reports the constants), so it holds on every D3D12 device.
+$assert gen::D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION >= rhift::T0_MIN_TEXTURE_2D;
+$assert gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT >= rhift::T0_MIN_COLOR_ATTACHMENTS;
+
+<*
+ T0 checks on an FL11_0 device beyond the feature level (snapshot probe + device_open share them): 0 = met.
+*>
+fn uint t0_missing(void* device)
+{
+	gen::FnID3D12Device_CheckFeatureSupport check = (gen::FnID3D12Device_CheckFeatureSupport)slot(device,
+		gen::ID3D12DEVICE_CHECKFEATURESUPPORT);
+	uint missing;
+	gen::D3D12FeatureDataShaderModel sm = { .highestShaderModel = gen::D3D_SHADER_MODEL_6_0 };
+	int hr = check(device, gen::D3D12_FEATURE_SHADER_MODEL, &sm, (uint)gen::D3D12FeatureDataShaderModel::size);
+	if (hr < 0 || sm.highestShaderModel < gen::D3D_SHADER_MODEL_6_0) missing |= T0_NO_SM_6_0;
+	gen::D3D12FeatureDataRootSignature rs = { .highestVersion = gen::D3D_ROOT_SIGNATURE_VERSION_1_1 };
+	hr = check(device, gen::D3D12_FEATURE_ROOT_SIGNATURE, &rs, (uint)gen::D3D12FeatureDataRootSignature::size);
+	if (hr < 0 || rs.highestVersion < gen::D3D_ROOT_SIGNATURE_VERSION_1_1) missing |= T0_NO_RS_1_1;
+	return missing;
 }
 
 <*

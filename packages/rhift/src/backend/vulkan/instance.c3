@@ -209,7 +209,7 @@ fn uint type_of(gen::VkPhysicalDeviceType t) @private
 		case gen::VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return rhift::ADAPTER_TYPE_DISCRETE;
 		case gen::VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return rhift::ADAPTER_TYPE_INTEGRATED;
 		case gen::VK_PHYSICAL_DEVICE_TYPE_CPU: return rhift::ADAPTER_TYPE_SOFTWARE;
-		default: return rhift::ADAPTER_TYPE_UNKNOWN;  // no ABI bucket for VIRTUAL_GPU / OTHER: never auto-picked
+		default: return rhift::ADAPTER_TYPE_UNKNOWN;  // no ABI bucket for VIRTUAL_GPU / OTHER (kind only; usability = flags)
 	}
 }
 
@@ -231,6 +231,11 @@ fn void add_adapter(NativeInstance* ni, gen::VkPhysicalDevice device) @private
 		pal::mem_copy(&info.luid, &id.deviceLUID, 8);
 		info.luid_valid = 1;
 	}
+	pal::mem_copy(&info.uuid, &id.deviceUUID, 16);  // always filled by the driver (LUID is Windows-only)
+	info.uuid_valid = 1;
+	TextBuf missing;
+	t0_check(ni, device, p.apiVersion, &missing);
+	if (!missing.len) info.flags = rhift::ADAPTER_FLAG_T0;
 	gen::VkPhysicalDeviceMemoryProperties mem;
 	ni.vki.getPhysicalDeviceMemoryProperties(device, &mem);
 	for (uint i = 0; i < mem.memoryHeapCount && i < gen::VK_MAX_MEMORY_HEAPS; i++)
