@@ -251,9 +251,15 @@ typedef struct RhiftDeviceDesc {
        native device, shared by its bind groups (later: bindless arrays and heap indices draw from it too, F13).
        D3D12: one native device per adapter per instance, so the pair is per adapter: the first opener sizes it, every
        later RhiftDevice of that instance + adapter shares it (one asking more gets a debug WARNING once). Vulkan: per
-       RhiftDevice. RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. D3D12 also hands
-       out one ID3D12Device per adapter per process: two instances on one adapter share it (removal is seen by both:
-       LOST), each with its own heap pair, queues and objects. */
+       RhiftDevice. RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. A bind group
+       charges one descriptor_capacity slot per binding that is neither a sampler nor
+       RHIFT_BINDING_FLAG_DYNAMIC_OFFSET, at least one per group, and one sampler_capacity slot per dynamic
+       (non-static) sampler; a group that does not fit -> OUT_OF_MEMORY + a WARNING line, at the same count per budget
+       on both backends (D3D12 budget = heap pair shared per instance + adapter; Vulkan = per device). Either can
+       refuse earlier: D3D12 takes contiguous ranges (fragmentation); Vulkan pool per-type sizes refuse groups with
+       more than one dynamic-offset buffer or static sampler sooner. D3D12 also hands out one ID3D12Device per adapter
+       per process: two instances on one adapter share it (removal is seen by both: LOST), each with its own heap
+       pair, queues and objects. */
     uint32_t descriptor_capacity;
     uint32_t sampler_capacity;
 } RhiftDeviceDesc;
