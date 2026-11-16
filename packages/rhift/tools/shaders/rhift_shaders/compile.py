@@ -15,9 +15,7 @@ import contextlib
 import hashlib
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from . import ShaderError, ToolchainError
@@ -62,13 +60,12 @@ def tool_env(tool_dir: Path) -> dict:
 
 
 def run_tool(exe: Path, args: list[str]) -> tuple[int, str]:
-    """argv only, minimal env, empty temp cwd, stdin closed, output to a file (a grandchild holding the stream cannot
+    """argv only, minimal env, empty private cwd, stdin closed, output to a file (a grandchild holding the stream cannot
     hold the timeout open, privdir.run) and capped. Returns (rc, output)."""
-    with tempfile.TemporaryDirectory(prefix='rhift-shaders-cwd-') as cwd:
-        try:
-            rc, data = privdir.run([str(exe), *args], TOOL_TIMEOUT, MAX_TOOL_OUTPUT, cwd=cwd, env=tool_env(exe.parent))
-        except subprocess.TimeoutExpired as error:
-            raise ShaderError(f'{exe.name} timed out after {TOOL_TIMEOUT}s') from error
+    try:  # cwd: privdir.run's own private dir (no DLL / file planted next to the tool's cwd)
+        rc, data = privdir.run([str(exe), *args], TOOL_TIMEOUT, MAX_TOOL_OUTPUT, env=tool_env(exe.parent))
+    except subprocess.TimeoutExpired as error:
+        raise ShaderError(f'{exe.name} timed out after {TOOL_TIMEOUT}s') from error
     return rc, data.decode('utf-8', 'replace').strip()
 
 
@@ -210,7 +207,7 @@ def _work_dir():
     try:
         yield work
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        privdir.remove(work, ignore_errors=True)
 
 
 class BuildFiles(dict):

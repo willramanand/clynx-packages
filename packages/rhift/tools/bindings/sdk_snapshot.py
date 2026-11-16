@@ -4,7 +4,7 @@ The layout checks (tests/c/layout_vulkan.c) compile against `<SDK>/Include`. Has
 (H.2c include closure) leaves a window: a header swapped in for the compile and back before the hash passes. Here the
 compile never sees the SDK dir: every `vulkan_sdk.headers` pin under `Include/` is read once (capped), hashed, compared
 with its pin, and those same bytes are written with exclusive create into a fresh private temp dir (privdir.make:
-mkdtemp, then owner-only access read back on both OSes), then re-hashed from the copy. The compiler runs with every
+mkdtemp, pinned against rename / replace, owner-only access read back), then re-hashed from the copy. The compiler runs with every
 `@SDK@` in its argv replaced by the snapshot root; the include closure (include_closure.py) then runs over the
 snapshot, always (Linux too: the distro vulkan.h branch is gone). The snapshot is removed on exit, also on error.
 
@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import shutil
 import re
 import subprocess
 import sys
@@ -69,7 +68,7 @@ def snapshot(src: Path, pins: dict, parent: Path | None = None) -> Path:
     """Fresh private dir holding exactly the pinned headers, bytes verified as read and as written. The caller
     removes it (checked_compile does, also on error); on any failure here it is already gone."""
     try:
-        snap = privdir.make('rhift-sdk-', parent)  # DACL / mode read back, not assumed
+        snap = privdir.make('rhift-sdk-', parent)  # pinned (no rename / replace) + access read back
     except ToolchainError as error:
         raise SnapshotError(str(error)) from None
     try:
@@ -89,7 +88,7 @@ def snapshot(src: Path, pins: dict, parent: Path | None = None) -> Path:
             if hashlib.sha256(_read_capped(target, MAX_HEADER_BYTES)).hexdigest() != digest:
                 raise SnapshotError(f'snapshot of {rel}: sha256 != pinned {digest}')
     except BaseException:
-        shutil.rmtree(snap, ignore_errors=True)
+        privdir.remove(snap, ignore_errors=True)
         raise
     return snap
 
@@ -108,10 +107,10 @@ def checked_compile(src: Path, pins: dict, compile, fmt: str, parent: Path | Non
             raise SnapshotError(f'include_closure: vulkan_core.h not among {len(paths)} parsed includes '
                                 f'(output not understood)')
     except BaseException:
-        shutil.rmtree(snap, ignore_errors=True)
+        privdir.remove(snap, ignore_errors=True)
         raise
     try:
-        shutil.rmtree(snap)
+        privdir.remove(snap)
     except OSError as error:
         raise SnapshotError(f'snapshot {snap}: cleanup failed: {error}') from error
     return opened, paths
@@ -130,7 +129,7 @@ def _run_compiler(argv: list, snap: Path, fmt: str, depfile: Path | None) -> str
     if depfile is not None and os.path.lexists(depfile):
         depfile.unlink()  # a stale depfile must never stand in for this compile's
     try:  # output to a file, not pipes: a grandchild holding stdout cannot hold the timeout open (privdir.run)
-        rc, data = privdir.run(args, COMPILE_TIMEOUT, MAX_OUTPUT_BYTES + 1)
+        rc, data = privdir.run(args, COMPILE_TIMEOUT, MAX_OUTPUT_BYTES + 1, snap.parent, cwd=os.getcwd())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SnapshotError(f'compiler {Path(argv[0]).name}: {error}') from error
     if len(data) > MAX_OUTPUT_BYTES:  # truncated /showIncludes text could hide an include

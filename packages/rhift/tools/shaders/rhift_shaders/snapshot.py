@@ -4,7 +4,7 @@
 local writer swaps a binary between verify and exec. `tools(chain)` closes it: every pinned binary of every tool
 (the stamp's non-notice files, which verify_tool_dir proved equal to the dependencies.json pins) is read once
 (capped), hashed, compared with its pin, and those same bytes are written into a fresh private temp dir
-(privdir.make: mkdtemp, then owner-only access read back on both OSes) with exclusive create, then re-hashed from the
+(privdir.make: mkdtemp, pinned against rename / replace, owner-only access read back) with exclusive create, then re-hashed from the
 copy. Each tool gets its own subdir so its DLLs sit beside its exe (slangc loads its DLLs and dxcompiler.dll from
 the dirs it is given). Notices + install stamp stay behind. The dir is removed on exit, also on error.
 """
@@ -14,7 +14,6 @@ import contextlib
 import dataclasses
 import hashlib
 import os
-import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -61,7 +60,7 @@ def _copy_pinned(tool: tc.Tool, dest: Path) -> None:
 def tools(chain: tc.Toolchain, parent: Path | None = None) -> Iterator[tc.Toolchain]:
     """Yield a Toolchain whose tool dirs are a fresh private snapshot of `chain`'s verified bytes. `parent` is
     the temp root (tests); default the system temp dir. Removed on exit; a cleanup failure after success is red."""
-    snap = privdir.make('rhift-shaders-exec-', parent)  # DACL / mode read back, not assumed
+    snap = privdir.make('rhift-shaders-exec-', parent)  # pinned (no rename / replace) + access read back
     try:
         copied = {}
         for name, tool in sorted(chain.tools.items()):
@@ -70,9 +69,9 @@ def tools(chain: tc.Toolchain, parent: Path | None = None) -> Iterator[tc.Toolch
             copied[name] = dataclasses.replace(tool, dir=snap / name)
         yield tc.Toolchain(copied)
     except BaseException:
-        shutil.rmtree(snap, ignore_errors=True)
+        privdir.remove(snap, ignore_errors=True)
         raise
     try:
-        shutil.rmtree(snap)
+        privdir.remove(snap)
     except OSError as error:
         raise ToolchainError(f'tool snapshot {snap}: cleanup failed: {error}') from error

@@ -728,6 +728,44 @@ class SnapshotExec(unittest.TestCase):
             cm.build(self.manifest, self.root)
         self.assertEqual(self.executed, [])
 
+    def test_snapshot_dir_renamed_and_replaced_before_exec_is_impossible_or_red(self):
+        # Verifier probe_substitute: a holder of FILE_DELETE_CHILD on %TEMP% renames the private snapshot away and
+        # plants its own dir (slangc.exe -> whoami.exe) under the same name. Here we do it ourselves (we hold every
+        # right a foreign user could): the held handle makes the rename fail, else the identity check must go red.
+        planted = []
+
+        def substitute_then_run(exe, args):
+            if not self.executed:
+                snap = Path(exe).parent.parent
+                moved = snap.with_name(snap.name + '-moved')
+                try:
+                    os.rename(snap, moved)
+                except OSError:
+                    planted.append('rename refused')
+                else:
+                    shutil.copytree(moved, snap)
+                    target = snap / Path(exe).parent.name / Path(exe).name
+                    target.unlink()
+                    shutil.copyfile(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'whoami.exe',
+                                    target)
+                    planted.append(moved)
+            return self.recording(exe, args)
+
+        cm.run_tool = substitute_then_run
+        try:
+            try:
+                files = cm.build(self.manifest, self.root)
+            except ToolchainError as error:
+                self.assertIn('replaced while in use', str(error))  # POSIX: rename allowed, identity check red
+            else:
+                self.assertEqual(planted, ['rename refused'], 'substituted snapshot ran')
+                self.assertEqual(dict(files), dict(self.reference))
+        finally:
+            for path in planted:
+                if isinstance(path, Path):
+                    shutil.rmtree(path, ignore_errors=True)
+                    shutil.rmtree(path.with_name(path.name[:-len('-moved')]), ignore_errors=True)
+
 
 if __name__ == '__main__':
     unittest.main()

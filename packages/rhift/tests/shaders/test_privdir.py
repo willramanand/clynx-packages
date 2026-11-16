@@ -1,10 +1,12 @@
-"""rhift_shaders.privdir (H.3h review): temp dirs whose privacy is read back, not assumed, and child runs whose timeout
-a grandchild holding stdout cannot stretch. No tools needed.
+"""rhift_shaders.privdir (H.3h review + verifier): temp dirs whose privacy is read back, not assumed, and which cannot
+be renamed / replaced while held; child runs whose timeout a grandchild holding stdout cannot stretch, into an output
+file no second handle can write. No tools needed.
 """
 from __future__ import annotations
 
 import os
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -26,12 +28,14 @@ open(sys.argv[1], 'w').write(str(grand.pid))
 print('child up', flush=True)
 time.sleep(60)
 '''
+EVERYONE = 'S-1-1-0'
+USER = 'S-1-5-21-1-2-3-1001'
 
 
 def loosen(path: str) -> None:
     """Grant Everyone (Windows) / group + other (POSIX) write on a dir: what an unfixed mkdtemp could leave."""
     if os.name == 'nt':
-        subprocess.run(['icacls', path, '/grant', '*S-1-1-0:(OI)(CI)(M)'], check=True, capture_output=True)
+        subprocess.run(['icacls', path, '/grant', f'*{EVERYONE}:(OI)(CI)(M)'], check=True, capture_output=True)
     else:
         os.chmod(path, 0o777)
 
@@ -39,12 +43,15 @@ def loosen(path: str) -> None:
 class LoosenedMkdtemp:
     """Context: tempfile.mkdtemp (process-wide, so every caller sees it) returns a dir others may write."""
 
+    def __init__(self, change=loosen):
+        self.change = change
+
     def __enter__(self):
         self.real = tempfile.mkdtemp
 
         def loose(*args, **kwargs):
             path = self.real(*args, **kwargs)
-            loosen(path)
+            self.change(path)
             return path
 
         tempfile.mkdtemp = loose
@@ -52,6 +59,22 @@ class LoosenedMkdtemp:
 
     def __exit__(self, *exc):
         tempfile.mkdtemp = self.real
+
+
+def second_write_handle(path) -> bool:
+    """Windows: can a second FILE_APPEND_DATA handle (sharing read / write / delete) be opened on `path`?"""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                   wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateFileW(str(path), 0x4, 0x7, None, 3, 0, None)  # FILE_APPEND_DATA, share all, OPEN_EXISTING
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return False
+    kernel.CloseHandle(handle)
+    return True
 
 
 def kill_pid_file(path: Path) -> None:
@@ -65,17 +88,22 @@ class PrivateDir(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.parent = Path(self.tmp.name).resolve()
+        if os.name != 'nt':
+            os.chmod(self.parent, 0o700)
 
     def tearDown(self):
+        if os.name == 'nt':
+            subprocess.run(['icacls', str(self.parent), '/reset', '/T', '/C', '/Q'], capture_output=True)
         self.tmp.cleanup()
 
     def test_fresh_dir_reads_back_private(self):
         path = privdir.make('rhift-test-', self.parent)
-        self.assertEqual(privdir.acl_problems(path), [])
-        if os.name == 'nt':
-            owner, user, aces = privdir._win_acl(path)
-            self.assertTrue(aces, 'DACL parsed to no ACEs')
-            self.assertTrue(owner.startswith('S-1-') and user.startswith('S-1-'))
+        try:
+            self.assertEqual(privdir.acl_problems(path), [])
+            privdir.verify(path)
+        finally:
+            privdir.remove(path)
+        self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_loosened_dir_refused_and_removed(self):
         with LoosenedMkdtemp(), self.assertRaisesRegex(ToolchainError, 'is not private'):
@@ -87,7 +115,66 @@ class PrivateDir(unittest.TestCase):
         loosen(path)
         problems = privdir.acl_problems(Path(path))
         self.assertTrue(problems)
-        self.assertIn('S-1-1-0' if os.name == 'nt' else 'group / other', ' '.join(problems))
+        self.assertIn(EVERYONE if os.name == 'nt' else 'group / other', ' '.join(problems))
+
+    def test_planted_non_empty_dir_refused(self):
+        # what a swap between mkdtemp and the pin could hand over: a dir with content -> refused, left alone
+        with LoosenedMkdtemp(lambda path: Path(path, 'evil.dll').write_bytes(b'MZ')), \
+                self.assertRaisesRegex(ToolchainError, 'not empty'):
+            privdir.make('rhift-test-', self.parent)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows: held dir handle without FILE_SHARE_DELETE')
+    def test_held_dir_cannot_be_renamed_even_if_parent_grants_everyone_full_control(self):
+        # Verifier: anyone with FILE_DELETE_CHILD on the parent may rename a dir whatever its own DACL says. Parent
+        # grants Everyone F (DC included, this dir only); the held handle still makes rename + delete fail for
+        # every opener (sharing is checked before access), so the path keeps naming our dir.
+        subprocess.run(['icacls', str(self.parent), '/grant', f'*{EVERYONE}:(F)'], check=True, capture_output=True)
+        path = privdir.make('rhift-test-', self.parent)
+        try:
+            with self.assertRaises(PermissionError) as caught:
+                os.rename(path, self.parent / 'moved')
+            self.assertEqual(caught.exception.winerror, 32)  # ERROR_SHARING_VIOLATION
+            with self.assertRaises(PermissionError):
+                os.rmdir(path)
+            privdir.verify(path)
+        finally:
+            privdir.remove(path)
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX: rename is possible for the owner; identity check')
+    def test_replaced_dir_detected(self):
+        path = privdir.make('rhift-test-', self.parent)
+        os.rename(path, self.parent / 'moved')
+        os.mkdir(path, 0o700)
+        try:
+            with self.assertRaisesRegex(ToolchainError, 'replaced while in use'):
+                privdir.verify(path)
+        finally:
+            privdir.remove(path)
+
+    def test_foreign_owner_refused(self):
+        self.assertEqual(privdir.judge_acl(USER, USER, [(0, 0x1F01FF, USER)]), [])
+        self.assertEqual(privdir.judge_acl(privdir.ADMINS, USER, []), [])  # elevated token's default owner
+        problems = privdir.judge_acl('S-1-5-21-9-9-9-500', USER, [(0, 0x1F01FF, USER)])
+        self.assertIn('owned by S-1-5-21-9-9-9-500', ' '.join(problems))
+        # the owner gets no free pass on the ACEs either: a write grant to a foreign owner SID is a problem
+        self.assertTrue(privdir.judge_acl(USER, USER, [(0, 0x2, 'S-1-5-21-9-9-9-500')]))
+        mine = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 0, 1000, 0, 0, 0, 0, 0))
+        theirs = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 0, 1001, 0, 0, 0, 0, 0))
+        tmp = os.stat_result((stat.S_IFDIR | 0o1777, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        self.assertEqual(privdir.judge_posix(mine, tmp, 1000), [])
+        self.assertIn('owned by uid 1001', ' '.join(privdir.judge_posix(theirs, tmp, 1000)))
+
+    def test_parent_others_may_rename_refused_posix(self):
+        mine = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 0, 1000, 0, 0, 0, 0, 0))
+        open_parent = os.stat_result((stat.S_IFDIR | 0o777, 0, 0, 0, 0, 0, 0, 0, 0, 0))  # no sticky bit
+        foreign_parent = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 0, 1001, 0, 0, 0, 0, 0))
+        self.assertIn('not sticky', ' '.join(privdir.judge_posix(mine, open_parent, 1000)))
+        self.assertIn('parent owned by uid 1001', ' '.join(privdir.judge_posix(mine, foreign_parent, 1000)))
+        if os.name != 'nt':
+            os.chmod(self.parent, 0o777)
+            with self.assertRaisesRegex(ToolchainError, 'not sticky'):
+                privdir.make('rhift-test-', self.parent)
 
 
 class BoundedRun(unittest.TestCase):
@@ -105,9 +192,10 @@ class BoundedRun(unittest.TestCase):
     def test_grandchild_holding_stdout_does_not_stretch_the_timeout(self):
         start = time.monotonic()
         with self.assertRaises(subprocess.TimeoutExpired):
-            privdir.run([sys.executable, '-I', str(self.script), str(self.pid_file)], 3, 1024,
-                        cwd=tempfile.gettempdir())
+            privdir.run([sys.executable, '-I', str(self.script), str(self.pid_file)], 3, 1024, self.dir)
         self.assertLess(time.monotonic() - start, 12)  # pipes: waits for the 25 s grandchild
+        # the tree was killed: no grandchild keeps the output file / cwd open, the run dir is gone
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ['grand.pid', 'hang.py'])
 
     def test_output_merged_and_capped(self):
         code = 'import sys; sys.stdout.write("o" * 100); sys.stdout.flush(); sys.stderr.write("E")'
@@ -115,6 +203,50 @@ class BoundedRun(unittest.TestCase):
         self.assertEqual((rc, data), (0, b'o' * 10))
         rc, data = privdir.run([sys.executable, '-I', '-c', code + '; sys.exit(3)'], 30, 1000)
         self.assertEqual((rc, data), (3, b'o' * 100 + b'E'))
+
+    def test_output_file_admits_no_second_handle(self):
+        # Verifier: TemporaryFile in %TEMP% inherits its DACL; a second handle could forge diagnostics /
+        # /showIncludes. The output file sits in a held private dir and (Windows) has share mode 0.
+        work = privdir.make('rhift-test-', self.dir)
+        try:
+            out, path = privdir._open_output(work)
+            with out:
+                out.write(b'real')
+                out.flush()
+                if os.name == 'nt':
+                    for mode in ('ab', 'rb', 'r+b'):
+                        with self.assertRaises(PermissionError, msg=mode):
+                            open(path, mode).close()
+                    # what another user with write access would do: CreateFile asking to share everything
+                    self.assertFalse(second_write_handle(path), 'a second write handle opened')
+                else:
+                    self.assertEqual(stat.S_IMODE(os.lstat(path).st_mode), 0o600)
+                self.assertEqual(privdir.acl_problems(work), [])
+                out.seek(0)
+                self.assertEqual(out.read(), b'real')
+        finally:
+            privdir.remove(work)
+
+    def test_run_child_cannot_open_its_output_by_path(self):
+        # the child itself (any process) fails to open a second handle on the output file it writes to
+        code = ('import os, sys\nfor name in os.listdir("."):\n'
+                '    try:\n        open(name, "ab").write(b"FORGED")\n    except OSError:\n        print("denied", name)')
+        rc, data = privdir.run([sys.executable, '-I', '-c', code], 30, 1000)
+        self.assertEqual(rc, 0)
+        if os.name == 'nt':  # share mode 0: not even this user's second handle
+            self.assertEqual(data.strip(), b'denied out.txt')
+            self.assertNotIn(b'FORGED', data)
+        # POSIX: the same uid may (same-user writer is no boundary); others cannot enter the 0700 dir (PrivateDir)
+
+    def test_held_dirs_reverified_around_every_child(self):
+        calls = []
+        real = privdir.verify_held
+        privdir.verify_held = lambda: calls.append(1) or real()
+        try:
+            privdir.run([sys.executable, '-I', '-c', 'pass'], 30, 10)
+        finally:
+            privdir.verify_held = real
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == '__main__':
