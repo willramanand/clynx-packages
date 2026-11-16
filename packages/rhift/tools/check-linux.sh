@@ -29,6 +29,30 @@ c3() { run "$C3C" "$@"; }
 die() { echo "$*" >&2; return 1; }
 # expect <regex> <file>: file has a line matching (grep -E); else fail with its matching / last lines.
 expect() { sed -i 's/\x1b\[[0-9;]*m//g' "$2"; grep -Eq "$1" "$2" || die "output lacks /$1/: $(grep -Ei 'fail|error' "$2" | head -5 || tail -5 "$2")"; }
+# H.1 D5: floor <key> prints the tools/floors.json floor (its 'linux' value when split per platform; tools/check.ps1
+# reads the same file); a missing key / platform or a non-positive value fails, so a typo can never disable a floor.
+floor() {
+    python3 -I -c 'import json, sys
+v = json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2])
+if isinstance(v, dict): v = v.get("linux")
+if type(v) is not int or v <= 0: sys.exit("tools/floors.json: %r has no positive linux integer floor" % sys.argv[2])
+print(v)' "$ROOT/tools/floors.json" "$1"
+}
+# at_least <ERE> <file> <key>...: file has a line matching (as expect) and that line's n-th captured number is >= the
+# floor of the n-th key (numbers captured + compared, never a floor encoded in the regex).
+at_least() {
+    local re=$1 file=$2; shift 2
+    # Explicit returns: red even where the caller's errexit is off (a tested command / || list).
+    expect "$re" "$file" || return 1
+    local line; line=$(grep -E "$re" "$file" | head -1)
+    [[ $line =~ $re ]] || { die "at_least: /$re/ not re-matched by bash: $line"; return 1; }
+    local got=("${BASH_REMATCH[@]}") i=1 key f
+    for key in "$@"; do
+        f=$(floor "$key") || return 1
+        [ "${got[$i]:-}" -ge "$f" ] 2> /dev/null || { die "$key: '${got[$i]:-}' below floor $f: $line"; return 1; }
+        i=$((i + 1))
+    done
+}
 # Undefined symbols of a static lib ⊆ the POSIX @cname externs (gcc-checked) + the mem* intrinsics.
 assert_undef() {
     local allow bad
@@ -93,7 +117,7 @@ s_nostd() {
         rm -f nostd
         c3 compile "${SRC[@]}" "$ROOT"/tests/nostd/*.c3 "${PAL_FLAGS[@]}" --no-entry "${extra[@]}" -o nostd
         run ./nostd < /dev/null 2> "out-$mode.txt" || die "nostd ($mode) exit $?: $(grep 'nostd FAIL' "out-$mode.txt" | head -5)"
-        expect '^nostd selftest: (5[3-9]|[6-9][0-9]|[0-9]{3,}) checks, 0 failed' "out-$mode.txt"
+        at_least '^nostd selftest: ([0-9]+) checks, 0 failed' "out-$mode.txt" nostd
     done
     # No-cwd library search: a loadable .so planted in the cwd must not resolve by bare name; its absolute path must.
     mkdir -p plant
@@ -118,7 +142,7 @@ s_unit() {
     for mode in safe fast; do
         local extra=(); [ $mode = fast ] && extra=(--safe=no -O3)
         c3 compile-test "${SRC[@]}" "$ROOT"/tests/unit/*.c3 "${extra[@]}" < /dev/null > "out-$mode.txt" 2>&1 || die "unit ($mode) failed: $(tail -5 "out-$mode.txt")"
-        expect 'Test Result: PASSED: ([8-9]|[1-9][0-9]+) passed, 0 failed' "out-$mode.txt"
+        at_least 'Test Result: PASSED: ([0-9]+) passed, 0 failed' "out-$mode.txt" c3_unit_tests
     done
 }
 s_event() {
@@ -128,11 +152,11 @@ s_event() {
     run gcc "${CFLAGS[@]}" -o posix_event_test "$ROOT/tests/c/posix_event_test.c" rhift_nostd.a
     run ./posix_event_test < /dev/null > out.txt 2>&1 || die "posix_event_test exit $?: $(cat out.txt)"
     cat out.txt
-    expect '^posix_event_test: (1[3-9]|[2-9][0-9]) checks, 0 failed' out.txt
+    at_least '^posix_event_test: ([0-9]+) checks, 0 failed' out.txt posix_event_test
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1603)}' || die "$(basename "$1"): want >= 1603 checks, 0 failed: $(tail -3 "$1.txt")"
+    at_least 'abi_test: ([0-9]+) checks, 0 failed' "$1.txt" abi_test
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"
@@ -166,15 +190,22 @@ s_layout() {
     run gcc "${CFLAGS[@]}" -o layout_abi "$ROOT/tests/c/layout_abi.c"
     run ./layout_abi > abi.txt 2>&1 || die "layout_abi exit $?: $(cat abi.txt)"
     cat abi.txt
-    expect '^layout_abi: (1[6-9][0-9]|[2-9][0-9]{2}|[1-9][0-9]{3,}) static checks match rhift.h \(([1-9][0-9]+) structs, ([4-9][0-9]|[1-9][0-9]{2,}) defines\)' abi.txt
+    at_least '^layout_abi: ([0-9]+) static checks match rhift.h \(([0-9]+) structs, ([0-9]+) defines\)' abi.txt \
+        layout_abi_checks layout_abi_structs layout_abi_defines
     local inc xlib=()
     inc=$(vulkan_include)
     [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)
     run gcc -std=c11 -Wall -Wextra -Werror "-I$inc" "${xlib[@]}" -o layout_vulkan "$ROOT/tests/c/layout_vulkan.c"
     run ./layout_vulkan > vk.txt 2>&1 || die "layout_vulkan exit $?: $(cat vk.txt)"
     cat vk.txt
-    expect '^layout_vulkan: (3[5-9]|[4-9][0-9])[0-9]{2} static \+ ([7-9][0-9]|[1-9][0-9]{2,}) runtime checks match SDK \((2[89]|[3-9][0-9])[0-9] structs, (2[4-9]|[3-9][0-9])[0-9] signatures\)' vk.txt
+    at_least '^layout_vulkan: ([0-9]+) static \+ ([0-9]+) runtime checks match SDK \(([0-9]+) structs, ([0-9]+) signatures\)' vk.txt \
+        layout_vulkan_static layout_vulkan_runtime layout_vulkan_structs layout_vulkan_signatures
     if [ -f "$XLIB_H" ]; then expect '^layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h' vk.txt; fi
+    # H.1 D1: GPU test blobs vs gpu_shaders.h sha256 (same tests/c/gpu/gpu_blob.h check the GPU tests load through).
+    run gcc "${CFLAGS[@]}" -o blob_check "$ROOT/tests/c/blob_check.c"
+    run ./blob_check > blob.txt 2>&1 || die "blob_check exit $?: $(grep -E 'FAIL|blob_check:' blob.txt)"
+    cat blob.txt
+    at_least '^blob_check: ([0-9]+) checks, 0 failed' blob.txt blob_check
 }
 s_vulkan() {
     local d=$OUT/vulkan; mkdir -p "$d"; cd "$d"
@@ -280,7 +311,7 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     step 'POSIX Event: fd = -1 sentinel (RLIMIT_NOFILE 0) + poll EINTR retry (gcc host)' s_event
     step 'C ABI test via rhift.h (gcc -std=c11 -Werror): static + shared' s_abi
     [ -f "$XLIB_H" ] || echo "SKIP real Xlib Window / VisualID check: $XLIB_H not found (install libx11-dev)"
-    step 'gcc layout checks: rhift.h pins (layout_abi.c) + Vulkan bindings vs SDK (layout_vulkan.c)' s_layout
+    step 'gcc layout checks: rhift.h pins (layout_abi.c) + Vulkan bindings vs SDK (layout_vulkan.c) + GPU test blob sha256 (blob_check.c)' s_layout
     step 'Vulkan 1.3 probe on Mesa lavapipe (PAL-loaded libvulkan.so.1)' s_vulkan
     if ! grep -qs '"name": *"VK_LAYER_KHRONOS_validation"' /usr/share/vulkan/explicit_layer.d/*.json; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'

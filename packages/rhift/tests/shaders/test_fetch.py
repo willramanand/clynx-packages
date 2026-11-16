@@ -177,6 +177,43 @@ class ArchiveChecks(Base):
                 self.assertRaisesRegex(fetch.FetchError, 'redirected to non-https'):
             fetch.download('https://invalid.example/a.zip', self.dir / 'r.part', 10)
 
+    def test_download_wall_clock_deadline(self):
+        # H.1 D10: TIMEOUT_S bounds each socket op only; a server dripping a byte per op must still end. Fake clock:
+        # +1 s per reading; a dripping response (1 byte per read / read1); deadline 5 s, pin 100 bytes.
+        class Drip:
+            url = None
+
+            def __init__(self):
+                self.left = 100
+
+            def read(self, _n=-1):
+                if not self.left:
+                    return b''
+                self.left -= 1
+                return b'x'
+
+            read1 = read
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        ticks = iter(range(10_000))
+        saved = fetch._open, getattr(fetch, '_clock', None), getattr(fetch, 'DOWNLOAD_DEADLINE_S', None)
+        fetch._open = lambda url: Drip()
+        fetch._clock = lambda: float(next(ticks))
+        fetch.DOWNLOAD_DEADLINE_S = 5
+        try:
+            with self.assertRaisesRegex(fetch.FetchError, 'deadline of 5 s passed'):
+                fetch.download('https://invalid.example/a.zip', self.dir / 'slow.part', 100)
+            fetch.DOWNLOAD_DEADLINE_S = 1000
+            fetch.download('https://invalid.example/a.zip', self.dir / 'fast.part', 100)
+            self.assertEqual((self.dir / 'fast.part').read_bytes(), b'x' * 100)
+        finally:
+            fetch._open, fetch._clock, fetch.DOWNLOAD_DEADLINE_S = saved
+
     @contextlib.contextmanager
     def patched_urlopen(self, payload: bytes, final: str | None = None):
         class Response(io.BytesIO):

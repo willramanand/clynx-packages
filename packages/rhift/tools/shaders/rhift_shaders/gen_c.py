@@ -5,6 +5,7 @@ offsetof of every field (padding included). Names: types `<prefix>_<Struct>`, ma
 """
 from __future__ import annotations
 
+from . import ShaderError
 from . import hostgen
 from . import manifest as mf
 
@@ -29,6 +30,10 @@ def _dims(ftype: dict) -> tuple[str, str]:
 
 
 def _str(value: str) -> str:
+    """C / C3 string literal. Only printable ASCII gets here (names are validated upstream, H.1 D8); anything else
+    is a ShaderError, never a broken literal or an encode traceback."""
+    if not isinstance(value, str) or any(not ' ' <= ch <= '~' for ch in value):
+        raise ShaderError(f'host code: {value!r} is not printable ASCII; cannot emit it as a string literal')
     return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 

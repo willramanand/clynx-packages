@@ -1,0 +1,19 @@
+{
+  "_doc": "Gate floors (H.1 D5): minimum check / test counts so a gutted test cannot pass. One file for tools/check.ps1 (key or its 'windows' value) and tools/check-linux.sh (key or its 'linux' value). Values = measured counts; a {windows, linux} pair only where the platforms legitimately differ. Raise a floor when a test grows; never lower one without a recorded reason. A missing key or non-positive value is red on both sides.",
+  "abi_test": 1603,
+  "layout_abi_checks": 975,
+  "layout_abi_structs": 46,
+  "layout_abi_defines": 244,
+  "layout_vulkan_static": 4013,
+  "layout_vulkan_runtime": 122,
+  "layout_vulkan_structs": 318,
+  "layout_vulkan_signatures": 260,
+  "nostd": {"windows": 55, "linux": 53},
+  "c3_unit_tests": 15,
+  "posix_event_test": {"linux": 13},
+  "blob_check": 104,
+  "bindings_tests": 3,
+  "shader_tests_run": 153,
+  "shader_tests_run_unfetched": 124,
+  "shader_tests_skipped_max": 1
+}

@@ -20,19 +20,73 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 
 | # | Sev | Where | Defect | Fix | Status |
 |---|-----|-------|--------|-----|--------|
-| D1 | HIGH | tools/check.ps1 | merge gate never runs check-shaders.ps1 (unit tests + `--check` GPU shaders); GPU tests fopen blobs w/o sha256 check → stale/hand-edited blobs pass | gate step calling check-shaders (tools required); GPU harness verifies blob sha256 vs gpu_shaders.h | open |
-| D2 | MED | check-shaders.ps1:17-22; test_compile.py:255; test_hostcode.py | unfetched tools → SKIP + exit 0; real-compile tests self-skip; no run/skip floor | red by default (`-AllowUnfetched` opt-in); parse unittest summary, floor run ≥ 144, skip ≤ 1 | open |
-| D3 | MED | check.ps1:472 | C3 unit-test floor 1 (13 real) | floor 13 | open |
-| D4 | LOW | fixups.py:99-107 | check_draw_ids = builtin presence, not data flow; mixed raw + base read passes | trace OpLoad of VertexIndex/InstanceIndex → must feed OpISub with base; red test | open |
-| D5 | LOW | check-linux.sh:96,121,169 | Linux floors stale (layout 160/10/40 vs 975/46/244, nostd 53 vs 55, unit 8 vs 13) | shared floors file both gates | open |
-| D6 | LOW | compile.py:205 | manifest read twice (parse vs lock hash) | read once, parse + hash same bytes | open |
-| D7 | LOW | compile.py:113 | depfile relative paths resolved vs Python cwd, slangc runs in temp cwd | reject non-absolute or resolve vs slangc cwd | open |
-| D8 | LOW | gen_c.py:31 | `_str` escapes only `\` `"`; newline/non-ASCII names → broken C / traceback | validate reflection names vs IDENT → ShaderError | open |
-| D9 | LOW | manifest.py:183 | lock path may equal manifest file → overwritten | reject | open |
-| D10 | LOW | fetch.py:40,177 | per-socket timeout only, no total deadline | wall-clock cap | open |
-| D11 | LOW | bindings/abi.py:70 | unparsed struct forms silently unpinned | assert count `struct Rhift\w+ {` == parsed | open |
+| D1 | HIGH | tools/check.ps1 | merge gate never runs check-shaders.ps1 (unit tests + `--check` GPU shaders); GPU tests fopen blobs w/o sha256 check → stale/hand-edited blobs pass | gate step calling check-shaders (tools required); GPU harness verifies blob sha256 vs gpu_shaders.h | fixed (746b4bd, 3a16d64) |
+| D2 | MED | check-shaders.ps1:17-22; test_compile.py:255; test_hostcode.py | unfetched tools → SKIP + exit 0; real-compile tests self-skip; no run/skip floor | red by default (`-AllowUnfetched` opt-in); parse unittest summary, floor run ≥ 144, skip ≤ 1 | fixed (03fd0e8) |
+| D3 | MED | check.ps1:472 | C3 unit-test floor 1 (13 real) | floor 13 | fixed (b352b42) |
+| D4 | LOW | fixups.py:99-107 | check_draw_ids = builtin presence, not data flow; mixed raw + base read passes | trace OpLoad of VertexIndex/InstanceIndex → must feed OpISub with base; red test | fixed (221f61b) |
+| D5 | LOW | check-linux.sh:96,121,169 | Linux floors stale (layout 160/10/40 vs 975/46/244, nostd 53 vs 55, unit 8 vs 13) | shared floors file both gates | fixed (b352b42) |
+| D6 | LOW | compile.py:205 | manifest read twice (parse vs lock hash) | read once, parse + hash same bytes | fixed (c099eb7) |
+| D7 | LOW | compile.py:113 | depfile relative paths resolved vs Python cwd, slangc runs in temp cwd | reject non-absolute or resolve vs slangc cwd | fixed (ab33f6a) |
+| D8 | LOW | gen_c.py:31 | `_str` escapes only `\` `"`; newline/non-ASCII names → broken C / traceback | validate reflection names vs IDENT → ShaderError | fixed (f5af11f) |
+| D9 | LOW | manifest.py:183 | lock path may equal manifest file → overwritten | reject | fixed (c099eb7) |
+| D10 | LOW | fetch.py:40,177 | per-socket timeout only, no total deadline | wall-clock cap | fixed (a3d7402) |
+| D11 | LOW | bindings/abi.py:70 | unparsed struct forms silently unpinned | assert count `struct Rhift\w+ {` == parsed | fixed (690d01e) |
 | DK1 | — | shader tools | TOCTOU verify→exec in .local (needs local write) | optional: copy hashed bins to run temp, exec there | defer (H.3) |
 | DK2 | — | tools/c3c.ps1 | `$env:C3C` override skips sha256 (documented, gate prints) | accepted | doc |
+
+## Slice C — Vulkan backend
+
+| # | Sev | Where | Defect | Fix | Status |
+|---|-----|-------|--------|-----|--------|
+| C1 | HIGH | vulkan/command.c3:165 | clear writes `.float32` for every format; R32_UINT clear 1.0 → 0x3F800000 (D3D12 stores 1) | pass view format; UINT/SINT fill per D3D rule (trunc, clamp, NaN→0); GPU test R32_UINT 1/7/2^31 both backends | open |
+| C2 | HIGH | vulkan/resource.c3:70-88; memory.c3:56-61 | sizes unbounded vs maxBufferSize / maxMemoryAllocationSize / heap size → VU violation | read limits at open, refuse OUT_OF_MEMORY pre-driver; test 2^40 | open |
+| C3 | HIGH | vulkan/swapchain.c3:89-91 | WINDOW_VK_SURFACE always foreign-instance (no VkInstance export) → commonparent violation | UNSUPPORTED until adopt/export; header text | open |
+| C4 | HIGH | vulkan/memory.c3:47-69; vk.c3:27-42 | no maxMemoryAllocationCount count; TOO_MANY_OBJECTS → INTERNAL | live alloc counter, refuse OOM at limit; map TOO_MANY_OBJECTS/FRAGMENTATION → OOM | open |
+| C5 | MED | vulkan/bindgroup.c3:32-45 | static samplers consume SAMPLER pool descriptors → ~256 groups cap | pool sampler entry = samplers + static count | open |
+| C6 | MED | vulkan/device.c3:116-170 | T0 floor misses maxUniformBufferRange ≥ 65536 (or clamp), maxFramebufferWidth/Height ≥ 16384 | add to T0Facts + vk_floor_test | open |
+| C7 | MED | vulkan/swapchain.c3:409-417,464-466 + core | instance mutex held across blocking acquire / present (INFINITE allowed) → recorders stall | core drops mutex around backend wait (pin swapchain state); one shared deadline | open |
+| C8 | MED | vulkan/swapchain.c3:338-344 | destroy with acquired unsubmitted image → semaphore destroyed w/ pending signal | consume via empty waiting submit, wait, free (ties A3) | open |
+| C9 | MED | vulkan/vk.c3:27-42 | SURFACE_LOST / NATIVE_WINDOW_IN_USE / TOO_MANY_OBJECTS / FRAGMENTATION / OUT_OF_POOL_MEMORY → INTERNAL | map to OUT_OF_DATE (doc) / INVALID_ARG / OOM | open |
+| C10 | MED | vulkan/instance.c3:145-151,237 | layer setting names unchecked; INFO says on regardless | seeded syncval hazard test must yield 1 error | open |
+| C11 | LOW | vulkan/swapchain.c3:427,474 | binary semaphores left signaled on error paths | consume via empty submit or recreate | open |
+| C12 | LOW | vulkan/barrier.c3:106; core command.c3:725 | PRESENT layout on non-swapchain / headless texture | core refuses PRESENT on non-swapchain textures | open |
+| C13 | LOW | vulkan/queue.c3:144-147 | live_children++ unlocked on TEST_HOLD path | atomic or create hold at queue_open | open |
+| C14 | LOW | vulkan/device.c3:80-84 | Vulkan11/12/13Features chained on <1.3 devices | chain per api version | open |
+| C15 | LOW | vulkan/instance.c3:220-242; swapchain.c3:220 | several instance fn ptrs not null-checked | add to checks | open |
+| C16 | LOW | vulkan/queue.c3:84; swapchain.c3:334; device.c3:360 | vkQueueWaitIdle/DeviceWaitIdle unbounded after core gave up | timeline wait w/ deadline + log | open |
+| C17 | LOW | vulkan/device.c3:362-376 | leak count = instance-wide validation delta | filter by object handle / message id | open |
+| C18 | LOW | vulkan/pipeline.c3:140 | maxPerStageResources sum omits colour attachments | include | open |
+| C19 | LOW | vulkan sampler paths | maxSamplerAllocationCount not tracked | count in sampler_create + build_layout | open |
+
+## Slice B — D3D12 backend
+
+| # | Sev | Where | Defect | Fix | Status |
+|---|-----|-------|--------|-----|--------|
+| B1 | HIGH | d3d12/instance.c3:144-156 | DEBUG / GPU_VALIDATION instance enables debug layer while another instance's device alive → that device removed (LOST, no cause) | process-wide live D3D12 device count; >0 → DEBUG/GPU_VALIDATION UNSUPPORTED + WARNING (or per-device ID3D12DeviceFactory); header text; test DEBUG instance while other device alive | open |
+| B2 | MED | d3d12/barrier.c3:73-99 | legacy buffer barriers: buffers decay to COMMON after ExecuteCommandLists; host `before` mismatches → debug-layer ERROR across submits | legacy: first touch per buffer per list uses COMMON as StateBefore; test two submits under legacy + DEBUG | open |
+| B3 | MED | d3d12/pipeline.c3:149-153,186-192 | RS 1.1 flags 0 = DATA_STATIC_WHILE_SET_AT_EXECUTE; groups not re-set after copy into UB mid-list → stale uniforms | DATA_VOLATILE (or redirty groups after buffer barrier/copy); pixel test same-pipeline UB update between draws | open |
+| B4 | MED | d3d12/swapchain.c3:270-281; core swapchain.c3:188-201 | latency wait under instance mutex stalls all threads; after device removed latency never releases → INFINITE wait hang, destroy blocked | check removal before wait, wait in ≤100 ms slices re-checking, wait outside instance lock (ties C7) | open |
+| B5 | LOW | d3d12/queue.c3:225-260 vs swapchain.c3:298-304 | event pool shares q.lock with present (held across vsync) → queue_wait timeout overrun | separate small lock for event pool | open |
+| B6 | LOW | d3d12/device.c3:172-179 | shared ID3D12Device: each instance's InfoQueue callback gets all messages; live-object report cross-talk | process-wide device registry (B1) / filter by report_thread | open |
+| B7 | LOW | d3d12/device.c3:82-90 | GPU_CRASH_INFO "on" logged though shared pre-existing device lacks DRED | prove via DRED settings1 / registry | open |
+| B8 | LOW | d3d12/instance.c3:85 | EnumWarpAdapter failure refuses whole instance | WARNING + continue without WARP | open |
+### H.1 fix D notes (branch `h/h1-fix-d`)
+- D1: `tests/c/gpu/gpu_blob.h` = shared `load_blob` + SHA-256; every GPU test verifies each blob vs `gpu_shaders.h`
+  sha256 (mismatch = load fail). `tests/c/blob_check.c` (104 checks: FIPS vectors, every row both containers, tamper
+  cases) on cl + gcc. check.ps1 step runs `check-shaders.ps1` (tools required).
+- D2: unfetched / partial tools red; `-AllowUnfetched` = loud SKIP, run floor `shader_tests_run_unfetched` (124), no
+  skip ceiling — never the gate. Floor 153 run (measured, brief said ~144), ≤ 1 skip (opt-in net fetch).
+- D3 + D5: `tools/floors.json` shared by check.ps1 (`Floor`) + check-linux.sh (`floor` / `at_least`: capture number,
+  compare; no regex-encoded floors). Missing key / platform, ≤ 0, non-int = red. Split only nostd (55 / 53) +
+  Linux-only posix_event_test; layout_vulkan raised to measured 4013/122/318/260 (cl = gcc). D3D12 / DComp floors
+  stay inline (Windows only). GPU per-test floors stay inline in each gate's test table (adapter-specific: WARP /
+  hw / lavapipe; Linux list current vs measured, not stale) — candidate for floors.json in a later pass.
+- D4: data flow per function: each VertexIndex / InstanceIndex load only as operand 1 of `OpISub` with a load of the
+  matching base builtin; id var only as an `OpLoad` pointer.
+- Calls taken: D7 rejects relative depfile inputs (no resolve guess); D9 compares case-folded abspath; D10 deadline
+  1800 s wall clock + `read1` blocks; D11 counts `struct` + `union` bodies vs parsed (mismatch red); D8 rejects
+  non-IDENT semantics + non-printable-ASCII literals.
+- DK1 deferred (H.3); DK2 doc only. Red-proofs per commit body.
 
 ## H.1 fix A — implementation notes (branch h/h1-fix-a)
 
