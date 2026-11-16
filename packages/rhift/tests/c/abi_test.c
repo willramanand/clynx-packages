@@ -463,7 +463,7 @@ static void test_queues(RhiftInstance inst)
     sd = submit_desc(); sd.signals = ops; sd.signal_count = 2;
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
     sd = submit_desc(); sd.swapchains = chains; sd.swapchain_count = 1;
-    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG); /* 1.10: checked; { 1 } is no swapchain */
     sd = submit_desc(); sd.list_count = 1; /* count without an array */
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG);
     sd = submit_desc(); sd.wait_count = 1;
@@ -1441,6 +1441,223 @@ static void test_commands(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
+static RhiftSwapchainDesc swapchain_desc(void)
+{
+    RhiftSwapchainDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.window.kind = RHIFT_WINDOW_WIN32_HWND;
+    d.window.window = (void *)(uintptr_t)0x1234; /* NONE never touches the window */
+    d.width = 64;
+    d.height = 48;
+    d.format = RHIFT_FORMAT_BGRA8_UNORM;
+    d.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+    return d;
+}
+
+/* M1 1.10: swapchain desc rules, the frame protocol (acquire -> submit listing it -> present), image handle
+   lifetimes across resize / destroy / device teardown, on NONE (virtual images). */
+static void test_swapchains(void)
+{
+    RhiftInstanceDesc id = instance_desc();
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 }, other = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
+    RhiftQueue q = { 0 }, oq = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    EXPECT(api->device_queue(inst, other, RHIFT_QUEUE_GRAPHICS, 0, &oq), RHIFT_OK);
+
+    /* Desc rules. */
+    RhiftSwapchainDesc base = swapchain_desc(), d;
+    RhiftSwapchain sc = { 0 }, bad = { 0 };
+    EXPECT(api->swapchain_create(inst, dev, q, &base, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_create(inst, dev, q, NULL, &bad), RHIFT_INVALID_ARG);
+    d = base; d.size = 8;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.kind = 0;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.kind = 99;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.window = NULL;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.window_id = 5; /* a field HWND does not use */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.reserved0 = 1;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.reserved1 = 1;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.kind = RHIFT_WINDOW_WAYLAND; d.window.display = (void *)(uintptr_t)8;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* known kind, T0: HWND only */
+    d = base; d.window.kind = RHIFT_WINDOW_XLIB; d.window.display = (void *)(uintptr_t)8; d.window.window = NULL;
+    d.window.window_id = 7;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d.window.window = (void *)(uintptr_t)8; /* XLIB uses window_id, not window */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.window.kind = RHIFT_WINDOW_VK_SURFACE; d.window.window = NULL; d.window.window_id = 3;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.format = RHIFT_FORMAT_BGRA8_SRGB; /* sRGB is a view */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.format = RHIFT_FORMAT_RGBA16_FLOAT;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.view_format = RHIFT_FORMAT_BGRA8_SRGB; /* not listed */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.view_formats[0] = RHIFT_FORMAT_RGBA8_SRGB; /* other texel class */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.usage = RHIFT_TEXTURE_USAGE_COPY_SRC;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.usage |= RHIFT_TEXTURE_USAGE_SAMPLED;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.usage |= 0x100u;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.width = 0;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.height = 1u << 20; /* over max_texture_2d */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.image_count = 1;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.image_count = RHIFT_MAX_SWAPCHAIN_IMAGES + 1;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.alpha = RHIFT_ALPHA_PREMULTIPLIED;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.alpha = 2;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.present_mode = RHIFT_PRESENT_MAILBOX;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.present_mode = 3;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.composition = RHIFT_COMPOSITION_DCOMP;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.composition = 2;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 1;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* F */
+    d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG); /* max_latency 0 */
+    d = base; d.max_latency = 2; /* without WAITABLE */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d = base; d.flags = 0x80u;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    EXPECT(api->swapchain_create(inst, dev, oq, &base, &bad), RHIFT_WRONG_DEVICE);
+    EXPECT_TRUE(bad.v == 0);
+
+    /* Create: BGRA8 images + a listed sRGB view, 3 images. */
+    d = base; d.view_format = RHIFT_FORMAT_BGRA8_SRGB; d.view_formats[0] = RHIFT_FORMAT_BGRA8_SRGB;
+    d.image_count = 3; d.usage |= RHIFT_TEXTURE_USAGE_COPY_SRC;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &sc), RHIFT_OK);
+    EXPECT(api->swapchain_destroy(inst, other, sc), RHIFT_WRONG_DEVICE);
+    uint64_t wh = 9;
+    EXPECT(api->swapchain_wait_handle(inst, dev, sc, &wh), RHIFT_INVALID_ARG); /* not WAITABLE */
+    EXPECT_TRUE(wh == 0);
+    EXPECT(api->swapchain_wait_handle(inst, dev, sc, NULL), RHIFT_INVALID_ARG);
+
+    /* Frame protocol. */
+    RhiftSwapchainImage img, img2;
+    memset(&img, 0xAB, sizeof img);
+    img.size = 4;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_INVALID_ARG); /* nothing acquired */
+    img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
+    EXPECT_TRUE(img.index == 0 && img.texture.v != 0 && img.view.v != 0 && img.wait_ns == 0);
+    memset(&img2, 0, sizeof img2); img2.size = sizeof img2;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img2), RHIFT_INVALID_ARG); /* one image at a time */
+    EXPECT_TRUE(img2.texture.v == 0);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_INVALID_ARG); /* acquired, never submitted */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_INVALID_ARG); /* between acquire + present */
+    EXPECT(api->texture_destroy(inst, dev, img.texture), RHIFT_INVALID_ARG);  /* owned by the swapchain */
+    EXPECT(api->texture_view_destroy(inst, dev, img.view), RHIFT_INVALID_ARG);
+    RhiftTextureViewDesc vd = view_desc();
+    RhiftTextureView host_view = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, img.texture, &vd, &host_view), RHIFT_OK); /* dies with the image */
+
+    /* Record into the image: barrier 0 -> COLOR_ATTACHMENT, render, -> PRESENT. */
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    RhiftBarrier b;
+    memset(&b, 0, sizeof b);
+    b.kind = RHIFT_BARRIER_KIND_TEXTURE; b.handle = img.texture.v; b.access_after = RHIFT_ACCESS_BIT_COLOR_ATTACHMENT;
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = img.view; ca.load_op = RHIFT_LOAD_OP_CLEAR; ca.store_op = RHIFT_STORE_OP_STORE;
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, 64, 48 }, &ca, 1, 0 };
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
+    b.access_before = RHIFT_ACCESS_BIT_COLOR_ATTACHMENT; b.access_after = RHIFT_ACCESS_BIT_PRESENT;
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+
+    /* Submit listing the swapchain: other device's queue / listed twice refused first, lists untouched. */
+    RhiftSwapchain two[2] = { sc, sc };
+    RhiftSubmitDesc sub = submit_desc();
+    uint64_t serial = 0;
+    sub.lists = &list; sub.list_count = 1; sub.swapchains = &sc; sub.swapchain_count = 1;
+    EXPECT(api->queue_submit(inst, oq, &sub, &serial), RHIFT_WRONG_DEVICE);
+    sub.swapchains = two; sub.swapchain_count = 2;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_INVALID_ARG);
+    sub.swapchains = &sc; sub.swapchain_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT_TRUE(serial != 0);
+    sub.list_count = 0;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_INVALID_ARG); /* already submitted, not acquired */
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_OK);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_INVALID_ARG);
+
+    /* Next frames: images rotate; a submit with no lists can carry the swapchain. */
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img2), RHIFT_OK);
+    EXPECT_TRUE(img2.index == 1 && img2.texture.v != img.texture.v);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_OK);
+
+    /* Resize: old handles STALE (host view too), new ones work; zero extent -> NOT_READY until a real one. */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 1u << 20, 32), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 16), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, host_view), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_view_create(inst, dev, img.texture, &vd, &host_view), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    b.handle = img.texture.v; b.access_before = 0; b.access_after = RHIFT_ACCESS_BIT_COLOR_ATTACHMENT;
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
+    EXPECT_TRUE(img.texture.v != img2.texture.v);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_INVALID_ARG);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_OK);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 0, 16), RHIFT_OK);
+    img2.index = 7;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img2), RHIFT_NOT_READY);
+    EXPECT_TRUE(img2.index == 0 && img2.texture.v == 0);
+    EXPECT(api->texture_destroy(inst, dev, img.texture), RHIFT_STALE_HANDLE);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 64, 64), RHIFT_OK);
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img2), RHIFT_OK);
+
+    /* Destroy with an image acquired: everything goes; a second swapchain + a device teardown leak nothing. */
+    EXPECT(api->swapchain_destroy(inst, dev, sc), RHIFT_OK);
+    EXPECT(api->swapchain_destroy(inst, dev, sc), RHIFT_STALE_HANDLE);
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_STALE_HANDLE);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_STALE_HANDLE);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_view_create(inst, dev, img2.texture, &vd, &host_view), RHIFT_STALE_HANDLE);
+    EXPECT(api->swapchain_create(inst, dev, q, &base, &sc), RHIFT_OK);
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, img.texture, &vd, &host_view), RHIFT_OK);
+    RhiftSwapchain osc = { 0 };
+    EXPECT(api->swapchain_create(inst, other, oq, &base, &osc), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_STALE_HANDLE);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK); /* `other` + its swapchain still live */
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 int main(void)
 {
     test_version_table();
@@ -1462,6 +1679,7 @@ int main(void)
     test_resources();
     test_pipelines();
     test_commands();
+    test_swapchains();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;
 }

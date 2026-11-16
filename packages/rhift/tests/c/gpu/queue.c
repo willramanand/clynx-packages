@@ -66,7 +66,7 @@ static void test_refusals(RhiftInstance inst, RhiftDevice dev, RhiftQueue q)
     EXPECT(api->queue_submit(inst, q, &sd, &serial), RHIFT_UNSUPPORTED);
     RhiftSwapchain sc = { 1 };
     sd = submit_desc(0); sd.swapchains = &sc; sd.swapchain_count = 1;
-    EXPECT(api->queue_submit(inst, q, &sd, &serial), RHIFT_UNSUPPORTED);
+    EXPECT(api->queue_submit(inst, q, &sd, &serial), RHIFT_INVALID_ARG); /* 1.10: checked; { 1 } is no swapchain */
     sd = submit_desc(0x80);
     EXPECT(api->queue_submit(inst, q, &sd, &serial), RHIFT_UNSUPPORTED);
     sd = submit_desc(0); sd.list_count = RHIFT_MAX_SUBMIT_LISTS + 1; sd.lists = (const RhiftCommandList *)&op;

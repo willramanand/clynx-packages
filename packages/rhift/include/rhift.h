@@ -70,7 +70,7 @@ typedef struct RhiftBuffer { uint64_t v; } RhiftBuffer;
 typedef struct RhiftCommandList { uint64_t v; } RhiftCommandList;
 typedef struct RhiftQueue { uint64_t v; } RhiftQueue;
 typedef struct RhiftFence { uint64_t v; } RhiftFence;           /* no entry creates one yet (fences land in F) */
-typedef struct RhiftSwapchain { uint64_t v; } RhiftSwapchain;   /* no entry creates one yet (presentation: 1.10) */
+typedef struct RhiftSwapchain { uint64_t v; } RhiftSwapchain;   /* swapchain_create (presentation: 1.10) */
 typedef struct RhiftTexture { uint64_t v; } RhiftTexture;
 typedef struct RhiftTextureView { uint64_t v; } RhiftTextureView;
 typedef struct RhiftPipelineLayout { uint64_t v; } RhiftPipelineLayout;
@@ -289,9 +289,11 @@ typedef struct RhiftFenceOp {
    RHIFT_MAX_SUBMIT_FENCE_OPS, swapchains <= RHIFT_MAX_SUBMIT_SWAPCHAINS, else INVALID_ARG; a nonzero count with a
    NULL array -> INVALID_ARG. Lists (1.8): each ended (recording -> INVALID_ARG), at most once per submit (else
    INVALID_ARG), from a pool of the queue's type (else INVALID_ARG) and device (else WRONG_DEVICE); every object they
-   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Non-empty waits
-   / signals / swapchains -> UNSUPPORTED until their steps land (swapchains: 1.10, fences: F). An empty submit is
-   valid: it only advances the serial.
+   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Swapchains
+   (1.10): the ones whose acquired image these lists write (each live, of the queue's device else WRONG_DEVICE; made on
+   THIS queue, holding an acquired image, listed once, else INVALID_ARG); D3D12 needs nothing more, Vulkan waits on the
+   acquire + signals the present semaphore. Non-empty waits / signals -> UNSUPPORTED until fences land (F). An empty
+   submit is valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
 #define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x1u
@@ -602,6 +604,81 @@ typedef struct RhiftBarrier {
     uint32_t reserved1; /* 0 */
 } RhiftBarrier;
 
+/* Presentation (M1 1.10). The HOST owns the native window (Rhift never creates one); a swapchain presents into it on
+   one queue of its device. RhiftNativeWindow = tagged platform window (a struct, not a C union: fields a kind does not
+   use must be 0, else INVALID_ARG). Kinds:
+     WIN32_HWND   window = HWND (Vulkan also needs display = the window's HINSTANCE; D3D12 ignores display)
+     WAYLAND      display = wl_display*, window = wl_surface*
+     XLIB         display = Display*, window_id = Window
+     XCB          display = xcb_connection_t*, window_id = xcb_window_t
+     METAL_LAYER  window = CAMetalLayer*
+     DCOMP_VISUAL window = host IDCompositionVisual* (Rhift sets the swapchain as its content)
+     VK_SURFACE   window_id = host VkSurfaceKHR (Vulkan only; the host keeps it alive)
+   T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. The window must outlive
+   the swapchain (host contract). */
+#define RHIFT_WINDOW_WIN32_HWND 1u
+#define RHIFT_WINDOW_WAYLAND 2u
+#define RHIFT_WINDOW_XLIB 3u
+#define RHIFT_WINDOW_XCB 4u
+#define RHIFT_WINDOW_METAL_LAYER 5u
+#define RHIFT_WINDOW_DCOMP_VISUAL 6u
+#define RHIFT_WINDOW_VK_SURFACE 7u
+
+typedef struct RhiftNativeWindow {
+    uint32_t kind;      /* RHIFT_WINDOW_* */
+    uint32_t reserved0; /* 0 */
+    void *display;
+    void *window;
+    uint64_t window_id;
+    uint64_t reserved1; /* 0 */
+} RhiftNativeWindow;
+
+/* Swapchain desc. format: the images' format, BGRA8_UNORM or RGBA8_UNORM (else INVALID_ARG; RGBA16_FLOAT / HDR:
+   later -> UNSUPPORTED). sRGB is a VIEW: view_format = the format of the view swapchain_acquire returns (0 = format;
+   else format or one listed in view_formats, same texel class, else INVALID_ARG), e.g. BGRA8_UNORM images + a
+   BGRA8_SRGB view (D3D12 flip model forbids sRGB images; Vulkan: MUTABLE_FORMAT + the list). usage: TEXTURE_USAGE_*
+   with COLOR_ATTACHMENT, + COPY_SRC / COPY_DST (SAMPLED -> UNSUPPORTED in T0). width / height: 1 ..
+   RhiftDeviceCaps.max_texture_2d. image_count 0 = 2, else 2 .. RHIFT_MAX_SWAPCHAIN_IMAGES. P (D3D12): alpha OPAQUE,
+   present FIFO, composition NONE, flags 0, max_latency 0; everything else listed here -> UNSUPPORTED (later: F). */
+#define RHIFT_MAX_SWAPCHAIN_IMAGES 3u
+#define RHIFT_ALPHA_OPAQUE 0u
+#define RHIFT_ALPHA_PREMULTIPLIED 1u      /* needs composition */
+#define RHIFT_PRESENT_FIFO 0u              /* vsync, never tears, always supported */
+#define RHIFT_PRESENT_MAILBOX 1u
+#define RHIFT_PRESENT_IMMEDIATE 2u
+#define RHIFT_COMPOSITION_NONE 0u
+#define RHIFT_COMPOSITION_DCOMP 1u         /* D3D12: DirectComposition target + visual on the HWND */
+#define RHIFT_SWAPCHAIN_FLAG_WAITABLE 0x1u /* frame-latency wait handle (swapchain_wait_handle), max_latency 1 .. 16 */
+
+typedef struct RhiftSwapchainDesc {
+    uint32_t size;
+    uint32_t flags; /* RHIFT_SWAPCHAIN_FLAG_* */
+    RhiftNativeWindow window;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;          /* RHIFT_FORMAT_* */
+    uint32_t view_format;     /* RHIFT_FORMAT_*; 0 = format */
+    uint32_t view_formats[4]; /* RHIFT_MAX_VIEW_FORMATS */
+    uint32_t usage;           /* RHIFT_TEXTURE_USAGE_* */
+    uint32_t image_count;     /* 0 = 2 */
+    uint32_t alpha;           /* RHIFT_ALPHA_* */
+    uint32_t present_mode;    /* RHIFT_PRESENT_* */
+    uint32_t composition;     /* RHIFT_COMPOSITION_* */
+    uint32_t max_latency;     /* WAITABLE only (else 0) */
+} RhiftSwapchainDesc;
+
+/* swapchain_acquire result (sized out struct: host sets `size`). texture / view: the image to render into this frame,
+   owned by the swapchain (texture_destroy / texture_view_destroy on them -> INVALID_ARG; host views of the texture
+   are fine and die with it). Both go STALE at swapchain_resize / swapchain_destroy. An image starts each
+   create / resize with undefined contents (barrier `before` 0); after a present it is in PRESENT. */
+typedef struct RhiftSwapchainImage {
+    uint32_t size;  /* host: sizeof(RhiftSwapchainImage) */
+    uint32_t index; /* 0 .. image_count - 1 */
+    RhiftTexture texture;
+    RhiftTextureView view;
+    uint64_t wait_ns; /* time acquire spent waiting (WAITABLE; 0 otherwise) */
+} RhiftSwapchainImage;
+
 typedef struct RhiftApiV1 {
     uint32_t size;    /* sizeof the table this library ships (>= the host's sizeof(RhiftApiV1)) */
     uint32_t version; /* RHIFT_API_VERSION_1 */
@@ -697,6 +774,32 @@ typedef struct RhiftApiV1 {
     /* M1 1.9: one batch, count <= RHIFT_MAX_BARRIERS (0 = no-op); see RhiftBarrier. */
     RhiftStatus (*cmd_barrier)(RhiftInstance instance, RhiftCommandList list, const RhiftBarrier *barriers,
                                uint32_t count);
+    /* M1 1.10: presentation. Per frame: swapchain_acquire -> record (barrier the image to COLOR_ATTACHMENT, render,
+       barrier to PRESENT) -> queue_submit on the swapchain's queue with the swapchain in `swapchains` ->
+       swapchain_present. One image at a time: acquire again before present -> INVALID_ARG; present without a submit
+       that listed the swapchain since acquire -> INVALID_ARG. A swapchain's calls are not called concurrently with
+       each other (host contract, as Vulkan); P runs them under the instance lock (present may block on vsync). */
+    RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
+                                    const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
+    /* Waits (bounded) for the swapchain queue's submitted work; images + their views go with it. */
+    RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
+    /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
+       occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns
+       (WAITABLE); LOST. `*out` zeroed (past `size`) on anything but OK. */
+    RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
+                                     uint64_t timeout_ns, RhiftSwapchainImage *out);
+    /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE;
+       LOST. The acquired image is released whatever the result. */
+    RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
+    /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between acquire and
+       present (else INVALID_ARG). Waits for the swapchain queue; old image handles go STALE. width or height 0
+       (minimized) = OK, acquire returns NOT_READY until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
+    RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
+                                    uint32_t width, uint32_t height);
+    /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE) owned by the swapchain. Not WAITABLE ->
+       INVALID_ARG; a backend without one -> UNSUPPORTED (M1-OC8). P: UNSUPPORTED (WAITABLE lands in F). */
+    RhiftStatus (*swapchain_wait_handle)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
+                                         uint64_t *out);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -924,7 +1027,35 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_before) == 40 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_after) == 44 && sizeof(((RhiftBarrier *)0)->stages_after) == 4, "RhiftBarrier.stages_after");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 48 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved1) == 52 && sizeof(((RhiftBarrier *)0)->reserved1) == 4, "RhiftBarrier.reserved1");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 336 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftNativeWindow) == 40 && RHIFT_ALIGNOF(RhiftNativeWindow) == 8, "RhiftNativeWindow layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, kind) == 0 && sizeof(((RhiftNativeWindow *)0)->kind) == 4, "RhiftNativeWindow.kind");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, reserved0) == 4 && sizeof(((RhiftNativeWindow *)0)->reserved0) == 4, "RhiftNativeWindow.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, display) == 8 && sizeof(((RhiftNativeWindow *)0)->display) == 8, "RhiftNativeWindow.display");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, window) == 16 && sizeof(((RhiftNativeWindow *)0)->window) == 8, "RhiftNativeWindow.window");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, window_id) == 24 && sizeof(((RhiftNativeWindow *)0)->window_id) == 8, "RhiftNativeWindow.window_id");
+RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, reserved1) == 32 && sizeof(((RhiftNativeWindow *)0)->reserved1) == 8, "RhiftNativeWindow.reserved1");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainDesc) == 104 && RHIFT_ALIGNOF(RhiftSwapchainDesc) == 8, "RhiftSwapchainDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, size) == 0 && sizeof(((RhiftSwapchainDesc *)0)->size) == 4, "RhiftSwapchainDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, flags) == 4 && sizeof(((RhiftSwapchainDesc *)0)->flags) == 4, "RhiftSwapchainDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, window) == 8 && sizeof(((RhiftSwapchainDesc *)0)->window) == 40, "RhiftSwapchainDesc.window");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, width) == 48 && sizeof(((RhiftSwapchainDesc *)0)->width) == 4, "RhiftSwapchainDesc.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, height) == 52 && sizeof(((RhiftSwapchainDesc *)0)->height) == 4, "RhiftSwapchainDesc.height");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, format) == 56 && sizeof(((RhiftSwapchainDesc *)0)->format) == 4, "RhiftSwapchainDesc.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, view_format) == 60 && sizeof(((RhiftSwapchainDesc *)0)->view_format) == 4, "RhiftSwapchainDesc.view_format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, view_formats) == 64 && sizeof(((RhiftSwapchainDesc *)0)->view_formats) == 16, "RhiftSwapchainDesc.view_formats");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, usage) == 80 && sizeof(((RhiftSwapchainDesc *)0)->usage) == 4, "RhiftSwapchainDesc.usage");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, image_count) == 84 && sizeof(((RhiftSwapchainDesc *)0)->image_count) == 4, "RhiftSwapchainDesc.image_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, alpha) == 88 && sizeof(((RhiftSwapchainDesc *)0)->alpha) == 4, "RhiftSwapchainDesc.alpha");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, present_mode) == 92 && sizeof(((RhiftSwapchainDesc *)0)->present_mode) == 4, "RhiftSwapchainDesc.present_mode");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, composition) == 96 && sizeof(((RhiftSwapchainDesc *)0)->composition) == 4, "RhiftSwapchainDesc.composition");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, max_latency) == 100 && sizeof(((RhiftSwapchainDesc *)0)->max_latency) == 4, "RhiftSwapchainDesc.max_latency");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainImage) == 32 && RHIFT_ALIGNOF(RhiftSwapchainImage) == 8, "RhiftSwapchainImage layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, size) == 0 && sizeof(((RhiftSwapchainImage *)0)->size) == 4, "RhiftSwapchainImage.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, index) == 4 && sizeof(((RhiftSwapchainImage *)0)->index) == 4, "RhiftSwapchainImage.index");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, texture) == 8 && sizeof(((RhiftSwapchainImage *)0)->texture) == 8, "RhiftSwapchainImage.texture");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, view) == 16 && sizeof(((RhiftSwapchainImage *)0)->view) == 8, "RhiftSwapchainImage.view");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, wait_ns) == 24 && sizeof(((RhiftSwapchainImage *)0)->wait_ns) == 8, "RhiftSwapchainImage.wait_ns");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 384 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -968,6 +1099,12 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_push_constants) == 304 && sizeof(((
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_draw) == 312 && sizeof(((RhiftApiV1 *)0)->cmd_draw) == 8, "RhiftApiV1.cmd_draw");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_copy_texture_to_buffer) == 320 && sizeof(((RhiftApiV1 *)0)->cmd_copy_texture_to_buffer) == 8, "RhiftApiV1.cmd_copy_texture_to_buffer");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_barrier) == 328 && sizeof(((RhiftApiV1 *)0)->cmd_barrier) == 8, "RhiftApiV1.cmd_barrier");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_create) == 336 && sizeof(((RhiftApiV1 *)0)->swapchain_create) == 8, "RhiftApiV1.swapchain_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_destroy) == 344 && sizeof(((RhiftApiV1 *)0)->swapchain_destroy) == 8, "RhiftApiV1.swapchain_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_acquire) == 352 && sizeof(((RhiftApiV1 *)0)->swapchain_acquire) == 8, "RhiftApiV1.swapchain_acquire");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_present) == 360 && sizeof(((RhiftApiV1 *)0)->swapchain_present) == 8, "RhiftApiV1.swapchain_present");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_resize) == 368 && sizeof(((RhiftApiV1 *)0)->swapchain_resize) == 8, "RhiftApiV1.swapchain_resize");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_wait_handle) == 376 && sizeof(((RhiftApiV1 *)0)->swapchain_wait_handle) == 8, "RhiftApiV1.swapchain_wait_handle");
 #endif
 /* END GENERATED layout pins */
 

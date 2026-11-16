@@ -25,6 +25,7 @@ struct TextureObj
 	uint height;
 	uint mips;
 	uint[4] view_formats;
+	uint swapchain;  // swapchain image: its swapchain's slot index + 1 (host destroy refused); 0 = host texture
 	void* native;
 }
 
@@ -34,6 +35,7 @@ struct ViewObj
 	uint format;
 	uint mip_base;
 	uint mip_count;
+	bool swapchain;  // the view swapchain_acquire hands out (host destroy refused)
 	void* native;
 }
 
@@ -241,8 +243,20 @@ fn int texture_destroy(Instance* inst, Device device, Texture texture)
 	Slot* s;
 	int status = inst.owned_slot(device, texture.v, TYPE_TEXTURE, &s);
 	if (status) return status;
+	if (((TextureObj*)(uptr)s.data).swapchain) return STATUS_INVALID_ARG;  // owned by its swapchain
 	device_drain(inst, s.owner);
 	uint index = handle::index_of(texture.v);
+	texture_free_views(inst, index);
+	resource_free(inst, s);
+	inst.table.release(index);
+	return STATUS_OK;
+}
+
+<*
+ Release every view of the texture at slot `index` (caller holds the instance mutex, queues drained).
+*>
+fn void texture_free_views(Instance* inst, uint index)
+{
 	for (uint i = 0; i < inst.table.high_water; i++)
 	{
 		Slot* v = &inst.table.slots[i];
@@ -250,9 +264,6 @@ fn int texture_destroy(Instance* inst, Device device, Texture texture)
 		resource_free(inst, v);
 		inst.table.release(i);
 	}
-	resource_free(inst, s);
-	inst.table.release(index);
-	return STATUS_OK;
 }
 
 fn int texture_view_create(Instance* inst, Device device, Texture texture, TextureViewDesc* desc, TextureView* out)
@@ -317,6 +328,7 @@ fn int texture_view_destroy(Instance* inst, Device device, TextureView view)
 	Slot* s;
 	int status = inst.owned_slot(device, view.v, TYPE_TEXTURE_VIEW, &s);
 	if (status) return status;
+	if (((ViewObj*)(uptr)s.data).swapchain) return STATUS_INVALID_ARG;  // owned by its swapchain
 	device_drain(inst, s.owner);
 	resource_free(inst, s);
 	inst.table.release(handle::index_of(view.v));
@@ -351,6 +363,10 @@ fn void resource_free(Instance* inst, Slot* s)
 			return;
 		case TYPE_COMMAND_LIST:
 			s.data = 0;  // the entry belongs to its pool
+			return;
+		case TYPE_SWAPCHAIN:
+			swapchain_free(inst, obj);  // its image slots too (swapchain.c3)
+			s.data = 0;
 			return;
 		default: return;
 	}

@@ -18,6 +18,7 @@ const ushort TYPE_TEXTURE_VIEW = 6;
 const ushort TYPE_PIPELINE_LAYOUT = 7;
 const ushort TYPE_PIPELINE = 8;
 const ushort TYPE_COMMAND_POOL = 9;
+const ushort TYPE_SWAPCHAIN = 10;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
@@ -316,6 +317,43 @@ struct Barrier
 	uint reserved1;
 }
 
+struct NativeWindow
+{
+	uint kind;
+	uint reserved0;
+	void* display;
+	void* window;
+	ulong window_id;
+	ulong reserved1;
+}
+
+struct SwapchainDesc
+{
+	uint size;
+	uint flags;
+	NativeWindow window;
+	uint width;
+	uint height;
+	uint format;
+	uint view_format;
+	uint[4] view_formats;
+	uint usage;
+	uint image_count;
+	uint alpha;
+	uint present_mode;
+	uint composition;
+	uint max_latency;
+}
+
+struct SwapchainImage
+{
+	uint size;
+	uint index;
+	Texture texture;
+	TextureView view;
+	ulong wait_ns;
+}
+
 alias StatusNameFn = fn int(int status, char** out);
 alias InstanceCreateFn = fn int(InstanceDesc* desc, Instance** out);
 alias InstanceDestroyFn = fn int(Instance* instance);
@@ -357,6 +395,12 @@ alias CmdPushConstantsFn = fn int(Instance* instance, CommandList list, uint off
 alias CmdDrawFn = fn int(Instance* instance, CommandList list, uint vertex_count, uint instance_count, uint first_vertex, uint first_instance);
 alias CmdCopyTextureToBufferFn = fn int(Instance* instance, CommandList list, Texture texture, uint mip, Rect2D* rect, Buffer buffer, ulong offset, uint row_pitch);
 alias CmdBarrierFn = fn int(Instance* instance, CommandList list, Barrier* barriers, uint count);
+alias SwapchainCreateFn = fn int(Instance* instance, Device device, Queue queue, SwapchainDesc* desc, Swapchain* out);
+alias SwapchainDestroyFn = fn int(Instance* instance, Device device, Swapchain swapchain);
+alias SwapchainAcquireFn = fn int(Instance* instance, Device device, Swapchain swapchain, ulong timeout_ns, SwapchainImage* out);
+alias SwapchainPresentFn = fn int(Instance* instance, Device device, Swapchain swapchain);
+alias SwapchainResizeFn = fn int(Instance* instance, Device device, Swapchain swapchain, uint width, uint height);
+alias SwapchainWaitHandleFn = fn int(Instance* instance, Device device, Swapchain swapchain, ulong* out);
 
 struct ApiV1
 {
@@ -403,6 +447,12 @@ struct ApiV1
 	CmdDrawFn cmd_draw;
 	CmdCopyTextureToBufferFn cmd_copy_texture_to_buffer;
 	CmdBarrierFn cmd_barrier;
+	SwapchainCreateFn swapchain_create;
+	SwapchainDestroyFn swapchain_destroy;
+	SwapchainAcquireFn swapchain_acquire;
+	SwapchainPresentFn swapchain_present;
+	SwapchainResizeFn swapchain_resize;
+	SwapchainWaitHandleFn swapchain_wait_handle;
 }
 
 ApiV1 api_v1 @private = {
@@ -449,6 +499,12 @@ ApiV1 api_v1 @private = {
 	.cmd_draw = &cmd_draw,
 	.cmd_copy_texture_to_buffer = &cmd_copy_texture_to_buffer,
 	.cmd_barrier = &cmd_barrier,
+	.swapchain_create = &swapchain_create,
+	.swapchain_destroy = &swapchain_destroy,
+	.swapchain_acquire = &swapchain_acquire,
+	.swapchain_present = &swapchain_present,
+	.swapchain_resize = &swapchain_resize,
+	.swapchain_wait_handle = &swapchain_wait_handle,
 };
 
 <*

@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 790) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 900) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 790 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 900 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -506,7 +506,7 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
 # (Graphics Tools, System32 d3d12SDKLayers.dll) is installed, so the live-object check is proven; without it the suite
 # runs non-DEBUG and the step prints SKIP (doc Verification plan). -Hardware: same suite again on the first hardware
 # adapter (local opt-in, RTX 5090 here).
-Step 'GPU device + queue + resource + pipeline + command + golden tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
+Step 'GPU device + queue + resource + pipeline + command + golden + present tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
@@ -515,14 +515,23 @@ Step 'GPU device + queue + resource + pipeline + command + golden tests on D3D12
         $env:RHIFT_TEST_BACKEND = 'd3d12'
         $env:RHIFT_GOLDEN_RECORD = $null # 1.11: record mode never runs in the gate (it would let a missing golden pass)
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
-        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 82 }, @{ Test = 'golden'; Floor = 82 })) {
-            foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) },
-                             @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
+        # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
+        # it prints SKIP + "device skipped", accepted for present alone (and reported).
+        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 82 }, @{ Test = 'golden'; Floor = 82 },
+                           @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+            $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
+            foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
+                             @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
                 $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
                 if ($v.Name -like '*_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
                 foreach ($a in $adapters) {
                     $env:RHIFT_TEST_ADAPTER = $a
                     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                    if ($tst.Test -eq 'present' -and !$script:exitCode -and $text -match 'SKIP present: no interactive desktop' -and
+                        $text -match "gpu_present: \d+ checks, 0 failed \(backend d3d12, adapter $a, debug (on|off), device skipped, 0 errors") {
+                        Write-Host "       SKIP present ($($v.Name), $a): no interactive desktop"
+                        continue
+                    }
                     $ok = !$script:exitCode -and
                         $text -match "gpu_$($tst.Test): (\d+) checks, 0 failed \(backend d3d12, adapter $a, debug (on|off), device ran, 0 errors" -and
                         [int]$Matches[1] -ge $tst.Floor
@@ -530,16 +539,20 @@ Step 'GPU device + queue + resource + pipeline + command + golden tests on D3D12
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $debug -and $text -notmatch 'live-object check: 0 leaked') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 3 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     if (!$ok) {
                         $lines = @(($text -split "`r?`n") -match "FAIL|ERROR|SKIP|gpu_$($tst.Test)" | Select-Object -First 15)
                         throw "$($v.Name) ($a) exit $($script:exitCode), want >= $($tst.Floor) checks, 0 failed, 0 errors, device ran, debug on when the layer is installed (layer: $layer), live check clean:`n$($lines -join "`n")"
                     }
                     if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name), $a): debug layer not installed" }
                 }
-                if ($v.Name -like '*_mt') { Assert-Imports $exe @('kernel32.dll') }
-                else { Assert-Imports $exe @('kernel32.dll', $dllName) }
+                if ($v.Name -like '*_mt') { Assert-Imports $exe (@('kernel32.dll') + $extraImports) }
+                else { Assert-Imports $exe (@('kernel32.dll', $dllName) + $extraImports) }
             }
         }
+        # 1.10 manual demo (tests/c/demo/triangle_window.c, run by tools/demo.ps1): compiled + import-checked, never run.
+        $exe = Build-Cl 'demo_triangle_window' 'demo/triangle_window.c' @('/MT') @($lib, 'user32.lib')
+        Assert-Imports $exe @('kernel32.dll', 'user32.dll')
     } finally {
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
