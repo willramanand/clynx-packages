@@ -81,7 +81,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   DComp, premul, SUBOPTIMAL tail) · [x] H0e debug toggles (P) (sync val, GBV/GPU-AV, DRED) · [x] H0f internals (P) (waiter
   pool grows, chained CPU heaps, lazy adapter probe)
 - [x] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
-- [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
+- [x] H.2 Deferred findings (docs/architecture/h2-plan.md; never-abort baseline docs/architecture/never-abort.md): S1 third verify (never finished), 0.2b gate containment/isolation if not landed
 - [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)
 
 ## M2 T0 on Vulkan (parity)
@@ -162,6 +162,11 @@ H.2 triaged every older line (docs/architecture/h2-plan.md Triage: a fixed, b/d 
 - Security: DK1 TOCTOU verify→exec; header-swap TOCTOU; driver-value guards (H.3 scope).
 - Gate: standalone check-linux.sh no hard-link check; include closure skipped with distro headers; UNC spelling
   not run (H.2c); GBV rows all-SKIP without d3d12SDKLayers.dll still pass (H.2f).
+- H.2 close residuals (verifier PASS, non-blocking): no test for DEBUG accepted while another instance's device alive +
+  layer already on (mutant always-re-enable passes); concurrent host FreeLibrary between residency check and Rhift
+  load (take counted GetModuleHandleExW ref at first open); registry.c3:36-37 comment overstates; device.c
+  `test_debug_after_last_instance` no skip when no adapter (Vulkan warp on Windows, not gated); quiet-drain LOST
+  log untested; no-event sleep branch untested; D3D12 info-queue match by message ID, not English text.
 - Test nits (H.2f): golden.c instancing literals → static asserts; limits.c `refs_case` unused params.
 - Manual sign-off states (no desktop / locked / RDP, absent hw): list in h2-plan Triage bucket d.
 
