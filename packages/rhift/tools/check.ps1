@@ -485,6 +485,19 @@ Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + 
     Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll', $dllName)
 }
+# M1 1.1: rhift.h as C++ (Vortex). RHIFT_STATIC_ASSERT / RHIFT_ALIGNOF pick static_assert / alignof under C++.
+Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
+    Assert-Built
+    foreach ($std in 'c++17', 'c++20') {
+        $tag = $std -replace '\+', 'p'
+        $exe = Build-Cl "abi_cpp_$tag" 'abi_cpp.cpp' @('/MT') @($lib) @('/TP', "/std:$std", '/EHsc', '/Zc:__cplusplus')
+        $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+        $want = $std.Substring(3)
+        if ($script:exitCode -or $text -notmatch "abi_cpp: C\+\+$want, (\d+) checks, 0 failed" -or [int]$Matches[1] -lt 9) {
+            throw "abi_cpp ($std) exit $($script:exitCode), want C++$want >= 9 checks, 0 failed: $($text.Trim())"
+        }
+    }
+}
 Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {
     Assert-Built; Assert-Nostd
     $exe = Build-Cl 'filter_static' 'filter_check.c' @('/MT') @($lib)

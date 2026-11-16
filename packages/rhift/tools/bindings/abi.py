@@ -7,8 +7,8 @@ and emits:
     header's size / alignment / member offsets / member types, and compile checks (implicit fn-pointer conversion,
     which C3 only allows between equal signatures) for every function-pointer member, function typedef and export.
   - tests/c/layout_abi.c (cl /std:c11): the same numbers + every #define value against the header as compiled.
-  - include/rhift.h itself: the `layout pins` block between the GENERATED markers (_Static_asserts every host
-    compile sees), regenerated from the parsed declarations above it.
+  - include/rhift.h itself: the `layout pins` block between the GENERATED markers (RHIFT_STATIC_ASSERTs, C11 +
+    C++, every host compile sees), regenerated from the parsed declarations above it.
 """
 import re
 import sys
@@ -23,7 +23,7 @@ OUT_C3 = ROOT / 'src/rhift/abi_layout.c3'
 OUT_C = ROOT / 'tests/c/layout_abi.c'
 BEGIN = '/* BEGIN GENERATED layout pins (tools/bindings/abi.py; do not edit): 64-bit targets. */'
 END = '/* END GENERATED layout pins */'
-NOT_VALUES = {'RHIFT_H', 'RHIFT_IMPORT'}  # include guard / linkage macro
+NOT_VALUES = {'RHIFT_H', 'RHIFT_IMPORT', 'RHIFT_STATIC_ASSERT', 'RHIFT_ALIGNOF'}  # guard / linkage / C-C++ macros
 EXPORTS = {'rhift_get_api': 'get_api'}  # C export -> C3 function (module rhift)
 FN_TYPEDEFS = {'RhiftAllocFn': 'pal::AllocFn', 'RhiftFreeFn': 'pal::FreeFn'}  # C fn typedef -> C3 alias
 SCALARS = {'uint32_t': ('uint', 4), 'uint64_t': ('ulong', 8), 'int32_t': ('int', 4), 'size_t': ('usz', 8),
@@ -158,12 +158,12 @@ def generate():
         members, size, align = h.layout(sname)
         x = h.c3_struct(sname)
         c3.append(f'$assert {x}::size == {size} && {x}::alignment == {align} && {x}::members.len == {len(members)} : "{x} layout";')
-        pins.append(f'_Static_assert(sizeof({sname}) == {size} && _Alignof({sname}) == {align}, "{sname} layout");')
+        pins.append(f'RHIFT_STATIC_ASSERT(sizeof({sname}) == {size} && RHIFT_ALIGNOF({sname}) == {align}, "{sname} layout");')
         sig_checks.append(f'\t{x} {x.lower()}_v;')
         for m, ty, off, msize, fn in members:
             mname = m[1]
             c3.append(f'$assert $reflect({x}.{mname}).offset == {off} : "{x}.{mname} offset";')
-            pins.append(f'_Static_assert(offsetof({sname}, {mname}) == {off} && sizeof((({sname} *)0)->{mname}) == {msize}, '
+            pins.append(f'RHIFT_STATIC_ASSERT(offsetof({sname}, {mname}) == {off} && sizeof((({sname} *)0)->{mname}) == {msize}, '
                         f'"{sname}.{mname}");')
             if m[0] == 'fn':
                 alias = f'AbiSig{x}_{mname}'
