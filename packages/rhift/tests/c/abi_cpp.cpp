@@ -46,7 +46,7 @@ int main()
     dd.size = sizeof dd;
     RhiftDevice dev = {};
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
-    RhiftBufferDesc bd = {sizeof bd, RHIFT_BUFFER_USAGE_VERTEX, 64};
+    RhiftBufferDesc bd = {sizeof bd, RHIFT_BUFFER_USAGE_VERTEX, 64, RHIFT_MEMORY_DEVICE, 0};
     RhiftBuffer buf = {};
     EXPECT(api->buffer_create(inst, dev, &bd, &buf), RHIFT_OK);
     uint64_t bytes = 0;

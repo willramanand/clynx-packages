@@ -189,3 +189,85 @@ fn void backend_queue_flush(Instance* inst, Slot* queue)
 		case BACKEND_VULKAN: vulkan::queue_flush(native);
 	}
 }
+
+// ---- M1 1.4 / 1.5: resources. Natives opaque (void*); the core objects (resource.c3) hold them. Vulkan: not yet
+// (VK lane), UNSUPPORTED. ----
+
+<*
+ Create the backend buffer for a validated desc (memory + usage matrix checked by the core). UPLOAD / READBACK:
+ `*mapped` = its persistent CPU address.
+*>
+fn int backend_buffer_create(Instance* inst, Slot* device, BufferDesc* d, void** out, void** mapped)
+{
+	*out = null;
+	*mapped = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::buffer_create(&inst.alloc, d, out, mapped);
+		case BACKEND_D3D12: return d3d12::buffer_create(native, d, out, mapped);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn void backend_buffer_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::buffer_destroy(&inst.alloc, native);
+		case BACKEND_D3D12: d3d12::buffer_destroy(native);
+	}
+}
+
+<*
+ Create the backend texture for a validated desc (2D, DEVICE memory, depth_or_layers / mip_count / sample_count = 1).
+*>
+fn int backend_texture_create(Instance* inst, Slot* device, TextureDesc* d, void** out)
+{
+	*out = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::texture_create(d, out);
+		case BACKEND_D3D12: return d3d12::texture_create(native, d, out);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn void backend_texture_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::texture_destroy(native);
+		case BACKEND_D3D12: d3d12::texture_destroy(native);
+	}
+}
+
+<*
+ View of `texture` (its backend object; `usage` = the texture's TEXTURE_USAGE_*, SAMPLED and / or COLOR_ATTACHMENT
+ set) in `format` (the texture's own in P) over mips [mip_base, mip_base + mip_count) (checked by the core).
+*>
+fn int backend_view_create(Instance* inst, Slot* device, void* texture, uint usage, uint format, uint mip_base,
+	uint mip_count, void** out)
+{
+	*out = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::view_create(texture, out);
+		case BACKEND_D3D12: return d3d12::view_create(native, texture, usage, format, mip_base, mip_count, out);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn void backend_view_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::view_destroy(native);
+		case BACKEND_D3D12: d3d12::view_destroy(native);
+	}
+}

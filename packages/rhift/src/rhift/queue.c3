@@ -143,17 +143,14 @@ fn int device_wait_idle(Instance* inst, Device device)
 fn void device_teardown(Instance* inst, uint index)
 {
 	Slot* dev = &inst.table.slots[index];
+	device_drain(inst, index);
+	// Views before textures (a view's backend object may reference its texture / the device's descriptor heaps).
 	for (uint i = 0; i < inst.table.high_water; i++)
 	{
-		Slot* q = &inst.table.slots[i];
-		if (q.type != TYPE_QUEUE || q.owner != index) continue;
-		backend_queue_flush(inst, q);
-		ulong last = backend_queue_submitted(inst, q);
-		if (!last) continue;
-		if (backend_queue_wait(inst, q, last, DESTROY_WAIT_NS) == STATUS_TIMEOUT)
-		{
-			inst.log.line(LOG_ERROR, "rhift: queue still busy after 10 s while its device is destroyed: releasing anyway");
-		}
+		Slot* s = &inst.table.slots[i];
+		if (s.type != TYPE_TEXTURE_VIEW || s.owner != index) continue;
+		resource_free(inst, s);
+		inst.table.release(i);
 	}
 	for (uint i = 0; i < inst.table.high_water; i++)
 	{
@@ -164,7 +161,29 @@ fn void device_teardown(Instance* inst, uint index)
 			backend_queue_close(inst, (void*)(uptr)s.data);
 			s.data = 0;
 		}
+		resource_free(inst, s);
 		inst.table.release(i);
 	}
 	backend_device_close(inst, dev);
+}
+
+<*
+ Blocking-destroy stand-in (M1-OC7): wait for the last submitted serial of every queue of the device at `index`
+ (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at DESTROY_WAIT_NS per queue (then
+ an ERROR line and the caller releases anyway).
+*>
+fn void device_drain(Instance* inst, uint index)
+{
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* q = &inst.table.slots[i];
+		if (q.type != TYPE_QUEUE || q.owner != index) continue;
+		backend_queue_flush(inst, q);
+		ulong last = backend_queue_submitted(inst, q);
+		if (!last) continue;
+		if (backend_queue_wait(inst, q, last, DESTROY_WAIT_NS) == STATUS_TIMEOUT)
+		{
+			inst.log.line(LOG_ERROR, "rhift: queue still busy after 10 s while destroying its objects: releasing anyway");
+		}
+	}
 }

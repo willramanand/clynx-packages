@@ -188,7 +188,7 @@ static void test_handles(RhiftInstance inst)
     EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
     EXPECT_TRUE(a.v != 0 && b.v != 0 && a.v != b.v);
 
-    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_VERTEX | RHIFT_BUFFER_USAGE_COPY_DST, 256 };
+    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_VERTEX | RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
     RhiftBuffer buf = { 1 }, buf_b;
     uint64_t size = 1;
     EXPECT(api->buffer_create(inst, a, &bd, &buf), RHIFT_OK);
@@ -201,7 +201,7 @@ static void test_handles(RhiftInstance inst)
     RhiftBuffer tmp;
     bd.size = 8;
     EXPECT(api->buffer_create(inst, a, &bd, &tmp), RHIFT_INVALID_ARG);
-    struct { RhiftBufferDesc d; uint32_t tail[2]; } big = { { sizeof big, RHIFT_BUFFER_USAGE_INDEX, 64 }, { 0, 0 } };
+    struct { RhiftBufferDesc d; uint32_t tail[2]; } big = { { sizeof big, RHIFT_BUFFER_USAGE_INDEX, 64, RHIFT_MEMORY_DEVICE, 0 }, { 0, 0 } };
     EXPECT(api->buffer_create(inst, a, &big.d, &tmp), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, a, tmp), RHIFT_OK);
     big.tail[1] = 7;
@@ -343,7 +343,7 @@ static void test_exhaustion(void)
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
     RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice dev;
-    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_UNIFORM, 64 };
+    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_UNIFORM, 64, RHIFT_MEMORY_DEVICE, 0 };
     RhiftBuffer b1, b2;
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     EXPECT(api->buffer_create(inst, dev, &bd, &b1), RHIFT_OK);
@@ -628,6 +628,192 @@ static void test_threads(RhiftInstance inst)
     EXPECT(api->device_destroy(inst, other), RHIFT_OK);
 }
 
+/* M1 1.4 / 1.5 (NONE): buffer memory matrix, map + bounded writes, 2D texture + view validation, cascades, device
+   teardown with live resources (host allocator: every allocation freed). */
+static RhiftTextureDesc texture_desc(uint32_t format, uint32_t usage, uint32_t w, uint32_t h)
+{
+    RhiftTextureDesc t;
+    memset(&t, 0, sizeof t);
+    t.size = sizeof t;
+    t.format = format;
+    t.usage = usage;
+    t.width = w;
+    t.height = h;
+    return t;
+}
+
+static RhiftTextureViewDesc view_desc(void)
+{
+    RhiftTextureViewDesc v;
+    memset(&v, 0, sizeof v);
+    v.size = sizeof v;
+    return v;
+}
+
+static void test_resources(void)
+{
+    RhiftInstanceDesc d = instance_desc();
+    d.alloc_fn = count_alloc; d.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 }, other = { 0 };
+    dd.memory_strategy = 2;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_INVALID_ARG);
+    dd.memory_strategy = RHIFT_MEMORY_STRATEGY_SUBALLOC;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_UNSUPPORTED);
+    dd.memory_strategy = RHIFT_MEMORY_STRATEGY_COMMITTED; dd.reserved1 = 1;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_UNSUPPORTED);
+    dd.reserved1 = 0;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
+
+    /* Usage x memory matrix. */
+    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_VERTEX, 64, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer up = { 0 }, rb = { 0 }, gpu = { 0 }, tmp = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &bd, &up), RHIFT_OK);
+    bd.usage = RHIFT_BUFFER_USAGE_STORAGE;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
+    bd.usage = RHIFT_BUFFER_USAGE_COPY_DST;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
+    bd.memory = RHIFT_MEMORY_READBACK;
+    EXPECT(api->buffer_create(inst, dev, &bd, &rb), RHIFT_OK);
+    bd.usage = RHIFT_BUFFER_USAGE_COPY_DST | RHIFT_BUFFER_USAGE_VERTEX;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
+    bd.memory = 3;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
+    bd.memory = RHIFT_MEMORY_DEVICE; bd.reserved0 = 1;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_UNSUPPORTED);
+    bd.reserved0 = 0; bd.usage = RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST;
+    EXPECT(api->buffer_create(inst, dev, &bd, &gpu), RHIFT_OK);
+    EXPECT_TRUE(tmp.v == 0);
+
+    /* Map + bounded writes. */
+    void *p = (void *)1;
+    EXPECT(api->buffer_map(inst, dev, gpu, &p), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(p == NULL);
+    EXPECT(api->buffer_map(inst, dev, up, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_map(inst, other, up, &p), RHIFT_WRONG_DEVICE);
+    EXPECT(api->buffer_map(inst, dev, up, &p), RHIFT_OK);
+    EXPECT_TRUE(p != NULL && ((uintptr_t)p & 15) == 0);
+    void *q = NULL;
+    EXPECT(api->buffer_map(inst, dev, rb, &q), RHIFT_OK);
+    EXPECT_TRUE(q != NULL && q != p);
+    uint8_t bytes[80];
+    for (int i = 0; i < 80; i++) bytes[i] = (uint8_t)(i + 1);
+    EXPECT(api->buffer_write(inst, dev, up, 0, bytes, 64), RHIFT_OK);
+    EXPECT_TRUE(p && memcmp(p, bytes, 64) == 0);
+    EXPECT(api->buffer_write(inst, dev, up, 60, bytes, 4), RHIFT_OK);
+    EXPECT_TRUE(p && ((uint8_t *)p)[60] == 1 && ((uint8_t *)p)[63] == 4);
+    EXPECT(api->buffer_write(inst, dev, up, 61, bytes, 4), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, up, 0, bytes, 65), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, up, 65, bytes, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, up, 8, bytes, UINT64_MAX), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, up, UINT64_MAX, bytes, 2), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, up, 64, bytes, 0), RHIFT_OK);
+    EXPECT(api->buffer_write(inst, dev, up, 0, NULL, 4), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, gpu, 0, bytes, 4), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, dev, rb, 0, bytes, 4), RHIFT_INVALID_ARG);
+    EXPECT(api->buffer_write(inst, other, up, 0, bytes, 4), RHIFT_WRONG_DEVICE);
+    EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
+    EXPECT(api->buffer_map(inst, dev, rb, &q), RHIFT_STALE_HANDLE);
+
+    /* Texture validation. */
+    RhiftDeviceCaps caps;
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+    RhiftTexture tex = { 0 }, t2 = { 0 }, tbad = { 0 };
+    RhiftTextureDesc td = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 0, 4);
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.width = 4; td.height = 0;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.height = caps.max_texture_2d + 1;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.height = caps.max_texture_2d;
+    EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    td.height = 4; td.format = RHIFT_FORMAT_UNDEFINED;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.format = 11;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.format = RHIFT_FORMAT_RGBA8_UNORM; td.usage = 0;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.usage = 0x100;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.usage = RHIFT_TEXTURE_USAGE_SAMPLED; td.dim = RHIFT_TEXTURE_DIM_3D;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.dim = 4;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.dim = RHIFT_TEXTURE_DIM_2D; td.mip_count = 2;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.mip_count = 1; td.depth_or_layers = 6;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.depth_or_layers = 0; td.sample_count = 4;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.sample_count = 1; td.memory = RHIFT_MEMORY_UPLOAD;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.memory = 3;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.memory = RHIFT_MEMORY_DEVICE; td.flags = 1;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.flags = 0; td.view_formats[0] = RHIFT_FORMAT_BGRA8_UNORM;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    td.view_formats[0] = 12;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(tbad.v == 0);
+    td.view_formats[0] = RHIFT_FORMAT_RGBA8_SRGB;
+    td.usage = RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+
+    /* Views. */
+    RhiftTextureViewDesc vd = view_desc();
+    RhiftTextureView view = { 0 }, view2 = { 0 }, vbad = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
+    vd.format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view2), RHIFT_OK);
+    vd.format = RHIFT_FORMAT_RGBA8_SRGB;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_UNSUPPORTED);
+    vd.format = RHIFT_FORMAT_BGRA8_UNORM;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_INVALID_ARG);
+    vd.format = 0; vd.mip_base = 1;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_INVALID_ARG);
+    vd.mip_base = 0; vd.mip_count = 2;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_INVALID_ARG);
+    vd.mip_count = 0; vd.flags = 1;
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_UNSUPPORTED);
+    vd.flags = 0;
+    EXPECT(api->texture_view_create(inst, other, tex, &vd, &vbad), RHIFT_WRONG_DEVICE);
+    RhiftTexture buf_as_tex = { up.v };
+    EXPECT(api->texture_view_create(inst, dev, buf_as_tex, &vd, &vbad), RHIFT_INVALID_ARG);
+    EXPECT(api->texture_view_create(inst, dev, tex, NULL, &vbad), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(vbad.v == 0);
+    RhiftTextureDesc cd = texture_desc(RHIFT_FORMAT_R32_UINT, RHIFT_TEXTURE_USAGE_COPY_DST, 8, 8);
+    RhiftTexture copy_only = { 0 };
+    EXPECT(api->texture_create(inst, dev, &cd, &copy_only), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, copy_only, &vd, &vbad), RHIFT_INVALID_ARG);
+    EXPECT(api->texture_view_destroy(inst, dev, view2), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, view2), RHIFT_STALE_HANDLE);
+    RhiftTextureView tex_as_view = { tex.v };
+    EXPECT(api->texture_view_destroy(inst, dev, tex_as_view), RHIFT_INVALID_ARG);
+
+    /* Cascade: texture_destroy makes its views stale; device_destroy / instance_destroy free the rest. */
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, tex), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, view), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_view_destroy(inst, dev, view2), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_destroy(inst, dev, tex), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_create(inst, other, &td, &tex), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, other, tex, &vd, &view), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->buffer_write(inst, dev, up, 0, bytes, 4), RHIFT_STALE_HANDLE);
+    EXPECT(api->texture_destroy(inst, dev, copy_only), RHIFT_STALE_HANDLE);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK); /* other + its texture + view still live */
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 int main(void)
 {
     test_version_table();
@@ -646,6 +832,7 @@ int main(void)
     test_queue_hold();
     test_queue_exhaustion();
     test_exhaustion();
+    test_resources();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;
 }

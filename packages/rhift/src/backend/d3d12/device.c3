@@ -23,6 +23,7 @@ struct NativeDevice
 	uint live_device;    // LIVE_DEVICE lines seen (the device itself: proves the report reached us)
 	uint live_leaked;    // any other live object
 	uint off_thread;     // report messages delivered on another thread than the closing one
+	Descriptors* descriptors;  // CPU RTV / SRV heaps while any view lives (descriptor.c3)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)

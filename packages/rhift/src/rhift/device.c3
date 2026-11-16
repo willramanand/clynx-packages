@@ -1,6 +1,6 @@
-// Device-scoped entries: device, buffer, command list. Creation / destruction under the instance mutex (thread-safe);
-// queries + recording calls read their slot unlocked (the table never moves). Command list recording = the thread
-// that began it (pal::thread_id), else WRONG_THREAD, checked in every build mode.
+// Device-scoped entries: device, command list (buffers / textures / views: resource.c3). Creation / destruction
+// under the instance mutex (thread-safe); queries + recording calls read their slot unlocked (the table never moves).
+// Command list recording = the thread that began it (pal::thread_id), else WRONG_THREAD, checked in every build mode.
 module rhift;
 import rhift::pal, rhift::core::handle;
 
@@ -19,6 +19,8 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	uint frames = d.frames_in_flight ? d.frames_in_flight : 2;
 	if (frames > 8) return STATUS_INVALID_ARG;
 	if (d.mode != DEVICE_MODE_OWN) return d.mode == DEVICE_MODE_ADOPT ? STATUS_UNSUPPORTED : STATUS_INVALID_ARG;
+	if (d.memory_strategy > MEMORY_STRATEGY_SUBALLOC) return STATUS_INVALID_ARG;
+	if (d.memory_strategy != MEMORY_STRATEGY_COMMITTED || d.reserved1) return STATUS_UNSUPPORTED;  // SUBALLOC: later
 	if (d.adapter_index >= backend_adapter_count(inst)) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
@@ -50,52 +52,6 @@ fn int device_destroy(Instance* inst, Device device)
 	uint index = handle::index_of(device.v);
 	device_teardown(inst, index);
 	inst.table.release(index);
-	return STATUS_OK;
-}
-
-fn int buffer_create(Instance* inst, Device device, BufferDesc* desc, Buffer* out)
-{
-	if (!out) return STATUS_INVALID_ARG;
-	*out = {};
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	BufferDesc d;
-	int status = read_desc(desc, BufferDesc::size, BufferDesc::size, &d);
-	if (status) return status;
-	if (!d.usage || !d.byte_size || d.byte_size > MAX_BUFFER_SIZE) return STATUS_INVALID_ARG;
-	if (d.usage & ~BUFFER_USAGE_ALL) return STATUS_UNSUPPORTED;
-	inst.lock.lock();
-	defer inst.lock.unlock();
-	Slot* dev;
-	status = inst.device_slot(device, &dev);
-	if (status) return status;
-	ulong h = inst.table.alloc(TYPE_BUFFER, handle::index_of(device.v));
-	if (!h) return STATUS_OUT_OF_MEMORY;
-	inst.table.slots[handle::index_of(h)].data = d.byte_size;
-	out.v = h;
-	return STATUS_OK;
-}
-
-fn int buffer_destroy(Instance* inst, Device device, Buffer buffer)
-{
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	inst.lock.lock();
-	defer inst.lock.unlock();
-	Slot* s;
-	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
-	if (status) return status;
-	inst.table.release(handle::index_of(buffer.v));
-	return STATUS_OK;
-}
-
-fn int buffer_byte_size(Instance* inst, Device device, Buffer buffer, ulong* out)
-{
-	if (!out) return STATUS_INVALID_ARG;
-	*out = 0;
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	Slot* s;
-	int status = inst.owned_slot(device, buffer.v, TYPE_BUFFER, &s);
-	if (status) return status;
-	*out = s.data;
 	return STATUS_OK;
 }
 

@@ -106,3 +106,42 @@ fn void queue_flush(void* native)
 	defer q.lock.unlock();
 	pal::atomic_store(&q.completed, q.submitted, pal::Ordering.RELEASE);
 }
+
+// ---- resources (M1 1.4 / 1.5): DEVICE buffers, textures and views have no memory here (null natives). UPLOAD /
+// READBACK buffers get zeroed host memory of their byte size, so map / write paths run GPU-less (a size the host
+// allocator refuses -> OUT_OF_MEMORY). ----
+
+fn int buffer_create(pal::Allocator* a, BufferDesc* d, void** out, void** mapped)
+{
+	*out = null;
+	*mapped = null;
+	if (d.memory == rhift::MEMORY_DEVICE) return rhift::STATUS_OK;
+	if (d.byte_size > usz::max) return rhift::STATUS_OUT_OF_MEMORY;
+	void* p = pal::mem_alloc(a, (usz)d.byte_size, 16) ?? null;
+	if (!p) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(p, 0, (usz)d.byte_size);
+	*out = p;
+	*mapped = p;
+	return rhift::STATUS_OK;
+}
+
+fn void buffer_destroy(pal::Allocator* a, void* native)
+{
+	if (native) pal::mem_free(a, native);
+}
+
+fn int texture_create(TextureDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_OK;
+}
+
+fn void texture_destroy(void* native) {}
+
+fn int view_create(void* texture, void** out)
+{
+	*out = null;
+	return rhift::STATUS_OK;
+}
+
+fn void view_destroy(void* native) {}

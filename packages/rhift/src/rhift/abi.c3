@@ -13,10 +13,16 @@ const ushort TYPE_DEVICE = 1;
 const ushort TYPE_BUFFER = 2;
 const ushort TYPE_COMMAND_LIST = 3;
 const ushort TYPE_QUEUE = 4;
+const ushort TYPE_TEXTURE = 5;
+const ushort TYPE_TEXTURE_VIEW = 6;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
 const uint DEVICE_DESC_MIN_SIZE = 24;
+const uint BUFFER_DESC_MIN_SIZE = 16;
+const uint TEXTURE_USAGE_ALL = TEXTURE_USAGE_SAMPLED | TEXTURE_USAGE_COLOR_ATTACHMENT | TEXTURE_USAGE_COPY_SRC |
+	TEXTURE_USAGE_COPY_DST;
+const uint FORMAT_LAST = FORMAT_RGBA32_FLOAT;  // formats 1..FORMAT_LAST are known
 const uint INSTANCE_FLAGS_ALL = INSTANCE_FLAG_DEBUG | INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO |
 	INSTANCE_FLAG_TEST_HOOKS;
 const uint SUBMIT_FLAGS_ALL = SUBMIT_FLAG_TEST_HOLD;
@@ -30,6 +36,8 @@ struct CommandList { ulong v; }
 struct Queue { ulong v; }
 struct Fence { ulong v; }
 struct Swapchain { ulong v; }
+struct Texture { ulong v; }
+struct TextureView { ulong v; }
 
 struct InstanceDesc
 {
@@ -70,6 +78,8 @@ struct DeviceDesc
 	uint reserved0;
 	uint adapter_index;
 	uint mode;
+	uint memory_strategy;
+	uint reserved1;
 }
 
 struct DeviceCaps
@@ -89,6 +99,35 @@ struct BufferDesc
 	uint size;
 	uint usage;
 	ulong byte_size;
+	uint memory;
+	uint reserved0;
+}
+
+struct TextureDesc
+{
+	uint size;
+	uint flags;
+	uint dim;
+	uint format;
+	uint usage;
+	uint width;
+	uint height;
+	uint depth_or_layers;
+	uint mip_count;
+	uint sample_count;
+	uint memory;
+	uint reserved0;
+	uint[4] view_formats;
+}
+
+struct TextureViewDesc
+{
+	uint size;
+	uint flags;
+	uint format;
+	uint mip_base;
+	uint mip_count;
+	uint reserved0;
 }
 
 struct CommandListDesc
@@ -137,6 +176,12 @@ alias QueueSubmitFn = fn int(Instance* instance, Queue queue, SubmitDesc* desc, 
 alias QueueSerialCompletedFn = fn int(Instance* instance, Device device, Queue queue, ulong* out);
 alias QueueWaitFn = fn int(Instance* instance, Device device, Queue queue, ulong serial, ulong timeout_ns);
 alias DeviceWaitIdleFn = fn int(Instance* instance, Device device);
+alias BufferMapFn = fn int(Instance* instance, Device device, Buffer buffer, void** out);
+alias BufferWriteFn = fn int(Instance* instance, Device device, Buffer buffer, ulong offset, void* bytes, ulong byte_count);
+alias TextureCreateFn = fn int(Instance* instance, Device device, TextureDesc* desc, Texture* out);
+alias TextureDestroyFn = fn int(Instance* instance, Device device, Texture texture);
+alias TextureViewCreateFn = fn int(Instance* instance, Device device, Texture texture, TextureViewDesc* desc, TextureView* out);
+alias TextureViewDestroyFn = fn int(Instance* instance, Device device, TextureView view);
 
 struct ApiV1
 {
@@ -161,6 +206,12 @@ struct ApiV1
 	QueueSerialCompletedFn queue_serial_completed;
 	QueueWaitFn queue_wait;
 	DeviceWaitIdleFn device_wait_idle;
+	BufferMapFn buffer_map;
+	BufferWriteFn buffer_write;
+	TextureCreateFn texture_create;
+	TextureDestroyFn texture_destroy;
+	TextureViewCreateFn texture_view_create;
+	TextureViewDestroyFn texture_view_destroy;
 }
 
 ApiV1 api_v1 @private = {
@@ -185,6 +236,12 @@ ApiV1 api_v1 @private = {
 	.queue_serial_completed = &queue_serial_completed,
 	.queue_wait = &queue_wait,
 	.device_wait_idle = &device_wait_idle,
+	.buffer_map = &buffer_map,
+	.buffer_write = &buffer_write,
+	.texture_create = &texture_create,
+	.texture_destroy = &texture_destroy,
+	.texture_view_create = &texture_view_create,
+	.texture_view_destroy = &texture_view_destroy,
 };
 
 <*
