@@ -193,6 +193,40 @@ static void test_textures(RhiftInstance inst, RhiftDevice dev)
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). shared: two devices on one
    adapter share one native device (D3D12, checked at the last destroy); Vulkan opens a VkDevice per RhiftDevice, so
    each destroy logs its own check. */
+/* 5000 views (each an SRV + an RTV on D3D12) on one texture: past one CPU heap of either kind (RTV 1024 / SRV 4096 per
+   heap, H0f: the chain grows); destroy a batch + re-create it (free slots reused); destroy all. One check per phase. */
+static void test_many_views(RhiftInstance inst, RhiftDevice dev)
+{
+    enum { N = 5000, BATCH = 1500 };
+    static RhiftTextureView v[N];
+    RhiftTextureDesc td = texture_desc(RHIFT_FORMAT_RGBA8_UNORM,
+                                       RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT, 8, 8);
+    RhiftTexture t = { 0 };
+    EXPECT(api->texture_create(inst, dev, &td, &t), RHIFT_OK);
+    RhiftTextureViewDesc vd = view_desc(0);
+    double t0 = now_ms();
+    int made = 0;
+    RhiftStatus first_bad = RHIFT_OK;
+    for (int i = 0; i < N; i++) {
+        memset(&v[i], 0, sizeof v[i]);
+        RhiftStatus s = api->texture_view_create(inst, dev, t, &vd, &v[i]);
+        if (s == RHIFT_OK) made++;
+        else if (first_bad == RHIFT_OK) first_bad = s;
+    }
+    if (made != N) printf("  many views: %d of %d made, first failure %d\n", made, N, first_bad);
+    EXPECT_TRUE(made == N);
+    int freed = 0, remade = 0;
+    for (int i = 0; i < BATCH; i++) freed += api->texture_view_destroy(inst, dev, v[i * 3]) == RHIFT_OK;
+    EXPECT_TRUE(freed == BATCH);
+    for (int i = 0; i < BATCH; i++) remade += api->texture_view_create(inst, dev, t, &vd, &v[i * 3]) == RHIFT_OK;
+    EXPECT_TRUE(remade == BATCH);
+    freed = 0;
+    for (int i = 0; i < N; i++) freed += v[i].v && api->texture_view_destroy(inst, dev, v[i]) == RHIFT_OK;
+    EXPECT_TRUE(freed == made);
+    printf("  %d views create + %d recreate + destroy: %.1f ms\n", N, BATCH, now_ms() - t0);
+    EXPECT(api->texture_destroy(inst, dev, t), RHIFT_OK);
+}
+
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
@@ -202,6 +236,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shar
     double t0 = now_ms();
     test_buffers(inst, dev);
     test_textures(inst, dev);
+    test_many_views(inst, dev);
     printf("  resource suite on one device: %.1f ms\n", now_ms() - t0);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     if (live) {
@@ -247,12 +282,14 @@ int main(void)
     int hw = test_wants_hw();
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    d.max_objects = 16384; /* test_many_views: 5000 views + a few objects, past the 4096 default */
     RhiftInstance inst = NULL;
     RhiftStatus s = api->instance_create(&d, &inst);
     int debug = s == RHIFT_OK;
     if (s == RHIFT_UNSUPPORTED) {
         printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
         d = instance_desc(backend, 0);
+        d.max_objects = 16384;
         s = api->instance_create(&d, &inst);
     }
     EXPECT(s, RHIFT_OK);

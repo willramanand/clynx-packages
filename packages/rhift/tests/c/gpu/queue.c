@@ -116,13 +116,14 @@ static void waiter_main(void *p)
     w->status = api->queue_wait(w->inst, w->dev, w->q, w->serial, RHIFT_TIMEOUT_INFINITE);
 }
 
-/* A blocked infinite wait on another thread returns once the next plain submit releases the hold. */
+/* Blocked infinite waits on 16 other threads return once the next plain submit releases the hold (H0f: more
+   concurrent waiters than D3D12's old 8-event pool; the pool grows, every waiter OK). */
 static void test_blocked_waiters(RhiftInstance inst, RhiftDevice dev, RhiftQueue q)
 {
     RhiftSubmitDesc plain = submit_desc(0), hold = submit_desc(RHIFT_SUBMIT_FLAG_TEST_HOLD);
     uint64_t held = 0, next = 0;
     EXPECT(api->queue_submit(inst, q, &hold, &held), RHIFT_OK);
-    enum { N = 4 };
+    enum { N = 16 };
     Waiter w[N];
     GpuThread th[N];
     int started[N];
