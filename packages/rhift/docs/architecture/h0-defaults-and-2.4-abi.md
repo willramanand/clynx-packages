@@ -297,3 +297,34 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   distinct per-mip patterns up via staging, mip 0 / mip 1 / mip-1 sub-rect back, exact, both backends. Goldens
   unchanged (4 compared, 0 recorded: D3D12 warp + hw, Vulkan hw + lavapipe). Floors: abi_test 1047 → 1093,
   command 82 → 132 (both loops + check-linux.sh).
+
+### 2.4c P (B2 + F16 pool desc, heap refs, destroy-epoch)
+- `RhiftCommandPoolDesc` 20 B / align 4: size, flags, queue_type, max_lists, max_list_objects (no reserved0: tail
+  rule covers growth). `command_pool_create(inst, device, const RhiftCommandPoolDesc*, out)` in place, API v1.
+  Read once (`read_desc`, min = known = 20; zero tail OK, nonzero UNSUPPORTED), then: max_lists > 1024 or
+  max_list_objects > 65536 → INVALID_ARG (bounds first, before flags / size math) → queue_type > COPY INVALID_ARG →
+  flags ≠ 0 UNSUPPORTED → non-graphics UNSUPPORTED (T0). 0 = RHIFT_MAX_POOL_LISTS 64 / RHIFT_MAX_LIST_OBJECTS 256.
+- Open call: `device` param kept (brief tuple dropped it): every `*_create` is `(instance, device, desc, out)`, pool is
+  device-owned, desc has no device field → clearest host DX = same shape as buffer_create.
+- Header consts = defaults + guaranteed minimums (text); caps max_pool_lists 1024 / max_list_objects 65536 on D3D12,
+  Vulkan, NONE (core consts `POOL_LISTS_LIMIT` / `LIST_OBJECTS_LIMIT`, command.c3). No `RHIFT_*_LIMIT` header define:
+  caps = source of truth.
+- Storage: `PoolObj.entries` trails the PoolObj alloc (max_lists pointers); `ListObj.refs` trails each ListObj alloc
+  (max_list_objects × 8 B), made lazily on first use of the entry (m3-t1 said "at pool create": eager at bounds =
+  1024 × 64 KiB × 8 = 512 MiB → lazy kept). Freed with the entry in `pool_free`. Begin clears the header only.
+- Destroy-epoch: `handle::Table.epoch` counts every `release` except quiet ones (command-list handles: submit, list
+  destroy, pool destroy sweep; nothing references a list). List snapshots it at begin; submit skips the ref scan when
+  unchanged. Sound because each ref was resolved live when recorded and stale-ness only comes from a release.
+  Instance-wide, not per device (doc said "device"): simpler, conservative (another device's destroy only forces a
+  scan). Gap closed: `cmd_bind_group` accepts a group naming an already-dead object (draw catches it); such a bind
+  sets `force_scan` so submit still returns STALE_HANDLE when the group is bound but never drawn.
+- Tests: abi_test `test_pool_desc` (counting allocator, balance asserted): size 20, short / 0 size INVALID_ARG,
+  flags UNSUPPORTED, 65537 / caps+1 / 0xFFFFFFFF both fields INVALID_ARG, bounds before flags, wide desc zero / nonzero
+  tail, 1024 / 65536 accepted + list begins, max_list_objects 3 → 4th distinct object OUT_OF_MEMORY (re-use free,
+  list still usable), epoch skip path OK, unrelated destroy OK, referenced destroy STALE, quiet list release, max_lists
+  2 → 3rd begin OUT_OF_MEMORY (out zeroed) + slot back after destroy. `test_bind_groups`: bound-never-drawn dead group
+  → submit STALE (force_scan). Old pool_create cases → desc queue_type 3 / COMPUTE / NULL desc. Caps asserts in
+  abi_test + `gpu/device.c` → 1024 / 65536. Callers: abi_test, gpu/{command,golden,present}.c, demo, C3 host test.
+  Floor abi_test 1093 → 1194 (check.ps1 + check-linux.sh); GPU floors unchanged (same counts).
+- Open (Hardening): `ListObj.use` dedupe is linear → 65536 distinct refs ≈ 2×10⁹ compares per list; hash set later.
+  H0e also regenerates abi.py outputs → lead re-runs `tools/bindings/abi.py` after merging both.
