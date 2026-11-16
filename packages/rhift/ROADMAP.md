@@ -12,7 +12,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   - From 0.1: lib-embedded `/EXPORT:rhift_get_api` makes static hosts re-export it → fix: static exports nothing, DLL via `.def` (M0-OC6).
   - From 0.1: C3-host link test (C3 program + own stdlib linking the Rhift static lib) into the gate.
 - [x] 0.2b No-stdlib probe + platform interface (PAL): `--use-stdlib=no`, no stdx; pass → C3 stays, fail → C11 (M0-OC8)
-- [ ] 0.2c Linux via WSL Ubuntu 24.04 (gcc 13, glibc headers, Mesa 25.2.8 lavapipe): pinned linux c3c, POSIX PAL
+- [x] 0.2c Linux via WSL Ubuntu 24.04 (gcc 13, glibc headers, Mesa 25.2.8 lavapipe): pinned linux c3c, POSIX PAL
   externs + layouts checked by gcc (like kernel32_check), nostd harness + tests run on Linux, Vulkan probe on lavapipe;
   gate step when WSL present (skip with reason otherwise). Runs as 2nd lane after 0.3, parallel to M1.
 - [x] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (own table), checked handles, thread check
@@ -82,7 +82,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
-- 0.4: Vulkan pin hash flip not red-proved; Xlib Window/VisualID real check owed to 0.2c.
+- 0.4: Vulkan pin hash flip not red-proved; real Xlib check runs only with libx11-dev in WSL (user: `sudo apt install libx11-dev`).
 - S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
 - S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
 - 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race.

@@ -1,10 +1,17 @@
-/* M0 step 0.3 C ABI test: a C11 host (cl /std:c11 /W4 /WX /MT) drives Rhift only through include/rhift.h and the
-   rhift_get_api table, linked against the static lib or (RHIFT_DLL) the DLL import lib. Covers the version table,
+/* M0 step 0.3 C ABI test: a C11 host (cl /std:c11 /W4 /WX /MT; Linux: gcc -std=c11 -Wall -Wextra -Werror) drives
+   Rhift only through include/rhift.h and the rhift_get_api table, linked against the static lib or (RHIFT_DLL) the
+   DLL import lib / the shared object. Covers the version table,
    size-first descs (smaller / larger / oversize / nonzero tail), checked handles (zero, wrong type, stale, forged,
    foreign device), thread check, allocator hook and table exhaustion. Exit code = failed-check count (capped). */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <malloc.h>
+#else
+#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <stdlib.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -24,19 +31,28 @@ static void check_status(RhiftStatus got, RhiftStatus want, const char *what, in
 
 static const RhiftApiV1 *api;
 
-/* Counting host allocator (aligned via _aligned_malloc). */
+/* Counting host allocator (aligned via _aligned_malloc / posix_memalign). */
 static int g_allocs, g_frees;
 static void *count_alloc(void *user, size_t size, size_t alignment)
 {
     (void)user;
     g_allocs++;
+#ifdef _WIN32
     return _aligned_malloc(size, alignment);
+#else
+    void *p = NULL;
+    return posix_memalign(&p, alignment < sizeof(void *) ? sizeof(void *) : alignment, size) ? NULL : p;
+#endif
 }
 static void count_free(void *user, void *ptr)
 {
     (void)user;
     g_frees++;
+#ifdef _WIN32
     _aligned_free(ptr);
+#else
+    free(ptr);
+#endif
 }
 
 static RhiftInstanceDesc instance_desc(void)
@@ -338,7 +354,11 @@ static void test_exhaustion(void)
 }
 
 struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftStatus status; };
+#ifdef _WIN32
 static DWORD WINAPI end_on_other_thread(LPVOID p)
+#else
+static void *end_on_other_thread(void *p)
+#endif
 {
     struct EndArgs *a = p;
     a->status = api->command_list_end(a->inst, a->list);
@@ -359,9 +379,16 @@ static void test_threads(RhiftInstance inst)
     cd.flags = 0;
     EXPECT(api->command_list_begin(inst, dev, &cd, &list), RHIFT_OK);
     struct EndArgs args = { inst, list, -1 };
+#ifdef _WIN32
     HANDLE t = CreateThread(NULL, 0, end_on_other_thread, &args, 0, NULL);
     EXPECT_TRUE(t != NULL);
     if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
+#else
+    pthread_t t;
+    int started = pthread_create(&t, NULL, end_on_other_thread, &args) == 0;
+    EXPECT_TRUE(started);
+    if (started) pthread_join(t, NULL);
+#endif
     EXPECT(args.status, RHIFT_WRONG_THREAD);
     RhiftBuffer list_as_buf = { list.v };
     uint64_t size;
