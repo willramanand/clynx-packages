@@ -118,8 +118,13 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
    D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
    instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
-   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Vulkan: all
-   per instance / device. */
+   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
+   the debug layer on removes every live D3D12 device, so a DEBUG or GPU_VALIDATION instance_create while any device
+   of another Rhift instance is alive is UNSUPPORTED + WARNING when the tool is not already on (create debug instances
+   first; Rhift cannot see devices the host made itself). GPU_CRASH_INFO: device_create is UNSUPPORTED + WARNING when
+   the adapter's device is shared with a live instance and was created before DRED was on. While instances share a
+   debug device, each debug-layer message reaches every DEBUG sharer's log_fn, and the live-object check runs only
+   when the last sharer destroys its device (skipped when that one is not a DEBUG instance). Vulkan: all per instance / device. */
 #define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
 #define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
 #define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u

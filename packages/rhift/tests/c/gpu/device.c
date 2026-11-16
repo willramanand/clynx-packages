@@ -227,6 +227,80 @@ static void test_barrier_models(RhiftInstance inst, uint32_t adapter, uint32_t b
            clash ? "refused (UNSUPPORTED)" : "shared");
 }
 
+/* Submit an empty batch on (dev, q) and wait for it: the native device still works. */
+static void submit_wait(RhiftInstance inst, RhiftDevice dev, RhiftQueue q)
+{
+    RhiftSubmitDesc sd;
+    memset(&sd, 0, sizeof sd);
+    sd.size = sizeof sd;
+    uint64_t serial = 0;
+    EXPECT(api->queue_submit(inst, q, &sd, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+}
+
+/* H.1 B1 (D3D12, before any DEBUG instance): enabling the debug layer removes every live D3D12 device, so a DEBUG
+   instance while another instance's device is alive is refused (UNSUPPORTED + one WARNING) and that device keeps
+   working; once it is gone the DEBUG instance opens (main's, next). Old code: OK, and the device was removed. */
+static void test_debug_after_device(uint32_t backend, int hw)
+{
+    RhiftInstanceDesc d = instance_desc(backend, 0);
+    RhiftInstance plain = NULL;
+    EXPECT(api->instance_create(&d, &plain), RHIFT_OK);
+    if (!plain) return;
+    uint32_t adapter = pick_adapter(api, plain, hw);
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    RhiftQueue q;
+    EXPECT(api->device_create(plain, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_queue(plain, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    submit_wait(plain, dev, q);
+    int errors0, warnings0, errors1, warnings1;
+    gpu_log_counts(&errors0, &warnings0);
+    d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance dbg = NULL;
+    RhiftStatus s = api->instance_create(&d, &dbg);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT(s, RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(dbg == NULL && warnings1 == warnings0 + 1 && errors1 == errors0);
+    if (dbg) api->instance_destroy(dbg);
+    submit_wait(plain, dev, q); /* not removed */
+    EXPECT(api->device_destroy(plain, dev), RHIFT_OK);
+    EXPECT(api->instance_destroy(plain), RHIFT_OK);
+    printf("  DEBUG instance while a device is alive: %s\n", s == RHIFT_UNSUPPORTED ? "refused (UNSUPPORTED)" : "accepted");
+}
+
+/* H.1 B6 (D3D12 DEBUG): two DEBUG instances share the adapter's one ID3D12Device. The first device_destroy must not
+   run the live-object check (the other instance's queue would read as leaks: old code logged ERRORs); the last one
+   does, clean. */
+static void test_two_instances(RhiftInstance inst, uint32_t adapter, uint32_t backend)
+{
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance other = NULL;
+    EXPECT(api->instance_create(&d, &other), RHIFT_OK); /* debug layer already on: reused, no removal */
+    if (!other) return;
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice a = { 0 }, b = { 0 };
+    RhiftQueue qa, qb;
+    int errors0, warnings0, errors1, warnings1;
+    int live_before = g_log.live_lines;
+    gpu_log_counts(&errors0, &warnings0);
+    EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
+    EXPECT(api->device_create(other, &dd, &b), RHIFT_OK);
+    EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &qa), RHIFT_OK);
+    EXPECT(api->device_queue(other, b, RHIFT_QUEUE_GRAPHICS, 0, &qb), RHIFT_OK);
+    submit_wait(inst, a, qa);
+    submit_wait(other, b, qb);
+    EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0 && g_log.live_lines == live_before); /* deferred, no false leaks */
+    submit_wait(other, b, qb);
+    EXPECT(api->device_destroy(other, b), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0 && warnings1 == warnings0);
+    EXPECT_TRUE(g_log.live_lines == live_before + 1 && strstr(g_log.live, ": 0 leaked (") != NULL);
+    EXPECT(api->instance_destroy(other), RHIFT_OK);
+}
+
 /* H0e debug toggles on a fresh instance each (after the main instance is gone; D3D12 DRED stays on process-wide
    afterwards, harmless here). GPU_VALIDATION is not toggled here (D3D12 GBV is process-global and slow): the gate runs
    a whole test under it (RHIFT_TEST_INSTANCE_FLAGS). Check counts are the same on every branch. */
@@ -248,6 +322,18 @@ static void test_debug_toggles(uint32_t backend, int hw, int debug)
 
     /* GPU_CRASH_INFO (no DEBUG needed): instance always OK; device: D3D12 DRED on, Vulkan VK_EXT_device_fault on or
        device_create UNSUPPORTED on an adapter without it. Each outcome logs its line. */
+    /* H.1 B7 (D3D12): DRED applies only to devices created after it, and a plain instance's live device on the adapter
+       is shared: GPU_CRASH_INFO device_create on it = UNSUPPORTED + one WARNING (old code: OK + "GPU crash info on"). */
+    RhiftInstance plain = NULL;
+    RhiftDevice pdev = { 0 };
+    if (backend == RHIFT_BACKEND_D3D12) {
+        d = instance_desc(backend, 0);
+        EXPECT(api->instance_create(&d, &plain), RHIFT_OK);
+        if (plain) {
+            RhiftDeviceDesc pd = device_desc(pick_adapter(api, plain, hw));
+            EXPECT(api->device_create(plain, &pd, &pdev), RHIFT_OK);
+        }
+    }
     d = instance_desc(backend, RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO);
     inst = NULL;
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
@@ -256,6 +342,21 @@ static void test_debug_toggles(uint32_t backend, int hw, int debug)
     EXPECT_TRUE(adapter != UINT32_MAX);
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
+    if (pdev.v) {
+        int errors0, warnings0, errors1, warnings1;
+        gpu_log_counts(&errors0, &warnings0);
+        gpu_log_watch("GPU crash info on (");
+        s = api->device_create(inst, &dd, &dev);
+        hits = gpu_log_watch(NULL);
+        gpu_log_counts(&errors1, &warnings1);
+        EXPECT(s, RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(dev.v == 0 && hits == 0 && warnings1 == warnings0 + 1 && errors1 == errors0);
+        if (dev.v) api->device_destroy(inst, dev);
+        dev.v = 0;
+        printf("  crash info on a device created before DRED: %s\n", s == RHIFT_UNSUPPORTED ? "refused (UNSUPPORTED)" : "accepted");
+    }
+    if (pdev.v) EXPECT(api->device_destroy(plain, pdev), RHIFT_OK);
+    if (plain) EXPECT(api->instance_destroy(plain), RHIFT_OK);
     gpu_log_watch("GPU crash info on (");
     s = api->device_create(inst, &dd, &dev);
     hits = gpu_log_watch(NULL);
@@ -278,6 +379,9 @@ int main(void)
     if (!api) return 255;
     uint32_t backend = test_backend();
     int hw = test_wants_hw();
+    /* Skipped under RHIFT_TEST_INSTANCE_FLAGS (the gate's GPU_VALIDATION run): GBV + the debug layer are on already. */
+    const char *tf = getenv("RHIFT_TEST_INSTANCE_FLAGS");
+    if (backend == RHIFT_BACKEND_D3D12 && (!tf || !*tf)) test_debug_after_device(backend, hw);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
     RhiftInstance inst = NULL;
@@ -312,6 +416,7 @@ int main(void)
         test_device(inst, adapter, live, backend);
         test_two_devices(inst, adapter, live, backend == RHIFT_BACKEND_D3D12);
         test_barrier_models(inst, adapter, backend);
+        if (backend == RHIFT_BACKEND_D3D12 && debug) test_two_instances(inst, adapter, backend);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }
