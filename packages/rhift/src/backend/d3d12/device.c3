@@ -1,0 +1,217 @@
+// D3D12 native device: D3D12CreateDevice at FL11_0 on a snapshot adapter, T0 requirements (SM 6.0: lane S DXIL is
+// sm_6_0; root signature 1.1), and under DEBUG the debug messages → log_fn: ID3D12InfoQueue1::RegisterMessageCallback
+// when the runtime has it, else the stored messages are drained after each create / at close. Close runs the
+// live-object report (ID3D12DebugDevice) and logs one ERROR line per leaked object + a summary.
+module rhift::backend::d3d12 @feat(WIN32);
+import rhift, rhift::pal, rhift::core::text, rhift::backend::d3d12::gen;
+
+const usz MESSAGE_BUF_BYTES = 2048;
+
+struct NativeDevice
+{
+	NativeInstance* inst;
+	Log* log;
+	void* device;        // ID3D12Device
+	void* info_queue;    // ID3D12InfoQueue (DEBUG only)
+	void* info_queue1;   // ID3D12InfoQueue1 when the callback is registered
+	uint cookie;
+	// Live-object report window (device_close).
+	bool live_report;
+	ulong report_thread;
+	uint live_device;    // LIVE_DEVICE lines seen (the device itself: proves the report reached us)
+	uint live_leaked;    // any other live object
+	uint off_thread;     // report messages delivered on another thread than the closing one
+}
+
+fn int device_open(void* native_instance, uint adapter_index, void** out)
+{
+	*out = null;
+	NativeInstance* ni = native_instance;
+	NativeDevice* d = pal::mem_alloc(ni.alloc, NativeDevice::size, NativeDevice::alignment) ?? null;
+	if (!d) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(d, 0, NativeDevice::size);
+	d.inst = ni;
+	d.log = ni.log;
+	int status = open_device(d, ni.adapters[adapter_index]);
+	if (status)
+	{
+		device_close(d);
+		return status;
+	}
+	*out = d;
+	return rhift::STATUS_OK;
+}
+
+fn int open_device(NativeDevice* d, void* adapter) @private
+{
+	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
+	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
+	if (d.inst.debug) attach_debug(d);
+	gen::FnID3D12Device_CheckFeatureSupport check = (gen::FnID3D12Device_CheckFeatureSupport)slot(d.device,
+		gen::ID3D12DEVICE_CHECKFEATURESUPPORT);
+	gen::D3D12FeatureDataShaderModel sm = { .highestShaderModel = gen::D3D_SHADER_MODEL_6_0 };
+	hr = check(d.device, gen::D3D12_FEATURE_SHADER_MODEL, &sm, (uint)gen::D3D12FeatureDataShaderModel::size);
+	if (hr < 0 || sm.highestShaderModel < gen::D3D_SHADER_MODEL_6_0)
+	{
+		say(d.log, rhift::LOG_ERROR, "adapter lacks shader model 6.0 (T0 requirement)");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	gen::D3D12FeatureDataRootSignature rs = { .highestVersion = gen::D3D_ROOT_SIGNATURE_VERSION_1_1 };
+	hr = check(d.device, gen::D3D12_FEATURE_ROOT_SIGNATURE, &rs, (uint)gen::D3D12FeatureDataRootSignature::size);
+	if (hr < 0 || rs.highestVersion < gen::D3D_ROOT_SIGNATURE_VERSION_1_1)
+	{
+		say(d.log, rhift::LOG_ERROR, "adapter lacks root signature 1.1 (T0 requirement)");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	if (!d.info_queue1) drain(d);
+	return rhift::STATUS_OK;
+}
+
+<*
+ DEBUG: hook the info queue. Messages stored before the hook (device creation) are drained once.
+*>
+fn void attach_debug(NativeDevice* d) @private
+{
+	d.info_queue = query(d.device, &gen::iid_ID3D12InfoQueue);
+	if (!d.info_queue)
+	{
+		say(d.log, rhift::LOG_WARNING, "debug layer on but no ID3D12InfoQueue: debug messages not forwarded");
+		return;
+	}
+	drain(d);
+	void* q1 = query(d.device, &gen::iid_ID3D12InfoQueue1);
+	if (!q1) return;
+	int hr = ((gen::FnID3D12InfoQueue1_RegisterMessageCallback)slot(q1, gen::ID3D12INFOQUEUE1_REGISTERMESSAGECALLBACK))(
+		q1, (void*)&on_callback, gen::D3D12_MESSAGE_CALLBACK_FLAG_NONE, d, &d.cookie);
+	if (hr < 0)
+	{
+		release(&q1);
+		return;
+	}
+	d.info_queue1 = q1;
+}
+
+fn void on_callback(gen::D3D12MessageCategory category, gen::D3D12MessageSeverity severity, gen::D3D12MessageId id,
+	char* description, void* context) @private
+{
+	usz len = 0;
+	if (description) while (len < MESSAGE_BUF_BYTES && description[len]) len++;
+	on_message((NativeDevice*)context, severity, id, description ? description[:len] : "");
+}
+
+fn void on_message(NativeDevice* d, gen::D3D12MessageSeverity severity, gen::D3D12MessageId id, char[] text) @private
+{
+	if (d.live_report)
+	{
+		if (pal::thread_id() != d.report_thread) d.off_thread++;
+		if (id == gen::D3D12_MESSAGE_ID_LIVE_OBJECT_SUMMARY) return;
+		if (id == gen::D3D12_MESSAGE_ID_LIVE_DEVICE)
+		{
+			d.live_device++;
+			return;
+		}
+		d.live_leaked++;
+		say(d.log, rhift::LOG_ERROR, "leaked: ", text);
+		return;
+	}
+	uint level;
+	switch (severity)
+	{
+		case gen::D3D12_MESSAGE_SEVERITY_CORRUPTION:
+		case gen::D3D12_MESSAGE_SEVERITY_ERROR: level = rhift::LOG_ERROR;
+		case gen::D3D12_MESSAGE_SEVERITY_WARNING: level = rhift::LOG_WARNING;
+		default: return;  // INFO / MESSAGE: object-creation chatter
+	}
+	say(d.log, level, "debug layer: ", text);
+}
+
+<*
+ Forward + clear every stored info-queue message (drain mode; also the pre-hook backlog in callback mode).
+*>
+fn void drain(NativeDevice* d) @private
+{
+	if (!d.info_queue) return;
+	void* q = d.info_queue;
+	ulong n = ((gen::FnID3D12InfoQueue_GetNumStoredMessages)slot(q, gen::ID3D12INFOQUEUE_GETNUMSTOREDMESSAGES))(q);
+	gen::FnID3D12InfoQueue_GetMessage get = (gen::FnID3D12InfoQueue_GetMessage)slot(q, gen::ID3D12INFOQUEUE_GETMESSAGE);
+	ulong[MESSAGE_BUF_BYTES / 8] buf;
+	gen::D3D12Message* m = (gen::D3D12Message*)&buf;
+	for (ulong i = 0; i < n; i++)
+	{
+		usz len;
+		if (get(q, i, null, &len) < 0) continue;
+		if (len > MESSAGE_BUF_BYTES)
+		{
+			say(d.log, rhift::LOG_WARNING, "debug layer message over the buffer bound: dropped");
+			continue;
+		}
+		if (get(q, i, m, &len) < 0) continue;
+		usz text_len = m.descriptionByteLength ? m.descriptionByteLength - 1 : 0;  // byte length includes the NUL
+		on_message(d, m.severity, m.id, m.pDescription ? m.pDescription[:text_len] : "");
+	}
+	((gen::FnID3D12InfoQueue_ClearStoredMessages)slot(q, gen::ID3D12INFOQUEUE_CLEARSTOREDMESSAGES))(q);
+}
+
+fn void device_close(void* native)
+{
+	NativeDevice* d = native;
+	if (!d) return;
+	if (d.info_queue && d.device) report_live(d);
+	if (d.info_queue1)
+	{
+		((gen::FnID3D12InfoQueue1_UnregisterMessageCallback)slot(d.info_queue1, gen::ID3D12INFOQUEUE1_UNREGISTERMESSAGECALLBACK))(
+			d.info_queue1, d.cookie);
+		release(&d.info_queue1);
+	}
+	release(&d.info_queue);
+	release(&d.device);
+	pal::mem_free(d.inst.alloc, d);
+}
+
+<*
+ DEBUG: drop this device's own reference, then ReportLiveDeviceObjects through the debug device (the info queue keeps
+ the device alive meanwhile). Every live object other than the device itself = a leak → ERROR line each + summary.
+ No LIVE_DEVICE line at all = the report never reached the log path → ERROR (the check must not pass silently).
+*>
+fn void report_live(NativeDevice* d) @private
+{
+	void* debug_device = query(d.device, &gen::iid_ID3D12DebugDevice);
+	if (!debug_device)
+	{
+		say(d.log, rhift::LOG_WARNING, "no ID3D12DebugDevice: live-object check skipped");
+		return;
+	}
+	release(&d.device);
+	d.live_report = true;
+	d.report_thread = pal::thread_id();
+	int hr = ((gen::FnID3D12DebugDevice_ReportLiveDeviceObjects)slot(debug_device, gen::ID3D12DEBUGDEVICE_REPORTLIVEDEVICEOBJECTS))(
+		debug_device, gen::D3D12_RLDO_DETAIL | gen::D3D12_RLDO_IGNORE_INTERNAL);
+	if (!d.info_queue1) drain(d);
+	d.live_report = false;
+	release(&debug_device);
+	TextBuf t;
+	t.put("rhift d3d12: live-object check: ");
+	if (hr < 0 || !d.live_device)
+	{
+		t.put("report not received (hr ");
+		t.put_hex((uint)hr);
+		t.put(")");
+		d.log.line(rhift::LOG_ERROR, t.view());
+		return;
+	}
+	t.put_uint(d.live_leaked);
+	t.put(" leaked (");
+	t.put(d.info_queue1 ? "InfoQueue1 callback" : "drain");
+	t.put(d.off_thread ? ", off the calling thread)" : ", on the calling thread)");
+	d.log.line(d.live_leaked ? rhift::LOG_ERROR : rhift::LOG_INFO, t.view());
+}
+
+fn void device_caps(void* native, DeviceCaps* out)
+{
+	out.max_texture_2d = gen::D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+	out.max_push_bytes = 128;  // ABI T0 value (Vulkan's guaranteed minimum); D3D12 root constants fit it
+	out.uniform_offset_align = gen::D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+	out.copy_row_pitch_align = gen::D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+	out.copy_offset_align = gen::D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+	out.max_color_attachments = gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
+}

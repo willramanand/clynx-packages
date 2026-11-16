@@ -7,8 +7,8 @@ and emits:
     header's size / alignment / member offsets / member types, and compile checks (implicit fn-pointer conversion,
     which C3 only allows between equal signatures) for every function-pointer member, function typedef and export.
   - tests/c/layout_abi.c (cl /std:c11): the same numbers + every #define value against the header as compiled.
-  - include/rhift.h itself: the `layout pins` block between the GENERATED markers (_Static_asserts every host
-    compile sees), regenerated from the parsed declarations above it.
+  - include/rhift.h itself: the `layout pins` block between the GENERATED markers (RHIFT_STATIC_ASSERTs, C11 +
+    C++, every host compile sees), regenerated from the parsed declarations above it.
 """
 import re
 import sys
@@ -23,11 +23,11 @@ OUT_C3 = ROOT / 'src/rhift/abi_layout.c3'
 OUT_C = ROOT / 'tests/c/layout_abi.c'
 BEGIN = '/* BEGIN GENERATED layout pins (tools/bindings/abi.py; do not edit): 64-bit targets. */'
 END = '/* END GENERATED layout pins */'
-NOT_VALUES = {'RHIFT_H', 'RHIFT_IMPORT'}  # include guard / linkage macro
+NOT_VALUES = {'RHIFT_H', 'RHIFT_IMPORT', 'RHIFT_STATIC_ASSERT', 'RHIFT_ALIGNOF'}  # guard / linkage / C-C++ macros
 EXPORTS = {'rhift_get_api': 'get_api'}  # C export -> C3 function (module rhift)
-FN_TYPEDEFS = {'RhiftAllocFn': 'pal::AllocFn', 'RhiftFreeFn': 'pal::FreeFn'}  # C fn typedef -> C3 alias
+FN_TYPEDEFS = {'RhiftAllocFn': 'pal::AllocFn', 'RhiftFreeFn': 'pal::FreeFn', 'RhiftLogFn': 'LogFn'}  # C fn typedef -> C3 alias
 SCALARS = {'uint32_t': ('uint', 4), 'uint64_t': ('ulong', 8), 'int32_t': ('int', 4), 'size_t': ('usz', 8),
-           'char': ('char', 1)}
+           'char': ('char', 1), 'uint8_t': ('char', 1)}
 PTR = 8
 
 
@@ -75,9 +75,11 @@ class Header:
                 if f:
                     members.append(('fn', f.group(2), f.group(1).strip(), self.params(f.group(3))))
                     continue
-                v = re.fullmatch(r'([\w\s\*]+?)\s*\b(\w+)', decl)
+                v = re.fullmatch(r'([\w\s\*]+?)\s*\b(\w+)(?:\s*\[\s*(\d+)\s*\])?', decl)
                 if not v: raise SystemExit(f'rhift.h {m.group(1)}: member not understood: {decl!r}')
-                members.append((v.group(1).strip(), v.group(2)))
+                # Fixed array member: its type is spelled `T[N]` from here on.
+                ctype = v.group(1).strip() + (f'[{v.group(3)}]' if v.group(3) else '')
+                members.append((ctype, v.group(2)))
             self.structs[m.group(1)] = members
         for m in re.finditer(r'RHIFT_IMPORT\s+([\w\s\*]+?)\b(\w+)\s*\(([^)]*)\)\s*;', flat):
             self.exports.append((m.group(2), m.group(1).strip(), self.params(m.group(3))))
@@ -103,6 +105,11 @@ class Header:
 
     def type(self, ctype, where):
         """C declaration type -> (C3 spelling, size, align, is_fn)."""
+        arr = re.fullmatch(r'(.+?)\[(\d+)\]', ctype.strip())
+        if arr:
+            ty, size, align, fn = self.type(arr.group(1), where)
+            if fn or ty.endswith('*'): raise SystemExit(f'{where}: array of {arr.group(1)!r} not supported')
+            return f'{ty}[{arr.group(2)}]', size * int(arr.group(2)), align, False
         t = re.sub(r'\bconst\b', ' ', ctype)
         stars = t.count('*')
         base = t.replace('*', ' ').strip()
@@ -158,12 +165,12 @@ def generate():
         members, size, align = h.layout(sname)
         x = h.c3_struct(sname)
         c3.append(f'$assert {x}::size == {size} && {x}::alignment == {align} && {x}::members.len == {len(members)} : "{x} layout";')
-        pins.append(f'_Static_assert(sizeof({sname}) == {size} && _Alignof({sname}) == {align}, "{sname} layout");')
+        pins.append(f'RHIFT_STATIC_ASSERT(sizeof({sname}) == {size} && RHIFT_ALIGNOF({sname}) == {align}, "{sname} layout");')
         sig_checks.append(f'\t{x} {x.lower()}_v;')
         for m, ty, off, msize, fn in members:
             mname = m[1]
             c3.append(f'$assert $reflect({x}.{mname}).offset == {off} : "{x}.{mname} offset";')
-            pins.append(f'_Static_assert(offsetof({sname}, {mname}) == {off} && sizeof((({sname} *)0)->{mname}) == {msize}, '
+            pins.append(f'RHIFT_STATIC_ASSERT(offsetof({sname}, {mname}) == {off} && sizeof((({sname} *)0)->{mname}) == {msize}, '
                         f'"{sname}.{mname}");')
             if m[0] == 'fn':
                 alias = f'AbiSig{x}_{mname}'
@@ -183,6 +190,11 @@ def generate():
                           f'_Generic(({c_fn})0, {ret} (*)({cparams}): 1, default: 0), "{sname}.{mname} type");')
             else:
                 c3.append(f'$assert $Typeof(({x}){{}}.{mname})::typeid == {ty}::typeid : "{x}.{mname} type";')
+                arr = re.fullmatch(r'(.+?)\[(\d+)\]', m[0])
+                if arr:  # an array decays in _Generic: match the pointer-to-array type instead
+                    cc.append(f'_Static_assert(_Generic(&(({sname} *)0)->{mname}, {arr.group(1)} (*)[{arr.group(2)}]: 1, '
+                              f'default: 0), "{sname}.{mname} type");')
+                    continue
                 cc.append(f'_Static_assert(_Generic((({sname} *)0)->{mname}, {m[0]}: 1, default: 0), "{sname}.{mname} type");')
     for name, ret, params in h.exports:
         alias = f'AbiSigExport_{name}'

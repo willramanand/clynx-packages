@@ -1,6 +1,7 @@
 # Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
 # process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
 # failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
+param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adapter (local opt-in)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
@@ -180,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 110) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 160) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 110 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 160 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -252,8 +253,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
     $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
-        [int]$Matches[1] -lt 80 -or [int]$Matches[2] -lt 8 -or [int]$Matches[3] -lt 20) {
-        throw "layout_abi output not understood or below floor (80 static checks, 8 structs, 20 defines): $($text.Trim())"
+        [int]$Matches[1] -lt 160 -or [int]$Matches[2] -lt 10 -or [int]$Matches[3] -lt 40) {
+        throw "layout_abi output not understood or below floor (160 static checks, 10 structs, 40 defines): $($text.Trim())"
     }
 }
 # Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID
@@ -486,6 +487,58 @@ Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + 
     Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
     Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll', $dllName)
+}
+# M1 1.1: rhift.h as C++ (Vortex). RHIFT_STATIC_ASSERT / RHIFT_ALIGNOF pick static_assert / alignof under C++.
+Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
+    Assert-Built
+    foreach ($std in 'c++17', 'c++20') {
+        $tag = $std -replace '\+', 'p'
+        $exe = Build-Cl "abi_cpp_$tag" 'abi_cpp.cpp' @('/MT') @($lib) @('/TP', "/std:$std", '/EHsc', '/Zc:__cplusplus')
+        $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+        $want = $std.Substring(3)
+        if ($script:exitCode -or $text -notmatch "abi_cpp: C\+\+$want, (\d+) checks, 0 failed" -or [int]$Matches[1] -lt 9) {
+            throw "abi_cpp ($std) exit $($script:exitCode), want C++$want >= 9 checks, 0 failed: $($text.Trim())"
+        }
+    }
+}
+# M1 1.1: GPU suite on WARP (software adapter: same results on every Windows box; instance_create still probes the
+# hardware adapters' type). RHIFT_TEST_ADAPTER pinned for the run only. DEBUG must be on when the debug layer
+# (Graphics Tools, System32 d3d12SDKLayers.dll) is installed, so the live-object check is proven; without it the suite
+# runs non-DEBUG and the step prints SKIP (doc Verification plan). -Hardware: same suite again on the first hardware
+# adapter (local opt-in, RTX 5090 here).
+Step 'GPU device test on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
+    Assert-Built
+    $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
+    $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        $env:RHIFT_TEST_BACKEND = 'd3d12'
+        foreach ($v in @(@{ Name = 'gpu_device_mt'; Cl = @('/MT'); Link = @($lib) },
+                         @{ Name = 'gpu_device_dll'; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
+            $exe = Build-Cl $v.Name 'gpu/device.c' $v.Cl $v.Link
+            if ($v.Name -eq 'gpu_device_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
+            foreach ($a in $adapters) {
+                $env:RHIFT_TEST_ADAPTER = $a
+                $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                # Floor: 39 fixed checks + 5 per adapter (WARP-only box: 44).
+                $ok = !$script:exitCode -and
+                    $text -match "gpu_device: (\d+) checks, 0 failed \(backend d3d12, adapter $a, debug (on|off), device ran, 0 errors" -and
+                    [int]$Matches[1] -ge 40
+                $debug = $ok -and $Matches[2] -eq 'on'
+                if ($ok -and $layer -and !$debug) { $ok = $false }
+                if ($ok -and $debug -and $text -notmatch 'live-object check: 0 leaked') { $ok = $false }
+                if (!$ok) {
+                    $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_device' | Select-Object -First 15)
+                    throw "$($v.Name) ($a) exit $($script:exitCode), want >= 40 checks, 0 failed, 0 errors, device ran, debug on when the layer is installed (layer: $layer), live check clean:`n$($lines -join "`n")"
+                }
+                if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name), $a): debug layer not installed" }
+            }
+            if ($v.Name -eq 'gpu_device_mt') { Assert-Imports $exe @('kernel32.dll') }
+            else { Assert-Imports $exe @('kernel32.dll', $dllName) }
+        }
+    } finally {
+        foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+    }
 }
 Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {
     Assert-Built; Assert-Nostd

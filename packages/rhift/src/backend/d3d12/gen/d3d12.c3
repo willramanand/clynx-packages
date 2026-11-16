@@ -6564,6 +6564,31 @@ const usz ID3D12INFOQUEUE1_REGISTERMESSAGECALLBACK = 38;
 alias FnID3D12InfoQueue1_RegisterMessageCallback = fn int(void* self, void* callbackFunc, D3D12MessageCallbackFlags callbackFilterFlags, void* pContext, uint* pCallbackCookie);
 const usz ID3D12INFOQUEUE1_UNREGISTERMESSAGECALLBACK = 39;
 alias FnID3D12InfoQueue1_UnregisterMessageCallback = fn int(void* self, uint callbackCookie);
+
+// ID3D12DebugDevice : IUnknown
+Guid iid_ID3D12DebugDevice = { 0x3FEBD6DD, 0x4973, 0x4787, { 0x81, 0x94, 0xE4, 0x5F, 0x9E, 0x28, 0x92, 0x3E } };
+const usz ID3D12DEBUGDEVICE_SETFEATUREMASK = 3;
+alias FnID3D12DebugDevice_SetFeatureMask = fn int(void* self, D3D12DebugFeature mask);
+const usz ID3D12DEBUGDEVICE_GETFEATUREMASK = 4;
+alias FnID3D12DebugDevice_GetFeatureMask = fn D3D12DebugFeature(void* self);
+const usz ID3D12DEBUGDEVICE_REPORTLIVEDEVICEOBJECTS = 5;
+alias FnID3D12DebugDevice_ReportLiveDeviceObjects = fn int(void* self, D3D12RldoFlags flags);
+
+// ID3D12DebugDevice1 : IUnknown
+Guid iid_ID3D12DebugDevice1 = { 0xA9B71770, 0xD099, 0x4A65, { 0xA6, 0x98, 0x3D, 0xEE, 0x10, 0x02, 0x0F, 0x88 } };
+const usz ID3D12DEBUGDEVICE1_SETDEBUGPARAMETER = 3;
+alias FnID3D12DebugDevice1_SetDebugParameter = fn int(void* self, D3D12DebugDeviceParameterType type, void* pData, uint dataSize);
+const usz ID3D12DEBUGDEVICE1_GETDEBUGPARAMETER = 4;
+alias FnID3D12DebugDevice1_GetDebugParameter = fn int(void* self, D3D12DebugDeviceParameterType type, void* pData, uint dataSize);
+const usz ID3D12DEBUGDEVICE1_REPORTLIVEDEVICEOBJECTS = 5;
+alias FnID3D12DebugDevice1_ReportLiveDeviceObjects = fn int(void* self, D3D12RldoFlags flags);
+
+// ID3D12DebugDevice2 : ID3D12DebugDevice
+Guid iid_ID3D12DebugDevice2 = { 0x60ECCBC1, 0x378D, 0x4DF1, { 0x89, 0x4C, 0xF8, 0xAC, 0x5C, 0xE4, 0xD7, 0xDD } };
+const usz ID3D12DEBUGDEVICE2_SETDEBUGPARAMETER = 6;
+alias FnID3D12DebugDevice2_SetDebugParameter = fn int(void* self, D3D12DebugDeviceParameterType type, void* pData, uint dataSize);
+const usz ID3D12DEBUGDEVICE2_GETDEBUGPARAMETER = 7;
+alias FnID3D12DebugDevice2_GetDebugParameter = fn int(void* self, D3D12DebugDeviceParameterType type, void* pData, uint dataSize);
 Guid guid_CLSID_D3D12DSRDeviceFactory = { 0xBB6DD27E, 0x94A9, 0x41A6, { 0x9F, 0x1B, 0x13, 0x37, 0x72, 0x17, 0x24, 0x28 } };
 Guid guid_CLSID_D3D12Debug = { 0xF2352AEB, 0xDD84, 0x49FE, { 0xB9, 0x7B, 0xA9, 0xDC, 0xFD, 0xCC, 0x1B, 0x4F } };
 Guid guid_CLSID_D3D12DeviceFactory = { 0x114863BF, 0xC386, 0x4AEE, { 0xB3, 0x9D, 0x8F, 0x0B, 0xBB, 0x06, 0x29, 0x55 } };
@@ -8001,6 +8026,8 @@ $assert D3D12ConservativeRasterizationTier::size == 4 && D3D12ConservativeRaster
 $assert D3D12CpuPageProperty::size == 4 && D3D12CpuPageProperty::min < 0 : "D3D12_CPU_PAGE_PROPERTY -> D3D12CpuPageProperty";
 $assert D3D12CrossNodeSharingTier::size == 4 && D3D12CrossNodeSharingTier::min < 0 : "D3D12_CROSS_NODE_SHARING_TIER -> D3D12CrossNodeSharingTier";
 $assert D3D12CullMode::size == 4 && D3D12CullMode::min < 0 : "D3D12_CULL_MODE -> D3D12CullMode";
+$assert D3D12DebugDeviceParameterType::size == 4 && D3D12DebugDeviceParameterType::min < 0 : "D3D12_DEBUG_DEVICE_PARAMETER_TYPE -> D3D12DebugDeviceParameterType";
+$assert D3D12DebugFeature::size == 4 && D3D12DebugFeature::min < 0 : "D3D12_DEBUG_FEATURE -> D3D12DebugFeature";
 $assert D3D12DepthWriteMask::size == 4 && D3D12DepthWriteMask::min < 0 : "D3D12_DEPTH_WRITE_MASK -> D3D12DepthWriteMask";
 $assert D3D12DescriptorHeapFlags::size == 4 && D3D12DescriptorHeapFlags::min < 0 : "D3D12_DESCRIPTOR_HEAP_FLAGS -> D3D12DescriptorHeapFlags";
 $assert D3D12DescriptorHeapType::size == 4 && D3D12DescriptorHeapType::min < 0 : "D3D12_DESCRIPTOR_HEAP_TYPE -> D3D12DescriptorHeapType";
@@ -8090,6 +8117,7 @@ $assert D3D12ResourceDimension::size == 4 && D3D12ResourceDimension::min < 0 : "
 $assert D3D12ResourceFlags::size == 4 && D3D12ResourceFlags::min < 0 : "D3D12_RESOURCE_FLAGS -> D3D12ResourceFlags";
 $assert D3D12ResourceHeapTier::size == 4 && D3D12ResourceHeapTier::min < 0 : "D3D12_RESOURCE_HEAP_TIER -> D3D12ResourceHeapTier";
 $assert D3D12ResourceStates::size == 4 && D3D12ResourceStates::min < 0 : "D3D12_RESOURCE_STATES -> D3D12ResourceStates";
+$assert D3D12RldoFlags::size == 4 && D3D12RldoFlags::min < 0 : "D3D12_RLDO_FLAGS -> D3D12RldoFlags";
 $assert D3D12RootDescriptorFlags::size == 4 && D3D12RootDescriptorFlags::min < 0 : "D3D12_ROOT_DESCRIPTOR_FLAGS -> D3D12RootDescriptorFlags";
 $assert D3D12RootParameterType::size == 4 && D3D12RootParameterType::min < 0 : "D3D12_ROOT_PARAMETER_TYPE -> D3D12RootParameterType";
 $assert D3D12RootSignatureFlags::size == 4 && D3D12RootSignatureFlags::min < 0 : "D3D12_ROOT_SIGNATURE_FLAGS -> D3D12RootSignatureFlags";

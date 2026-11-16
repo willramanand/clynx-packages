@@ -107,8 +107,14 @@ static void test_instance_desc(void)
     /* Smaller than v1 (an older / broken host) and oversize. */
     d.size = 0;
     EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
-    d.size = sizeof d - 8;
+    d.size = 40 - 8; /* below the M0 (v1 minimum) size */
     EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
+    d.size = 40 - 1;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
+    /* An M0 host (40-byte desc, no log tail) still works; log_fn reads as NULL. */
+    d.size = 40;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
     d.size = RHIFT_MAX_DESC_SIZE + 1;
     EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
     /* Larger (a newer host): zero tail accepted, nonzero tail refused. */
@@ -122,8 +128,22 @@ static void test_instance_desc(void)
     EXPECT(api->instance_create(&big.d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
     /* Fields. */
-    d = instance_desc(); d.flags = 1;
+    d = instance_desc(); d.flags = 0x80000000u; /* unknown bit */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    d = instance_desc(); d.flags = 0x10u;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_GPU_VALIDATION; /* defined, not implemented yet */
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_TEST_HOOKS; /* NONE: accepted */
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    d = instance_desc(); d.log_user = &d; /* log_user without log_fn */
+    EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
+    d = instance_desc(); d.backend = RHIFT_BACKEND_VULKAN;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(inst == NULL);
     d = instance_desc(); d.backend = 0;
     EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
     d = instance_desc(); d.backend = 99;
@@ -146,14 +166,14 @@ static void test_instance_desc(void)
     uint64_t junk[64];
     memset(junk, 0x5a, sizeof junk);
     RhiftDevice dev;
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     EXPECT(api->device_create((RhiftInstance)junk, &dd, &dev), RHIFT_INVALID_ARG);
     EXPECT(api->instance_destroy((RhiftInstance)junk), RHIFT_INVALID_ARG);
 }
 
 static void test_handles(RhiftInstance inst)
 {
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice a = { 1 }, b, zero_dev = { 0 };
     EXPECT(api->device_create(inst, NULL, &a), RHIFT_INVALID_ARG);
     EXPECT_TRUE(a.v == 0);
@@ -236,13 +256,91 @@ static void test_handles(RhiftInstance inst)
     EXPECT(api->device_destroy(inst, b), RHIFT_OK);
 }
 
+/* Sized out structs + device desc tail on NONE (one virtual adapter). */
+static void test_adapters_caps(RhiftInstance inst)
+{
+    uint32_t n = 7;
+    EXPECT(api->adapter_count(inst, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->adapter_count(NULL, &n), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(n == 0);
+    EXPECT(api->adapter_count(inst, &n), RHIFT_OK);
+    EXPECT_TRUE(n == 1);
+
+    RhiftAdapterInfo info;
+    memset(&info, 0xcc, sizeof info);
+    info.size = sizeof info;
+    EXPECT(api->adapter_info(inst, 0, &info), RHIFT_OK);
+    EXPECT_TRUE(info.size == sizeof info && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE && info.luid_valid == 0);
+    EXPECT_TRUE(info.reserved0 == 0 && info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
+    EXPECT(api->adapter_info(inst, 1, &info), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(info.size == sizeof info && info.type == 0 && info.name[0] == 0); /* zeroed before the index check */
+    EXPECT(api->adapter_info(inst, 0, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->adapter_info(NULL, 0, &info), RHIFT_INVALID_ARG);
+    /* size < 4 or > max: nothing written. */
+    memset(&info, 0xcc, sizeof info);
+    info.size = 3;
+    EXPECT(api->adapter_info(inst, 0, &info), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(info.size == 3 && info.type == 0xccccccccu);
+    info.size = RHIFT_MAX_DESC_SIZE + 1;
+    EXPECT(api->adapter_info(inst, 0, &info), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(info.type == 0xccccccccu);
+    /* Short (older host): prefix only, the byte after it untouched. */
+    memset(&info, 0xcc, sizeof info);
+    info.size = 8;
+    EXPECT(api->adapter_info(inst, 0, &info), RHIFT_OK);
+    EXPECT_TRUE(info.size == 8 && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE && info.vendor_id == 0xccccccccu);
+    /* Larger (newer host): known part written, tail zeroed. */
+    struct { RhiftAdapterInfo i; uint32_t tail[3]; } big;
+    memset(&big, 0xcc, sizeof big);
+    big.i.size = sizeof big;
+    EXPECT(api->adapter_info(inst, 0, &big.i), RHIFT_OK);
+    EXPECT_TRUE(big.i.size == sizeof big && big.tail[0] == 0 && big.tail[2] == 0 && big.i.name[0] != 0);
+
+    RhiftDeviceDesc dd;
+    memset(&dd, 0, sizeof dd);
+    dd.size = sizeof dd;
+    RhiftDevice dev = { 1 };
+    dd.adapter_index = 1;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(dev.v == 0);
+    dd.adapter_index = 0; dd.mode = RHIFT_DEVICE_MODE_ADOPT;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_UNSUPPORTED);
+    dd.mode = 7;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_INVALID_ARG);
+    dd.mode = RHIFT_DEVICE_MODE_OWN;
+    dd.size = 24 - 4; /* below the M0 size */
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_INVALID_ARG);
+    dd.size = 24; /* M0 host: adapter 0, mode OWN */
+    dd.adapter_index = 5; /* past the M0 size: never read */
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+
+    RhiftDeviceCaps caps;
+    memset(&caps, 0xcc, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+    EXPECT_TRUE(caps.max_texture_2d >= 16384 && caps.max_push_bytes == 128 && caps.uniform_offset_align == 256);
+    EXPECT_TRUE(caps.copy_row_pitch_align == 256 && caps.copy_offset_align == 512 && caps.max_color_attachments == 8);
+    EXPECT_TRUE(caps.reserved0 == 0);
+    memset(&caps, 0xcc, sizeof caps);
+    caps.size = 12;
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+    EXPECT_TRUE(caps.max_push_bytes == 128 && caps.uniform_offset_align == 0xccccccccu);
+    caps.size = sizeof caps;
+    RhiftDevice zero_dev = { 0 };
+    EXPECT(api->device_caps(inst, zero_dev, &caps), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(caps.max_texture_2d == 0); /* zeroed first */
+    EXPECT(api->device_caps(inst, dev, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_STALE_HANDLE);
+}
+
 static void test_exhaustion(void)
 {
     RhiftInstanceDesc d = instance_desc();
     d.max_objects = 2;
     RhiftInstance inst;
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice dev;
     RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_UNIFORM, 64 };
     RhiftBuffer b1, b2;
@@ -269,7 +367,7 @@ static void *end_on_other_thread(void *p)
 
 static void test_threads(RhiftInstance inst)
 {
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice dev, other;
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
@@ -318,6 +416,7 @@ int main(void)
     if (inst) {
         test_handles(inst);
         test_threads(inst);
+        test_adapters_caps(inst);
         EXPECT(api->instance_destroy(inst), RHIFT_OK);
     }
     test_exhaustion();

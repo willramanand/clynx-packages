@@ -13,6 +13,15 @@ const ushort TYPE_DEVICE = 1;
 const ushort TYPE_BUFFER = 2;
 const ushort TYPE_COMMAND_LIST = 3;
 
+// v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
+const uint INSTANCE_DESC_MIN_SIZE = 40;
+const uint DEVICE_DESC_MIN_SIZE = 24;
+const uint INSTANCE_FLAGS_ALL = INSTANCE_FLAG_DEBUG | INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO |
+	INSTANCE_FLAG_TEST_HOOKS;
+const uint INSTANCE_FLAGS_LATER = INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO;  // defined, UNSUPPORTED (F)
+
+alias LogFn = fn void(void* user, uint level, char* msg, usz len);
+
 struct Device { ulong v; }
 struct Buffer { ulong v; }
 struct CommandList { ulong v; }
@@ -26,6 +35,22 @@ struct InstanceDesc
 	pal::AllocFn alloc_fn;
 	pal::FreeFn free_fn;
 	void* alloc_user;
+	LogFn log_fn;
+	void* log_user;
+}
+
+struct AdapterInfo
+{
+	uint size;
+	uint type;
+	uint vendor_id;
+	uint device_id;
+	ulong driver_version;
+	ulong vram_bytes;
+	char[8] luid;
+	uint luid_valid;
+	uint reserved0;
+	char[128] name;
 }
 
 struct DeviceDesc
@@ -34,6 +59,20 @@ struct DeviceDesc
 	uint flags;
 	ulong features;
 	uint frames_in_flight;
+	uint reserved0;
+	uint adapter_index;
+	uint mode;
+}
+
+struct DeviceCaps
+{
+	uint size;
+	uint max_texture_2d;
+	uint max_push_bytes;
+	uint uniform_offset_align;
+	uint copy_row_pitch_align;
+	uint copy_offset_align;
+	uint max_color_attachments;
 	uint reserved0;
 }
 
@@ -61,6 +100,9 @@ alias BufferByteSizeFn = fn int(Instance* instance, Device device, Buffer buffer
 alias CommandListBeginFn = fn int(Instance* instance, Device device, CommandListDesc* desc, CommandList* out);
 alias CommandListEndFn = fn int(Instance* instance, CommandList list);
 alias CommandListDestroyFn = fn int(Instance* instance, Device device, CommandList list);
+alias AdapterCountFn = fn int(Instance* instance, uint* out);
+alias AdapterInfoFn = fn int(Instance* instance, uint index, AdapterInfo* out);
+alias DeviceCapsFn = fn int(Instance* instance, Device device, DeviceCaps* out);
 
 struct ApiV1
 {
@@ -77,6 +119,9 @@ struct ApiV1
 	CommandListBeginFn command_list_begin;
 	CommandListEndFn command_list_end;
 	CommandListDestroyFn command_list_destroy;
+	AdapterCountFn adapter_count;
+	AdapterInfoFn adapter_info;
+	DeviceCapsFn device_caps;
 }
 
 ApiV1 api_v1 @private = {
@@ -93,6 +138,9 @@ ApiV1 api_v1 @private = {
 	.command_list_begin = &command_list_begin,
 	.command_list_end = &command_list_end,
 	.command_list_destroy = &command_list_destroy,
+	.adapter_count = &adapter_count,
+	.adapter_info = &adapter_info,
+	.device_caps = &device_caps,
 };
 
 <*
@@ -125,4 +173,30 @@ fn int read_desc(void* src, uint min_size, uint known_size, void* dst)
 		if (bytes[i]) return STATUS_UNSUPPORTED;
 	}
 	return STATUS_OK;
+}
+
+<*
+ Sized out struct, step 1 (before any other check, so every later failure leaves it zeroed): `dst` starts with the
+ host's `uint size`; size < 4 or > MAX_DESC_SIZE → INVALID_ARG (nothing written). Else bytes [4, size) are zeroed
+ and `*host_size` = size.
+*>
+fn int out_begin(void* dst, uint* host_size)
+{
+	*host_size = 0;
+	if (!dst) return STATUS_INVALID_ARG;
+	uint size = *(uint*)dst;
+	if (size < uint::size || size > MAX_DESC_SIZE) return STATUS_INVALID_ARG;
+	pal::mem_set((char*)dst + uint::size, 0, size - uint::size);
+	*host_size = size;
+	return STATUS_OK;
+}
+
+<*
+ Sized out struct, step 2: copy bytes [4, min(host_size, known_size)) of the library's struct `src`. The host's `size`
+ field stays as the host set it; a larger host struct keeps its zeroed tail.
+*>
+fn void out_finish(void* dst, uint host_size, void* src, uint known_size)
+{
+	uint n = host_size < known_size ? host_size : known_size;
+	if (n > uint::size) pal::mem_copy((char*)dst + uint::size, (char*)src + uint::size, n - uint::size);
 }

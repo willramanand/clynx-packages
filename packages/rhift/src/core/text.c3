@@ -59,3 +59,56 @@ fn void TextBuf.put_hex(&self, ulong v)
 	self.put("0x");
 	self.put_uint(v, 16);
 }
+
+<*
+ UTF-16 (up to the first NUL or src.len units) → UTF-8 in `dst`, always NUL-terminated (dst.len >= 1), truncated on a
+ code point boundary. An unpaired surrogate becomes U+FFFD. Returns the bytes written before the NUL (0 if dst is
+ empty: nothing written).
+*>
+fn usz utf16_to_utf8(ushort[] src, char[] dst)
+{
+	if (!dst.len) return 0;
+	usz n = 0;
+	usz room = dst.len - 1;
+	for (usz i = 0; i < src.len && src[i]; i++)
+	{
+		uint c = src[i];
+		if (c >= 0xD800 && c <= 0xDBFF && i + 1 < src.len && src[i + 1] >= 0xDC00 && src[i + 1] <= 0xDFFF)
+		{
+			c = 0x10000 + ((c - 0xD800) << 10) + (src[i + 1] - 0xDC00);
+			i++;
+		}
+		else if (c >= 0xD800 && c <= 0xDFFF)
+		{
+			c = 0xFFFD;
+		}
+		char[4] b;
+		usz len;
+		switch
+		{
+			case c < 0x80:
+				b[0] = (char)c;
+				len = 1;
+			case c < 0x800:
+				b[0] = (char)(0xC0 | c >> 6);
+				b[1] = (char)(0x80 | (c & 0x3F));
+				len = 2;
+			case c < 0x10000:
+				b[0] = (char)(0xE0 | c >> 12);
+				b[1] = (char)(0x80 | (c >> 6 & 0x3F));
+				b[2] = (char)(0x80 | (c & 0x3F));
+				len = 3;
+			default:
+				b[0] = (char)(0xF0 | c >> 18);
+				b[1] = (char)(0x80 | (c >> 12 & 0x3F));
+				b[2] = (char)(0x80 | (c >> 6 & 0x3F));
+				b[3] = (char)(0x80 | (c & 0x3F));
+				len = 4;
+		}
+		if (len > room - n) break;
+		for (usz k = 0; k < len; k++) dst[n + k] = b[k];
+		n += len;
+	}
+	dst[n] = 0;
+	return n;
+}
