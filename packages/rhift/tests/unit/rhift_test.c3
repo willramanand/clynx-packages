@@ -173,6 +173,42 @@ fn void wrong_thread() @test
 	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
 }
 
+<*
+ H.1 A7: a list whose backend submit failed leaves its pool entry DEAD; command_list_begin rebuilds it once the
+ queue's next serial completed instead of keeping the slot forever (a pool of 1 would refuse every later begin with
+ OUT_OF_MEMORY). The NONE backend never fails a submit, so the failure is forged on the entry (state + serial exactly
+ as submit_lists leaves them).
+*>
+fn void dead_list_entry_recycles() @test
+{
+	ApiV1* t = api();
+	Instance* inst = new_instance();
+	Device dev = new_device(inst);
+	Queue q;
+	test::eq(t.device_queue(inst, dev, rhift::QUEUE_GRAPHICS, 0, &q), rhift::STATUS_OK);
+	CommandPool pool;
+	CommandPoolDesc pd = { .size = CommandPoolDesc::size, .queue_type = rhift::QUEUE_GRAPHICS, .max_lists = 1 };
+	test::eq(t.command_pool_create(inst, dev, &pd, &pool), rhift::STATUS_OK);
+	CommandListDesc cd = { .size = CommandListDesc::size };
+	CommandList list;
+	test::eq(t.command_list_begin(inst, pool, &cd, &list), rhift::STATUS_OK);
+	test::eq(t.command_list_end(inst, list), rhift::STATUS_OK);
+	ulong serial;
+	SubmitDesc sd = { .size = SubmitDesc::size, .lists = &list, .list_count = 1 };
+	test::eq(t.queue_submit(inst, q, &sd, &serial), rhift::STATUS_OK);
+	Slot* ps;
+	test::eq((int)inst.table.lookup(pool.v, rhift::TYPE_COMMAND_POOL, &ps), (int)handle::Check.OK);
+	ListObj* e = ((PoolObj*)(uptr)ps.data).entries[0];
+	e.state = rhift::ENTRY_DEAD;  // as a failed backend submit leaves it
+	e.serial = serial + 1;
+	test::eq(t.command_list_begin(inst, pool, &cd, &list), rhift::STATUS_OUT_OF_MEMORY);  // the GPU may still hold it
+	SubmitDesc empty = { .size = SubmitDesc::size };
+	test::eq(t.queue_submit(inst, q, &empty, &serial), rhift::STATUS_OK);
+	test::eq(t.command_list_begin(inst, pool, &cd, &list), rhift::STATUS_OK);  // next serial done: rebuilt
+	test::eq(t.command_list_end(inst, list), rhift::STATUS_OK);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
+}
+
 fn void exhaustion_and_allocator() @test
 {
 	ApiV1* t = api();

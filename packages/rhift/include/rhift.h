@@ -425,10 +425,12 @@ typedef struct RhiftFenceOp {
    RHIFT_MAX_SUBMIT_FENCE_OPS, swapchains <= RHIFT_MAX_SUBMIT_SWAPCHAINS, else INVALID_ARG; a nonzero count with a
    NULL array -> INVALID_ARG. Lists (1.8): each ended (recording -> INVALID_ARG), at most once per submit (else
    INVALID_ARG), from a pool of the queue's type (else INVALID_ARG) and device (else WRONG_DEVICE); every object they
-   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Swapchains
-   (1.10): the ones whose acquired image these lists write (each live, of the queue's device else WRONG_DEVICE; made on
-   THIS queue, holding an acquired image, listed once, else INVALID_ARG); D3D12 needs nothing more, Vulkan waits on the
-   acquire + signals the present semaphore. Non-empty waits / signals -> UNSUPPORTED until fences land (F). An empty
+   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Once validation
+   passed, the lists are consumed even when the submit itself then fails (LOST / OUT_OF_MEMORY / INTERNAL): their
+   handles are stale and must not be resubmitted; the pool reuses their slots once the queue's next serial
+   completes. Swapchains (1.10): the ones whose acquired image these lists write (each live, of the queue's device
+   else WRONG_DEVICE; made on THIS queue, holding an acquired image, listed once, else INVALID_ARG); D3D12 needs
+   nothing more, Vulkan waits on the acquire + signals the present semaphore. Non-empty waits / signals -> UNSUPPORTED until fences land (F). An empty
    submit is valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */

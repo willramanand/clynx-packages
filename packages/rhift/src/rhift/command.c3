@@ -16,7 +16,7 @@ const uint ENTRY_IDLE = 1;       // backend list made, reusable now
 const uint ENTRY_RECORDING = 2;  // handle live
 const uint ENTRY_ENDED = 3;      // handle live, closed
 const uint ENTRY_PENDING = 4;    // submitted: reusable once (queue, serial) completed
-const uint ENTRY_DEAD = 5;       // backend submit failed: never reused, freed with the pool
+const uint ENTRY_DEAD = 5;       // backend submit failed: native list rebuilt once (queue, serial) completed (H.1 A7)
 
 const uint POOL_LISTS_LIMIT = 1024;     // caps max_pool_lists (RhiftCommandPoolDesc.max_lists bound)
 const uint LIST_OBJECTS_LIMIT = 65536;  // caps max_list_objects (RhiftCommandPoolDesc.max_list_objects bound)
@@ -161,7 +161,8 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	if (status) return status;
 	if (ps.thread != pal::thread_id()) return STATUS_WRONG_THREAD;
 	PoolObj* p = (PoolObj*)(uptr)ps.data;
-	// Entry: an idle one, else a pending one whose serial completed, else a fresh one.
+	// Entry: an idle one, else a pending one whose serial completed, else a fresh one, else a dead one whose serial
+	// completed (its native list is rebuilt: a failed submit leaves it in no known state).
 	int pick = -1;
 	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
@@ -177,6 +178,17 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
 		if (!p.entries[i] || p.entries[i].state == ENTRY_UNUSED) pick = (int)i;
+	}
+	for (uint i = 0; i < p.max_lists && pick < 0; i++)
+	{
+		ListObj* e = p.entries[i];
+		if (!e || e.state != ENTRY_DEAD) continue;
+		ulong done;
+		if (backend_queue_completed(inst, e.queue, &done) || done < e.serial) continue;
+		if (e.native) backend_list_destroy(inst, e.native);
+		e.native = null;
+		e.state = ENTRY_UNUSED;
+		pick = (int)i;
 	}
 	if (pick < 0)
 	{
@@ -888,7 +900,8 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
  Run `count` (1 .. MAX_SUBMIT_LISTS, array non-null: checked) lists on queue `q`: all validated first (nothing
  consumed on a refusal), then one backend submit (with the native `swapchains` the submit writes: Vulkan waits on
  their acquires + signals their presents); the lists are consumed either way after it (a failed backend submit
- leaves its entries DEAD: the GPU may or may not have seen them).
+ leaves its entries DEAD: the GPU may or may not have seen them; command_list_begin rebuilds a DEAD entry once the
+ queue's next serial completed, so failed submits never fill the pool).
 *>
 fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uint flags, void** swapchains,
 	uint swapchain_count, ulong* out_serial)
@@ -933,7 +946,9 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 		inst.table.release(e.handle_index, true);
 		e.state = status ? ENTRY_DEAD : ENTRY_PENDING;
 		e.queue = q;
-		e.serial = *out_serial;
+		// Failed: the GPU may have taken the list without a serial of its own; whatever it took runs before the queue's
+		// next signal, so the entry is reusable once that serial completes.
+		e.serial = status ? backend_queue_submitted(inst, q) + 1 : *out_serial;
 	}
 	return status;
 }
