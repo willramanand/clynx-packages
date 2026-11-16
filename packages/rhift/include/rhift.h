@@ -17,9 +17,11 @@
      that began it; recording calls from any other thread -> WRONG_THREAD. Lists of different pools may record on
      different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
      Destroying an object while another thread records a list that references it: that recording call or the submit
-     returns STALE_HANDLE (or OK if it already completed its use), never UB. queue_submit / swapchain_present on one
-     queue are host-synchronized (one thread per queue at a time). The library owns no threads. The host allocator callbacks
-     (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
+     returns STALE_HANDLE (or OK if it already completed its use), never UB. device_destroy racing calls on that
+     device from other threads (device_wait_idle, queue_wait, ...): calls that already looked the device up finish first
+     (destroy waits for them, bounded: 10 s, then TIMEOUT and the device stays alive); later ones -> STALE_HANDLE (H.1).
+     queue_submit / swapchain_present on one queue are host-synchronized (one thread per queue at a time). The library
+     owns no threads. The host allocator callbacks (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
      they must be thread-safe.
    - Lifetime (F14): objects reached without a checked reference (later: bindless array slots, heap indices and
      device addresses) are kept alive by the host until every submission using them completed; the
@@ -30,6 +32,10 @@
      is the device-lost path, not a knob). 1.3 removes the wait without a contract change.
    - Sized out structs (RhiftAdapterInfo, RhiftDeviceCaps): the host sets `size` (>= 4, <= RHIFT_MAX_DESC_SIZE, else
      INVALID_ARG); the library writes min(size, known) bytes, zero-fills the rest and leaves `size` as the host set it.
+   - Alignment (H.1): every host input the library reads (descs, sized out structs' `size`, arrays, shader blobs, push
+     constant / buffer_write bytes) may sit at any address; it is copied / read byte-wise, never trapped on. A
+     misaligned shader blob reaches the driver as an aligned copy. Out-params the library writes (handles, serials,
+     counts) follow their C type's alignment.
    - Pre-freeze growth (until end of M2): v1 descs gain tail fields in place; the M0 size stays the accepted minimum
      (InstanceDesc 40, DeviceDesc 24, BufferDesc 16), new fields read as 0 from an older host. */
 #ifndef RHIFT_H
@@ -421,10 +427,12 @@ typedef struct RhiftFenceOp {
    RHIFT_MAX_SUBMIT_FENCE_OPS, swapchains <= RHIFT_MAX_SUBMIT_SWAPCHAINS, else INVALID_ARG; a nonzero count with a
    NULL array -> INVALID_ARG. Lists (1.8): each ended (recording -> INVALID_ARG), at most once per submit (else
    INVALID_ARG), from a pool of the queue's type (else INVALID_ARG) and device (else WRONG_DEVICE); every object they
-   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Swapchains
-   (1.10): the ones whose acquired image these lists write (each live, of the queue's device else WRONG_DEVICE; made on
-   THIS queue, holding an acquired image, listed once, else INVALID_ARG); D3D12 needs nothing more, Vulkan waits on the
-   acquire + signals the present semaphore. Non-empty waits / signals -> UNSUPPORTED until fences land (F). An empty
+   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Once validation
+   passed, the lists are consumed even when the submit itself then fails (LOST / OUT_OF_MEMORY / INTERNAL): their
+   handles are stale and must not be resubmitted; the pool reuses their slots once the queue's next serial
+   completes. Swapchains (1.10): the ones whose acquired image these lists write (each live, of the queue's device
+   else WRONG_DEVICE; made on THIS queue, holding an acquired image, listed once, else INVALID_ARG); D3D12 needs
+   nothing more, Vulkan waits on the acquire + signals the present semaphore. Non-empty waits / signals -> UNSUPPORTED until fences land (F). An empty
    submit is valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
@@ -572,14 +580,16 @@ typedef struct RhiftSamplerDesc {
    order; binding unknown / repeated / missing -> INVALID_ARG); a set of static samplers only takes 0 entries.
    `handle` by the binding's kind:
    - UNIFORM_BUFFER: a UNIFORM buffer; offset % RhiftDeviceCaps.uniform_offset_align; range 1 ..
-     RHIFT_MAX_UNIFORM_RANGE (0 = to the end of the buffer; DYNAMIC_OFFSET bindings need an explicit range);
+     RHIFT_MAX_UNIFORM_RANGE (0 = min(to the end of the buffer, RHIFT_MAX_UNIFORM_RANGE); DYNAMIC_OFFSET bindings need
+     an explicit range);
      offset + range <= byte size (overflow-checked). Host contract: shaders read inside `range`. D3D12 rounds UNIFORM
      buffer + CBV sizes up to 256 B, so a read past `range` up to that block end stays inside the buffer (values
      unspecified, not out of bounds); on other backends a read past `range` is out of bounds (ROBUST, bit 15, later).
    - STORAGE_BUFFER (access READ): a STORAGE buffer; offset % storage_offset_align and % 4 (stride 0) or % stride;
      range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE: refused at layout create (B9).
    - TEXTURE: a texture view of a SAMPLED texture; shape 2D (else UNSUPPORTED); texel FLOAT / HALF for the T0
-     (unorm / float) formats (else INVALID_ARG). STORAGE_TEXTURE: refused at layout create (B9).
+     (unorm / float) formats (else INVALID_ARG); the view's format must be of that texel type (an integer format such
+     as R32_UINT -> INVALID_ARG). STORAGE_TEXTURE: refused at layout create (B9).
    - SAMPLER (non-static): a sampler. offset / range 0.
    array_index: reserved for binding arrays (0, else UNSUPPORTED). Objects of another device -> WRONG_DEVICE. The
    group keeps its layout alive; the resources it names must outlive its use (a draw / submit whose group names a
@@ -595,7 +605,7 @@ typedef struct RhiftBindEntry {
     uint32_t array_index; /* reserved: 0 */
     uint64_t handle;      /* RhiftBuffer / RhiftTextureView / RhiftSampler .v, by the binding's kind */
     uint64_t offset;      /* buffers: byte offset; else 0 */
-    uint64_t range;       /* buffers: bytes, 0 = to the end; else 0 */
+    uint64_t range;       /* buffers: bytes, 0 = to the end (UNIFORM: at most RHIFT_MAX_UNIFORM_RANGE); else 0 */
     uint32_t reserved0;   /* 0 */
     uint32_t reserved1;   /* 0 */
 } RhiftBindEntry;
@@ -1035,7 +1045,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work and for calls on it in flight on other threads (TIMEOUT after 10 s: device kept) */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
@@ -1130,7 +1140,8 @@ typedef struct RhiftApiV1 {
        threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
-    /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. */
+    /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. Any state: an
+       acquired, never submitted image is given back first (as swapchain_resize). */
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
        occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns; LOST.
@@ -1147,9 +1158,12 @@ typedef struct RhiftApiV1 {
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE;
        LOST. The acquired image is released whatever the result. */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
-    /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between acquire and
-       present (else INVALID_ARG). Waits for the swapchain queue; old image handles go STALE. width or height 0
-       (minimized) = OK, acquire returns NOT_READY until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
+    /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
+       that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
+       resized mid-frame): OK, the acquired image is given back unused (H.1); WAITABLE with a host-side wait
+       (timeout_ns 0) then skips its next wait on the handle (the dropped frame's slot is still free). Waits for the
+       swapchain queue; old image handles go STALE. width or height 0 (minimized) = OK, acquire returns NOT_READY
+       until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
     RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                     uint32_t width, uint32_t height);
     /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE: DXGI's frame-latency waitable object), owned by

@@ -633,6 +633,22 @@ fn int backend_swapchain_present(Instance* inst, void* native, Slot* queue, bool
 }
 
 <*
+ Give back the image the last acquire took, never submitted (H.1 A3 / A6): resize / destroy mid-frame, or an acquire
+ the core refuses after the backend took it. D3D12: the frame-latency slot the acquire waited for is credited to the
+ next acquire; Vulkan: the acquire semaphore's pending signal is consumed by a wait-only submit (the slot's serial
+ guards its reuse). The image itself is retired by the resize / destroy that follows.
+*>
+fn void backend_swapchain_drop(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_D3D12: d3d12::swapchain_drop(native);
+		case BACKEND_VULKAN: vulkan::swapchain_drop(native);
+		default: break;
+	}
+}
+
+<*
  OS wait handle of a WAITABLE swapchain (owned by it). Backends without one -> UNSUPPORTED (M1-OC8).
 *>
 fn int backend_swapchain_wait_handle(Instance* inst, void* native, ulong* out)

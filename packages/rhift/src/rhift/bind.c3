@@ -207,6 +207,8 @@ fn int buffer_entry(Instance* inst, Device device, LayoutBinding* b, BindEntry* 
 	ulong avail = buf.byte_size - e.offset;
 	if (uniform && (b.flags & BINDING_FLAG_DYNAMIC_OFFSET) && !e.range) return STATUS_INVALID_ARG;
 	ulong range = e.range ? e.range : avail;
+	// H.1 A8: a UNIFORM range 0 binds the first 64 KiB (the most a uniform binding can see), not the whole tail.
+	if (uniform && !e.range && range > (ulong)MAX_UNIFORM_RANGE) range = MAX_UNIFORM_RANGE;
 	if (range > avail || range % unit) return STATUS_INVALID_ARG;
 	if (range > (uniform ? (ulong)MAX_UNIFORM_RANGE : (ulong)MAX_STORAGE_RANGE)) return STATUS_INVALID_ARG;
 	*item = { .handle = e.handle, .offset = e.offset, .range = range, .byte_size = buf.byte_size };
@@ -275,6 +277,9 @@ fn int bind_group_create(Instance* inst, Device device, BindGroupDesc* desc, Bin
 				ViewObj* v = (ViewObj*)(uptr)vs.data;
 				TextureObj* t = (TextureObj*)(uptr)inst.table.slots[v.texture].data;
 				if (!(t.usage & TEXTURE_USAGE_SAMPLED)) return STATUS_INVALID_ARG;
+				// The view's texel type must match the binding's (H.1 A4): the binding is FLOAT / HALF (checked above), so
+				// an integer view format would be sampled as float. R32_UINT is the only integer T0 format.
+				if (v.format == FORMAT_R32_UINT) return STATUS_INVALID_ARG;
 				items[j] = { .handle = e.handle };
 				bitems[j] = { .native = v.native };
 			default:  // SAMPLER

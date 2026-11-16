@@ -439,14 +439,14 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
 		default: return fail(dev.log, "vkAcquireNextImageKHR", r);
 	}
-	if (i >= s.count)
-	{
-		consume_semaphore(s, s.acquire[slot]);  // H.1 C11: the acquire signaled it; leave it unsignaled for the ring
-		return rhift::STATUS_INTERNAL;
-	}
 	s.acquire_serial[slot] = 0;
 	s.frame_acquire = slot;
 	s.next_acquire = (slot + 1) % ACQUIRE_RING;
+	if (i >= s.count)
+	{
+		swapchain_drop(s);  // H.1 A6: the semaphore was signaled all the same
+		return rhift::STATUS_INTERNAL;
+	}
 	s.current = i;
 	*index = i;
 	return rhift::STATUS_OK;
@@ -461,6 +461,19 @@ fn void submit_ops(NativeSwapchain* s, gen::VkSemaphoreSubmitInfo* wait, gen::Vk
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
 	*signal = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = s.present[s.current],
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+}
+
+<*
+ Drop the acquired, never submitted image (H.1 A3, core backend_swapchain_drop): its acquire semaphore's signal is
+ consumed by a wait-only submit whose serial guards the slot's reuse (acquire waits for it). On a failed submit
+ (logged) the semaphore stays signaled: the device is lost or out of memory anyway.
+*>
+fn void swapchain_drop(void* native)
+{
+	NativeSwapchain* s = native;
+	ulong serial;
+	if (queue_consume(s.q, s.acquire[s.frame_acquire], &serial)) return;
+	s.acquire_serial[s.frame_acquire] = serial;
 }
 
 fn void submitted(NativeSwapchain* s, ulong serial) => s.acquire_serial[s.frame_acquire] = serial;
@@ -493,30 +506,14 @@ fn int swapchain_present(void* native, bool* suboptimal)
 		case gen::VK_ERROR_OUT_OF_HOST_MEMORY:
 		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY:
 			// H.1 C11: a present refused for memory enqueued nothing, so the image's present semaphore stays signaled
-			// and the next submit for that image would signal it again: consume it (empty wait-only submit). Other
+			// and the next submit for that image would signal it again: consume it. Other
 			// errors are left alone: OUT_OF_DATE / SURFACE_LOST / FULL_SCREEN_EXCLUSIVE_MODE_LOST still run the wait
 			// (spec, vkQueuePresentKHR), and a consume there would wait on a semaphore never signaled again.
-			consume_semaphore(s, s.present[s.current]);
+			ulong serial;
+			queue_consume(s.q, s.present[s.current], &serial);  // wait-only submit (H.1 A3 helper); failure logged
 			return fail(dev.log, "vkQueuePresentKHR", r);
 		default: return fail(dev.log, "vkQueuePresentKHR", r);
 	}
-}
-
-<*
- H.1 C11: unsignal a binary semaphore whose signal was submitted but whose wait never will be (an empty submit that
- only waits on it), under the queue lock. A failure here is logged; the device is likely lost.
-*>
-fn void consume_semaphore(NativeSwapchain* s, gen::VkSemaphore sem) @private
-{
-	NativeDevice* dev = s.dev;
-	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = sem,
-		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
-	gen::VkSubmitInfo2 info = { .sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = 1,
-		.pWaitSemaphoreInfos = &wait };
-	s.q.lock.lock();
-	gen::VkResult r = dev.vkd.queueSubmit2(s.q.queue, 1, &info, (gen::VkFence)0);
-	s.q.lock.unlock();
-	if (r != gen::VK_SUCCESS) fail(dev.log, "vkQueueSubmit2 (consume semaphore)", r);
 }
 
 fn int swapchain_resize(void* native, uint width, uint height, uint* count)

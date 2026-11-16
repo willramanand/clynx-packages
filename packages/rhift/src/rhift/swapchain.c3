@@ -202,7 +202,12 @@ fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulo
 	if (status == STATUS_NOT_READY) return status;  // still occluded
 	sc.occluded = false;
 	if (status) return status;
-	if (index >= sc.count) return STATUS_INTERNAL;
+	if (index >= sc.count)
+	{
+		// H.1 A6: the backend holds an acquired image the core cannot name: give it back (state stays IDLE).
+		backend_swapchain_drop(inst, sc.native);
+		return STATUS_INTERNAL;
+	}
 	sc.state = SC_ACQUIRED;
 	sc.current = index;
 	SwapchainImage img;
@@ -246,12 +251,18 @@ fn int swapchain_resize(Instance* inst, Device device, Swapchain swapchain, uint
 	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
 	if (status) return status;
 	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
-	if (sc.state != SC_IDLE) return STATUS_INVALID_ARG;
+	if (sc.state == SC_SUBMITTED) return STATUS_INVALID_ARG;  // present it first
 	Slot* dev;
 	inst.device_slot(device, &dev);
 	DeviceCaps caps;
 	backend_device_caps(inst, dev, &caps);
 	if (width > caps.max_texture_2d || height > caps.max_texture_2d) return STATUS_INVALID_ARG;
+	if (sc.state == SC_ACQUIRED)
+	{
+		// H.1 A3: an acquired, never submitted image is given back (the window resized mid-frame).
+		backend_swapchain_drop(inst, sc.native);
+		sc.state = SC_IDLE;
+	}
 	device_drain(inst, s.owner);
 	images_free(inst, sc);
 	sc.width = width;
@@ -367,6 +378,7 @@ fn void images_free(Instance* inst, SwapchainObj* sc) @private
 *>
 fn void swapchain_free(Instance* inst, SwapchainObj* sc)
 {
+	if (sc.state == SC_ACQUIRED) backend_swapchain_drop(inst, sc.native);  // H.1 A3: destroy mid-frame
 	images_free(inst, sc);
 	backend_swapchain_destroy(inst, sc.native);
 	pal::mem_free(&inst.alloc, sc);
@@ -380,7 +392,7 @@ fn int submit_swapchains_check(Instance* inst, Slot* q, uint q_index, Swapchain*
 	SwapchainObj** objs)
 {
 	ulong[MAX_SUBMIT_SWAPCHAINS] handles;
-	for (uint i = 0; i < count; i++) handles[i] = list[i].v;
+	if (count) pal::mem_copy(&handles, list, (usz)count * Swapchain::size);  // host array: any alignment
 	for (uint i = 0; i < count; i++)
 	{
 		Slot* s;

@@ -1259,6 +1259,41 @@ static void test_pipelines(void)
     pd.vertex.entry = NULL;
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.vertex.entry = "vs_main";
+    /* H.1 A1: host bytes carry no alignment promise. An odd chunk offset (37: header + body bounds hold, the body
+       size reads as 0), a blob at an odd address and descs / sized out structs at odd addresses all read like aligned
+       ones (old code: misaligned u32 load -> safe-mode trap). */
+    {
+        static uint64_t raw[64]; /* 8-aligned base; +1 = odd */
+        unsigned char *odd_bytes = (unsigned char *)raw + 1;
+        RhiftPipeline odd = { 0 };
+        g_dxbc[8] = 37;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        g_dxbc[8] = 36;
+        memcpy(odd_bytes, g_dxbc, sizeof g_dxbc);
+        RhiftGraphicsPipelineDesc md = pipe_desc(layout, odd_bytes, sizeof g_dxbc);
+        odd.v = 0;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &md, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        static uint64_t raw_desc[(sizeof(RhiftGraphicsPipelineDesc) + 16) / 8];
+        unsigned char *odd_desc = (unsigned char *)raw_desc + 1;
+        md = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+        memcpy(odd_desc, &md, sizeof md);
+        odd.v = 0;
+        EXPECT(api->graphics_pipeline_create(inst, dev, (const RhiftGraphicsPipelineDesc *)(void *)odd_desc, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        uint32_t bad_size = 2; /* size < 4 at an odd address: still read, still refused */
+        memcpy(odd_desc, &bad_size, 4);
+        EXPECT(api->graphics_pipeline_create(inst, dev, (const RhiftGraphicsPipelineDesc *)(void *)odd_desc, &odd), RHIFT_INVALID_ARG);
+        static uint64_t raw_caps[(sizeof(RhiftDeviceCaps) + 16) / 8];
+        unsigned char *odd_caps = (unsigned char *)raw_caps + 1;
+        uint32_t caps_size = sizeof(RhiftDeviceCaps);
+        memcpy(odd_caps, &caps_size, 4);
+        EXPECT(api->device_caps(inst, dev, (RhiftDeviceCaps *)(void *)odd_caps), RHIFT_OK);
+        RhiftDeviceCaps caps;
+        memcpy(&caps, odd_caps, sizeof caps);
+        EXPECT_TRUE(caps.size == sizeof caps && caps.max_texture_2d != 0);
+    }
     /* Vertex input. */
     RhiftVertexStream vstream = { 16, 0, 0 };
     RhiftVertexAttr attrs[2] = {
@@ -2260,7 +2295,6 @@ static void test_swapchains(void)
     EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img2), RHIFT_INVALID_ARG); /* one image at a time */
     EXPECT_TRUE(img2.texture.v == 0);
     EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_INVALID_ARG); /* acquired, never submitted */
-    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_INVALID_ARG); /* between acquire + present */
     EXPECT(api->texture_destroy(inst, dev, img.texture), RHIFT_INVALID_ARG);  /* owned by the swapchain */
     EXPECT(api->texture_view_destroy(inst, dev, img.view), RHIFT_INVALID_ARG);
     RhiftTextureViewDesc vd = view_desc();
@@ -2320,8 +2354,9 @@ static void test_swapchains(void)
     EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
     EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
     EXPECT_TRUE(img.texture.v != img2.texture.v);
-    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_INVALID_ARG);
     EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    /* Between the submit that wrote it and present (H.1 A3: from acquire to that submit, resize drops the image). */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_INVALID_ARG);
     EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_OK);
     EXPECT(api->swapchain_resize(inst, dev, sc, 0, 16), RHIFT_OK);
     img2.index = 7;
@@ -2413,6 +2448,11 @@ static void test_swapchain_tail(void)
     memset(&img, 0, sizeof img); img.size = sizeof img;
     EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
     EXPECT_TRUE(img.flags == 0 && img.image_count == 2);
+    /* H.1 A3: resize mid-frame (acquired above, never submitted) gives the image back; acquire works after it. */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, img.view), RHIFT_STALE_HANDLE); /* the dropped image's view is gone */
+    memset(&img, 0, sizeof img); img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
     /* Non-OK acquire zeroes the tail too. */
     EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
     EXPECT(api->swapchain_resize(inst, dev, sc, 0, 0), RHIFT_OK);
@@ -2487,6 +2527,12 @@ static void test_bind_groups(void)
     RhiftTextureView view = { 0 }, rview = { 0 };
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
     EXPECT(api->texture_view_create(inst, dev, target, &vd, &rview), RHIFT_OK);
+    /* H.1 A4: an integer-format view must not reach a FLOAT / HALF texture binding (sampled as float). */
+    RhiftTextureDesc utd = texture_desc(RHIFT_FORMAT_R32_UINT, RHIFT_TEXTURE_USAGE_SAMPLED, 4, 4);
+    RhiftTexture utex = { 0 };
+    RhiftTextureView uview = { 0 };
+    EXPECT(api->texture_create(inst, dev, &utd, &utex), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, utex, &vd, &uview), RHIFT_OK);
     RhiftBufferDesc ubd = { sizeof ubd, RHIFT_BUFFER_USAGE_UNIFORM, 1024, RHIFT_MEMORY_UPLOAD, 0 };
     RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
     RhiftBufferDesc cbd = { sizeof cbd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
@@ -2577,12 +2623,27 @@ static void test_bind_groups(void)
     ENTRY_CASE(2, e5[2].handle = rview.v, RHIFT_INVALID_ARG);     /* texture not SAMPLED */
     ENTRY_CASE(2, e5[2].offset = 4, RHIFT_INVALID_ARG);
     ENTRY_CASE(2, e5[2].handle = tex.v, RHIFT_INVALID_ARG);       /* a texture, not a view */
+    ENTRY_CASE(2, e5[2].handle = uview.v, RHIFT_INVALID_ARG);     /* H.1 A4: R32_UINT view, FLOAT binding */
     ENTRY_CASE(3, e5[3].handle = osmp.v, RHIFT_WRONG_DEVICE);
     ENTRY_CASE(3, e5[3].range = 4, RHIFT_INVALID_ARG);
     ENTRY_CASE(3, e5[3].handle = view.v, RHIFT_INVALID_ARG);
     ENTRY_CASE(4, e5[4].offset = UINT64_MAX - 255, RHIFT_INVALID_ARG);
 #undef ENTRY_CASE
     EXPECT_TRUE(gbad.v == 0);
+    /* H.1 A8: a non-dynamic UNIFORM entry with range 0 binds min(to the end, 65536): a buffer larger than 64 KiB is OK. */
+    {
+        RhiftBufferDesc bigd = { sizeof bigd, RHIFT_BUFFER_USAGE_UNIFORM, 2 * RHIFT_MAX_UNIFORM_RANGE, RHIFT_MEMORY_UPLOAD, 0 };
+        RhiftBuffer big = { 0 };
+        RhiftBindGroup bg = { 0 };
+        EXPECT(api->buffer_create(inst, dev, &bigd, &big), RHIFT_OK);
+        keep = e5[4]; e5[4].handle = big.v; e5[4].offset = 256; e5[4].range = 0;
+        EXPECT(api->bind_group_create(inst, dev, &gd, &bg), RHIFT_OK);
+        e5[4].range = RHIFT_MAX_UNIFORM_RANGE + 256; /* an explicit range still has the cap */
+        EXPECT(api->bind_group_create(inst, dev, &gd, &gbad), RHIFT_INVALID_ARG);
+        e5[4] = keep;
+        EXPECT(api->bind_group_destroy(inst, dev, bg), RHIFT_OK);
+        EXPECT(api->buffer_destroy(inst, dev, big), RHIFT_OK);
+    }
     EXPECT(api->bind_group_create(inst, dev, &gd, &group), RHIFT_OK);
     g2 = gd; g2.layout = twin;
     EXPECT(api->bind_group_create(inst, dev, &g2, &twin_group), RHIFT_OK);

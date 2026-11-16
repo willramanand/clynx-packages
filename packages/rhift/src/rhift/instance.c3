@@ -100,11 +100,54 @@ fn int check_status(Check c) @inline
 	}
 }
 
+// Device slot `thread` field (H.1 A2): calls in flight that run the backend without the instance mutex (low bits)
+// + the DEVICE_DYING bit device_destroy sets while it waits for them. Read / written under the mutex only.
+const ulong DEVICE_DYING = 1ul << 63;
+
 <*
- Live device slot for `device`, else its status.
+ Live device slot for `device`, else its status. A device being destroyed is already stale.
 *>
-fn int Instance.device_slot(&self, Device device, Slot** out) @inline
-	=> check_status(self.table.lookup(device.v, TYPE_DEVICE, out));
+fn int Instance.device_slot(&self, Device device, Slot** out)
+{
+	int status = check_status(self.table.lookup(device.v, TYPE_DEVICE, out));
+	if (status) return status;
+	if ((*out).thread & DEVICE_DYING)
+	{
+		*out = null;
+		return STATUS_STALE_HANDLE;
+	}
+	return STATUS_OK;
+}
+
+<*
+ Enter an unlocked call on `dev` (caller holds the instance mutex, `dev` live): device_destroy waits for the matching
+ device_leave before it frees the device or any child.
+*>
+fn void Instance.device_enter(&self, Slot* dev) @inline => dev.thread++;
+
+<*
+ Leave the call device_enter began (takes the instance mutex).
+*>
+fn void Instance.device_leave(&self, Slot* dev)
+{
+	self.lock.lock();
+	dev.thread--;
+	self.lock.unlock();
+}
+
+<*
+ owned_slot under the instance mutex, then device_enter on success (`dev` = the device slot to leave).
+*>
+fn int Instance.enter_owned(&self, Device device, ulong h, ushort type, Slot** out, Slot** dev)
+{
+	self.lock.lock();
+	defer self.lock.unlock();
+	int status = self.owned_slot(device, h, type, out);
+	if (status) return status;
+	*dev = &self.table.slots[handle::index_of(device.v)];
+	self.device_enter(*dev);
+	return STATUS_OK;
+}
 
 <*
  Live slot of `type` for `h` that belongs to `device` (checked first), else its status (other device's → WRONG_DEVICE).

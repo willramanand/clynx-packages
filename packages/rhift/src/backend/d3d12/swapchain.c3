@@ -29,6 +29,8 @@ struct NativeSwapchain
 	uint sc_flags;     // DXGI_SWAP_CHAIN_FLAG_* given at create (ResizeBuffers must repeat them)
 	void* waitable;    // frame-latency waitable object (WAITABLE or paced), owned
 	bool paced;        // internal frame-latency object (non-WAITABLE sync-0 mode): acquire always waits
+	bool waited;       // the image acquired now took a frame-latency slot (H.1 A3)
+	bool credit;       // a dropped acquire's slot: the next acquire that would wait takes it instead
 	void* dcomp;       // IDCompositionDevice (DCOMP)
 	void* target;      // IDCompositionTarget
 	void* visual;      // IDCompositionVisual
@@ -267,7 +269,12 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, bool wait, u
 		if (hr == gen::DXGI_STATUS_OCCLUDED) return rhift::STATUS_NOT_READY;
 		if (hr < 0) return fail(s.dev.log, "IDXGISwapChain::Present(TEST)", hr);
 	}
-	if ((wait || s.paced) && s.waitable)
+	bool slot_taken = (wait || s.paced) && s.waitable;
+	if (slot_taken && s.credit)
+	{
+		s.credit = false;  // H.1 A3: the slot a dropped acquire took is still free
+	}
+	else if (slot_taken)
 	{
 		ulong t0 = pal::time_now_ns();
 		ulong limit = timeout_ns == rhift::TIMEOUT_INFINITE ? pal::WAIT_INFINITE : timeout_ns;
@@ -282,7 +289,20 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, bool wait, u
 	}
 	*index = ((gen::FnIDXGISwapChain3_GetCurrentBackBufferIndex)slot(s.swapchain,
 		gen::IDXGISWAPCHAIN3_GETCURRENTBACKBUFFERINDEX))(s.swapchain);
+	s.waited = slot_taken;
 	return rhift::STATUS_OK;
+}
+
+<*
+ Drop the acquired, never presented image (H.1 A3): the frame-latency slot its acquire waited for comes back only
+ with a present, so it is credited to the next acquire that would wait. A host that waited on the handle itself
+ (timeout_ns 0) skips its next wait instead (rhift.h swapchain_resize).
+*>
+fn void swapchain_drop(void* native)
+{
+	NativeSwapchain* s = native;
+	if (s.waited) s.credit = true;
+	s.waited = false;
 }
 
 <*
@@ -295,6 +315,7 @@ fn int swapchain_present(void* native, void* native_queue)
 {
 	NativeSwapchain* s = native;
 	NativeQueue* q = native_queue;
+	s.waited = false;  // the present returns the frame-latency slot
 	q.lock.lock();
 	int hr = ((gen::FnIDXGISwapChain_Present)slot(s.swapchain, gen::IDXGISWAPCHAIN_PRESENT))(s.swapchain, s.sync,
 		s.present_flags);
