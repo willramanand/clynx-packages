@@ -146,6 +146,35 @@ s_abi() {
     [ "$(needed abi_test_so)" = 'libc.so.6 librhift.so' ] || die "abi_test_so NEEDED [$(needed abi_test_so)]; want [libc.so.6 librhift.so]"
     nm abi_test_so | grep -q ' T rhift_get_api' && die 'abi_test_so carries its own rhift_get_api (static copy)' || true
 }
+# Generated layouts vs vulkan.h: distro headers if installed, else the pinned SDK headers (dependencies.json).
+vulkan_include() {
+    local inc=/usr/include
+    if [ ! -f "$inc/vulkan/vulkan.h" ]; then
+        inc=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["vulkan_sdk"]["root"])' "$ROOT/dependencies.json")
+        command -v wslpath > /dev/null && inc=$(wslpath -u "$inc")
+        inc=$inc/Include
+    fi
+    [ -f "$inc/vulkan/vulkan.h" ] || die "no vulkan.h (distro or pinned SDK): $inc"
+    echo "$inc"
+}
+# Real Xlib check needs X11/Xlib.h (libx11-dev); without it layout_vulkan.c keeps its uint64_t stand-ins.
+XLIB_H=/usr/include/X11/Xlib.h
+s_layout() {
+    local d=$OUT/layout; mkdir -p "$d"; cd "$d"
+    # 0.4 checks under gcc / LP64: rhift.h vs the generated pins (abi_layout.c3 mirror), Vulkan bindings vs SDK.
+    run gcc "${CFLAGS[@]}" -o layout_abi "$ROOT/tests/c/layout_abi.c"
+    run ./layout_abi > abi.txt 2>&1 || die "layout_abi exit $?: $(cat abi.txt)"
+    cat abi.txt
+    expect '^layout_abi: ([89][0-9]|[1-9][0-9]{2,}) static checks match rhift.h \(([89]|[1-9][0-9]+) structs, ([2-9][0-9]|[1-9][0-9]{2,}) defines\)' abi.txt
+    local inc xlib=()
+    inc=$(vulkan_include)
+    [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)
+    run gcc -std=c11 -Wall -Wextra -Werror "-I$inc" "${xlib[@]}" -o layout_vulkan "$ROOT/tests/c/layout_vulkan.c"
+    run ./layout_vulkan > vk.txt 2>&1 || die "layout_vulkan exit $?: $(cat vk.txt)"
+    cat vk.txt
+    expect '^layout_vulkan: (3[5-9]|[4-9][0-9])[0-9]{2} static \+ ([7-9][0-9]|[1-9][0-9]{2,}) runtime checks match SDK \((2[89]|[3-9][0-9])[0-9] structs, (2[4-9]|[3-9][0-9])[0-9] signatures\)' vk.txt
+    if [ -f "$XLIB_H" ]; then expect '^layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h' vk.txt; fi
+}
 s_vulkan() {
     local d=$OUT/vulkan; mkdir -p "$d"; cd "$d"
     local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
@@ -168,7 +197,9 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     step 'C3 unit tests, stdlib runner (safe + --safe=no -O3)' s_unit
     step 'POSIX Event: fd = -1 sentinel (RLIMIT_NOFILE 0) + poll EINTR retry (gcc host)' s_event
     step 'C ABI test via rhift.h (gcc -std=c11 -Werror): static + shared' s_abi
+    [ -f "$XLIB_H" ] || echo "SKIP real Xlib Window / VisualID check: $XLIB_H not found (install libx11-dev)"
+    step 'gcc layout checks: rhift.h pins (layout_abi.c) + Vulkan bindings vs SDK (layout_vulkan.c)' s_layout
     step 'Vulkan 1.3 probe on Mesa lavapipe (PAL-loaded libvulkan.so.1)' s_vulkan
 fi
-if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 9 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
+if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 10 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
 echo "check-linux: RED $PASSED/$TOTAL"; exit 1
