@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -141,6 +142,38 @@ class CheckedCompile(unittest.TestCase):
         opened, _ = ss.checked_compile(self.sdk, self.pins, lambda root: self.fake_cl(root, swap), 'msvc', self.parent)
         self.assertEqual(sorted(opened), sorted(PINNED))
         self.assertEqual(self.seen['Include/vulkan/vulkan_core.h'], PINNED['Include/vulkan/vulkan_core.h'])
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_snapshot_renamed_and_replaced_mid_compile_is_impossible_or_red(self):
+        # Verifier (sdk_snapshot.py:72): a holder of FILE_DELETE_CHILD on the temp root renames the snapshot away and
+        # plants its own (swapped vulkan_core.h) under the same name. Windows: the held handle refuses the rename;
+        # POSIX: the identity check after the compile is red.
+        events = []
+
+        def substitute(root):
+            moved = Path(str(root) + '-moved')
+            try:
+                os.rename(root, moved)
+            except OSError:
+                events.append('rename refused')
+                return
+            shutil.copytree(moved, root)
+            (Path(root) / 'Include/vulkan/vulkan_core.h').write_bytes(EVIL)
+            events.append(moved)
+
+        try:
+            opened, _ = ss.checked_compile(self.sdk, self.pins, lambda root: self.fake_cl(root, (
+                lambda: substitute(root), lambda: None)), 'msvc', self.parent)
+        except ss.SnapshotError as error:
+            self.assertIn('replaced while in use', str(error))
+            self.assertIsInstance(events[0], Path)
+        else:
+            self.assertEqual(events, ['rename refused'], 'compile read a substituted snapshot')
+            self.assertEqual(self.seen['Include/vulkan/vulkan_core.h'], PINNED['Include/vulkan/vulkan_core.h'])
+        finally:
+            for path in events:
+                if isinstance(path, Path):
+                    shutil.rmtree(path, ignore_errors=True)
         self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_planted_unpinned_header_is_not_in_the_snapshot(self):

@@ -99,6 +99,10 @@ def checked_compile(src: Path, pins: dict, compile, fmt: str, parent: Path | Non
     snap = snapshot(src, pins, parent)
     try:
         text = compile(snap)
+        try:
+            privdir.verify(snap)  # the closure below reads the dir the compile read (pinned; POSIX: identity)
+        except ToolchainError as error:
+            raise SnapshotError(str(error)) from None
         paths = ic.parse_msvc(text) if fmt == 'msvc' else ic.parse_make(text)
         opened, problems = ic.closure(paths, snap, pins)
         if problems:
@@ -130,7 +134,7 @@ def _run_compiler(argv: list, snap: Path, fmt: str, depfile: Path | None) -> str
         depfile.unlink()  # a stale depfile must never stand in for this compile's
     try:  # output to a file, not pipes: a grandchild holding stdout cannot hold the timeout open (privdir.run)
         rc, data = privdir.run(args, COMPILE_TIMEOUT, MAX_OUTPUT_BYTES + 1, snap.parent, cwd=os.getcwd())
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired, ToolchainError) as error:
         raise SnapshotError(f'compiler {Path(argv[0]).name}: {error}') from error
     if len(data) > MAX_OUTPUT_BYTES:  # truncated /showIncludes text could hide an include
         raise SnapshotError(f'compiler {Path(argv[0]).name}: output larger than {MAX_OUTPUT_BYTES} bytes')

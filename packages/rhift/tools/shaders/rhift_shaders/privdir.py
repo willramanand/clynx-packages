@@ -58,6 +58,10 @@ class _Win:
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.GetCurrentProcess.restype = wintypes.HANDLE
         kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        self.ntdll = ctypes.WinDLL('ntdll')
+        self.ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
+        self.ntdll.NtResumeProcess.restype = ctypes.c_long
         kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         kernel.CreateJobObjectW.restype = wintypes.HANDLE
         kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
@@ -248,15 +252,13 @@ def make(prefix: str, parent: Path | None = None) -> Path:
 
 
 def _drop(path: Path, handle) -> None:
+    """Refused / failed dir: only an empty dir (or bare link) goes, never a tree that may be someone else's."""
     if handle is not None:
         _win.kernel.CloseHandle(handle)
-    if os.name == 'nt' and handle is None:  # never pinned: only an empty dir / bare link goes, never a tree
-        try:
-            os.rmdir(path)
-        except OSError:
-            pass
-    else:
-        shutil.rmtree(path, ignore_errors=True)
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
 
 
 def verify(path: Path) -> None:
@@ -281,11 +283,28 @@ def verify_held() -> None:
 
 
 def remove(path: Path, ignore_errors: bool = False) -> None:
-    """Release the dir's pin and delete it."""
+    """Delete the dir's contents while it is still pinned (the path cannot have been swapped), then release the pin
+    and remove the (now empty) dir itself with a plain rmdir: a swap after the release can cost nothing but an
+    empty dir."""
     entry = _HELD.pop(str(path), None)
-    if entry is not None and entry[0] is not None:
-        _win.kernel.CloseHandle(entry[0])
-    shutil.rmtree(path, ignore_errors=ignore_errors)
+    try:
+        try:
+            with os.scandir(path) as entries:
+                children = list(entries)
+            for child in children:
+                if not child.is_dir(follow_symlinks=False):
+                    os.unlink(child.path)
+                elif getattr(child, 'is_junction', lambda: False)():  # the link itself, never its target
+                    os.rmdir(child.path)
+                else:
+                    shutil.rmtree(child.path)
+        finally:
+            if entry is not None and entry[0] is not None:
+                _win.kernel.CloseHandle(entry[0])
+        os.rmdir(path)
+    except OSError:
+        if not ignore_errors:
+            raise
 
 
 def _open_output(directory: Path):
@@ -294,7 +313,8 @@ def _open_output(directory: Path):
     path = directory / 'out.txt'
     if os.name == 'nt':
         import msvcrt
-        handle = _win.open(path, 0x80000000 | 0x40000000, 0, 1, 0x100)  # GENERIC_READ|WRITE, no sharing, CREATE_NEW
+        handle = _win.open(path, 0x80000000 | 0x40000000 | 0x10000, 0, 1, 0x100)  # GENERIC_READ|WRITE|DELETE,
+        # no sharing, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY
         fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
     else:
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
@@ -309,15 +329,40 @@ def run(argv: list, timeout: int, limit: int, parent: Path | None = None, **kwar
     work = make('rhift-run-', parent)
     try:
         kwargs.setdefault('cwd', str(work))
-        out, _ = _open_output(work)
+        out, path = _open_output(work)
         with out:
             verify_held()
             rc = _run_tree(argv, out, timeout, kwargs)
             verify_held()
             out.seek(0)
-            return rc, out.read(limit)
+            data = out.read(limit)
+            _unlink_open(out, path)  # a grandchild may still hold it open: the name goes now, the dir can go
+            return rc, data
     finally:
         remove(work, ignore_errors=True)
+
+
+def _unlink_open(out, path: Path) -> None:
+    """Remove the output file's name while handles (ours, an outliving grandchild's) are still open."""
+    if os.name != 'nt':
+        os.unlink(path)
+        return
+    # A grandchild's inherited handle is a duplicate of our file object, so even POSIX-semantics delete waits for
+    # it. Instead the file is renamed (through our handle) next to the run dir, then marked delete-on-last-close:
+    # the run dir empties now, the file vanishes when the grandchild lets go. Share mode 0 still holds over there.
+    import msvcrt
+    import secrets
+    ctypes = _win.ctypes
+    handle = msvcrt.get_osfhandle(out.fileno())
+    target = str(Path(path).parent.parent / f'rhift-out-{secrets.token_hex(8)}.tmp')
+    name = ctypes.create_unicode_buffer(target)
+    offset = ctypes.sizeof(ctypes.c_void_p) * 2 + 4  # FILE_RENAME_INFO: Flags (padded), RootDirectory, length
+    buffer = ctypes.create_string_buffer(offset + ctypes.sizeof(name))
+    ctypes.cast(ctypes.addressof(buffer) + offset - 4, ctypes.POINTER(ctypes.c_uint32))[0] = len(target) * 2
+    ctypes.memmove(ctypes.addressof(buffer) + offset, name, ctypes.sizeof(name))
+    _win.kernel.SetFileInformationByHandle(handle, 3, buffer, len(buffer))  # FileRenameInfo; on failure: stays
+    delete = ctypes.c_ubyte(1)  # FileDispositionInfo: gone with the last handle (ours or a grandchild's)
+    _win.kernel.SetFileInformationByHandle(handle, 4, ctypes.byref(delete), 1)
 
 
 def _run_tree(argv: list, out, timeout: int, kwargs: dict) -> int:
@@ -348,7 +393,7 @@ def _run_tree(argv: list, out, timeout: int, kwargs: dict) -> int:
             proc.kill()
             proc.wait()
             raise error
-        if ctypes.WinDLL('ntdll').NtResumeProcess(int(proc._handle)):
+        if _win.ntdll.NtResumeProcess(int(proc._handle)):
             proc.kill()
             proc.wait()
             raise ToolchainError(f'{argv[0]}: NtResumeProcess failed')

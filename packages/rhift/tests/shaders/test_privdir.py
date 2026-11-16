@@ -118,39 +118,61 @@ class PrivateDir(unittest.TestCase):
         self.assertIn(EVERYONE if os.name == 'nt' else 'group / other', ' '.join(problems))
 
     def test_planted_non_empty_dir_refused(self):
-        # what a swap between mkdtemp and the pin could hand over: a dir with content -> refused, left alone
+        # what a swap between mkdtemp and the pin could hand over: a dir with content -> refused, left alone (a
+        # refused dir is never deleted recursively: it may be someone else's tree)
         with LoosenedMkdtemp(lambda path: Path(path, 'evil.dll').write_bytes(b'MZ')), \
                 self.assertRaisesRegex(ToolchainError, 'not empty'):
             privdir.make('rhift-test-', self.parent)
+        self.assertEqual([p.name for p in self.parent.glob('*/*')], ['evil.dll'])
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows: held dir handle without FILE_SHARE_DELETE')
-    def test_held_dir_cannot_be_renamed_even_if_parent_grants_everyone_full_control(self):
-        # Verifier: anyone with FILE_DELETE_CHILD on the parent may rename a dir whatever its own DACL says. Parent
-        # grants Everyone F (DC included, this dir only); the held handle still makes rename + delete fail for
-        # every opener (sharing is checked before access), so the path keeps naming our dir.
-        subprocess.run(['icacls', str(self.parent), '/grant', f'*{EVERYONE}:(F)'], check=True, capture_output=True)
+    def test_held_dir_cannot_be_renamed_or_replacement_is_detected(self):
+        # Verifier: anyone with FILE_DELETE_CHILD on the parent may rename a dir whatever its own DACL says.
+        # Windows: parent grants Everyone F (DC included, this dir only); the held handle (no FILE_SHARE_DELETE)
+        # still makes rename + delete fail for every opener (the sharing check precedes the access check; shown
+        # here as the owner, who holds every right a foreign user could), so the path keeps naming our dir.
+        # POSIX (sticky / private parent: only we can rename): a rename + replace is caught by the identity check.
+        moved = self.parent / 'moved'
+        if os.name == 'nt':
+            subprocess.run(['icacls', str(self.parent), '/grant', f'*{EVERYONE}:(F)'], check=True,
+                           capture_output=True)
         path = privdir.make('rhift-test-', self.parent)
         try:
-            with self.assertRaises(PermissionError) as caught:
-                os.rename(path, self.parent / 'moved')
-            self.assertEqual(caught.exception.winerror, 32)  # ERROR_SHARING_VIOLATION
-            with self.assertRaises(PermissionError):
-                os.rmdir(path)
-            privdir.verify(path)
+            if os.name == 'nt':
+                with self.assertRaises(PermissionError) as caught:
+                    os.rename(path, moved)
+                self.assertEqual(caught.exception.winerror, 32)  # ERROR_SHARING_VIOLATION
+                with self.assertRaises(PermissionError):
+                    os.rmdir(path)
+                privdir.verify(path)
+            else:
+                os.rename(path, moved)
+                os.mkdir(path, 0o700)
+                with self.assertRaisesRegex(ToolchainError, 'replaced while in use'):
+                    privdir.verify(path)
         finally:
-            privdir.remove(path)
+            privdir.remove(path, ignore_errors=True)
+            if moved.exists():
+                os.rmdir(moved)
         self.assertEqual(list(self.parent.iterdir()), [])
 
-    @unittest.skipIf(os.name == 'nt', 'POSIX: rename is possible for the owner; identity check')
-    def test_replaced_dir_detected(self):
-        path = privdir.make('rhift-test-', self.parent)
-        os.rename(path, self.parent / 'moved')
-        os.mkdir(path, 0o700)
+    def test_foreign_owner_refused_through_make(self):
+        # make() itself, owner seam patched (a foreign-owned dir cannot be made without privileges): refused, and
+        # the dir, still empty, removed.
+        if os.name == 'nt':
+            real = privdir._win.acl
+            privdir._win.acl = lambda handle: ('S-1-5-21-9-9-9-500', real(handle)[1])
+            restore = lambda: setattr(privdir._win, 'acl', real)  # noqa: E731
+        else:
+            from unittest import mock
+            patcher = mock.patch.object(privdir.os, 'getuid', return_value=os.getuid() + 4242)
+            patcher.start()
+            restore = patcher.stop
         try:
-            with self.assertRaisesRegex(ToolchainError, 'replaced while in use'):
-                privdir.verify(path)
+            with self.assertRaisesRegex(ToolchainError, 'is not private .*owned by'):
+                privdir.make('rhift-test-', self.parent)
         finally:
-            privdir.remove(path)
+            restore()
+        self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_foreign_owner_refused(self):
         self.assertEqual(privdir.judge_acl(USER, USER, [(0, 0x1F01FF, USER)]), [])
@@ -229,14 +251,30 @@ class BoundedRun(unittest.TestCase):
 
     def test_run_child_cannot_open_its_output_by_path(self):
         # the child itself (any process) fails to open a second handle on the output file it writes to
-        code = ('import os, sys\nfor name in os.listdir("."):\n'
-                '    try:\n        open(name, "ab").write(b"FORGED")\n    except OSError:\n        print("denied", name)')
+        code = ('try:\n    open("out.txt", "ab").write(b"FORGED")\n'
+                'except OSError:\n    print("denied out.txt")')
         rc, data = privdir.run([sys.executable, '-I', '-c', code], 30, 1000)
         self.assertEqual(rc, 0)
         if os.name == 'nt':  # share mode 0: not even this user's second handle
             self.assertEqual(data.strip(), b'denied out.txt')
             self.assertNotIn(b'FORGED', data)
         # POSIX: the same uid may (same-user writer is no boundary); others cannot enter the 0700 dir (PrivateDir)
+
+    def test_grandchild_outliving_a_normal_exit_leaves_no_run_dir(self):
+        # link.exe -> VCTIP: a grandchild inherits stdout and outlives the child, which exits 0. Its handle keeps the
+        # output file open; the name is unlinked through our own handle (POSIX semantics) so the dir still goes.
+        code = ('import subprocess, sys\n'
+                'subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(5)"])\nprint("bye")')
+        start = time.monotonic()
+        rc, data = privdir.run([sys.executable, '-I', '-c', code], 30, 100, self.dir, cwd=str(self.dir))
+        self.assertEqual((rc, data.strip()), (0, b'bye'))
+        self.assertLess(time.monotonic() - start, 4.5)  # did not wait for the grandchild
+        self.assertEqual([p.name for p in self.dir.glob('rhift-run-*')], [])  # the run dir went at once
+        # Windows: the still-open output file was moved beside it, delete-on-last-close: gone with the grandchild
+        deadline = time.monotonic() + 15
+        while list(self.dir.glob('rhift-out-*')) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ['hang.py'])
 
     def test_held_dirs_reverified_around_every_child(self):
         calls = []
