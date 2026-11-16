@@ -1,8 +1,11 @@
 # Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
 # process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
 # failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
-param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adapter (local opt-in)
+# -Hardware: GPU suite also on the first hardware adapter (local opt-in). -Sweep: full host-allocator failure sweep
+# (H.2e: + gpu pipeline + present, here and in the Linux suite); -Hardware implies it. Default: the sweep subset.
+param([switch]$Hardware, [switch]$Sweep)
 $ErrorActionPreference = 'Stop'
+if ($Hardware) { $Sweep = [switch]$true }
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
 . "$root/tools/lib/contain.ps1"
@@ -477,16 +480,23 @@ Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + 
 # H.2e never-abort: host-allocator failure sweep (RHIFT_TEST_ALLOC_SWEEP=1; docs/architecture/never-abort.md). Every
 # allocation call of each scenario fails once alone and once with all later calls: status only (first deviation =
 # OUT_OF_MEMORY), no trap, allocs == frees. abi_test (NONE) on the safe lib and on a --safe=no -O3 lib (UB instead of
-# traps); gpu resource + command on D3D12 WARP (live-object check clean per run). Floors = run counts.
+# traps); gpu resource + command + queue on D3D12 WARP (live-object check clean per run); -Sweep adds gpu pipeline +
+# present (own Win32 window; no interactive desktop: the test's SKIP line, reported). Floors = run counts.
 function Assert-Sweep([string]$exe, [string]$test, [string]$key) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($test -eq 'gpu_present' -and !$script:exitCode -and $text -match 'SKIP present: no interactive desktop' -and $text -notmatch 'alloc sweep') {
+        Write-Host "       SKIP $test alloc sweep: no interactive desktop"
+        return
+    }
     if ($script:exitCode -or $text -notmatch "$test alloc sweep: (\d+) runs, 0 failed" -or [int]$Matches[1] -lt (Floor $key)) {
         $fails = @(($text -split "`r?`n") -match 'FAIL|alloc sweep' | Select-Object -First 15)
         throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want '$test alloc sweep: >= $(Floor $key) runs, 0 failed':`n$($fails -join "`n")"
     }
     Write-Host "       $test alloc sweep ($(Split-Path $exe -Leaf)): $($Matches[1]) runs, 0 failed"
 }
-Step 'host-allocator failure sweep (abi_test safe + --safe=no -O3; gpu resource + command on D3D12 WARP)' 900 {
+$sweepWhat = if ($Sweep) { 'full: abi_test safe + --safe=no -O3; gpu resource + command + queue + pipeline + present on D3D12 WARP' }
+             else { 'subset: abi_test safe + --safe=no -O3; gpu resource + command + queue on D3D12 WARP; -Sweep: + pipeline + present' }
+Step "host-allocator failure sweep ($sweepWhat)" $(if ($Sweep) { 1500 } else { 900 }) {
     Assert-Built
     $saved = @{}; foreach ($n in 'RHIFT_TEST_ALLOC_SWEEP', 'RHIFT_TEST_SWEEP_VERBOSE', 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'RHIFT_TEST_INSTANCE_FLAGS', 'RHIFT_TEST_DEVICE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
     try {
@@ -500,8 +510,10 @@ Step 'host-allocator failure sweep (abi_test safe + --safe=no -O3; gpu resource 
         Assert-Fresh @($unsafeLib) $start
         Assert-Sweep (Build-Cl 'abi_sweep_unsafe' 'abi_test.c' @('/MT') @($unsafeLib)) 'abi_test' 'alloc_sweep_abi'
         $env:RHIFT_TEST_BACKEND = 'd3d12'; $env:RHIFT_TEST_ADAPTER = 'warp'
-        foreach ($t in @(@{ Test = 'resource'; Key = 'alloc_sweep_gpu_resource' }, @{ Test = 'command'; Key = 'alloc_sweep_gpu_command' })) {
-            Assert-Sweep (Build-Cl "gpu_sweep_$($t.Test)" "gpu/$($t.Test).c" @('/MT') @($lib)) "gpu_$($t.Test)" $t.Key
+        $gpu = @('resource', 'command', 'queue') + $(if ($Sweep) { @('pipeline', 'present') } else { @() })
+        foreach ($t in $gpu) {
+            $libs = @($lib) + $(if ($t -eq 'present') { @('user32.lib') } else { @() })
+            Assert-Sweep (Build-Cl "gpu_sweep_$t" "gpu/$t.c" @('/MT') $libs) "gpu_$t" "alloc_sweep_gpu_$t"
         }
     } finally {
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
@@ -743,8 +755,8 @@ Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
 $linux = Find-LinuxDistro
 if ($linux.Skip) { Write-Host "SKIP        Linux suite (WSL): $($linux.Skip)" }
 else {
-    Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh)" 900 {
-        $text = Invoke-Tool 'wsl.exe' @('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') $root @(0, 1)
+    Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh$(if ($Sweep) { ' --sweep' }))" $(if ($Sweep) { 1800 } else { 900 }) {
+        $text = Invoke-Tool 'wsl.exe' (@('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') + $(if ($Sweep) { @('--sweep') } else { @() })) $root @(0, 1)
         if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 12) {
             $script:toolFailed = $true
             throw "check-linux.sh exit $($script:exitCode): $((($text -split "`r?`n") -match '^(FAIL|check-linux:)') -join '; ')"

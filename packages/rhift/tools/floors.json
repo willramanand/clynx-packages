@@ -19,8 +19,11 @@
   "shader_tests_skipped_max": 1,
   "s1_mutation_rows": 15,
   "alloc_sweep_abi": 1050,
-  "alloc_sweep_gpu_resource": {"windows": 336, "linux": 236},
+  "alloc_sweep_gpu_resource": {"windows": 518, "linux": 406},
   "alloc_sweep_gpu_command": {"windows": 396, "linux": 432},
+  "alloc_sweep_gpu_queue": {"windows": 145, "linux": 216},
+  "alloc_sweep_gpu_pipeline": {"windows": 472, "linux": 516},
+  "alloc_sweep_gpu_present": {"windows": 350, "linux": 322},
   "gate_contain_checks": {"windows": 28},
   "present_run_checks": {"linux": 36}
 }

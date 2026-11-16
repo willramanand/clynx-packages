@@ -8,6 +8,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 OUT=$ROOT/build/linux
 STEP_LIMIT=${RHIFT_LINUX_STEP_LIMIT:-300}   # seconds per command
+# H.2e: `--sweep` = full host-allocator failure sweep (tools/check.ps1 -Sweep / -Hardware pass it); default = subset.
+SWEEP_FULL=0
+case "${1:-}" in
+    '') ;;
+    --sweep) SWEEP_FULL=1 ;;
+    *) echo "check-linux: unknown argument '$1' (want --sweep or none)"; echo 'check-linux: RED 0/0'; exit 1 ;;
+esac
 
 # build/ must hold plain dirs + files only: a symlink there would redirect the rm -rf below (and on drvfs it becomes
 # a reparse point that the Windows gate refuses).
@@ -251,7 +258,8 @@ s_gpu_vulkan() {
 }
 # H.2e never-abort: host-allocator failure sweep (RHIFT_TEST_ALLOC_SWEEP=1; docs/architecture/never-abort.md): every
 # allocation call fails once alone and once with all later calls; status only (first deviation = OUT_OF_MEMORY), no
-# trap, allocs == frees. abi_test (NONE) on rhift.a and on a --safe=no -O3 build; gpu resource + command on lavapipe.
+# trap, allocs == frees. abi_test (NONE) on rhift.a and on a --safe=no -O3 build; gpu resource + command + queue on
+# lavapipe; --sweep adds gpu pipeline here and gpu present (X11 window) in s_present_sweep. Run limit: STEP_LIMIT x 3.
 sweep_check() {  # sweep_check <file> <test> <floor key>
     at_least "^$2 alloc sweep: ([0-9]+) runs, 0 failed" "$1" "$3" || { die "$(grep -E 'FAIL' "$1" | head -10)"; return 1; }
     grep -E "^$2 alloc sweep" "$1"
@@ -268,10 +276,12 @@ s_alloc_sweep() {
     done
     local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json} t rc
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
-    for t in resource command; do
+    local tests=(resource command queue)
+    [ "$SWEEP_FULL" = 1 ] && tests+=(pipeline)
+    for t in "${tests[@]}"; do
         exe=$d/gpu_sweep_$t
         run gcc "${CFLAGS[@]}" -o "$exe" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
-        rc=$(RHIFT_TEST_ALLOC_SWEEP=1 gpu_exec "$icd" "$exe")
+        rc=$(STEP_LIMIT=$((STEP_LIMIT * 3)) RHIFT_TEST_ALLOC_SWEEP=1 gpu_exec "$icd" "$exe")
         [ "$rc" -eq 0 ] || die "$(basename "$exe") exit $rc: $(grep -E 'FAIL|sweep:' "$exe.txt" | head -10)"
         sweep_check "$exe.txt" "gpu_$t" "alloc_sweep_gpu_$t"
     done
@@ -319,6 +329,20 @@ s_gpu_present() {
     [ "$(needed gpu_present_so)" = 'libc.so.6 librhift.so' ] || die "gpu_present_so NEEDED [$(needed gpu_present_so)]; want [libc.so.6 librhift.so]"
     present_run "$icd" "$d/gpu_present_so"
 }
+# H.2e --sweep: tests/c/gpu/present.c alloc sweep into the present step's X11 window (no usable display: the test's
+# own "SKIP present:" + no sweep line = SKIP, kept in $OUT/present.skip like present_run).
+s_present_sweep() {
+    local d=$OUT/sweep; mkdir -p "$d"; cd "$d"
+    local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json} exe=$d/gpu_sweep_present rc
+    run gcc "${CFLAGS[@]}" -o "$exe" "$ROOT/tests/c/gpu/present.c" "$OUT/lib/rhift.a"
+    rc=$(STEP_LIMIT=$((STEP_LIMIT * 3)) DISPLAY=$PRESENT_DISPLAY RHIFT_TEST_ALLOC_SWEEP=1 gpu_exec "$icd" "$exe")
+    if [ "$rc" -eq 0 ] && grep -q 'SKIP present:' "$exe.txt" && ! grep -q 'alloc sweep' "$exe.txt"; then
+        echo "$(basename "$exe"): $(grep -m1 -o 'SKIP present: .*' "$exe.txt")" >> "$OUT/present.skip"
+        return 0
+    fi
+    [ "$rc" -eq 0 ] || die "$(basename "$exe") exit $rc: $(grep -E 'FAIL|sweep:' "$exe.txt" | head -10)"
+    sweep_check "$exe.txt" gpu_present alloc_sweep_gpu_present
+}
 
 step 'gate GPU runners: one run, SKIP vs result from its output (tests/gate/present_run_test.sh)' s_gate_runners
 step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
@@ -338,10 +362,17 @@ if [ -f "$OUT/c3c-path.txt" ]; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'
     fi
     step 'GPU device + queue + resource + pipeline + command + golden tests on Vulkan lavapipe (tests/c/gpu/{device,queue,resource,pipeline,command,golden}.c, gcc): static + shared' s_gpu_vulkan
-    step 'host-allocator failure sweep (abi_test safe + --safe=no -O3; gpu resource + command on lavapipe)' s_alloc_sweep
+    if [ "$SWEEP_FULL" = 1 ]; then
+        step 'host-allocator failure sweep, full (abi_test safe + --safe=no -O3; gpu resource + command + queue + pipeline on lavapipe)' s_alloc_sweep
+    else
+        step 'host-allocator failure sweep, subset (abi_test safe + --safe=no -O3; gpu resource + command + queue on lavapipe; --sweep: + pipeline + present)' s_alloc_sweep
+    fi
     present_display
     if [ -n "$PRESENT_DISPLAY" ]; then
         step "GPU present test on Vulkan lavapipe into an X11 window (DISPLAY $PRESENT_DISPLAY${XVFB_PID:+, Xvfb}): static + shared" s_gpu_present
+        if [ "$SWEEP_FULL" = 1 ]; then
+            step "host-allocator failure sweep: gpu present on Vulkan lavapipe (DISPLAY $PRESENT_DISPLAY${XVFB_PID:+, Xvfb})" s_present_sweep
+        fi
         if [ -f "$OUT/present.skip" ]; then sed 's/^/SKIP GPU present test on Vulkan lavapipe (/; s/: SKIP present: /): /' "$OUT/present.skip"; fi
     else
         echo "SKIP GPU present test on Vulkan lavapipe: $PRESENT_SKIP"
