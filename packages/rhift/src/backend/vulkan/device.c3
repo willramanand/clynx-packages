@@ -258,7 +258,8 @@ fn int open_device(NativeDevice* d, uint index) @private
 	char*[4] extensions;  // maintenance5, swapchain, swapchain_mutable_format, device_fault
 	uint extension_count;
 	bool maintenance5;
-	if (device_has_extension(ni, pd, gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME))
+	bool oom;  // H.2e: an extension probe could not allocate
+	if (device_has_extension(ni, pd, gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME, &oom))
 	{
 		gen::VkPhysicalDeviceFeatures2 q2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &m5 };
 		ni.vki.getPhysicalDeviceFeatures2(pd, &q2);
@@ -276,11 +277,12 @@ fn int open_device(NativeDevice* d, uint index) @private
 	gen::VkPhysicalDeviceFaultFeaturesEXT fault_feat = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
 	if (ni.crash_info)
 	{
-		if (device_has_extension(ni, pd, gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
+		if (device_has_extension(ni, pd, gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME, &oom))
 		{
 			gen::VkPhysicalDeviceFeatures2 q2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &fault_feat };
 			ni.vki.getPhysicalDeviceFeatures2(pd, &q2);
 		}
+		if (oom) return rhift::STATUS_OUT_OF_MEMORY;
 		if (!fault_feat.deviceFault)
 		{
 			say(d.log, rhift::LOG_WARNING, name, ": GPU_CRASH_INFO unsupported: no ", cstr(gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME));
@@ -293,17 +295,18 @@ fn int open_device(NativeDevice* d, uint index) @private
 	}
 	// VK-1.10 presentation: VK_KHR_swapchain when the instance has a platform surface and the device offers it (+ the
 	// mutable-format extension for sRGB views of UNORM images, when offered). Absent → swapchain_create UNSUPPORTED.
-	bool swapchain = ni.surface && device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+	bool swapchain = ni.surface && device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_EXTENSION_NAME, &oom);
 	bool mutable_format = false;
 	if (swapchain)
 	{
 		extensions[extension_count++] = gen::VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-		if (device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME))
+		if (device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME, &oom))
 		{
 			extensions[extension_count++] = gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME;
 			mutable_format = true;
 		}
 	}
+	if (oom) return rhift::STATUS_OUT_OF_MEMORY;
 	float priority = 1.0f;
 	gen::VkDeviceQueueCreateInfo queue_info = {
 		.sType = gen::VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -384,7 +387,7 @@ const uint MAX_DEVICE_EXTENSIONS = 4096;  // bound on the driver's reported coun
 <*
  `name` among the device extensions of `pd` (driver + implicit layers). Allocation failure / over-bound → false.
 *>
-fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char* name) @private
+fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char* name, bool* oom) @private
 {
 	uint count;
 	if (ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, null) != gen::VK_SUCCESS) return false;
@@ -392,11 +395,16 @@ fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char*
 	if (count > MAX_DEVICE_EXTENSIONS) count = MAX_DEVICE_EXTENSIONS;
 	usz bytes = (usz)count * gen::VkExtensionProperties::size;
 	gen::VkExtensionProperties* list = pal::mem_alloc(ni.alloc, bytes, gen::VkExtensionProperties::alignment) ?? null;
-	if (!list) return false;
+	if (!list)
+	{
+		*oom = true;  // H.2e: the caller answers OUT_OF_MEMORY, never "not offered"
+		return false;
+	}
 	defer pal::mem_free(ni.alloc, list);
+	uint cap = count;
 	gen::VkResult r = ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, list);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
-	for (uint i = 0; i < count; i++)
+	for (uint i = 0; i < count && i < cap; i++)  // H.2e: never trust the 2nd count past the allocation
 	{
 		if (str_eq(cstr_bounded((char*)&list[i].extensionName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}

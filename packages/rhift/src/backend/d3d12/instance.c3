@@ -7,6 +7,7 @@ module rhift::backend::d3d12 @feat(WIN32);
 import rhift, rhift::pal, rhift::core::text, rhift::backend::d3d12::gen;
 
 const uint MAX_ADAPTERS = 16;
+const uint MAX_ENUM_ADAPTERS = 64;  // H.2e: EnumAdapterByGpuPreference indices tried at most
 
 struct NativeInstance
 {
@@ -71,7 +72,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	if (status) return status;
 	int hr = create_factory(0, &gen::iid_IDXGIFactory6, &ni.factory);
 	if (hr < 0) return fail(ni.log, "CreateDXGIFactory2(IDXGIFactory6)", hr);
-	for (uint i = 0; ni.adapter_count < MAX_ADAPTERS - 1; i++)
+	// H.2e: the index is bounded too (a factory that never says NOT_FOUND for software adapters cannot spin forever).
+	for (uint i = 0; ni.adapter_count < MAX_ADAPTERS - 1 && i < MAX_ENUM_ADAPTERS; i++)
 	{
 		void* adapter;
 		hr = ((gen::FnIDXGIFactory6_EnumAdapterByGpuPreference)slot(ni.factory, gen::IDXGIFACTORY6_ENUMADAPTERBYGPUPREFERENCE))(

@@ -49,6 +49,18 @@ if ($skipped -gt $maxSkip -and !($AllowUnfetched -and $fetched.Count -eq 0)) {
 }
 Write-Host "PASS shader unit tests ($ran ran, $skipped skipped)"
 
+# 1b. H.2e: RQ-13 S1 mutation walk (tools/shaders/s1_mutations.py; temp copy, never the checkout, no tools needed):
+#     every S1 mitigation's named test green unmutated + red mutated, >= floors.json s1_mutation_rows rows.
+$text = (& $python -I "$root/tools/shaders/s1_mutations.py" 2>&1 | ForEach-Object { "$_" }) -join "`n"
+$code = $LASTEXITCODE
+$rows = if ($text -match '(?m)^PASS S1 walk: (\d+) rows, each test green unmutated and red mutated') { [int]$Matches[1] } else { -1 }
+if ($code -or $rows -lt (Floor 's1_mutation_rows')) {
+    Write-Host $text
+    Write-Host "FAIL S1 mutation walk: exit $code, $rows rows (floor $(Floor 's1_mutation_rows'))"
+    exit 1
+}
+Write-Host "PASS S1 mutation walk ($rows rows red under mutation)"
+
 if ($fetched.Count -eq 0 -and $AllowUnfetched) {
     Write-Host '*** SKIP verify-tools + GPU test shaders --check: shader tools not fetched (-AllowUnfetched; NOT a gate pass) ***'
     exit 0

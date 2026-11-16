@@ -28,6 +28,7 @@
 #endif
 #include "golden_pam.h"
 #include "gpu_blob.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
@@ -1368,6 +1369,45 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     return 1;
 }
 
+/* H.2e alloc sweep bodies (alloc_sweep.h): a swapchain on the main window (one per window per device: each run's
+   device is destroyed before the next run) -> 3 frames -> resize (same extent) -> 2 frames -> destroy. Plain FIFO, an
+   sRGB view, WAITABLE latency 1 (UNSUPPORTED on a backend without it: skipped the same way every run). */
+static Win *g_sweep_wnd;
+static RhiftStatus g_sweep_waitable_want = RHIFT_OK; /* the clean run's WAITABLE create status (OK or UNSUPPORTED) */
+static void sweep_present_with(RhiftInstance inst, RhiftDevice dev, uint32_t view_format, uint32_t flags)
+{
+    Ctx c;
+    memset(&c, 0, sizeof c);
+    c.inst = inst;
+    c.dev = dev;
+    c.adapter = g_sweep_adapter;
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &c.pool), RHIFT_OK);
+    RhiftSwapchainDesc sd = sc_desc(g_sweep_wnd, view_format);
+    sd.flags = flags;
+    if (flags & RHIFT_SWAPCHAIN_FLAG_WAITABLE) sd.max_latency = 1;
+    RhiftSwapchain sc = { 0 };
+    RhiftStatus s = api->swapchain_create(inst, dev, c.q, &sd, &sc);
+    if (flags && !s_fail_at) g_sweep_waitable_want = s == RHIFT_UNSUPPORTED ? RHIFT_UNSUPPORTED : RHIFT_OK;
+    EXPECT(s, flags ? g_sweep_waitable_want : RHIFT_OK); /* injected runs: an OOM read as UNSUPPORTED is a deviation */
+    if (!sc.v) return;
+    uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+    for (int f = 0; f < 3; f++) EXPECT(h0d_frame(&c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+    EXPECT(t_resize(inst, dev, sc, TARGET, TARGET), RHIFT_OK);
+    memset(access, 0, sizeof access);
+    for (int f = 0; f < 2; f++) EXPECT(h0d_frame(&c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+    EXPECT(api->swapchain_destroy(inst, dev, sc), RHIFT_OK);
+}
+static void sweep_present_fifo(RhiftInstance inst, RhiftDevice dev) { sweep_present_with(inst, dev, 0, 0); }
+static void sweep_present_srgb(RhiftInstance inst, RhiftDevice dev)
+{
+    sweep_present_with(inst, dev, RHIFT_FORMAT_BGRA8_SRGB, 0);
+}
+static void sweep_present_waitable(RhiftInstance inst, RhiftDevice dev)
+{
+    sweep_present_with(inst, dev, 0, RHIFT_SWAPCHAIN_FLAG_WAITABLE);
+}
+
 int main(void)
 {
     g_test = "gpu_present";
@@ -1421,6 +1461,18 @@ int main(void)
             api->adapter_info(inst, adapter, &info);
             printf("  testing adapter %u: %s\n", adapter, info.name);
             g_software = info.type == RHIFT_ADAPTER_TYPE_SOFTWARE;
+            if (sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+                g_sweep_wnd = &wnd;
+                g_sweep_unreached_ok = 1; /* frames + resize: D3D12 wait event allocated only when not done yet */
+                static const char *const names[] = { "fifo", "srgb_view", "waitable" };
+                static const SweepBody bodies[] = { sweep_present_fifo, sweep_present_srgb, sweep_present_waitable };
+                int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 3);
+                win_close(&wnd);
+                EXPECT(api->instance_destroy(inst), RHIFT_OK);
+                win_shutdown();
+                for (int i = 0; i < 2; i++) free(blobs[i].bytes);
+                return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+            }
             ran = test_device(inst, adapter, debug, blobs, &wnd);
             win_close(&wnd); /* after the swapchain (the window outlives it: host contract) */
         }

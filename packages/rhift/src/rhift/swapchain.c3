@@ -50,7 +50,6 @@ struct SwapchainObj
 *>
 fn int window_check(uint backend, NativeWindow* w) @private
 {
-	if (w.reserved0 || w.reserved1) return STATUS_UNSUPPORTED;  // reserved -> UNSUPPORTED like every desc (H.2b)
 	bool vk = backend == BACKEND_VULKAN;
 	switch (w.kind)
 	{
@@ -90,6 +89,8 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	SwapchainDesc d;
 	int status = read_desc(desc, SwapchainDesc::size, SwapchainDesc::size, &d);
 	if (status) return status;
+	// Window reserved fields first (rhift.h NativeWindow): reserved -> UNSUPPORTED like every desc (H.2b).
+	if (d.window.reserved0 || d.window.reserved1) return STATUS_UNSUPPORTED;
 	// DCOMP builds its own target on an HWND (a host visual is the DCOMP_VISUAL window kind, not this): a shape rule,
 	// so before the backend's window-kind support.
 	if (d.composition == COMPOSITION_DCOMP && d.window.kind != WINDOW_WIN32_HWND) return STATUS_INVALID_ARG;

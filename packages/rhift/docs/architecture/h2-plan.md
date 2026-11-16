@@ -388,6 +388,25 @@ lock schema change. Floors only rise.
   may keep returning OK until then); destroy works. An extent the window does not have: D3D12 stretches (OK),
   Vulkan OUT_OF_DATE until a resize to the window's size."
 
+### H.2e (never-abort baseline)
+Detail + tables: docs/architecture/never-abort.md.
+- Contract / `!!` gate rule now all of src (core text.c3 put_uint `@require`, pal mem_alloc / mem_free `[&in]` →
+  explicit checks; red on old: panic 0xC000001D safe, 0xC0000005 unsafe). Ratchet `enum-cast` + `unreachable`,
+  allowlist tools/never-abort-allow.txt (empty). Linux gate has no src scan (Windows step covers src).
+- Alloc sweep (env RHIFT_TEST_ALLOC_SWEEP=1, floors `alloc_sweep_*`): abi_test NONE (safe + `--safe=no -O3`), gpu
+  resource + command on D3D12 WARP + lavapipe. Found: Vulkan extension probe OOM read as "not offered" → instance /
+  device create UNSUPPORTED (or presentation silently off); fixed → OUT_OF_MEMORY. No trap, no leak found.
+- Driver / runtime value guards (Vulkan counts, names, heap index; D3D12 info-queue message, root error blob, adapter
+  loop; QPF 0) have no red test: no fake ICD / DXGI shim (H.3 fuzz).
+- S1 mutation walk = gate step (check-shaders.ps1, floor 15). NativeWindow reserved check moved ahead of the DCOMP
+  shape rule in code (rhift.h "checked first" holds again; H.2b residual).
+- After H.2d merge: rhift.h swapchain text (one per window per device, E_ACCESSDENIED, WARNING levels, Vulkan-only
+  extent OUT_OF_DATE, D3D12 OK-until-resize); abi_test NONE pins one-per-window (red vs 9f43740 lib).
+- Sweep widened: gpu queue + pipeline + present, many_views / many_samplers (8 creates dense + full-count growth
+  bodies swept one run per allocation shape). Present sweep found core device_drain use-after-free (D3D12 wait-event
+  OOM ignored → destroy / resize freed in-flight objects); fixed: non-allocating poll fallback. Gate: default = subset
+  (abi + resource + command + queue), `-Sweep` / `-Hardware` / `check-linux.sh --sweep` = full. Unreached runs
+  (wait event timing) tolerated when no status differs.
 ### H.2f (GPU coverage)
 - Goldens +8 (cover.slang: `inst_vs` / `inst_ps` / `mrt_ps` via shader tool + lock), all analytic diff 0 first run,
   recorded on WARP, D3D12 WARP / legacy / hw + Vulkan hw + lavapipe match (0 recorded): `blend_ops` (8 bands:

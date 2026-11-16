@@ -12,6 +12,7 @@
    destroy with live pipelines; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
 #include "gpu_blob.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 static int g_warnings_expected;
@@ -338,7 +339,9 @@ static void test_static_sampler_groups(RhiftInstance inst, uint32_t adapter)
     int made = 0;
     for (int i = 0; i < N; i++) {
         memset(&g[i], 0, sizeof g[i]);
-        made += api->bind_group_create(inst, dev, &gd, &g[i]) == RHIFT_OK;
+        RhiftStatus s = api->bind_group_create(inst, dev, &gd, &g[i]);
+        if (g_sweeping) EXPECT(s, RHIFT_OK);
+        made += s == RHIFT_OK;
     }
     gpu_log_counts(&errors1, &warnings1);
     printf("  %d / %d static-sampler groups with sampler_capacity 1\n", made, N);
@@ -369,6 +372,18 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Bl
     }
     EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_STALE_HANDLE);
     test_static_sampler_groups(inst, adapter); /* own device: after the live-line checks above */
+}
+
+/* H.2e alloc sweep bodies (alloc_sweep.h): the suite's parts on the sweep's device / adapter. */
+static const Blob *g_sweep_blobs;
+static void sweep_pipelines(RhiftInstance inst, RhiftDevice dev)
+{
+    test_pipelines(inst, dev, &g_sweep_blobs[0], &g_sweep_blobs[1], &g_sweep_blobs[2], &g_sweep_blobs[3]);
+}
+static void sweep_static_samplers(RhiftInstance inst, RhiftDevice dev)
+{
+    (void)dev;
+    test_static_sampler_groups(inst, g_sweep_adapter);
 }
 
 int main(void)
@@ -406,6 +421,15 @@ int main(void)
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
     }
 
+    if (s == RHIFT_OK && loaded && sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+        EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        g_sweep_blobs = blobs;
+        static const char *const names[] = { "layouts", "pipelines", "static_samplers" };
+        static const SweepBody bodies[] = { test_layouts, sweep_pipelines, sweep_static_samplers };
+        int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 3);
+        for (int i = 0; i < 4; i++) free(blobs[i].bytes);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+    }
     uint32_t adapter = UINT32_MAX;
     if (loaded) {
         adapter = pick_adapter(api, inst, hw);

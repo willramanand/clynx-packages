@@ -27,11 +27,14 @@ fn void TextBuf.put(&self, char[] s)
 
 fn void TextBuf.put_char(&self, char c) => self.put((&c)[:1]);
 
-<*
- @require base >= 2 && base <= 16
-*>
+// base outside 2 .. 16 prints "?" (explicit check, H.2e: a contract traps in safe builds, vanishes under --safe=no).
 fn void TextBuf.put_uint(&self, ulong v, uint base = 10)
 {
+	if (base < 2 || base > 16)
+	{
+		self.put("?");
+		return;
+	}
 	char[64] digits;
 	usz n = 0;
 	do

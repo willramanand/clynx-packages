@@ -89,6 +89,7 @@ fn void log_error_blob(Log* log, void** blob) @private
 	char* p = ((gen::FnID3D10Blob_GetBufferPointer)slot(*blob, gen::ID3D10BLOB_GETBUFFERPOINTER))(*blob);
 	usz n = ((gen::FnID3D10Blob_GetBufferSize)slot(*blob, gen::ID3D10BLOB_GETBUFFERSIZE))(*blob);
 	if (n > ROOT_ERROR_BYTES) n = ROOT_ERROR_BYTES;
+	if (!p) n = 0;  // H.2e: never read a null buffer pointer
 	usz len;
 	while (len < n && p[len] >= 0x20) len++;  // stop at NUL / newline; text only
 	if (p) say(log, rhift::LOG_ERROR, "root signature: ", p[:len]);

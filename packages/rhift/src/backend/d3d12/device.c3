@@ -267,8 +267,14 @@ fn void drain(NativeDevice* d) @private
 			continue;
 		}
 		if (get(q, i, m, &len) < 0) continue;
+		if (len < gen::D3D12Message::size || len > MESSAGE_BUF_BYTES) continue;  // H.2e: header not filled
 		usz text_len = m.descriptionByteLength ? m.descriptionByteLength - 1 : 0;  // byte length includes the NUL
-		on_message(d, m.severity, m.id, m.pDescription ? m.pDescription[:text_len] : "");
+		// H.2e: the text must lie inside the bytes GetMessage wrote (it points into `buf`); else it is not read.
+		uptr lo = (uptr)&buf + gen::D3D12Message::size;
+		uptr hi = (uptr)&buf + len;
+		uptr at = (uptr)m.pDescription;
+		if (at < lo || at > hi || text_len > hi - at) text_len = 0;
+		on_message(d, m.severity, m.id, text_len ? m.pDescription[:text_len] : "");
 	}
 	((gen::FnID3D12InfoQueue_ClearStoredMessages)slot(q, gen::ID3D12INFOQUEUE_CLEARSTOREDMESSAGES))(q);
 }

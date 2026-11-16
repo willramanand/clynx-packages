@@ -1,8 +1,11 @@
 # Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
 # process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
 # failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
-param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adapter (local opt-in)
+# -Hardware: GPU suite also on the first hardware adapter (local opt-in). -Sweep: full host-allocator failure sweep
+# (H.2e: + gpu pipeline + present, here and in the Linux suite); -Hardware implies it. Default: the sweep subset.
+param([switch]$Hardware, [switch]$Sweep)
 $ErrorActionPreference = 'Stop'
+if ($Hardware) { $Sweep = [switch]$true }
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
 . "$root/tools/lib/contain.ps1"
@@ -168,10 +171,10 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     Assert-Run $exe 'kernel32_check: '
 }
 # H.1 D1: RQ-13 shader tool gate (unit tests with run floor + skip ceiling, pinned tools verify, committed GPU test
-# shaders byte-identical to a fresh build). Tools required: unfetched is red here (no -AllowUnfetched).
+# shaders byte-identical to a fresh build; H.2e: S1 mutation walk). Tools required: unfetched is red here (no -AllowUnfetched).
 Step 'shader tool + GPU test shaders (tools/check-shaders.ps1)' 600 {
     $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/check-shaders.ps1")
-    foreach ($want in 'PASS shader unit tests', 'PASS verify-tools', 'PASS GPU test shaders --check') {
+    foreach ($want in 'PASS shader unit tests', 'PASS S1 mutation walk', 'PASS verify-tools', 'PASS GPU test shaders --check') {
         if ($text -notmatch "(?m)^$([regex]::Escape($want))") { throw "check-shaders.ps1 output lacks '$want':`n$((($text -split "`r?`n") -match '^(PASS|FAIL|SKIP|\*)') -join "`n")" }
     }
 }
@@ -249,7 +252,15 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
         @{ Why = 'rhift::backend::vulkan module outside src/backend/vulkan/'; Re = '\bmodule\s+rhift\s*::\s*backend\s*::\s*vulkan\b'; Allowed = { $rel -like 'src/backend/vulkan/*' } },
         @{ Why = 'generated binding module imported outside src/backend/'; Re = '\bimport\b[^;]*\bbackend\s*::\s*(d3d12|vulkan)\s*::\s*gen\b'; Allowed = { $rel -like 'src/backend/*' } },
         # ABI paths validate host input with explicit code: contracts trap in safe builds and vanish under --safe=no.
-        @{ Why = 'contract / `!!` on an ABI path (src/rhift, src/backend)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $rel -notlike 'src/rhift/*' -and $rel -notlike 'src/backend/*' } }
+        # H.2e: every src/ file (src/core + src/pal are reached from ABI entries too).
+        @{ Why = 'contract / `!!` (explicit checks only: never-abort.md)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $false } }
+    )
+    # H.2e ratchet (docs/architecture/never-abort.md): an int -> enum cast (traps on an out-of-range value in safe
+    # builds) or `unreachable` (trap / UB) only with an entry in tools/never-abort-allow.txt. Enum names are
+    # harvested from src/ itself, so a new enum is covered without editing this list.
+    $listRules = @(
+        @{ Id = 'enum-cast'; Why = 'int -> enum cast'; Re = $null },
+        @{ Id = 'unreachable'; Why = '`unreachable`'; Re = '\bunreachable\b' }
     )
     $bad = [System.Collections.Generic.List[string]]::new()
     # Every file under src/, any extension: c3c compiles .c3i (and $include reads anything), so only .c3 sources and
@@ -260,11 +271,26 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
     }
     $files = @($files | Where-Object Extension -ceq '.c3')
     if ($files.Count -lt 6) { throw "only $($files.Count) .c3 files under src/ (scan not understood)" }
-    foreach ($f in $files) {
-        $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+    $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
+    $scan = foreach ($f in $files) {
         $raw = [System.IO.File]::ReadAllText($f.FullName)
-        $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
-        $code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
+        @{ Rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/'); Raw = $raw
+           Code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline') }
+    }
+    $enums = @($scan | ForEach-Object { [regex]::Matches($_.Code, '\benum\s+(\w+)') | ForEach-Object { $_.Groups[1].Value } } | Sort-Object -Unique)
+    if ($enums.Count -lt 3) { throw "only $($enums.Count) enums harvested from src/ (scan not understood)" }
+    $listRules[0].Re = '\(\s*(?:\w+\s*::\s*)*(?:' + ($enums -join '|') + ')\s*\)'
+    # Allowlist: `path | rule | trimmed source line | reason` per line ('#' comments); reason required, every entry
+    # must match a site (a stale entry is red, so the list only shrinks with the code).
+    $allow = @{}
+    foreach ($ln in [System.IO.File]::ReadAllLines("$root/tools/never-abort-allow.txt")) {
+        if ($ln -match '^\s*(#|$)') { continue }
+        $parts = @($ln -split ' \| ', 4)
+        if ($parts.Count -ne 4 -or $parts[1] -notin $listRules.Id -or !$parts[3].Trim()) { $bad.Add("tools/never-abort-allow.txt: malformed entry (want 'path | rule | line | reason'): $ln"); continue }
+        $allow["$($parts[0])|$($parts[1])|$($parts[2].Trim())"] = 0
+    }
+    foreach ($s in $scan) {
+        $rel = $s.Rel; $raw = $s.Raw; $code = $s.Code
         foreach ($r in $rules) {
             if (& $r.Allowed) { continue }
             foreach ($m in [regex]::Matches($code, $r.Re)) {
@@ -272,7 +298,16 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
                 $bad.Add("${rel}:${line}: $($r.Why): $(($raw.Split("`n")[$line - 1]).Trim())")
             }
         }
+        foreach ($r in $listRules) {
+            foreach ($m in [regex]::Matches($code, $r.Re)) {
+                $line = $code.Substring(0, $m.Index).Split("`n").Count
+                $src = ($raw.Split("`n")[$line - 1]).Trim()
+                $key = "$rel|$($r.Id)|$src"
+                if ($allow.ContainsKey($key)) { $allow[$key]++ } else { $bad.Add("${rel}:${line}: $($r.Why) without a tools/never-abort-allow.txt entry: $src") }
+            }
+        }
     }
+    foreach ($k in @($allow.Keys)) { if (!$allow[$k]) { $bad.Add("tools/never-abort-allow.txt: stale entry (no such site): $k") } }
     if ($bad) { throw "src/** rule violations:`n$($bad -join "`n")" }
 }
 Step 'build rhift static-lib + dll (no stdlib)' 300 {
@@ -441,6 +476,48 @@ Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + 
     Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force
     Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll', $dllName)
+}
+# H.2e never-abort: host-allocator failure sweep (RHIFT_TEST_ALLOC_SWEEP=1; docs/architecture/never-abort.md). Every
+# allocation call of each scenario fails once alone and once with all later calls: status only (first deviation =
+# OUT_OF_MEMORY), no trap, allocs == frees. abi_test (NONE) on the safe lib and on a --safe=no -O3 lib (UB instead of
+# traps); gpu resource + command + queue on D3D12 WARP (live-object check clean per run); -Sweep adds gpu pipeline +
+# present (own Win32 window; no interactive desktop: the test's SKIP line, reported). Floors = run counts.
+function Assert-Sweep([string]$exe, [string]$test, [string]$key) {
+    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($test -eq 'gpu_present' -and !$script:exitCode -and $text -match 'SKIP present: no interactive desktop' -and $text -notmatch 'alloc sweep') {
+        Write-Host "       SKIP $test alloc sweep: no interactive desktop"
+        return
+    }
+    if ($script:exitCode -or $text -notmatch "$test alloc sweep: (\d+) runs, 0 failed" -or [int]$Matches[1] -lt (Floor $key)) {
+        $fails = @(($text -split "`r?`n") -match 'FAIL|alloc sweep' | Select-Object -First 15)
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want '$test alloc sweep: >= $(Floor $key) runs, 0 failed':`n$($fails -join "`n")"
+    }
+    Write-Host "       $test alloc sweep ($(Split-Path $exe -Leaf)): $($Matches[1]) runs, 0 failed"
+}
+$sweepWhat = if ($Sweep) { 'full: abi_test safe + --safe=no -O3; gpu resource + command + queue + pipeline + present on D3D12 WARP' }
+             else { 'subset: abi_test safe + --safe=no -O3; gpu resource + command + queue on D3D12 WARP; -Sweep: + pipeline + present' }
+Step "host-allocator failure sweep ($sweepWhat)" $(if ($Sweep) { 1500 } else { 900 }) {
+    Assert-Built
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ALLOC_SWEEP', 'RHIFT_TEST_SWEEP_VERBOSE', 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'RHIFT_TEST_INSTANCE_FLAGS', 'RHIFT_TEST_DEVICE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        $env:RHIFT_TEST_ALLOC_SWEEP = '1'; $env:RHIFT_TEST_SWEEP_VERBOSE = $null
+        $env:RHIFT_TEST_INSTANCE_FLAGS = $null; $env:RHIFT_TEST_DEVICE_FLAGS = $null
+        Assert-Sweep (Build-Cl 'abi_sweep_mt' 'abi_test.c' @('/MT') @($lib)) 'abi_test' 'alloc_sweep_abi'
+        $unsafeDir = "$out/unsafe"
+        $start = [DateTime]::UtcNow
+        C3 @('build', 'rhift', '--safe=no', '-O3', '--output-dir', $unsafeDir)
+        $unsafeLib = "$unsafeDir/$(Split-Path $lib -Leaf)"
+        Assert-Fresh @($unsafeLib) $start
+        Assert-Sweep (Build-Cl 'abi_sweep_unsafe' 'abi_test.c' @('/MT') @($unsafeLib)) 'abi_test' 'alloc_sweep_abi'
+        $env:RHIFT_TEST_BACKEND = 'd3d12'; $env:RHIFT_TEST_ADAPTER = 'warp'
+        $gpu = @('resource', 'command', 'queue') + $(if ($Sweep) { @('pipeline', 'present') } else { @() })
+        foreach ($t in $gpu) {
+            $libs = @($lib) + $(if ($t -eq 'present') { @('user32.lib') } else { @() })
+            Assert-Sweep (Build-Cl "gpu_sweep_$t" "gpu/$t.c" @('/MT') $libs) "gpu_$t" "alloc_sweep_gpu_$t"
+        }
+    } finally {
+        foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+    }
 }
 # M1 1.1: rhift.h as C++ (Vortex). RHIFT_STATIC_ASSERT / RHIFT_ALIGNOF pick static_assert / alignof under C++.
 Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
@@ -685,8 +762,8 @@ Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
 $linux = Find-LinuxDistro
 if ($linux.Skip) { Write-Host "SKIP        Linux suite (WSL): $($linux.Skip)" }
 else {
-    Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh)" 900 {
-        $text = Invoke-Tool 'wsl.exe' @('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') $root @(0, 1)
+    Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh$(if ($Sweep) { ' --sweep' }))" $(if ($Sweep) { 1800 } else { 900 }) {
+        $text = Invoke-Tool 'wsl.exe' (@('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') + $(if ($Sweep) { @('--sweep') } else { @() })) $root @(0, 1)
         if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 12) {
             $script:toolFailed = $true
             throw "check-linux.sh exit $($script:exitCode): $((($text -split "`r?`n") -match '^(FAIL|check-linux:)') -join '; ')"

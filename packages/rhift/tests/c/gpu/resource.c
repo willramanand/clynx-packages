@@ -7,6 +7,7 @@
    UNSUPPORTED, every format, view format not listed -> INVALID_ARG, view cascade on texture destroy, device destroy
    with live resources; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 
@@ -225,10 +226,14 @@ static void test_textures(RhiftInstance inst, RhiftDevice dev)
 /* H.1 C19: 4100 samplers, past the RTX 5090's maxSamplerAllocationCount (4000): each create OK, or OUT_OF_MEMORY
    once the device limit is reached (never past it: the validation layer flagged the old 4001st vkCreateSampler);
    no ERROR line; destroying them frees the count (a new sampler is OK again). */
+/* H.2e sweep: 0 = the 8-call dense form, 1 = full counts (the sparse growth sweep). */
+static int g_many_full;
+
 static void test_many_samplers(RhiftInstance inst, RhiftDevice dev)
 {
-    enum { N = 4100 };
-    static RhiftSampler smp[N];
+    enum { N_MAX = 4100 };
+    static RhiftSampler smp[N_MAX];
+    const int N = g_sweeping && !g_many_full ? 8 : N_MAX; /* H.2e alloc sweep: 8 calls dense (never-abort.md) */
     RhiftSamplerDesc sd;
     memset(&sd, 0, sizeof sd);
     sd.size = sizeof sd;
@@ -237,6 +242,7 @@ static void test_many_samplers(RhiftInstance inst, RhiftDevice dev)
     for (int i = 0; i < N; i++) {
         memset(&smp[i], 0, sizeof smp[i]);
         RhiftStatus s = api->sampler_create(inst, dev, &sd, &smp[i]);
+        if (g_sweeping && !(s == RHIFT_OUT_OF_MEMORY && i >= 4000)) EXPECT(s, RHIFT_OK); /* past 4000: device limit */
         if (s == RHIFT_OK) made += oom == 0;  /* OK after an OOM would be counted as other */
         else if (s == RHIFT_OUT_OF_MEMORY) oom++;
         else other++;
@@ -245,10 +251,10 @@ static void test_many_samplers(RhiftInstance inst, RhiftDevice dev)
     printf("  %d samplers made, %d OUT_OF_MEMORY\n", made, oom);
     EXPECT_TRUE(other == 0);
     EXPECT_TRUE(made + oom == N);
-    EXPECT_TRUE(made >= 4000); /* every T0 adapter here (5090 4000, lavapipe / WARP more) */
+    if (!g_sweeping) EXPECT_TRUE(made >= 4000); /* every T0 adapter here (5090 4000, lavapipe / WARP more) */
     EXPECT_TRUE(g_log.errors == errors_before);
     int bad_destroy = 0;
-    for (int i = 0; i < made; i++) bad_destroy += api->sampler_destroy(inst, dev, smp[i]) != RHIFT_OK;
+    for (int i = 0; i < N; i++) bad_destroy += smp[i].v && api->sampler_destroy(inst, dev, smp[i]) != RHIFT_OK;
     EXPECT_TRUE(bad_destroy == 0);
     RhiftSampler again = { 0 };
     EXPECT(api->sampler_create(inst, dev, &sd, &again), RHIFT_OK);
@@ -262,8 +268,10 @@ static void test_many_samplers(RhiftInstance inst, RhiftDevice dev)
    heap, H0f: the chain grows); destroy a batch + re-create it (free slots reused); destroy all. One check per phase. */
 static void test_many_views(RhiftInstance inst, RhiftDevice dev)
 {
-    enum { N = 5000, BATCH = 1500 };
-    static RhiftTextureView v[N];
+    enum { N_MAX = 5000 };
+    static RhiftTextureView v[N_MAX];
+    const int small = g_sweeping && !g_many_full; /* H.2e sweep: 8 views dense (never-abort.md) */
+    const int N = small ? 8 : N_MAX, BATCH = small ? 3 : 1500;
     RhiftTextureDesc td = texture_desc(RHIFT_FORMAT_RGBA8_UNORM,
                                        RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT, 8, 8);
     RhiftTexture t = { 0 };
@@ -275,6 +283,7 @@ static void test_many_views(RhiftInstance inst, RhiftDevice dev)
     for (int i = 0; i < N; i++) {
         memset(&v[i], 0, sizeof v[i]);
         RhiftStatus s = api->texture_view_create(inst, dev, t, &vd, &v[i]);
+        if (g_sweeping) EXPECT(s, RHIFT_OK);
         if (s == RHIFT_OK) made++;
         else if (first_bad == RHIFT_OK) first_bad = s;
     }
@@ -283,13 +292,31 @@ static void test_many_views(RhiftInstance inst, RhiftDevice dev)
     int freed = 0, remade = 0;
     for (int i = 0; i < BATCH; i++) freed += api->texture_view_destroy(inst, dev, v[i * 3]) == RHIFT_OK;
     EXPECT_TRUE(freed == BATCH);
-    for (int i = 0; i < BATCH; i++) remade += api->texture_view_create(inst, dev, t, &vd, &v[i * 3]) == RHIFT_OK;
+    for (int i = 0; i < BATCH; i++) {
+        RhiftStatus s = api->texture_view_create(inst, dev, t, &vd, &v[i * 3]);
+        if (g_sweeping) EXPECT(s, RHIFT_OK);
+        remade += s == RHIFT_OK;
+    }
     EXPECT_TRUE(remade == BATCH);
     freed = 0;
     for (int i = 0; i < N; i++) freed += v[i].v && api->texture_view_destroy(inst, dev, v[i]) == RHIFT_OK;
     EXPECT_TRUE(freed == made);
     printf("  %d views create + %d recreate + destroy: %.1f ms\n", N, BATCH, now_ms() - t0);
     EXPECT(api->texture_destroy(inst, dev, t), RHIFT_OK);
+}
+
+/* H.2e sparse growth sweep bodies: the full counts (descriptor heap chains grow: RTV 1024 / SRV 4096 per heap). */
+static void sweep_views_growth(RhiftInstance inst, RhiftDevice dev)
+{
+    g_many_full = 1;
+    test_many_views(inst, dev);
+    g_many_full = 0;
+}
+static void sweep_samplers_growth(RhiftInstance inst, RhiftDevice dev)
+{
+    g_many_full = 1;
+    test_many_samplers(inst, dev);
+    g_many_full = 0;
 }
 
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shared)
@@ -359,6 +386,19 @@ int main(void)
         s = api->instance_create(&d, &inst);
     }
     EXPECT(s, RHIFT_OK);
+    if (s == RHIFT_OK && sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+        /* H.2e: every body. many_views / many_samplers: dense with 8 creates, then sparse at full count (heap growth;
+           one run per allocation shape). Sweep instances get max_objects 16384 like the main one (5000 views). */
+        EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        static const char *const names[] = { "buffers", "textures", "many_views", "many_samplers", "views_growth",
+                                             "samplers_growth" };
+        static const SweepBody bodies[] = { test_buffers, test_textures, test_many_views, test_many_samplers,
+                                            sweep_views_growth, sweep_samplers_growth };
+        g_sweep_sparse = (1u << 4) | (1u << 5);
+        g_sweep_max_objects = 16384;
+        int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 6);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+    }
     if (s != RHIFT_OK) {
         fprintf(stderr, "gpu_resource: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;

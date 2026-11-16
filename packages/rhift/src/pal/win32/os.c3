@@ -59,6 +59,7 @@ fn ulong time_now_ns()
 	// 64-bit only (no 128-bit math → no compiler_rt dependency). rem < freq; rem * 1e9 fits while freq < 1.8e10
 	// (Windows reports 10 MHz since Win10).
 	ulong f = (ulong)freq;
+	if (!f) f = 10_000_000;  // H.2e: never divide by a zero frequency (documented never to fail since XP)
 	ulong c = (ulong)count;
 	return (c / f) * NS_PER_S + (c % f) * NS_PER_S / f;
 }

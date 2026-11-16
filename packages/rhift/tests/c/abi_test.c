@@ -30,8 +30,26 @@ static uint32_t *ct_field(RhiftColorTarget *c, int i)
 
 static int g_run, g_failed;
 
+/* H.2e allocator-failure sweep (RHIFT_TEST_ALLOC_SWEEP=1): count_alloc returns NULL on call g_fail_at (1-based,
+   counted across threads; 0 = never). While sweeping, checks only record the first deviation from the clean run;
+   sweep() then requires it to be OUT_OF_MEMORY (the injected failure, reported as such) and allocs == frees. */
+static int g_sweep;
+static volatile long g_fail_at, g_alloc_calls;
+static int g_fail_sticky; /* 1: every call from g_fail_at on fails (host heap stays exhausted) */
+static int g_dev_line, g_dev_got, g_dev_want;
+static long g_dev_calls; /* alloc calls made when the first deviation was seen */
+
 static void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
 {
+    if (g_sweep) {
+        if (got != want && !g_dev_line) {
+            g_dev_line = line;
+            g_dev_got = got;
+            g_dev_want = want;
+            g_dev_calls = g_alloc_calls;
+        }
+        return;
+    }
     g_run++;
     if (got == want) return;
     g_failed++;
@@ -43,23 +61,32 @@ static void check_status(RhiftStatus got, RhiftStatus want, const char *what, in
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
-/* Counting host allocator (aligned via _aligned_malloc / posix_memalign). */
-static int g_allocs, g_frees;
+/* Counting host allocator (aligned via _aligned_malloc / posix_memalign); thread-safe counters (scenarios start
+   threads). Sweep: the g_fail_at-th call returns NULL and is not counted as an allocation. */
+static volatile long g_allocs, g_frees;
+#ifdef _WIN32
+#define ATOMIC_INC(p) InterlockedIncrement(p)
+#else
+#define ATOMIC_INC(p) __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST)
+#endif
 static void *count_alloc(void *user, size_t size, size_t alignment)
 {
     (void)user;
-    g_allocs++;
+    long call = ATOMIC_INC(&g_alloc_calls);
+    if (g_fail_at && (call == g_fail_at || (g_fail_sticky && call > g_fail_at))) return NULL;
 #ifdef _WIN32
-    return _aligned_malloc(size, alignment);
+    void *p = _aligned_malloc(size, alignment);
 #else
     void *p = NULL;
-    return posix_memalign(&p, alignment < sizeof(void *) ? sizeof(void *) : alignment, size) ? NULL : p;
+    if (posix_memalign(&p, alignment < sizeof(void *) ? sizeof(void *) : alignment, size)) p = NULL;
 #endif
+    if (p) ATOMIC_INC(&g_allocs);
+    return p;
 }
 static void count_free(void *user, void *ptr)
 {
     (void)user;
-    g_frees++;
+    ATOMIC_INC(&g_frees);
 #ifdef _WIN32
     _aligned_free(ptr);
 #else
@@ -73,6 +100,10 @@ static RhiftInstanceDesc instance_desc(void)
     memset(&d, 0, sizeof d);
     d.size = sizeof d;
     d.backend = RHIFT_BACKEND_NONE;
+    if (g_sweep) { /* every instance of a swept scenario allocates through the failing allocator */
+        d.alloc_fn = count_alloc;
+        d.free_fn = count_free;
+    }
     return d;
 }
 
@@ -211,6 +242,11 @@ static void test_instance_desc(void)
     RhiftDeviceDesc dd = { .size = sizeof dd };
     EXPECT(api->device_create((RhiftInstance)junk, &dd, &dev), RHIFT_INVALID_ARG);
     EXPECT(api->instance_destroy((RhiftInstance)junk), RHIFT_INVALID_ARG);
+    /* H.2e: a misaligned pointer into readable memory is refused before any typed load (was a trap / UB). */
+    volatile uintptr_t skew = 1;
+    RhiftInstance odd = (RhiftInstance)((char *)junk + skew);
+    EXPECT(api->instance_destroy(odd), RHIFT_INVALID_ARG);
+    EXPECT(api->device_create(odd, &dd, &dev), RHIFT_INVALID_ARG);
 }
 
 static void test_handles(RhiftInstance inst)
@@ -2365,6 +2401,8 @@ static void test_swapchains(void)
     d = base; d.composition = RHIFT_COMPOSITION_DCOMP; d.window.kind = RHIFT_WINDOW_WAYLAND;
     d.window.display = (void *)(uintptr_t)8;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d.window.reserved0 = 1; /* H.2e: window reserved fields checked first, before the DCOMP shape rule */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
     d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG); /* max_latency 0 */
     d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 17;
@@ -2382,6 +2420,16 @@ static void test_swapchains(void)
     d = base; d.view_format = RHIFT_FORMAT_BGRA8_SRGB; d.view_formats[0] = RHIFT_FORMAT_BGRA8_SRGB;
     d.image_count = 3; d.usage |= RHIFT_TEXTURE_USAGE_COPY_SRC;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &sc), RHIFT_OK);
+    {   /* H.2d core rule: one swapchain per window per device (NONE has no OS to refuse it). */
+        RhiftSwapchain twin = { 0 };
+        EXPECT(api->swapchain_create(inst, dev, q, &base, &twin), RHIFT_INVALID_ARG);
+        EXPECT_TRUE(twin.v == 0);
+        RhiftSwapchainDesc w2 = base; w2.window.window = (void *)(uintptr_t)0x5678; /* another window: OK */
+        EXPECT(api->swapchain_create(inst, dev, q, &w2, &twin), RHIFT_OK);
+        EXPECT(api->swapchain_destroy(inst, dev, twin), RHIFT_OK);
+        EXPECT(api->swapchain_create(inst, other, oq, &base, &twin), RHIFT_OK); /* same window, other device */
+        EXPECT(api->swapchain_destroy(inst, other, twin), RHIFT_OK);
+    }
     EXPECT(api->swapchain_destroy(inst, other, sc), RHIFT_WRONG_DEVICE);
     uint64_t wh = 9;
     EXPECT(api->swapchain_wait_handle(inst, dev, sc, &wh), RHIFT_INVALID_ARG); /* not WAITABLE */
@@ -2903,13 +2951,12 @@ static void test_bind_groups(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
-int main(void)
+/* The shared-instance scenarios (main's own instance; OS heap outside the sweep). */
+static void test_main_instance(void)
 {
-    test_version_table();
-    if (!api) { fprintf(stderr, "abi_test: no table\n"); return 100; }
-    test_instance_desc();
     RhiftInstanceDesc d = instance_desc();
     RhiftInstance inst = NULL;
+    g_allocs = g_frees = 0;
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
     if (inst) {
         test_handles(inst);
@@ -2919,6 +2966,91 @@ int main(void)
         test_queues(inst);
         EXPECT(api->instance_destroy(inst), RHIFT_OK);
     }
+}
+
+static int env_flag(const char *name)
+{
+#ifdef _WIN32
+    char b[8];
+    DWORD n = GetEnvironmentVariableA(name, b, sizeof b);
+    return n == 1 && b[0] == '1';
+#else
+    const char *v = getenv(name);
+    return v && !strcmp(v, "1");
+#endif
+}
+
+/* H.2e: every scenario that runs on its own instance, re-run with allocation call n failing for n = 1 .. the clean
+   run's total, once failing call n only, once every call from n on (heap stays exhausted). Per run: the injected call happened (same path as the clean run up to it), the first status that
+   differs from the clean run is OUT_OF_MEMORY (nothing else may surface an allocator failure; later cascades on the
+   handles that were never made are expected), no trap, and allocs == frees after the scenario's instance_destroy.
+   RHIFT_TEST_SWEEP_VERBOSE=1 prints each run before it starts (to find a run that traps). */
+static int sweep(void)
+{
+    static const struct { const char *name; void (*fn)(void); } scen[] = {
+        { "main_instance", test_main_instance }, { "queue_hold", test_queue_hold },
+        { "queue_exhaustion", test_queue_exhaustion }, { "exhaustion", test_exhaustion },
+        { "resources", test_resources }, { "pipelines", test_pipelines }, { "commands", test_commands },
+        { "pool_desc", test_pool_desc }, { "bind_groups", test_bind_groups }, { "swapchains", test_swapchains },
+        { "swapchain_tail", test_swapchain_tail },
+    };
+    int verbose = env_flag("RHIFT_TEST_SWEEP_VERBOSE"), runs = 0, failed = 0;
+    g_sweep = 1;
+    for (size_t i = 0; i < sizeof scen / sizeof scen[0]; i++) {
+        g_fail_at = 0;
+        g_alloc_calls = 0;
+        g_dev_line = 0;
+        g_allocs = g_frees = 0;
+        scen[i].fn();
+        long total = g_alloc_calls;
+        if (g_dev_line || g_allocs != g_frees || total <= 0) {
+            fprintf(stderr, "abi_test sweep FAIL %s clean run: line %d -> %d want %d, allocs %ld frees %ld, %ld calls\n",
+                    scen[i].name, g_dev_line, g_dev_got, g_dev_want, g_allocs, g_frees, total);
+            failed++;
+            continue;
+        }
+        for (int sticky = 0; sticky < 2; sticky++) {
+            int scen_failed = 0, absorbed = 0;
+            g_fail_sticky = sticky;
+            for (long n = 1; n <= total; n++) {
+                if (verbose) fprintf(stderr, "  sweep %s %s n=%ld/%ld\n", scen[i].name, sticky ? "from" : "at", n, total);
+                g_dev_line = 0;
+                g_alloc_calls = 0;
+                g_fail_at = n;
+                g_allocs = g_frees = 0;
+                scen[i].fn();
+                runs++;
+                if (!g_dev_line) absorbed++;
+                const char *why = g_alloc_calls < n ? "injected call never made (path differs before it)"
+                                : g_dev_line && g_dev_calls < n ? "deviation before the injected call"
+                                : g_dev_line && g_dev_got != RHIFT_OUT_OF_MEMORY ? "first deviation not OUT_OF_MEMORY"
+                                : g_allocs != g_frees ? "allocs != frees (leak / double free)" : NULL;
+                if (why) {
+                    if (scen_failed++ < 5)
+                        fprintf(stderr, "abi_test sweep FAIL %s %s n=%ld: %s: line %d -> %d want %d, allocs %ld frees %ld\n",
+                                scen[i].name, sticky ? "from" : "at", n, why, g_dev_line, g_dev_got, g_dev_want, g_allocs,
+                                g_frees);
+                    failed++;
+                }
+            }
+            printf("  sweep %s (fail %s n): %ld allocation calls, %d failed runs, %d absorbed (no status changed)\n",
+                   scen[i].name, sticky ? "from" : "at", total, scen_failed, absorbed);
+        }
+        g_fail_sticky = 0;
+    }
+    g_sweep = 0;
+    g_fail_at = 0;
+    printf("abi_test alloc sweep: %d runs, %d failed\n", runs, failed);
+    return failed > 99 ? 99 : failed;
+}
+
+int main(void)
+{
+    test_version_table();
+    if (!api) { fprintf(stderr, "abi_test: no table\n"); return 100; }
+    if (env_flag("RHIFT_TEST_ALLOC_SWEEP")) return sweep();
+    test_instance_desc();
+    test_main_instance();
     test_queue_hold();
     test_queue_exhaustion();
     test_exhaustion();

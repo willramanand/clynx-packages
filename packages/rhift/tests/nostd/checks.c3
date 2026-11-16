@@ -188,6 +188,10 @@ fn void check_memory(Harness* h)
 	uint frees0 = c.frees;
 	pal::mem_free(&hook, null);
 	h.check(c.frees == frees0, "mem_free(null) never calls free_fn");
+	// H.2e: a null allocator is an explicit INVALID_ARGUMENT / no-op (was a `[&in]` contract: trap / UB).
+	pal::Allocator*[1] nil = { null };  // runtime value: a literal null is refused at compile time by the old contract
+	pal::mem_free(nil[0], &c);
+	h.check(@fault_of(pal::mem_alloc(nil[0], 64, 64)) == pal::INVALID_ARGUMENT, "null allocator refused, never trapped");
 
 	char[16] src = "0123456789abcde";
 	char[16] dst;
@@ -320,6 +324,12 @@ fn void check_text(Harness* h)
 	TextBuf full;
 	for (int i = 0; i < 100; i++) full.put("0123456789");
 	h.check(full.len == text::TEXT_CAPACITY && full.truncated, "text buffer truncates, never overflows");
+	// H.2e: base outside 2 .. 16 prints "?" (was a `@require`: trap in safe builds, `% 0` UB under --safe=no).
+	TextBuf odd;
+	uint[3] bad_bases = { 0, 1, 17 };  // runtime values (constants are checked at compile time by the old contract)
+	foreach (base : bad_bases) odd.put_uint(5, base);
+	odd.put_uint(255, 16);
+	h.check(odd.view() == "???ff", "put_uint base outside 2 .. 16 -> '?', never trapped");
 }
 
 // No-cwd DLL search (gate-driven): run with cwd = a dir holding `rhift_planted.dll`, argv[1] = its absolute path.
