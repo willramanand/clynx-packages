@@ -233,3 +233,39 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   rename is microseconds, and the extract runs between staging's check and the stamp / swap re-checks (a local
   writer of `.local/` that swaps a parent to a junction inside one of those windows can still redirect that one
   step; needs write access to `.local/`, same trust as above).
+
+### H.2c verify (S1 third walk + supply chain / gate)
+S1 walk: each row's test exists (`doc_tests()`: every backticked name above is a real test) and goes red under one
+mutation in a temp copy (`python -I tools/shaders/s1_mutations.py` → `PASS S1 walk: 15 rows`). No gaps.
+
+| S1 row | Test | Mutation → red |
+|---|---|---|
+| cache sole entry | `test_valid_cache_with_stray_file_is_wiped` | `== [archive.name]` → `archive.name in` |
+| redirect https | `test_redirect_hop_to_http_refused_before_follow` | hop check → `if False` |
+| stream cap | `test_download_stream_longer_than_pin_rejected` | `written > size` → `False` |
+| archive sha | `test_tampered_archive_rejected` | digest compare off |
+| entry names | `test_each_unsafe_name_rejected` | drop `':' in path` |
+| symlink entry | `test_symlink_entry_rejected` | `is_symlink` → `False` |
+| case duplicates | `test_case_duplicate_rejected` | drop `.casefold()` |
+| allowlist | `test_happy_path_allowlist_only` | notice filter → `True` |
+| per-file sha | `test_tampered_binary_rejected` | bin digest compare off |
+| streamed cap | `test_stream_longer_than_declared_size_capped` | `copy_bounded` cap off |
+| corrupt data | `test_corrupt_archive_data_is_fetch_error` | drop `zlib.error` |
+| swap rollback | `test_swap_fails_on_staging_rename_restores_dest` | `old.rename(dest)` → `pass` |
+| verify extra file | `test_planted_extra_file_is_red` | `extra = []` |
+| parent links | `test_junction_at_any_parent_never_followed_by_fetch` | leaf-only link check |
+| pins https | `test_bad_pins_rejected` | drop url https check |
+
+H.2c mitigations (each test red on the old code; proof in the commit body):
+
+| Mitigation | Test |
+|---|---|
+| fetch: one wall-clock deadline from before `open` (connect / TLS / headers bounded) | `test_download_deadline_covers_a_stalled_open`, `test_download_open_error_propagates` |
+| `compile.write` writes only a `BuildFiles` from `build`, refuses a manifest edited since | `test_write_refuses_manifest_edited_since_build` |
+| demo loads blobs via `gpu_blob.h` (sha256); tampered blob refused | gate D3D12 GPU step: `triangle_window blobs` 4/4, tampered copy → exit 1, `0 of 4 verified` |
+| gate: no hard link (link count > 1) under build/; no future-dated artifact; nostd outputs cleared before build | `tests/gate/contain_test.ps1` (28 checks, floor `gate_contain_checks`) |
+| Linux present_run: one run, SKIP vs result from that run, no retry | `tests/gate/present_run_test.sh` (36 checks, floor `present_run_checks`) |
+| Vulkan SDK pin: flipped digest / byte red at any `VULKAN_SDK` root; every header the cl check includes pinned (`vk_video/*.h` added) | `tests/bindings/test_vulkan.py` `Pins` |
+| vulkan.py KHR → 1.4 promotion: conflicting enum, dangling / chained command alias red | `test_vulkan.py` `EnumPromotion`, `CommandPromotion` |
+| D3D12 default 4-component mapping generated + cl-checked (no hand constant) | `test_d3d12.py`, `layout_d3d12.c` |
+| panic re-entry traps silently; one message per panic; mem_free never calls a null free_fn | `nostd_panic r` (both gates), nostd selftest |

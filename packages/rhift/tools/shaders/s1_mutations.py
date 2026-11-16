@@ -81,7 +81,9 @@ def run_test(tree: Path, test: str) -> tuple[str, str]:
 def doc_tests() -> list[str]:
     """Every backticked test_* name in the §S1 table (`..._shorter_...` style abbreviations skipped)."""
     text = DOC.read_text(encoding='utf-8')
-    table = text[text.index('### S1 security review'):]
+    start = text.index('### S1 security review')
+    end = text.find('\n### ', start + 1)
+    table = text[start:end if end >= 0 else len(text)]  # the S1 section only (H.2c verify tables follow)
     return sorted(set(re.findall(r'`(test_\w+)`', table)))
 
 

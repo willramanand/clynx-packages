@@ -258,3 +258,6 @@ lock schema change. Floors only rise.
 
 ## Implementation notes
 (per step, when done)
+- **H.2c** done (h/h2c-supply): items 1-10; walk + mitigation tables in rq13 §S1 "H.2c verify". Found + fixed:
+  unpinned `vk_video/*.h` in the cl Vulkan check; Linux panic printed twice (POSIX debug = stderr). Exposed: Linux
+  present on WSLg `:0` fails ~1/10 (`swapchain_resize` → OUT_OF_DATE), masked before by present_run's retry → H.2d.
