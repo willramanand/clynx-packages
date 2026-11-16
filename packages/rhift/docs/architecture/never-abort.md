@@ -63,11 +63,11 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 | core/text.c3 put_uint | `@require base` (trap / UB on a bad base) | base outside 2..16 writes `?` | nostd checks.c3 (runtime bases 0,1,17); red on old: panic exit 0xC000001D, unsafe 0xC0000005 |
 | pal/pal.c3 mem_alloc / mem_free | `[&in] a` (null allocator traps) | null -> INVALID_ARGUMENT / no-op | nostd checks.c3 (runtime null) |
 | vulkan instance.c3 has_extension / device.c3 device_has_extension | probe OOM read as "not offered": instance / device create UNSUPPORTED, or presentation silently off | OOM flag -> OUT_OF_MEMORY | alloc sweep, red on old (lavapipe + hw): `from n=4: first deviation not OUT_OF_MEMORY: -> 6` |
-| vulkan/instance.c3 snapshot | deviceType re-read per rank pass; add_adapter unbounded | rank read once; add_adapter stops at MAX_ADAPTERS | driver value: no fake ICD (justified) |
-| vulkan/instance.c3 has_layer / has_extension | `cstr` unbounded on driver names | `cstr_bounded(.., VK_MAX_EXTENSION_NAME_SIZE)` | driver value |
-| vulkan/device.c3 device_has_extension | loop trusts 2nd count | `i < cap` (allocated count) | driver value |
-| vulkan/memory.c3 memory_alloc | `memoryHeaps[heapIndex]` unchecked | heap past list -> ERROR + UNSUPPORTED | driver value |
-| vulkan/swapchain.c3 formats / present modes (lane 2 file, 2 lines) | loops trust driver count | bounded by allocation / `modes.len` | driver value |
+| vulkan/instance.c3 snapshot | deviceType re-read per rank pass; add_adapter unbounded | rank read once; add_adapter stops at MAX_ADAPTERS | unit h3j_rank_read_once / h3j_adapter_bound (H.3j E02 / E03) |
+| vulkan/instance.c3 has_layer / has_extension | `cstr` unbounded on driver names | `cstr_bounded(.., VK_MAX_EXTENSION_NAME_SIZE)` | H.3j E07 / E09 |
+| vulkan/device.c3 device_has_extension | loop trusts 2nd count | `i < cap` (allocated count) | H.3j E11 |
+| vulkan/memory.c3 memory_alloc | `memoryHeaps[heapIndex]` unchecked | heap past list -> ERROR + UNSUPPORTED | H.3j E17 |
+| vulkan/swapchain.c3 formats / present modes (lane 2 file, 2 lines) | loops trust driver count | bounded by allocation / `modes.len` | H.3j E19 / E20 |
 | d3d12/device.c3 drain | message header + description trusted | len >= header, text inside the written bytes, else empty | runtime value |
 | d3d12/pipeline.c3 log_error_blob | `p[len]` read before null check | null pointer -> n = 0 | runtime value |
 | pal/win32/os.c3 time_now_ns | `/ f` on QueryPerformanceFrequency | 0 -> 10 MHz | OS value |
@@ -90,13 +90,90 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 | d3d12 `dyn_va[32]` / core `dyn_items[32]` | root DWORD budget (pipeline.c3:256; cost from layout_root_dwords :152) bounds dyn buffers to 32; now `$assert`ed (bind.c3) |
 | misaligned instance pointer | C3 emits no alignment trap; x86-64 loads tolerate it; magic mismatch -> INVALID_ARG (abi_test, H.2e) |
 | unreadable garbage pointers | rhift.h:16 lifetime contract (host owns validity) |
-| vulkan swapchain image count (2nd call) | core swapchain.c3:173/345 refuse 0 or > MAX (INTERNAL); acquire blocked while broken |
+| vulkan swapchain image count (2nd call) | now guarded in the backend too (H.3j G23); core swapchain.c3:173/345 still refuse 0 or > MAX (INTERNAL) |
 | COM success with null out-param (d3d12 factory, debug, root blob, swapchain buffer, allocator / list) | runtime contract (S_OK => valid pointer); Microsoft runtime, not a third-party driver; H.3 fuzz / review |
 | vulkan null fn pointers | every vkg / vki / vkd entry checked at load (device.c3:332-378, instance.c3:94/100/231-252) |
 | pal / core own state (handle tables, rings, own counters) | internal invariants, no host operand |
 
+## Driver values (H.3j, Vulkan)
+Every value the Vulkan driver hands back that the backend reads. Paths under `src/backend/vulkan/`; cites = the guard.
+Tests in `tests/unit/vk_driver_values_test.c3` (fake vki / vkd tables, no ICD) unless named otherwise; per-guard
+red-on-removal table: h3-plan.md "### H.3j". Class: C count, I index, S string / NUL, Z size / alignment, N null
+handle on VK_SUCCESS, X out-of-range enum. Null-on-success sites (N) go through `made()` (vk.c3:54):
+VK_SUCCESS + null -> NULL_HANDLE_ON_SUCCESS -> one ERROR "returned VK_SUCCESS with a null handle (driver contract)"
+-> INTERNAL, nothing created, partial objects released.
+
+| id | site | cls | driver lie -> failure if unguarded | guard | test |
+|---|---|---|---|---|---|
+| E01 | instance.c3:333 vkEnumeratePhysicalDevices | C | count > 16 -> found[] / ranks[] read past the array | clamp to MAX_ADAPTERS | h3j_physical_device_list |
+| G01 | instance.c3:341 physical device list | N | null VkPhysicalDevice (lie, or unwritten slot) -> loader trampoline derefs null | WARNING, dropped (rank 4) | h3j_physical_device_list |
+| E02 | instance.c3:349 deviceType | X | differs per call -> one device added per pass, past MAX_ADAPTERS | rank read once | h3j_rank_read_once |
+| E03 | instance.c3:385 add_adapter | C | (E01 / E02 escape) -> adapters[] write past the array | stop at MAX_ADAPTERS | h3j_adapter_bound |
+| E04 | instance.c3:409 memoryHeapCount | C | > 16 -> memoryHeaps[] read past the struct | `i < VK_MAX_MEMORY_HEAPS` | h3j_vram_sum |
+| G02 | instance.c3:413 heap sizes | Z | sum past 2^64 -> vram_bytes wraps small | saturate at ulong.max | h3j_vram_sum |
+| E05 | instance.c3:427 deviceName | S | no NUL -> copy reads past the 256-byte array | source bound `n < src.len` | h3j_copy_utf8_source_bound |
+| E06 | instance.c3:443 layer count | C | 2nd count > stack array -> read past layers[] | `i < MAX_LAYERS` | h3j_layer_count |
+| E07 | instance.c3:445 layerName | S | no NUL -> strlen past the array | `cstr_bounded(.., VK_MAX_EXTENSION_NAME_SIZE)` | h3j_layer_name_bound |
+| E08 | instance.c3:467 instance extension count | C | count > list -> read past the allocation | `i < MAX_EXTENSIONS` | h3j_instance_extension_count |
+| E09 | instance.c3:469 extensionName | S | no NUL -> strlen past the array | cstr_bounded | h3j_instance_extension_name_bound |
+| E10 | device.c3:401 device extension sizing count | C / Z | 2^32-1 -> huge allocation sized by the lie | clamp to MAX_DEVICE_EXTENSIONS | h3j_device_extension_sizing |
+| E11 | device.c3:413 device extension 2nd count | C | 2nd > 1st -> read past the allocation | `i < cap` | h3j_device_extension_second_count |
+| E12 | device.c3:415 extensionName | S | no NUL -> strlen past the array | cstr_bounded | h3j_device_extension_name_bound |
+| E13 | device.c3:113 queue family count | C | > 32 -> families[] written / read past the array | clamp to MAX_QUEUE_FAMILIES | h3j_queue_family_count |
+| E14 | device.c3:171 floor family loop | C | facts.family_count past the array -> read past family_flags[] | `min(count, MAX_QUEUE_FAMILIES)` | h3j_floor_family_count |
+| E15 | device.c3:174 queueCount | C | graphics family with 0 queues -> vkGetDeviceQueue(.., 0) undefined | family with 0 queues skipped -> UNSUPPORTED | vk_floor_test t0_floor_queue_family |
+| G03 | device.c3:326 vkCreateDevice | N | null VkDevice -> vkGetDeviceProcAddr(null) crashes the loader | made() | h3j_null_device_queue |
+| G04 | device.c3:354 vkGetDeviceQueue | N | null VkQueue -> submit / present deref null | ERROR + INTERNAL, device released | h3j_null_device_queue |
+| E16 | memory.c3:16 memoryTypeCount | C | > 32 -> memoryTypes[] read past the array, mask shift >= 32 | `i < 32` | h3j_memory_type_count |
+| G06 | memory.c3:53 vkGet*MemoryRequirements size | Z | 0 or < resource bytes -> host writes past the allocation | ERROR + INTERNAL before allocating | h3j_memory_requirements_size |
+| E17 | memory.c3:65 memoryType.heapIndex | I | heap past the list -> memoryHeaps[] read past the array | ERROR + UNSUPPORTED (H.2e), now also `< VK_MAX_MEMORY_HEAPS` | h3j_memory_heap_index |
+| G07 | memory.c3:81 vkAllocateMemory | N | null VkDeviceMemory bound / freed as a real one | made() | h3j_null_buffer_memory |
+| G08 | memory.c3:122 vkMapMemory | N | VK_SUCCESS + null pointer -> host writes through null | made() | h3j_map_null |
+| G05 | resource.c3:84 vkCreateBuffer | N | null VkBuffer handed out as live | made() | h3j_null_buffer_memory |
+| G09 | resource.c3:200 vkCreateImage | N | null VkImage handed out | made() | h3j_null_image_view |
+| G10 | resource.c3:273 vkCreateImageView | N | null view bound as an attachment / descriptor | made() | h3j_null_image_view |
+| G11 | bindgroup.c3:118 vkCreateSampler | N | null sampler written into descriptors | made() | h3j_null_sampler |
+| G12 | pipeline.c3:234 static sampler | N | null immutable sampler in the set layout | made() | h3j_null_layout_parts |
+| G13 | pipeline.c3:251 vkCreateDescriptorSetLayout | N | null set layout -> pool / pipeline layout misuse | made() | h3j_null_layout_parts |
+| G14 | pipeline.c3:269 vkCreatePipelineLayout | N | null layout bound at record time | made() | h3j_null_layout_parts |
+| G15 | pipeline.c3:406 vkCreateShaderModule | N | null module in the pipeline stages | made() | h3j_null_module_pipeline |
+| G16 | pipeline.c3:605 vkCreateGraphicsPipelines | N | null pipeline bound at record time | made() | h3j_null_module_pipeline |
+| G17 | bindgroup.c3:49 vkCreateDescriptorPool | N | null pool -> set allocation on null | made() | h3j_null_descriptor_pool |
+| G26 | bindgroup.c3:173 vkAllocateDescriptorSets | N | null set written (vkUpdateDescriptorSets) + bound | made() | h3j_null_descriptor_set |
+| G18 | command.c3:37 vkCreateCommandPool | N | null pool -> buffer allocation on null | made() | h3j_null_command_list |
+| G19 | command.c3:52 vkAllocateCommandBuffers | N | null VkCommandBuffer -> vkBeginCommandBuffer crashes the loader | made() | h3j_null_command_list |
+| G20 | queue.c3:61 timeline semaphore | N | null semaphore -> completed-serial query on null | made() | h3j_null_semaphores |
+| G25 | queue.c3:272 vkGetSemaphoreCounterValue | C | value past the last submitted serial -> objects in flight released early | clamp to queue_submitted | h3j_completed_past_submitted |
+| G21 | swapchain.c3:263 binary semaphores | N | null acquire / present semaphore | made() | h3j_null_semaphores |
+| E18 | swapchain.c3:170 surface format sizing count | C / Z | huge count -> allocation sized by the lie | clamp to MAX_SURFACE_FORMATS | h3j_surface_formats |
+| E19 | swapchain.c3:179 surface format 2nd count | C | 2nd > 1st -> read past the allocation | `i < cap` | h3j_surface_formats |
+| E20 | swapchain.c3:243 present mode count | C | > 16 -> modes[] read past the array | `i < modes.len` | h3j_present_mode_count |
+| E21 | swapchain.c3:294 surface minImageCount | C | > MAX_SWAPCHAIN_IMAGES -> ask for more images than images[] holds | ERROR + UNSUPPORTED | h3j_swapchain_image_bounds |
+| G22 | swapchain.c3:326 vkCreateSwapchainKHR | N | null swapchain -> images queried on null | made() | h3j_null_swapchain |
+| E22 | swapchain.c3:344 image count, 1st call | C | 0 or > MAX -> images[] / present[] overrun | ERROR + INTERNAL | h3j_swapchain_image_bounds |
+| G23 | swapchain.c3:351 image count, 2nd call | C | 0 or past the 1st -> s.count indexes past images[] | ERROR + INTERNAL | h3j_swapchain_images_lie |
+| G24 | swapchain.c3:359 swapchain images | N | null VkImage -> view created on null | ERROR + INTERNAL | h3j_swapchain_images_lie |
+| E23 | swapchain.c3:493 vkAcquireNextImageKHR index | I | index >= count -> images[] / present[] read past | ERROR + INTERNAL, acquire dropped | h3j_acquire_index |
+| E24 | device.c3:501 maxPushConstantsSize | Z | > 128 -> caps promise more than the ABI T0 value | clamp to 128 | h3j_device_caps_values |
+| E25 | device.c3:502-506 offset / pitch alignments | Z | 0 or not a power of two -> core divides by 0 / masks wrong | `pow2_at_least` (device.c3:529): power of two in [floor, 2^31] | h3j_device_caps_values |
+| E26 | device.c3:518 maxDescriptorSetUniformBuffersDynamic | C | > 32 -> core dyn arrays sized by caps overrun | clamp to MAX_DYNAMIC_OFFSETS | h3j_device_caps_values |
+| E27 | vk.c3:27 status_of | X | unknown VkResult -> unmapped | `default` -> INTERNAL | h3j_unknown_enums |
+| E28 | instance.c3:361 / :372 rank_of / type_of | X | unknown deviceType | `default` -> rank 2 / ADAPTER_TYPE_UNKNOWN | h3j_unknown_enums |
+| E30 | device.c3:201 viewportBoundsRange | Z | NaN bounds pass a `<` check | negated `<=` / `>=` (NaN fails) -> UNSUPPORTED | vk_floor_test t0_floor_each_piece |
+
+Justified (no guard):
+| site / class | why |
+|---|---|
+| vkCreateInstance VK_SUCCESS + null | instance proc lookup on null returns null fn pointers -> core_commands_ok fails -> UNSUPPORTED |
+| debug messenger / surface null on success | stored only, checked != 0 before destroy; never dereferenced |
+| E29 on_message strings (instance.c3:479) | pMessage from the layer's own callback; bounding = H.3 step l (log path) |
+| vkWaitSemaphores early VK_SUCCESS | completed serial re-read and clamped (G25) before any release |
+| driver writing past the capacity passed in | outside any guard's reach (memory corruption in the driver itself) |
+| `req.alignment`, maxColorAttachments | not consumed (allocation per resource at offset 0; attachments bounded by MAX_COLOR_TARGETS at core command.c3:344; caps pass the value through, floor-checked >= 8 at device.c3:187) |
+| vkGetPhysicalDevice* features / bools | read as VkBool32 != 0; any value is a valid bool |
+
 ## Open (H.3)
-- Driver-value guards have no red test (needs a fake ICD / DXGI shim): H.3 fuzz.
+- D3D12 / DXGI driver values: no fake-runtime tests yet (Vulkan done H.3j via fake dispatch).
 - Sweep: gpu device / golden suites not swept (device create + golden draws covered by the other bodies); growth
   bodies sparse (first + last call per allocation shape), not every call. The device_drain guard (present sweep)
   runs only under -Sweep / -Hardware and SKIPs without a desktop / display; both drain fallbacks (wait failure,

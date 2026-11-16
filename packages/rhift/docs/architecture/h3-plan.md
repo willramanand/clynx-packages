@@ -296,3 +296,33 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   shader tool's run-dir cwd can leave that dir behind (ignore_errors); POSIX output file is open to the same uid; child output on disk unbounded until the timeout (only read-back capped);
   a Windows Python without the CVE-2024-4030 fix now goes red by design (refusal; Get-Python takes any 3.x); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
   no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
+
+### H.3j (lane B: Vulkan driver values)
+- Inventory → never-abort.md "Driver values (H.3j, Vulkan)": 55 guarded rows (E01–E28 + E30 bounds / strings /
+  enums, G01–G26 null-on-success + lie checks) + 7 justified rows. Classes: count, index, string / NUL, size /
+  alignment, null handle on VK_SUCCESS, enum.
+- `made(r, have)` (vk.c3): VK_SUCCESS + null out-handle → NULL_HANDLE_ON_SUCCESS → one ERROR "(driver contract)" →
+  INTERNAL. Every counted create goes through it (G03, G05, G07–G22, G26). `memory_alloc` takes `min_size`: driver
+  requirement 0 or below the resource bytes → ERROR + INTERNAL (G06). queue_completed clamps to the last submitted
+  serial (G25). Swapchain 2nd image count + null images checked in the backend (G23 / G24), not only in core.
+- Tests: new `tests/unit/vk_driver_values_test.c3` (37 tests), not vk_backend_test.c3 as the substep row said
+  (deviation: fake vki / vkd tables + test allocator with planted tail records are self-contained; no existing
+  vk_backend_test.c3). Oracles avoid traps where possible: sentinel records planted past allocations / struct ends,
+  allocation-size records, unterminated names with a planted suffix, status + ERROR + create / destroy counts.
+  E15 + E30 reuse vk_floor_test (t0_floor_queue_family, t0_floor_each_piece).
+- Red on removal (mutation script: each guard removed alone, unit suite in safe + `--safe=no -O3`; FAIL = named test
+  red, CRASH = trap / fault exit):
+
+| guard | safe | no-safe | test |
+|---|---|---|---|
+| E01, E04, E06, E13 | FAIL | CRASH | h3j_physical_device_list, h3j_vram_sum, h3j_layer_count, h3j_queue_family_count |
+| E20 | FAIL (bounds trap) | green: stack over-read of modes[16] unobserved | h3j_present_mode_count |
+| E02, E03, E05, E07–E12, E14, E16–E19, E21–E26 (+ pow2 cap E25b) | FAIL | FAIL | one per row (never-abort.md) |
+| E15, E30 | FAIL | FAIL | t0_floor_queue_family, t0_floor_each_piece |
+| G01–G26 | FAIL | FAIL | one per row (never-abort.md) |
+
+  54 mutants, 54 red in safe mode, 53 in no-safe (E20 safe-only). E27 / E28 = `default` arms (no removable
+  guard; pinned by h3j_unknown_enums).
+- Floors: c3_unit_tests 35/33 → 72/70 (+37). Shared file with lane A (`tools/floors.json`, one line).
+- No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (no fake runtime), on_message strings (E29,
+  step l).
