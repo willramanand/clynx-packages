@@ -65,7 +65,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - Order (user 2026-11-16, D1-D8 defaults OK; design `docs/architecture/h0-defaults-and-2.4-abi.md`):
   2.4a-h (pre-freeze ABI shapes) → H0b-f (defaults) → H.1-H.3 (review + fuzz final ABI once). One rhift.h lane;
   H0f (internal only) may run as 2nd lane.
-- [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [ ] 2.4c B2+F16 pool desc · [ ] 2.4d layout
+- [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [x] 2.4c B2+F16 pool desc (P) · [ ] 2.4d layout
   family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
   target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
 - [ ] H0b enhanced barriers auto + LEGACY flag · [x] H0c clear value + view casting (P) · [ ] H0d present (waitable, modes,
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 2.4c: pool create keeps device arg `(inst, device, desc, out)`; per-list ref storage made on first use (not at create; up-front max ≈ 512 MiB); destroy epoch instance-wide (not per device); bind of destroyed-object group forces scan; per-list duplicate check linear → O(n²) near 65536 objects (needs hash set, perf); untested: GPU list with many objects, 1024/65536 only on NONE.
 - 2.4b: texture_create now accepts mip chains (pulled from M3 3.5; >1 mip + COLOR_ATTACHMENT → UNSUPPORTED); zero width/height/depth/layer_count = to edge; aspect / flags ≠ 0 → UNSUPPORTED; backends still get mip + 2D rect (layers/3D/aspect reach them in M3); abi_test floor 1093 after H0c merge (raise to real combined count); untested: sampling mipped texture on GPU, multi-slice footprint beyond overflow cases.
 - H0c: TextureDesc 64→88 B; CLEAR_VALUE ignored w/o COLOR_ATTACHMENT; clear_* ignored when flag off; depth/stencil clear stored, unused until depth formats; castable texture clear format = own format; untested: clear through cast view (D3D12 may warn), DS clear values, lavapipe DEBUG.
 - 2.4a: NONE caps report default capacities (no per-device store); Vulkan READBACK_CACHED = any HOST_VISIBLE|COHERENT|CACHED type (per-resource type mask may exclude); H0-26 warning via normal log, once per heap pair; layout_abi floors 160/10/40 vs real 841/44/198 (raise in H); untested: caps bits off (no such adapter here), ENHANCED_BARRIERS 0 until H0b.
