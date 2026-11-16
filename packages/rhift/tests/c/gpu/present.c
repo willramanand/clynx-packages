@@ -1,0 +1,555 @@
+/* M1 step 1.10 P GPU test: presentation into a test-owned Win32 window, through rhift.h only (static lib or
+   RHIFT_DLL). Rhift never makes windows: this host does (user32, test code only). Needs an interactive desktop (a
+   visible window station): a service / non-interactive session prints SKIP and reports the device as skipped.
+   A backend whose swapchain_create is UNSUPPORTED (Vulkan before V.3) prints SKIP too; D3D12 must run.
+   Checks, on a small undecorated topmost tool window (no taskbar entry, never activated, top-left corner; topmost:
+   a covered flip-model window makes DWM stop taking frames, so a FIFO present blocks ~2 s each, measured):
+     golden   frame 0: the 1.11 triangle scene rendered into the acquired BGRA8_UNORM image, copied to a READBACK
+              buffer before present (swizzled to RGBA), equals tests/gpu/golden/triangle.pam AND the analytic image.
+     srgb     a swapchain with BGRA8_UNORM images + a BGRA8_SRGB view (the flip-model sRGB path): clear + triangle
+              come back sRGB-encoded (+-1).
+     frames   N presented frames (FIFO): every acquire / submit / present OK, images rotate.
+     resize   window + swapchain resized repeatedly: old image handles STALE, new extent renders; zero extent ->
+              NOT_READY until a real resize.
+     minimize measured, not asserted beyond {OK, NOT_READY} (DWM decides; doc 1.10 P notes).
+   Then: device destroy with a live swapchain, live-object check 0 leaked (DEBUG), 0 error lines. */
+#include "gpu_common.h"
+#include "golden_pam.h"
+#include "../../gpu/shaders/out/gpu_shaders.h"
+
+static const RhiftApiV1 *api;
+
+#define MAX_BLOB_BYTES (1u << 20)
+#define TARGET 64u
+#define PITCH 256u
+#define IMG_BYTES (TARGET * TARGET * 4u)
+#define FRAMES 30
+#define RESIZES 20
+
+typedef struct Blob {
+    uint8_t *bytes;
+    size_t size;
+} Blob;
+
+static int load_blob(const char *name, Blob *out)
+{
+    out->bytes = NULL;
+    out->size = 0;
+    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES];
+    if (!golden_root(root, sizeof root) || !golden_join(path, sizeof path, root, "tests/gpu/shaders/out/", name))
+        return 0;
+    FILE *f = golden_fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "gpu_present: cannot open %s\n", path);
+        return 0;
+    }
+    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
+    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
+    fclose(f);
+    if (!buf || !n || n == MAX_BLOB_BYTES) {
+        free(buf);
+        return 0;
+    }
+    out->bytes = buf;
+    out->size = n;
+    return 1;
+}
+
+static RhiftShaderBlob shader(const Blob *b, uint32_t index)
+{
+    RhiftShaderBlob s;
+    s.bytes = b->bytes;
+    s.byte_size = b->size;
+    s.entry = gpu_shaders_blobs[index].entry;
+    return s;
+}
+
+/* ---- the 1.11 triangle scene (golden.c): pixel corners, row 0 on top ---- */
+
+typedef struct Px {
+    double x, y;
+} Px;
+
+static const Px k_verts[6] = { { 8, 8 }, { 40, 8 }, { 8, 48 }, { 56, 56 }, { 56, 16 }, { 24, 56 } };
+static const float k_clear[4] = { 0.2f, 0.4f, 0.6f, 1.0f };  /* 51 102 153 255 */
+static const float k_tri[4] = { 1.0f, 0.8f, 0.0f, 1.0f };    /* 255 204 0 255 */
+static const float k_culled[4] = { 1.0f, 0.0f, 1.0f, 1.0f }; /* must never appear */
+
+static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
+
+static int inside(const Px *v, double x, double y)
+{
+    double e0 = edge(v[0], v[1], x, y), e1 = edge(v[1], v[2], x, y), e2 = edge(v[2], v[0], x, y);
+    return (e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0);
+}
+
+static uint8_t unorm8(double f)
+{
+    if (f <= 0) return 0;
+    if (f >= 1) return 255;
+    return (uint8_t)(f * 255.0 + 0.5);
+}
+
+static void analytic(uint8_t *img)
+{
+    for (uint32_t y = 0; y < TARGET; y++)
+        for (uint32_t x = 0; x < TARGET; x++) {
+            const float *c = inside(k_verts, x + 0.5, y + 0.5) ? k_tri : k_clear;
+            uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
+            for (int i = 0; i < 4; i++) p[i] = unorm8(c[i]);
+        }
+}
+
+/* ---- test window (Win32 only; the gate runs this test on Windows) ---- */
+
+static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+
+static void pump(void)
+{
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+static int interactive_desktop(void)
+{
+    USEROBJECTFLAGS f;
+    memset(&f, 0, sizeof f);
+    HWINSTA ws = GetProcessWindowStation();
+    return ws && GetUserObjectInformationW(ws, UOI_FLAGS, &f, sizeof f, NULL) && (f.dwFlags & WSF_VISIBLE);
+}
+
+static HWND make_window(void)
+{
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof wc);
+    wc.cbSize = sizeof wc;
+    wc.lpfnWndProc = wnd_proc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"RhiftPresentTest";
+    RegisterClassExW(&wc);
+    HWND w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, wc.lpszClassName, L"rhift present test", WS_POPUP,
+                             0, 0, TARGET, TARGET, NULL, NULL, wc.hInstance, NULL);
+    if (w) {
+        ShowWindow(w, SW_SHOWNOACTIVATE);
+        pump();
+    }
+    return w;
+}
+
+/* ---- device side ---- */
+
+typedef struct Ctx {
+    RhiftInstance inst;
+    RhiftDevice dev;
+    RhiftQueue q;
+    RhiftCommandPool pool;
+    RhiftBuffer rb, vb;
+    RhiftPipelineLayout layout;
+    RhiftPipeline unorm, srgb;
+    const uint8_t *mapped;
+} Ctx;
+
+typedef struct Push {
+    float color[4];
+    float offset[2];
+    float scale[2];
+} Push;
+
+static void push_color(Ctx *c, RhiftCommandList l, const float *rgba)
+{
+    Push p;
+    memset(&p, 0, sizeof p);
+    memcpy(p.color, rgba, sizeof p.color);
+    p.scale[0] = 1; p.scale[1] = 1;
+    EXPECT(api->cmd_push_constants(c->inst, l, 0, sizeof p, &p), RHIFT_OK);
+}
+
+static RhiftBarrier barrier(uint32_t kind, uint64_t handle, uint32_t before, uint32_t after)
+{
+    RhiftBarrier b;
+    memset(&b, 0, sizeof b);
+    b.kind = kind;
+    b.handle = handle;
+    b.access_before = before;
+    b.access_after = after;
+    return b;
+}
+
+static RhiftSwapchainImage image_out(void)
+{
+    RhiftSwapchainImage i;
+    memset(&i, 0, sizeof i);
+    i.size = sizeof i;
+    return i;
+}
+
+/* One frame into the acquired image: clear (+ the triangle scene when `pipe` is set, at 64x64), optional readback
+   (image -> COPY_SRC -> rb), image -> PRESENT, submit listing `sc`, present. `before` = the image's access (0 the
+   first time each image is used after create / resize, PRESENT after). Returns the present status. */
+static RhiftStatus frame(Ctx *c, RhiftSwapchain sc, const RhiftSwapchainImage *img, uint32_t w, uint32_t h,
+                         uint32_t before, RhiftPipeline pipe, int readback)
+{
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    EXPECT(api->command_list_begin(c->inst, c->pool, &cd, &l), RHIFT_OK);
+    RhiftBarrier b = barrier(RHIFT_BARRIER_KIND_TEXTURE, img->texture.v, before, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = img->view;
+    ca.load_op = RHIFT_LOAD_OP_CLEAR;
+    ca.store_op = RHIFT_STORE_OP_STORE;
+    memcpy(ca.clear, k_clear, sizeof ca.clear);
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, w, h }, &ca, 1, 0 };
+    EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
+    if (pipe.v) {
+        uint64_t off = 0;
+        EXPECT(api->cmd_set_pipeline(c->inst, l, pipe), RHIFT_OK);
+        EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->vb, &off), RHIFT_OK);
+        push_color(c, l, k_tri);
+        EXPECT(api->cmd_draw(c->inst, l, 3, 1, 0, 0), RHIFT_OK);
+        push_color(c, l, k_culled);
+        EXPECT(api->cmd_draw(c->inst, l, 3, 1, 3, 0), RHIFT_OK);
+    }
+    EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
+    uint32_t last = RHIFT_ACCESS_BIT_COLOR_ATTACHMENT;
+    if (readback) {
+        b = barrier(RHIFT_BARRIER_KIND_TEXTURE, img->texture.v, last, RHIFT_ACCESS_BIT_COPY_SRC);
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+        last = RHIFT_ACCESS_BIT_COPY_SRC;
+        EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, img->texture, 0, NULL, c->rb, 0, PITCH), RHIFT_OK);
+        b = barrier(RHIFT_BARRIER_KIND_BUFFER, c->rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+    }
+    b = barrier(RHIFT_BARRIER_KIND_TEXTURE, img->texture.v, last, RHIFT_ACCESS_BIT_PRESENT);
+    EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+    EXPECT(api->command_list_end(c->inst, l), RHIFT_OK);
+    RhiftSubmitDesc sub;
+    memset(&sub, 0, sizeof sub);
+    sub.size = sizeof sub;
+    sub.lists = &l;
+    sub.list_count = 1;
+    sub.swapchains = &sc;
+    sub.swapchain_count = 1;
+    uint64_t serial = 0;
+    EXPECT(api->queue_submit(c->inst, c->q, &sub, &serial), RHIFT_OK);
+    if (readback && serial) EXPECT(api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    RhiftStatus s = api->swapchain_present(c->inst, c->dev, sc);
+    pump();
+    return s;
+}
+
+/* Readback rows (BGRA) -> tight RGBA. */
+static void read_rgba(Ctx *c, uint8_t *img)
+{
+    for (uint32_t y = 0; y < TARGET; y++)
+        for (uint32_t x = 0; x < TARGET; x++) {
+            const uint8_t *s = c->mapped + (size_t)y * PITCH + x * 4;
+            uint8_t *d = img + ((size_t)y * TARGET + x) * 4;
+            d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
+        }
+}
+
+static RhiftSwapchainDesc sc_desc(HWND w, uint32_t view_format)
+{
+    RhiftSwapchainDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.window.kind = RHIFT_WINDOW_WIN32_HWND;
+    d.window.window = w;
+    d.window.display = GetModuleHandleW(NULL);
+    d.width = TARGET;
+    d.height = TARGET;
+    d.format = RHIFT_FORMAT_BGRA8_UNORM;
+    d.view_format = view_format;
+    d.view_formats[0] = view_format;
+    d.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    return d;
+}
+
+static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t format)
+{
+    RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
+    RhiftVertexAttr attrs[2] = {
+        { GPU_SHADERS_ATTR_VS_IN_POSITION_LOCATION, GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC_INDEX,
+          GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_POSITION_OFFSET,
+          0, 0 },
+        { GPU_SHADERS_ATTR_VS_IN_UV_LOCATION, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC_INDEX, GPU_SHADERS_ATTR_VS_IN_UV_SEMANTIC,
+          RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_ATTR_VS_IN_UV_OFFSET, 0, 0 },
+    };
+    RhiftGraphicsPipelineDesc pd;
+    memset(&pd, 0, sizeof pd);
+    pd.size = sizeof pd;
+    pd.layout = c->layout;
+    pd.vertex = shader(&blobs[0], GPU_SHADERS_BLOB_ATTR_VS);
+    pd.fragment = shader(&blobs[1], GPU_SHADERS_BLOB_TRI_PS);
+    pd.streams = &stream;
+    pd.stream_count = 1;
+    pd.attrs = attrs;
+    pd.attr_count = 2;
+    pd.cull_mode = RHIFT_CULL_BACK;
+    pd.front_face = RHIFT_FRONT_FACE_CW;
+    pd.color_count = 1;
+    pd.colors[0].format = format;
+    RhiftPipeline p = { 0 };
+    EXPECT(api->graphics_pipeline_create(c->inst, c->dev, &pd, &p), RHIFT_OK);
+    return p;
+}
+
+static int g_compared;
+
+static void check_golden(const uint8_t *got)
+{
+    static uint8_t want[IMG_BYTES];
+    analytic(want);
+    GoldenDiff d = golden_compare(want, got, TARGET, TARGET, 0);
+    printf("  golden: vs analytic %u px over, max delta %u\n", d.count, d.max_delta);
+    check_status(d.count ? 1 : 0, 0, "triangle vs analytic", __LINE__);
+    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES];
+    int missing = 0;
+    int ok = golden_root(root, sizeof root) && golden_join(path, sizeof path, root, "tests/gpu/golden/", "triangle.pam") &&
+             golden_pam_read(path, TARGET, TARGET, want, &missing);
+    check_status(ok ? 0 : 1, 0, "golden triangle.pam readable", __LINE__);
+    if (!ok) return;
+    g_compared++;
+    d = golden_compare(want, got, TARGET, TARGET, 0);
+    printf("    vs golden %u px over, max delta %u\n", d.count, d.max_delta);
+    if (d.count) fprintf(stderr, "gpu_present FAIL: first over-tolerance pixel (%u, %u)\n", d.first_x, d.first_y);
+    check_status(d.count ? 1 : 0, 0, "triangle vs golden", __LINE__);
+}
+
+static int close_to(const uint8_t *p, int r, int g, int b)
+{
+    return abs(p[0] - r) <= 1 && abs(p[1] - g) <= 1 && abs(p[2] - b) <= 1 && p[3] == 255;
+}
+
+/* 1 = ran, 0 = skipped (SKIP printed). */
+static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs, HWND wnd)
+{
+    Ctx c;
+    memset(&c, 0, sizeof c);
+    c.inst = inst;
+    RhiftDeviceDesc dd = device_desc(adapter);
+    int live_before = g_log.live_lines;
+    EXPECT(api->device_create(inst, &dd, &c.dev), RHIFT_OK);
+    EXPECT(api->device_queue(inst, c.dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
+
+    RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+    RhiftSwapchain sc = { 0 };
+    RhiftStatus s = api->swapchain_create(inst, c.dev, c.q, &sd, &sc);
+    if (s == RHIFT_UNSUPPORTED && test_backend() != RHIFT_BACKEND_D3D12) {
+        printf("  SKIP present: swapchains not implemented on this backend yet (V.3 enables it)\n");
+        EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK);
+        return 0;
+    }
+    EXPECT(s, RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, c.dev, RHIFT_QUEUE_GRAPHICS, &c.pool), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, PITCH * TARGET, RHIFT_MEMORY_READBACK, 0 };
+    EXPECT(api->buffer_create(inst, c.dev, &rd, &c.rb), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(inst, c.dev, c.rb, &mapped), RHIFT_OK);
+    c.mapped = (const uint8_t *)mapped;
+    gpu_shaders_attr_vs_vertex verts[6];
+    memset(verts, 0, sizeof verts);
+    for (int i = 0; i < 6; i++) {
+        verts[i].position[0] = (float)(k_verts[i].x / 32.0 - 1.0);
+        verts[i].position[1] = (float)(1.0 - k_verts[i].y / 32.0);
+    }
+    RhiftBufferDesc vbd = { sizeof vbd, RHIFT_BUFFER_USAGE_VERTEX, sizeof verts, RHIFT_MEMORY_UPLOAD, 0 };
+    EXPECT(api->buffer_create(inst, c.dev, &vbd, &c.vb), RHIFT_OK);
+    EXPECT(api->buffer_write(inst, c.dev, c.vb, 0, verts, sizeof verts), RHIFT_OK);
+    RhiftPushConstantsDesc push = { GPU_SHADERS_TRI_PUSH_SIZE, GPU_SHADERS_TRI_PUSH_D3D_SPACE,
+                                    GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    EXPECT(api->pipeline_layout_create(inst, c.dev, &ld, &c.layout), RHIFT_OK);
+    c.unorm = make_pipeline(&c, blobs, RHIFT_FORMAT_BGRA8_UNORM);
+    c.srgb = make_pipeline(&c, blobs, RHIFT_FORMAT_BGRA8_SRGB);
+    if (s != RHIFT_OK) {
+        EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK);
+        return 1;
+    }
+
+    /* golden: frame 0 into image 0, read back before present. */
+    static uint8_t img[IMG_BYTES];
+    double t0 = now_ms();
+    uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+    RhiftSwapchainImage im = image_out();
+    EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+    EXPECT_TRUE(im.index < 2 && im.texture.v && im.view.v);
+    RhiftStatus first = frame(&c, sc, &im, TARGET, TARGET, 0, c.unorm, 1);
+    EXPECT(first, RHIFT_OK);
+    access[im.index % 2] = RHIFT_ACCESS_BIT_PRESENT;
+    read_rgba(&c, img);
+    check_golden(img);
+    printf("  golden frame: %.1f ms\n", now_ms() - t0);
+    t0 = now_ms();
+
+    /* frames: N presents, images alternate (2 images, FLIP_DISCARD). */
+    uint32_t last_index = im.index, rotations = 0, presented = 1;
+    for (int f = 0; f < FRAMES; f++) {
+        im = image_out();
+        EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        if (!im.texture.v) break;
+        if (im.index != last_index) rotations++;
+        last_index = im.index;
+        RhiftStatus ps = frame(&c, sc, &im, TARGET, TARGET, access[im.index % 2], c.unorm, 0);
+        EXPECT(ps, RHIFT_OK);
+        access[im.index % 2] = RHIFT_ACCESS_BIT_PRESENT;
+        presented += ps == RHIFT_OK;
+    }
+    EXPECT_TRUE(rotations == FRAMES);
+    printf("  frames: %u presented, %u image rotations, %.1f ms\n", presented, rotations, now_ms() - t0);
+
+    /* resize: window + swapchain; the old image goes STALE; each new extent renders one frame. */
+    t0 = now_ms();
+    RhiftTexture old = im.texture;
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftTextureView tv = { 0 };
+    for (int r = 0; r < RESIZES; r++) {
+        uint32_t w = 16 + (uint32_t)r * 5, h = 72 - (uint32_t)r * 3;
+        SetWindowPos(wnd, NULL, 0, 0, (int)w, (int)h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        pump();
+        EXPECT(api->swapchain_resize(inst, c.dev, sc, w, h), RHIFT_OK);
+        EXPECT(api->texture_view_create(inst, c.dev, old, &vd, &tv), RHIFT_STALE_HANDLE);
+        im = image_out();
+        EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        if (!im.texture.v) break;
+        EXPECT(frame(&c, sc, &im, w, h, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+        old = im.texture;
+    }
+    /* zero extent (minimized host): OK, acquire NOT_READY until a real resize. */
+    EXPECT(api->swapchain_resize(inst, c.dev, sc, 0, 0), RHIFT_OK);
+    im = image_out();
+    EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_NOT_READY);
+    EXPECT_TRUE(im.texture.v == 0);
+    SetWindowPos(wnd, NULL, 0, 0, TARGET, TARGET, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    pump();
+    EXPECT(api->swapchain_resize(inst, c.dev, sc, TARGET, TARGET), RHIFT_OK);
+    printf("  resize: %d resizes + zero extent, %.1f ms\n", RESIZES, now_ms() - t0);
+
+    /* minimize: measured (DWM decides whether a minimized flip-model window is occluded). */
+    ShowWindow(wnd, SW_MINIMIZE);
+    pump();
+    im = image_out();
+    RhiftStatus ma = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+    EXPECT_TRUE(ma == RHIFT_OK || ma == RHIFT_NOT_READY);
+    RhiftStatus mp = ma == RHIFT_OK ? frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0) : ma;
+    EXPECT_TRUE(mp == RHIFT_OK || mp == RHIFT_NOT_READY);
+    RhiftStatus ma2 = RHIFT_OK;
+    if (mp == RHIFT_NOT_READY) { /* occluded: the next acquire tests first */
+        im = image_out();
+        ma2 = api->swapchain_acquire(inst, c.dev, sc, 0, &im);
+        EXPECT_TRUE(ma2 == RHIFT_OK || ma2 == RHIFT_NOT_READY);
+        if (ma2 == RHIFT_OK) EXPECT(frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+    }
+    printf("  minimized: acquire %d, present %d, next acquire %d (0 OK, 9 NOT_READY)\n", ma, mp, ma2);
+    ShowWindow(wnd, SW_SHOWNOACTIVATE);
+    pump();
+    EXPECT(api->swapchain_destroy(inst, c.dev, sc), RHIFT_OK);
+
+    /* srgb: BGRA8_UNORM images, BGRA8_SRGB view + pipeline; read back the encoded bytes. */
+    sd = sc_desc(wnd, RHIFT_FORMAT_BGRA8_SRGB);
+    EXPECT(api->swapchain_create(inst, c.dev, c.q, &sd, &sc), RHIFT_OK);
+    for (int tries = 0; tries < 2; tries++) { /* first acquire may follow an occluded window restore */
+        im = image_out();
+        s = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+        if (s == RHIFT_OK) break;
+        gpu_sleep_ms(50);
+        pump();
+    }
+    EXPECT(s, RHIFT_OK);
+    if (s == RHIFT_OK) {
+        EXPECT(frame(&c, sc, &im, TARGET, TARGET, 0, c.srgb, 1), RHIFT_OK);
+        read_rgba(&c, img);
+        const uint8_t *clear_px = img;                              /* (0, 0) */
+        const uint8_t *tri_px = img + ((size_t)10 * TARGET + 10) * 4; /* (10, 10): inside the front triangle */
+        printf("  srgb: clear %u %u %u, triangle %u %u %u\n", clear_px[0], clear_px[1], clear_px[2], tri_px[0],
+               tri_px[1], tri_px[2]);
+        EXPECT_TRUE(close_to(clear_px, 124, 170, 203)); /* sRGB(0.2, 0.4, 0.6) */
+        EXPECT_TRUE(close_to(tri_px, 255, 231, 0));     /* sRGB(1, 0.8, 0) */
+        /* Leave this one acquired + presented, then let device_destroy take the live swapchain. */
+    }
+
+    EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade: swapchain, images, pool, buffers */
+    EXPECT(api->swapchain_present(inst, c.dev, sc), RHIFT_STALE_HANDLE);
+    if (debug) {
+        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+        EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
+    return 1;
+}
+
+int main(void)
+{
+    g_test = "gpu_present";
+    gpu_log_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
+    if (!api) return 255;
+    uint32_t backend = test_backend();
+    int hw = test_wants_hw();
+    int vk = backend == RHIFT_BACKEND_VULKAN;
+    const char *skip = NULL;
+    if (!interactive_desktop()) skip = "no interactive desktop (non-visible window station)";
+
+#define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
+    Blob blobs[2];
+    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[0]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[1]);
+#undef BLOB_FILE
+    EXPECT_TRUE(loaded);
+
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance inst = NULL;
+    RhiftStatus s = api->instance_create(&d, &inst);
+    int debug = s == RHIFT_OK;
+    if (s == RHIFT_UNSUPPORTED) {
+        printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
+        d = instance_desc(backend, 0);
+        s = api->instance_create(&d, &inst);
+    }
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) {
+        fprintf(stderr, "gpu_present: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
+    }
+
+    uint32_t adapter = UINT32_MAX;
+    if (loaded && !skip) {
+        adapter = pick_adapter(api, inst, hw);
+        if (adapter == UINT32_MAX) skip = hw ? "no hardware adapter" : "no software adapter";
+    }
+    int ran = 0;
+    if (skip) printf("  SKIP present: %s\n", skip);
+    else if (adapter != UINT32_MAX) {
+        HWND wnd = make_window();
+        EXPECT_TRUE(wnd != NULL);
+        if (wnd) {
+            RhiftAdapterInfo info;
+            memset(&info, 0, sizeof info);
+            info.size = sizeof info;
+            api->adapter_info(inst, adapter, &info);
+            printf("  testing adapter %u: %s\n", adapter, info.name);
+            ran = test_device(inst, adapter, debug, blobs, wnd);
+            DestroyWindow(wnd); /* after the swapchain (the window outlives it: host contract) */
+            pump();
+        }
+    }
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    for (int i = 0; i < 2; i++) free(blobs[i].bytes);
+
+    int errors, warnings;
+    gpu_log_counts(&errors, &warnings);
+    EXPECT_TRUE(errors == 0);
+    EXPECT_TRUE(g_log.bad_lines == 0);
+    printf("gpu_present: %d checks, %d failed (backend %s, adapter %s, debug %s, device %s, %d errors, %d warnings); "
+           "goldens %d compared\n",
+           g_run, g_failed, vk ? "vulkan" : "d3d12", hw ? "hw" : "warp", debug ? "on" : "off",
+           ran ? "ran" : "skipped", errors, warnings, g_compared);
+    if (g_log.live_lines) printf("  last live check: %s\n", g_log.live);
+    return g_failed > 200 ? 200 : g_failed;
+}
