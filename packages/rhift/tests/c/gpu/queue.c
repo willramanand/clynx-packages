@@ -331,6 +331,7 @@ int main(void)
         static const SweepBody bodies[] = { sweep_serials, sweep_refusals, sweep_pending,
                                             sweep_waiters, sweep_held_destroy, sweep_two_devices,
                                             sweep_destroy_during_wait };
+        g_sweep_unreached_ok = 1; /* waits: D3D12 wait event allocated only when the fence is not done yet */
         int f = sweep_all(api, backend, (debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0) | RHIFT_INSTANCE_FLAG_TEST_HOOKS, hw,
                           names, bodies, 7);
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;

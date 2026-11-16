@@ -24,13 +24,18 @@ static int s_unreached;
 static int g_sweeping;
 static uint32_t g_sweep_adapter;
 /* Bit i set: body i is swept sparsely (bulk loops past a growth point, e.g. 5000 views: a dense sweep is quadratic).
-   Sparse = every call whose (size, alignment) is the first of its shape in the clean run, plus the last call: each
-   distinct allocation site once (same-shape repeats are the same site in a loop). */
+   Sparse = the first and the last call of each (size, alignment) shape in the clean run: each distinct allocation site
+   at its first use and at its last (a site that grows a chain, e.g. a descriptor heap past its first block, has its
+   last call past the growth point). */
 static unsigned g_sweep_sparse;
 static uint32_t g_sweep_max_objects; /* nonzero: the sweep instances' max_objects */
 #define SWEEP_SHAPES_MAX 65536
 static size_t s_shape[SWEEP_SHAPES_MAX];
 static int s_record;
+/* Set by a suite whose allocation count depends on GPU timing (D3D12 queue_wait allocates its wait event only when the
+   fence is not done yet: queue, present): a run whose injected call is never made is "unreached", not a failure,
+   unless a status differs. Elsewhere such a run fails (the path differs before call n). */
+static int g_sweep_unreached_ok;
 
 static void *sweep_alloc(void *user, size_t size, size_t alignment)
 {
@@ -101,9 +106,8 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
         EXPECT(a->instance_destroy(inst), RHIFT_OK);
     }
     s_fail_at = 0;
-    /* GPU timing decides some allocations (D3D12 wait event: only when the fence is not done yet), so a run may end
-       before call n: not a failure when nothing else differs (counted as unreached). */
     s_unreached = n && s_calls < n;
+    if (s_unreached && !g_sweep_unreached_ok) return "injected call never made (path differs before it)";
     if (s_unreached && s_dev_line) return "injected call never made, yet a status differs (path not deterministic)";
     if (s_dev_line && s_dev_calls < n) return "deviation before the injected call";
     if (s_dev_line && s_dev_got != RHIFT_OUT_OF_MEMORY) return "first deviation not OUT_OF_MEMORY";
@@ -129,15 +133,23 @@ static int sweep_all(const RhiftApiV1 *a, uint32_t backend, uint32_t flags, int 
         int sparse = (g_sweep_sparse >> i) & 1, picked = 0;
         static unsigned char pick[SWEEP_SHAPES_MAX + 1];
         static size_t seen[SWEEP_SHAPES_MAX];
-        int nseen = 0;
-        for (long n = 1; n <= total && n <= SWEEP_SHAPES_MAX; n++) {
-            int first = 1;
-            for (int k = 0; sparse && first && k < nseen; k++) first = seen[k] != s_shape[n - 1];
-            if (sparse && first) seen[nseen++] = s_shape[n - 1];
-            pick[n] = (unsigned char)(first || n == total);
-            picked += pick[n];
+        long last = total < SWEEP_SHAPES_MAX ? total : SWEEP_SHAPES_MAX;
+        for (long n = 1; n <= last; n++) pick[n] = (unsigned char)!sparse;
+        for (int pass = 0; sparse && pass < 2; pass++) { /* 0: first call of each shape; 1: last call of each shape */
+            int nseen = 0;
+            for (long k = 1; k <= last; k++) {
+                long n = pass ? last + 1 - k : k;
+                int fresh = 1;
+                for (int j = 0; fresh && j < nseen; j++) fresh = seen[j] != s_shape[n - 1];
+                if (fresh) {
+                    seen[nseen++] = s_shape[n - 1];
+                    pick[n] = 1;
+                }
+            }
         }
-        if (sparse) printf("  sweep %s: sparse, %d of %ld calls (one per allocation shape)\n", names[i], picked, total);
+        for (long n = 1; n <= last; n++) picked += pick[n];
+        if (sparse) printf("  sweep %s: sparse, %d of %ld calls (first + last call per allocation shape)\n", names[i],
+                           picked, total);
         if (why || s_dev_line || total <= 0) {
             fprintf(stderr, "%s sweep FAIL %s clean run: %s, line %d -> %d want %d, %ld calls\n", g_test, names[i],
                     why ? why : "deviation", s_dev_line, s_dev_got, s_dev_want, total);

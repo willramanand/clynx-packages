@@ -1373,6 +1373,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
    device is destroyed before the next run) -> 3 frames -> resize (same extent) -> 2 frames -> destroy. Plain FIFO, an
    sRGB view, WAITABLE latency 1 (UNSUPPORTED on a backend without it: skipped the same way every run). */
 static Win *g_sweep_wnd;
+static RhiftStatus g_sweep_waitable_want = RHIFT_OK; /* the clean run's WAITABLE create status (OK or UNSUPPORTED) */
 static void sweep_present_with(RhiftInstance inst, RhiftDevice dev, uint32_t view_format, uint32_t flags)
 {
     Ctx c;
@@ -1387,8 +1388,8 @@ static void sweep_present_with(RhiftInstance inst, RhiftDevice dev, uint32_t vie
     if (flags & RHIFT_SWAPCHAIN_FLAG_WAITABLE) sd.max_latency = 1;
     RhiftSwapchain sc = { 0 };
     RhiftStatus s = api->swapchain_create(inst, dev, c.q, &sd, &sc);
-    if (s == RHIFT_UNSUPPORTED && flags) return;
-    EXPECT(s, RHIFT_OK);
+    if (flags && !s_fail_at) g_sweep_waitable_want = s == RHIFT_UNSUPPORTED ? RHIFT_UNSUPPORTED : RHIFT_OK;
+    EXPECT(s, flags ? g_sweep_waitable_want : RHIFT_OK); /* injected runs: an OOM read as UNSUPPORTED is a deviation */
     if (!sc.v) return;
     uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
     for (int f = 0; f < 3; f++) EXPECT(h0d_frame(&c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
@@ -1462,6 +1463,7 @@ int main(void)
             g_software = info.type == RHIFT_ADAPTER_TYPE_SOFTWARE;
             if (sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
                 g_sweep_wnd = &wnd;
+                g_sweep_unreached_ok = 1; /* frames + resize: D3D12 wait event allocated only when not done yet */
                 static const char *const names[] = { "fifo", "srgb_view", "waitable" };
                 static const SweepBody bodies[] = { sweep_present_fifo, sweep_present_srgb, sweep_present_waitable };
                 int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 3);
