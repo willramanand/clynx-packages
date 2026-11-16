@@ -47,6 +47,10 @@ struct NativeInstance
 	// Messenger counters (any thread: atomics).
 	uint validation_errors;
 	uint heartbeats;
+	// H.1 C17: the VkDevice in vkDestroyDevice now (0 = none; device destroy runs under the instance mutex, so one at a
+	// time) + the validation errors naming it: the live-object check counts only those, not other devices' errors.
+	ulong closing_device;
+	uint closing_errors;
 	uint adapter_count;
 	gen::VkPhysicalDevice[MAX_ADAPTERS] devices;
 	uint[MAX_ADAPTERS] device_api;  // VkPhysicalDeviceProperties.apiVersion
@@ -441,7 +445,15 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 		default: return gen::VK_FALSE;
 	}
 	bool validation = (types & gen::VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0;
-	if (level == rhift::LOG_ERROR && validation) pal::atomic_fetch_add(&ni.validation_errors, 1, SEQ_CST);
+	if (level == rhift::LOG_ERROR && validation)
+	{
+		pal::atomic_fetch_add(&ni.validation_errors, 1, SEQ_CST);
+		ulong closing = pal::atomic_load(&ni.closing_device, SEQ_CST);
+		if (closing && data && names_object(data.pObjects, data.objectCount, closing))
+		{
+			pal::atomic_fetch_add(&ni.closing_errors, 1, SEQ_CST);
+		}
+	}
 	// Loader GENERAL errors describe the host machine (a stale third-party layer manifest, an unreadable ICD JSON),
 	// not this API use: forwarded as WARNING so they stay visible without counting as validation failures.
 	if (level == rhift::LOG_ERROR && !(types & (gen::VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
@@ -450,6 +462,17 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 		: types & gen::VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT ? "performance: " : "loader: ";
 	say(ni.log, level, kind, data && data.pMessage ? cstr_bounded(data.pMessage, rhift::MAX_LOG_BYTES) : "(no text)");
 	return gen::VK_FALSE;
+}
+
+<*
+ H.1 C17: a message's object list names `handle` (bounded: a layer never lists more than a few objects).
+*>
+fn bool names_object(gen::VkDebugUtilsObjectNameInfoEXT* objects, uint count, ulong handle)
+{
+	if (!objects) return false;
+	uint n = count < 64 ? count : 64;
+	for (uint i = 0; i < n; i++) if (objects[i].objectHandle == handle) return true;
+	return false;
 }
 
 fn void instance_close(void* native)

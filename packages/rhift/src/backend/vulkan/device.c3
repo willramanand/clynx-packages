@@ -388,9 +388,11 @@ fn void close_device(NativeDevice* d, bool report) @private
 	}
 	if (d.vkd.deviceWaitIdle) d.vkd.deviceWaitIdle(d.device);
 	descriptor_pool_close(d);
-	uint errors_before = pal::atomic_load(&ni.validation_errors, SEQ_CST);
+	pal::atomic_store(&ni.closing_errors, 0, SEQ_CST);
+	pal::atomic_store(&ni.closing_device, (ulong)(uptr)d.device, SEQ_CST);
 	uint beats_before = pal::atomic_load(&ni.heartbeats, SEQ_CST);
-	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive
+	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive, naming this VkDevice
+	pal::atomic_store(&ni.closing_device, 0, SEQ_CST);
 	d.device = (gen::VkDevice)null;
 	if (report)
 	{
@@ -401,7 +403,7 @@ fn void close_device(NativeDevice* d, bool report) @private
 		if (ni.debug)
 		{
 			heartbeat(ni);
-			leaked += pal::atomic_load(&ni.validation_errors, SEQ_CST) - errors_before;
+			leaked += pal::atomic_load(&ni.closing_errors, SEQ_CST);  // H.1 C17: this device's errors only
 			layer_ok = pal::atomic_load(&ni.heartbeats, SEQ_CST) != beats_before;
 		}
 		if (!layer_ok)
