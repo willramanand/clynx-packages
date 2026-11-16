@@ -76,6 +76,110 @@
         "spirv"
       ]
     },
+    "ids_vs": {
+      "entry": "vs_ids",
+      "layout": "tri",
+      "reflection": {
+        "dxil": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": null,
+              "name": "vid",
+              "semantic": "SV_VERTEXID",
+              "semantic_index": 0,
+              "type": "uint"
+            },
+            {
+              "location": null,
+              "name": "iid",
+              "semantic": "SV_INSTANCEID",
+              "semantic_index": 0,
+              "type": "uint"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        },
+        "spirv": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": null,
+              "name": "vid",
+              "semantic": "SV_VERTEXID",
+              "semantic_index": 0,
+              "type": "uint"
+            },
+            {
+              "location": null,
+              "name": "iid",
+              "semantic": "SV_INSTANCEID",
+              "semantic_index": 0,
+              "type": "uint"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        }
+      },
+      "source": "tri.slang",
+      "stage": "vertex",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    },
     "tex_ps": {
       "entry": "ps_tex",
       "layout": "tex",
@@ -491,6 +595,15 @@
         "stage": "vertex"
       },
       {
+        "dxil": "ids_vs.dxil",
+        "dxil_sha256": "1db092f1748c0829112b2d1240926cedeca1c76fb1d41065c2d87b7a2ef44ec9",
+        "entry": "vs_ids",
+        "name": "ids_vs",
+        "spirv": "ids_vs.spv",
+        "spirv_sha256": "b54ea20206fd6fa7f7fa36e265402b4a3cab118822e7346d21ff6ac2c75a0aef",
+        "stage": "vertex"
+      },
+      {
         "dxil": "tri_ps.dxil",
         "dxil_sha256": "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca",
         "entry": "ps_main",
@@ -738,6 +851,38 @@
             }
           }
         ],
+        "entry": "ids_vs",
+        "stride": 16
+      },
+      {
+        "attributes": [
+          {
+            "location": 0,
+            "name": "position",
+            "offset": 0,
+            "semantic": "POSITION",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          },
+          {
+            "location": 1,
+            "name": "uv",
+            "offset": 8,
+            "semantic": "TEXCOORD",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          }
+        ],
         "entry": "tex_vs",
         "stride": 16
       }
@@ -745,7 +890,7 @@
   },
   "inputs": {
     "tex.slang": "f104fa19a04c5766f13db2440960950745a61078d220572b6c871ba0a64a433b",
-    "tri.slang": "15cef8199414ab309a0358b77d6a1b54402a1f1832d1accdf7361a05264e0a94"
+    "tri.slang": "c52452f1db1ed7975a89e5459a1adf0b24c07d3a1fc38e176921b49dbac5031d"
   },
   "layouts": {
     "tex": {
@@ -796,12 +941,14 @@
   },
   "manifest": {
     "path": "shaders.json",
-    "sha256": "0fb838fa8d35f49ecee242319c3a99363a5b651980bca3c1edd66de064d3752d"
+    "sha256": "02a2e4c993218537e3c1d2303b445943bf2830d8e7584bc34dd92fe2fae101f8"
   },
   "outputs": {
     "out/attr_vs.dxil": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
     "out/attr_vs.spv": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
-    "out/gpu_shaders.h": "73d13beffa927aa91f9a4b90df9c03a93fe163a216f98e174b53ebf8df084767",
+    "out/gpu_shaders.h": "40e33585aa655690dcd9e960b27c694f6b8b75b38003f7bf27d33420f40126e6",
+    "out/ids_vs.dxil": "1db092f1748c0829112b2d1240926cedeca1c76fb1d41065c2d87b7a2ef44ec9",
+    "out/ids_vs.spv": "b54ea20206fd6fa7f7fa36e265402b4a3cab118822e7346d21ff6ac2c75a0aef",
     "out/tex_ps.dxil": "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6",
     "out/tex_ps.spv": "ed0915b12712d03d5b69c4d9e39bb63b3bddc0615ab3aab3a173c753625e171e",
     "out/tex_vs.dxil": "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1",

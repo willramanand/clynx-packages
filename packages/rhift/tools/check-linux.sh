@@ -199,7 +199,7 @@ gpu_run() {
     expect 'testing adapter [0-9]+: llvmpipe' "$exe.txt"
     expect 'live-object check: 0 leaked \(own counts' "$exe.txt"
     if grep -q 'debug on' "$exe.txt"; then expect 'live-object check: 0 leaked \(own counts \+ validation layer\)' "$exe.txt"; fi
-    if [ "$test" = golden ]; then expect 'goldens 6 compared, 0 recorded' "$exe.txt"; fi  # record mode cleared above
+    if [ "$test" = golden ]; then expect 'goldens 7 compared, 0 recorded' "$exe.txt"; fi  # record mode cleared above
 }
 s_gpu_vulkan() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
@@ -207,7 +207,7 @@ s_gpu_vulkan() {
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
     cp "$OUT/lib/librhift.so" .
     local t floor
-    for t in device:103 queue:571 resource:173 pipeline:132 command:151 golden:172; do
+    for t in device:103 queue:571 resource:173 pipeline:132 command:151 golden:193; do
         floor=${t#*:}; t=${t%%:*}
         run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
         [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"
