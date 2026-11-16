@@ -62,15 +62,15 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
 
 ## H Hardening (after V: prototype = triangle + golden on D3D12 and Vulkan; user 2026-11-15)
-- [ ] H.0 Defaults pass (user 2026-11-15: prototype defaults must become settable). Walk every "open call taken" in
-  m1 doc impl notes + "Deferred to H"; each → (a) host-settable (desc field / flag / feature bit), (b) cap the host
-  reads, or (c) fixed contract with written reason. User decides list before ABI changes. Known so far:
-  barriers legacy vs enhanced (select/auto), optimized clear value on texture desc, parallel recording (per-pool
-  locking, no instance lock), memory x usage matrix, texture UPLOAD/READBACK, view format casting (MUTABLE),
-  suballocation (VkDeviceMemory per resource), clears outside load op, buffer↔buffer copy, depth-only passes,
-  dyn-UB limit + root budget as caps, optional VK features (wireframe, independent blend, maintenance5) as caps,
-  D3D12 waiter cap 8, teardown wait 10 s, submit count caps, readback memory type (cached / coherent),
-  viewport range, debug/validation/sync-validation toggles, present mode + latency (1.10).
+- Order (user 2026-11-16, D1-D8 defaults OK; design `docs/architecture/h0-defaults-and-2.4-abi.md`):
+  2.4a-h (pre-freeze ABI shapes) → H0b-f (defaults) → H.1-H.3 (review + fuzz final ABI once). One rhift.h lane;
+  H0f (internal only) may run as 2nd lane.
+- [ ] 2.4a caps tail (= H0a) · [ ] 2.4b B1 copy struct (both entries) · [ ] 2.4c B2+F16 pool desc · [ ] 2.4d layout
+  family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
+  target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
+- [ ] H0b enhanced barriers auto + LEGACY flag · [ ] H0c clear value + view casting · [ ] H0d present (waitable, modes,
+  DComp, premul, SUBOPTIMAL tail) · [ ] H0e debug toggles (sync val, GBV/GPU-AV, DRED) · [ ] H0f internals (waiter
+  pool grows, chained CPU heaps, lazy adapter probe)
 - [ ] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
 - [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
 - [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)
@@ -80,7 +80,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
 - [ ] 2.3 Dev-only hazard tracker (§Security)
 - [ ] 2.4 Pre-freeze ABI prep for T1 + T2 (both backends, shapes only, bits stay UNSUPPORTED): M3 doc B1-B12 + M4 doc
-  F1-F18 RESERVE / CONTRACT items, per M4 "Reconciliation with M3". Decide with H.0 list (user).
+  F1-F18 RESERVE / CONTRACT items, per M4 "Reconciliation with M3". Moved before H.1 as 2.4a-h (user 2026-11-16, D1).
 
 ## M3 T1 3D core (design `docs/architecture/m3-t1.md`; both backends per step; after M2 + 2.4)
 - M3a raster: [ ] 3.1 feature bits + caps probe + adapter_features · [ ] 3.2 blob feature scan (+ byte-wise reads) ·

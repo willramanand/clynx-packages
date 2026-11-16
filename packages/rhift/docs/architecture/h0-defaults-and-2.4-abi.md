@@ -1,6 +1,6 @@
 # H.0 defaults + 2.4 pre-freeze ABI: decision list (design doc)
 
-Status: draft for user decision. No ABI change before user ticks "Decide first". Sources: ROADMAP "H.0" + "Deferred to H",
+Status: DECIDED — user 2026-11-16 accepted all defaults (D1-D8 + open calls). Sources: ROADMAP "H.0" + "Deferred to H",
 m1-d3d12-t0.md impl notes, m3-t1.md B1-B12, m4-t2.md F1-F20 + "Reconciliation with M3", include/rhift.h (cites = today).
 
 ## Problem
