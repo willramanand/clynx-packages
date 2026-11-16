@@ -18,9 +18,12 @@ struct NativeDevice
 	uint graphics_family;
 	gen::VkQueue graphics_queue;
 	gen::VkPhysicalDeviceLimits limits;
-	uint live_children;  // native child objects alive (queue semaphores; VkBuffer / VkImage / VkImageView / VkDeviceMemory)
+	uint live_children;  // native child objects alive (queue semaphores; buffers / images / views / memory; layouts / pipelines)
 	gen::VkPhysicalDevice physical;
 	gen::VkPhysicalDeviceMemoryProperties memory_props;
+	bool fill_mode_non_solid;  // optional features, enabled when present (VK-1.7: wireframe, per-target blend)
+	bool independent_blend;
+	bool maintenance5;         // VK_KHR_maintenance5 enabled (point lists without shader PointSize)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -115,6 +118,27 @@ fn int open_device(NativeDevice* d, uint index) @private
 	gen::VkPhysicalDeviceVulkan12Features e12 = {
 		.sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &e13, .timelineSemaphore = 1 };
 	gen::VkPhysicalDeviceFeatures2 e2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &e12 };
+	// Optional 1.0 features pipelines use when present (absent → those pipelines UNSUPPORTED, pipeline.c3).
+	gen::VkPhysicalDeviceFeatures have;
+	ni.vki.getPhysicalDeviceFeatures(pd, &have);
+	e2.features.fillModeNonSolid = have.fillModeNonSolid ? 1 : 0;
+	e2.features.independentBlend = have.independentBlend ? 1 : 0;
+	// VK_KHR_maintenance5 when offered: point lists without a shader-written PointSize (D3D12 points are always
+	// 1 px; lane S shaders never write PointSize). Absent → POINT_LIST pipelines UNSUPPORTED (pipeline.c3).
+	gen::VkPhysicalDeviceMaintenance5Features m5 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR };
+	char*[1] extensions;
+	uint extension_count;
+	if (device_has_extension(ni, pd, gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME))
+	{
+		gen::VkPhysicalDeviceFeatures2 q2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &m5 };
+		ni.vki.getPhysicalDeviceFeatures2(pd, &q2);
+		m5.pNext = null;
+		if (m5.maintenance5)
+		{
+			e13.pNext = &m5;
+			extensions[extension_count++] = gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
+		}
+	}
 	float priority = 1.0f;
 	gen::VkDeviceQueueCreateInfo queue_info = {
 		.sType = gen::VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -127,6 +151,8 @@ fn int open_device(NativeDevice* d, uint index) @private
 		.pNext = &e2,
 		.queueCreateInfoCount = 1,
 		.pQueueCreateInfos = &queue_info,
+		.enabledExtensionCount = extension_count,
+		.ppEnabledExtensionNames = extension_count ? &extensions : null,
 	};
 	gen::VkResult r = ni.vki.createDevice(pd, &info, null, &d.device);
 	if (r != gen::VK_SUCCESS)
@@ -140,7 +166,11 @@ fn int open_device(NativeDevice* d, uint index) @private
 		|| !d.vkd.waitSemaphores || !d.vkd.signalSemaphore || !d.vkd.createBuffer || !d.vkd.destroyBuffer
 		|| !d.vkd.createImage || !d.vkd.destroyImage || !d.vkd.createImageView || !d.vkd.destroyImageView
 		|| !d.vkd.allocateMemory || !d.vkd.freeMemory || !d.vkd.mapMemory || !d.vkd.getBufferMemoryRequirements
-		|| !d.vkd.getImageMemoryRequirements || !d.vkd.bindBufferMemory || !d.vkd.bindImageMemory)
+		|| !d.vkd.getImageMemoryRequirements || !d.vkd.bindBufferMemory || !d.vkd.bindImageMemory
+		|| !d.vkd.createSampler || !d.vkd.destroySampler || !d.vkd.createDescriptorSetLayout
+		|| !d.vkd.destroyDescriptorSetLayout || !d.vkd.createPipelineLayout || !d.vkd.destroyPipelineLayout
+		|| !d.vkd.createShaderModule || !d.vkd.destroyShaderModule || !d.vkd.createGraphicsPipelines
+		|| !d.vkd.destroyPipeline)
 	{
 		say(d.log, rhift::LOG_ERROR, name, ": device lacks core commands");
 		return rhift::STATUS_INTERNAL;
@@ -152,7 +182,34 @@ fn int open_device(NativeDevice* d, uint index) @private
 	d.limits = props.limits;
 	d.physical = pd;
 	ni.vki.getPhysicalDeviceMemoryProperties(pd, &d.memory_props);
+	d.fill_mode_non_solid = e2.features.fillModeNonSolid != 0;
+	d.independent_blend = e2.features.independentBlend != 0;
+	d.maintenance5 = extension_count != 0;
 	return rhift::STATUS_OK;
+}
+
+const uint MAX_DEVICE_EXTENSIONS = 4096;  // bound on the driver's reported count (NVIDIA ~250 today)
+
+<*
+ `name` among the device extensions of `pd` (driver + implicit layers). Allocation failure / over-bound → false.
+*>
+fn bool device_has_extension(NativeInstance* ni, gen::VkPhysicalDevice pd, char* name) @private
+{
+	uint count;
+	if (ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, null) != gen::VK_SUCCESS) return false;
+	if (!count) return false;
+	if (count > MAX_DEVICE_EXTENSIONS) count = MAX_DEVICE_EXTENSIONS;
+	usz bytes = (usz)count * gen::VkExtensionProperties::size;
+	gen::VkExtensionProperties* list = pal::mem_alloc(ni.alloc, bytes, gen::VkExtensionProperties::alignment) ?? null;
+	if (!list) return false;
+	defer pal::mem_free(ni.alloc, list);
+	gen::VkResult r = ni.vki.enumerateDeviceExtensionProperties(pd, null, &count, list);
+	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
+	for (uint i = 0; i < count; i++)
+	{
+		if (str_eq(cstr_bounded((char*)&list[i].extensionName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
+	}
+	return false;
 }
 
 fn void device_close(void* native) => close_device(native, true);
