@@ -264,7 +264,8 @@ typedef struct RhiftBufferDesc {
 #define RHIFT_TEXTURE_FLAG_CLEAR_VALUE 0x4u /* clear_color / clear_depth / clear_stencil hold the optimized clear */
 
 /* Textures start UNDEFINED (contents + state; barriers: 1.9). width / height 1 .. RhiftDeviceCaps.max_texture_2d,
-   else INVALID_ARG. depth_or_layers / mip_count / sample_count: 0 or 1 (= 1) in T0, more -> UNSUPPORTED.
+   else INVALID_ARG. depth_or_layers / sample_count: 0 or 1 (= 1) in T0, more -> UNSUPPORTED. mip_count (0 = 1) <=
+   1 + floor(log2(max(width, height))) else INVALID_ARG; > 1 with COLOR_ATTACHMENT -> UNSUPPORTED (2.4b).
    view_formats: extra formats views may use (0 = unused entry); each must be a known format of the same texel class
    as `format` (RGBA8 UNORM / SRGB, BGRA8 UNORM / SRGB; every other format is its own class), else INVALID_ARG.
    Listing a format other than `format` makes the texture castable: views may then use `format` or any listed one
@@ -627,6 +628,41 @@ typedef struct RhiftViewport {
     float max_depth;
 } RhiftViewport;
 
+/* One buffer <-> texture copy region (cmd_copy_texture_to_buffer / cmd_copy_buffer_to_texture), size-first.
+   Region: mip `mip`, layers [layer_base, layer_base + layer_count), texels [x, x + width) x [y, y + height) x
+   [z, z + depth) of that mip's extent; width / height / depth 0 = to the edge (extent - x / y / z), layer_count 0 = to
+   the last layer, so a zeroed region = the whole mip. Buffer side: rows `row_pitch` bytes apart starting at `offset`,
+   each layer / depth slice `rows_per_layer` rows apart (0 = height; nonzero must be >= height).
+   Checks, in order (each else the status named):
+   - size >= 80, bytes past 80 zero (else UNSUPPORTED); flags 0 (UNSUPPORTED); aspect 0 = the format's only aspect
+     (nonzero UNSUPPORTED until depth formats); usages (texture COPY_SRC / buffer COPY_DST for texture -> buffer, the
+     reverse for buffer -> texture) and mip < mip count, else INVALID_ARG.
+   - Resolved width / height / depth / layer_count nonzero; footprint = row_pitch x rows_per_layer x (layer_count x
+     depth - 1) + row_pitch x (height - 1) + width x texel bytes fits 64 bits, else INVALID_ARG.
+   - layer_count > 1 or depth > 1: UNSUPPORTED (P: 2D textures of one layer; layers / 3D land with M3).
+   - Region inside the texture (layers + that mip's extent), row_pitch % copy_row_pitch_align, offset %
+     copy_offset_align (both also texel-size multiples), row_pitch >= width x texel bytes, offset + footprint <= the
+     buffer's size (64-bit, never wrapping), else INVALID_ARG. */
+typedef struct RhiftBufferTextureCopy {
+    uint32_t size;
+    uint32_t flags; /* reserved: 0 */
+    RhiftTexture texture;
+    uint32_t mip;
+    uint32_t layer_base;
+    uint32_t layer_count; /* 0 = to the last layer */
+    uint32_t aspect;      /* 0 = the format's only aspect */
+    uint32_t x;
+    uint32_t y;
+    uint32_t z;
+    uint32_t width;  /* 0 = to the edge */
+    uint32_t height; /* 0 = to the edge */
+    uint32_t depth;  /* 0 = to the edge */
+    RhiftBuffer buffer;
+    uint64_t offset;
+    uint32_t row_pitch;
+    uint32_t rows_per_layer; /* 0 = height */
+} RhiftBufferTextureCopy;
+
 #define RHIFT_LOAD_OP_LOAD 0u
 #define RHIFT_LOAD_OP_CLEAR 1u
 #define RHIFT_LOAD_OP_DONT_CARE 2u
@@ -865,12 +901,9 @@ typedef struct RhiftApiV1 {
        stream must hold (first + count - 1) * stride + its attributes' end bytes. 0 vertices / instances = no-op. */
     RhiftStatus (*cmd_draw)(RhiftInstance instance, RhiftCommandList list, uint32_t vertex_count,
                             uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance);
-    /* Texel rows of `rect` (nonzero, inside mip `mip`) of a COPY_SRC texture -> a COPY_DST buffer at `offset`
-       (% RhiftDeviceCaps.copy_offset_align) with `row_pitch` (% copy_row_pitch_align, >= rect width x texel bytes);
-       offset + row_pitch x (height - 1) + width x texel bytes <= the buffer's size (64-bit, overflow-checked). */
-    RhiftStatus (*cmd_copy_texture_to_buffer)(RhiftInstance instance, RhiftCommandList list, RhiftTexture texture,
-                                              uint32_t mip, const RhiftRect2D *rect, RhiftBuffer buffer,
-                                              uint64_t offset, uint32_t row_pitch);
+    /* Region `copy` of a COPY_SRC texture -> a COPY_DST buffer (rules: RhiftBufferTextureCopy; NULL -> INVALID_ARG). */
+    RhiftStatus (*cmd_copy_texture_to_buffer)(RhiftInstance instance, RhiftCommandList list,
+                                              const RhiftBufferTextureCopy *copy);
     /* M1 1.9: one batch, count <= RHIFT_MAX_BARRIERS (0 = no-op); see RhiftBarrier. */
     RhiftStatus (*cmd_barrier)(RhiftInstance instance, RhiftCommandList list, const RhiftBarrier *barriers,
                                uint32_t count);
@@ -915,11 +948,9 @@ typedef struct RhiftApiV1 {
        resource: STALE_HANDLE). */
     RhiftStatus (*cmd_bind_group)(RhiftInstance instance, RhiftCommandList list, uint32_t set, RhiftBindGroup group,
                                   uint32_t dynamic_offset_count, const uint32_t *dynamic_offsets);
-    /* Mirror of cmd_copy_texture_to_buffer: rows of a COPY_SRC buffer at `offset` with `row_pitch` (same alignment
-       + size rules) -> `rect` (NULL = the whole mip) of mip `mip` of a COPY_DST texture. Outside rendering. */
-    RhiftStatus (*cmd_copy_buffer_to_texture)(RhiftInstance instance, RhiftCommandList list, RhiftBuffer buffer,
-                                              uint64_t offset, uint32_t row_pitch, RhiftTexture texture, uint32_t mip,
-                                              const RhiftRect2D *rect);
+    /* Mirror of cmd_copy_texture_to_buffer: COPY_SRC buffer -> region `copy` of a COPY_DST texture, same rules. */
+    RhiftStatus (*cmd_copy_buffer_to_texture)(RhiftInstance instance, RhiftCommandList list,
+                                              const RhiftBufferTextureCopy *copy);
     /* `size` bytes of a COPY_SRC buffer at src_offset -> a COPY_DST buffer at dst_offset (M3 3.5 signature, early for
        1.7b: storage buffer contents). Buffers distinct; offsets + size % 4; size > 0; both ranges inside their buffer
        (overflow-checked); else INVALID_ARG. Outside rendering. */
@@ -1166,6 +1197,24 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, width) == 8 && sizeof(((RhiftViewpor
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, height) == 12 && sizeof(((RhiftViewport *)0)->height) == 4, "RhiftViewport.height");
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, min_depth) == 16 && sizeof(((RhiftViewport *)0)->min_depth) == 4, "RhiftViewport.min_depth");
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, max_depth) == 20 && sizeof(((RhiftViewport *)0)->max_depth) == 4, "RhiftViewport.max_depth");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBufferTextureCopy) == 80 && RHIFT_ALIGNOF(RhiftBufferTextureCopy) == 8, "RhiftBufferTextureCopy layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, size) == 0 && sizeof(((RhiftBufferTextureCopy *)0)->size) == 4, "RhiftBufferTextureCopy.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, flags) == 4 && sizeof(((RhiftBufferTextureCopy *)0)->flags) == 4, "RhiftBufferTextureCopy.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, texture) == 8 && sizeof(((RhiftBufferTextureCopy *)0)->texture) == 8, "RhiftBufferTextureCopy.texture");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, mip) == 16 && sizeof(((RhiftBufferTextureCopy *)0)->mip) == 4, "RhiftBufferTextureCopy.mip");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, layer_base) == 20 && sizeof(((RhiftBufferTextureCopy *)0)->layer_base) == 4, "RhiftBufferTextureCopy.layer_base");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, layer_count) == 24 && sizeof(((RhiftBufferTextureCopy *)0)->layer_count) == 4, "RhiftBufferTextureCopy.layer_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, aspect) == 28 && sizeof(((RhiftBufferTextureCopy *)0)->aspect) == 4, "RhiftBufferTextureCopy.aspect");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, x) == 32 && sizeof(((RhiftBufferTextureCopy *)0)->x) == 4, "RhiftBufferTextureCopy.x");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, y) == 36 && sizeof(((RhiftBufferTextureCopy *)0)->y) == 4, "RhiftBufferTextureCopy.y");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, z) == 40 && sizeof(((RhiftBufferTextureCopy *)0)->z) == 4, "RhiftBufferTextureCopy.z");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, width) == 44 && sizeof(((RhiftBufferTextureCopy *)0)->width) == 4, "RhiftBufferTextureCopy.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, height) == 48 && sizeof(((RhiftBufferTextureCopy *)0)->height) == 4, "RhiftBufferTextureCopy.height");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, depth) == 52 && sizeof(((RhiftBufferTextureCopy *)0)->depth) == 4, "RhiftBufferTextureCopy.depth");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, buffer) == 56 && sizeof(((RhiftBufferTextureCopy *)0)->buffer) == 8, "RhiftBufferTextureCopy.buffer");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, offset) == 64 && sizeof(((RhiftBufferTextureCopy *)0)->offset) == 8, "RhiftBufferTextureCopy.offset");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, row_pitch) == 72 && sizeof(((RhiftBufferTextureCopy *)0)->row_pitch) == 4, "RhiftBufferTextureCopy.row_pitch");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, rows_per_layer) == 76 && sizeof(((RhiftBufferTextureCopy *)0)->rows_per_layer) == 4, "RhiftBufferTextureCopy.rows_per_layer");
 RHIFT_STATIC_ASSERT(sizeof(RhiftColorAttachment) == 40 && RHIFT_ALIGNOF(RhiftColorAttachment) == 8, "RhiftColorAttachment layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, view) == 0 && sizeof(((RhiftColorAttachment *)0)->view) == 8, "RhiftColorAttachment.view");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, load_op) == 8 && sizeof(((RhiftColorAttachment *)0)->load_op) == 4, "RhiftColorAttachment.load_op");

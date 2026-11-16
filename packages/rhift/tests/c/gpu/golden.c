@@ -342,7 +342,8 @@ static int render(Ctx *c, int scene, uint8_t *img)
     b = barrier(RHIFT_BARRIER_KIND_TEXTURE, c->tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
     EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
     c->tex_access = RHIFT_ACCESS_BIT_COPY_SRC;
-    EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, c->tex, 0, NULL, c->rb, 0, PITCH), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, &(RhiftBufferTextureCopy){
+            .size = sizeof(RhiftBufferTextureCopy), .texture = c->tex, .buffer = c->rb, .row_pitch = PITCH }), RHIFT_OK);
     b = barrier(RHIFT_BARRIER_KIND_BUFFER, c->rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
     EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
     EXPECT(api->command_list_end(c->inst, l), RHIFT_OK);
@@ -550,7 +551,8 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     RhiftBarrier bar = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, 0, RHIFT_ACCESS_BIT_COPY_DST);
     bar.flags = RHIFT_BARRIER_FLAG_DISCARD;
     EXPECT(api->cmd_barrier(c->inst, l, &bar, 1), RHIFT_OK);
-    EXPECT(api->cmd_copy_buffer_to_texture(c->inst, l, staging, 0, pitch, tex, 0, NULL), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer_to_texture(c->inst, l, &(RhiftBufferTextureCopy){
+            .size = sizeof(RhiftBufferTextureCopy), .texture = tex, .buffer = staging, .row_pitch = pitch }), RHIFT_OK);
     EXPECT(api->cmd_copy_buffer(c->inst, l, staging, sbase, sb, 0, sbytes), RHIFT_OK);
     RhiftBarrier after[2] = {
         barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_SAMPLED),

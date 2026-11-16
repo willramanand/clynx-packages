@@ -780,8 +780,24 @@ static void test_resources(void)
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
     td.dim = 4;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
-    td.dim = RHIFT_TEXTURE_DIM_2D; td.mip_count = 2;
-    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.dim = RHIFT_TEXTURE_DIM_2D;
+    {   /* 2.4b: mips (was UNSUPPORTED): full chain max, attachments one mip. */
+        RhiftTextureDesc mt = td;
+        RhiftTexture mtex = { 0 };
+        mt.width = 64; mt.height = 64; mt.usage = RHIFT_TEXTURE_USAGE_SAMPLED;
+        mt.mip_count = 7;
+        EXPECT(api->texture_create(inst, dev, &mt, &mtex), RHIFT_OK);
+        EXPECT(api->texture_destroy(inst, dev, mtex), RHIFT_OK);
+        mt.mip_count = 8;
+        EXPECT(api->texture_create(inst, dev, &mt, &tbad), RHIFT_INVALID_ARG);
+        mt.mip_count = 0xFFFFFFFFu;
+        EXPECT(api->texture_create(inst, dev, &mt, &tbad), RHIFT_INVALID_ARG);
+        mt.width = 1; mt.height = 1; mt.mip_count = 2;
+        EXPECT(api->texture_create(inst, dev, &mt, &tbad), RHIFT_INVALID_ARG);
+        mt.width = 64; mt.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+        EXPECT(api->texture_create(inst, dev, &mt, &tbad), RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(tbad.v == 0);
+    }
     td.mip_count = 1; td.depth_or_layers = 6;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
     td.depth_or_layers = 0; td.sample_count = 4;
@@ -1145,6 +1161,18 @@ static void test_pipelines(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
+/* 2.4b: one buffer <-> texture copy region (0 extents = to the edge, as rhift.h). */
+static RhiftBufferTextureCopy btc(RhiftTexture t, uint32_t mip, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                                  RhiftBuffer b, uint64_t offset, uint32_t row_pitch)
+{
+    RhiftBufferTextureCopy c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    c.texture = t; c.mip = mip; c.x = x; c.y = y; c.width = w; c.height = h;
+    c.buffer = b; c.offset = offset; c.row_pitch = row_pitch;
+    return c;
+}
+
 /* M1 1.8 P + 1.9 P (NONE): pools (type, exhaustion + reuse), recording rules, copy + barrier validation, submit
    (consumes; a refused submit leaves lists intact; stale referenced objects), cascades (pool / device destroy). */
 static RhiftBarrier barrier(uint32_t kind, uint64_t h, uint32_t before, uint32_t after)
@@ -1190,6 +1218,10 @@ static void test_commands(void)
     EXPECT(api->texture_create(inst, other, &td, &otex), RHIFT_OK);
     RhiftTextureDesc sd = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 64, 64);
     EXPECT(api->texture_create(inst, dev, &sd, &sampled), RHIFT_OK);
+    RhiftTextureDesc md = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_COPY_SRC, 64, 64);
+    md.mip_count = 2;
+    RhiftTexture mtex = { 0 };
+    EXPECT(api->texture_create(inst, dev, &md, &mtex), RHIFT_OK);
     RhiftTextureViewDesc vd = view_desc();
     RhiftTextureView view = { 0 }, sview = { 0 }, oview = { 0 };
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
@@ -1290,7 +1322,8 @@ static void test_commands(void)
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);         /* no pipeline */
     EXPECT(api->cmd_barrier(inst, list, &tb, 1), RHIFT_INVALID_ARG);
     EXPECT(api->command_list_end(inst, list), RHIFT_INVALID_ARG);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 256), RHIFT_INVALID_ARG);
+    RhiftBufferTextureCopy whole = btc(tex, 0, 0, 0, 0, 0, rb, 0, 256);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &whole), RHIFT_INVALID_ARG);
     EXPECT(api->cmd_set_viewport(inst, list, &vp), RHIFT_OK);
     EXPECT(api->cmd_set_viewport(inst, list, NULL), RHIFT_INVALID_ARG);
     RhiftViewport v2 = vp; v2.width = 0;
@@ -1362,26 +1395,109 @@ static void test_commands(void)
     EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);
 
-    /* Copies: rb = 64 rows x 256 B; NONE aligns pitch 256, offset 512. */
-    RhiftRect2D cr = { 0, 0, 64, 64 };
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 256), RHIFT_OK);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_OK);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 1, NULL, rb, 0, 256), RHIFT_INVALID_ARG); /* no mip 1 */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 0), RHIFT_INVALID_ARG);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 300), RHIFT_INVALID_ARG); /* % 256 */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 256, 256), RHIFT_INVALID_ARG); /* % 512 */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 512, 256), RHIFT_INVALID_ARG); /* past end */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 512), RHIFT_INVALID_ARG);   /* past end */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0xFFFFFFFFFFFFFE00ull, 256), RHIFT_INVALID_ARG);
-    cr.height = 32;
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 512, 256), RHIFT_OK);
-    cr.x = 1;
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_INVALID_ARG); /* 1 + 64 > 64 */
-    cr.x = 0; cr.width = 0;
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_INVALID_ARG);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, sampled, 0, NULL, rb, 0, 256), RHIFT_INVALID_ARG); /* no COPY_SRC */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, vb, 0, 256), RHIFT_INVALID_ARG);     /* no COPY_DST */
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, otex, 0, NULL, rb, 0, 256), RHIFT_WRONG_DEVICE);
+    /* Copies: rb = 64 rows x 256 B; NONE aligns pitch 256, offset 512. 2.4b: one RhiftBufferTextureCopy, zero
+       extents = to the edge (the old NULL rect = a zeroed region). COPY_TB checks then resets `cc`. */
+    RhiftBufferTextureCopy cc = btc(tex, 0, 0, 0, 0, 0, rb, 0, 256);
+#define COPY_TB(want) do { EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &cc), want); \
+                           cc = btc(tex, 0, 0, 0, 0, 0, rb, 0, 256); } while (0)
+    COPY_TB(RHIFT_OK);
+    cc.width = 64; cc.height = 64;
+    COPY_TB(RHIFT_OK);
+    cc.mip = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* no mip 1 */
+    cc.row_pitch = 0;
+    COPY_TB(RHIFT_INVALID_ARG);
+    cc.row_pitch = 300;
+    COPY_TB(RHIFT_INVALID_ARG); /* % 256 */
+    cc.offset = 256;
+    COPY_TB(RHIFT_INVALID_ARG); /* % 512 */
+    cc.offset = 512;
+    COPY_TB(RHIFT_INVALID_ARG); /* offset + footprint past end */
+    cc.row_pitch = 512;
+    COPY_TB(RHIFT_INVALID_ARG); /* footprint past end */
+    cc.offset = 0xFFFFFFFFFFFFFE00ull;
+    COPY_TB(RHIFT_INVALID_ARG); /* offset + footprint wraps 2^64 */
+    cc.height = 32; cc.offset = 512;
+    COPY_TB(RHIFT_OK);
+    cc.height = 63; cc.offset = 512;
+    COPY_TB(RHIFT_INVALID_ARG); /* 512 + 62 x 256 + 256 > 16384 */
+    cc.x = 1; cc.width = 64;
+    COPY_TB(RHIFT_INVALID_ARG); /* 1 + 64 > 64 */
+    cc.x = 1;
+    COPY_TB(RHIFT_OK);          /* width 0 = to the edge: 63 */
+    cc.x = 64;
+    COPY_TB(RHIFT_INVALID_ARG); /* origin at the edge: empty */
+    cc.y = 0xFFFFFFFFu; cc.height = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* y + height past the mip (64-bit sum) */
+    cc.width = 0xFFFFFFFFu;
+    COPY_TB(RHIFT_INVALID_ARG); /* row bytes ~2^34: past the mip, never wraps */
+    /* Size-first struct. */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, NULL), RHIFT_INVALID_ARG);
+    cc.size = 0;
+    COPY_TB(RHIFT_INVALID_ARG);
+    cc.size = sizeof cc - 4;
+    COPY_TB(RHIFT_INVALID_ARG);
+    struct { RhiftBufferTextureCopy c; uint64_t tail; } longer;
+    memset(&longer, 0, sizeof longer);
+    longer.c = btc(tex, 0, 0, 0, 0, 0, rb, 0, 256);
+    longer.c.size = sizeof longer;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &longer.c), RHIFT_OK);          /* zero tail */
+    longer.tail = 1;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &longer.c), RHIFT_UNSUPPORTED); /* unknown tail */
+    cc.flags = 1;
+    COPY_TB(RHIFT_UNSUPPORTED);
+    cc.aspect = 1;
+    COPY_TB(RHIFT_UNSUPPORTED);
+    /* Layers / depth: shape only (P textures: 2D, one layer). */
+    cc.layer_count = 2;
+    COPY_TB(RHIFT_UNSUPPORTED);
+    cc.depth = 2;
+    COPY_TB(RHIFT_UNSUPPORTED);
+    cc.layer_count = 1; cc.depth = 1;
+    COPY_TB(RHIFT_OK);
+    cc.layer_base = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* layer_count 0 = rest: none left */
+    cc.layer_base = 1; cc.layer_count = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* past the last layer */
+    cc.z = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* depth 0 = rest: none left */
+    cc.z = 1; cc.depth = 1;
+    COPY_TB(RHIFT_INVALID_ARG); /* past depth 1 */
+    cc.rows_per_layer = 63;
+    COPY_TB(RHIFT_INVALID_ARG); /* < height 64 */
+    cc.rows_per_layer = 64;
+    COPY_TB(RHIFT_OK);
+    cc.rows_per_layer = 0xFFFFFFFFu;
+    COPY_TB(RHIFT_OK);          /* one slice: the layer stride is never used */
+    /* 64-bit footprint: 256 x 64 x (2^32 - 2) fits (-> the layer shape check); x 2^24 depth does not. */
+    cc.layer_count = 0xFFFFFFFFu;
+    COPY_TB(RHIFT_UNSUPPORTED);
+    cc.layer_count = 0xFFFFFFFFu; cc.depth = 0x1000000u;
+    COPY_TB(RHIFT_INVALID_ARG);
+    cc.layer_count = 0xFFFFFFFFu; cc.depth = 0xFFFFFFFFu; cc.rows_per_layer = 0xFFFFFFFFu;
+    COPY_TB(RHIFT_INVALID_ARG);
+    /* Mip > 0: mtex 64x64, 2 mips (mip 1 = 32x32). */
+    RhiftBufferTextureCopy mc = btc(mtex, 1, 0, 0, 0, 0, rb, 0, 256);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_OK);
+    mc.x = 31; mc.y = 31; mc.width = 1; mc.height = 1;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_OK);
+    mc.x = 0; mc.y = 0; mc.width = 33;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_INVALID_ARG); /* 33 > 32 */
+    mc.width = 0; mc.y = 32;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_INVALID_ARG); /* origin at mip 1's edge */
+    mc.y = 0; mc.row_pitch = 0;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_INVALID_ARG);
+    mc.row_pitch = 256; mc.mip = 2;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &mc), RHIFT_INVALID_ARG); /* no mip 2 */
+    /* Usages + devices. */
+    cc.texture = sampled;
+    COPY_TB(RHIFT_INVALID_ARG); /* no COPY_SRC */
+    cc.buffer = vb;
+    COPY_TB(RHIFT_INVALID_ARG); /* no COPY_DST */
+    cc.texture = otex;
+    COPY_TB(RHIFT_WRONG_DEVICE);
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &cc), RHIFT_INVALID_ARG); /* tex: no COPY_DST */
+#undef COPY_TB
 
     /* Barriers. */
     RhiftBarrier bs[3];
@@ -1894,7 +2010,6 @@ static void test_bind_groups(void)
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
 
     /* Copies (outside rendering). */
-    RhiftRect2D r4 = { 0, 0, 4, 4 };
     EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 256), RHIFT_OK);
     EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 0), RHIFT_INVALID_ARG);
     EXPECT(api->cmd_copy_buffer(inst, list, cb, 2, sb, 0, 4), RHIFT_INVALID_ARG);
@@ -1903,14 +2018,34 @@ static void test_bind_groups(void)
     EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, UINT64_MAX - 3, 8), RHIFT_INVALID_ARG);
     EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, cb, 128, 4), RHIFT_INVALID_ARG);  /* same buffer */
     EXPECT(api->cmd_copy_buffer(inst, list, sb, 0, cb, 0, 4), RHIFT_INVALID_ARG);    /* usages */
-    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, cb, 0, 256, tex, 0, NULL), RHIFT_INVALID_ARG); /* 256 * 4 > 256 */
+    RhiftBufferTextureCopy up = btc(tex, 0, 0, 0, 0, 0, cb, 0, 256);
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* 3 x 256 + 16 > 256 */
     RhiftBufferDesc big = { sizeof big, RHIFT_BUFFER_USAGE_COPY_SRC, 1024, RHIFT_MEMORY_UPLOAD, 0 };
     RhiftBuffer bigb = { 0 };
     EXPECT(api->buffer_create(inst, dev, &big, &bigb), RHIFT_OK);
-    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, tex, 0, NULL), RHIFT_OK);
-    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, tex, 0, &r4), RHIFT_OK);
-    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, target, 0, NULL), RHIFT_INVALID_ARG); /* no COPY_DST */
-    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, ub, 0, 256, tex, 0, NULL), RHIFT_INVALID_ARG);     /* no COPY_SRC */
+    up.buffer = bigb;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_OK);
+    up.width = 4; up.height = 4;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_OK);
+    up.x = 2; up.width = 3;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* 2 + 3 > 4 */
+    up.x = 0; up.width = 4; up.layer_count = 2;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_UNSUPPORTED);
+    up.layer_count = 0; up.depth = 2;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_UNSUPPORTED);
+    up.depth = 0; up.offset = 0xFFFFFFFFFFFFFE00ull;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* offset + footprint wraps */
+    up.offset = 512;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* 512 + 3 x 256 + 16 > 1024 */
+    up.offset = 0; up.size = 0;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG);
+    up.size = sizeof up;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &up), RHIFT_INVALID_ARG); /* reverse: usages */
+    up.texture = target;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* no COPY_DST */
+    up.texture = tex; up.buffer = ub;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &up), RHIFT_INVALID_ARG); /* no COPY_SRC */
 
     /* Bind rules. */
     uint32_t dyn[2] = { 256, 0 };

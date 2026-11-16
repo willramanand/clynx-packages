@@ -236,6 +236,24 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, width) == 8 && sizeof(((RhiftViewpor
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, height) == 12 && sizeof(((RhiftViewport *)0)->height) == 4, "RhiftViewport.height");
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, min_depth) == 16 && sizeof(((RhiftViewport *)0)->min_depth) == 4, "RhiftViewport.min_depth");
 RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, max_depth) == 20 && sizeof(((RhiftViewport *)0)->max_depth) == 4, "RhiftViewport.max_depth");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBufferTextureCopy) == 80 && RHIFT_ALIGNOF(RhiftBufferTextureCopy) == 8, "RhiftBufferTextureCopy layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, size) == 0 && sizeof(((RhiftBufferTextureCopy *)0)->size) == 4, "RhiftBufferTextureCopy.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, flags) == 4 && sizeof(((RhiftBufferTextureCopy *)0)->flags) == 4, "RhiftBufferTextureCopy.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, texture) == 8 && sizeof(((RhiftBufferTextureCopy *)0)->texture) == 8, "RhiftBufferTextureCopy.texture");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, mip) == 16 && sizeof(((RhiftBufferTextureCopy *)0)->mip) == 4, "RhiftBufferTextureCopy.mip");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, layer_base) == 20 && sizeof(((RhiftBufferTextureCopy *)0)->layer_base) == 4, "RhiftBufferTextureCopy.layer_base");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, layer_count) == 24 && sizeof(((RhiftBufferTextureCopy *)0)->layer_count) == 4, "RhiftBufferTextureCopy.layer_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, aspect) == 28 && sizeof(((RhiftBufferTextureCopy *)0)->aspect) == 4, "RhiftBufferTextureCopy.aspect");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, x) == 32 && sizeof(((RhiftBufferTextureCopy *)0)->x) == 4, "RhiftBufferTextureCopy.x");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, y) == 36 && sizeof(((RhiftBufferTextureCopy *)0)->y) == 4, "RhiftBufferTextureCopy.y");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, z) == 40 && sizeof(((RhiftBufferTextureCopy *)0)->z) == 4, "RhiftBufferTextureCopy.z");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, width) == 44 && sizeof(((RhiftBufferTextureCopy *)0)->width) == 4, "RhiftBufferTextureCopy.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, height) == 48 && sizeof(((RhiftBufferTextureCopy *)0)->height) == 4, "RhiftBufferTextureCopy.height");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, depth) == 52 && sizeof(((RhiftBufferTextureCopy *)0)->depth) == 4, "RhiftBufferTextureCopy.depth");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, buffer) == 56 && sizeof(((RhiftBufferTextureCopy *)0)->buffer) == 8, "RhiftBufferTextureCopy.buffer");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, offset) == 64 && sizeof(((RhiftBufferTextureCopy *)0)->offset) == 8, "RhiftBufferTextureCopy.offset");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, row_pitch) == 72 && sizeof(((RhiftBufferTextureCopy *)0)->row_pitch) == 4, "RhiftBufferTextureCopy.row_pitch");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferTextureCopy, rows_per_layer) == 76 && sizeof(((RhiftBufferTextureCopy *)0)->rows_per_layer) == 4, "RhiftBufferTextureCopy.rows_per_layer");
 RHIFT_STATIC_ASSERT(sizeof(RhiftColorAttachment) == 40 && RHIFT_ALIGNOF(RhiftColorAttachment) == 8, "RhiftColorAttachment layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, view) == 0 && sizeof(((RhiftColorAttachment *)0)->view) == 8, "RhiftColorAttachment.view");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, load_op) == 8 && sizeof(((RhiftColorAttachment *)0)->load_op) == 4, "RhiftColorAttachment.load_op");
@@ -744,6 +762,23 @@ _Static_assert(_Generic(((RhiftViewport *)0)->width, float: 1, default: 0), "Rhi
 _Static_assert(_Generic(((RhiftViewport *)0)->height, float: 1, default: 0), "RhiftViewport.height type");
 _Static_assert(_Generic(((RhiftViewport *)0)->min_depth, float: 1, default: 0), "RhiftViewport.min_depth type");
 _Static_assert(_Generic(((RhiftViewport *)0)->max_depth, float: 1, default: 0), "RhiftViewport.max_depth type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->size, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.size type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->flags, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.flags type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->texture, RhiftTexture: 1, default: 0), "RhiftBufferTextureCopy.texture type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->mip, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.mip type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->layer_base, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.layer_base type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->layer_count, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.layer_count type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->aspect, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.aspect type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->x, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.x type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->y, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.y type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->z, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.z type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->width, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.width type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->height, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.height type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->depth, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.depth type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->buffer, RhiftBuffer: 1, default: 0), "RhiftBufferTextureCopy.buffer type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->offset, uint64_t: 1, default: 0), "RhiftBufferTextureCopy.offset type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->row_pitch, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.row_pitch type");
+_Static_assert(_Generic(((RhiftBufferTextureCopy *)0)->rows_per_layer, uint32_t: 1, default: 0), "RhiftBufferTextureCopy.rows_per_layer type");
 _Static_assert(_Generic(((RhiftColorAttachment *)0)->view, RhiftTextureView: 1, default: 0), "RhiftColorAttachment.view type");
 _Static_assert(_Generic(((RhiftColorAttachment *)0)->load_op, uint32_t: 1, default: 0), "RhiftColorAttachment.load_op type");
 _Static_assert(_Generic(((RhiftColorAttachment *)0)->store_op, uint32_t: 1, default: 0), "RhiftColorAttachment.store_op type");
@@ -835,7 +870,7 @@ _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_set_scissor, RhiftStatus (*)(Rhif
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_bind_vertex_buffers, RhiftStatus (*)(RhiftInstance, RhiftCommandList, uint32_t, uint32_t, const RhiftBuffer *, const uint64_t *): 1, default: 0), "RhiftApiV1.cmd_bind_vertex_buffers type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_push_constants, RhiftStatus (*)(RhiftInstance, RhiftCommandList, uint32_t, uint32_t, const void *): 1, default: 0), "RhiftApiV1.cmd_push_constants type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_draw, RhiftStatus (*)(RhiftInstance, RhiftCommandList, uint32_t, uint32_t, uint32_t, uint32_t): 1, default: 0), "RhiftApiV1.cmd_draw type");
-_Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_copy_texture_to_buffer, RhiftStatus (*)(RhiftInstance, RhiftCommandList, RhiftTexture, uint32_t, const RhiftRect2D *, RhiftBuffer, uint64_t, uint32_t): 1, default: 0), "RhiftApiV1.cmd_copy_texture_to_buffer type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_copy_texture_to_buffer, RhiftStatus (*)(RhiftInstance, RhiftCommandList, const RhiftBufferTextureCopy *): 1, default: 0), "RhiftApiV1.cmd_copy_texture_to_buffer type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_barrier, RhiftStatus (*)(RhiftInstance, RhiftCommandList, const RhiftBarrier *, uint32_t): 1, default: 0), "RhiftApiV1.cmd_barrier type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->swapchain_create, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftQueue, const RhiftSwapchainDesc *, RhiftSwapchain *): 1, default: 0), "RhiftApiV1.swapchain_create type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->swapchain_destroy, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftSwapchain): 1, default: 0), "RhiftApiV1.swapchain_destroy type");
@@ -848,12 +883,12 @@ _Static_assert(_Generic(((RhiftApiV1 *)0)->sampler_destroy, RhiftStatus (*)(Rhif
 _Static_assert(_Generic(((RhiftApiV1 *)0)->bind_group_create, RhiftStatus (*)(RhiftInstance, RhiftDevice, const RhiftBindGroupDesc *, RhiftBindGroup *): 1, default: 0), "RhiftApiV1.bind_group_create type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->bind_group_destroy, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftBindGroup): 1, default: 0), "RhiftApiV1.bind_group_destroy type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_bind_group, RhiftStatus (*)(RhiftInstance, RhiftCommandList, uint32_t, RhiftBindGroup, uint32_t, const uint32_t *): 1, default: 0), "RhiftApiV1.cmd_bind_group type");
-_Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_copy_buffer_to_texture, RhiftStatus (*)(RhiftInstance, RhiftCommandList, RhiftBuffer, uint64_t, uint32_t, RhiftTexture, uint32_t, const RhiftRect2D *): 1, default: 0), "RhiftApiV1.cmd_copy_buffer_to_texture type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_copy_buffer_to_texture, RhiftStatus (*)(RhiftInstance, RhiftCommandList, const RhiftBufferTextureCopy *): 1, default: 0), "RhiftApiV1.cmd_copy_buffer_to_texture type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_copy_buffer, RhiftStatus (*)(RhiftInstance, RhiftCommandList, RhiftBuffer, uint64_t, RhiftBuffer, uint64_t, uint64_t): 1, default: 0), "RhiftApiV1.cmd_copy_buffer type");
 _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApiV1 **): 1, default: 0), "rhift_get_api type");
 
 int main(void)
 {
-    puts("layout_abi: 848 static checks match rhift.h (44 structs, 199 defines)");
+    puts("layout_abi: 883 static checks match rhift.h (45 structs, 199 defines)");
     return 0;
 }

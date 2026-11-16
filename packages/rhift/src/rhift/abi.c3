@@ -333,6 +333,27 @@ struct Viewport
 	float max_depth;
 }
 
+struct BufferTextureCopy
+{
+	uint size;
+	uint flags;
+	Texture texture;
+	uint mip;
+	uint layer_base;
+	uint layer_count;
+	uint aspect;
+	uint x;
+	uint y;
+	uint z;
+	uint width;
+	uint height;
+	uint depth;
+	Buffer buffer;
+	ulong offset;
+	uint row_pitch;
+	uint rows_per_layer;
+}
+
 struct ColorAttachment
 {
 	TextureView view;
@@ -446,7 +467,7 @@ alias CmdSetScissorFn = fn int(Instance* instance, CommandList list, Rect2D* sci
 alias CmdBindVertexBuffersFn = fn int(Instance* instance, CommandList list, uint first, uint count, Buffer* buffers, ulong* offsets);
 alias CmdPushConstantsFn = fn int(Instance* instance, CommandList list, uint offset, uint size, void* bytes);
 alias CmdDrawFn = fn int(Instance* instance, CommandList list, uint vertex_count, uint instance_count, uint first_vertex, uint first_instance);
-alias CmdCopyTextureToBufferFn = fn int(Instance* instance, CommandList list, Texture texture, uint mip, Rect2D* rect, Buffer buffer, ulong offset, uint row_pitch);
+alias CmdCopyTextureToBufferFn = fn int(Instance* instance, CommandList list, BufferTextureCopy* copy);
 alias CmdBarrierFn = fn int(Instance* instance, CommandList list, Barrier* barriers, uint count);
 alias SwapchainCreateFn = fn int(Instance* instance, Device device, Queue queue, SwapchainDesc* desc, Swapchain* out);
 alias SwapchainDestroyFn = fn int(Instance* instance, Device device, Swapchain swapchain);
@@ -459,7 +480,7 @@ alias SamplerDestroyFn = fn int(Instance* instance, Device device, Sampler sampl
 alias BindGroupCreateFn = fn int(Instance* instance, Device device, BindGroupDesc* desc, BindGroup* out);
 alias BindGroupDestroyFn = fn int(Instance* instance, Device device, BindGroup group);
 alias CmdBindGroupFn = fn int(Instance* instance, CommandList list, uint set, BindGroup group, uint dynamic_offset_count, uint* dynamic_offsets);
-alias CmdCopyBufferToTextureFn = fn int(Instance* instance, CommandList list, Buffer buffer, ulong offset, uint row_pitch, Texture texture, uint mip, Rect2D* rect);
+alias CmdCopyBufferToTextureFn = fn int(Instance* instance, CommandList list, BufferTextureCopy* copy);
 alias CmdCopyBufferFn = fn int(Instance* instance, CommandList list, Buffer src, ulong src_offset, Buffer dst, ulong dst_offset, ulong size);
 
 struct ApiV1

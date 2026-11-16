@@ -192,13 +192,18 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	if (!d.width || !d.height) return STATUS_INVALID_ARG;
 	if (d.memory > MEMORY_READBACK) return STATUS_INVALID_ARG;
 	if (d.memory != MEMORY_DEVICE) return STATUS_UNSUPPORTED;
-	if (d.depth_or_layers > 1 || d.mip_count > 1 || d.sample_count > 1) return STATUS_UNSUPPORTED;  // arrays, mips, MSAA: later
+	if (d.depth_or_layers > 1 || d.sample_count > 1) return STATUS_UNSUPPORTED;  // arrays, MSAA: later
+	// 2.4b (3.5 mips pulled forward): full chain at most (1 + floor(log2(max(width, height)))); attachments: one mip.
+	uint chain = 1;
+	for (uint e = d.width > d.height ? d.width : d.height; e > 1; e >>= 1) chain++;
+	if (d.mip_count > chain) return STATUS_INVALID_ARG;
+	if (d.mip_count > 1 && (d.usage & TEXTURE_USAGE_COLOR_ATTACHMENT)) return STATUS_UNSUPPORTED;
 	foreach (f : d.view_formats)
 	{
 		if (f && format_class(f) != format_class(d.format)) return STATUS_INVALID_ARG;
 	}
 	d.depth_or_layers = 1;
-	d.mip_count = 1;
+	if (!d.mip_count) d.mip_count = 1;
 	d.sample_count = 1;
 	inst.lock.lock();
 	defer inst.lock.unlock();
