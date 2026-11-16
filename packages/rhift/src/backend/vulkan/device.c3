@@ -112,7 +112,7 @@ fn int open_device(NativeDevice* d, uint index) @private
 		say(d.log, rhift::LOG_ERROR, name, ": T0 requirements missing:", missing.view());
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	// Enable exactly the T0 set (a fresh chain: the query above may have set unrelated bits).
+	// Enable the T0 set + the optional pipeline features below (a fresh chain: the query above may have set unrelated bits).
 	gen::VkPhysicalDeviceVulkan13Features e13 = {
 		.sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .dynamicRendering = 1, .synchronization2 = 1 };
 	gen::VkPhysicalDeviceVulkan12Features e12 = {
