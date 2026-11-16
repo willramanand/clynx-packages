@@ -205,6 +205,7 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	d.depth_or_layers = 1;
 	if (!d.mip_count) d.mip_count = 1;
 	d.sample_count = 1;
+	clear_canon(d.format, &d.clear_color);  // the D3D12 optimized clear value must equal the canonical clear
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* dev;
@@ -239,6 +240,27 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	out.v = h;
 	return STATUS_OK;
 }
+
+<*
+ H.1 B10: canonical clear colour for a target format, applied before any backend sees it so D3D12 and Vulkan agree.
+ Integer (R32_UINT) components: NaN / <= 0 -> 0, truncate toward zero, saturate at 4294967040 (the largest float below
+ 2^32: ClearRenderTargetView takes floats, so 2^32 - 1 is not expressible; NVIDIA D3D12 wraps larger values mod 2^32
+ where WARP clamps). Float / UNORM / sRGB formats pass through.
+*>
+fn void clear_canon(uint format, float[4]* c)
+{
+	if (format != FORMAT_R32_UINT) return;
+	for (uint i = 0; i < 4; i++)
+	{
+		float f = (*c)[i];
+		if (!(f > 0.0f)) { f = 0.0f; }
+		else if (f >= CLEAR_UINT_MAX) { f = CLEAR_UINT_MAX; }
+		else { f = (float)(uint)f; }
+		(*c)[i] = f;
+	}
+}
+
+const float CLEAR_UINT_MAX = 4294967040.0f;
 
 fn int texture_destroy(Instance* inst, Device device, Texture texture)
 {

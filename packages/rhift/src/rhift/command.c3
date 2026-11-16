@@ -381,6 +381,7 @@ fn int cmd_begin_rendering(Instance* inst, CommandList list, RenderingDesc* desc
 	{
 		status = e.use(colors[i].view.v);
 		if (status) return status;
+		clear_canon(formats[i], &colors[i].clear);
 	}
 	backend_cmd_begin_rendering(inst, e.native, &views, &colors, d.color_count, &d.area);
 	e.rendering = true;

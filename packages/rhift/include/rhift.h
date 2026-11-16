@@ -845,7 +845,9 @@ typedef struct RhiftBufferTextureCopy {
 #define RHIFT_STORE_OP_DONT_CARE 1u /* contents after end undefined (D3D12 P: kept) */
 
 /* One color attachment: a view of a COLOR_ATTACHMENT texture (barrier it to RHIFT_ACCESS_BIT_COLOR_ATTACHMENT first).
-   CLEAR clears the render area to `clear` (rgba, the view's format). */
+   CLEAR clears the render area to `clear` (rgba, the view's format). Integer formats (R32_UINT) take each component
+   truncated toward zero, NaN / negative -> 0, saturated at 4294967040 (the largest float below 2^32: D3D12 clears
+   through floats, so 2^32 - 1 is not reachable); TextureDesc.clear_color is canonicalized the same way. */
 typedef struct RhiftColorAttachment {
     RhiftTextureView view;
     uint32_t load_op;  /* RHIFT_LOAD_OP_* */

@@ -766,6 +766,94 @@ static void test_volatile(Ctx *c)
     check_status(bad, 0, "volatile: buffers rewritten between draws read fresh (no re-bind)", __LINE__);
 }
 
+/* H.1 B10: out-of-range R32_UINT clears are canonicalized by the core (rhift.h RhiftColorAttachment): saturate at
+   4294967040, NaN / negative -> 0, truncate. Before, NVIDIA D3D12 wrapped 5e9 to 0x2A05F200 where WARP clamped to
+   0xFFFFFFFF. The texture's clear value (5e9) is canonicalized too, so the four saturating clears raise no D3D12
+   clear-value mismatch WARNING. One list: per case clear a 4x4 target, copy it to its own readback slot. */
+static float f32_bits(uint32_t u)
+{
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
+static void test_uint_clear_range(Ctx *c, int debug)
+{
+    enum { CASES = 7, SAT = 4, SLOT = 1024 };
+    const float clear[CASES] = { 5e9f, f32_bits(0x7F800000u) /* +inf */, 4294967296.0f, 4294967040.0f,
+                                 f32_bits(0x7FC00000u) /* NaN */, f32_bits(0xFF800000u) /* -inf */, 3.99f };
+    static const uint32_t want[CASES] = { 0xFFFFFF00u, 0xFFFFFF00u, 0xFFFFFF00u, 0xFFFFFF00u, 0u, 0u, 3u };
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    td.format = RHIFT_FORMAT_R32_UINT;
+    td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    td.width = 4;
+    td.height = 4;
+    td.clear_color[0] = 5e9f;
+    RhiftTexture tex = { 0 };
+    EXPECT(api->texture_create(c->inst, c->dev, &td, &tex), RHIFT_OK);
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftTextureView view = { 0 };
+    EXPECT(api->texture_view_create(c->inst, c->dev, tex, &vd, &view), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, CASES * SLOT, RHIFT_MEMORY_READBACK, 0 };
+    RhiftBuffer rb = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &rd, &rb), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(c->inst, c->dev, rb, &mapped), RHIFT_OK);
+
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    EXPECT(api->command_list_begin(c->inst, c->pool, &cd, &l), RHIFT_OK);
+    int e, w0, w1 = 0;
+    gpu_log_counts(&e, &w0);
+    for (uint32_t k = 0; k < CASES; k++) {
+        RhiftBarrier b = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, k ? RHIFT_ACCESS_BIT_COPY_SRC : 0,
+                                 RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+        b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+        RhiftColorAttachment ca;
+        memset(&ca, 0, sizeof ca);
+        ca.view = view;
+        ca.load_op = RHIFT_LOAD_OP_CLEAR;
+        ca.store_op = RHIFT_STORE_OP_STORE;
+        ca.clear[0] = clear[k];
+        RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, 4, 4 }, &ca, 1, 0 };
+        EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
+        EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
+        if (k + 1 == SAT) gpu_log_counts(&e, &w1);
+        b = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+        EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
+        RhiftBufferTextureCopy cp;
+        memset(&cp, 0, sizeof cp);
+        cp.size = sizeof cp;
+        cp.texture = tex;
+        cp.buffer = rb;
+        cp.row_pitch = PITCH;
+        cp.offset = (uint64_t)k * SLOT;
+        EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, &cp), RHIFT_OK);
+    }
+    if (debug) check_status(w1 - w0, 0, "uint clear: saturating clears match the canonical clear value", __LINE__);
+    RhiftBarrier hb = barrier(RHIFT_BARRIER_KIND_BUFFER, rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+    EXPECT(api->cmd_barrier(c->inst, l, &hb, 1), RHIFT_OK);
+    if (!run_list(c, l) || !mapped) return;
+    for (uint32_t k = 0; k < CASES; k++) {
+        int bad = 0;
+        uint32_t got = 0;
+        for (uint32_t y = 0; y < 4; y++) {
+            for (uint32_t x = 0; x < 4; x++) {
+                memcpy(&got, (const uint8_t *)mapped + k * SLOT + y * PITCH + x * 4, 4);
+                if (got != want[k]) bad++;
+            }
+        }
+        if (bad) printf("    uint clear case %u: got 0x%08X want 0x%08X\n", k, got, want[k]);
+        check_status(bad, 0, "uint clear: canonical value in every texel", __LINE__);
+    }
+    EXPECT(api->texture_destroy(c->inst, c->dev, tex), RHIFT_OK);
+    EXPECT(api->buffer_destroy(c->inst, c->dev, rb), RHIFT_OK);
+}
+
 /* 1 = scenes ran, 0 = backend cannot record yet (SKIP printed). */
 static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, int debug, const Blob *blobs)
 {
@@ -884,6 +972,8 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     }
     printf("  %d scenes (record + submit + wait + readback + compare): %.1f ms\n", SCENE_COUNT, now_ms() - t0);
     test_volatile(&c);
+    /* Vulkan joins once lane C's integer clear (H.1 C1: .uint32 from the canonical float) is merged. */
+    if (backend == RHIFT_BACKEND_D3D12) test_uint_clear_range(&c, debug);
 
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade frees the pool + objects */
     if (debug) {
