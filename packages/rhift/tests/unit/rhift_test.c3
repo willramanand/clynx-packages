@@ -515,6 +515,40 @@ fn void instance_destroy_dying_and_timeout() @test
 	test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);
 }
 
+<*
+ H.2a (H.1 B4 / C7 coverage): while an acquire / present runs without the instance mutex the swapchain is pinned;
+ destroy / resize / a second acquire -> INVALID_ARG, never a free under the running call. The pin is forged on the
+ object (NONE's acquire / present never block); both backends' real blocked acquire: tests/c/gpu/present.c.
+*>
+fn void swapchain_pin_refuses() @test
+{
+	ApiV1* t = api();
+	Instance* inst = new_instance();
+	Device dev = new_device(inst);
+	Queue q;
+	test::eq(t.device_queue(inst, dev, rhift::QUEUE_GRAPHICS, 0, &q), rhift::STATUS_OK);
+	SwapchainDesc d = { .size = SwapchainDesc::size, .width = 64, .height = 48, .format = rhift::FORMAT_BGRA8_UNORM,
+		.usage = rhift::TEXTURE_USAGE_COLOR_ATTACHMENT };
+	d.window.kind = rhift::WINDOW_WIN32_HWND;
+	d.window.window = (void*)(uptr)0x1234;  // NONE never touches the window
+	Swapchain sc;
+	test::eq(t.swapchain_create(inst, dev, q, &d, &sc), rhift::STATUS_OK);
+	SwapchainObj* obj = (SwapchainObj*)(uptr)inst.table.slots[handle::index_of(sc.v)].data;
+	SwapchainImage img = { .size = SwapchainImage::size };
+	foreach (pin : (uint[]){ rhift::SC_ACQUIRING, rhift::SC_PRESENTING })
+	{
+		obj.state = pin;
+		test::eq(t.swapchain_destroy(inst, dev, sc), rhift::STATUS_INVALID_ARG);
+		test::eq(t.swapchain_resize(inst, dev, sc, 32, 32), rhift::STATUS_INVALID_ARG);
+		test::eq(t.swapchain_acquire(inst, dev, sc, 0, &img), rhift::STATUS_INVALID_ARG);
+		test::eq(obj.state, pin);  // a refusal leaves the pin alone
+		obj.state = rhift::SC_IDLE;
+	}
+	test::eq(t.swapchain_acquire(inst, dev, sc, 0, &img), rhift::STATUS_OK);
+	test::eq(t.swapchain_destroy(inst, dev, sc), rhift::STATUS_OK);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
+}
+
 fn void exhaustion_and_allocator() @test
 {
 	ApiV1* t = api();
