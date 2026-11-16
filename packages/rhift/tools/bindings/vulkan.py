@@ -38,7 +38,7 @@ REGISTRY = 'share/vulkan/registry/vk.xml'
 FEATURES = ['VK_VERSION_1_0', 'VK_VERSION_1_1', 'VK_VERSION_1_2', 'VK_VERSION_1_3']
 EXTENSIONS = ['VK_KHR_surface', 'VK_KHR_win32_surface', 'VK_KHR_wayland_surface', 'VK_KHR_xlib_surface',
               'VK_KHR_xcb_surface', 'VK_KHR_swapchain', 'VK_KHR_swapchain_mutable_format', 'VK_EXT_debug_utils',
-              'VK_KHR_maintenance5', 'VK_EXT_layer_settings', 'VK_EXT_device_fault']
+              'VK_KHR_maintenance5', 'VK_EXT_layer_settings', 'VK_EXT_validation_features', 'VK_EXT_device_fault']
 MODULE = 'rhift::backend::vulkan::gen'
 OUT_C3 = ROOT / 'src/backend/vulkan/gen/vulkan.c3'
 OUT_C = ROOT / 'tests/c/layout_vulkan.c'

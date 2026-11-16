@@ -89,6 +89,7 @@ _Static_assert(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_SPEC_VERSION == 1u, "VK_KHR_SWAPC
 _Static_assert(VK_EXT_DEBUG_UTILS_SPEC_VERSION == 2u, "VK_EXT_DEBUG_UTILS_SPEC_VERSION");
 _Static_assert(VK_KHR_MAINTENANCE_5_SPEC_VERSION == 1u, "VK_KHR_MAINTENANCE_5_SPEC_VERSION");
 _Static_assert(VK_EXT_LAYER_SETTINGS_SPEC_VERSION == 2u, "VK_EXT_LAYER_SETTINGS_SPEC_VERSION");
+_Static_assert(VK_EXT_VALIDATION_FEATURES_SPEC_VERSION == 6u, "VK_EXT_VALIDATION_FEATURES_SPEC_VERSION");
 _Static_assert(VK_EXT_DEVICE_FAULT_SPEC_VERSION == 2u, "VK_EXT_DEVICE_FAULT_SPEC_VERSION");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_LOAD) == 0, "VK_ATTACHMENT_LOAD_OP_LOAD");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_CLEAR) == 1, "VK_ATTACHMENT_LOAD_OP_CLEAR");
@@ -937,6 +938,7 @@ _Static_assert((int)(VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR) == 1000338003, "
 _Static_assert((int)(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR) == 1000470005, "VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR) == 1000470006, "VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT) == 1000496000, "VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT");
+_Static_assert((int)(VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT) == 1000247000, "VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT");
 _Static_assert((int)(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT) == 1000341000, "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT");
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT) == 1000341001, "VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT");
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT) == 1000341002, "VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT");
@@ -1070,6 +1072,19 @@ _Static_assert((unsigned)(VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_K
 _Static_assert((unsigned)(VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_180_BIT_KHR) == 64u, "VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_180_BIT_KHR");
 _Static_assert((unsigned)(VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR) == 128u, "VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR");
 _Static_assert((unsigned)(VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR) == 256u, "VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR");
+_Static_assert((int)(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT) == 0, "VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT) == 1, "VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT) == 2, "VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT) == 3, "VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT) == 4, "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_ALL_EXT) == 0, "VK_VALIDATION_FEATURE_DISABLE_ALL_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_SHADERS_EXT) == 1, "VK_VALIDATION_FEATURE_DISABLE_SHADERS_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_THREAD_SAFETY_EXT) == 2, "VK_VALIDATION_FEATURE_DISABLE_THREAD_SAFETY_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_API_PARAMETERS_EXT) == 3, "VK_VALIDATION_FEATURE_DISABLE_API_PARAMETERS_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_OBJECT_LIFETIMES_EXT) == 4, "VK_VALIDATION_FEATURE_DISABLE_OBJECT_LIFETIMES_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_CORE_CHECKS_EXT) == 5, "VK_VALIDATION_FEATURE_DISABLE_CORE_CHECKS_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_UNIQUE_HANDLES_EXT) == 6, "VK_VALIDATION_FEATURE_DISABLE_UNIQUE_HANDLES_EXT");
+_Static_assert((int)(VK_VALIDATION_FEATURE_DISABLE_SHADER_VALIDATION_CACHE_EXT) == 7, "VK_VALIDATION_FEATURE_DISABLE_SHADER_VALIDATION_CACHE_EXT");
 _Static_assert((unsigned)(VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT) == 1u, "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT");
 _Static_assert((unsigned)(VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT) == 2u, "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT");
 _Static_assert((unsigned)(VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT) == 4u, "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT");
@@ -2148,6 +2163,13 @@ _Static_assert(offsetof(VkPresentInfoKHR, pSwapchains) == 40 && sizeof(((VkPrese
 _Static_assert(offsetof(VkPresentInfoKHR, pImageIndices) == 48 && sizeof(((VkPresentInfoKHR *)0)->pImageIndices) == 8, "VkPresentInfoKHR.pImageIndices");
 _Static_assert(offsetof(VkPresentInfoKHR, pResults) == 56 && sizeof(((VkPresentInfoKHR *)0)->pResults) == 8, "VkPresentInfoKHR.pResults");
 _Static_assert(sizeof(VkPresentInfoKHR) == 64 && _Alignof(VkPresentInfoKHR) == 8, "VkPresentInfoKHR layout");
+_Static_assert(offsetof(VkValidationFeaturesEXT, sType) == 0 && sizeof(((VkValidationFeaturesEXT *)0)->sType) == 4, "VkValidationFeaturesEXT.sType");
+_Static_assert(offsetof(VkValidationFeaturesEXT, pNext) == 8 && sizeof(((VkValidationFeaturesEXT *)0)->pNext) == 8, "VkValidationFeaturesEXT.pNext");
+_Static_assert(offsetof(VkValidationFeaturesEXT, enabledValidationFeatureCount) == 16 && sizeof(((VkValidationFeaturesEXT *)0)->enabledValidationFeatureCount) == 4, "VkValidationFeaturesEXT.enabledValidationFeatureCount");
+_Static_assert(offsetof(VkValidationFeaturesEXT, pEnabledValidationFeatures) == 24 && sizeof(((VkValidationFeaturesEXT *)0)->pEnabledValidationFeatures) == 8, "VkValidationFeaturesEXT.pEnabledValidationFeatures");
+_Static_assert(offsetof(VkValidationFeaturesEXT, disabledValidationFeatureCount) == 32 && sizeof(((VkValidationFeaturesEXT *)0)->disabledValidationFeatureCount) == 4, "VkValidationFeaturesEXT.disabledValidationFeatureCount");
+_Static_assert(offsetof(VkValidationFeaturesEXT, pDisabledValidationFeatures) == 40 && sizeof(((VkValidationFeaturesEXT *)0)->pDisabledValidationFeatures) == 8, "VkValidationFeaturesEXT.pDisabledValidationFeatures");
+_Static_assert(sizeof(VkValidationFeaturesEXT) == 48 && _Alignof(VkValidationFeaturesEXT) == 8, "VkValidationFeaturesEXT layout");
 _Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, sType) == 0 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->sType) == 4, "VkLayerSettingsCreateInfoEXT.sType");
 _Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, pNext) == 8 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->pNext) == 8, "VkLayerSettingsCreateInfoEXT.pNext");
 _Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, settingCount) == 16 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->settingCount) == 4, "VkLayerSettingsCreateInfoEXT.settingCount");
@@ -4038,6 +4060,8 @@ _Static_assert(sizeof(VkSystemAllocationScope) == 4, "VkSystemAllocationScope: s
 _Static_assert(sizeof(VkTessellationDomainOrigin) == 4, "VkTessellationDomainOrigin: s4");
 _Static_assert(sizeof(VkToolPurposeFlagBits) == 4, "VkToolPurposeFlagBits: u4");
 _Static_assert(sizeof(VkToolPurposeFlags) == 4 && ((VkToolPurposeFlags)-1 > 0), "VkToolPurposeFlags: u4");
+_Static_assert(sizeof(VkValidationFeatureDisableEXT) == 4, "VkValidationFeatureDisableEXT: s4");
+_Static_assert(sizeof(VkValidationFeatureEnableEXT) == 4, "VkValidationFeatureEnableEXT: s4");
 _Static_assert(sizeof(VkVendorId) == 4, "VkVendorId: s4");
 _Static_assert(sizeof(VkVertexInputRate) == 4, "VkVertexInputRate: s4");
 _Static_assert(sizeof(VkWaylandSurfaceCreateFlagsKHR) == 4 && ((VkWaylandSurfaceCreateFlagsKHR)-1 > 0), "VkWaylandSurfaceCreateFlagsKHR: u4");
@@ -4059,6 +4083,7 @@ int main(void)
     if (strcmp(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, "VK_EXT_debug_utils") != 0) { fprintf(stderr, "VK_EXT_DEBUG_UTILS_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_MAINTENANCE_5_EXTENSION_NAME, "VK_KHR_maintenance5") != 0) { fprintf(stderr, "VK_KHR_MAINTENANCE_5_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_EXT_LAYER_SETTINGS_EXTENSION_NAME, "VK_EXT_layer_settings") != 0) { fprintf(stderr, "VK_EXT_LAYER_SETTINGS_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME, "VK_EXT_validation_features") != 0) { fprintf(stderr, "VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_EXT_DEVICE_FAULT_EXTENSION_NAME, "VK_EXT_device_fault") != 0) { fprintf(stderr, "VK_EXT_DEVICE_FAULT_EXTENSION_NAME\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_NONE != 0ull) { fprintf(stderr, "VK_ACCESS_2_NONE\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT != 1ull) { fprintf(stderr, "VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT\n"); failures++; }
@@ -4173,6 +4198,6 @@ int main(void)
 #ifdef RHIFT_REAL_XLIB
     puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");
 #endif
-    puts("layout_vulkan: 3989 static + 121 runtime checks match SDK (317 structs, 260 signatures)");
+    puts("layout_vulkan: 4013 static + 122 runtime checks match SDK (318 structs, 260 signatures)");
     return 0;
 }
