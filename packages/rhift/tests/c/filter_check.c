@@ -25,8 +25,8 @@ static int call_get_api(GetApiFn get_api)
 {
     const RhiftApiV1 *t = NULL;
     if (get_api(RHIFT_API_VERSION_1, &t) != RHIFT_OK || !t) return 0;
-    RhiftInstanceDesc d = { sizeof d, 0, RHIFT_BACKEND_NONE, 0, NULL, NULL, NULL };
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftInstanceDesc d = { .size = sizeof d, .backend = RHIFT_BACKEND_NONE };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftInstance inst = NULL;
     RhiftDevice dev;
     return t->instance_create(&d, &inst) == RHIFT_OK && t->device_create(inst, &dd, &dev) == RHIFT_OK &&

@@ -131,7 +131,7 @@ s_event() {
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 110)}' || die "$(basename "$1"): want >= 110 checks, 0 failed: $(tail -3 "$1.txt")"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 160)}' || die "$(basename "$1"): want >= 160 checks, 0 failed: $(tail -3 "$1.txt")"
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"
@@ -165,7 +165,7 @@ s_layout() {
     run gcc "${CFLAGS[@]}" -o layout_abi "$ROOT/tests/c/layout_abi.c"
     run ./layout_abi > abi.txt 2>&1 || die "layout_abi exit $?: $(cat abi.txt)"
     cat abi.txt
-    expect '^layout_abi: ([89][0-9]|[1-9][0-9]{2,}) static checks match rhift.h \(([89]|[1-9][0-9]+) structs, ([2-9][0-9]|[1-9][0-9]{2,}) defines\)' abi.txt
+    expect '^layout_abi: (1[6-9][0-9]|[2-9][0-9]{2}|[1-9][0-9]{3,}) static checks match rhift.h \(([1-9][0-9]+) structs, ([4-9][0-9]|[1-9][0-9]{2,}) defines\)' abi.txt
     local inc xlib=()
     inc=$(vulkan_include)
     [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)

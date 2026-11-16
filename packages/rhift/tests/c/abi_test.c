@@ -166,14 +166,14 @@ static void test_instance_desc(void)
     uint64_t junk[64];
     memset(junk, 0x5a, sizeof junk);
     RhiftDevice dev;
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     EXPECT(api->device_create((RhiftInstance)junk, &dd, &dev), RHIFT_INVALID_ARG);
     EXPECT(api->instance_destroy((RhiftInstance)junk), RHIFT_INVALID_ARG);
 }
 
 static void test_handles(RhiftInstance inst)
 {
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice a = { 1 }, b, zero_dev = { 0 };
     EXPECT(api->device_create(inst, NULL, &a), RHIFT_INVALID_ARG);
     EXPECT_TRUE(a.v == 0);
@@ -340,7 +340,7 @@ static void test_exhaustion(void)
     d.max_objects = 2;
     RhiftInstance inst;
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice dev;
     RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_UNIFORM, 64 };
     RhiftBuffer b1, b2;
@@ -367,7 +367,7 @@ static void *end_on_other_thread(void *p)
 
 static void test_threads(RhiftInstance inst)
 {
-    RhiftDeviceDesc dd = { sizeof dd, 0, 0, 0, 0 };
+    RhiftDeviceDesc dd = { .size = sizeof dd };
     RhiftDevice dev, other;
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
