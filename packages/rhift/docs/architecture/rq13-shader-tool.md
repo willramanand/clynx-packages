@@ -64,7 +64,7 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 | `tools/shaders/rhift-shaders.py`, `tools/shaders/rhift_shaders/{fetch,toolchain}.py` | S1 |
 | `tools/shaders/rhift_shaders/{manifest,compile,fixups,lock}.py` | S2 |
 | `tools/shaders/rhift_shaders/{reflect,layout}.py` | S3 |
-| `tools/shaders/rhift_shaders/gen_{c,cpp,c3}.py` | S4 |
+| `tools/shaders/rhift_shaders/{hostgen,gen_c,gen_c3}.py` (C + C++ share `gen_c`), `tests/shaders/run_cl.ps1` | S4 |
 | `tests/shaders/` (fixtures, negative manifests, python unittest), `tools/check-shaders.ps1` | all |
 
 ## Verification (RQ-13 §Verification)
@@ -159,6 +159,42 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
   array varying red). Negative cases = temp variants of `basic`, not committed fixture dirs. `layouts` + entry
   `layout` now required, manifest + lock schema stay 1 (unreleased prototype). `storage_texture` kind added beyond
   brief (RQ-6 general). No mutant round / reviewer (prototype).
+
+### S4 (prototype, done)
+- Modules `hostgen.py` (reflection -> host model, cross-target check), `gen_c.py` (one `.h` for C11 + C++20:
+  `<PREFIX>_STATIC_ASSERT` -> `_Static_assert` / `static_assert`, `<stddef.h>` + `<stdint.h>` only), `gen_c3.py`
+  (`module <prefix>;`, `$assert T::size` + `$reflect(T.f).offset`, `char*` strings -> builds `--use-stdlib=no`).
+- Manifest: `host_code` [c|cpp|c3] now generates; `host_prefix` (required with it: C prefix, C3 module, file stem);
+  `host_target_specific` [struct names]. Output `<output_dir>/<prefix>.h` (c or cpp) + `<prefix>.c3`; in `files`
+  before the lock -> hashed in `outputs`, `--check` covers them; `write` drops stale `.h` / `.c3` too. Lock `host`
+  key (structs, vertex, constants, blobs) only when host_code set (locks without it unchanged).
+- Structs: cbuffer / push element structs + structured-buffer element structs (+ nested) from raw reflection of
+  every entry x target; one name = one layout. Fields (name, type, offset, size) must agree across targets, else
+  `struct X field f: offset 4 [dxil ...] != 8 [spirv ...]`; listed target-specific -> `XDxil` / `XSpirv`. Host
+  layout: offset order, explicit `_pad<n>` gaps + tail, 4-byte scalars (float / int32 / uint32) -> natural C / C3
+  layout == reflected. Red: overlap, array stride != element size (cbuffer `float a[2]`), padded matrix (3x3 in
+  cbuffer), half / bool / double, nested arrays, empty struct, `_pad<n>` field name, C3-illegal names (only when c3
+  asked), C/C++ keywords, constant-name collisions.
+- Open call (brief says mismatch = error): block structs differing only in tail size take the larger (probe: Slang
+  DXIL cbuffer `Scene` 136 vs SPIR-V std140 144; push `Draw` 12 vs 16; fields identical). Exact size still required
+  for nested / array / storage-element structs (stride). Host push struct may be larger than DXIL root constants:
+  RHI uploads the declared layout size.
+- Vertex: vertex entries' located inputs (S3 model, same name / location / type / semantic on both targets) -> one
+  interleaved packed stream in location order (reflection has no offsets: host's choice) + `_LOCATION` / `_OFFSET`
+  / `_SEMANTIC` / `_SEMANTIC_INDEX` / `_VERTEX_STRIDE` constants. SV-only inputs -> no struct.
+- Slots from declared layouts: `<LAYOUT>_<BINDING>_{SET,BINDING,D3D_SPACE,D3D_REGISTER,D3D_CLASS}`, push
+  `_PUSH_{SIZE,D3D_SPACE,D3D_REGISTER}`. Blob table: `{name, entry, stage, dxil, dxil_sha256, spirv,
+  spirv_sha256}` (file names beside the header; "" for an absent target) + `BLOB_<ENTRY>` indices.
+- Tests `tests/shaders/test_hostcode.py` (15): canned model rules (tail max, offset mismatch + target-specific,
+  nested exact size, 6 unexpressible layouts, unknown target-specific, C3 / keyword names, 6 bad manifest host
+  keys); real `fixtures/host` (vertex attrs, nested struct, float4 array, row-major float4x4, push, struct storage
+  buffer): lock + outputs, two dirs byte-identical, `--check` red on header byte flip, dropped language cleaned,
+  real `float a; float2 b` cbuffer red then green as target-specific; generated C (`cl /std:c11 /W4 /WX`), C++
+  (`/std:c++20 /W4 /WX`), C3 (pinned `tools/c3c.ps1`, `--use-stdlib=no`) compile with a use file; flipped offset
+  -> each compiler red with the assert message. cl via `tests/shaders/run_cl.ps1` (dot-sources `tools/lib/msvc.ps1`).
+  Gate 139 tests (1 opt-in skip).
+- Deviations: C + C++ one emitter / one header (file map said `gen_cpp`). Compiler tests skip (not fail) when pwsh /
+  MSVC / pinned c3c missing. No mutant round / reviewer (prototype).
 
 ### S1 security review (untrusted archive + supply chain)
 | Mitigation | Test (`tests/shaders/test_fetch.py`) |
