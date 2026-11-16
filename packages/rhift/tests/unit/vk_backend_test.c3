@@ -58,3 +58,25 @@ fn void c18_stage_fits() @test
 	test::@check(vulkan::stage_fits(128, 0, 128), "no attachments");
 	test::@check(!vulkan::stage_fits(0xFFFF_FFFF, 8, 0xFFFF_FFFF), "no wrap");
 }
+
+// C1: integer clear conversion (D3D rule: trunc toward zero, clamp, NaN -> 0); out-of-range is unit-only (NVIDIA
+// D3D12 wraps there, so the GPU test stays in range).
+fn void c1_clear_uint() @test
+{
+	test::eq(vulkan::clear_uint(1.0f), 1u);
+	test::eq(vulkan::clear_uint(7.9f), 7u);
+	test::eq(vulkan::clear_uint(2147483648.0f), 0x8000_0000u);
+	test::eq(vulkan::clear_uint(4294967040.0f), 0xFFFF_FF00u);
+	test::eq(vulkan::clear_uint(4294967296.0f), 0xFFFF_FFFFu);
+	test::eq(vulkan::clear_uint(5e9f), 0xFFFF_FFFFu);
+	test::eq(vulkan::clear_uint(-3.0f), 0u);
+	test::eq(vulkan::clear_uint(0.5f), 0u);
+	test::eq(vulkan::clear_uint(bitcast(0x7FC0_0000u, float)), 0u);
+	gen::VkClearColorValue v;
+	float[4] c = { 1.0f, 2.0f, 3.0f, 4.0f };
+	vulkan::clear_color(rhift::FORMAT_R32_UINT, &c, &v);
+	test::eq(v.uint32[0], 1u);
+	test::eq(v.uint32[3], 4u);
+	vulkan::clear_color(rhift::FORMAT_RGBA8_UNORM, &c, &v);
+	test::eq(v.float32[1], 2.0f);
+}

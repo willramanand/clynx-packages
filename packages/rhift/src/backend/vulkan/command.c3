@@ -145,6 +145,27 @@ fn gen::VkAttachmentLoadOp load_op(uint op) @private
 	}
 }
 
+<*
+ H.1 C1: RhiftColorAttachment.clear for a view format, by the D3D12 rule for integer formats (ClearRenderTargetView
+ on a UINT target): truncate toward zero, clamp to the range, NaN -> 0. Float / UNORM / sRGB formats pass through.
+*>
+fn void clear_color(uint format, float[4]* clear, gen::VkClearColorValue* out)
+{
+	if (format == rhift::FORMAT_R32_UINT)
+	{
+		for (uint c = 0; c < 4; c++) out.uint32[c] = clear_uint((*clear)[c]);
+		return;
+	}
+	out.float32 = *clear;
+}
+
+fn uint clear_uint(float f)
+{
+	if (!(f > 0.0f)) return 0;               // NaN, negative, zero
+	if (f >= 4294967296.0f) return 0xFFFF_FFFF;
+	return (uint)f;                          // in range: truncates toward zero
+}
+
 fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors, uint count, Rect2D* area)
 {
 	NativeList* l = native;
@@ -162,7 +183,7 @@ fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors,
 			.storeOp = colors[i].store_op == rhift::STORE_OP_DONT_CARE ? gen::VK_ATTACHMENT_STORE_OP_DONT_CARE
 				: gen::VK_ATTACHMENT_STORE_OP_STORE,
 		};
-		atts[i].clearValue.color.float32 = colors[i].clear;
+		clear_color(v.format, &colors[i].clear, &atts[i].clearValue.color);
 	}
 	gen::VkRenderingInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_RENDERING_INFO,

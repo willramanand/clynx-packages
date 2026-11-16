@@ -25,6 +25,7 @@ struct NativeView
 {
 	NativeDevice* dev;
 	gen::VkImageView view;
+	uint format;  // the view's RHIFT_FORMAT_* (H.1 C1: integer targets clear through .uint32)
 }
 
 fn gen::VkFormat vk_format(uint format) @private
@@ -249,6 +250,7 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 	if (!v) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(v, 0, NativeView::size);
 	v.dev = dev;
+	v.format = format;
 	gen::VkImageViewCreateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
 		.image = t.image,
