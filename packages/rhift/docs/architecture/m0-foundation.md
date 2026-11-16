@@ -113,7 +113,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 | `src/pal/{pal,panic}.c3`, `src/pal/{win32,posix}/os.c3`, `src/pal/win32/kernel32.c3` (gen), `src/core/text.c3`, `tools/bindings/win32.py`, `tests/c/{kernel32_check,filter_check}.c`, `tests/nostd/*`, `tests/nostd_panic/*` | 0.2b |
 | `include/rhift.h`, `src/rhift/{abi,status,instance,device}.c3`, `src/core/handle.c3`, `src/backend/none/none.c3` | 0.3 |
 | `tests/c/abi_test.c` (replaces 0.2 `abi_link.c`), `tests/unit/*.c3` | 0.3 |
-| `tools/bindings/*.py`, `src/backend/{d3d12,vulkan}/generated/*.c3`, `tests/c/layout_*.c` | 0.4 |
+| `tools/bindings/{gen_common,d3d12,vulkan,abi}.py`, `src/backend/{d3d12,vulkan}/gen/*.c3`, `src/rhift/abi_layout.c3`, `tests/c/layout_{d3d12,vulkan,abi}.c`, `tests/c/layout_dcomp.cpp` | 0.4 |
 | `fuzz/*` | 0.5 |
 
 ## Verification
@@ -235,3 +235,35 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - Tests: `tests/c/abi_test.c` 118 checks, static + DLL (gate floor ≥ 110); unit tests 8 (status paths, table
   retire, wrong thread via std thread) safe + `--safe=no -O3`; `filter_check.c` + C3 host round-trip via the table.
   Gate rule: no `@require` / `@ensure` / `[&in]` / `!!` under `src/rhift/`, `src/backend/`.
+### 0.4 binding generators (`tools/check.ps1` → 17/17 GREEN, ~15 s warm; prototype mode)
+- One COM generator `d3d12.py` (D3D12 + DXGI + DComp; not 3 scripts: shared parser, one pin set) → `src/backend/d3d12/gen/
+  {d3d12,dxgi,dcomp}.c3` (`@feat(WIN32)`). 16 SDK headers sha256-pinned (`windows_sdk.headers`). Interface allowlist
+  (+ ancestors): device / queues / lists to `GraphicsCommandList7` (enhanced barriers), heaps, descriptors, root sig,
+  PSO, fence, debug / DRED / InfoQueue, DXGI factory / adapter / swapchain (waitable), DComp device / target / visual.
+  Slots = `IFACE_SLOT` consts + `FnIface_Slot` aliases; `Guid iid_*`. Skipped (listed in output): C++-operator
+  struct, 2 bitfield structs.
+- DComp is C++-only (`DECLARE_INTERFACE_IID_`): MSVC groups same-name overloads at the first one, reverse order →
+  `layout_dcomp.cpp` (`cl /TP`) dispatches each slot through a forged vtable and compares the slot index hit.
+- `vulkan.py` → `src/backend/vulkan/gen/vulkan.c3` (all OS): `VK_VERSION_1_3` depends closure (1.4.341 splits
+  BASE / COMPUTE / GRAPHICS internals) + surface, win32 / wayland / xlib surface, swapchain, debug_utils; api filter
+  everywhere, `supported="disabled"` refused, require `depends` evaluated. 300 structs/unions, 253 commands, loader
+  tables `VkGlobalFns` / `VkInstanceFns` / `VkDeviceFns` with `load()` → count of unresolved core commands. vk.xml +
+  6 headers pinned (`vulkan_sdk.headers`). Xlib `Window` / `VisualID` = 8 B (LP64); cl check uses stand-ins → real
+  Xlib check owed to 0.2c.
+- No externs in generated code: COM via vtable slots, Vulkan via PFN aliases + `vkGet*ProcAddr` (backend loads the
+  DLL / .so). Scan: `rhift::backend::{d3d12,vulkan}` modules only in their dirs, `gen` imported only under
+  `src/backend/`.
+- C checks (cl /W4 /WX vs pinned headers): `layout_d3d12.c` 8220 static + 103 GUIDs; `layout_dcomp.cpp` 51 slots +
+  105 static; `layout_vulkan.c` 3840 static + 81 runtime (64-bit flags, float / string consts). Each: struct size /
+  align / offset / member size, enum / define values, fn signature via `_Generic` on the SDK fn-ptr type, type-map
+  kind (size + sign). C3 side: `$assert` per size / offset / kind. Gate floors on printed counts.
+- `abi.py` replaces the 0.3 hand-copied pins: parses `rhift.h` → `src/rhift/abi_layout.c3` (header #defines as C3
+  consts, `$assert` size / alignment / member count / offset / type of hand mirror, fn-ptr signature checks by
+  implicit conversion; C3 0.8.5 fn-type typeids differ per alias, conversion compares signatures), `layout_abi.c`
+  (98 static), and the header's own layout-pin block (between GENERATED markers; hosts still see pins).
+- Probes: `d3d12_warp` on gen bindings (+ RTV clear, barrier, copy, readback, struct returns); `vulkan_min` on gen
+  loader tables. 0.1 `probes/feasibility/generated/` removed.
+- Red (each shown failing): planted vtbl slot, C offset, C3 offset, member type (C3), dcomp slot, fn signature (COM
+  + Vulkan `_Generic`), pinned-hash flip, mirror member type / fn alias drift (abi).
+- C3 0.8.5 notes: `$Typeof(x)::typeid`, `T::alignment`, `T::members.len`; fn-type alias needs Pascal name; no inline
+  fn type in exprs; distinct-typedef handle needs `(VkInstance)null`.
