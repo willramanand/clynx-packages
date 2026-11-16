@@ -6,8 +6,11 @@
 //     can be switched on between a create and its registration;
 //   - an entry remembers whether DRED was on when its device was created (B7: GPU_CRASH_INFO is honest);
 //   - holders = NativeDevices (one per instance + adapter) sharing the entry's device: the live-object check runs
-//     only when the last one closes (B6: another instance's objects are not this instance's leaks).
-// Lock order: instance mutex -> registry lock. The InfoQueue callback takes neither.
+//     only when the last one closes (B6: another instance's objects are not this instance's leaks);
+//   - the entry's drain lock orders every holder's info-queue drain (H.2a OC5: the stored-message queue belongs to the
+//     ID3D12Device, so two instances sharing it must not interleave count / get / clear).
+// Lock order: instance mutex -> registry lock -> entry drain lock (drain never takes the registry lock: device_close
+// drains under it). The InfoQueue callback takes none.
 module rhift::backend::d3d12 @feat(WIN32);
 import rhift, rhift::pal;
 
@@ -18,6 +21,7 @@ struct LiveDevice
 	void* device;  // ID3D12Device (identity only; each holder owns its own reference)
 	uint holders;
 	bool dred;     // DRED settings were on when the device was created
+	pal::Mutex drain;  // zero = SRWLOCK_INIT; held by drain (device.c3), valid while holders > 0
 }
 
 pal::Mutex g_reg @private;  // zero = SRWLOCK_INIT: usable without init, never destroyed
@@ -40,10 +44,10 @@ fn LiveDevice* reg_find(void* device) @private
 }
 
 <*
- Caller holds the registry lock. One more holder of `device` (a fresh entry records whether DRED is on now).
- false = registry full.
+ Caller holds the registry lock. One more holder of `device` (a fresh entry records whether DRED is on now): its
+ entry (stable address, valid until this holder's reg_drop), null = registry full.
 *>
-fn bool reg_add(void* device, bool* dred) @private
+fn LiveDevice* reg_add(void* device, bool* dred) @private
 {
 	LiveDevice* e = reg_find(device);
 	if (!e)
@@ -56,11 +60,11 @@ fn bool reg_add(void* device, bool* dred) @private
 			e = f;
 			break;
 		}
-		if (!e) return false;
+		if (!e) return null;
 	}
 	e.holders++;
 	*dred = e.dred;
-	return true;
+	return e;
 }
 
 <*

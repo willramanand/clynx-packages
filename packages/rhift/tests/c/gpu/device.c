@@ -301,6 +301,61 @@ static void test_two_instances(RhiftInstance inst, uint32_t adapter, uint32_t ba
     EXPECT(api->instance_destroy(other), RHIFT_OK);
 }
 
+/* H.2a OC5 (D3D12 DEBUG) stress smoke: the info-queue drain lock lives in the process-wide registry entry (one per
+   ID3D12Device), not per NativeDevice. Two DEBUG instances on one adapter, one thread each, open / use / close their
+   device in a loop: every open drains the shared device's stored messages (attach_debug) while the other thread may be
+   draining too. Workers count statuses (EXPECT is not thread-safe); main checks after join. A smoke: interleaving is
+   not forced (the old per-NativeDevice lock could only fail by a torn count / get / clear, not deterministically). */
+#define DRAIN_ITERS 24
+typedef struct DrainArgs {
+    RhiftInstance inst;
+    uint32_t adapter;
+    int ok;
+    int bad;
+} DrainArgs;
+
+static void drain_main(void *p)
+{
+    DrainArgs *a = (DrainArgs *)p;
+    RhiftDeviceDesc dd = device_desc(a->adapter);
+    RhiftSubmitDesc sd;
+    memset(&sd, 0, sizeof sd);
+    sd.size = sizeof sd;
+    for (int i = 0; i < DRAIN_ITERS; i++) {
+        RhiftDevice dev = { 0 };
+        RhiftQueue q = { 0 };
+        uint64_t serial = 0;
+        int good = api->device_create(a->inst, &dd, &dev) == RHIFT_OK &&
+                   api->device_queue(a->inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q) == RHIFT_OK &&
+                   api->queue_submit(a->inst, q, &sd, &serial) == RHIFT_OK &&
+                   api->queue_wait(a->inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE) == RHIFT_OK;
+        if (dev.v && api->device_destroy(a->inst, dev) != RHIFT_OK) good = 0;
+        if (good) a->ok++; else a->bad++;
+    }
+}
+
+static void test_drain_stress(RhiftInstance inst, uint32_t adapter, uint32_t backend)
+{
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance other = NULL;
+    EXPECT(api->instance_create(&d, &other), RHIFT_OK); /* debug layer already on: reused (B1 rule admits it) */
+    if (!other) return;
+    int errors0, warnings0, errors1, warnings1;
+    gpu_log_counts(&errors0, &warnings0);
+    DrainArgs args[2] = { { inst, adapter, 0, 0 }, { other, adapter, 0, 0 } };
+    GpuThread th[2];
+    memset(th, 0, sizeof th);
+    double t0 = now_ms();
+    for (int i = 0; i < 2; i++) EXPECT_TRUE(gpu_thread_start(&th[i], drain_main, &args[i]));
+    for (int i = 0; i < 2; i++) EXPECT_TRUE(gpu_thread_join(&th[i], 120000));
+    gpu_log_counts(&errors1, &warnings1);
+    for (int i = 0; i < 2; i++) EXPECT_TRUE(args[i].ok == DRAIN_ITERS && args[i].bad == 0);
+    EXPECT_TRUE(errors1 == errors0 && warnings1 == warnings0);
+    EXPECT(api->instance_destroy(other), RHIFT_OK);
+    printf("  drain-lock stress (2 DEBUG instances, 1 adapter): %d + %d device cycles in %.1f ms\n", args[0].ok,
+           args[1].ok, now_ms() - t0);
+}
+
 /* H0e debug toggles on a fresh instance each (after the main instance is gone; D3D12 DRED stays on process-wide
    afterwards, harmless here). GPU_VALIDATION is not toggled here (D3D12 GBV is process-global and slow): the gate runs
    a whole test under it (RHIFT_TEST_INSTANCE_FLAGS). Check counts are the same on every branch. */
@@ -451,6 +506,7 @@ int main(void)
         test_two_devices(inst, adapter, live, backend == RHIFT_BACKEND_D3D12);
         test_barrier_models(inst, adapter, backend);
         if (backend == RHIFT_BACKEND_D3D12 && debug) test_two_instances(inst, adapter, backend);
+        if (backend == RHIFT_BACKEND_D3D12 && debug) test_drain_stress(inst, adapter, backend);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }
