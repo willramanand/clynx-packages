@@ -225,3 +225,33 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 
 ## Implementation notes
 (per step, added at merge)
+
+### H.3h (lane B: snapshots, DK1 + SDK header swap)
+- DK1 → `tools/shaders/rhift_shaders/snapshot.py` `tools(chain)`: after `verify_tools`, each pinned binary read once,
+  hashed vs pin, same bytes written (O_EXCL) to fresh `mkdtemp` (one subdir per tool, DLLs beside exe), copy re-hashed;
+  `_build` runs slangc / spirv-val / dxc dir from there; dir removed on exit + error. Lock / `run_tool` unchanged →
+  committed shaders byte-identical. File map said `rhift_shaders/snapshot.py` ✓.
+- Header swap → `tools/bindings/sdk_snapshot.py` = gate entry both OSes: snapshot exactly the 18 pinned `Include/`
+  headers (hash on read + on copy) → compiler argv `@SDK@` → snapshot root → closure over snapshot (always) → cleanup.
+  check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), WSL snapshot in `/tmp`.
+- `include_closure.closure`: `vulkan/` / `vk_video/` header opened outside the root → red (a header missing from the
+  snapshot cannot fall back to a distro copy unseen).
+- Security (trust boundary = local writer of `.local/toolchain` / SDK dir):
+
+| Input | Bound | Test |
+|---|---|---|
+| tool binary bytes (install dir) | read once ≤ 256 MiB, ≤ 64 per tool, sha256 vs pin on read + on copy | SnapshotExec (2 real swaps), ToolSnapshot changed / oversize |
+| tool / binary names (stamp) | one safe component (`normalize_entry`, no `/` `\`, devices) | ToolSnapshot unsafe names |
+| snapshot dir | `mkdtemp` (Win py3.13: SYSTEM / Admins / OWNER ACL, checked icacls; POSIX 0700), O_EXCL files, removed on exit + error | ToolSnapshot cleanup cases, CheckedCompile cleanup |
+| SDK header bytes | 18 pins, ≤ 16 MiB each, ≤ 256 pins, sha256 on read + on copy | CheckedCompile mid-compile swap / changed / missing |
+| header pin names (dependencies.json) | `Include/` only, no `..` / empty / `\` / `:` / ctrl, ≤ 512 chars | CheckedCompile bad pin names |
+| compiler output / depfile | ≤ 16 MiB, stale depfile deleted first, 600 s timeout | CLI make depfile test |
+| includes outside root | `vulkan/`, `vk_video/` → red | Closure outside-root test |
+
+- Red on old: SnapshotExec on 481799d → both cases ran swapped binary (`slangc rc=1`); CheckedCompile on the in-place
+  flow (compile reads SDK dir, closure after) → mid-compile swap compiled swapped bytes, closure passed.
+- Floors: shader_tests_run 156 → 162, shader_tests_run_unfetched 124 → 130, bindings_tests 30 → 37;
+  layout_vulkan_sdk_headers 18 holds Linux (closure now always runs).
+- Residuals: same-user writer (owns temp dir + repo) not a boundary; gate killed mid-step (deadline `Kill`) leaks
+  the temp snapshot; DK1 has no Linux exec path (pinned tools are Windows .exe; code portable, no Linux gate);
+  `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
