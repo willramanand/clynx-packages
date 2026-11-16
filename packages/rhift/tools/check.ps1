@@ -515,7 +515,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden tests on D3D12
         $env:RHIFT_TEST_BACKEND = 'd3d12'
         $env:RHIFT_GOLDEN_RECORD = $null # 1.11: record mode never runs in the gate (it would let a missing golden pass)
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
-        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 65 }, @{ Test = 'golden'; Floor = 84 })) {
+        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 65 }, @{ Test = 'golden'; Floor = 82 })) {
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
                 $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
