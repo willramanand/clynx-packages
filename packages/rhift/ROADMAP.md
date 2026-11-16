@@ -27,7 +27,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] S1 Pins + fetch (slangc, dxc, spirv-val), tool-dir exact-file check
 - [x] S2 Manifest compile → DXIL + SPIR-V, fix-ups, spirv-val, lock + `--check`, determinism
 - [x] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
-- [ ] S4 Generated host code C / C++ / C3 with size + offset asserts
+- [x] S4 Generated host code C / C++ / C3 with size + offset asserts
 - [ ] S5 Shared Slang modules, dump; dev hot reload later
 
 ## M1 T0 on D3D12 (design doc per phase, written at M0 end)
@@ -82,6 +82,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
 - S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
 - 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race; hand-written layout cross-check (→ 0.4 generated).
 - S2: vertex_id_semantic fix valid only with firstVertex = 0 (Ptah fix a); base-vertex consumers differ D3D12 vs Vulkan → decide before M3 draws with base vertex. No real dual-source fixture.
