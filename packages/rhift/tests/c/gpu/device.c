@@ -6,27 +6,6 @@
 
 static const RhiftApiV1 *api;
 
-static RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
-{
-    RhiftInstanceDesc d;
-    memset(&d, 0, sizeof d);
-    d.size = sizeof d;
-    d.backend = backend;
-    d.flags = flags;
-    d.log_fn = gpu_log_fn;
-    d.log_user = &g_log;
-    return d;
-}
-
-static RhiftDeviceDesc device_desc(uint32_t adapter)
-{
-    RhiftDeviceDesc d;
-    memset(&d, 0, sizeof d);
-    d.size = sizeof d;
-    d.adapter_index = adapter;
-    return d;
-}
-
 static void test_adapters(RhiftInstance inst, uint32_t backend)
 {
     uint32_t n = 0;

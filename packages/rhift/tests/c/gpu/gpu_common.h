@@ -18,7 +18,7 @@
 static int g_run, g_failed;
 static const char *g_test = "gpu";
 
-static void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
+static inline void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
 {
     g_run++;
     if (got == want) return;
@@ -41,7 +41,7 @@ typedef struct GpuLog {
 
 static GpuLog g_log;
 
-static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
+static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
 {
     GpuLog *l = (GpuLog *)user;
     EnterCriticalSection(&l->lock);
@@ -58,9 +58,9 @@ static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
     LeaveCriticalSection(&l->lock);
 }
 
-static void gpu_log_init(void) { InitializeCriticalSection(&g_log.lock); }
+static inline void gpu_log_init(void) { InitializeCriticalSection(&g_log.lock); }
 
-static void gpu_log_counts(int *errors, int *warnings)
+static inline void gpu_log_counts(int *errors, int *warnings)
 {
     EnterCriticalSection(&g_log.lock);
     *errors = g_log.errors;
@@ -70,7 +70,7 @@ static void gpu_log_counts(int *errors, int *warnings)
 
 /* ---- environment ---- */
 
-static const char *env_or(const char *name, const char *fallback)
+static inline const char *env_or(const char *name, const char *fallback)
 {
     static char buf[2][64];
     static int slot;
@@ -79,7 +79,7 @@ static const char *env_or(const char *name, const char *fallback)
     return n && n < sizeof buf[0] ? b : fallback;
 }
 
-static uint32_t test_backend(void)
+static inline uint32_t test_backend(void)
 {
     const char *b = env_or("RHIFT_TEST_BACKEND", "d3d12");
     if (!strcmp(b, "d3d12")) return RHIFT_BACKEND_D3D12;
@@ -89,7 +89,7 @@ static uint32_t test_backend(void)
 }
 
 /* 1 = hardware adapter wanted, 0 = WARP / software. */
-static int test_wants_hw(void)
+static inline int test_wants_hw(void)
 {
     const char *a = env_or("RHIFT_TEST_ADAPTER", "warp");
     if (!strcmp(a, "warp")) return 0;
@@ -98,7 +98,7 @@ static int test_wants_hw(void)
     exit(250);
 }
 
-static double now_ms(void)
+static inline double now_ms(void)
 {
     LARGE_INTEGER f, t;
     QueryPerformanceFrequency(&f);
@@ -106,7 +106,7 @@ static double now_ms(void)
     return (double)t.QuadPart * 1000.0 / (double)f.QuadPart;
 }
 
-static const char *adapter_type_name(uint32_t t)
+static inline const char *adapter_type_name(uint32_t t)
 {
     switch (t) {
     case RHIFT_ADAPTER_TYPE_SOFTWARE: return "software";
@@ -117,7 +117,7 @@ static const char *adapter_type_name(uint32_t t)
 }
 
 /* Index of the adapter the environment asks for, or UINT32_MAX. */
-static uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
+static inline uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
 {
     uint32_t n = 0;
     if (api->adapter_count(inst, &n) != RHIFT_OK) return UINT32_MAX;
@@ -131,6 +131,29 @@ static uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
         return i;
     }
     return UINT32_MAX;
+}
+
+/* ---- descs ---- */
+
+static inline RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
+{
+    RhiftInstanceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.backend = backend;
+    d.flags = flags;
+    d.log_fn = gpu_log_fn;
+    d.log_user = &g_log;
+    return d;
+}
+
+static inline RhiftDeviceDesc device_desc(uint32_t adapter)
+{
+    RhiftDeviceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.adapter_index = adapter;
+    return d;
 }
 
 #endif
