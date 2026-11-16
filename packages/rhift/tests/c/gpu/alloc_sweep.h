@@ -18,11 +18,25 @@
 static volatile long s_fail_at, s_calls, s_allocs, s_frees;
 static int s_sticky, s_dev_line, s_dev_got, s_dev_want;
 static long s_dev_calls;
+static int s_unreached;
+/* Set while sweep_all runs: suites shrink their bulk loops and check each call (so the first deviation is the call's
+   own status). g_sweep_adapter = the adapter of the running sweep_run (bodies that make their own device). */
+static int g_sweeping;
+static uint32_t g_sweep_adapter;
+/* Bit i set: body i is swept sparsely (bulk loops past a growth point, e.g. 5000 views: a dense sweep is quadratic).
+   Sparse = every call whose (size, alignment) is the first of its shape in the clean run, plus the last call: each
+   distinct allocation site once (same-shape repeats are the same site in a loop). */
+static unsigned g_sweep_sparse;
+static uint32_t g_sweep_max_objects; /* nonzero: the sweep instances' max_objects */
+#define SWEEP_SHAPES_MAX 65536
+static size_t s_shape[SWEEP_SHAPES_MAX];
+static int s_record;
 
 static void *sweep_alloc(void *user, size_t size, size_t alignment)
 {
     (void)user;
     long call = SWEEP_INC(&s_calls);
+    if (s_record && call <= SWEEP_SHAPES_MAX) s_shape[call - 1] = size * 64 + (alignment & 63);
     if (s_fail_at && (call == s_fail_at || (s_sticky && call > s_fail_at))) return NULL;
 #ifdef _WIN32
     void *p = _aligned_malloc(size, alignment);
@@ -70,6 +84,7 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
     s_fail_at = n;
     int live_before = g_log.live_lines;
     RhiftInstanceDesc d = instance_desc(backend, flags);
+    if (g_sweep_max_objects) d.max_objects = g_sweep_max_objects;
     d.alloc_fn = sweep_alloc;
     d.free_fn = sweep_free;
     RhiftInstance inst = NULL;
@@ -77,6 +92,7 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
     if (inst) {
         uint32_t adapter = pick_adapter(a, inst, hw);
         EXPECT_TRUE(adapter != UINT32_MAX);
+        g_sweep_adapter = adapter;
         RhiftDeviceDesc dd = device_desc(adapter);
         RhiftDevice dev = { 0 };
         EXPECT(a->device_create(inst, &dd, &dev), RHIFT_OK);
@@ -85,7 +101,10 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
         EXPECT(a->instance_destroy(inst), RHIFT_OK);
     }
     s_fail_at = 0;
-    if (n && s_calls < n) return "injected call never made (path differs before it)";
+    /* GPU timing decides some allocations (D3D12 wait event: only when the fence is not done yet), so a run may end
+       before call n: not a failure when nothing else differs (counted as unreached). */
+    s_unreached = n && s_calls < n;
+    if (s_unreached && s_dev_line) return "injected call never made, yet a status differs (path not deterministic)";
     if (s_dev_line && s_dev_calls < n) return "deviation before the injected call";
     if (s_dev_line && s_dev_got != RHIFT_OUT_OF_MEMORY) return "first deviation not OUT_OF_MEMORY";
     if (s_allocs != s_frees) return "allocs != frees (leak / double free)";
@@ -99,11 +118,26 @@ static int sweep_all(const RhiftApiV1 *a, uint32_t backend, uint32_t flags, int 
 {
     int verbose = sweep_env_on("RHIFT_TEST_SWEEP_VERBOSE"), runs = 0, failed = 0;
     g_check_hook = sweep_hook;
+    g_sweeping = 1;
     for (int i = 0; i < count; i++) {
         double t0 = now_ms();
         s_sticky = 0;
+        s_record = 1;
         const char *why = sweep_run(a, backend, flags, hw, bodies[i], 0);
+        s_record = 0;
         long total = s_calls;
+        int sparse = (g_sweep_sparse >> i) & 1, picked = 0;
+        static unsigned char pick[SWEEP_SHAPES_MAX + 1];
+        static size_t seen[SWEEP_SHAPES_MAX];
+        int nseen = 0;
+        for (long n = 1; n <= total && n <= SWEEP_SHAPES_MAX; n++) {
+            int first = 1;
+            for (int k = 0; sparse && first && k < nseen; k++) first = seen[k] != s_shape[n - 1];
+            if (sparse && first) seen[nseen++] = s_shape[n - 1];
+            pick[n] = (unsigned char)(first || n == total);
+            picked += pick[n];
+        }
+        if (sparse) printf("  sweep %s: sparse, %d of %ld calls (one per allocation shape)\n", names[i], picked, total);
         if (why || s_dev_line || total <= 0) {
             fprintf(stderr, "%s sweep FAIL %s clean run: %s, line %d -> %d want %d, %ld calls\n", g_test, names[i],
                     why ? why : "deviation", s_dev_line, s_dev_got, s_dev_want, total);
@@ -111,13 +145,15 @@ static int sweep_all(const RhiftApiV1 *a, uint32_t backend, uint32_t flags, int 
             continue;
         }
         for (int sticky = 0; sticky < 2; sticky++) {
-            int scen_failed = 0, absorbed = 0;
+            int scen_failed = 0, absorbed = 0, unreached = 0;
             s_sticky = sticky;
             for (long n = 1; n <= total; n++) {
+                if (sparse && (n > SWEEP_SHAPES_MAX || !pick[n])) continue;
                 if (verbose) fprintf(stderr, "  sweep %s %s n=%ld/%ld\n", names[i], sticky ? "from" : "at", n, total);
                 why = sweep_run(a, backend, flags, hw, bodies[i], n);
                 runs++;
-                if (!s_dev_line) absorbed++;
+                if (s_unreached) unreached++;
+                else if (!s_dev_line) absorbed++;
                 if (why) {
                     if (scen_failed++ < 5)
                         fprintf(stderr, "%s sweep FAIL %s %s n=%ld: %s: line %d -> %d want %d, allocs %ld frees %ld\n",
@@ -126,13 +162,14 @@ static int sweep_all(const RhiftApiV1 *a, uint32_t backend, uint32_t flags, int 
                     failed++;
                 }
             }
-            printf("  sweep %s (fail %s n): %ld allocation calls, %d failed runs, %d absorbed (no status changed)\n",
-                   names[i], sticky ? "from" : "at", total, scen_failed, absorbed);
+            printf("  sweep %s (fail %s n): %ld allocation calls, %d failed runs, %d absorbed (no status changed), "
+                   "%d unreached\n", names[i], sticky ? "from" : "at", total, scen_failed, absorbed, unreached);
         }
         s_sticky = 0;
         printf("  sweep %s: %.0f ms\n", names[i], now_ms() - t0);
     }
     g_check_hook = NULL;
+    g_sweeping = 0;
     printf("%s alloc sweep: %d runs, %d failed\n", g_test, runs, failed);
     return failed > 200 ? 200 : failed;
 }

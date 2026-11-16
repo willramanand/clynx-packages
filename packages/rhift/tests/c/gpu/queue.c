@@ -7,6 +7,7 @@
    thread; stale-event reuse; destroy with work pending; two simultaneous devices; 0 errors; clean live check.
    Backends: D3D12 (WARP / hw) and Vulkan (lavapipe on Linux, hw under -Hardware on Windows). */
 #include "gpu_common.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 
@@ -114,6 +115,8 @@ static void waiter_main(void *p)
 {
     Waiter *w = (Waiter *)p;
     w->status = api->queue_wait(w->inst, w->dev, w->q, w->serial, RHIFT_TIMEOUT_INFINITE);
+    /* sweep: an early failure (OUT_OF_MEMORY) is recorded now, before the main thread's "still blocked" check */
+    if (g_sweeping && w->status != RHIFT_OK) EXPECT(w->status, RHIFT_OK);
 }
 
 /* Blocked infinite waits on 16 other threads return once the next plain submit releases the hold (H0f: more
@@ -142,7 +145,7 @@ static void test_blocked_waiters(RhiftInstance inst, RhiftDevice dev, RhiftQueue
         if (!started[i]) continue;
         int joined = gpu_thread_join(&th[i], 10000);
         EXPECT_TRUE(joined);
-        if (joined) EXPECT_TRUE(w[i].status == RHIFT_OK);
+        if (joined) EXPECT(w[i].status, RHIFT_OK);
     }
 }
 
@@ -223,7 +226,7 @@ static void test_destroy_during_wait(RhiftInstance inst, uint32_t adapter)
     if (started) {
         int joined = gpu_thread_join(&th, 10000);
         EXPECT_TRUE(joined);
-        if (joined) EXPECT_TRUE(w.status == RHIFT_OK);
+        if (joined) EXPECT(w.status, RHIFT_OK);
     }
     EXPECT(api->queue_wait(inst, dev, q, held, 0), RHIFT_STALE_HANDLE);
     printf("  device_destroy during queue_wait: %.1f ms\n", ms);
@@ -258,6 +261,44 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shar
     test_destroy_during_wait(inst, adapter);
 }
 
+/* H.2e alloc sweep bodies (alloc_sweep.h): each part on the sweep's device (its graphics queue) or adapter. */
+static RhiftQueue sweep_queue(RhiftInstance inst, RhiftDevice dev)
+{
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    return q;
+}
+static void sweep_serials(RhiftInstance inst, RhiftDevice dev) { test_serials(inst, dev, sweep_queue(inst, dev)); }
+static void sweep_refusals(RhiftInstance inst, RhiftDevice dev) { test_refusals(inst, dev, sweep_queue(inst, dev)); }
+static void sweep_pending(RhiftInstance inst, RhiftDevice dev) { test_pending(inst, dev, sweep_queue(inst, dev)); }
+static void sweep_waiters(RhiftInstance inst, RhiftDevice dev)
+{
+    test_blocked_waiters(inst, dev, sweep_queue(inst, dev));
+}
+static void sweep_held_destroy(RhiftInstance inst, RhiftDevice dev)
+{
+    /* destroy with a held serial pending (as test_device), on a second device of the sweep's adapter */
+    (void)dev;
+    RhiftDeviceDesc dd = device_desc(g_sweep_adapter);
+    RhiftDevice d2 = { 0 };
+    EXPECT(api->device_create(inst, &dd, &d2), RHIFT_OK);
+    RhiftQueue q = sweep_queue(inst, d2);
+    RhiftSubmitDesc hold = submit_desc(RHIFT_SUBMIT_FLAG_TEST_HOLD);
+    uint64_t held = 0;
+    EXPECT(api->queue_submit(inst, q, &hold, &held), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, d2), RHIFT_OK);
+}
+static void sweep_two_devices(RhiftInstance inst, RhiftDevice dev)
+{
+    (void)dev;
+    test_two_devices(inst, g_sweep_adapter, 0, 0);
+}
+static void sweep_destroy_during_wait(RhiftInstance inst, RhiftDevice dev)
+{
+    (void)dev;
+    test_destroy_during_wait(inst, g_sweep_adapter);
+}
+
 int main(void)
 {
     g_test = "gpu_queue";
@@ -283,6 +324,17 @@ int main(void)
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
     }
 
+    if (sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+        EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        static const char *const names[] = { "serials", "refusals", "pending", "blocked_waiters", "held_destroy",
+                                             "two_devices", "destroy_during_wait" };
+        static const SweepBody bodies[] = { sweep_serials, sweep_refusals, sweep_pending,
+                                            sweep_waiters, sweep_held_destroy, sweep_two_devices,
+                                            sweep_destroy_during_wait };
+        int f = sweep_all(api, backend, (debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0) | RHIFT_INSTANCE_FLAG_TEST_HOOKS, hw,
+                          names, bodies, 7);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+    }
     uint32_t adapter = pick_adapter(api, inst, hw);
     int ran = adapter != UINT32_MAX;
     if (ran) {
