@@ -4,7 +4,8 @@
    (the queue GPU-waits on a fence the library signals at the next plain submit / wait_idle / destroy). Covers: serials
    1, 2, ... monotonic; completed >= serial after a wait; never-issued serial -> INVALID_ARG; another device's queue ->
    WRONG_DEVICE; timeout 0 / short on a pending serial -> TIMEOUT; device_wait_idle; a blocked waiter on another
-   thread; stale-event reuse; destroy with work pending; two simultaneous devices; 0 errors; clean live check. */
+   thread; stale-event reuse; destroy with work pending; two simultaneous devices; 0 errors; clean live check.
+   Backends: D3D12 (WARP / hw) and Vulkan (lavapipe on Linux, hw under -Hardware on Windows). */
 #include "gpu_common.h"
 
 static const RhiftApiV1 *api;
@@ -106,16 +107,13 @@ typedef struct Waiter {
     RhiftDevice dev;
     RhiftQueue q;
     uint64_t serial;
-    volatile LONG finished;
     RhiftStatus status;
 } Waiter;
 
-static DWORD WINAPI waiter_main(LPVOID p)
+static void waiter_main(void *p)
 {
     Waiter *w = (Waiter *)p;
     w->status = api->queue_wait(w->inst, w->dev, w->q, w->serial, RHIFT_TIMEOUT_INFINITE);
-    InterlockedExchange(&w->finished, 1);
-    return 0;
 }
 
 /* A blocked infinite wait on another thread returns once the next plain submit releases the hold. */
@@ -126,28 +124,31 @@ static void test_blocked_waiters(RhiftInstance inst, RhiftDevice dev, RhiftQueue
     EXPECT(api->queue_submit(inst, q, &hold, &held), RHIFT_OK);
     enum { N = 4 };
     Waiter w[N];
-    HANDLE th[N];
+    GpuThread th[N];
+    int started[N];
     for (int i = 0; i < N; i++) {
         memset(&w[i], 0, sizeof w[i]);
         w[i].inst = inst; w[i].dev = dev; w[i].q = q; w[i].serial = held; w[i].status = -1;
-        th[i] = CreateThread(NULL, 0, waiter_main, &w[i], 0, NULL);
-        EXPECT_TRUE(th[i] != NULL);
+        started[i] = gpu_thread_start(&th[i], waiter_main, &w[i]);
+        EXPECT_TRUE(started[i]);
     }
-    Sleep(100);
+    gpu_sleep_ms(100);
     int early = 0;
-    for (int i = 0; i < N; i++) early += (int)w[i].finished;
+    for (int i = 0; i < N; i++) early += started[i] && gpu_thread_done(&th[i]);
     EXPECT_TRUE(early == 0); /* still blocked on the held serial */
     EXPECT(api->queue_submit(inst, q, &plain, &next), RHIFT_OK);
     for (int i = 0; i < N; i++) {
-        if (!th[i]) continue;
-        DWORD r = WaitForSingleObject(th[i], 10000);
-        EXPECT_TRUE(r == WAIT_OBJECT_0);
-        if (r == WAIT_OBJECT_0) EXPECT_TRUE(w[i].status == RHIFT_OK);
-        CloseHandle(th[i]);
+        if (!started[i]) continue;
+        int joined = gpu_thread_join(&th[i], 10000);
+        EXPECT_TRUE(joined);
+        if (joined) EXPECT_TRUE(w[i].status == RHIFT_OK);
     }
 }
 
-static void test_two_devices(RhiftInstance inst, uint32_t adapter, int debug)
+/* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). shared: two devices on one
+   adapter share one native device (D3D12: one ID3D12Device per adapter, checked at the last destroy); Vulkan opens a
+   VkDevice per RhiftDevice, so each destroy logs its own check. */
+static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice a = { 0 }, b = { 0 };
@@ -180,17 +181,21 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int debug)
     EXPECT(api->queue_wait(inst, a, qa, sa, 0), RHIFT_TIMEOUT);
     /* Destroy a with its held serial pending (bounded wait releases it), then b. */
     EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    if (live) {
+        EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 0 : 1));
+        if (!shared) EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+    }
     EXPECT(api->queue_wait(inst, a, qa, 1, 0), RHIFT_STALE_HANDLE);
     EXPECT(api->queue_submit(inst, qa, &sd, &sa), RHIFT_STALE_HANDLE);
     EXPECT(api->queue_submit(inst, qb, &sd, &sb), RHIFT_OK);
     EXPECT(api->device_destroy(inst, b), RHIFT_OK);
-    if (debug) {
-        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+    if (live) {
+        EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 1 : 2));
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
 }
 
-static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
+static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -210,12 +215,12 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
     uint64_t held = 0;
     EXPECT(api->queue_submit(inst, q, &hold, &held), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
-    if (debug) {
+    if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
     EXPECT(api->queue_wait(inst, dev, q, 1, 0), RHIFT_STALE_HANDLE);
-    test_two_devices(inst, adapter, debug);
+    test_two_devices(inst, adapter, live, shared);
 }
 
 int main(void)
@@ -251,7 +256,7 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug);
+        test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN, backend == RHIFT_BACKEND_D3D12);
     } else {
         printf("  SKIP queue: no %s adapter\n", hw ? "hardware" : "software");
     }

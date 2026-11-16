@@ -36,6 +36,85 @@ static inline void gpu_lock(GpuLock *l) { pthread_mutex_lock(l); }
 static inline void gpu_unlock(GpuLock *l) { pthread_mutex_unlock(l); }
 #endif
 
+/* Threads: start fn(arg); join with a bound (1 = joined, 0 = still running after timeout_ms: left detached). */
+typedef void (*GpuThreadFn)(void *arg);
+typedef struct GpuThread {
+    GpuThreadFn fn;
+    void *arg;
+    GpuLock lock;
+    int done;
+#ifdef _WIN32
+    HANDLE h;
+#else
+    pthread_t t;
+    int started;
+#endif
+} GpuThread;
+
+static inline void gpu_thread_body(GpuThread *t)
+{
+    t->fn(t->arg);
+    gpu_lock(&t->lock);
+    t->done = 1;
+    gpu_unlock(&t->lock);
+}
+
+static inline int gpu_thread_done(GpuThread *t)
+{
+    gpu_lock(&t->lock);
+    int d = t->done;
+    gpu_unlock(&t->lock);
+    return d;
+}
+
+#ifdef _WIN32
+static DWORD WINAPI gpu_thread_main(LPVOID p) { gpu_thread_body((GpuThread *)p); return 0; }
+static inline void gpu_sleep_ms(unsigned ms) { Sleep(ms); }
+static inline int gpu_thread_start(GpuThread *t, GpuThreadFn fn, void *arg)
+{
+    t->fn = fn; t->arg = arg; t->done = 0;
+    gpu_lock_init(&t->lock);
+    t->h = CreateThread(NULL, 0, gpu_thread_main, t, 0, NULL);
+    return t->h != NULL;
+}
+static inline int gpu_thread_join(GpuThread *t, unsigned timeout_ms)
+{
+    if (!t->h) return 0;
+    DWORD r = WaitForSingleObject(t->h, timeout_ms);
+    if (r != WAIT_OBJECT_0) return 0;
+    CloseHandle(t->h);
+    t->h = NULL;
+    return 1;
+}
+#else
+static void *gpu_thread_main(void *p) { gpu_thread_body((GpuThread *)p); return NULL; }
+static inline void gpu_sleep_ms(unsigned ms)
+{
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&ts, &ts) != 0) {}
+}
+static inline int gpu_thread_start(GpuThread *t, GpuThreadFn fn, void *arg)
+{
+    t->fn = fn; t->arg = arg; t->done = 0;
+    gpu_lock_init(&t->lock);
+    t->started = pthread_create(&t->t, NULL, gpu_thread_main, t) == 0;
+    return t->started;
+}
+static inline int gpu_thread_join(GpuThread *t, unsigned timeout_ms)
+{
+    if (!t->started) return 0;
+    for (unsigned waited = 0; !gpu_thread_done(t); waited++) {
+        if (waited >= timeout_ms) return 0; /* no timed join in POSIX: poll the done flag, then join */
+        gpu_sleep_ms(1);
+    }
+    pthread_join(t->t, NULL);
+    t->started = 0;
+    return 1;
+}
+#endif
+
 /* Bounded copy, always NUL-terminated (truncates). */
 static inline void copy_str(char *dst, size_t cap, const char *src)
 {
@@ -171,6 +250,7 @@ static inline uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, i
         if (api->adapter_info(inst, i, &info) != RHIFT_OK) continue;
         int is_hw = info.type == RHIFT_ADAPTER_TYPE_INTEGRATED || info.type == RHIFT_ADAPTER_TYPE_DISCRETE;
         if (hw ? !is_hw : info.type != RHIFT_ADAPTER_TYPE_SOFTWARE) continue; /* UNKNOWN: never picked */
+        if (!(info.flags & RHIFT_ADAPTER_FLAG_T0)) continue;                 /* cannot open a T0 device */
         return i;
     }
     return UINT32_MAX;

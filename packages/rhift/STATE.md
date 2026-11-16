@@ -2,8 +2,8 @@
 
 Mode: prototype first (user 2026-11-15). Builder → gate green → merge. No reviewer/verifier until ROADMAP "H Hardening".
 Order: 0.3 → M1 D3D12 triangle + golden → V Vulkan triangle → H Hardening → M2 parity.
-Merged: 0.1, 0.2, 0.2b, 0.3 ABI core, 0.4 bindings, 0.2c Linux, M1 1.1P, 1.2P, VK-1.1 (gate 20/20 ~40 s incl. WSL suite + WARP GPU; `-Hardware` = RTX 5090; C11 host 118 checks static + DLL), S1-S4 (shader fetch, compile + lock, reflection → layouts, host code; `tools/check-shaders.ps1` 141 tests).
-In flight: none. Next: lane A M1 1.5a; lane B VK-1.1b (F1-F8, accepted) + VK-1.2 queues.
+Merged: 0.1, 0.2, 0.2b, 0.3 ABI core, 0.4 bindings, 0.2c Linux, M1 1.1P, 1.2P, VK-1.1, VK-1.1b, VK-1.2 (gate 20/20 ~40 s incl. WSL suite + WARP GPU; `-Hardware` = RTX 5090; C11 host 118 checks static + DLL), S1-S4 (shader fetch, compile + lock, reflection → layouts, host code; `tools/check-shaders.ps1` 141 tests).
+In flight: lane A M1 1.5a (C:/repos/rhift-wt/m1-15a). Lane B next: VK-1.5a after 1.5a merges (merge note: rhift.h conflicts → re-run tools/bindings/abi.py, never hand-merge abi_layout.c3 / layout_abi.c).
 Next lanes: M1 per `docs/architecture/m1-d3d12-t0.md` build order: 1.1 → 1.2 → 1.5a → 1.7 → 1.8+1.9 → 1.11 → 1.10 → 1.7b; 2nd lane free (S5 on demand)
 
 Toolchain: `tools/c3c.ps1` (0.8.5_1, hash-checked). c3c bug: lib + absolute `-o` fails → build from output dir.

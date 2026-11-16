@@ -101,6 +101,7 @@ fn int backend_queue_open(Instance* inst, Slot* device, uint type, uint index, v
 	{
 		case BACKEND_NONE: return none::queue_open(&inst.alloc, type, index, out);
 		case BACKEND_D3D12: return d3d12::queue_open(native, type, index, out);
+		case BACKEND_VULKAN: return vulkan::queue_open(native, type, index, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -114,6 +115,7 @@ fn void backend_queue_close(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::queue_close(native);
 		case BACKEND_D3D12: d3d12::queue_close(native);
+		case BACKEND_VULKAN: vulkan::queue_close(native);
 	}
 }
 
@@ -127,6 +129,7 @@ fn int backend_queue_submit(Instance* inst, Slot* queue, uint flags, ulong* seri
 	{
 		case BACKEND_NONE: return none::queue_submit(native, flags, serial);
 		case BACKEND_D3D12: return d3d12::queue_submit(native, flags, serial);
+		case BACKEND_VULKAN: return vulkan::queue_submit(native, flags, serial);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -138,6 +141,7 @@ fn ulong backend_queue_submitted(Instance* inst, Slot* queue)
 	{
 		case BACKEND_NONE: return none::queue_submitted(native);
 		case BACKEND_D3D12: return d3d12::queue_submitted(native);
+		case BACKEND_VULKAN: return vulkan::queue_submitted(native);
 		default: return 0;
 	}
 }
@@ -152,6 +156,7 @@ fn int backend_queue_completed(Instance* inst, Slot* queue, ulong* out)
 	{
 		case BACKEND_NONE: return none::queue_completed(native, out);
 		case BACKEND_D3D12: return d3d12::queue_completed(native, out);
+		case BACKEND_VULKAN: return vulkan::queue_completed(native, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -166,6 +171,7 @@ fn int backend_queue_wait(Instance* inst, Slot* queue, ulong serial, ulong timeo
 	{
 		case BACKEND_NONE: return none::queue_wait(native, serial, timeout_ns);
 		case BACKEND_D3D12: return d3d12::queue_wait(native, serial, timeout_ns);
+		case BACKEND_VULKAN: return vulkan::queue_wait(native, serial, timeout_ns);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -180,6 +186,7 @@ fn void backend_queue_flush(Instance* inst, Slot* queue)
 	{
 		case BACKEND_NONE: none::queue_flush(native);
 		case BACKEND_D3D12: d3d12::queue_flush(native);
+		case BACKEND_VULKAN: vulkan::queue_flush(native);
 	}
 }
 

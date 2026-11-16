@@ -115,24 +115,32 @@ typedef struct RhiftInstanceDesc {
 } RhiftInstanceDesc;
 
 /* Adapters: a snapshot taken at instance_create (index = position; best first: high-performance hardware, then
-   software rasterizers: D3D12 WARP exactly once; Vulkan 0..n CPU devices). */
+   software rasterizers: D3D12 WARP exactly once; Vulkan 0..n CPU devices). `type` = kind only; whether the adapter
+   can open a T0 device is RHIFT_ADAPTER_FLAG_T0 (hosts pick by flag, then type). */
 #define RHIFT_ADAPTER_TYPE_UNKNOWN 0u
 #define RHIFT_ADAPTER_TYPE_SOFTWARE 1u
 #define RHIFT_ADAPTER_TYPE_INTEGRATED 2u
 #define RHIFT_ADAPTER_TYPE_DISCRETE 3u
 #define RHIFT_ADAPTER_NAME_BYTES 128u
+#define RHIFT_ADAPTER_FLAG_T0 0x1u /* T0 requirements met at snapshot: device_create (mode OWN) expected to succeed */
+/* T0 caps floor: device_create returns UNSUPPORTED on an adapter below it (every backend). */
+#define RHIFT_T0_MIN_TEXTURE_2D 16384u      /* RhiftDeviceCaps.max_texture_2d */
+#define RHIFT_T0_MIN_COLOR_ATTACHMENTS 8u   /* RhiftDeviceCaps.max_color_attachments */
 
 typedef struct RhiftAdapterInfo {
     uint32_t size;           /* host: sizeof(RhiftAdapterInfo) */
     uint32_t type;           /* RHIFT_ADAPTER_TYPE_* */
-    uint32_t vendor_id;      /* PCI vendor (0 = none) */
+    uint32_t vendor_id;      /* PCI vendor id, or a Khronos vendor id > 0xFFFF (Vulkan, e.g. Mesa 0x10005); 0 = none */
     uint32_t device_id;      /* PCI device (0 = none) */
     uint64_t driver_version; /* backend-specific packing; 0 = unknown */
-    uint64_t vram_bytes;     /* dedicated video memory */
+    uint64_t vram_bytes;     /* device-local bytes (Vulkan UMA / CPU: shared system RAM; D3D12: dedicated, WARP 0) */
     uint8_t luid[8];         /* OS adapter LUID (D3D12 LUID / VkPhysicalDeviceIDProperties::deviceLUID) */
     uint32_t luid_valid;     /* 1 = luid set */
-    uint32_t reserved0;      /* 0 */
+    uint32_t flags;          /* RHIFT_ADAPTER_FLAG_* */
     char name[128];          /* UTF-8, NUL-terminated (RHIFT_ADAPTER_NAME_BYTES) */
+    uint8_t uuid[16];        /* Vulkan VkPhysicalDeviceIDProperties::deviceUUID (stable without a LUID); D3D12: 0 */
+    uint32_t uuid_valid;     /* 1 = uuid set */
+    uint32_t reserved1;      /* 0 */
 } RhiftAdapterInfo;
 
 typedef struct RhiftDeviceDesc {
@@ -160,8 +168,9 @@ typedef struct RhiftDeviceCaps {
     uint32_t max_texture_2d;        /* max width / height */
     uint32_t max_push_bytes;        /* push-constant block */
     uint32_t uniform_offset_align;  /* uniform buffer binding offset */
-    uint32_t copy_row_pitch_align;  /* buffer <-> texture copy row pitch */
-    uint32_t copy_offset_align;     /* buffer <-> texture copy buffer offset */
+    uint32_t copy_row_pitch_align;  /* buffer <-> texture copy row pitch; valid when ALSO a multiple of the format's
+                                       texel block size (Vulkan: no fixed rule, reports the optimal hint) */
+    uint32_t copy_offset_align;     /* buffer <-> texture copy buffer offset; same texel-block rule */
     uint32_t max_color_attachments;
     uint32_t reserved0;             /* 0 */
 } RhiftDeviceCaps;
@@ -385,7 +394,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, free_fn) == 24 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, alloc_user) == 32 && sizeof(((RhiftInstanceDesc *)0)->alloc_user) == 8, "RhiftInstanceDesc.alloc_user");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_fn) == 40 && sizeof(((RhiftInstanceDesc *)0)->log_fn) == 8, "RhiftInstanceDesc.log_fn");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_user) == 48 && sizeof(((RhiftInstanceDesc *)0)->log_user) == 8, "RhiftInstanceDesc.log_user");
-RHIFT_STATIC_ASSERT(sizeof(RhiftAdapterInfo) == 176 && RHIFT_ALIGNOF(RhiftAdapterInfo) == 8, "RhiftAdapterInfo layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftAdapterInfo) == 200 && RHIFT_ALIGNOF(RhiftAdapterInfo) == 8, "RhiftAdapterInfo layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, size) == 0 && sizeof(((RhiftAdapterInfo *)0)->size) == 4, "RhiftAdapterInfo.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, type) == 4 && sizeof(((RhiftAdapterInfo *)0)->type) == 4, "RhiftAdapterInfo.type");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vendor_id) == 8 && sizeof(((RhiftAdapterInfo *)0)->vendor_id) == 4, "RhiftAdapterInfo.vendor_id");
@@ -394,8 +403,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, driver_version) == 16 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vram_bytes) == 24 && sizeof(((RhiftAdapterInfo *)0)->vram_bytes) == 8, "RhiftAdapterInfo.vram_bytes");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid) == 32 && sizeof(((RhiftAdapterInfo *)0)->luid) == 8, "RhiftAdapterInfo.luid");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid_valid) == 40 && sizeof(((RhiftAdapterInfo *)0)->luid_valid) == 4, "RhiftAdapterInfo.luid_valid");
-RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved0) == 44 && sizeof(((RhiftAdapterInfo *)0)->reserved0) == 4, "RhiftAdapterInfo.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, flags) == 44 && sizeof(((RhiftAdapterInfo *)0)->flags) == 4, "RhiftAdapterInfo.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, name) == 48 && sizeof(((RhiftAdapterInfo *)0)->name) == 128, "RhiftAdapterInfo.name");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid) == 176 && sizeof(((RhiftAdapterInfo *)0)->uuid) == 16, "RhiftAdapterInfo.uuid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid_valid) == 192 && sizeof(((RhiftAdapterInfo *)0)->uuid_valid) == 4, "RhiftAdapterInfo.uuid_valid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved1) == 196 && sizeof(((RhiftAdapterInfo *)0)->reserved1) == 4, "RhiftAdapterInfo.reserved1");
 RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 40 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");

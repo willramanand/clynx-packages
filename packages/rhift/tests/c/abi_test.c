@@ -271,7 +271,8 @@ static void test_adapters_caps(RhiftInstance inst)
     info.size = sizeof info;
     EXPECT(api->adapter_info(inst, 0, &info), RHIFT_OK);
     EXPECT_TRUE(info.size == sizeof info && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE && info.luid_valid == 0);
-    EXPECT_TRUE(info.reserved0 == 0 && info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
+    EXPECT_TRUE(info.flags == RHIFT_ADAPTER_FLAG_T0 && info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
+    EXPECT_TRUE(info.uuid_valid == 0 && info.uuid[0] == 0 && info.uuid[15] == 0 && info.reserved1 == 0);
     EXPECT(api->adapter_info(inst, 1, &info), RHIFT_INVALID_ARG);
     EXPECT_TRUE(info.size == sizeof info && info.type == 0 && info.name[0] == 0); /* zeroed before the index check */
     EXPECT(api->adapter_info(inst, 0, NULL), RHIFT_INVALID_ARG);

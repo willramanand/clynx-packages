@@ -1,0 +1,207 @@
+// Vulkan queue (VK-1.2, mirror of D3D12 1.2): the device's graphics VkQueue + one timeline VkSemaphore per queue; the
+// semaphore IS the serial timeline. Submit = vkQueueSubmit2 (command buffers from 1.8) signaling (sem, ++submitted)
+// under the queue lock (VkQueue is externally synchronized; values and submission order agree). Wait = fast path on
+// vkGetSemaphoreCounterValue, else vkWaitSemaphores with the deadline (thread-safe: no event pool, no waiter cap).
+// VK_ERROR_DEVICE_LOST → LOST (1.12 builds on it).
+// TEST_HOLD (instance TEST_HOOKS): the submit also waits on a second timeline semaphore the host signals
+// (vkSignalSemaphore) at the next plain submit / flush / close, so a serial stays deterministically pending
+// (timeline semaphores allow wait-before-signal).
+module rhift::backend::vulkan;
+import rhift, rhift::pal, rhift::backend::vulkan::gen;
+
+struct NativeQueue
+{
+	NativeDevice* dev;
+	gen::VkQueue queue;          // the device's graphics queue (one per VkDevice at T0)
+	gen::VkSemaphore timeline;   // serial timeline
+	gen::VkSemaphore hold;       // TEST_HOLD timeline, made on the first held submit
+	pal::Mutex lock;             // VkQueue access, submit order, hold state
+	bool lock_ok;
+	ulong submitted;             // last serial handed out (written under the lock, read atomically)
+	ulong hold_value;            // last value the queue waits for on `hold`
+	bool hold_pending;           // `hold` not yet signaled up to hold_value
+}
+
+fn int queue_open(void* native_device, uint type, uint index, void** out)
+{
+	*out = null;
+	if (type != rhift::QUEUE_GRAPHICS || index != 0) return rhift::STATUS_UNSUPPORTED;  // T0: GRAPHICS 0 only
+	NativeDevice* d = native_device;
+	NativeQueue* q = pal::mem_alloc(d.inst.alloc, NativeQueue::size, NativeQueue::alignment) ?? null;
+	if (!q) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(q, 0, NativeQueue::size);
+	q.dev = d;
+	q.queue = d.graphics_queue;
+	q.lock.init();
+	q.lock_ok = true;
+	int status = make_timeline(d, &q.timeline);
+	if (status)
+	{
+		queue_close(q);
+		return status;
+	}
+	*out = q;
+	return rhift::STATUS_OK;
+}
+
+fn int make_timeline(NativeDevice* d, gen::VkSemaphore* out) @private
+{
+	gen::VkSemaphoreTypeCreateInfo type_info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+		.semaphoreType = gen::VK_SEMAPHORE_TYPE_TIMELINE,
+		.initialValue = 0,
+	};
+	gen::VkSemaphoreCreateInfo info = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type_info };
+	gen::VkResult r = d.vkd.createSemaphore(d.device, &info, null, out);
+	if (r != gen::VK_SUCCESS)
+	{
+		*out = (gen::VkSemaphore)0;
+		return fail(d.log, "vkCreateSemaphore(timeline)", r);
+	}
+	d.live_children++;
+	return rhift::STATUS_OK;
+}
+
+fn void destroy_semaphore(NativeDevice* d, gen::VkSemaphore* s) @private
+{
+	if (!*s) return;
+	d.vkd.destroySemaphore(d.device, *s, null);
+	*s = (gen::VkSemaphore)0;
+	d.live_children--;
+}
+
+<*
+ The device drained this queue first (device_teardown); close = release a hold, idle the queue (a semaphore must not
+ be destroyed while a submission still uses it, even after a timed-out drain), then destroy the semaphores.
+*>
+fn void queue_close(void* native)
+{
+	NativeQueue* q = native;
+	if (!q) return;
+	NativeDevice* d = q.dev;
+	if (q.lock_ok) q.lock.lock();
+	release_hold(q);
+	if (q.queue) d.vkd.queueWaitIdle(q.queue);
+	if (q.lock_ok) q.lock.unlock();
+	destroy_semaphore(d, &q.hold);
+	destroy_semaphore(d, &q.timeline);
+	if (q.lock_ok) q.lock.destroy();
+	pal::mem_free(d.inst.alloc, q);
+}
+
+<*
+ Host-signal the hold semaphore up to the last held value so the queue goes on. Caller holds the lock.
+*>
+fn void release_hold(NativeQueue* q) @private
+{
+	if (!q.hold_pending) return;
+	gen::VkSemaphoreSignalInfo info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
+		.semaphore = q.hold,
+		.value = q.hold_value,
+	};
+	gen::VkResult r = q.dev.vkd.signalSemaphore(q.dev.device, &info);
+	if (r != gen::VK_SUCCESS) fail(q.dev.log, "vkSignalSemaphore (hold)", r);
+	q.hold_pending = false;
+}
+
+fn int queue_submit(void* native, uint flags, ulong* serial)
+{
+	NativeQueue* q = native;
+	NativeDevice* d = q.dev;
+	q.lock.lock();
+	defer q.lock.unlock();
+	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
+	uint wait_count = 0;
+	if (flags & rhift::SUBMIT_FLAG_TEST_HOLD)
+	{
+		if (!q.hold)
+		{
+			int status = make_timeline(d, &q.hold);
+			if (status) return status;
+		}
+		wait.semaphore = q.hold;
+		wait.value = q.hold_value + 1;
+		wait.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		wait_count = 1;
+	}
+	else
+	{
+		release_hold(q);
+	}
+	ulong next = q.submitted + 1;
+	gen::VkSemaphoreSubmitInfo signal = {
+		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+		.semaphore = q.timeline,
+		.value = next,
+		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+	};
+	// 1.8: pCommandBufferInfos (the lists) go here.
+	gen::VkSubmitInfo2 info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+		.waitSemaphoreInfoCount = wait_count,
+		.pWaitSemaphoreInfos = wait_count ? &wait : null,
+		.signalSemaphoreInfoCount = 1,
+		.pSignalSemaphoreInfos = &signal,
+	};
+	gen::VkResult r = d.vkd.queueSubmit2(q.queue, 1, &info, (gen::VkFence)0);
+	if (r != gen::VK_SUCCESS) return fail(d.log, "vkQueueSubmit2", r);
+	if (wait_count)
+	{
+		q.hold_value++;
+		q.hold_pending = true;
+	}
+	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
+	*serial = next;
+	return rhift::STATUS_OK;
+}
+
+fn ulong queue_submitted(void* native) => pal::atomic_load(&((NativeQueue*)native).submitted, pal::Ordering.ACQUIRE);
+
+fn int queue_completed(void* native, ulong* out)
+{
+	*out = 0;
+	NativeQueue* q = native;
+	ulong done;
+	gen::VkResult r = q.dev.vkd.getSemaphoreCounterValue(q.dev.device, q.timeline, &done);
+	if (r != gen::VK_SUCCESS) return fail(q.dev.log, "vkGetSemaphoreCounterValue", r);
+	*out = done;
+	return rhift::STATUS_OK;
+}
+
+fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
+{
+	NativeQueue* q = native;
+	NativeDevice* d = q.dev;
+	ulong done;
+	gen::VkResult r = d.vkd.getSemaphoreCounterValue(d.device, q.timeline, &done);
+	if (r != gen::VK_SUCCESS) return fail(d.log, "vkGetSemaphoreCounterValue", r);
+	if (done >= serial) return rhift::STATUS_OK;
+	if (!timeout_ns) return rhift::STATUS_TIMEOUT;
+	gen::VkSemaphoreWaitInfo info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+		.semaphoreCount = 1,
+		.pSemaphores = &q.timeline,
+		.pValues = &serial,
+	};
+	// UINT64_MAX = no deadline (Vulkan's own "infinite"); a driver may still return VK_TIMEOUT for it: retried.
+	for (;;)
+	{
+		r = d.vkd.waitSemaphores(d.device, &info, timeout_ns);
+		if (r == gen::VK_SUCCESS) return rhift::STATUS_OK;
+		if (r == gen::VK_TIMEOUT)
+		{
+			if (timeout_ns == rhift::TIMEOUT_INFINITE) continue;
+			return rhift::STATUS_TIMEOUT;
+		}
+		return fail(d.log, "vkWaitSemaphores", r);
+	}
+}
+
+fn void queue_flush(void* native)
+{
+	NativeQueue* q = native;
+	q.lock.lock();
+	release_hold(q);
+	q.lock.unlock();
+}

@@ -186,14 +186,15 @@ s_vulkan() {
     cat out.txt
     expect "^vulkan_min: device 'llvmpipe" out.txt
 }
-# V trailing lane VK-1.1: backend-neutral GPU suite (tests/c/gpu/device.c) on the Vulkan backend over lavapipe (the
-# gate's software Vulkan coverage), static + shared. DEBUG needs VK_LAYER_KHRONOS_validation (not in this distro by
-# default): the suite then runs non-DEBUG (own-count leak check) and this step prints SKIP for the layer checks.
+# V trailing lane VK-1.1 / VK-1.2: backend-neutral GPU suite (tests/c/gpu/{device,queue}.c) on the Vulkan backend
+# over lavapipe (the gate's software Vulkan coverage), static + shared. DEBUG needs VK_LAYER_KHRONOS_validation (not
+# in this distro by default): the suite then runs non-DEBUG (own-count leak check) and this step prints SKIP for the
+# layer checks. Per-test floors (checks per run) so a gutted test cannot pass.
 gpu_run() {
-    local icd=$1 exe=$2
-    VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd RHIFT_TEST_BACKEND=vulkan RHIFT_TEST_ADAPTER=warp run "$exe" < /dev/null > "$exe.txt" 2>&1 || die "$(basename "$exe") exit $?: $(grep -E 'FAIL|ERROR|gpu_device' "$exe.txt" | head -10)"
+    local icd=$1 exe=$2 test=$3 floor=$4
+    VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd RHIFT_TEST_BACKEND=vulkan RHIFT_TEST_ADAPTER=warp run "$exe" < /dev/null > "$exe.txt" 2>&1 || die "$(basename "$exe") exit $?: $(grep -E "FAIL|ERROR|gpu_$test" "$exe.txt" | head -10)"
     cat "$exe.txt"
-    grep -Eo 'gpu_device: [0-9]+ checks, 0 failed \(backend vulkan, adapter warp, debug (on|off), device ran, 0 errors' "$exe.txt" | awk '{exit !($2 >= 40)}' || die "$(basename "$exe"): want >= 40 checks, 0 failed, device ran, 0 errors: $(tail -3 "$exe.txt")"
+    grep -Eo "gpu_$test: [0-9]+ checks, 0 failed \(backend vulkan, adapter warp, debug (on|off), device ran, 0 errors" "$exe.txt" | awk -v f="$floor" '{exit !($2 >= f)}' || die "$(basename "$exe"): want >= $floor checks, 0 failed, device ran, 0 errors: $(tail -3 "$exe.txt")"
     expect 'testing adapter [0-9]+: llvmpipe' "$exe.txt"
     expect 'live-object check: 0 leaked \(own counts' "$exe.txt"
     if grep -q 'debug on' "$exe.txt"; then expect 'live-object check: 0 leaked \(own counts \+ validation layer\)' "$exe.txt"; fi
@@ -202,13 +203,17 @@ s_gpu_vulkan() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
     local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
-    run gcc "${CFLAGS[@]}" -o gpu_device_static "$ROOT/tests/c/gpu/device.c" "$OUT/lib/rhift.a"
-    [ "$(needed gpu_device_static)" = libc.so.6 ] || die "gpu_device_static NEEDED [$(needed gpu_device_static)]; want [libc.so.6] (loader via pal::lib_open only)"
-    gpu_run "$icd" "$d/gpu_device_static"
     cp "$OUT/lib/librhift.so" .
-    run gcc "${CFLAGS[@]}" -DRHIFT_DLL -o gpu_device_so "$ROOT/tests/c/gpu/device.c" -L. -lrhift -Wl,-rpath,'$ORIGIN'
-    [ "$(needed gpu_device_so)" = 'libc.so.6 librhift.so' ] || die "gpu_device_so NEEDED [$(needed gpu_device_so)]; want [libc.so.6 librhift.so]"
-    gpu_run "$icd" "$d/gpu_device_so"
+    local t floor
+    for t in device:60 queue:500; do
+        floor=${t#*:}; t=${t%%:*}
+        run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
+        [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"
+        gpu_run "$icd" "$d/gpu_${t}_static" "$t" "$floor"
+        run gcc "${CFLAGS[@]}" -DRHIFT_DLL -o "gpu_${t}_so" "$ROOT/tests/c/gpu/$t.c" -L. -lrhift -Wl,-rpath,'$ORIGIN'
+        [ "$(needed "gpu_${t}_so")" = 'libc.so.6 librhift.so' ] || die "gpu_${t}_so NEEDED [$(needed "gpu_${t}_so")]; want [libc.so.6 librhift.so]"
+        gpu_run "$icd" "$d/gpu_${t}_so" "$t" "$floor"
+    done
 }
 
 step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
@@ -227,7 +232,7 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     if ! grep -qs '"name": *"VK_LAYER_KHRONOS_validation"' /usr/share/vulkan/explicit_layer.d/*.json; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'
     fi
-    step 'GPU device test on Vulkan lavapipe (tests/c/gpu/device.c, gcc): static + shared' s_gpu_vulkan
+    step 'GPU device + queue tests on Vulkan lavapipe (tests/c/gpu/{device,queue}.c, gcc): static + shared' s_gpu_vulkan
 fi
 if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 11 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
 echo "check-linux: RED $PASSED/$TOTAL"; exit 1
