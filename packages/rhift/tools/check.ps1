@@ -168,10 +168,10 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     Assert-Run $exe 'kernel32_check: '
 }
 # H.1 D1: RQ-13 shader tool gate (unit tests with run floor + skip ceiling, pinned tools verify, committed GPU test
-# shaders byte-identical to a fresh build). Tools required: unfetched is red here (no -AllowUnfetched).
+# shaders byte-identical to a fresh build; H.2e: S1 mutation walk). Tools required: unfetched is red here (no -AllowUnfetched).
 Step 'shader tool + GPU test shaders (tools/check-shaders.ps1)' 600 {
     $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/check-shaders.ps1")
-    foreach ($want in 'PASS shader unit tests', 'PASS verify-tools', 'PASS GPU test shaders --check') {
+    foreach ($want in 'PASS shader unit tests', 'PASS S1 mutation walk', 'PASS verify-tools', 'PASS GPU test shaders --check') {
         if ($text -notmatch "(?m)^$([regex]::Escape($want))") { throw "check-shaders.ps1 output lacks '$want':`n$((($text -split "`r?`n") -match '^(PASS|FAIL|SKIP|\*)') -join "`n")" }
     }
 }

@@ -17,6 +17,7 @@
   "shader_tests_run": 156,
   "shader_tests_run_unfetched": 124,
   "shader_tests_skipped_max": 1,
+  "s1_mutation_rows": 15,
   "gate_contain_checks": {"windows": 28},
   "present_run_checks": {"linux": 36}
 }
