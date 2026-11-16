@@ -23,7 +23,7 @@ Baseline at H.2e (OC8); M2 2.6 re-audits the delta over M2 code before the freez
 ## Sweep results (H.2e)
 | suite | runs | failed | notes |
 |---|---|---|---|
-| abi_test NONE, safe + `--safe=no -O3` | 1026 | 0 | 1 absorbed run (queue_exhaustion: freed slot retried) |
+| abi_test NONE, safe + `--safe=no -O3` | 1050 | 0 | 1 absorbed run (queue_exhaustion: freed slot retried) |
 | gpu_resource D3D12 WARP | 336 | 0 | 5 absorbed (buffers: failing call on a path with a fallback) |
 | gpu_command D3D12 WARP | 396 | 0 | ERROR "queue_wait: wait event allocation failed" = OOM path's own line |
 | gpu_resource / gpu_command Vulkan (hw, lavapipe) | see floors | 0 | |
