@@ -2281,9 +2281,9 @@ static void test_swapchains(void)
     d = base; d.window.window_id = 5; /* a field HWND does not use */
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.window.reserved0 = 1;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* reserved -> UNSUPPORTED (H.2b) */
     d = base; d.window.reserved1 = 1;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* reserved -> UNSUPPORTED (H.2b) */
     d = base; d.window.kind = RHIFT_WINDOW_WAYLAND; d.window.display = (void *)(uintptr_t)8;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* known kind, T0: HWND only */
     d = base; d.window.kind = RHIFT_WINDOW_XLIB; d.window.display = (void *)(uintptr_t)8; d.window.window = NULL;
