@@ -283,6 +283,40 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     }
     printf("  two frames (record + submit + wait + readback): %.1f ms\n", now_ms() - t0);
 
+    /* Frame 3 (2.4e, F18): DISCARD barrier COPY_SRC -> COLOR_ATTACHMENT (D3D12: DiscardResource after the transition)
+       and a LOAD_OP_DONT_CARE sub-area (D3D12: DiscardResource of the area rect), then a draw covering the area. Only
+       pixels drawn after the discard are read: discard legality is the debug layer / syncval's call. */
+    RhiftCommandList l3 = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &l3), RHIFT_OK);
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(inst, l3, &b, 1), RHIFT_OK);
+    ca.load_op = RHIFT_LOAD_OP_DONT_CARE;
+    RhiftRenderingDesc rd3 = rdesc;
+    rd3.area = (RhiftRect2D){ 8, 8, 48, 48 };
+    EXPECT(api->cmd_begin_rendering(inst, l3, &rd3), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, l3, tri), RHIFT_OK);
+    Push cover = { { 1, 0, 0, 1 }, { 0, 0 }, { 8, 8 } }; /* (-4,-4) (4,-4) (0,4): covers the whole area */
+    EXPECT(api->cmd_push_constants(inst, l3, 0, sizeof cover, &cover), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, l3, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, l3), RHIFT_OK);
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(inst, l3, &b, 1), RHIFT_OK);
+    RhiftBufferTextureCopy area3 = { .size = sizeof area3, .texture = tex, .x = 8, .y = 8, .width = 48, .height = 48,
+                                     .buffer = rb, .row_pitch = PITCH };
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, l3, &area3), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, l3), RHIFT_OK);
+    sub.lists = &l3; sub.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    if (img) {
+        expect_pixel(img, 8, 8, 8, 8, RED, __LINE__); /* area corners + centre: drawn after the discard */
+        expect_pixel(img, 8, 8, 55, 8, RED, __LINE__);
+        expect_pixel(img, 8, 8, 8, 55, RED, __LINE__);
+        expect_pixel(img, 8, 8, 55, 55, RED, __LINE__);
+        expect_pixel(img, 8, 8, 32, 32, RED, __LINE__);
+    }
+
     /* Live pool + recording list + objects at device destroy (the cascade drains + frees them). */
     RhiftCommandList open = { 0 };
     EXPECT(api->command_list_begin(inst, pool, &cd, &open), RHIFT_OK);

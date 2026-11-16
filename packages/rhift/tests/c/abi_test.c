@@ -1647,9 +1647,45 @@ static void test_commands(void)
         EXPECT(api->cmd_barrier(inst, list, &x_, 1), (want)); } while (0)
     BAR(kind, 0, RHIFT_INVALID_ARG);
     BAR(kind, 4, RHIFT_INVALID_ARG);
-    BAR(flags, 2, RHIFT_UNSUPPORTED);
+    BAR(flags, 8, RHIFT_UNSUPPORTED);          /* unknown flag bit */
+    BAR(flags, 0x80000000u, RHIFT_UNSUPPORTED);
     BAR(reserved0, 1, RHIFT_UNSUPPORTED);
-    BAR(reserved1, 1, RHIFT_UNSUPPORTED);
+    /* 2.4e B4 + F5: new fields / flags. Malformed -> INVALID_ARG, well-formed -> UNSUPPORTED until M3 / M4. */
+    BAR(aspect, 1, RHIFT_UNSUPPORTED);         /* M3 depth / stencil */
+    BAR(aspect, 0xFFFFFFFFu, RHIFT_UNSUPPORTED);
+    BAR(split_id, 1, RHIFT_UNSUPPORTED);       /* M3 split barriers */
+    BAR(split_id, 0xFFFFFFFFu, RHIFT_UNSUPPORTED);
+    BAR(flags, RHIFT_BARRIER_FLAG_QUEUE_RELEASE, RHIFT_INVALID_ARG); /* queues equal (0 -> 0) */
+    BAR(flags, RHIFT_BARRIER_FLAG_QUEUE_RELEASE | RHIFT_BARRIER_FLAG_QUEUE_ACQUIRE, RHIFT_INVALID_ARG);
+    BAR(queue_before, RHIFT_QUEUE_COMPUTE, RHIFT_INVALID_ARG);       /* queue without a QUEUE_* flag */
+    BAR(queue_after, RHIFT_QUEUE_COPY, RHIFT_INVALID_ARG);
+    {
+        RhiftBarrier q_ = bs[0];
+        q_.flags = RHIFT_BARRIER_FLAG_QUEUE_RELEASE;
+        q_.queue_before = RHIFT_QUEUE_GRAPHICS; q_.queue_after = RHIFT_QUEUE_COMPUTE;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_UNSUPPORTED);   /* well-formed release: M4 */
+        q_.flags |= RHIFT_BARRIER_FLAG_DISCARD;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_UNSUPPORTED);
+        q_.flags = RHIFT_BARRIER_FLAG_QUEUE_RELEASE;
+        q_.queue_after = 3;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_INVALID_ARG);   /* not a queue type */
+        q_.queue_after = 0xFFFF;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_INVALID_ARG);
+        q_.queue_before = RHIFT_QUEUE_COMPUTE; q_.queue_after = RHIFT_QUEUE_GRAPHICS;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_INVALID_ARG);   /* release not on its source queue type */
+        q_.flags = RHIFT_BARRIER_FLAG_QUEUE_ACQUIRE;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_UNSUPPORTED);   /* acquire on graphics: M4 */
+        q_.queue_before = RHIFT_QUEUE_GRAPHICS; q_.queue_after = RHIFT_QUEUE_COPY;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_INVALID_ARG);   /* acquire not on its destination */
+        q_.flags = RHIFT_BARRIER_FLAG_QUEUE_RELEASE; q_.queue_after = RHIFT_QUEUE_COMPUTE;
+        q_.reserved0 = 1;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_UNSUPPORTED);   /* reserved first */
+        q_.reserved0 = 0; q_.kind = 0;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_INVALID_ARG);   /* kind before the UNSUPPORTED ones */
+        q_ = bs[0];
+        q_.aspect = 1; q_.access_after = 0;
+        EXPECT(api->cmd_barrier(inst, list, &q_, 1), RHIFT_UNSUPPORTED);   /* aspect before access rules */
+    }
     BAR(access_after, 0x4000, RHIFT_UNSUPPORTED);                        /* unknown access bit */
     BAR(stages_before, 8, RHIFT_UNSUPPORTED);                            /* unknown stage bit */
     BAR(access_after, RHIFT_ACCESS_BIT_DEPTH_WRITE, RHIFT_UNSUPPORTED);  /* T1 */
@@ -1673,6 +1709,8 @@ static void test_commands(void)
     BAR(access_after, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_INVALID_ARG); /* texture-only bit */
     BAR(access_after, RHIFT_ACCESS_BIT_HOST_READ, RHIFT_INVALID_ARG);        /* not READBACK */
     BAR(flags, RHIFT_BARRIER_FLAG_DISCARD, RHIFT_INVALID_ARG);
+    BAR(aspect, 1, RHIFT_INVALID_ARG);   /* aspect on a buffer */
+    BAR(split_id, 1, RHIFT_UNSUPPORTED);
     BAR(mip_count, 1, RHIFT_INVALID_ARG);
     BAR(access_after, 0, RHIFT_OK);
     BAR(handle, rb.v, RHIFT_INVALID_ARG); /* rb: COPY_DST only, not VERTEX */
@@ -1681,6 +1719,8 @@ static void test_commands(void)
     bs[0] = bs[2];
     BAR(handle, tex.v, RHIFT_INVALID_ARG);
     BAR(access_after, RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_UNSUPPORTED); /* GLOBAL: storage only in T0 */
+    BAR(aspect, 2, RHIFT_INVALID_ARG);   /* aspect on GLOBAL */
+    BAR(split_id, 7, RHIFT_UNSUPPORTED);
     BAR(mip_count, 1, RHIFT_INVALID_ARG);
     BAR(access_before, RHIFT_ACCESS_BIT_STORAGE_READ | RHIFT_ACCESS_BIT_STORAGE_WRITE, RHIFT_OK);
 #undef BAR

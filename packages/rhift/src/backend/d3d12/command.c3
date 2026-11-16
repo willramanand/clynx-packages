@@ -106,6 +106,16 @@ fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors,
 		.bottom = (int)(area.y + area.height) };
 	for (uint i = 0; i < count; i++)
 	{
+		if (colors[i].load_op == rhift::LOAD_OP_DONT_CARE)
+		{
+			// The area of the view's one subresource (RENDER_TARGET: the host barriered it to COLOR_ATTACHMENT).
+			NativeView* v = views[i];
+			gen::D3D12DiscardRegion region = { .numRects = 1, .pRects = &r, .firstSubresource = v.mip,
+				.numSubresources = 1 };
+			((gen::FnID3D12GraphicsCommandList_DiscardResource)slot(l.list,
+				gen::ID3D12GRAPHICSCOMMANDLIST_DISCARDRESOURCE))(l.list, v.resource, &region);
+			continue;
+		}
 		if (colors[i].load_op != rhift::LOAD_OP_CLEAR) continue;
 		((gen::FnID3D12GraphicsCommandList_ClearRenderTargetView)slot(l.list,
 			gen::ID3D12GRAPHICSCOMMANDLIST_CLEARRENDERTARGETVIEW))(l.list, rtvs[i], &colors[i].clear, 1, &r);
