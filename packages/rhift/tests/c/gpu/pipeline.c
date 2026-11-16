@@ -154,6 +154,25 @@ static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, 
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &tri), RHIFT_OK);
     EXPECT_TRUE(tri.v != 0);
 
+    /* H.1 A1: both blobs at an odd address (host bytes: any alignment); the driver gets aligned copies (Vulkan pCode
+       is uint32_t*; the validation layer flags a misaligned one). */
+    {
+        uint8_t *odd_vs = (uint8_t *)malloc(vs->size + 1), *odd_ps = (uint8_t *)malloc(ps->size + 1);
+        EXPECT_TRUE(odd_vs != NULL && odd_ps != NULL);
+        if (odd_vs && odd_ps) {
+            memcpy(odd_vs + 1, vs->bytes, vs->size);
+            memcpy(odd_ps + 1, ps->bytes, ps->size);
+            RhiftGraphicsPipelineDesc od = pd;
+            od.vertex.bytes = odd_vs + 1;
+            od.fragment.bytes = odd_ps + 1;
+            RhiftPipeline odd = { 0 };
+            EXPECT(api->graphics_pipeline_create(inst, dev, &od, &odd), RHIFT_OK);
+            if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        }
+        free(odd_vs);
+        free(odd_ps);
+    }
+
     /* Container checks before the driver (no ERROR line). */
     uint8_t *copy = (uint8_t *)malloc(vs->size);
     if (copy) {

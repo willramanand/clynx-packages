@@ -189,6 +189,36 @@ fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, vo
 	return rhift::STATUS_OK;
 }
 
+<*
+ Submit a batch that only waits on binary semaphore `sem` (+ signals the next serial): consumes a signal no submit
+ will wait on (a dropped swapchain acquire, H.1 A3). Held (TEST_HOLD) work is released first, as by any plain submit.
+*>
+fn int queue_consume(NativeQueue* q, gen::VkSemaphore sem, ulong* serial)
+{
+	NativeDevice* d = q.dev;
+	*serial = 0;
+	q.lock.lock();
+	defer q.lock.unlock();
+	release_hold(q);
+	ulong next = q.submitted + 1;
+	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = sem,
+		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+	gen::VkSemaphoreSubmitInfo signal = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+		.semaphore = q.timeline, .value = next, .stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+	gen::VkSubmitInfo2 info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+		.waitSemaphoreInfoCount = 1,
+		.pWaitSemaphoreInfos = &wait,
+		.signalSemaphoreInfoCount = 1,
+		.pSignalSemaphoreInfos = &signal,
+	};
+	gen::VkResult r = d.vkd.queueSubmit2(q.queue, 1, &info, (gen::VkFence)0);
+	if (r != gen::VK_SUCCESS) return fail(d.log, "vkQueueSubmit2 (dropped acquire)", r);
+	pal::atomic_store(&q.submitted, next, pal::Ordering.RELEASE);
+	*serial = next;
+	return rhift::STATUS_OK;
+}
+
 fn ulong queue_submitted(void* native) => pal::atomic_load(&((NativeQueue*)native).submitted, pal::Ordering.ACQUIRE);
 
 fn int queue_completed(void* native, ulong* out)

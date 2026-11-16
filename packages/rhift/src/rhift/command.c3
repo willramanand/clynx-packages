@@ -16,7 +16,7 @@ const uint ENTRY_IDLE = 1;       // backend list made, reusable now
 const uint ENTRY_RECORDING = 2;  // handle live
 const uint ENTRY_ENDED = 3;      // handle live, closed
 const uint ENTRY_PENDING = 4;    // submitted: reusable once (queue, serial) completed
-const uint ENTRY_DEAD = 5;       // backend submit failed: never reused, freed with the pool
+const uint ENTRY_DEAD = 5;       // backend submit failed: native list rebuilt once (queue, serial) completed (H.1 A7)
 
 const uint POOL_LISTS_LIMIT = 1024;     // caps max_pool_lists (RhiftCommandPoolDesc.max_lists bound)
 const uint LIST_OBJECTS_LIMIT = 65536;  // caps max_list_objects (RhiftCommandPoolDesc.max_list_objects bound)
@@ -161,7 +161,8 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	if (status) return status;
 	if (ps.thread != pal::thread_id()) return STATUS_WRONG_THREAD;
 	PoolObj* p = (PoolObj*)(uptr)ps.data;
-	// Entry: an idle one, else a pending one whose serial completed, else a fresh one.
+	// Entry: an idle one, else a pending one whose serial completed, else a fresh one, else a dead one whose serial
+	// completed (its native list is rebuilt: a failed submit leaves it in no known state).
 	int pick = -1;
 	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
@@ -177,6 +178,17 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
 		if (!p.entries[i] || p.entries[i].state == ENTRY_UNUSED) pick = (int)i;
+	}
+	for (uint i = 0; i < p.max_lists && pick < 0; i++)
+	{
+		ListObj* e = p.entries[i];
+		if (!e || e.state != ENTRY_DEAD) continue;
+		ulong done;
+		if (backend_queue_completed(inst, e.queue, &done) || done < e.serial) continue;
+		if (e.native) backend_list_destroy(inst, e.native);
+		e.native = null;
+		e.state = ENTRY_UNUSED;
+		pick = (int)i;
 	}
 	if (pick < 0)
 	{
@@ -328,7 +340,7 @@ fn int cmd_begin_rendering(Instance* inst, CommandList list, RenderingDesc* desc
 	if (d.color_count > MAX_COLOR_TARGETS || (d.color_count && !d.colors)) return STATUS_INVALID_ARG;
 	if (!d.color_count) return STATUS_UNSUPPORTED;  // attachment-less / depth-only passes: T1 (depth)
 	ColorAttachment[MAX_COLOR_TARGETS] colors;
-	for (uint i = 0; i < d.color_count; i++) colors[i] = d.colors[i];
+	pal::mem_copy(&colors, d.colors, (usz)d.color_count * ColorAttachment::size);  // host array: any alignment
 	if (!d.area.width || !d.area.height) return STATUS_INVALID_ARG;
 	for (uint i = 0; i < d.color_count; i++)
 	{
@@ -417,7 +429,8 @@ fn bool viewport_coord_ok(float v) @inline @private => v >= VIEWPORT_MIN && v <=
 fn int cmd_set_viewport(Instance* inst, CommandList list, Viewport* viewport)
 {
 	if (!instance_ok(inst) || !viewport) return STATUS_INVALID_ARG;
-	Viewport v = *viewport;
+	Viewport v;
+	pal::mem_copy(&v, viewport, Viewport::size);
 	// Every comparison is false for NaN, so NaN / inf fail here.
 	if (!viewport_coord_ok(v.x) || !viewport_coord_ok(v.y) || !(v.width > 0.0f) || !(v.height > 0.0f) ||
 		!viewport_coord_ok(v.x + v.width) || !viewport_coord_ok(v.y + v.height)) return STATUS_INVALID_ARG;
@@ -435,7 +448,8 @@ fn int cmd_set_viewport(Instance* inst, CommandList list, Viewport* viewport)
 fn int cmd_set_scissor(Instance* inst, CommandList list, Rect2D* scissor)
 {
 	if (!instance_ok(inst) || !scissor) return STATUS_INVALID_ARG;
-	Rect2D r = *scissor;
+	Rect2D r;
+	pal::mem_copy(&r, scissor, Rect2D::size);
 	if ((ulong)r.x + r.width > int::max || (ulong)r.y + r.height > int::max) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
@@ -454,7 +468,14 @@ fn int cmd_bind_vertex_buffers(Instance* inst, CommandList list, uint first, uin
 	if ((ulong)first + count > MAX_VERTEX_STREAMS) return STATUS_INVALID_ARG;
 	if (count && (!buffers || !offsets)) return STATUS_INVALID_ARG;
 	VertexBind[MAX_VERTEX_STREAMS] binds;
-	for (uint i = 0; i < count; i++) binds[i] = { .buffer = buffers[i].v, .offset = offsets[i] };
+	Buffer[MAX_VERTEX_STREAMS] bufs;
+	ulong[MAX_VERTEX_STREAMS] offs;
+	if (count)
+	{
+		pal::mem_copy(&bufs, buffers, (usz)count * Buffer::size);
+		pal::mem_copy(&offs, offsets, (usz)count * ulong::size);
+	}
+	for (uint i = 0; i < count; i++) binds[i] = { .buffer = bufs[i].v, .offset = offs[i] };
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	ListObj* e;
@@ -879,7 +900,8 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
  Run `count` (1 .. MAX_SUBMIT_LISTS, array non-null: checked) lists on queue `q`: all validated first (nothing
  consumed on a refusal), then one backend submit (with the native `swapchains` the submit writes: Vulkan waits on
  their acquires + signals their presents); the lists are consumed either way after it (a failed backend submit
- leaves its entries DEAD: the GPU may or may not have seen them).
+ leaves its entries DEAD: the GPU may or may not have seen them; command_list_begin rebuilds a DEAD entry once the
+ queue's next serial completed, so failed submits never fill the pool).
 *>
 fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uint flags, void** swapchains,
 	uint swapchain_count, ulong* out_serial)
@@ -891,7 +913,7 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 	ulong* handles = (ulong*)scratch;
 	ListObj** objs = (ListObj**)(scratch + (usz)count * ulong::size);
 	void** natives = (void**)(scratch + (usz)count * (ulong::size + uptr::size));
-	for (uint i = 0; i < count; i++) handles[i] = lists[i].v;
+	pal::mem_copy(handles, lists, (usz)count * CommandList::size);  // host array: any alignment
 	uint queue_type = q.state >> 8;
 	for (uint i = 0; i < count; i++)
 	{
@@ -924,7 +946,9 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 		inst.table.release(e.handle_index, true);
 		e.state = status ? ENTRY_DEAD : ENTRY_PENDING;
 		e.queue = q;
-		e.serial = *out_serial;
+		// Failed: the GPU may have taken the list without a serial of its own; whatever it took runs before the queue's
+		// next signal, so the entry is reusable once that serial completes.
+		e.serial = status ? backend_queue_submitted(inst, q) + 1 : *out_serial;
 	}
 	return status;
 }

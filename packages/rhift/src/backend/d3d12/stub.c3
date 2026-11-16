@@ -145,3 +145,5 @@ fn int swapchain_present(void* native, void* native_queue) => rhift::STATUS_UNSU
 fn int swapchain_resize(void* native, uint width, uint height) => rhift::STATUS_UNSUPPORTED;
 
 fn int swapchain_wait_handle(void* native, ulong* out) => rhift::STATUS_UNSUPPORTED;
+
+fn void swapchain_drop(void* native) {}

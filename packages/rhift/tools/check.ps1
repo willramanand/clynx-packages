@@ -551,9 +551,9 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
-        foreach ($tst in @(@{ Test = 'device'; Floor = 129; Model = $true }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 132 },
+        foreach ($tst in @(@{ Test = 'device'; Floor = 129; Model = $true }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 135 },
                            @{ Test = 'command'; Floor = 151; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 193; Model = $true; Legacy = $true },
-                           @{ Test = 'present'; Floor = 2052; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+                           @{ Test = 'present'; Floor = 2546; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
@@ -626,8 +626,8 @@ else {
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 104 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 132 }, @{ Test = 'command'; Floor = 151 }, @{ Test = 'golden'; Floor = 193 },
-                               @{ Test = 'present'; Floor = 1090; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+            foreach ($tst in @(@{ Test = 'device'; Floor = 104 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 135 }, @{ Test = 'command'; Floor = 151 }, @{ Test = 'golden'; Floor = 193 },
+                               @{ Test = 'present'; Floor = 1803; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                                  @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
