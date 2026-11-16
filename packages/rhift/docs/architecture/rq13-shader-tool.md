@@ -37,6 +37,9 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 - Lock (`shaders.lock.json`): tool versions + file sha256, flags, per-target profile/defines, fix-ups, input sha256
   (depfile, manifest-relative), output sha256; no absolute paths. `--check` rebuilds out of tree + compares; red on
   any drift. Two runs byte-identical.
+- H.1 D hardening: depfile inputs must be absolute (relative = red, never cwd-resolved); lock path ≠ manifest path
+  (case-folded); manifest read once per build / check (hashed bytes = parsed bytes); `vertex_id_semantic` check is
+  data flow (each id load only feeds `OpISub id, base`, else red); fetch download bounded by a 1800 s wall clock.
 
 ### S3 reflection → binding layout
 - `-reflection-json` → normalized layout model: sets/spaces, bindings {kind: cbuffer, srv texture (shape, texel
@@ -70,8 +73,11 @@ Lane: parallel to M0 (touches only `tools/shaders/`, `tests/shaders/`, `dependen
 ## Verification (RQ-13 §Verification)
 - Two runs byte-identical; flipped output byte → `--check` red; off-layout binding → red; planted DLL in tool dir →
   red; tampered archive → fetch red; generated C / C++ / C3 asserts compile in each language.
-- Python unit tests (`python -I -m unittest discover -s tests/shaders`); gate step added to `tools/check.ps1`
-  only after M0 lane merges (avoid gate conflicts) — until then `tools/check-shaders.ps1` standalone.
+- Python unit tests (`python -I -m unittest discover -s tests/shaders`) via `tools/check-shaders.ps1`, a
+  `tools/check.ps1` step since H.1 D1: tools required (unfetched / partial = red; `-AllowUnfetched` = loud SKIP, off
+  the gate), summary parsed vs `tools/floors.json` (`shader_tests_run`, ≤ `shader_tests_skipped_max` skips).
+- GPU tests load blobs through `tests/c/gpu/gpu_blob.h`: sha256 vs the generated `gpu_shaders.h` table, mismatch =
+  red; `tests/c/blob_check.c` gate step (cl + gcc) checks every row + tamper cases (H.1 D1).
 - Security review (supply chain + untrusted archive parsing) at S1 and S2.
 
 ## Open calls (defaults taken)
