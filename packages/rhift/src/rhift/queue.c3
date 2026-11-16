@@ -226,8 +226,9 @@ fn void device_teardown(Instance* inst, uint index)
 
 <*
  Wait for `last` on `q` without allocating: poll the completed serial with 1 ms naps (an OS event that is never
- signaled; plain polling if the OS refuses one), bounded at DESTROY_WAIT_NS. OK, TIMEOUT, or the completed query's
- failure (LOST).
+ signaled; plain polling if the OS refuses one), bounded at Instance.destroy_wait_ns (DESTROY_WAIT_NS). OK, TIMEOUT,
+ or LOST. A query that fails otherwise (Vulkan vkGetSemaphoreCounterValue OOM -> INTERNAL) is retried until the
+ deadline: an early return would let device_drain free objects the GPU may still use with no ERROR line (H.2 close).
 *>
 fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 {
@@ -236,13 +237,13 @@ fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 	if (catch nap.init(false)) napping = false;
 	defer { if (napping) nap.destroy(); }
 	ulong start = pal::time_now_ns();
-	ulong deadline = DESTROY_WAIT_NS > ulong::max - start ? ulong::max : start + DESTROY_WAIT_NS;
+	ulong deadline = inst.destroy_wait_ns > ulong::max - start ? ulong::max : start + inst.destroy_wait_ns;
 	for (;;)
 	{
 		ulong done;
 		int status = backend_queue_completed(inst, q, &done);
-		if (status) return status;
-		if (done >= last) return STATUS_OK;
+		if (status == STATUS_LOST) return status;
+		if (status == STATUS_OK && done >= last) return STATUS_OK;
 		if (pal::time_now_ns() >= deadline) return STATUS_TIMEOUT;
 		if (napping) (void)nap.wait(1_000_000);
 	}
@@ -250,9 +251,10 @@ fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 
 <*
  Blocking-destroy stand-in (M1-OC7): wait for the last submitted serial of every queue of the device at `index`
- (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at DESTROY_WAIT_NS per queue (then
+ (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at destroy_wait_ns per queue (then
  an ERROR line and the caller releases anyway). A wait the backend cannot run (OUT_OF_MEMORY: no wait event) falls
  back to drain_poll: a destroy never frees objects the GPU may still use (H.2e alloc sweep: use-after-free crash).
+ Only OK / LOST end it early; anything else ends in the TIMEOUT ERROR line.
 *>
 fn void device_drain(Instance* inst, uint index)
 {
@@ -263,7 +265,7 @@ fn void device_drain(Instance* inst, uint index)
 		backend_queue_flush(inst, q);
 		ulong last = backend_queue_submitted(inst, q);
 		if (!last) continue;
-		int waited = backend_queue_wait(inst, q, last, DESTROY_WAIT_NS);
+		int waited = backend_queue_wait(inst, q, last, inst.destroy_wait_ns);
 		if (waited != STATUS_OK && waited != STATUS_TIMEOUT && waited != STATUS_LOST) waited = drain_poll(inst, q, last);
 		if (waited == STATUS_TIMEOUT)
 		{
