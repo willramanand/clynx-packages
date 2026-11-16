@@ -49,6 +49,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 ## V Vulkan triangle prototype (after M1 triangle; user 2026-11-15)
 - Same path as M1 up to triangle + readback golden, on Vulkan (Windows + lavapipe on Linux), lane S SPIR-V.
 - ABI changes Vulkan forces land here, before H.
+- V trailing lane (lead 2026-11-15): each M1 P step mirrored on Vulkan right after it lands. [x] VK-1.1 device open.
+- [ ] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
