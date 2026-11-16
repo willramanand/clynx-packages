@@ -40,6 +40,6 @@ present_run() {
         cat "$exe.txt"
         return 0
     fi
-    gpu_verify "$exe" present 1794 "$rc" || return 1
+    gpu_verify "$exe" present 1823 "$rc" || return 1
     expect 'goldens 1 compared' "$exe.txt"
 }

@@ -290,3 +290,8 @@ lock schema change. Floors only rise.
   retry: harness race, pulled forward from H.2d. WSLg XWayland has a window manager -> XResizeWindow applies after
   XSync (measured: lag on most resizes, ~1 ms, worst 98 ms) -> surface currentExtent old -> library rule correct.
   Fix: present.c `win_settle` polls XGetGeometry (bounded 2 s) after map / resize; asserted call never retried.
+  Deterministic check: `swapchain_resize` to a size the window does not have yet -> 8 (OUT_OF_DATE), same size
+  after the window settled -> 0. Linux present floor 1794 -> 1823 (one check per settle).
+- SDK `Include/` shadowing: `tools/bindings/include_closure.py` checks every header cl (`/showIncludes`) / gcc
+  (`-MD`) opened under the SDK root (lexical path: links / junctions under the root count) is a sha256 pin.
+  Planted `Include/stdint.h`: old gate green, closure red. Floor `layout_vulkan_sdk_headers` 18 / 18.
