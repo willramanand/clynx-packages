@@ -387,3 +387,39 @@ lock schema change. Floors only rise.
   swapchain_resize: "A window destroyed before its swapchain: OUT_OF_DATE (acquire stays OUT_OF_DATE; D3D12 present
   may keep returning OK until then); destroy works. An extent the window does not have: D3D12 stretches (OK),
   Vulkan OUT_OF_DATE until a resize to the window's size."
+
+### H.2f (GPU coverage)
+- Goldens +8 (cover.slang: `inst_vs` / `inst_ps` / `mrt_ps` via shader tool + lock), all analytic diff 0 first run,
+  recorded on WARP, D3D12 WARP / legacy / hw + Vulkan hw + lavapipe match (0 recorded): `blend_ops` (8 bands:
+  MIN / MAX / SUBTRACT / REVERSE_SUBTRACT, DST_COLOR / SRC_COLOR, ONE_MINUS_DST_COLOR / ZERO + alpha factors,
+  write_disable R|A + G), `linear` (4x4 LINEAR CLAMP, samples on 1/16 texel steps), `address` (NEAREST WRAP top,
+  MIRROR below), `mip_chain` (16x16, 5 solid mips, quads 16..1 px + mip_base 2 view), `mrt0` / `mrt1` (mrt_ps, target
+  1 ONE / ONE ADD per-target blend), `instanced` (4 instances, per_instance stream, first_instance 3), `clear_cast`
+  (castable UNORM + CLEAR_VALUE cleared through SRGB view). Static-sampler layouts re-render `linear` + `address`
+  against the same goldens.
+- Counts: golden D3D12 646 (was 303), Vulkan hw 645 (302); new `gpu_limits` 182 WARP + hw; lavapipe golden 645, limits
+  170. Floors raised (also blob_check 104 -> 152, c3 unit 33 win / 31 linux), pins `goldens 17 compared, 0 recorded`.
+- Non-golden (`test_stage_layouts` in golden.c, rest in new tests/c/gpu/limits.c): identical-layout reuse renders
+  exact; FRAGMENT-only layout renders exact, group of the VERTEX|FRAGMENT layout on it -> INVALID_ARG; buffer
+  sub-range copies (4 writes incl. overlap, 2 reads; RhiftBarrier has no range -> whole-buffer barriers between);
+  view chains 2 x 1100 RTVs + 4200 SRVs (D3D12 CPU heap pages grow + recycle); pool lists max_pool_lists 1024 + 1 ->
+  OOM (submits batched by RHIFT_MAX_SUBMIT_LISTS 256); refs 1024 + 65536 in one list (extra -> OOM, unrelated
+  destroy scan, submit + wait); shader-visible heap full (D3D12 view (5,64) -> 2 groups, sampler (64,1) -> 1 group,
+  OOM + WARNING, freed slot reused).
+- Deviations: limits needs `max_objects = 80000` (handle table default 4096 caps objects before any pool / heap
+  limit); no rhift.h text needed.
+- Timings (65536 refs, measured, not asserted): group create D3D12 ~6.1 s (~94 us each: `range_take` linear bitmap
+  scan from 0) vs Vulkan 0.37 s; destroy ~3.5 s both (~55 us each); bind 65536 refs 1.5 s (O(n^2) dedupe); submit +
+  wait 3-4 ms. 1024 pool lists WARP 52 ms, hw D3D12 379 ms. Perf items for H.3, not fixed.
+- Vulkan heap: maxSets = descriptor_capacity, sampler pool sized samplers + descriptors -> sampler_capacity not a
+  per-group cap (Vulkan (5,64) -> 5 groups, (64,1) -> 64). Test asserts D3D12 exact, Vulkan <= descriptors;
+  lavapipe allocates past maxSets (128 tries OK, never OUT_OF_POOL_MEMORY) -> case prints "not checked" there
+  (open call: rhift-side set count on Vulkan would make the cap portable).
+- Backend edit (flag): vulkan pipeline.c3 `blend_fits(desc, independent_blend)` pure, features_ok calls it; unit
+  test `h2f_blend_fits_without_independent_blend` (op / mask / on-off differ refused, format-only differ + 1 target ok). No library bug found.
+- GBV: D3D12 GPU-based validation now runs on WARP every gate (default + legacy barriers, ~2 s), hw rows under
+  -Hardware as before.
+- Warnings kept: D3D12 `clear_cast` 1 debug WARNING "clear values do not match" (clear value in texture format vs
+  SRGB RTV; R147 cast clear = own format, hint only). Doc R154: RHIFT_GOLDEN_RECORD writes build/golden only, copy by hand.
+- Contact sheet (user review): scratchpad h2f/h2f-goldens.png (row 1 blend_ops linear address mip_chain, row 2 mrt0
+  mrt1 instanced clear_cast).
