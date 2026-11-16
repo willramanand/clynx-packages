@@ -46,12 +46,11 @@ fn bool is_valid_alignment(usz alignment) @inline => alignment && alignment <= M
 fn Allocator os_allocator() => { .alloc_fn = &os::heap_alloc_aligned, .free_fn = &os::heap_free_aligned, .user = null };
 
 <*
- Allocate `size` bytes aligned to `alignment` (power of two, <= MAX_ALIGNMENT) through `a`.
- @param [&in] a
+ Allocate `size` bytes aligned to `alignment` (power of two, <= MAX_ALIGNMENT) through `a` (null `a`: INVALID_ARGUMENT).
 *>
 fn void*? mem_alloc(Allocator* a, usz size, usz alignment)
 {
-	if (!size || !is_valid_alignment(alignment) || !a.alloc_fn || !a.free_fn) return INVALID_ARGUMENT~;
+	if (!a || !size ||!is_valid_alignment(alignment) || !a.alloc_fn || !a.free_fn) return INVALID_ARGUMENT~;
 	void* p = a.alloc_fn(a.user, size, alignment);
 	if (!p) return OUT_OF_MEMORY~;
 	if ((uptr)p & (alignment - 1))
@@ -62,12 +61,9 @@ fn void*? mem_alloc(Allocator* a, usz size, usz alignment)
 	return p;
 }
 
-<*
- @param [&in] a
-*>
 fn void mem_free(Allocator* a, void* p)
 {
-	if (p && a.free_fn) a.free_fn(a.user, p);  // null free_fn: mem_alloc never succeeded through `a`
+	if (p && a && a.free_fn) a.free_fn(a.user, p);  // null free_fn: mem_alloc never succeeded through `a`
 }
 
 // Memory intrinsics: lower to llvm.mem* (inline or a call to the host CRT's memcpy/memset/memmove; Rhift never
