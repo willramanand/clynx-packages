@@ -21,6 +21,7 @@ struct NativeDevice
 	pal::Mutex drain_lock; // drain's count / get / clear sequence (present drains outside the instance mutex: H.1 B4)
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
 	ulong va_limit;      // 2^MaxGPUVirtualAddressBitsPerResource (H.1 B9: buffer_create refuses >= this)
+	bool mem_unknown_said; // H.2a OC6: INFO line for an adapter reporting 0 memory, once
 	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
 	// opener did not ask for LEGACY_BARRIERS. device10 (enhanced only) = CreateCommittedResource3 for textures.
 	bool enhanced_supported;
