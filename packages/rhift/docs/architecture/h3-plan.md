@@ -233,7 +233,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   committed shaders byte-identical. File map said `rhift_shaders/snapshot.py` ✓.
 - Header swap → `tools/bindings/sdk_snapshot.py` = gate entry both OSes: snapshot exactly the 18 pinned `Include/`
   headers (hash on read + on copy) → compiler argv `@SDK@` → snapshot root → closure over snapshot (always) → cleanup.
-  check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), WSL snapshot in `/tmp`;
+  check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), snapshot `--parent /tmp` (build/linux/ on drvfs = mode 777 → refused);
   Linux takes the pinned root only (a LunarG Linux `VULKAN_SDK` uses lowercase `include/`; review nit 4 option dropped).
 - `include_closure.closure`: `vulkan/` / `vk_video/` header opened outside the root → red (a header missing from the
   snapshot cannot fall back to a distro copy unseen).

@@ -203,10 +203,11 @@ s_layout() {
     local sdk xlib=()
     sdk=$(vulkan_sdk_root)
     [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)
-    # H.3h: gcc reads a private snapshot (mkdtemp, /tmp) of exactly the pinned Include/ headers, sha256 checked on the
-    # copy, never the SDK dir; H.2c closure over the snapshot always runs (every header opened under it is a pin, no
-    # vulkan/ header from anywhere else). sdk_snapshot.py removes the snapshot, also on error.
-    run python3 -I "$ROOT/tools/bindings/sdk_snapshot.py" --src "$sdk" --format make --depfile layout_vulkan.d -- \
+    # H.3h: gcc reads a private snapshot (mkdtemp under /tmp, mode read back) of exactly the pinned Include/ headers,
+    # sha256 checked on the copy, never the SDK dir; H.2c closure over the snapshot always runs (every header opened
+    # under it is a pin, no vulkan/ header from anywhere else). sdk_snapshot.py removes the snapshot, also on error.
+    # --parent /tmp, not $TMPDIR: under WSL build/linux/ sits on drvfs (/mnt/c), whose dirs are all mode 777 -> refused.
+    run python3 -I "$ROOT/tools/bindings/sdk_snapshot.py" --src "$sdk" --format make --depfile layout_vulkan.d --parent /tmp -- \
         gcc -std=c11 -Wall -Wextra -Werror -MD -MF layout_vulkan.d "-I@SDK@/Include" "${xlib[@]}" -o layout_vulkan \
         "$ROOT/tests/c/layout_vulkan.c" < /dev/null > closure.txt 2>&1 || die "layout_vulkan snapshot compile / include closure: $(cat closure.txt)"
     cat closure.txt
