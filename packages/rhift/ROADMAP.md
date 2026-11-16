@@ -40,7 +40,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.7 (P) Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
 - [x] 1.8 (P) Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
 - [x] 1.9 (P) Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
-- [x] 1.10 (P) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
+- [x] 1.10 (P, user ran demo 2026-11-15: triangle OK) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [x] 1.11 (P) Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
 - [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
@@ -93,10 +93,22 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 ## M4 T2 scale (design `docs/architecture/m4-t2.md`; both backends per step)
 - M4a: [ ] 4.0 T2 probe + bit map (answers F12 heap/set coexistence) · [ ] 4.1 recording without instance mutex ·
   [ ] 4.2 COMPUTE + COPY queues · [ ] 4.3 fences + cross-queue timeline · [ ] 4.4 queue ownership + CONCURRENT ·
-  [ ] 4.5 own TLSF suballocator + heaps · [ ] 4.6 upload streaming · [ ] 4.7 indirect count · [ ] 4.8 buffer device address
+  [ ] 4.5 own suballocator (C3 port of OffsetAllocator, u32-in-block offsets, CPU-side metadata) + heaps (+ allocator guards below) · [ ] 4.6 upload streaming · [ ] 4.7 indirect count · [ ] 4.8 buffer device address
 - M4b: [ ] 4.9 bindless arrays · [ ] 4.10 descriptor-heap mode · [ ] 4.11 transient aliasing · [ ] 4.12 residency +
   budget · [ ] 4.13 Vortex-shaped perf acceptance
 - Min spec: only RTX 5090 here → GTX 1060 / RX 580 runs = user sign-off item (M3-OC3, M4-OC7; costs money).
+- Allocator = C3 port of Aaltonen's OffsetAllocator (user 2026-11-15): metadata CPU RAM only, u32 offset in block +
+  64-bit block base, pool unit = alignment, >4 GiB → dedicated, node cap host-settable. Design: m4-t2.md 4.5.
+- Allocator guards (user 2026-11-15, own allocator vs VMA / D3D12MA risk), land in 4.5 / 4.6:
+  1. Heuristics audit of VMA + D3D12MA source (MIT, attribute): every memory-type / dedicated / granularity /
+     non-coherent-atom / fallback / budget / ReBAR / UMA rule → ported + tested, or skipped with reason.
+  2. Debug validator: live-range overlap assert per alloc (CPU shadow ranges, works for DEVICE_LOCAL), guard bytes +
+     poison on free only for host-visible blocks (DEFAULT / device-local can't be CPU-checked); on in gate.
+  3. A/B probe vs real VMA (probes/, outside src/): replay Vortex-shaped streaming trace; fragmentation, block count,
+     alloc/free time, peak VRAM; ours within agreed margin of VMA or gap explained.
+  4. Soak: hours of streaming churn on 5090 (manual opt-in); fragmentation + allocation count must plateau.
+  5. Defrag not in M4; trigger = A/B or soak shows fragmentation growth → add moving defrag step.
+- User approved 2026-11-15: both backends per step (M3-OC2), min-spec = 5090 + DB evidence then sign-off run (M3-OC3 / M4-OC7), own allocator = OffsetAllocator port, option b (M4-OC8), reviewer per step in M3 (M3-OC16).
 
 ## M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
 - Step list written when M4 closes. T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
