@@ -855,6 +855,174 @@ static void test_uint_clear_range(Ctx *c, int debug)
 }
 
 /* 1 = scenes ran, 0 = backend cannot record yet (SKIP printed). */
+/* ---- H.2a (R155): multi-threaded pools ---- */
+
+enum { MT_THREADS = 2, MT_LISTS = 1000, MT_WAIT_EVERY = 16 };
+
+/* One worker: its own pool (created on its thread), target + readback. EXPECT is not thread-safe, so the worker only
+   counts failures (first failing step kept); main checks after the join. */
+typedef struct MtWorker {
+    Ctx *c;
+    RhiftTexture tex;
+    RhiftTextureView view;
+    RhiftBuffer rb;
+    const uint8_t *mapped;
+    int lists, bad, first_bad_step;
+    RhiftStatus first_bad;
+} MtWorker;
+
+static void mt_fail(MtWorker *w, int step, RhiftStatus s)
+{
+    if (s == RHIFT_OK) return;
+    if (!w->bad++) {
+        w->first_bad_step = step;
+        w->first_bad = s;
+    }
+}
+
+static void mt_main(void *p)
+{
+    MtWorker *w = (MtWorker *)p;
+    Ctx *c = w->c;
+    RhiftCommandPool pool = { 0 };
+    RhiftStatus s = api->command_pool_create(c->inst, c->dev, &g_pool_desc, &pool);
+    mt_fail(w, 1, s);
+    if (s != RHIFT_OK) return;
+    uint32_t access = 0;
+    uint64_t serial = 0;
+    uint64_t off = 0;
+    for (int i = 0; i < MT_LISTS; i++) {
+        RhiftCommandListDesc cd = { sizeof cd, 0 };
+        RhiftCommandList l = { 0 };
+        s = api->command_list_begin(c->inst, pool, &cd, &l);
+        mt_fail(w, 2, s);
+        if (s != RHIFT_OK) break;
+        RhiftBarrier b = barrier(RHIFT_BARRIER_KIND_TEXTURE, w->tex.v, access, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+        b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+        mt_fail(w, 3, api->cmd_barrier(c->inst, l, &b, 1));
+        RhiftColorAttachment ca;
+        memset(&ca, 0, sizeof ca);
+        ca.view = w->view;
+        ca.load_op = RHIFT_LOAD_OP_CLEAR;
+        ca.store_op = RHIFT_STORE_OP_STORE;
+        memcpy(ca.clear, k_clear, sizeof ca.clear);
+        RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, TARGET, TARGET }, &ca, 1, 0 };
+        mt_fail(w, 4, api->cmd_begin_rendering(c->inst, l, &rdesc));
+        mt_fail(w, 5, api->cmd_set_pipeline(c->inst, l, c->cull));
+        mt_fail(w, 6, api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->vb, &off));
+        Push pc;
+        memset(&pc, 0, sizeof pc);
+        memcpy(pc.color, k_tri, sizeof pc.color);
+        pc.scale[0] = 1; pc.scale[1] = 1;
+        mt_fail(w, 7, api->cmd_push_constants(c->inst, l, 0, sizeof pc, &pc));
+        mt_fail(w, 8, api->cmd_draw(c->inst, l, 3, 1, 0, 0));
+        mt_fail(w, 9, api->cmd_end_rendering(c->inst, l));
+        b = barrier(RHIFT_BARRIER_KIND_TEXTURE, w->tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+        mt_fail(w, 10, api->cmd_barrier(c->inst, l, &b, 1));
+        access = RHIFT_ACCESS_BIT_COPY_SRC;
+        if (i) { /* the previous list's host-read barrier -> this copy */
+            b = barrier(RHIFT_BARRIER_KIND_BUFFER, w->rb.v, RHIFT_ACCESS_BIT_HOST_READ, RHIFT_ACCESS_BIT_COPY_DST);
+            mt_fail(w, 11, api->cmd_barrier(c->inst, l, &b, 1));
+        }
+        mt_fail(w, 12, api->cmd_copy_texture_to_buffer(c->inst, l, &(RhiftBufferTextureCopy){
+            .size = sizeof(RhiftBufferTextureCopy), .texture = w->tex, .buffer = w->rb, .row_pitch = PITCH }));
+        b = barrier(RHIFT_BARRIER_KIND_BUFFER, w->rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+        mt_fail(w, 13, api->cmd_barrier(c->inst, l, &b, 1));
+        mt_fail(w, 14, api->command_list_end(c->inst, l));
+        RhiftSubmitDesc sub;
+        memset(&sub, 0, sizeof sub);
+        sub.size = sizeof sub;
+        sub.lists = &l;
+        sub.list_count = 1;
+        s = api->queue_submit(c->inst, c->q, &sub, &serial);
+        mt_fail(w, 15, s);
+        if (s != RHIFT_OK) break;
+        w->lists++;
+        /* Bound the lists in flight (the pool recycles a list once its serial completes). */
+        if (i % MT_WAIT_EVERY == MT_WAIT_EVERY - 1)
+            mt_fail(w, 16, api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE));
+    }
+    if (serial) mt_fail(w, 17, api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE));
+    mt_fail(w, 18, api->command_pool_destroy(c->inst, c->dev, pool));
+}
+
+/* Compare vs analytic + the recorded triangle golden without counting toward g_compared (the gate pins that count to
+   the scene list). 1 = equal. */
+static int mt_golden_equal(const uint8_t *got)
+{
+    const Scene *sc = &k_scenes[SCENE_TRIANGLE];
+    static uint8_t want[IMG_BYTES];
+    analytic(SCENE_TRIANGLE, want);
+    if (golden_compare(want, got, TARGET, TARGET, sc->tol).count) return 0;
+    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES], file[64];
+    int missing = 0;
+    int ok = golden_root(root, sizeof root) && golden_join(file, sizeof file, sc->name, ".pam", "") &&
+             golden_join(path, sizeof path, root, "tests/gpu/golden/", file) &&
+             golden_pam_read(path, TARGET, TARGET, want, &missing);
+    if (!ok) return missing && g_record; /* record mode: no golden yet is not a failure */
+    return golden_compare(want, got, TARGET, TARGET, sc->tol).count == 0;
+}
+
+/* 2 threads, each its own pool + target, 1000 triangle lists each, submitted to the one queue concurrently; every
+   list OK and each thread's last readback golden-equal. */
+static void test_mt_pools(Ctx *c)
+{
+    MtWorker w[MT_THREADS];
+    GpuThread th[MT_THREADS];
+    int started[MT_THREADS];
+    memset(w, 0, sizeof w);
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.format = RHIFT_FORMAT_RGBA8_UNORM;
+    td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    td.width = TARGET;
+    td.height = TARGET;
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    memcpy(td.clear_color, k_clear, sizeof td.clear_color);
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, PITCH * TARGET, RHIFT_MEMORY_READBACK, 0 };
+    for (int t = 0; t < MT_THREADS; t++) {
+        w[t].c = c;
+        EXPECT(api->texture_create(c->inst, c->dev, &td, &w[t].tex), RHIFT_OK);
+        EXPECT(api->texture_view_create(c->inst, c->dev, w[t].tex, &vd, &w[t].view), RHIFT_OK);
+        EXPECT(api->buffer_create(c->inst, c->dev, &rd, &w[t].rb), RHIFT_OK);
+        void *mapped = NULL;
+        EXPECT(api->buffer_map(c->inst, c->dev, w[t].rb, &mapped), RHIFT_OK);
+        w[t].mapped = (const uint8_t *)mapped;
+    }
+    double t0 = now_ms();
+    for (int t = 0; t < MT_THREADS; t++) {
+        started[t] = gpu_thread_start(&th[t], mt_main, &w[t]);
+        EXPECT_TRUE(started[t]);
+    }
+    static uint8_t img[IMG_BYTES];
+    for (int t = 0; t < MT_THREADS; t++) {
+        if (!started[t]) continue;
+        int joined = gpu_thread_join(&th[t], 120000);
+        EXPECT_TRUE(joined);
+        if (!joined) continue;
+        if (w[t].bad)
+            fprintf(stderr, "gpu_golden FAIL: mt pools thread %d: %d failures, first step %d status %d\n", t, w[t].bad,
+                    w[t].first_bad_step, w[t].first_bad);
+        EXPECT_TRUE(w[t].bad == 0);
+        EXPECT_TRUE(w[t].lists == MT_LISTS);
+        int eq = 0;
+        if (w[t].mapped) {
+            for (uint32_t y = 0; y < TARGET; y++)
+                memcpy(img + (size_t)y * TARGET * 4, w[t].mapped + (size_t)y * PITCH, TARGET * 4);
+            eq = mt_golden_equal(img);
+        }
+        EXPECT_TRUE(eq);
+    }
+    printf("  mt pools: %d threads x %d lists (own pool each), golden-equal: %.1f ms\n", MT_THREADS, MT_LISTS,
+           now_ms() - t0);
+    for (int t = 0; t < MT_THREADS; t++) {
+        EXPECT(api->texture_destroy(c->inst, c->dev, w[t].tex), RHIFT_OK);
+        EXPECT(api->buffer_destroy(c->inst, c->dev, w[t].rb), RHIFT_OK);
+    }
+}
+
 static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, int debug, const Blob *blobs)
 {
     Ctx c;
@@ -973,6 +1141,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     printf("  %d scenes (record + submit + wait + readback + compare): %.1f ms\n", SCENE_COUNT, now_ms() - t0);
     test_volatile(&c);
     test_uint_clear_range(&c, debug);
+    test_mt_pools(&c);
 
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade frees the pool + objects */
     if (debug) {

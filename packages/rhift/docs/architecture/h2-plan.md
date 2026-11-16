@@ -258,7 +258,35 @@ lock schema change. Floors only rise.
 
 ## Implementation notes
 (per step, when done)
-- **H.2c** done (h/h2c-supply): items 1-10; walk + mitigation tables in rq13 §S1 "H.2c verify". Found + fixed:
-  unpinned `vk_video/*.h` in the cl Vulkan check; Linux panic printed twice (POSIX debug = stderr). Exposed: Linux
-  present on WSLg `:0` fails in-gate 3/4, standalone 1/25 (`swapchain_resize` → OUT_OF_DATE); consistent with
-  present_run's old retry masking it (only the first, static run failed) → H.2d.
+
+### H.2a (threading + lifetime)
+- instance_destroy (OC1): `Instance.dying` stands in for "every device DYING" (device lookups STALE, device_create +
+  2nd instance_destroy INVALID_ARG); flush all queues; nap unlocked till no in-call count and no device_destroy
+  quiescer (`Instance.quiescing`), ≤ `destroy_wait_ns` (10 s; field so the unit test can bound it). Timeout → ERROR +
+  TIMEOUT, dying cleared, instance kept.
+- NONE queue_wait now blocks on a held serial up to the timeout (1 ms naps) → threads can park in it (red proof).
+- OC5: `LiveDevice.drain` mutex; reg_add returns the entry; lock order instance → registry → entry drain.
+- OC6: pure `buffer_fit_why(size, memory, mem_bytes, va)`; memory 0 skips that bound, INFO once per device.
+- Red on old: `instance_destroy_races_unlocked_calls` (TIMEOUT `10 != 0`); `buffer_fits_memory_zero` (`51 != 0`).
+  Mutant reds: B5 (take_event via queue lock → 3005 ms), C7 (`acquire_left` = full timeout → `50000000 != 20000000`).
+- Deviations: device_wait_idle cannot park on NONE (it flushes holds itself) → red uses queue_wait threads only. B5 =
+  unit test holding NativeQueue.lock (end-to-end held frame + blocking Present would need that lock for its own
+  release). Vulkan shared deadline = pure `acquire_left` unit, no end-to-end timing. Pin INVALID_ARG on hw: D3D12
+  only; Vulkan park needs presented TEST_HOLD frames = validation error (present waits on hold-gated binary
+  semaphore); core pin both states via NONE unit. Drain stress = smoke (callback mode drains at attach / report only).
+- Coverage: device_destroy during queue_wait (queue.c), MT pools 2 × 1000 lists golden-equal (golden.c, not in
+  g_compared), drain stress (device.c, D3D12 DEBUG).
+- Floors: c3_unit_tests {windows 31, linux 29}; D3D12 device 172 queue 580 golden 303 present 2574; Vulkan hw queue
+  581 golden 302; lavapipe queue 581 golden 302.
+- rhift.h text for H.2b (rhift.h:12 + :16-23): "RhiftInstance lifetime is a host contract: instance_destroy waits
+  (≤ 10 s) for calls already inside the library; a call that has not entered yet when it starts is the host's to
+  prevent. While it waits, calls on the instance's devices -> STALE_HANDLE, device_create and a second
+  instance_destroy -> INVALID_ARG; on timeout it returns TIMEOUT + ERROR and the instance stays alive and usable."
+
+### H.2c (supply chain + gate)
+- Done (h/h2c-supply): items 1-10; walk + mitigation tables in rq13 §S1 "H.2c verify". Found + fixed: unpinned
+  `vk_video/*.h` in the cl Vulkan check; Linux panic printed twice (POSIX debug = stderr).
+- Present on WSLg `:0` (in-gate 3/4 red, standalone 1/25, `swapchain_resize` -> OUT_OF_DATE) once item 6 dropped the
+  retry: harness race, pulled forward from H.2d. WSLg XWayland has a window manager -> XResizeWindow applies after
+  XSync (measured: lag on most resizes, ~1 ms, worst 98 ms) -> surface currentExtent old -> library rule correct.
+  Fix: present.c `win_settle` polls XGetGeometry (bounded 2 s) after map / resize; asserted call never retried.
