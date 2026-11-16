@@ -198,6 +198,13 @@ fn int buffer_write(Instance* inst, Device device, Buffer buffer, ulong offset, 
 
 // ---- textures ----
 
+fn bool bytes_set(void* p, usz n) @private
+{
+	char* c = p;
+	for (usz i = 0; i < n; i++) if (c[i]) return true;
+	return false;
+}
+
 fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture* out)
 {
 	if (!out) return STATUS_INVALID_ARG;
@@ -225,6 +232,17 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	{
 		if (f && format_class(f) != format_class(d.format)) return STATUS_INVALID_ARG;
 	}
+	// H.2b OC3: a clear value needs CLEAR_VALUE on a COLOR_ATTACHMENT texture; a clear_* field the texture does not use
+	// must be 0, compared as bytes (-0.0 / NaN count as set). Color formats use clear_color only (depth formats: later).
+	if (d.flags & TEXTURE_FLAG_CLEAR_VALUE)
+	{
+		if (!(d.usage & TEXTURE_USAGE_COLOR_ATTACHMENT)) return STATUS_INVALID_ARG;
+	}
+	else if (bytes_set(&d.clear_color, float[4]::size))
+	{
+		return STATUS_INVALID_ARG;
+	}
+	if (bytes_set(&d.clear_depth, float::size) || d.clear_stencil) return STATUS_INVALID_ARG;
 	d.depth_or_layers = 1;
 	if (!d.mip_count) d.mip_count = 1;
 	d.sample_count = 1;

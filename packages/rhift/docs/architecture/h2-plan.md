@@ -295,3 +295,47 @@ lock schema change. Floors only rise.
 - SDK `Include/` shadowing: `tools/bindings/include_closure.py` checks every header cl (`/showIncludes`) / gcc
   (`-MD`) opened under the SDK root (lexical path: links / junctions under the root count) is a sha256 pin.
   Planted `Include/stdint.h`: old gate green, closure red. Floor `layout_vulkan_sdk_headers` 18 / 18.
+### H.2b (pre-freeze ABI rules + text)
+- Status block above the RHIFT_* codes: universal set + one driver-failure mapping line (OOM / LOST / UNSUPPORTED /
+  INTERNAL + ERROR); per-entry lists extras only. resize + UNSUPPORTED (Vulkan rebuild > MAX images) + "no images
+  after any failure past arg checks"; swapchain_create + Vulkan OUT_OF_DATE (build extent / surface lost). TIMEOUT /
+  NOT_READY / OUT_OF_DATE return sites grepped: all named (device_wait_idle infinite: no TIMEOUT).
+- OC2: `VIEWPORT_MAX_EXTENT` 16384 C3 const (no new #define → pins untouched). OC3: byte compare (-0.0 / NaN set);
+  color format + flag: clear_depth / clear_stencil must be 0 (was silently ignored). 64-B host unchanged.
+- OC7: every test-only bit = 0x80000000 in its field. TEST_HOLD 0x1 → 0x80000000; TEST_HOOKS 0x8 → 0x80000000 (lead
+  follow-up; 0x8 now unassigned → UNSUPPORTED). Pins: only those two values move (abi_layout.c3 + layout_abi.c).
+- Ignored audit (rhift.h "ignor*"; "no effect" sites out of word scope: NONE instance flags, device flag on Vulkan /
+  NONE, frames_in_flight, NONE swapchain shapes):
+
+  | field | was | now |
+  |---|---|---|
+  | clear_* w/o CLEAR_VALUE / w/o COLOR_ATTACHMENT / depth+stencil on color | ignored | INVALID_ARG (OC3) |
+  | push block d3d_register / d3d_space (Vulkan) | checked | reason: portable desc |
+  | graphics `entry` (D3D12), `semantic` (Vulkan) | checked | reason: portable desc |
+  | blend factors under MIN / MAX | checked | reason: unused by both APIs |
+  | WIN32_HWND `display` (D3D12) | unread | reason: one desc carries Vulkan's HINSTANCE |
+  | ColorAttachment `clear` when load_op != CLEAR | unread | reason: hosts reuse structs (as D3D12 / Vulkan) |
+- R134 rule: party that waited for a dropped WAITABLE frame owns the next wait; switch only after a present.
+- R133 comment: wedged close leaves the pNext create-time messenger dangling but dormant (spec: create / destroy
+  only). R143 stages-only fit: coverage, no red-on-old (group_fits already bytewise).
+- Red on old: TEST_HOLD 0x1 submit `0 != 6`; viewport 16385 / 20000 / 16384.5 `0 != 1` (inside rendering);
+  clear_* 8 cases `0 != 1`; TEST_HOOKS == 0x80000000 + flags 0x8 `0 != 6`. Floors: abi_test 1670 → 1697.
+- NONE queue_wait: nap event create failure TIMEOUT → INTERNAL (rhift.h: infinite waits never TIMEOUT). No test: PAL
+  has no fault seam for Event.init. Doc now > OC11 250-line cap (284 before H.2b).
+- Verifier round (lead calls): UNSUPPORTED sites named in rhift.h, kept: begin_rendering color_count 0 (attachment-less,
+  T1), unassigned backend id (forward compat; carved out of unknown enum → INVALID_ARG). Driver-failure UNSUPPORTED
+  covers caps / format-feature refusals. NativeWindow reserved0/1 INVALID_ARG → UNSUPPORTED (block rule); red on old
+  2 cases `1 != 6`.
+- 2nd verifier round (lead calls): D3D12 PSO E_INVALIDARG → INVALID_ARG kept (runtime refusing the desc = host
+  error), now named in the status block + graphics_pipeline_create entry. Correction: 92e8460 claimed the mapping
+  sentence matches status_of; it missed this site (pipeline.c3 maps E_INVALIDARG itself, outside status_of).
+  Unused color target reserved0 INVALID_ARG → UNSUPPORTED (reserved first, every entry); red on old 2 cases `1 != 6`;
+  abi_test floor 1697 → 1699.
+- Deferred → M2 parity: Vulkan has no shader ↔ layout check at pipeline create (mismatch = validation error / UB);
+  core shader ↔ layout match validation would give both backends the D3D12 INVALID_ARG answer.
+- Sweep (self, final): every `.reserved*` check in src/rhift + src/backend → UNSUPPORTED (device, texture, view,
+  layout / set / binding / push, bind group + entries, pipeline desc / streams / attrs / color targets, rendering +
+  attachments, barriers, NativeWindow); FenceOp unread (non-empty waits / signals UNSUPPORTED until fences);
+  AdapterInfo / DeviceCaps reserved are outputs. INVALID_ARG from driver results: D3D12 PSO E_INVALIDARG and Vulkan
+  NATIVE_WINDOW_IN_USE (both named); d3d12 device_open adapter_index guard is behind the core check (unreachable).
+  No other mismatch.

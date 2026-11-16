@@ -23,6 +23,7 @@ const uint LIST_OBJECTS_LIMIT = 65536;  // caps max_list_objects (RhiftCommandPo
 
 const float VIEWPORT_MIN = -32768.0f;  // D3D12 viewport bounds (D3D12_VIEWPORT_BOUNDS_MIN / MAX)
 const float VIEWPORT_MAX = 32767.0f;
+const float VIEWPORT_MAX_EXTENT = 16384.0f;  // H.2b OC2: width / height cap = RHIFT_T0_MIN_TEXTURE_2D (every backend)
 
 struct VertexBind
 {
@@ -437,6 +438,7 @@ fn int cmd_set_viewport(Instance* inst, CommandList list, Viewport* viewport)
 	pal::mem_copy(&v, viewport, Viewport::size);
 	// Every comparison is false for NaN, so NaN / inf fail here.
 	if (!viewport_coord_ok(v.x) || !viewport_coord_ok(v.y) || !(v.width > 0.0f) || !(v.height > 0.0f) ||
+		!(v.width <= VIEWPORT_MAX_EXTENT) || !(v.height <= VIEWPORT_MAX_EXTENT) ||
 		!viewport_coord_ok(v.x + v.width) || !viewport_coord_ok(v.y + v.height)) return STATUS_INVALID_ARG;
 	if (!(v.min_depth >= 0.0f && v.min_depth <= v.max_depth && v.max_depth <= 1.0f)) return STATUS_INVALID_ARG;
 	inst.lock.lock();

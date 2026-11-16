@@ -1,6 +1,6 @@
 {
   "_doc": "Gate floors (H.1 D5): minimum check / test counts so a gutted test cannot pass. One file for tools/check.ps1 (key or its 'windows' value) and tools/check-linux.sh (key or its 'linux' value). Values = measured counts; a {windows, linux} pair only where the platforms legitimately differ. Raise a floor when a test grows; never lower one without a recorded reason. A missing key or non-positive value is red on both sides.",
-  "abi_test": 1670,
+  "abi_test": 1699,
   "layout_abi_checks": 975,
   "layout_abi_structs": 46,
   "layout_abi_defines": 244,
