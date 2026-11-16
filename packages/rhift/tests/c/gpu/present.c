@@ -14,6 +14,12 @@
      resize   window + swapchain resized repeatedly: old image handles STALE, new extent renders; zero extent ->
               NOT_READY until a real resize.
      minimize measured, not asserted beyond {OK, NOT_READY} (DWM decides; doc 1.10 P notes).
+     H0d      present modes FIFO / MAILBOX / IMMEDIATE: each OK (frames + resize + image_count) or UNSUPPORTED with
+              its INFO reason (FIFO + D3D12 MAILBOX must be OK); WAITABLE max_latency 1 (D3D12: acquire waits with a
+              finite timeout, then the host waits on swapchain_wait_handle + acquire(0), then resize; Vulkan:
+              UNSUPPORTED); DCOMP + PREMULTIPLIED on a fresh WS_EX_NOREDIRECTIONBITMAP window (D3D12 OK, Vulkan
+              UNSUPPORTED / INVALID_ARG off Win32); TEST_SUBOPTIMAL (TEST_HOOKS instance) -> flag at the next acquire,
+              0 after resize.
    Then: device destroy with a live swapchain, live-object check 0 leaked (DEBUG), 0 error lines. */
 #include "gpu_common.h"
 #ifndef _WIN32
@@ -192,6 +198,22 @@ static void win_close(Win *w)
 }
 
 static void win_shutdown(void) {}
+
+/* DComp host window: no redirection bitmap (the visual tree is all that shows). 0 = not available. */
+static int win_open_dcomp(Win *w)
+{
+    HWND h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                             L"RhiftPresentTest", L"rhift dcomp test", WS_POPUP, TARGET, 0, TARGET, TARGET, NULL, NULL,
+                             GetModuleHandleW(NULL), NULL);
+    if (h) {
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        pump();
+    }
+    w->kind = RHIFT_WINDOW_WIN32_HWND;
+    w->window = h;
+    w->display = GetModuleHandleW(NULL);
+    return h != NULL;
+}
 #else
 /* Xlib through dlopen (no X11 headers needed: opaque Display*, Window = XID = unsigned long). */
 static struct {
@@ -280,6 +302,8 @@ static void win_shutdown(void)
     if (g_x.dpy) g_x.CloseDisplay(g_x.dpy);
     g_x.dpy = NULL;
 }
+
+static int win_open_dcomp(Win *w) { return win_open(w); } /* DCOMP is refused before the window is touched */
 #endif
 
 /* ---- device side ---- */
@@ -472,6 +496,180 @@ static int close_to(const uint8_t *p, int r, int g, int b)
     return abs(p[0] - r) <= 1 && abs(p[1] - g) <= 1 && abs(p[2] - b) <= 1 && p[3] == 255;
 }
 
+/* ---- H0d: present modes, WAITABLE, DCOMP + PREMULTIPLIED, the image tail ---- */
+
+/* Bounded acquire (WAITABLE acquire waits up to this; a stuck frame fails the test instead of hanging it). */
+#define WAIT_TIMEOUT_NS 2000000000ull
+#define H0D_FRAMES 30
+
+/* Acquire (timeout_ns) + one clear frame. `access` per image index (0 after create / resize). Adds wait_ns. */
+static RhiftStatus h0d_frame(Ctx *c, RhiftSwapchain sc, uint64_t timeout_ns, uint32_t w, uint32_t h, uint32_t *access,
+                             uint64_t *wait_ns, RhiftSwapchainImage *out)
+{
+    RhiftSwapchainImage im = image_out();
+    RhiftStatus s = api->swapchain_acquire(c->inst, c->dev, sc, timeout_ns, &im);
+    if (out) *out = im;
+    if (s != RHIFT_OK) return s;
+    if (wait_ns) *wait_ns += im.wait_ns;
+    uint32_t i = im.index % RHIFT_MAX_SWAPCHAIN_IMAGES;
+    s = frame(c, sc, &im, w, h, access[i], (RhiftPipeline){ 0 }, 0);
+    access[i] = RHIFT_ACCESS_BIT_PRESENT;
+    return s;
+}
+
+/* Create (expect OK or UNSUPPORTED with the INFO reason line). Returns the status; sc set on OK. */
+static RhiftStatus h0d_create(Ctx *c, const RhiftSwapchainDesc *d, RhiftSwapchain *sc)
+{
+    gpu_log_watch("swapchain_create UNSUPPORTED");
+    RhiftStatus s = api->swapchain_create(c->inst, c->dev, c->q, d, sc);
+    int reasons = gpu_log_watch(NULL);
+    EXPECT_TRUE(s == RHIFT_OK || s == RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(s == RHIFT_UNSUPPORTED ? reasons == 1 && sc->v == 0 : reasons == 0 && sc->v != 0);
+    return s;
+}
+
+/* N frames + a resize (proves the creation flags are repeated) + frames at the new extent + back, then destroy. */
+static void h0d_run(Ctx *c, RhiftSwapchain sc, Win *wnd, int frames, uint64_t timeout_ns, uint64_t *wait_ns)
+{
+    uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+    RhiftSwapchainImage im;
+    for (int f = 0; f < frames; f++) {
+        EXPECT(h0d_frame(c, sc, timeout_ns, TARGET, TARGET, access, wait_ns, &im), RHIFT_OK);
+        if (!im.texture.v) return;
+        EXPECT_TRUE(im.image_count >= 2 && im.image_count <= RHIFT_MAX_SWAPCHAIN_IMAGES && im.index < im.image_count);
+    }
+    win_resize(wnd, 48, 40);
+    EXPECT(api->swapchain_resize(c->inst, c->dev, sc, 48, 40), RHIFT_OK);
+    memset(access, 0, sizeof access);
+    for (int f = 0; f < 3; f++) EXPECT(h0d_frame(c, sc, timeout_ns, 48, 40, access, wait_ns, NULL), RHIFT_OK);
+    win_resize(wnd, TARGET, TARGET);
+    EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+    memset(access, 0, sizeof access);
+    EXPECT(h0d_frame(c, sc, timeout_ns, TARGET, TARGET, access, wait_ns, NULL), RHIFT_OK);
+    EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+}
+
+static void test_h0d(Ctx *c, Win *wnd)
+{
+    int d3d = test_backend() == RHIFT_BACKEND_D3D12;
+    static const char *names[3] = { "fifo", "mailbox", "immediate" };
+
+    /* modes: create = query. FIFO always; D3D12 MAILBOX (SyncInterval 0, no tearing) always. */
+    for (uint32_t m = RHIFT_PRESENT_FIFO; m <= RHIFT_PRESENT_IMMEDIATE; m++) {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        sd.present_mode = m;
+        RhiftSwapchain sc = { 0 };
+        double t0 = now_ms();
+        RhiftStatus s = h0d_create(c, &sd, &sc);
+        if (m == RHIFT_PRESENT_FIFO || (d3d && m == RHIFT_PRESENT_MAILBOX)) EXPECT(s, RHIFT_OK);
+        if (s == RHIFT_OK) h0d_run(c, sc, wnd, H0D_FRAMES, RHIFT_TIMEOUT_INFINITE, NULL);
+        printf("  mode %s: %s, %.1f ms\n", names[m], s == RHIFT_OK ? "OK (frames + resize)" : "UNSUPPORTED", now_ms() - t0);
+    }
+
+    /* WAITABLE max_latency 1. D3D12: (a) acquire waits (finite timeout, wait_ns summed), (b) the host waits on the
+       handle + acquire(0) (no second wait: no deadlock at latency 1), then resize. Vulkan: UNSUPPORTED (M1-OC8). */
+    {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
+        sd.max_latency = 1;
+        RhiftSwapchain sc = { 0 };
+        RhiftStatus s = h0d_create(c, &sd, &sc);
+        EXPECT(s, d3d ? RHIFT_OK : RHIFT_UNSUPPORTED);
+        if (s == RHIFT_OK) {
+            uint64_t handle = 0;
+            EXPECT(api->swapchain_wait_handle(c->inst, c->dev, sc, &handle), RHIFT_OK);
+            EXPECT_TRUE(handle != 0);
+            uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+            uint64_t acq_wait = 0;
+            double t0 = now_ms();
+            for (int f = 0; f < H0D_FRAMES; f++)
+                EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, &acq_wait, NULL), RHIFT_OK);
+            double t_acq = now_ms() - t0;
+            int host_ok = 0;
+            uint64_t zero_wait = 0;
+            t0 = now_ms();
+#ifdef _WIN32
+            for (int f = 0; f < H0D_FRAMES; f++) {
+                host_ok += WaitForSingleObject((HANDLE)(uintptr_t)handle, 2000) == WAIT_OBJECT_0;
+                EXPECT(h0d_frame(c, sc, 0, TARGET, TARGET, access, &zero_wait, NULL), RHIFT_OK);
+            }
+#endif
+            EXPECT_TRUE(host_ok == H0D_FRAMES && zero_wait == 0);
+            printf("  waitable (latency 1): acquire-wait %d frames %.1f ms (wait_ns avg %.3f ms); host-wait %d/%d "
+                   "frames %.1f ms\n", H0D_FRAMES, t_acq, (double)acq_wait / H0D_FRAMES / 1e6, host_ok, H0D_FRAMES,
+                   now_ms() - t0);
+            h0d_run(c, sc, wnd, 2, WAIT_TIMEOUT_NS, NULL);
+        }
+        sd.flags = 0; sd.max_latency = 0;
+        uint64_t h = 7;
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+        EXPECT(api->swapchain_wait_handle(c->inst, c->dev, sc, &h), RHIFT_INVALID_ARG); /* not WAITABLE */
+        EXPECT_TRUE(h == 0);
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+    }
+
+    /* PREMULTIPLIED without DCOMP: D3D12 UNSUPPORTED (flip-model HWND swapchains are opaque); Vulkan per surface. */
+    {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        sd.alpha = RHIFT_ALPHA_PREMULTIPLIED;
+        RhiftSwapchain sc = { 0 };
+        RhiftStatus s = h0d_create(c, &sd, &sc);
+        if (d3d) EXPECT(s, RHIFT_UNSUPPORTED);
+        if (s == RHIFT_OK) h0d_run(c, sc, wnd, 3, RHIFT_TIMEOUT_INFINITE, NULL);
+        printf("  premultiplied (no dcomp): %s\n", s == RHIFT_OK ? "OK" : "UNSUPPORTED");
+    }
+
+    /* DCOMP + PREMULTIPLIED on a fresh window (a window that had an HWND swapchain keeps its redirection). */
+    {
+        Win dw;
+        memset(&dw, 0, sizeof dw);
+        int opened = win_open_dcomp(&dw);
+        EXPECT_TRUE(opened);
+        if (opened) {
+            RhiftSwapchainDesc sd = sc_desc(&dw, 0);
+            sd.composition = RHIFT_COMPOSITION_DCOMP;
+            sd.alpha = RHIFT_ALPHA_PREMULTIPLIED;
+            RhiftSwapchain sc = { 0 };
+            RhiftStatus s;
+            if (dw.kind == RHIFT_WINDOW_WIN32_HWND) {
+                s = h0d_create(c, &sd, &sc);
+                EXPECT(s, d3d ? RHIFT_OK : RHIFT_UNSUPPORTED);
+            } else { /* DCOMP needs an HWND: shape error */
+                s = api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc);
+                EXPECT(s, RHIFT_INVALID_ARG);
+            }
+            double t0 = now_ms();
+            if (s == RHIFT_OK) h0d_run(c, sc, &dw, 10, RHIFT_TIMEOUT_INFINITE, NULL);
+            printf("  dcomp + premultiplied: %s, %.1f ms\n", s == RHIFT_OK ? "OK (frames + resize)" : "refused",
+                   now_ms() - t0);
+            win_close(&dw);
+        }
+    }
+
+    /* SUBOPTIMAL through the test hook (TEST_HOOKS instance): set at the acquire after a present, 0 after resize. */
+    {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        sd.flags = RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL;
+        RhiftSwapchain sc = { 0 };
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+        uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+        RhiftSwapchainImage im;
+        EXPECT(h0d_frame(c, sc, RHIFT_TIMEOUT_INFINITE, TARGET, TARGET, access, NULL, &im), RHIFT_OK);
+        EXPECT_TRUE(im.flags == 0); /* nothing presented yet */
+        EXPECT(h0d_frame(c, sc, RHIFT_TIMEOUT_INFINITE, TARGET, TARGET, access, NULL, &im), RHIFT_OK);
+        EXPECT_TRUE(im.flags == RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL);
+        EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+        im = image_out();
+        EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        EXPECT_TRUE(im.flags == 0);
+        if (im.texture.v) {
+            memset(access, 0, sizeof access);
+            EXPECT(frame(c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+        }
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+    }
+}
+
 /* 1 = ran, 0 = skipped (SKIP printed). */
 static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs, Win *wnd)
 {
@@ -485,13 +683,6 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
 
     RhiftSwapchainDesc sd = sc_desc(wnd, 0);
     RhiftSwapchain sc = { 0 };
-    /* P: FIFO only, on every backend (core refuses before the backend is reached). */
-    for (uint32_t m = RHIFT_PRESENT_MAILBOX; m <= RHIFT_PRESENT_IMMEDIATE; m++) {
-        sd.present_mode = m;
-        EXPECT(api->swapchain_create(inst, c.dev, c.q, &sd, &sc), RHIFT_UNSUPPORTED);
-        EXPECT_TRUE(sc.v == 0);
-    }
-    sd.present_mode = RHIFT_PRESENT_FIFO;
     RhiftStatus s = api->swapchain_create(inst, c.dev, c.q, &sd, &sc);
     if (s == RHIFT_UNSUPPORTED && test_backend() != RHIFT_BACKEND_D3D12) {
         printf("  SKIP present: swapchain_create UNSUPPORTED (no surface / VK_KHR_swapchain for this window)\n");
@@ -532,6 +723,9 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     RhiftSwapchainImage im = image_out();
     EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
     EXPECT_TRUE(im.index < RHIFT_MAX_SWAPCHAIN_IMAGES && im.texture.v && im.view.v);
+    EXPECT_TRUE(im.flags == 0 && (test_backend() == RHIFT_BACKEND_D3D12 ? im.image_count == 2
+                                                                        : im.image_count >= 2 && im.image_count <= RHIFT_MAX_SWAPCHAIN_IMAGES));
+    printf("  image_count: %u\n", im.image_count);
     RhiftStatus first = frame(&c, sc, &im, TARGET, TARGET, 0, c.unorm, 1);
     EXPECT(first, RHIFT_OK);
     access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES] = RHIFT_ACCESS_BIT_PRESENT;
@@ -603,6 +797,8 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     }
     EXPECT(api->swapchain_destroy(inst, c.dev, sc), RHIFT_OK);
 
+    test_h0d(&c, wnd);
+
     /* srgb: BGRA8_UNORM images, BGRA8_SRGB view + pipeline; read back the encoded bytes. */
     sd = sc_desc(wnd, RHIFT_FORMAT_BGRA8_SRGB);
     EXPECT(api->swapchain_create(inst, c.dev, c.q, &sd, &sc), RHIFT_OK);
@@ -655,13 +851,13 @@ int main(void)
 #undef BLOB_FILE
     EXPECT_TRUE(loaded);
 
-    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_TEST_HOOKS);
     RhiftInstance inst = NULL;
     RhiftStatus s = api->instance_create(&d, &inst);
     int debug = s == RHIFT_OK;
     if (s == RHIFT_UNSUPPORTED) {
         printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
-        d = instance_desc(backend, 0);
+        d = instance_desc(backend, RHIFT_INSTANCE_FLAG_TEST_HOOKS);
         s = api->instance_create(&d, &inst);
     }
     EXPECT(s, RHIFT_OK);
