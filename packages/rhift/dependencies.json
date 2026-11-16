@@ -6,6 +6,15 @@
     "local_exe": "C:/workspace/veyra-reset-inputs/c3/c3c.exe",
     "local_exe_sha256": "9ca6b7468cf54e124fe8e7bc8df50b56e0a82a53def2b9c148dd60cbea6f9be7"
   },
+  "c3_linux": {
+    "version": "v0.8.5_1",
+    "url": "https://github.com/c3lang/c3c/releases/download/v0.8.5_1/c3-linux.tar.gz",
+    "sha256": "939135bc6fbe9d67bf3b19c08146b93ab10996718aafff692294ae6c0b3a3f88",
+    "size": 48883787,
+    "files": {
+      "c3/c3c": "a70f4bac78a1381f4fb54ca8fc2da822e3aaed71205ef9ebd85bde1f8f8375ad"
+    }
+  },
   "windows_sdk": {
     "version": "10.0.26100.0",
     "root": "C:/Program Files (x86)/Windows Kits/10",

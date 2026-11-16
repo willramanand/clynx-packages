@@ -15,8 +15,10 @@ Reads the Vulkan SDK registry + headers pinned (path + sha256) in dependencies.j
     type-map kinds and extension name strings.
 
 Platform types (registry `requires` = windows.h / X11/Xlib.h / wayland-client.h) map by PLATFORM; Xlib's Window /
-VisualID are C `unsigned long` = 8 bytes on LP64 (the only Xlib target), so the cl check (LLP64) uses uint64_t
-stand-ins and the real Xlib layout check is owed to the Linux CI step (0.2c).
+VisualID are C `unsigned long` = 8 bytes on LP64 (the only Xlib target). layout_vulkan.c compiles on both hosts:
+real windows.h under _WIN32 (cl gate), Win32 stand-ins elsewhere (gcc, Linux suite 0.2c); real X11/Xlib.h when
+RHIFT_REAL_XLIB is defined (Linux suite, libx11-dev present), uint64_t stand-ins otherwise. Each platform type's
+size + signedness is asserted only against its real header (stand-ins would make it a tautology).
 """
 import os
 import re
@@ -543,14 +545,34 @@ def generate():
              '   struct layout, enum / constant value, command + function-pointer signature and type mapping of',
              '   src/backend/vulkan/gen/vulkan.c3 must match vulkan_core.h + the selected platform headers. */',
              '#include <stddef.h>', '#include <stdint.h>', '#include <stdio.h>', '#include <string.h>',
-             '#include <vulkan/vulkan_core.h>', '#include <windows.h>', '#include <vulkan/vulkan_win32.h>',
-             '/* Xlib stand-ins (LP64 X11: XID = unsigned long = 8 bytes); real Xlib check: Linux CI (0.2c). */',
-             'typedef struct _XDisplay Display;', 'typedef uint64_t Window;', 'typedef uint64_t VisualID;',
+             '#include <vulkan/vulkan_core.h>',
+             '#ifdef _WIN32', '#include <windows.h>', '#else',
+             '/* Win32 stand-ins for the gcc (Linux) run; checked only against real windows.h under _WIN32. */',
+             'typedef void *HINSTANCE, *HWND, *HMONITOR, *HANDLE;', 'typedef uint32_t DWORD;',
+             'typedef const unsigned short *LPCWSTR;', 'typedef struct _SECURITY_ATTRIBUTES SECURITY_ATTRIBUTES;',
+             '#endif', '#include <vulkan/vulkan_win32.h>',
+             '#ifdef RHIFT_REAL_XLIB', '#include <X11/Xlib.h>', '#else',
+             '/* Xlib stand-ins (LP64 X11: XID = unsigned long = 8 bytes); real check: RHIFT_REAL_XLIB (Linux suite). */',
+             'typedef struct _XDisplay Display;', 'typedef uint64_t Window;', 'typedef uint64_t VisualID;', '#endif',
              '#include <vulkan/vulkan_xlib.h>', 'struct wl_display;', 'struct wl_surface;',
              '#include <vulkan/vulkan_wayland.h>', '']
+    # Platform type kinds vs the real header only (same rule as kind_c: size, then signedness for integers).
+    plat = {'_WIN32': ['HINSTANCE', 'HWND', 'HMONITOR', 'HANDLE', 'DWORD', 'LPCWSTR'], 'RHIFT_REAL_XLIB': ['Window', 'VisualID']}
+    for guard, names in plat.items():
+        ctext.append(f'#ifdef {guard}')
+        for n in names:
+            k = PLATFORM[n][1]
+            conds = [f'sizeof({n}) == {PTR if k == "ptr" else int(k[1:])}']
+            if k[0] in 'su': conds.append(f'(({n})-1 {"<" if k[0] == "s" else ">"} 0)')
+            ctext.append(f'_Static_assert({" && ".join(conds)}, "{n}: {k} (real header)");')
+        ctext.append('#endif')
+    ctext.append('')
     nstatic = len(cc) + len(kind_c)
     ctext += cc + kind_c + ['', 'int main(void)', '{', '    int failures = 0;'] + runtime + [
         '    if (failures) return 1;',
+        '#ifdef RHIFT_REAL_XLIB',
+        '    puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");',
+        '#endif',
         f'    puts("layout_vulkan: {nstatic} static + {len(runtime)} runtime checks match SDK ({counts["structs"]} '
         f'structs, {counts["sigs"]} signatures)");',
         '    return 0;', '}']

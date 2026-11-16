@@ -101,6 +101,7 @@ function Get-Artifacts {
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 . "$root/tools/lib/python.ps1"
+. "$root/tools/lib/wsl.ps1"
 
 # Run one child process bounded by the current step deadline; stdout+stderr captured (async reads, no pipe
 # deadlock). Throws on timeout or an exit code not in $okExit; returns the captured text ($script:exitCode = code).
@@ -239,6 +240,7 @@ Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/abi.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
+    Invoke-Tool $python @('-I', "$root/tools/bindings/posix.py", '--check')
 }
 Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
@@ -509,6 +511,20 @@ Step 'C3-host link (C3 program + own stdlib + rhift_nostd.lib)' 180 {
 }
 Step 'feasibility probes (probes/feasibility/run.ps1)' 300 {
     Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/probes/feasibility/run.ps1")
+}
+# Linux suite (tools/check-linux.sh) in WSL Ubuntu 24.04; SKIP (not a failed step) only when WSL / the distro is
+# absent. Writes only build/linux/ + .local/c3-linux/ (pinned, hashed Linux c3c).
+$linux = Find-LinuxDistro
+if ($linux.Skip) { Write-Host "SKIP        Linux suite (WSL): $($linux.Skip)" }
+else {
+    Step "Linux suite (WSL $($linux.Distro): tools/check-linux.sh)" 900 {
+        $text = Invoke-Tool 'wsl.exe' @('-d', $linux.Distro, '--cd', $root, '-e', 'bash', 'tools/check-linux.sh') $root @(0, 1)
+        if ($script:exitCode -or $text -notmatch 'check-linux: GREEN (\d+)/\1' -or [int]$Matches[1] -lt 10) {
+            $script:toolFailed = $true
+            throw "check-linux.sh exit $($script:exitCode): $((($text -split "`r?`n") -match '^(FAIL|check-linux:)') -join '; ')"
+        }
+        foreach ($s in (($text -split "`r?`n") -match '^SKIP ')) { Write-Host "            linux: $s" }  # optional sub-checks
+    }
 }
 
 $failed = @($results | Where-Object { !$_.Ok })

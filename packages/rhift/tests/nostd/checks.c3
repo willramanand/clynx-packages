@@ -338,6 +338,47 @@ fn uint cwd_check(char* planted_abs)
 	return h.failed;
 }
 
+// Event hooks for host-driven tests (tests/c/posix_event_test.c): the C host owns process state (signals, rlimits),
+// these only exercise the PAL. Codes: 0 = as expected, other = the first deviation.
+//   wait_timeout: fresh auto event, never signaled, one wait(timeout_ns): 0 TIMEOUT, 1 SIGNALED, 2 fault, 3 init failed.
+fn int event_wait_timeout(ulong timeout_ns) @export("rhift_nostd_event_wait_timeout")
+{
+	pal::Event e;
+	if (catch e.init(false)) return 3;
+	defer e.destroy();
+	WaitResult? r = e.wait(timeout_ns);
+	if (catch r) return 2;
+	return r == TIMEOUT ? 0 : 1;
+}
+
+//   failed_init (two calls): host makes fd creation fail (RLIMIT_NOFILE 0) around `begin` only: init must fault
+//   (1 = it succeeded). Host restores the limit (poll itself refuses nfds > RLIMIT_NOFILE, which would mask the
+//   guard), then `check`: the fd = -1 sentinel gives native() null, wait (0 and WAIT_INFINITE: poll skips a negative
+//   fd and would block forever) and signal fault, destroy (twice) closes nothing. 2 native non-null, 3 / 4 wait did
+//   not fault, 5 signal did not.
+pal::Event failed_event;
+
+fn int event_failed_init_begin() @export("rhift_nostd_event_failed_init_begin")
+{
+	if (try failed_event.init(true))
+	{
+		failed_event.destroy();
+		return 1;
+	}
+	return 0;
+}
+
+fn int event_failed_init_check() @export("rhift_nostd_event_failed_init_check")
+{
+	if (failed_event.native() != null) return 2;
+	if (try failed_event.wait(0)) return 3;
+	if (try failed_event.wait(pal::WAIT_INFINITE)) return 4;
+	if (try failed_event.signal()) return 5;
+	failed_event.destroy();
+	failed_event.destroy();
+	return 0;
+}
+
 fn uint selftest() @export("rhift_nostd_selftest")
 {
 	Harness h;
