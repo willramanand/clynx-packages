@@ -8,7 +8,9 @@
    - Descs start with `uint32_t size` (= sizeof the struct the host compiled against). Smaller than v1 or above
      RHIFT_MAX_DESC_SIZE -> INVALID_ARG; larger than this library knows -> accepted only if the unknown tail is all
      zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED;
-     an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value).
+     an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value);
+     exception: an unassigned InstanceDesc.backend id -> UNSUPPORTED (a newer header may name a backend this library
+     lacks; same answer as D3D12 off Windows).
      Test-only flags (RHIFT_*_FLAG_TEST_*: TEST_HOOKS, TEST_HOLD, TEST_SUBOPTIMAL) are bit 31 of their field (H.2b OC7);
      TEST_HOLD / TEST_SUBOPTIMAL need RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED).
    - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*): instance_destroy waits (<= 10 s)
@@ -83,11 +85,12 @@ extern "C" {
                     objects passed stay valid unless the entry says otherwise.
      LOST           the device was removed (hang / reset / driver update): any later call on that device or its
                     objects that reaches the driver.
-   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver reports the call unsupported), else INTERNAL,
-   usually with an ERROR line (an out-of-memory result may come without one); on swapchain entries also OUT_OF_DATE
-   (surface lost) and INVALID_ARG (the window is in use by another swapchain / API). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown
-   tail, reserved fields), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry or desc names
-   them. */
+   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver or the device's capabilities / format
+   features do not support it), else INTERNAL, usually with an ERROR line (an out-of-memory result may come without
+   one); on swapchain entries also OUT_OF_DATE (surface lost) and INVALID_ARG (the window is in use by another
+   swapchain / API). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown tail,
+   reserved fields, unassigned backend id), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry
+   or desc names them. */
 typedef int32_t RhiftStatus;
 #define RHIFT_OK 0
 #define RHIFT_INVALID_ARG 1
@@ -123,7 +126,8 @@ typedef struct RhiftCommandPool { uint64_t v; } RhiftCommandPool;
 typedef struct RhiftSampler { uint64_t v; } RhiftSampler;         /* sampler_create (M1 1.7b) */
 typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_create (M1 1.7b) */
 
-/* Backends. */
+/* Backends. 0 -> INVALID_ARG; any other unassigned id -> UNSUPPORTED (not INVALID_ARG: forward compat, see the
+   enum rule above). */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
 #define RHIFT_BACKEND_D3D12 2u  /* Windows only (UNSUPPORTED elsewhere) */
 #define RHIFT_BACKEND_VULKAN 3u /* Vulkan 1.3+ (loader at instance_create; UNSUPPORTED without one) */
@@ -885,12 +889,14 @@ typedef struct RhiftColorAttachment {
     RhiftTextureView view;
     uint32_t load_op;  /* RHIFT_LOAD_OP_* */
     uint32_t store_op; /* RHIFT_STORE_OP_* */
-    float clear[4];
+    float clear[4];     /* used only when load_op == CLEAR; otherwise not read (a host may reuse the struct, as in
+                           D3D12 / Vulkan) */
     uint32_t reserved0; /* 0 */
     uint32_t reserved1; /* 0 */
 } RhiftColorAttachment;
 
-/* Dynamic rendering: area nonzero and inside every attachment; 1 .. RHIFT_MAX_COLOR_TARGETS distinct views. */
+/* Dynamic rendering: area nonzero and inside every attachment; 1 .. RHIFT_MAX_COLOR_TARGETS distinct views.
+   color_count 0 = attachment-less rendering: UNSUPPORTED until T1 (a host can fall back to a dummy target). */
 typedef struct RhiftRenderingDesc {
     uint32_t size;
     uint32_t flags; /* reserved: 0 */
@@ -1145,6 +1151,7 @@ typedef struct RhiftApiV1 {
                                        RhiftCommandPool *out);
     RhiftStatus (*command_pool_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandPool pool);
     /* Recording calls (owning thread only, else WRONG_THREAD; on an ended list -> INVALID_ARG). */
+    /* color_count 0 = attachment-less rendering: UNSUPPORTED until T1. */
     RhiftStatus (*cmd_begin_rendering)(RhiftInstance instance, RhiftCommandList list, const RhiftRenderingDesc *desc);
     RhiftStatus (*cmd_end_rendering)(RhiftInstance instance, RhiftCommandList list);
     RhiftStatus (*cmd_set_pipeline)(RhiftInstance instance, RhiftCommandList list, RhiftPipeline pipeline);
