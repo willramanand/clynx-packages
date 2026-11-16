@@ -157,7 +157,7 @@ fn ulong queue_submitted(void* native) => pal::atomic_load(&((NativeQueue*)nativ
 fn ulong fence_completed(NativeQueue* q) @private
 	=> ((gen::FnID3D12Fence_GetCompletedValue)slot(q.fence, gen::ID3D12FENCE_GETCOMPLETEDVALUE))(q.fence);
 
-fn int queue_completed(void* native, ulong* out)
+fn int queue_completed(void* native, ulong* out, bool quiet)  // never logs: removal is LOST, not an ERROR here
 {
 	*out = 0;
 	ulong done = fence_completed((NativeQueue*)native);

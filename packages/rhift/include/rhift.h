@@ -145,7 +145,11 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
    - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD, RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL).
    - SYNC_VALIDATION (needs DEBUG; Vulkan only): synchronization validation (validation layer setting validate_sync via
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
-   D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
+   D3D12: the debug layer, GPU-based validation and DRED are process-global (M1-OC11) and stay on until the last
+   Rhift instance is destroyed and d3d12.dll unloads (a later instance then starts fresh; while the host keeps
+   d3d12.dll loaded they stay on; a host that holds d3d12.dll past the last Rhift instance, then frees it and loads it
+   again before the next one, loses the tools unseen: the next DEBUG instance takes them as on, so its device logs WARNING "no ID3D12InfoQueue" and skips the
+   live-object check, and a GPU_CRASH_INFO device runs without DRED though it logs it on): set before the
    instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
    without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
    the debug layer on removes every live D3D12 device, so a DEBUG or GPU_VALIDATION instance_create while any device
@@ -251,9 +255,15 @@ typedef struct RhiftDeviceDesc {
        native device, shared by its bind groups (later: bindless arrays and heap indices draw from it too, F13).
        D3D12: one native device per adapter per instance, so the pair is per adapter: the first opener sizes it, every
        later RhiftDevice of that instance + adapter shares it (one asking more gets a debug WARNING once). Vulkan: per
-       RhiftDevice. RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. D3D12 also hands
-       out one ID3D12Device per adapter per process: two instances on one adapter share it (removal is seen by both:
-       LOST), each with its own heap pair, queues and objects. */
+       RhiftDevice. RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. A bind group
+       charges one descriptor_capacity slot per binding that is neither a sampler nor
+       RHIFT_BINDING_FLAG_DYNAMIC_OFFSET, at least one per group, and one sampler_capacity slot per dynamic
+       (non-static) sampler; a group that does not fit -> OUT_OF_MEMORY + a WARNING line, at the same count per budget
+       on both backends (D3D12 budget = heap pair shared per instance + adapter; Vulkan = per device). Either can
+       refuse earlier: D3D12 takes contiguous ranges (fragmentation); Vulkan pool per-type sizes refuse sooner when
+       groups hold on average more than one dynamic-offset buffer or static sampler per group. D3D12 also hands out one ID3D12Device per adapter
+       per process: two instances on one adapter share it (removal is seen by both: LOST), each with its own heap
+       pair, queues and objects. */
     uint32_t descriptor_capacity;
     uint32_t sampler_capacity;
 } RhiftDeviceDesc;

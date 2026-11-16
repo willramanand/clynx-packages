@@ -10,6 +10,7 @@ _Static_assert(sizeof(DWORD) == 4 && (DWORD)-1 > 0, "DWORD -> uint: 4-byte unsig
 _Static_assert(sizeof(FARPROC) == sizeof(void *), "FARPROC -> void*: pointer size");
 _Static_assert(sizeof(HANDLE) == sizeof(void *), "HANDLE -> void*: pointer size");
 _Static_assert(sizeof(HMODULE) == sizeof(void *), "HMODULE -> void*: pointer size");
+_Static_assert(sizeof(HMODULE *) == sizeof(void *), "HMODULE * -> void*: pointer size");
 _Static_assert(sizeof(LARGE_INTEGER *) == sizeof(void *), "LARGE_INTEGER * -> long*: pointer size");
 _Static_assert(sizeof(*(LARGE_INTEGER *)0) == 8 && sizeof(LONGLONG) == 8, "LARGE_INTEGER * pointee LONGLONG: 8 byte(s)");
 _Static_assert((LONGLONG)-1 < 0, "LARGE_INTEGER * pointee LONGLONG: signed");
@@ -36,6 +37,7 @@ _Static_assert(sizeof(UINT) == 4 && (UINT)-1 > 0, "UINT -> uint: 4-byte unsigned
 _Static_assert(sizeof(int) == 4 && (int)-1 < 0, "int -> int: 4-byte signed");
 _Static_assert(sizeof(SRWLOCK) == 8 && _Alignof(SRWLOCK) == 8, "SRWLOCK layout");
 _Static_assert(sizeof(LARGE_INTEGER) == 8 && _Alignof(LARGE_INTEGER) == 8, "LARGE_INTEGER layout");
+_Static_assert(sizeof(HMODULE) == 8 && _Alignof(HMODULE) == 8, "HMODULE layout");
 
 _Static_assert(_Generic(&GetProcessHeap, HANDLE (WINAPI *)(void): 1, default: 0), "GetProcessHeap prototype");
 _Static_assert(_Generic(&HeapAlloc, LPVOID (WINAPI *)(HANDLE, DWORD, SIZE_T): 1, default: 0), "HeapAlloc prototype");
@@ -50,6 +52,7 @@ _Static_assert(_Generic(&TlsGetValue, LPVOID (WINAPI *)(DWORD): 1, default: 0), 
 _Static_assert(_Generic(&TlsSetValue, BOOL (WINAPI *)(DWORD, LPVOID): 1, default: 0), "TlsSetValue prototype");
 _Static_assert(_Generic(&QueryPerformanceCounter, BOOL (WINAPI *)(LARGE_INTEGER *): 1, default: 0), "QueryPerformanceCounter prototype");
 _Static_assert(_Generic(&QueryPerformanceFrequency, BOOL (WINAPI *)(LARGE_INTEGER *): 1, default: 0), "QueryPerformanceFrequency prototype");
+_Static_assert(_Generic(&Sleep, void (WINAPI *)(DWORD): 1, default: 0), "Sleep prototype");
 _Static_assert(_Generic(&CreateEventW, HANDLE (WINAPI *)(LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCWSTR): 1, default: 0), "CreateEventW prototype");
 _Static_assert(_Generic(&SetEvent, BOOL (WINAPI *)(HANDLE): 1, default: 0), "SetEvent prototype");
 _Static_assert(_Generic(&ResetEvent, BOOL (WINAPI *)(HANDLE): 1, default: 0), "ResetEvent prototype");
@@ -58,6 +61,7 @@ _Static_assert(_Generic(&CloseHandle, BOOL (WINAPI *)(HANDLE): 1, default: 0), "
 _Static_assert(_Generic(&LoadLibraryExW, HMODULE (WINAPI *)(LPCWSTR, HANDLE, DWORD): 1, default: 0), "LoadLibraryExW prototype");
 _Static_assert(_Generic(&GetProcAddress, FARPROC (WINAPI *)(HMODULE, LPCSTR): 1, default: 0), "GetProcAddress prototype");
 _Static_assert(_Generic(&FreeLibrary, BOOL (WINAPI *)(HMODULE): 1, default: 0), "FreeLibrary prototype");
+_Static_assert(_Generic(&GetModuleHandleExW, BOOL (WINAPI *)(DWORD, LPCWSTR, HMODULE *): 1, default: 0), "GetModuleHandleExW prototype");
 _Static_assert(_Generic(&MultiByteToWideChar, int (WINAPI *)(UINT, DWORD, LPCCH, int, LPWSTR, int): 1, default: 0), "MultiByteToWideChar prototype");
 _Static_assert(_Generic(&OutputDebugStringA, void (WINAPI *)(LPCSTR): 1, default: 0), "OutputDebugStringA prototype");
 _Static_assert(_Generic(&IsDebuggerPresent, BOOL (WINAPI *)(void): 1, default: 0), "IsDebuggerPresent prototype");
@@ -67,6 +71,6 @@ _Static_assert(_Generic(&SetErrorMode, UINT (WINAPI *)(UINT): 1, default: 0), "S
 
 int main(void)
 {
-    puts("kernel32_check: 27 prototypes, 21 types match SDK");
+    puts("kernel32_check: 29 prototypes, 22 types match SDK");
     return 0;
 }

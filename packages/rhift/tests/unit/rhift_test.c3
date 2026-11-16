@@ -2,7 +2,7 @@
 // Rhift's own `String` / panic hook coexist with std's). Runtime no-stdlib behaviour is proven by tests/nostd/.
 // The gate runs these in safe and --safe=no -O3: every ABI status path below must hold with checks compiled out.
 module rhift_test;
-import rhift, rhift::pal, rhift::core::text, rhift::core::handle, std::core::test, std::thread;
+import rhift, rhift::pal, rhift::core::text, rhift::core::handle, rhift::backend::none, std::core::test, std::thread;
 
 fn ApiV1* api()
 {
@@ -513,6 +513,58 @@ fn void instance_destroy_dying_and_timeout() @test
 	th.join()!!;
 	test::eq(args.status, rhift::STATUS_OK);
 	test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);
+}
+
+<*
+ H.2 close (H.2e verifier #2): device_drain's wait fails (no wait event), then the completed-serial query fails too
+ (Vulkan vkGetSemaphoreCounterValue OOM -> INTERNAL). The drain keeps polling: a passing query ends it (no ERROR), a
+ query that keeps failing runs to the deadline and takes the TIMEOUT path (its "releasing anyway" ERROR line). Never
+ a silent early free. NONE fail points (none.c3 NoneQueue.fail_*). Red on old: drain_poll returned the first failure.
+ Review follow-up: a failing query logs ERROR like a real backend, so the drain logs it once (later queries quiet) and
+ backs off (1 ms doubling to 100 ms): over 300 ms at most 12 queries + 2 ERROR lines (round 1). Red on old: one ERROR per query
+ at 1 ms naps (>= 19 queries even on a 15.6 ms timer).
+*>
+fn void device_drain_polls_through_query_failures() @test
+{
+	ApiV1* t = api();
+	uint errors;
+	InstanceDesc id = { .size = InstanceDesc::size, .backend = rhift::BACKEND_NONE, .log_fn = &count_errors, .log_user = &errors };
+	Instance* inst;
+	test::eq(t.instance_create(&id, &inst), rhift::STATUS_OK);
+	inst.destroy_wait_ns = 300_000_000;
+	for (int round = 0; round < 2; round++)
+	{
+		Device dev = new_device(inst);
+		Queue q;
+		test::eq(t.device_queue(inst, dev, rhift::QUEUE_GRAPHICS, 0, &q), rhift::STATUS_OK);
+		ulong serial;
+		SubmitDesc empty = { .size = SubmitDesc::size };
+		test::eq(t.queue_submit(inst, q, &empty, &serial), rhift::STATUS_OK);
+		Slot* qs;
+		test::eq((int)inst.table.lookup(q.v, rhift::TYPE_QUEUE, &qs), (int)handle::Check.OK);
+		none::NoneQueue* nq = (none::NoneQueue*)(uptr)qs.data;
+		uint waits = 1;
+		uint queries = round == 0 ? 3 : uint::max;  // round 1: the query never recovers
+		nq.fail_waits = &waits;
+		nq.fail_queries = &queries;
+		nq.fail_log = &inst.log;
+		ulong t0 = pal::time_now_ns();
+		test::eq(t.device_destroy(inst, dev), rhift::STATUS_OK);
+		ulong took = pal::time_now_ns() - t0;
+		test::eq(waits, 0u);
+		if (round == 0)
+		{
+			test::eq(queries, 0u);  // every failure polled through, then the passing query ended the drain
+			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);  // the first failure only, no TIMEOUT
+		}
+		else
+		{
+			test::eq(took >= inst.destroy_wait_ns, true);  // ran to the deadline
+			test::eq(uint::max - queries <= 12, true);      // backed off, no 1 ms hammering
+			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 3u);  // + first query failure + "releasing anyway"
+		}
+	}
+	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
 }
 
 <*

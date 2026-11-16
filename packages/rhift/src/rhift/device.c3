@@ -74,14 +74,21 @@ fn int device_quiesce(Instance* inst, uint index) @private
 	while (dev.thread & ~DEVICE_DYING && pal::time_now_ns() < deadline)
 	{
 		inst.lock.unlock();
-		if (napping) (void)nap.wait(1_000_000);
+		if (napping)
+		{
+			(void)nap.wait(1_000_000);
+		}
+		else
+		{
+			pal::sleep_ms(1);  // no OS event: still never a tight spin
+		}
 		inst.lock.lock();
 	}
 	inst.quiescing--;
 	if (napping) nap.destroy();
 	if (!(dev.thread & ~DEVICE_DYING)) return STATUS_OK;
 	dev.thread &= ~DEVICE_DYING;
-	inst.log.line(LOG_ERROR, "rhift: device_destroy: calls on the device still running after 10 s: device kept");
+	inst.log.line(LOG_ERROR, "rhift: device_destroy: calls on the device still running at the destroy deadline: device kept");
 	return STATUS_TIMEOUT;
 }
 

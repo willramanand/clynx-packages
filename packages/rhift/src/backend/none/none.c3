@@ -62,6 +62,19 @@ struct NoneQueue
 	pal::Mutex lock;
 	ulong submitted;
 	ulong completed;
+	// Unit-test fail points (H.2 close; never set through the ABI): while the pointed-to count is nonzero, each
+	// queue_completed / queue_wait call decrements it and returns INTERNAL (a driver query failure), so the
+	// device_drain poll fallback runs GPU-less. Test-owned memory: it outlives the queue (read after destroy).
+	uint* fail_queries;
+	uint* fail_waits;
+	Log* fail_log;  // where a failed query logs its ERROR line (null: silent)
+}
+
+fn bool take_fail(uint* count) @private
+{
+	if (!count || !*count) return false;
+	(*count)--;
+	return true;
 }
 
 fn int queue_open(pal::Allocator* a, uint type, uint index, void** out)
@@ -102,8 +115,16 @@ fn int queue_submit(void* native, uint flags, ulong* serial)
 
 fn ulong queue_submitted(void* native) => pal::atomic_load(&((NoneQueue*)native).submitted, pal::Ordering.ACQUIRE);
 
-fn int queue_completed(void* native, ulong* out)
+fn int queue_completed(void* native, ulong* out, bool quiet)
 {
+	*out = 0;
+	NoneQueue* q = native;
+	if (take_fail(q.fail_queries))
+	{
+		// Like a real backend (Vulkan vkGetSemaphoreCounterValue): one ERROR line per failed query unless quiet.
+		if (!quiet && q.fail_log) q.fail_log.line(rhift::LOG_ERROR, "rhift none: queue query failed (test fail point)");
+		return rhift::STATUS_INTERNAL;
+	}
 	*out = pal::atomic_load(&((NoneQueue*)native).completed, pal::Ordering.ACQUIRE);
 	return rhift::STATUS_OK;
 }
@@ -111,6 +132,7 @@ fn int queue_completed(void* native, ulong* out)
 fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 {
 	NoneQueue* q = native;
+	if (take_fail(q.fail_waits)) return rhift::STATUS_INTERNAL;
 	if (pal::atomic_load(&q.completed, pal::Ordering.ACQUIRE) >= serial) return rhift::STATUS_OK;
 	if (!timeout_ns) return rhift::STATUS_TIMEOUT;
 	// H.2a: a held serial is waited for like on a GPU (1 ms naps up to the deadline), so another thread's release /

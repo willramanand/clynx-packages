@@ -40,11 +40,12 @@ TYPES = {
     'LPDWORD': ('uint*', 'ptr', ('DWORD', 'u4')),
     'PSRWLOCK': ('void*', 'ptr', None),
     'LARGE_INTEGER *': ('long*', 'ptr', ('LONGLONG', 's8')),  # QuadPart
+    'HMODULE *': ('void*', 'ptr', None),  # C3 writes one HMODULE (void*) through it: layout via POINTEES
     'LPSECURITY_ATTRIBUTES': ('void*', 'ptr', None),
     'LPOVERLAPPED': ('void*', 'ptr', None),
 }
 # Pointee layout facts the C3 side relies on (pointer params whose pointee C3 reads or writes).
-POINTEES = [('SRWLOCK', 8, 8), ('LARGE_INTEGER', 8, 8)]
+POINTEES = [('SRWLOCK', 8, 8), ('LARGE_INTEGER', 8, 8), ('HMODULE', 8, 8)]
 
 # name, return type, [(param type, param name)]. Grouped by area; C3 name = snake_case(name) (C3 reserves upper
 # case for types), @cname = the Win32 name.
@@ -65,6 +66,7 @@ FUNCTIONS = [
     # time
     ('QueryPerformanceCounter', 'BOOL', [('LARGE_INTEGER *', 'count')]),
     ('QueryPerformanceFrequency', 'BOOL', [('LARGE_INTEGER *', 'frequency')]),
+    ('Sleep', 'void', [('DWORD', 'milliseconds')]),
     # wait objects
     ('CreateEventW', 'HANDLE', [('LPSECURITY_ATTRIBUTES', 'attributes'), ('BOOL', 'manual_reset'),
                                 ('BOOL', 'initial_state'), ('LPCWSTR', 'name')]),
@@ -76,6 +78,7 @@ FUNCTIONS = [
     ('LoadLibraryExW', 'HMODULE', [('LPCWSTR', 'file_name'), ('HANDLE', 'file'), ('DWORD', 'flags')]),
     ('GetProcAddress', 'FARPROC', [('HMODULE', 'lib'), ('LPCSTR', 'proc_name')]),
     ('FreeLibrary', 'BOOL', [('HMODULE', 'lib')]),
+    ('GetModuleHandleExW', 'BOOL', [('DWORD', 'flags'), ('LPCWSTR', 'module_name'), ('HMODULE *', 'out_module')]),
     ('MultiByteToWideChar', 'int', [('UINT', 'code_page'), ('DWORD', 'flags'), ('LPCCH', 'multi_byte'),
                                     ('int', 'multi_byte_len'), ('LPWSTR', 'wide'), ('int', 'wide_len')]),
     # debug output + crash plumbing (SetErrorMode: test hosts only, never called by the PAL)

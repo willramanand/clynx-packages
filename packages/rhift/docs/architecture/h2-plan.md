@@ -460,3 +460,49 @@ Detail + tables: docs/architecture/never-abort.md.
   SRGB RTV; R147 cast clear = own format, hint only). Doc R154: RHIFT_GOLDEN_RECORD writes build/golden only, copy by hand.
 - Contact sheet (user review): scratchpad h2f/h2f-goldens.png (row 1 blend_ops linear address mip_chain, row 2 mrt0
   mrt1 instanced clear_cast).
+
+### H.2 close
+
+- drain fix (core queue.c3): `drain_poll` exits early only on OK-and-done or LOST; any other query status keeps
+  polling to the deadline -> TIMEOUT path + ERROR line (old: returned on first failure -> early free). Bound =
+  `Instance.destroy_wait_ns` for both poll + wait. NONE unit fail points (`fail_queries` / `fail_waits`, not ABI
+  reachable); unit `device_drain_polls_through_query_failures` red on old (`2 != 0`, 34/35).
+- D3D12 debug reset (instance.c3 + registry.c3, under reg_lock): last instance close -> d3d12 lib refcount 0 ->
+  debug / GBV / DRED flags cleared so the next DEBUG instance re-enables the layer. Old: second DEBUG instance had
+  no info queue (oracle blind). device.c `test_debug_after_last_instance` red on old (16 failed), floors D3D12
+  172->179, Vulkan hw 115->122, Linux device 114->121.
+- Sweep oracle (gpu_common.h + alloc_sweep.h): every live-object line must say "0 leaked"; D3D12 "deleted while in
+  use" message = FAIL; a clean run with DEBUG / Vulkan and no live line = FAIL (blind oracle). Red on old drain lib:
+  present sweep `FAIL debug layer: object deleted while in use` then 0xC0000005.
+- rhift.h: bind group budget text in RhiftDeviceDesc; never-abort.md re-cited to checks + 3 fix rows.
+- Gates on 543e234: check.ps1 -Hardware 26/26 (980 s; sweeps abi 1050+1050, resource 526, command 396, queue 154,
+  pipeline 472, present 374, all 0 failed; Linux --sweep green); check-shaders green; unit 35 safe + -O3.
+- Security review (trust inputs -> bound -> test): contain.ps1 links / keys / outputs -> contain_test.ps1 (28);
+  shader fetch deadline / https / size / symlink / pins -> test_fetch.py; edited manifest -> test_compile.py;
+  demo blob sha -> check.ps1 demo_tamper; SDK include closure + Vulkan pin -> test_include_closure / test_vulkan;
+  ABI inputs (reserved flags, viewport, submit counts, bind budget, host allocator) -> abi_test + alloc sweeps.
+  Pipeline cache: no code yet (R137 -> 1.13), nothing to bound.
+- Residuals -> H.3: driver / runtime value guards (no fake ICD / DXGI shim), D3D12 info-queue message parse
+  hardening, ABI descriptor fuzz.
+- Review follow-up (on 18d7479; check.ps1 -Hardware 26/26, 1023 s; sweeps unchanged, 0 failed; shaders untouched):
+  - D3D12 flags reset only when d3d12.dll really unloads (new `pal::lib_resident`, generated GetModuleHandleExW /
+    RTLD_NOLOAD bindings): a host-held DLL keeps the tools on, a later DEBUG instance reuses them. device.c
+    `test_debug_while_host_holds_d3d12` red on old (4 failed). DRED + GBV variant `test_tools_after_last_instance`
+    (INFO line logged again; red before the reset). B1 refusal test now asks GPU_VALIDATION (debug layer is on there).
+    rhift.h: "on until the last instance is destroyed and d3d12.dll unloads".
+  - drain_poll: backoff 1 ms doubling to 100 ms, one ERROR per drain (`quiet` backend query), `pal::sleep_ms` when no
+    nap event (also device / instance destroy waits); TIMEOUT line prints the real bound. Unit test red on old (3 != 1).
+  - gpu_common.h g_failed atomic. Floors: device D3D12 198, Vulkan hw 141, Linux 140; nostd 64 / 62, cwd 5.
+  - Untested: the no-event sleep branch (event create cannot be forced to fail).
+- Verifier follow-up (031023f + e621612; check.ps1 -Hardware 26/26, 996 s, sweeps + Linux --sweep green):
+  - Residency checked at both ends under reg_lock (`reset_tools_if_unloaded`): last close (unloaded with it) + first
+    open (host held past the last close, freed later). open_native: lock -> check -> lib_open -> holders++ in one
+    region (lib_open ran outside the lock before). Blind spot (rhift.h + registry.c3): host holds past the last close,
+    frees + reloads before the next instance -> looks resident, tools taken as on (WARNING "no ID3D12InfoQueue").
+  - device.c: host-release stage in `test_debug_after_last_instance` + `test_tools_after_last_instance(host)` (red on
+    e600a8a: 4 failed of 210); `test_tools_while_host_holds` runs before any debug device (a debug device pins
+    d3d12.dll, a plain one does not; red on e35fe1a close-only reset: 2 failed); B1 DEBUG-only first, GBV variant last
+    (mutant `need_debug ||` dropped: 3 failed, device removed).
+  - drain_poll: LOST after a quiet query logs one ERROR (Vulkan OOM then loss). Untested (NONE cannot return LOST).
+  - Floors: device D3D12 210, Vulkan hw 142, Linux 141. Vulkan "warp" (no sw adapter on Windows, not gated):
+    `test_debug_after_last_instance` device_create fails there (2 failed); hw / lavapipe fine.

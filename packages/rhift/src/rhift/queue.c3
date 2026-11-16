@@ -7,7 +7,7 @@
 // it never blocks on the GPU). queue_wait, device_wait_idle and an empty submit drop it for the backend call inside
 // the device's in-call count, which device_destroy / instance_destroy wait for (H.1 A2, H.2a).
 module rhift;
-import rhift::pal, rhift::core::handle;
+import rhift::pal, rhift::core::handle, rhift::core::text;
 
 // Blocking-destroy stand-in bound: 10 s per queue, then log + go on; also device_destroy / instance_destroy's wait
 // for unlocked calls (Instance.destroy_wait_ns).
@@ -226,9 +226,14 @@ fn void device_teardown(Instance* inst, uint index)
 
 <*
  Wait for `last` on `q` without allocating: poll the completed serial with 1 ms naps (an OS event that is never
- signaled; plain polling if the OS refuses one), bounded at DESTROY_WAIT_NS. OK, TIMEOUT, or the completed query's
- failure (LOST).
+ signaled; pal::sleep_ms when the OS refuses one: never a tight spin), bounded at Instance.destroy_wait_ns
+ (DESTROY_WAIT_NS). OK, TIMEOUT, or LOST. A query that fails otherwise (Vulkan vkGetSemaphoreCounterValue OOM ->
+ INTERNAL) is retried until the deadline: an early return would let device_drain free objects the GPU may still use
+ with no ERROR line (H.2 close). Failures back off (1 ms doubling to DRAIN_BACKOFF_MS) and log one ERROR line per
+ drain (the first; later queries are quiet): no log flood under the instance mutex.
 *>
+const uint DRAIN_BACKOFF_MS = 100;
+
 fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 {
 	pal::Event nap;
@@ -236,23 +241,52 @@ fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 	if (catch nap.init(false)) napping = false;
 	defer { if (napping) nap.destroy(); }
 	ulong start = pal::time_now_ns();
-	ulong deadline = DESTROY_WAIT_NS > ulong::max - start ? ulong::max : start + DESTROY_WAIT_NS;
+	ulong deadline = inst.destroy_wait_ns > ulong::max - start ? ulong::max : start + inst.destroy_wait_ns;
+	uint nap_ms = 1;
+	bool logged = false;
 	for (;;)
 	{
 		ulong done;
-		int status = backend_queue_completed(inst, q, &done);
-		if (status) return status;
-		if (done >= last) return STATUS_OK;
-		if (pal::time_now_ns() >= deadline) return STATUS_TIMEOUT;
-		if (napping) (void)nap.wait(1_000_000);
+		int status = backend_queue_completed(inst, q, &done, logged);
+		if (status == STATUS_LOST)
+		{
+			// A quiet query does not log its own LOST: say it once (Vulkan OOM then device loss).
+			if (logged) inst.log.line(LOG_ERROR, "rhift: device lost while a destroy drained its queue");
+			return status;
+		}
+		if (status == STATUS_OK && done >= last) return STATUS_OK;
+		ulong now = pal::time_now_ns();
+		if (now >= deadline) return STATUS_TIMEOUT;
+		uint ms = 1;
+		if (status != STATUS_OK)
+		{
+			logged = true;
+			ms = nap_ms;
+			nap_ms = nap_ms >= DRAIN_BACKOFF_MS / 2 ? DRAIN_BACKOFF_MS : nap_ms * 2;
+		}
+		else
+		{
+			nap_ms = 1;
+		}
+		ulong left_ms = (deadline - now) / 1_000_000 + 1;
+		if (ms > left_ms) ms = (uint)left_ms;
+		if (napping)
+		{
+			(void)nap.wait((ulong)ms * 1_000_000);
+		}
+		else
+		{
+			pal::sleep_ms(ms);
+		}
 	}
 }
 
 <*
  Blocking-destroy stand-in (M1-OC7): wait for the last submitted serial of every queue of the device at `index`
- (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at DESTROY_WAIT_NS per queue (then
+ (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at destroy_wait_ns per queue (then
  an ERROR line and the caller releases anyway). A wait the backend cannot run (OUT_OF_MEMORY: no wait event) falls
  back to drain_poll: a destroy never frees objects the GPU may still use (H.2e alloc sweep: use-after-free crash).
+ Only OK / LOST end it early; anything else ends in the TIMEOUT ERROR line.
 *>
 fn void device_drain(Instance* inst, uint index)
 {
@@ -263,11 +297,15 @@ fn void device_drain(Instance* inst, uint index)
 		backend_queue_flush(inst, q);
 		ulong last = backend_queue_submitted(inst, q);
 		if (!last) continue;
-		int waited = backend_queue_wait(inst, q, last, DESTROY_WAIT_NS);
+		int waited = backend_queue_wait(inst, q, last, inst.destroy_wait_ns);
 		if (waited != STATUS_OK && waited != STATUS_TIMEOUT && waited != STATUS_LOST) waited = drain_poll(inst, q, last);
 		if (waited == STATUS_TIMEOUT)
 		{
-			inst.log.line(LOG_ERROR, "rhift: queue still busy after 10 s while destroying its objects: releasing anyway");
+			TextBuf t;
+			t.put("rhift: queue still busy after ");
+			t.put_uint(inst.destroy_wait_ns / 1_000_000);
+			t.put(" ms while destroying its objects: releasing anyway");
+			inst.log.line(LOG_ERROR, t.view());
 		}
 	}
 }

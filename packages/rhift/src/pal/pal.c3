@@ -170,6 +170,11 @@ fn ulong thread_token()
  Monotonic nanoseconds (QPC / CLOCK_MONOTONIC); arbitrary epoch, never goes backwards.
 *>
 fn ulong time_now_ns() @inline => os::time_now_ns();
+<*
+ Sleep the calling thread about `ms` milliseconds (Sleep / poll; a signal may end it early). For bounded backoff
+ where no wait object exists; never a substitute for waiting on one.
+*>
+fn void sleep_ms(uint ms) => os::sleep_ms(ms);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Wait objects (fence waits, waitable swapchain export). Auto-reset unless `manual_reset`.
@@ -214,6 +219,21 @@ fn Library? lib_open(char* name)
 }
 fn void* lib_symbol(Library lib, char* name) => os::lib_symbol(lib, name);
 fn void lib_close(Library lib) => os::lib_close(lib);
+<*
+ True while the library `name` (as lib_open; same name rules, invalid -> false) is still mapped in this process,
+ whoever holds it. Never loads it and never changes its reference count (GetModuleHandleExW UNCHANGED_REFCOUNT;
+ dlopen RTLD_NOLOAD + dlclose). A snapshot: another thread may load / unload it right after.
+*>
+fn bool lib_resident(char* name)
+{
+	if (!name || !name[0]) return false;
+	usz len = 0;
+	while (name[len])
+	{
+		if (++len > MAX_PATH_BYTES) return false;
+	}
+	return os::lib_resident(name);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Debug output. debug_write → debugger (OutputDebugStringA / stderr on POSIX); stderr_write → process stderr

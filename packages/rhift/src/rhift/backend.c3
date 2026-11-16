@@ -153,14 +153,15 @@ fn ulong backend_queue_submitted(Instance* inst, Slot* queue)
 <*
  `*out` = highest completed serial; LOST (out 0) on a removed device.
 *>
-fn int backend_queue_completed(Instance* inst, Slot* queue, ulong* out)
+// `quiet`: a failed query returns its status without an ERROR line (device_drain's poll logs once per drain).
+fn int backend_queue_completed(Instance* inst, Slot* queue, ulong* out, bool quiet = false)
 {
 	void* native = (void*)(uptr)queue.data;
 	switch (inst.backend)
 	{
-		case BACKEND_NONE: return none::queue_completed(native, out);
-		case BACKEND_D3D12: return d3d12::queue_completed(native, out);
-		case BACKEND_VULKAN: return vulkan::queue_completed(native, out);
+		case BACKEND_NONE: return none::queue_completed(native, out, quiet);
+		case BACKEND_D3D12: return d3d12::queue_completed(native, out, quiet);
+		case BACKEND_VULKAN: return vulkan::queue_completed(native, out, quiet);
 		default: return STATUS_INTERNAL;
 	}
 }

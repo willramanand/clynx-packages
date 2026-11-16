@@ -261,13 +261,13 @@ fn int queue_consume(NativeQueue* q, gen::VkSemaphore sem, ulong* serial)
 
 fn ulong queue_submitted(void* native) => pal::atomic_load(&((NativeQueue*)native).submitted, pal::Ordering.ACQUIRE);
 
-fn int queue_completed(void* native, ulong* out)
+fn int queue_completed(void* native, ulong* out, bool quiet)
 {
 	*out = 0;
 	NativeQueue* q = native;
 	ulong done;
 	gen::VkResult r = q.dev.vkd.getSemaphoreCounterValue(q.dev.device, q.timeline, &done);
-	if (r != gen::VK_SUCCESS) return fail(q.dev.log, "vkGetSemaphoreCounterValue", r);
+	if (r != gen::VK_SUCCESS) return quiet ? status_of(r) : fail(q.dev.log, "vkGetSemaphoreCounterValue", r);
 	*out = done;
 	return rhift::STATUS_OK;
 }

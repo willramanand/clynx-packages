@@ -49,10 +49,28 @@ fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
 	return rhift::STATUS_OK;
 }
 
+// Caller holds the registry lock. No Rhift holder and d3d12.dll not mapped -> the debug-tool state went with it.
+fn void reset_tools_if_unloaded(uint holders) @private
+{
+	if (holders || pal::lib_resident("d3d12.dll")) return;
+	g_debug_on = false;
+	g_gbv_on = false;
+	g_dred_on = false;
+}
+
 fn int open_native(NativeInstance* ni, uint flags) @private
 {
 	ni.dxgi_lib = pal::lib_open("dxgi.dll") ?? (pal::Library)null;
+	// Debug-tool state lives in d3d12.dll (registry.c3 g_lib_holders): checked when the first holder opens it, in one
+	// locked region with the open, so no other instance can load / close it in between. Not resident -> any state an
+	// earlier instance switched on went with the unload (also one the host held past Rhift's last close and freed
+	// later): the flags start over. Resident -> kept (instance_close already reset them if the DLL unloaded with the
+	// last close; a host free + reload between Rhift's last close and this open is invisible: see rhift.h).
+	reg_lock();
+	reset_tools_if_unloaded(g_lib_holders);
 	ni.d3d12_lib = pal::lib_open("d3d12.dll") ?? (pal::Library)null;
+	if (ni.d3d12_lib) g_lib_holders++;
+	reg_unlock();
 	if (!ni.dxgi_lib || !ni.d3d12_lib)
 	{
 		say(ni.log, rhift::LOG_ERROR, "dxgi.dll / d3d12.dll not loadable");
@@ -101,8 +119,9 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 
 <*
  DEBUG / GPU_VALIDATION / GPU_CRASH_INFO (H0e): every interface fetched before any setter runs, so a refused
- instance_create leaves no process-global state behind. All three are process-global and one-way (M1-OC11): they
- apply to every later D3D12 device in the process. SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
+ instance_create leaves no process-global state behind. All three are process-global (M1-OC11): they apply to every
+ later D3D12 device in the process until the last Rhift instance is destroyed and d3d12.dll unloads; a later instance
+ then starts fresh (open_native, registry.c3 g_lib_holders). SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
  H.1 B1: enabling the debug layer (or GPU-based validation) while a D3D12 device is alive removes that device, so a
  tool not yet on is switched on only while the registry (registry.c3) holds no live device; else UNSUPPORTED +
  WARNING. A tool Rhift already switched on is reused (no call). DRED never removes a device (it applies to devices
@@ -175,7 +194,7 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 	}
 	if (need_debug)
 	{
-		// Process-global and one-way: every later device in this process is a debug device.
+		// Process-global: every later device in this process is a debug device until d3d12.dll unloads.
 		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
 		g_debug_on = true;
 	}
@@ -281,7 +300,16 @@ fn void instance_close(void* native)
 	release(&ni.factory);
 	// The core closes every device before this (instance_destroy), so no COM object outlives the DLLs.
 	if (ni.dcomp_lib) pal::lib_close(ni.dcomp_lib);
-	if (ni.d3d12_lib) pal::lib_close(ni.d3d12_lib);
+	if (ni.d3d12_lib)
+	{
+		// Both ends check residency (registry.c3 g_lib_holders): here, the DLL unloaded with the last close -> reset
+		// (else a host loading it again before the next instance would look like the tools are still on); open_native,
+		// it was mapped past the last close (host, overlay, a debug device's pin) and unloaded later.
+		reg_lock();
+		pal::lib_close(ni.d3d12_lib);
+		reset_tools_if_unloaded(--g_lib_holders);
+		reg_unlock();
+	}
 	if (ni.dxgi_lib) pal::lib_close(ni.dxgi_lib);
 	pal::mem_free(ni.alloc, ni);
 }

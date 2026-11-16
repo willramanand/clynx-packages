@@ -284,6 +284,9 @@ fn void check_libs(Harness* h)
 		h.check(sym && ((ThreadIdFn)sym)() == (uint)pal::thread_id(), "symbol call matches PAL thread id");
 	$endif
 	h.check(pal::lib_symbol(lib, "rhift_no_such_symbol") == null, "lib_symbol missing → null");
+	h.check(pal::lib_resident(system_lib), "lib_resident system library → true");
+	h.check(!pal::lib_resident("rhift_no_such_library.dll"), "lib_resident missing → false");
+	h.check(!pal::lib_resident(null) && !pal::lib_resident(""), "lib_resident null / empty → false");
 	pal::lib_close(lib);
 	h.check(@fault_of(pal::lib_open("rhift_no_such_library.dll")) == pal::NOT_FOUND, "lib_open missing → NOT_FOUND");
 	h.check(@fault_of(pal::lib_open(null)) == pal::INVALID_ARGUMENT, "lib_open null → INVALID_ARGUMENT");
@@ -344,13 +347,18 @@ fn uint cwd_check(char* planted_abs)
 		char* bare = "rhift_planted.so";
 	$endif
 	h.check(@fault_of(pal::lib_open(bare)) == pal::NOT_FOUND, "lib_open bare name planted in cwd → NOT_FOUND");
+	h.check(!pal::lib_resident(planted_abs), "lib_resident before load -> false (and never loads it)");
 	bool loaded = false;
+	bool resident = false;
 	if (try lib = pal::lib_open(planted_abs))
 	{
 		loaded = true;
+		resident = pal::lib_resident(planted_abs) && pal::lib_resident(planted_abs);  // twice: no reference taken
 		pal::lib_close(lib);
 	}
 	h.check(loaded, "lib_open planted absolute path loads");
+	h.check(resident, "lib_resident while open -> true");
+	h.check(!pal::lib_resident(planted_abs), "lib_resident after the only close -> false (no leaked reference)");
 	TextBuf b;
 	b.put("nostd cwd: ");
 	b.put_uint(h.run);
