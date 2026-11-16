@@ -240,7 +240,10 @@ static void submit_wait(RhiftInstance inst, RhiftDevice dev, RhiftQueue q)
 
 /* H.1 B1 (D3D12, before any DEBUG instance): enabling the debug layer removes every live D3D12 device, so a DEBUG
    instance while another instance's device is alive is refused (UNSUPPORTED + one WARNING) and that device keeps
-   working; once it is gone the DEBUG instance opens (main's, next). Old code: OK, and the device was removed. */
+   working; once it is gone the DEBUG instance opens (main's, next). Old code: OK, and the device was removed.
+   H.2 close: asked as DEBUG | GPU_VALIDATION: the debug layer is already on here (test_debug_after_last_instance made a
+   device, so d3d12.dll stays loaded with the layer on and DEBUG alone is reused), GBV is not (its own test made no
+   device: the DLL unloaded), so switching GBV on is the refused step. */
 static void test_debug_after_device(uint32_t backend, int hw)
 {
     RhiftInstanceDesc d = instance_desc(backend, 0);
@@ -256,7 +259,7 @@ static void test_debug_after_device(uint32_t backend, int hw)
     submit_wait(plain, dev, q);
     int errors0, warnings0, errors1, warnings1;
     gpu_log_counts(&errors0, &warnings0);
-    d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_GPU_VALIDATION);
     RhiftInstance dbg = NULL;
     RhiftStatus s = api->instance_create(&d, &dbg);
     gpu_log_counts(&errors1, &warnings1);
@@ -426,6 +429,89 @@ static void test_debug_after_last_instance(uint32_t backend, int hw)
            g_log.live_lines == live_before + 1 ? "live-object check ran" : "no live-object check");
 }
 
+/* H.2 close review (GPU_CRASH_INFO + GPU_VALIDATION variants, no device: d3d12.dll unloads in between): each tool's
+   INFO line is logged again by a second instance created after the first was destroyed, so the tool was really switched
+   on again (old code: flag kept "on" with the DLL gone -> no setter call, no line). Vulkan: per instance, equal counts. */
+static int tool_line_hits(uint32_t backend, uint32_t flags, const char *line, RhiftStatus *status)
+{
+    RhiftInstanceDesc d = instance_desc(backend, flags);
+    RhiftInstance inst = NULL;
+    gpu_log_watch(line);
+    *status = api->instance_create(&d, &inst);
+    int hits = gpu_log_watch(NULL);
+    if (inst) api->instance_destroy(inst);
+    return hits;
+}
+
+static void test_tools_after_last_instance(uint32_t backend)
+{
+    static const struct { uint32_t flags; const char *line; } tools[] = {
+        { RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO, "DRED auto-breadcrumbs + page faults on" },
+        { RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_GPU_VALIDATION, "GPU-based validation on" },
+    };
+    for (int i = 0; i < 2; i++) {
+        RhiftStatus s0, s1;
+        int first = tool_line_hits(backend, tools[i].flags, tools[i].line, &s0);
+        int second = tool_line_hits(backend, tools[i].flags, tools[i].line, &s1);
+        EXPECT(s1, s0);
+        EXPECT_TRUE(second == first);
+        /* D3D12: DRED always there; GBV needs the debug layer (no layer -> UNSUPPORTED both times, 0 lines). */
+        EXPECT_TRUE(backend != RHIFT_BACKEND_D3D12 || first == (s0 == RHIFT_OK ? 1 : 0));
+        printf("  %s after the last instance closed: %d / %d line(s)\n", tools[i].line, first, second);
+    }
+}
+
+/* H.2 close review (threading, D3D12): the debug-tool flags reset only when d3d12.dll really unloads. While the host
+   keeps it loaded (held here like a host / overlay would) the layer stays on, so after DEBUG A (+ device) is destroyed
+   and plain B made a device, DEBUG C reuses the layer: OK, no WARNING. Old code reset with the last instance even with
+   the DLL resident -> C saw B's live device -> UNSUPPORTED + WARNING (or, with no device alive, switched the layer on
+   again: removes the host's devices). Vulkan: same calls, all OK. */
+static void test_debug_while_host_holds_d3d12(uint32_t backend, int hw)
+{
+#ifdef _WIN32
+    HMODULE hold = backend == RHIFT_BACKEND_D3D12 ? LoadLibraryW(L"d3d12.dll") : NULL;
+#endif
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance a = NULL;
+    RhiftStatus s = api->instance_create(&d, &a);
+    uint32_t debug_flag = s == RHIFT_OK ? RHIFT_INSTANCE_FLAG_DEBUG : 0; /* no debug layer: same sequence, plain */
+    if (!a) {
+        d = instance_desc(backend, 0);
+        s = api->instance_create(&d, &a);
+    }
+    EXPECT(s, RHIFT_OK);
+    RhiftDeviceDesc dd = device_desc(a ? pick_adapter(api, a, hw) : 0);
+    RhiftDevice adev = { 0 };
+    EXPECT(api->device_create(a, &dd, &adev), RHIFT_OK);
+    EXPECT(api->device_destroy(a, adev), RHIFT_OK);
+    EXPECT(api->instance_destroy(a), RHIFT_OK);
+
+    d = instance_desc(backend, 0);
+    RhiftInstance b = NULL;
+    EXPECT(api->instance_create(&d, &b), RHIFT_OK);
+    RhiftDevice bdev = { 0 };
+    EXPECT(api->device_create(b, &dd, &bdev), RHIFT_OK);
+
+    d = instance_desc(backend, debug_flag);
+    RhiftInstance c = NULL;
+    EXPECT(api->instance_create(&d, &c), RHIFT_OK); /* old: UNSUPPORTED + WARNING (B's device alive) */
+    int errors0, warnings0, errors1, warnings1;
+    gpu_log_counts(&errors0, &warnings0); /* after the create: the Vulkan loader warns per instance on some hosts */
+    RhiftDevice cdev = { 0 };
+    EXPECT(api->device_create(c, &dd, &cdev), RHIFT_OK);
+    EXPECT(api->device_destroy(c, cdev), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0 && warnings1 == warnings0);
+    EXPECT(api->instance_destroy(c), RHIFT_OK);
+    EXPECT(api->device_destroy(b, bdev), RHIFT_OK);
+    EXPECT(api->instance_destroy(b), RHIFT_OK);
+#ifdef _WIN32
+    if (hold) FreeLibrary(hold);
+#endif
+    printf("  DEBUG instance after the last one closed, d3d12.dll held: %s\n",
+           errors1 == errors0 && warnings1 == warnings0 ? "layer reused" : "refused / warned");
+}
+
 static void test_debug_toggles(uint32_t backend, int hw, int debug)
 {
     /* SYNC_VALIDATION: Vulkan with the layer → on + its INFO line; D3D12 → UNSUPPORTED; no layer → UNSUPPORTED. */
@@ -504,7 +590,9 @@ int main(void)
     int hw = test_wants_hw();
     /* Skipped under RHIFT_TEST_INSTANCE_FLAGS (the gate's GPU_VALIDATION run): GBV + the debug layer are on already. */
     const char *tf = getenv("RHIFT_TEST_INSTANCE_FLAGS");
-    test_debug_after_last_instance(backend, hw); /* before any device in the process (d3d12.dll still unloadable) */
+    test_tools_after_last_instance(backend);       /* before any device in the process (d3d12.dll still unloadable) */
+    test_debug_after_last_instance(backend, hw);
+    test_debug_while_host_holds_d3d12(backend, hw);
     if (backend == RHIFT_BACKEND_D3D12 && (!tf || !*tf)) test_debug_after_device(backend, hw);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);

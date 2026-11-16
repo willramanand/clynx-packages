@@ -107,8 +107,9 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 
 <*
  DEBUG / GPU_VALIDATION / GPU_CRASH_INFO (H0e): every interface fetched before any setter runs, so a refused
- instance_create leaves no process-global state behind. All three are process-global and one-way (M1-OC11): they
- apply to every later D3D12 device in the process. SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
+ instance_create leaves no process-global state behind. All three are process-global (M1-OC11): they apply to every
+ later D3D12 device in the process until the last Rhift instance is destroyed and d3d12.dll unloads; a later instance
+ then starts fresh (instance_close, registry.c3 g_lib_holders). SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
  H.1 B1: enabling the debug layer (or GPU-based validation) while a D3D12 device is alive removes that device, so a
  tool not yet on is switched on only while the registry (registry.c3) holds no live device; else UNSUPPORTED +
  WARNING. A tool Rhift already switched on is reused (no call). DRED never removes a device (it applies to devices
@@ -181,7 +182,7 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 	}
 	if (need_debug)
 	{
-		// Process-global and one-way: every later device in this process is a debug device.
+		// Process-global: every later device in this process is a debug device until d3d12.dll unloads.
 		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
 		g_debug_on = true;
 	}
@@ -289,10 +290,12 @@ fn void instance_close(void* native)
 	if (ni.dcomp_lib) pal::lib_close(ni.dcomp_lib);
 	if (ni.d3d12_lib)
 	{
-		// Last holder: d3d12.dll may unload with its debug-tool state (registry.c3 g_lib_holders).
+		// Last holder: d3d12.dll may unload with its debug-tool state (registry.c3 g_lib_holders). Only a real unload
+		// resets it: while the host (or an overlay / the runtime) keeps the DLL mapped the tools stay on, and switching
+		// them on again would remove the host's devices.
 		reg_lock();
 		pal::lib_close(ni.d3d12_lib);
-		if (!--g_lib_holders)
+		if (!--g_lib_holders && !pal::lib_resident("d3d12.dll"))
 		{
 			g_debug_on = false;
 			g_gbv_on = false;

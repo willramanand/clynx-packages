@@ -145,9 +145,10 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
    - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD, RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL).
    - SYNC_VALIDATION (needs DEBUG; Vulkan only): synchronization validation (validation layer setting validate_sync via
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
-   D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
-   instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
-   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
+   D3D12: the debug layer, GPU-based validation and DRED are process-global (M1-OC11) and stay on until the last
+   Rhift instance is destroyed and d3d12.dll unloads (a later instance then starts fresh; while the host keeps
+   d3d12.dll loaded they stay on): set before the instance's first device, they apply to every later D3D12 device in
+   the process, also ones from other instances without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
    the debug layer on removes every live D3D12 device, so a DEBUG or GPU_VALIDATION instance_create while any device
    of another Rhift instance is alive is UNSUPPORTED + WARNING when the tool is not already on (create debug instances
    first; Rhift cannot see devices the host made itself). GPU_CRASH_INFO: device_create is UNSUPPORTED + WARNING when
@@ -256,8 +257,8 @@ typedef struct RhiftDeviceDesc {
        RHIFT_BINDING_FLAG_DYNAMIC_OFFSET, at least one per group, and one sampler_capacity slot per dynamic
        (non-static) sampler; a group that does not fit -> OUT_OF_MEMORY + a WARNING line, at the same count per budget
        on both backends (D3D12 budget = heap pair shared per instance + adapter; Vulkan = per device). Either can
-       refuse earlier: D3D12 takes contiguous ranges (fragmentation); Vulkan pool per-type sizes refuse groups with
-       more than one dynamic-offset buffer or static sampler sooner. D3D12 also hands out one ID3D12Device per adapter
+       refuse earlier: D3D12 takes contiguous ranges (fragmentation); Vulkan pool per-type sizes refuse sooner when
+       groups hold on average more than one dynamic-offset buffer or static sampler per group. D3D12 also hands out one ID3D12Device per adapter
        per process: two instances on one adapter share it (removal is seen by both: LOST), each with its own heap
        pair, queues and objects. */
     uint32_t descriptor_capacity;
