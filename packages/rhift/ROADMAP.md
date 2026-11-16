@@ -65,7 +65,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - Order (user 2026-11-16, D1-D8 defaults OK; design `docs/architecture/h0-defaults-and-2.4-abi.md`):
   2.4a-h (pre-freeze ABI shapes) → H0b-f (defaults) → H.1-H.3 (review + fuzz final ABI once). One rhift.h lane;
   H0f (internal only) may run as 2nd lane.
-- [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [x] 2.4c B2+F16 pool desc (P) · [ ] 2.4d layout
+- [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [x] 2.4c B2+F16 pool desc (P) · [x] 2.4d layout
   family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
   target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
 - [ ] H0b enhanced barriers auto + LEGACY flag · [x] H0c clear value + view casting (P) · [ ] H0d present (waitable, modes,
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 2.4d: LayoutBinding 64 B in place (old 48-B arrays undetectable, no shim); stages 0 = all, D3D12 root visibility = union (VERTEX / PIXEL / ALL), Vulkan per-binding stageFlags, push range ALL; count 0 ≡ 1; storage-texture `access` + compare enum → M3; STORAGE_RW bit absent → B9 always refuses, bind.c3 refusals unreachable; untested: shader reading stage-restricted binding on GPU, fit refusal on stages-only diff.
 - H0e: GPU_VALIDATION / SYNC_VALIDATION without DEBUG → INVALID_ARG; Vulkan toggles via VK_EXT_layer_settings (not deprecated VkValidationFeaturesEXT); Vulkan GPU_CRASH_INFO refused at device_create (per adapter); gate proves flag reaches backend, not layer activation (GPU-AV warning seen manually); abi_test floor 1194 after merge (raise to real); untested: seeded syncval hazard, refusal paths (no Debug1 / no layer_settings / no DRED), GBV on WARP, crash payload (→ 1.12), lavapipe UNSUPPORTED paths only.
 - 2.4c: pool create keeps device arg `(inst, device, desc, out)`; per-list ref storage made on first use (not at create; up-front max ≈ 512 MiB); destroy epoch instance-wide (not per device); bind of destroyed-object group forces scan; per-list duplicate check linear → O(n²) near 65536 objects (needs hash set, perf); untested: GPU list with many objects, 1024/65536 only on NONE.
 - 2.4b: texture_create now accepts mip chains (pulled from M3 3.5; >1 mip + COLOR_ATTACHMENT → UNSUPPORTED); zero width/height/depth/layer_count = to edge; aspect / flags ≠ 0 → UNSUPPORTED; backends still get mip + 2D rect (layers/3D/aspect reach them in M3); abi_test floor 1093 after H0c merge (raise to real combined count); untested: sampling mipped texture on GPU, multi-slice footprint beyond overflow cases.
