@@ -9,7 +9,9 @@ Schema 1:
   "output_dir": "out",                    # relative dir inside the manifest dir (blobs land here)
   "lock": "shaders.lock.json",            # relative file inside the manifest dir
   "tier": "T0",                           # optional, T0..T9 (recorded in the lock; S3+ uses it)
-  "host_code": ["c", "cpp", "c3"],        # optional, S4 generators (validated, not yet generated)
+  "host_code": ["c", "cpp", "c3"],        # optional, S4 generators: c / cpp -> <output_dir>/<prefix>.h, c3 -> .c3
+  "host_prefix": "my_shaders",            # required with host_code: C prefix, C3 module name, file stem
+  "host_target_specific": ["Struct"],     # optional: structs whose DXIL / SPIR-V packing may differ (one per target)
   "matrix_layout": "row_major",           # optional, row_major (default) | column_major
   "defines": {"NAME": "value"},           # optional, global defines
   "targets": {                            # which targets to build; each optional, at least one
@@ -52,8 +54,9 @@ DEFINE_VALUE = re.compile(r'[A-Za-z0-9_.]{0,64}')
 TIER = re.compile(r'T[0-9]')
 REL_PATH = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}){0,7}')
 
-TOP_KEYS = {'schema', 'output_dir', 'lock', 'tier', 'host_code', 'matrix_layout', 'defines', 'targets', 'fixups',
-            'layouts', 'entries'}
+TOP_KEYS = {'schema', 'output_dir', 'lock', 'tier', 'host_code', 'host_prefix', 'host_target_specific',
+            'matrix_layout', 'defines', 'targets', 'fixups', 'layouts', 'entries'}
+MAX_TARGET_SPECIFIC = 64
 REQUIRED = ('schema', 'output_dir', 'lock', 'targets', 'layouts', 'entries')
 TARGET_KEYS = {'dxil': {'profile', 'defines'}, 'spirv': {'profile', 'env', 'defines'}}
 FIXUP_KEYS = {'index0_dual_source', 'vertex_id_semantic'}
@@ -186,8 +189,21 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
     if not isinstance(tier, str) or not TIER.fullmatch(tier):
         _fail(f'tier {tier!r} must be T0..T9')
     host = raw.get('host_code', [])
-    if not isinstance(host, list) or not all(isinstance(h, str) and h in HOST_LANGS for h in host) or             len(set(host)) != len(host):
+    if not isinstance(host, list) or not all(isinstance(h, str) and h in HOST_LANGS for h in host) or \
+            len(set(host)) != len(host):
         _fail(f'host_code must be a list of distinct {list(HOST_LANGS)}')
+    prefix = raw.get('host_prefix')
+    if host and (not isinstance(prefix, str) or not NAME.fullmatch(prefix)):
+        _fail(f'host_prefix {prefix!r} required with host_code; must match {NAME.pattern}')
+    if not host and prefix is not None:
+        _fail('host_prefix without host_code')
+    specific = raw.get('host_target_specific', [])
+    if not isinstance(specific, list) or len(specific) > MAX_TARGET_SPECIFIC or \
+            not all(isinstance(n, str) and IDENT.fullmatch(n) for n in specific) or \
+            len(set(specific)) != len(specific):
+        _fail(f'host_target_specific must be a list of at most {MAX_TARGET_SPECIFIC} distinct struct names')
+    if specific and not host:
+        _fail('host_target_specific without host_code')
     layout = raw.get('matrix_layout', 'row_major')
     if not isinstance(layout, str) or layout not in MATRIX_LAYOUTS:
         _fail(f'matrix_layout must be one of {list(MATRIX_LAYOUTS)}')
@@ -195,6 +211,7 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
     layouts = lay.parse_layouts(raw['layouts'])
     manifest = {
         'schema': SCHEMA, 'output_dir': output_dir, 'lock': lock, 'tier': tier, 'host_code': list(host),
+        'host_prefix': prefix, 'host_target_specific': list(specific),
         'matrix_layout': layout, 'defines': _defines(raw.get('defines'), 'defines'), 'targets': targets,
         'fixups': _fixups(raw.get('fixups')), 'layouts': layouts,
         'entries': _entries(raw['entries'], targets, layouts),
@@ -212,6 +229,19 @@ def load(path: Path) -> dict:
     except tc.ToolchainError as error:
         raise ShaderError(f'manifest: {error}') from error
     return parse(data, path.name)
+
+
+def host_outputs(manifest: dict) -> dict:
+    """Generated host files: {language group: manifest-relative path}. C and C++ share one header."""
+    out = {}
+    if {'c', 'cpp'} & set(manifest['host_code']):
+        out['c'] = f'{manifest["output_dir"]}/{manifest["host_prefix"]}.h'
+    if 'c3' in manifest['host_code']:
+        out['c3'] = f'{manifest["output_dir"]}/{manifest["host_prefix"]}.c3'
+    return out
+
+
+HOST_EXT = ('h', 'c3')
 
 
 def output_name(manifest: dict, entry: dict, target: str) -> str:
