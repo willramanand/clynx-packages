@@ -13,7 +13,9 @@ float4 vs_main(uint vid : RHIFT_VERTEX_ID) : SV_Position {
     return float4(p * push.scale + push.offset, 0.0, 1.0);
 }
 
-// attr_vs: same transform from a vertex stream (exercises the pipeline's vertex input path).
+// attr_vs: same transform from a vertex stream (exercises the pipeline's vertex input path). uv is read through a
+// sentinel test no stream hits (H.2d: `uv * 0.0` folded away -> location 1 unread -> a Vulkan validation performance
+// WARNING per pipeline).
 struct AttrIn {
     float2 position : POSITION;
     float2 uv : TEXCOORD0;
@@ -21,7 +23,9 @@ struct AttrIn {
 
 [shader("vertex")]
 float4 vs_attr(AttrIn v) : SV_Position {
-    return float4(v.position * push.scale + push.offset + v.uv * 0.0, 0.0, 1.0);
+    float2 p = v.position * push.scale + push.offset;
+    if (v.uv.x < -1.0e30) p += float2(8.0, 8.0);
+    return float4(p, 0.0, 1.0);
 }
 
 // ids_vs (2.4h B6 golden `base_vertex`): position from the stream (fetched at first_vertex + i), instance i shifted

@@ -72,16 +72,19 @@ fn void say_version(Log* log, uint level, char[] a, uint version, char[] b)
 }
 
 <*
- Log "<what> failed (VkResult n)" at ERROR; returns the mapped status.
+ Log "<what> failed (VkResult n)"; returns the mapped status. ERROR, except the results the host caused or recovers from
+ (OUT_OF_DATE: lost surface; INVALID_ARG: window in use): WARNING (H.2d: a host's window mistake is not an rhift error).
 *>
 fn int fail(Log* log, char[] what, gen::VkResult r)
 {
+	int status = status_of(r);
 	TextBuf t;
 	t.put("rhift vulkan: ");
 	t.put(what);
 	t.put(" failed (VkResult ");
 	t.put_int(r);
 	t.put(")");
-	log.line(rhift::LOG_ERROR, t.view());
-	return status_of(r);
+	bool host = status == rhift::STATUS_OUT_OF_DATE || status == rhift::STATUS_INVALID_ARG;
+	log.line(host ? rhift::LOG_WARNING : rhift::LOG_ERROR, t.view());
+	return status;
 }

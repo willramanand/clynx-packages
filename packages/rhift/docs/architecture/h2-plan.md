@@ -295,6 +295,7 @@ lock schema change. Floors only rise.
 - SDK `Include/` shadowing: `tools/bindings/include_closure.py` checks every header cl (`/showIncludes`) / gcc
   (`-MD`) opened under the SDK root (lexical path: links / junctions under the root count) is a sha256 pin.
   Planted `Include/stdint.h`: old gate green, closure red. Floor `layout_vulkan_sdk_headers` 18 / 18.
+
 ### H.2b (pre-freeze ABI rules + text)
 - Status block above the RHIFT_* codes: universal set + one driver-failure mapping line (OOM / LOST / UNSUPPORTED /
   INTERNAL + ERROR); per-entry lists extras only. resize + UNSUPPORTED (Vulkan rebuild > MAX images) + "no images
@@ -339,6 +340,53 @@ lock schema change. Floors only rise.
   AdapterInfo / DeviceCaps reserved are outputs. INVALID_ARG from driver results: D3D12 PSO E_INVALIDARG and Vulkan
   NATIVE_WINDOW_IN_USE (both named); d3d12 device_open adapter_index guard is behind the core check (unreachable).
   No other mismatch.
+
+
+### H.2d (present investigations + swapchain tests)
+- ~2 s FIFO stall (R140): accepted, OS side. D3D12 only: 20 runs hw = 9 stalls in 7 runs, each one `Present` of
+  2001-2014 ms (status OK), in frames / h0d modes / h0d waitable (WAITABLE swapchains too); Vulkan hw same window 0/20.
+  At a stall `WindowFromPoint(32,32)` = the test window (uncovered; foreground = terminal). Variants, 10 runs each,
+  runs stalled (stalls): base 8 (22), pump before each present 9 (23), window at (300,300) 5 (6),
+  NOREDIRECTIONBITMAP 4 (7), 300 ms settle after show 6 (13), non-topmost 4 (20): none removes it -> DWM / DXGI
+  timeout, no rhift cause found. present.c now times every acquire / submit / wait / present / resize per section,
+  prints `timing:` + every call >= 250 ms (`RHIFT_PRESENT_TRACE=1`: all calls); measured, never asserted.
+- Vulkan rotation (R137 weak check): 20 hw runs: 27/30 x17, 28/30 x3 (D3D12 30/30 x20); repeats = driver handing the
+  same image back (`index sequence` printed). Check now: index < image_count each frame + >= 2 images used.
+- D3D12 latency credit after ResizeBuffers (R134): accepted, asserted. WAITABLE latency 1, wait_ms per frame before a
+  mid-frame resize 0.00 3.39 5.20 5.28 5.36 5.43, after 0.00 3.98 5.49 5.36 5.41 5.20 (no extra free frame, no extra
+  wait). Probe: after ResizeBuffers with the slot taken the waitable is never signaled (mid-frame / after present /
+  first frame: 0 0 0; positive control `take` = 1) -> library's own drop credit is the only one.
+- Vulkan hw WARNINGs: (a) loader "Failed to open JSON file ...EOSOverlayVkLayer-Win64.json" = stale Epic implicit
+  layer registration on this box (host env, not rhift); (b) `attr_vs` folded `uv * 0.0` -> "Vertex attribute at
+  location 1 not consumed" per pipeline: fixed (tri.slang reads uv through a never-hit sentinel; blobs rebuilt;
+  Vulkan present warnings 6 -> 4); (c) pipeline test's intended UNSUPPORTED reasons.
+- 5090 blend vs tol 1: accepted. 20 runs each D3D12 + Vulkan hw: identical every run, 768 px differ, max delta 1,
+  0 over (analytic 191.25 between roundings); WARP vs analytic 701 differ max 1, vs golden (= WARP) 0.
+- Fixes (red on old lib: present.c `errors == 0 -> 1` both backends, old_d3d12 / old_vulkan runs):
+  - 2nd swapchain, same window: D3D12 INTERNAL + ERROR, Vulkan NVIDIA INVALID_ARG + ERROR, lavapipe OK (2 swapchains).
+    Now core rule (one per window per device, `same_window`) -> INVALID_ARG, no log; other device: D3D12
+    E_ACCESSDENIED -> INVALID_ARG + WARNING (bindings gain E_ACCESSDENIED), Vulkan `fail()` logs WARNING for
+    host-caused OUT_OF_DATE / INVALID_ARG results.
+  - Window destroyed first: D3D12 ResizeBuffers E_ACCESSDENIED -> INTERNAL + ERROR; now OUT_OF_DATE + WARNING. Vulkan
+    caps SURFACE_LOST -> OUT_OF_DATE was logged ERROR; now WARNING. After: acquire OUT_OF_DATE, destroy OK.
+- Tests (present.c `test_h2d`, both backends + lavapipe): 3 + 8 image FIFO chains (20 frames > 2 x ring, resize
+  there + back; hw both give 8); same window same device / other device; resize outside surface (D3D12 OK = stretch,
+  Vulkan OUT_OF_DATE until a good resize); window destroyed first (fresh window at x = 128); minimize host flow
+  (IsIconic, client 0x0 -> resize 0 -> acquire NOT_READY; restore -> resize -> frame OK); latency credit. Mutable-
+  format refusal: pure `view_format_list` + `view_formats_refused` + unit test (no driver lacks the extension).
+- Minimize data: D3D12 never reports the minimized topmost tool window occluded (16 frames / 466 ms after
+  SW_MINIMIZE all OK, hw + WARP); Vulkan hw: present NOT_READY at once, acquires NOT_READY after. Old minimize case kept.
+- Open call: D3D12 window destroyed -> acquire / present keep returning OK (10 frames measured) until the host
+  resizes (then OUT_OF_DATE). Brief's "OUT_OF_DATE / LOST" holds at resize, not at present.
+- Extra windows sit right of the main one (x = 64 dcomp, 128 destroyed, 192 minimize); X11 own error handler counts
+  protocol errors (Xlib's default exits).
+- rhift.h text for the lead (after H.2b merge; status block already names surface lost -> OUT_OF_DATE and window in
+  use -> INVALID_ARG on swapchain entries). Add to the status block after "swapchain / API)": "(those two log a
+  WARNING line, not ERROR)". swapchain_create: "A window has at most one swapchain per device: a second ->
+  INVALID_ARG (another device / API: the driver's answer; D3D12 + NVIDIA Vulkan refuse it, INVALID_ARG)."
+  swapchain_resize: "A window destroyed before its swapchain: OUT_OF_DATE (acquire stays OUT_OF_DATE; D3D12 present
+  may keep returning OK until then); destroy works. An extent the window does not have: D3D12 stretches (OK),
+  Vulkan OUT_OF_DATE until a resize to the window's size."
 
 ### H.2e (never-abort baseline)
 Detail + tables: docs/architecture/never-abort.md.

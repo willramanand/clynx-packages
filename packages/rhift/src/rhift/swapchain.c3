@@ -38,6 +38,7 @@ struct SwapchainObj
 	bool suboptimal; // a present reported suboptimal: the next acquire sets SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL
 	uint[MAX_SWAPCHAIN_IMAGES] textures;  // image texture slot indices (valid while has_images)
 	uint[MAX_SWAPCHAIN_IMAGES] views;     // their view slot indices
+	NativeWindow window;  // as created (one swapchain per window per device)
 	void* native;
 }
 
@@ -74,6 +75,11 @@ fn int window_check(uint backend, NativeWindow* w) @private
 			return vk ? STATUS_OK : STATUS_UNSUPPORTED;
 		default: return STATUS_INVALID_ARG;
 	}
+}
+
+fn bool same_window(NativeWindow* a, NativeWindow* b) @private
+{
+	return a.kind == b.kind && a.display == b.display && a.window == b.window && a.window_id == b.window_id;
 }
 
 fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDesc* desc, Swapchain* out)
@@ -134,6 +140,15 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	backend_device_caps(inst, dev, &caps);
 	if (d.width > caps.max_texture_2d || d.height > caps.max_texture_2d) return STATUS_INVALID_ARG;
 	uint owner = handle::index_of(device.v);
+	// H.2d: one swapchain per window per device. DXGI / the NVIDIA ICD refuse a second one (E_ACCESSDENIED /
+	// NATIVE_WINDOW_IN_USE -> INVALID_ARG in the backends, which also covers other devices / APIs); Mesa's X11 WSI
+	// (lavapipe) makes it, so the rule lives here.
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* other = &inst.table.slots[i];
+		if (other.type != TYPE_SWAPCHAIN || other.owner != owner || !other.data) continue;
+		if (same_window(&((SwapchainObj*)(uptr)other.data).window, &d.window)) return STATUS_INVALID_ARG;
+	}
 	ulong h = inst.table.alloc(TYPE_SWAPCHAIN, owner);
 	if (!h) return STATUS_OUT_OF_MEMORY;
 	uint index = handle::index_of(h);
@@ -152,6 +167,7 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	sc.usage = d.usage;
 	sc.count = d.image_count;
 	sc.flags = d.flags;
+	sc.window = d.window;
 	status = backend_swapchain_create(inst, dev, q, &d, &sc.native, &sc.count);
 	if (!status && (!sc.count || sc.count > MAX_SWAPCHAIN_IMAGES)) status = STATUS_INTERNAL;
 	if (!status) status = images_make(inst, dev, index, sc);

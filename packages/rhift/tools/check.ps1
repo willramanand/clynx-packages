@@ -540,7 +540,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
         foreach ($tst in @(@{ Test = 'device'; Floor = 172; Model = $true }, @{ Test = 'queue'; Floor = 580 }, @{ Test = 'resource'; Floor = 191 }, @{ Test = 'pipeline'; Floor = 140 },
                            @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 303; Model = $true; Legacy = $true },
-                           @{ Test = 'present'; Floor = 2574; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+                           @{ Test = 'present'; Floor = 3331; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
@@ -637,7 +637,7 @@ else {
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
             foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 581 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 302 },
-                               @{ Test = 'present'; Floor = 1805; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+                               @{ Test = 'present'; Floor = 2328; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                                  @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {

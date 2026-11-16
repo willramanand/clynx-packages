@@ -132,7 +132,7 @@ typedef struct gpu_shaders_blob {
 #define GPU_SHADERS_BLOB_TEX_PS 5u
 static const gpu_shaders_blob gpu_shaders_blobs[6] = {
     {"tri_vs", "vs_main", GPU_SHADERS_STAGE_VERTEX, "tri_vs.dxil", "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401", "tri_vs.spv", "9f13ca24b4934a451971e2fe7eb2ab9c7ab0cbdac0e50a1805203ebf5a3792d0"},
-    {"attr_vs", "vs_attr", GPU_SHADERS_STAGE_VERTEX, "attr_vs.dxil", "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30", "attr_vs.spv", "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491"},
+    {"attr_vs", "vs_attr", GPU_SHADERS_STAGE_VERTEX, "attr_vs.dxil", "dfb389b29fdde5134a8426581c5c9008a3f2928a8d3fa38e99d0c10813ceb262", "attr_vs.spv", "1e86e831c490786fa15a354dcb83bf32b79fe1ab7519ae7357e746dbe903d2cb"},
     {"ids_vs", "vs_ids", GPU_SHADERS_STAGE_VERTEX, "ids_vs.dxil", "1db092f1748c0829112b2d1240926cedeca1c76fb1d41065c2d87b7a2ef44ec9", "ids_vs.spv", "b54ea20206fd6fa7f7fa36e265402b4a3cab118822e7346d21ff6ac2c75a0aef"},
     {"tri_ps", "ps_main", GPU_SHADERS_STAGE_FRAGMENT, "tri_ps.dxil", "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca", "tri_ps.spv", "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0"},
     {"tex_vs", "vs_tex", GPU_SHADERS_STAGE_VERTEX, "tex_vs.dxil", "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1", "tex_vs.spv", "381933563c95f6d72640b514131cc18bbcf49cde2078a7949880e65104891847"},

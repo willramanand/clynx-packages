@@ -117,6 +117,13 @@ fn int swapchain_create(void* native_device, void* native_queue, SwapchainDesc* 
 	if (hr < 0)
 	{
 		pal::mem_free(dev.inst.alloc, s);
+		if (!dcomp && hr == gen::E_ACCESSDENIED)
+		{
+			// H.2d: the HWND already has a swapchain / another presenter (any device, any API): the host's argument error,
+			// same as Vulkan's NATIVE_WINDOW_IN_USE. WARNING, not ERROR: nothing in rhift went wrong.
+			say(dev.log, rhift::LOG_WARNING, "swapchain: the window already has a swapchain (E_ACCESSDENIED): INVALID_ARG");
+			return rhift::STATUS_INVALID_ARG;
+		}
 		return fail(dev.log, dcomp ? "IDXGIFactory2::CreateSwapChainForComposition" : "IDXGIFactory2::CreateSwapChainForHwnd", hr);
 	}
 	s.swapchain = query(sc1, &gen::iid_IDXGISwapChain3);
@@ -363,6 +370,13 @@ fn int swapchain_resize(void* native, uint width, uint height)
 	int hr = ((gen::FnIDXGISwapChain_ResizeBuffers)slot(s.swapchain, gen::IDXGISWAPCHAIN_RESIZEBUFFERS))(s.swapchain,
 		0, width, height, gen::DXGI_FORMAT_UNKNOWN, s.sc_flags);
 	if (!s.dev.info_queue1) drain(s.dev);
+	if (hr == gen::E_ACCESSDENIED)
+	{
+		// H.2d: the HWND was destroyed before its swapchain (host contract broken). Same answer as Vulkan's SURFACE_LOST:
+		// OUT_OF_DATE (acquire stays OUT_OF_DATE; destroy works).
+		say(s.dev.log, rhift::LOG_WARNING, "swapchain: ResizeBuffers refused (E_ACCESSDENIED: window gone?): OUT_OF_DATE");
+		return rhift::STATUS_OUT_OF_DATE;
+	}
 	if (hr < 0) return fail(s.dev.log, "IDXGISwapChain::ResizeBuffers", hr);
 	return rhift::STATUS_OK;
 }
