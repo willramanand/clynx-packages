@@ -842,6 +842,8 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
 				if (b.mip_count > t.mips - b.mip_base || b.layer_count > 1 - b.layer_base) return STATUS_INVALID_ARG;
 				if (b.mip_base || (b.mip_count && b.mip_count != t.mips)) return STATUS_UNSUPPORTED;  // T0: whole
 				if (!b.access_after) return STATUS_INVALID_ARG;
+				// H.1 C12: PRESENT (Vulkan PRESENT_SRC_KHR) is a swapchain image state only.
+				if (((b.access_before | b.access_after) & ACCESS_BIT_PRESENT) && !t.swapchain) return STATUS_INVALID_ARG;
 				status = access_check(b.access_before, true, t.usage, 0);
 				if (status) return status;
 				status = access_check(b.access_after, true, t.usage, 0);

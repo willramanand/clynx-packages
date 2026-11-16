@@ -897,7 +897,7 @@ typedef struct RhiftRenderingDesc {
 #define RHIFT_ACCESS_BIT_COPY_SRC 0x200u
 #define RHIFT_ACCESS_BIT_COPY_DST 0x400u
 #define RHIFT_ACCESS_BIT_INDIRECT 0x800u
-#define RHIFT_ACCESS_BIT_PRESENT 0x1000u
+#define RHIFT_ACCESS_BIT_PRESENT 0x1000u    /* swapchain images only (other textures -> INVALID_ARG) */
 #define RHIFT_ACCESS_BIT_HOST_READ 0x2000u
 #define RHIFT_STAGE_VERTEX 0x1u
 #define RHIFT_STAGE_FRAGMENT 0x2u
