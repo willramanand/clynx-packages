@@ -527,3 +527,37 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Present mailbox` and `-Present immediate`
   - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Waitable` / `-DComp`: expect exit 1 with
     "swapchain_create UNSUPPORTED" + INFO reason (create = query)
+
+### H0b P (D3D12 enhanced barriers auto + `RHIFT_DEVICE_FLAG_LEGACY_BARRIERS` 0x2; H0-1, X2)
+
+- ABI: `RHIFT_DEVICE_FLAG_LEGACY_BARRIERS 0x2u` (0x1 stays reserved for NO_ROBUST: refused like any unknown bit;
+  `DEVICE_FLAGS_ALL` mask in `abi.c3`). Caps `ENHANCED_BARRIERS` = active model, not adapter support. Vulkan / NONE:
+  flag accepted, no effect, bit 0.
+- D3D12 open: `OPTIONS12.EnhancedBarriersSupported` + QI `ID3D12Device10` → enhanced unless flag; INFO line names the
+  model and reason. Lists QI `ID3D12GraphicsCommandList7` (failure = INTERNAL + ERROR). Bindings already generated
+  (no generator change).
+- Mapping (`barrier.c3 cmd_barrier_enhanced`, one `Barrier` call, up to 3 groups: texture / buffer / global):
+  - sync from access + stages (shader-visible access with stage 0 → `ALL_SHADING`: legacy meaning "any shader"); sync
+    NONE → access `NO_ACCESS`.
+  - access bits → `D3D12_BARRIER_ACCESS_*` (buffer STORAGE_READ alone → SHADER_RESOURCE, as legacy); texture layout by
+    priority: storage → UNORDERED_ACCESS, RT, DS write, DS read, sampled → SHADER_RESOURCE, copy src / dst, else
+    PRESENT.
+  - texture `before` 0 → layout UNDEFINED, access-before forced NO_ACCESS. DISCARD → layout-before UNDEFINED +
+    `D3D12_TEXTURE_BARRIER_FLAG_DISCARD` when after is RT / DS write / UAV (the layouts the flag allows).
+  - buffers: whole range (offset 0, size `UINT64_MAX`); UPLOAD / READBACK buffers skipped (no state on either model).
+- Resources: enhanced path creates textures via `CreateCommittedResource3`, initial layout COMMON (call: same start as
+  legacy COMMON, so the tracking rules match); buffers keep `CreateCommittedResource` (buffers have no layout).
+- Open call: shared native device per adapter fixes the model at first open; a later device asking for the other model
+  → UNSUPPORTED + one WARNING (not a second D3D12 device: live-object check across devices gave false leaks).
+- WARP supports enhanced barriers (this box): both models run there too; gate accepts legacy + SKIP line if a WARP lacks
+  it. Tests print `barrier model: enhanced|legacy|native`; `RHIFT_TEST_DEVICE_FLAGS=legacy_barriers` ORs the flag.
+- Measured (debug layer, 0 errors, all goldens compared, both models, WARP + 5090): command 151, golden 154 (5 goldens),
+  present 2384, device 129; GBV (5090) command clean both models. Vulkan 5090 (sync validation): device 104, command 151.
+- Gate: D3D12 step runs command + golden + present (static) again under LEGACY on each adapter and asserts each run's
+  model; GBV step adds a D3D12 LEGACY row. Floors: abi_test 1293 → 1367; D3D12 device 129, command 151, golden 154,
+  present 2384; Vulkan device 104, command 151, golden 153; GBV 132 → 151; lavapipe device 103, command 151, golden 153
+  (Linux not run here: device = old floor + measured Windows delta).
+- Lead: 2.4f merged meanwhile (golden count 6, `additive`): golden floor + `goldens 5 compared` strings need the merge
+  bump; re-run `python tools/bindings/abi.py` after merge (both touch rhift.h).
+- Untested: Linux gate; an adapter without enhanced barriers (only via the flag); enhanced aliasing / split barriers (not
+  in the ABI); buffer barriers on sub-ranges.
