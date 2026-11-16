@@ -105,13 +105,20 @@ fn int instance_quiesce(Instance* inst) @private
 	while (instance_busy(inst) && pal::time_now_ns() < deadline)
 	{
 		inst.lock.unlock();
-		if (napping) (void)nap.wait(1_000_000);
+		if (napping)
+		{
+			(void)nap.wait(1_000_000);
+		}
+		else
+		{
+			pal::sleep_ms(1);  // no OS event: still never a tight spin
+		}
 		inst.lock.lock();
 	}
 	if (napping) nap.destroy();
 	if (!instance_busy(inst)) return STATUS_OK;
 	inst.dying = false;
-	inst.log.line(LOG_ERROR, "rhift: instance_destroy: calls on the instance still running after 10 s: instance kept");
+	inst.log.line(LOG_ERROR, "rhift: instance_destroy: calls on the instance still running at the destroy deadline: instance kept");
 	return STATUS_TIMEOUT;
 }
 

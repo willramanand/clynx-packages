@@ -67,6 +67,7 @@ struct NoneQueue
 	// device_drain poll fallback runs GPU-less. Test-owned memory: it outlives the queue (read after destroy).
 	uint* fail_queries;
 	uint* fail_waits;
+	Log* fail_log;  // where a failed query logs its ERROR line (null: silent)
 }
 
 fn bool take_fail(uint* count) @private
@@ -114,10 +115,16 @@ fn int queue_submit(void* native, uint flags, ulong* serial)
 
 fn ulong queue_submitted(void* native) => pal::atomic_load(&((NoneQueue*)native).submitted, pal::Ordering.ACQUIRE);
 
-fn int queue_completed(void* native, ulong* out)
+fn int queue_completed(void* native, ulong* out, bool quiet)
 {
 	*out = 0;
-	if (take_fail(((NoneQueue*)native).fail_queries)) return rhift::STATUS_INTERNAL;
+	NoneQueue* q = native;
+	if (take_fail(q.fail_queries))
+	{
+		// Like a real backend (Vulkan vkGetSemaphoreCounterValue): one ERROR line per failed query unless quiet.
+		if (!quiet && q.fail_log) q.fail_log.line(rhift::LOG_ERROR, "rhift none: queue query failed (test fail point)");
+		return rhift::STATUS_INTERNAL;
+	}
 	*out = pal::atomic_load(&((NoneQueue*)native).completed, pal::Ordering.ACQUIRE);
 	return rhift::STATUS_OK;
 }

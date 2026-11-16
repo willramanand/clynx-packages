@@ -38,7 +38,7 @@ fn int queue_submit(void* native, uint flags, ulong* serial) => rhift::STATUS_UN
 
 fn ulong queue_submitted(void* native) => 0;
 
-fn int queue_completed(void* native, ulong* out) => rhift::STATUS_UNSUPPORTED;
+fn int queue_completed(void* native, ulong* out, bool quiet) => rhift::STATUS_UNSUPPORTED;
 
 fn int queue_wait(void* native, ulong serial, ulong timeout_ns) => rhift::STATUS_UNSUPPORTED;
 

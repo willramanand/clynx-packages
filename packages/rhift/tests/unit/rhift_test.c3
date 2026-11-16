@@ -520,6 +520,9 @@ fn void instance_destroy_dying_and_timeout() @test
  (Vulkan vkGetSemaphoreCounterValue OOM -> INTERNAL). The drain keeps polling: a passing query ends it (no ERROR), a
  query that keeps failing runs to the deadline and takes the TIMEOUT path (its "releasing anyway" ERROR line). Never
  a silent early free. NONE fail points (none.c3 NoneQueue.fail_*). Red on old: drain_poll returned the first failure.
+ Review follow-up: a failing query logs ERROR like a real backend, so the drain logs it once (later queries quiet) and
+ backs off (1 ms doubling to 100 ms): over 300 ms at most 12 queries + 2 ERROR lines (round 1). Red on old: one ERROR per query
+ at 1 ms naps (>= 19 queries even on a 15.6 ms timer).
 *>
 fn void device_drain_polls_through_query_failures() @test
 {
@@ -528,7 +531,7 @@ fn void device_drain_polls_through_query_failures() @test
 	InstanceDesc id = { .size = InstanceDesc::size, .backend = rhift::BACKEND_NONE, .log_fn = &count_errors, .log_user = &errors };
 	Instance* inst;
 	test::eq(t.instance_create(&id, &inst), rhift::STATUS_OK);
-	inst.destroy_wait_ns = 50_000_000;
+	inst.destroy_wait_ns = 300_000_000;
 	for (int round = 0; round < 2; round++)
 	{
 		Device dev = new_device(inst);
@@ -544,6 +547,7 @@ fn void device_drain_polls_through_query_failures() @test
 		uint queries = round == 0 ? 3 : uint::max;  // round 1: the query never recovers
 		nq.fail_waits = &waits;
 		nq.fail_queries = &queries;
+		nq.fail_log = &inst.log;
 		ulong t0 = pal::time_now_ns();
 		test::eq(t.device_destroy(inst, dev), rhift::STATUS_OK);
 		ulong took = pal::time_now_ns() - t0;
@@ -551,12 +555,13 @@ fn void device_drain_polls_through_query_failures() @test
 		if (round == 0)
 		{
 			test::eq(queries, 0u);  // every failure polled through, then the passing query ended the drain
-			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 0u);
+			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);  // the first failure only, no TIMEOUT
 		}
 		else
 		{
 			test::eq(took >= inst.destroy_wait_ns, true);  // ran to the deadline
-			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);  // "releasing anyway"
+			test::eq(uint::max - queries <= 12, true);      // backed off, no 1 ms hammering
+			test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 3u);  // + first query failure + "releasing anyway"
 		}
 	}
 	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
