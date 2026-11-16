@@ -310,12 +310,14 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, alpha) == 88 && sizeof(((RhiftS
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, present_mode) == 92 && sizeof(((RhiftSwapchainDesc *)0)->present_mode) == 4, "RhiftSwapchainDesc.present_mode");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, composition) == 96 && sizeof(((RhiftSwapchainDesc *)0)->composition) == 4, "RhiftSwapchainDesc.composition");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, max_latency) == 100 && sizeof(((RhiftSwapchainDesc *)0)->max_latency) == 4, "RhiftSwapchainDesc.max_latency");
-RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainImage) == 32 && RHIFT_ALIGNOF(RhiftSwapchainImage) == 8, "RhiftSwapchainImage layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainImage) == 40 && RHIFT_ALIGNOF(RhiftSwapchainImage) == 8, "RhiftSwapchainImage layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, size) == 0 && sizeof(((RhiftSwapchainImage *)0)->size) == 4, "RhiftSwapchainImage.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, index) == 4 && sizeof(((RhiftSwapchainImage *)0)->index) == 4, "RhiftSwapchainImage.index");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, texture) == 8 && sizeof(((RhiftSwapchainImage *)0)->texture) == 8, "RhiftSwapchainImage.texture");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, view) == 16 && sizeof(((RhiftSwapchainImage *)0)->view) == 8, "RhiftSwapchainImage.view");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, wait_ns) == 24 && sizeof(((RhiftSwapchainImage *)0)->wait_ns) == 8, "RhiftSwapchainImage.wait_ns");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, flags) == 32 && sizeof(((RhiftSwapchainImage *)0)->flags) == 4, "RhiftSwapchainImage.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, image_count) == 36 && sizeof(((RhiftSwapchainImage *)0)->image_count) == 4, "RhiftSwapchainImage.image_count");
 RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 440 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
@@ -573,6 +575,8 @@ _Static_assert(RHIFT_PRESENT_IMMEDIATE == 2, "RHIFT_PRESENT_IMMEDIATE");
 _Static_assert(RHIFT_COMPOSITION_NONE == 0, "RHIFT_COMPOSITION_NONE");
 _Static_assert(RHIFT_COMPOSITION_DCOMP == 1, "RHIFT_COMPOSITION_DCOMP");
 _Static_assert(RHIFT_SWAPCHAIN_FLAG_WAITABLE == 1, "RHIFT_SWAPCHAIN_FLAG_WAITABLE");
+_Static_assert(RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL == 2147483648u, "RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL");
+_Static_assert(RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL == 1, "RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL");
 _Static_assert(_Generic(((RhiftDevice *)0)->v, uint64_t: 1, default: 0), "RhiftDevice.v type");
 _Static_assert(_Generic(((RhiftBuffer *)0)->v, uint64_t: 1, default: 0), "RhiftBuffer.v type");
 _Static_assert(_Generic(((RhiftCommandList *)0)->v, uint64_t: 1, default: 0), "RhiftCommandList.v type");
@@ -841,6 +845,8 @@ _Static_assert(_Generic(((RhiftSwapchainImage *)0)->index, uint32_t: 1, default:
 _Static_assert(_Generic(((RhiftSwapchainImage *)0)->texture, RhiftTexture: 1, default: 0), "RhiftSwapchainImage.texture type");
 _Static_assert(_Generic(((RhiftSwapchainImage *)0)->view, RhiftTextureView: 1, default: 0), "RhiftSwapchainImage.view type");
 _Static_assert(_Generic(((RhiftSwapchainImage *)0)->wait_ns, uint64_t: 1, default: 0), "RhiftSwapchainImage.wait_ns type");
+_Static_assert(_Generic(((RhiftSwapchainImage *)0)->flags, uint32_t: 1, default: 0), "RhiftSwapchainImage.flags type");
+_Static_assert(_Generic(((RhiftSwapchainImage *)0)->image_count, uint32_t: 1, default: 0), "RhiftSwapchainImage.image_count type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->size, uint32_t: 1, default: 0), "RhiftApiV1.size type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->version, uint32_t: 1, default: 0), "RhiftApiV1.version type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->status_name, RhiftStatus (*)(RhiftStatus, const char **): 1, default: 0), "RhiftApiV1.status_name type");
@@ -901,6 +907,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 895 static checks match rhift.h (46 structs, 200 defines)");
+    puts("layout_abi: 901 static checks match rhift.h (46 structs, 202 defines)");
     return 0;
 }

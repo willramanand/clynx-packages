@@ -184,7 +184,8 @@ fn int list_create(void** out)
 fn void list_destroy(void* native) {}
 
 // Presentation (M1 1.10 P): a virtual swapchain (no window is touched); images = NONE textures, handed out round
-// robin, so the core's frame protocol + handle lifetimes run GPU-less.
+// robin, so the core's frame protocol + handle lifetimes run GPU-less. H0d: every mode / alpha / composition /
+// WAITABLE is accepted and ignored (acquire never waits; swapchain_wait_handle -> UNSUPPORTED: no OS handle).
 struct NoneSwapchain
 {
 	uint count;

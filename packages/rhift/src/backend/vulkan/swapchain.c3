@@ -1,6 +1,6 @@
 // Vulkan presentation (VK-1.10, mirror of D3D12 1.10 P): a VkSurfaceKHR from the host's window (WIN32_HWND, XLIB,
-// XCB, WAYLAND; VK_SURFACE = the host's own surface, never destroyed here) + a VkSwapchainKHR on it (FIFO, OPAQUE /
-// INHERIT composite alpha, SRGB_NONLINEAR, the core's image format; MUTABLE_FORMAT + a format list when a view format
+// XCB, WAYLAND; VK_SURFACE = the host's own surface, never destroyed here) + a VkSwapchainKHR on it (FIFO / MAILBOX /
+// IMMEDIATE when the surface offers the mode, OPAQUE / INHERIT or PRE_MULTIPLIED composite alpha, SRGB_NONLINEAR, the core's image format; MUTABLE_FORMAT + a format list when a view format
 // differs: VK_KHR_swapchain_mutable_format). Images = NativeTextures borrowing the swapchain's VkImages.
 // Sync per frame: acquire signals a binary semaphore from a ring of MAX_SWAPCHAIN_IMAGES + 1 (a slot is reused only
 // after the queue timeline passed the submit that waited on it); the submit listing the swapchain waits on it
@@ -8,10 +8,12 @@
 // after it) and signals the image's binary present semaphore, which vkQueuePresentKHR waits on (present takes binary
 // semaphores only, so the queue timeline cannot be used there). Present is not on the timeline: resize / destroy idle
 // the queue first (vkQueueWaitIdle under the queue lock) before touching the swapchain or its semaphores.
-// Status map: SUBOPTIMAL = OK (an image was acquired / the present was queued; logged once per swapchain at INFO, the
-// ABI has no hint field: the host resizes on its window's size events); OUT_OF_DATE with a zero surface extent
+// Status map: SUBOPTIMAL = OK (an image was acquired / the present was queued) + the suboptimal out flag (H0d: core
+// sets RhiftSwapchainImage SUBOPTIMAL at this / the next acquire; INFO logged once per swapchain extent); OUT_OF_DATE with a zero surface extent
 // (minimized) = NOT_READY, else OUT_OF_DATE; acquire VK_TIMEOUT / VK_NOT_READY = TIMEOUT. A requested extent outside the
 // surface's [min, max] image extent = OUT_OF_DATE (core image sizes are the host's: never clamped behind its back).
+// H0d refusals (create = query, INFO reason): composition DCOMP; WAITABLE (M1-OC8: no OS wait object; open:
+// VK_KHR_present_wait could pace acquire later, no handle either way); a mode / PRE_MULTIPLIED the surface lacks.
 // Callers hold the instance mutex.
 module rhift::backend::vulkan;
 import rhift, rhift::pal, rhift::backend::vulkan::gen;
@@ -32,6 +34,7 @@ struct NativeSwapchain
 	uint view_format_count;      // > 1 → MUTABLE_FORMAT + format list
 	uint usage;                  // VkImageUsageFlags
 	gen::VkCompositeAlphaFlagBitsKHR alpha;
+	gen::VkPresentModeKHR mode;
 	uint requested;              // image count asked for
 	uint count;
 	gen::VkImage[rhift::MAX_SWAPCHAIN_IMAGES] images;
@@ -44,11 +47,19 @@ struct NativeSwapchain
 	bool suboptimal_logged;
 }
 
+fn int unsupported(NativeDevice* dev, char[] why) @private
+{
+	say(dev.log, rhift::LOG_INFO, "swapchain_create UNSUPPORTED: ", why);
+	return rhift::STATUS_UNSUPPORTED;
+}
+
 fn int swapchain_create(void* native_device, void* native_queue, SwapchainDesc* d, void** out, uint* count)
 {
 	*out = null;
 	NativeDevice* dev = native_device;
 	if (!dev.swapchain) return rhift::STATUS_UNSUPPORTED;  // no surface extension / VK_KHR_swapchain on this setup
+	if (d.composition == rhift::COMPOSITION_DCOMP) return unsupported(dev, "composition DCOMP is D3D12 only");
+	if (d.flags & rhift::SWAPCHAIN_FLAG_WAITABLE) return unsupported(dev, "WAITABLE: no OS frame-latency object (M1-OC8)");
 	NativeSwapchain* s = pal::mem_alloc(dev.inst.alloc, NativeSwapchain::size, NativeSwapchain::alignment) ?? null;
 	if (!s) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(s, 0, NativeSwapchain::size);
@@ -170,7 +181,15 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 		say(dev.log, rhift::LOG_WARNING, "swapchain: surface does not offer the requested image usage");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	if (caps.supportedCompositeAlpha & gen::VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+	if (d.alpha == rhift::ALPHA_PREMULTIPLIED)
+	{
+		if (!(caps.supportedCompositeAlpha & gen::VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR))
+		{
+			return unsupported(dev, "PREMULTIPLIED: surface does not offer VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR");
+		}
+		s.alpha = gen::VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+	}
+	else if (caps.supportedCompositeAlpha & gen::VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
 	{
 		s.alpha = gen::VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 	}
@@ -183,7 +202,33 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 		say(dev.log, rhift::LOG_WARNING, "swapchain: surface offers neither OPAQUE nor INHERIT composite alpha");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	return rhift::STATUS_OK;  // FIFO: always supported (spec)
+	return pick_mode(s, d.present_mode);
+}
+
+<*
+ FIFO: always supported (spec). MAILBOX / IMMEDIATE: only when the surface lists the mode.
+*>
+fn int pick_mode(NativeSwapchain* s, uint present_mode) @private
+{
+	NativeDevice* dev = s.dev;
+	s.mode = gen::VK_PRESENT_MODE_FIFO_KHR;
+	if (present_mode == rhift::PRESENT_FIFO) return rhift::STATUS_OK;
+	gen::VkPresentModeKHR want = present_mode == rhift::PRESENT_MAILBOX ? gen::VK_PRESENT_MODE_MAILBOX_KHR
+		: gen::VK_PRESENT_MODE_IMMEDIATE_KHR;
+	gen::VkPresentModeKHR[16] modes;
+	uint n = modes.len;
+	gen::VkResult r = dev.inst.vki.getPhysicalDeviceSurfacePresentModesKHR(dev.physical, s.surface, &n, &modes[0]);
+	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfacePresentModesKHR", r);
+	for (uint i = 0; i < n; i++)
+	{
+		if (modes[i] == want)
+		{
+			s.mode = want;
+			return rhift::STATUS_OK;
+		}
+	}
+	return unsupported(dev, present_mode == rhift::PRESENT_MAILBOX ? "MAILBOX: surface does not offer VK_PRESENT_MODE_MAILBOX_KHR"
+		: "IMMEDIATE: surface does not offer VK_PRESENT_MODE_IMMEDIATE_KHR");
 }
 
 fn int make_semaphores(NativeSwapchain* s) @private
@@ -226,8 +271,7 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	if (caps.maxImageCount && want > caps.maxImageCount) want = caps.maxImageCount;
 	if (want > rhift::MAX_SWAPCHAIN_IMAGES)
 	{
-		say(dev.log, rhift::LOG_WARNING, "swapchain: surface needs more images than RHIFT_MAX_SWAPCHAIN_IMAGES");
-		return rhift::STATUS_UNSUPPORTED;
+		return unsupported(dev, "the surface needs more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
 	gen::VkImageFormatListCreateInfo list = {
 		.sType = gen::VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
@@ -250,7 +294,7 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 		.imageSharingMode = gen::VK_SHARING_MODE_EXCLUSIVE,
 		.preTransform = caps.currentTransform,
 		.compositeAlpha = s.alpha,
-		.presentMode = gen::VK_PRESENT_MODE_FIFO_KHR,
+		.presentMode = s.mode,
 		// COPY_SRC: the host may read the image back (golden), so obscured pixels must stay defined.
 		.clipped = s.usage & gen::VK_IMAGE_USAGE_TRANSFER_SRC_BIT ? gen::VK_FALSE : gen::VK_TRUE,
 		.oldSwapchain = old,
@@ -276,8 +320,7 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
 	if (!n || n > rhift::MAX_SWAPCHAIN_IMAGES)
 	{
-		say(dev.log, rhift::LOG_WARNING, "swapchain: driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES");
-		return rhift::STATUS_UNSUPPORTED;
+		return unsupported(dev, "the driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
 	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, &s.images[0]);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
@@ -344,18 +387,24 @@ fn bool zero_extent(NativeSwapchain* s) @private
 	return r == gen::VK_SUCCESS && (!caps.currentExtent.width || !caps.currentExtent.height);
 }
 
-fn void note_suboptimal(NativeSwapchain* s) @private
+<*
+ SUBOPTIMAL seen: the caller reports it through RhiftSwapchainImage.flags; INFO once per swapchain extent (re-armed by
+ resize), never per frame.
+*>
+fn void note_suboptimal(NativeSwapchain* s, bool* suboptimal) @private
 {
+	*suboptimal = true;
 	if (s.suboptimal_logged) return;
 	s.suboptimal_logged = true;
-	say(s.dev.log, rhift::LOG_INFO, "swapchain SUBOPTIMAL (treated as OK): the host should resize to the window extent");
+	say(s.dev.log, rhift::LOG_INFO, "swapchain SUBOPTIMAL (flag set at acquire): the host should resize to the window extent");
 }
 
-fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index)
+fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index, bool* suboptimal)
 {
 	NativeSwapchain* s = native;
 	NativeDevice* dev = s.dev;
 	*index = 0;
+	*suboptimal = false;
 	if (test && zero_extent(s)) return rhift::STATUS_NOT_READY;  // still minimized
 	uint slot = s.next_acquire;
 	// The slot's semaphore must have no pending wait: the submit that consumed it last has to be done.
@@ -369,7 +418,7 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index)
 	switch (r)
 	{
 		case gen::VK_SUCCESS: break;
-		case gen::VK_SUBOPTIMAL_KHR: note_suboptimal(s);
+		case gen::VK_SUBOPTIMAL_KHR: note_suboptimal(s, suboptimal);
 		case gen::VK_TIMEOUT:
 		case gen::VK_NOT_READY: return rhift::STATUS_TIMEOUT;
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
@@ -400,7 +449,7 @@ fn void submitted(NativeSwapchain* s, ulong serial) => s.acquire_serial[s.frame_
 <*
  Present the acquired image after the submit that wrote it (its present semaphore), under the queue lock.
 *>
-fn int swapchain_present(void* native)
+fn int swapchain_present(void* native, bool* suboptimal)
 {
 	NativeSwapchain* s = native;
 	NativeDevice* dev = s.dev;
@@ -419,7 +468,7 @@ fn int swapchain_present(void* native)
 	{
 		case gen::VK_SUCCESS: return rhift::STATUS_OK;
 		case gen::VK_SUBOPTIMAL_KHR:
-			note_suboptimal(s);
+			note_suboptimal(s, suboptimal);
 			return rhift::STATUS_OK;
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
 		default: return fail(dev.log, "vkQueuePresentKHR", r);
@@ -430,6 +479,7 @@ fn int swapchain_resize(void* native, uint width, uint height, uint* count)
 {
 	NativeSwapchain* s = native;
 	idle_queue(s);
+	s.suboptimal_logged = false;  // a new extent: log the next SUBOPTIMAL again
 	int status = build(s, width, height);
 	*count = s.count;
 	return status;

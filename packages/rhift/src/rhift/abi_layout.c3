@@ -203,6 +203,8 @@ const uint PRESENT_IMMEDIATE = 2;
 const uint COMPOSITION_NONE = 0;
 const uint COMPOSITION_DCOMP = 1;
 const uint SWAPCHAIN_FLAG_WAITABLE = 1;
+const uint SWAPCHAIN_FLAG_TEST_SUBOPTIMAL = 0x80000000;
+const uint SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL = 1;
 
 // Layout + member types (same numbers as tests/c/layout_abi.c and the header pins).
 $assert Device::size == 8 && Device::alignment == 8 && Device::members.len == 1 : "Device layout";
@@ -772,7 +774,7 @@ $assert $reflect(SwapchainDesc.composition).offset == 96 : "SwapchainDesc.compos
 $assert $Typeof((SwapchainDesc){}.composition)::typeid == uint::typeid : "SwapchainDesc.composition type";
 $assert $reflect(SwapchainDesc.max_latency).offset == 100 : "SwapchainDesc.max_latency offset";
 $assert $Typeof((SwapchainDesc){}.max_latency)::typeid == uint::typeid : "SwapchainDesc.max_latency type";
-$assert SwapchainImage::size == 32 && SwapchainImage::alignment == 8 && SwapchainImage::members.len == 5 : "SwapchainImage layout";
+$assert SwapchainImage::size == 40 && SwapchainImage::alignment == 8 && SwapchainImage::members.len == 7 : "SwapchainImage layout";
 $assert $reflect(SwapchainImage.size).offset == 0 : "SwapchainImage.size offset";
 $assert $Typeof((SwapchainImage){}.size)::typeid == uint::typeid : "SwapchainImage.size type";
 $assert $reflect(SwapchainImage.index).offset == 4 : "SwapchainImage.index offset";
@@ -783,6 +785,10 @@ $assert $reflect(SwapchainImage.view).offset == 16 : "SwapchainImage.view offset
 $assert $Typeof((SwapchainImage){}.view)::typeid == TextureView::typeid : "SwapchainImage.view type";
 $assert $reflect(SwapchainImage.wait_ns).offset == 24 : "SwapchainImage.wait_ns offset";
 $assert $Typeof((SwapchainImage){}.wait_ns)::typeid == ulong::typeid : "SwapchainImage.wait_ns type";
+$assert $reflect(SwapchainImage.flags).offset == 32 : "SwapchainImage.flags offset";
+$assert $Typeof((SwapchainImage){}.flags)::typeid == uint::typeid : "SwapchainImage.flags type";
+$assert $reflect(SwapchainImage.image_count).offset == 36 : "SwapchainImage.image_count offset";
+$assert $Typeof((SwapchainImage){}.image_count)::typeid == uint::typeid : "SwapchainImage.image_count type";
 $assert ApiV1::size == 440 && ApiV1::alignment == 8 && ApiV1::members.len == 56 : "ApiV1 layout";
 $assert $reflect(ApiV1.size).offset == 0 : "ApiV1.size offset";
 $assert $Typeof((ApiV1){}.size)::typeid == uint::typeid : "ApiV1.size type";

@@ -593,15 +593,21 @@ fn int backend_swapchain_image(Instance* inst, Slot* device, void* native, uint 
 
 <*
  `*index` = the image to draw into now. `test`: the last present was occluded -> ask first (NOT_READY = still).
+ `wait`: WAITABLE + timeout_ns != 0 -> wait on the frame-latency object first (<= timeout_ns, TIMEOUT), after the
+ occlusion test (never take a frame slot and then fail); `*wait_ns` = time spent there. `*suboptimal`: the acquire
+ itself said the swapchain no longer matches the surface (Vulkan).
 *>
-fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, ulong timeout_ns, uint* index)
+fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, ulong timeout_ns, bool wait, uint* index,
+	ulong* wait_ns, bool* suboptimal)
 {
 	*index = 0;
+	*wait_ns = 0;
+	*suboptimal = false;
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return none::swapchain_acquire(native, index);
-		case BACKEND_D3D12: return d3d12::swapchain_acquire(native, test, index);
-		case BACKEND_VULKAN: return vulkan::swapchain_acquire(native, test, timeout_ns, index);
+		case BACKEND_D3D12: return d3d12::swapchain_acquire(native, test, timeout_ns, wait, index, wait_ns);
+		case BACKEND_VULKAN: return vulkan::swapchain_acquire(native, test, timeout_ns, index, suboptimal);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -610,14 +616,27 @@ fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, ulong 
  Queue the present of the acquired image on the swapchain's queue (after its submitted work). OK / NOT_READY
  (occluded) / OUT_OF_DATE / LOST.
 *>
-fn int backend_swapchain_present(Instance* inst, void* native, Slot* queue)
+fn int backend_swapchain_present(Instance* inst, void* native, Slot* queue, bool* suboptimal)
 {
+	*suboptimal = false;
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return none::swapchain_present(native);
 		case BACKEND_D3D12: return d3d12::swapchain_present(native, (void*)(uptr)queue.data);
-		case BACKEND_VULKAN: return vulkan::swapchain_present(native);
+		case BACKEND_VULKAN: return vulkan::swapchain_present(native, suboptimal);
 		default: return STATUS_INTERNAL;
+	}
+}
+
+<*
+ OS wait handle of a WAITABLE swapchain (owned by it). Backends without one -> UNSUPPORTED (M1-OC8).
+*>
+fn int backend_swapchain_wait_handle(Instance* inst, void* native, ulong* out)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_D3D12: return d3d12::swapchain_wait_handle(native, out);
+		default: return STATUS_UNSUPPORTED;
 	}
 }
 

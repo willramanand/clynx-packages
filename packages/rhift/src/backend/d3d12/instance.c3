@@ -14,6 +14,7 @@ struct NativeInstance
 	Log* log;
 	pal::Library dxgi_lib;
 	pal::Library d3d12_lib;
+	pal::Library dcomp_lib;  // dcomp.dll, loaded by the first DCOMP swapchain (H0d), closed with the instance
 	gen::PfnD3D12CreateDevice create_device;
 	void* factory;  // IDXGIFactory6
 	bool debug;
@@ -241,6 +242,7 @@ fn void instance_close(void* native)
 	for (uint i = 0; i < ni.adapter_count; i++) release(&ni.adapters[i]);
 	release(&ni.factory);
 	// The core closes every device before this (instance_destroy), so no COM object outlives the DLLs.
+	if (ni.dcomp_lib) pal::lib_close(ni.dcomp_lib);
 	if (ni.d3d12_lib) pal::lib_close(ni.d3d12_lib);
 	if (ni.dxgi_lib) pal::lib_close(ni.dxgi_lib);
 	pal::mem_free(ni.alloc, ni);

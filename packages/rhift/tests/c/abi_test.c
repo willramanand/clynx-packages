@@ -1871,25 +1871,46 @@ static void test_swapchains(void)
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.image_count = RHIFT_MAX_SWAPCHAIN_IMAGES + 1;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
-    d = base; d.alpha = RHIFT_ALPHA_PREMULTIPLIED;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    /* H0d optional shape: NONE accepts every in-range mode / alpha / composition / WAITABLE (backends refuse what
+       they cannot do: gpu/present.c); out of range stays INVALID_ARG. */
+    {
+        RhiftSwapchainDesc ok_shapes[6];
+        for (int i = 0; i < 6; i++) ok_shapes[i] = base;
+        ok_shapes[0].alpha = RHIFT_ALPHA_PREMULTIPLIED;
+        ok_shapes[1].present_mode = RHIFT_PRESENT_MAILBOX;
+        ok_shapes[2].present_mode = RHIFT_PRESENT_IMMEDIATE;
+        ok_shapes[3].composition = RHIFT_COMPOSITION_DCOMP; ok_shapes[3].alpha = RHIFT_ALPHA_PREMULTIPLIED;
+        ok_shapes[4].flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; ok_shapes[4].max_latency = 1;
+        ok_shapes[5].flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; ok_shapes[5].max_latency = 16;
+        for (int i = 0; i < 6; i++) {
+            RhiftSwapchain t = { 0 };
+            EXPECT(api->swapchain_create(inst, dev, q, &ok_shapes[i], &t), RHIFT_OK);
+            uint64_t h = 9;
+            /* WAITABLE on NONE: no OS handle (UNSUPPORTED, out zeroed); not WAITABLE: INVALID_ARG */
+            EXPECT(api->swapchain_wait_handle(inst, dev, t, &h), i >= 4 ? RHIFT_UNSUPPORTED : RHIFT_INVALID_ARG);
+            EXPECT_TRUE(h == 0);
+            EXPECT(api->swapchain_destroy(inst, dev, t), RHIFT_OK);
+        }
+    }
     d = base; d.alpha = 2;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
-    d = base; d.present_mode = RHIFT_PRESENT_MAILBOX;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
     d = base; d.present_mode = 3;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
-    d = base; d.composition = RHIFT_COMPOSITION_DCOMP;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
     d = base; d.composition = 2;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
-    d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 1;
-    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED); /* F */
+    /* DCOMP needs an HWND (shape rule: INVALID_ARG before the kind's UNSUPPORTED) */
+    d = base; d.composition = RHIFT_COMPOSITION_DCOMP; d.window.kind = RHIFT_WINDOW_WAYLAND;
+    d.window.display = (void *)(uintptr_t)8;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG); /* max_latency 0 */
+    d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 17;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.max_latency = 2; /* without WAITABLE */
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.flags = 0x80u;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
+    d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL; /* this instance has no TEST_HOOKS */
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
     EXPECT(api->swapchain_create(inst, dev, oq, &base, &bad), RHIFT_WRONG_DEVICE);
     EXPECT_TRUE(bad.v == 0);
@@ -1913,6 +1934,7 @@ static void test_swapchains(void)
     img.size = sizeof img;
     EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
     EXPECT_TRUE(img.index == 0 && img.texture.v != 0 && img.view.v != 0 && img.wait_ns == 0);
+    EXPECT_TRUE(img.flags == 0 && img.image_count == 3);
     memset(&img2, 0, sizeof img2); img2.size = sizeof img2;
     EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img2), RHIFT_INVALID_ARG); /* one image at a time */
     EXPECT_TRUE(img2.texture.v == 0);
@@ -2003,6 +2025,93 @@ static void test_swapchains(void)
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_STALE_HANDLE);
     EXPECT(api->instance_destroy(inst), RHIFT_OK); /* `other` + its swapchain still live */
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
+/* H0d (H0-21): RhiftSwapchainImage tail (flags + image_count) size rules, the SUBOPTIMAL latch through the
+   TEST_SUBOPTIMAL hook (needs TEST_HOOKS), WAITABLE acquire on NONE (no wait, wait_ns 0). */
+static RhiftStatus present_frame(RhiftInstance inst, RhiftDevice dev, RhiftQueue q, RhiftSwapchain sc)
+{
+    RhiftSubmitDesc sub = submit_desc();
+    uint64_t serial = 0;
+    sub.swapchains = &sc; sub.swapchain_count = 1;
+    RhiftStatus s = api->queue_submit(inst, q, &sub, &serial);
+    return s ? s : api->swapchain_present(inst, dev, sc);
+}
+
+static void test_swapchain_tail(void)
+{
+    EXPECT_TRUE(sizeof(RhiftSwapchainImage) == 40);
+    EXPECT_TRUE(offsetof(RhiftSwapchainImage, flags) == 32 && offsetof(RhiftSwapchainImage, image_count) == 36);
+    EXPECT_TRUE(RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL == 0x1u);
+    RhiftInstanceDesc id = instance_desc();
+    id.flags = RHIFT_INSTANCE_FLAG_TEST_HOOKS;
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+
+    RhiftSwapchainDesc d = swapchain_desc();
+    d.flags = RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL;
+    RhiftSwapchain sc = { 0 };
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &sc), RHIFT_OK);
+    /* 32-B (pre-H0d) host: first five fields filled, bytes past 32 untouched. */
+    union { uint8_t b[64]; RhiftSwapchainImage img; uint64_t align; } raw;
+    memset(raw.b, 0xCD, sizeof raw.b);
+    raw.img.size = 32;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &raw.img), RHIFT_OK);
+    EXPECT_TRUE(raw.img.texture.v != 0 && raw.img.view.v != 0 && raw.img.wait_ns == 0);
+    int untouched = 1;
+    for (int i = 32; i < 64; i++) untouched &= raw.b[i] == 0xCD;
+    EXPECT_TRUE(untouched);
+    EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK); /* forced suboptimal */
+    /* 40-B host: SUBOPTIMAL reported at the next acquire, real image count. */
+    RhiftSwapchainImage img;
+    memset(&img, 0xCD, sizeof img);
+    img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
+    EXPECT_TRUE(img.flags == RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL && img.image_count == 2 && img.wait_ns == 0);
+    EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
+    /* Wider host (48 B): its tail past 40 zeroed; flag again (each forced present reports). */
+    memset(raw.b, 0xCD, sizeof raw.b);
+    raw.img.size = 48;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &raw.img), RHIFT_OK);
+    EXPECT_TRUE(raw.img.flags == RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL && raw.img.image_count == 2);
+    int zeroed = 1;
+    for (int i = 40; i < 48; i++) zeroed &= raw.b[i] == 0;
+    EXPECT_TRUE(zeroed && raw.b[48] == 0xCD);
+    EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
+    /* Resize clears the latch: the first acquire after it reports 0. */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_OK);
+    memset(&img, 0, sizeof img); img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
+    EXPECT_TRUE(img.flags == 0 && img.image_count == 2);
+    /* Non-OK acquire zeroes the tail too. */
+    EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
+    EXPECT(api->swapchain_resize(inst, dev, sc, 0, 0), RHIFT_OK);
+    memset(&img, 0xCD, sizeof img); img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_NOT_READY);
+    EXPECT_TRUE(img.flags == 0 && img.image_count == 0 && img.texture.v == 0);
+    EXPECT(api->swapchain_destroy(inst, dev, sc), RHIFT_OK);
+
+    /* No hook: a presented frame never reports SUBOPTIMAL on NONE. WAITABLE: acquire OK at 0 / finite / infinite. */
+    d = swapchain_desc();
+    d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 1; d.image_count = 3;
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &sc), RHIFT_OK);
+    uint64_t timeouts[3] = { 0, 1000000, RHIFT_TIMEOUT_INFINITE };
+    for (int i = 0; i < 3; i++) {
+        memset(&img, 0xCD, sizeof img); img.size = sizeof img;
+        EXPECT(api->swapchain_acquire(inst, dev, sc, timeouts[i], &img), RHIFT_OK);
+        EXPECT_TRUE(img.flags == 0 && img.image_count == 3 && img.wait_ns == 0);
+        EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
+    }
+    EXPECT(api->instance_destroy(inst), RHIFT_OK); /* device + swapchain cascade */
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
@@ -2320,6 +2429,7 @@ int main(void)
     test_pool_desc();
     test_bind_groups();
     test_swapchains();
+    test_swapchain_tail();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;
 }

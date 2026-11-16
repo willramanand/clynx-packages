@@ -5,6 +5,9 @@
 // handle STALE (the slots are released and re-made). Host destroy on those slots -> INVALID_ARG (resource.c3).
 // Frame protocol (state): IDLE -acquire-> ACQUIRED -submit listing it (queue.c3)-> SUBMITTED -present-> IDLE.
 // Every entry runs under the instance mutex (calls on one swapchain are not concurrent: host contract).
+// H0d: optional shape (modes / DCOMP / PREMULTIPLIED / WAITABLE) is the backend's call at create (UNSUPPORTED =
+// query); core keeps the SUBOPTIMAL latch (a present's suboptimal is reported at the next acquire, cleared by resize)
+// and the WAITABLE rule (acquire waits on the frame-latency object only when timeout_ns != 0).
 module rhift;
 import rhift::pal, rhift::core::handle;
 
@@ -23,11 +26,13 @@ struct SwapchainObj
 	uint usage;
 	uint count;      // image count
 	uint state;      // SC_*
+	uint flags;      // SWAPCHAIN_FLAG_* from the desc
 	uint current;    // acquired image index
 	bool zero;       // zero extent (resize 0): acquire -> NOT_READY
 	bool occluded;   // last present said occluded: acquire tests first
 	bool broken;     // image re-make failed after a resize: acquire -> OUT_OF_DATE until a good resize
 	bool has_images;
+	bool suboptimal; // a present reported suboptimal: the next acquire sets SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL
 	uint[MAX_SWAPCHAIN_IMAGES] textures;  // image texture slot indices (valid while has_images)
 	uint[MAX_SWAPCHAIN_IMAGES] views;     // their view slot indices
 	void* native;
@@ -76,9 +81,13 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	SwapchainDesc d;
 	int status = read_desc(desc, SwapchainDesc::size, SwapchainDesc::size, &d);
 	if (status) return status;
+	// DCOMP builds its own target on an HWND (a host visual is the DCOMP_VISUAL window kind, not this): a shape rule,
+	// so before the backend's window-kind support.
+	if (d.composition == COMPOSITION_DCOMP && d.window.kind != WINDOW_WIN32_HWND) return STATUS_INVALID_ARG;
 	status = window_check(inst.backend, &d.window);
 	if (status) return status;
-	if (d.flags & ~SWAPCHAIN_FLAG_WAITABLE) return STATUS_UNSUPPORTED;
+	if (d.flags & ~(SWAPCHAIN_FLAG_WAITABLE | SWAPCHAIN_FLAG_TEST_SUBOPTIMAL)) return STATUS_UNSUPPORTED;
+	if ((d.flags & SWAPCHAIN_FLAG_TEST_SUBOPTIMAL) && !(inst.flags & INSTANCE_FLAG_TEST_HOOKS)) return STATUS_UNSUPPORTED;
 	if (!(d.flags & SWAPCHAIN_FLAG_WAITABLE) && d.max_latency) return STATUS_INVALID_ARG;
 	if ((d.flags & SWAPCHAIN_FLAG_WAITABLE) && (!d.max_latency || d.max_latency > 16)) return STATUS_INVALID_ARG;
 	switch (d.format)
@@ -108,11 +117,7 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	{
 		return STATUS_INVALID_ARG;
 	}
-	// P: OPAQUE + FIFO + no composition + not WAITABLE; the rest of the shape lands in F.
-	if (d.alpha != ALPHA_OPAQUE || d.present_mode != PRESENT_FIFO || d.composition != COMPOSITION_NONE || d.flags)
-	{
-		return STATUS_UNSUPPORTED;
-	}
+	// Modes / alpha / composition / WAITABLE: the backend refuses what it cannot do (UNSUPPORTED = query).
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* dev;
@@ -143,6 +148,7 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	sc.view_formats = d.view_formats;
 	sc.usage = d.usage;
 	sc.count = d.image_count;
+	sc.flags = d.flags;
 	status = backend_swapchain_create(inst, dev, q, &d, &sc.native, &sc.count);
 	if (!status && (!sc.count || sc.count > MAX_SWAPCHAIN_IMAGES)) status = STATUS_INTERNAL;
 	if (!status) status = images_make(inst, dev, index, sc);
@@ -189,7 +195,10 @@ fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulo
 	if (sc.zero) return STATUS_NOT_READY;
 	if (sc.broken || !sc.has_images) return STATUS_OUT_OF_DATE;
 	uint index;
-	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, timeout_ns, &index);
+	ulong wait_ns;
+	bool suboptimal;
+	bool wait = (sc.flags & SWAPCHAIN_FLAG_WAITABLE) && timeout_ns;  // 0: the host waited (or does not pace)
+	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, timeout_ns, wait, &index, &wait_ns, &suboptimal);
 	if (status == STATUS_NOT_READY) return status;  // still occluded
 	sc.occluded = false;
 	if (status) return status;
@@ -202,6 +211,10 @@ fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulo
 	Slot* v = &inst.table.slots[sc.views[index]];
 	img.texture.v = handle::make(TYPE_TEXTURE, t.generation, sc.textures[index]);
 	img.view.v = handle::make(TYPE_TEXTURE_VIEW, v.generation, sc.views[index]);
+	img.wait_ns = wait_ns;
+	img.flags = sc.suboptimal || suboptimal ? SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL : 0;
+	img.image_count = sc.count;
+	sc.suboptimal = false;  // reported once per event
 	out_finish(out, host_size, &img, SwapchainImage::size);
 	return STATUS_OK;
 }
@@ -217,8 +230,10 @@ fn int swapchain_present(Instance* inst, Device device, Swapchain swapchain)
 	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
 	if (sc.state != SC_SUBMITTED) return STATUS_INVALID_ARG;  // nothing acquired, or acquired but never submitted
 	sc.state = SC_IDLE;  // released whatever the result
-	status = backend_swapchain_present(inst, sc.native, &inst.table.slots[sc.queue]);
+	bool suboptimal;
+	status = backend_swapchain_present(inst, sc.native, &inst.table.slots[sc.queue], &suboptimal);
 	if (status == STATUS_NOT_READY) sc.occluded = true;
+	if (!status && (suboptimal || sc.flags & SWAPCHAIN_FLAG_TEST_SUBOPTIMAL)) sc.suboptimal = true;
 	return status;
 }
 
@@ -242,6 +257,7 @@ fn int swapchain_resize(Instance* inst, Device device, Swapchain swapchain, uint
 	sc.width = width;
 	sc.height = height;
 	sc.occluded = false;
+	sc.suboptimal = false;
 	if (!width || !height)
 	{
 		// Minimized: keep the native buffers (DXGI refuses a zero resize); acquire -> NOT_READY until a real extent.
@@ -267,7 +283,9 @@ fn int swapchain_wait_handle(Instance* inst, Device device, Swapchain swapchain,
 	Slot* s;
 	int status = inst.owned_slot(device, swapchain.v, TYPE_SWAPCHAIN, &s);
 	if (status) return status;
-	return STATUS_INVALID_ARG;  // WAITABLE is refused at create in P (F), so no swapchain here is WAITABLE
+	SwapchainObj* sc = (SwapchainObj*)(uptr)s.data;
+	if (!(sc.flags & SWAPCHAIN_FLAG_WAITABLE)) return STATUS_INVALID_ARG;
+	return backend_swapchain_wait_handle(inst, sc.native, out);
 }
 
 <*
