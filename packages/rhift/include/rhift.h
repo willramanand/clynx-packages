@@ -17,9 +17,11 @@
      that began it; recording calls from any other thread -> WRONG_THREAD. Lists of different pools may record on
      different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
      Destroying an object while another thread records a list that references it: that recording call or the submit
-     returns STALE_HANDLE (or OK if it already completed its use), never UB. queue_submit / swapchain_present on one
-     queue are host-synchronized (one thread per queue at a time). The library owns no threads. The host allocator callbacks
-     (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
+     returns STALE_HANDLE (or OK if it already completed its use), never UB. device_destroy racing calls on that
+     device from other threads (device_wait_idle, queue_wait, ...): calls that already looked the device up finish first
+     (destroy waits for them, bounded: 10 s, then TIMEOUT and the device stays alive); later ones -> STALE_HANDLE (H.1).
+     queue_submit / swapchain_present on one queue are host-synchronized (one thread per queue at a time). The library
+     owns no threads. The host allocator callbacks (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
      they must be thread-safe.
    - Lifetime (F14): objects reached without a checked reference (later: bindless array slots, heap indices and
      device addresses) are kept alive by the host until every submission using them completed; the
@@ -1042,7 +1044,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work and for calls on it in flight on other threads (TIMEOUT after 10 s: device kept) */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);

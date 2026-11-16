@@ -53,8 +53,17 @@ fn int device_queue(Instance* inst, Device device, uint type, uint index, Queue*
 <*
  Queue handle -> its slot; no device given (the submit entry has none).
 *>
-fn int Instance.queue_slot(&self, Queue queue, Slot** out) @inline
-	=> check_status(self.table.lookup(queue.v, TYPE_QUEUE, out));
+fn int Instance.queue_slot(&self, Queue queue, Slot** out)
+{
+	int status = check_status(self.table.lookup(queue.v, TYPE_QUEUE, out));
+	if (status) return status;
+	if (self.table.slots[(*out).owner].thread & DEVICE_DYING)  // its device is being destroyed (H.1 A2)
+	{
+		*out = null;
+		return STATUS_STALE_HANDLE;
+	}
+	return STATUS_OK;
+}
 
 fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_serial)
 {
@@ -75,10 +84,17 @@ fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_se
 	if ((d.flags & SUBMIT_FLAG_TEST_HOLD) && !(inst.flags & INSTANCE_FLAG_TEST_HOOKS)) return STATUS_UNSUPPORTED;
 	if (!d.list_count && !d.swapchain_count)
 	{
+		// Empty submit: looked up under the mutex, run without it; the device's in-call count keeps the queue alive.
 		Slot* q;
+		inst.lock.lock();
 		status = inst.queue_slot(queue, &q);
+		Slot* dev = status ? null : &inst.table.slots[q.owner];
+		if (dev) inst.device_enter(dev);
+		inst.lock.unlock();
 		if (status) return status;
-		return backend_queue_submit(inst, q, d.flags, out_serial);
+		status = backend_queue_submit(inst, q, d.flags, out_serial);
+		inst.device_leave(dev);
+		return status;
 	}
 	// Lists (1.8) + swapchains (1.10): their core objects are freed only under the instance mutex, so validation +
 	// submit hold it (lock order: instance, then the backend queue lock). Swapchains are checked first: a refused
@@ -105,6 +121,8 @@ fn int queue_serial_completed(Instance* inst, Device device, Queue queue, ulong*
 	if (!out) return STATUS_INVALID_ARG;
 	*out = 0;
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();  // a cheap read: held across it (H.1 A2: device_destroy frees the queue under the mutex)
+	defer inst.lock.unlock();
 	Slot* q;
 	int status = inst.owned_slot(device, queue.v, TYPE_QUEUE, &q);
 	if (status) return status;
@@ -115,8 +133,10 @@ fn int queue_wait(Instance* inst, Device device, Queue queue, ulong serial, ulon
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	Slot* q;
-	int status = inst.owned_slot(device, queue.v, TYPE_QUEUE, &q);
+	Slot* dev;
+	int status = inst.enter_owned(device, queue.v, TYPE_QUEUE, &q, &dev);
 	if (status) return status;
+	defer inst.device_leave(dev);
 	// Serial 0 and anything past the last submitted one was never issued by this queue.
 	if (!serial || serial > backend_queue_submitted(inst, q)) return STATUS_INVALID_ARG;
 	return backend_queue_wait(inst, q, serial, timeout_ns);
@@ -124,7 +144,8 @@ fn int queue_wait(Instance* inst, Device device, Queue queue, ulong serial, ulon
 
 <*
  Wait until every queue of the device has completed all it submitted. The queue list is snapshotted under the mutex;
- the (possibly long) waits run without it.
+ the (possibly long) waits run without it, inside the device's in-call count (device_destroy waits for it, so the
+ snapshot stays the device's live queues: no generation recheck needed after the unlock).
 *>
 fn int device_wait_idle(Instance* inst, Device device)
 {
@@ -142,9 +163,11 @@ fn int device_wait_idle(Instance* inst, Device device)
 			Slot* q = &inst.table.slots[i];
 			if (q.type == TYPE_QUEUE && q.owner == owner) queues[n++] = q;
 		}
+		inst.device_enter(dev);
 	}
 	inst.lock.unlock();
 	if (status) return status;
+	defer inst.device_leave(dev);
 	int result = STATUS_OK;
 	for (uint i = 0; i < n; i++)
 	{

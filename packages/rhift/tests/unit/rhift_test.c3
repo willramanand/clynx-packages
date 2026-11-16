@@ -209,6 +209,84 @@ fn void dead_list_entry_recycles() @test
 	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
 }
 
+struct RaceArgs
+{
+	Instance* inst;
+	ulong dev;    // current Device.v (atomic): the main thread swaps devices under the workers
+	ulong queue;  // its graphics Queue.v (atomic)
+	uint stop;    // atomic
+	uint bad;     // statuses other than OK / STALE_HANDLE / INVALID_ARG (atomic)
+	uint calls;   // atomic
+}
+
+fn void race_tally(RaceArgs* a, int status)
+{
+	pal::atomic_fetch_add(&a.calls, 1, pal::Ordering.RELAXED);
+	if (status != rhift::STATUS_OK && status != rhift::STATUS_STALE_HANDLE && status != rhift::STATUS_INVALID_ARG)
+	{
+		pal::atomic_fetch_add(&a.bad, 1, pal::Ordering.RELAXED);
+	}
+}
+
+fn int race_worker(void* p)
+{
+	RaceArgs* a = p;
+	ApiV1* t;
+	rhift::get_api(1, &t);
+	while (!pal::atomic_load(&a.stop, pal::Ordering.ACQUIRE))
+	{
+		Device dev = { .v = pal::atomic_load(&a.dev, pal::Ordering.ACQUIRE) };
+		Queue q = { .v = pal::atomic_load(&a.queue, pal::Ordering.ACQUIRE) };
+		DeviceCaps caps = { .size = DeviceCaps::size };
+		race_tally(a, t.device_caps(a.inst, dev, &caps));
+		ulong done;
+		race_tally(a, t.queue_serial_completed(a.inst, dev, q, &done));
+		SubmitDesc empty = { .size = SubmitDesc::size };
+		ulong serial;
+		race_tally(a, t.queue_submit(a.inst, q, &empty, &serial));
+		if (serial) race_tally(a, t.queue_wait(a.inst, dev, q, serial, 1_000_000));
+		race_tally(a, t.device_wait_idle(a.inst, dev));
+	}
+	return 0;
+}
+
+<*
+ H.1 A2: device_destroy against the calls that look a device / queue up under the instance lock and then run the
+ backend without it (device_caps, queue_serial_completed, empty queue_submit, queue_wait, device_wait_idle). Each must
+ end OK or STALE_HANDLE (INVALID_ARG: a serial of a queue swapped in between), never touch a freed device or queue.
+*>
+fn void device_destroy_races_unlocked_calls() @test
+{
+	ApiV1* t = api();
+	Instance* inst = new_instance();
+	RaceArgs args = { .inst = inst };
+	Device dev = new_device(inst);
+	Queue q;
+	test::eq(t.device_queue(inst, dev, rhift::QUEUE_GRAPHICS, 0, &q), rhift::STATUS_OK);
+	args.dev = dev.v;
+	args.queue = q.v;
+	Thread[4] th;
+	foreach (&w : th) w.create(&race_worker, &args)!!;
+	int destroyed = 0;
+	for (int i = 0; i < 300; i++)
+	{
+		// Let the workers get calls in flight on this device, then destroy it under them.
+		uint seen = pal::atomic_load(&args.calls, pal::Ordering.ACQUIRE);
+		while (pal::atomic_load(&args.calls, pal::Ordering.ACQUIRE) < seen + 8) {}
+		int status = t.device_destroy(inst, dev);
+		if (status == rhift::STATUS_OK) destroyed++;
+		dev = new_device(inst);
+		test::eq(t.device_queue(inst, dev, rhift::QUEUE_GRAPHICS, 0, &q), rhift::STATUS_OK);
+		pal::atomic_store(&args.queue, q.v, pal::Ordering.RELEASE);
+		pal::atomic_store(&args.dev, dev.v, pal::Ordering.RELEASE);
+	}
+	pal::atomic_store(&args.stop, 1, pal::Ordering.RELEASE);
+	foreach (&w : th) w.join()!!;
+	test::eq(destroyed, 300);
+	test::eq(args.bad, (uint)0);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
+}
+
 fn void exhaustion_and_allocator() @test
 {
 	ApiV1* t = api();

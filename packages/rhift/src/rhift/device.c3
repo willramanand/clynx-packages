@@ -47,6 +47,38 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	return STATUS_OK;
 }
 
+<*
+ H.1 A2: calls on device `index` run the backend outside the instance mutex (queue_wait, device_wait_idle, empty
+ queue_submit). Caller holds the mutex. Mark the device dying (every new lookup of it or its children: STALE_HANDLE),
+ release held (TEST_HOLD) work so waiters finish, then wait for the in-call count to reach 0 with the mutex dropped,
+ bounded at DESTROY_WAIT_NS. On timeout the device stays alive (dying cleared) and destroy returns TIMEOUT.
+*>
+fn int device_quiesce(Instance* inst, uint index) @private
+{
+	Slot* dev = &inst.table.slots[index];
+	dev.thread |= DEVICE_DYING;
+	for (uint i = 0; i < inst.table.high_water; i++)
+	{
+		Slot* q = &inst.table.slots[i];
+		if (q.type == TYPE_QUEUE && q.owner == index) backend_queue_flush(inst, q);
+	}
+	pal::Event nap;  // only a bounded sleep: never signaled
+	bool napping = true;
+	if (catch nap.init(false)) napping = false;
+	ulong deadline = pal::time_now_ns() + DESTROY_WAIT_NS;
+	while (dev.thread & ~DEVICE_DYING && pal::time_now_ns() < deadline)
+	{
+		inst.lock.unlock();
+		if (napping) (void)nap.wait(1_000_000);
+		inst.lock.lock();
+	}
+	if (napping) nap.destroy();
+	if (!(dev.thread & ~DEVICE_DYING)) return STATUS_OK;
+	dev.thread &= ~DEVICE_DYING;
+	inst.log.line(LOG_ERROR, "rhift: device_destroy: calls on the device still running after 10 s: device kept");
+	return STATUS_TIMEOUT;
+}
+
 fn int device_destroy(Instance* inst, Device device)
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
@@ -55,8 +87,13 @@ fn int device_destroy(Instance* inst, Device device)
 	Slot* dev;
 	int status = inst.device_slot(device, &dev);
 	if (status) return status;
-	// Children go with their device (close-after-lost must be safe + leak-free, RQ-11); queue.c3.
 	uint index = handle::index_of(device.v);
+	if (dev.thread)
+	{
+		status = device_quiesce(inst, index);
+		if (status) return status;
+	}
+	// Children go with their device (close-after-lost must be safe + leak-free, RQ-11); queue.c3.
 	device_teardown(inst, index);
 	inst.table.release(index);
 	return STATUS_OK;
@@ -68,6 +105,8 @@ fn int device_caps(Instance* inst, Device device, DeviceCaps* out)
 	int status = out_begin(out, &host_size);
 	if (status) return status;
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	inst.lock.lock();  // H.1 A2: a cheap read, held across it so device_destroy cannot free the device under it
+	defer inst.lock.unlock();
 	Slot* dev;
 	status = inst.device_slot(device, &dev);
 	if (status) return status;
