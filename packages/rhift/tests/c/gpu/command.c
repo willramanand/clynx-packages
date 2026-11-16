@@ -5,8 +5,11 @@
    Frame 1 (one list): barrier none -> COLOR_ATTACHMENT, CLEAR blue, green triangle, barrier -> COPY_SRC, full copy.
    Frame 2 (two lists, one submit; frame 1's pool entry reused): list A = barrier COPY_SRC -> COLOR_ATTACHMENT, LOAD,
    scissor top-left quadrant + red big triangle, full scissor + yellow triangle from a vertex buffer (attr_vs);
-   list B = barrier -> COPY_SRC + a partial copy (rect 16,16 40x40). 0 errors (debug layer validates the barrier
-   states; 1 WARNING per device: ClearRenderTargetView without an optimized clear value, M1-OC4); clean live check. Vulkan: command recording not implemented yet -> SKIP line. */
+   + two small back-face-culled magenta triangles (CCW on screen: front face CCW -> drawn, CW -> culled; proves the
+   Vulkan negative-height viewport keeps D3D12's winding, VK-1.7); list B = barrier -> COPY_SRC + a partial copy (rect
+   16,16 40x40). Identical pixels on D3D12 and Vulkan (SPIR-V blobs there: ABI viewport = D3D convention, VK-1.8).
+   0 errors (D3D12 debug layer / Vulkan validation layer check the barrier states; D3D12: 1 WARNING per device,
+   ClearRenderTargetView without an optimized clear value, M1-OC4); clean live check. */
 #include "gpu_common.h"
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
@@ -98,6 +101,7 @@ static void expect_pixel(const uint8_t *img, uint32_t x0, uint32_t y0, uint32_t 
 #define GREEN 0x00FF00FFu
 #define RED 0xFF0000FFu
 #define YELLOW 0xFFFF00FFu
+#define MAGENTA 0xFF00FFFFu
 
 static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
 {
@@ -146,8 +150,15 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     pd.fragment = shader(&blobs[2], GPU_SHADERS_BLOB_TRI_PS);
     pd.color_count = 1;
     pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
-    RhiftPipeline tri = { 0 }, attr = { 0 };
+    RhiftPipeline tri = { 0 }, attr = { 0 }, cull_ccw = { 0 }, cull_cw = { 0 };
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &tri), RHIFT_OK);
+    pd.cull_mode = RHIFT_CULL_BACK;
+    pd.front_face = RHIFT_FRONT_FACE_CCW;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cull_ccw), RHIFT_OK);
+    pd.front_face = RHIFT_FRONT_FACE_CW;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cull_cw), RHIFT_OK);
+    pd.cull_mode = RHIFT_CULL_NONE;
+    pd.front_face = RHIFT_FRONT_FACE_CCW;
     RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
     RhiftVertexAttr attrs[2] = {
         { GPU_SHADERS_ATTR_VS_IN_POSITION_LOCATION, GPU_SHADERS_ATTR_VS_IN_POSITION_SEMANTIC_INDEX,
@@ -234,6 +245,16 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     uint64_t off = 0;
     EXPECT(api->cmd_bind_vertex_buffers(inst, la, 0, 1, &vb, &off), RHIFT_OK);
     EXPECT(api->cmd_draw(inst, la, 3, 1, 0, 0), RHIFT_OK);
+    /* tri_vs winds counter-clockwise on screen (bottom-left, bottom-right, top). Culled back faces: drawn as front
+       (CCW) around pixel (52, 24), culled as back (CW) around (42, 24). */
+    Push magenta = { { 1, 0, 1, 1 }, { 0.625f, 0.25f }, { 0.25f, 0.25f } };
+    EXPECT(api->cmd_set_pipeline(inst, la, cull_ccw), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, la, 0, sizeof magenta, &magenta), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, la, 3, 1, 0, 0), RHIFT_OK);
+    magenta.offset[0] = 0.3125f;
+    EXPECT(api->cmd_set_pipeline(inst, la, cull_cw), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, la, 0, sizeof magenta, &magenta), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, la, 3, 1, 0, 0), RHIFT_OK);
     EXPECT(api->cmd_end_rendering(inst, la), RHIFT_OK);
     EXPECT(api->command_list_end(inst, la), RHIFT_OK);
     b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
@@ -253,6 +274,9 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
         expect_pixel(img, 16, 16, 40, 24, BLUE, __LINE__);    /* outside the scissor: big triangle clipped */
         expect_pixel(img, 16, 16, 48, 52, YELLOW, __LINE__);  /* vertex-buffer triangle */
         expect_pixel(img, 16, 16, 54, 42, BLUE, __LINE__);    /* right of it */
+        expect_pixel(img, 16, 16, 52, 25, MAGENTA, __LINE__); /* front face (CCW) kept */
+        expect_pixel(img, 16, 16, 52, 18, BLUE, __LINE__);    /* above it */
+        expect_pixel(img, 16, 16, 42, 25, BLUE, __LINE__);    /* back face (CW front) culled */
     }
     printf("  two frames (record + submit + wait + readback): %.1f ms\n", now_ms() - t0);
 
@@ -262,7 +286,8 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     EXPECT(api->cmd_barrier(inst, open, &b, 0), RHIFT_OK);
 }
 
-static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs)
+/* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
+static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -270,7 +295,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const B
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     test_render(inst, dev, blobs);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
-    if (debug) {
+    if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
@@ -286,10 +311,14 @@ int main(void)
     uint32_t backend = test_backend();
     int hw = test_wants_hw();
 
+    /* Blobs in the backend's container: SPIR-V on Vulkan, DXIL on D3D12. */
+    int vk = backend == RHIFT_BACKEND_VULKAN;
+#define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[3];
-    int loaded = load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].dxil, &blobs[0]);
-    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_ATTR_VS].dxil, &blobs[1]);
-    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_PS].dxil, &blobs[2]);
+    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS), &blobs[0]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[1]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[2]);
+#undef BLOB_FILE
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
@@ -308,9 +337,7 @@ int main(void)
     }
 
     uint32_t adapter = UINT32_MAX;
-    if (backend != RHIFT_BACKEND_D3D12) {
-        printf("  SKIP command: command recording not implemented on this backend yet (Vulkan lane)\n");
-    } else if (loaded) {
+    if (loaded) {
         adapter = pick_adapter(api, inst, hw);
         if (adapter == UINT32_MAX) printf("  SKIP command: no %s adapter\n", hw ? "hardware" : "software");
     }
@@ -321,7 +348,7 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug, blobs);
+        test_device(inst, adapter, debug || vk, blobs);
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     for (int i = 0; i < 3; i++) free(blobs[i].bytes);
