@@ -18,6 +18,7 @@ struct NativeDevice
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
+	ulong va_limit;      // 2^MaxGPUVirtualAddressBitsPerResource (H.1 B9: buffer_create refuses >= this)
 	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
 	// opener did not ask for LEGACY_BARRIERS. device10 (enhanced only) = CreateCommittedResource3 for textures.
 	bool enhanced_supported;
@@ -103,6 +104,14 @@ fn int open_device(NativeDevice* d, void* adapter, bool legacy) @private
 	((gen::FnID3D12Device_GetCustomHeapProperties)slot(d.device, gen::ID3D12DEVICE_GETCUSTOMHEAPPROPERTIES))(
 		d.device, &hp, 0, gen::D3D12_HEAP_TYPE_READBACK);
 	d.readback_cached = hp.cpuPageProperty == gen::D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+	gen::D3D12FeatureDataGpuVirtualAddressSupport va;
+	hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(d.device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
+		d.device, gen::D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT, &va,
+		(uint)gen::D3D12FeatureDataGpuVirtualAddressSupport::size);
+	// 40 bits = the FL11_0 floor (D3D12 spec); a failed query keeps that floor.
+	uint bits = hr >= 0 && va.maxGPUVirtualAddressBitsPerResource >= 40 && va.maxGPUVirtualAddressBitsPerResource < 64
+		? va.maxGPUVirtualAddressBitsPerResource : 40;
+	d.va_limit = (ulong)1 << bits;
 	pick_barriers(d, legacy);
 	if (!d.info_queue1) drain(d);
 	return rhift::STATUS_OK;

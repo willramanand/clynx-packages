@@ -108,6 +108,33 @@ static void test_buffers(RhiftInstance inst, RhiftDevice dev)
     EXPECT(api->buffer_create(inst, dev, &big, &bb), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, dev, bb), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
+
+    /* H.1 B9: RHIFT_MAX_BUFFER_SIZE (2^40) passes the core but fits no adapter: OUT_OF_MEMORY without a driver error
+       (D3D12 once logged debug-layer errors on WARP and removed the device on an RTX 5090). Device still usable.
+       D3D12 only here: the Vulkan bound (heap sizes) is lane C's H.1 fix, with its own test. */
+    if (test_backend() != RHIFT_BACKEND_D3D12) return;
+    int e0, e1, w;
+    gpu_log_counts(&e0, &w);
+    static const uint32_t mems[3] = { RHIFT_MEMORY_DEVICE, RHIFT_MEMORY_UPLOAD, RHIFT_MEMORY_READBACK };
+    static const uint32_t huge_usage[3] = { RHIFT_BUFFER_USAGE_STORAGE, RHIFT_BUFFER_USAGE_COPY_SRC,
+                                            RHIFT_BUFFER_USAGE_COPY_DST };
+    for (int i = 0; i < 3; i++) {
+        RhiftBufferDesc huge = buffer_desc(huge_usage[i], RHIFT_MAX_BUFFER_SIZE, mems[i]);
+        tmp.v = 0;
+        EXPECT(api->buffer_create(inst, dev, &huge, &tmp), RHIFT_OUT_OF_MEMORY);
+        EXPECT_TRUE(tmp.v == 0);
+    }
+    /* Below the VA range: 2^39 DEVICE (no test machine has 512 GiB), 4 GiB UPLOAD (D3D12 CPU-visible limit). */
+    RhiftBufferDesc half = buffer_desc(RHIFT_BUFFER_USAGE_STORAGE, RHIFT_MAX_BUFFER_SIZE / 2, RHIFT_MEMORY_DEVICE);
+    EXPECT(api->buffer_create(inst, dev, &half, &tmp), RHIFT_OUT_OF_MEMORY);
+    RhiftBufferDesc up4 = buffer_desc(RHIFT_BUFFER_USAGE_COPY_SRC, 4ull << 30, RHIFT_MEMORY_UPLOAD);
+    RhiftStatus s4 = api->buffer_create(inst, dev, &up4, &tmp);
+    if (s4 == RHIFT_OK) EXPECT(api->buffer_destroy(inst, dev, tmp), RHIFT_OK); /* Vulkan may grant it */
+    else EXPECT(s4, RHIFT_OUT_OF_MEMORY);
+    gpu_log_counts(&e1, &w);
+    check_status(e1 - e0, 0, "2^40 buffers: 0 new errors", __LINE__);
+    EXPECT(api->buffer_create(inst, dev, &big, &bb), RHIFT_OK); /* device not removed */
+    EXPECT(api->buffer_destroy(inst, dev, bb), RHIFT_OK);
     /* `up` left live: device_destroy frees it. */
 }
 

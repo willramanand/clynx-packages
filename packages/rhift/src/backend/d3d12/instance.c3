@@ -23,6 +23,7 @@ struct NativeInstance
 	void*[MAX_ADAPTERS] adapters;  // IDXGIAdapter1
 	AdapterInfo[MAX_ADAPTERS] info;
 	bool[MAX_ADAPTERS] probed;  // info.type / info.flags final (adapter_probe / adapter_fill ran)
+	ulong[MAX_ADAPTERS] mem_bytes;  // dedicated video + shared system memory: no resource can be larger (H.1 B9)
 	// D3D12CreateDevice hands back the SAME ID3D12Device for an adapter while one is alive, so a second RhiftDevice on
 	// an adapter shares the first one's NativeDevice (refs); the live-object check runs when the last one closes.
 	NativeDevice*[MAX_ADAPTERS] devices;
@@ -193,6 +194,7 @@ fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 	info.vendor_id = desc.vendorId;
 	info.device_id = desc.deviceId;
 	info.vram_bytes = desc.dedicatedVideoMemory;
+	ni.mem_bytes[ni.adapter_count] = (ulong)desc.dedicatedVideoMemory + (ulong)desc.sharedSystemMemory;
 	pal::mem_copy(&info.luid, &desc.adapterLuid, 8);
 	info.luid_valid = 1;
 	text::utf16_to_utf8(&desc.description, &info.name);
