@@ -230,6 +230,39 @@ static void test_barrier_models(RhiftInstance inst, uint32_t adapter, uint32_t b
 /* H0e debug toggles on a fresh instance each (after the main instance is gone; D3D12 DRED stays on process-wide
    afterwards, harmless here). GPU_VALIDATION is not toggled here (D3D12 GBV is process-global and slow): the gate runs
    a whole test under it (RHIFT_TEST_INSTANCE_FLAGS). Check counts are the same on every branch. */
+/* H.1 C10: prove the SYNC_VALIDATION setting reaches the layer (a misspelt setting name is silently ignored while the
+   INFO line still says on). Two copies into one buffer with no barrier between them = one WRITE_AFTER_WRITE hazard:
+   exactly one validation ERROR at record time, then taken back off the error count. */
+static void seeded_sync_hazard(RhiftInstance inst, int hw)
+{
+    uint32_t adapter = pick_adapter(api, inst, hw);
+    EXPECT_TRUE(adapter != UINT32_MAX);
+    if (adapter == UINT32_MAX) return;
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    RhiftCommandPoolDesc pd = { sizeof pd, 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_OK);
+    RhiftBufferDesc sd = { sizeof sd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBufferDesc ddsc = { sizeof ddsc, RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBuffer src = { 0 }, dst = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &sd, &src), RHIFT_OK);
+    EXPECT(api->buffer_create(inst, dev, &ddsc, &dst), RHIFT_OK);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    int before = g_log.errors;
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst, 0, 256), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst, 0, 256), RHIFT_OK); /* no barrier: WRITE_AFTER_WRITE */
+    int seeded = g_log.errors - before;
+    printf("  seeded sync hazard: %d validation error(s)\n", seeded);
+    EXPECT_TRUE(seeded == 1);
+    g_log.errors = before; /* expected: not a test failure */
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* the list is never submitted */
+}
+
 static void test_debug_toggles(uint32_t backend, int hw, int debug)
 {
     /* SYNC_VALIDATION: Vulkan with the layer → on + its INFO line; D3D12 → UNSUPPORTED; no layer → UNSUPPORTED. */
@@ -242,6 +275,7 @@ static void test_debug_toggles(uint32_t backend, int hw, int debug)
     EXPECT(s, want_ok ? RHIFT_OK : RHIFT_UNSUPPORTED);
     EXPECT_TRUE(hits == (s == RHIFT_OK ? 1 : 0));
     EXPECT_TRUE(s == RHIFT_OK ? inst != NULL : inst == NULL);
+    if (inst) seeded_sync_hazard(inst, hw);
     if (inst) EXPECT(api->instance_destroy(inst), RHIFT_OK);
     else EXPECT_TRUE(1);
     printf("  sync validation: %s\n", s == RHIFT_OK ? "on" : "unsupported");
