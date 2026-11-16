@@ -248,7 +248,12 @@ fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
 	{
 		ulong done;
 		int status = backend_queue_completed(inst, q, &done, logged);
-		if (status == STATUS_LOST) return status;
+		if (status == STATUS_LOST)
+		{
+			// A quiet query does not log its own LOST: say it once (Vulkan OOM then device loss).
+			if (logged) inst.log.line(LOG_ERROR, "rhift: device lost while a destroy drained its queue");
+			return status;
+		}
 		if (status == STATUS_OK && done >= last) return STATUS_OK;
 		ulong now = pal::time_now_ns();
 		if (now >= deadline) return STATUS_TIMEOUT;
