@@ -132,7 +132,7 @@ s_event() {
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1584)}' || die "$(basename "$1"): want >= 1584 checks, 0 failed: $(tail -3 "$1.txt")"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1603)}' || die "$(basename "$1"): want >= 1603 checks, 0 failed: $(tail -3 "$1.txt")"
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"
@@ -207,7 +207,7 @@ s_gpu_vulkan() {
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
     cp "$OUT/lib/librhift.so" .
     local t floor
-    for t in device:103 queue:571 resource:173 pipeline:132 command:151 golden:193; do
+    for t in device:103 queue:571 resource:173 pipeline:135 command:151 golden:193; do
         floor=${t#*:}; t=${t%%:*}
         run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
         [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"
@@ -252,7 +252,7 @@ present_run() {
         cat "$exe.skip.txt"
         return 0
     }
-    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1400
+    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1792
     expect 'goldens 1 compared' "$exe.txt"
 }
 s_gpu_present() {
