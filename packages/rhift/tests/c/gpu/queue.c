@@ -196,6 +196,39 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int
     }
 }
 
+/* H.2a: device_destroy while another thread sits in queue_wait(INFINITE) on a held serial. Destroy marks the device
+   dying, flushes the hold (the waiter returns OK) and waits for the in-call count before freeing: OK, no hang. */
+static void test_destroy_during_wait(RhiftInstance inst, uint32_t adapter)
+{
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftSubmitDesc hold = submit_desc(RHIFT_SUBMIT_FLAG_TEST_HOLD);
+    uint64_t held = 0;
+    EXPECT(api->queue_submit(inst, q, &hold, &held), RHIFT_OK);
+    Waiter w;
+    memset(&w, 0, sizeof w);
+    w.inst = inst; w.dev = dev; w.q = q; w.serial = held; w.status = -1;
+    GpuThread th;
+    int started = gpu_thread_start(&th, waiter_main, &w);
+    EXPECT_TRUE(started);
+    gpu_sleep_ms(100);
+    EXPECT_TRUE(started && !gpu_thread_done(&th)); /* parked on the held serial */
+    double t0 = now_ms();
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    double ms = now_ms() - t0;
+    EXPECT_TRUE(ms < 5000.0); /* released by the flush, not the 10 s bound */
+    if (started) {
+        int joined = gpu_thread_join(&th, 10000);
+        EXPECT_TRUE(joined);
+        if (joined) EXPECT_TRUE(w.status == RHIFT_OK);
+    }
+    EXPECT(api->queue_wait(inst, dev, q, held, 0), RHIFT_STALE_HANDLE);
+    printf("  device_destroy during queue_wait: %.1f ms\n", ms);
+}
+
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
@@ -222,6 +255,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, int shar
     }
     EXPECT(api->queue_wait(inst, dev, q, 1, 0), RHIFT_STALE_HANDLE);
     test_two_devices(inst, adapter, live, shared);
+    test_destroy_during_wait(inst, adapter);
 }
 
 int main(void)
