@@ -390,6 +390,96 @@ static void test_mip_copy(RhiftInstance inst, RhiftDevice dev)
     EXPECT(api->texture_destroy(inst, dev, tex), RHIFT_OK);
 }
 
+static RhiftBarrier buf_barrier(RhiftBuffer b, uint32_t before, uint32_t after)
+{
+    RhiftBarrier r;
+    memset(&r, 0, sizeof r);
+    r.kind = RHIFT_BARRIER_KIND_BUFFER;
+    r.handle = b.v;
+    r.access_before = before;
+    r.access_after = after;
+    return r;
+}
+
+/* Frame `frame` of test_buffer_decay into `list`: dev -> rb[frame * 16] (what the previous frame wrote), then
+   dev <- staging[(frame + 1) * 16], leaving the buffer in COPY_DST (a write state) across the submit. Frame 0 first
+   fills it from staging[0] (before = 0: never used). */
+static void decay_frame(RhiftInstance inst, RhiftCommandList list, RhiftBuffer dev_buf, RhiftBuffer staging,
+                        RhiftBuffer rb, uint32_t frame)
+{
+    RhiftBarrier b;
+    if (frame == 0) {
+        b = buf_barrier(dev_buf, 0, RHIFT_ACCESS_BIT_COPY_DST);
+        EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+        EXPECT(api->cmd_copy_buffer(inst, list, staging, 0, dev_buf, 0, 16), RHIFT_OK);
+    }
+    b = buf_barrier(dev_buf, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, dev_buf, 0, rb, frame * 16ull, 16), RHIFT_OK);
+    b = buf_barrier(dev_buf, RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_ACCESS_BIT_COPY_DST);
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, staging, (frame + 1) * 16ull, dev_buf, 0, 16), RHIFT_OK);
+}
+
+/* H.1 B2: a DEVICE buffer barriered across submits. D3D12 legacy barriers: buffers decay to COMMON after every
+   ExecuteCommandLists, so the host's `before` (COPY_SRC, the last state it recorded) is not the buffer's state at the
+   next submit; the backend must use COMMON for the first barrier per buffer per list (debug layer: before-state
+   mismatch ERROR otherwise). Three submits (frames 1, 2 alone; frames 3 + 4 two lists in one submit), each frame
+   writes a distinct 16-byte pattern through the buffer into its own readback slot. */
+static void test_buffer_decay(RhiftInstance inst, RhiftDevice dev)
+{
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
+    RhiftBufferDesc dd = { sizeof dd, RHIFT_BUFFER_USAGE_COPY_SRC | RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBuffer dev_buf = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &dd, &dev_buf), RHIFT_OK);
+    RhiftBufferDesc sd = { sizeof sd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer staging = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &sd, &staging), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_READBACK, 0 };
+    RhiftBuffer rb = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &rd, &rb), RHIFT_OK);
+    uint8_t pattern[80];
+    for (int i = 0; i < 80; i++) pattern[i] = (uint8_t)(0x10 + i * 3);
+    EXPECT(api->buffer_write(inst, dev, staging, 0, pattern, sizeof pattern), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(inst, dev, rb, &mapped), RHIFT_OK);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    uint64_t serial = 0;
+    int errors0, warnings0;
+    gpu_log_counts(&errors0, &warnings0);
+    for (int submit = 0; submit < 3; submit++) {
+        RhiftCommandList lists[2] = { { 0 }, { 0 } };
+        uint32_t n = submit == 2 ? 2 : 1;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t frame = (uint32_t)submit + i; /* 0, 1, 2 + 3 */
+            EXPECT(api->command_list_begin(inst, pool, &cd, &lists[i]), RHIFT_OK);
+            decay_frame(inst, lists[i], dev_buf, staging, rb, frame);
+            if (frame == 3) {
+                RhiftBarrier hb = buf_barrier(rb, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+                EXPECT(api->cmd_barrier(inst, lists[i], &hb, 1), RHIFT_OK);
+            }
+            EXPECT(api->command_list_end(inst, lists[i]), RHIFT_OK);
+        }
+        RhiftSubmitDesc sub;
+        memset(&sub, 0, sizeof sub);
+        sub.size = sizeof sub;
+        sub.lists = lists; sub.list_count = n;
+        EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+        EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    }
+    int errors1, warnings1;
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0); /* debug layer: no before-state mismatch */
+    EXPECT_TRUE(mapped && memcmp(mapped, pattern, 64) == 0);
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, staging), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, dev_buf), RHIFT_OK);
+}
+
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
@@ -400,6 +490,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Bl
     report_barrier_model(api, inst, dev, test_backend());
     test_render(inst, dev, blobs);
     test_mip_copy(inst, dev);
+    test_buffer_decay(inst, dev);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);
