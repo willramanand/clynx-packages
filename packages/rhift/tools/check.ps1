@@ -249,7 +249,15 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
         @{ Why = 'rhift::backend::vulkan module outside src/backend/vulkan/'; Re = '\bmodule\s+rhift\s*::\s*backend\s*::\s*vulkan\b'; Allowed = { $rel -like 'src/backend/vulkan/*' } },
         @{ Why = 'generated binding module imported outside src/backend/'; Re = '\bimport\b[^;]*\bbackend\s*::\s*(d3d12|vulkan)\s*::\s*gen\b'; Allowed = { $rel -like 'src/backend/*' } },
         # ABI paths validate host input with explicit code: contracts trap in safe builds and vanish under --safe=no.
-        @{ Why = 'contract / `!!` on an ABI path (src/rhift, src/backend)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $rel -notlike 'src/rhift/*' -and $rel -notlike 'src/backend/*' } }
+        # H.2e: every src/ file (src/core + src/pal are reached from ABI entries too).
+        @{ Why = 'contract / `!!` (explicit checks only: never-abort.md)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $false } }
+    )
+    # H.2e ratchet (docs/architecture/never-abort.md): an int -> enum cast (traps on an out-of-range value in safe
+    # builds) or `unreachable` (trap / UB) only with an entry in tools/never-abort-allow.txt. Enum names are
+    # harvested from src/ itself, so a new enum is covered without editing this list.
+    $listRules = @(
+        @{ Id = 'enum-cast'; Why = 'int -> enum cast'; Re = $null },
+        @{ Id = 'unreachable'; Why = '`unreachable`'; Re = '\bunreachable\b' }
     )
     $bad = [System.Collections.Generic.List[string]]::new()
     # Every file under src/, any extension: c3c compiles .c3i (and $include reads anything), so only .c3 sources and
@@ -260,11 +268,26 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
     }
     $files = @($files | Where-Object Extension -ceq '.c3')
     if ($files.Count -lt 6) { throw "only $($files.Count) .c3 files under src/ (scan not understood)" }
-    foreach ($f in $files) {
-        $rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+    $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
+    $scan = foreach ($f in $files) {
         $raw = [System.IO.File]::ReadAllText($f.FullName)
-        $blank = { param($m) [regex]::Replace($m.Value, '[^\n]', ' ') }
-        $code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline')
+        @{ Rel = [System.IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/'); Raw = $raw
+           Code = [regex]::Replace($raw, '/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|''(?:\\.|[^''\\\n])*''|`[^`]*`', $blank, 'Singleline') }
+    }
+    $enums = @($scan | ForEach-Object { [regex]::Matches($_.Code, '\benum\s+(\w+)') | ForEach-Object { $_.Groups[1].Value } } | Sort-Object -Unique)
+    if ($enums.Count -lt 3) { throw "only $($enums.Count) enums harvested from src/ (scan not understood)" }
+    $listRules[0].Re = '\(\s*(?:\w+\s*::\s*)*(?:' + ($enums -join '|') + ')\s*\)'
+    # Allowlist: `path | rule | trimmed source line | reason` per line ('#' comments); reason required, every entry
+    # must match a site (a stale entry is red, so the list only shrinks with the code).
+    $allow = @{}
+    foreach ($ln in [System.IO.File]::ReadAllLines("$root/tools/never-abort-allow.txt")) {
+        if ($ln -match '^\s*(#|$)') { continue }
+        $parts = @($ln -split ' \| ', 4)
+        if ($parts.Count -ne 4 -or $parts[1] -notin $listRules.Id -or !$parts[3].Trim()) { $bad.Add("tools/never-abort-allow.txt: malformed entry (want 'path | rule | line | reason'): $ln"); continue }
+        $allow["$($parts[0])|$($parts[1])|$($parts[2].Trim())"] = 0
+    }
+    foreach ($s in $scan) {
+        $rel = $s.Rel; $raw = $s.Raw; $code = $s.Code
         foreach ($r in $rules) {
             if (& $r.Allowed) { continue }
             foreach ($m in [regex]::Matches($code, $r.Re)) {
@@ -272,7 +295,16 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
                 $bad.Add("${rel}:${line}: $($r.Why): $(($raw.Split("`n")[$line - 1]).Trim())")
             }
         }
+        foreach ($r in $listRules) {
+            foreach ($m in [regex]::Matches($code, $r.Re)) {
+                $line = $code.Substring(0, $m.Index).Split("`n").Count
+                $src = ($raw.Split("`n")[$line - 1]).Trim()
+                $key = "$rel|$($r.Id)|$src"
+                if ($allow.ContainsKey($key)) { $allow[$key]++ } else { $bad.Add("${rel}:${line}: $($r.Why) without a tools/never-abort-allow.txt entry: $src") }
+            }
+        }
     }
+    foreach ($k in @($allow.Keys)) { if (!$allow[$k]) { $bad.Add("tools/never-abort-allow.txt: stale entry (no such site): $k") } }
     if ($bad) { throw "src/** rule violations:`n$($bad -join "`n")" }
 }
 Step 'build rhift static-lib + dll (no stdlib)' 300 {
