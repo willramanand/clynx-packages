@@ -336,6 +336,14 @@ fn void resource_free(Instance* inst, Slot* s)
 		case TYPE_BUFFER: backend_buffer_destroy(inst, ((BufferObj*)obj).native);
 		case TYPE_TEXTURE: backend_texture_destroy(inst, ((TextureObj*)obj).native);
 		case TYPE_TEXTURE_VIEW: backend_view_destroy(inst, ((ViewObj*)obj).native);
+		case TYPE_PIPELINE_LAYOUT:
+			layout_unref(inst, obj);  // the handle's reference; live pipelines keep the object
+			s.data = 0;
+			return;
+		case TYPE_PIPELINE:
+			pipeline_free(inst, obj);
+			s.data = 0;
+			return;
 		default: return;
 	}
 	pal::mem_free(&inst.alloc, obj);

@@ -21,6 +21,7 @@ struct NativeInstance
 	// D3D12CreateDevice hands back the SAME ID3D12Device for an adapter while one is alive, so a second RhiftDevice on
 	// an adapter shares the first one's NativeDevice (refs); the live-object check runs when the last one closes.
 	NativeDevice*[MAX_ADAPTERS] devices;
+	gen::PfnD3D12SerializeVersionedRootSignature serialize_root;  // null → pipeline layouts UNSUPPORTED (1.7 P)
 }
 
 fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
@@ -53,6 +54,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	gen::PfnCreateDXGIFactory2 create_factory = (gen::PfnCreateDXGIFactory2)pal::lib_symbol(ni.dxgi_lib, "CreateDXGIFactory2");
 	ni.create_device = (gen::PfnD3D12CreateDevice)pal::lib_symbol(ni.d3d12_lib, "D3D12CreateDevice");
 	gen::PfnD3D12GetDebugInterface get_debug = (gen::PfnD3D12GetDebugInterface)pal::lib_symbol(ni.d3d12_lib, "D3D12GetDebugInterface");
+	ni.serialize_root = (gen::PfnD3D12SerializeVersionedRootSignature)pal::lib_symbol(ni.d3d12_lib,
+		"D3D12SerializeVersionedRootSignature");
 	if (!create_factory || !ni.create_device || !get_debug)
 	{
 		say(ni.log, rhift::LOG_ERROR, "CreateDXGIFactory2 / D3D12CreateDevice / D3D12GetDebugInterface missing");

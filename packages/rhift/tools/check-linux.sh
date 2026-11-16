@@ -131,7 +131,7 @@ s_event() {
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 370)}' || die "$(basename "$1"): want >= 370 checks, 0 failed: $(tail -3 "$1.txt")"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 455)}' || die "$(basename "$1"): want >= 455 checks, 0 failed: $(tail -3 "$1.txt")"
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"

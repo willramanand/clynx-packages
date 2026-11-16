@@ -814,6 +814,264 @@ static void test_resources(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
+/* 1.7 P pipeline layouts + graphics pipelines on NONE: validation, container checks (NONE takes DXBC or SPIR-V),
+   root budget, layout lifetime (a pipeline keeps its layout), device-destroy cascade. Fake blobs: headers only. */
+static uint32_t g_spirv[5] = { 0x07230203u, 0x00010600u, 0, 1, 0 };
+static uint32_t g_dxbc[12];
+
+static void make_dxbc(void)
+{
+    memset(g_dxbc, 0, sizeof g_dxbc);
+    g_dxbc[0] = 0x43425844u;   /* "DXBC" */
+    g_dxbc[1] = 0x12345678u;   /* digest: nonzero = signed */
+    g_dxbc[5] = 1;             /* version */
+    g_dxbc[6] = sizeof g_dxbc; /* total size (48) */
+    g_dxbc[7] = 1;             /* one chunk */
+    g_dxbc[8] = 36;            /* chunk offset */
+    g_dxbc[9] = 0x4C495844u;   /* "DXIL" fourcc at 36 */
+    g_dxbc[10] = 4;            /* chunk body: 4 bytes at 44 */
+}
+
+static RhiftGraphicsPipelineDesc pipe_desc(RhiftPipelineLayout layout, const void *vs, uint64_t vs_size)
+{
+    RhiftGraphicsPipelineDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.layout = layout;
+    d.vertex.bytes = vs; d.vertex.byte_size = vs_size; d.vertex.entry = "vs_main";
+    d.fragment.bytes = vs; d.fragment.byte_size = vs_size; d.fragment.entry = "ps_main";
+    d.color_count = 1;
+    d.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    return d;
+}
+
+static void test_pipelines(void)
+{
+    RhiftInstanceDesc id = instance_desc();
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 }, other = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
+    make_dxbc();
+
+    /* Layouts: push block rules. */
+    RhiftPushConstantsDesc push = { 32, 7, 0, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout layout = { 0 }, bad = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+    EXPECT_TRUE(layout.v != 0);
+    push.size = 6;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(bad.v == 0);
+    push.size = 132;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    push.size = 0;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    push.size = 128; push.d3d_space = 64;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_INVALID_ARG);
+    push.d3d_space = 7; push.reserved0 = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_UNSUPPORTED);
+    push.reserved0 = 0; push.size = 32;
+    ld.flags = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &bad), RHIFT_UNSUPPORTED);
+    ld.flags = 0;
+    EXPECT(api->pipeline_layout_create(inst, dev, NULL, &bad), RHIFT_INVALID_ARG);
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, NULL), RHIFT_INVALID_ARG);
+    RhiftPipelineLayoutDesc empty = { sizeof empty, 0, NULL, NULL, 0, 0 };
+    RhiftPipelineLayout none_layout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &empty, &none_layout), RHIFT_OK);
+
+    /* Sets + bindings. */
+    RhiftLayoutBinding b[3];
+    memset(b, 0, sizeof b);
+    b[0].binding = 0; b[0].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+    b[1].binding = 1; b[1].kind = RHIFT_BINDING_KIND_TEXTURE; b[1].shape = RHIFT_SHAPE_2D; b[1].texel = RHIFT_TEXEL_FLOAT;
+    b[1].texel_components = 4;
+    b[2].binding = 2; b[2].kind = RHIFT_BINDING_KIND_SAMPLER; b[2].flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
+    b[2].filter = RHIFT_FILTER_LINEAR; b[2].address = RHIFT_ADDRESS_WRAP;
+    RhiftLayoutSet sets[2] = { { 0, 3, b, 0 }, { 1, 0, NULL, 0 } };
+    RhiftPipelineLayoutDesc sd = { sizeof sd, 0, &push, sets, 2, 0 };
+    RhiftPipelineLayout with_sets = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &with_sets), RHIFT_OK);
+    b[2].binding = 1; /* duplicate binding in a set */
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    b[2].binding = 2;
+    sets[1].set = 0; /* duplicate set */
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    sets[1].set = 8;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    sets[1].set = 1;
+    b[0].shape = RHIFT_SHAPE_2D; /* a field the kind does not use */
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    b[0].shape = 0;
+    b[1].kind = 9;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    b[1].kind = RHIFT_BINDING_KIND_TEXTURE;
+    b[0].binding = 64;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    b[0].binding = 0; b[0].reserved1 = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_UNSUPPORTED);
+    b[0].reserved1 = 0;
+    push.d3d_space = 0; /* push slot (space 0, register 0) == declared (set 0, binding 0) */
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    push.d3d_space = 7;
+    sets[0].bindings = NULL;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
+    sets[0].bindings = b;
+
+    /* Root budget: push 128 B (32) + 17 dynamic UBs (34) = 66 > 64 -> UNSUPPORTED; 16 (64) fits. */
+    RhiftLayoutBinding dyn[17];
+    memset(dyn, 0, sizeof dyn);
+    for (uint32_t i = 0; i < 17; i++) {
+        dyn[i].binding = i; dyn[i].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+        dyn[i].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    }
+    RhiftPushConstantsDesc big = { 128, 7, 0, 0 };
+    RhiftLayoutSet dset = { 0, 17, dyn, 0 };
+    RhiftPipelineLayoutDesc bd = { sizeof bd, 0, &big, &dset, 1, 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &bd, &bad), RHIFT_UNSUPPORTED);
+    dset.binding_count = 16;
+    RhiftPipelineLayout budget = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &bd, &budget), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, budget), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, budget), RHIFT_STALE_HANDLE);
+
+    /* Pipelines: SPIR-V and DXBC both pass on NONE. */
+    RhiftPipeline pipe = { 0 }, pbad = { 0 };
+    RhiftGraphicsPipelineDesc pd = pipe_desc(layout, g_spirv, sizeof g_spirv);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pipe), RHIFT_OK);
+    EXPECT_TRUE(pipe.v != 0);
+    EXPECT(api->pipeline_destroy(inst, dev, pipe), RHIFT_OK);
+    pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pipe), RHIFT_OK);
+    /* Fragment absent. */
+    memset(&pd.fragment, 0, sizeof pd.fragment);
+    RhiftPipeline vs_only = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &vs_only), RHIFT_OK);
+    pd.vertex.bytes = NULL;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(pbad.v == 0);
+    pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+    /* Container checks. */
+    pd.vertex.byte_size = 40; /* header size != byte_size */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.vertex.byte_size = 16; /* truncated */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.vertex.byte_size = sizeof g_dxbc;
+    g_dxbc[1] = 0; /* unsigned */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    g_dxbc[1] = 0x12345678u; g_dxbc[10] = 5; /* chunk body past the end */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    g_dxbc[10] = 4; g_dxbc[8] = 44; /* chunk header past the end */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    g_dxbc[8] = 36; g_dxbc[7] = 100; /* chunk table past the end */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    g_dxbc[7] = 1; g_dxbc[0] = 0x43425845u; /* bad magic */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    g_dxbc[0] = 0x43425844u;
+    pd.vertex.byte_size = (uint64_t)RHIFT_MAX_SHADER_BLOB_BYTES + 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.vertex.byte_size = sizeof g_dxbc;
+    pd.fragment.bytes = g_spirv; pd.fragment.byte_size = 18; /* SPIR-V magic, size % 4 != 0 */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.fragment.byte_size = sizeof g_spirv;
+    pd.vertex.entry = "";
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.vertex.entry = NULL;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.vertex.entry = "vs_main";
+    /* Vertex input. */
+    RhiftVertexStream vstream = { 16, 0, 0 };
+    RhiftVertexAttr attrs[2] = {
+        { 0, 0, "POSITION", RHIFT_VERTEX_FORMAT_FLOAT32X2, 0, 0, 0 },
+        { 1, 0, "TEXCOORD", RHIFT_VERTEX_FORMAT_FLOAT32X2, 8, 0, 0 },
+    };
+    pd.streams = &vstream; pd.stream_count = 1; pd.attrs = attrs; pd.attr_count = 2;
+    RhiftPipeline attr_pipe = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &attr_pipe), RHIFT_OK);
+    attrs[1].offset = 12; /* 12 + 8 > stride 16 */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].offset = 6;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].offset = 8; attrs[1].location = 0; /* duplicate location */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].location = 1; attrs[1].semantic = "TEXCOORD0"; /* trailing digit */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].semantic = "0TEX";
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].semantic = "TEXCOORD"; attrs[1].stream = 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].stream = 0; attrs[1].format = 14;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    attrs[1].format = RHIFT_VERTEX_FORMAT_FLOAT32X2;
+    pd.stream_count = 0;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.streams = NULL; pd.stream_count = 0; pd.attrs = NULL; pd.attr_count = 0;
+    /* Color targets, rasterizer, depth / MSAA. */
+    pd.colors[1].format = RHIFT_FORMAT_RGBA8_UNORM; /* unused entry not zero */
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.colors[1].format = 0;
+    pd.colors[0].format = RHIFT_FORMAT_R32_UINT; pd.colors[0].blend = RHIFT_BLEND_ALPHA;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    RhiftPipeline blend_pipe = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &blend_pipe), RHIFT_OK);
+    pd.colors[0].blend = 3;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.colors[0].blend = 0; pd.colors[0].format = 0;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    pd.topology = 5;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.topology = 0; pd.cull_mode = 3;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.cull_mode = 0;
+    pd.depth_format = RHIFT_FORMAT_R32_FLOAT;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.depth_format = 0; pd.sample_count = 4;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.sample_count = 0; pd.flags = 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.flags = 0;
+    /* Handles: foreign device, wrong type, stale. */
+    EXPECT(api->graphics_pipeline_create(inst, other, &pd, &pbad), RHIFT_WRONG_DEVICE);
+    RhiftPipelineLayout pipe_as_layout = { pipe.v };
+    pd.layout = pipe_as_layout;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    pd.layout = layout;
+    EXPECT(api->pipeline_destroy(inst, other, pipe), RHIFT_WRONG_DEVICE);
+    RhiftPipeline layout_as_pipe = { layout.v };
+    EXPECT(api->pipeline_destroy(inst, dev, layout_as_pipe), RHIFT_INVALID_ARG);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, none_layout), RHIFT_OK);
+
+    /* Layout lifetime: destroy the layout first; its pipelines stay valid and destroyable. */
+    EXPECT(api->pipeline_layout_destroy(inst, dev, layout), RHIFT_OK);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_STALE_HANDLE);
+    EXPECT(api->pipeline_destroy(inst, dev, pipe), RHIFT_OK);
+    EXPECT(api->pipeline_destroy(inst, dev, pipe), RHIFT_STALE_HANDLE);
+    EXPECT(api->pipeline_destroy(inst, dev, attr_pipe), RHIFT_OK);
+    /* Cascade: device_destroy frees the rest (vs_only, blend_pipe, with_sets + set_pipe); other's via
+       instance_destroy. */
+    pd = pipe_desc(with_sets, g_spirv, sizeof g_spirv);
+    RhiftPipeline set_pipe = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &set_pipe), RHIFT_OK);
+    RhiftPipelineLayout other_layout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, other, &ld, &other_layout), RHIFT_OK);
+    pd = pipe_desc(other_layout, g_spirv, sizeof g_spirv);
+    RhiftPipeline other_pipe = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, other, &pd, &other_pipe), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->pipeline_destroy(inst, dev, vs_only), RHIFT_STALE_HANDLE);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, with_sets), RHIFT_STALE_HANDLE);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 int main(void)
 {
     test_version_table();
@@ -833,6 +1091,7 @@ int main(void)
     test_queue_exhaustion();
     test_exhaustion();
     test_resources();
+    test_pipelines();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;
 }

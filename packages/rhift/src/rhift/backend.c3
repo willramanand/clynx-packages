@@ -273,3 +273,56 @@ fn void backend_view_destroy(Instance* inst, void* native)
 		case BACKEND_VULKAN: vulkan::view_destroy(native);
 	}
 }
+
+// ---- pipeline layouts + graphics pipelines (1.7 P) ----
+
+<*
+ Backend layout for a validated library copy (push block NULL = none; sets sorted as the host gave them).
+*>
+fn int backend_layout_create(Instance* inst, Slot* device, PipelineLayoutDesc* d, void** out)
+{
+	*out = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::layout_create(d, out);
+		case BACKEND_D3D12: return d3d12::layout_create(native, d, out);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn void backend_layout_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::layout_destroy(native);
+		case BACKEND_D3D12: d3d12::layout_destroy(native);
+	}
+}
+
+<*
+ Backend graphics pipeline for a validated desc (library copies of streams / attrs / entries / semantics; blob
+ container checked for this backend); `layout` = the backend layout object.
+*>
+fn int backend_pipeline_create(Instance* inst, Slot* device, void* layout, GraphicsPipelineDesc* d, void** out)
+{
+	*out = null;
+	void* native = (void*)(uptr)device.data;
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: return none::pipeline_create(layout, d, out);
+		case BACKEND_D3D12: return d3d12::pipeline_create(native, layout, d, out);
+		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		default: return STATUS_INTERNAL;
+	}
+}
+
+fn void backend_pipeline_destroy(Instance* inst, void* native)
+{
+	switch (inst.backend)
+	{
+		case BACKEND_NONE: none::pipeline_destroy(native);
+		case BACKEND_D3D12: d3d12::pipeline_destroy(native);
+	}
+}

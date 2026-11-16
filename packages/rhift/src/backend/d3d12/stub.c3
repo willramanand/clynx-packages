@@ -70,3 +70,19 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 }
 
 fn void view_destroy(void* native) {}
+
+fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void layout_destroy(void* native) {}
+
+fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn void pipeline_destroy(void* native) {}

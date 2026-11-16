@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 370) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 455) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 370 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 455 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -506,7 +506,7 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
 # (Graphics Tools, System32 d3d12SDKLayers.dll) is installed, so the live-object check is proven; without it the suite
 # runs non-DEBUG and the step prints SKIP (doc Verification plan). -Hardware: same suite again on the first hardware
 # adapter (local opt-in, RTX 5090 here).
-Step 'GPU device + queue + resource tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
+Step 'GPU device + queue + resource + pipeline tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
@@ -514,7 +514,7 @@ Step 'GPU device + queue + resource tests on D3D12 WARP (+ -Hardware: first hw a
     try {
         $env:RHIFT_TEST_BACKEND = 'd3d12'
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
-        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 })) {
+        foreach ($tst in @(@{ Test = 'device'; Floor = 65 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 44 })) {
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
                 $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
