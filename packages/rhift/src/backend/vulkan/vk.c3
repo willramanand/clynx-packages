@@ -1,0 +1,78 @@
+// Vulkan backend helpers: VkResult → RhiftStatus, version packing, C strings, bounded failure logging.
+module rhift::backend::vulkan;
+import rhift, rhift::core::text, rhift::backend::vulkan::gen;
+
+fn uint version_core(uint v) @inline => v & ~(0x7u << 29 | 0xFFFu);  // drop variant + patch: 1.x.0 compares
+fn uint version_minor(uint v) @inline => (v >> 12) & 0x3FF;
+
+fn char[] cstr(char* s) => cstr_bounded(s, (usz)-1);
+
+fn char[] cstr_bounded(char* s, usz max)
+{
+	usz n;
+	while (n < max && s[n]) n++;
+	return s[:n];
+}
+
+<*
+ Byte-wise equality (slice `==` lowers to memcmp, which the isolation backstop refuses outside the PAL).
+*>
+fn bool str_eq(char[] a, char[] b)
+{
+	if (a.len != b.len) return false;
+	for (usz i = 0; i < a.len; i++) if (a[i] != b[i]) return false;
+	return true;
+}
+
+fn int status_of(gen::VkResult r)
+{
+	switch (r)
+	{
+		case gen::VK_SUCCESS: return rhift::STATUS_OK;
+		case gen::VK_ERROR_OUT_OF_HOST_MEMORY:
+		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY: return rhift::STATUS_OUT_OF_MEMORY;
+		case gen::VK_ERROR_LAYER_NOT_PRESENT:
+		case gen::VK_ERROR_EXTENSION_NOT_PRESENT:
+		case gen::VK_ERROR_FEATURE_NOT_PRESENT:
+		case gen::VK_ERROR_INCOMPATIBLE_DRIVER:
+		case gen::VK_ERROR_INITIALIZATION_FAILED: return rhift::STATUS_UNSUPPORTED;
+		case gen::VK_ERROR_DEVICE_LOST: return rhift::STATUS_LOST;
+		default: return rhift::STATUS_INTERNAL;
+	}
+}
+
+fn void say(Log* log, uint level, char[] a, char[] b = "", char[] c = "")
+{
+	TextBuf t;
+	t.put("rhift vulkan: ");
+	t.put(a);
+	t.put(b);
+	t.put(c);
+	log.line(level, t.view());
+}
+
+fn void say_version(Log* log, uint level, char[] a, uint version, char[] b)
+{
+	TextBuf t;
+	t.put("rhift vulkan: ");
+	t.put(a);
+	t.put("1.");
+	t.put_uint(version_minor(version));
+	t.put(b);
+	log.line(level, t.view());
+}
+
+<*
+ Log "<what> failed (VkResult n)" at ERROR; returns the mapped status.
+*>
+fn int fail(Log* log, char[] what, gen::VkResult r)
+{
+	TextBuf t;
+	t.put("rhift vulkan: ");
+	t.put(what);
+	t.put(" failed (VkResult ");
+	t.put_int(r);
+	t.put(")");
+	log.line(rhift::LOG_ERROR, t.view());
+	return status_of(r);
+}

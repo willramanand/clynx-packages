@@ -1,6 +1,9 @@
 /* M1 step 1.1 GPU test: instance + adapter snapshot + device open / caps / close on a real backend, through rhift.h
    only (static lib or RHIFT_DLL). Default WARP (gate); RHIFT_TEST_ADAPTER=hw = first hardware adapter. Under DEBUG:
-   zero debug-layer ERROR lines, and device_destroy's live-object check reports 0 leaked. Order: the DEBUG instance
+   zero debug-layer ERROR lines, and device_destroy's live-object check reports 0 leaked (Vulkan: own object counts
+   always, the validation layer's report too under DEBUG). Backend differences checked here are ABI facts: D3D12
+   always lists WARP once, last, LUID always valid; Vulkan lists 0..n software (CPU) devices, sorted last, and a
+   LUID only where the driver has one (Windows). Order: the DEBUG instance
    comes first (the debug layer is process-global; enabling it after a device exists removes that device). */
 #include "gpu_common.h"
 
@@ -38,7 +41,13 @@ static void test_adapters(RhiftInstance inst, uint32_t backend)
         memset(&info, 0xcc, sizeof info);
         info.size = sizeof info;
         EXPECT(api->adapter_info(inst, i, &info), RHIFT_OK);
-        EXPECT_TRUE(info.size == sizeof info && info.reserved0 == 0 && info.luid_valid == 1);
+        EXPECT_TRUE(info.size == sizeof info && info.reserved0 == 0);
+        if (backend == RHIFT_BACKEND_D3D12) {
+            EXPECT_TRUE(info.luid_valid == 1);
+        } else {
+            static const uint8_t zero[8] = { 0 };
+            EXPECT_TRUE(info.luid_valid == 1 || (info.luid_valid == 0 && !memcmp(info.luid, zero, sizeof zero)));
+        }
         EXPECT_TRUE(info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
         /* UNKNOWN only for a hardware adapter that cannot make an FL11_0 device (never the one under test). */
         EXPECT_TRUE(info.type <= RHIFT_ADAPTER_TYPE_DISCRETE);
@@ -54,18 +63,22 @@ static void test_adapters(RhiftInstance inst, uint32_t backend)
             EXPECT_TRUE(software == 0); /* hardware first (high-performance order), software last */
         }
     }
-    EXPECT_TRUE(software == 1);
+    if (backend == RHIFT_BACKEND_D3D12) EXPECT_TRUE(software == 1);
     /* Short (older host) out struct: prefix only, the next field untouched. */
-    RhiftAdapterInfo info;
+    RhiftAdapterInfo full, info;
+    memset(&full, 0, sizeof full);
+    full.size = sizeof full;
+    EXPECT(api->adapter_info(inst, n - 1, &full), RHIFT_OK);
     memset(&info, 0xcc, sizeof info);
     info.size = 8;
     EXPECT(api->adapter_info(inst, n - 1, &info), RHIFT_OK);
-    EXPECT_TRUE(info.size == 8 && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE && info.vendor_id == 0xccccccccu);
+    EXPECT_TRUE(info.size == 8 && info.type == full.type && info.vendor_id == 0xccccccccu);
     info.size = sizeof info;
     EXPECT(api->adapter_info(inst, n, &info), RHIFT_INVALID_ARG);
 }
 
-static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
+/* live_check: device_destroy must log one clean "live-object check" line (D3D12: DEBUG only; Vulkan: always). */
+static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -101,7 +114,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
         EXPECT_TRUE(caps.reserved0 == 0);
         EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
         printf("  device round %d: create %.1f ms\n", round, t1 - t0);
-        if (debug) {
+        if (live_check) {
             EXPECT_TRUE(g_log.live_lines == live_before + 1);
             EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
         }
@@ -148,7 +161,7 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug);
+        test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }

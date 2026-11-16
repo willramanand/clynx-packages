@@ -31,7 +31,7 @@ fn int instance_create(InstanceDesc* desc, Instance** out)
 	if (status) return status;
 	if (d.flags & ~INSTANCE_FLAGS_ALL || d.flags & INSTANCE_FLAGS_LATER) return STATUS_UNSUPPORTED;
 	if (!d.backend) return STATUS_INVALID_ARG;
-	if (d.backend != BACKEND_NONE && d.backend != BACKEND_D3D12) return STATUS_UNSUPPORTED;
+	if (d.backend != BACKEND_NONE && d.backend != BACKEND_D3D12 && d.backend != BACKEND_VULKAN) return STATUS_UNSUPPORTED;
 	if (!d.log_fn && d.log_user) return STATUS_INVALID_ARG;
 	uint capacity = d.max_objects ? d.max_objects : DEFAULT_MAX_OBJECTS;
 	if (capacity > handle::MAX_CAPACITY) return STATUS_INVALID_ARG;

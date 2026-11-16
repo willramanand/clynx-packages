@@ -141,7 +141,7 @@ static void test_instance_desc(void)
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     d = instance_desc(); d.log_user = &d; /* log_user without log_fn */
     EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
-    d = instance_desc(); d.backend = RHIFT_BACKEND_VULKAN;
+    d = instance_desc(); d.backend = RHIFT_BACKEND_VULKAN + 1; /* next unassigned id (Vulkan is real since VK-1.1) */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
     EXPECT_TRUE(inst == NULL);
     d = instance_desc(); d.backend = 0;

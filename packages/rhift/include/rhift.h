@@ -72,7 +72,7 @@ typedef struct RhiftCommandList { uint64_t v; } RhiftCommandList;
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
 #define RHIFT_BACKEND_D3D12 2u  /* Windows only (UNSUPPORTED elsewhere) */
-#define RHIFT_BACKEND_VULKAN 3u /* UNSUPPORTED until milestone V */
+#define RHIFT_BACKEND_VULKAN 3u /* Vulkan 1.3+ (loader at instance_create; UNSUPPORTED without one) */
 
 /* Instance flags. DEBUG: validation layer + its messages through log_fn (D3D12: process-global, enabled before the
    first device; UNSUPPORTED when the layer is not installed). GPU_VALIDATION / GPU_CRASH_INFO: UNSUPPORTED (later).
@@ -109,8 +109,8 @@ typedef struct RhiftInstanceDesc {
     void *log_user;       /* passed to log_fn; must be NULL without log_fn */
 } RhiftInstanceDesc;
 
-/* Adapters: a snapshot taken at instance_create (index = position; best first: high-performance hardware, then the
-   software rasterizer). */
+/* Adapters: a snapshot taken at instance_create (index = position; best first: high-performance hardware, then
+   software rasterizers: D3D12 WARP exactly once; Vulkan 0..n CPU devices). */
 #define RHIFT_ADAPTER_TYPE_UNKNOWN 0u
 #define RHIFT_ADAPTER_TYPE_SOFTWARE 1u
 #define RHIFT_ADAPTER_TYPE_INTEGRATED 2u
