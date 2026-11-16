@@ -5,8 +5,11 @@ offsetof of every field (padding included). Names: types `<prefix>_<Struct>`, ma
 """
 from __future__ import annotations
 
+from . import hostgen
+from . import manifest as mf
+
 C_SCALAR = {'float': 'float', 'int': 'int32_t', 'uint': 'uint32_t'}
-STAGES = ('vertex', 'fragment', 'compute')
+STAGES = mf.STAGES  # blob stage values = index
 
 
 def _dims(ftype: dict) -> tuple[str, str]:
@@ -16,8 +19,9 @@ def _dims(ftype: dict) -> tuple[str, str]:
         return C_SCALAR[ftype['scalar']], ''
     if kind == 'vector':
         return C_SCALAR[ftype['scalar']], f'[{ftype["count"]}]'
-    if kind == 'matrix':
-        return C_SCALAR[ftype['scalar']], f'[{ftype["rows"]}][{ftype["cols"]}]'
+    if kind == 'matrix':  # memory order: row-major = rows outer, column-major = columns outer
+        outer, inner = (ftype['rows'], ftype['cols']) if ftype.get('major', 'row') == 'row' else             (ftype['cols'], ftype['rows'])
+        return C_SCALAR[ftype['scalar']], f'[{outer}][{inner}]'
     if kind == 'array':
         base, inner = _dims(ftype['element'])
         return base, f'[{ftype["count"]}]{inner}'
@@ -74,7 +78,7 @@ def emit(model: dict) -> bytes:
         lines.append('')
 
     for vertex in model['vertex']:
-        tname = ctype(f'{vertex["entry"]}_vertex')
+        tname = ctype(hostgen.vertex_type_names(vertex['entry'])[0])
         stem = f'{up}_{vertex["entry"].upper()}'
         lines.append(f'/* Vertex entry {vertex["entry"]}: one interleaved stream, location order, packed. */')
         lines.append(f'typedef struct {tname} {{')

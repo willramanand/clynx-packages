@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / 'tools' / 'shaders'))
 
 from rhift_shaders import ShaderError, ToolchainError  # noqa: E402
 from rhift_shaders import compile as cm  # noqa: E402
+from rhift_shaders import gen_c, gen_c3  # noqa: E402
 from rhift_shaders import hostgen as hg  # noqa: E402
 from rhift_shaders import manifest as mf  # noqa: E402
 from rhift_shaders import toolchain as tc  # noqa: E402
@@ -123,6 +124,34 @@ class Model(unittest.TestCase):
         model = {'structs': [{'name': 'S', 'host': 'Sx', 'fields': [{'name': 'class'}]}], 'vertex': []}
         with self.assertRaisesRegex(ShaderError, 'C / C\\+\\+ member'):
             hg.check_names(model, ['c'])
+
+    def test_matrix_memory_order(self):
+        matrix = {'kind': 'matrix', 'scalar': 'float', 'rows': 4, 'cols': 3}
+        for layout, c_dims, c3_dims in (('row_major', b'm[4][3]', b'float[3][4] m'),
+                                        ('column_major', b'm[3][4]', b'float[4][3] m')):
+            with self.subTest(layout):
+                model = {'prefix': 'p', 'matrix_layout': layout, 'vertex': [], 'constants': [], 'blobs': [],
+                         'structs': [{'name': 'Mat', 'host': 'Mat', 'target': None, 'size': 48,
+                                      'fields': [{'name': 'm', 'offset': 0, 'size': 48,
+                                                  'type': hg._major(matrix, layout.split('_')[0])}]}]}
+                self.assertIn(b'float ' + c_dims + b';', gen_c.emit(model))
+                self.assertIn(c3_dims + b';', gen_c3.emit(model))
+
+    def test_generated_name_collisions_red(self):
+        node = lambda name: struct(name, 4, field('a', scalar(), 0, 4))  # noqa: E731
+        manifest = mf.parse(json.dumps(host_manifest()).encode())
+        cases = {
+            'entry count': ({**manifest, 'entries': [{**manifest['entries'][1], 'name': 'count'}]}, node('S'),
+                            'BLOB_COUNT'),
+            'struct Blob': (manifest, node('Blob'), r"type names collide .*\['blob'\]"),
+        }
+        for label, (man, element, message) in cases.items():
+            with self.subTest(label), self.assertRaisesRegex(ShaderError, message):
+                raw = {e['name']: {t: {'parameters': [cbuffer('c', element)]} for t in e['targets']}
+                       for e in man['entries']}
+                models = {e['name']: {t: {'inputs': []} for t in e['targets']} for e in man['entries']}
+                outputs = {mf.output_name(man, e, t): '0' * 64 for e in man['entries'] for t in e['targets']}
+                hg.build(man, raw, models, outputs)
 
     def test_manifest_host_keys(self):
         base = host_manifest()
@@ -231,6 +260,11 @@ class RealHostCode(unittest.TestCase):
         cm.write(copy / 'shaders.json', files)
         self.assertFalse((copy / 'out' / 'hostfix.c3').exists())
         self.assertEqual(cm.check(copy / 'shaders.json', ROOT), [])
+        foreign = copy / 'out' / 'mine.h'  # hand-written header: never deleted, --check flags it
+        foreign.write_bytes(b'/* mine */')
+        cm.write(copy / 'shaders.json', files)
+        self.assertTrue(foreign.exists())
+        self.assertEqual(cm.check(copy / 'shaders.json', ROOT), ['out/mine.h: not a build output'])
 
     def test_target_mismatch_red_then_target_specific(self):
         copy = self.dir / 'mismatch'

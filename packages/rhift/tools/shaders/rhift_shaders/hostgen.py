@@ -396,6 +396,24 @@ def constant_names(manifest: dict) -> list:
     return out
 
 
+def _major(ftype: dict, major: str) -> dict:
+    """Tag matrices with their memory order: row_major -> rows outer ([rows][cols]), column_major -> columns outer."""
+    if ftype['kind'] == 'matrix':
+        return {**ftype, 'major': major}
+    if ftype['kind'] == 'array':
+        return {**ftype, 'element': _major(ftype['element'], major)}
+    return ftype
+
+
+def _pascal(snake: str) -> str:
+    return ''.join(part[:1].upper() + part[1:] for part in snake.split('_') if part)
+
+
+def vertex_type_names(entry: str) -> tuple[str, str]:
+    """(C suffix after `<prefix>_`, C3 type) of an entry's vertex struct."""
+    return f'{entry}_vertex', _pascal(entry) + 'Vertex'
+
+
 def build(manifest: dict, raw: dict, models: dict, outputs: dict) -> dict:
     """Host model (also recorded in the lock). outputs = {manifest-relative blob path: sha256}."""
     model = {
@@ -408,13 +426,30 @@ def build(manifest: dict, raw: dict, models: dict, outputs: dict) -> dict:
         'constants': constant_names(manifest),
         'blobs': [],
     }
-    names = [name for name, _ in model['constants']]
+    major = 'row' if manifest['matrix_layout'] == 'row_major' else 'column'
+    for s in model['structs']:
+        for field in s['fields']:
+            if 'type' in field:
+                field['type'] = _major(field['type'], major)
+    # Every generated name per namespace (constants; types, case-insensitive) must be unique.
+    names = [name for name, _ in model['constants']] + ['MATRIX_ROW_MAJOR', 'STATIC_ASSERT', 'SHADERS_H',
+                                                         'BLOB_COUNT']
+    names += [f'STAGE_{stage.upper()}' for stage in mf.STAGES]
+    names += [f'BLOB_{entry["name"].upper()}' for entry in manifest['entries']]
+    names += [f'{vertex["entry"].upper()}_VERTEX_STRIDE' for vertex in model['vertex']]
     for vertex in model['vertex']:
         names += [f'{vertex["entry"].upper()}_IN_{a["name"].upper()}_{suffix}' for a in vertex['attributes']
-                  for suffix in ('LOCATION', 'OFFSET')]
+                  for suffix in ('LOCATION', 'OFFSET', 'SEMANTIC', 'SEMANTIC_INDEX')]
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
         _fail(f'generated constant names collide: {duplicates}')
+    types = [s['host'].lower() for s in model['structs']] + ['blob']
+    for vertex in model['vertex']:
+        types += [name.lower() for name in vertex_type_names(vertex['entry'])]
+    duplicates = sorted({name for name in types if types.count(name) > 1})
+    if duplicates:
+        _fail(f'generated type names collide (case-insensitive; `blob` and `<entry>_vertex` are taken): '
+              f'{duplicates}')
     for entry in manifest['entries']:
         blob = {'name': entry['name'], 'entry': entry['entry'], 'stage': entry['stage']}
         for target in mf.TARGET_NAMES:

@@ -6,7 +6,7 @@ C3 array types read inner-to-outer: C `float m[4][2]` == C3 `float[2][4] m`.
 """
 from __future__ import annotations
 
-from . import gen_c
+from . import gen_c, hostgen
 
 C3_SCALAR = {'float': 'float', 'int': 'int', 'uint': 'uint'}
 
@@ -17,15 +17,12 @@ def _type(ftype: dict) -> str:
         return C3_SCALAR[ftype['scalar']]
     if kind == 'vector':
         return f'{C3_SCALAR[ftype["scalar"]]}[{ftype["count"]}]'
-    if kind == 'matrix':
-        return f'{C3_SCALAR[ftype["scalar"]]}[{ftype["cols"]}][{ftype["rows"]}]'
+    if kind == 'matrix':  # C3 dims read inner-to-outer; outer = rows (row-major) or columns (column-major)
+        outer, inner = (ftype['rows'], ftype['cols']) if ftype.get('major', 'row') == 'row' else             (ftype['cols'], ftype['rows'])
+        return f'{C3_SCALAR[ftype["scalar"]]}[{inner}][{outer}]'
     if kind == 'array':
         return f'{_type(ftype["element"])}[{ftype["count"]}]'
     return ftype['name']
-
-
-def _pascal(snake: str) -> str:
-    return ''.join(part[:1].upper() + part[1:] for part in snake.split('_') if part)
 
 
 def emit(model: dict) -> bytes:
@@ -52,7 +49,7 @@ def emit(model: dict) -> bytes:
         lines.append('')
 
     for vertex in model['vertex']:
-        tname = _pascal(vertex['entry']) + 'Vertex'
+        tname = hostgen.vertex_type_names(vertex['entry'])[1]
         stem = vertex['entry'].upper()
         lines.append(f'// Vertex entry {vertex["entry"]}: one interleaved stream, location order, packed.')
         lines.append(f'struct {tname}')
