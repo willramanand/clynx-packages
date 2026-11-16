@@ -38,8 +38,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.5 (P, as 1.5a) Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
 - [ ] 1.6 RQ-13 shader tool = Lane S (S1-S4 done before 1.7)
 - [x] 1.7 (P) Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
-- [ ] 1.8 Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
-- [ ] 1.9 Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
+- [x] 1.8 (P) Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
+- [x] 1.9 (P) Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
 - [ ] 1.10 Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [ ] 1.11 Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
@@ -89,6 +89,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 
 ## Deferred to H
 - VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
+- 1.8/1.9: legacy barriers only (enhanced = F, OC5; legacy ignores DISCARD / DONT_CARE); command_list_begin signature changed in place (pre-release); recording calls take instance lock (serialized MT recording); clear without optimized clear value → debug WARNING per clear; untested: MT pools, D3D12 pool exhaustion, allocator/Close/Reset/submit failure, scratch OOM, MRT, instancing, mip>0 copies, UAV/GLOBAL barriers.
 - 1.7: core reads shader blob words via *(uint*) on host ptr → misaligned blob may trap in safe mode (fix: byte reads); untested serializer error, CreateRootSignature fail, PSO E_INVALIDARG, OOM paths.
 - 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
 - VK-1.5a: one VkDeviceMemory per resource (maxMemoryAllocationCount cap, → suballocate); untested OOM / bind / map failure, no-memory-type, format-unsupported.
