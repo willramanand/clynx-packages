@@ -345,9 +345,11 @@ typedef struct RhiftBufferDesc {
    (e.g. an sRGB view of an RGBA8_UNORM texture: writes encode, reads decode; the bytes stay the texture's). D3D12
    creates such a texture TYPELESS, Vulkan MUTABLE_FORMAT + a format list (castable textures may be slower).
    TEXTURE_FLAG_CLEAR_VALUE: clear_color (color formats; clear_depth / clear_stencil for depth formats, none yet) is
-   the value the texture is expected to be cleared with (D3D12 optimized clear value, in `format`; Vulkan ignores
-   it). A hint only: clearing with any other value is legal (D3D12: may be slower, debug layer WARNING). Without the
-   flag, or on a texture without COLOR_ATTACHMENT usage, the clear_* fields are ignored.
+   the value the texture is expected to be cleared with (D3D12 optimized clear value, in `format`; Vulkan has no such
+   hint and drops it after the checks). A hint only: clearing with any other value is legal (D3D12: may be slower,
+   debug layer WARNING). The flag needs COLOR_ATTACHMENT usage; without the flag every clear_* field must be 0, with
+   it the fields the format does not use (color: clear_depth / clear_stencil) must be 0; compared as bytes (-0.0 is
+   set); else INVALID_ARG (H.2b OC3).
    Size-first tail: a host desc of 64 bytes (no clear_* fields) stays valid (= no clear value). */
 typedef struct RhiftTextureDesc {
     uint32_t size;
