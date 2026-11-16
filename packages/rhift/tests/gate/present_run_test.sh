@@ -25,7 +25,7 @@ pass() {
     echo 'testing adapter 0: llvmpipe (LLVM 17)'
     echo 'live-object check: 0 leaked (own counts)'
     echo 'goldens 1 compared, 0 recorded'
-    echo "gpu_$STUB_TEST: 1900 checks, 0 failed (backend vulkan, adapter warp, debug off, device ran, 0 errors)"
+    echo "gpu_$STUB_TEST: 2400 checks, 0 failed (backend vulkan, adapter warp, debug off, device ran, 0 errors)"
 }
 skip() {
     echo 'SKIP present: no usable X display'
@@ -35,8 +35,8 @@ case $STUB_MODE in
     pass) pass ;;
     skip) skip ;;
     skip-exit1) skip; exit 1 ;;
-    fail) echo "gpu_$STUB_TEST: 1900 checks, 1 failed (FAIL frame 3)"; exit 1 ;;
-    flaky) if [ "$n" -eq 1 ]; then echo "gpu_$STUB_TEST: 1900 checks, 1 failed (FAIL frame 3)"; exit 1; fi; pass ;;
+    fail) echo "gpu_$STUB_TEST: 2400 checks, 1 failed (FAIL frame 3)"; exit 1 ;;
+    flaky) if [ "$n" -eq 1 ]; then echo "gpu_$STUB_TEST: 2400 checks, 1 failed (FAIL frame 3)"; exit 1; fi; pass ;;
     low) echo "gpu_$STUB_TEST: 5 checks, 0 failed (backend vulkan, adapter warp, debug off, device ran, 0 errors)" ;;
 esac
 EOF
