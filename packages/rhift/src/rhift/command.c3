@@ -80,6 +80,9 @@ fn int command_pool_create(Instance* inst, Device device, CommandPoolDesc* desc,
 	if (queue_type != QUEUE_GRAPHICS) return STATUS_UNSUPPORTED;  // T0: graphics queue only
 	uint max_lists = d.max_lists ? d.max_lists : MAX_POOL_LISTS;
 	uint max_list_objects = d.max_list_objects ? d.max_list_objects : MAX_LIST_OBJECTS;
+	// Recording-thread identity = PAL token, not the OS id (reused after thread exit; H.1 A5). 0 = OS TLS failed.
+	ulong token = pal::thread_token();
+	if (!token) return STATUS_OUT_OF_MEMORY;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* dev;
@@ -101,7 +104,7 @@ fn int command_pool_create(Instance* inst, Device device, CommandPoolDesc* desc,
 	p.max_list_objects = max_list_objects;
 	p.entries = (ListObj**)((char*)p + PoolObj::size);
 	Slot* s = &inst.table.slots[index];
-	s.thread = pal::thread_id();
+	s.thread = token;
 	s.data = (ulong)(uptr)p;
 	out.v = h;
 	return STATUS_OK;
@@ -159,7 +162,7 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	Slot* ps;
 	status = check_status(inst.table.lookup(pool.v, TYPE_COMMAND_POOL, &ps));
 	if (status) return status;
-	if (ps.thread != pal::thread_id()) return STATUS_WRONG_THREAD;
+	if (ps.thread != pal::thread_token()) return STATUS_WRONG_THREAD;  // stored token never 0: a failed (0) one refuses
 	PoolObj* p = (PoolObj*)(uptr)ps.data;
 	// Entry: an idle one, else a pending one whose serial completed, else a fresh one, else a dead one whose serial
 	// completed (its native list is rebuilt: a failed submit leaves it in no known state).
@@ -247,7 +250,7 @@ fn int Instance.recording(&self, CommandList list, ListObj** out, Slot** slot = 
 	Slot* s;
 	int status = check_status(self.table.lookup(list.v, TYPE_COMMAND_LIST, &s));
 	if (status) return status;
-	if (s.thread != pal::thread_id()) return STATUS_WRONG_THREAD;
+	if (s.thread != pal::thread_token()) return STATUS_WRONG_THREAD;
 	ListObj* e = (ListObj*)(uptr)s.data;
 	if (e.state != ENTRY_RECORDING) return STATUS_INVALID_ARG;
 	*out = e;

@@ -35,6 +35,19 @@ fn void mutex_unlock(Mutex* m) @inline => kernel32::release_srw_lock_exclusive(m
 // ---------------------------------------------------------------------------------------------------------------
 fn ulong thread_id() @inline => kernel32::get_current_thread_id();
 
+// Thread-local slot (TlsAlloc index). TLS_OUT_OF_INDEXES = (DWORD)0xFFFFFFFF.
+const uint TLS_OUT_OF_INDEXES = 0xFFFF_FFFF;
+fn bool tls_slot_alloc(uint* out)
+{
+	uint i = kernel32::tls_alloc();
+	if (i == TLS_OUT_OF_INDEXES) return false;
+	*out = i;
+	return true;
+}
+fn void tls_slot_free(uint slot) => (void)kernel32::tls_free(slot);
+fn void* tls_get(uint slot) @inline => kernel32::tls_get_value(slot);
+fn bool tls_set(uint slot, void* value) @inline => kernel32::tls_set_value(slot, value) != 0;
+
 const ulong NS_PER_S = 1_000_000_000;
 
 fn ulong time_now_ns()

@@ -211,6 +211,8 @@ fn void check_sync(Harness* h)
 
 	ulong tid = pal::thread_id();
 	h.check(tid != 0 && tid == pal::thread_id(), "thread id stable + nonzero");
+	ulong token = pal::thread_token();
+	h.check(token != 0 && token == pal::thread_token(), "thread token (OS TLS) stable + nonzero");
 
 	ulong t0 = pal::time_now_ns();
 	ulong t1 = pal::time_now_ns();

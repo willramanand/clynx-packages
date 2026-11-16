@@ -673,12 +673,32 @@ static void test_queue_exhaustion(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
-struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftCommandPool pool; RhiftStatus status, begin; };
+/* Run fn(arg) on a new thread and join it; 0 when the thread could not start. */
 #ifdef _WIN32
-static DWORD WINAPI end_on_other_thread(LPVOID p)
+#define THREAD_FN(name) static DWORD WINAPI name(LPVOID p)
+typedef DWORD(WINAPI *ThreadFn)(LPVOID);
+static int run_thread(ThreadFn fn, void *arg)
+{
+    HANDLE t = CreateThread(NULL, 0, fn, arg, 0, NULL);
+    if (!t) return 0;
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    return 1;
+}
 #else
-static void *end_on_other_thread(void *p)
+#define THREAD_FN(name) static void *name(void *p)
+typedef void *(*ThreadFn)(void *);
+static int run_thread(ThreadFn fn, void *arg)
+{
+    pthread_t t;
+    if (pthread_create(&t, NULL, fn, arg)) return 0;
+    pthread_join(t, NULL);
+    return 1;
+}
 #endif
+
+struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftCommandPool pool; RhiftStatus status, begin; };
+THREAD_FN(end_on_other_thread)
 {
     struct EndArgs *a = p;
     a->status = api->command_list_end(a->inst, a->list);
@@ -706,16 +726,7 @@ static void test_threads(RhiftInstance inst)
     EXPECT(api->command_list_begin(inst, dev_as_pool, &cd, &list), RHIFT_INVALID_ARG);
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
     struct EndArgs args = { inst, list, pool, -1, -1 };
-#ifdef _WIN32
-    HANDLE t = CreateThread(NULL, 0, end_on_other_thread, &args, 0, NULL);
-    EXPECT_TRUE(t != NULL);
-    if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
-#else
-    pthread_t t;
-    int started = pthread_create(&t, NULL, end_on_other_thread, &args) == 0;
-    EXPECT_TRUE(started);
-    if (started) pthread_join(t, NULL);
-#endif
+    EXPECT_TRUE(run_thread(end_on_other_thread, &args));
     EXPECT(args.status, RHIFT_WRONG_THREAD);
     EXPECT(args.begin, RHIFT_WRONG_THREAD);
     RhiftBuffer list_as_buf = { list.v };
@@ -731,6 +742,48 @@ static void test_threads(RhiftInstance inst)
     EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_STALE_HANDLE);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     EXPECT(api->device_destroy(inst, other), RHIFT_OK);
+}
+
+/* H.1 A5: a pool + recording list made on a thread that has exited; a later thread (whose OS id may be the dead
+   one's: glibc hands the joined thread's pthread_self to the next pthread_create) must still be WRONG_THREAD on both
+   the pool (begin) and the list (end). Red on the OS-id check (Linux). */
+struct ReuseArgs { RhiftInstance inst; RhiftDevice dev; RhiftCommandPool pool; RhiftCommandList list; RhiftStatus create, begin, end; };
+THREAD_FN(reuse_owner_thread)
+{
+    struct ReuseArgs *a = p;
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    a->create = api->command_pool_create(a->inst, a->dev, &g_pool_desc, &a->pool);
+    if (a->create == RHIFT_OK) a->begin = api->command_list_begin(a->inst, a->pool, &cd, &a->list);
+    return 0;
+}
+THREAD_FN(reuse_intruder_thread)
+{
+    struct ReuseArgs *a = p;
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    a->begin = api->command_list_begin(a->inst, a->pool, &cd, &l);
+    a->end = api->command_list_end(a->inst, a->list);
+    return 0;
+}
+
+static void test_thread_reuse(RhiftInstance inst)
+{
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    for (int i = 0; i < 8; i++) {
+        struct ReuseArgs a = { inst, dev, { 0 }, { 0 }, -1, -1, -1 };
+        EXPECT_TRUE(run_thread(reuse_owner_thread, &a));
+        EXPECT(a.create, RHIFT_OK);
+        EXPECT(a.begin, RHIFT_OK);
+        a.begin = a.end = -1;
+        EXPECT_TRUE(run_thread(reuse_intruder_thread, &a));
+        EXPECT(a.begin, RHIFT_WRONG_THREAD);
+        EXPECT(a.end, RHIFT_WRONG_THREAD);
+        EXPECT(api->command_list_end(inst, a.list), RHIFT_WRONG_THREAD); /* main thread is no owner either */
+        EXPECT(api->command_pool_destroy(inst, dev, a.pool), RHIFT_OK);
+    }
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
 }
 
 /* M1 1.4 / 1.5 (NONE): buffer memory matrix, map + bounded writes, 2D texture + view validation, cascades, device
@@ -2799,6 +2852,7 @@ int main(void)
     if (inst) {
         test_handles(inst);
         test_threads(inst);
+        test_thread_reuse(inst);
         test_adapters_caps(inst);
         test_queues(inst);
         EXPECT(api->instance_destroy(inst), RHIFT_OK);

@@ -15,6 +15,9 @@ $assert int::size == 4 && int::min < 0 : "int -> int";
 $assert int*::size == 8 : "int * -> int*: pointer size";
 $assert int::size == 4 && int::min < 0 : "int * -> int*: pointee int";
 $assert ulong::size == 8 && ulong::min == 0 : "nfds_t -> ulong";
+$assert uint::size == 4 && uint::min == 0 : "pthread_key_t -> uint";
+$assert uint*::size == 8 : "pthread_key_t * -> uint*: pointer size";
+$assert uint::size == 4 && uint::min == 0 : "pthread_key_t * -> uint*: pointee pthread_key_t";
 $assert void*::size == 8 : "pthread_mutex_t * -> void*: pointer size";
 $assert ulong::size == 8 && ulong::min == 0 : "pthread_t -> ulong";
 $assert usz::size == 8 && usz::min == 0 : "size_t -> usz";
@@ -22,6 +25,7 @@ $assert sz::size == 8 && sz::min < 0 : "ssize_t -> sz";
 $assert PollFd*::size == 8 : "struct pollfd * -> PollFd*: pointer size";
 $assert Timespec*::size == 8 : "struct timespec * -> Timespec*: pointer size";
 $assert uint::size == 4 && uint::min == 0 : "unsigned int -> uint";
+$assert void*::size == 8 : "void (*)(void *) -> void*: pointer size";
 $assert void*::size == 8 : "void * -> void*: pointer size";
 $assert void**::size == 8 : "void ** -> void**: pointer size";
 
@@ -52,6 +56,10 @@ extern fn int pthread_mutex_lock(void* m) @cname("pthread_mutex_lock");
 extern fn int pthread_mutex_trylock(void* m) @cname("pthread_mutex_trylock");
 extern fn int pthread_mutex_unlock(void* m) @cname("pthread_mutex_unlock");
 extern fn ulong pthread_self() @cname("pthread_self");
+extern fn int pthread_key_create(uint* key, void* destructor) @cname("pthread_key_create");
+extern fn int pthread_key_delete(uint key) @cname("pthread_key_delete");
+extern fn void* pthread_getspecific(uint key) @cname("pthread_getspecific");
+extern fn int pthread_setspecific(uint key, void* value) @cname("pthread_setspecific");
 extern fn int clock_gettime(int clock, Timespec* ts) @cname("clock_gettime");
 extern fn int eventfd(uint initval, int flags) @cname("eventfd");
 extern fn int poll(PollFd* fds, ulong nfds, int timeout_ms) @cname("poll");
@@ -90,6 +98,12 @@ fn void mutex_unlock(Mutex* m) @inline => (void)pthread_mutex_unlock(m);
 
 // ---------------------------------------------------------------------------------------------------------------
 fn ulong thread_id() @inline => pthread_self();
+
+// Thread-local slot (pthread key, no destructor: the value is a plain integer).
+fn bool tls_slot_alloc(uint* out) => pthread_key_create(out, null) == 0;
+fn void tls_slot_free(uint slot) => (void)pthread_key_delete(slot);
+fn void* tls_get(uint slot) @inline => pthread_getspecific(slot);
+fn bool tls_set(uint slot, void* value) @inline => pthread_setspecific(slot, value) == 0;
 
 fn ulong time_now_ns()
 {

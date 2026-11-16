@@ -44,6 +44,10 @@ _Static_assert(_Generic(&AcquireSRWLockExclusive, void (WINAPI *)(PSRWLOCK): 1, 
 _Static_assert(_Generic(&ReleaseSRWLockExclusive, void (WINAPI *)(PSRWLOCK): 1, default: 0), "ReleaseSRWLockExclusive prototype");
 _Static_assert(_Generic(&TryAcquireSRWLockExclusive, BOOLEAN (WINAPI *)(PSRWLOCK): 1, default: 0), "TryAcquireSRWLockExclusive prototype");
 _Static_assert(_Generic(&GetCurrentThreadId, DWORD (WINAPI *)(void): 1, default: 0), "GetCurrentThreadId prototype");
+_Static_assert(_Generic(&TlsAlloc, DWORD (WINAPI *)(void): 1, default: 0), "TlsAlloc prototype");
+_Static_assert(_Generic(&TlsFree, BOOL (WINAPI *)(DWORD): 1, default: 0), "TlsFree prototype");
+_Static_assert(_Generic(&TlsGetValue, LPVOID (WINAPI *)(DWORD): 1, default: 0), "TlsGetValue prototype");
+_Static_assert(_Generic(&TlsSetValue, BOOL (WINAPI *)(DWORD, LPVOID): 1, default: 0), "TlsSetValue prototype");
 _Static_assert(_Generic(&QueryPerformanceCounter, BOOL (WINAPI *)(LARGE_INTEGER *): 1, default: 0), "QueryPerformanceCounter prototype");
 _Static_assert(_Generic(&QueryPerformanceFrequency, BOOL (WINAPI *)(LARGE_INTEGER *): 1, default: 0), "QueryPerformanceFrequency prototype");
 _Static_assert(_Generic(&CreateEventW, HANDLE (WINAPI *)(LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCWSTR): 1, default: 0), "CreateEventW prototype");
@@ -63,6 +67,6 @@ _Static_assert(_Generic(&SetErrorMode, UINT (WINAPI *)(UINT): 1, default: 0), "S
 
 int main(void)
 {
-    puts("kernel32_check: 23 prototypes, 21 types match SDK");
+    puts("kernel32_check: 27 prototypes, 21 types match SDK");
     return 0;
 }
