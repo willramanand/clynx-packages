@@ -32,11 +32,13 @@ typedef CRITICAL_SECTION GpuLock;
 static inline void gpu_lock_init(GpuLock *l) { InitializeCriticalSection(l); }
 static inline void gpu_lock(GpuLock *l) { EnterCriticalSection(l); }
 static inline void gpu_unlock(GpuLock *l) { LeaveCriticalSection(l); }
+static inline void gpu_atomic_inc(volatile int *v) { InterlockedIncrement((volatile LONG *)v); } /* LONG = int size */
 #else
 typedef pthread_mutex_t GpuLock;
 static inline void gpu_lock_init(GpuLock *l) { pthread_mutex_init(l, NULL); }
 static inline void gpu_lock(GpuLock *l) { pthread_mutex_lock(l); }
 static inline void gpu_unlock(GpuLock *l) { pthread_mutex_unlock(l); }
+static inline void gpu_atomic_inc(volatile int *v) { __atomic_fetch_add(v, 1, __ATOMIC_RELAXED); }
 #endif
 
 /* Threads: start fn(arg); join with a bound (1 = joined, 0 = still running after timeout_ms: left detached). */
@@ -127,7 +129,9 @@ static inline void copy_str(char *dst, size_t cap, const char *src)
     dst[n] = 0;
 }
 
-static int g_run, g_failed;
+static int g_run;
+/* Atomic: the debug-layer callback thread (gpu_log_fn) fails a test too. Read at exit, once threads are quiet. */
+static volatile int g_failed;
 static const char *g_test = "gpu";
 /* H.2e alloc_sweep.h: while set, every check goes to the hook instead (nonzero = consumed). */
 static int (*g_check_hook)(RhiftStatus got, RhiftStatus want, int line);
@@ -137,7 +141,7 @@ static inline void check_status(RhiftStatus got, RhiftStatus want, const char *w
     if (g_check_hook && g_check_hook(got, want, line)) return;
     g_run++;
     if (got == want) return;
-    g_failed++;
+    gpu_atomic_inc(&g_failed);
     fprintf(stderr, "%s FAIL line %d: %s -> %d, want %d\n", g_test, line, what, got, want);
 }
 #define EXPECT(expr, want) check_status((expr), (want), #expr, __LINE__)
@@ -181,7 +185,7 @@ static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_
     if (msg && (strstr(msg, "was deleted prior to executing the command list") ||
                 strstr(msg, "referenced by GPU operations in-flight"))) {
         l->in_use_deleted++;
-        g_failed++;
+        gpu_atomic_inc(&g_failed);
         fprintf(stderr, "%s FAIL debug layer: object deleted while in use\n", g_test);
         fflush(stderr);
     }
