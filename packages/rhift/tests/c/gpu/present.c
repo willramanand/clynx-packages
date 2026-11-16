@@ -483,6 +483,13 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
 
     RhiftSwapchainDesc sd = sc_desc(wnd, 0);
     RhiftSwapchain sc = { 0 };
+    /* P: FIFO only, on every backend (core refuses before the backend is reached). */
+    for (uint32_t m = RHIFT_PRESENT_MAILBOX; m <= RHIFT_PRESENT_IMMEDIATE; m++) {
+        sd.present_mode = m;
+        EXPECT(api->swapchain_create(inst, c.dev, c.q, &sd, &sc), RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(sc.v == 0);
+    }
+    sd.present_mode = RHIFT_PRESENT_FIFO;
     RhiftStatus s = api->swapchain_create(inst, c.dev, c.q, &sd, &sc);
     if (s == RHIFT_UNSUPPORTED && test_backend() != RHIFT_BACKEND_D3D12) {
         printf("  SKIP present: swapchain_create UNSUPPORTED (no surface / VK_KHR_swapchain for this window)\n");
