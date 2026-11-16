@@ -653,3 +653,30 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   queue, no library threads). layout_abi floor 160 / 10 / 40 → 974 / 46 / 243 (check.ps1). m3-t1 B11 "fits in the
   pad" corrected.
 - Merge with H0b (master 5678b5f): device_open keeps `desc`, D3D12 reads `desc.flags`; one device-flags block (NO_ROBUST 0x1 reserved, LEGACY_BARRIERS 0x2); `DEVICE_FLAGS_ALL` = LEGACY_BARRIERS only. Merged counts: abi_test 1584 (floor 1572 → 1584), layout_abi 975 / 46 / 244 (floor raised), lavapipe present 1711. `-Hardware` 22/22 GREEN.
+
+### 2.4h P (B6 draw ids exclude base, B7 Vulkan T0 floor, F12 heap probe, base_vertex golden)
+- B6: `SV_VertexID` / `SV_InstanceID` exclude `first_vertex` / `first_instance` on every backend (rhift.h `cmd_draw`
+  text); streams still fetch WITH the base. Lane S: `VERTEX_ID` key maps to `SV_VertexID` on SPIR-V too (Slang lowers
+  it to `VertexIndex - BaseVertex`); `fixups.check_draw_ids` refuses a SPIR-V blob reading VertexIndex / InstanceIndex
+  without its BaseVertex / BaseInstance (raw `SV_Vulkan*ID` = red, `<file>:<entry> [spirv]: SPIR-V: ... id read
+  without its base`). D3D12 excludes natively: confirmed by the golden's analytic compare on WARP + 5090.
+- B7: `t0_floor(T0Facts*, missing)` pure (unit `tests/unit/vk_floor_test.c3`: met, each piece alone, queue family):
+  Vulkan11 `shaderDrawParameters`, 1.0 `fullDrawIndexUint32`, `viewportBoundsRange` covers [-32768, 32767] (NaN
+  refused), `maxViewportDimensions` ≥ 16384, a graphics|compute queue family (graphics-only fallback dropped). Both
+  features enabled at device creation. D3D12 side: `$assert`s on D3D12 viewport bounds = `RHIFT_VIEWPORT_MIN/MAX` and
+  render-to-buffer width ≥ 16384. 5090 + lavapipe still FLAG_T0.
+- F12 probe (`probes/f12_heap_coexist/run.ps1`, throwaway): spec = heap mode is a per-pipeline / shader-object flag
+  (`*_DESCRIPTOR_HEAP_BIT_EXT`, null layout), no `VkDeviceCreateInfo` rule, draw / dispatch VUIDs keyed on the bound
+  pipeline. Runtime: RTX 5090 (621.14, 1.4.357) set, heap, set dispatches on one device + one command buffer, 0
+  validation errors → coexistence YES. lavapipe (LLVM 20.1.2, 1.4.318): extension absent (descriptor_buffer only),
+  tier 2 skipped. F12 answer: per-layout flag stands.
+- Golden `base_vertex` (tolerance 0): `cmd_draw(3, 3, 5, 7)`, junk vertices outside 5..7, `vs_ids` compares vertex id
+  vs uv.x and shifts per instance id. Identical on WARP, 5090 D3D12 + Vulkan, lavapipe. Goldens 6 → 7.
+- Floors (measured): golden 172 / 173 → 193 (check.ps1 D3D12 + Vulkan, check-linux.sh). Others unchanged.
+- Open call (S key): kept the `vertex_id_semantic` key (now `SV_VertexID` on both targets) instead of removing it:
+  no consumer churn.
+- Open call (viewport floor): bounds checked as ≥ 32767 high end (Vulkan reports the range max as float, spec minimum
+  is [-32768, 32767] for 16384 dims); low end ≤ -32768.
+- Untested: viewport widths between 16384 and 65535 (core accepts up to 65535, floor only promises 16384: no test
+  asks for more); `vkCmdBindResourceHeapEXT` + a real heap-bound shader in the probe (empty shader only); lavapipe
+  heap coexistence (no extension).
