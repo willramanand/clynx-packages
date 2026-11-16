@@ -40,16 +40,16 @@ fn int device_open(void* native_instance, uint adapter_index, void** out)
 	return rhift::STATUS_OK;
 }
 
-fn int open_device(NativeDevice* d, uint index) @private
+<*
+ T0 check of one physical device (snapshot flag + device_open share it): every missing piece appended to `missing`;
+ returns the queue family to use (NO_FAMILY when none fits). T0 = met when `missing` stays empty.
+*>
+fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf* missing)
 {
-	NativeInstance* ni = d.inst;
-	gen::VkPhysicalDevice pd = ni.devices[index];
-	char[] name = cstr((char*)&ni.info[index].name[0]);
-	TextBuf missing;
-	if (version_core(ni.device_api[index]) < gen::VK_API_VERSION_1_3)
+	if (version_core(api) < gen::VK_API_VERSION_1_3)
 	{
 		missing.put(" Vulkan 1.");
-		missing.put_uint(version_minor(ni.device_api[index]));
+		missing.put_uint(version_minor(api));
 		missing.put(" < 1.3;");
 	}
 	gen::VkPhysicalDeviceVulkan13Features f13 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
@@ -77,6 +77,31 @@ fn int open_device(NativeDevice* d, uint index) @private
 		}
 	}
 	if (family == NO_FAMILY) missing.put(" graphics queue");
+	// T0 caps floor (Vulkan spec minimums are lower: 4096 / 4).
+	gen::VkPhysicalDeviceProperties props;
+	ni.vki.getPhysicalDeviceProperties(pd, &props);
+	if (props.limits.maxImageDimension2D < rhift::T0_MIN_TEXTURE_2D)
+	{
+		missing.put(" maxImageDimension2D ");
+		missing.put_uint(props.limits.maxImageDimension2D);
+		missing.put(" < 16384;");
+	}
+	if (props.limits.maxColorAttachments < rhift::T0_MIN_COLOR_ATTACHMENTS)
+	{
+		missing.put(" maxColorAttachments ");
+		missing.put_uint(props.limits.maxColorAttachments);
+		missing.put(" < 8;");
+	}
+	return family;
+}
+
+fn int open_device(NativeDevice* d, uint index) @private
+{
+	NativeInstance* ni = d.inst;
+	gen::VkPhysicalDevice pd = ni.devices[index];
+	char[] name = cstr((char*)&ni.info[index].name[0]);
+	TextBuf missing;
+	uint family = t0_check(ni, pd, ni.device_api[index], &missing);
 	if (missing.len)
 	{
 		say(d.log, rhift::LOG_ERROR, name, ": T0 requirements missing:", missing.view());

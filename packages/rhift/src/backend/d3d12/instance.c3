@@ -65,7 +65,12 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		int hr = get_debug(&gen::iid_ID3D12Debug, &debug);
 		if (hr < 0)
 		{
-			fail(ni.log, "D3D12GetDebugInterface (debug layer not installed?)", hr);
+			// WARNING, not ERROR: a missing optional tool is the host's SKIP path, not a failure (Vulkan parity).
+			TextBuf t;
+			t.put("rhift d3d12: DEBUG unsupported: D3D12GetDebugInterface failed (hr ");
+			t.put_hex((uint)hr);
+			t.put("; debug layer not installed?)");
+			ni.log.line(rhift::LOG_WARNING, t.view());
 			return rhift::STATUS_UNSUPPORTED;
 		}
 		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
@@ -94,7 +99,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 <*
  Take `adapter` into the snapshot (true) or refuse it (false: software adapter from the hardware list, or GetDesc1
  failed). Hardware type: a probe device's ARCHITECTURE.UMA (integrated) vs not (discrete); UNKNOWN when no FL11_0
- device can be made on it (device_create then fails with the reason).
+ device can be made on it. ADAPTER_FLAG_T0 when the probe meets every T0 check (else device_create fails with the
+ reason).
 *>
 fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 {
@@ -116,22 +122,21 @@ fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 	hr = ((gen::FnIDXGIAdapter_CheckInterfaceSupport)slot(adapter, gen::IDXGIADAPTER_CHECKINTERFACESUPPORT))(
 		adapter, &gen::iid_IDXGIDevice, &umd);
 	if (hr >= 0) info.driver_version = (ulong)umd;
-	if (software || warp)
+	if (software || warp) info.type = rhift::ADAPTER_TYPE_SOFTWARE;
+	// Probe device (WARP too, ~4 ms): hardware kind + the T0 flag (FL11_0 + t0_missing, as device_open checks).
+	void* device;
+	hr = ni.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &device);
+	if (hr >= 0)
 	{
-		info.type = rhift::ADAPTER_TYPE_SOFTWARE;
-	}
-	else
-	{
-		void* device;
-		hr = ni.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &device);
-		if (hr >= 0)
+		if (!t0_missing(device)) info.flags = rhift::ADAPTER_FLAG_T0;
+		if (!software && !warp)
 		{
 			gen::D3D12FeatureDataArchitecture arch;
 			hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
 				device, gen::D3D12_FEATURE_ARCHITECTURE, &arch, (uint)gen::D3D12FeatureDataArchitecture::size);
 			if (hr >= 0) info.type = arch.uma ? rhift::ADAPTER_TYPE_INTEGRATED : rhift::ADAPTER_TYPE_DISCRETE;
-			release(&device);
 		}
+		release(&device);
 	}
 	ni.adapters[ni.adapter_count++] = adapter;
 	return true;

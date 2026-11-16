@@ -171,6 +171,7 @@ static inline uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, i
         if (api->adapter_info(inst, i, &info) != RHIFT_OK) continue;
         int is_hw = info.type == RHIFT_ADAPTER_TYPE_INTEGRATED || info.type == RHIFT_ADAPTER_TYPE_DISCRETE;
         if (hw ? !is_hw : info.type != RHIFT_ADAPTER_TYPE_SOFTWARE) continue; /* UNKNOWN: never picked */
+        if (!(info.flags & RHIFT_ADAPTER_FLAG_T0)) continue;                 /* cannot open a T0 device */
         return i;
     }
     return UINT32_MAX;
