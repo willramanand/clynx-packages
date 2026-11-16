@@ -11,9 +11,11 @@ The lock holds no absolute paths, so the same tree builds byte-identical outputs
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -24,6 +26,7 @@ from . import gen_c, gen_c3
 from . import hostgen
 from . import lock as lock_mod
 from . import manifest as mf
+from . import privdir
 from . import reflect as rf
 from . import snapshot
 from . import toolchain as tc
@@ -59,15 +62,14 @@ def tool_env(tool_dir: Path) -> dict:
 
 
 def run_tool(exe: Path, args: list[str]) -> tuple[int, str]:
-    """argv only, minimal env, empty temp cwd, stdin closed, output capped. Returns (rc, output)."""
+    """argv only, minimal env, empty temp cwd, stdin closed, output to a file (a grandchild holding the stream cannot
+    hold the timeout open, privdir.run) and capped. Returns (rc, output)."""
     with tempfile.TemporaryDirectory(prefix='rhift-shaders-cwd-') as cwd:
         try:
-            proc = subprocess.run([str(exe), *args], cwd=cwd, env=tool_env(exe.parent), stdin=subprocess.DEVNULL,
-                                  capture_output=True, timeout=TOOL_TIMEOUT, shell=False)
+            rc, data = privdir.run([str(exe), *args], TOOL_TIMEOUT, MAX_TOOL_OUTPUT, cwd=cwd, env=tool_env(exe.parent))
         except subprocess.TimeoutExpired as error:
             raise ShaderError(f'{exe.name} timed out after {TOOL_TIMEOUT}s') from error
-    output = (proc.stdout + proc.stderr)[:MAX_TOOL_OUTPUT].decode('utf-8', 'replace').strip()
-    return proc.returncode, output
+    return rc, data.decode('utf-8', 'replace').strip()
 
 
 def _relative(raw: str, base: Path) -> str:
@@ -201,6 +203,16 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     return blob
 
 
+@contextlib.contextmanager
+def _work_dir():
+    """Private dir for blobs / reflection / depfiles the tools write and the build reads back (privdir.make)."""
+    work = privdir.make('rhift-shaders-')
+    try:
+        yield work
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 class BuildFiles(dict):
     """build() result: {manifest-relative path: bytes} (a plain dict for comparisons) + the manifest it was built
     from, parsed (`manifest`) and as the exact bytes parsed (`manifest_bytes`). `write` places files by this
@@ -232,8 +244,7 @@ def _build(manifest_path: Path, manifest: dict, manifest_bytes: bytes, root: Pat
     models: dict[str, dict] = {}
     raw: dict[str, dict] = {}
     # DK1 (H.3h): run the verified bytes from a private per-build snapshot, never the install dir in place.
-    with snapshot.tools(chain) as run_chain, tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
-        work = Path(temp).resolve()
+    with snapshot.tools(chain) as run_chain, _work_dir() as work:
         for entry in manifest['entries']:
             for target in entry['targets']:
                 files[mf.output_name(manifest, entry, target)] = _compile_one(

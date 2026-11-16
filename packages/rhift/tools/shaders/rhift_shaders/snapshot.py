@@ -4,7 +4,7 @@
 local writer swaps a binary between verify and exec. `tools(chain)` closes it: every pinned binary of every tool
 (the stamp's non-notice files, which verify_tool_dir proved equal to the dependencies.json pins) is read once
 (capped), hashed, compared with its pin, and those same bytes are written into a fresh private temp dir
-(`mkdtemp`: owner-only on POSIX, the per-user %TEMP% ACL on Windows) with exclusive create, then re-hashed from the
+(privdir.make: mkdtemp, then owner-only access read back on both OSes) with exclusive create, then re-hashed from the
 copy. Each tool gets its own subdir so its DLLs sit beside its exe (slangc loads its DLLs and dxcompiler.dll from
 the dirs it is given). Notices + install stamp stay behind. The dir is removed on exit, also on error.
 """
@@ -15,11 +15,11 @@ import dataclasses
 import hashlib
 import os
 import shutil
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 from . import ToolchainError
+from . import privdir
 from . import toolchain as tc
 
 MAX_TOOL_FILE_BYTES = 256 << 20  # largest pinned binary today: slang-compiler.dll, ~26 MiB
@@ -61,7 +61,7 @@ def _copy_pinned(tool: tc.Tool, dest: Path) -> None:
 def tools(chain: tc.Toolchain, parent: Path | None = None) -> Iterator[tc.Toolchain]:
     """Yield a Toolchain whose tool dirs are a fresh private snapshot of `chain`'s verified bytes. `parent` is
     the temp root (tests); default the system temp dir. Removed on exit; a cleanup failure after success is red."""
-    snap = Path(tempfile.mkdtemp(prefix='rhift-shaders-exec-', dir=parent)).resolve()
+    snap = privdir.make('rhift-shaders-exec-', parent)  # DACL / mode read back, not assumed
     try:
         copied = {}
         for name, tool in sorted(chain.tools.items()):

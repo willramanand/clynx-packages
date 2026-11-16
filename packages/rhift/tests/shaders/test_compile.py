@@ -27,6 +27,7 @@ from rhift_shaders import compile as cm  # noqa: E402
 from rhift_shaders import fixups as fx  # noqa: E402
 from rhift_shaders import lock as lk  # noqa: E402
 from rhift_shaders import manifest as mf  # noqa: E402
+from rhift_shaders import privdir  # noqa: E402
 from rhift_shaders import snapshot  # noqa: E402
 from rhift_shaders import toolchain as tc  # noqa: E402
 
@@ -611,8 +612,7 @@ class ToolSnapshot(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in tool.dir.iterdir()), ['fake.dll', 'fake.exe'])
             self.assertEqual(tool.path('fake.exe').read_bytes(), b'MZ fake exe')
             self.assertEqual(tool.files, self.tool.files)
-            if os.name != 'nt':
-                self.assertEqual(os.stat(tool.dir.parent).st_mode & 0o077, 0)  # owner-only
+            self.assertEqual(privdir.acl_problems(tool.dir.parent), [])  # read back: DACL (Windows) / mode
         self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_source_changed_after_verify_red_and_cleaned(self):
@@ -626,6 +626,13 @@ class ToolSnapshot(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'boom'):
             with snapshot.tools(self.chain, self.parent):
                 raise RuntimeError('boom')
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_snapshot_dir_others_may_write_refused(self):
+        from test_privdir import LoosenedMkdtemp
+        with LoosenedMkdtemp(), self.assertRaisesRegex(ToolchainError, 'is not private'):
+            with snapshot.tools(self.chain, self.parent):
+                self.fail('body must not run')
         self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_unsafe_names_and_oversize_red(self):
@@ -678,6 +685,7 @@ class SnapshotExec(unittest.TestCase):
         self.slangc = tc.verify_tools(self.root).slangc
         self.pinned = tc.sha256_file(self.slangc)
         self.executed: list[Path] = []
+        self.dxc_dirs: list[Path] = []
         self.real_run, self.real_verify = cm.run_tool, tc.verify_tools
 
     def tearDown(self):
@@ -686,6 +694,8 @@ class SnapshotExec(unittest.TestCase):
 
     def recording(self, exe, args):
         self.executed.append(Path(exe))
+        if '-dxc-path' in args:
+            self.dxc_dirs.append(Path(args[args.index('-dxc-path') + 1]))
         return self.real_run(exe, args)
 
     def test_swap_after_verify_before_exec_runs_verified_copy(self):
@@ -702,6 +712,10 @@ class SnapshotExec(unittest.TestCase):
         for exe in self.executed:
             self.assertFalse(exe.is_relative_to(self.root), f'{exe} ran from the install dir')
             self.assertFalse(exe.exists(), f'{exe}: snapshot not cleaned up')
+        self.assertTrue(self.dxc_dirs)  # slangc loads dxcompiler.dll from -dxc-path: the snapshot too
+        for dxc in self.dxc_dirs:
+            self.assertFalse(dxc.is_relative_to(self.root), f'-dxc-path {dxc} is the install dir')
+            self.assertEqual(dxc.parent, self.executed[0].parent.parent)
 
     def test_swap_between_verify_and_snapshot_red_nothing_runs(self):
         def verify_then_swap(*args, **kwargs):
