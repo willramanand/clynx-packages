@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import struct
 import sys
@@ -306,6 +307,20 @@ class Helpers(unittest.TestCase):
                 cm.parse_depfile(f'o: {outside}\n'.encode(), base, 'w')
             with self.assertRaises(ShaderError):
                 cm.parse_depfile(b'no separator', base, 'w')
+
+    def test_depfile_relative_input_red(self):
+        # H.1 D7: slangc runs in a temp cwd, so a relative depfile path must never resolve against Python's cwd
+        # (here the manifest dir, where the old code accepted it).
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp).resolve()
+            old = os.getcwd()
+            os.chdir(base)
+            try:
+                for data in (b'o: x.slang\n', b'o: sub/y.slang\n'):
+                    with self.subTest(data), self.assertRaisesRegex(ShaderError, 'not an absolute path'):
+                        cm.parse_depfile(data, base, 'w')
+            finally:
+                os.chdir(old)
 
     def test_dxil_container_checks(self):
         cm.check_dxil(b'DXBC' + b'\1' * 16 + b'\0' * 16, 'w')

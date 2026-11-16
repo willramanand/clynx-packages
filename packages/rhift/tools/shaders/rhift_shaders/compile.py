@@ -101,7 +101,8 @@ def map_diagnostics(output: str, base: Path, temp: Path | None = None) -> str:
 
 
 def parse_depfile(data: bytes, base: Path, where: str) -> list[str]:
-    """Make-style depfile -> sorted manifest-relative input paths. Inputs outside the manifest dir -> red."""
+    """Make-style depfile -> sorted manifest-relative input paths. Inputs outside the manifest dir or not absolute
+    (slangc's cwd is a temp dir, never ours) -> red."""
     text = data.decode('utf-8', 'replace')
     _, sep, deps = text.partition(': ')
     if not sep:
@@ -110,7 +111,10 @@ def parse_depfile(data: bytes, base: Path, where: str) -> list[str]:
     for raw in re.split(r'(?<!\\) ', deps.replace('\\\r\n', ' ').replace('\\\n', ' ').strip()):
         if not raw.strip():
             continue
-        path = Path(raw.strip().replace('\\ ', ' ').replace('\\:', ':').replace('\\\\', '\\')).resolve()
+        path = Path(raw.strip().replace('\\ ', ' ').replace('\\:', ':').replace('\\\\', '\\'))
+        if not path.is_absolute():  # would resolve against Python's cwd, not slangc's temp cwd (H.1 D7)
+            raise ShaderError(f'{where}: depfile input {path.as_posix()!r} is not an absolute path')
+        path = path.resolve()
         try:
             rels.add(path.relative_to(base).as_posix())
         except ValueError:
