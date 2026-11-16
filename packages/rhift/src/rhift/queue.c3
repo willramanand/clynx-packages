@@ -225,9 +225,34 @@ fn void device_teardown(Instance* inst, uint index)
 }
 
 <*
+ Wait for `last` on `q` without allocating: poll the completed serial with 1 ms naps (an OS event that is never
+ signaled; plain polling if the OS refuses one), bounded at DESTROY_WAIT_NS. OK, TIMEOUT, or the completed query's
+ failure (LOST).
+*>
+fn int drain_poll(Instance* inst, Slot* q, ulong last) @private
+{
+	pal::Event nap;
+	bool napping = true;
+	if (catch nap.init(false)) napping = false;
+	defer { if (napping) nap.destroy(); }
+	ulong start = pal::time_now_ns();
+	ulong deadline = DESTROY_WAIT_NS > ulong::max - start ? ulong::max : start + DESTROY_WAIT_NS;
+	for (;;)
+	{
+		ulong done;
+		int status = backend_queue_completed(inst, q, &done);
+		if (status) return status;
+		if (done >= last) return STATUS_OK;
+		if (pal::time_now_ns() >= deadline) return STATUS_TIMEOUT;
+		if (napping) (void)nap.wait(1_000_000);
+	}
+}
+
+<*
  Blocking-destroy stand-in (M1-OC7): wait for the last submitted serial of every queue of the device at `index`
  (caller holds the instance mutex), held (TEST_HOLD) work released first, bounded at DESTROY_WAIT_NS per queue (then
- an ERROR line and the caller releases anyway).
+ an ERROR line and the caller releases anyway). A wait the backend cannot run (OUT_OF_MEMORY: no wait event) falls
+ back to drain_poll: a destroy never frees objects the GPU may still use (H.2e alloc sweep: use-after-free crash).
 *>
 fn void device_drain(Instance* inst, uint index)
 {
@@ -238,7 +263,9 @@ fn void device_drain(Instance* inst, uint index)
 		backend_queue_flush(inst, q);
 		ulong last = backend_queue_submitted(inst, q);
 		if (!last) continue;
-		if (backend_queue_wait(inst, q, last, DESTROY_WAIT_NS) == STATUS_TIMEOUT)
+		int waited = backend_queue_wait(inst, q, last, DESTROY_WAIT_NS);
+		if (waited != STATUS_OK && waited != STATUS_TIMEOUT && waited != STATUS_LOST) waited = drain_poll(inst, q, last);
+		if (waited == STATUS_TIMEOUT)
 		{
 			inst.log.line(LOG_ERROR, "rhift: queue still busy after 10 s while destroying its objects: releasing anyway");
 		}
