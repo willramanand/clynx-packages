@@ -41,6 +41,13 @@ fn bool failed(char[] what, gen::VkResult result)
     return true;
 }
 
+fn char[] cstr(char* s)
+{
+    usz n;
+    while (s[n]) n++;
+    return s[:n];
+}
+
 fn uint version_major(uint v) => (v >> 22) & 0x7F;  // VK_API_VERSION_MAJOR (variant in bits 29-31)
 fn uint version_minor(uint v) => (v >> 12) & 0x3FF;
 
@@ -92,10 +99,24 @@ fn bool suitable(gen::VkPhysicalDevice device, Candidate* out)
     return false;
 }
 
-fn int run()
+const char* LOADER @if($feat(WIN32)) = "vulkan-1.dll";
+const char* LOADER @if(!$feat(WIN32)) = "libvulkan.so.1";
+
+fn bool contains(char[] hay, char[] needle)
 {
-    pal::Library loader = pal::lib_open("vulkan-1.dll") ?? (pal::Library)null;
-    if (!loader) { say("lib_open(vulkan-1.dll) failed"); return 1; }
+    if (needle.len > hay.len) return false;
+    for (usz i = 0; i + needle.len <= hay.len; i++)
+    {
+        if (hay[i:needle.len] == needle) return true;
+    }
+    return false;
+}
+
+// `want_device` (argv[1], optional): the picked device name must contain it (Linux gate: "llvmpipe" = lavapipe).
+fn int run(char* want_device)
+{
+    pal::Library loader = pal::lib_open(LOADER) ?? (pal::Library)null;
+    if (!loader) { say("lib_open(", cstr(LOADER), -1, ") failed"); return 1; }
     defer pal::lib_close(loader);
     gen::PFN_vkGetInstanceProcAddr gipa = (gen::PFN_vkGetInstanceProcAddr)pal::lib_symbol(loader, "vkGetInstanceProcAddr");
     if (!gipa) { say("vkGetInstanceProcAddr not exported"); return 1; }
@@ -179,8 +200,14 @@ fn int run()
     if (failed("vkGetSemaphoreCounterValue", vkd.getSemaphoreCounterValue(device, timeline, &value))) return 1;
     if (value != 1) { say("timeline value != 1: ", "", (long)value); return 1; }
     say("device '", device_name(&pick.props), -1, "'");
-    say("api 1.", "", version_minor(pick.props.apiVersion), ", timeline signal+wait ok via PAL-loaded vulkan-1.dll");
+    if (want_device && !contains(device_name(&pick.props), cstr(want_device)))
+    {
+        say("picked device lacks '", cstr(want_device), -1, "'");
+        return 1;
+    }
+    say("api 1.", "", version_minor(pick.props.apiVersion), ", timeline signal+wait ok via PAL-loaded loader");
+    say("loader ", cstr(LOADER));
     return 0;
 }
 
-fn int main_entry(int argc, char** argv) @export("main") => run();
+fn int main_entry(int argc, char** argv) @export("main") => run(argc > 1 ? argv[1] : null);
