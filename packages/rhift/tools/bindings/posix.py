@@ -34,6 +34,9 @@ TYPES = {
     'nfds_t': ('ulong', 'u8', None),
     'clockid_t': ('int', 's4', None),
     'pthread_t': ('ulong', 'u8', None),
+    'pthread_key_t': ('uint', 'u4', None),
+    'pthread_key_t *': ('uint*', 'ptr', ('pthread_key_t', 'u4')),
+    'void (*)(void *)': ('void*', 'ptr', None),  # destructor; the PAL passes null
     'void *': ('void*', 'ptr', None),
     'const void *': ('void*', 'ptr', None),
     'void **': ('void**', 'ptr', ('void *', 'p8')),
@@ -78,6 +81,10 @@ FUNCTIONS = [
     ('pthread_mutex_trylock', 'pthread_mutex_trylock', 'int', [('pthread_mutex_t *', 'm')]),
     ('pthread_mutex_unlock', 'pthread_mutex_unlock', 'int', [('pthread_mutex_t *', 'm')]),
     ('pthread_self', 'pthread_self', 'pthread_t', []),
+    ('pthread_key_create', 'pthread_key_create', 'int', [('pthread_key_t *', 'key'), ('void (*)(void *)', 'destructor')]),
+    ('pthread_key_delete', 'pthread_key_delete', 'int', [('pthread_key_t', 'key')]),
+    ('pthread_getspecific', 'pthread_getspecific', 'void *', [('pthread_key_t', 'key')]),
+    ('pthread_setspecific', 'pthread_setspecific', 'int', [('pthread_key_t', 'key'), ('const void *', 'value')]),
     # time
     ('clock_gettime', 'clock_gettime', 'int', [('clockid_t', 'clock'), ('struct timespec *', 'ts')]),
     # wait objects

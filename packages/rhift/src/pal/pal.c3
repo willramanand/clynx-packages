@@ -131,6 +131,45 @@ fn void Mutex.unlock(&self) @inline => os::mutex_unlock(self);
 // ---------------------------------------------------------------------------------------------------------------
 // Threads + time.
 fn ulong thread_id() @inline => os::thread_id();
+
+// Per-thread token (H.1 A5). An OS thread id is reused once its thread exits, so an id check lets a new thread pass
+// for a dead one. The token is a process-wide 64-bit counter value taken on a thread's first call and kept in an OS
+// TLS slot (TlsAlloc / pthread key): never reissued, never 0. Not compiler `tlocal`: on Linux that pulls
+// __tls_get_addr (ld-linux NEEDED). The slot is allocated once, lock-free: racing first callers each allocate, one
+// CAS wins, losers free theirs. Never freed after: a token must stay valid while any instance or pool lives, and
+// freeing at last instance destroy would race a concurrent first call; cost = one OS TLS slot per loaded Rhift.
+uint tls_slot_plus1 @private;   // slot + 1; 0 = none yet
+ulong token_counter @private;
+
+<*
+ Nonzero token unique to the calling thread for the process lifetime (never reused after the thread exits).
+ 0 = no token (OS TLS slots exhausted, or the per-thread store failed); callers must refuse, never compare 0s.
+*>
+fn ulong thread_token()
+{
+	uint s1 = atomic_load(&tls_slot_plus1, ACQUIRE);
+	if (!s1)
+	{
+		uint fresh;
+		if (!os::tls_slot_alloc(&fresh)) return 0;
+		uint seen = atomic_cas(&tls_slot_plus1, 0, fresh + 1, ACQ_REL, ACQUIRE);
+		if (seen)
+		{
+			os::tls_slot_free(fresh);  // lost the race: use the winner's
+			s1 = seen;
+		}
+		else
+		{
+			s1 = fresh + 1;
+		}
+	}
+	uint slot = s1 - 1;
+	ulong t = (ulong)(uptr)os::tls_get(slot);
+	if (t) return t;
+	t = atomic_fetch_add(&token_counter, 1, RELAXED) + 1;
+	if (!os::tls_set(slot, (void*)(uptr)t)) return 0;
+	return t;
+}
 <*
  Monotonic nanoseconds (QPC / CLOCK_MONOTONIC); arbitrary epoch, never goes backwards.
 *>
