@@ -268,13 +268,49 @@ fn gen::DXGIFormat vertex_dxgi_format(uint format) @private
 }
 
 <*
- Color-target blend state per rhift.h: NONE = off; PREMULTIPLIED = ONE / INV_SRC_ALPHA; ALPHA = SRC_ALPHA /
- INV_SRC_ALPHA (alpha channel ONE / INV_SRC_ALPHA in both). Every field valid even when off (zero = invalid enum).
+ RHIFT_BLEND_FACTOR_* (core-checked: ZERO .. SRC_ALPHA_SATURATE) -> D3D12_BLEND. Alpha slots never see a *_COLOR
+ factor (core INVALID_ARG), so the colour names are right for both slots.
 *>
-fn void blend_state(gen::D3D12RenderTargetBlendDesc* rt, uint blend) @private
+fn gen::D3D12Blend d3d12_factor(uint f) @private
+{
+	switch (f)
+	{
+		case rhift::BLEND_FACTOR_ZERO: return gen::D3D12_BLEND_ZERO;
+		case rhift::BLEND_FACTOR_ONE: return gen::D3D12_BLEND_ONE;
+		case rhift::BLEND_FACTOR_SRC_COLOR: return gen::D3D12_BLEND_SRC_COLOR;
+		case rhift::BLEND_FACTOR_ONE_MINUS_SRC_COLOR: return gen::D3D12_BLEND_INV_SRC_COLOR;
+		case rhift::BLEND_FACTOR_DST_COLOR: return gen::D3D12_BLEND_DEST_COLOR;
+		case rhift::BLEND_FACTOR_ONE_MINUS_DST_COLOR: return gen::D3D12_BLEND_INV_DEST_COLOR;
+		case rhift::BLEND_FACTOR_SRC_ALPHA: return gen::D3D12_BLEND_SRC_ALPHA;
+		case rhift::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: return gen::D3D12_BLEND_INV_SRC_ALPHA;
+		case rhift::BLEND_FACTOR_DST_ALPHA: return gen::D3D12_BLEND_DEST_ALPHA;
+		case rhift::BLEND_FACTOR_ONE_MINUS_DST_ALPHA: return gen::D3D12_BLEND_INV_DEST_ALPHA;
+		case rhift::BLEND_FACTOR_SRC_ALPHA_SATURATE: return gen::D3D12_BLEND_SRC_ALPHA_SAT;
+		default: return gen::D3D12_BLEND_ONE;
+	}
+}
+
+fn gen::D3D12BlendOp d3d12_blend_op(uint op) @private
+{
+	switch (op)
+	{
+		case rhift::BLEND_OP_SUBTRACT: return gen::D3D12_BLEND_OP_SUBTRACT;
+		case rhift::BLEND_OP_REVERSE_SUBTRACT: return gen::D3D12_BLEND_OP_REV_SUBTRACT;
+		case rhift::BLEND_OP_MIN: return gen::D3D12_BLEND_OP_MIN;
+		case rhift::BLEND_OP_MAX: return gen::D3D12_BLEND_OP_MAX;
+		default: return gen::D3D12_BLEND_OP_ADD;
+	}
+}
+
+<*
+ Color-target blend state. Core normalised the target (rhift/pipeline.c3 color_target_check): blend is NONE (off,
+ or c null = unused slot) or CUSTOM with valid factors / ops. MIN / MAX ignore factors: ONE / ONE there (the debug
+ layer warns on others). Write mask = ~write_disable (same R1 G2 B4 A8 bits). Every field valid even when off.
+*>
+fn void blend_state(gen::D3D12RenderTargetBlendDesc* rt, ColorTarget* c) @private
 {
 	*rt = {
-		.blendEnable = blend != rhift::BLEND_NONE ? 1 : 0,
+		.blendEnable = 0,
 		.srcBlend = gen::D3D12_BLEND_ONE,
 		.destBlend = gen::D3D12_BLEND_ZERO,
 		.blendOp = gen::D3D12_BLEND_OP_ADD,
@@ -284,10 +320,18 @@ fn void blend_state(gen::D3D12RenderTargetBlendDesc* rt, uint blend) @private
 		.logicOp = gen::D3D12_LOGIC_OP_NOOP,
 		.renderTargetWriteMask = (char)gen::D3D12_COLOR_WRITE_ENABLE_ALL,
 	};
-	if (blend == rhift::BLEND_NONE) return;
-	rt.srcBlend = blend == rhift::BLEND_ALPHA ? gen::D3D12_BLEND_SRC_ALPHA : gen::D3D12_BLEND_ONE;
-	rt.destBlend = gen::D3D12_BLEND_INV_SRC_ALPHA;
-	rt.destBlendAlpha = gen::D3D12_BLEND_INV_SRC_ALPHA;
+	if (!c) return;
+	rt.renderTargetWriteMask = (char)(~c.write_disable & gen::D3D12_COLOR_WRITE_ENABLE_ALL);
+	if (c.blend != rhift::BLEND_CUSTOM) return;
+	rt.blendEnable = 1;
+	rt.blendOp = d3d12_blend_op(c.color_op);
+	rt.blendOpAlpha = d3d12_blend_op(c.alpha_op);
+	bool color_minmax = c.color_op == rhift::BLEND_OP_MIN || c.color_op == rhift::BLEND_OP_MAX;
+	bool alpha_minmax = c.alpha_op == rhift::BLEND_OP_MIN || c.alpha_op == rhift::BLEND_OP_MAX;
+	rt.srcBlend = color_minmax ? gen::D3D12_BLEND_ONE : d3d12_factor(c.src_color);
+	rt.destBlend = color_minmax ? gen::D3D12_BLEND_ONE : d3d12_factor(c.dst_color);
+	rt.srcBlendAlpha = alpha_minmax ? gen::D3D12_BLEND_ONE : d3d12_factor(c.src_alpha);
+	rt.destBlendAlpha = alpha_minmax ? gen::D3D12_BLEND_ONE : d3d12_factor(c.dst_alpha);
 }
 
 fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* d, void** out)
@@ -376,7 +420,7 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 	};
 	for (uint i = 0; i < rhift::MAX_COLOR_TARGETS; i++)
 	{
-		blend_state(&pd.blendState.renderTarget[i], i < d.color_count ? d.colors[i].blend : rhift::BLEND_NONE);
+		blend_state(&pd.blendState.renderTarget[i], i < d.color_count ? &d.colors[i] : null);
 		if (i < d.color_count) pd.rtvFormats[i] = dxgi_format(d.colors[i].format);
 	}
 	NativePipeline* p = pal::mem_alloc(dev.inst.alloc, NativePipeline::size, NativePipeline::alignment) ?? null;

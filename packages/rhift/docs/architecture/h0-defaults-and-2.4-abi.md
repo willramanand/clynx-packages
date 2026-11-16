@@ -527,3 +527,46 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Present mailbox` and `-Present immediate`
   - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Waitable` / `-DComp`: expect exit 1 with
     "swapchain_create UNSUPPORTED" + INFO reason (create = query)
+
+### 2.4f P (B5 colour target 40 B; D6 = full 40 B)
+- `RhiftColorTarget` 12 → 40 B / align 4 in place (m3-t1 B5 order): format @0, blend @4, src_color @8, dst_color @12,
+  color_op @16, src_alpha @20, dst_alpha @24, alpha_op @28, write_disable @32, reserved0 @36. Pipeline desc 216 → 440.
+  New `RHIFT_BLEND_CUSTOM` 3; presets NONE / PREMULTIPLIED / ALPHA keep meaning (blend golden byte-identical).
+- Open call (enum zero): factors AND ops 1-based (`RHIFT_BLEND_FACTOR_ZERO` 1 .. `SRC_ALPHA_SATURATE` 11,
+  `RHIFT_BLEND_OP_ADD` 1 .. MAX 5) → under CUSTOM a forgotten field = INVALID_ARG, never a silent ZERO / ADD; presets
+  keep all six 0 (any nonzero → INVALID_ARG). Same rule for factors and ops = one thing to remember.
+- Open call (reserved factors): 12 CONSTANT / 13 ONE_MINUS_CONSTANT → UNSUPPORTED (no set-blend-constant command;
+  D3D12 / Vulkan default constants differ); 14-17 SRC1_* dual source → UNSUPPORTED (needs feature + 1-target rule).
+  Values > 17 → INVALID_ARG. No separate CONSTANT_ALPHA (optional on D3D12: ALPHA_FACTOR needs alphaBlendFactorSupported).
+- Open call (alpha slots): *_COLOR factors (incl. SRC1_COLOR) in src_alpha / dst_alpha → INVALID_ARG (D3D12 refuses
+  them; Vulkan would take them) → one portable rule in core.
+- Open call (MIN / MAX): factors still checked, backends then pass ONE / ONE (both APIs ignore them; D3D12 debug layer
+  warns on others).
+- `write_disable` (R1 G2 B4 A8, same bits as both APIs' write masks): legal with any blend mode incl. NONE and
+  non-blendable formats (G-buffer UINT targets); bits > 0xF → UNSUPPORTED.
+- Check order per used target (rhift.h): reserved0 / unknown write_disable bit → UNSUPPORTED; format, blend > CUSTOM,
+  blend on non-blendable format, preset with factor / op set, CUSTOM factor / op 0 or out of range, colour factor in
+  alpha slot → INVALID_ARG; reserved factor → UNSUPPORTED. Unused entries (≥ color_count): all 10 fields 0, else
+  INVALID_ARG.
+- Core normalises (`rhift/pipeline.c3` color_target_check): PREMULTIPLIED / ALPHA → CUSTOM with their factors before
+  the backend call → backends map NONE (off) or CUSTOM only (D3D12 `D3D12_RENDER_TARGET_BLEND_DESC`, Vulkan
+  `VkPipelineColorBlendAttachmentState`; table switches, write mask = ~write_disable & 0xF).
+- INDEPENDENT_BLEND: Vulkan backend compares full per-target state (blend, 6 factor / op fields, write_disable; format
+  may differ) → UNSUPPORTED without independentBlend. D3D12 + NONE always have it.
+- Golden `additive` (6th): triangle scene + blend quad, CUSTOM colour ONE / ONE ADD, alpha ONE / ZERO ADD,
+  write_disable B; quad colour (64, 32, 128, 128)/255 → integer sums, red saturates over the triangle, blue keeps dst,
+  alpha 128. Recorded on WARP (RHIFT_GOLDEN_RECORD=1), = analytic exactly (0 px differ) on WARP, 5090 D3D12, 5090
+  Vulkan, lavapipe → tol 0. Other 5 goldens byte-identical to the WARP re-record. Gate expects "goldens 6 compared, 0
+  recorded" (check.ps1 D3D12 + Vulkan steps, check-linux.sh).
+- Tests: abi_test blend block (preset + any factor / op → INVALID_ARG ×3 presets ×6 fields; CUSTOM 0 / out of range /
+  0xFFFFFFFF per field; all 17 factors × 4 slots with expected status; all ops; write_disable unknown bits; check
+  ordering; CUSTOM on R32_UINT INVALID_ARG; write_disable alone on R32_UINT OK; unused entry new fields; 2 mixed
+  targets). `gpu/pipeline.c`: 36 real CUSTOM pipelines (every supported factor in every legal slot, ops + write masks
+  rotated), SRC1 / CONSTANT UNSUPPORTED, 2 targets differing only in write_disable vs caps INDEPENDENT_BLEND (WARP,
+  5090 both backends, lavapipe: debug layer / validation 0 errors).
+- Floors: abi_test 1293 → 1475 (check.ps1, check-linux.sh); pipeline 52 → 132 (D3D12 + Vulkan steps, check-linux.sh);
+  golden 152 → 173 (D3D12), 151 → 172 (Vulkan, check-linux.sh). Gate + `-Hardware` GREEN 22/22 (incl. WSL lavapipe).
+- Untested: INDEPENDENT_BLEND = 0 path (every device here has it); pixels for factors other than ONE / ZERO /
+  ONE_MINUS_SRC_ALPHA (SRC_ALPHA = ALPHA preset: no pixel check) and for MIN / MAX /
+  SUBTRACT / REVERSE_SUBTRACT direction (creation only); write_disable pixels only for B (additive golden); demo
+  (`tests/c/demo/triangle_window.c`) source-compatible, not built here (H0d lane owns it).

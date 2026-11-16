@@ -595,9 +595,43 @@ typedef struct RhiftBindGroupDesc {
 #define RHIFT_FRONT_FACE_CW 1u
 #define RHIFT_FILL_SOLID 0u
 #define RHIFT_FILL_WIREFRAME 1u
+/* RhiftColorTarget.blend. A preset (NONE / PREMULTIPLIED / ALPHA) leaves the six factor / op fields 0 (else
+   INVALID_ARG); CUSTOM (M2 2.4f) sets all six, each nonzero. Blend other than NONE needs a blendable format. */
 #define RHIFT_BLEND_NONE 0u
 #define RHIFT_BLEND_PREMULTIPLIED 1u /* color + alpha: ONE, ONE_MINUS_SRC_ALPHA, ADD */
 #define RHIFT_BLEND_ALPHA 2u         /* color: SRC_ALPHA, ONE_MINUS_SRC_ALPHA; alpha: ONE, ONE_MINUS_SRC_ALPHA */
+#define RHIFT_BLEND_CUSTOM 3u        /* src_color .. alpha_op below */
+/* Blend factors (portable: D3D12 and Vulkan core). 0 / above the last -> INVALID_ARG under CUSTOM. *_COLOR factors
+   in an alpha slot (src_alpha / dst_alpha) -> INVALID_ARG (D3D12 refuses them). Reserved values -> UNSUPPORTED:
+   constant factors (no set-blend-constant command yet) and dual-source factors (SRC1: feature + 1 target). */
+#define RHIFT_BLEND_FACTOR_ZERO 1u
+#define RHIFT_BLEND_FACTOR_ONE 2u
+#define RHIFT_BLEND_FACTOR_SRC_COLOR 3u
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC_COLOR 4u
+#define RHIFT_BLEND_FACTOR_DST_COLOR 5u
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_DST_COLOR 6u
+#define RHIFT_BLEND_FACTOR_SRC_ALPHA 7u
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA 8u
+#define RHIFT_BLEND_FACTOR_DST_ALPHA 9u
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_DST_ALPHA 10u
+#define RHIFT_BLEND_FACTOR_SRC_ALPHA_SATURATE 11u
+#define RHIFT_BLEND_FACTOR_CONSTANT 12u           /* reserved: UNSUPPORTED */
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_CONSTANT 13u /* reserved: UNSUPPORTED */
+#define RHIFT_BLEND_FACTOR_SRC1_COLOR 14u           /* reserved (dual source): UNSUPPORTED */
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR 15u /* reserved (dual source): UNSUPPORTED */
+#define RHIFT_BLEND_FACTOR_SRC1_ALPHA 16u           /* reserved (dual source): UNSUPPORTED */
+#define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA 17u /* reserved (dual source): UNSUPPORTED */
+/* Blend ops. 0 / above MAX -> INVALID_ARG under CUSTOM. MIN / MAX ignore the factors (which must still be valid). */
+#define RHIFT_BLEND_OP_ADD 1u
+#define RHIFT_BLEND_OP_SUBTRACT 2u         /* src - dst */
+#define RHIFT_BLEND_OP_REVERSE_SUBTRACT 3u /* dst - src */
+#define RHIFT_BLEND_OP_MIN 4u
+#define RHIFT_BLEND_OP_MAX 5u
+/* RhiftColorTarget.write_disable: channels NOT written (0 = all written; any blend mode). Other bits -> UNSUPPORTED. */
+#define RHIFT_WRITE_DISABLE_R 0x1u
+#define RHIFT_WRITE_DISABLE_G 0x2u
+#define RHIFT_WRITE_DISABLE_B 0x4u
+#define RHIFT_WRITE_DISABLE_A 0x8u
 
 typedef struct RhiftShaderBlob {
     const void *bytes;
@@ -621,10 +655,20 @@ typedef struct RhiftVertexAttr {
     uint32_t reserved0; /* 0 */
 } RhiftVertexAttr;
 
+/* 40 B (M2 2.4f). Check order per used target: reserved0 / unknown write_disable bit -> UNSUPPORTED; format, blend
+   enum, blendable format, factor / op rules -> INVALID_ARG; reserved factor -> UNSUPPORTED. Targets with different
+   blend state (blend, factors, ops, write_disable) need caps RHIFT_CAPS_FLAG_INDEPENDENT_BLEND, else UNSUPPORTED. */
 typedef struct RhiftColorTarget {
-    uint32_t format;    /* RHIFT_FORMAT_* */
-    uint32_t blend;     /* RHIFT_BLEND_* */
-    uint32_t reserved0; /* 0 */
+    uint32_t format;        /* RHIFT_FORMAT_* */
+    uint32_t blend;         /* RHIFT_BLEND_* */
+    uint32_t src_color;     /* RHIFT_BLEND_FACTOR_*: CUSTOM only, else 0 */
+    uint32_t dst_color;     /* RHIFT_BLEND_FACTOR_*: CUSTOM only, else 0 */
+    uint32_t color_op;      /* RHIFT_BLEND_OP_*: CUSTOM only, else 0 */
+    uint32_t src_alpha;     /* RHIFT_BLEND_FACTOR_* (no *_COLOR): CUSTOM only, else 0 */
+    uint32_t dst_alpha;     /* RHIFT_BLEND_FACTOR_* (no *_COLOR): CUSTOM only, else 0 */
+    uint32_t alpha_op;      /* RHIFT_BLEND_OP_*: CUSTOM only, else 0 */
+    uint32_t write_disable; /* RHIFT_WRITE_DISABLE_* bits */
+    uint32_t reserved0;     /* 0 */
 } RhiftColorTarget;
 
 typedef struct RhiftGraphicsPipelineDesc {
@@ -1286,11 +1330,18 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, format) == 16 && sizeof(((RhiftVer
 RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, offset) == 20 && sizeof(((RhiftVertexAttr *)0)->offset) == 4, "RhiftVertexAttr.offset");
 RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, stream) == 24 && sizeof(((RhiftVertexAttr *)0)->stream) == 4, "RhiftVertexAttr.stream");
 RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, reserved0) == 28 && sizeof(((RhiftVertexAttr *)0)->reserved0) == 4, "RhiftVertexAttr.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftColorTarget) == 12 && RHIFT_ALIGNOF(RhiftColorTarget) == 4, "RhiftColorTarget layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftColorTarget) == 40 && RHIFT_ALIGNOF(RhiftColorTarget) == 4, "RhiftColorTarget layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, format) == 0 && sizeof(((RhiftColorTarget *)0)->format) == 4, "RhiftColorTarget.format");
 RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, blend) == 4 && sizeof(((RhiftColorTarget *)0)->blend) == 4, "RhiftColorTarget.blend");
-RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, reserved0) == 8 && sizeof(((RhiftColorTarget *)0)->reserved0) == 4, "RhiftColorTarget.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftGraphicsPipelineDesc) == 216 && RHIFT_ALIGNOF(RhiftGraphicsPipelineDesc) == 8, "RhiftGraphicsPipelineDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, src_color) == 8 && sizeof(((RhiftColorTarget *)0)->src_color) == 4, "RhiftColorTarget.src_color");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, dst_color) == 12 && sizeof(((RhiftColorTarget *)0)->dst_color) == 4, "RhiftColorTarget.dst_color");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, color_op) == 16 && sizeof(((RhiftColorTarget *)0)->color_op) == 4, "RhiftColorTarget.color_op");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, src_alpha) == 20 && sizeof(((RhiftColorTarget *)0)->src_alpha) == 4, "RhiftColorTarget.src_alpha");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, dst_alpha) == 24 && sizeof(((RhiftColorTarget *)0)->dst_alpha) == 4, "RhiftColorTarget.dst_alpha");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, alpha_op) == 28 && sizeof(((RhiftColorTarget *)0)->alpha_op) == 4, "RhiftColorTarget.alpha_op");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, write_disable) == 32 && sizeof(((RhiftColorTarget *)0)->write_disable) == 4, "RhiftColorTarget.write_disable");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, reserved0) == 36 && sizeof(((RhiftColorTarget *)0)->reserved0) == 4, "RhiftColorTarget.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftGraphicsPipelineDesc) == 440 && RHIFT_ALIGNOF(RhiftGraphicsPipelineDesc) == 8, "RhiftGraphicsPipelineDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, size) == 0 && sizeof(((RhiftGraphicsPipelineDesc *)0)->size) == 4, "RhiftGraphicsPipelineDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, flags) == 4 && sizeof(((RhiftGraphicsPipelineDesc *)0)->flags) == 4, "RhiftGraphicsPipelineDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, layout) == 8 && sizeof(((RhiftGraphicsPipelineDesc *)0)->layout) == 8, "RhiftGraphicsPipelineDesc.layout");
@@ -1306,9 +1357,9 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, front_face) == 96 && siz
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, fill_mode) == 100 && sizeof(((RhiftGraphicsPipelineDesc *)0)->fill_mode) == 4, "RhiftGraphicsPipelineDesc.fill_mode");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, color_count) == 104 && sizeof(((RhiftGraphicsPipelineDesc *)0)->color_count) == 4, "RhiftGraphicsPipelineDesc.color_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, depth_format) == 108 && sizeof(((RhiftGraphicsPipelineDesc *)0)->depth_format) == 4, "RhiftGraphicsPipelineDesc.depth_format");
-RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, colors) == 112 && sizeof(((RhiftGraphicsPipelineDesc *)0)->colors) == 96, "RhiftGraphicsPipelineDesc.colors");
-RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, sample_count) == 208 && sizeof(((RhiftGraphicsPipelineDesc *)0)->sample_count) == 4, "RhiftGraphicsPipelineDesc.sample_count");
-RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, reserved0) == 212 && sizeof(((RhiftGraphicsPipelineDesc *)0)->reserved0) == 4, "RhiftGraphicsPipelineDesc.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, colors) == 112 && sizeof(((RhiftGraphicsPipelineDesc *)0)->colors) == 320, "RhiftGraphicsPipelineDesc.colors");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, sample_count) == 432 && sizeof(((RhiftGraphicsPipelineDesc *)0)->sample_count) == 4, "RhiftGraphicsPipelineDesc.sample_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, reserved0) == 436 && sizeof(((RhiftGraphicsPipelineDesc *)0)->reserved0) == 4, "RhiftGraphicsPipelineDesc.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftRect2D) == 16 && RHIFT_ALIGNOF(RhiftRect2D) == 4, "RhiftRect2D layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, x) == 0 && sizeof(((RhiftRect2D *)0)->x) == 4, "RhiftRect2D.x");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, y) == 4 && sizeof(((RhiftRect2D *)0)->y) == 4, "RhiftRect2D.y");

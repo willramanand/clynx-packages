@@ -304,6 +304,13 @@ struct ColorTarget
 {
 	uint format;
 	uint blend;
+	uint src_color;
+	uint dst_color;
+	uint color_op;
+	uint src_alpha;
+	uint dst_alpha;
+	uint alpha_op;
+	uint write_disable;
 	uint reserved0;
 }
 

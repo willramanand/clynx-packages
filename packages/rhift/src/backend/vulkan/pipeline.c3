@@ -307,26 +307,61 @@ fn gen::VkFormat vertex_vk_format(uint format) @private
 }
 
 <*
- Per rhift.h: NONE = off; PREMULTIPLIED = ONE / ONE_MINUS_SRC_ALPHA; ALPHA = SRC_ALPHA / ONE_MINUS_SRC_ALPHA (alpha
- channel ONE / ONE_MINUS_SRC_ALPHA in both). Same factors as the D3D12 backend.
+ RHIFT_BLEND_FACTOR_* (core-checked: ZERO .. SRC_ALPHA_SATURATE) -> VkBlendFactor.
 *>
-fn void blend_state(gen::VkPipelineColorBlendAttachmentState* a, uint blend) @private
+fn gen::VkBlendFactor vk_factor(uint f) @private
 {
+	switch (f)
+	{
+		case rhift::BLEND_FACTOR_ZERO: return gen::VK_BLEND_FACTOR_ZERO;
+		case rhift::BLEND_FACTOR_ONE: return gen::VK_BLEND_FACTOR_ONE;
+		case rhift::BLEND_FACTOR_SRC_COLOR: return gen::VK_BLEND_FACTOR_SRC_COLOR;
+		case rhift::BLEND_FACTOR_ONE_MINUS_SRC_COLOR: return gen::VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		case rhift::BLEND_FACTOR_DST_COLOR: return gen::VK_BLEND_FACTOR_DST_COLOR;
+		case rhift::BLEND_FACTOR_ONE_MINUS_DST_COLOR: return gen::VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+		case rhift::BLEND_FACTOR_SRC_ALPHA: return gen::VK_BLEND_FACTOR_SRC_ALPHA;
+		case rhift::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: return gen::VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		case rhift::BLEND_FACTOR_DST_ALPHA: return gen::VK_BLEND_FACTOR_DST_ALPHA;
+		case rhift::BLEND_FACTOR_ONE_MINUS_DST_ALPHA: return gen::VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+		case rhift::BLEND_FACTOR_SRC_ALPHA_SATURATE: return gen::VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+		default: return gen::VK_BLEND_FACTOR_ONE;
+	}
+}
+
+fn gen::VkBlendOp vk_blend_op(uint op) @private
+{
+	switch (op)
+	{
+		case rhift::BLEND_OP_SUBTRACT: return gen::VK_BLEND_OP_SUBTRACT;
+		case rhift::BLEND_OP_REVERSE_SUBTRACT: return gen::VK_BLEND_OP_REVERSE_SUBTRACT;
+		case rhift::BLEND_OP_MIN: return gen::VK_BLEND_OP_MIN;
+		case rhift::BLEND_OP_MAX: return gen::VK_BLEND_OP_MAX;
+		default: return gen::VK_BLEND_OP_ADD;
+	}
+}
+
+<*
+ Core normalised the target (rhift/pipeline.c3 color_target_check): blend NONE (off) or CUSTOM with valid factors /
+ ops. MIN / MAX: factors ONE / ONE (ignored; same as the D3D12 backend). Write mask = ~write_disable (R1 G2 B4 A8).
+*>
+fn void blend_state(gen::VkPipelineColorBlendAttachmentState* a, ColorTarget* c) @private
+{
+	bool on = c.blend == rhift::BLEND_CUSTOM;
+	bool color_minmax = c.color_op == rhift::BLEND_OP_MIN || c.color_op == rhift::BLEND_OP_MAX;
+	bool alpha_minmax = c.alpha_op == rhift::BLEND_OP_MIN || c.alpha_op == rhift::BLEND_OP_MAX;
 	*a = {
-		.blendEnable = blend != rhift::BLEND_NONE ? 1 : 0,
-		.srcColorBlendFactor = gen::VK_BLEND_FACTOR_ONE,
-		.dstColorBlendFactor = gen::VK_BLEND_FACTOR_ZERO,
-		.colorBlendOp = gen::VK_BLEND_OP_ADD,
-		.srcAlphaBlendFactor = gen::VK_BLEND_FACTOR_ONE,
-		.dstAlphaBlendFactor = gen::VK_BLEND_FACTOR_ZERO,
-		.alphaBlendOp = gen::VK_BLEND_OP_ADD,
-		.colorWriteMask = gen::VK_COLOR_COMPONENT_R_BIT | gen::VK_COLOR_COMPONENT_G_BIT | gen::VK_COLOR_COMPONENT_B_BIT
-			| gen::VK_COLOR_COMPONENT_A_BIT,
+		.blendEnable = on ? 1 : 0,
+		.srcColorBlendFactor = on && !color_minmax ? vk_factor(c.src_color) : gen::VK_BLEND_FACTOR_ONE,
+		.dstColorBlendFactor = on ? (color_minmax ? gen::VK_BLEND_FACTOR_ONE : vk_factor(c.dst_color))
+			: gen::VK_BLEND_FACTOR_ZERO,
+		.colorBlendOp = on ? vk_blend_op(c.color_op) : gen::VK_BLEND_OP_ADD,
+		.srcAlphaBlendFactor = on && !alpha_minmax ? vk_factor(c.src_alpha) : gen::VK_BLEND_FACTOR_ONE,
+		.dstAlphaBlendFactor = on ? (alpha_minmax ? gen::VK_BLEND_FACTOR_ONE : vk_factor(c.dst_alpha))
+			: gen::VK_BLEND_FACTOR_ZERO,
+		.alphaBlendOp = on ? vk_blend_op(c.alpha_op) : gen::VK_BLEND_OP_ADD,
+		.colorWriteMask = ~c.write_disable & (gen::VK_COLOR_COMPONENT_R_BIT | gen::VK_COLOR_COMPONENT_G_BIT
+			| gen::VK_COLOR_COMPONENT_B_BIT | gen::VK_COLOR_COMPONENT_A_BIT),
 	};
-	if (blend == rhift::BLEND_NONE) return;
-	a.srcColorBlendFactor = blend == rhift::BLEND_ALPHA ? gen::VK_BLEND_FACTOR_SRC_ALPHA : gen::VK_BLEND_FACTOR_ONE;
-	a.dstColorBlendFactor = gen::VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-	a.dstAlphaBlendFactor = gen::VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 }
 
 fn gen::VkPrimitiveTopology vk_topology(uint topology) @private
@@ -381,8 +416,16 @@ fn bool features_ok(NativeDevice* dev, GraphicsPipelineDesc* d) @private
 		say(dev.log, rhift::LOG_WARNING, "point lists need VK_KHR_maintenance5 (shaders write no PointSize): UNSUPPORTED");
 		return false;
 	}
+	// independentBlend off: every attachment state identical (blend, factors, ops, write mask; format may differ).
 	bool mixed;
-	for (uint i = 1; i < d.color_count; i++) if (d.colors[i].blend != d.colors[0].blend) mixed = true;
+	for (uint i = 1; i < d.color_count; i++)
+	{
+		ColorTarget* a = &d.colors[i];
+		ColorTarget* b = &d.colors[0];
+		if (a.blend != b.blend || a.src_color != b.src_color || a.dst_color != b.dst_color || a.color_op != b.color_op
+			|| a.src_alpha != b.src_alpha || a.dst_alpha != b.dst_alpha || a.alpha_op != b.alpha_op
+			|| a.write_disable != b.write_disable) mixed = true;
+	}
 	if (mixed && !dev.independent_blend)
 	{
 		say(dev.log, rhift::LOG_WARNING, "per-target blend needs independentBlend (not supported): UNSUPPORTED");
@@ -479,7 +522,7 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 	gen::VkFormat[rhift::MAX_COLOR_TARGETS] formats;
 	for (uint i = 0; i < d.color_count; i++)
 	{
-		blend_state(&blends[i], d.colors[i].blend);
+		blend_state(&blends[i], &d.colors[i]);
 		formats[i] = vk_format(d.colors[i].format);
 	}
 	gen::VkPipelineColorBlendStateCreateInfo blend = {

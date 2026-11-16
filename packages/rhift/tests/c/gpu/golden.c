@@ -21,6 +21,9 @@
                D3D12 TYPELESS, Vulkan MUTABLE_FORMAT) through an RGBA8_SRGB view + an SRGB pipeline. Clear + triangle
                colours are the linear decodes of chosen sRGB bytes, so the stored (encoded) bytes read back through
                the UNORM copy must be those bytes; an uncast (UNORM) write would store the linear values instead.
+     additive  (2.4f) triangle scene + the blend quad drawn with RHIFT_BLEND_CUSTOM: colour ONE / ONE ADD, alpha ONE /
+               ZERO ADD, write_disable B. Quad colour k/255 exact (sums are integers): red saturates over the
+               triangle, green adds, blue keeps the destination, alpha = the source's 128 (exact).
    Clear value (H0c, H0-2): the UNORM target carries TEXTURE_FLAG_CLEAR_VALUE = colour A, so every clear of it matches
    (D3D12 debug layer: no clear WARNING; the clear scene asserts 0 new warnings when debug is on). The srgb_view
    target has no clear value: D3D12 debug must warn on its clear (control).
@@ -97,6 +100,7 @@ static const float k_clear[4] = { 0.2f, 0.4f, 0.6f, 1.0f };      /* A = 51 102 1
 static const float k_tri[4] = { 1.0f, 0.8f, 0.0f, 1.0f };        /* 255 204 0 255 */
 static const float k_culled[4] = { 1.0f, 0.0f, 1.0f, 1.0f };     /* must never appear */
 static const float k_quad[4] = { 0.25f, 0.125f, 0.0f, 0.5f };    /* premultiplied, half alpha */
+static const float k_add[4] = { 64 / 255.0f, 32 / 255.0f, 128 / 255.0f, 128 / 255.0f }; /* additive (blue masked) */
 /* srgb_view: stored bytes (sRGB-encoded); the linear floats drawn are their decodes (srgb_init). */
 static const uint8_t k_srgb_clear_b[4] = { 64, 128, 192, 255 };
 static const uint8_t k_srgb_tri_b[4] = { 230, 100, 20, 255 };
@@ -137,16 +141,17 @@ static void texel(uint32_t i, uint32_t j, uint8_t *out)
     out[3] = 255;
 }
 
-enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_SRGB, SCENE_COUNT };
+enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_SRGB, SCENE_ADDITIVE, SCENE_COUNT };
 typedef struct Scene {
     const char *name;
     uint32_t tol; /* per-channel tolerance vs golden and vs analytic */
 } Scene;
 /* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on clear + triangle; blend differs by exactly 1 on
    every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. textured:
-   exact on WARP, lavapipe and the 5090 (doc 1.7b P). srgb_view: exact everywhere (doc H0c P). */
+   exact on WARP, lavapipe and the 5090 (doc 1.7b P). srgb_view: exact everywhere (doc H0c P). additive: integer
+   sums, exact everywhere (doc 2.4f P). */
 static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 }, { "textured", 0 },
-                                             { "srgb_view", 0 } };
+                                             { "srgb_view", 0 }, { "additive", 0 } };
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
 static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
@@ -196,8 +201,16 @@ static void analytic(int scene, uint8_t *img)
                     for (int i = 0; i < 4; i++) c[i] = (double)unorm8(k_tri[i]) / 255.0;
                 inside(&k_verts[3], cx, cy); /* culled: only the tie check */
             }
-            if (scene >= SCENE_BLEND && (inside(&k_verts[6], cx, cy) || inside(&k_verts[9], cx, cy)))
+            /* (textured + srgb_view returned above: scene >= TRIANGLE = triangle, blend, additive) */
+            int quad = scene >= SCENE_BLEND && (inside(&k_verts[6], cx, cy) || inside(&k_verts[9], cx, cy));
+            if (quad && scene == SCENE_BLEND)
                 for (int i = 0; i < 4; i++) c[i] = k_quad[i] + c[i] * (1.0 - k_quad[3]);
+            if (quad && scene == SCENE_ADDITIVE) {
+                c[0] += k_add[0]; /* ONE / ONE ADD, clamped by unorm8 */
+                c[1] += k_add[1];
+                /* c[2]: blue write-disabled, destination kept */
+                c[3] = k_add[3];  /* alpha ONE / ZERO */
+            }
             uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
             for (int i = 0; i < 4; i++) p[i] = unorm8(c[i]);
         }
@@ -254,7 +267,7 @@ typedef struct Ctx {
     RhiftTextureView view;
     RhiftBuffer rb, vb;
     RhiftPipelineLayout layout;
-    RhiftPipeline cull, blend;
+    RhiftPipeline cull, blend, additive;
     const uint8_t *mapped;
     uint32_t tex_access; /* current access of tex (0 = never used) */
     const float *clear, *tri; /* tex's clear + triangle colours */
@@ -326,7 +339,7 @@ static int render(Ctx *c, int scene, uint8_t *img)
         EXPECT(api->cmd_bind_group(c->inst, l, 0, c->group, 1, &c->dyn_offset), RHIFT_OK);
         EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_OK);
     }
-    if ((scene >= SCENE_TRIANGLE && scene <= SCENE_BLEND) || scene == SCENE_SRGB) {
+    if ((scene >= SCENE_TRIANGLE && scene <= SCENE_BLEND) || scene == SCENE_SRGB || scene == SCENE_ADDITIVE) {
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->cull), RHIFT_OK);
         EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->vb, &off), RHIFT_OK);
         push_color(c, l, c->tri);
@@ -337,6 +350,11 @@ static int render(Ctx *c, int scene, uint8_t *img)
     if (scene == SCENE_BLEND) {
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->blend), RHIFT_OK);
         push_color(c, l, k_quad);
+        EXPECT(api->cmd_draw(c->inst, l, 6, 1, 6, 0), RHIFT_OK);
+    }
+    if (scene == SCENE_ADDITIVE) {
+        EXPECT(api->cmd_set_pipeline(c->inst, l, c->additive), RHIFT_OK);
+        push_color(c, l, k_add);
         EXPECT(api->cmd_draw(c->inst, l, 6, 1, 6, 0), RHIFT_OK);
     }
     EXPECT(api->cmd_end_rendering(c->inst, l), RHIFT_OK);
@@ -576,7 +594,7 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &c->group), RHIFT_OK);
 }
 
-static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uint32_t blend, uint32_t format)
+static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, const RhiftColorTarget *target)
 {
     RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
     RhiftVertexAttr attrs[2] = {
@@ -599,8 +617,7 @@ static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uin
     pd.cull_mode = cull;
     pd.front_face = RHIFT_FRONT_FACE_CW;
     pd.color_count = 1;
-    pd.colors[0].format = format;
-    pd.colors[0].blend = blend;
+    pd.colors[0] = *target;
     RhiftPipeline p = { 0 };
     EXPECT(api->graphics_pipeline_create(c->inst, c->dev, &pd, &p), RHIFT_OK);
     return p;
@@ -679,9 +696,17 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
                                     GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
     EXPECT(api->pipeline_layout_create(inst, c.dev, &ld, &c.layout), RHIFT_OK);
-    c.cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE, RHIFT_FORMAT_RGBA8_UNORM);
-    c.blend = make_pipeline(&c, blobs, RHIFT_CULL_NONE, RHIFT_BLEND_PREMULTIPLIED, RHIFT_FORMAT_RGBA8_UNORM);
-    c.srgb_cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE, RHIFT_FORMAT_RGBA8_SRGB);
+    const RhiftColorTarget opaque = { RHIFT_FORMAT_RGBA8_UNORM, RHIFT_BLEND_NONE, 0, 0, 0, 0, 0, 0, 0, 0 };
+    const RhiftColorTarget premul = { RHIFT_FORMAT_RGBA8_UNORM, RHIFT_BLEND_PREMULTIPLIED, 0, 0, 0, 0, 0, 0, 0, 0 };
+    const RhiftColorTarget srgb = { RHIFT_FORMAT_RGBA8_SRGB, RHIFT_BLEND_NONE, 0, 0, 0, 0, 0, 0, 0, 0 };
+    const RhiftColorTarget additive = { RHIFT_FORMAT_RGBA8_UNORM, RHIFT_BLEND_CUSTOM,
+                                        RHIFT_BLEND_FACTOR_ONE, RHIFT_BLEND_FACTOR_ONE, RHIFT_BLEND_OP_ADD,
+                                        RHIFT_BLEND_FACTOR_ONE, RHIFT_BLEND_FACTOR_ZERO, RHIFT_BLEND_OP_ADD,
+                                        RHIFT_WRITE_DISABLE_B, 0 };
+    c.cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, &opaque);
+    c.blend = make_pipeline(&c, blobs, RHIFT_CULL_NONE, &premul);
+    c.srgb_cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, &srgb);
+    c.additive = make_pipeline(&c, blobs, RHIFT_CULL_NONE, &additive);
     setup_textured(&c, blobs);
 
     static uint8_t img[IMG_BYTES];

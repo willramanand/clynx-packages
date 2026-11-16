@@ -267,6 +267,59 @@ static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, 
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_UNSUPPORTED);
     pd.depth_format = 0;
 
+    /* 2.4f CUSTOM blend on the real driver: every supported factor in every slot it may take, every op (MIN / MAX
+       with factors the backends replace), write masks, a reserved factor, and per-target state vs the caps. */
+    {
+        const RhiftColorTarget add = { RHIFT_FORMAT_RGBA8_UNORM, RHIFT_BLEND_CUSTOM, RHIFT_BLEND_FACTOR_ONE,
+                                       RHIFT_BLEND_FACTOR_ONE, RHIFT_BLEND_OP_ADD, RHIFT_BLEND_FACTOR_ONE,
+                                       RHIFT_BLEND_FACTOR_ZERO, RHIFT_BLEND_OP_ADD, 0, 0 };
+        RhiftGraphicsPipelineDesc bd = tri_desc(layout, vs, ps);
+        RhiftColorTarget *ct = &bd.colors[0];
+        RhiftPipeline p = { 0 };
+        int made = 0;
+        for (uint32_t f = RHIFT_BLEND_FACTOR_ZERO; f <= RHIFT_BLEND_FACTOR_SRC_ALPHA_SATURATE; f++) {
+            int color = f == RHIFT_BLEND_FACTOR_SRC_COLOR || f == RHIFT_BLEND_FACTOR_ONE_MINUS_SRC_COLOR ||
+                        f == RHIFT_BLEND_FACTOR_DST_COLOR || f == RHIFT_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+            for (int s = 0; s < 4; s++) {
+                if (s >= 2 && color) continue; /* INVALID_ARG (abi_test) */
+                *ct = add;
+                if (s == 0) ct->src_color = f;
+                if (s == 1) ct->dst_color = f;
+                if (s == 2) ct->src_alpha = f;
+                if (s == 3) ct->dst_alpha = f;
+                ct->color_op = RHIFT_BLEND_OP_ADD + (f + (uint32_t)s) % 5; /* every op shows up */
+                ct->alpha_op = RHIFT_BLEND_OP_ADD + (f + (uint32_t)s + 2) % 5;
+                ct->write_disable = (f + (uint32_t)s) & 0xF;
+                EXPECT(api->graphics_pipeline_create(inst, dev, &bd, &p), RHIFT_OK);
+                EXPECT(api->pipeline_destroy(inst, dev, p), RHIFT_OK);
+                made++;
+            }
+        }
+        EXPECT_TRUE(made == 4 * 11 - 2 * 4);
+        *ct = add;
+        ct->dst_color = RHIFT_BLEND_FACTOR_SRC1_COLOR; /* dual source: reserved */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &bd, &bad), RHIFT_UNSUPPORTED);
+        ct->dst_color = RHIFT_BLEND_FACTOR_CONSTANT;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &bd, &bad), RHIFT_UNSUPPORTED);
+        /* Two targets that differ only in write_disable: per-target state -> needs INDEPENDENT_BLEND. */
+        RhiftDeviceCaps caps;
+        memset(&caps, 0, sizeof caps);
+        caps.size = sizeof caps;
+        EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+        int indep = (caps.flags & RHIFT_CAPS_FLAG_INDEPENDENT_BLEND) != 0;
+        *ct = add;
+        bd.color_count = 2;
+        bd.colors[1] = add;
+        bd.colors[1].format = RHIFT_FORMAT_RGBA16_FLOAT; /* format may differ either way */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &bd, &p), RHIFT_OK);
+        EXPECT(api->pipeline_destroy(inst, dev, p), RHIFT_OK);
+        bd.colors[1].write_disable = RHIFT_WRITE_DISABLE_A;
+        RhiftStatus st = api->graphics_pipeline_create(inst, dev, &bd, &p);
+        EXPECT(st, indep ? RHIFT_OK : RHIFT_UNSUPPORTED);
+        if (st == RHIFT_OK) EXPECT(api->pipeline_destroy(inst, dev, p), RHIFT_OK);
+        printf("  custom blend: %d pipelines, independent blend %s\n", made, indep ? "yes" : "no");
+    }
+
     /* Layout destroyed first: its pipelines stay usable + destroyable. */
     EXPECT(api->pipeline_layout_destroy(inst, dev, layout), RHIFT_OK);
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_STALE_HANDLE);

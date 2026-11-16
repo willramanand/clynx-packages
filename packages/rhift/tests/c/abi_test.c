@@ -17,6 +17,17 @@
 
 #include "rhift.h"
 
+/* RhiftColorTarget fields after blend, in order: src_color, dst_color, color_op, src_alpha, dst_alpha, alpha_op,
+   write_disable (2.4f blend-rule loops). */
+static uint32_t *ct_field(RhiftColorTarget *c, int i)
+{
+    static const size_t off[7] = { offsetof(RhiftColorTarget, src_color), offsetof(RhiftColorTarget, dst_color),
+                                   offsetof(RhiftColorTarget, color_op), offsetof(RhiftColorTarget, src_alpha),
+                                   offsetof(RhiftColorTarget, dst_alpha), offsetof(RhiftColorTarget, alpha_op),
+                                   offsetof(RhiftColorTarget, write_disable) };
+    return (uint32_t *)((char *)c + off[i]);
+}
+
 static int g_run, g_failed;
 
 static void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
@@ -1241,8 +1252,118 @@ static void test_pipelines(void)
     pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
     RhiftPipeline blend_pipe = { 0 };
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &blend_pipe), RHIFT_OK);
-    pd.colors[0].blend = 3;
+    pd.colors[0].blend = 4; /* unknown blend enum */
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+    {
+        /* 2.4f blend rules (RhiftColorTarget 40 B): presets leave factors / ops 0; CUSTOM sets all six. */
+        const RhiftColorTarget add = { RHIFT_FORMAT_RGBA8_UNORM, RHIFT_BLEND_CUSTOM, RHIFT_BLEND_FACTOR_ONE,
+                                       RHIFT_BLEND_FACTOR_ONE, RHIFT_BLEND_OP_ADD, RHIFT_BLEND_FACTOR_ONE,
+                                       RHIFT_BLEND_FACTOR_ZERO, RHIFT_BLEND_OP_ADD, 0, 0 };
+        RhiftColorTarget *ct = &pd.colors[0];
+        RhiftPipeline cp = { 0 };
+        *ct = add;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+        EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+        /* Factor / op set without CUSTOM -> INVALID_ARG, for every preset and every field. */
+        static const uint32_t presets[3] = { RHIFT_BLEND_NONE, RHIFT_BLEND_PREMULTIPLIED, RHIFT_BLEND_ALPHA };
+        for (int p = 0; p < 3; p++) {
+            memset(ct, 0, sizeof *ct);
+            ct->format = RHIFT_FORMAT_RGBA8_UNORM;
+            ct->blend = presets[p];
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+            EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+            ct->write_disable = RHIFT_WRITE_DISABLE_R | RHIFT_WRITE_DISABLE_A; /* any blend mode */
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+            EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+            for (int f = 0; f < 6; f++) {
+                uint32_t *field = ct_field(ct, f);
+                *field = 1;
+                EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+                *field = 0;
+            }
+        }
+        /* CUSTOM: each factor / op 0 or out of range -> INVALID_ARG. */
+        for (int f = 0; f < 6; f++) {
+            uint32_t *field = ct_field(ct, f);
+            int is_op = f == 2 || f == 5;
+            *ct = add;
+            *field = 0;
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+            *field = is_op ? RHIFT_BLEND_OP_MAX + 1 : RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA + 1;
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+            *field = 0xFFFFFFFFu;
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+        }
+        /* Every valid factor in every slot (colour factors refused in alpha slots), every op. */
+        for (uint32_t v = RHIFT_BLEND_FACTOR_ZERO; v <= RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA; v++) {
+            int reserved = v > RHIFT_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+            int color = v == RHIFT_BLEND_FACTOR_SRC_COLOR || v == RHIFT_BLEND_FACTOR_ONE_MINUS_SRC_COLOR ||
+                        v == RHIFT_BLEND_FACTOR_DST_COLOR || v == RHIFT_BLEND_FACTOR_ONE_MINUS_DST_COLOR ||
+                        v == RHIFT_BLEND_FACTOR_SRC1_COLOR || v == RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+            static const int slots[4] = { 0, 1, 3, 4 };
+            for (int s = 0; s < 4; s++) {
+                *ct = add;
+                *ct_field(ct, slots[s]) = v;
+                RhiftStatus want = s >= 2 && color ? RHIFT_INVALID_ARG : reserved ? RHIFT_UNSUPPORTED : RHIFT_OK;
+                cp.v = 0;
+                EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), want);
+                if (want == RHIFT_OK) EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+            }
+        }
+        for (uint32_t op = RHIFT_BLEND_OP_ADD; op <= RHIFT_BLEND_OP_MAX; op++) {
+            *ct = add;
+            ct->color_op = op;
+            ct->alpha_op = RHIFT_BLEND_OP_MAX + RHIFT_BLEND_OP_ADD - op;
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+            EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+        }
+        /* Ordering: reserved0 / unknown write_disable bit -> UNSUPPORTED before INVALID_ARG; INVALID_ARG before a
+           reserved factor's UNSUPPORTED. */
+        *ct = add;
+        ct->write_disable = 0x10;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+        ct->write_disable = 0x80000000u;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+        ct->color_op = 0; /* invalid too: unknown bit wins */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+        *ct = add;
+        ct->reserved0 = 1;
+        ct->blend = 9;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+        *ct = add;
+        ct->src_color = RHIFT_BLEND_FACTOR_SRC1_COLOR; /* reserved */
+        ct->alpha_op = 0;                               /* + invalid: INVALID_ARG wins */
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+        ct->alpha_op = RHIFT_BLEND_OP_ADD;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+        /* CUSTOM still needs a blendable format; write_disable alone does not. */
+        *ct = add;
+        ct->format = RHIFT_FORMAT_R32_UINT;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+        memset(ct, 0, sizeof *ct);
+        ct->format = RHIFT_FORMAT_R32_UINT;
+        ct->write_disable = 0xF;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+        EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+        /* Unused entry: every new field must be 0 too. */
+        memset(ct, 0, sizeof *ct);
+        ct->format = RHIFT_FORMAT_RGBA8_UNORM;
+        for (int f = 0; f < 7; f++) {
+            uint32_t *field = ct_field(&pd.colors[1], f);
+            *field = 1;
+            EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
+            *field = 0;
+        }
+        /* Mixed blend state across targets: NONE backend has INDEPENDENT_BLEND. */
+        pd.color_count = 2;
+        pd.colors[1] = add;
+        pd.colors[1].write_disable = RHIFT_WRITE_DISABLE_G;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &cp), RHIFT_OK);
+        EXPECT(api->pipeline_destroy(inst, dev, cp), RHIFT_OK);
+        pd.color_count = 1;
+        memset(&pd.colors[1], 0, sizeof pd.colors[1]);
+        ct->blend = RHIFT_BLEND_ALPHA;
+    }
     pd.colors[0].blend = 0; pd.colors[0].format = 0;
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
