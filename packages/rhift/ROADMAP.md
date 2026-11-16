@@ -52,7 +52,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - V trailing lane (lead 2026-11-15): each M1 P step mirrored on Vulkan right after it lands. [x] VK-1.1 device open.
 - [x] VK-1.2 Vulkan queues/submit/serials/timeline wait (add `vulkan::` arms to `backend_queue_*` in `src/rhift/backend.c3`); re-enable `test_two_devices` + queue.c on Vulkan
 - [x] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
-- [ ] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
+- [x] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
@@ -87,6 +87,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 
 ## Deferred to H
 - 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
+- VK-1.5a: one VkDeviceMemory per resource (maxMemoryAllocationCount cap, → suballocate); untested OOM / bind / map failure, no-memory-type, format-unsupported.
 - VK-1.2: untested: Vulkan adapter below T0, device lost, D3D12 no-debug-layer path; lavapipe gpu_device 61 vs floor 60; D3D12 caps concurrent waiters at 8, Vulkan none.
 - 1.2: two D3D12 instances in one process share native device; RHIFT_SUBMIT_FLAG_TEST_HOLD test hook; teardown wait capped 10 s.
 - 1.1: adapter-type probe device costs ~155 ms/adapter at instance create; same D3D12 device per adapter → 2 RhiftDevices on one adapter = false leak report (fix 1.2+); debug-layer-missing SKIP path untested; driver shader caches under %LOCALAPPDATA%.
