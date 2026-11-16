@@ -61,6 +61,41 @@ fn uint vertex_format_bytes(uint format)
 
 fn bool format_blendable(uint format) @inline => format >= FORMAT_RGBA8_UNORM && format <= FORMAT_RGBA16_FLOAT;
 
+fn bool color_factor(uint f) @inline
+	=> f == BLEND_FACTOR_SRC_COLOR || f == BLEND_FACTOR_ONE_MINUS_SRC_COLOR || f == BLEND_FACTOR_DST_COLOR
+	|| f == BLEND_FACTOR_ONE_MINUS_DST_COLOR || f == BLEND_FACTOR_SRC1_COLOR || f == BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+
+<*
+ One used colour target (2.4f, rhift.h RhiftColorTarget check order). On OK the target is normalised for the
+ backends: PREMULTIPLIED / ALPHA become CUSTOM with their factors, so backends map NONE (off) or CUSTOM only.
+*>
+fn int color_target_check(ColorTarget* c) @private
+{
+	if (c.reserved0 || c.write_disable & ~(uint)0xF) return STATUS_UNSUPPORTED;
+	if (!format_class(c.format) || c.blend > BLEND_CUSTOM) return STATUS_INVALID_ARG;
+	if (c.blend && !format_blendable(c.format)) return STATUS_INVALID_ARG;
+	if (c.blend != BLEND_CUSTOM)
+	{
+		bool set = c.src_color || c.dst_color || c.color_op || c.src_alpha || c.dst_alpha || c.alpha_op;
+		if (set) return STATUS_INVALID_ARG;
+		if (c.blend == BLEND_NONE) return STATUS_OK;
+		c.src_color = c.blend == BLEND_ALPHA ? BLEND_FACTOR_SRC_ALPHA : BLEND_FACTOR_ONE;
+		c.dst_color = BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		c.src_alpha = BLEND_FACTOR_ONE;
+		c.dst_alpha = BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		c.color_op = BLEND_OP_ADD;
+		c.alpha_op = BLEND_OP_ADD;
+		c.blend = BLEND_CUSTOM;
+		return STATUS_OK;
+	}
+	uint[4] factors = { c.src_color, c.dst_color, c.src_alpha, c.dst_alpha };
+	foreach (f : factors) if (!f || f > BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return STATUS_INVALID_ARG;
+	if (!c.color_op || c.color_op > BLEND_OP_MAX || !c.alpha_op || c.alpha_op > BLEND_OP_MAX) return STATUS_INVALID_ARG;
+	if (color_factor(c.src_alpha) || color_factor(c.dst_alpha)) return STATUS_INVALID_ARG;
+	foreach (f : factors) if (f > BLEND_FACTOR_SRC_ALPHA_SATURATE) return STATUS_UNSUPPORTED;  // constant / dual source
+	return STATUS_OK;
+}
+
 // ---- layouts ----
 
 <*
@@ -406,12 +441,12 @@ fn int graphics_pipeline_create(Instance* inst, Device device, GraphicsPipelineD
 		ColorTarget* c = &d.colors[i];
 		if (i >= d.color_count)
 		{
-			if (c.format || c.blend || c.reserved0) return STATUS_INVALID_ARG;
+			if (c.format || c.blend || c.src_color || c.dst_color || c.color_op || c.src_alpha || c.dst_alpha ||
+				c.alpha_op || c.write_disable || c.reserved0) return STATUS_INVALID_ARG;
 			continue;
 		}
-		if (c.reserved0) return STATUS_UNSUPPORTED;
-		if (!format_class(c.format) || c.blend > BLEND_ALPHA) return STATUS_INVALID_ARG;
-		if (c.blend && !format_blendable(c.format)) return STATUS_INVALID_ARG;
+		status = color_target_check(c);
+		if (status) return status;
 	}
 	if (d.depth_format > FORMAT_LAST) return STATUS_INVALID_ARG;
 	if (d.depth_format || d.sample_count > 1) return STATUS_UNSUPPORTED;  // depth + MSAA: T1
