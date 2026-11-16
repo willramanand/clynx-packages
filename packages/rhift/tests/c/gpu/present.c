@@ -201,6 +201,10 @@ static struct {
     int (*Sync)(void *, int);
     int (*Pending)(void *);
     int (*NextEvent)(void *, void *);
+    int (*GetGeometry)(void *, unsigned long, unsigned long *, int *, int *, unsigned *, unsigned *, unsigned *,
+                       unsigned *);
+    int settle_waits;   /* resizes whose geometry lagged XSync (a window manager applies them: WSLg) */
+    double settle_max;  /* longest such wait, ms */
 } g_x;
 
 static int x_sym(void *fn_ptr, size_t size, const char *name)
@@ -225,11 +229,38 @@ static const char *win_unavailable(void)
     if (!g_x.lib) return "libX11.so.6 not loadable";
     int ok = X_SYM(OpenDisplay) && X_SYM(CloseDisplay) && X_SYM(DefaultRootWindow) && X_SYM(CreateSimpleWindow) &&
              X_SYM(MapWindow) && X_SYM(ResizeWindow) && X_SYM(DestroyWindow) && X_SYM(Sync) && X_SYM(Pending) &&
-             X_SYM(NextEvent);
+             X_SYM(NextEvent) && X_SYM(GetGeometry);
     if (!ok) return "libX11.so.6 lacks an Xlib entry point";
     g_x.dpy = g_x.OpenDisplay(NULL);
     if (!g_x.dpy) return "XOpenDisplay failed ($DISPLAY has no server)";
     return NULL;
+}
+
+/* H.2c: wait (bounded, 2 s) until the server's window geometry is width x height. XSync alone is not enough: under a
+   window manager (WSLg's XWayland, unlike Xvfb) XResizeWindow / XMapWindow become requests the manager applies later
+   (measured on WSLg :0: lagging on most resizes, ~1 ms typical, 98 ms worst), and the Vulkan surface's
+   currentExtent is that geometry, so swapchain_resize to the new size reads OUT_OF_DATE until it lands (the rule in
+   src/backend/vulkan/swapchain.c3 build). Waits on the window's real size; the asserted call is never retried. */
+static void win_settle(unsigned long xw, uint32_t width, uint32_t height)
+{
+    unsigned long root;
+    int x, y;
+    unsigned gw = 0, gh = 0, border, depth;
+    double t0 = now_ms(), waited = 0;
+    int polls = 0;
+    for (;;) {
+        g_x.GetGeometry(g_x.dpy, xw, &root, &x, &y, &gw, &gh, &border, &depth);
+        pump();
+        polls++;
+        waited = now_ms() - t0;
+        if ((gw == width && gh == height) || waited > 2000) break;
+        gpu_sleep_ms(1);
+    }
+    if (gw != width || gh != height)
+        printf("  X11 window: geometry %ux%u after %.0f ms, want %ux%u\n", gw, gh, waited, width, height);
+    EXPECT_TRUE(gw == width && gh == height);
+    if (polls > 1) g_x.settle_waits++;
+    if (polls > 1 && waited > g_x.settle_max) g_x.settle_max = waited;
 }
 
 static int win_open(Win *w)
@@ -239,6 +270,7 @@ static int win_open(Win *w)
     g_x.MapWindow(g_x.dpy, xw);
     g_x.Sync(g_x.dpy, 0);
     pump();
+    win_settle(xw, TARGET, TARGET);
     w->kind = RHIFT_WINDOW_XLIB;
     w->display = g_x.dpy;
     w->window_id = xw;
@@ -248,8 +280,9 @@ static int win_open(Win *w)
 static void win_resize(Win *w, uint32_t width, uint32_t height)
 {
     g_x.ResizeWindow(g_x.dpy, (unsigned long)w->window_id, width, height);
-    g_x.Sync(g_x.dpy, 0); /* the server has the new geometry before the surface is queried */
+    g_x.Sync(g_x.dpy, 0);
     pump();
+    win_settle((unsigned long)w->window_id, width, height); /* new geometry in place before the surface is queried */
 }
 
 /* X11 test window: no window manager to iconify it (Xvfb), so the minimize case is not run here. */
@@ -270,6 +303,9 @@ static void win_close(Win *w)
 
 static void win_shutdown(void)
 {
+    if (g_x.dpy && g_x.settle_waits)
+        printf("  X11 window: %d resizes / maps waited for the window manager, longest %.1f ms\n",
+               g_x.settle_waits, g_x.settle_max);
     if (g_x.dpy) g_x.CloseDisplay(g_x.dpy);
     g_x.dpy = NULL;
 }
