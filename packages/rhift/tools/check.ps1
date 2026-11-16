@@ -261,6 +261,14 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
     Assert-Run $exe 'kernel32_check: '
 }
+# H.1 D1: RQ-13 shader tool gate (unit tests with run floor + skip ceiling, pinned tools verify, committed GPU test
+# shaders byte-identical to a fresh build). Tools required: unfetched is red here (no -AllowUnfetched).
+Step 'shader tool + GPU test shaders (tools/check-shaders.ps1)' 600 {
+    $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/check-shaders.ps1")
+    foreach ($want in 'PASS shader unit tests', 'PASS verify-tools', 'PASS GPU test shaders --check') {
+        if ($text -notmatch "(?m)^$([regex]::Escape($want))") { throw "check-shaders.ps1 output lacks '$want':`n$((($text -split "`r?`n") -match '^(PASS|FAIL|SKIP|\*)') -join "`n")" }
+    }
+}
 # H.1 D1: the committed GPU test blobs hash to gpu_shaders.h's generated table (the GPU tests load through the same
 # tests/c/gpu/gpu_blob.h check); SHA-256 vectors + tamper cases. Exit = failed-check count.
 Step 'GPU test shader blobs match gpu_shaders.h sha256 (cl blob_check.c)' 60 {
