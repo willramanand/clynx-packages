@@ -137,8 +137,11 @@ fn int swapchain_image(void* native_device, void* native, uint index, void** out
 	return rhift::STATUS_UNSUPPORTED;
 }
 
-fn int swapchain_acquire(void* native, bool test, uint* index) => rhift::STATUS_UNSUPPORTED;
+fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, bool wait, uint* index, ulong* wait_ns)
+	=> rhift::STATUS_UNSUPPORTED;
 
 fn int swapchain_present(void* native, void* native_queue) => rhift::STATUS_UNSUPPORTED;
 
 fn int swapchain_resize(void* native, uint width, uint height) => rhift::STATUS_UNSUPPORTED;
+
+fn int swapchain_wait_handle(void* native, ulong* out) => rhift::STATUS_UNSUPPORTED;

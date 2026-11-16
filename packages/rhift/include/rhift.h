@@ -846,17 +846,37 @@ typedef struct RhiftNativeWindow {
    else format or one listed in view_formats, same texel class, else INVALID_ARG), e.g. BGRA8_UNORM images + a
    BGRA8_SRGB view (D3D12 flip model forbids sRGB images; Vulkan: MUTABLE_FORMAT + the list). usage: TEXTURE_USAGE_*
    with COLOR_ATTACHMENT, + COPY_SRC / COPY_DST (SAMPLED -> UNSUPPORTED in T0). width / height: 1 ..
-   RhiftDeviceCaps.max_texture_2d. image_count 0 = 2, else 2 .. RHIFT_MAX_SWAPCHAIN_IMAGES. P (D3D12): alpha OPAQUE,
-   present FIFO, composition NONE, flags 0, max_latency 0; everything else listed here -> UNSUPPORTED (later: F). */
+   RhiftDeviceCaps.max_texture_2d. image_count 0 = 2, else 2 .. RHIFT_MAX_SWAPCHAIN_IMAGES.
+   Optional shape (H0d), create = query: a mode / alpha / composition / WAITABLE this backend or window system cannot
+   do -> UNSUPPORTED (nothing made, reason logged at INFO); the host retries with a plainer desc (Rhift never
+   downgrades silently). Values out of range -> INVALID_ARG.
+     present_mode  FIFO everywhere. MAILBOX: D3D12 SyncInterval 0 without tearing (windowed flip model: DWM shows the
+                   newest frame); Vulkan VK_PRESENT_MODE_MAILBOX_KHR when the surface offers it. IMMEDIATE (may tear):
+                   D3D12 ALLOW_TEARING + SyncInterval 0 when DXGI reports tearing support, never with DCOMP; Vulkan
+                   VK_PRESENT_MODE_IMMEDIATE_KHR when offered. D3D12 MAILBOX / IMMEDIATE without WAITABLE are paced
+                   internally (2 frames queued; acquire waits, see swapchain_acquire).
+     composition   DCOMP: D3D12 only, window kind WIN32_HWND (other kinds -> INVALID_ARG). Rhift makes a
+                   DirectComposition device + target + visual on the HWND and a composition swapchain as the visual's
+                   content (per-pixel transparency: the host makes the window WS_EX_NOREDIRECTIONBITMAP). Vulkan ->
+                   UNSUPPORTED.
+     alpha         PREMULTIPLIED: D3D12 needs DCOMP (else UNSUPPORTED); Vulkan = compositeAlpha PRE_MULTIPLIED when the
+                   surface offers it (else UNSUPPORTED). OPAQUE always.
+     WAITABLE      max_latency 1 .. 16 = frames queued ahead of the display (D3D12 FRAME_LATENCY_WAITABLE_OBJECT +
+                   SetMaximumFrameLatency). Vulkan -> UNSUPPORTED (M1-OC8: no OS wait object). See
+                   swapchain_acquire (timeout_ns rule) + swapchain_wait_handle.
+     NONE backend: accepts every shape above, no effect (its swapchain_wait_handle -> UNSUPPORTED).
+     TEST_SUBOPTIMAL  test-only, needs RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED): every present reports
+                   suboptimal, on any backend (exercises RhiftSwapchainImage.flags). */
 #define RHIFT_MAX_SWAPCHAIN_IMAGES 3u
 #define RHIFT_ALPHA_OPAQUE 0u
-#define RHIFT_ALPHA_PREMULTIPLIED 1u      /* needs composition */
+#define RHIFT_ALPHA_PREMULTIPLIED 1u      /* D3D12: needs DCOMP; Vulkan: compositeAlpha PRE_MULTIPLIED */
 #define RHIFT_PRESENT_FIFO 0u              /* vsync, never tears, always supported */
-#define RHIFT_PRESENT_MAILBOX 1u
-#define RHIFT_PRESENT_IMMEDIATE 2u
+#define RHIFT_PRESENT_MAILBOX 1u           /* vsync, newest frame wins, never tears */
+#define RHIFT_PRESENT_IMMEDIATE 2u         /* no vsync, may tear */
 #define RHIFT_COMPOSITION_NONE 0u
 #define RHIFT_COMPOSITION_DCOMP 1u         /* D3D12: DirectComposition target + visual on the HWND */
-#define RHIFT_SWAPCHAIN_FLAG_WAITABLE 0x1u /* frame-latency wait handle (swapchain_wait_handle), max_latency 1 .. 16 */
+#define RHIFT_SWAPCHAIN_FLAG_WAITABLE 0x1u /* frame-latency wait (acquire / swapchain_wait_handle), max_latency 1 .. 16 */
+#define RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL 0x80000000u /* test-only (TEST_HOOKS): every present reports suboptimal */
 
 typedef struct RhiftSwapchainDesc {
     uint32_t size;
@@ -878,13 +898,23 @@ typedef struct RhiftSwapchainDesc {
 /* swapchain_acquire result (sized out struct: host sets `size`). texture / view: the image to render into this frame,
    owned by the swapchain (texture_destroy / texture_view_destroy on them -> INVALID_ARG; host views of the texture
    are fine and die with it). Both go STALE at swapchain_resize / swapchain_destroy. An image starts each
-   create / resize with undefined contents (barrier `before` 0); after a present it is in PRESENT. */
+   create / resize with undefined contents (barrier `before` 0); after a present it is in PRESENT.
+   Tail (H0d; any size >= 32 accepted: a 32-B host gets the first five fields, its bytes past 32 untouched):
+     flags        RHIFT_SWAPCHAIN_IMAGE_FLAG_*. SUBOPTIMAL: the swapchain still works but no longer matches the surface
+                  (Vulkan VK_SUBOPTIMAL_KHR from this acquire, or from the last present: reported at the next acquire);
+                  the host should swapchain_resize to its window extent soon. Reported once per event, cleared by a
+                  resize; also logged at INFO once per swapchain extent. D3D12: never set (no such status).
+     image_count  the swapchain's real image count (Vulkan may make more than asked; D3D12 / NONE = asked). */
+#define RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL 0x1u
+
 typedef struct RhiftSwapchainImage {
     uint32_t size;  /* host: sizeof(RhiftSwapchainImage) */
     uint32_t index; /* 0 .. image_count - 1 */
     RhiftTexture texture;
     RhiftTextureView view;
-    uint64_t wait_ns; /* time acquire spent waiting (WAITABLE; 0 otherwise) */
+    uint64_t wait_ns;     /* time acquire spent in the frame-latency wait (WAITABLE; 0 otherwise) */
+    uint32_t flags;       /* RHIFT_SWAPCHAIN_IMAGE_FLAG_* */
+    uint32_t image_count; /* real image count of the swapchain */
 } RhiftSwapchainImage;
 
 typedef struct RhiftApiV1 {
@@ -983,14 +1013,23 @@ typedef struct RhiftApiV1 {
        barrier to PRESENT) -> queue_submit on the swapchain's queue with the swapchain in `swapchains` ->
        swapchain_present. One image at a time: acquire again before present -> INVALID_ARG; present without a submit
        that listed the swapchain since acquire -> INVALID_ARG. A swapchain's calls are not called concurrently with
-       each other (host contract, as Vulkan); P runs them under the instance lock (present may block on vsync). */
+       each other (host contract, as Vulkan); P runs them under the instance lock (present may block on vsync).
+       Present holds its queue's submit lock while the OS takes the frame, so it may delay its queue's submits (other
+       threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
     /* Waits (bounded) for the swapchain queue's submitted work; images + their views go with it. */
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
-       occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns
-       (WAITABLE); LOST. `*out` zeroed (past `size`) on anything but OK. */
+       occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns; LOST.
+       `*out` zeroed (past `size`) on anything but OK.
+       WAITABLE: the frame-latency object is a counting wait (each successful wait takes one frame slot), so exactly
+       one party waits per frame. timeout_ns != 0: acquire waits on it (<= timeout_ns, else TIMEOUT with nothing
+       taken; RHIFT_TIMEOUT_INFINITE = forever) and reports the time in wait_ns. timeout_ns == 0: acquire does not
+       touch it (the host waited on swapchain_wait_handle itself, e.g. MsgWaitForMultipleObjects in its message loop,
+       or chose not to pace). Not WAITABLE: timeout_ns bounds the image acquire (Vulkan) and, D3D12 MAILBOX /
+       IMMEDIATE, the internal pacing wait (2 frames queued ahead; wait_ns reported; a SyncInterval-0 flip swapchain
+       without one stalls ~2 s in Present once it outruns the display). */
     RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                      uint64_t timeout_ns, RhiftSwapchainImage *out);
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE;
@@ -1001,8 +1040,10 @@ typedef struct RhiftApiV1 {
        (minimized) = OK, acquire returns NOT_READY until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
     RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                     uint32_t width, uint32_t height);
-    /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE) owned by the swapchain. Not WAITABLE ->
-       INVALID_ARG; a backend without one -> UNSUPPORTED (M1-OC8). P: UNSUPPORTED (WAITABLE lands in F). */
+    /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE: DXGI's frame-latency waitable object), owned by
+       the swapchain (never close it; it dies with swapchain_destroy). Wait on it, then swapchain_acquire with
+       timeout_ns 0 (never both wait: see swapchain_acquire). Not WAITABLE -> INVALID_ARG; a backend without one ->
+       UNSUPPORTED (M1-OC8). */
     RhiftStatus (*swapchain_wait_handle)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                          uint64_t *out);
     /* M1 1.7b: samplers + bind groups (see RhiftBindGroupDesc). Destroys wait (bounded) for the device's work. */
@@ -1351,12 +1392,14 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, alpha) == 88 && sizeof(((RhiftS
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, present_mode) == 92 && sizeof(((RhiftSwapchainDesc *)0)->present_mode) == 4, "RhiftSwapchainDesc.present_mode");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, composition) == 96 && sizeof(((RhiftSwapchainDesc *)0)->composition) == 4, "RhiftSwapchainDesc.composition");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainDesc, max_latency) == 100 && sizeof(((RhiftSwapchainDesc *)0)->max_latency) == 4, "RhiftSwapchainDesc.max_latency");
-RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainImage) == 32 && RHIFT_ALIGNOF(RhiftSwapchainImage) == 8, "RhiftSwapchainImage layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSwapchainImage) == 40 && RHIFT_ALIGNOF(RhiftSwapchainImage) == 8, "RhiftSwapchainImage layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, size) == 0 && sizeof(((RhiftSwapchainImage *)0)->size) == 4, "RhiftSwapchainImage.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, index) == 4 && sizeof(((RhiftSwapchainImage *)0)->index) == 4, "RhiftSwapchainImage.index");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, texture) == 8 && sizeof(((RhiftSwapchainImage *)0)->texture) == 8, "RhiftSwapchainImage.texture");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, view) == 16 && sizeof(((RhiftSwapchainImage *)0)->view) == 8, "RhiftSwapchainImage.view");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, wait_ns) == 24 && sizeof(((RhiftSwapchainImage *)0)->wait_ns) == 8, "RhiftSwapchainImage.wait_ns");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, flags) == 32 && sizeof(((RhiftSwapchainImage *)0)->flags) == 4, "RhiftSwapchainImage.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, image_count) == 36 && sizeof(((RhiftSwapchainImage *)0)->image_count) == 4, "RhiftSwapchainImage.image_count");
 RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 440 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");

@@ -252,7 +252,7 @@ present_run() {
         cat "$exe.skip.txt"
         return 0
     }
-    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 700
+    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1090
     expect 'goldens 1 compared' "$exe.txt"
 }
 s_gpu_present() {

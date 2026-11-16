@@ -443,6 +443,8 @@ struct SwapchainImage
 	Texture texture;
 	TextureView view;
 	ulong wait_ns;
+	uint flags;
+	uint image_count;
 }
 
 alias StatusNameFn = fn int(int status, char** out);

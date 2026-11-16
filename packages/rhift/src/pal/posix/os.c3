@@ -165,6 +165,10 @@ fn WaitResult? event_wait(Event* e, ulong timeout_ns)
 	}
 }
 
+// Foreign OS wait handles: Windows-only (DXGI waitable swapchain); no caller on POSIX.
+fn WaitResult? handle_wait(void* h, ulong timeout_ns) => pal::OS_ERROR~;
+fn void handle_close(void* h) {}
+
 // fd as a pointer-sized int; null when not initialised (fd -1).
 fn void* event_native(Event* e) @inline
 {

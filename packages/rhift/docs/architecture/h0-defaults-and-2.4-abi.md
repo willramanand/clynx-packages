@@ -122,6 +122,7 @@ Class: a settable · b cap · c fixed contract. Who: P = Ptah, V = Vortex.
 | Barrier.flags | existing 0x1 DISCARD; 0x2 QUEUE_RELEASE, 0x4 QUEUE_ACQUIRE (F5) |
 | DeviceCaps.flags (new tail) | 0x1 WIREFRAME, 0x2 INDEPENDENT_BLEND, 0x4 POINT_LIST, 0x8 READBACK_CACHED, 0x10 ENHANCED_BARRIERS |
 | SwapchainImage.flags (new tail) | 0x1 SUBOPTIMAL |
+| SwapchainDesc.flags | existing 0x1 WAITABLE; 0x80000000 TEST_SUBOPTIMAL (H0d, needs TEST_HOOKS) |
 
 DeviceCaps tail order (32 B → 64 B): flags, max_dynamic_uniform_buffers, max_memory_allocations, descriptor_capacity,
 sampler_capacity, max_pool_lists, max_list_objects, reserved0.
@@ -456,3 +457,73 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   command (149, DISCARD + DONT_CARE frame) and golden (151, 5 compared) run by hand on this branch: 0 failed, 0 errors.
 - Untested: F7 COMPUTE / COPY rules (no such pools until M4); discard effect itself (pixels cannot show it; only
   legality + post-discard rendering checked).
+
+### H0d P (present: modes, WAITABLE, DComp + premul, SwapchainImage tail; H0-20, H0-21)
+- Create = query (rhift.h SwapchainDesc block): an optional shape the backend / window system cannot do →
+  UNSUPPORTED, nothing made, reason at INFO ("swapchain_create UNSUPPORTED: ..."; INFO not WARNING: a refused query is
+  expected traffic). Out of range stays INVALID_ARG. The core P refusal block is gone; core keeps: DCOMP with a non-HWND
+  window kind → INVALID_ARG (shape error, checked before the kind's own UNSUPPORTED), unknown flag bits → UNSUPPORTED,
+  max_latency rules. NONE accepts every in-range shape, no effect (its wait_handle → UNSUPPORTED).
+- D3D12: FIFO Present(1); MAILBOX Present(0) no tearing; IMMEDIATE Present(0, ALLOW_TEARING) on an ALLOW_TEARING
+  swapchain when IDXGIFactory5::CheckFeatureSupport(PRESENT_ALLOW_TEARING) says so, never with DCOMP. WAITABLE =
+  FRAME_LATENCY_WAITABLE_OBJECT + SetMaximumFrameLatency(max_latency); handle closed at destroy; ResizeBuffers repeats
+  the creation flags. PREMULTIPLIED needs DCOMP (HWND flip swapchains are opaque). DCOMP: dcomp.dll loaded lazily per
+  instance (closed at instance close), DCompositionCreateDevice → CreateTargetForHwnd(topmost) → CreateVisual →
+  SetContent(swapchain) → SetRoot → Commit; teardown SetRoot(null), SetContent(null), Commit + WaitForCommitCompletion,
+  release visual / target / device, then the swapchain. Bindings from the generators only.
+- Open call (WAITABLE double wait): the waitable object is a counting semaphore, so host + acquire both waiting =
+  deadlock at latency 1. Rule: acquire waits (≤ timeout_ns → TIMEOUT, wait_ns reported) only when timeout_ns != 0; a
+  host that waits on swapchain_wait_handle (e.g. MsgWaitForMultipleObjects) passes 0. No new entry: existing
+  swapchain_wait_handle + acquire timeout / wait_ns. Occlusion TEST runs before the wait (never burns a slot).
+- Open call (pacing, found by the demo): non-WAITABLE D3D12 MAILBOX / IMMEDIATE presenting faster than vblank block
+  inside Present ~2 s at a time (measured: demo 640x480, RTX 5090 + WARP, HWND + DCOMP: mailbox 27 fps / immediate 20
+  fps with 2.0 s Present stalls; an 8 ms host sleep or a frame-latency object removes them; image_count 3 does not).
+  Fix: those modes always get an internal frame-latency object (PACE_LATENCY 2 frames) and acquire always waits on it,
+  bounded by timeout_ns (TIMEOUT), wait_ns reported (header says so). After: mailbox 204 fps (DWM-paced), immediate
+  3328 fps, DCOMP mailbox 5938 fps, WARP mailbox 5352 fps, 3000 frames each, 0 stalls.
+- Vulkan: MAILBOX / IMMEDIATE only when vkGetPhysicalDeviceSurfacePresentModesKHR lists them; PREMULTIPLIED via
+  compositeAlpha PRE_MULTIPLIED_BIT when offered; DCOMP + WAITABLE → UNSUPPORTED (WAITABLE = M1-OC8: no OS wait object;
+  VK_KHR_present_wait is the follow-up, not built: needs present ids + a wait entry the C ABI does not have). "More
+  images than RHIFT_MAX_SWAPCHAIN_IMAGES (3)" is now an INFO refusal (lavapipe X11 MAILBOX asks for 4+: refused there;
+  raising the max is an ABI question, left open).
+- H0-21 tail: RhiftSwapchainImage 32 → 40 B (`flags`, `image_count`); sized out struct, so a 32-B host gets the first
+  five fields and nothing past 32 (abi_test canary). SUBOPTIMAL: core latch set by present (Vulkan SUBOPTIMAL_KHR at
+  present, or the TEST hook), reported at the next acquire, cleared then and by resize; an acquire-time SUBOPTIMAL is
+  reported at once. Vulkan INFO line kept, re-armed per extent (once-only removed). image_count = real count (D3D12 /
+  NONE = asked; Vulkan = driver's).
+- Test hook: SwapchainDesc.flags 0x80000000 TEST_SUBOPTIMAL (bit table row), needs INSTANCE_FLAG_TEST_HOOKS (else
+  UNSUPPORTED; SUBMIT_FLAG_TEST_HOLD precedent): every present reports suboptimal.
+- PAL: pal::handle_wait / handle_close (win32 WaitForSingleObject / CloseHandle; POSIX stubs). event_wait reuses
+  handle_wait.
+- Tests: abi_test (H0d shapes OK on NONE + wait_handle rules, DCOMP non-HWND INVALID_ARG, max_latency 17, TEST flag
+  without hooks; new test_swapchain_tail: sizes / offsets, 32-B canary, 48-B zeroed, latch + resize clear, NOT_READY
+  zero tail, WAITABLE acquire at 0 / finite / infinite). gpu/present.c test_h0d (instance now DEBUG | TEST_HOOKS):
+  modes OK-or-UNSUPPORTED-with-reason (FIFO + D3D12 MAILBOX must be OK; OK → 30 frames + resize there and back),
+  WAITABLE latency 1 (D3D12: acquire waits 30 frames, host WaitForSingleObject + acquire(0) 30 frames, resize; Vulkan
+  UNSUPPORTED), premul without DCOMP, DCOMP + premul on a fresh WS_EX_NOREDIRECTIONBITMAP window, TEST_SUBOPTIMAL,
+  image_count. P "MAILBOX / IMMEDIATE → UNSUPPORTED" expectations replaced (contract change, not a loosened gate).
+- Measured (gpu_present): D3D12 WARP + 5090: 2382 checks, all modes OK, waitable latency 1 = 30 frames 165 ms, avg
+  wait 5.2 ms; Vulkan 5090: 1720 (FIFO / MAILBOX / IMMEDIATE OK; premul refused); lavapipe X11: 1403 (MAILBOX refused
+  by the image cap, IMMEDIATE OK). Demo -Waitable (5090): 157 fps, avg wait 5.7 ms; -DComp -Waitable -Present mailbox
+  1707 fps.
+- Floors: abi_test 1194 → 1288 (Windows + Linux); present 700 → 2050 (D3D12), 1090 (Vulkan Windows + lavapipe):
+  measured minus each optional mode's run (305 checks) a machine may refuse (D3D12 IMMEDIATE; Vulkan MAILBOX /
+  IMMEDIATE) and minimize-path slack.
+- Pre-existing, not H0d: the FIFO present in gpu_present intermittently blocks ~2 s per present (header: covered
+  flip-model window); master's own exe measured frames 6154 / 10133 / 155 ms over 3 runs. Linux gpu_device line 198
+  (lavapipe sync validation UNSUPPORTED in WSL) red on master too.
+- Lead: re-run `python tools/bindings/abi.py` after merging with 2.4d (both touch rhift.h pins).
+- Untested: Vulkan WAITABLE / present_wait (not built); a real (not forced) SUBOPTIMAL on Windows; tearing-unsupported
+  refusal path; DCompositionCreateDevice failure path; IMMEDIATE on a display without independent flip; multi-monitor.
+- Manual demo (user, morning sign-off; each prints `demo: N frames (... fps) ... 0 failed calls, 0 errors`; all ran
+  once here with `-Frames 120`/`3000`):
+  - `pwsh -NoProfile -File tools/demo.ps1` (FIFO baseline; resize / minimize the window)
+  - `pwsh -NoProfile -File tools/demo.ps1 -Present mailbox` and `-Present immediate` (no 2 s hitches; immediate fps
+    far above refresh)
+  - `pwsh -NoProfile -File tools/demo.ps1 -Waitable` (prints acquire wait avg / max ms; resize while running)
+  - `pwsh -NoProfile -File tools/demo.ps1 -DComp` (half-transparent dark clear: desktop shows through around the
+    triangle; resize)
+  - `pwsh -NoProfile -File tools/demo.ps1 -DComp -Waitable -Present mailbox`
+  - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Present mailbox` and `-Present immediate`
+  - `pwsh -NoProfile -File tools/demo.ps1 -Backend vulkan -Waitable` / `-DComp`: expect exit 1 with
+    "swapchain_create UNSUPPORTED" + INFO reason (create = query)

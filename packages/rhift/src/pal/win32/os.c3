@@ -83,15 +83,23 @@ fn void? event_reset(Event* e)
 	if (!kernel32::reset_event(*handle_of(e))) return pal::OS_ERROR~;
 }
 
-fn WaitResult? event_wait(Event* e, ulong timeout_ns)
+fn WaitResult? event_wait(Event* e, ulong timeout_ns) => handle_wait(*handle_of(e), timeout_ns);
+
+fn void handle_close(void* h)
 {
+	if (h) kernel32::close_handle(h);
+}
+
+fn WaitResult? handle_wait(void* h, ulong timeout_ns)
+{
+	if (!h) return pal::INVALID_ARGUMENT~;
 	uint ms = INFINITE;
 	if (timeout_ns != pal::WAIT_INFINITE)
 	{
 		ulong rounded = timeout_ns / 1_000_000 + (timeout_ns % 1_000_000 ? 1ul : 0ul);
 		ms = rounded >= INFINITE ? INFINITE - 1 : (uint)rounded;
 	}
-	switch (kernel32::wait_for_single_object(*handle_of(e), ms))
+	switch (kernel32::wait_for_single_object(h, ms))
 	{
 		case WAIT_OBJECT_0: return SIGNALED;
 		case WAIT_TIMEOUT: return TIMEOUT;
