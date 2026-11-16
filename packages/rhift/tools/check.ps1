@@ -498,6 +498,30 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
         }
     }
 }
+# M1 1.1: GPU suite on WARP (deterministic, every Windows box): RHIFT_TEST_ADAPTER pinned to warp for the run only.
+# Needs debug on (debug layer = Graphics Tools; the gate machine has it) so the live-object check is proven, not skipped.
+Step 'GPU device test on D3D12 WARP + debug layer (tests/c/gpu/device.c): static + DLL' 180 {
+    Assert-Built
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        $env:RHIFT_TEST_ADAPTER = 'warp'; $env:RHIFT_TEST_BACKEND = 'd3d12'
+        foreach ($v in @(@{ Name = 'gpu_device_mt'; Cl = @('/MT'); Link = @($lib) },
+                         @{ Name = 'gpu_device_dll'; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
+            $exe = Build-Cl $v.Name 'gpu/device.c' $v.Cl $v.Link
+            if ($v.Name -eq 'gpu_device_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
+            $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+            if ($script:exitCode -or $text -notmatch 'gpu_device: (\d+) checks, 0 failed \(backend d3d12, adapter warp, debug on, device ran, 0 errors' -or
+                [int]$Matches[1] -lt 50 -or $text -notmatch 'live-object check: 0 leaked') {
+                $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|gpu_device' | Select-Object -First 15)
+                throw "$($v.Name) exit $($script:exitCode), want >= 50 checks, 0 failed, debug on, 0 errors, live check clean:`n$($lines -join "`n")"
+            }
+            if ($v.Name -eq 'gpu_device_mt') { Assert-Imports $exe @('kernel32.dll') }
+            else { Assert-Imports $exe @('kernel32.dll', $dllName) }
+        }
+    } finally {
+        foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+    }
+}
 Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {
     Assert-Built; Assert-Nostd
     $exe = Build-Cl 'filter_static' 'filter_check.c' @('/MT') @($lib)

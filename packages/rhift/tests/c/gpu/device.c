@@ -1,0 +1,165 @@
+/* M1 step 1.1 GPU test: instance + adapter snapshot + device open / caps / close on a real backend, through rhift.h
+   only (static lib or RHIFT_DLL). Default WARP (gate); RHIFT_TEST_ADAPTER=hw = first hardware adapter. Under DEBUG:
+   zero debug-layer ERROR lines, and device_destroy's live-object check reports 0 leaked. Order: the DEBUG instance
+   comes first (the debug layer is process-global; enabling it after a device exists removes that device). */
+#include "gpu_common.h"
+
+static const RhiftApiV1 *api;
+
+static RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
+{
+    RhiftInstanceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.backend = backend;
+    d.flags = flags;
+    d.log_fn = gpu_log_fn;
+    d.log_user = &g_log;
+    return d;
+}
+
+static RhiftDeviceDesc device_desc(uint32_t adapter)
+{
+    RhiftDeviceDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    d.adapter_index = adapter;
+    return d;
+}
+
+static void test_adapters(RhiftInstance inst, uint32_t backend)
+{
+    uint32_t n = 0;
+    EXPECT(api->adapter_count(inst, &n), RHIFT_OK);
+    EXPECT_TRUE(n >= 1);
+    int software = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        RhiftAdapterInfo info;
+        memset(&info, 0xcc, sizeof info);
+        info.size = sizeof info;
+        EXPECT(api->adapter_info(inst, i, &info), RHIFT_OK);
+        EXPECT_TRUE(info.size == sizeof info && info.reserved0 == 0 && info.luid_valid == 1);
+        EXPECT_TRUE(info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
+        EXPECT_TRUE(info.type >= RHIFT_ADAPTER_TYPE_SOFTWARE && info.type <= RHIFT_ADAPTER_TYPE_DISCRETE);
+        printf("  adapter %u: %s [%s] vendor 0x%04x device 0x%04x vram %llu MiB driver 0x%016llx luid %02x%02x%02x%02x%02x%02x%02x%02x\n",
+               i, info.name, adapter_type_name(info.type), info.vendor_id, info.device_id,
+               (unsigned long long)(info.vram_bytes >> 20), (unsigned long long)info.driver_version, info.luid[7],
+               info.luid[6], info.luid[5], info.luid[4], info.luid[3], info.luid[2], info.luid[1], info.luid[0]);
+        if (info.type == RHIFT_ADAPTER_TYPE_SOFTWARE) {
+            software++;
+            if (backend == RHIFT_BACKEND_D3D12) /* WARP: Microsoft Basic Render Driver */
+                EXPECT_TRUE(info.vendor_id == 0x1414 && i == n - 1);
+        } else {
+            EXPECT_TRUE(software == 0); /* hardware first (high-performance order), software last */
+        }
+    }
+    EXPECT_TRUE(software == 1);
+    /* Short (older host) out struct: prefix only, the next field untouched. */
+    RhiftAdapterInfo info;
+    memset(&info, 0xcc, sizeof info);
+    info.size = 8;
+    EXPECT(api->adapter_info(inst, n - 1, &info), RHIFT_OK);
+    EXPECT_TRUE(info.size == 8 && info.type == RHIFT_ADAPTER_TYPE_SOFTWARE && info.vendor_id == 0xccccccccu);
+    info.size = sizeof info;
+    EXPECT(api->adapter_info(inst, n, &info), RHIFT_INVALID_ARG);
+}
+
+static void test_device(RhiftInstance inst, uint32_t adapter, int debug)
+{
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    uint32_t n = 0;
+    api->adapter_count(inst, &n);
+
+    /* Refusals first: nothing native is created. */
+    dd.adapter_index = n;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_INVALID_ARG);
+    dd = device_desc(adapter); dd.features = 1;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_UNSUPPORTED);
+    dd = device_desc(adapter); dd.mode = RHIFT_DEVICE_MODE_ADOPT;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(dev.v == 0);
+
+    /* Open / caps / close twice: re-open after close works and each close's live check is clean. */
+    for (int round = 0; round < 2; round++) {
+        int live_before = g_log.live_lines;
+        dd = device_desc(adapter);
+        double t0 = now_ms();
+        EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+        double t1 = now_ms();
+        EXPECT_TRUE(dev.v != 0);
+        RhiftDeviceCaps caps;
+        memset(&caps, 0xcc, sizeof caps);
+        caps.size = sizeof caps;
+        EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+        EXPECT_TRUE(caps.max_texture_2d >= 16384 && caps.max_push_bytes >= 128 && caps.max_color_attachments >= 8);
+        EXPECT_TRUE(caps.uniform_offset_align >= 1 && caps.uniform_offset_align <= 256 &&
+                    (caps.uniform_offset_align & (caps.uniform_offset_align - 1)) == 0);
+        EXPECT_TRUE(caps.copy_row_pitch_align >= 1 && (caps.copy_row_pitch_align & (caps.copy_row_pitch_align - 1)) == 0);
+        EXPECT_TRUE(caps.copy_offset_align >= 1 && (caps.copy_offset_align & (caps.copy_offset_align - 1)) == 0);
+        EXPECT_TRUE(caps.reserved0 == 0);
+        EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+        printf("  device round %d: create %.1f ms\n", round, t1 - t0);
+        if (debug) {
+            EXPECT_TRUE(g_log.live_lines == live_before + 1);
+            EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
+        }
+        EXPECT(api->device_caps(inst, dev, &caps), RHIFT_STALE_HANDLE);
+    }
+}
+
+int main(void)
+{
+    g_test = "gpu_device";
+    gpu_log_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
+    if (!api) return 255;
+    uint32_t backend = test_backend();
+    int hw = test_wants_hw();
+
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance inst = NULL;
+    double t0 = now_ms();
+    RhiftStatus s = api->instance_create(&d, &inst);
+    double t1 = now_ms();
+    int debug = s == RHIFT_OK;
+    if (s == RHIFT_UNSUPPORTED) {
+        printf("  SKIP debug: DEBUG instance unsupported (debug layer not installed?); retry without\n");
+        d = instance_desc(backend, 0);
+        t0 = now_ms();
+        s = api->instance_create(&d, &inst);
+        t1 = now_ms();
+    }
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) {
+        fprintf(stderr, "gpu_device: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
+    }
+    printf("  instance_create %.1f ms (debug %s)\n", t1 - t0, debug ? "on" : "off");
+
+    test_adapters(inst, backend);
+    uint32_t adapter = pick_adapter(api, inst, hw);
+    int ran = adapter != UINT32_MAX;
+    if (ran) {
+        RhiftAdapterInfo info;
+        memset(&info, 0, sizeof info);
+        info.size = sizeof info;
+        api->adapter_info(inst, adapter, &info);
+        printf("  testing adapter %u: %s\n", adapter, info.name);
+        test_device(inst, adapter, debug);
+    } else {
+        printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
+    }
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+
+    int errors, warnings;
+    gpu_log_counts(&errors, &warnings);
+    EXPECT_TRUE(errors == 0);
+    EXPECT_TRUE(g_log.bad_lines == 0);
+    printf("gpu_device: %d checks, %d failed (backend %s, adapter %s, debug %s, device %s, %d errors, %d warnings)\n",
+           g_run, g_failed, backend == RHIFT_BACKEND_D3D12 ? "d3d12" : "vulkan", hw ? "hw" : "warp",
+           debug ? "on" : "off", ran ? "ran" : "skipped", errors, warnings);
+    if (g_log.live_lines) printf("  last live check: %s\n", g_log.live);
+    return g_failed > 200 ? 200 : g_failed;
+}
