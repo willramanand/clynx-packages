@@ -24,11 +24,9 @@ mapfile -t SRC < <(find "$ROOT/src" -name '*.c3' | LC_ALL=C sort)
 CFLAGS=(-std=c11 -Wall -Wextra -Werror -pedantic "-I$ROOT/include")
 C3C=''
 
-run() { timeout --kill-after=5 "$STEP_LIMIT" "$@"; }
+# run / die / expect + the GPU test runners (gpu_run, present_run).
+. "$ROOT/tools/lib/linux_run.sh"
 c3() { run "$C3C" "$@"; }
-die() { echo "$*" >&2; return 1; }
-# expect <regex> <file>: file has a line matching (grep -E); else fail with its matching / last lines.
-expect() { sed -i 's/\x1b\[[0-9;]*m//g' "$2"; grep -Eq "$1" "$2" || die "output lacks /$1/: $(grep -Ei 'fail|error' "$2" | head -5 || tail -5 "$2")"; }
 # H.1 D5: floor <key> prints the tools/floors.json floor (its 'linux' value when split per platform; tools/check.ps1
 # reads the same file); a missing key / platform or a non-positive value fails, so a typo can never disable a floor.
 floor() {
@@ -222,16 +220,6 @@ s_vulkan() {
 # over lavapipe (the gate's software Vulkan coverage), static + shared. DEBUG needs VK_LAYER_KHRONOS_validation (not
 # in this distro by default): the suite then runs non-DEBUG (own-count leak check) and this step prints SKIP for the
 # layer checks. Per-test floors (checks per run) so a gutted test cannot pass.
-gpu_run() {
-    local icd=$1 exe=$2 test=$3 floor=$4
-    VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd RHIFT_TEST_BACKEND=vulkan RHIFT_TEST_ADAPTER=warp RHIFT_GOLDEN_RECORD= run "$exe" < /dev/null > "$exe.txt" 2>&1 || die "$(basename "$exe") exit $?: $(grep -E "FAIL|ERROR|gpu_$test" "$exe.txt" | head -10)"
-    cat "$exe.txt"
-    grep -Eo "gpu_$test: [0-9]+ checks, 0 failed \(backend vulkan, adapter warp, debug (on|off), device ran, 0 errors" "$exe.txt" | awk -v f="$floor" '{exit !($2 >= f)}' || die "$(basename "$exe"): want >= $floor checks, 0 failed, device ran, 0 errors: $(tail -3 "$exe.txt")"
-    expect 'testing adapter [0-9]+: llvmpipe' "$exe.txt"
-    expect 'live-object check: 0 leaked \(own counts' "$exe.txt"
-    if grep -q 'debug on' "$exe.txt"; then expect 'live-object check: 0 leaked \(own counts \+ validation layer\)' "$exe.txt"; fi
-    if [ "$test" = golden ]; then expect 'goldens 7 compared, 0 recorded' "$exe.txt"; fi  # record mode cleared above
-}
 s_gpu_vulkan() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
     local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
@@ -272,19 +260,11 @@ present_display() {
     PRESENT_SKIP="Xvfb did not start: $(grep -m1 -i 'error\|fail' "$OUT/xvfb.log" || tail -1 "$OUT/xvfb.log")"
     kill "$XVFB_PID" 2> /dev/null || true; XVFB_PID=''
 }
-# The test itself may still find no usable display (stale socket, X auth refused, libX11.so.6 missing): exit 0 +
-# "SKIP present:" + "device skipped" = SKIP (reason kept in $OUT/present.skip, printed after the step), not RED.
-present_run() {
-    local icd=$1 exe=$2
-    DISPLAY=$PRESENT_DISPLAY VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd RHIFT_TEST_BACKEND=vulkan RHIFT_TEST_ADAPTER=warp \
-        run "$exe" < /dev/null > "$exe.skip.txt" 2>&1 && grep -q 'SKIP present:' "$exe.skip.txt" &&
-        grep -Eq 'gpu_present: [0-9]+ checks, 0 failed \(backend vulkan, adapter warp, debug (on|off), device skipped, 0 errors' "$exe.skip.txt" && {
-        echo "$(basename "$exe"): $(grep -m1 -o 'SKIP present: .*' "$exe.skip.txt")" >> "$OUT/present.skip"
-        cat "$exe.skip.txt"
-        return 0
-    }
-    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$exe" present 1794
-    expect 'goldens 1 compared' "$exe.txt"
+# H.2c: the GPU runners above (tools/lib/linux_run.sh) against a stub test: one run, SKIP vs result from its output.
+s_gate_runners() {
+    bash "$ROOT/tests/gate/present_run_test.sh" < /dev/null > "$OUT/present_run_test.txt" 2>&1 || die "present_run_test exit $?: $(cat "$OUT/present_run_test.txt")"
+    cat "$OUT/present_run_test.txt"
+    at_least '^present_run_test: ([0-9]+) checks, 0 failed' "$OUT/present_run_test.txt" present_run_checks
 }
 s_gpu_present() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
@@ -300,6 +280,7 @@ s_gpu_present() {
     present_run "$icd" "$d/gpu_present_so"
 }
 
+step 'gate GPU runners: one run, SKIP vs result from its output (tests/gate/present_run_test.sh)' s_gate_runners
 step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
 if [ -f "$OUT/c3c-path.txt" ]; then
     C3C=$(cat "$OUT/c3c-path.txt")
@@ -326,5 +307,5 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     fi
     if [ -n "$XVFB_PID" ]; then kill "$XVFB_PID" 2> /dev/null || true; wait "$XVFB_PID" 2> /dev/null || true; fi
 fi
-if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 11 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
+if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 12 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
 echo "check-linux: RED $PASSED/$TOTAL"; exit 1
