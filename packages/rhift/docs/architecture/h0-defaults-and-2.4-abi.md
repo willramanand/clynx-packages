@@ -401,7 +401,7 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 
 ### 2.4e P (barrier family: B4 + F5 bits + F7 + F18 text; D3D12 legacy honours DISCARD)
 - `RhiftBarrier` 56 → 64 B / align 8 in place (m3-t1 B4 order): … stages_after, `aspect` u32 @48, `split_id` u32 @52,
-  `queue_before` u16 @56, `queue_after` u16 @58, `reserved0` u32 @60 (old reserved0 / reserved1 gone). F5
+  `queue_before` u16 @56, `queue_after` u16 @58, `reserved0` u32 @60 (reserved0 moves 48 → 60; reserved1 gone). F5
   `queue_other` not added (superseded). Flags QUEUE_RELEASE 0x2, QUEUE_ACQUIRE 0x4. abi.py learns `uint16_t` (ushort).
 - Open call (queue encoding): B4 text said "queues 0 = no transfer", but RHIFT_QUEUE_GRAPHICS = 0 → fields hold plain
   RHIFT_QUEUE_* types, meaningful only with a QUEUE_* flag (else both must be 0). No +1 bias: host writes the same
@@ -434,8 +434,8 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 - Floors: abi_test 1239 → 1293 (check.ps1, check-linux.sh); command 132 → 149 (D3D12 + Vulkan steps, GPU-validation
   step, check-linux.sh). Gate -Hardware: all Windows steps PASS (WARP + 5090 D3D12 debug layer 0 errors, Vulkan
   syncval 0 errors, goldens 5 compared).
-- Not this step: Linux suite FAILs at gpu_device line 198 (lavapipe SYNC_VALIDATION → UNSUPPORTED, "validation layer
-  lacks" layer_settings WARNING): H0e test vs WSL layer version; 2.4e touches no instance code. Lavapipe command count
-  (149) assumed = Vulkan hw (suite stops at device first).
+- Not this step: Linux suite FAILs at gpu_device line 198 (lavapipe SYNC_VALIDATION → UNSUPPORTED; WARNING
+  "validation layer lacks VK_EXT_layer_settings"): identical at master 79e3b06 (WSL layer vs H0e test). Lavapipe
+  command (149, DISCARD + DONT_CARE frame) and golden (151, 5 compared) run by hand on this branch: 0 failed, 0 errors.
 - Untested: F7 COMPUTE / COPY rules (no such pools until M4); discard effect itself (pixels cannot show it; only
   legality + post-discard rendering checked).
