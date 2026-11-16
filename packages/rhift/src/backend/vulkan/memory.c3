@@ -53,7 +53,13 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 		say(d.log, rhift::LOG_ERROR, what, ": no memory type fits");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	gen::VkDeviceSize heap = d.memory_props.memoryHeaps[d.memory_props.memoryTypes[type].heapIndex].size;
+	uint heap_index = d.memory_props.memoryTypes[type].heapIndex;
+	if (heap_index >= d.memory_props.memoryHeapCount || heap_index >= gen::VK_MAX_MEMORY_HEAPS)
+	{
+		say(d.log, rhift::LOG_ERROR, what, ": driver memory type names a heap past the heap list");  // H.2e
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	gen::VkDeviceSize heap = d.memory_props.memoryHeaps[heap_index].size;
 	if (!allocation_fits(req.size, d.max_allocation_size, heap, d.allocations, d.limits.maxMemoryAllocationCount))
 	{
 		return rhift::STATUS_OUT_OF_MEMORY;  // H.1 C2 / C4: past a device limit; quiet like a driver OOM

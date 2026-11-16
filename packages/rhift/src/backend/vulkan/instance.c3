@@ -46,6 +46,7 @@ struct NativeInstance
 	bool xlib_surface;
 	bool xcb_surface;
 	bool wayland_surface;
+	bool probe_oom;      // H.2e: an extension probe could not allocate: open answers OUT_OF_MEMORY, never "absent"
 	// Messenger counters (any thread: atomics).
 	uint validation_errors;
 	uint heartbeats;
@@ -71,6 +72,7 @@ fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
 	ni.log = log;
 	ni.test_hooks = (flags & rhift::INSTANCE_FLAG_TEST_HOOKS) != 0;
 	int status = open_native(ni, flags);
+	if (ni.probe_oom) status = rhift::STATUS_OUT_OF_MEMORY;  // H.2e: an OOM probe read as "absent" decided the result
 	if (status)
 	{
 		instance_close(ni);
@@ -329,14 +331,20 @@ fn int snapshot(NativeInstance* ni) @private
 		return fail(ni.log, "vkEnumeratePhysicalDevices", r);
 	}
 	if (count > MAX_ADAPTERS) count = MAX_ADAPTERS;
-	// Stable sort by rank: 4 passes, enumeration order kept inside each rank.
+	// Stable sort by rank: 4 passes, enumeration order kept inside each rank. Each device's rank is read once (H.2e:
+	// a driver answering differently per pass could add one device several times, past MAX_ADAPTERS).
+	uint[MAX_ADAPTERS] ranks;
+	for (uint i = 0; i < count; i++)
+	{
+		gen::VkPhysicalDeviceProperties props;
+		ni.vki.getPhysicalDeviceProperties(found[i], &props);
+		ranks[i] = rank_of(props.deviceType);
+	}
 	for (uint rank = 0; rank < 4; rank++)
 	{
 		for (uint i = 0; i < count; i++)
 		{
-			gen::VkPhysicalDeviceProperties props;
-			ni.vki.getPhysicalDeviceProperties(found[i], &props);
-			if (rank_of(props.deviceType) == rank) add_adapter(ni, found[i]);
+			if (ranks[i] == rank) add_adapter(ni, found[i]);
 		}
 	}
 	return rhift::STATUS_OK;
@@ -366,6 +374,7 @@ fn uint type_of(gen::VkPhysicalDeviceType t) @private
 
 fn void add_adapter(NativeInstance* ni, gen::VkPhysicalDevice device) @private
 {
+	if (ni.adapter_count >= MAX_ADAPTERS) return;
 	gen::VkPhysicalDeviceIDProperties id = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES };
 	gen::VkPhysicalDeviceProperties2 p2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &id };
 	ni.vki.getPhysicalDeviceProperties2(device, &p2);
@@ -423,7 +432,7 @@ fn bool has_layer(NativeInstance* ni, char* name) @private
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
 	for (uint i = 0; i < count && i < MAX_LAYERS; i++)
 	{
-		if (str_eq(cstr((char*)&layers[i].layerName[0]), cstr(name))) return true;
+		if (str_eq(cstr_bounded((char*)&layers[i].layerName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}
 	return false;
 }
@@ -436,13 +445,17 @@ fn bool has_extension(NativeInstance* ni, char* layer, char* name) @private
 	uint count = MAX_EXTENSIONS;
 	gen::VkExtensionProperties[MAX_EXTENSIONS]* list = pal::mem_alloc(ni.alloc, gen::VkExtensionProperties::size * MAX_EXTENSIONS,
 		gen::VkExtensionProperties::alignment) ?? null;
-	if (!list) return false;
+	if (!list)
+	{
+		ni.probe_oom = true;
+		return false;
+	}
 	defer pal::mem_free(ni.alloc, list);
 	gen::VkResult r = ni.vkg.enumerateInstanceExtensionProperties(layer, &count, &(*list)[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
 	for (uint i = 0; i < count && i < MAX_EXTENSIONS; i++)
 	{
-		if (str_eq(cstr((char*)&(*list)[i].extensionName[0]), cstr(name))) return true;
+		if (str_eq(cstr_bounded((char*)&(*list)[i].extensionName[0], gen::VK_MAX_EXTENSION_NAME_SIZE), cstr(name))) return true;
 	}
 	return false;
 }

@@ -147,10 +147,11 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 		gen::VkSurfaceFormatKHR::alignment) ?? null;
 	if (!formats) return rhift::STATUS_OUT_OF_MEMORY;
 	defer pal::mem_free(ni.alloc, formats);
+	uint cap = n;
 	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, formats);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);
 	bool found;
-	for (uint i = 0; i < n; i++)
+	for (uint i = 0; i < n && i < cap; i++)  // H.2e: 2nd count never trusted past the allocation
 	{
 		if (formats[i].format == s.format && formats[i].colorSpace == gen::VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) found = true;
 	}
@@ -221,7 +222,7 @@ fn int pick_mode(NativeSwapchain* s, uint present_mode) @private
 	uint n = modes.len;
 	gen::VkResult r = dev.inst.vki.getPhysicalDeviceSurfacePresentModesKHR(dev.physical, s.surface, &n, &modes[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfacePresentModesKHR", r);
-	for (uint i = 0; i < n; i++)
+	for (uint i = 0; i < n && i < modes.len; i++)  // H.2e: driver count never trusted past modes[16]
 	{
 		if (modes[i] == want)
 		{
