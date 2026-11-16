@@ -290,8 +290,8 @@ lock schema change. Floors only rise.
   NOT_READY / OUT_OF_DATE return sites grepped: all named (device_wait_idle infinite: no TIMEOUT).
 - OC2: `VIEWPORT_MAX_EXTENT` 16384 C3 const (no new #define → pins untouched). OC3: byte compare (-0.0 / NaN set);
   color format + flag: clear_depth / clear_stencil must be 0 (was silently ignored). 64-B host unchanged.
-- OC7: TEST_HOLD 0x1 → 0x80000000; open call: TEST_HOOKS (instance 0x8) stays, it is the opt-in switch, rule text
-  says so. Pins: only RHIFT_SUBMIT_FLAG_TEST_HOLD value moves (abi_layout.c3 + layout_abi.c); layouts identical.
+- OC7: every test-only bit = 0x80000000 in its field. TEST_HOLD 0x1 → 0x80000000; TEST_HOOKS 0x8 → 0x80000000 (lead
+  follow-up; 0x8 now unassigned → UNSUPPORTED). Pins: only those two values move (abi_layout.c3 + layout_abi.c).
 - Ignored audit (rhift.h "ignor*"; "no effect" sites out of word scope: NONE instance flags, device flag on Vulkan /
   NONE, frames_in_flight, NONE swapchain shapes):
 
@@ -306,4 +306,6 @@ lock schema change. Floors only rise.
 - R133 comment: wedged close leaves the pNext create-time messenger dangling but dormant (spec: create / destroy
   only). R143 stages-only fit: coverage, no red-on-old (group_fits already bytewise).
 - Red on old: TEST_HOLD 0x1 submit `0 != 6`; viewport 16385 / 20000 / 16384.5 `0 != 1` (inside rendering);
-  clear_* 8 cases `0 != 1`. Floors: abi_test 1670 → 1694. Doc now > OC11 250-line cap (284 before H.2b).
+  clear_* 8 cases `0 != 1`; TEST_HOOKS == 0x80000000 + flags 0x8 `0 != 6`. Floors: abi_test 1670 → 1697.
+- NONE queue_wait: nap event create failure TIMEOUT → INTERNAL (rhift.h: infinite waits never TIMEOUT). No test: PAL
+  has no fault seam for Event.init. Doc now > OC11 250-line cap (284 before H.2b).
