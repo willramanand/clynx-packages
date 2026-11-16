@@ -175,6 +175,11 @@ s_layout() {
     cat vk.txt
     expect '^layout_vulkan: (3[5-9]|[4-9][0-9])[0-9]{2} static \+ ([7-9][0-9]|[1-9][0-9]{2,}) runtime checks match SDK \((2[89]|[3-9][0-9])[0-9] structs, (2[4-9]|[3-9][0-9])[0-9] signatures\)' vk.txt
     if [ -f "$XLIB_H" ]; then expect '^layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h' vk.txt; fi
+    # H.1 D1: GPU test blobs vs gpu_shaders.h sha256 (same tests/c/gpu/gpu_blob.h check the GPU tests load through).
+    run gcc "${CFLAGS[@]}" -o blob_check "$ROOT/tests/c/blob_check.c"
+    run ./blob_check > blob.txt 2>&1 || die "blob_check exit $?: $(grep -E 'FAIL|blob_check:' blob.txt)"
+    cat blob.txt
+    grep -Eo 'blob_check: [0-9]+ checks, 0 failed' blob.txt | awk '{exit !($2 >= 104)}' || die "blob_check: want >= 104 checks, 0 failed: $(tail -3 blob.txt)"
 }
 s_vulkan() {
     local d=$OUT/vulkan; mkdir -p "$d"; cd "$d"
@@ -280,7 +285,7 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     step 'POSIX Event: fd = -1 sentinel (RLIMIT_NOFILE 0) + poll EINTR retry (gcc host)' s_event
     step 'C ABI test via rhift.h (gcc -std=c11 -Werror): static + shared' s_abi
     [ -f "$XLIB_H" ] || echo "SKIP real Xlib Window / VisualID check: $XLIB_H not found (install libx11-dev)"
-    step 'gcc layout checks: rhift.h pins (layout_abi.c) + Vulkan bindings vs SDK (layout_vulkan.c)' s_layout
+    step 'gcc layout checks: rhift.h pins (layout_abi.c) + Vulkan bindings vs SDK (layout_vulkan.c) + GPU test blob sha256 (blob_check.c)' s_layout
     step 'Vulkan 1.3 probe on Mesa lavapipe (PAL-loaded libvulkan.so.1)' s_vulkan
     if ! grep -qs '"name": *"VK_LAYER_KHRONOS_validation"' /usr/share/vulkan/explicit_layer.d/*.json; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'

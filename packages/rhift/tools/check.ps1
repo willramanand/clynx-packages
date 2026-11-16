@@ -252,6 +252,15 @@ Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
     Assert-Run $exe 'kernel32_check: '
 }
+# H.1 D1: the committed GPU test blobs hash to gpu_shaders.h's generated table (the GPU tests load through the same
+# tests/c/gpu/gpu_blob.h check); SHA-256 vectors + tamper cases. Exit = failed-check count.
+Step 'GPU test shader blobs match gpu_shaders.h sha256 (cl blob_check.c)' 60 {
+    $exe = Build-Cl 'blob_check' 'blob_check.c' @('/MT') @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($script:exitCode -or $text -notmatch 'blob_check: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 104) {
+        throw "blob_check exit $($script:exitCode), want >= 104 checks, 0 failed:`n$((($text -split "`r?`n") -match 'FAIL|blob_check:') -join "`n")"
+    }
+}
 # rhift.h <-> C3 mirror (tools/bindings/abi.py): the header as cl compiles it has the layout + values the generated
 # src/rhift/abi_layout.c3 asserts on the C3 side (that half fails the C3 builds below).
 Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {

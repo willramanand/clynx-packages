@@ -27,46 +27,16 @@
 #include <dlfcn.h>
 #endif
 #include "golden_pam.h"
-#include "../../gpu/shaders/out/gpu_shaders.h"
+#include "gpu_blob.h"
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
-#define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
 #define PITCH 256u
 #define IMG_BYTES (TARGET * TARGET * 4u)
 #define FRAMES 30
 #define RESIZES 20
-
-typedef struct Blob {
-    uint8_t *bytes;
-    size_t size;
-} Blob;
-
-static int load_blob(const char *name, Blob *out)
-{
-    out->bytes = NULL;
-    out->size = 0;
-    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES];
-    if (!golden_root(root, sizeof root) || !golden_join(path, sizeof path, root, "tests/gpu/shaders/out/", name))
-        return 0;
-    FILE *f = golden_fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "gpu_present: cannot open %s\n", path);
-        return 0;
-    }
-    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
-    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
-    fclose(f);
-    if (!buf || !n || n == MAX_BLOB_BYTES) {
-        free(buf);
-        return 0;
-    }
-    out->bytes = buf;
-    out->size = n;
-    return 1;
-}
 
 static RhiftShaderBlob shader(const Blob *b, uint32_t index)
 {
@@ -853,11 +823,9 @@ int main(void)
     const char *skip = NULL;
     skip = win_unavailable();
 
-#define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[2];
-    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[0]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[1]);
-#undef BLOB_FILE
+    int loaded = load_blob(GPU_SHADERS_BLOB_ATTR_VS, vk, &blobs[0]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TRI_PS, vk, &blobs[1]);
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_TEST_HOOKS);

@@ -39,44 +39,14 @@
    the device as skipped; D3D12 must run. The framework self-test runs first on every backend. */
 #include "gpu_common.h"
 #include "golden_pam.h"
-#include "../../gpu/shaders/out/gpu_shaders.h"
+#include "gpu_blob.h"
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
-#define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
 #define PITCH 256u
 #define IMG_BYTES (TARGET * TARGET * 4u)
-
-typedef struct Blob {
-    uint8_t *bytes;
-    size_t size;
-} Blob;
-
-static int load_blob(const char *name, Blob *out)
-{
-    out->bytes = NULL;
-    out->size = 0;
-    char root[GOLDEN_PATH_BYTES], path[GOLDEN_PATH_BYTES];
-    if (!golden_root(root, sizeof root) || !golden_join(path, sizeof path, root, "tests/gpu/shaders/out/", name))
-        return 0;
-    FILE *f = golden_fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "gpu_golden: cannot open %s\n", path);
-        return 0;
-    }
-    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
-    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
-    fclose(f);
-    if (!buf || !n || n == MAX_BLOB_BYTES) {
-        free(buf);
-        return 0;
-    }
-    out->bytes = buf;
-    out->size = n;
-    return 1;
-}
 
 static RhiftShaderBlob shader(const Blob *b, uint32_t index)
 {
@@ -834,14 +804,12 @@ int main(void)
     /* Textured: quad edges on pixel corners, texel edges every 8 px (centres at +0.5: never on one). */
     EXPECT_TRUE((QUAD_MAX - QUAD_MIN) % TEX == 0);
 
-#define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[5];
-    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[0]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[1]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_VS), &blobs[2]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_PS), &blobs[3]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_IDS_VS), &blobs[4]);
-#undef BLOB_FILE
+    int loaded = load_blob(GPU_SHADERS_BLOB_ATTR_VS, vk, &blobs[0]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TRI_PS, vk, &blobs[1]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TEX_VS, vk, &blobs[2]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TEX_PS, vk, &blobs[3]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_IDS_VS, vk, &blobs[4]);
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
