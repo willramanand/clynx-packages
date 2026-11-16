@@ -60,12 +60,12 @@ INTERFACES = [
     'ID3D12DeviceRemovedExtendedDataSettings2', 'ID3D12DeviceRemovedExtendedData',
     'ID3D12DeviceRemovedExtendedData1', 'ID3D12DeviceRemovedExtendedData2',
     'ID3D12Debug', 'ID3D12Debug1', 'ID3D12Debug2', 'ID3D12Debug3', 'ID3D12Debug4', 'ID3D12Debug5', 'ID3D12Debug6',
-    'ID3D12InfoQueue', 'ID3D12InfoQueue1',
+    'ID3D12InfoQueue', 'ID3D12InfoQueue1', 'ID3D12DebugDevice', 'ID3D12DebugDevice1', 'ID3D12DebugDevice2',
     # dxgi
     'IDXGIObject', 'IDXGIFactory', 'IDXGIFactory1', 'IDXGIFactory2', 'IDXGIFactory3', 'IDXGIFactory4',
     'IDXGIFactory5', 'IDXGIFactory6', 'IDXGIFactory7', 'IDXGIAdapter', 'IDXGIAdapter1', 'IDXGIAdapter2',
     'IDXGIAdapter3', 'IDXGIAdapter4', 'IDXGIOutput', 'IDXGIOutput1', 'IDXGIOutput2', 'IDXGIOutput3', 'IDXGIOutput4',
-    'IDXGIOutput5', 'IDXGIOutput6', 'IDXGIDeviceSubObject', 'IDXGISwapChain', 'IDXGISwapChain1', 'IDXGISwapChain2',
+    'IDXGIOutput5', 'IDXGIOutput6', 'IDXGIDevice', 'IDXGIDeviceSubObject', 'IDXGISwapChain', 'IDXGISwapChain1', 'IDXGISwapChain2',
     'IDXGISwapChain3', 'IDXGISwapChain4', 'IDXGIDebug', 'IDXGIDebug1',
     # dcomp
     'IDCompositionDevice', 'IDCompositionTarget', 'IDCompositionVisual',

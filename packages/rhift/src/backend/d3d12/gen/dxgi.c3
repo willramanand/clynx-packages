@@ -1000,6 +1000,19 @@ alias FnIDXGIOutput6_GetDesc1 = fn int(void* self, DXGIOutputDesc1* pDesc);
 const usz IDXGIOUTPUT6_CHECKHARDWARECOMPOSITIONSUPPORT = 28;
 alias FnIDXGIOutput6_CheckHardwareCompositionSupport = fn int(void* self, uint* pFlags);
 
+// IDXGIDevice : IDXGIObject
+Guid iid_IDXGIDevice = { 0x54EC77FA, 0x1377, 0x44E6, { 0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C } };
+const usz IDXGIDEVICE_GETADAPTER = 7;
+alias FnIDXGIDevice_GetAdapter = fn int(void* self, void** pAdapter);
+const usz IDXGIDEVICE_CREATESURFACE = 8;
+alias FnIDXGIDevice_CreateSurface = fn int(void* self, DXGISurfaceDesc* pDesc, uint numSurfaces, DXGIUsage usage, DXGISharedResource* pSharedResource, void** ppSurface);
+const usz IDXGIDEVICE_QUERYRESOURCERESIDENCY = 9;
+alias FnIDXGIDevice_QueryResourceResidency = fn int(void* self, void** ppResources, DXGIResidency* pResidencyStatus, uint numResources);
+const usz IDXGIDEVICE_SETGPUTHREADPRIORITY = 10;
+alias FnIDXGIDevice_SetGPUThreadPriority = fn int(void* self, int priority);
+const usz IDXGIDEVICE_GETGPUTHREADPRIORITY = 11;
+alias FnIDXGIDevice_GetGPUThreadPriority = fn int(void* self, int* pPriority);
+
 // IDXGIDeviceSubObject : IDXGIObject
 Guid iid_IDXGIDeviceSubObject = { 0x3D3E0379, 0xF9DE, 0x4D58, { 0xBB, 0x6C, 0x18, 0xD6, 0x29, 0x92, 0xF1, 0xA6 } };
 const usz IDXGIDEVICESUBOBJECT_GETDEVICE = 7;
@@ -1388,6 +1401,7 @@ $assert DXGIMemorySegmentGroup::size == 4 && DXGIMemorySegmentGroup::min < 0 : "
 $assert DXGIModeRotation::size == 4 && DXGIModeRotation::min < 0 : "DXGI_MODE_ROTATION -> DXGIModeRotation";
 $assert DXGIModeScaling::size == 4 && DXGIModeScaling::min < 0 : "DXGI_MODE_SCALING -> DXGIModeScaling";
 $assert DXGIModeScanlineOrder::size == 4 && DXGIModeScanlineOrder::min < 0 : "DXGI_MODE_SCANLINE_ORDER -> DXGIModeScanlineOrder";
+$assert DXGIResidency::size == 4 && DXGIResidency::min < 0 : "DXGI_RESIDENCY -> DXGIResidency";
 $assert DXGIScaling::size == 4 && DXGIScaling::min < 0 : "DXGI_SCALING -> DXGIScaling";
 $assert DXGISwapEffect::size == 4 && DXGISwapEffect::min < 0 : "DXGI_SWAP_EFFECT -> DXGISwapEffect";
 $assert DXGIUsage::size == 4 && DXGIUsage::min == 0 : "DXGI_USAGE -> DXGIUsage";

@@ -7354,6 +7354,37 @@ _Static_assert(offsetof(ID3D12InfoQueue1Vtbl, RegisterMessageCallback) == 38 * s
 _Static_assert(_Generic(((ID3D12InfoQueue1Vtbl *)0)->RegisterMessageCallback, HRESULT (STDMETHODCALLTYPE *)(ID3D12InfoQueue1 * This, D3D12MessageFunc CallbackFunc, D3D12_MESSAGE_CALLBACK_FLAGS CallbackFilterFlags, void *pContext, DWORD *pCallbackCookie): 1, default: 0), "ID3D12InfoQueue1.RegisterMessageCallback signature");
 _Static_assert(offsetof(ID3D12InfoQueue1Vtbl, UnregisterMessageCallback) == 39 * sizeof(void *), "ID3D12InfoQueue1.UnregisterMessageCallback slot");
 _Static_assert(_Generic(((ID3D12InfoQueue1Vtbl *)0)->UnregisterMessageCallback, HRESULT (STDMETHODCALLTYPE *)(ID3D12InfoQueue1 * This, DWORD CallbackCookie): 1, default: 0), "ID3D12InfoQueue1.UnregisterMessageCallback signature");
+/* ID3D12DebugDevice */
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, QueryInterface) == 0 * sizeof(void *), "ID3D12DebugDevice.QueryInterface slot");
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, AddRef) == 1 * sizeof(void *), "ID3D12DebugDevice.AddRef slot");
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, Release) == 2 * sizeof(void *), "ID3D12DebugDevice.Release slot");
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, SetFeatureMask) == 3 * sizeof(void *), "ID3D12DebugDevice.SetFeatureMask slot");
+_Static_assert(_Generic(((ID3D12DebugDeviceVtbl *)0)->SetFeatureMask, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice * This, D3D12_DEBUG_FEATURE Mask): 1, default: 0), "ID3D12DebugDevice.SetFeatureMask signature");
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, GetFeatureMask) == 4 * sizeof(void *), "ID3D12DebugDevice.GetFeatureMask slot");
+_Static_assert(_Generic(((ID3D12DebugDeviceVtbl *)0)->GetFeatureMask, D3D12_DEBUG_FEATURE (STDMETHODCALLTYPE *)(ID3D12DebugDevice * This): 1, default: 0), "ID3D12DebugDevice.GetFeatureMask signature");
+_Static_assert(offsetof(ID3D12DebugDeviceVtbl, ReportLiveDeviceObjects) == 5 * sizeof(void *), "ID3D12DebugDevice.ReportLiveDeviceObjects slot");
+_Static_assert(_Generic(((ID3D12DebugDeviceVtbl *)0)->ReportLiveDeviceObjects, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice * This, D3D12_RLDO_FLAGS Flags): 1, default: 0), "ID3D12DebugDevice.ReportLiveDeviceObjects signature");
+/* ID3D12DebugDevice1 */
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, QueryInterface) == 0 * sizeof(void *), "ID3D12DebugDevice1.QueryInterface slot");
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, AddRef) == 1 * sizeof(void *), "ID3D12DebugDevice1.AddRef slot");
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, Release) == 2 * sizeof(void *), "ID3D12DebugDevice1.Release slot");
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, SetDebugParameter) == 3 * sizeof(void *), "ID3D12DebugDevice1.SetDebugParameter slot");
+_Static_assert(_Generic(((ID3D12DebugDevice1Vtbl *)0)->SetDebugParameter, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice1 * This, D3D12_DEBUG_DEVICE_PARAMETER_TYPE Type, const void *pData, UINT DataSize): 1, default: 0), "ID3D12DebugDevice1.SetDebugParameter signature");
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, GetDebugParameter) == 4 * sizeof(void *), "ID3D12DebugDevice1.GetDebugParameter slot");
+_Static_assert(_Generic(((ID3D12DebugDevice1Vtbl *)0)->GetDebugParameter, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice1 * This, D3D12_DEBUG_DEVICE_PARAMETER_TYPE Type, void *pData, UINT DataSize): 1, default: 0), "ID3D12DebugDevice1.GetDebugParameter signature");
+_Static_assert(offsetof(ID3D12DebugDevice1Vtbl, ReportLiveDeviceObjects) == 5 * sizeof(void *), "ID3D12DebugDevice1.ReportLiveDeviceObjects slot");
+_Static_assert(_Generic(((ID3D12DebugDevice1Vtbl *)0)->ReportLiveDeviceObjects, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice1 * This, D3D12_RLDO_FLAGS Flags): 1, default: 0), "ID3D12DebugDevice1.ReportLiveDeviceObjects signature");
+/* ID3D12DebugDevice2 */
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, QueryInterface) == 0 * sizeof(void *), "ID3D12DebugDevice2.QueryInterface slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, AddRef) == 1 * sizeof(void *), "ID3D12DebugDevice2.AddRef slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, Release) == 2 * sizeof(void *), "ID3D12DebugDevice2.Release slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, SetFeatureMask) == 3 * sizeof(void *), "ID3D12DebugDevice2.SetFeatureMask slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, GetFeatureMask) == 4 * sizeof(void *), "ID3D12DebugDevice2.GetFeatureMask slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, ReportLiveDeviceObjects) == 5 * sizeof(void *), "ID3D12DebugDevice2.ReportLiveDeviceObjects slot");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, SetDebugParameter) == 6 * sizeof(void *), "ID3D12DebugDevice2.SetDebugParameter slot");
+_Static_assert(_Generic(((ID3D12DebugDevice2Vtbl *)0)->SetDebugParameter, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice2 * This, D3D12_DEBUG_DEVICE_PARAMETER_TYPE Type, const void *pData, UINT DataSize): 1, default: 0), "ID3D12DebugDevice2.SetDebugParameter signature");
+_Static_assert(offsetof(ID3D12DebugDevice2Vtbl, GetDebugParameter) == 7 * sizeof(void *), "ID3D12DebugDevice2.GetDebugParameter slot");
+_Static_assert(_Generic(((ID3D12DebugDevice2Vtbl *)0)->GetDebugParameter, HRESULT (STDMETHODCALLTYPE *)(ID3D12DebugDevice2 * This, D3D12_DEBUG_DEVICE_PARAMETER_TYPE Type, void *pData, UINT DataSize): 1, default: 0), "ID3D12DebugDevice2.GetDebugParameter signature");
 /* IDXGIObject */
 _Static_assert(offsetof(IDXGIObjectVtbl, QueryInterface) == 0 * sizeof(void *), "IDXGIObject.QueryInterface slot");
 _Static_assert(offsetof(IDXGIObjectVtbl, AddRef) == 1 * sizeof(void *), "IDXGIObject.AddRef slot");
@@ -7884,6 +7915,24 @@ _Static_assert(offsetof(IDXGIOutput6Vtbl, GetDesc1) == 27 * sizeof(void *), "IDX
 _Static_assert(_Generic(((IDXGIOutput6Vtbl *)0)->GetDesc1, HRESULT (STDMETHODCALLTYPE *)(IDXGIOutput6 * This, DXGI_OUTPUT_DESC1 *pDesc): 1, default: 0), "IDXGIOutput6.GetDesc1 signature");
 _Static_assert(offsetof(IDXGIOutput6Vtbl, CheckHardwareCompositionSupport) == 28 * sizeof(void *), "IDXGIOutput6.CheckHardwareCompositionSupport slot");
 _Static_assert(_Generic(((IDXGIOutput6Vtbl *)0)->CheckHardwareCompositionSupport, HRESULT (STDMETHODCALLTYPE *)(IDXGIOutput6 * This, UINT *pFlags): 1, default: 0), "IDXGIOutput6.CheckHardwareCompositionSupport signature");
+/* IDXGIDevice */
+_Static_assert(offsetof(IDXGIDeviceVtbl, QueryInterface) == 0 * sizeof(void *), "IDXGIDevice.QueryInterface slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, AddRef) == 1 * sizeof(void *), "IDXGIDevice.AddRef slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, Release) == 2 * sizeof(void *), "IDXGIDevice.Release slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, SetPrivateData) == 3 * sizeof(void *), "IDXGIDevice.SetPrivateData slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, SetPrivateDataInterface) == 4 * sizeof(void *), "IDXGIDevice.SetPrivateDataInterface slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, GetPrivateData) == 5 * sizeof(void *), "IDXGIDevice.GetPrivateData slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, GetParent) == 6 * sizeof(void *), "IDXGIDevice.GetParent slot");
+_Static_assert(offsetof(IDXGIDeviceVtbl, GetAdapter) == 7 * sizeof(void *), "IDXGIDevice.GetAdapter slot");
+_Static_assert(_Generic(((IDXGIDeviceVtbl *)0)->GetAdapter, HRESULT (STDMETHODCALLTYPE *)(IDXGIDevice * This, IDXGIAdapter **pAdapter): 1, default: 0), "IDXGIDevice.GetAdapter signature");
+_Static_assert(offsetof(IDXGIDeviceVtbl, CreateSurface) == 8 * sizeof(void *), "IDXGIDevice.CreateSurface slot");
+_Static_assert(_Generic(((IDXGIDeviceVtbl *)0)->CreateSurface, HRESULT (STDMETHODCALLTYPE *)(IDXGIDevice * This, const DXGI_SURFACE_DESC *pDesc, UINT NumSurfaces, DXGI_USAGE Usage, const DXGI_SHARED_RESOURCE *pSharedResource, IDXGISurface **ppSurface): 1, default: 0), "IDXGIDevice.CreateSurface signature");
+_Static_assert(offsetof(IDXGIDeviceVtbl, QueryResourceResidency) == 9 * sizeof(void *), "IDXGIDevice.QueryResourceResidency slot");
+_Static_assert(_Generic(((IDXGIDeviceVtbl *)0)->QueryResourceResidency, HRESULT (STDMETHODCALLTYPE *)(IDXGIDevice * This, IUnknown *const *ppResources, DXGI_RESIDENCY *pResidencyStatus, UINT NumResources): 1, default: 0), "IDXGIDevice.QueryResourceResidency signature");
+_Static_assert(offsetof(IDXGIDeviceVtbl, SetGPUThreadPriority) == 10 * sizeof(void *), "IDXGIDevice.SetGPUThreadPriority slot");
+_Static_assert(_Generic(((IDXGIDeviceVtbl *)0)->SetGPUThreadPriority, HRESULT (STDMETHODCALLTYPE *)(IDXGIDevice * This, INT Priority): 1, default: 0), "IDXGIDevice.SetGPUThreadPriority signature");
+_Static_assert(offsetof(IDXGIDeviceVtbl, GetGPUThreadPriority) == 11 * sizeof(void *), "IDXGIDevice.GetGPUThreadPriority slot");
+_Static_assert(_Generic(((IDXGIDeviceVtbl *)0)->GetGPUThreadPriority, HRESULT (STDMETHODCALLTYPE *)(IDXGIDevice * This, INT *pPriority): 1, default: 0), "IDXGIDevice.GetGPUThreadPriority signature");
 /* IDXGIDeviceSubObject */
 _Static_assert(offsetof(IDXGIDeviceSubObjectVtbl, QueryInterface) == 0 * sizeof(void *), "IDXGIDeviceSubObject.QueryInterface slot");
 _Static_assert(offsetof(IDXGIDeviceSubObjectVtbl, AddRef) == 1 * sizeof(void *), "IDXGIDeviceSubObject.AddRef slot");
@@ -8137,6 +8186,8 @@ _Static_assert(sizeof(D3D12_CONSERVATIVE_RASTERIZATION_TIER) == 4 && ((D3D12_CON
 _Static_assert(sizeof(D3D12_CPU_PAGE_PROPERTY) == 4 && ((D3D12_CPU_PAGE_PROPERTY)-1 < 0), "D3D12_CPU_PAGE_PROPERTY -> D3D12CpuPageProperty: s4");
 _Static_assert(sizeof(D3D12_CROSS_NODE_SHARING_TIER) == 4 && ((D3D12_CROSS_NODE_SHARING_TIER)-1 < 0), "D3D12_CROSS_NODE_SHARING_TIER -> D3D12CrossNodeSharingTier: s4");
 _Static_assert(sizeof(D3D12_CULL_MODE) == 4 && ((D3D12_CULL_MODE)-1 < 0), "D3D12_CULL_MODE -> D3D12CullMode: s4");
+_Static_assert(sizeof(D3D12_DEBUG_DEVICE_PARAMETER_TYPE) == 4 && ((D3D12_DEBUG_DEVICE_PARAMETER_TYPE)-1 < 0), "D3D12_DEBUG_DEVICE_PARAMETER_TYPE -> D3D12DebugDeviceParameterType: s4");
+_Static_assert(sizeof(D3D12_DEBUG_FEATURE) == 4 && ((D3D12_DEBUG_FEATURE)-1 < 0), "D3D12_DEBUG_FEATURE -> D3D12DebugFeature: s4");
 _Static_assert(sizeof(D3D12_DEPTH_WRITE_MASK) == 4 && ((D3D12_DEPTH_WRITE_MASK)-1 < 0), "D3D12_DEPTH_WRITE_MASK -> D3D12DepthWriteMask: s4");
 _Static_assert(sizeof(D3D12_DESCRIPTOR_HEAP_FLAGS) == 4 && ((D3D12_DESCRIPTOR_HEAP_FLAGS)-1 < 0), "D3D12_DESCRIPTOR_HEAP_FLAGS -> D3D12DescriptorHeapFlags: s4");
 _Static_assert(sizeof(D3D12_DESCRIPTOR_HEAP_TYPE) == 4 && ((D3D12_DESCRIPTOR_HEAP_TYPE)-1 < 0), "D3D12_DESCRIPTOR_HEAP_TYPE -> D3D12DescriptorHeapType: s4");
@@ -8226,6 +8277,7 @@ _Static_assert(sizeof(D3D12_RESOURCE_DIMENSION) == 4 && ((D3D12_RESOURCE_DIMENSI
 _Static_assert(sizeof(D3D12_RESOURCE_FLAGS) == 4 && ((D3D12_RESOURCE_FLAGS)-1 < 0), "D3D12_RESOURCE_FLAGS -> D3D12ResourceFlags: s4");
 _Static_assert(sizeof(D3D12_RESOURCE_HEAP_TIER) == 4 && ((D3D12_RESOURCE_HEAP_TIER)-1 < 0), "D3D12_RESOURCE_HEAP_TIER -> D3D12ResourceHeapTier: s4");
 _Static_assert(sizeof(D3D12_RESOURCE_STATES) == 4 && ((D3D12_RESOURCE_STATES)-1 < 0), "D3D12_RESOURCE_STATES -> D3D12ResourceStates: s4");
+_Static_assert(sizeof(D3D12_RLDO_FLAGS) == 4 && ((D3D12_RLDO_FLAGS)-1 < 0), "D3D12_RLDO_FLAGS -> D3D12RldoFlags: s4");
 _Static_assert(sizeof(D3D12_ROOT_DESCRIPTOR_FLAGS) == 4 && ((D3D12_ROOT_DESCRIPTOR_FLAGS)-1 < 0), "D3D12_ROOT_DESCRIPTOR_FLAGS -> D3D12RootDescriptorFlags: s4");
 _Static_assert(sizeof(D3D12_ROOT_PARAMETER_TYPE) == 4 && ((D3D12_ROOT_PARAMETER_TYPE)-1 < 0), "D3D12_ROOT_PARAMETER_TYPE -> D3D12RootParameterType: s4");
 _Static_assert(sizeof(D3D12_ROOT_SIGNATURE_FLAGS) == 4 && ((D3D12_ROOT_SIGNATURE_FLAGS)-1 < 0), "D3D12_ROOT_SIGNATURE_FLAGS -> D3D12RootSignatureFlags: s4");
@@ -8290,6 +8342,7 @@ _Static_assert(sizeof(DXGI_MEMORY_SEGMENT_GROUP) == 4 && ((DXGI_MEMORY_SEGMENT_G
 _Static_assert(sizeof(DXGI_MODE_ROTATION) == 4 && ((DXGI_MODE_ROTATION)-1 < 0), "DXGI_MODE_ROTATION -> DXGIModeRotation: s4");
 _Static_assert(sizeof(DXGI_MODE_SCALING) == 4 && ((DXGI_MODE_SCALING)-1 < 0), "DXGI_MODE_SCALING -> DXGIModeScaling: s4");
 _Static_assert(sizeof(DXGI_MODE_SCANLINE_ORDER) == 4 && ((DXGI_MODE_SCANLINE_ORDER)-1 < 0), "DXGI_MODE_SCANLINE_ORDER -> DXGIModeScanlineOrder: s4");
+_Static_assert(sizeof(DXGI_RESIDENCY) == 4 && ((DXGI_RESIDENCY)-1 < 0), "DXGI_RESIDENCY -> DXGIResidency: s4");
 _Static_assert(sizeof(DXGI_SCALING) == 4 && ((DXGI_SCALING)-1 < 0), "DXGI_SCALING -> DXGIScaling: s4");
 _Static_assert(sizeof(DXGI_SWAP_EFFECT) == 4 && ((DXGI_SWAP_EFFECT)-1 < 0), "DXGI_SWAP_EFFECT -> DXGISwapEffect: s4");
 _Static_assert(sizeof(DXGI_USAGE) == 4 && ((DXGI_USAGE)-1 > 0), "DXGI_USAGE -> DXGIUsage: u4");
@@ -8381,6 +8434,9 @@ int main(void)
     { static const unsigned char d4[8] = { 0x97, 0xD0, 0x49, 0x75, 0x46, 0x3F, 0xD1, 0xED }; failures += check_guid("ID3D12Debug6", &IID_ID3D12Debug6, 0x82A816D6ul, 0x5D01, 0x4157, d4); }
     { static const unsigned char d4[8] = { 0xB9, 0x46, 0x30, 0xA7, 0xE4, 0xE6, 0x14, 0x58 }; failures += check_guid("ID3D12InfoQueue", &IID_ID3D12InfoQueue, 0x742A90Bul, 0xC387, 0x483F, d4); }
     { static const unsigned char d4[8] = { 0xB6, 0xB1, 0x67, 0x16, 0x85, 0x00, 0xE6, 0x00 }; failures += check_guid("ID3D12InfoQueue1", &IID_ID3D12InfoQueue1, 0x2852DD88ul, 0xB484, 0x4C0C, d4); }
+    { static const unsigned char d4[8] = { 0x81, 0x94, 0xE4, 0x5F, 0x9E, 0x28, 0x92, 0x3E }; failures += check_guid("ID3D12DebugDevice", &IID_ID3D12DebugDevice, 0x3FEBD6DDul, 0x4973, 0x4787, d4); }
+    { static const unsigned char d4[8] = { 0xA6, 0x98, 0x3D, 0xEE, 0x10, 0x02, 0x0F, 0x88 }; failures += check_guid("ID3D12DebugDevice1", &IID_ID3D12DebugDevice1, 0xA9B71770ul, 0xD099, 0x4A65, d4); }
+    { static const unsigned char d4[8] = { 0x89, 0x4C, 0xF8, 0xAC, 0x5C, 0xE4, 0xD7, 0xDD }; failures += check_guid("ID3D12DebugDevice2", &IID_ID3D12DebugDevice2, 0x60ECCBC1ul, 0x378D, 0x4DF1, d4); }
     { static const unsigned char d4[8] = { 0x9B, 0xE0, 0x28, 0xEB, 0x43, 0xA6, 0x7A, 0x2E }; failures += check_guid("IDXGIObject", &IID_IDXGIObject, 0xAEC22FB8ul, 0x76F3, 0x4639, d4); }
     { static const unsigned char d4[8] = { 0xB2, 0x1A, 0xC9, 0xAE, 0x32, 0x1A, 0xE3, 0x69 }; failures += check_guid("IDXGIFactory", &IID_IDXGIFactory, 0x7B7166ECul, 0x21C7, 0x44AE, d4); }
     { static const unsigned char d4[8] = { 0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87 }; failures += check_guid("IDXGIFactory1", &IID_IDXGIFactory1, 0x770AAE78ul, 0xF26F, 0x4DBA, d4); }
@@ -8402,6 +8458,7 @@ int main(void)
     { static const unsigned char d4[8] = { 0x9F, 0x53, 0x61, 0x78, 0x84, 0x03, 0x2A, 0x60 }; failures += check_guid("IDXGIOutput4", &IID_IDXGIOutput4, 0xDC7DCA35ul, 0x2196, 0x414D, d4); }
     { static const unsigned char d4[8] = { 0x83, 0x3C, 0x0C, 0x42, 0xFD, 0x28, 0x2D, 0x98 }; failures += check_guid("IDXGIOutput5", &IID_IDXGIOutput5, 0x80A07424ul, 0xAB52, 0x42EB, d4); }
     { static const unsigned char d4[8] = { 0xAD, 0xD7, 0x13, 0x7F, 0x51, 0x3F, 0x77, 0xA1 }; failures += check_guid("IDXGIOutput6", &IID_IDXGIOutput6, 0x68346E8ul, 0xAAEC, 0x4B84, d4); }
+    { static const unsigned char d4[8] = { 0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C }; failures += check_guid("IDXGIDevice", &IID_IDXGIDevice, 0x54EC77FAul, 0x1377, 0x44E6, d4); }
     { static const unsigned char d4[8] = { 0xBB, 0x6C, 0x18, 0xD6, 0x29, 0x92, 0xF1, 0xA6 }; failures += check_guid("IDXGIDeviceSubObject", &IID_IDXGIDeviceSubObject, 0x3D3E0379ul, 0xF9DE, 0x4D58, d4); }
     { static const unsigned char d4[8] = { 0xAA, 0x04, 0x6A, 0x9D, 0x23, 0xB8, 0x88, 0x6A }; failures += check_guid("IDXGISwapChain", &IID_IDXGISwapChain, 0x310D36A0ul, 0xD2E7, 0x4C0A, d4); }
     { static const unsigned char d4[8] = { 0x98, 0x3A, 0x0A, 0x55, 0xCF, 0xE6, 0xF4, 0xAA }; failures += check_guid("IDXGISwapChain1", &IID_IDXGISwapChain1, 0x790A45F7ul, 0xD42, 0x4876, d4); }
@@ -8430,6 +8487,6 @@ int main(void)
     { static const unsigned char d4[8] = { 0x87, 0x42, 0xAC, 0xB0, 0xBF, 0x85, 0xC2, 0x00 }; failures += check_guid("WKPDID_D3DDebugObjectName", &WKPDID_D3DDebugObjectName, 0x429B8C22ul, 0x9188, 0x4B0C, d4); }
     { static const unsigned char d4[8] = { 0x85, 0x66, 0x70, 0xCA, 0xF2, 0xA9, 0xB7, 0x41 }; failures += check_guid("WKPDID_D3DDebugObjectNameW", &WKPDID_D3DDebugObjectNameW, 0x4CCA5FD8ul, 0x921F, 0x42C8, d4); }
     if (failures) return 1;
-    puts("layout_d3d12: 8220 static checks, 103 GUIDs match SDK");
+    puts("layout_d3d12: 8269 static checks, 107 GUIDs match SDK");
     return 0;
 }
