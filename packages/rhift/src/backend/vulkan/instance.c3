@@ -499,9 +499,17 @@ fn void instance_close(void* native)
 	// The core closes every device before this (instance_destroy).
 	if (ni.wedged)
 	{
-		// H.1 C16: a leaked VkDevice may still run work: destroying its instance / unloading the driver is invalid, and
-		// the messenger (pUserData = ni) may still call back: leak all of it.
+		// H.1 C16: a leaked VkDevice may still run work: destroying its instance / unloading the driver is invalid, so
+		// both stay. Everything that can call back into core memory goes now: the messenger (pUserData = ni, whose log
+		// + allocator point into the core Instance freed right after this) is destroyed, then ni itself is freed: the
+		// leaked VkInstance / VkDevice keep no reference to core or backend memory.
 		say(ni.log, rhift::LOG_ERROR, "instance closed with a busy device leaked: VkInstance + loader leaked too");
+		if (ni.instance && ni.messenger && ni.vki.destroyDebugUtilsMessengerEXT)
+		{
+			ni.vki.destroyDebugUtilsMessengerEXT(ni.instance, ni.messenger, null);
+		}
+		ni.messenger = (gen::VkDebugUtilsMessengerEXT)0;
+		pal::mem_free(ni.alloc, ni);
 		return;
 	}
 	if (ni.instance && ni.vki.destroyInstance)
