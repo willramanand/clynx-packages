@@ -2,7 +2,7 @@
 // queries + recording calls read their slot unlocked (the table never moves). Command list recording = the thread
 // that began it (pal::thread_id), else WRONG_THREAD, checked in every build mode.
 module rhift;
-import rhift::pal, rhift::core::handle, rhift::backend::none;
+import rhift::pal, rhift::core::handle;
 
 const ushort LIST_RECORDING = 1;
 const ushort LIST_ENDED = 2;
@@ -13,23 +13,27 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	*out = {};
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	DeviceDesc d;
-	int status = read_desc(desc, DeviceDesc::size, DeviceDesc::size, &d);
+	int status = read_desc(desc, DEVICE_DESC_MIN_SIZE, DeviceDesc::size, &d);
 	if (status) return status;
 	if (d.flags || d.features || d.reserved0) return STATUS_UNSUPPORTED;
 	uint frames = d.frames_in_flight ? d.frames_in_flight : 2;
 	if (frames > 8) return STATUS_INVALID_ARG;
+	if (d.mode != DEVICE_MODE_OWN) return d.mode == DEVICE_MODE_ADOPT ? STATUS_UNSUPPORTED : STATUS_INVALID_ARG;
+	if (d.adapter_index >= backend_adapter_count(inst)) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	ulong h = inst.table.alloc(TYPE_DEVICE, handle::NO_SLOT);
 	if (!h) return STATUS_OUT_OF_MEMORY;
 	Slot* s = &inst.table.slots[handle::index_of(h)];
-	s.data = frames;
-	status = none::device_open(s);
+	s.state = (ushort)frames;
+	void* native;
+	status = backend_device_open(inst, d.adapter_index, &native);
 	if (status)
 	{
 		inst.table.release(handle::index_of(h));
 		return status;
 	}
+	s.data = (ulong)(uptr)native;
 	out.v = h;
 	return STATUS_OK;
 }
@@ -49,7 +53,7 @@ fn int device_destroy(Instance* inst, Device device)
 		Slot* s = &inst.table.slots[i];
 		if (s.type && s.type != TYPE_DEVICE && s.owner == index) inst.table.release(i);
 	}
-	none::device_close(dev);
+	backend_device_close(inst, dev);
 	inst.table.release(index);
 	return STATUS_OK;
 }
@@ -144,5 +148,20 @@ fn int command_list_destroy(Instance* inst, Device device, CommandList list)
 	int status = inst.owned_slot(device, list.v, TYPE_COMMAND_LIST, &s);
 	if (status) return status;
 	inst.table.release(handle::index_of(list.v));
+	return STATUS_OK;
+}
+
+fn int device_caps(Instance* inst, Device device, DeviceCaps* out)
+{
+	uint host_size;
+	int status = out_begin(out, &host_size);
+	if (status) return status;
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	Slot* dev;
+	status = inst.device_slot(device, &dev);
+	if (status) return status;
+	DeviceCaps caps;  // zeroed
+	backend_device_caps(inst, dev, &caps);
+	out_finish(out, host_size, &caps, DeviceCaps::size);
 	return STATUS_OK;
 }

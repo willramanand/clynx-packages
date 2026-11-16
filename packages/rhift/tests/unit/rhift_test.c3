@@ -207,3 +207,70 @@ fn void text_buf_formats() @test
 	b.put_hex(255);
 	test::eq((String)b.view(), "-7 0xff");
 }
+
+fn void utf16_to_utf8_converts() @test
+{
+	char[16] out;
+	// "A", U+00E9, U+20AC, U+1F600 (surrogate pair), NUL stops.
+	ushort[] s = { 0x41, 0xE9, 0x20AC, 0xD83D, 0xDE00, 0, 0x42 };
+	usz n = text::utf16_to_utf8(s, &out);
+	test::eq(n == 10, true);
+	test::eq((String)out[:n], "Aé€\U0001F600");
+	test::eq(out[n] == 0, true);
+	// Unpaired surrogates → U+FFFD.
+	ushort[] lone = { 0xDC00, 0xD800 };
+	n = text::utf16_to_utf8(lone, &out);
+	test::eq((String)out[:n], "��");
+	// Truncation on a code point boundary: 4 bytes room + NUL, the euro sign (3) after "AB" (2) does not fit.
+	char[5] small;
+	ushort[] t = { 0x41, 0x42, 0x20AC };
+	n = text::utf16_to_utf8(t, &small);
+	test::eq(n == 2, true);
+	test::eq(small[2] == 0, true);
+	test::eq(text::utf16_to_utf8(t, (char[]){}) == 0, true);
+}
+
+struct LogCapture
+{
+	uint calls;
+	uint level;
+	usz len;
+	char[rhift::MAX_LOG_BYTES + 8] text;
+}
+
+fn void capture_log(void* user, uint level, char* msg, usz len)
+{
+	LogCapture* c = user;
+	c.calls++;
+	c.level = level;
+	c.len = len;
+	for (usz i = 0; i <= len && i < c.text.len; i++) c.text[i] = msg[i];
+}
+
+fn void log_line_bounds() @test
+{
+	LogCapture c;
+	Log log = { &capture_log, &c };
+	log.line(rhift::LOG_WARNING, "hello");
+	test::eq(c.calls == 1, true);
+	test::eq(c.level == rhift::LOG_WARNING, true);
+	test::eq((String)c.text[:c.len], "hello");
+	test::eq(c.text[c.len] == 0, true);
+	// 510 ASCII + one 3-byte char crossing the 511 bound → cut before the char, never inside it.
+	char[600] big;
+	for (usz i = 0; i < big.len; i++) big[i] = 'x';
+	big[510] = 0xE2; big[511] = 0x82; big[512] = 0xAC;
+	log.line(rhift::LOG_ERROR, big[:600]);
+	test::eq(c.len == 510, true);
+	test::eq(c.text[510] == 0, true);
+	// Exactly at the bound: kept whole.
+	log.line(rhift::LOG_INFO, big[:510]);
+	test::eq(c.len == 510, true);
+	for (usz i = 0; i < big.len; i++) big[i] = 'y';
+	log.line(rhift::LOG_INFO, big[:600]);
+	test::eq(c.len == rhift::MAX_LOG_BYTES - 1, true);
+	// No sink: no-op.
+	Log none;
+	none.line(rhift::LOG_ERROR, "dropped");
+	test::eq(c.calls == 4, true);
+}

@@ -13,7 +13,11 @@
      Zero / wrong type -> INVALID_ARG, destroyed or never-issued -> STALE_HANDLE, other device's -> WRONG_DEVICE.
      Never a crash, in every build mode. Handles from another instance are not detected (no global state).
    - Threading: creation / destruction thread-safe. A command list is recorded on the thread that began it;
-     recording calls from any other thread -> WRONG_THREAD. */
+     recording calls from any other thread -> WRONG_THREAD.
+   - Sized out structs (RhiftAdapterInfo, RhiftDeviceCaps): the host sets `size` (>= 4, <= RHIFT_MAX_DESC_SIZE, else
+     INVALID_ARG); the library writes min(size, known) bytes, zero-fills the rest and leaves `size` as the host set it.
+   - Pre-freeze growth (until end of M2): v1 descs gain tail fields in place; the M0 size stays the accepted minimum
+     (InstanceDesc 40, DeviceDesc 24), new fields read as 0 from an older host. */
 #ifndef RHIFT_H
 #define RHIFT_H
 
@@ -66,22 +70,65 @@ typedef struct RhiftBuffer { uint64_t v; } RhiftBuffer;
 typedef struct RhiftCommandList { uint64_t v; } RhiftCommandList;
 
 /* Backends. */
-#define RHIFT_BACKEND_NONE 1u /* no GPU: objects + checks only (tests, fuzzing) */
+#define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
+#define RHIFT_BACKEND_D3D12 2u  /* Windows only (UNSUPPORTED elsewhere) */
+#define RHIFT_BACKEND_VULKAN 3u /* UNSUPPORTED until milestone V */
+
+/* Instance flags. DEBUG: validation layer + its messages through log_fn (D3D12: process-global, enabled before the
+   first device; UNSUPPORTED when the layer is not installed). GPU_VALIDATION / GPU_CRASH_INFO: UNSUPPORTED (later).
+   TEST_HOOKS: test-only hooks (none yet; accepted). */
+#define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
+#define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
+#define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u
+#define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x8u
+
+/* Log levels (log_fn). */
+#define RHIFT_LOG_ERROR 1u
+#define RHIFT_LOG_WARNING 2u
+#define RHIFT_LOG_INFO 3u
+#define RHIFT_MAX_LOG_BYTES 512u /* one line incl. its NUL; longer messages are truncated */
 
 /* Host allocator: both callbacks or neither (neither = OS heap). alloc must honour `alignment` (power of two,
    <= 4096) or return NULL. */
 typedef void *(*RhiftAllocFn)(void *user, size_t size, size_t alignment);
 typedef void (*RhiftFreeFn)(void *user, void *ptr);
+/* Diagnostics sink: one line per call, `msg` NUL-terminated UTF-8, `len` bytes without the NUL (< RHIFT_MAX_LOG_BYTES).
+   Called from any thread that calls into Rhift (D3D12 debug messages: also from the runtime's callback thread), so it
+   must be thread-safe; it must not call back into Rhift. Lines name Rhift / API objects only, never host data. */
+typedef void (*RhiftLogFn)(void *user, uint32_t level, const char *msg, size_t len);
 
 typedef struct RhiftInstanceDesc {
     uint32_t size;
-    uint32_t flags;       /* reserved: 0 */
+    uint32_t flags;       /* RHIFT_INSTANCE_FLAG_* */
     uint32_t backend;     /* RHIFT_BACKEND_* */
     uint32_t max_objects; /* handle table capacity; 0 = 4096, max 1048576 */
     RhiftAllocFn alloc_fn;
     RhiftFreeFn free_fn;
     void *alloc_user;
+    RhiftLogFn log_fn;    /* NULL = no diagnostics */
+    void *log_user;       /* passed to log_fn; must be NULL without log_fn */
 } RhiftInstanceDesc;
+
+/* Adapters: a snapshot taken at instance_create (index = position; best first: high-performance hardware, then the
+   software rasterizer). */
+#define RHIFT_ADAPTER_TYPE_UNKNOWN 0u
+#define RHIFT_ADAPTER_TYPE_SOFTWARE 1u
+#define RHIFT_ADAPTER_TYPE_INTEGRATED 2u
+#define RHIFT_ADAPTER_TYPE_DISCRETE 3u
+#define RHIFT_ADAPTER_NAME_BYTES 128u
+
+typedef struct RhiftAdapterInfo {
+    uint32_t size;           /* host: sizeof(RhiftAdapterInfo) */
+    uint32_t type;           /* RHIFT_ADAPTER_TYPE_* */
+    uint32_t vendor_id;      /* PCI vendor (0 = none) */
+    uint32_t device_id;      /* PCI device (0 = none) */
+    uint64_t driver_version; /* backend-specific packing; 0 = unknown */
+    uint64_t vram_bytes;     /* dedicated video memory */
+    uint8_t luid[8];         /* OS adapter LUID (D3D12 LUID / VkPhysicalDeviceIDProperties::deviceLUID) */
+    uint32_t luid_valid;     /* 1 = luid set */
+    uint32_t reserved0;      /* 0 */
+    char name[128];          /* UTF-8, NUL-terminated (RHIFT_ADAPTER_NAME_BYTES) */
+} RhiftAdapterInfo;
 
 typedef struct RhiftDeviceDesc {
     uint32_t size;
@@ -89,7 +136,24 @@ typedef struct RhiftDeviceDesc {
     uint64_t features;        /* feature-tier mask; NONE backend supports none (nonzero -> UNSUPPORTED) */
     uint32_t frames_in_flight; /* 0 = 2, else 1..8 */
     uint32_t reserved0;       /* 0 */
+    uint32_t adapter_index;   /* index into the instance's adapter snapshot (adapter_count); 0 = first */
+    uint32_t mode;            /* RHIFT_DEVICE_MODE_* */
 } RhiftDeviceDesc;
+
+#define RHIFT_DEVICE_MODE_OWN 0u   /* Rhift creates + owns the native device */
+#define RHIFT_DEVICE_MODE_ADOPT 1u /* host-provided native device: UNSUPPORTED (later) */
+
+/* Device limits (T0 subset; grows at its end). */
+typedef struct RhiftDeviceCaps {
+    uint32_t size;                  /* host: sizeof(RhiftDeviceCaps) */
+    uint32_t max_texture_2d;        /* max width / height */
+    uint32_t max_push_bytes;        /* push-constant block */
+    uint32_t uniform_offset_align;  /* uniform buffer binding offset */
+    uint32_t copy_row_pitch_align;  /* buffer <-> texture copy row pitch */
+    uint32_t copy_offset_align;     /* buffer <-> texture copy buffer offset */
+    uint32_t max_color_attachments;
+    uint32_t reserved0;             /* 0 */
+} RhiftDeviceCaps;
 
 #define RHIFT_BUFFER_USAGE_VERTEX 0x01u
 #define RHIFT_BUFFER_USAGE_INDEX 0x02u
@@ -129,6 +193,11 @@ typedef struct RhiftApiV1 {
     /* Recording call: owning thread only; after end -> INVALID_ARG. */
     RhiftStatus (*command_list_end)(RhiftInstance instance, RhiftCommandList list);
     RhiftStatus (*command_list_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandList list);
+    /* M1 */
+    RhiftStatus (*adapter_count)(RhiftInstance instance, uint32_t *out);
+    /* index >= adapter_count -> INVALID_ARG. */
+    RhiftStatus (*adapter_info)(RhiftInstance instance, uint32_t index, RhiftAdapterInfo *out);
+    RhiftStatus (*device_caps)(RhiftInstance instance, RhiftDevice device, RhiftDeviceCaps *out);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -143,7 +212,7 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftBuffer) == 8 && RHIFT_ALIGNOF(RhiftBuffer) == 8,
 RHIFT_STATIC_ASSERT(offsetof(RhiftBuffer, v) == 0 && sizeof(((RhiftBuffer *)0)->v) == 8, "RhiftBuffer.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandList) == 8 && RHIFT_ALIGNOF(RhiftCommandList) == 8, "RhiftCommandList layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandList, v) == 0 && sizeof(((RhiftCommandList *)0)->v) == 8, "RhiftCommandList.v");
-RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 40 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, backend) == 8 && sizeof(((RhiftInstanceDesc *)0)->backend) == 4, "RhiftInstanceDesc.backend");
@@ -151,12 +220,36 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, max_objects) == 12 && sizeof(((R
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, alloc_fn) == 16 && sizeof(((RhiftInstanceDesc *)0)->alloc_fn) == 8, "RhiftInstanceDesc.alloc_fn");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, free_fn) == 24 && sizeof(((RhiftInstanceDesc *)0)->free_fn) == 8, "RhiftInstanceDesc.free_fn");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, alloc_user) == 32 && sizeof(((RhiftInstanceDesc *)0)->alloc_user) == 8, "RhiftInstanceDesc.alloc_user");
-RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 24 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_fn) == 40 && sizeof(((RhiftInstanceDesc *)0)->log_fn) == 8, "RhiftInstanceDesc.log_fn");
+RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, log_user) == 48 && sizeof(((RhiftInstanceDesc *)0)->log_user) == 8, "RhiftInstanceDesc.log_user");
+RHIFT_STATIC_ASSERT(sizeof(RhiftAdapterInfo) == 176 && RHIFT_ALIGNOF(RhiftAdapterInfo) == 8, "RhiftAdapterInfo layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, size) == 0 && sizeof(((RhiftAdapterInfo *)0)->size) == 4, "RhiftAdapterInfo.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, type) == 4 && sizeof(((RhiftAdapterInfo *)0)->type) == 4, "RhiftAdapterInfo.type");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vendor_id) == 8 && sizeof(((RhiftAdapterInfo *)0)->vendor_id) == 4, "RhiftAdapterInfo.vendor_id");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, device_id) == 12 && sizeof(((RhiftAdapterInfo *)0)->device_id) == 4, "RhiftAdapterInfo.device_id");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, driver_version) == 16 && sizeof(((RhiftAdapterInfo *)0)->driver_version) == 8, "RhiftAdapterInfo.driver_version");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, vram_bytes) == 24 && sizeof(((RhiftAdapterInfo *)0)->vram_bytes) == 8, "RhiftAdapterInfo.vram_bytes");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid) == 32 && sizeof(((RhiftAdapterInfo *)0)->luid) == 8, "RhiftAdapterInfo.luid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, luid_valid) == 40 && sizeof(((RhiftAdapterInfo *)0)->luid_valid) == 4, "RhiftAdapterInfo.luid_valid");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved0) == 44 && sizeof(((RhiftAdapterInfo *)0)->reserved0) == 4, "RhiftAdapterInfo.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, name) == 48 && sizeof(((RhiftAdapterInfo *)0)->name) == 128, "RhiftAdapterInfo.name");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 32 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, features) == 8 && sizeof(((RhiftDeviceDesc *)0)->features) == 8, "RhiftDeviceDesc.features");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, frames_in_flight) == 16 && sizeof(((RhiftDeviceDesc *)0)->frames_in_flight) == 4, "RhiftDeviceDesc.frames_in_flight");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved0) == 20 && sizeof(((RhiftDeviceDesc *)0)->reserved0) == 4, "RhiftDeviceDesc.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, adapter_index) == 24 && sizeof(((RhiftDeviceDesc *)0)->adapter_index) == 4, "RhiftDeviceDesc.adapter_index");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, mode) == 28 && sizeof(((RhiftDeviceDesc *)0)->mode) == 4, "RhiftDeviceDesc.mode");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 32 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, size) == 0 && sizeof(((RhiftDeviceCaps *)0)->size) == 4, "RhiftDeviceCaps.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_texture_2d) == 4 && sizeof(((RhiftDeviceCaps *)0)->max_texture_2d) == 4, "RhiftDeviceCaps.max_texture_2d");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_push_bytes) == 8 && sizeof(((RhiftDeviceCaps *)0)->max_push_bytes) == 4, "RhiftDeviceCaps.max_push_bytes");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, uniform_offset_align) == 12 && sizeof(((RhiftDeviceCaps *)0)->uniform_offset_align) == 4, "RhiftDeviceCaps.uniform_offset_align");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_row_pitch_align) == 16 && sizeof(((RhiftDeviceCaps *)0)->copy_row_pitch_align) == 4, "RhiftDeviceCaps.copy_row_pitch_align");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_offset_align) == 20 && sizeof(((RhiftDeviceCaps *)0)->copy_offset_align) == 4, "RhiftDeviceCaps.copy_offset_align");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_color_attachments) == 24 && sizeof(((RhiftDeviceCaps *)0)->max_color_attachments) == 4, "RhiftDeviceCaps.max_color_attachments");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, reserved0) == 28 && sizeof(((RhiftDeviceCaps *)0)->reserved0) == 4, "RhiftDeviceCaps.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 16 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
@@ -164,7 +257,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftB
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 96 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 120 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -178,6 +271,9 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, buffer_byte_size) == 64 && sizeof(((Rhi
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_list_begin) == 72 && sizeof(((RhiftApiV1 *)0)->command_list_begin) == 8, "RhiftApiV1.command_list_begin");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_list_end) == 80 && sizeof(((RhiftApiV1 *)0)->command_list_end) == 8, "RhiftApiV1.command_list_end");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_list_destroy) == 88 && sizeof(((RhiftApiV1 *)0)->command_list_destroy) == 8, "RhiftApiV1.command_list_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_count) == 96 && sizeof(((RhiftApiV1 *)0)->adapter_count) == 8, "RhiftApiV1.adapter_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, adapter_info) == 104 && sizeof(((RhiftApiV1 *)0)->adapter_info) == 8, "RhiftApiV1.adapter_info");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, device_caps) == 112 && sizeof(((RhiftApiV1 *)0)->device_caps) == 8, "RhiftApiV1.device_caps");
 #endif
 /* END GENERATED layout pins */
 
