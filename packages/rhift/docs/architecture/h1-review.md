@@ -44,8 +44,8 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 | C4 | HIGH | vulkan/memory.c3:47-69; vk.c3:27-42 | no maxMemoryAllocationCount count; TOO_MANY_OBJECTS → INTERNAL | live alloc counter, refuse OOM at limit; map TOO_MANY_OBJECTS/FRAGMENTATION → OOM | open |
 | C5 | MED | vulkan/bindgroup.c3:32-45 | static samplers consume SAMPLER pool descriptors → ~256 groups cap | pool sampler entry = samplers + static count | open |
 | C6 | MED | vulkan/device.c3:116-170 | T0 floor misses maxUniformBufferRange ≥ 65536 (or clamp), maxFramebufferWidth/Height ≥ 16384 | add to T0Facts + vk_floor_test | open |
-| C7 | MED | vulkan/swapchain.c3:409-417,464-466 + core | instance mutex held across blocking acquire / present (INFINITE allowed) → recorders stall | core drops mutex around backend wait (pin swapchain state); one shared deadline | open |
-| C8 | MED | vulkan/swapchain.c3:338-344 | destroy with acquired unsubmitted image → semaphore destroyed w/ pending signal | consume via empty waiting submit, wait, free (ties A3) | open |
+| C7 | MED | vulkan/swapchain.c3:409-417,464-466 + core | instance mutex held across blocking acquire / present (INFINITE allowed) → recorders stall | core drops mutex around backend wait (pin swapchain state); one shared deadline | fixed (B lane): core unlock + Vulkan shared deadline |
+| C8 | MED | vulkan/swapchain.c3:338-344 | destroy with acquired unsubmitted image → semaphore destroyed w/ pending signal | consume via empty waiting submit, wait, free (ties A3) | closed: 3a6f161 (A3 drop consumes the semaphore before destroy) |
 | C9 | MED | vulkan/vk.c3:27-42 | SURFACE_LOST / NATIVE_WINDOW_IN_USE / TOO_MANY_OBJECTS / FRAGMENTATION / OUT_OF_POOL_MEMORY → INTERNAL | map to OUT_OF_DATE (doc) / INVALID_ARG / OOM | open |
 | C10 | MED | vulkan/instance.c3:145-151,237 | layer setting names unchecked; INFO says on regardless | seeded syncval hazard test must yield 1 error | open |
 | C11 | LOW | vulkan/swapchain.c3:427,474 | binary semaphores left signaled on error paths | consume via empty submit or recreate | open |
@@ -62,14 +62,16 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 
 | # | Sev | Where | Defect | Fix | Status |
 |---|-----|-------|--------|-----|--------|
-| B1 | HIGH | d3d12/instance.c3:144-156 | DEBUG / GPU_VALIDATION instance enables debug layer while another instance's device alive → that device removed (LOST, no cause) | process-wide live D3D12 device count; >0 → DEBUG/GPU_VALIDATION UNSUPPORTED + WARNING (or per-device ID3D12DeviceFactory); header text; test DEBUG instance while other device alive | open |
-| B2 | MED | d3d12/barrier.c3:73-99 | legacy buffer barriers: buffers decay to COMMON after ExecuteCommandLists; host `before` mismatches → debug-layer ERROR across submits | legacy: first touch per buffer per list uses COMMON as StateBefore; test two submits under legacy + DEBUG | open |
-| B3 | MED | d3d12/pipeline.c3:149-153,186-192 | RS 1.1 flags 0 = DATA_STATIC_WHILE_SET_AT_EXECUTE; groups not re-set after copy into UB mid-list → stale uniforms | DATA_VOLATILE (or redirty groups after buffer barrier/copy); pixel test same-pipeline UB update between draws | open |
-| B4 | MED | d3d12/swapchain.c3:270-281; core swapchain.c3:188-201 | latency wait under instance mutex stalls all threads; after device removed latency never releases → INFINITE wait hang, destroy blocked | check removal before wait, wait in ≤100 ms slices re-checking, wait outside instance lock (ties C7) | open |
-| B5 | LOW | d3d12/queue.c3:225-260 vs swapchain.c3:298-304 | event pool shares q.lock with present (held across vsync) → queue_wait timeout overrun | separate small lock for event pool | open |
-| B6 | LOW | d3d12/device.c3:172-179 | shared ID3D12Device: each instance's InfoQueue callback gets all messages; live-object report cross-talk | process-wide device registry (B1) / filter by report_thread | open |
-| B7 | LOW | d3d12/device.c3:82-90 | GPU_CRASH_INFO "on" logged though shared pre-existing device lacks DRED | prove via DRED settings1 / registry | open |
-| B8 | LOW | d3d12/instance.c3:85 | EnumWarpAdapter failure refuses whole instance | WARNING + continue without WARP | open |
+| B1 | HIGH | d3d12/instance.c3:144-156 | DEBUG / GPU_VALIDATION instance enables debug layer while another instance's device alive → that device removed (LOST, no cause) | process-wide live D3D12 device count; >0 → DEBUG/GPU_VALIDATION UNSUPPORTED + WARNING (or per-device ID3D12DeviceFactory); header text; test DEBUG instance while other device alive | fixed |
+| B2 | MED | d3d12/barrier.c3:73-99 | legacy buffer barriers: buffers decay to COMMON after ExecuteCommandLists; host `before` mismatches → debug-layer ERROR across submits | legacy: first touch per buffer per list uses COMMON as StateBefore; test two submits under legacy + DEBUG | not reproduced: guard test only |
+| B3 | MED | d3d12/pipeline.c3:149-153,186-192 | RS 1.1 flags 0 = DATA_STATIC_WHILE_SET_AT_EXECUTE; groups not re-set after copy into UB mid-list → stale uniforms | DATA_VOLATILE (or redirty groups after buffer barrier/copy); pixel test same-pipeline UB update between draws | fixed |
+| B4 | MED | d3d12/swapchain.c3:270-281; core swapchain.c3:188-201 | latency wait under instance mutex stalls all threads; after device removed latency never releases → INFINITE wait hang, destroy blocked | check removal before wait, wait in ≤100 ms slices re-checking, wait outside instance lock (ties C7) | fixed |
+| B5 | LOW | d3d12/queue.c3:225-260 vs swapchain.c3:298-304 | event pool shares q.lock with present (held across vsync) → queue_wait timeout overrun | separate small lock for event pool | fixed |
+| B6 | LOW | d3d12/device.c3:172-179 | shared ID3D12Device: each instance's InfoQueue callback gets all messages; live-object report cross-talk | process-wide device registry (B1) / filter by report_thread | fixed |
+| B7 | LOW | d3d12/device.c3:82-90 | GPU_CRASH_INFO "on" logged though shared pre-existing device lacks DRED | prove via DRED settings1 / registry | fixed |
+| B8 | LOW | d3d12/instance.c3:85 | EnumWarpAdapter failure refuses whole instance | WARNING + continue without WARP | fixed |
+| B9 | HIGH | d3d12/resource.c3 buffer_create | 2^40 buffer reached CreateCommittedResource: WARP debug errors, RTX 5090 device removed (lane C report) | static bounds before the driver: VA range, CPU-visible limit, adapter memory → OUT_OF_MEMORY + WARNING | fixed |
+| B10 | MED | core clear colours → d3d12 ClearRenderTargetView | R32_UINT clear out of range: NVIDIA wraps, WARP clamps | core canonicalizes R32_UINT clears (NaN/≤0 → 0, trunc, saturate 4294967040) | fixed |
 ### H.1 fix D notes (branch `h/h1-fix-d`)
 - D1: `tests/c/gpu/gpu_blob.h` = shared `load_blob` + SHA-256; every GPU test verifies each blob vs `gpu_shaders.h`
   sha256 (mismatch = load fail). `tests/c/blob_check.c` (104 checks: FIPS vectors, every row both containers, tamper
@@ -121,3 +123,31 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
   truncation).
 - Floors: abi_test 1584 -> 1603 (Windows + Linux); gpu pipeline 132 -> 135 (D3D12, Vulkan, lavapipe); gpu present
   D3D12 2052 -> 2546, Vulkan hw 1090 -> 1803, lavapipe 1400 -> 1792.
+
+## H.1 fix B — implementation notes (branch h/h1-fix-b)
+
+- B1 / B6 / B7: `d3d12/registry.c3` = process-wide table of live ID3D12Devices (holders + DRED-at-create), static
+  zeroed SRWLOCK. Every D3D12CreateDevice (device_open + adapter probe) creates + registers under it; device_close
+  reports, releases, drops under it. Lock order instance → registry; the InfoQueue callback takes none.
+  enable_debug_tools: a tool Rhift already switched on is reused; DEBUG / GPU_VALIDATION not yet on + any live device
+  → UNSUPPORTED + WARNING. DRED never gated (no removal); device_open refuses GPU_CRASH_INFO on a device registered
+  before DRED (B7). B6: live-object report only by the last holder (INFO "live-objects report deferred" otherwise);
+  a DEBUG message still reaches every DEBUG sharer's log (header). Devices the host made itself are invisible.
+  Tests device.c (3 cases) red on old code WARP + 5090 (9 failed each: DEBUG OK then queue_wait LOST, false leaks,
+  crash info accepted).
+- B2: guard test only (debug layer + GBV accept implicit promotion from decayed COMMON). B3: DATA_VOLATILE root CBVs +
+  non-sampler ranges. B5: own event-pool lock. B8: WARP enumeration failure = WARNING.
+- B4 / C7: core acquire / present pin the swapchain (SC_ACQUIRING / SC_PRESENTING; destroy / resize / second
+  acquire → INVALID_ARG) + device in-call count, backend call unlocked. D3D12 latency wait in 100 ms slices with
+  GetDeviceRemovedReason → LOST. Present keeps the backend queue lock (Present outside it not taken: DXGI vs
+  concurrent ExecuteCommandLists ordering unverified). Vulkan acquire: one deadline over queue wait + acquire.
+  Test present.c (D3D12): TEST_HOLD frame + WAITABLE latency 1, other thread's release submit → acquire OK ~310 ms;
+  old code TIMEOUT 3.0 s (WARP + 5090). Untested: removed-device LOST (RemoveDevice trips the error-count harness),
+  Vulkan deadline.
+- B9: d3d12 buffer_create refuses before the driver (VA bits ≥ 40, CPU-visible < 0xFFFF0000, dedicated + shared
+  memory). Test resource.c D3D12-only (Vulkan heap bound = lane C). B10: core `clear_canon` for R32_UINT (attachment
+  clear by view format, texture clear_color by texture format); golden test D3D12-only until lane C C1 merges.
+- Lane C overlap: "no clear value" debug WARNINGs from lane C's test_uint_clear (7 different clears vs one texture
+  clear value) not silenced here — not cheap without their test; follow-up after merge.
+- Floors (D3D12, check.ps1 inline): device 129 → 163, resource 172 → 183, command 151 → 197, golden 193 → 281,
+  present 2546 → 2569.
