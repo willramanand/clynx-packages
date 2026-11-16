@@ -216,6 +216,43 @@ s_gpu_vulkan() {
         gpu_run "$icd" "$d/gpu_${t}_so" "$t" "$floor"
     done
 }
+# VK-1.10: tests/c/gpu/present.c on lavapipe into an X11 window (Xlib surface; the test dlopens libX11.so.6). Display:
+# $DISPLAY when its socket exists (path or Linux abstract; a real X server / WSLg with the socket mounted), else a
+# private Xvfb on an abstract socket only (WSLg mounts /tmp/.X11-unix read-only; -displayfd picks a free display, its
+# /tmp/.X<n>-lock goes away with it), else SKIP (never RED for no display).
+PRESENT_DISPLAY='' PRESENT_SKIP='' XVFB_PID=''
+present_display() {
+    local n=${DISPLAY:-}; n=${n#*:}; n=${n%%.*}
+    if [ -n "${DISPLAY:-}" ] && { [ -S "/tmp/.X11-unix/X$n" ] || grep -q "@/tmp/.X11-unix/X$n\$" /proc/net/unix; }; then
+        PRESENT_DISPLAY=$DISPLAY; return
+    fi
+    if ! command -v Xvfb > /dev/null; then
+        PRESENT_SKIP="no X display (\$DISPLAY='${DISPLAY:-}' has no socket) and no Xvfb (install xvfb)"; return
+    fi
+    local fd=$OUT/xvfb.display
+    Xvfb -displayfd 3 -screen 0 320x240x24 -nolisten tcp -nolisten unix -listen local 3> "$fd" > "$OUT/xvfb.log" 2>&1 &
+    XVFB_PID=$!
+    local i
+    for i in $(seq 50); do [ -s "$fd" ] && break; sleep 0.1; done
+    if [ -s "$fd" ]; then PRESENT_DISPLAY=:$(tr -d '[:space:]' < "$fd"); return; fi
+    PRESENT_SKIP="Xvfb did not start: $(grep -m1 -i 'error\|fail' "$OUT/xvfb.log" || tail -1 "$OUT/xvfb.log")"
+    kill "$XVFB_PID" 2> /dev/null || true; XVFB_PID=''
+}
+s_gpu_present() {
+    local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
+    local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
+    [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
+    [ -f librhift.so ] || cp "$OUT/lib/librhift.so" .
+    echo "display $PRESENT_DISPLAY"
+    run gcc "${CFLAGS[@]}" -o gpu_present_static "$ROOT/tests/c/gpu/present.c" "$OUT/lib/rhift.a"
+    [ "$(needed gpu_present_static)" = libc.so.6 ] || die "gpu_present_static NEEDED [$(needed gpu_present_static)]; want [libc.so.6] (libX11 via dlopen)"
+    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$d/gpu_present_static" present 700
+    expect 'goldens 1 compared' "$d/gpu_present_static.txt"
+    run gcc "${CFLAGS[@]}" -DRHIFT_DLL -o gpu_present_so "$ROOT/tests/c/gpu/present.c" -L. -lrhift -Wl,-rpath,'$ORIGIN'
+    [ "$(needed gpu_present_so)" = 'libc.so.6 librhift.so' ] || die "gpu_present_so NEEDED [$(needed gpu_present_so)]; want [libc.so.6 librhift.so]"
+    DISPLAY=$PRESENT_DISPLAY gpu_run "$icd" "$d/gpu_present_so" present 700
+    expect 'goldens 1 compared' "$d/gpu_present_so.txt"
+}
 
 step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
 if [ -f "$OUT/c3c-path.txt" ]; then
@@ -234,6 +271,13 @@ if [ -f "$OUT/c3c-path.txt" ]; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'
     fi
     step 'GPU device + queue + resource + pipeline + command + golden tests on Vulkan lavapipe (tests/c/gpu/{device,queue,resource,pipeline,command,golden}.c, gcc): static + shared' s_gpu_vulkan
+    present_display
+    if [ -n "$PRESENT_DISPLAY" ]; then
+        step "GPU present test on Vulkan lavapipe into an X11 window (DISPLAY $PRESENT_DISPLAY${XVFB_PID:+, Xvfb}): static + shared" s_gpu_present
+    else
+        echo "SKIP GPU present test on Vulkan lavapipe: $PRESENT_SKIP"
+    fi
+    if [ -n "$XVFB_PID" ]; then kill "$XVFB_PID" 2> /dev/null || true; wait "$XVFB_PID" 2> /dev/null || true; fi
 fi
 if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 11 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
 echo "check-linux: RED $PASSED/$TOTAL"; exit 1

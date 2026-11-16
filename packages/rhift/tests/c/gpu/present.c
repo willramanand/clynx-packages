@@ -1,6 +1,7 @@
-/* M1 step 1.10 P GPU test: presentation into a test-owned Win32 window, through rhift.h only (static lib or
-   RHIFT_DLL). Rhift never makes windows: this host does (user32, test code only). Needs an interactive desktop (a
-   visible window station): a service / non-interactive session prints SKIP and reports the device as skipped.
+/* M1 step 1.10 P GPU test: presentation into a test-owned window, through rhift.h only (static lib or RHIFT_DLL).
+   Rhift never makes windows: this host does (test code only): Win32 (user32; needs an interactive desktop, a visible
+   window station) or, on Linux (VK-1.10), an X11 window through dlopen("libX11.so.6") on $DISPLAY (the Linux suite
+   runs it under Xvfb). No window possible -> SKIP + the device reported as skipped.
    Vulkan (VK-1.10): a setup whose swapchain_create is UNSUPPORTED (no surface extension / VK_KHR_swapchain) prints
    SKIP; D3D12 must run.
    Checks, on a small undecorated topmost tool window (no taskbar entry, never activated, top-left corner; topmost:
@@ -15,6 +16,9 @@
      minimize measured, not asserted beyond {OK, NOT_READY} (DWM decides; doc 1.10 P notes).
    Then: device destroy with a live swapchain, live-object check 0 leaked (DEBUG), 0 error lines. */
 #include "gpu_common.h"
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 #include "golden_pam.h"
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
@@ -101,8 +105,16 @@ static void analytic(uint8_t *img)
         }
 }
 
-/* ---- test window (Win32 only; the gate runs this test on Windows) ---- */
+/* ---- test window: Win32 (user32) or X11 (libX11.so.6 through dlopen: the static test's NEEDED stays libc) ---- */
 
+typedef struct Win {
+    uint32_t kind;     /* RHIFT_WINDOW_* */
+    void *display;     /* HINSTANCE / Display* */
+    void *window;      /* HWND */
+    uint64_t window_id; /* X11 Window */
+} Win;
+
+#ifdef _WIN32
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
 
 static void pump(void)
@@ -139,6 +151,135 @@ static HWND make_window(void)
     }
     return w;
 }
+
+/* NULL = a window can be made here, else the SKIP reason. */
+static const char *win_unavailable(void) { return interactive_desktop() ? NULL : "no interactive desktop (non-visible window station)"; }
+
+static int win_open(Win *w)
+{
+    HWND h = make_window();
+    w->kind = RHIFT_WINDOW_WIN32_HWND;
+    w->window = h;
+    w->display = GetModuleHandleW(NULL);
+    return h != NULL;
+}
+
+static void win_resize(Win *w, uint32_t width, uint32_t height)
+{
+    SetWindowPos((HWND)w->window, NULL, 0, 0, (int)width, (int)height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    pump();
+}
+
+/* 1 = minimized (restore with win_restore), 0 = not supported on this window system. */
+static int win_minimize(Win *w)
+{
+    ShowWindow((HWND)w->window, SW_MINIMIZE);
+    pump();
+    return 1;
+}
+
+static void win_restore(Win *w)
+{
+    ShowWindow((HWND)w->window, SW_SHOWNOACTIVATE);
+    pump();
+}
+
+static void win_close(Win *w)
+{
+    DestroyWindow((HWND)w->window);
+    pump();
+}
+
+static void win_shutdown(void) {}
+#else
+/* Xlib through dlopen (no X11 headers needed: opaque Display*, Window = XID = unsigned long). */
+static struct {
+    void *lib;
+    void *dpy;
+    void *(*OpenDisplay)(const char *);
+    int (*CloseDisplay)(void *);
+    unsigned long (*DefaultRootWindow)(void *);
+    unsigned long (*CreateSimpleWindow)(void *, unsigned long, int, int, unsigned, unsigned, unsigned, unsigned long,
+                                        unsigned long);
+    int (*MapWindow)(void *, unsigned long);
+    int (*ResizeWindow)(void *, unsigned long, unsigned, unsigned);
+    int (*DestroyWindow)(void *, unsigned long);
+    int (*Sync)(void *, int);
+    int (*Pending)(void *);
+    int (*NextEvent)(void *, void *);
+} g_x;
+
+static int x_sym(void *fn_ptr, size_t size, const char *name)
+{
+    void *sym = dlsym(g_x.lib, name);
+    if (sym) memcpy(fn_ptr, &sym, size); /* object -> function pointer without a -pedantic cast */
+    return sym != NULL;
+}
+#define X_SYM(f) x_sym(&g_x.f, sizeof g_x.f, "X" #f)
+
+static void pump(void)
+{
+    long ev[24]; /* sizeof(XEvent) = 24 longs */
+    while (g_x.dpy && g_x.Pending(g_x.dpy)) g_x.NextEvent(g_x.dpy, ev);
+}
+
+static const char *win_unavailable(void)
+{
+    const char *d = getenv("DISPLAY");
+    if (!d || !d[0]) return "no X display ($DISPLAY unset)";
+    g_x.lib = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (!g_x.lib) return "libX11.so.6 not loadable";
+    int ok = X_SYM(OpenDisplay) && X_SYM(CloseDisplay) && X_SYM(DefaultRootWindow) && X_SYM(CreateSimpleWindow) &&
+             X_SYM(MapWindow) && X_SYM(ResizeWindow) && X_SYM(DestroyWindow) && X_SYM(Sync) && X_SYM(Pending) &&
+             X_SYM(NextEvent);
+    if (!ok) return "libX11.so.6 lacks an Xlib entry point";
+    g_x.dpy = g_x.OpenDisplay(NULL);
+    if (!g_x.dpy) return "XOpenDisplay failed ($DISPLAY has no server)";
+    return NULL;
+}
+
+static int win_open(Win *w)
+{
+    unsigned long xw = g_x.CreateSimpleWindow(g_x.dpy, g_x.DefaultRootWindow(g_x.dpy), 0, 0, TARGET, TARGET, 0, 0, 0);
+    if (!xw) return 0;
+    g_x.MapWindow(g_x.dpy, xw);
+    g_x.Sync(g_x.dpy, 0);
+    pump();
+    w->kind = RHIFT_WINDOW_XLIB;
+    w->display = g_x.dpy;
+    w->window_id = xw;
+    return 1;
+}
+
+static void win_resize(Win *w, uint32_t width, uint32_t height)
+{
+    g_x.ResizeWindow(g_x.dpy, (unsigned long)w->window_id, width, height);
+    g_x.Sync(g_x.dpy, 0); /* the server has the new geometry before the surface is queried */
+    pump();
+}
+
+/* X11 test window: no window manager to iconify it (Xvfb), so the minimize case is not run here. */
+static int win_minimize(Win *w)
+{
+    (void)w;
+    return 0;
+}
+
+static void win_restore(Win *w) { (void)w; }
+
+static void win_close(Win *w)
+{
+    g_x.DestroyWindow(g_x.dpy, (unsigned long)w->window_id);
+    g_x.Sync(g_x.dpy, 0);
+    pump();
+}
+
+static void win_shutdown(void)
+{
+    if (g_x.dpy) g_x.CloseDisplay(g_x.dpy);
+    g_x.dpy = NULL;
+}
+#endif
 
 /* ---- device side ---- */
 
@@ -255,14 +396,15 @@ static void read_rgba(Ctx *c, uint8_t *img)
         }
 }
 
-static RhiftSwapchainDesc sc_desc(HWND w, uint32_t view_format)
+static RhiftSwapchainDesc sc_desc(const Win *w, uint32_t view_format)
 {
     RhiftSwapchainDesc d;
     memset(&d, 0, sizeof d);
     d.size = sizeof d;
-    d.window.kind = RHIFT_WINDOW_WIN32_HWND;
-    d.window.window = w;
-    d.window.display = GetModuleHandleW(NULL);
+    d.window.kind = w->kind;
+    d.window.window = w->window;
+    d.window.display = w->display;
+    d.window.window_id = w->window_id;
     d.width = TARGET;
     d.height = TARGET;
     d.format = RHIFT_FORMAT_BGRA8_UNORM;
@@ -329,7 +471,7 @@ static int close_to(const uint8_t *p, int r, int g, int b)
 }
 
 /* 1 = ran, 0 = skipped (SKIP printed). */
-static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs, HWND wnd)
+static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs, Win *wnd)
 {
     Ctx c;
     memset(&c, 0, sizeof c);
@@ -413,8 +555,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     RhiftTextureView tv = { 0 };
     for (int r = 0; r < RESIZES; r++) {
         uint32_t w = 16 + (uint32_t)r * 5, h = 72 - (uint32_t)r * 3;
-        SetWindowPos(wnd, NULL, 0, 0, (int)w, (int)h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        pump();
+        win_resize(wnd, w, h);
         EXPECT(api->swapchain_resize(inst, c.dev, sc, w, h), RHIFT_OK);
         EXPECT(api->texture_view_create(inst, c.dev, old, &vd, &tv), RHIFT_STALE_HANDLE);
         im = image_out();
@@ -428,29 +569,29 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     im = image_out();
     EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_NOT_READY);
     EXPECT_TRUE(im.texture.v == 0);
-    SetWindowPos(wnd, NULL, 0, 0, TARGET, TARGET, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    pump();
+    win_resize(wnd, TARGET, TARGET);
     EXPECT(api->swapchain_resize(inst, c.dev, sc, TARGET, TARGET), RHIFT_OK);
     printf("  resize: %d resizes + zero extent, %.1f ms\n", RESIZES, now_ms() - t0);
 
     /* minimize: measured (DWM decides whether a minimized flip-model window is occluded). */
-    ShowWindow(wnd, SW_MINIMIZE);
-    pump();
-    im = image_out();
-    RhiftStatus ma = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
-    EXPECT_TRUE(ma == RHIFT_OK || ma == RHIFT_NOT_READY);
-    RhiftStatus mp = ma == RHIFT_OK ? frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0) : ma;
-    EXPECT_TRUE(mp == RHIFT_OK || mp == RHIFT_NOT_READY);
-    RhiftStatus ma2 = RHIFT_OK;
-    if (mp == RHIFT_NOT_READY) { /* occluded: the next acquire tests first */
+    if (!win_minimize(wnd)) {
+        printf("  minimized: not run (X11 test window: no window manager to iconify it)\n");
+    } else {
         im = image_out();
-        ma2 = api->swapchain_acquire(inst, c.dev, sc, 0, &im);
-        EXPECT_TRUE(ma2 == RHIFT_OK || ma2 == RHIFT_NOT_READY);
-        if (ma2 == RHIFT_OK) EXPECT(frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+        RhiftStatus ma = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+        EXPECT_TRUE(ma == RHIFT_OK || ma == RHIFT_NOT_READY);
+        RhiftStatus mp = ma == RHIFT_OK ? frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0) : ma;
+        EXPECT_TRUE(mp == RHIFT_OK || mp == RHIFT_NOT_READY);
+        RhiftStatus ma2 = RHIFT_OK;
+        if (mp == RHIFT_NOT_READY) { /* occluded: the next acquire tests first */
+            im = image_out();
+            ma2 = api->swapchain_acquire(inst, c.dev, sc, 0, &im);
+            EXPECT_TRUE(ma2 == RHIFT_OK || ma2 == RHIFT_NOT_READY);
+            if (ma2 == RHIFT_OK) EXPECT(frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+        }
+        printf("  minimized: acquire %d, present %d, next acquire %d (0 OK, 9 NOT_READY)\n", ma, mp, ma2);
+        win_restore(wnd);
     }
-    printf("  minimized: acquire %d, present %d, next acquire %d (0 OK, 9 NOT_READY)\n", ma, mp, ma2);
-    ShowWindow(wnd, SW_SHOWNOACTIVATE);
-    pump();
     EXPECT(api->swapchain_destroy(inst, c.dev, sc), RHIFT_OK);
 
     /* srgb: BGRA8_UNORM images, BGRA8_SRGB view + pipeline; read back the encoded bytes. */
@@ -496,7 +637,7 @@ int main(void)
     int hw = test_wants_hw();
     int vk = backend == RHIFT_BACKEND_VULKAN;
     const char *skip = NULL;
-    if (!interactive_desktop()) skip = "no interactive desktop (non-visible window station)";
+    skip = win_unavailable();
 
 #define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[2];
@@ -528,20 +669,22 @@ int main(void)
     int ran = 0;
     if (skip) printf("  SKIP present: %s\n", skip);
     else if (adapter != UINT32_MAX) {
-        HWND wnd = make_window();
-        EXPECT_TRUE(wnd != NULL);
-        if (wnd) {
+        Win wnd;
+        memset(&wnd, 0, sizeof wnd);
+        int opened = win_open(&wnd);
+        EXPECT_TRUE(opened);
+        if (opened) {
             RhiftAdapterInfo info;
             memset(&info, 0, sizeof info);
             info.size = sizeof info;
             api->adapter_info(inst, adapter, &info);
             printf("  testing adapter %u: %s\n", adapter, info.name);
-            ran = test_device(inst, adapter, debug, blobs, wnd);
-            DestroyWindow(wnd); /* after the swapchain (the window outlives it: host contract) */
-            pump();
+            ran = test_device(inst, adapter, debug, blobs, &wnd);
+            win_close(&wnd); /* after the swapchain (the window outlives it: host contract) */
         }
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    win_shutdown(); /* X11: the display connection outlives the instance (its surfaces) */
     for (int i = 0; i < 2; i++) free(blobs[i].bytes);
 
     int errors, warnings;
