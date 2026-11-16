@@ -249,6 +249,33 @@ s_gpu_vulkan() {
         gpu_run "$icd" "$d/gpu_${t}_so" "$t" "$floor"
     done
 }
+# H.2e never-abort: host-allocator failure sweep (RHIFT_TEST_ALLOC_SWEEP=1; docs/architecture/never-abort.md): every
+# allocation call fails once alone and once with all later calls; status only (first deviation = OUT_OF_MEMORY), no
+# trap, allocs == frees. abi_test (NONE) on rhift.a and on a --safe=no -O3 build; gpu resource + command on lavapipe.
+sweep_check() {  # sweep_check <file> <test> <floor key>
+    at_least "^$2 alloc sweep: ([0-9]+) runs, 0 failed" "$1" "$3" || { die "$(grep -E 'FAIL' "$1" | head -10)"; return 1; }
+    grep -E "^$2 alloc sweep" "$1"
+}
+s_alloc_sweep() {
+    local d=$OUT/sweep; mkdir -p "$d"; cd "$d"
+    c3 static-lib "${SRC[@]}" "${PAL_FLAGS[@]}" --safe=no -O3 -o rhift_unsafe
+    local lib exe
+    for lib in "$OUT/lib/rhift.a" "$d/rhift_unsafe.a"; do
+        exe=$d/abi_sweep_$(basename "$lib" .a)
+        run gcc "${CFLAGS[@]}" -o "$exe" "$ROOT/tests/c/abi_test.c" "$lib"
+        RHIFT_TEST_ALLOC_SWEEP=1 run "$exe" < /dev/null > "$exe.txt" 2>&1 || die "$(basename "$exe") exit $?: $(grep -E 'FAIL|sweep:' "$exe.txt" | head -10)"
+        sweep_check "$exe.txt" abi_test alloc_sweep_abi
+    done
+    local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json} t rc
+    [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
+    for t in resource command; do
+        exe=$d/gpu_sweep_$t
+        run gcc "${CFLAGS[@]}" -o "$exe" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
+        rc=$(RHIFT_TEST_ALLOC_SWEEP=1 gpu_exec "$icd" "$exe")
+        [ "$rc" -eq 0 ] || die "$(basename "$exe") exit $rc: $(grep -E 'FAIL|sweep:' "$exe.txt" | head -10)"
+        sweep_check "$exe.txt" "gpu_$t" "alloc_sweep_gpu_$t"
+    done
+}
 # VK-1.10: tests/c/gpu/present.c on lavapipe into an X11 window (Xlib surface; the test dlopens libX11.so.6). Display:
 # $DISPLAY when its socket exists (path or Linux abstract; a real X server / WSLg with the socket mounted), else a
 # private Xvfb on an abstract socket only (WSLg mounts /tmp/.X11-unix read-only; -displayfd picks a free display; its
@@ -311,6 +338,7 @@ if [ -f "$OUT/c3c-path.txt" ]; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'
     fi
     step 'GPU device + queue + resource + pipeline + command + golden tests on Vulkan lavapipe (tests/c/gpu/{device,queue,resource,pipeline,command,golden}.c, gcc): static + shared' s_gpu_vulkan
+    step 'host-allocator failure sweep (abi_test safe + --safe=no -O3; gpu resource + command on lavapipe)' s_alloc_sweep
     present_display
     if [ -n "$PRESENT_DISPLAY" ]; then
         step "GPU present test on Vulkan lavapipe into an X11 window (DISPLAY $PRESENT_DISPLAY${XVFB_PID:+, Xvfb}): static + shared" s_gpu_present

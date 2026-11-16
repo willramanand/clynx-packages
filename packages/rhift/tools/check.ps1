@@ -474,6 +474,39 @@ Step 'C ABI test via rhift.h (cl /std:c11 /W4 /WX /MT, no extra libs): static + 
     Assert-AbiTest $exe
     Assert-Imports $exe @('kernel32.dll', $dllName)
 }
+# H.2e never-abort: host-allocator failure sweep (RHIFT_TEST_ALLOC_SWEEP=1; docs/architecture/never-abort.md). Every
+# allocation call of each scenario fails once alone and once with all later calls: status only (first deviation =
+# OUT_OF_MEMORY), no trap, allocs == frees. abi_test (NONE) on the safe lib and on a --safe=no -O3 lib (UB instead of
+# traps); gpu resource + command on D3D12 WARP (live-object check clean per run). Floors = run counts.
+function Assert-Sweep([string]$exe, [string]$test, [string]$key) {
+    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($script:exitCode -or $text -notmatch "$test alloc sweep: (\d+) runs, 0 failed" -or [int]$Matches[1] -lt (Floor $key)) {
+        $fails = @(($text -split "`r?`n") -match 'FAIL|alloc sweep' | Select-Object -First 15)
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want '$test alloc sweep: >= $(Floor $key) runs, 0 failed':`n$($fails -join "`n")"
+    }
+    Write-Host "       $test alloc sweep ($(Split-Path $exe -Leaf)): $($Matches[1]) runs, 0 failed"
+}
+Step 'host-allocator failure sweep (abi_test safe + --safe=no -O3; gpu resource + command on D3D12 WARP)' 900 {
+    Assert-Built
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ALLOC_SWEEP', 'RHIFT_TEST_SWEEP_VERBOSE', 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'RHIFT_TEST_INSTANCE_FLAGS', 'RHIFT_TEST_DEVICE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        $env:RHIFT_TEST_ALLOC_SWEEP = '1'; $env:RHIFT_TEST_SWEEP_VERBOSE = $null
+        $env:RHIFT_TEST_INSTANCE_FLAGS = $null; $env:RHIFT_TEST_DEVICE_FLAGS = $null
+        Assert-Sweep (Build-Cl 'abi_sweep_mt' 'abi_test.c' @('/MT') @($lib)) 'abi_test' 'alloc_sweep_abi'
+        $unsafeDir = "$out/unsafe"
+        $start = [DateTime]::UtcNow
+        C3 @('build', 'rhift', '--safe=no', '-O3', '--output-dir', $unsafeDir)
+        $unsafeLib = "$unsafeDir/$(Split-Path $lib -Leaf)"
+        Assert-Fresh @($unsafeLib) $start
+        Assert-Sweep (Build-Cl 'abi_sweep_unsafe' 'abi_test.c' @('/MT') @($unsafeLib)) 'abi_test' 'alloc_sweep_abi'
+        $env:RHIFT_TEST_BACKEND = 'd3d12'; $env:RHIFT_TEST_ADAPTER = 'warp'
+        foreach ($t in @(@{ Test = 'resource'; Key = 'alloc_sweep_gpu_resource' }, @{ Test = 'command'; Key = 'alloc_sweep_gpu_command' })) {
+            Assert-Sweep (Build-Cl "gpu_sweep_$($t.Test)" "gpu/$($t.Test).c" @('/MT') @($lib)) "gpu_$($t.Test)" $t.Key
+        }
+    } finally {
+        foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+    }
+}
 # M1 1.1: rhift.h as C++ (Vortex). RHIFT_STATIC_ASSERT / RHIFT_ALIGNOF pick static_assert / alignof under C++.
 Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
     Assert-Built
