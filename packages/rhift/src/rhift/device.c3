@@ -19,6 +19,9 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	if (d.memory_strategy > MEMORY_STRATEGY_SUBALLOC) return STATUS_INVALID_ARG;
 	if (d.memory_strategy != MEMORY_STRATEGY_COMMITTED || d.reserved1) return STATUS_UNSUPPORTED;  // SUBALLOC: later
 	if (d.adapter_index >= backend_adapter_count(inst)) return STATUS_INVALID_ARG;
+	uint descriptors = d.descriptor_capacity ? d.descriptor_capacity : DEFAULT_DESCRIPTOR_CAPACITY;
+	uint samplers = d.sampler_capacity ? d.sampler_capacity : DEFAULT_SAMPLER_CAPACITY;
+	if (descriptors > MAX_DESCRIPTOR_CAPACITY || samplers > MAX_SAMPLER_CAPACITY) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	ulong h = inst.table.alloc(TYPE_DEVICE, handle::NO_SLOT);
@@ -33,6 +36,13 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 		return status;
 	}
 	s.data = (ulong)(uptr)native;
+	status = backend_device_bind_open(inst, s, descriptors, samplers);  // bind group budget (1.7b)
+	if (status)
+	{
+		backend_device_close(inst, s);
+		inst.table.release(handle::index_of(h));
+		return status;
+	}
 	out.v = h;
 	return STATUS_OK;
 }

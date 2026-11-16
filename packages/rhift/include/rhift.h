@@ -76,6 +76,8 @@ typedef struct RhiftTextureView { uint64_t v; } RhiftTextureView;
 typedef struct RhiftPipelineLayout { uint64_t v; } RhiftPipelineLayout;
 typedef struct RhiftPipeline { uint64_t v; } RhiftPipeline;
 typedef struct RhiftCommandPool { uint64_t v; } RhiftCommandPool;
+typedef struct RhiftSampler { uint64_t v; } RhiftSampler;         /* sampler_create (M1 1.7b) */
+typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_create (M1 1.7b) */
 
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
@@ -156,7 +158,19 @@ typedef struct RhiftDeviceDesc {
     uint32_t mode;            /* RHIFT_DEVICE_MODE_* */
     uint32_t memory_strategy; /* RHIFT_MEMORY_STRATEGY_* (M1 1.4) */
     uint32_t reserved1;       /* 0 */
+    /* M1 1.7b (tail: a 40-byte desc reads as 0 = defaults). Bind group descriptor budget of the device, fixed at
+       create: CBV / SRV / UAV-class descriptors (0 = RHIFT_DEFAULT_DESCRIPTOR_CAPACITY, else 1 ..
+       RHIFT_MAX_DESCRIPTOR_CAPACITY) and dynamic samplers (0 = RHIFT_DEFAULT_SAMPLER_CAPACITY, else 1 ..
+       RHIFT_MAX_SAMPLER_CAPACITY); above -> INVALID_ARG. D3D12: one shader-visible heap pair per native device
+       (shared by every RhiftDevice on the same adapter: the first device_create on it sizes the pair). */
+    uint32_t descriptor_capacity;
+    uint32_t sampler_capacity;
 } RhiftDeviceDesc;
+
+#define RHIFT_DEFAULT_DESCRIPTOR_CAPACITY 4096u
+#define RHIFT_MAX_DESCRIPTOR_CAPACITY 1000000u /* D3D12 resource binding tier 1 shader-visible heap */
+#define RHIFT_DEFAULT_SAMPLER_CAPACITY 256u
+#define RHIFT_MAX_SAMPLER_CAPACITY 2048u      /* D3D12 shader-visible sampler heap */
 
 #define RHIFT_DEVICE_MODE_OWN 0u   /* Rhift creates + owns the native device */
 #define RHIFT_DEVICE_MODE_ADOPT 1u /* host-provided native device: UNSUPPORTED (later) */
@@ -175,7 +189,7 @@ typedef struct RhiftDeviceCaps {
                                        texel block size (Vulkan: no fixed rule, reports the optimal hint) */
     uint32_t copy_offset_align;     /* buffer <-> texture copy buffer offset; same texel-block rule */
     uint32_t max_color_attachments;
-    uint32_t reserved0;             /* 0 */
+    uint32_t storage_offset_align;  /* storage buffer bind entry offset (M1 1.7b; plus % 4 raw / % stride) */
 } RhiftDeviceCaps;
 
 #define RHIFT_BUFFER_USAGE_VERTEX 0x01u
@@ -395,6 +409,61 @@ typedef struct RhiftPipelineLayoutDesc {
     uint32_t set_count;                 /* <= RHIFT_MAX_LAYOUT_SETS */
     uint32_t reserved0;                 /* 0 */
 } RhiftPipelineLayoutDesc;
+
+/* Samplers + bind groups (M1 1.7b). A sampler = a dynamic sampler for a layout's non-static SAMPLER binding:
+   filters RHIFT_FILTER_*, addresses RHIFT_ADDRESS_* (else INVALID_ARG); flags 0 (else UNSUPPORTED). Anisotropy, LOD
+   clamps + compare (T1) grow at the tail. */
+typedef struct RhiftSamplerDesc {
+    uint32_t size;
+    uint32_t flags; /* reserved: 0 */
+    uint32_t mag_filter;
+    uint32_t min_filter;
+    uint32_t mip_filter;
+    uint32_t address_u;
+    uint32_t address_v;
+    uint32_t address_w;
+} RhiftSamplerDesc;
+
+/* A bind group = the resources of one set of a pipeline layout, immutable after create; bound per draw with
+   cmd_bind_group (bind-point agnostic). Entries: exactly one per binding of the set that is not a static sampler (any
+   order; binding unknown / repeated / missing -> INVALID_ARG); a set of static samplers only takes 0 entries.
+   `handle` by the binding's kind:
+   - UNIFORM_BUFFER: a UNIFORM buffer; offset % RhiftDeviceCaps.uniform_offset_align; range 1 ..
+     RHIFT_MAX_UNIFORM_RANGE (0 = to the end of the buffer; DYNAMIC_OFFSET bindings need an explicit range);
+     offset + range <= byte size (overflow-checked).
+   - STORAGE_BUFFER (access READ): a STORAGE buffer; offset % storage_offset_align and % 4 (stride 0) or % stride;
+     range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE -> UNSUPPORTED (T1).
+   - TEXTURE: a texture view of a SAMPLED texture; shape 2D (else UNSUPPORTED); texel FLOAT / HALF for the T0
+     (unorm / float) formats (else INVALID_ARG). STORAGE_TEXTURE -> UNSUPPORTED (T1).
+   - SAMPLER (non-static): a sampler. offset / range 0.
+   array_index: reserved for binding arrays (0, else UNSUPPORTED). Objects of another device -> WRONG_DEVICE. The
+   group keeps its layout alive; the resources it names must outlive its use (a draw / submit whose group names a
+   destroyed object -> STALE_HANDLE). A group fits a pipeline when made from the pipeline layout itself, or (sets
+   without static samplers) from a layout whose set has the identical binding list. Out of the descriptor budget of
+   the device (RhiftDeviceDesc) -> OUT_OF_MEMORY + a WARNING line. flags: reserved 0 (else UNSUPPORTED). */
+#define RHIFT_MAX_UNIFORM_RANGE 65536u
+#define RHIFT_MAX_STORAGE_RANGE (1u << 27)
+#define RHIFT_MAX_DYNAMIC_OFFSETS 32u /* per cmd_bind_group (<= the portable root budget) */
+
+typedef struct RhiftBindEntry {
+    uint32_t binding;     /* binding number in the set */
+    uint32_t array_index; /* reserved: 0 */
+    uint64_t handle;      /* RhiftBuffer / RhiftTextureView / RhiftSampler .v, by the binding's kind */
+    uint64_t offset;      /* buffers: byte offset; else 0 */
+    uint64_t range;       /* buffers: bytes, 0 = to the end; else 0 */
+    uint32_t reserved0;   /* 0 */
+    uint32_t reserved1;   /* 0 */
+} RhiftBindEntry;
+
+typedef struct RhiftBindGroupDesc {
+    uint32_t size;
+    uint32_t flags; /* reserved: 0 */
+    RhiftPipelineLayout layout;
+    uint32_t set;   /* a set number the layout declares */
+    uint32_t entry_count;
+    const RhiftBindEntry *entries;
+    uint64_t reserved0; /* 0 */
+} RhiftBindGroupDesc;
 
 /* Graphics pipelines (M1 1.7). Shader blobs: the instance backend's container (D3D12: signed DXIL `DXBC` container
    whose header size == byte_size and whose chunk table lies inside it; Vulkan: SPIR-V, magic 0x07230203, size % 4;
@@ -800,6 +869,31 @@ typedef struct RhiftApiV1 {
        INVALID_ARG; a backend without one -> UNSUPPORTED (M1-OC8). P: UNSUPPORTED (WAITABLE lands in F). */
     RhiftStatus (*swapchain_wait_handle)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                          uint64_t *out);
+    /* M1 1.7b: samplers + bind groups (see RhiftBindGroupDesc). Destroys wait (bounded) for the device's work. */
+    RhiftStatus (*sampler_create)(RhiftInstance instance, RhiftDevice device, const RhiftSamplerDesc *desc,
+                                  RhiftSampler *out);
+    RhiftStatus (*sampler_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSampler sampler);
+    RhiftStatus (*bind_group_create)(RhiftInstance instance, RhiftDevice device, const RhiftBindGroupDesc *desc,
+                                     RhiftBindGroup *out);
+    RhiftStatus (*bind_group_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBindGroup group);
+    /* Recording call: `group` for set number `set` (a pipeline must be set and the group must fit its layout's set,
+       else INVALID_ARG). dynamic_offsets: one per DYNAMIC_OFFSET uniform buffer of the set, in ascending binding
+       order (count must match, <= RHIFT_MAX_DYNAMIC_OFFSETS), each % uniform_offset_align with entry offset +
+       dynamic offset + range <= byte size. Stays bound across cmd_set_pipeline (re-checked at each draw); a draw
+       whose pipeline declares a set with bindings and no fitting group bound -> INVALID_ARG (a destroyed group or
+       resource: STALE_HANDLE). */
+    RhiftStatus (*cmd_bind_group)(RhiftInstance instance, RhiftCommandList list, uint32_t set, RhiftBindGroup group,
+                                  uint32_t dynamic_offset_count, const uint32_t *dynamic_offsets);
+    /* Mirror of cmd_copy_texture_to_buffer: rows of a COPY_SRC buffer at `offset` with `row_pitch` (same alignment
+       + size rules) -> `rect` (NULL = the whole mip) of mip `mip` of a COPY_DST texture. Outside rendering. */
+    RhiftStatus (*cmd_copy_buffer_to_texture)(RhiftInstance instance, RhiftCommandList list, RhiftBuffer buffer,
+                                              uint64_t offset, uint32_t row_pitch, RhiftTexture texture, uint32_t mip,
+                                              const RhiftRect2D *rect);
+    /* `size` bytes of a COPY_SRC buffer at src_offset -> a COPY_DST buffer at dst_offset (M3 3.5 signature, early for
+       1.7b: storage buffer contents). Buffers distinct; offsets + size % 4; size > 0; both ranges inside their buffer
+       (overflow-checked); else INVALID_ARG. Outside rendering. */
+    RhiftStatus (*cmd_copy_buffer)(RhiftInstance instance, RhiftCommandList list, RhiftBuffer src, uint64_t src_offset,
+                                   RhiftBuffer dst, uint64_t dst_offset, uint64_t size);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -830,6 +924,10 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftPipeline) == 8 && RHIFT_ALIGNOF(RhiftPipeline) =
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipeline, v) == 0 && sizeof(((RhiftPipeline *)0)->v) == 8, "RhiftPipeline.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandPool) == 8 && RHIFT_ALIGNOF(RhiftCommandPool) == 8, "RhiftCommandPool layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPool, v) == 0 && sizeof(((RhiftCommandPool *)0)->v) == 8, "RhiftCommandPool.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSampler) == 8 && RHIFT_ALIGNOF(RhiftSampler) == 8, "RhiftSampler layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSampler, v) == 0 && sizeof(((RhiftSampler *)0)->v) == 8, "RhiftSampler.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBindGroup) == 8 && RHIFT_ALIGNOF(RhiftBindGroup) == 8, "RhiftBindGroup layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroup, v) == 0 && sizeof(((RhiftBindGroup *)0)->v) == 8, "RhiftBindGroup.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -854,7 +952,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, name) == 48 && sizeof(((RhiftAdap
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid) == 176 && sizeof(((RhiftAdapterInfo *)0)->uuid) == 16, "RhiftAdapterInfo.uuid");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, uuid_valid) == 192 && sizeof(((RhiftAdapterInfo *)0)->uuid_valid) == 4, "RhiftAdapterInfo.uuid_valid");
 RHIFT_STATIC_ASSERT(offsetof(RhiftAdapterInfo, reserved1) == 196 && sizeof(((RhiftAdapterInfo *)0)->reserved1) == 4, "RhiftAdapterInfo.reserved1");
-RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 40 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceDesc) == 48 && RHIFT_ALIGNOF(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, features) == 8 && sizeof(((RhiftDeviceDesc *)0)->features) == 8, "RhiftDeviceDesc.features");
@@ -864,6 +962,8 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, adapter_index) == 24 && sizeof(((R
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, mode) == 28 && sizeof(((RhiftDeviceDesc *)0)->mode) == 4, "RhiftDeviceDesc.mode");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, memory_strategy) == 32 && sizeof(((RhiftDeviceDesc *)0)->memory_strategy) == 4, "RhiftDeviceDesc.memory_strategy");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved1) == 36 && sizeof(((RhiftDeviceDesc *)0)->reserved1) == 4, "RhiftDeviceDesc.reserved1");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, descriptor_capacity) == 40 && sizeof(((RhiftDeviceDesc *)0)->descriptor_capacity) == 4, "RhiftDeviceDesc.descriptor_capacity");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, sampler_capacity) == 44 && sizeof(((RhiftDeviceDesc *)0)->sampler_capacity) == 4, "RhiftDeviceDesc.sampler_capacity");
 RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 32 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, size) == 0 && sizeof(((RhiftDeviceCaps *)0)->size) == 4, "RhiftDeviceCaps.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_texture_2d) == 4 && sizeof(((RhiftDeviceCaps *)0)->max_texture_2d) == 4, "RhiftDeviceCaps.max_texture_2d");
@@ -872,7 +972,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, uniform_offset_align) == 12 && siz
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_row_pitch_align) == 16 && sizeof(((RhiftDeviceCaps *)0)->copy_row_pitch_align) == 4, "RhiftDeviceCaps.copy_row_pitch_align");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_offset_align) == 20 && sizeof(((RhiftDeviceCaps *)0)->copy_offset_align) == 4, "RhiftDeviceCaps.copy_offset_align");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_color_attachments) == 24 && sizeof(((RhiftDeviceCaps *)0)->max_color_attachments) == 4, "RhiftDeviceCaps.max_color_attachments");
-RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, reserved0) == 28 && sizeof(((RhiftDeviceCaps *)0)->reserved0) == 4, "RhiftDeviceCaps.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, storage_offset_align) == 28 && sizeof(((RhiftDeviceCaps *)0)->storage_offset_align) == 4, "RhiftDeviceCaps.storage_offset_align");
 RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 24 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
@@ -948,6 +1048,31 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, push) == 8 && sizeof(((Rhi
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, sets) == 16 && sizeof(((RhiftPipelineLayoutDesc *)0)->sets) == 8, "RhiftPipelineLayoutDesc.sets");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, set_count) == 24 && sizeof(((RhiftPipelineLayoutDesc *)0)->set_count) == 4, "RhiftPipelineLayoutDesc.set_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, reserved0) == 28 && sizeof(((RhiftPipelineLayoutDesc *)0)->reserved0) == 4, "RhiftPipelineLayoutDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftSamplerDesc) == 32 && RHIFT_ALIGNOF(RhiftSamplerDesc) == 4, "RhiftSamplerDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, size) == 0 && sizeof(((RhiftSamplerDesc *)0)->size) == 4, "RhiftSamplerDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, flags) == 4 && sizeof(((RhiftSamplerDesc *)0)->flags) == 4, "RhiftSamplerDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, mag_filter) == 8 && sizeof(((RhiftSamplerDesc *)0)->mag_filter) == 4, "RhiftSamplerDesc.mag_filter");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, min_filter) == 12 && sizeof(((RhiftSamplerDesc *)0)->min_filter) == 4, "RhiftSamplerDesc.min_filter");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, mip_filter) == 16 && sizeof(((RhiftSamplerDesc *)0)->mip_filter) == 4, "RhiftSamplerDesc.mip_filter");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, address_u) == 20 && sizeof(((RhiftSamplerDesc *)0)->address_u) == 4, "RhiftSamplerDesc.address_u");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, address_v) == 24 && sizeof(((RhiftSamplerDesc *)0)->address_v) == 4, "RhiftSamplerDesc.address_v");
+RHIFT_STATIC_ASSERT(offsetof(RhiftSamplerDesc, address_w) == 28 && sizeof(((RhiftSamplerDesc *)0)->address_w) == 4, "RhiftSamplerDesc.address_w");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBindEntry) == 40 && RHIFT_ALIGNOF(RhiftBindEntry) == 8, "RhiftBindEntry layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, binding) == 0 && sizeof(((RhiftBindEntry *)0)->binding) == 4, "RhiftBindEntry.binding");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, array_index) == 4 && sizeof(((RhiftBindEntry *)0)->array_index) == 4, "RhiftBindEntry.array_index");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, handle) == 8 && sizeof(((RhiftBindEntry *)0)->handle) == 8, "RhiftBindEntry.handle");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, offset) == 16 && sizeof(((RhiftBindEntry *)0)->offset) == 8, "RhiftBindEntry.offset");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, range) == 24 && sizeof(((RhiftBindEntry *)0)->range) == 8, "RhiftBindEntry.range");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, reserved0) == 32 && sizeof(((RhiftBindEntry *)0)->reserved0) == 4, "RhiftBindEntry.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindEntry, reserved1) == 36 && sizeof(((RhiftBindEntry *)0)->reserved1) == 4, "RhiftBindEntry.reserved1");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBindGroupDesc) == 40 && RHIFT_ALIGNOF(RhiftBindGroupDesc) == 8, "RhiftBindGroupDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, size) == 0 && sizeof(((RhiftBindGroupDesc *)0)->size) == 4, "RhiftBindGroupDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, flags) == 4 && sizeof(((RhiftBindGroupDesc *)0)->flags) == 4, "RhiftBindGroupDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, layout) == 8 && sizeof(((RhiftBindGroupDesc *)0)->layout) == 8, "RhiftBindGroupDesc.layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, set) == 16 && sizeof(((RhiftBindGroupDesc *)0)->set) == 4, "RhiftBindGroupDesc.set");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, entry_count) == 20 && sizeof(((RhiftBindGroupDesc *)0)->entry_count) == 4, "RhiftBindGroupDesc.entry_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, entries) == 24 && sizeof(((RhiftBindGroupDesc *)0)->entries) == 8, "RhiftBindGroupDesc.entries");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBindGroupDesc, reserved0) == 32 && sizeof(((RhiftBindGroupDesc *)0)->reserved0) == 8, "RhiftBindGroupDesc.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftShaderBlob) == 24 && RHIFT_ALIGNOF(RhiftShaderBlob) == 8, "RhiftShaderBlob layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftShaderBlob, bytes) == 0 && sizeof(((RhiftShaderBlob *)0)->bytes) == 8, "RhiftShaderBlob.bytes");
 RHIFT_STATIC_ASSERT(offsetof(RhiftShaderBlob, byte_size) == 8 && sizeof(((RhiftShaderBlob *)0)->byte_size) == 8, "RhiftShaderBlob.byte_size");
@@ -1055,7 +1180,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, index) == 4 && sizeof(((RhiftS
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, texture) == 8 && sizeof(((RhiftSwapchainImage *)0)->texture) == 8, "RhiftSwapchainImage.texture");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, view) == 16 && sizeof(((RhiftSwapchainImage *)0)->view) == 8, "RhiftSwapchainImage.view");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSwapchainImage, wait_ns) == 24 && sizeof(((RhiftSwapchainImage *)0)->wait_ns) == 8, "RhiftSwapchainImage.wait_ns");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 384 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 440 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -1105,6 +1230,13 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_acquire) == 352 && sizeof(((R
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_present) == 360 && sizeof(((RhiftApiV1 *)0)->swapchain_present) == 8, "RhiftApiV1.swapchain_present");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_resize) == 368 && sizeof(((RhiftApiV1 *)0)->swapchain_resize) == 8, "RhiftApiV1.swapchain_resize");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, swapchain_wait_handle) == 376 && sizeof(((RhiftApiV1 *)0)->swapchain_wait_handle) == 8, "RhiftApiV1.swapchain_wait_handle");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, sampler_create) == 384 && sizeof(((RhiftApiV1 *)0)->sampler_create) == 8, "RhiftApiV1.sampler_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, sampler_destroy) == 392 && sizeof(((RhiftApiV1 *)0)->sampler_destroy) == 8, "RhiftApiV1.sampler_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, bind_group_create) == 400 && sizeof(((RhiftApiV1 *)0)->bind_group_create) == 8, "RhiftApiV1.bind_group_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, bind_group_destroy) == 408 && sizeof(((RhiftApiV1 *)0)->bind_group_destroy) == 8, "RhiftApiV1.bind_group_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_bind_group) == 416 && sizeof(((RhiftApiV1 *)0)->cmd_bind_group) == 8, "RhiftApiV1.cmd_bind_group");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_copy_buffer_to_texture) == 424 && sizeof(((RhiftApiV1 *)0)->cmd_copy_buffer_to_texture) == 8, "RhiftApiV1.cmd_copy_buffer_to_texture");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_copy_buffer) == 432 && sizeof(((RhiftApiV1 *)0)->cmd_copy_buffer) == 8, "RhiftApiV1.cmd_copy_buffer");
 #endif
 /* END GENERATED layout pins */
 

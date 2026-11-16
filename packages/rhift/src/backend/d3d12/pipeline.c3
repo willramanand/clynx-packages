@@ -1,6 +1,7 @@
 // D3D12 pipeline layouts + graphics pipelines (M1 1.7 P). A layout = one root signature 1.1, root parameters in a
-// fixed order: [push constants] then per set (host order) its dynamic-offset uniform buffers as root CBVs, one
-// CBV / SRV / UAV table, one sampler table; static samplers become root-signature static samplers. Register =
+// fixed order: [push constants] then per set (host order) its dynamic-offset uniform buffers as root CBVs (ascending
+// binding number: the ABI's dynamic offset order, rhift::set_dynamic_order, 1.7b), one CBV / SRV / UAV table, one
+// sampler table (SetParams records each set's indices for bind groups, bindgroup.c3); static samplers become root-signature static samplers. Register =
 // binding, space = set (lane S schema 1); the push block sits at (d3d_register, d3d_space). Every table range is one
 // descriptor at OFFSET_APPEND in binding order. A pipeline = one PSO + an AddRef'd root signature (1.8 binds both).
 // Callers (rhift/pipeline.c3) hold the instance mutex and pass validated library copies.
@@ -12,12 +13,25 @@ const uint MAX_ROOT_PARAMS = 64;     // >= 1 + 32 root CBVs + 2 tables x 8 sets 
 const usz ROOT_ERROR_BYTES = 512;    // serializer error text logged (bounded)
 const float FLOAT32_MAX = 3.402823466e+38f;
 
+<*
+ Root parameter indices of one set (by host index): its first dynamic root CBV (dyn_count in a row, ascending
+ binding), its CBV / SRV / UAV table and its sampler table (NO_PARAM = none).
+*>
+struct SetParams
+{
+	uint dyn_first;
+	uint dyn_count;
+	uint table;
+	uint samplers;
+}
+
 struct NativeLayout
 {
 	NativeDevice* dev;
 	void* root_sig;   // ID3D12RootSignature
 	uint push_param;  // root parameter index of the push block, NO_PARAM = none
 	uint push_dwords;
+	SetParams[rhift::MAX_LAYOUT_SETS] sets;
 }
 
 struct NativePipeline
@@ -28,6 +42,7 @@ struct NativePipeline
 	uint push_param;
 	uint push_dwords;
 	gen::D3DPrimitiveTopology topology;
+	SetParams[rhift::MAX_LAYOUT_SETS] sets;  // the layout's (bind groups, 1.7b)
 }
 
 fn gen::D3D12DescriptorRangeType range_type(LayoutBinding* b) @private
@@ -113,10 +128,13 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 	for (uint i = 0; i < d.set_count; i++)
 	{
 		LayoutSet* s = &d.sets[i];
-		for (uint j = 0; j < s.binding_count; j++)
+		SetParams* sp = &l.sets[i];
+		*sp = { .dyn_first = np, .table = NO_PARAM, .samplers = NO_PARAM };
+		uint[rhift::MAX_SET_BINDINGS] order;
+		sp.dyn_count = rhift::set_dynamic_order(s, &order);
+		for (uint k = 0; k < sp.dyn_count; k++)
 		{
-			LayoutBinding* b = &s.bindings[j];
-			if (b.kind != rhift::BINDING_KIND_UNIFORM_BUFFER || !(b.flags & rhift::BINDING_FLAG_DYNAMIC_OFFSET)) continue;
+			LayoutBinding* b = &s.bindings[order[k]];
 			params[np++] = {
 				.parameterType = gen::D3D12_ROOT_PARAMETER_TYPE_CBV,
 				.descriptor = { .shaderRegister = b.binding, .registerSpace = s.set },
@@ -159,6 +177,7 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 				};
 			}
 			if (nr == first) continue;
+			if (pass) { sp.samplers = np; } else { sp.table = np; }
 			params[np++] = {
 				.parameterType = gen::D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
 				.descriptorTable = { .numDescriptorRanges = nr - first, .pDescriptorRanges = &ranges[first] },
@@ -352,6 +371,7 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 	p.topology = topology;
 	p.push_param = l.push_param;
 	p.push_dwords = l.push_dwords;
+	p.sets = l.sets;
 	int hr = ((gen::FnID3D12Device_CreateGraphicsPipelineState)slot(dev.device,
 		gen::ID3D12DEVICE_CREATEGRAPHICSPIPELINESTATE))(dev.device, &pd, &gen::iid_ID3D12PipelineState, &p.pso);
 	if (!dev.info_queue1) drain(dev);

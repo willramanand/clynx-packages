@@ -368,6 +368,11 @@ fn void resource_free(Instance* inst, Slot* s)
 			swapchain_free(inst, obj);  // its image slots too (swapchain.c3)
 			s.data = 0;
 			return;
+		case TYPE_SAMPLER: backend_sampler_destroy(inst, ((SamplerObj*)obj).native);
+		case TYPE_BIND_GROUP:
+			group_free(inst, obj);  // + its layout reference (bind.c3)
+			s.data = 0;
+			return;
 		default: return;
 	}
 	pal::mem_free(&inst.alloc, obj);

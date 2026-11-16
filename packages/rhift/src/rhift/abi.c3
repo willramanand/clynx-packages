@@ -19,6 +19,8 @@ const ushort TYPE_PIPELINE_LAYOUT = 7;
 const ushort TYPE_PIPELINE = 8;
 const ushort TYPE_COMMAND_POOL = 9;
 const ushort TYPE_SWAPCHAIN = 10;
+const ushort TYPE_SAMPLER = 11;
+const ushort TYPE_BIND_GROUP = 12;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
@@ -47,6 +49,8 @@ struct TextureView { ulong v; }
 struct PipelineLayout { ulong v; }
 struct Pipeline { ulong v; }
 struct CommandPool { ulong v; }
+struct Sampler { ulong v; }
+struct BindGroup { ulong v; }
 
 struct InstanceDesc
 {
@@ -89,6 +93,8 @@ struct DeviceDesc
 	uint mode;
 	uint memory_strategy;
 	uint reserved1;
+	uint descriptor_capacity;
+	uint sampler_capacity;
 }
 
 struct DeviceCaps
@@ -100,7 +106,7 @@ struct DeviceCaps
 	uint copy_row_pitch_align;
 	uint copy_offset_align;
 	uint max_color_attachments;
-	uint reserved0;
+	uint storage_offset_align;
 }
 
 struct BufferDesc
@@ -206,6 +212,40 @@ struct PipelineLayoutDesc
 	LayoutSet* sets;
 	uint set_count;
 	uint reserved0;
+}
+
+struct SamplerDesc
+{
+	uint size;
+	uint flags;
+	uint mag_filter;
+	uint min_filter;
+	uint mip_filter;
+	uint address_u;
+	uint address_v;
+	uint address_w;
+}
+
+struct BindEntry
+{
+	uint binding;
+	uint array_index;
+	ulong handle;
+	ulong offset;
+	ulong range;
+	uint reserved0;
+	uint reserved1;
+}
+
+struct BindGroupDesc
+{
+	uint size;
+	uint flags;
+	PipelineLayout layout;
+	uint set;
+	uint entry_count;
+	BindEntry* entries;
+	ulong reserved0;
 }
 
 struct ShaderBlob
@@ -401,6 +441,13 @@ alias SwapchainAcquireFn = fn int(Instance* instance, Device device, Swapchain s
 alias SwapchainPresentFn = fn int(Instance* instance, Device device, Swapchain swapchain);
 alias SwapchainResizeFn = fn int(Instance* instance, Device device, Swapchain swapchain, uint width, uint height);
 alias SwapchainWaitHandleFn = fn int(Instance* instance, Device device, Swapchain swapchain, ulong* out);
+alias SamplerCreateFn = fn int(Instance* instance, Device device, SamplerDesc* desc, Sampler* out);
+alias SamplerDestroyFn = fn int(Instance* instance, Device device, Sampler sampler);
+alias BindGroupCreateFn = fn int(Instance* instance, Device device, BindGroupDesc* desc, BindGroup* out);
+alias BindGroupDestroyFn = fn int(Instance* instance, Device device, BindGroup group);
+alias CmdBindGroupFn = fn int(Instance* instance, CommandList list, uint set, BindGroup group, uint dynamic_offset_count, uint* dynamic_offsets);
+alias CmdCopyBufferToTextureFn = fn int(Instance* instance, CommandList list, Buffer buffer, ulong offset, uint row_pitch, Texture texture, uint mip, Rect2D* rect);
+alias CmdCopyBufferFn = fn int(Instance* instance, CommandList list, Buffer src, ulong src_offset, Buffer dst, ulong dst_offset, ulong size);
 
 struct ApiV1
 {
@@ -453,6 +500,13 @@ struct ApiV1
 	SwapchainPresentFn swapchain_present;
 	SwapchainResizeFn swapchain_resize;
 	SwapchainWaitHandleFn swapchain_wait_handle;
+	SamplerCreateFn sampler_create;
+	SamplerDestroyFn sampler_destroy;
+	BindGroupCreateFn bind_group_create;
+	BindGroupDestroyFn bind_group_destroy;
+	CmdBindGroupFn cmd_bind_group;
+	CmdCopyBufferToTextureFn cmd_copy_buffer_to_texture;
+	CmdCopyBufferFn cmd_copy_buffer;
 }
 
 ApiV1 api_v1 @private = {
@@ -505,6 +559,13 @@ ApiV1 api_v1 @private = {
 	.swapchain_present = &swapchain_present,
 	.swapchain_resize = &swapchain_resize,
 	.swapchain_wait_handle = &swapchain_wait_handle,
+	.sampler_create = &sampler_create,
+	.sampler_destroy = &sampler_destroy,
+	.bind_group_create = &bind_group_create,
+	.bind_group_destroy = &bind_group_destroy,
+	.cmd_bind_group = &cmd_bind_group,
+	.cmd_copy_buffer_to_texture = &cmd_copy_buffer_to_texture,
+	.cmd_copy_buffer = &cmd_copy_buffer,
 };
 
 <*

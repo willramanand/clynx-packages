@@ -13,6 +13,7 @@ struct NativeList
 	void* allocator;  // ID3D12CommandAllocator
 	void* list;       // ID3D12GraphicsCommandList
 	bool open;
+	bool heaps_bound;  // SetDescriptorHeaps issued since the last Reset (bindgroup.c3)
 }
 
 fn int list_create(void* native_device, uint queue_type, void** out)
@@ -66,6 +67,7 @@ fn int list_reset(void* native)
 		l.list, l.allocator, null);
 	if (hr < 0) return fail(l.dev.log, "ID3D12GraphicsCommandList::Reset", hr);
 	l.open = true;
+	l.heaps_bound = false;
 	return rhift::STATUS_OK;
 }
 

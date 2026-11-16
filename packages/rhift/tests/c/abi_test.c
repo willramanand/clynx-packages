@@ -321,7 +321,7 @@ static void test_adapters_caps(RhiftInstance inst)
     EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
     EXPECT_TRUE(caps.max_texture_2d >= 16384 && caps.max_push_bytes == 128 && caps.uniform_offset_align == 256);
     EXPECT_TRUE(caps.copy_row_pitch_align == 256 && caps.copy_offset_align == 512 && caps.max_color_attachments == 8);
-    EXPECT_TRUE(caps.reserved0 == 0);
+    EXPECT_TRUE(caps.storage_offset_align == 16);
     memset(&caps, 0xcc, sizeof caps);
     caps.size = 12;
     EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
@@ -1658,6 +1658,248 @@ static void test_swapchains(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
+/* M1 1.7b: samplers, bind groups, cmd_bind_group, buffer -> buffer / texture copies (core rules, NONE backend). */
+static void test_bind_groups(void)
+{
+    RhiftInstanceDesc id = instance_desc();
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 }, other = { 0 }, bad_dev = { 0 };
+    dd.descriptor_capacity = RHIFT_MAX_DESCRIPTOR_CAPACITY + 1;
+    EXPECT(api->device_create(inst, &dd, &bad_dev), RHIFT_INVALID_ARG);
+    dd.descriptor_capacity = 0; dd.sampler_capacity = RHIFT_MAX_SAMPLER_CAPACITY + 1;
+    EXPECT(api->device_create(inst, &dd, &bad_dev), RHIFT_INVALID_ARG);
+    dd.sampler_capacity = RHIFT_MAX_SAMPLER_CAPACITY;
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    dd.sampler_capacity = 0;
+    EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
+    make_dxbc();
+
+    /* Samplers. */
+    RhiftSamplerDesc smd = { sizeof smd, 0, RHIFT_FILTER_NEAREST, RHIFT_FILTER_LINEAR, RHIFT_FILTER_NEAREST,
+        RHIFT_ADDRESS_CLAMP, RHIFT_ADDRESS_WRAP, RHIFT_ADDRESS_MIRROR };
+    RhiftSampler smp = { 0 }, osmp = { 0 }, sbad = { 0 };
+    RhiftSamplerDesc s2 = smd; s2.flags = 1;
+    EXPECT(api->sampler_create(inst, dev, &s2, &sbad), RHIFT_UNSUPPORTED);
+    s2 = smd; s2.min_filter = 2;
+    EXPECT(api->sampler_create(inst, dev, &s2, &sbad), RHIFT_INVALID_ARG);
+    s2 = smd; s2.address_w = 3;
+    EXPECT(api->sampler_create(inst, dev, &s2, &sbad), RHIFT_INVALID_ARG);
+    s2 = smd; s2.size = 8;
+    EXPECT(api->sampler_create(inst, dev, &s2, &sbad), RHIFT_INVALID_ARG);
+    EXPECT(api->sampler_create(inst, dev, NULL, &sbad), RHIFT_INVALID_ARG);
+    EXPECT(api->sampler_create(inst, dev, &smd, NULL), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(sbad.v == 0);
+    EXPECT(api->sampler_create(inst, dev, &smd, &smp), RHIFT_OK);
+    EXPECT(api->sampler_create(inst, other, &smd, &osmp), RHIFT_OK);
+    EXPECT(api->sampler_destroy(inst, other, smp), RHIFT_WRONG_DEVICE);
+
+    /* Resources: 4x4 sampled texture + view, uniform 1024 B, storage 256 B, copy buffers. */
+    RhiftTextureDesc td = texture_desc(RHIFT_FORMAT_RGBA8_UNORM,
+        RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COPY_DST, 4, 4);
+    RhiftTexture tex = { 0 }, target = { 0 };
+    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+    RhiftTextureDesc rtd = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT, 64, 64);
+    EXPECT(api->texture_create(inst, dev, &rtd, &target), RHIFT_OK);
+    RhiftTextureViewDesc vd = view_desc();
+    RhiftTextureView view = { 0 }, rview = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, target, &vd, &rview), RHIFT_OK);
+    RhiftBufferDesc ubd = { sizeof ubd, RHIFT_BUFFER_USAGE_UNIFORM, 1024, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBufferDesc cbd = { sizeof cbd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer ub = { 0 }, sb = { 0 }, cb = { 0 }, ub2 = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &ubd, &ub), RHIFT_OK);
+    EXPECT(api->buffer_create(inst, dev, &ubd, &ub2), RHIFT_OK);
+    EXPECT(api->buffer_create(inst, dev, &sbd, &sb), RHIFT_OK);
+    EXPECT(api->buffer_create(inst, dev, &cbd, &cb), RHIFT_OK);
+
+    /* Layout: set 0 = dynamic UB 0, read-only storage 1, texture 2, dynamic sampler 3, UB 4; set 2 = static sampler. */
+    RhiftLayoutBinding b[5];
+    memset(b, 0, sizeof b);
+    b[0].binding = 0; b[0].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER; b[0].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    b[1].binding = 1; b[1].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[1].access = RHIFT_ACCESS_READ;
+    b[2].binding = 2; b[2].kind = RHIFT_BINDING_KIND_TEXTURE; b[2].shape = RHIFT_SHAPE_2D; b[2].texel = RHIFT_TEXEL_FLOAT;
+    b[2].texel_components = 4;
+    b[3].binding = 3; b[3].kind = RHIFT_BINDING_KIND_SAMPLER;
+    b[4].binding = 4; b[4].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+    RhiftLayoutBinding st;
+    memset(&st, 0, sizeof st);
+    st.binding = 0; st.kind = RHIFT_BINDING_KIND_SAMPLER; st.flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
+    st.filter = RHIFT_FILTER_NEAREST; st.address = RHIFT_ADDRESS_CLAMP;
+    RhiftLayoutSet sets[2] = { { 0, 5, b, 0 }, { 2, 1, &st, 0 } };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, sets, 2, 0 };
+    RhiftPipelineLayout layout = { 0 }, twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &twin), RHIFT_OK);
+    EXPECT(api->pipeline_layout_create(inst, other, &ld, &olayout), RHIFT_OK);
+    b[1].access = RHIFT_ACCESS_READ_WRITE;
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &rw_layout), RHIFT_OK);
+    b[1].access = RHIFT_ACCESS_READ;
+
+    RhiftBindEntry e[4];
+    memset(e, 0, sizeof e);
+    e[0].binding = 0; e[0].handle = ub.v; e[0].offset = 0; e[0].range = 64;
+    e[1].binding = 1; e[1].handle = sb.v; e[1].offset = 16; e[1].range = 0;
+    e[2].binding = 2; e[2].handle = view.v;
+    e[3].binding = 3; e[3].handle = smp.v;
+    RhiftBindEntry e5[5];
+    memcpy(e5, e, sizeof e);
+    memset(&e5[4], 0, sizeof e5[4]);
+    e5[4].binding = 4; e5[4].handle = ub2.v; e5[4].offset = 256; e5[4].range = 0;
+    RhiftBindGroupDesc gd = { sizeof gd, 0, layout, 0, 5, e5, 0 };
+    RhiftBindGroup group = { 0 }, twin_group = { 0 }, sgroup = { 0 }, gbad = { 0 };
+    RhiftBindGroupDesc g2 = gd;
+
+    /* Desc-level rules. */
+    EXPECT(api->bind_group_create(inst, dev, NULL, &gbad), RHIFT_INVALID_ARG);
+    EXPECT(api->bind_group_create(inst, dev, &gd, NULL), RHIFT_INVALID_ARG);
+    g2.flags = 1;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_UNSUPPORTED);
+    g2 = gd; g2.reserved0 = 1;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_UNSUPPORTED);
+    g2 = gd; g2.set = 1; /* not declared */
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
+    g2 = gd; g2.entry_count = 4; /* binding 4 missing */
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
+    g2 = gd; g2.entries = NULL;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
+    g2 = gd; g2.entry_count = RHIFT_MAX_SET_BINDINGS + 1;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
+    g2 = gd; g2.layout = olayout;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_WRONG_DEVICE);
+    g2 = gd; g2.layout.v = ub.v;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
+    g2 = gd; g2.layout = rw_layout;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_UNSUPPORTED); /* RW storage: T1 (B9) */
+
+    /* Entry rules (each case mutates one entry, then restores it). */
+    RhiftBindEntry keep;
+#define ENTRY_CASE(i, stmt, want) do { keep = e5[i]; stmt; EXPECT(api->bind_group_create(inst, dev, &gd, &gbad), want); e5[i] = keep; } while (0)
+    ENTRY_CASE(0, e5[0].array_index = 1, RHIFT_UNSUPPORTED);
+    ENTRY_CASE(0, e5[0].reserved0 = 1, RHIFT_UNSUPPORTED);
+    ENTRY_CASE(1, e5[1].binding = 0, RHIFT_INVALID_ARG);          /* duplicate */
+    ENTRY_CASE(1, e5[1].binding = 9, RHIFT_INVALID_ARG);          /* not in the set */
+    ENTRY_CASE(0, e5[0].range = 0, RHIFT_INVALID_ARG);            /* dynamic needs a range */
+    ENTRY_CASE(0, e5[0].offset = 128, RHIFT_INVALID_ARG);         /* % 256 */
+    ENTRY_CASE(0, e5[0].range = 65540, RHIFT_INVALID_ARG);        /* > buffer */
+    ENTRY_CASE(0, e5[0].offset = 1024, RHIFT_INVALID_ARG);        /* at the end */
+    ENTRY_CASE(0, e5[0].handle = sb.v, RHIFT_INVALID_ARG);        /* not UNIFORM */
+    ENTRY_CASE(0, e5[0].handle = view.v, RHIFT_INVALID_ARG);      /* not a buffer */
+    ENTRY_CASE(0, e5[0].handle = 0, RHIFT_INVALID_ARG);
+    ENTRY_CASE(1, e5[1].offset = 8, RHIFT_INVALID_ARG);           /* % storage_offset_align (16) */
+    ENTRY_CASE(1, e5[1].range = 6, RHIFT_INVALID_ARG);            /* % 4 */
+    ENTRY_CASE(1, e5[1].range = 256, RHIFT_INVALID_ARG);          /* 16 + 256 > 256 */
+    ENTRY_CASE(1, e5[1].handle = ub.v, RHIFT_INVALID_ARG);        /* not STORAGE */
+    ENTRY_CASE(2, e5[2].handle = rview.v, RHIFT_INVALID_ARG);     /* texture not SAMPLED */
+    ENTRY_CASE(2, e5[2].offset = 4, RHIFT_INVALID_ARG);
+    ENTRY_CASE(2, e5[2].handle = tex.v, RHIFT_INVALID_ARG);       /* a texture, not a view */
+    ENTRY_CASE(3, e5[3].handle = osmp.v, RHIFT_WRONG_DEVICE);
+    ENTRY_CASE(3, e5[3].range = 4, RHIFT_INVALID_ARG);
+    ENTRY_CASE(3, e5[3].handle = view.v, RHIFT_INVALID_ARG);
+    ENTRY_CASE(4, e5[4].offset = UINT64_MAX - 255, RHIFT_INVALID_ARG);
+#undef ENTRY_CASE
+    EXPECT_TRUE(gbad.v == 0);
+    EXPECT(api->bind_group_create(inst, dev, &gd, &group), RHIFT_OK);
+    g2 = gd; g2.layout = twin;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &twin_group), RHIFT_OK);
+    RhiftBindGroupDesc sgd = { sizeof sgd, 0, layout, 2, 0, NULL, 0 };
+    RhiftBindEntry stat = { 0 };
+    stat.binding = 0; stat.handle = smp.v;
+    sgd.entry_count = 1; sgd.entries = &stat;
+    EXPECT(api->bind_group_create(inst, dev, &sgd, &gbad), RHIFT_INVALID_ARG); /* no entry for a static sampler */
+    sgd.entry_count = 0; sgd.entries = NULL;
+    EXPECT(api->bind_group_create(inst, dev, &sgd, &sgroup), RHIFT_OK);
+    EXPECT(api->bind_group_destroy(inst, other, group), RHIFT_WRONG_DEVICE);
+    /* The group keeps its layout alive. */
+    EXPECT(api->pipeline_layout_destroy(inst, dev, twin), RHIFT_OK);
+
+    /* Pipeline + list. */
+    RhiftGraphicsPipelineDesc pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+    RhiftPipeline pipe = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pipe), RHIFT_OK);
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+
+    /* Copies (outside rendering). */
+    RhiftRect2D r4 = { 0, 0, 4, 4 };
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 256), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 2, sb, 0, 4), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 6), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 4, sb, 0, 256), RHIFT_INVALID_ARG);  /* past src */
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, UINT64_MAX - 3, 8), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, cb, 128, 4), RHIFT_INVALID_ARG);  /* same buffer */
+    EXPECT(api->cmd_copy_buffer(inst, list, sb, 0, cb, 0, 4), RHIFT_INVALID_ARG);    /* usages */
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, cb, 0, 256, tex, 0, NULL), RHIFT_INVALID_ARG); /* 256 * 4 > 256 */
+    RhiftBufferDesc big = { sizeof big, RHIFT_BUFFER_USAGE_COPY_SRC, 1024, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer bigb = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &big, &bigb), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, tex, 0, NULL), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, tex, 0, &r4), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, bigb, 0, 256, target, 0, NULL), RHIFT_INVALID_ARG); /* no COPY_DST */
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, ub, 0, 256, tex, 0, NULL), RHIFT_INVALID_ARG);     /* no COPY_SRC */
+
+    /* Bind rules. */
+    uint32_t dyn[2] = { 256, 0 };
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, dyn), RHIFT_INVALID_ARG); /* no pipeline */
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = rview; ca.load_op = RHIFT_LOAD_OP_CLEAR; ca.store_op = RHIFT_STORE_OP_STORE;
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, 64, 64 }, &ca, 1, 0 };
+    RhiftBarrier tb = barrier(RHIFT_BARRIER_KIND_TEXTURE, target.v, 0, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    tb.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(inst, list, &tb, 1), RHIFT_OK);
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, cb, 0, sb, 0, 4), RHIFT_INVALID_ARG); /* inside rendering */
+    EXPECT(api->cmd_set_pipeline(inst, list, pipe), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);  /* set 0 unbound */
+    EXPECT(api->cmd_draw(inst, list, 0, 1, 0, 0), RHIFT_INVALID_ARG);  /* checked before the no-op */
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 0, NULL), RHIFT_INVALID_ARG);  /* count */
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 2, dyn), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, NULL), RHIFT_INVALID_ARG);
+    dyn[0] = 128;
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, dyn), RHIFT_INVALID_ARG);   /* % 256 */
+    dyn[0] = 1024 - 64 + 256;
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, dyn), RHIFT_INVALID_ARG);   /* past the end */
+    dyn[0] = 768; /* 768 + 64 <= 1024 */
+    EXPECT(api->cmd_bind_group(inst, list, 1, group, 1, dyn), RHIFT_INVALID_ARG);   /* set 1 not declared */
+    EXPECT(api->cmd_bind_group(inst, list, 2, group, 1, dyn), RHIFT_INVALID_ARG);   /* group of set 0 */
+    EXPECT(api->cmd_bind_group(inst, list, 8, group, 1, dyn), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, RHIFT_MAX_DYNAMIC_OFFSETS + 1, dyn), RHIFT_INVALID_ARG);
+    RhiftBindGroup forged = { (group.v & ~0xFFFFFFull) | 0xFFFFFFull }; /* index past the table */
+    EXPECT(api->cmd_bind_group(inst, list, 0, forged, 1, dyn), RHIFT_STALE_HANDLE);
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, dyn), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);  /* set 2 (static sampler only) unbound */
+    EXPECT(api->cmd_bind_group(inst, list, 2, sgroup, 0, NULL), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(inst, list, 0, twin_group, 1, dyn), RHIFT_OK);    /* identical binding list */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, list, pipe), RHIFT_OK);                   /* groups stay bound */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    /* A destroyed resource named by a bound group -> STALE_HANDLE at the draw. */
+    EXPECT(api->sampler_destroy(inst, dev, smp), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_STALE_HANDLE);
+    EXPECT(api->bind_group_destroy(inst, dev, group), RHIFT_OK);
+    EXPECT(api->bind_group_destroy(inst, dev, group), RHIFT_STALE_HANDLE);
+    EXPECT(api->cmd_bind_group(inst, list, 0, group, 1, dyn), RHIFT_STALE_HANDLE);
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+
+    EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* sgroup, layouts, resources freed with it */
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 int main(void)
 {
     test_version_table();
@@ -1679,6 +1921,7 @@ int main(void)
     test_resources();
     test_pipelines();
     test_commands();
+    test_bind_groups();
     test_swapchains();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;

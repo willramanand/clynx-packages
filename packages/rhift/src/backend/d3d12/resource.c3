@@ -57,7 +57,8 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 	b.memory = d.memory;
 	gen::D3D12ResourceDesc desc = {
 		.dimension = gen::D3D12_RESOURCE_DIMENSION_BUFFER,
-		.width = d.byte_size,
+		// UNIFORM: whole 256-B CBV blocks (a CBV's size is a 256 multiple; bindgroup.c3 rounds the view up).
+		.width = d.usage & rhift::BUFFER_USAGE_UNIFORM ? (d.byte_size + 255) & ~(ulong)255 : d.byte_size,
 		.height = 1,
 		.depthOrArraySize = 1,
 		.mipLevels = 1,

@@ -24,6 +24,7 @@ struct NativeDevice
 	bool fill_mode_non_solid;  // optional features, enabled when present (VK-1.7: wireframe, per-target blend)
 	bool independent_blend;
 	bool maintenance5;         // VK_KHR_maintenance5 enabled (point lists without shader PointSize)
+	gen::VkDescriptorPool descriptor_pool;  // bind groups (bindgroup.c3)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -231,6 +232,7 @@ fn void close_device(NativeDevice* d, bool report) @private
 		return;
 	}
 	if (d.vkd.deviceWaitIdle) d.vkd.deviceWaitIdle(d.device);
+	descriptor_pool_close(d);
 	uint errors_before = pal::atomic_load(&ni.validation_errors, SEQ_CST);
 	uint beats_before = pal::atomic_load(&ni.heartbeats, SEQ_CST);
 	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive
@@ -290,6 +292,7 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_row_pitch_align = pow2_at_least((ulong)l.optimalBufferCopyRowPitchAlignment, 1);
 	out.copy_offset_align = pow2_at_least((ulong)l.optimalBufferCopyOffsetAlignment, 4);
 	out.max_color_attachments = l.maxColorAttachments;
+	out.storage_offset_align = pow2_at_least((ulong)l.minStorageBufferOffsetAlignment, 4);
 }
 
 <*

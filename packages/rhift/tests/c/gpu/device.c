@@ -95,7 +95,8 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
                     (caps.uniform_offset_align & (caps.uniform_offset_align - 1)) == 0);
         EXPECT_TRUE(caps.copy_row_pitch_align >= 1 && (caps.copy_row_pitch_align & (caps.copy_row_pitch_align - 1)) == 0);
         EXPECT_TRUE(caps.copy_offset_align >= 1 && (caps.copy_offset_align & (caps.copy_offset_align - 1)) == 0);
-        EXPECT_TRUE(caps.reserved0 == 0);
+        EXPECT_TRUE(caps.storage_offset_align >= 4 && caps.storage_offset_align <= 256 &&
+                    (caps.storage_offset_align & (caps.storage_offset_align - 1)) == 0);
         EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
         printf("  device round %d: create %.1f ms\n", round, t1 - t0);
         if (live_check) {
