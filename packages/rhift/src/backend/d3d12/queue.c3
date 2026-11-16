@@ -1,5 +1,5 @@
 // D3D12 queue (M1 1.2): one DIRECT ID3D12CommandQueue + one ID3D12Fence per queue; the fence IS the serial timeline.
-// Submit = (ExecuteCommandLists, from 1.8) then Signal(fence, ++submitted) under the queue lock, so fence values and
+// Submit = ExecuteCommandLists (1.8, when lists) then Signal(fence, ++submitted) under the queue lock, so fence values and
 // submission order agree. Wait = fast path on GetCompletedValue, else SetEventOnCompletion on a pooled event + a
 // deadline loop that re-reads the fence (an event wake alone is never trusted: a stale registration from an earlier
 // timed-out wait may fire a reused event). Events live as long as the queue (never closed while a registration can
@@ -101,7 +101,12 @@ fn void release_hold(NativeQueue* q) @private
 	q.hold_pending = false;
 }
 
-fn int queue_submit(void* native, uint flags, ulong* serial)
+fn int queue_submit(void* native, uint flags, ulong* serial) => queue_submit_lists(native, flags, null, 0, serial);
+
+<*
+ Run `count` closed lists (NativeList, command.c3) in order, then signal the next serial.
+*>
+fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ulong* serial)
 {
 	NativeQueue* q = native;
 	Log* log = q.dev.log;
@@ -125,7 +130,13 @@ fn int queue_submit(void* native, uint flags, ulong* serial)
 	{
 		release_hold(q);
 	}
-	// 1.8: ExecuteCommandLists(lists) goes here, before the Signal.
+	if (count)
+	{
+		// ID3D12CommandList* array, in place over the NativeList* array (same length: one pointer each).
+		for (uint i = 0; i < count; i++) lists[i] = ((NativeList*)lists[i]).list;
+		((gen::FnID3D12CommandQueue_ExecuteCommandLists)slot(q.queue, gen::ID3D12COMMANDQUEUE_EXECUTECOMMANDLISTS))(
+			q.queue, count, lists);
+	}
 	ulong next = q.submitted + 1;
 	int hr = ((gen::FnID3D12CommandQueue_Signal)slot(q.queue, gen::ID3D12COMMANDQUEUE_SIGNAL))(q.queue, q.fence, next);
 	if (hr < 0) return fail(log, "ID3D12CommandQueue::Signal", hr);

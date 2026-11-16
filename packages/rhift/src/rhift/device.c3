@@ -1,11 +1,8 @@
-// Device-scoped entries: device, command list (buffers / textures / views: resource.c3). Creation / destruction
-// under the instance mutex (thread-safe); queries + recording calls read their slot unlocked (the table never moves).
-// Command list recording = the thread that began it (pal::thread_id), else WRONG_THREAD, checked in every build mode.
+// Device-scoped entries: device + caps (buffers / textures / views: resource.c3; pools + lists: command.c3).
+// Creation / destruction under the instance mutex (thread-safe); queries read their slot unlocked (the table never
+// moves).
 module rhift;
 import rhift::pal, rhift::core::handle;
-
-const ushort LIST_RECORDING = 1;
-const ushort LIST_ENDED = 2;
 
 fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 {
@@ -52,53 +49,6 @@ fn int device_destroy(Instance* inst, Device device)
 	uint index = handle::index_of(device.v);
 	device_teardown(inst, index);
 	inst.table.release(index);
-	return STATUS_OK;
-}
-
-fn int command_list_begin(Instance* inst, Device device, CommandListDesc* desc, CommandList* out)
-{
-	if (!out) return STATUS_INVALID_ARG;
-	*out = {};
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	CommandListDesc d;
-	int status = read_desc(desc, CommandListDesc::size, CommandListDesc::size, &d);
-	if (status) return status;
-	if (d.flags) return STATUS_UNSUPPORTED;
-	inst.lock.lock();
-	defer inst.lock.unlock();
-	Slot* dev;
-	status = inst.device_slot(device, &dev);
-	if (status) return status;
-	ulong h = inst.table.alloc(TYPE_COMMAND_LIST, handle::index_of(device.v));
-	if (!h) return STATUS_OUT_OF_MEMORY;
-	Slot* s = &inst.table.slots[handle::index_of(h)];
-	s.thread = pal::thread_id();
-	s.state = LIST_RECORDING;
-	out.v = h;
-	return STATUS_OK;
-}
-
-fn int command_list_end(Instance* inst, CommandList list)
-{
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	Slot* s;
-	int status = check_status(inst.table.lookup(list.v, TYPE_COMMAND_LIST, &s));
-	if (status) return status;
-	if (s.thread != pal::thread_id()) return STATUS_WRONG_THREAD;
-	if (s.state != LIST_RECORDING) return STATUS_INVALID_ARG;
-	s.state = LIST_ENDED;
-	return STATUS_OK;
-}
-
-fn int command_list_destroy(Instance* inst, Device device, CommandList list)
-{
-	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	inst.lock.lock();
-	defer inst.lock.unlock();
-	Slot* s;
-	int status = inst.owned_slot(device, list.v, TYPE_COMMAND_LIST, &s);
-	if (status) return status;
-	inst.table.release(handle::index_of(list.v));
 	return STATUS_OK;
 }
 

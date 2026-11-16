@@ -75,6 +75,7 @@ typedef struct RhiftTexture { uint64_t v; } RhiftTexture;
 typedef struct RhiftTextureView { uint64_t v; } RhiftTextureView;
 typedef struct RhiftPipelineLayout { uint64_t v; } RhiftPipelineLayout;
 typedef struct RhiftPipeline { uint64_t v; } RhiftPipeline;
+typedef struct RhiftCommandPool { uint64_t v; } RhiftCommandPool;
 
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
@@ -286,8 +287,11 @@ typedef struct RhiftFenceOp {
 
 /* Counts bound what a host can make the library read: lists <= RHIFT_MAX_SUBMIT_LISTS, waits / signals <=
    RHIFT_MAX_SUBMIT_FENCE_OPS, swapchains <= RHIFT_MAX_SUBMIT_SWAPCHAINS, else INVALID_ARG; a nonzero count with a
-   NULL array -> INVALID_ARG. Non-empty lists / waits / signals / swapchains -> UNSUPPORTED until their steps land
-   (command lists: 1.8, swapchains: 1.10, fences: F). An empty submit is valid: it only advances the serial.
+   NULL array -> INVALID_ARG. Lists (1.8): each ended (recording -> INVALID_ARG), at most once per submit (else
+   INVALID_ARG), from a pool of the queue's type (else INVALID_ARG) and device (else WRONG_DEVICE); every object they
+   reference still alive (else STALE_HANDLE); then all are consumed (handles stale) and run in order. Non-empty waits
+   / signals / swapchains -> UNSUPPORTED until their steps land (swapchains: 1.10, fences: F). An empty submit is
+   valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
 #define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x1u
@@ -489,6 +493,114 @@ typedef struct RhiftGraphicsPipelineDesc {
     uint32_t reserved0;    /* 0 */
 } RhiftGraphicsPipelineDesc;
 
+/* Command pools + lists (M1 1.8). A pool belongs to one device + queue type (T0: RHIFT_QUEUE_GRAPHICS; others ->
+   UNSUPPORTED) and to the thread that created it: command_list_begin on any other thread -> WRONG_THREAD; its lists
+   record on that thread only. At most RHIFT_MAX_POOL_LISTS lists of a pool are recording or in flight at once; more
+   -> OUT_OF_MEMORY (a submitted list's slot is reused once its serial completed). queue_submit consumes its lists
+   (handles stale after; one-shot, M1-OC6). Host contract: objects a list references (views, pipelines, buffers,
+   textures) live until its submission completed; destroying one before submit makes that submit STALE_HANDLE.
+   Recording rules (else INVALID_ARG; none of them is backend-specific): draws only inside begin / end_rendering with
+   a pipeline set whose color formats equal the attachments' and every pipeline stream bound with enough bytes;
+   barriers, copies and command_list_end only outside rendering; push constants need a pipeline (ranges inside its
+   layout's declared push size; set again after every cmd_set_pipeline); viewport + scissor only inside rendering
+   (begin_rendering sets both to the render area). Objects must belong to the list's device, else WRONG_DEVICE. */
+#define RHIFT_MAX_POOL_LISTS 64u
+#define RHIFT_MAX_LIST_OBJECTS 256u /* distinct objects one list may reference (more -> OUT_OF_MEMORY) */
+
+typedef struct RhiftRect2D {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+} RhiftRect2D;
+
+/* D3D convention (y down from the top-left, depth 0..1); width / height > 0, min_depth <= max_depth in [0, 1]. */
+typedef struct RhiftViewport {
+    float x;
+    float y;
+    float width;
+    float height;
+    float min_depth;
+    float max_depth;
+} RhiftViewport;
+
+#define RHIFT_LOAD_OP_LOAD 0u
+#define RHIFT_LOAD_OP_CLEAR 1u
+#define RHIFT_LOAD_OP_DONT_CARE 2u
+#define RHIFT_STORE_OP_STORE 0u
+#define RHIFT_STORE_OP_DONT_CARE 1u
+
+/* One color attachment: a view of a COLOR_ATTACHMENT texture (barrier it to RHIFT_ACCESS_BIT_COLOR_ATTACHMENT first).
+   CLEAR clears the render area to `clear` (rgba, the view's format). */
+typedef struct RhiftColorAttachment {
+    RhiftTextureView view;
+    uint32_t load_op;  /* RHIFT_LOAD_OP_* */
+    uint32_t store_op; /* RHIFT_STORE_OP_* */
+    float clear[4];
+    uint32_t reserved0; /* 0 */
+    uint32_t reserved1; /* 0 */
+} RhiftColorAttachment;
+
+/* Dynamic rendering: area nonzero and inside every attachment; 1 .. RHIFT_MAX_COLOR_TARGETS distinct views. */
+typedef struct RhiftRenderingDesc {
+    uint32_t size;
+    uint32_t flags; /* reserved: 0 */
+    RhiftRect2D area;
+    const RhiftColorAttachment *colors;
+    uint32_t color_count;
+    uint32_t reserved0; /* 0 */
+} RhiftRenderingDesc;
+
+/* Barriers (M1 1.9): cmd_barrier records one batch (one native call). Access bits say how the resource was / will be
+   used (RHIFT_ACCESS_BIT_*); 0 = none (before: contents undefined; resources start there). Stage bits qualify shader
+   accesses (UNIFORM,
+   SAMPLED, STORAGE_*): 0 = every graphics stage. A texture side must map to one image layout (COLOR_ATTACHMENT;
+   SAMPLED; STORAGE_READ / WRITE; COPY_SRC; COPY_DST; PRESENT): mixing -> INVALID_ARG; buffer-only bits (VERTEX_INPUT,
+   INDEX, UNIFORM, INDIRECT, HOST_READ) on a texture -> INVALID_ARG; a write bit (STORAGE_WRITE, COLOR_ATTACHMENT,
+   COPY_DST) with any other bit (except STORAGE_READ with STORAGE_WRITE) -> INVALID_ARG; after 0 on a texture ->
+   INVALID_ARG; each bit needs the matching usage (else INVALID_ARG); HOST_READ only on READBACK buffers. GLOBAL =
+   handle 0, storage accesses only in T0 (else UNSUPPORTED). Ranges: mip / layer count 0 = to the end; T0 = the whole
+   resource only (a part -> UNSUPPORTED). DEPTH_* -> UNSUPPORTED (T1). D3D12 legacy barriers (P): access 0 = COMMON,
+   so `before` must be what the resource really was (UPLOAD / READBACK buffers keep a fixed state: no-op there). */
+#define RHIFT_MAX_BARRIERS 1024u
+#define RHIFT_BARRIER_KIND_TEXTURE 1u
+#define RHIFT_BARRIER_KIND_BUFFER 2u
+#define RHIFT_BARRIER_KIND_GLOBAL 3u
+#define RHIFT_BARRIER_FLAG_DISCARD 0x1u /* contents not kept (Vulkan old layout UNDEFINED) */
+#define RHIFT_ACCESS_BIT_VERTEX_INPUT 0x1u
+#define RHIFT_ACCESS_BIT_INDEX 0x2u
+#define RHIFT_ACCESS_BIT_UNIFORM 0x4u
+#define RHIFT_ACCESS_BIT_SAMPLED 0x8u
+#define RHIFT_ACCESS_BIT_STORAGE_READ 0x10u
+#define RHIFT_ACCESS_BIT_STORAGE_WRITE 0x20u
+#define RHIFT_ACCESS_BIT_COLOR_ATTACHMENT 0x40u
+#define RHIFT_ACCESS_BIT_DEPTH_READ 0x80u
+#define RHIFT_ACCESS_BIT_DEPTH_WRITE 0x100u
+#define RHIFT_ACCESS_BIT_COPY_SRC 0x200u
+#define RHIFT_ACCESS_BIT_COPY_DST 0x400u
+#define RHIFT_ACCESS_BIT_INDIRECT 0x800u
+#define RHIFT_ACCESS_BIT_PRESENT 0x1000u
+#define RHIFT_ACCESS_BIT_HOST_READ 0x2000u
+#define RHIFT_STAGE_VERTEX 0x1u
+#define RHIFT_STAGE_FRAGMENT 0x2u
+#define RHIFT_STAGE_COMPUTE 0x4u
+
+typedef struct RhiftBarrier {
+    uint32_t kind;  /* RHIFT_BARRIER_KIND_* */
+    uint32_t flags; /* RHIFT_BARRIER_FLAG_* */
+    uint64_t handle; /* RhiftTexture.v / RhiftBuffer.v; GLOBAL: 0 */
+    uint32_t mip_base;
+    uint32_t mip_count;   /* 0 = to the last mip */
+    uint32_t layer_base;
+    uint32_t layer_count; /* 0 = to the last layer */
+    uint32_t access_before; /* RHIFT_ACCESS_BIT_* */
+    uint32_t access_after;
+    uint32_t stages_before; /* RHIFT_STAGE_* */
+    uint32_t stages_after;
+    uint32_t reserved0; /* 0 */
+    uint32_t reserved1; /* 0 */
+} RhiftBarrier;
+
 typedef struct RhiftApiV1 {
     uint32_t size;    /* sizeof the table this library ships (>= the host's sizeof(RhiftApiV1)) */
     uint32_t version; /* RHIFT_API_VERSION_1 */
@@ -496,16 +608,17 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / lists / queues; first waits (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; first waits (bounded) for its submitted work */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
     RhiftStatus (*buffer_byte_size)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer, uint64_t *out);
-    /* Begins recording on the calling thread. */
-    RhiftStatus (*command_list_begin)(RhiftInstance instance, RhiftDevice device, const RhiftCommandListDesc *desc,
+    /* Begins recording from `pool` (M1 1.8; was a device before): the pool's thread only, else WRONG_THREAD. */
+    RhiftStatus (*command_list_begin)(RhiftInstance instance, RhiftCommandPool pool, const RhiftCommandListDesc *desc,
                                       RhiftCommandList *out);
-    /* Recording call: owning thread only; after end -> INVALID_ARG. */
+    /* Recording call: owning thread only; after end or inside rendering -> INVALID_ARG. */
     RhiftStatus (*command_list_end)(RhiftInstance instance, RhiftCommandList list);
+    /* An unsubmitted list (recording or ended); a submitted one is already gone (STALE_HANDLE). */
     RhiftStatus (*command_list_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandList list);
     /* M1 */
     RhiftStatus (*adapter_count)(RhiftInstance instance, uint32_t *out);
@@ -515,7 +628,7 @@ typedef struct RhiftApiV1 {
     /* M1 1.2. type RHIFT_QUEUE_*; the same (type, index) returns the same handle. */
     RhiftStatus (*device_queue)(RhiftInstance instance, RhiftDevice device, uint32_t type, uint32_t index,
                                 RhiftQueue *out);
-    /* `*out_serial` = this submission's serial (0 on failure). Records nothing yet: see RhiftSubmitDesc. */
+    /* `*out_serial` = this submission's serial (0 on failure). Runs its lists (1.8): see RhiftSubmitDesc. */
     RhiftStatus (*queue_submit)(RhiftInstance instance, RhiftQueue queue, const RhiftSubmitDesc *desc,
                                 uint64_t *out_serial);
     /* Highest serial completed on the queue (0 = none); LOST once the device is removed (`*out` 0). */
@@ -550,6 +663,39 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
                                             const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
     RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
+    /* M1 1.8: command pools (see RhiftCommandPool rules); queue_type RHIFT_QUEUE_*. Destroy waits (bounded) for the
+       device's submitted work and takes the pool's unsubmitted lists with it. */
+    RhiftStatus (*command_pool_create)(RhiftInstance instance, RhiftDevice device, uint32_t queue_type,
+                                       RhiftCommandPool *out);
+    RhiftStatus (*command_pool_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandPool pool);
+    /* Recording calls (owning thread only, else WRONG_THREAD; on an ended list -> INVALID_ARG). */
+    RhiftStatus (*cmd_begin_rendering)(RhiftInstance instance, RhiftCommandList list, const RhiftRenderingDesc *desc);
+    RhiftStatus (*cmd_end_rendering)(RhiftInstance instance, RhiftCommandList list);
+    RhiftStatus (*cmd_set_pipeline)(RhiftInstance instance, RhiftCommandList list, RhiftPipeline pipeline);
+    RhiftStatus (*cmd_set_viewport)(RhiftInstance instance, RhiftCommandList list, const RhiftViewport *viewport);
+    /* x + width, y + height <= 2^31 - 1. */
+    RhiftStatus (*cmd_set_scissor)(RhiftInstance instance, RhiftCommandList list, const RhiftRect2D *scissor);
+    /* Streams [first, first + count) <= RHIFT_MAX_VERTEX_STREAMS; VERTEX-usage buffers, offset < byte size; the
+       pipeline's stride applies at draw (bind before or after cmd_set_pipeline). */
+    RhiftStatus (*cmd_bind_vertex_buffers)(RhiftInstance instance, RhiftCommandList list, uint32_t first,
+                                           uint32_t count, const RhiftBuffer *buffers, const uint64_t *offsets);
+    /* offset, size % 4 == 0; size > 0; offset + size <= the pipeline layout's push size. */
+    RhiftStatus (*cmd_push_constants)(RhiftInstance instance, RhiftCommandList list, uint32_t offset, uint32_t size,
+                                      const void *bytes);
+    /* first_vertex / first_instance: shaders see vertex / instance ids WITHOUT the base on D3D12 (DXIL) but WITH it on
+       Vulkan (SPIR-V); portable shaders draw with 0 (lane S vertex_id fix-up). Each bound per-vertex (per-instance)
+       stream must hold (first + count - 1) * stride + its attributes' end bytes. 0 vertices / instances = no-op. */
+    RhiftStatus (*cmd_draw)(RhiftInstance instance, RhiftCommandList list, uint32_t vertex_count,
+                            uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance);
+    /* Texel rows of `rect` (nonzero, inside mip `mip`) of a COPY_SRC texture -> a COPY_DST buffer at `offset`
+       (% RhiftDeviceCaps.copy_offset_align) with `row_pitch` (% copy_row_pitch_align, >= rect width x texel bytes);
+       offset + row_pitch x (height - 1) + width x texel bytes <= the buffer's size (64-bit, overflow-checked). */
+    RhiftStatus (*cmd_copy_texture_to_buffer)(RhiftInstance instance, RhiftCommandList list, RhiftTexture texture,
+                                              uint32_t mip, const RhiftRect2D *rect, RhiftBuffer buffer,
+                                              uint64_t offset, uint32_t row_pitch);
+    /* M1 1.9: one batch, count <= RHIFT_MAX_BARRIERS (0 = no-op); see RhiftBarrier. */
+    RhiftStatus (*cmd_barrier)(RhiftInstance instance, RhiftCommandList list, const RhiftBarrier *barriers,
+                               uint32_t count);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -578,6 +724,8 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftPipelineLayout) == 8 && RHIFT_ALIGNOF(RhiftPipel
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayout, v) == 0 && sizeof(((RhiftPipelineLayout *)0)->v) == 8, "RhiftPipelineLayout.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftPipeline) == 8 && RHIFT_ALIGNOF(RhiftPipeline) == 8, "RhiftPipeline layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPipeline, v) == 0 && sizeof(((RhiftPipeline *)0)->v) == 8, "RhiftPipeline.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftCommandPool) == 8 && RHIFT_ALIGNOF(RhiftCommandPool) == 8, "RhiftCommandPool layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPool, v) == 0 && sizeof(((RhiftCommandPool *)0)->v) == 8, "RhiftCommandPool.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -735,7 +883,47 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, depth_format) == 108 && 
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, colors) == 112 && sizeof(((RhiftGraphicsPipelineDesc *)0)->colors) == 96, "RhiftGraphicsPipelineDesc.colors");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, sample_count) == 208 && sizeof(((RhiftGraphicsPipelineDesc *)0)->sample_count) == 4, "RhiftGraphicsPipelineDesc.sample_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, reserved0) == 212 && sizeof(((RhiftGraphicsPipelineDesc *)0)->reserved0) == 4, "RhiftGraphicsPipelineDesc.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 240 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftRect2D) == 16 && RHIFT_ALIGNOF(RhiftRect2D) == 4, "RhiftRect2D layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, x) == 0 && sizeof(((RhiftRect2D *)0)->x) == 4, "RhiftRect2D.x");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, y) == 4 && sizeof(((RhiftRect2D *)0)->y) == 4, "RhiftRect2D.y");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, width) == 8 && sizeof(((RhiftRect2D *)0)->width) == 4, "RhiftRect2D.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRect2D, height) == 12 && sizeof(((RhiftRect2D *)0)->height) == 4, "RhiftRect2D.height");
+RHIFT_STATIC_ASSERT(sizeof(RhiftViewport) == 24 && RHIFT_ALIGNOF(RhiftViewport) == 4, "RhiftViewport layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, x) == 0 && sizeof(((RhiftViewport *)0)->x) == 4, "RhiftViewport.x");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, y) == 4 && sizeof(((RhiftViewport *)0)->y) == 4, "RhiftViewport.y");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, width) == 8 && sizeof(((RhiftViewport *)0)->width) == 4, "RhiftViewport.width");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, height) == 12 && sizeof(((RhiftViewport *)0)->height) == 4, "RhiftViewport.height");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, min_depth) == 16 && sizeof(((RhiftViewport *)0)->min_depth) == 4, "RhiftViewport.min_depth");
+RHIFT_STATIC_ASSERT(offsetof(RhiftViewport, max_depth) == 20 && sizeof(((RhiftViewport *)0)->max_depth) == 4, "RhiftViewport.max_depth");
+RHIFT_STATIC_ASSERT(sizeof(RhiftColorAttachment) == 40 && RHIFT_ALIGNOF(RhiftColorAttachment) == 8, "RhiftColorAttachment layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, view) == 0 && sizeof(((RhiftColorAttachment *)0)->view) == 8, "RhiftColorAttachment.view");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, load_op) == 8 && sizeof(((RhiftColorAttachment *)0)->load_op) == 4, "RhiftColorAttachment.load_op");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, store_op) == 12 && sizeof(((RhiftColorAttachment *)0)->store_op) == 4, "RhiftColorAttachment.store_op");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, clear) == 16 && sizeof(((RhiftColorAttachment *)0)->clear) == 16, "RhiftColorAttachment.clear");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, reserved0) == 32 && sizeof(((RhiftColorAttachment *)0)->reserved0) == 4, "RhiftColorAttachment.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorAttachment, reserved1) == 36 && sizeof(((RhiftColorAttachment *)0)->reserved1) == 4, "RhiftColorAttachment.reserved1");
+RHIFT_STATIC_ASSERT(sizeof(RhiftRenderingDesc) == 40 && RHIFT_ALIGNOF(RhiftRenderingDesc) == 8, "RhiftRenderingDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, size) == 0 && sizeof(((RhiftRenderingDesc *)0)->size) == 4, "RhiftRenderingDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, flags) == 4 && sizeof(((RhiftRenderingDesc *)0)->flags) == 4, "RhiftRenderingDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, area) == 8 && sizeof(((RhiftRenderingDesc *)0)->area) == 16, "RhiftRenderingDesc.area");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, colors) == 24 && sizeof(((RhiftRenderingDesc *)0)->colors) == 8, "RhiftRenderingDesc.colors");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, color_count) == 32 && sizeof(((RhiftRenderingDesc *)0)->color_count) == 4, "RhiftRenderingDesc.color_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, reserved0) == 36 && sizeof(((RhiftRenderingDesc *)0)->reserved0) == 4, "RhiftRenderingDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBarrier) == 56 && RHIFT_ALIGNOF(RhiftBarrier) == 8, "RhiftBarrier layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, kind) == 0 && sizeof(((RhiftBarrier *)0)->kind) == 4, "RhiftBarrier.kind");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, flags) == 4 && sizeof(((RhiftBarrier *)0)->flags) == 4, "RhiftBarrier.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, handle) == 8 && sizeof(((RhiftBarrier *)0)->handle) == 8, "RhiftBarrier.handle");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, mip_base) == 16 && sizeof(((RhiftBarrier *)0)->mip_base) == 4, "RhiftBarrier.mip_base");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, mip_count) == 20 && sizeof(((RhiftBarrier *)0)->mip_count) == 4, "RhiftBarrier.mip_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, layer_base) == 24 && sizeof(((RhiftBarrier *)0)->layer_base) == 4, "RhiftBarrier.layer_base");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, layer_count) == 28 && sizeof(((RhiftBarrier *)0)->layer_count) == 4, "RhiftBarrier.layer_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_before) == 32 && sizeof(((RhiftBarrier *)0)->access_before) == 4, "RhiftBarrier.access_before");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_after) == 36 && sizeof(((RhiftBarrier *)0)->access_after) == 4, "RhiftBarrier.access_after");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_before) == 40 && sizeof(((RhiftBarrier *)0)->stages_before) == 4, "RhiftBarrier.stages_before");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_after) == 44 && sizeof(((RhiftBarrier *)0)->stages_after) == 4, "RhiftBarrier.stages_after");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 48 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved1) == 52 && sizeof(((RhiftBarrier *)0)->reserved1) == 4, "RhiftBarrier.reserved1");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 336 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -767,6 +955,18 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_layout_create) == 208 && sizeo
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_layout_destroy) == 216 && sizeof(((RhiftApiV1 *)0)->pipeline_layout_destroy) == 8, "RhiftApiV1.pipeline_layout_destroy");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, graphics_pipeline_create) == 224 && sizeof(((RhiftApiV1 *)0)->graphics_pipeline_create) == 8, "RhiftApiV1.graphics_pipeline_create");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_destroy) == 232 && sizeof(((RhiftApiV1 *)0)->pipeline_destroy) == 8, "RhiftApiV1.pipeline_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_pool_create) == 240 && sizeof(((RhiftApiV1 *)0)->command_pool_create) == 8, "RhiftApiV1.command_pool_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, command_pool_destroy) == 248 && sizeof(((RhiftApiV1 *)0)->command_pool_destroy) == 8, "RhiftApiV1.command_pool_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_begin_rendering) == 256 && sizeof(((RhiftApiV1 *)0)->cmd_begin_rendering) == 8, "RhiftApiV1.cmd_begin_rendering");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_end_rendering) == 264 && sizeof(((RhiftApiV1 *)0)->cmd_end_rendering) == 8, "RhiftApiV1.cmd_end_rendering");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_set_pipeline) == 272 && sizeof(((RhiftApiV1 *)0)->cmd_set_pipeline) == 8, "RhiftApiV1.cmd_set_pipeline");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_set_viewport) == 280 && sizeof(((RhiftApiV1 *)0)->cmd_set_viewport) == 8, "RhiftApiV1.cmd_set_viewport");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_set_scissor) == 288 && sizeof(((RhiftApiV1 *)0)->cmd_set_scissor) == 8, "RhiftApiV1.cmd_set_scissor");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_bind_vertex_buffers) == 296 && sizeof(((RhiftApiV1 *)0)->cmd_bind_vertex_buffers) == 8, "RhiftApiV1.cmd_bind_vertex_buffers");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_push_constants) == 304 && sizeof(((RhiftApiV1 *)0)->cmd_push_constants) == 8, "RhiftApiV1.cmd_push_constants");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_draw) == 312 && sizeof(((RhiftApiV1 *)0)->cmd_draw) == 8, "RhiftApiV1.cmd_draw");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_copy_texture_to_buffer) == 320 && sizeof(((RhiftApiV1 *)0)->cmd_copy_texture_to_buffer) == 8, "RhiftApiV1.cmd_copy_texture_to_buffer");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, cmd_barrier) == 328 && sizeof(((RhiftApiV1 *)0)->cmd_barrier) == 8, "RhiftApiV1.cmd_barrier");
 #endif
 /* END GENERATED layout pins */
 
