@@ -133,6 +133,10 @@ const uint T0_NO_RS_1_1 = 2;
 // T0 caps floor: FL11_0 fixes these (device_caps reports the constants), so it holds on every D3D12 device.
 $assert gen::D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION >= rhift::T0_MIN_TEXTURE_2D;
 $assert gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT >= rhift::T0_MIN_COLOR_ATTACHMENTS;
+// H0-18 / B7 (Vulkan checks these per device): viewport bounds = the core's, viewport size >= 16384. Draw-parameter
+// ids (SV_VertexID / SV_InstanceID without the base) and 32-bit index range are FL11_0 behaviour.
+$assert gen::D3D12_VIEWPORT_BOUNDS_MIN == (int)rhift::VIEWPORT_MIN && gen::D3D12_VIEWPORT_BOUNDS_MAX == (uint)rhift::VIEWPORT_MAX;
+$assert gen::D3D12_REQ_RENDER_TO_BUFFER_WINDOW_WIDTH >= 16384;
 
 <*
  T0 checks on an FL11_0 device beyond the feature level (snapshot probe + device_open share them): 0 = met.
