@@ -3,17 +3,47 @@
      RHIFT_TEST_BACKEND = d3d12 (default) | vulkan
      RHIFT_TEST_ADAPTER = warp (default: the software adapter, gate) | hw (first integrated / discrete adapter)
    Log hook: counts ERROR / WARNING lines (thread-safe: D3D12 debug messages may arrive on the runtime's thread) and
-   keeps the last live-object check line. Exit code = failed-check count (capped). */
+   keeps the last live-object check line. Exit code = failed-check count (capped). Hosts: Windows (cl) and POSIX
+   (gcc -std=c11 -pedantic, Linux suite): only the lock / env / clock shims below differ. */
 #ifndef RHIFT_GPU_COMMON_H
 #define RHIFT_GPU_COMMON_H
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <time.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "rhift.h"
+
+/* ---- host shims ---- */
+
+#ifdef _WIN32
+typedef CRITICAL_SECTION GpuLock;
+static void gpu_lock_init(GpuLock *l) { InitializeCriticalSection(l); }
+static void gpu_lock(GpuLock *l) { EnterCriticalSection(l); }
+static void gpu_unlock(GpuLock *l) { LeaveCriticalSection(l); }
+#else
+typedef pthread_mutex_t GpuLock;
+static void gpu_lock_init(GpuLock *l) { pthread_mutex_init(l, NULL); }
+static void gpu_lock(GpuLock *l) { pthread_mutex_lock(l); }
+static void gpu_unlock(GpuLock *l) { pthread_mutex_unlock(l); }
+#endif
+
+/* Bounded copy, always NUL-terminated (truncates). */
+static void copy_str(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
 
 static int g_run, g_failed;
 static const char *g_test = "gpu";
@@ -32,7 +62,7 @@ static void check_status(RhiftStatus got, RhiftStatus want, const char *what, in
 
 #define LIVE_LINE_BYTES 256
 typedef struct GpuLog {
-    CRITICAL_SECTION lock;
+    GpuLock lock;
     int errors, warnings, infos;
     int live_lines;
     char live[LIVE_LINE_BYTES]; /* last "live-object check" line */
@@ -44,7 +74,7 @@ static GpuLog g_log;
 static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
 {
     GpuLog *l = (GpuLog *)user;
-    EnterCriticalSection(&l->lock);
+    gpu_lock(&l->lock);
     if (!msg || len >= RHIFT_MAX_LOG_BYTES || msg[len] != 0 || strlen(msg) != len) l->bad_lines++;
     const char *tag = level == RHIFT_LOG_ERROR ? "ERROR" : level == RHIFT_LOG_WARNING ? "WARN" : "INFO";
     if (level == RHIFT_LOG_ERROR) l->errors++;
@@ -52,20 +82,20 @@ static void gpu_log_fn(void *user, uint32_t level, const char *msg, size_t len)
     else l->infos++;
     if (msg && strstr(msg, "live-object check")) {
         l->live_lines++;
-        strncpy_s(l->live, sizeof l->live, msg, _TRUNCATE);
+        copy_str(l->live, sizeof l->live, msg);
     }
     fprintf(stderr, "  [%s] %s\n", tag, msg ? msg : "(null)");
-    LeaveCriticalSection(&l->lock);
+    gpu_unlock(&l->lock);
 }
 
-static void gpu_log_init(void) { InitializeCriticalSection(&g_log.lock); }
+static void gpu_log_init(void) { gpu_lock_init(&g_log.lock); }
 
 static void gpu_log_counts(int *errors, int *warnings)
 {
-    EnterCriticalSection(&g_log.lock);
+    gpu_lock(&g_log.lock);
     *errors = g_log.errors;
     *warnings = g_log.warnings;
-    LeaveCriticalSection(&g_log.lock);
+    gpu_unlock(&g_log.lock);
 }
 
 /* ---- environment ---- */
@@ -75,8 +105,15 @@ static const char *env_or(const char *name, const char *fallback)
     static char buf[2][64];
     static int slot;
     char *b = buf[slot++ & 1];
+#ifdef _WIN32
     DWORD n = GetEnvironmentVariableA(name, b, sizeof buf[0]);
     return n && n < sizeof buf[0] ? b : fallback;
+#else
+    const char *v = getenv(name);
+    if (!v || !v[0] || strlen(v) >= sizeof buf[0]) return fallback;
+    copy_str(b, sizeof buf[0], v);
+    return b;
+#endif
 }
 
 static uint32_t test_backend(void)
@@ -88,7 +125,7 @@ static uint32_t test_backend(void)
     exit(250);
 }
 
-/* 1 = hardware adapter wanted, 0 = WARP / software. */
+/* 1 = hardware adapter wanted, 0 = the software adapter (D3D12 WARP, Vulkan lavapipe / any CPU device). */
 static int test_wants_hw(void)
 {
     const char *a = env_or("RHIFT_TEST_ADAPTER", "warp");
@@ -100,10 +137,16 @@ static int test_wants_hw(void)
 
 static double now_ms(void)
 {
+#ifdef _WIN32
     LARGE_INTEGER f, t;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&t);
     return (double)t.QuadPart * 1000.0 / (double)f.QuadPart;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
+#endif
 }
 
 static const char *adapter_type_name(uint32_t t)
