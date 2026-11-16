@@ -129,9 +129,12 @@ static inline void copy_str(char *dst, size_t cap, const char *src)
 
 static int g_run, g_failed;
 static const char *g_test = "gpu";
+/* H.2e alloc_sweep.h: while set, every check goes to the hook instead (nonzero = consumed). */
+static int (*g_check_hook)(RhiftStatus got, RhiftStatus want, int line);
 
 static inline void check_status(RhiftStatus got, RhiftStatus want, const char *what, int line)
 {
+    if (g_check_hook && g_check_hook(got, want, line)) return;
     g_run++;
     if (got == want) return;
     g_failed++;

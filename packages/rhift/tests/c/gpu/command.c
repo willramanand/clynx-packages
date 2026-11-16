@@ -12,6 +12,7 @@
    ClearRenderTargetView without an optimized clear value, M1-OC4); clean live check. */
 #include "gpu_common.h"
 #include "gpu_blob.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
@@ -590,6 +591,9 @@ static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
 
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
+static const Blob *g_sweep_blobs;
+static void sweep_render(RhiftInstance inst, RhiftDevice dev) { test_render(inst, dev, g_sweep_blobs); }
+
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
@@ -636,6 +640,15 @@ int main(void)
         s = api->instance_create(&d, &inst);
     }
     EXPECT(s, RHIFT_OK);
+    if (s == RHIFT_OK && loaded && sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+        EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        g_sweep_blobs = blobs;
+        static const char *const names[] = { "render", "mip_copy", "buffer_decay", "uint_clear" };
+        static const SweepBody bodies[] = { sweep_render, test_mip_copy, test_buffer_decay, test_uint_clear };
+        int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 4);
+        for (int i = 0; i < 3; i++) free(blobs[i].bytes);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+    }
     if (s != RHIFT_OK) {
         fprintf(stderr, "gpu_command: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;

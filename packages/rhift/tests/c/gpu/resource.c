@@ -7,6 +7,7 @@
    UNSUPPORTED, every format, view format not listed -> INVALID_ARG, view cascade on texture destroy, device destroy
    with live resources; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
+#include "alloc_sweep.h"
 
 static const RhiftApiV1 *api;
 
@@ -359,6 +360,14 @@ int main(void)
         s = api->instance_create(&d, &inst);
     }
     EXPECT(s, RHIFT_OK);
+    if (s == RHIFT_OK && sweep_env_on("RHIFT_TEST_ALLOC_SWEEP")) {
+        /* H.2e: buffers + textures (the 5000-view / sampler loops stay out: quadratic under a per-call sweep). */
+        EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        static const char *const names[] = { "buffers", "textures" };
+        static const SweepBody bodies[] = { test_buffers, test_textures };
+        int f = sweep_all(api, backend, debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0, hw, names, bodies, 2);
+        return g_failed ? (g_failed > 200 ? 200 : g_failed) : f;
+    }
     if (s != RHIFT_OK) {
         fprintf(stderr, "gpu_resource: instance_create failed (%d); %d checks, %d failed\n", s, g_run, g_failed);
         return g_failed ? (g_failed > 200 ? 200 : g_failed) : 1;
