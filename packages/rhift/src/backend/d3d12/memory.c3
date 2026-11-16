@@ -16,10 +16,11 @@ fn gen::D3D12HeapType heap_type(uint memory) @private
 
 <*
  CreateCommittedResource on the heap for `memory` in `state` (UPLOAD must be GENERIC_READ, READBACK COPY_DEST).
- `*out` = the ID3D12Resource; failure logged (what = the object kind) + mapped to a status.
+ `clear` = optimized clear value (render targets only) or null. `*out` = the ID3D12Resource; failure logged (what =
+ the object kind) + mapped to a status.
 *>
 fn int committed_create(NativeDevice* d, uint memory, gen::D3D12ResourceDesc* desc, gen::D3D12ResourceStates state,
-	char[] what, void** out)
+	gen::D3D12ClearValue* clear, char[] what, void** out)
 {
 	*out = null;
 	gen::D3D12HeapProperties props = {
@@ -30,7 +31,7 @@ fn int committed_create(NativeDevice* d, uint memory, gen::D3D12ResourceDesc* de
 		.visibleNodeMask = 1,
 	};
 	int hr = ((gen::FnID3D12Device_CreateCommittedResource)slot(d.device, gen::ID3D12DEVICE_CREATECOMMITTEDRESOURCE))(
-		d.device, &props, gen::D3D12_HEAP_FLAG_NONE, desc, state, null, &gen::iid_ID3D12Resource, out);
+		d.device, &props, gen::D3D12_HEAP_FLAG_NONE, desc, state, clear, &gen::iid_ID3D12Resource, out);
 	if (!d.info_queue1) drain(d);
 	if (hr < 0)
 	{

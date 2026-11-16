@@ -163,8 +163,10 @@ static void test_textures(RhiftInstance inst, RhiftDevice dev)
     RhiftTextureView v[3] = { { 0 }, { 0 }, { 0 } }, vbad = { 0 };
     RhiftTextureViewDesc vd = view_desc(RHIFT_FORMAT_RGBA8_UNORM);
     EXPECT(api->texture_view_create(inst, dev, t, &vd, &vbad), RHIFT_INVALID_ARG);  /* not listed */
-    vd.format = RHIFT_FORMAT_BGRA8_SRGB;
-    EXPECT(api->texture_view_create(inst, dev, t, &vd, &vbad), RHIFT_UNSUPPORTED);  /* listed cast: F */
+    vd.format = RHIFT_FORMAT_BGRA8_SRGB;  /* listed cast (H0-6: TYPELESS / MUTABLE_FORMAT) */
+    RhiftTextureView cast = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, t, &vd, &cast), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, cast), RHIFT_OK);
     vd.format = 0; vd.mip_base = 1;
     EXPECT(api->texture_view_create(inst, dev, t, &vd, &vbad), RHIFT_INVALID_ARG);
     EXPECT_TRUE(vbad.v == 0);

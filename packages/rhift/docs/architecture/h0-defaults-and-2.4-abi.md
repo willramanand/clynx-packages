@@ -241,3 +241,28 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   capacities = descriptor pool sizes stored at bind open (per VkDevice, so a 2nd device gets its own).
 - NONE: all 4 feature bits, 32, 0xFFFFFFFF, capacities = defaults (no per-device budget kept: native is null).
 - max_pool_lists / max_list_objects = fixed 64 / 256 everywhere until 2.4c.
+
+### H0c P (clear value tail + view casting)
+- H0-2: `RhiftTextureDesc` 64 → 88 B, tail `float clear_color[4]; float clear_depth; uint32_t clear_stencil`; core
+  `TEXTURE_DESC_MIN_SIZE` 64 (old hosts valid, = no clear value). `RHIFT_TEXTURE_FLAG_CLEAR_VALUE 0x4`; flags 0x1 / 0x2
+  stay undefined (F6) → UNSUPPORTED like any unknown bit.
+- D3D12: flag + COLOR_ATTACHMENT → `D3D12_CLEAR_VALUE` {texture's own typed format, clear_color} at
+  CreateCommittedResource (`committed_create` gained a `clear` arg; buffers pass null). Vulkan + NONE ignore it.
+- Open calls (defaults taken): flag on a texture without COLOR_ATTACHMENT = ignored (not INVALID_ARG; portable hint);
+  clear_* without the flag ignored, not checked for 0; clear_depth / clear_stencil stored, unvalidated + unused until
+  depth formats exist (then D3D12 DS clear value, depth range check). Clear-value format of a castable texture = its
+  own `format`; clearing through a cast view with a value given is untested (D3D12 may still warn: format differs).
+- H0-6: castable = a nonzero `view_formats` entry != `format` (core already checked same class). D3D12: resource
+  R8G8B8A8_ / B8G8R8A8_TYPELESS, views keep their typed format; texture→buffer copy footprint stays typed (debug
+  layer clean). Vulkan: MUTABLE_FORMAT_BIT + VkImageFormatListCreateInfo (own format first, duplicates dropped);
+  each listed format must support the texture's usage, else UNSUPPORTED. Uncastable textures stay typed (no perf
+  change). Core: listed format → view OK; unlisted / other class → INVALID_ARG (UNSUPPORTED text dropped).
+- Tests: abi_test (size 88 + offsets, flag value, reserved 0x1 / 0x2 / unknown 0x8 refused, 64-B desc OK, 60-B
+  refused, nonzero bytes past 88 refused, listed SRGB view OK, unlisted same-class + other-class INVALID_ARG);
+  gpu/resource.c listed BGRA8_SRGB cast view OK both backends. golden.c: UNORM target has CLEAR_VALUE = colour A;
+  clear scene asserts 0 new warnings when debug on; new scene `srgb_view` (triangle scene through an SRGB view of a
+  castable RGBA8_UNORM texture, colours = linear decodes of chosen sRGB bytes 64/128/192 + 230/100/20) exact vs
+  analytic; its target has no clear value → D3D12 debug must warn there (control: proves the 0 check sees the
+  pre-H0c state). `tests/gpu/golden/srgb_view.pam` = the analytic-checked output (byte-identical WARP, lavapipe,
+  5090 D3D12, 5090 Vulkan). Gate: goldens 5 compared everywhere; floors abi_test 1066, golden 152 / 151 / 148,
+  resource 172 / 173 / 173 (D3D12 / Vulkan Windows / lavapipe).

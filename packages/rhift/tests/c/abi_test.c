@@ -790,8 +790,38 @@ static void test_resources(void)
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
     td.memory = 3;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
-    td.memory = RHIFT_MEMORY_DEVICE; td.flags = 1;
+    td.memory = RHIFT_MEMORY_DEVICE; td.flags = 1; /* 0x1 / 0x2 reserved (F6) */
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.flags = 2;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE | 0x8u;
+    EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
+    /* H0-2 clear value tail: 64-B (pre-tail) desc valid, < 64 refused, unknown nonzero bytes past 88 refused. */
+    EXPECT_TRUE(sizeof td == 88 && offsetof(RhiftTextureDesc, clear_color) == 64 &&
+                offsetof(RhiftTextureDesc, clear_depth) == 80 && offsetof(RhiftTextureDesc, clear_stencil) == 84);
+    EXPECT_TRUE(RHIFT_TEXTURE_FLAG_CLEAR_VALUE == 0x4u);
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    td.clear_color[0] = 0.25f; td.clear_color[3] = 1.0f; td.clear_depth = 1.0f; td.clear_stencil = 7;
+    EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    td.flags = 0; /* clear_* ignored without the flag */
+    EXPECT(api->texture_create(inst, dev, &td, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    struct { RhiftTextureDesc d; uint32_t extra; } wide_td;
+    memset(&wide_td, 0, sizeof wide_td);
+    wide_td.d = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 4, 4);
+    wide_td.d.size = sizeof wide_td;
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    wide_td.extra = 1;
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &tbad), RHIFT_UNSUPPORTED);
+    wide_td.d.size = 64; /* old host: tail not read (extra / clear_* past 64 ignored) */
+    wide_td.d.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &t2), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, t2), RHIFT_OK);
+    wide_td.d.size = 60;
+    EXPECT(api->texture_create(inst, dev, &wide_td.d, &tbad), RHIFT_INVALID_ARG);
+    memset(td.clear_color, 0, sizeof td.clear_color); td.clear_depth = 0; td.clear_stencil = 0;
     td.flags = 0; td.view_formats[0] = RHIFT_FORMAT_BGRA8_UNORM;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
     td.view_formats[0] = 12;
@@ -807,8 +837,18 @@ static void test_resources(void)
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
     vd.format = RHIFT_FORMAT_RGBA8_UNORM;
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view2), RHIFT_OK);
-    vd.format = RHIFT_FORMAT_RGBA8_SRGB;
-    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_UNSUPPORTED);
+    vd.format = RHIFT_FORMAT_RGBA8_SRGB; /* H0-6: listed cast format */
+    RhiftTextureView cast = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &cast), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, cast), RHIFT_OK);
+    vd.format = RHIFT_FORMAT_BGRA8_SRGB; /* other class */
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_INVALID_ARG);
+    RhiftTextureDesc plain_d = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 4, 4);
+    RhiftTexture plain = { 0 };
+    EXPECT(api->texture_create(inst, dev, &plain_d, &plain), RHIFT_OK);
+    vd.format = RHIFT_FORMAT_RGBA8_SRGB; /* same class, not listed */
+    EXPECT(api->texture_view_create(inst, dev, plain, &vd, &vbad), RHIFT_INVALID_ARG);
+    EXPECT(api->texture_destroy(inst, dev, plain), RHIFT_OK);
     vd.format = RHIFT_FORMAT_BGRA8_UNORM;
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &vbad), RHIFT_INVALID_ARG);
     vd.format = 0; vd.mip_base = 1;

@@ -149,12 +149,34 @@ fn int texture_create(void* native_device, TextureDesc* d, void** out)
 	NativeDevice* dev = native_device;
 	gen::VkFormat f = vk_format(d.format);
 	if (!format_supports(dev, f, d.usage)) return rhift::STATUS_UNSUPPORTED;
+	// H0-6: a listed view format other than `format` (core checked: same texel class) → MUTABLE_FORMAT + the list
+	// (own format first, duplicates dropped); every member must support the usage, as a view in it may serve it.
+	gen::VkFormat[1 + rhift::MAX_VIEW_FORMATS] list;
+	uint list_count = 1;
+	list[0] = f;
+	foreach (vf : d.view_formats)
+	{
+		if (!vf) continue;
+		gen::VkFormat v = vk_format(vf);
+		bool seen = false;
+		for (uint i = 0; i < list_count; i++) if (list[i] == v) seen = true;
+		if (seen) continue;
+		if (!format_supports(dev, v, d.usage)) return rhift::STATUS_UNSUPPORTED;
+		list[list_count++] = v;
+	}
+	gen::VkImageFormatListCreateInfo format_list = {
+		.sType = gen::VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
+		.viewFormatCount = list_count,
+		.pViewFormats = &list,
+	};
 	NativeTexture* t = pal::mem_alloc(dev.inst.alloc, NativeTexture::size, NativeTexture::alignment) ?? null;
 	if (!t) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(t, 0, NativeTexture::size);
 	t.dev = dev;
 	gen::VkImageCreateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+		.pNext = list_count > 1 ? &format_list : null,
+		.flags = list_count > 1 ? gen::VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
 		.imageType = gen::VK_IMAGE_TYPE_2D,
 		.format = f,
 		.extent = { .width = d.width, .height = d.height, .depth = 1 },

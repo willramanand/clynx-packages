@@ -181,9 +181,9 @@ fn int texture_create(Instance* inst, Device device, TextureDesc* desc, Texture*
 	*out = {};
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	TextureDesc d;
-	int status = read_desc(desc, TextureDesc::size, TextureDesc::size, &d);
+	int status = read_desc(desc, TEXTURE_DESC_MIN_SIZE, TextureDesc::size, &d);
 	if (status) return status;
-	if (d.flags || d.reserved0) return STATUS_UNSUPPORTED;
+	if (d.flags & ~TEXTURE_FLAGS_ALL || d.reserved0) return STATUS_UNSUPPORTED;
 	if (d.dim > TEXTURE_DIM_CUBE) return STATUS_INVALID_ARG;
 	if (d.dim != TEXTURE_DIM_2D) return STATUS_UNSUPPORTED;  // 1D / 3D / cube: later
 	if (!format_class(d.format)) return STATUS_INVALID_ARG;
@@ -287,8 +287,7 @@ fn int texture_view_create(Instance* inst, Device device, Texture texture, Textu
 	{
 		bool listed = false;
 		foreach (f : t.view_formats) if (f == format) listed = true;
-		if (!listed) return STATUS_INVALID_ARG;
-		return STATUS_UNSUPPORTED;  // listed cast format (e.g. sRGB view of UNORM): F (TYPELESS / MUTABLE_FORMAT)
+		if (!listed) return STATUS_INVALID_ARG;  // listed = castable texture (TYPELESS / MUTABLE_FORMAT, H0c)
 	}
 	if (d.mip_base >= t.mips) return STATUS_INVALID_ARG;
 	uint count = d.mip_count ? d.mip_count : t.mips - d.mip_base;

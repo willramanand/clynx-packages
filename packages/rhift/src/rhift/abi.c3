@@ -26,6 +26,8 @@ const ushort TYPE_BIND_GROUP = 12;
 const uint INSTANCE_DESC_MIN_SIZE = 40;
 const uint DEVICE_DESC_MIN_SIZE = 24;
 const uint BUFFER_DESC_MIN_SIZE = 16;
+const uint TEXTURE_DESC_MIN_SIZE = 64;   // H0c: clear_* tail after it
+const uint TEXTURE_FLAGS_ALL = TEXTURE_FLAG_CLEAR_VALUE;  // 0x1 / 0x2 reserved (F6)
 const uint TEXTURE_USAGE_ALL = TEXTURE_USAGE_SAMPLED | TEXTURE_USAGE_COLOR_ATTACHMENT | TEXTURE_USAGE_COPY_SRC |
 	TEXTURE_USAGE_COPY_DST;
 const uint FORMAT_LAST = FORMAT_RGBA32_FLOAT;  // formats 1..FORMAT_LAST are known
@@ -141,6 +143,9 @@ struct TextureDesc
 	uint memory;
 	uint reserved0;
 	uint[4] view_formats;
+	float[4] clear_color;
+	float clear_depth;
+	uint clear_stencil;
 }
 
 struct TextureViewDesc
