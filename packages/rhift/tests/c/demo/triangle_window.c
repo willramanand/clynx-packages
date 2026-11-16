@@ -1,7 +1,8 @@
 /* M1 step 1.10 P manual demo: a triangle in a host-owned, resizable Win32 window, presented through rhift.h only.
    Not run by the gate (it compiles + import-checks it). Run: pwsh -NoProfile -File tools/demo.ps1 [-Adapter hw]
-   [-Frames N]. Close the window (or Esc) to quit. Resize / minimize the window: WM_SIZE -> swapchain_resize.
-   Environment as the GPU tests: RHIFT_TEST_BACKEND (d3d12), RHIFT_TEST_ADAPTER (warp | hw). Optional argv[1] =
+   [-Backend d3d12|vulkan] [-Frames N]. Close the window (or Esc) to quit. Resize / minimize the window: WM_SIZE ->
+   swapchain_resize; an OUT_OF_DATE acquire / present / resize (Vulkan surface moved on) -> resize again.
+   Environment as the GPU tests: RHIFT_TEST_BACKEND (d3d12 | vulkan), RHIFT_TEST_ADAPTER (warp | hw). Optional argv[1] =
    frame count, then exit (0 = until closed). Exit code 0 = clean (no failed calls, no ERROR log lines). */
 #include "../gpu/gpu_common.h"
 #include "../gpu/golden_pam.h"
@@ -221,8 +222,14 @@ int main(int argc, char **argv)
         if (g_quit) break;
         if (g_resized) {
             g_resized = 0;
-            EXPECT(api->swapchain_resize(inst, dev, sc, g_w, g_h), RHIFT_OK); /* 0 x 0 (minimized): NOT_READY after */
+            s = api->swapchain_resize(inst, dev, sc, g_w, g_h); /* 0 x 0 (minimized): NOT_READY after */
             memset(access, 0, sizeof access);
+            if (s == RHIFT_OUT_OF_DATE) { /* window moved on during a drag (Vulkan): retry with the next size */
+                g_resized = 1;
+                gpu_sleep_ms(1);
+                continue;
+            }
+            EXPECT(s, RHIFT_OK);
         }
         RhiftSwapchainImage im;
         memset(&im, 0, sizeof im);
@@ -231,6 +238,10 @@ int main(int argc, char **argv)
         if (s == RHIFT_NOT_READY) { /* minimized / occluded */
             skipped++;
             gpu_sleep_ms(16);
+            continue;
+        }
+        if (s == RHIFT_OUT_OF_DATE) { /* surface changed under the swapchain (Vulkan): resize to the window's extent */
+            g_resized = 1;
             continue;
         }
         EXPECT(s, RHIFT_OK);
@@ -286,7 +297,8 @@ int main(int argc, char **argv)
         EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
         access[slot] = RHIFT_ACCESS_BIT_PRESENT;
         s = api->swapchain_present(inst, dev, sc); /* FIFO: paces to the display */
-        if (s != RHIFT_NOT_READY) EXPECT(s, RHIFT_OK);
+        if (s == RHIFT_OUT_OF_DATE) g_resized = 1;
+        else if (s != RHIFT_NOT_READY) EXPECT(s, RHIFT_OK);
         frames++;
         if (g_failed) break;
         double now = now_ms();

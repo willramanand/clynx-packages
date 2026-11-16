@@ -46,7 +46,8 @@
       "Include/vulkan/vulkan_core.h": "dc340d0561e1eb333af35b4766d36f96445e451479839276f3412fb275f4623a",
       "Include/vulkan/vulkan_win32.h": "44b000b0ed817cd82b8242f317a7db7e841dcc352103cc86ef48a13af63fe070",
       "Include/vulkan/vulkan_xlib.h": "25b689032e9594d6ede0483e009ca47eb918a7265b044a3dea1d807a7f1f9c56",
-      "Include/vulkan/vulkan_wayland.h": "e7a5c86176e3553f62bead239bec5119e2aba5905a9df987a39e958c623e4c2f"
+      "Include/vulkan/vulkan_wayland.h": "e7a5c86176e3553f62bead239bec5119e2aba5905a9df987a39e958c623e4c2f",
+      "Include/vulkan/vulkan_xcb.h": "4adc043b601c2d4ab757d43874e55523f22f5cdf174c48a05ddf13a790e642ad"
     }
   },
   "slang": {

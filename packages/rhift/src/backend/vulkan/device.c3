@@ -24,6 +24,8 @@ struct NativeDevice
 	bool fill_mode_non_solid;  // optional features, enabled when present (VK-1.7: wireframe, per-target blend)
 	bool independent_blend;
 	bool maintenance5;         // VK_KHR_maintenance5 enabled (point lists without shader PointSize)
+	bool swapchain;            // VK_KHR_swapchain enabled (instance surface on + device offers it; VK-1.10)
+	bool mutable_format;       // VK_KHR_swapchain_mutable_format enabled (sRGB views of UNORM swapchain images)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -126,8 +128,9 @@ fn int open_device(NativeDevice* d, uint index) @private
 	// VK_KHR_maintenance5 when offered: point lists without a shader-written PointSize (D3D12 points are always
 	// 1 px; lane S shaders never write PointSize). Absent → POINT_LIST pipelines UNSUPPORTED (pipeline.c3).
 	gen::VkPhysicalDeviceMaintenance5Features m5 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR };
-	char*[1] extensions;
+	char*[3] extensions;
 	uint extension_count;
+	bool maintenance5;
 	if (device_has_extension(ni, pd, gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME))
 	{
 		gen::VkPhysicalDeviceFeatures2 q2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &m5 };
@@ -137,6 +140,20 @@ fn int open_device(NativeDevice* d, uint index) @private
 		{
 			e13.pNext = &m5;
 			extensions[extension_count++] = gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
+			maintenance5 = true;
+		}
+	}
+	// VK-1.10 presentation: VK_KHR_swapchain when the instance has a platform surface and the device offers it (+ the
+	// mutable-format extension for sRGB views of UNORM images, when offered). Absent → swapchain_create UNSUPPORTED.
+	bool swapchain = ni.surface && device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+	bool mutable_format = false;
+	if (swapchain)
+	{
+		extensions[extension_count++] = gen::VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+		if (device_has_extension(ni, pd, gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME))
+		{
+			extensions[extension_count++] = gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME;
+			mutable_format = true;
 		}
 	}
 	float priority = 1.0f;
@@ -152,7 +169,7 @@ fn int open_device(NativeDevice* d, uint index) @private
 		.queueCreateInfoCount = 1,
 		.pQueueCreateInfos = &queue_info,
 		.enabledExtensionCount = extension_count,
-		.ppEnabledExtensionNames = extension_count ? &extensions : null,
+		.ppEnabledExtensionNames = extension_count ? &extensions[0] : null,
 	};
 	gen::VkResult r = ni.vki.createDevice(pd, &info, null, &d.device);
 	if (r != gen::VK_SUCCESS)
@@ -188,7 +205,15 @@ fn int open_device(NativeDevice* d, uint index) @private
 	ni.vki.getPhysicalDeviceMemoryProperties(pd, &d.memory_props);
 	d.fill_mode_non_solid = e2.features.fillModeNonSolid != 0;
 	d.independent_blend = e2.features.independentBlend != 0;
-	d.maintenance5 = extension_count != 0;
+	d.maintenance5 = maintenance5;
+	if (swapchain && (!d.vkd.createSwapchainKHR || !d.vkd.destroySwapchainKHR || !d.vkd.getSwapchainImagesKHR
+		|| !d.vkd.acquireNextImageKHR || !d.vkd.queuePresentKHR))
+	{
+		say(d.log, rhift::LOG_WARNING, name, ": VK_KHR_swapchain enabled but its commands are missing: presentation off");
+		swapchain = false;
+	}
+	d.swapchain = swapchain;
+	d.mutable_format = mutable_format;
 	return rhift::STATUS_OK;
 }
 

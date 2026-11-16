@@ -91,8 +91,10 @@ fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_se
 	SwapchainObj*[MAX_SUBMIT_SWAPCHAINS] scs;
 	status = submit_swapchains_check(inst, q, handle::index_of(queue.v), d.swapchains, d.swapchain_count, &scs[0]);
 	if (status) return status;
-	status = d.list_count ? submit_lists(inst, q, d.lists, d.list_count, d.flags, out_serial)
-		: backend_queue_submit(inst, q, d.flags, out_serial);
+	void*[MAX_SUBMIT_SWAPCHAINS] sc_natives;
+	for (uint i = 0; i < d.swapchain_count; i++) sc_natives[i] = scs[i].native;
+	status = d.list_count ? submit_lists(inst, q, d.lists, d.list_count, d.flags, &sc_natives[0], d.swapchain_count, out_serial)
+		: backend_queue_submit_lists(inst, q, d.flags, null, 0, &sc_natives[0], d.swapchain_count, out_serial);
 	if (status) return status;
 	for (uint i = 0; i < d.swapchain_count; i++) scs[i].state = SC_SUBMITTED;
 	return STATUS_OK;

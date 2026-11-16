@@ -3,6 +3,8 @@
 // VkInstance at the highest loader version in [1.3, 1.4], DEBUG = VK_LAYER_KHRONOS_validation + one debug-utils
 // messenger → log_fn (also chained into instance create / destroy), and the adapter snapshot: every physical device,
 // stable-sorted discrete, integrated, other / virtual, CPU (the ABI's "best first, software last").
+// Presentation (VK-1.10): VK_KHR_surface + this OS's platform surface extensions (Windows: win32; else xlib, xcb,
+// wayland) each enabled when the loader offers it; none offered = instance still opens, swapchain_create UNSUPPORTED.
 module rhift::backend::vulkan;
 import rhift, rhift::pal, rhift::core::text, rhift::backend::vulkan::gen;
 
@@ -34,6 +36,11 @@ struct NativeInstance
 	gen::VkDebugUtilsMessengerEXT messenger;
 	uint api_version;    // requested + granted instance version
 	bool debug;
+	bool surface;        // VK_KHR_surface enabled (+ at least one platform surface extension)
+	bool win32_surface;  // platform surface extensions enabled (VK-1.10)
+	bool xlib_surface;
+	bool xcb_surface;
+	bool wayland_surface;
 	// Messenger counters (any thread: atomics).
 	uint validation_errors;
 	uint heartbeats;
@@ -93,7 +100,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	ni.api_version = version_core(loader_version) >= API_1_4 ? API_1_4 : gen::VK_API_VERSION_1_3;
 
 	char*[2] layers;
-	char*[2] extensions;
+	char*[6] extensions;
 	uint layer_count;
 	uint extension_count;
 	gen::VkDebugUtilsMessengerCreateInfoEXT messenger_info = {
@@ -123,6 +130,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		extensions[extension_count++] = gen::VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
 		ni.debug = true;
 	}
+	add_surface_extensions(ni, &extensions, &extension_count);
 	gen::VkApplicationInfo app = {
 		.sType = gen::VK_STRUCTURE_TYPE_APPLICATION_INFO,
 		.pEngineName = "rhift",
@@ -161,7 +169,55 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		r = ni.vki.createDebugUtilsMessengerEXT(ni.instance, &messenger_info, null, &ni.messenger);
 		if (r != gen::VK_SUCCESS) return fail(ni.log, "vkCreateDebugUtilsMessengerEXT", r);
 	}
+	if (ni.surface && (!ni.vki.destroySurfaceKHR || !ni.vki.getPhysicalDeviceSurfaceSupportKHR
+		|| !ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR || !ni.vki.getPhysicalDeviceSurfaceFormatsKHR
+		|| (ni.win32_surface && !ni.vki.createWin32SurfaceKHR) || (ni.xlib_surface && !ni.vki.createXlibSurfaceKHR)
+		|| (ni.xcb_surface && !ni.vki.createXcbSurfaceKHR) || (ni.wayland_surface && !ni.vki.createWaylandSurfaceKHR)))
+	{
+		say(ni.log, rhift::LOG_WARNING, "surface extensions enabled but their commands are missing: presentation off");
+		ni.surface = false;
+	}
 	return snapshot(ni);
+}
+
+<*
+ VK_KHR_surface + every platform surface extension of this OS the loader offers (each optional: a headless loader
+ offering none leaves presentation off, never an instance failure). `list` has room for 4 more names.
+*>
+fn void add_surface_extensions(NativeInstance* ni, char*[6]* list, uint* count) @private
+{
+	if (!has_extension(ni, null, gen::VK_KHR_SURFACE_EXTENSION_NAME)) return;
+	uint base = *count;
+	(*list)[(*count)++] = gen::VK_KHR_SURFACE_EXTENSION_NAME;
+	$if $feat(WIN32):
+		if (has_extension(ni, null, gen::VK_KHR_WIN32_SURFACE_EXTENSION_NAME))
+		{
+			(*list)[(*count)++] = gen::VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+			ni.win32_surface = true;
+		}
+	$else
+		if (has_extension(ni, null, gen::VK_KHR_XLIB_SURFACE_EXTENSION_NAME))
+		{
+			(*list)[(*count)++] = gen::VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
+			ni.xlib_surface = true;
+		}
+		if (has_extension(ni, null, gen::VK_KHR_XCB_SURFACE_EXTENSION_NAME))
+		{
+			(*list)[(*count)++] = gen::VK_KHR_XCB_SURFACE_EXTENSION_NAME;
+			ni.xcb_surface = true;
+		}
+		if (has_extension(ni, null, gen::VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME))
+		{
+			(*list)[(*count)++] = gen::VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME;
+			ni.wayland_surface = true;
+		}
+	$endif
+	if (*count == base + 1)
+	{
+		*count = base;  // no platform surface: VK_KHR_surface alone is useless
+		return;
+	}
+	ni.surface = true;
 }
 
 fn int snapshot(NativeInstance* ni) @private

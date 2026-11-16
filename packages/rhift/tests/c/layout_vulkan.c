@@ -28,6 +28,15 @@ typedef uint64_t VisualID;
 struct wl_display;
 struct wl_surface;
 #include <vulkan/vulkan_wayland.h>
+#ifdef RHIFT_REAL_XCB
+#include <xcb/xcb.h>
+#else
+/* XCB stand-ins (xcb_window_t / xcb_visualid_t = uint32_t); real check: RHIFT_REAL_XCB (libxcb1-dev). */
+typedef struct xcb_connection_t xcb_connection_t;
+typedef uint32_t xcb_window_t;
+typedef uint32_t xcb_visualid_t;
+#endif
+#include <vulkan/vulkan_xcb.h>
 
 #ifdef _WIN32
 _Static_assert(sizeof(HINSTANCE) == 8, "HINSTANCE: ptr (real header)");
@@ -40,6 +49,10 @@ _Static_assert(sizeof(LPCWSTR) == 8, "LPCWSTR: ptr (real header)");
 #ifdef RHIFT_REAL_XLIB
 _Static_assert(sizeof(Window) == 8 && ((Window)-1 > 0), "Window: u8 (real header)");
 _Static_assert(sizeof(VisualID) == 8 && ((VisualID)-1 > 0), "VisualID: u8 (real header)");
+#endif
+#ifdef RHIFT_REAL_XCB
+_Static_assert(sizeof(xcb_window_t) == 4 && ((xcb_window_t)-1 > 0), "xcb_window_t: u4 (real header)");
+_Static_assert(sizeof(xcb_visualid_t) == 4 && ((xcb_visualid_t)-1 > 0), "xcb_visualid_t: u4 (real header)");
 #endif
 
 _Static_assert(VK_MAX_PHYSICAL_DEVICE_NAME_SIZE == 256u, "VK_MAX_PHYSICAL_DEVICE_NAME_SIZE");
@@ -70,7 +83,9 @@ _Static_assert(VK_KHR_SURFACE_SPEC_VERSION == 25u, "VK_KHR_SURFACE_SPEC_VERSION"
 _Static_assert(VK_KHR_WIN32_SURFACE_SPEC_VERSION == 6u, "VK_KHR_WIN32_SURFACE_SPEC_VERSION");
 _Static_assert(VK_KHR_WAYLAND_SURFACE_SPEC_VERSION == 6u, "VK_KHR_WAYLAND_SURFACE_SPEC_VERSION");
 _Static_assert(VK_KHR_XLIB_SURFACE_SPEC_VERSION == 6u, "VK_KHR_XLIB_SURFACE_SPEC_VERSION");
+_Static_assert(VK_KHR_XCB_SURFACE_SPEC_VERSION == 6u, "VK_KHR_XCB_SURFACE_SPEC_VERSION");
 _Static_assert(VK_KHR_SWAPCHAIN_SPEC_VERSION == 70u, "VK_KHR_SWAPCHAIN_SPEC_VERSION");
+_Static_assert(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_SPEC_VERSION == 1u, "VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_SPEC_VERSION");
 _Static_assert(VK_EXT_DEBUG_UTILS_SPEC_VERSION == 2u, "VK_EXT_DEBUG_UTILS_SPEC_VERSION");
 _Static_assert(VK_KHR_MAINTENANCE_5_SPEC_VERSION == 1u, "VK_KHR_MAINTENANCE_5_SPEC_VERSION");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_LOAD) == 0, "VK_ATTACHMENT_LOAD_OP_LOAD");
@@ -897,6 +912,7 @@ _Static_assert((int)(VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO
 _Static_assert((int)(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR) == 1000009000, "VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR) == 1000006000, "VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR) == 1000004000, "VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR) == 1000005000, "VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR) == 1000001000, "VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR) == 1000001001, "VK_STRUCTURE_TYPE_PRESENT_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR) == 1000060007, "VK_STRUCTURE_TYPE_DEVICE_GROUP_PRESENT_CAPABILITIES_KHR");
@@ -1086,6 +1102,7 @@ _Static_assert((unsigned)(VK_DEVICE_GROUP_PRESENT_MODE_SUM_BIT_KHR) == 4u, "VK_D
 _Static_assert((unsigned)(VK_DEVICE_GROUP_PRESENT_MODE_LOCAL_MULTI_DEVICE_BIT_KHR) == 8u, "VK_DEVICE_GROUP_PRESENT_MODE_LOCAL_MULTI_DEVICE_BIT_KHR");
 _Static_assert((unsigned)(VK_SWAPCHAIN_CREATE_SPLIT_INSTANCE_BIND_REGIONS_BIT_KHR) == 1u, "VK_SWAPCHAIN_CREATE_SPLIT_INSTANCE_BIND_REGIONS_BIT_KHR");
 _Static_assert((unsigned)(VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR) == 2u, "VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR");
+_Static_assert((unsigned)(VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) == 4u, "VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR");
 _Static_assert((unsigned)(VK_SUBGROUP_FEATURE_BASIC_BIT) == 1u, "VK_SUBGROUP_FEATURE_BASIC_BIT");
 _Static_assert((unsigned)(VK_SUBGROUP_FEATURE_VOTE_BIT) == 2u, "VK_SUBGROUP_FEATURE_VOTE_BIT");
 _Static_assert((unsigned)(VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 4u, "VK_SUBGROUP_FEATURE_ARITHMETIC_BIT");
@@ -2072,6 +2089,12 @@ _Static_assert(offsetof(VkXlibSurfaceCreateInfoKHR, flags) == 16 && sizeof(((VkX
 _Static_assert(offsetof(VkXlibSurfaceCreateInfoKHR, dpy) == 24 && sizeof(((VkXlibSurfaceCreateInfoKHR *)0)->dpy) == 8, "VkXlibSurfaceCreateInfoKHR.dpy");
 _Static_assert(offsetof(VkXlibSurfaceCreateInfoKHR, window) == 32 && sizeof(((VkXlibSurfaceCreateInfoKHR *)0)->window) == 8, "VkXlibSurfaceCreateInfoKHR.window");
 _Static_assert(sizeof(VkXlibSurfaceCreateInfoKHR) == 40 && _Alignof(VkXlibSurfaceCreateInfoKHR) == 8, "VkXlibSurfaceCreateInfoKHR layout");
+_Static_assert(offsetof(VkXcbSurfaceCreateInfoKHR, sType) == 0 && sizeof(((VkXcbSurfaceCreateInfoKHR *)0)->sType) == 4, "VkXcbSurfaceCreateInfoKHR.sType");
+_Static_assert(offsetof(VkXcbSurfaceCreateInfoKHR, pNext) == 8 && sizeof(((VkXcbSurfaceCreateInfoKHR *)0)->pNext) == 8, "VkXcbSurfaceCreateInfoKHR.pNext");
+_Static_assert(offsetof(VkXcbSurfaceCreateInfoKHR, flags) == 16 && sizeof(((VkXcbSurfaceCreateInfoKHR *)0)->flags) == 4, "VkXcbSurfaceCreateInfoKHR.flags");
+_Static_assert(offsetof(VkXcbSurfaceCreateInfoKHR, connection) == 24 && sizeof(((VkXcbSurfaceCreateInfoKHR *)0)->connection) == 8, "VkXcbSurfaceCreateInfoKHR.connection");
+_Static_assert(offsetof(VkXcbSurfaceCreateInfoKHR, window) == 32 && sizeof(((VkXcbSurfaceCreateInfoKHR *)0)->window) == 4, "VkXcbSurfaceCreateInfoKHR.window");
+_Static_assert(sizeof(VkXcbSurfaceCreateInfoKHR) == 40 && _Alignof(VkXcbSurfaceCreateInfoKHR) == 8, "VkXcbSurfaceCreateInfoKHR layout");
 _Static_assert(offsetof(VkSurfaceFormatKHR, format) == 0 && sizeof(((VkSurfaceFormatKHR *)0)->format) == 4, "VkSurfaceFormatKHR.format");
 _Static_assert(offsetof(VkSurfaceFormatKHR, colorSpace) == 4 && sizeof(((VkSurfaceFormatKHR *)0)->colorSpace) == 4, "VkSurfaceFormatKHR.colorSpace");
 _Static_assert(sizeof(VkSurfaceFormatKHR) == 8 && _Alignof(VkSurfaceFormatKHR) == 4, "VkSurfaceFormatKHR layout");
@@ -3663,6 +3686,8 @@ _Static_assert(_Generic((PFN_vkCreateWaylandSurfaceKHR)0, VkResult (VKAPI_PTR *)
 _Static_assert(_Generic((PFN_vkGetPhysicalDeviceWaylandPresentationSupportKHR)0, VkBool32 (VKAPI_PTR *)(VkPhysicalDevice physicalDevice, uint32_t queueFamilyIndex, struct wl_display* display): 1, default: 0), "vkGetPhysicalDeviceWaylandPresentationSupportKHR");
 _Static_assert(_Generic((PFN_vkCreateXlibSurfaceKHR)0, VkResult (VKAPI_PTR *)(VkInstance instance, const VkXlibSurfaceCreateInfoKHR* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSurfaceKHR* pSurface): 1, default: 0), "vkCreateXlibSurfaceKHR");
 _Static_assert(_Generic((PFN_vkGetPhysicalDeviceXlibPresentationSupportKHR)0, VkBool32 (VKAPI_PTR *)(VkPhysicalDevice physicalDevice, uint32_t queueFamilyIndex, Display* dpy, VisualID visualID): 1, default: 0), "vkGetPhysicalDeviceXlibPresentationSupportKHR");
+_Static_assert(_Generic((PFN_vkCreateXcbSurfaceKHR)0, VkResult (VKAPI_PTR *)(VkInstance instance, const VkXcbSurfaceCreateInfoKHR* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSurfaceKHR* pSurface): 1, default: 0), "vkCreateXcbSurfaceKHR");
+_Static_assert(_Generic((PFN_vkGetPhysicalDeviceXcbPresentationSupportKHR)0, VkBool32 (VKAPI_PTR *)(VkPhysicalDevice physicalDevice, uint32_t queueFamilyIndex, xcb_connection_t* connection, xcb_visualid_t visual_id): 1, default: 0), "vkGetPhysicalDeviceXcbPresentationSupportKHR");
 _Static_assert(_Generic((PFN_vkCreateSwapchainKHR)0, VkResult (VKAPI_PTR *)(VkDevice device, const VkSwapchainCreateInfoKHR* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain): 1, default: 0), "vkCreateSwapchainKHR");
 _Static_assert(_Generic((PFN_vkDestroySwapchainKHR)0, void (VKAPI_PTR *)(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* pAllocator): 1, default: 0), "vkDestroySwapchainKHR");
 _Static_assert(_Generic((PFN_vkGetSwapchainImagesKHR)0, VkResult (VKAPI_PTR *)(VkDevice device, VkSwapchainKHR swapchain, uint32_t* pSwapchainImageCount, VkImage* pSwapchainImages): 1, default: 0), "vkGetSwapchainImagesKHR");
@@ -3942,6 +3967,7 @@ _Static_assert(sizeof(VkVendorId) == 4, "VkVendorId: s4");
 _Static_assert(sizeof(VkVertexInputRate) == 4, "VkVertexInputRate: s4");
 _Static_assert(sizeof(VkWaylandSurfaceCreateFlagsKHR) == 4 && ((VkWaylandSurfaceCreateFlagsKHR)-1 > 0), "VkWaylandSurfaceCreateFlagsKHR: u4");
 _Static_assert(sizeof(VkWin32SurfaceCreateFlagsKHR) == 4 && ((VkWin32SurfaceCreateFlagsKHR)-1 > 0), "VkWin32SurfaceCreateFlagsKHR: u4");
+_Static_assert(sizeof(VkXcbSurfaceCreateFlagsKHR) == 4 && ((VkXcbSurfaceCreateFlagsKHR)-1 > 0), "VkXcbSurfaceCreateFlagsKHR: u4");
 _Static_assert(sizeof(VkXlibSurfaceCreateFlagsKHR) == 4 && ((VkXlibSurfaceCreateFlagsKHR)-1 > 0), "VkXlibSurfaceCreateFlagsKHR: u4");
 
 int main(void)
@@ -3952,7 +3978,9 @@ int main(void)
     if (strcmp(VK_KHR_WIN32_SURFACE_EXTENSION_NAME, "VK_KHR_win32_surface") != 0) { fprintf(stderr, "VK_KHR_WIN32_SURFACE_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME, "VK_KHR_wayland_surface") != 0) { fprintf(stderr, "VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_XLIB_SURFACE_EXTENSION_NAME, "VK_KHR_xlib_surface") != 0) { fprintf(stderr, "VK_KHR_XLIB_SURFACE_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_KHR_XCB_SURFACE_EXTENSION_NAME, "VK_KHR_xcb_surface") != 0) { fprintf(stderr, "VK_KHR_XCB_SURFACE_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_SWAPCHAIN_EXTENSION_NAME, "VK_KHR_swapchain") != 0) { fprintf(stderr, "VK_KHR_SWAPCHAIN_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME, "VK_KHR_swapchain_mutable_format") != 0) { fprintf(stderr, "VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, "VK_EXT_debug_utils") != 0) { fprintf(stderr, "VK_EXT_DEBUG_UTILS_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_MAINTENANCE_5_EXTENSION_NAME, "VK_KHR_maintenance5") != 0) { fprintf(stderr, "VK_KHR_MAINTENANCE_5_EXTENSION_NAME\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_NONE != 0ull) { fprintf(stderr, "VK_ACCESS_2_NONE\n"); failures++; }
@@ -4068,6 +4096,6 @@ int main(void)
 #ifdef RHIFT_REAL_XLIB
     puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");
 #endif
-    puts("layout_vulkan: 3901 static + 117 runtime checks match SDK (308 structs, 257 signatures)");
+    puts("layout_vulkan: 3914 static + 119 runtime checks match SDK (309 structs, 259 signatures)");
     return 0;
 }

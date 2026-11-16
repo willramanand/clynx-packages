@@ -105,13 +105,15 @@ fn void release_hold(NativeQueue* q) @private
 	q.hold_pending = false;
 }
 
-fn int queue_submit(void* native, uint flags, ulong* serial) => queue_submit_lists(native, flags, null, 0, serial);
+fn int queue_submit(void* native, uint flags, ulong* serial) => queue_submit_lists(native, flags, null, 0, null, 0, serial);
 
 <*
  Run `count` closed lists (NativeList, command.c3) in order, then signal the next serial: one VkSubmitInfo2. The
- command-buffer array is built before the lock (OOM leaves queue + hold state untouched).
+ command-buffer array is built before the lock (OOM leaves queue + hold state untouched). `swapchains` (NativeSwapchain,
+ swapchain.c3): each one's acquired image is waited for (acquire semaphore) and its present semaphore signaled.
 *>
-fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ulong* serial)
+fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, void** swapchains, uint swapchain_count,
+	ulong* serial)
 {
 	NativeQueue* q = native;
 	NativeDevice* d = q.dev;
@@ -130,8 +132,13 @@ fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ul
 	defer if (cbs) pal::mem_free(d.inst.alloc, cbs);
 	q.lock.lock();
 	defer q.lock.unlock();
-	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
+	if (swapchain_count > rhift::MAX_SUBMIT_SWAPCHAINS) return rhift::STATUS_INTERNAL;  // core bounds it
+	gen::VkSemaphoreSubmitInfo[rhift::MAX_SUBMIT_SWAPCHAINS + 1] waits;
+	gen::VkSemaphoreSubmitInfo[rhift::MAX_SUBMIT_SWAPCHAINS + 1] signals;
+	gen::VkSemaphoreSubmitInfo* wait = &waits[0];
+	*wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
 	uint wait_count = 0;
+	bool held;
 	if (flags & rhift::SUBMIT_FLAG_TEST_HOLD)
 	{
 		if (!q.hold)
@@ -143,30 +150,36 @@ fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ul
 		wait.value = q.hold_value + 1;
 		wait.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 		wait_count = 1;
+		held = true;
 	}
 	else
 	{
 		release_hold(q);
 	}
 	ulong next = q.submitted + 1;
-	gen::VkSemaphoreSubmitInfo signal = {
+	signals[0] = {
 		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
 		.semaphore = q.timeline,
 		.value = next,
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
 	};
+	for (uint i = 0; i < swapchain_count; i++)
+	{
+		submit_ops(swapchains[i], &waits[wait_count++], &signals[1 + i]);
+	}
 	gen::VkSubmitInfo2 info = {
 		.sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
 		.waitSemaphoreInfoCount = wait_count,
-		.pWaitSemaphoreInfos = wait_count ? &wait : null,
+		.pWaitSemaphoreInfos = wait_count ? &waits[0] : null,
 		.commandBufferInfoCount = count,
 		.pCommandBufferInfos = cbs,
-		.signalSemaphoreInfoCount = 1,
-		.pSignalSemaphoreInfos = &signal,
+		.signalSemaphoreInfoCount = 1 + swapchain_count,
+		.pSignalSemaphoreInfos = &signals[0],
 	};
 	gen::VkResult r = d.vkd.queueSubmit2(q.queue, 1, &info, (gen::VkFence)0);
 	if (r != gen::VK_SUCCESS) return fail(d.log, "vkQueueSubmit2", r);
-	if (wait_count)
+	for (uint i = 0; i < swapchain_count; i++) submitted(swapchains[i], next);
+	if (held)
 	{
 		q.hold_value++;
 		q.hold_pending = true;
