@@ -54,12 +54,21 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
 - [x] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
 - [x] VK-1.7 Vulkan set layouts + VkPipelineLayout (dyn-offset UB within limit), SPIR-V modules by entry, dynamic rendering formats, dynamic viewport/scissor; gate Vulkan steps build tests/c/gpu/pipeline.c
-- [ ] VK-1.8 Vulkan command lists/passes/draws/copies/barriers (sync2); negative-height viewport (ABI = D3D y-up); culled-triangle golden confirms front face
+- [x] VK-1.8 Vulkan command lists/passes/draws/copies/barriers (sync2); negative-height viewport (ABI = D3D y-up); culled-triangle golden confirms front face
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
 
 ## H Hardening (after V: prototype = triangle + golden on D3D12 and Vulkan; user 2026-11-15)
+- [ ] H.0 Defaults pass (user 2026-11-15: prototype defaults must become settable). Walk every "open call taken" in
+  m1 doc impl notes + "Deferred to H"; each → (a) host-settable (desc field / flag / feature bit), (b) cap the host
+  reads, or (c) fixed contract with written reason. User decides list before ABI changes. Known so far:
+  barriers legacy vs enhanced (select/auto), optimized clear value on texture desc, parallel recording (per-pool
+  locking, no instance lock), memory x usage matrix, texture UPLOAD/READBACK, view format casting (MUTABLE),
+  suballocation (VkDeviceMemory per resource), clears outside load op, buffer↔buffer copy, depth-only passes,
+  dyn-UB limit + root budget as caps, optional VK features (wireframe, independent blend, maintenance5) as caps,
+  D3D12 waiter cap 8, teardown wait 10 s, submit count caps, readback memory type (cached / coherent),
+  viewport range, debug/validation/sync-validation toggles, present mode + latency (1.10).
 - [ ] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
 - [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
 - [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)

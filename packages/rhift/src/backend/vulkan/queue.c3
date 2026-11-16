@@ -1,5 +1,5 @@
 // Vulkan queue (VK-1.2, mirror of D3D12 1.2): the device's graphics VkQueue + one timeline VkSemaphore per queue; the
-// semaphore IS the serial timeline. Submit = vkQueueSubmit2 (command buffers from 1.8) signaling (sem, ++submitted)
+// semaphore IS the serial timeline. Submit = vkQueueSubmit2 (the lists' command buffers, VK-1.8) signaling (sem, ++submitted)
 // under the queue lock (VkQueue is externally synchronized; values and submission order agree). Wait = fast path on
 // vkGetSemaphoreCounterValue, else vkWaitSemaphores with the deadline (thread-safe: no event pool, no waiter cap).
 // VK_ERROR_DEVICE_LOST → LOST (1.12 builds on it).
@@ -105,10 +105,29 @@ fn void release_hold(NativeQueue* q) @private
 	q.hold_pending = false;
 }
 
-fn int queue_submit(void* native, uint flags, ulong* serial)
+fn int queue_submit(void* native, uint flags, ulong* serial) => queue_submit_lists(native, flags, null, 0, serial);
+
+<*
+ Run `count` closed lists (NativeList, command.c3) in order, then signal the next serial: one VkSubmitInfo2. The
+ command-buffer array is built before the lock (OOM leaves queue + hold state untouched).
+*>
+fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ulong* serial)
 {
 	NativeQueue* q = native;
 	NativeDevice* d = q.dev;
+	gen::VkCommandBufferSubmitInfo* cbs = null;
+	if (count)
+	{
+		cbs = pal::mem_alloc(d.inst.alloc, (usz)count * gen::VkCommandBufferSubmitInfo::size,
+			gen::VkCommandBufferSubmitInfo::alignment) ?? null;
+		if (!cbs) return rhift::STATUS_OUT_OF_MEMORY;
+		for (uint i = 0; i < count; i++)
+		{
+			cbs[i] = { .sType = gen::VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+				.commandBuffer = ((NativeList*)lists[i]).cb };
+		}
+	}
+	defer if (cbs) pal::mem_free(d.inst.alloc, cbs);
 	q.lock.lock();
 	defer q.lock.unlock();
 	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
@@ -136,11 +155,12 @@ fn int queue_submit(void* native, uint flags, ulong* serial)
 		.value = next,
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
 	};
-	// 1.8: pCommandBufferInfos (the lists) go here.
 	gen::VkSubmitInfo2 info = {
 		.sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
 		.waitSemaphoreInfoCount = wait_count,
 		.pWaitSemaphoreInfos = wait_count ? &wait : null,
+		.commandBufferInfoCount = count,
+		.pCommandBufferInfos = cbs,
 		.signalSemaphoreInfoCount = 1,
 		.pSignalSemaphoreInfos = &signal,
 	};

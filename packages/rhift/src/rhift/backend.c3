@@ -329,8 +329,7 @@ fn void backend_pipeline_destroy(Instance* inst, void* native)
 	}
 }
 
-// ---- command lists + recording (1.8 P) and barriers (1.9 P). Core-validated; natives opaque. Vulkan: next lane
-// (UNSUPPORTED at pool creation, so no list reaches the other hooks there). ----
+// ---- command lists + recording (1.8 P) and barriers (1.9 P); Vulkan VK-1.8. Core-validated; natives opaque. ----
 
 <*
  One vertex stream for a draw: backend buffer + byte range from `offset` (`size` bytes) + the pipeline's stride.
@@ -368,7 +367,7 @@ fn int backend_pool_check(Instance* inst, Slot* device, uint queue_type)
 	{
 		case BACKEND_NONE: return STATUS_OK;
 		case BACKEND_D3D12: return STATUS_OK;
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return STATUS_OK;
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -384,7 +383,7 @@ fn int backend_list_create(Instance* inst, Slot* device, uint queue_type, void**
 	{
 		case BACKEND_NONE: return none::list_create(out);
 		case BACKEND_D3D12: return d3d12::list_create(native, queue_type, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::list_create(native, queue_type, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -398,7 +397,7 @@ fn int backend_list_reset(Instance* inst, void* list)
 	{
 		case BACKEND_NONE: return STATUS_OK;
 		case BACKEND_D3D12: return d3d12::list_reset(list);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::list_reset(list);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -409,7 +408,7 @@ fn int backend_list_close(Instance* inst, void* list)
 	{
 		case BACKEND_NONE: return STATUS_OK;
 		case BACKEND_D3D12: return d3d12::list_close(list);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::list_close(list);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -420,6 +419,7 @@ fn void backend_list_destroy(Instance* inst, void* list)
 	{
 		case BACKEND_NONE: none::list_destroy(list);
 		case BACKEND_D3D12: d3d12::list_destroy(list);
+		case BACKEND_VULKAN: vulkan::list_destroy(list);
 	}
 }
 
@@ -433,6 +433,7 @@ fn void backend_cmd_begin_rendering(Instance* inst, void* list, void** views, Co
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_begin_rendering(list, views, colors, count, area);
+		case BACKEND_VULKAN: vulkan::cmd_begin_rendering(list, views, colors, count, area);
 	}
 }
 
@@ -441,6 +442,7 @@ fn void backend_cmd_end_rendering(Instance* inst, void* list)
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_end_rendering(list);
+		case BACKEND_VULKAN: vulkan::cmd_end_rendering(list);
 	}
 }
 
@@ -449,6 +451,7 @@ fn void backend_cmd_set_pipeline(Instance* inst, void* list, void* pipeline)
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_set_pipeline(list, pipeline);
+		case BACKEND_VULKAN: vulkan::cmd_set_pipeline(list, pipeline);
 	}
 }
 
@@ -457,6 +460,7 @@ fn void backend_cmd_set_viewport(Instance* inst, void* list, Viewport* v)
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_set_viewport(list, v);
+		case BACKEND_VULKAN: vulkan::cmd_set_viewport(list, v);
 	}
 }
 
@@ -465,6 +469,7 @@ fn void backend_cmd_set_scissor(Instance* inst, void* list, Rect2D* r)
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_set_scissor(list, r);
+		case BACKEND_VULKAN: vulkan::cmd_set_scissor(list, r);
 	}
 }
 
@@ -476,6 +481,7 @@ fn void backend_cmd_push_constants(Instance* inst, void* list, void* pipeline, u
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_push_constants(list, pipeline, offset, size, bytes);
+		case BACKEND_VULKAN: vulkan::cmd_push_constants(list, pipeline, offset, size, bytes);
 	}
 }
 
@@ -489,6 +495,8 @@ fn void backend_cmd_draw(Instance* inst, void* list, VertexBinding* vbs, uint vb
 	{
 		case BACKEND_D3D12:
 			d3d12::cmd_draw(list, vbs, vb_count, vertex_count, instance_count, first_vertex, first_instance);
+		case BACKEND_VULKAN:
+			vulkan::cmd_draw(list, vbs, vb_count, vertex_count, instance_count, first_vertex, first_instance);
 	}
 }
 
@@ -498,6 +506,7 @@ fn void backend_cmd_copy_texture_to_buffer(Instance* inst, void* list, void* tex
 	switch (inst.backend)
 	{
 		case BACKEND_D3D12: d3d12::cmd_copy_texture_to_buffer(list, texture, format, mip, rect, buffer, offset, row_pitch);
+		case BACKEND_VULKAN: vulkan::cmd_copy_texture_to_buffer(list, texture, format, mip, rect, buffer, offset, row_pitch);
 	}
 }
 
@@ -510,7 +519,7 @@ fn int backend_cmd_barrier(Instance* inst, void* list, BarrierItem* items, uint 
 	{
 		case BACKEND_NONE: return STATUS_OK;
 		case BACKEND_D3D12: return d3d12::cmd_barrier(list, items, count);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::cmd_barrier(list, items, count);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -526,7 +535,7 @@ fn int backend_queue_submit_lists(Instance* inst, Slot* queue, uint flags, void*
 	{
 		case BACKEND_NONE: return none::queue_submit(native, flags, serial);
 		case BACKEND_D3D12: return d3d12::queue_submit_lists(native, flags, lists, count, serial);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::queue_submit_lists(native, flags, lists, count, serial);
 		default: return STATUS_INTERNAL;
 	}
 }
