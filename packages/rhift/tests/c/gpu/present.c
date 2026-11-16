@@ -1,7 +1,8 @@
 /* M1 step 1.10 P GPU test: presentation into a test-owned Win32 window, through rhift.h only (static lib or
    RHIFT_DLL). Rhift never makes windows: this host does (user32, test code only). Needs an interactive desktop (a
    visible window station): a service / non-interactive session prints SKIP and reports the device as skipped.
-   A backend whose swapchain_create is UNSUPPORTED (Vulkan before V.3) prints SKIP too; D3D12 must run.
+   Vulkan (VK-1.10): a setup whose swapchain_create is UNSUPPORTED (no surface extension / VK_KHR_swapchain) prints
+   SKIP; D3D12 must run.
    Checks, on a small undecorated topmost tool window (no taskbar entry, never activated, top-left corner; topmost:
    a covered flip-model window makes DWM stop taking frames, so a FIFO present blocks ~2 s each, measured):
      golden   frame 0: the 1.11 triangle scene rendered into the acquired BGRA8_UNORM image, copied to a READBACK
@@ -342,7 +343,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     RhiftSwapchain sc = { 0 };
     RhiftStatus s = api->swapchain_create(inst, c.dev, c.q, &sd, &sc);
     if (s == RHIFT_UNSUPPORTED && test_backend() != RHIFT_BACKEND_D3D12) {
-        printf("  SKIP present: swapchains not implemented on this backend yet (V.3 enables it)\n");
+        printf("  SKIP present: swapchain_create UNSUPPORTED (no surface / VK_KHR_swapchain for this window)\n");
         EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK);
         return 0;
     }
@@ -379,16 +380,17 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
     RhiftSwapchainImage im = image_out();
     EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
-    EXPECT_TRUE(im.index < 2 && im.texture.v && im.view.v);
+    EXPECT_TRUE(im.index < RHIFT_MAX_SWAPCHAIN_IMAGES && im.texture.v && im.view.v);
     RhiftStatus first = frame(&c, sc, &im, TARGET, TARGET, 0, c.unorm, 1);
     EXPECT(first, RHIFT_OK);
-    access[im.index % 2] = RHIFT_ACCESS_BIT_PRESENT;
+    access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES] = RHIFT_ACCESS_BIT_PRESENT;
     read_rgba(&c, img);
     check_golden(img);
     printf("  golden frame: %.1f ms\n", now_ms() - t0);
     t0 = now_ms();
 
-    /* frames: N presents, images alternate (2 images, FLIP_DISCARD). */
+    /* frames: N presents, images alternate (2 images, FLIP_DISCARD). Vulkan: acquire order is the driver's (spec), so
+       only "images rotate" is asserted there (RTX 5090: strict alternation, one cold run measured 16 of 30). */
     uint32_t last_index = im.index, rotations = 0, presented = 1;
     for (int f = 0; f < FRAMES; f++) {
         im = image_out();
@@ -396,12 +398,12 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
         if (!im.texture.v) break;
         if (im.index != last_index) rotations++;
         last_index = im.index;
-        RhiftStatus ps = frame(&c, sc, &im, TARGET, TARGET, access[im.index % 2], c.unorm, 0);
+        RhiftStatus ps = frame(&c, sc, &im, TARGET, TARGET, access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES], c.unorm, 0);
         EXPECT(ps, RHIFT_OK);
-        access[im.index % 2] = RHIFT_ACCESS_BIT_PRESENT;
+        access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES] = RHIFT_ACCESS_BIT_PRESENT;
         presented += ps == RHIFT_OK;
     }
-    EXPECT_TRUE(rotations == FRAMES);
+    EXPECT_TRUE(test_backend() == RHIFT_BACKEND_VULKAN ? rotations > 0 : rotations == FRAMES);
     printf("  frames: %u presented, %u image rotations, %.1f ms\n", presented, rotations, now_ms() - t0);
 
     /* resize: window + swapchain; the old image goes STALE; each new extent renders one frame. */

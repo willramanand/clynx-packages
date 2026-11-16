@@ -557,13 +557,13 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
 }
-# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a / VK-1.7 / VK-1.8: the same GPU suite (device + queue + resource + pipeline + command + golden) on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
+# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a / VK-1.7 / VK-1.8 / VK-1.10: the same GPU suite (device + queue + resource + pipeline + command + golden + present) on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
 # runs only under -Hardware (first hardware device; RTX 5090 here); the gate's software Vulkan coverage is the Linux
 # suite's lavapipe step. DEBUG must be on when the SDK registers VK_LAYER_KHRONOS_validation (HKLM ExplicitLayers);
 # without the layer the suite runs non-DEBUG (own-count leak check only) and the step prints SKIP for debug.
-if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
+if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
 else {
-    Step 'GPU device + queue + resource + pipeline + command + golden tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
+    Step 'GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
         Assert-Built
         if (!(Test-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll" -PathType Leaf)) { throw 'no System32 vulkan-1.dll (Vulkan loader): -Hardware needs a Vulkan driver' }
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
@@ -574,13 +574,21 @@ else {
             # VK-1.8: synchronization validation on too (layer setting validate_sync via its env form; inert without the layer).
             $env:RHIFT_TEST_BACKEND = 'vulkan'; $env:RHIFT_TEST_ADAPTER = 'hw'; $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = 'true'
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
-            # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 60 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 82 }, @{ Test = 'golden'; Floor = 82 })) {
-                foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) },
-                                 @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
+            # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
+            # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
+            foreach ($tst in @(@{ Test = 'device'; Floor = 60 }, @{ Test = 'queue'; Floor = 500 }, @{ Test = 'resource'; Floor = 160 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 82 }, @{ Test = 'golden'; Floor = 82 },
+                               @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+                $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
+                foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
+                                 @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
                     $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
                     if ($v.Name -like '*_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
                     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                    if ($tst.Test -eq 'present' -and !$script:exitCode -and $text -match 'SKIP present: no interactive desktop' -and
+                        $text -match 'gpu_present: \d+ checks, 0 failed \(backend vulkan, adapter hw, debug (on|off), device skipped, 0 errors') {
+                        Write-Host "       SKIP present ($($v.Name)): no interactive desktop"
+                        continue
+                    }
                     $ok = !$script:exitCode -and
                         $text -match "gpu_$($tst.Test): (\d+) checks, 0 failed \(backend vulkan, adapter hw, debug (on|off), device ran, 0 errors" -and
                         [int]$Matches[1] -ge $tst.Floor
@@ -588,14 +596,15 @@ else {
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 3 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
                     if (!$ok) {
                         $lines = @(($text -split "`r?`n") -match "FAIL|ERROR|SKIP|gpu_$($tst.Test)" | Select-Object -First 15)
                         throw "$($v.Name) exit $($script:exitCode), want >= $($tst.Floor) checks, 0 failed, 0 errors, device ran, debug on when the layer is registered (layer: $layer), live check clean:`n$($lines -join "`n")"
                     }
                     if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name)): validation layer not registered" }
-                    if ($v.Name -like '*_mt') { Assert-Imports $exe @('kernel32.dll') }
-                    else { Assert-Imports $exe @('kernel32.dll', $dllName) }
+                    if ($v.Name -like '*_mt') { Assert-Imports $exe (@('kernel32.dll') + $extraImports) }
+                    else { Assert-Imports $exe (@('kernel32.dll', $dllName) + $extraImports) }
                 }
             }
         } finally {
