@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1093) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1144) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1093 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1144 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -510,14 +510,14 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
-    $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'RHIFT_GOLDEN_RECORD') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'RHIFT_GOLDEN_RECORD', 'RHIFT_TEST_INSTANCE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
     try {
-        $env:RHIFT_TEST_BACKEND = 'd3d12'
+        $env:RHIFT_TEST_BACKEND = 'd3d12'; $env:RHIFT_TEST_INSTANCE_FLAGS = $null # H0e toggles: own step below
         $env:RHIFT_GOLDEN_RECORD = $null # 1.11: record mode never runs in the gate (it would let a missing golden pass)
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
-        foreach ($tst in @(@{ Test = 'device'; Floor = 105 }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 152 },
+        foreach ($tst in @(@{ Test = 'device'; Floor = 116 }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 152 },
                            @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -569,14 +569,16 @@ else {
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
         $layer = (Test-Path -LiteralPath $key) -and [bool](@((Get-Item -LiteralPath $key).GetValueNames()) |
             Where-Object { $_ -like '*VkLayer_khronos_validation.json' -and (Test-Path -LiteralPath $_ -PathType Leaf) })
-        $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'VK_KHRONOS_VALIDATION_VALIDATE_SYNC', 'RHIFT_GOLDEN_RECORD') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+        $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'VK_KHRONOS_VALIDATION_VALIDATE_SYNC', 'RHIFT_GOLDEN_RECORD', 'RHIFT_TEST_INSTANCE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
         try {
-            # VK-1.8: synchronization validation on too (layer setting validate_sync via its env form; inert without the layer).
-            $env:RHIFT_TEST_BACKEND = 'vulkan'; $env:RHIFT_TEST_ADAPTER = 'hw'; $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = 'true'
+            # VK-1.8 synchronization validation on too; H0e: through RHIFT_INSTANCE_FLAG_SYNC_VALIDATION (the tests OR it
+            # into every DEBUG instance), never the layer's env form (cleared so it cannot stand in for the flag).
+            $env:RHIFT_TEST_BACKEND = 'vulkan'; $env:RHIFT_TEST_ADAPTER = 'hw'; $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = $null
+            $env:RHIFT_TEST_INSTANCE_FLAGS = $(if ($layer) { 'sync_validation' } else { $null })
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 79 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 151 },
+            foreach ($tst in @(@{ Test = 'device'; Floor = 91 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 151 },
                                @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -598,6 +600,7 @@ else {
                     if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 5 compared, 0 recorded') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
+                    if ($ok -and $debug -and $text -notmatch 'rhift vulkan: synchronization validation on') { $ok = $false }
                     if (!$ok) {
                         $lines = @(($text -split "`r?`n") -match "FAIL|ERROR|SKIP|gpu_$($tst.Test)" | Select-Object -First 15)
                         throw "$($v.Name) exit $($script:exitCode), want >= $($tst.Floor) checks, 0 failed, 0 errors, device ran, debug on when the layer is registered (layer: $layer), live check clean:`n$($lines -join "`n")"
@@ -605,6 +608,41 @@ else {
                     if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name)): validation layer not registered" }
                     if ($v.Name -like '*_mt') { Assert-Imports $exe (@('kernel32.dll') + $extraImports) }
                     else { Assert-Imports $exe (@('kernel32.dll', $dllName) + $extraImports) }
+                }
+            }
+        } finally {
+            foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+        }
+    }
+}
+# H0e: one small test (command.c: copies, barriers, draws) under RHIFT_INSTANCE_FLAG_GPU_VALIDATION on the first hardware
+# adapter, both backends: D3D12 GPU-based validation, Vulkan GPU-AV (+ sync validation). Needs the debug / validation
+# layer (else SKIP); the toggle's INFO line proves the flag reached the backend. -Hardware only (GBV / GPU-AV are slow).
+if (!$Hardware) { Write-Host 'SKIP        GPU validation (GBV / GPU-AV) run of tests/c/gpu/command.c: runs under -Hardware' }
+else {
+    Step 'GPU validation (D3D12 GBV + Vulkan GPU-AV) run of tests/c/gpu/command.c, first hw adapter: static' 300 {
+        Assert-Built
+        $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'VK_KHRONOS_VALIDATION_VALIDATE_SYNC', 'RHIFT_GOLDEN_RECORD', 'RHIFT_TEST_INSTANCE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+        try {
+            $exe = Build-Cl 'gpu_command_gpuval_mt' 'gpu/command.c' @('/MT') @($lib)
+            $env:RHIFT_TEST_ADAPTER = 'hw'; $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = $null; $env:RHIFT_GOLDEN_RECORD = $null
+            $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
+            $runs = @(
+                @{ Backend = 'd3d12'; Flags = 'gpu_validation'; Line = 'rhift d3d12: GPU-based validation on';
+                   Layer = (Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf) },
+                @{ Backend = 'vulkan'; Flags = 'gpu_validation,sync_validation'; Line = 'rhift vulkan: GPU-assisted validation on';
+                   Layer = (Test-Path -LiteralPath $key) -and [bool](@((Get-Item -LiteralPath $key).GetValueNames()) |
+                       Where-Object { $_ -like '*VkLayer_khronos_validation.json' -and (Test-Path -LiteralPath $_ -PathType Leaf) }) })
+            foreach ($r in $runs) {
+                if (!$r.Layer) { Write-Host "       SKIP GPU validation ($($r.Backend)): debug / validation layer not installed"; continue }
+                $env:RHIFT_TEST_BACKEND = $r.Backend; $env:RHIFT_TEST_INSTANCE_FLAGS = $r.Flags
+                $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                $ok = !$script:exitCode -and
+                    $text -match "gpu_command: (\d+) checks, 0 failed \(backend $($r.Backend), adapter hw, debug on, device ran, 0 errors" -and
+                    [int]$Matches[1] -ge 132 -and $text -match [regex]::Escape($r.Line) -and $text -match 'live-object check: 0 leaked'
+                if (!$ok) {
+                    $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_command|validation' | Select-Object -First 15)
+                    throw "gpu_command ($($r.Backend), $($r.Flags)) exit $($script:exitCode), want >= 132 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean:`n$($lines -join "`n")"
                 }
             }
         } finally {

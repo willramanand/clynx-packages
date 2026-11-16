@@ -2,6 +2,8 @@
    same test source drives every backend. Environment:
      RHIFT_TEST_BACKEND = d3d12 (default) | vulkan
      RHIFT_TEST_ADAPTER = warp (default: the software adapter, gate) | hw (first integrated / discrete adapter)
+     RHIFT_TEST_INSTANCE_FLAGS = comma list of sync_validation, gpu_validation, gpu_crash_info (H0e): OR'd into every
+       instance_desc that asks for DEBUG (they need it), so a whole test runs under those toggles (gate)
    Log hook: counts ERROR / WARNING lines (thread-safe: D3D12 debug messages may arrive on the runtime's thread) and
    keeps the last live-object check line. Exit code = failed-check count (capped). Hosts: Windows (cl) and POSIX
    (gcc -std=c11 -pedantic, Linux suite): only the lock / env / clock shims below differ. */
@@ -146,6 +148,8 @@ typedef struct GpuLog {
     int live_lines;
     char live[LIVE_LINE_BYTES]; /* last "live-object check" line */
     int bad_lines;              /* len / NUL / bound contract broken */
+    const char *watch;          /* substring counted into watch_hits (set under the lock; H0e toggle lines) */
+    int watch_hits;
 } GpuLog;
 
 static GpuLog g_log;
@@ -159,6 +163,7 @@ static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_
     if (level == RHIFT_LOG_ERROR) l->errors++;
     else if (level == RHIFT_LOG_WARNING) l->warnings++;
     else l->infos++;
+    if (msg && l->watch && strstr(msg, l->watch)) l->watch_hits++;
     if (msg && strstr(msg, "live-object check")) {
         l->live_lines++;
         copy_str(l->live, sizeof l->live, msg);
@@ -168,6 +173,17 @@ static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_
 }
 
 static inline void gpu_log_init(void) { gpu_lock_init(&g_log.lock); }
+
+/* Count log lines containing `sub` from now on (NULL: stop); returns the hits counted for the previous watch. */
+static inline int gpu_log_watch(const char *sub)
+{
+    gpu_lock(&g_log.lock);
+    int hits = g_log.watch_hits;
+    g_log.watch = sub;
+    g_log.watch_hits = 0;
+    gpu_unlock(&g_log.lock);
+    return hits;
+}
 
 static inline void gpu_log_counts(int *errors, int *warnings)
 {
@@ -258,8 +274,35 @@ static inline uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, i
 
 /* ---- descs ---- */
 
+/* RHIFT_TEST_INSTANCE_FLAGS as instance flags (unknown name: exit 250). */
+static inline uint32_t test_instance_flags(void)
+{
+    const char *v = env_or("RHIFT_TEST_INSTANCE_FLAGS", "");
+    static const struct { const char *name; uint32_t flag; } names[] = {
+        { "sync_validation", RHIFT_INSTANCE_FLAG_SYNC_VALIDATION },
+        { "gpu_validation", RHIFT_INSTANCE_FLAG_GPU_VALIDATION },
+        { "gpu_crash_info", RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO },
+    };
+    uint32_t flags = 0;
+    while (*v) {
+        size_t n = strcspn(v, ",");
+        int found = 0;
+        for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+            if (strlen(names[i].name) == n && !strncmp(v, names[i].name, n)) { flags |= names[i].flag; found = 1; }
+        }
+        if (!found) {
+            fprintf(stderr, "%s: unknown RHIFT_TEST_INSTANCE_FLAGS entry in '%s'\n", g_test, v);
+            exit(250);
+        }
+        v += n;
+        if (*v == ',') v++;
+    }
+    return flags;
+}
+
 static inline RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
 {
+    if (flags & RHIFT_INSTANCE_FLAG_DEBUG) flags |= test_instance_flags();
     RhiftInstanceDesc d;
     memset(&d, 0, sizeof d);
     d.size = sizeof d;

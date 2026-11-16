@@ -183,6 +183,48 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int
     }
 }
 
+/* H0e debug toggles on a fresh instance each (after the main instance is gone; D3D12 DRED stays on process-wide
+   afterwards, harmless here). GPU_VALIDATION is not toggled here (D3D12 GBV is process-global and slow): the gate runs
+   a whole test under it (RHIFT_TEST_INSTANCE_FLAGS). Check counts are the same on every branch. */
+static void test_debug_toggles(uint32_t backend, int hw, int debug)
+{
+    /* SYNC_VALIDATION: Vulkan with the layer → on + its INFO line; D3D12 → UNSUPPORTED; no layer → UNSUPPORTED. */
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_SYNC_VALIDATION);
+    RhiftInstance inst = NULL;
+    gpu_log_watch("synchronization validation on");
+    RhiftStatus s = api->instance_create(&d, &inst);
+    int hits = gpu_log_watch(NULL);
+    int want_ok = backend == RHIFT_BACKEND_VULKAN && debug;
+    EXPECT(s, want_ok ? RHIFT_OK : RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(hits == (s == RHIFT_OK ? 1 : 0));
+    EXPECT_TRUE(s == RHIFT_OK ? inst != NULL : inst == NULL);
+    if (inst) EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    else EXPECT_TRUE(1);
+    printf("  sync validation: %s\n", s == RHIFT_OK ? "on" : "unsupported");
+
+    /* GPU_CRASH_INFO (no DEBUG needed): instance always OK; device: D3D12 DRED on, Vulkan VK_EXT_device_fault on or
+       device_create UNSUPPORTED on an adapter without it. Each outcome logs its line. */
+    d = instance_desc(backend, RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO);
+    inst = NULL;
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    if (!inst) return;
+    uint32_t adapter = pick_adapter(api, inst, hw);
+    EXPECT_TRUE(adapter != UINT32_MAX);
+    RhiftDeviceDesc dd = device_desc(adapter);
+    RhiftDevice dev = { 0 };
+    gpu_log_watch("GPU crash info on (");
+    s = api->device_create(inst, &dd, &dev);
+    hits = gpu_log_watch(NULL);
+    if (backend == RHIFT_BACKEND_D3D12) EXPECT(s, RHIFT_OK);
+    else EXPECT_TRUE(s == RHIFT_OK || s == RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(hits == (s == RHIFT_OK ? 1 : 0));
+    EXPECT_TRUE(s == RHIFT_OK ? dev.v != 0 : dev.v == 0);
+    if (s == RHIFT_OK) EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    else EXPECT_TRUE(1);
+    printf("  crash info: %s\n", s == RHIFT_OK ? "on" : "unsupported (no VK_EXT_device_fault)");
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+}
+
 int main(void)
 {
     g_test = "gpu_device";
@@ -229,6 +271,7 @@ int main(void)
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    if (ran) test_debug_toggles(backend, hw, debug);
 
     int errors, warnings;
     gpu_log_counts(&errors, &warnings);

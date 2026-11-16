@@ -24,6 +24,7 @@ const uint INSTANCE_FLAG_DEBUG = 1;
 const uint INSTANCE_FLAG_GPU_VALIDATION = 2;
 const uint INSTANCE_FLAG_GPU_CRASH_INFO = 4;
 const uint INSTANCE_FLAG_TEST_HOOKS = 8;
+const uint INSTANCE_FLAG_SYNC_VALIDATION = 0x10;
 const uint LOG_ERROR = 1;
 const uint LOG_WARNING = 2;
 const uint LOG_INFO = 3;

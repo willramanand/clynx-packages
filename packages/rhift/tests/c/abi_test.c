@@ -130,12 +130,37 @@ static void test_instance_desc(void)
     /* Fields. */
     d = instance_desc(); d.flags = 0x80000000u; /* unknown bit */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
-    d = instance_desc(); d.flags = 0x10u;
+    d = instance_desc(); d.flags = 0x20u; /* first unassigned bit (0x10 = SYNC_VALIDATION since H0e) */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
-    d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_GPU_VALIDATION; /* defined, not implemented yet */
+    EXPECT_TRUE(inst == NULL);
+    d = instance_desc(); d.flags = 0x20u | RHIFT_INSTANCE_FLAG_SYNC_VALIDATION; /* unknown bit first: UNSUPPORTED */
     EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
-    d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO;
-    EXPECT(api->instance_create(&d, &inst), RHIFT_UNSUPPORTED);
+    /* H0e: GPU_VALIDATION / SYNC_VALIDATION need DEBUG (INVALID_ARG on every backend; was: UNSUPPORTED, unbuilt). */
+    {
+        static const uint32_t need_debug[] = { RHIFT_INSTANCE_FLAG_GPU_VALIDATION, RHIFT_INSTANCE_FLAG_SYNC_VALIDATION,
+            RHIFT_INSTANCE_FLAG_GPU_VALIDATION | RHIFT_INSTANCE_FLAG_SYNC_VALIDATION,
+            RHIFT_INSTANCE_FLAG_SYNC_VALIDATION | RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO | RHIFT_INSTANCE_FLAG_TEST_HOOKS };
+        static const uint32_t backends[] = { RHIFT_BACKEND_NONE, RHIFT_BACKEND_D3D12, RHIFT_BACKEND_VULKAN };
+        for (int i = 0; i < 4; i++) {
+            for (int b = 0; b < 3; b++) {
+                d = instance_desc(); d.flags = need_debug[i]; d.backend = backends[b];
+                inst = (RhiftInstance)&d;
+                EXPECT(api->instance_create(&d, &inst), RHIFT_INVALID_ARG);
+                EXPECT_TRUE(inst == NULL);
+            }
+        }
+        /* NONE: every known flag accepted (no effect), alone and all together. */
+        static const uint32_t ok[] = { RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO,
+            RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_GPU_VALIDATION,
+            RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_SYNC_VALIDATION,
+            RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_GPU_VALIDATION | RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO |
+                RHIFT_INSTANCE_FLAG_TEST_HOOKS | RHIFT_INSTANCE_FLAG_SYNC_VALIDATION };
+        for (int i = 0; i < 4; i++) {
+            d = instance_desc(); d.flags = ok[i];
+            EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+            EXPECT(api->instance_destroy(inst), RHIFT_OK);
+        }
+    }
     d = instance_desc(); d.flags = RHIFT_INSTANCE_FLAG_DEBUG | RHIFT_INSTANCE_FLAG_TEST_HOOKS; /* NONE: accepted */
     EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
     EXPECT(api->instance_destroy(inst), RHIFT_OK);

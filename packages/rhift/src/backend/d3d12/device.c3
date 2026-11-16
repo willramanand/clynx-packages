@@ -64,6 +64,15 @@ fn int open_device(NativeDevice* d, void* adapter) @private
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
 	adapter_fill(d.inst, d.adapter_index, d.device);  // lazy adapter probe (H0f): this device answers it for free
 	if (d.inst.debug) attach_debug(d);
+	if (d.inst.crash_info)
+	{
+		// GPU_CRASH_INFO (H0e): enablement check = the device answers ID3D12DeviceRemovedExtendedData (the interface the
+		// device-lost path reads breadcrumbs + page fault from, M1 1.12). Not proven to fail on a non-DRED device.
+		void* dred = query(d.device, &gen::iid_ID3D12DeviceRemovedExtendedData);
+		say(d.log, dred ? rhift::LOG_INFO : rhift::LOG_WARNING,
+			dred ? "GPU crash info on (DRED)" : "GPU_CRASH_INFO requested but the device has no DRED");
+		release(&dred);
+	}
 	uint missing = t0_missing(d.device);
 	if (missing & T0_NO_SM_6_0)
 	{
