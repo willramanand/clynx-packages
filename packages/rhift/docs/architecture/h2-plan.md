@@ -460,3 +460,27 @@ Detail + tables: docs/architecture/never-abort.md.
   SRGB RTV; R147 cast clear = own format, hint only). Doc R154: RHIFT_GOLDEN_RECORD writes build/golden only, copy by hand.
 - Contact sheet (user review): scratchpad h2f/h2f-goldens.png (row 1 blend_ops linear address mip_chain, row 2 mrt0
   mrt1 instanced clear_cast).
+
+### H.2 close
+
+- drain fix (core queue.c3): `drain_poll` exits early only on OK-and-done or LOST; any other query status keeps
+  polling to the deadline -> TIMEOUT path + ERROR line (old: returned on first failure -> early free). Bound =
+  `Instance.destroy_wait_ns` for both poll + wait. NONE unit fail points (`fail_queries` / `fail_waits`, not ABI
+  reachable); unit `device_drain_polls_through_query_failures` red on old (`2 != 0`, 34/35).
+- D3D12 debug reset (instance.c3 + registry.c3, under reg_lock): last instance close -> d3d12 lib refcount 0 ->
+  debug / GBV / DRED flags cleared so the next DEBUG instance re-enables the layer. Old: second DEBUG instance had
+  no info queue (oracle blind). device.c `test_debug_after_last_instance` red on old (16 failed), floors D3D12
+  172->179, Vulkan hw 115->122, Linux device 114->121.
+- Sweep oracle (gpu_common.h + alloc_sweep.h): every live-object line must say "0 leaked"; D3D12 "deleted while in
+  use" message = FAIL; a clean run with DEBUG / Vulkan and no live line = FAIL (blind oracle). Red on old drain lib:
+  present sweep `FAIL debug layer: object deleted while in use` then 0xC0000005.
+- rhift.h: bind group budget text in RhiftDeviceDesc; never-abort.md re-cited to checks + 3 fix rows.
+- Gates on 543e234: check.ps1 -Hardware 26/26 (980 s; sweeps abi 1050+1050, resource 526, command 396, queue 154,
+  pipeline 472, present 374, all 0 failed; Linux --sweep green); check-shaders green; unit 35 safe + -O3.
+- Security review (trust inputs -> bound -> test): contain.ps1 links / keys / outputs -> contain_test.ps1 (28);
+  shader fetch deadline / https / size / symlink / pins -> test_fetch.py; edited manifest -> test_compile.py;
+  demo blob sha -> check.ps1 demo_tamper; SDK include closure + Vulkan pin -> test_include_closure / test_vulkan;
+  ABI inputs (reserved flags, viewport, submit counts, bind budget, host allocator) -> abi_test + alloc sweeps.
+  Pipeline cache: no code yet (R137 -> 1.13), nothing to bound.
+- Residuals -> H.3: driver / runtime value guards (no fake ICD / DXGI shim), D3D12 info-queue message parse
+  hardening, ABI descriptor fuzz.
