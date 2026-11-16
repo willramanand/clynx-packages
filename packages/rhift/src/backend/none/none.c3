@@ -23,7 +23,7 @@ fn void adapter_info(void* native, uint index, AdapterInfo* out)
 	out.name[name.len] = 0;
 }
 
-fn int device_open(void* native_instance, uint adapter_index, uint flags, void** out)
+fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
 {
 	*out = null;
 	return rhift::STATUS_OK;

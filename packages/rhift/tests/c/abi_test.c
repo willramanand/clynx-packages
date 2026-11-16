@@ -214,9 +214,21 @@ static void test_handles(RhiftInstance inst)
     RhiftDevice a = { 1 }, b, zero_dev = { 0 };
     EXPECT(api->device_create(inst, NULL, &a), RHIFT_INVALID_ARG);
     EXPECT_TRUE(a.v == 0);
-    dd.features = 1;
+    /* F8: no feature bit defined yet: every tier range (T1 0-15 incl. ROBUST 15, T2 16-31, T3, T4, reserved 63). */
+    static const uint32_t feature_bits[] = { 0, 15, 16, 21, 31, 32, 47, 48, 62, 63 };
+    for (size_t i = 0; i < sizeof feature_bits / sizeof feature_bits[0]; i++) {
+        dd.features = 1ull << feature_bits[i];
+        EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(a.v == 0);
+    }
+    dd.features = 0;
+    /* F17: NO_ROBUST reserved; every other flag bit unknown. */
+    EXPECT_TRUE(RHIFT_DEVICE_FLAG_NO_ROBUST == 0x1u);
+    dd.flags = RHIFT_DEVICE_FLAG_NO_ROBUST;
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
-    dd.features = 0; dd.frames_in_flight = 9;
+    dd.flags = 0x80000000u;
+    EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
+    dd.flags = 0; dd.frames_in_flight = 9;
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_INVALID_ARG);
     dd.frames_in_flight = 0; dd.reserved0 = 1;
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
@@ -540,6 +552,11 @@ static void test_queues(RhiftInstance inst)
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG); /* 1.8: lists run; { 1 } is no list handle */
     sd = submit_desc(); sd.waits = ops; sd.wait_count = 1;
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    /* F2: stages (+ u32 reserved0) in the old u64 reserved0; nonzero stages refused (any fence op is, until 4.3). */
+    EXPECT_TRUE(sizeof(RhiftFenceOp) == 24 && offsetof(RhiftFenceOp, stages) == 16 && offsetof(RhiftFenceOp, reserved0) == 20);
+    ops[0].stages = 1;
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
+    ops[0].stages = 0;
     sd = submit_desc(); sd.signals = ops; sd.signal_count = 2;
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
     sd = submit_desc(); sd.swapchains = chains; sd.swapchain_count = 1;
@@ -772,9 +789,17 @@ static void test_resources(void)
     EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
     bd.memory = 3;
     EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_INVALID_ARG);
-    bd.memory = RHIFT_MEMORY_DEVICE; bd.reserved0 = 1;
+    bd.memory = RHIFT_MEMORY_DEVICE;
+    /* F6: flags CONCURRENT / DEDICATED reserved, others unknown: all UNSUPPORTED. */
+    EXPECT_TRUE(RHIFT_BUFFER_FLAG_CONCURRENT == 0x1u && RHIFT_BUFFER_FLAG_DEDICATED == 0x2u);
+    EXPECT_TRUE(offsetof(RhiftBufferDesc, flags) == 20);
+    bd.flags = RHIFT_BUFFER_FLAG_CONCURRENT;
     EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_UNSUPPORTED);
-    bd.reserved0 = 0; bd.usage = RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST;
+    bd.flags = RHIFT_BUFFER_FLAG_DEDICATED;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_UNSUPPORTED);
+    bd.flags = 0x4;
+    EXPECT(api->buffer_create(inst, dev, &bd, &tmp), RHIFT_UNSUPPORTED);
+    bd.flags = 0; bd.usage = RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST;
     EXPECT(api->buffer_create(inst, dev, &bd, &gpu), RHIFT_OK);
     EXPECT_TRUE(tmp.v == 0);
 
@@ -861,9 +886,10 @@ static void test_resources(void)
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
     td.memory = 3;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_INVALID_ARG);
-    td.memory = RHIFT_MEMORY_DEVICE; td.flags = 1; /* 0x1 / 0x2 reserved (F6) */
+    EXPECT_TRUE(RHIFT_TEXTURE_FLAG_CONCURRENT == 0x1u && RHIFT_TEXTURE_FLAG_DEDICATED == 0x2u);
+    td.memory = RHIFT_MEMORY_DEVICE; td.flags = RHIFT_TEXTURE_FLAG_CONCURRENT; /* reserved (F6) */
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
-    td.flags = 2;
+    td.flags = RHIFT_TEXTURE_FLAG_DEDICATED;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
     td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE | 0x8u;
     EXPECT(api->texture_create(inst, dev, &td, &tbad), RHIFT_UNSUPPORTED);
@@ -2153,6 +2179,18 @@ static void test_swapchains(void)
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
     d = base; d.image_count = RHIFT_MAX_SWAPCHAIN_IMAGES + 1;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    {   /* 2.4g: cap 3 -> 8 (lavapipe X11 MAILBOX wants 4+): 8 images made. */
+        RhiftSwapchain eight = { 0 };
+        RhiftSwapchainImage img;
+        memset(&img, 0, sizeof img); img.size = sizeof img;
+        EXPECT_TRUE(RHIFT_MAX_SWAPCHAIN_IMAGES == 8u);
+        d = base; d.image_count = RHIFT_MAX_SWAPCHAIN_IMAGES;
+        EXPECT(api->swapchain_create(inst, dev, q, &d, &eight), RHIFT_OK);
+        EXPECT(api->swapchain_acquire(inst, dev, eight, 0, &img), RHIFT_OK);
+        EXPECT_TRUE(img.image_count == RHIFT_MAX_SWAPCHAIN_IMAGES && img.index < RHIFT_MAX_SWAPCHAIN_IMAGES);
+        EXPECT_TRUE(img.texture.v != 0 && img.view.v != 0);
+        EXPECT(api->swapchain_destroy(inst, dev, eight), RHIFT_OK);
+    }
     /* H0d optional shape: NONE accepts every in-range mode / alpha / composition / WAITABLE (backends refuse what
        they cannot do: gpu/present.c); out of range stays INVALID_ARG. */
     {

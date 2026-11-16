@@ -53,14 +53,18 @@ fn void backend_adapter_info(Instance* inst, uint index, AdapterInfo* out)
 	}
 }
 
-fn int backend_device_open(Instance* inst, uint adapter_index, uint flags, void** out)
+<*
+ Open (or share, D3D12) the native device for `adapter_index` < backend_adapter_count. `desc` = the validated device
+ desc (all fields read, defaults not applied) so per-device choices (features, flags) reach the backend (F8).
+*>
+fn int backend_device_open(Instance* inst, uint adapter_index, DeviceDesc* desc, void** out)
 {
 	*out = null;
 	switch (inst.backend)
 	{
-		case BACKEND_NONE: return none::device_open(inst.native, adapter_index, flags, out);
-		case BACKEND_D3D12: return d3d12::device_open(inst.native, adapter_index, flags, out);
-		case BACKEND_VULKAN: return vulkan::device_open(inst.native, adapter_index, flags, out);
+		case BACKEND_NONE: return none::device_open(inst.native, adapter_index, desc, out);
+		case BACKEND_D3D12: return d3d12::device_open(inst.native, adapter_index, desc, out);
+		case BACKEND_VULKAN: return vulkan::device_open(inst.native, adapter_index, desc, out);
 		default: return STATUS_INTERNAL;
 	}
 }
