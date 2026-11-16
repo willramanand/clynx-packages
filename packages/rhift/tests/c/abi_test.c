@@ -30,6 +30,7 @@ static void check_status(RhiftStatus got, RhiftStatus want, const char *what, in
 #define EXPECT_TRUE(cond) check_status((cond) ? 0 : 1, 0, #cond, __LINE__)
 
 static const RhiftApiV1 *api;
+static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
 /* Counting host allocator (aligned via _aligned_malloc / posix_memalign). */
 static int g_allocs, g_frees;
@@ -329,7 +330,8 @@ static void test_adapters_caps(RhiftInstance inst)
     EXPECT_TRUE(caps.max_dynamic_uniform_buffers == RHIFT_MAX_DYNAMIC_OFFSETS && caps.max_memory_allocations == 0xffffffffu);
     EXPECT_TRUE(caps.descriptor_capacity == RHIFT_DEFAULT_DESCRIPTOR_CAPACITY &&
                 caps.sampler_capacity == RHIFT_DEFAULT_SAMPLER_CAPACITY);
-    EXPECT_TRUE(caps.max_pool_lists == RHIFT_MAX_POOL_LISTS && caps.max_list_objects == RHIFT_MAX_LIST_OBJECTS);
+    EXPECT_TRUE(caps.max_pool_lists == 1024 && caps.max_list_objects == 65536); /* 2.4c bounds, all backends */
+    EXPECT_TRUE(caps.max_pool_lists >= RHIFT_MAX_POOL_LISTS && caps.max_list_objects >= RHIFT_MAX_LIST_OBJECTS);
     EXPECT_TRUE(caps.reserved0 == 0 && caps.size == 64);
     /* Pre-2.4a host (32 B): the first 8 fields written, the tail untouched. */
     memset(&caps, 0xcc, sizeof caps);
@@ -345,7 +347,7 @@ static void test_adapters_caps(RhiftInstance inst)
     memset(&wide, 0xcc, sizeof wide);
     wide.c.size = sizeof wide;
     EXPECT(api->device_caps(inst, dev, &wide.c), RHIFT_OK);
-    EXPECT_TRUE(wide.c.size == 96 && wide.c.max_list_objects == RHIFT_MAX_LIST_OBJECTS && wide.c.reserved0 == 0);
+    EXPECT_TRUE(wide.c.size == 96 && wide.c.max_list_objects == 65536 && wide.c.reserved0 == 0);
     EXPECT_TRUE(wide.extra[0] == 0 && wide.extra[7] == 0);
     memset(&caps, 0xcc, sizeof caps);
     caps.size = 12;
@@ -625,7 +627,7 @@ static void test_threads(RhiftInstance inst)
     RhiftCommandListDesc cd = { sizeof cd, 0 };
     RhiftCommandList list = { 1 };
     RhiftCommandPool pool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
     EXPECT(api->command_list_begin(inst, pool, NULL, &list), RHIFT_INVALID_ARG);
     cd.flags = 1;
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_UNSUPPORTED);
@@ -1202,12 +1204,16 @@ static void test_commands(void)
 
     /* Pools. */
     RhiftCommandPool pool = { 0 }, pbad = { 0 }, opool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, 3, &pbad), RHIFT_INVALID_ARG);
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_COMPUTE, &pbad), RHIFT_UNSUPPORTED);
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, NULL), RHIFT_INVALID_ARG);
+    RhiftCommandPoolDesc pdesc = g_pool_desc;
+    pdesc.queue_type = 3;
+    EXPECT(api->command_pool_create(inst, dev, &pdesc, &pbad), RHIFT_INVALID_ARG);
+    pdesc.queue_type = RHIFT_QUEUE_COMPUTE;
+    EXPECT(api->command_pool_create(inst, dev, &pdesc, &pbad), RHIFT_UNSUPPORTED);
+    EXPECT(api->command_pool_create(inst, dev, NULL, &pbad), RHIFT_INVALID_ARG);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, NULL), RHIFT_INVALID_ARG);
     EXPECT_TRUE(pbad.v == 0);
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
-    EXPECT(api->command_pool_create(inst, other, RHIFT_QUEUE_GRAPHICS, &opool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, other, &g_pool_desc, &opool), RHIFT_OK);
     EXPECT(api->command_pool_destroy(inst, other, pool), RHIFT_WRONG_DEVICE);
 
     /* Objects: a 64x64 RGBA8 target + view, vertex / uniform / readback buffers, pipelines. */
@@ -1613,12 +1619,148 @@ static void test_commands(void)
     EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_STALE_HANDLE);
     EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_STALE_HANDLE);
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_STALE_HANDLE);
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     EXPECT(api->command_list_end(inst, list), RHIFT_STALE_HANDLE);
     EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_STALE_HANDLE);
     EXPECT(api->instance_destroy(inst), RHIFT_OK); /* `other` + its pool + an ended list still live */
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
+/* M2 2.4c: RhiftCommandPoolDesc rules (size-first, flags, bounds 1024 / 65536, defaults), max_list_objects
+   exhaustion at exactly N + 1 distinct objects, max_lists exhaustion, destroy-epoch submit (skip + scan paths). */
+static void test_pool_desc(void)
+{
+    RhiftInstanceDesc id = instance_desc();
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftDeviceCaps caps;
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+
+    /* Layout + desc rules. */
+    EXPECT_TRUE(sizeof(RhiftCommandPoolDesc) == 20);
+    RhiftCommandPool pool = { 0 };
+    RhiftCommandPoolDesc pd = g_pool_desc;
+    pool.v = 7;
+    pd.size = 16; /* older / short desc */
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(pool.v == 0);
+    pd.size = 0;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd = g_pool_desc; pd.flags = 1;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_UNSUPPORTED);
+    pd = g_pool_desc; pd.max_list_objects = 65537;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd.max_list_objects = caps.max_list_objects + 1;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd.max_list_objects = 0xFFFFFFFFu;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd = g_pool_desc; pd.max_lists = 1025;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd.max_lists = caps.max_pool_lists + 1;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd.max_lists = 0xFFFFFFFFu;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG);
+    pd = g_pool_desc; pd.max_lists = 1025; pd.flags = 1;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_INVALID_ARG); /* bounds before flags */
+    EXPECT_TRUE(pool.v == 0);
+    /* Newer host: larger desc with a zero tail OK, nonzero tail UNSUPPORTED. */
+    struct {
+        RhiftCommandPoolDesc d;
+        uint32_t extra[3];
+    } wide;
+    memset(&wide, 0, sizeof wide);
+    wide.d = g_pool_desc; wide.d.size = sizeof wide;
+    RhiftCommandPool wpool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, &wide.d, &wpool), RHIFT_OK);
+    wide.extra[2] = 1;
+    EXPECT(api->command_pool_create(inst, dev, &wide.d, &pool), RHIFT_UNSUPPORTED);
+    EXPECT(api->command_pool_destroy(inst, dev, wpool), RHIFT_OK);
+    /* Bounds themselves accepted (storage is per list, made on first use: cheap here). */
+    pd = g_pool_desc; pd.max_lists = 1024; pd.max_list_objects = 65536;
+    RhiftCommandPool maxpool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, &pd, &maxpool), RHIFT_OK);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, maxpool, &cd, &list), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+    EXPECT(api->command_pool_destroy(inst, dev, maxpool), RHIFT_OK);
+
+    /* Buffers: one copy source + 4 destinations. */
+    RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBufferDesc dbd = { sizeof dbd, RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBuffer src = { 0 }, dst[4] = { { 0 } };
+    EXPECT(api->buffer_create(inst, dev, &sbd, &src), RHIFT_OK);
+    for (int i = 0; i < 4; i++) EXPECT(api->buffer_create(inst, dev, &dbd, &dst[i]), RHIFT_OK);
+
+    /* Custom max_list_objects 3: src + dst[0..1] fit, re-use is free, the 4th distinct object -> OUT_OF_MEMORY. */
+    pd = g_pool_desc; pd.max_list_objects = 3;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[0], 0, 4), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[1], 0, 4), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[0], 4, 4), RHIFT_OK); /* already referenced */
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[2], 0, 4), RHIFT_OUT_OF_MEMORY);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[1], 4, 4), RHIFT_OK); /* list still usable */
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    /* Destroy-epoch skip path: nothing released since begin -> submit OK. */
+    RhiftSubmitDesc sub = submit_desc();
+    uint64_t serial = 0;
+    sub.lists = &list; sub.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    /* Scan path: an unrelated destroy after record -> still OK; a referenced one -> STALE_HANDLE. */
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[0], 0, 4), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, dst[3]), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[2], 0, 4), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, dst[2]), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+    /* A list destroyed / submitted elsewhere releases quietly: the skip path still sees live refs correctly. */
+    RhiftCommandList other = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &other), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(inst, list, src, 0, dst[1], 0, 4), RHIFT_OK);
+    EXPECT(api->command_list_destroy(inst, dev, other), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
+
+    /* Custom max_lists 2: the 3rd list recording -> OUT_OF_MEMORY. */
+    pd = g_pool_desc; pd.max_lists = 2;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_OK);
+    RhiftCommandList two[3] = { { 0 } };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &two[0]), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &two[1]), RHIFT_OK);
+    two[2].v = 5;
+    EXPECT(api->command_list_begin(inst, pool, &cd, &two[2]), RHIFT_OUT_OF_MEMORY);
+    EXPECT_TRUE(two[2].v == 0);
+    EXPECT(api->command_list_destroy(inst, dev, two[1]), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &two[2]), RHIFT_OK);
+    /* Pool destroyed with live lists; device + instance teardown frees the rest. */
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, two[0]), RHIFT_STALE_HANDLE);
+    pd = g_pool_desc; pd.max_list_objects = 65536;
+    EXPECT(api->command_pool_create(inst, dev, &pd, &pool), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
@@ -1759,7 +1901,7 @@ static void test_swapchains(void)
 
     /* Record into the image: barrier 0 -> COLOR_ATTACHMENT, render, -> PRESENT. */
     RhiftCommandPool pool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
     RhiftCommandListDesc cd = { sizeof cd, 0 };
     RhiftCommandList list = { 0 };
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
@@ -2004,7 +2146,7 @@ static void test_bind_groups(void)
     RhiftPipeline pipe = { 0 };
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pipe), RHIFT_OK);
     RhiftCommandPool pool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
     RhiftCommandListDesc cd = { sizeof cd, 0 };
     RhiftCommandList list = { 0 };
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
@@ -2107,6 +2249,22 @@ static void test_bind_groups(void)
     EXPECT(api->command_list_end(inst, l2), RHIFT_OK);
     EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_OK);
 
+    /* 2.4c destroy-epoch: the sampler died before this list began (no release since) and the group naming it is
+       bound but never drawn: submit still refuses it (STALE_HANDLE, no epoch skip). */
+    RhiftQueue bq = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &bq), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &l2), RHIFT_OK);
+    EXPECT(api->cmd_begin_rendering(inst, l2, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, l2, pipe), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(inst, l2, 0, twin_group, 1, dyn), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, l2), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, l2), RHIFT_OK);
+    RhiftSubmitDesc bsub = submit_desc();
+    uint64_t bserial = 0;
+    bsub.lists = &l2; bsub.list_count = 1;
+    EXPECT(api->queue_submit(inst, bq, &bsub, &bserial), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_OK);
+
     EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* sgroup, layouts, resources freed with it */
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
@@ -2134,6 +2292,7 @@ int main(void)
     test_resources();
     test_pipelines();
     test_commands();
+    test_pool_desc();
     test_bind_groups();
     test_swapchains();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);

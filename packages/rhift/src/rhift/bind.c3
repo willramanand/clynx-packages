@@ -390,6 +390,7 @@ fn int cmd_bind_group(Instance* inst, CommandList list, uint set, BindGroup grou
 	}
 	status = e.use(group.v);
 	if (status) return status;
+	if (group_alive(inst, g)) e.force_scan = true;  // names a dead object: submit must still refuse it
 	e.groups[set] = group.v;
 	for (uint k = 0; k < g.dyn_count; k++) e.dyn_offsets[set * MAX_DYNAMIC_OFFSETS + k] = offsets[k];
 	e.groups_dirty |= 1u << set;

@@ -152,7 +152,8 @@ fn void wrong_thread() @test
 	Instance* inst = new_instance();
 	Device dev = new_device(inst);
 	CommandPool pool;
-	test::eq(t.command_pool_create(inst, dev, rhift::QUEUE_GRAPHICS, &pool), rhift::STATUS_OK);
+	CommandPoolDesc pd = { .size = CommandPoolDesc::size, .queue_type = rhift::QUEUE_GRAPHICS };
+	test::eq(t.command_pool_create(inst, dev, &pd, &pool), rhift::STATUS_OK);
 	CommandListDesc cd = { .size = CommandListDesc::size };
 	CommandList list;
 	test::eq(t.command_list_begin(inst, pool, &cd, &list), rhift::STATUS_OK);

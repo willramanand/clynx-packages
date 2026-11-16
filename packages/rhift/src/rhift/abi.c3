@@ -158,6 +158,15 @@ struct TextureViewDesc
 	uint reserved0;
 }
 
+struct CommandPoolDesc
+{
+	uint size;
+	uint flags;
+	uint queue_type;
+	uint max_lists;
+	uint max_list_objects;
+}
+
 struct CommandListDesc
 {
 	uint size;
@@ -457,7 +466,7 @@ alias PipelineLayoutCreateFn = fn int(Instance* instance, Device device, Pipelin
 alias PipelineLayoutDestroyFn = fn int(Instance* instance, Device device, PipelineLayout layout);
 alias GraphicsPipelineCreateFn = fn int(Instance* instance, Device device, GraphicsPipelineDesc* desc, Pipeline* out);
 alias PipelineDestroyFn = fn int(Instance* instance, Device device, Pipeline pipeline);
-alias CommandPoolCreateFn = fn int(Instance* instance, Device device, uint queue_type, CommandPool* out);
+alias CommandPoolCreateFn = fn int(Instance* instance, Device device, CommandPoolDesc* desc, CommandPool* out);
 alias CommandPoolDestroyFn = fn int(Instance* instance, Device device, CommandPool pool);
 alias CmdBeginRenderingFn = fn int(Instance* instance, CommandList list, RenderingDesc* desc);
 alias CmdEndRenderingFn = fn int(Instance* instance, CommandList list);

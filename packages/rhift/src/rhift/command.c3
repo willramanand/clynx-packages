@@ -1,11 +1,12 @@
 // Command pools + lists + recording (M1 1.8 P) and barriers (1.9 P). A pool (slot type TYPE_COMMAND_POOL, owner =
-// device, thread = creating thread, data = PoolObj) owns up to MAX_POOL_LISTS entries (ListObj, made lazily, each with
+// device, thread = creating thread, data = PoolObj) owns up to max_lists entries (ListObj, made lazily, each with
 // its own backend list: on D3D12 one allocator + one graphics list, so an entry is reusable as soon as its own serial
 // completed). A list handle (TYPE_COMMAND_LIST, data = its ListObj) lives from command_list_begin until submit /
 // destroy; submit consumes it (M1-OC6: one-shot) and parks the entry PENDING on (queue, serial).
 // Every entry here runs under the instance mutex (core objects are freed only under it), and the list keeps HANDLES,
 // never core-object pointers: each command re-resolves what it needs, and submit re-checks every object the list
 // referenced (refs) so a host destroy between record and submit is STALE_HANDLE, never a dangling native pointer.
+// That scan is skipped when no handle was released since the list began (Table.epoch, M2 2.4c destroy-epoch).
 // Host arrays / structs are copied first, then validated; only the copies reach the backend.
 module rhift;
 import rhift::pal, rhift::core::handle;
@@ -16,6 +17,9 @@ const uint ENTRY_RECORDING = 2;  // handle live
 const uint ENTRY_ENDED = 3;      // handle live, closed
 const uint ENTRY_PENDING = 4;    // submitted: reusable once (queue, serial) completed
 const uint ENTRY_DEAD = 5;       // backend submit failed: never reused, freed with the pool
+
+const uint POOL_LISTS_LIMIT = 1024;     // caps max_pool_lists (RhiftCommandPoolDesc.max_lists bound)
+const uint LIST_OBJECTS_LIMIT = 65536;  // caps max_list_objects (RhiftCommandPoolDesc.max_list_objects bound)
 
 const float VIEWPORT_MIN = -32768.0f;  // D3D12 viewport bounds (D3D12_VIEWPORT_BOUNDS_MIN / MAX)
 const float VIEWPORT_MAX = 32767.0f;
@@ -43,42 +47,59 @@ struct ListObj
 	ulong[MAX_LAYOUT_SETS] groups;  // bind group handle per set number, 0 = none (bind.c3)
 	uint groups_dirty;              // bit per set number: emit before the next draw
 	uint[MAX_LAYOUT_SETS * MAX_DYNAMIC_OFFSETS] dyn_offsets;  // per set: its group's dynamic offsets
+	ulong epoch;         // Table.epoch at begin: submit skips the ref scan while it is unchanged
+	bool force_scan;     // a bound group named a dead object at bind time: submit scans anyway
 	uint ref_count;
-	ulong[MAX_LIST_OBJECTS] refs;  // distinct handles the recorded commands use
+	uint ref_cap;        // = pool max_list_objects
+	ulong* refs;         // distinct handles the recorded commands use (ref_cap, trailing the ListObj allocation)
 }
 
 struct PoolObj
 {
 	uint queue_type;
-	ListObj*[MAX_POOL_LISTS] entries;
+	uint max_lists;
+	uint max_list_objects;
+	ListObj** entries;   // max_lists, trailing the PoolObj allocation
 }
 
 // ---- pools ----
 
-fn int command_pool_create(Instance* inst, Device device, uint queue_type, CommandPool* out)
+fn int command_pool_create(Instance* inst, Device device, CommandPoolDesc* desc, CommandPool* out)
 {
 	if (!out) return STATUS_INVALID_ARG;
 	*out = {};
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	if (queue_type > QUEUE_COPY) return STATUS_INVALID_ARG;
+	CommandPoolDesc d;
+	int status = read_desc(desc, CommandPoolDesc::size, CommandPoolDesc::size, &d);
+	if (status) return status;
+	// Host counts bounded at the trust boundary, before any size arithmetic.
+	if (d.max_lists > POOL_LISTS_LIMIT || d.max_list_objects > LIST_OBJECTS_LIMIT) return STATUS_INVALID_ARG;
+	if (d.queue_type > QUEUE_COPY) return STATUS_INVALID_ARG;
+	if (d.flags) return STATUS_UNSUPPORTED;
+	uint queue_type = d.queue_type;
 	if (queue_type != QUEUE_GRAPHICS) return STATUS_UNSUPPORTED;  // T0: graphics queue only
+	uint max_lists = d.max_lists ? d.max_lists : MAX_POOL_LISTS;
+	uint max_list_objects = d.max_list_objects ? d.max_list_objects : MAX_LIST_OBJECTS;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	Slot* dev;
-	int status = inst.device_slot(device, &dev);
+	status = inst.device_slot(device, &dev);
 	if (status) return status;
 	status = backend_pool_check(inst, dev, queue_type);
 	if (status) return status;
 	ulong h = inst.table.alloc(TYPE_COMMAND_POOL, handle::index_of(device.v));
 	if (!h) return STATUS_OUT_OF_MEMORY;
 	uint index = handle::index_of(h);
-	PoolObj* p = inst.obj_alloc(PoolObj::size, PoolObj::alignment);
+	PoolObj* p = inst.obj_alloc(PoolObj::size + (usz)max_lists * uptr::size, PoolObj::alignment);
 	if (!p)
 	{
 		inst.table.release(index);
 		return STATUS_OUT_OF_MEMORY;
 	}
 	p.queue_type = queue_type;
+	p.max_lists = max_lists;
+	p.max_list_objects = max_list_objects;
+	p.entries = (ListObj**)((char*)p + PoolObj::size);
 	Slot* s = &inst.table.slots[index];
 	s.thread = pal::thread_id();
 	s.data = (ulong)(uptr)p;
@@ -96,9 +117,10 @@ fn int command_pool_destroy(Instance* inst, Device device, CommandPool pool)
 	if (status) return status;
 	device_drain(inst, s.owner);
 	PoolObj* p = (PoolObj*)(uptr)s.data;
-	foreach (e : p.entries)
+	for (uint i = 0; i < p.max_lists; i++)
 	{
-		if (e && (e.state == ENTRY_RECORDING || e.state == ENTRY_ENDED)) inst.table.release(e.handle_index);
+		ListObj* e = p.entries[i];
+		if (e && (e.state == ENTRY_RECORDING || e.state == ENTRY_ENDED)) inst.table.release(e.handle_index, true);
 	}
 	resource_free(inst, s);
 	inst.table.release(handle::index_of(pool.v));
@@ -111,8 +133,9 @@ fn int command_pool_destroy(Instance* inst, Device device, CommandPool pool)
 *>
 fn void pool_free(Instance* inst, PoolObj* p)
 {
-	foreach (e : p.entries)
+	for (uint i = 0; i < p.max_lists; i++)
 	{
+		ListObj* e = p.entries[i];
 		if (!e) continue;
 		if (e.native) backend_list_destroy(inst, e.native);
 		pal::mem_free(&inst.alloc, e);
@@ -140,32 +163,34 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 	PoolObj* p = (PoolObj*)(uptr)ps.data;
 	// Entry: an idle one, else a pending one whose serial completed, else a fresh one.
 	int pick = -1;
-	for (uint i = 0; i < MAX_POOL_LISTS && pick < 0; i++)
+	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
 		if (p.entries[i] && p.entries[i].state == ENTRY_IDLE) pick = (int)i;
 	}
-	for (uint i = 0; i < MAX_POOL_LISTS && pick < 0; i++)
+	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
 		ListObj* e = p.entries[i];
 		if (!e || e.state != ENTRY_PENDING) continue;
 		ulong done;
 		if (!backend_queue_completed(inst, e.queue, &done) && done >= e.serial) pick = (int)i;
 	}
-	for (uint i = 0; i < MAX_POOL_LISTS && pick < 0; i++)
+	for (uint i = 0; i < p.max_lists && pick < 0; i++)
 	{
 		if (!p.entries[i] || p.entries[i].state == ENTRY_UNUSED) pick = (int)i;
 	}
 	if (pick < 0)
 	{
-		inst.log.line(LOG_WARNING, "rhift: command pool has RHIFT_MAX_POOL_LISTS lists recording or in flight");
+		inst.log.line(LOG_WARNING, "rhift: command pool has max_lists lists recording or in flight");
 		return STATUS_OUT_OF_MEMORY;
 	}
 	ListObj* e = p.entries[pick];
 	if (!e)
 	{
-		e = inst.obj_alloc(ListObj::size, ListObj::alignment);
+		e = inst.obj_alloc(ListObj::size + (usz)p.max_list_objects * ulong::size, ListObj::alignment);
 		if (!e) return STATUS_OUT_OF_MEMORY;
 		e.pool = p;
+		e.ref_cap = p.max_list_objects;
+		e.refs = (ulong*)((char*)e + ListObj::size);
 		p.entries[pick] = e;
 	}
 	Slot* dev = &inst.table.slots[ps.owner];
@@ -186,9 +211,12 @@ fn int command_list_begin(Instance* inst, CommandPool pool, CommandListDesc* des
 		return STATUS_OUT_OF_MEMORY;
 	}
 	void* native = e.native;
-	pal::mem_set(e, 0, ListObj::size);
+	pal::mem_set(e, 0, ListObj::size);  // header only: the trailing refs need no clearing (ref_count 0)
 	e.pool = p;
 	e.native = native;
+	e.ref_cap = p.max_list_objects;
+	e.refs = (ulong*)((char*)e + ListObj::size);
+	e.epoch = inst.table.epoch;
 	e.state = ENTRY_RECORDING;
 	e.handle_index = handle::index_of(h);
 	Slot* s = &inst.table.slots[e.handle_index];
@@ -240,17 +268,18 @@ fn int command_list_destroy(Instance* inst, Device device, CommandList list)
 	if (status) return status;
 	ListObj* e = (ListObj*)(uptr)s.data;
 	e.state = ENTRY_IDLE;  // never submitted: the backend list may still be open; the next begin resets it
-	inst.table.release(handle::index_of(list.v));
+	inst.table.release(handle::index_of(list.v), true);
 	return STATUS_OK;
 }
 
 <*
- Remember `h` as used by the list (submit re-checks it). More than MAX_LIST_OBJECTS distinct -> OUT_OF_MEMORY.
+ Remember `h` as used by the list (submit re-checks it). More than the pool's max_list_objects distinct ->
+ OUT_OF_MEMORY. Linear dedupe (Hardening: a hash set for large max_list_objects).
 *>
 fn int ListObj.use(&self, ulong h)
 {
 	for (uint i = 0; i < self.ref_count; i++) if (self.refs[i] == h) return STATUS_OK;
-	if (self.ref_count >= MAX_LIST_OBJECTS) return STATUS_OUT_OF_MEMORY;
+	if (self.ref_count >= self.ref_cap) return STATUS_OUT_OF_MEMORY;
 	self.refs[self.ref_count++] = h;
 	return STATUS_OK;
 }
@@ -816,7 +845,10 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 		ListObj* e = (ListObj*)(uptr)s.data;
 		if (e.state != ENTRY_ENDED || e.pool.queue_type != queue_type) return STATUS_INVALID_ARG;
 		for (uint j = 0; j < i; j++) if (handles[j] == handles[i]) return STATUS_INVALID_ARG;
-		for (uint r = 0; r < e.ref_count; r++)
+		// Destroy-epoch: no handle released since the list began -> every ref is still the live object it was at
+		// record time (each was resolved then), so the scan could only pass.
+		bool scan = e.epoch != inst.table.epoch || e.force_scan;
+		for (uint r = 0; scan && r < e.ref_count; r++)
 		{
 			ulong h = e.refs[r];
 			Slot* rs;
@@ -832,7 +864,7 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 	for (uint i = 0; i < count; i++)
 	{
 		ListObj* e = objs[i];
-		inst.table.release(e.handle_index);
+		inst.table.release(e.handle_index, true);
 		e.state = status ? ENTRY_DEAD : ENTRY_PENDING;
 		e.queue = q;
 		e.serial = *out_serial;

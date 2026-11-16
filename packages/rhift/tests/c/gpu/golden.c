@@ -35,6 +35,7 @@
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
 static const RhiftApiV1 *api;
+static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
 #define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
@@ -626,7 +627,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &c.dev), RHIFT_OK);
     EXPECT(api->device_queue(inst, c.dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
-    RhiftStatus ps = api->command_pool_create(inst, c.dev, RHIFT_QUEUE_GRAPHICS, &c.pool);
+    RhiftStatus ps = api->command_pool_create(inst, c.dev, &g_pool_desc, &c.pool);
     if (ps == RHIFT_UNSUPPORTED && backend != RHIFT_BACKEND_D3D12) {
         printf("  SKIP golden: command recording not implemented on this backend yet (VK-1.8 enables it)\n");
         EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK);

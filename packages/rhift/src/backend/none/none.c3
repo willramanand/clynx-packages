@@ -48,8 +48,8 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.max_memory_allocations = 0xFFFF_FFFF;
 	out.descriptor_capacity = rhift::DEFAULT_DESCRIPTOR_CAPACITY;
 	out.sampler_capacity = rhift::DEFAULT_SAMPLER_CAPACITY;
-	out.max_pool_lists = rhift::MAX_POOL_LISTS;
-	out.max_list_objects = rhift::MAX_LIST_OBJECTS;
+	out.max_pool_lists = rhift::POOL_LISTS_LIMIT;
+	out.max_list_objects = rhift::LIST_OBJECTS_LIMIT;
 }
 
 // ---- queues (M1 1.2): a serial timeline with no GPU. A submit completes at once (completed == submitted); with

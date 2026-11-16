@@ -199,8 +199,9 @@ typedef struct RhiftDeviceCaps {
                                              0xFFFFFFFF = no fixed limit (D3D12) */
     uint32_t descriptor_capacity;         /* granted bind group CBV / SRV / UAV-class budget (RhiftDeviceDesc) */
     uint32_t sampler_capacity;            /* granted dynamic sampler budget (RhiftDeviceDesc) */
-    uint32_t max_pool_lists;              /* RHIFT_MAX_POOL_LISTS today */
-    uint32_t max_list_objects;            /* RHIFT_MAX_LIST_OBJECTS today */
+    uint32_t max_pool_lists;              /* largest RhiftCommandPoolDesc.max_lists (>= RHIFT_MAX_POOL_LISTS) */
+    uint32_t max_list_objects;            /* largest RhiftCommandPoolDesc.max_list_objects
+                                             (>= RHIFT_MAX_LIST_OBJECTS) */
     uint32_t reserved0;                   /* 0 */
 } RhiftDeviceCaps;
 
@@ -308,6 +309,18 @@ typedef struct RhiftTextureViewDesc {
     uint32_t mip_count; /* 0 = the rest */
     uint32_t reserved0; /* 0 */
 } RhiftTextureViewDesc;
+
+/* M2 2.4c: command pool desc (see the RhiftCommandPool rules). max_lists = lists of the pool recording or in flight
+   at once (0 = RHIFT_MAX_POOL_LISTS, <= caps max_pool_lists, else INVALID_ARG); max_list_objects = distinct objects
+   one list may reference (0 = RHIFT_MAX_LIST_OBJECTS, <= caps max_list_objects, else INVALID_ARG). Per-list storage
+   is made when a list slot is first used, not at pool create. */
+typedef struct RhiftCommandPoolDesc {
+    uint32_t size;
+    uint32_t flags;            /* reserved: 0 (else UNSUPPORTED) */
+    uint32_t queue_type;       /* RHIFT_QUEUE_* */
+    uint32_t max_lists;        /* 0 = RHIFT_MAX_POOL_LISTS */
+    uint32_t max_list_objects; /* 0 = RHIFT_MAX_LIST_OBJECTS */
+} RhiftCommandPoolDesc;
 
 typedef struct RhiftCommandListDesc {
     uint32_t size;
@@ -598,17 +611,19 @@ typedef struct RhiftGraphicsPipelineDesc {
 
 /* Command pools + lists (M1 1.8). A pool belongs to one device + queue type (T0: RHIFT_QUEUE_GRAPHICS; others ->
    UNSUPPORTED) and to the thread that created it: command_list_begin on any other thread -> WRONG_THREAD; its lists
-   record on that thread only. At most RHIFT_MAX_POOL_LISTS lists of a pool are recording or in flight at once; more
-   -> OUT_OF_MEMORY (a submitted list's slot is reused once its serial completed). queue_submit consumes its lists
-   (handles stale after; one-shot, M1-OC6). Host contract: objects a list references (views, pipelines, buffers,
+   record on that thread only. At most max_lists (RhiftCommandPoolDesc) lists of a pool are recording or in flight at
+   once; more -> OUT_OF_MEMORY (a submitted list's slot is reused once its serial completed). queue_submit consumes
+   its lists (handles stale after; one-shot, M1-OC6). Host contract: objects a list references (views, pipelines, buffers,
    textures) live until its submission completed; destroying one before submit makes that submit STALE_HANDLE.
    Recording rules (else INVALID_ARG; none of them is backend-specific): draws only inside begin / end_rendering with
    a pipeline set whose color formats equal the attachments' and every pipeline stream bound with enough bytes;
    barriers, copies and command_list_end only outside rendering; push constants need a pipeline (ranges inside its
    layout's declared push size; set again after every cmd_set_pipeline); viewport + scissor only inside rendering
    (begin_rendering sets both to the render area). Objects must belong to the list's device, else WRONG_DEVICE. */
+/* Pool desc defaults + guaranteed minimums of the caps (M2 2.4c: the real limit is caps max_pool_lists /
+   max_list_objects). More distinct objects in one list than its pool's max_list_objects -> OUT_OF_MEMORY. */
 #define RHIFT_MAX_POOL_LISTS 64u
-#define RHIFT_MAX_LIST_OBJECTS 256u /* distinct objects one list may reference (more -> OUT_OF_MEMORY) */
+#define RHIFT_MAX_LIST_OBJECTS 256u
 
 typedef struct RhiftRect2D {
     uint32_t x;
@@ -877,9 +892,9 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
                                             const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
     RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
-    /* M1 1.8: command pools (see RhiftCommandPool rules); queue_type RHIFT_QUEUE_*. Destroy waits (bounded) for the
+    /* M1 1.8: command pools (see RhiftCommandPool rules + RhiftCommandPoolDesc). Destroy waits (bounded) for the
        device's submitted work and takes the pool's unsubmitted lists with it. */
-    RhiftStatus (*command_pool_create)(RhiftInstance instance, RhiftDevice device, uint32_t queue_type,
+    RhiftStatus (*command_pool_create)(RhiftInstance instance, RhiftDevice device, const RhiftCommandPoolDesc *desc,
                                        RhiftCommandPool *out);
     RhiftStatus (*command_pool_destroy)(RhiftInstance instance, RhiftDevice device, RhiftCommandPool pool);
     /* Recording calls (owning thread only, else WRONG_THREAD; on an ended list -> INVALID_ARG). */
@@ -1073,6 +1088,12 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, format) == 8 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_base) == 12 && sizeof(((RhiftTextureViewDesc *)0)->mip_base) == 4, "RhiftTextureViewDesc.mip_base");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_count) == 16 && sizeof(((RhiftTextureViewDesc *)0)->mip_count) == 4, "RhiftTextureViewDesc.mip_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, reserved0) == 20 && sizeof(((RhiftTextureViewDesc *)0)->reserved0) == 4, "RhiftTextureViewDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftCommandPoolDesc) == 20 && RHIFT_ALIGNOF(RhiftCommandPoolDesc) == 4, "RhiftCommandPoolDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, size) == 0 && sizeof(((RhiftCommandPoolDesc *)0)->size) == 4, "RhiftCommandPoolDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, flags) == 4 && sizeof(((RhiftCommandPoolDesc *)0)->flags) == 4, "RhiftCommandPoolDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, queue_type) == 8 && sizeof(((RhiftCommandPoolDesc *)0)->queue_type) == 4, "RhiftCommandPoolDesc.queue_type");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, max_lists) == 12 && sizeof(((RhiftCommandPoolDesc *)0)->max_lists) == 4, "RhiftCommandPoolDesc.max_lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, max_list_objects) == 16 && sizeof(((RhiftCommandPoolDesc *)0)->max_list_objects) == 4, "RhiftCommandPoolDesc.max_list_objects");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");

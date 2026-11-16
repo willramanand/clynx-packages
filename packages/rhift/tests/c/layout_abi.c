@@ -112,6 +112,12 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, format) == 8 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_base) == 12 && sizeof(((RhiftTextureViewDesc *)0)->mip_base) == 4, "RhiftTextureViewDesc.mip_base");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, mip_count) == 16 && sizeof(((RhiftTextureViewDesc *)0)->mip_count) == 4, "RhiftTextureViewDesc.mip_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, reserved0) == 20 && sizeof(((RhiftTextureViewDesc *)0)->reserved0) == 4, "RhiftTextureViewDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftCommandPoolDesc) == 20 && RHIFT_ALIGNOF(RhiftCommandPoolDesc) == 4, "RhiftCommandPoolDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, size) == 0 && sizeof(((RhiftCommandPoolDesc *)0)->size) == 4, "RhiftCommandPoolDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, flags) == 4 && sizeof(((RhiftCommandPoolDesc *)0)->flags) == 4, "RhiftCommandPoolDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, queue_type) == 8 && sizeof(((RhiftCommandPoolDesc *)0)->queue_type) == 4, "RhiftCommandPoolDesc.queue_type");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, max_lists) == 12 && sizeof(((RhiftCommandPoolDesc *)0)->max_lists) == 4, "RhiftCommandPoolDesc.max_lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftCommandPoolDesc, max_list_objects) == 16 && sizeof(((RhiftCommandPoolDesc *)0)->max_list_objects) == 4, "RhiftCommandPoolDesc.max_list_objects");
 RHIFT_STATIC_ASSERT(sizeof(RhiftCommandListDesc) == 8 && RHIFT_ALIGNOF(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
@@ -655,6 +661,11 @@ _Static_assert(_Generic(((RhiftTextureViewDesc *)0)->format, uint32_t: 1, defaul
 _Static_assert(_Generic(((RhiftTextureViewDesc *)0)->mip_base, uint32_t: 1, default: 0), "RhiftTextureViewDesc.mip_base type");
 _Static_assert(_Generic(((RhiftTextureViewDesc *)0)->mip_count, uint32_t: 1, default: 0), "RhiftTextureViewDesc.mip_count type");
 _Static_assert(_Generic(((RhiftTextureViewDesc *)0)->reserved0, uint32_t: 1, default: 0), "RhiftTextureViewDesc.reserved0 type");
+_Static_assert(_Generic(((RhiftCommandPoolDesc *)0)->size, uint32_t: 1, default: 0), "RhiftCommandPoolDesc.size type");
+_Static_assert(_Generic(((RhiftCommandPoolDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftCommandPoolDesc.flags type");
+_Static_assert(_Generic(((RhiftCommandPoolDesc *)0)->queue_type, uint32_t: 1, default: 0), "RhiftCommandPoolDesc.queue_type type");
+_Static_assert(_Generic(((RhiftCommandPoolDesc *)0)->max_lists, uint32_t: 1, default: 0), "RhiftCommandPoolDesc.max_lists type");
+_Static_assert(_Generic(((RhiftCommandPoolDesc *)0)->max_list_objects, uint32_t: 1, default: 0), "RhiftCommandPoolDesc.max_list_objects type");
 _Static_assert(_Generic(((RhiftCommandListDesc *)0)->size, uint32_t: 1, default: 0), "RhiftCommandListDesc.size type");
 _Static_assert(_Generic(((RhiftCommandListDesc *)0)->flags, uint32_t: 1, default: 0), "RhiftCommandListDesc.flags type");
 _Static_assert(_Generic(((RhiftFenceOp *)0)->fence, RhiftFence: 1, default: 0), "RhiftFenceOp.fence type");
@@ -860,7 +871,7 @@ _Static_assert(_Generic(((RhiftApiV1 *)0)->pipeline_layout_create, RhiftStatus (
 _Static_assert(_Generic(((RhiftApiV1 *)0)->pipeline_layout_destroy, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftPipelineLayout): 1, default: 0), "RhiftApiV1.pipeline_layout_destroy type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->graphics_pipeline_create, RhiftStatus (*)(RhiftInstance, RhiftDevice, const RhiftGraphicsPipelineDesc *, RhiftPipeline *): 1, default: 0), "RhiftApiV1.graphics_pipeline_create type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->pipeline_destroy, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftPipeline): 1, default: 0), "RhiftApiV1.pipeline_destroy type");
-_Static_assert(_Generic(((RhiftApiV1 *)0)->command_pool_create, RhiftStatus (*)(RhiftInstance, RhiftDevice, uint32_t, RhiftCommandPool *): 1, default: 0), "RhiftApiV1.command_pool_create type");
+_Static_assert(_Generic(((RhiftApiV1 *)0)->command_pool_create, RhiftStatus (*)(RhiftInstance, RhiftDevice, const RhiftCommandPoolDesc *, RhiftCommandPool *): 1, default: 0), "RhiftApiV1.command_pool_create type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->command_pool_destroy, RhiftStatus (*)(RhiftInstance, RhiftDevice, RhiftCommandPool): 1, default: 0), "RhiftApiV1.command_pool_destroy type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_begin_rendering, RhiftStatus (*)(RhiftInstance, RhiftCommandList, const RhiftRenderingDesc *): 1, default: 0), "RhiftApiV1.cmd_begin_rendering type");
 _Static_assert(_Generic(((RhiftApiV1 *)0)->cmd_end_rendering, RhiftStatus (*)(RhiftInstance, RhiftCommandList): 1, default: 0), "RhiftApiV1.cmd_end_rendering type");
@@ -889,6 +900,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 883 static checks match rhift.h (45 structs, 199 defines)");
+    puts("layout_abi: 894 static checks match rhift.h (46 structs, 199 defines)");
     return 0;
 }

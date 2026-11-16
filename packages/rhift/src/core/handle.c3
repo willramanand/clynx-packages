@@ -37,6 +37,7 @@ struct Table
 	uint high_water;  // slots [high_water, capacity) never used yet
 	uint free_head;   // released slots, NO_SLOT-terminated
 	uint live;
+	ulong epoch;      // releases so far, quiet ones excepted (M2 2.4c submit destroy-epoch)
 }
 
 fn ulong make(ushort type, uint generation, uint index) @inline
@@ -111,10 +112,12 @@ fn Check Table.lookup(&self, ulong h, ushort type, Slot** out)
 
 <*
  Release the live slot at `index`: every handle to it goes stale. A slot at GEN_MAX retires instead of recycling.
+ `quiet`: no epoch bump (only for handles no other object or list can reference: command lists).
 *>
-fn void Table.release(&self, uint index)
+fn void Table.release(&self, uint index, bool quiet = false)
 {
 	Slot* s = &self.slots[index];
+	if (!quiet) self.epoch++;
 	s.type = 0;
 	self.live--;
 	if (s.generation >= GEN_MAX) return;

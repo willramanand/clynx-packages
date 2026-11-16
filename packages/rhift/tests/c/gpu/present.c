@@ -23,6 +23,7 @@
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
 static const RhiftApiV1 *api;
+static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
 #define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
@@ -498,7 +499,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
         return 0;
     }
     EXPECT(s, RHIFT_OK);
-    EXPECT(api->command_pool_create(inst, c.dev, RHIFT_QUEUE_GRAPHICS, &c.pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, c.dev, &g_pool_desc, &c.pool), RHIFT_OK);
     RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, PITCH * TARGET, RHIFT_MEMORY_READBACK, 0 };
     EXPECT(api->buffer_create(inst, c.dev, &rd, &c.rb), RHIFT_OK);
     void *mapped = NULL;
