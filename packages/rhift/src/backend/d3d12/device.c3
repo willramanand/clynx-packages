@@ -18,6 +18,7 @@ struct NativeDevice
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
 	bool registered;     // one holder of `device` in the process-wide registry (registry.c3)
+	pal::Mutex drain_lock; // drain's count / get / clear sequence (present drains outside the instance mutex: H.1 B4)
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
 	ulong va_limit;      // 2^MaxGPUVirtualAddressBitsPerResource (H.1 B9: buffer_create refuses >= this)
 	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
@@ -242,6 +243,8 @@ fn void on_message(NativeDevice* d, gen::D3D12MessageSeverity severity, gen::D3D
 fn void drain(NativeDevice* d) @private
 {
 	if (!d.info_queue) return;
+	d.drain_lock.lock();  // zero = SRWLOCK_INIT (NativeDevice is zeroed at alloc); no destroy needed
+	defer d.drain_lock.unlock();
 	void* q = d.info_queue;
 	ulong n = ((gen::FnID3D12InfoQueue_GetNumStoredMessages)slot(q, gen::ID3D12INFOQUEUE_GETNUMSTOREDMESSAGES))(q);
 	gen::FnID3D12InfoQueue_GetMessage get = (gen::FnID3D12InfoQueue_GetMessage)slot(q, gen::ID3D12INFOQUEUE_GETMESSAGE);
