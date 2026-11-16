@@ -29,7 +29,8 @@ fn int instance_create(InstanceDesc* desc, Instance** out)
 	InstanceDesc d;
 	int status = read_desc(desc, INSTANCE_DESC_MIN_SIZE, InstanceDesc::size, &d);
 	if (status) return status;
-	if (d.flags & ~INSTANCE_FLAGS_ALL || d.flags & INSTANCE_FLAGS_LATER) return STATUS_UNSUPPORTED;
+	if (d.flags & ~INSTANCE_FLAGS_ALL) return STATUS_UNSUPPORTED;
+	if (d.flags & INSTANCE_FLAGS_NEED_DEBUG && !(d.flags & INSTANCE_FLAG_DEBUG)) return STATUS_INVALID_ARG;
 	if (!d.backend) return STATUS_INVALID_ARG;
 	if (d.backend != BACKEND_NONE && d.backend != BACKEND_D3D12 && d.backend != BACKEND_VULKAN) return STATUS_UNSUPPORTED;
 	if (!d.log_fn && d.log_user) return STATUS_INVALID_ARG;

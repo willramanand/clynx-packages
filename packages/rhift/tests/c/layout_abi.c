@@ -394,6 +394,7 @@ _Static_assert(RHIFT_INSTANCE_FLAG_DEBUG == 1, "RHIFT_INSTANCE_FLAG_DEBUG");
 _Static_assert(RHIFT_INSTANCE_FLAG_GPU_VALIDATION == 2, "RHIFT_INSTANCE_FLAG_GPU_VALIDATION");
 _Static_assert(RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO == 4, "RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO");
 _Static_assert(RHIFT_INSTANCE_FLAG_TEST_HOOKS == 8, "RHIFT_INSTANCE_FLAG_TEST_HOOKS");
+_Static_assert(RHIFT_INSTANCE_FLAG_SYNC_VALIDATION == 16, "RHIFT_INSTANCE_FLAG_SYNC_VALIDATION");
 _Static_assert(RHIFT_LOG_ERROR == 1, "RHIFT_LOG_ERROR");
 _Static_assert(RHIFT_LOG_WARNING == 2, "RHIFT_LOG_WARNING");
 _Static_assert(RHIFT_LOG_INFO == 3, "RHIFT_LOG_INFO");
@@ -900,6 +901,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 894 static checks match rhift.h (46 structs, 199 defines)");
+    puts("layout_abi: 895 static checks match rhift.h (46 structs, 200 defines)");
     return 0;
 }

@@ -131,7 +131,7 @@ fn int open_device(NativeDevice* d, uint index) @private
 	// VK_KHR_maintenance5 when offered: point lists without a shader-written PointSize (D3D12 points are always
 	// 1 px; lane S shaders never write PointSize). Absent → POINT_LIST pipelines UNSUPPORTED (pipeline.c3).
 	gen::VkPhysicalDeviceMaintenance5Features m5 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR };
-	char*[3] extensions;
+	char*[4] extensions;  // maintenance5, swapchain, swapchain_mutable_format, device_fault
 	uint extension_count;
 	bool maintenance5;
 	if (device_has_extension(ni, pd, gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME))
@@ -145,6 +145,27 @@ fn int open_device(NativeDevice* d, uint index) @private
 			extensions[extension_count++] = gen::VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
 			maintenance5 = true;
 		}
+	}
+	// H0e GPU_CRASH_INFO: VK_EXT_device_fault (deviceFault feature) on this adapter, else UNSUPPORTED. Chained at the
+	// head of the enable chain (e2.pNext), so the maintenance5 link (e13.pNext) stays as is. Payload readout
+	// (vkGetDeviceFaultInfoEXT) = device-lost path (M1 1.12).
+	gen::VkPhysicalDeviceFaultFeaturesEXT fault_feat = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
+	if (ni.crash_info)
+	{
+		if (device_has_extension(ni, pd, gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
+		{
+			gen::VkPhysicalDeviceFeatures2 q2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &fault_feat };
+			ni.vki.getPhysicalDeviceFeatures2(pd, &q2);
+		}
+		if (!fault_feat.deviceFault)
+		{
+			say(d.log, rhift::LOG_WARNING, name, ": GPU_CRASH_INFO unsupported: no ", cstr(gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME));
+			return rhift::STATUS_UNSUPPORTED;
+		}
+		fault_feat.pNext = e2.pNext;
+		fault_feat.deviceFaultVendorBinary = 0;
+		e2.pNext = &fault_feat;
+		extensions[extension_count++] = gen::VK_EXT_DEVICE_FAULT_EXTENSION_NAME;
 	}
 	// VK-1.10 presentation: VK_KHR_swapchain when the instance has a platform surface and the device offers it (+ the
 	// mutable-format extension for sRGB views of UNORM images, when offered). Absent → swapchain_create UNSUPPORTED.
@@ -217,6 +238,15 @@ fn int open_device(NativeDevice* d, uint index) @private
 	}
 	d.swapchain = swapchain;
 	d.mutable_format = mutable_format;
+	if (ni.crash_info)
+	{
+		if (!d.vkd.getDeviceFaultInfoEXT)
+		{
+			say(d.log, rhift::LOG_ERROR, name, ": VK_EXT_device_fault enabled but vkGetDeviceFaultInfoEXT is missing");
+			return rhift::STATUS_INTERNAL;
+		}
+		say(d.log, rhift::LOG_INFO, name, ": GPU crash info on (VK_EXT_device_fault)");
+	}
 	return rhift::STATUS_OK;
 }
 

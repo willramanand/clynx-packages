@@ -1,7 +1,8 @@
 // Vulkan native instance: the loader (vulkan-1.dll / libvulkan.so.1) through the PAL (no import lib: the lib imports
 // KERNEL32 / libc only), the generated loader tables (one set per instance: two instances may coexist, M1-OC1), the
 // VkInstance at the highest loader version in [1.3, 1.4], DEBUG = VK_LAYER_KHRONOS_validation + one debug-utils
-// messenger → log_fn (also chained into instance create / destroy), and the adapter snapshot: every physical device,
+// messenger → log_fn (also chained into instance create / destroy) + SYNC_VALIDATION / GPU_VALIDATION as layer
+// settings (VK_EXT_layer_settings, H0e), and the adapter snapshot: every physical device,
 // stable-sorted discrete, integrated, other / virtual, CPU (the ABI's "best first, software last").
 // Presentation (VK-1.10): VK_KHR_surface + this OS's platform surface extensions (Windows: win32; else xlib, xcb,
 // wayland) each enabled when the loader offers it; none offered = instance still opens, swapchain_create UNSUPPORTED.
@@ -12,6 +13,7 @@ const uint MAX_ADAPTERS = 16;
 const uint API_1_4 = (1 << 22) | (4 << 12);  // VK_MAKE_API_VERSION(0, 1, 4, 0); 1.4 is not in the generated selection
 const uint MAX_LAYERS = 64;
 const uint MAX_EXTENSIONS = 512;
+const uint MAX_INSTANCE_EXTENSIONS = 8;  // debug_utils + layer_settings + surface + ≤ 3 platform surfaces
 const char* VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
 const char* HEARTBEAT_ID = "rhift-live-check";  // our own messenger probe (device_close)
 
@@ -36,6 +38,7 @@ struct NativeInstance
 	gen::VkDebugUtilsMessengerEXT messenger;
 	uint api_version;    // requested + granted instance version
 	bool debug;
+	bool crash_info;     // GPU_CRASH_INFO: device_open needs VK_EXT_device_fault (H0e)
 	bool surface;        // VK_KHR_surface enabled (+ at least one platform surface extension)
 	bool win32_surface;  // platform surface extensions enabled (VK-1.10)
 	bool xlib_surface;
@@ -100,7 +103,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	ni.api_version = version_core(loader_version) >= API_1_4 ? API_1_4 : gen::VK_API_VERSION_1_3;
 
 	char*[2] layers;
-	char*[6] extensions;
+	char*[MAX_INSTANCE_EXTENSIONS] extensions;
 	uint layer_count;
 	uint extension_count;
 	gen::VkDebugUtilsMessengerCreateInfoEXT messenger_info = {
@@ -130,6 +133,38 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		extensions[extension_count++] = gen::VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
 		ni.debug = true;
 	}
+	// H0e: SYNC_VALIDATION / GPU_VALIDATION (core: only with DEBUG) = validation layer settings validate_sync /
+	// gpuav_enable through VK_EXT_layer_settings (the layer's own extension; VkValidationFeaturesEXT is deprecated).
+	gen::VkBool32 on = 1;
+	gen::VkLayerSettingEXT[2] settings;
+	uint setting_count;
+	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION)
+	{
+		settings[setting_count++] = { .pLayerName = VALIDATION_LAYER, .pSettingName = "validate_sync",
+			.type = gen::VK_LAYER_SETTING_TYPE_BOOL32_EXT, .valueCount = 1, .pValues = &on };
+	}
+	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION)
+	{
+		settings[setting_count++] = { .pLayerName = VALIDATION_LAYER, .pSettingName = "gpuav_enable",
+			.type = gen::VK_LAYER_SETTING_TYPE_BOOL32_EXT, .valueCount = 1, .pValues = &on };
+	}
+	gen::VkLayerSettingsCreateInfoEXT layer_settings = {
+		.sType = gen::VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
+		.pNext = &messenger_info,
+		.settingCount = setting_count,
+		.pSettings = &settings[0],
+	};
+	if (setting_count)
+	{
+		if (!has_extension(ni, VALIDATION_LAYER, gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME))
+		{
+			say(ni.log, rhift::LOG_WARNING, "SYNC_VALIDATION / GPU_VALIDATION unsupported: validation layer lacks ",
+				cstr(gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME));
+			return rhift::STATUS_UNSUPPORTED;
+		}
+		extensions[extension_count++] = gen::VK_EXT_LAYER_SETTINGS_EXTENSION_NAME;
+	}
+	ni.crash_info = (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO) != 0;  // per adapter: device_open (VK_EXT_device_fault)
 	add_surface_extensions(ni, &extensions, &extension_count);
 	gen::VkApplicationInfo app = {
 		.sType = gen::VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -138,7 +173,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	};
 	gen::VkInstanceCreateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-		.pNext = ni.debug ? &messenger_info : null,
+		.pNext = setting_count ? (void*)&layer_settings : ni.debug ? (void*)&messenger_info : null,
 		.pApplicationInfo = &app,
 		.enabledLayerCount = layer_count,
 		.ppEnabledLayerNames = &layers[0],
@@ -169,6 +204,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		r = ni.vki.createDebugUtilsMessengerEXT(ni.instance, &messenger_info, null, &ni.messenger);
 		if (r != gen::VK_SUCCESS) return fail(ni.log, "vkCreateDebugUtilsMessengerEXT", r);
 	}
+	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION) say(ni.log, rhift::LOG_INFO, "synchronization validation on (validate_sync)");
+	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) say(ni.log, rhift::LOG_INFO, "GPU-assisted validation on (gpuav_enable)");
 	if (ni.surface && (!ni.vki.destroySurfaceKHR || !ni.vki.getPhysicalDeviceSurfaceSupportKHR
 		|| !ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR || !ni.vki.getPhysicalDeviceSurfaceFormatsKHR
 		|| (ni.win32_surface && !ni.vki.createWin32SurfaceKHR) || (ni.xlib_surface && !ni.vki.createXlibSurfaceKHR)
@@ -182,9 +219,9 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 
 <*
  VK_KHR_surface + every platform surface extension of this OS the loader offers (each optional: a headless loader
- offering none leaves presentation off, never an instance failure). `list` has room for 4 more names.
+ offering none leaves presentation off, never an instance failure). `list` has room for 4 more names (≤ 2 taken before).
 *>
-fn void add_surface_extensions(NativeInstance* ni, char*[6]* list, uint* count) @private
+fn void add_surface_extensions(NativeInstance* ni, char*[MAX_INSTANCE_EXTENSIONS]* list, uint* count) @private
 {
 	if (!has_extension(ni, null, gen::VK_KHR_SURFACE_EXTENSION_NAME)) return;
 	uint base = *count;

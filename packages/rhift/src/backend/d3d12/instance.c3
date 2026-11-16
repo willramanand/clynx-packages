@@ -1,5 +1,5 @@
 // D3D12 native instance: dxgi.dll + d3d12.dll loaded through the PAL (no import libs: the lib imports KERNEL32 only),
-// the debug layer (DEBUG, process-global, before any device), the DXGI factory and the adapter snapshot: hardware
+// the debug layer (DEBUG) + GBV (GPU_VALIDATION) + DRED (GPU_CRASH_INFO), process-global, before any device, the DXGI factory and the adapter snapshot: hardware
 // adapters by EnumAdapterByGpuPreference(HIGH_PERFORMANCE) minus software ones, then WARP once (EnumWarpAdapter).
 // Hardware type + T0 flag need a device on the adapter (~155 ms each on hardware): probed lazily (H0f) on the first
 // adapter_info, or filled from the real device at device_open, then cached; callers hold the instance mutex.
@@ -17,6 +17,7 @@ struct NativeInstance
 	gen::PfnD3D12CreateDevice create_device;
 	void* factory;  // IDXGIFactory6
 	bool debug;
+	bool crash_info;  // GPU_CRASH_INFO: DRED settings applied (device_open checks the device has it)
 	uint adapter_count;
 	void*[MAX_ADAPTERS] adapters;  // IDXGIAdapter1
 	AdapterInfo[MAX_ADAPTERS] info;
@@ -64,25 +65,8 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		say(ni.log, rhift::LOG_ERROR, "CreateDXGIFactory2 / D3D12CreateDevice / D3D12GetDebugInterface missing");
 		return rhift::STATUS_UNSUPPORTED;
 	}
-	if (flags & rhift::INSTANCE_FLAG_DEBUG)
-	{
-		// Process-global and one-way: every later device in this process is a debug device.
-		void* debug;
-		int hr = get_debug(&gen::iid_ID3D12Debug, &debug);
-		if (hr < 0)
-		{
-			// WARNING, not ERROR: a missing optional tool is the host's SKIP path, not a failure (Vulkan parity).
-			TextBuf t;
-			t.put("rhift d3d12: DEBUG unsupported: D3D12GetDebugInterface failed (hr ");
-			t.put_hex((uint)hr);
-			t.put("; debug layer not installed?)");
-			ni.log.line(rhift::LOG_WARNING, t.view());
-			return rhift::STATUS_UNSUPPORTED;
-		}
-		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
-		release(&debug);
-		ni.debug = true;
-	}
+	int status = enable_debug_tools(ni, get_debug, flags);
+	if (status) return status;
 	int hr = create_factory(0, &gen::iid_IDXGIFactory6, &ni.factory);
 	if (hr < 0) return fail(ni.log, "CreateDXGIFactory2(IDXGIFactory6)", hr);
 	for (uint i = 0; ni.adapter_count < MAX_ADAPTERS - 1; i++)
@@ -99,6 +83,86 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		ni.factory, &gen::iid_IDXGIAdapter1, &warp);
 	if (hr < 0) return fail(ni.log, "IDXGIFactory4::EnumWarpAdapter", hr);
 	if (!add_adapter(ni, warp, true)) release(&warp);
+	return rhift::STATUS_OK;
+}
+
+<*
+ DEBUG / GPU_VALIDATION / GPU_CRASH_INFO (H0e): every interface fetched before any setter runs, so a refused
+ instance_create leaves no process-global state behind. All three are process-global and one-way (M1-OC11): they
+ apply to every later D3D12 device in the process. SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
+*>
+fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get_debug, uint flags) @private
+{
+	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION)
+	{
+		say(ni.log, rhift::LOG_WARNING, "SYNC_VALIDATION unsupported (Vulkan only)");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	void* debug;
+	void* debug1;
+	void* dred;
+	if (flags & rhift::INSTANCE_FLAG_DEBUG)
+	{
+		int hr = get_debug(&gen::iid_ID3D12Debug, &debug);
+		if (hr < 0)
+		{
+			// WARNING, not ERROR: a missing optional tool is the host's SKIP path, not a failure (Vulkan parity).
+			TextBuf t;
+			t.put("rhift d3d12: DEBUG unsupported: D3D12GetDebugInterface failed (hr ");
+			t.put_hex((uint)hr);
+			t.put("; debug layer not installed?)");
+			ni.log.line(rhift::LOG_WARNING, t.view());
+			return rhift::STATUS_UNSUPPORTED;
+		}
+		if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION)
+		{
+			debug1 = query(debug, &gen::iid_ID3D12Debug1);
+			if (!debug1)
+			{
+				release(&debug);
+				say(ni.log, rhift::LOG_WARNING, "GPU_VALIDATION unsupported: no ID3D12Debug1");
+				return rhift::STATUS_UNSUPPORTED;
+			}
+		}
+	}
+	if (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO)
+	{
+		int hr = get_debug(&gen::iid_ID3D12DeviceRemovedExtendedDataSettings, &dred);
+		if (hr < 0)
+		{
+			release(&debug1);
+			release(&debug);
+			TextBuf t;
+			t.put("rhift d3d12: GPU_CRASH_INFO unsupported: no DRED settings (hr ");
+			t.put_hex((uint)hr);
+			t.put(")");
+			ni.log.line(rhift::LOG_WARNING, t.view());
+			return rhift::STATUS_UNSUPPORTED;
+		}
+	}
+	if (debug)
+	{
+		// Process-global and one-way: every later device in this process is a debug device.
+		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
+		release(&debug);
+		ni.debug = true;
+	}
+	if (debug1)
+	{
+		((gen::FnID3D12Debug1_SetEnableGPUBasedValidation)slot(debug1, gen::ID3D12DEBUG1_SETENABLEGPUBASEDVALIDATION))(debug1, 1);
+		release(&debug1);
+		say(ni.log, rhift::LOG_INFO, "GPU-based validation on (process-global)");
+	}
+	if (dred)
+	{
+		((gen::FnID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement)slot(dred,
+			gen::ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS_SETAUTOBREADCRUMBSENABLEMENT))(dred, gen::D3D12_DRED_ENABLEMENT_FORCED_ON);
+		((gen::FnID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement)slot(dred,
+			gen::ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS_SETPAGEFAULTENABLEMENT))(dred, gen::D3D12_DRED_ENABLEMENT_FORCED_ON);
+		release(&dred);
+		ni.crash_info = true;
+		say(ni.log, rhift::LOG_INFO, "DRED auto-breadcrumbs + page faults on (process-global)");
+	}
 	return rhift::STATUS_OK;
 }
 

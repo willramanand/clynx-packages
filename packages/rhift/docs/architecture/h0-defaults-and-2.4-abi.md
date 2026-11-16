@@ -328,3 +328,37 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   Floor abi_test 1093 → 1194 (check.ps1 + check-linux.sh); GPU floors unchanged (same counts).
 - Open (Hardening): `ListObj.use` dedupe is linear → 65536 distinct refs ≈ 2×10⁹ compares per list; hash set later.
   H0e also regenerates abi.py outputs → lead re-runs `tools/bindings/abi.py` after merging both.
+
+### H0e P (debug toggles, H0-19)
+- `RHIFT_INSTANCE_FLAG_SYNC_VALIDATION 0x10` appended (bit table row). Rules (core, before backend open, every
+  backend): unknown bit → UNSUPPORTED first; GPU_VALIDATION / SYNC_VALIDATION without DEBUG → INVALID_ARG (open call:
+  host bug on every machine; UNSUPPORTED stays "tool absent, retry without", which every GPU test + host treats as
+  SKIP). NONE accepts every known flag, no effect.
+- D3D12 (`d3d12/instance.c3` `enable_debug_tools`): SYNC → UNSUPPORTED (no equivalent). Interfaces fetched first
+  (ID3D12Debug, ID3D12Debug1 via QI for GBV, ID3D12DeviceRemovedExtendedDataSettings), setters after → a refused
+  instance_create leaves no process-global state. GBV = `SetEnableGPUBasedValidation(TRUE)`; DRED = auto-breadcrumbs
+  + page fault FORCED_ON. All process-global one-way (OC11, header says so). device_open: QI device for
+  ID3D12DeviceRemovedExtendedData → INFO "GPU crash info on (DRED)" else WARNING (not proven to fail on non-DRED).
+- Vulkan: open call VK_EXT_layer_settings (validation layer's own ext; VkValidationFeaturesEXT deprecated) with
+  bool32 `validate_sync` / `gpuav_enable`; layer lacks the ext → UNSUPPORTED. INFO line per toggle. GPU_CRASH_INFO:
+  per-adapter VK_EXT_device_fault (deviceFault feature, chained at `e2.pNext`) → else device_create UNSUPPORTED
+  (instance_create accepts the flag; asymmetry with D3D12 documented in header). Bindings: vulkan.py EXTENSIONS +=
+  VK_EXT_layer_settings, VK_EXT_device_fault (regen). Array bounds: instance ext list 6 → 8, device 3 → 4.
+- Payload readout (DRED breadcrumbs / vkGetDeviceFaultInfoEXT → log_fn) left for the 1.12 device-lost path: today
+  enablement only (loader entry presence checked on Vulkan).
+- Tests: abi_test (unknown bit moved 0x10 → 0x20; GPU_VALIDATION / CRASH_INFO "UNSUPPORTED, unbuilt" cases replaced
+  by the DEBUG rule × NONE / D3D12 / Vulkan + NONE accepts all: contract change, not a loosened gate). gpu/device.c
+  `test_debug_toggles` (after the main instance): SYNC (Vulkan + layer → OK + INFO line; else UNSUPPORTED), CRASH_INFO
+  device (D3D12 OK + DRED line; Vulkan OK + device_fault line or UNSUPPORTED), counts equal on every branch.
+  gpu_common.h: `RHIFT_TEST_INSTANCE_FLAGS` (sync_validation, gpu_validation, gpu_crash_info) OR'd into every DEBUG
+  instance_desc; `gpu_log_watch` counts lines.
+- Gate: Vulkan -Hardware step sets `RHIFT_TEST_INSTANCE_FLAGS=sync_validation` (layer present), clears
+  `VK_KHRONOS_VALIDATION_VALIDATE_SYNC`, requires the "synchronization validation on" line. New -Hardware step:
+  `gpu/command.c` under GPU_VALIDATION on the 5090, D3D12 GBV + Vulkan GPU-AV (+ sync), INFO line + 0 errors + floor.
+  Floors: abi_test 1093 → 1144; device 105 → 116 (D3D12), 79 → 91 (Vulkan Windows), 79 → 90 (lavapipe).
+- Activation evidence (5090, gpu_device hw): Vulkan GPU-AV on = the layer's own vkCreateInstance warning ("Both GPU
+  Assisted Validation and Normal Core Check Validation are enabled") + its gpuav option-disabling lines; D3D12 GBV
+  device create 134 → 172 ms. Gate checks rhift's own INFO lines only (printed after the setter, not layer-confirmed).
+- Untested: syncval negative control (no seeded hazard); refusal paths (no ID3D12Debug1, layer without
+  VK_EXT_layer_settings, no DRED settings); GBV on WARP; DRED QI on a non-DRED device; DRED / device_fault payload on
+  a real loss (1.12).

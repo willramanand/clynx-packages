@@ -84,13 +84,27 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
 #define RHIFT_BACKEND_D3D12 2u  /* Windows only (UNSUPPORTED elsewhere) */
 #define RHIFT_BACKEND_VULKAN 3u /* Vulkan 1.3+ (loader at instance_create; UNSUPPORTED without one) */
 
-/* Instance flags. DEBUG: validation layer + its messages through log_fn (D3D12: process-global, enabled before the
-   first device; UNSUPPORTED when the layer is not installed). GPU_VALIDATION / GPU_CRASH_INFO: UNSUPPORTED (later).
-   TEST_HOOKS: test-only hooks (none yet; accepted). */
+/* Instance flags. Unknown bits -> UNSUPPORTED; GPU_VALIDATION or SYNC_VALIDATION without DEBUG -> INVALID_ARG (a host
+   bug on every machine, never the "tool not installed, retry without" answer). NONE backend: every known flag
+   accepted, no effect (the DEBUG rule still applies).
+   - DEBUG: validation layer + its messages through log_fn (UNSUPPORTED when the layer is not installed).
+   - GPU_VALIDATION (needs DEBUG; slow): D3D12 GPU-based validation (ID3D12Debug1), Vulkan GPU-AV (validation layer
+     setting gpuav_enable via VK_EXT_layer_settings). UNSUPPORTED when the layer cannot do it.
+   - GPU_CRASH_INFO: D3D12 DRED auto-breadcrumbs + page-fault reporting (no layer needed). Vulkan VK_EXT_device_fault,
+     a per-adapter extension: instance_create accepts the flag, device_create is UNSUPPORTED on an adapter without
+     it. Fault payload reporting (log_fn) arrives with the device-lost path (M1 1.12); today enablement only.
+   - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD).
+   - SYNC_VALIDATION (needs DEBUG; Vulkan only): synchronization validation (validation layer setting validate_sync via
+     VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
+   D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
+   instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
+   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Vulkan: all
+   per instance / device. */
 #define RHIFT_INSTANCE_FLAG_DEBUG 0x1u
 #define RHIFT_INSTANCE_FLAG_GPU_VALIDATION 0x2u
 #define RHIFT_INSTANCE_FLAG_GPU_CRASH_INFO 0x4u
 #define RHIFT_INSTANCE_FLAG_TEST_HOOKS 0x8u
+#define RHIFT_INSTANCE_FLAG_SYNC_VALIDATION 0x10u
 
 /* Log levels (log_fn). */
 #define RHIFT_LOG_ERROR 1u
