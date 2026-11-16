@@ -1,17 +1,21 @@
-/* M1 step 1.7 P GPU test: pipeline layouts (root signature 1.1) + graphics pipelines (PSOs) on a real backend, through
-   rhift.h only (static lib or RHIFT_DLL). Shaders = the lane S manifest outputs checked in under tests/gpu/shaders/out
-   (tri.slang: tri_vs / attr_vs / tri_ps, push block 32 B at b0 space7), loaded by the generated blob table relative
-   to this source file (__FILE__: the gate compiles by full path). Default WARP (gate); RHIFT_TEST_ADAPTER=hw = first
-   hardware adapter. Covers: push size 6 / 132 / 0 -> INVALID_ARG, duplicate binding -> INVALID_ARG, root budget ->
-   UNSUPPORTED + WARNING, typed sets (root CBV, tables, static sampler) -> real root signature, truncated / bad-magic /
-   unsigned DXIL + SPIR-V on D3D12 -> INVALID_ARG before the driver (0 errors), triangle + vertex-attr + VS-only +
-   blend / topology / raster variants, layout destroyed before its pipelines, device destroy with live pipelines;
-   0 errors; clean live check. Vulkan: pipelines not implemented yet -> SKIP line. */
+/* M1 step 1.7 P / VK-1.7 GPU test: pipeline layouts (D3D12 root signature 1.1 / Vulkan set layouts + pipeline
+   layout) + graphics pipelines on a real backend, through rhift.h only (static lib or RHIFT_DLL).
+   RHIFT_TEST_BACKEND = d3d12 (default) | vulkan. Shaders = the lane S manifest outputs checked in under
+   tests/gpu/shaders/out (tri.slang: tri_vs / attr_vs / tri_ps, push block 32 B at b0 space7; DXIL on D3D12, SPIR-V
+   on Vulkan), loaded by the generated blob table relative to this source file (__FILE__: the gate compiles by full
+   path). Default the software adapter (WARP / lavapipe, gate); RHIFT_TEST_ADAPTER=hw = first hardware adapter.
+   Covers: push size 6 / 132 / 0 -> INVALID_ARG, duplicate binding -> INVALID_ARG, root budget -> UNSUPPORTED +
+   WARNING, typed sets (dynamic UB, tables, static sampler, sparse set numbers) -> real native layout, 8 / 16 dynamic
+   UBs (Vulkan: 16 may exceed maxDescriptorSetUniformBuffersDynamic -> UNSUPPORTED + WARNING), truncated / bad-magic /
+   unsigned DXIL (Vulkan: short SPIR-V) + the other backend's container -> INVALID_ARG before the driver (0 errors),
+   triangle + vertex-attr + VS-only + blend / topology / raster variants, layout destroyed before its pipelines, device
+   destroy with live pipelines; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
 static const RhiftApiV1 *api;
 static int g_warnings_expected;
+static uint32_t g_backend;
 
 #define MAX_BLOB_BYTES (1u << 20)
 
@@ -137,13 +141,27 @@ static void test_layouts(RhiftInstance inst, RhiftDevice dev)
     gpu_log_counts(&errors, &warnings_after);
     EXPECT_TRUE(warnings_after == warnings_before + 1);
     g_warnings_expected++;
-    dset.binding_count = 16; /* 64: fits exactly */
+    dset.binding_count = 8; /* within every device limit (Vulkan floor maxDescriptorSetUniformBuffersDynamic = 8) */
     EXPECT(api->pipeline_layout_create(inst, dev, &bd, &l), RHIFT_OK);
     EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    dset.binding_count = 16; /* 64: fits the root budget exactly; Vulkan: the device's dynamic-UB limit decides */
+    l.v = 0;
+    gpu_log_counts(&errors, &warnings_before);
+    RhiftStatus s16 = api->pipeline_layout_create(inst, dev, &bd, &l);
+    gpu_log_counts(&errors, &warnings_after);
+    if (g_backend == RHIFT_BACKEND_VULKAN && s16 == RHIFT_UNSUPPORTED) {
+        printf("  16 dynamic uniform buffers over this device's limit: UNSUPPORTED (allowed on Vulkan)\n");
+        EXPECT_TRUE(warnings_after == warnings_before + 1);
+        EXPECT_TRUE(l.v == 0);
+        g_warnings_expected++;
+    } else {
+        EXPECT(s16, RHIFT_OK);
+        EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    }
 }
 
 static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, const Blob *avs, const Blob *ps,
-                           const Blob *vs_spv)
+                           const Blob *vs_other)
 {
     RhiftPushConstantsDesc push = { GPU_SHADERS_TRI_PUSH_SIZE, GPU_SHADERS_TRI_PUSH_D3D_SPACE,
                                     GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
@@ -168,12 +186,15 @@ static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, 
         copy[0] = 'X'; /* bad magic */
         EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
         copy[0] = vs->bytes[0];
-        memset(copy + 4, 0, 16); /* unsigned (zero digest) */
+        if (g_backend == RHIFT_BACKEND_VULKAN)
+            pd.vertex.byte_size = 16; /* SPIR-V shorter than its 5-word header */
+        else
+            memset(copy + 4, 0, 16); /* unsigned (zero digest) */
         EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
         EXPECT_TRUE(bad.v == 0);
         free(copy);
     }
-    pd.vertex = shader(vs_spv, GPU_SHADERS_BLOB_TRI_VS); /* SPIR-V on D3D12 */
+    pd.vertex = shader(vs_other, GPU_SHADERS_BLOB_TRI_VS); /* the other backend's container (SPIR-V / DXIL) */
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bad), RHIFT_INVALID_ARG);
     pd.vertex = shader(vs, GPU_SHADERS_BLOB_TRI_VS);
 
@@ -233,7 +254,8 @@ static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, 
     (void)attr;
 }
 
-static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const Blob *blobs)
+/* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
+static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -249,7 +271,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int debug, const B
     RhiftPipelineLayout l = { 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &l), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
-    if (debug) {
+    if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
@@ -264,14 +286,18 @@ int main(void)
     EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
     if (!api) return 255;
     uint32_t backend = test_backend();
+    g_backend = backend;
     int hw = test_wants_hw();
 
-    /* Blobs: tri_vs, attr_vs, tri_ps (DXIL) + tri_vs (SPIR-V) from the manifest outputs. */
+    /* Blobs: tri_vs, attr_vs, tri_ps in the backend's container + tri_vs in the other one (manifest outputs). */
+    int vk = backend == RHIFT_BACKEND_VULKAN;
+#define BLOB_FILE(i, use_spv) ((use_spv) ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[4];
-    int loaded = load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].dxil, &blobs[0]);
-    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_ATTR_VS].dxil, &blobs[1]);
-    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_PS].dxil, &blobs[2]);
-    loaded &= load_blob(gpu_shaders_blobs[GPU_SHADERS_BLOB_TRI_VS].spirv, &blobs[3]);
+    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS, vk), &blobs[0]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS, vk), &blobs[1]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS, vk), &blobs[2]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS, !vk), &blobs[3]);
+#undef BLOB_FILE
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
@@ -290,9 +316,7 @@ int main(void)
     }
 
     uint32_t adapter = UINT32_MAX;
-    if (backend != RHIFT_BACKEND_D3D12) {
-        printf("  SKIP pipeline: pipeline layouts / pipelines not implemented on this backend yet (Vulkan lane)\n");
-    } else if (loaded) {
+    if (loaded) {
         adapter = pick_adapter(api, inst, hw);
         if (adapter == UINT32_MAX) printf("  SKIP pipeline: no %s adapter\n", hw ? "hardware" : "software");
     }
@@ -303,7 +327,7 @@ int main(void)
         info.size = sizeof info;
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
-        test_device(inst, adapter, debug, blobs);
+        test_device(inst, adapter, debug || vk, blobs);
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     for (int i = 0; i < 4; i++) free(blobs[i].bytes);
