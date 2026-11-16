@@ -440,6 +440,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Bl
     RhiftDevice dev = { 0 };
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    report_barrier_model(api, inst, dev, test_backend());
     test_render(inst, dev, blobs);
     test_mip_copy(inst, dev);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);

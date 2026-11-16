@@ -101,7 +101,10 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check, ui
         const uint32_t known = RHIFT_CAPS_FLAG_WIREFRAME | RHIFT_CAPS_FLAG_INDEPENDENT_BLEND | RHIFT_CAPS_FLAG_POINT_LIST |
                                RHIFT_CAPS_FLAG_READBACK_CACHED | RHIFT_CAPS_FLAG_ENHANCED_BARRIERS;
         EXPECT_TRUE((caps.flags & ~known) == 0);
-        EXPECT_TRUE((caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) == 0); /* until H0b */
+        /* H0b: enhanced only on D3D12 without LEGACY_BARRIERS (else 0); which one = report_barrier_model's line. */
+        EXPECT_TRUE(!(caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) ||
+                    (backend == RHIFT_BACKEND_D3D12 && !(dd.flags & RHIFT_DEVICE_FLAG_LEGACY_BARRIERS)));
+        if (round == 0) report_barrier_model(api, inst, dev, backend);
         if (backend == RHIFT_BACKEND_D3D12) {
             const uint32_t core = RHIFT_CAPS_FLAG_WIREFRAME | RHIFT_CAPS_FLAG_INDEPENDENT_BLEND | RHIFT_CAPS_FLAG_POINT_LIST;
             EXPECT_TRUE((caps.flags & core) == core);
@@ -181,6 +184,47 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int
         EXPECT_TRUE(g_log.live_lines == live_before + (shared ? 1 : 2));
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
+}
+
+/* H0b: a device asking the other barrier model than a live device of the same instance + adapter. D3D12 shares the
+   native device (first opener's model): refused (UNSUPPORTED + one WARNING) when the models differ, else shared; once
+   the first device is gone the other model opens. Vulkan: flag no effect, always OK.
+   Check counts equal on every branch. */
+static void test_barrier_models(RhiftInstance inst, uint32_t adapter, uint32_t backend)
+{
+    RhiftDeviceDesc da = device_desc(adapter);
+    da.flags &= ~RHIFT_DEVICE_FLAG_LEGACY_BARRIERS; /* first opener: default (auto) model */
+    RhiftDeviceDesc db = da;
+    db.flags |= RHIFT_DEVICE_FLAG_LEGACY_BARRIERS;
+    RhiftDevice a = { 0 }, b = { 0 };
+    int errors0, warnings0, errors1, warnings1;
+    gpu_log_counts(&errors0, &warnings0);
+    EXPECT(api->device_create(inst, &da, &a), RHIFT_OK);
+    RhiftDeviceCaps caps;
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(inst, a, &caps), RHIFT_OK);
+    int enhanced = (caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) != 0;
+    int clash = backend == RHIFT_BACKEND_D3D12 && enhanced;
+    RhiftStatus s = api->device_create(inst, &db, &b);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT(s, clash ? RHIFT_UNSUPPORTED : RHIFT_OK);
+    EXPECT_TRUE(clash ? b.v == 0 && warnings1 == warnings0 + 1 : b.v != 0 && warnings1 == warnings0);
+    if (b.v) EXPECT(api->device_destroy(inst, b), RHIFT_OK);
+    else EXPECT_TRUE(1);
+    EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    /* `a` gone: the native device closes, so a LEGACY device opens fresh and reports legacy. */
+    RhiftDevice c = { 0 };
+    EXPECT(api->device_create(inst, &db, &c), RHIFT_OK);
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(inst, c, &caps), RHIFT_OK);
+    EXPECT_TRUE((caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) == 0);
+    EXPECT(api->device_destroy(inst, c), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0);
+    printf("  barrier models: first device %s, LEGACY on the same adapter %s\n", enhanced ? "enhanced" : "legacy",
+           clash ? "refused (UNSUPPORTED)" : "shared");
 }
 
 /* H0e debug toggles on a fresh instance each (after the main instance is gone; D3D12 DRED stays on process-wide
@@ -267,6 +311,7 @@ int main(void)
         int live = debug || backend == RHIFT_BACKEND_VULKAN;
         test_device(inst, adapter, live, backend);
         test_two_devices(inst, adapter, live, backend == RHIFT_BACKEND_D3D12);
+        test_barrier_models(inst, adapter, backend);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }

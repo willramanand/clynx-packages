@@ -18,6 +18,11 @@ struct NativeDevice
 	uint adapter_index;
 	uint refs;           // RhiftDevices sharing this native device (see NativeInstance.devices)
 	bool readback_cached; // READBACK heap CPU page property is WRITE_BACK (caps flag; read once at open)
+	// H0b barrier model, fixed at open: enhanced = OPTIONS12.EnhancedBarriersSupported + ID3D12Device10 and the first
+	// opener did not ask for LEGACY_BARRIERS. device10 (enhanced only) = CreateCommittedResource3 for textures.
+	bool enhanced_supported;
+	bool enhanced;
+	void* device10;      // ID3D12Device10 (enhanced only)
 	// Live-object report window (device_close).
 	bool live_report;
 	ulong report_thread;
@@ -34,8 +39,18 @@ fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, 
 	NativeInstance* ni = native_instance;
 	if (adapter_index >= ni.adapter_count) return rhift::STATUS_INVALID_ARG;
 	NativeDevice* shared = ni.devices[adapter_index];
+	bool legacy = (desc.flags & rhift::DEVICE_FLAG_LEGACY_BARRIERS) != 0;
 	if (shared)
 	{
+		// One native device per adapter per instance: its barrier model is the first opener's (H0b). A device that
+		// would resolve to the other model is refused rather than silently given the wrong one.
+		if (shared.enhanced != (shared.enhanced_supported && !legacy))
+		{
+			say(shared.log, rhift::LOG_WARNING, shared.enhanced
+				? "device_create UNSUPPORTED: LEGACY_BARRIERS asked while a live device of this instance + adapter uses enhanced barriers"
+				: "device_create UNSUPPORTED: enhanced barriers asked while a live device of this instance + adapter uses LEGACY_BARRIERS");
+			return rhift::STATUS_UNSUPPORTED;
+		}
 		shared.refs++;
 		*out = shared;
 		return rhift::STATUS_OK;
@@ -47,7 +62,7 @@ fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, 
 	d.log = ni.log;
 	d.adapter_index = adapter_index;
 	d.refs = 1;
-	int status = open_device(d, ni.adapters[adapter_index]);
+	int status = open_device(d, ni.adapters[adapter_index], legacy);
 	if (status)
 	{
 		device_close(d);
@@ -58,7 +73,7 @@ fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, 
 	return rhift::STATUS_OK;
 }
 
-fn int open_device(NativeDevice* d, void* adapter) @private
+fn int open_device(NativeDevice* d, void* adapter, bool legacy) @private
 {
 	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
@@ -88,8 +103,29 @@ fn int open_device(NativeDevice* d, void* adapter) @private
 	((gen::FnID3D12Device_GetCustomHeapProperties)slot(d.device, gen::ID3D12DEVICE_GETCUSTOMHEAPPROPERTIES))(
 		d.device, &hp, 0, gen::D3D12_HEAP_TYPE_READBACK);
 	d.readback_cached = hp.cpuPageProperty == gen::D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+	pick_barriers(d, legacy);
 	if (!d.info_queue1) drain(d);
 	return rhift::STATUS_OK;
+}
+
+<*
+ H0b barrier model: enhanced when the device reports OPTIONS12.EnhancedBarriersSupported, answers ID3D12Device10
+ (CreateCommittedResource3) and LEGACY_BARRIERS is off; else legacy ResourceBarrier. One INFO line names the choice.
+*>
+fn void pick_barriers(NativeDevice* d, bool legacy) @private
+{
+	gen::D3D12FeatureDataD3d12Options12 o12;
+	int hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(d.device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
+		d.device, gen::D3D12_FEATURE_D3D12_OPTIONS12, &o12, (uint)gen::D3D12FeatureDataD3d12Options12::size);
+	if (hr >= 0 && o12.enhancedBarriersSupported)
+	{
+		d.device10 = query(d.device, &gen::iid_ID3D12Device10);
+		d.enhanced_supported = d.device10 != null;
+	}
+	d.enhanced = d.enhanced_supported && !legacy;
+	if (!d.enhanced) release(&d.device10);
+	say(d.log, rhift::LOG_INFO, d.enhanced ? "barriers: enhanced (ID3D12GraphicsCommandList7::Barrier)"
+		: legacy ? "barriers: legacy (LEGACY_BARRIERS flag)" : "barriers: legacy (adapter lacks enhanced barriers)");
 }
 
 const uint T0_NO_SM_6_0 = 1;
@@ -211,6 +247,7 @@ fn void device_close(void* native)
 	}
 	if (d.inst.devices[d.adapter_index] == d) d.inst.devices[d.adapter_index] = null;
 	shader_heaps_close(d);  // before the live-object report: the heaps are not leaks
+	release(&d.device10);
 	if (d.info_queue && d.device) report_live(d);
 	if (d.info_queue1)
 	{
@@ -270,10 +307,11 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_offset_align = gen::D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
 	out.max_color_attachments = gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
 	out.storage_offset_align = 16;  // raw SRV firstElement is in 4-byte units; 16 = the portable floor
-	// 2.4a tail. Wireframe / per-target blend / point lists are core at FL11_0. ENHANCED_BARRIERS: 0 until H0b.
+	// 2.4a tail. Wireframe / per-target blend / point lists are core at FL11_0. ENHANCED_BARRIERS: the model in use (H0b).
 	NativeDevice* d = native;
 	out.flags = rhift::CAPS_FLAG_WIREFRAME | rhift::CAPS_FLAG_INDEPENDENT_BLEND | rhift::CAPS_FLAG_POINT_LIST;
 	if (d.readback_cached) out.flags |= rhift::CAPS_FLAG_READBACK_CACHED;
+	if (d.enhanced) out.flags |= rhift::CAPS_FLAG_ENHANCED_BARRIERS;
 	out.max_dynamic_uniform_buffers = rhift::MAX_DYNAMIC_OFFSETS;  // root CBVs, within the root budget
 	out.max_memory_allocations = 0xFFFF_FFFF;                      // committed resources: no fixed count
 	if (d.shader_heaps)  // granted sizes of the adapter's shared pair (first opener sized it, H0-26)

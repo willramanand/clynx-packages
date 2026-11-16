@@ -570,6 +570,42 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   ONE_MINUS_SRC_ALPHA (SRC_ALPHA = ALPHA preset: no pixel check) and for MIN / MAX /
   SUBTRACT / REVERSE_SUBTRACT direction (creation only); write_disable pixels only for B (additive golden); demo
   (`tests/c/demo/triangle_window.c`) source-compatible, not built here (H0d lane owns it).
+### H0b P (D3D12 enhanced barriers auto + `RHIFT_DEVICE_FLAG_LEGACY_BARRIERS` 0x2; H0-1, X2)
+
+- ABI: `RHIFT_DEVICE_FLAG_LEGACY_BARRIERS 0x2u` (0x1 stays reserved for NO_ROBUST: refused like any unknown bit;
+  `DEVICE_FLAGS_ALL` mask in `abi.c3`). Caps `ENHANCED_BARRIERS` = active model, not adapter support. Vulkan / NONE:
+  flag accepted, no effect, bit 0.
+- D3D12 open: `OPTIONS12.EnhancedBarriersSupported` + QI `ID3D12Device10` → enhanced unless flag; INFO line names the
+  model and reason. Lists QI `ID3D12GraphicsCommandList7` (failure = INTERNAL + ERROR). Bindings already generated
+  (no generator change).
+- Mapping (`barrier.c3 cmd_barrier_enhanced`, one `Barrier` call, up to 3 groups: texture / buffer / global):
+  - sync from access + stages (shader-visible access with stage 0 → `ALL_SHADING`: legacy meaning "any shader"); sync
+    NONE → access `NO_ACCESS`.
+  - access bits → `D3D12_BARRIER_ACCESS_*` (buffer STORAGE_READ alone → SHADER_RESOURCE, as legacy); texture layout by
+    priority: storage → UNORDERED_ACCESS, RT, DS write, DS read, sampled → SHADER_RESOURCE, copy src / dst, else
+    PRESENT.
+  - texture `before` 0 → layout UNDEFINED, access-before forced NO_ACCESS. DISCARD → layout-before UNDEFINED +
+    `D3D12_TEXTURE_BARRIER_FLAG_DISCARD` when after is RT / DS write / UAV (the layouts the flag allows).
+  - buffers: whole range (offset 0, size `UINT64_MAX`); UPLOAD / READBACK buffers skipped (no state on either model).
+- Resources: enhanced path creates textures via `CreateCommittedResource3`, initial layout COMMON (call: same start as
+  legacy COMMON, so the tracking rules match); buffers keep `CreateCommittedResource` (buffers have no layout).
+- Open call: shared native device per adapter fixes the model at first open; a later device asking for the other model
+  → UNSUPPORTED + one WARNING (not a second D3D12 device: live-object check across devices gave false leaks).
+- WARP supports enhanced barriers (this box): both models run there too; gate accepts legacy + SKIP line if a WARP lacks
+  it. Tests print `barrier model: enhanced|legacy|native`; `RHIFT_TEST_DEVICE_FLAGS=legacy_barriers` ORs the flag.
+- Measured (debug layer, 0 errors, all goldens compared, both models, WARP + 5090): command 151, golden 154 (5 goldens),
+  present 2384, device 129; GBV (5090) command clean both models. Vulkan 5090 (sync validation): device 104, command 151.
+- Gate: D3D12 step runs command + golden + present (static) again under LEGACY on each adapter and asserts each run's
+  model; GBV step adds a D3D12 LEGACY row. Floors = measured: abi_test 1293 → 1367; D3D12 device 129, command 151,
+  golden 154; Vulkan device 104, command 151, golden 153; GBV 132 → 151; lavapipe (gate's WSL run) device 103, command
+  151, golden 153. D3D12 present 2050 → 2052: measured 2384 (+2 model checks) minus H0d's optional-mode + minimize
+  slack.
+- Lead: 2.4f merged meanwhile (golden count 6, `additive`): golden floor + `goldens 5 compared` strings need the merge
+  bump; re-run `python tools/bindings/abi.py` after merge (both touch rhift.h).
+- `committed_create` is the only D3D12 resource-create path (grep: no placed / reserved), so every enhanced-path
+  texture starts in layout COMMON.
+- Untested: an adapter without enhanced barriers (only via the flag); enhanced aliasing / split barriers (not in the
+  ABI); buffer barriers on sub-ranges.
 
 ### 2.4g P (contracts + reserves text: F1-F4, F6, F8, F13-F15, F17, B8, B11, H0-15/29/31-34)
 - Renames, same layout (abi.py regen; pin diff = these only, no offset change): `RhiftFenceOp.reserved0` u64 @16 →
@@ -578,7 +614,7 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   `RHIFT_DEVICE_FLAG_NO_ROBUST 0x1` (all reserved → UNSUPPORTED; existing checks already refuse them: buffer
   `d.flags`, texture `TEXTURE_FLAGS_ALL`, device `d.flags`). `RHIFT_MAX_SWAPCHAIN_IMAGES` 3 → 8.
 - Code: `MAX_IDLE_QUEUES` 8 → 12 (`queue.c3`, F1 / X8); `backend_device_open` + the 4 backend `device_open`s take
-  `DeviceDesc* desc` after `adapter_index` (F8; unused yet). Swapchain arrays (core `Swapchain`, Vulkan images /
+  `DeviceDesc* desc` after `adapter_index` (F8; after the H0b merge D3D12 reads `desc.flags` LEGACY_BARRIERS). Swapchain arrays (core `Swapchain`, Vulkan images /
   present semaphores / ACQUIRE_RING 9) follow the constant; D3D12 bufferCount ≤ 8 < DXGI max 16.
 - Header texts: F1 + F3 (queue block), F2 + F4 (FenceOp block), F6 (flag block), F8 bit ranges + F17 (device flags
   block), F13 + H0-34 (DeviceDesc capacity comment), F14 / F15 / H0-15 / H0-32 + allocator thread safety (top rules;
@@ -610,9 +646,10 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 - Floors: abi_test 1475 → 1572 (check.ps1, check-linux.sh); lavapipe present 1090 → 1400 (check-linux.sh: measured
   minus the optional IMMEDIATE run, 305). Windows Vulkan present floor unchanged (5090 MAILBOX stays optional).
 - Untested: `stages` check alone (masked by fence ops UNSUPPORTED); 8-image swapchain on real D3D12 / Vulkan (NONE
-  only); device_open `desc` unused by backends yet.
+  only).
 - Follow-up (self-review): FenceOp `stages` bits named as pipeline stages defined with fences (not RHIFT_STAGE_*
   shader stages); F14 text no longer lists bind group entries (groups are checked refs: STALE_HANDLE at draw /
   submit); §Threading bullet now carries the requirements rules it lacked (submit / present host-synchronized per
   queue, no library threads). layout_abi floor 160 / 10 / 40 → 974 / 46 / 243 (check.ps1). m3-t1 B11 "fits in the
   pad" corrected.
+- Merge with H0b (master 5678b5f): device_open keeps `desc`, D3D12 reads `desc.flags`; one device-flags block (NO_ROBUST 0x1 reserved, LEGACY_BARRIERS 0x2); `DEVICE_FLAGS_ALL` = LEGACY_BARRIERS only. Merged counts: abi_test 1584 (floor 1572 → 1584), layout_abi 975 / 46 / 244 (floor raised), lavapipe present 1711. `-Hardware` 22/22 GREEN.

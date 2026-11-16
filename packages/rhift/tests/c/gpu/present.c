@@ -687,6 +687,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     RhiftDeviceDesc dd = device_desc(adapter);
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &c.dev), RHIFT_OK);
+    report_barrier_model(api, inst, c.dev, test_backend());
     EXPECT(api->device_queue(inst, c.dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
 
     RhiftSwapchainDesc sd = sc_desc(wnd, 0);

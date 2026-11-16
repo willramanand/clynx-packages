@@ -426,6 +426,7 @@ _Static_assert(RHIFT_ADAPTER_FLAG_T0 == 1, "RHIFT_ADAPTER_FLAG_T0");
 _Static_assert(RHIFT_T0_MIN_TEXTURE_2D == 16384, "RHIFT_T0_MIN_TEXTURE_2D");
 _Static_assert(RHIFT_T0_MIN_COLOR_ATTACHMENTS == 8, "RHIFT_T0_MIN_COLOR_ATTACHMENTS");
 _Static_assert(RHIFT_DEVICE_FLAG_NO_ROBUST == 1, "RHIFT_DEVICE_FLAG_NO_ROBUST");
+_Static_assert(RHIFT_DEVICE_FLAG_LEGACY_BARRIERS == 2, "RHIFT_DEVICE_FLAG_LEGACY_BARRIERS");
 _Static_assert(RHIFT_DEFAULT_DESCRIPTOR_CAPACITY == 4096, "RHIFT_DEFAULT_DESCRIPTOR_CAPACITY");
 _Static_assert(RHIFT_MAX_DESCRIPTOR_CAPACITY == 1000000, "RHIFT_MAX_DESCRIPTOR_CAPACITY");
 _Static_assert(RHIFT_DEFAULT_SAMPLER_CAPACITY == 256, "RHIFT_DEFAULT_SAMPLER_CAPACITY");
@@ -980,6 +981,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 974 static checks match rhift.h (46 structs, 243 defines)");
+    puts("layout_abi: 975 static checks match rhift.h (46 structs, 244 defines)");
     return 0;
 }

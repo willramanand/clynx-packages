@@ -12,7 +12,7 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	DeviceDesc d;
 	int status = read_desc(desc, DEVICE_DESC_MIN_SIZE, DeviceDesc::size, &d);
 	if (status) return status;
-	if (d.flags || d.features || d.reserved0) return STATUS_UNSUPPORTED;
+	if (d.flags & ~DEVICE_FLAGS_ALL || d.features || d.reserved0) return STATUS_UNSUPPORTED;
 	uint frames = d.frames_in_flight ? d.frames_in_flight : 2;
 	if (frames > 8) return STATUS_INVALID_ARG;
 	if (d.mode != DEVICE_MODE_OWN) return d.mode == DEVICE_MODE_ADOPT ? STATUS_UNSUPPORTED : STATUS_INVALID_ARG;
