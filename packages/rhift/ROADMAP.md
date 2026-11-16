@@ -18,7 +18,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 0.3 ABI core on None backend: `rhift.h`, status, size-first descs, Handle64 (own table), checked handles, thread check
   - Opt-in instance flag: restore host crash handler (M0-OC7) — moot if 0.2b passes.
   - Later (on trouble): gate kills timed-out grandchildren via Windows job objects.
-- [ ] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
+- [x] 0.4 Binding generators: D3D12 / DXGI / DComp COM slots, Vulkan from vk.xml; layout tests
   - From 0.1: `vulkan.py` api filter (vulkansc skip) everywhere + `supported="disabled"` extensions; cl check of
     generated fn signatures (COM aliases, Vulkan externs).
 - [ ] 0.5 ABI fuzz harness (None backend, 1e6 at merge) → moved to H.3
@@ -82,9 +82,10 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 0.4: Vulkan pin hash flip not red-proved; Xlib Window/VisualID real check owed to 0.2c.
 - S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
 - S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
-- 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race; hand-written layout cross-check (→ 0.4 generated).
+- 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race.
 - S2: vertex_id_semantic fix valid only with firstVertex = 0 (Ptah fix a); base-vertex consumers differ D3D12 vs Vulkan → decide before M3 draws with base vertex. No real dual-source fixture.
 - 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
 - Never-abort audit before ABI freeze (end M2).

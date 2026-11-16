@@ -2,9 +2,9 @@
 
 Mode: prototype first (user 2026-11-15). Builder → gate green → merge. No reviewer/verifier until ROADMAP "H Hardening".
 Order: 0.3 → M1 D3D12 triangle + golden → V Vulkan triangle → H Hardening → M2 parity. 0.2c Linux = 2nd lane after 0.3.
-Merged: 0.1, 0.2, 0.2b, 0.3 ABI core (gate 14/14; C11 host 118 checks static + DLL), S1-S4 (shader fetch, compile + lock, reflection → layouts, host code; `tools/check-shaders.ps1` 141 tests).
-In flight: 0.2c Linux (C:/repos/rhift-wt/m0-02c), 0.4 bindings (C:/repos/rhift-wt/m0-04).
-Next lanes: M0 → 0.4, then 0.2c, then M1 1.1; S → S5 on demand (lane free for 0.2c)
+Merged: 0.1, 0.2, 0.2b, 0.3 ABI core, 0.4 bindings (gate 17/17; C11 host 118 checks static + DLL), S1-S4 (shader fetch, compile + lock, reflection → layouts, host code; `tools/check-shaders.ps1` 141 tests).
+In flight: 0.2c Linux (C:/repos/rhift-wt/m0-02c), M1 1.1 (C:/repos/rhift-wt/m1-11).
+Next lanes: M0 lane → M1 1.1 device open (+ rhift.h C++ fix); S → S5 on demand (lane free for 0.2c)
 
 Toolchain: `tools/c3c.ps1` (0.8.5_1, hash-checked). c3c bug: lib + absolute `-o` fails → build from output dir.
 Lanes: max 2 builders in parallel, each own worktree under C:/repos/rhift-wt/.
