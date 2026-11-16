@@ -1144,7 +1144,8 @@ typedef struct RhiftApiV1 {
        acquired, never submitted image is given back first (as swapchain_resize). */
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
-       occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns; LOST.
+       occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first (see swapchain_resize for a lost
+       surface); TIMEOUT after timeout_ns; LOST.
        `*out` zeroed (past `size`) on anything but OK.
        WAITABLE: the frame-latency object is a counting wait (each successful wait takes one frame slot), so exactly
        one party waits per frame. timeout_ns != 0: acquire waits on it (<= timeout_ns, else TIMEOUT with nothing
@@ -1155,15 +1156,21 @@ typedef struct RhiftApiV1 {
        without one stalls ~2 s in Present once it outruns the display). */
     RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                      uint64_t timeout_ns, RhiftSwapchainImage *out);
-    /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE;
-       LOST. The acquired image is released whatever the result. */
+    /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE
+       (resize; see swapchain_resize for a lost surface); LOST. The acquired image is released whatever the result. */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
        that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
        resized mid-frame): OK, the acquired image is given back unused (H.1); WAITABLE with a host-side wait
        (timeout_ns 0) then skips its next wait on the handle (the dropped frame's slot is still free). Waits for the
        swapchain queue; old image handles go STALE. width or height 0 (minimized) = OK, acquire returns NOT_READY
-       until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
+       until a nonzero resize; above max_texture_2d -> INVALID_ARG.
+       Results: OK; INVALID_ARG; OUT_OF_DATE = the new extent is outside what the window's surface allows right now
+       (resize again with the window's current size) or the surface itself is lost (Vulkan SURFACE_LOST: the window
+       was destroyed / recreated): if a resize to the window's current size still returns OUT_OF_DATE, destroy the
+       swapchain and create a new one for the window (resizing again cannot recover a lost surface); TIMEOUT = the
+       swapchain queue did not go idle within its bound (old swapchain kept, acquire returns OUT_OF_DATE until a
+       resize returns OK: retry later); OUT_OF_MEMORY; LOST. */
     RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                     uint32_t width, uint32_t height);
     /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE: DXGI's frame-latency waitable object), owned by
