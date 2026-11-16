@@ -221,6 +221,23 @@ static void test_handles(RhiftInstance inst)
     dd.frames_in_flight = 0; dd.reserved0 = 1;
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
     dd.reserved0 = 0;
+    /* H0b device flags: 0x1 (NO_ROBUST, reserved) and unknown bits UNSUPPORTED; LEGACY_BARRIERS accepted (NONE: no
+       effect, caps bit 0). */
+    static const uint32_t bad_flags[] = { 0x1u, 0x4u, 0x80000000u, RHIFT_DEVICE_FLAG_LEGACY_BARRIERS | 0x1u };
+    for (size_t i = 0; i < sizeof bad_flags / sizeof bad_flags[0]; i++) {
+        dd.flags = bad_flags[i];
+        EXPECT(api->device_create(inst, &dd, &a), RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(a.v == 0);
+    }
+    dd.flags = RHIFT_DEVICE_FLAG_LEGACY_BARRIERS;
+    EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
+    RhiftDeviceCaps lc;
+    memset(&lc, 0xcc, sizeof lc);
+    lc.size = sizeof lc;
+    EXPECT(api->device_caps(inst, a, &lc), RHIFT_OK);
+    EXPECT_TRUE((lc.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) == 0);
+    EXPECT(api->device_destroy(inst, a), RHIFT_OK);
+    dd.flags = 0;
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
     EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
     EXPECT_TRUE(a.v != 0 && b.v != 0 && a.v != b.v);

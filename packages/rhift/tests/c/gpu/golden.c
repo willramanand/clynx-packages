@@ -643,6 +643,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     RhiftDeviceDesc dd = device_desc(adapter);
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &c.dev), RHIFT_OK);
+    report_barrier_model(api, inst, c.dev, backend);
     EXPECT(api->device_queue(inst, c.dev, RHIFT_QUEUE_GRAPHICS, 0, &c.q), RHIFT_OK);
     RhiftStatus ps = api->command_pool_create(inst, c.dev, &g_pool_desc, &c.pool);
     if (ps == RHIFT_UNSUPPORTED && backend != RHIFT_BACKEND_D3D12) {

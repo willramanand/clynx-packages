@@ -53,14 +53,14 @@ fn void backend_adapter_info(Instance* inst, uint index, AdapterInfo* out)
 	}
 }
 
-fn int backend_device_open(Instance* inst, uint adapter_index, void** out)
+fn int backend_device_open(Instance* inst, uint adapter_index, uint flags, void** out)
 {
 	*out = null;
 	switch (inst.backend)
 	{
-		case BACKEND_NONE: return none::device_open(inst.native, adapter_index, out);
-		case BACKEND_D3D12: return d3d12::device_open(inst.native, adapter_index, out);
-		case BACKEND_VULKAN: return vulkan::device_open(inst.native, adapter_index, out);
+		case BACKEND_NONE: return none::device_open(inst.native, adapter_index, flags, out);
+		case BACKEND_D3D12: return d3d12::device_open(inst.native, adapter_index, flags, out);
+		case BACKEND_VULKAN: return vulkan::device_open(inst.native, adapter_index, flags, out);
 		default: return STATUS_INTERNAL;
 	}
 }

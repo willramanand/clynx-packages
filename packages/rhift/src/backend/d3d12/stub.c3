@@ -15,7 +15,7 @@ fn uint adapter_count(void* native) => 0;
 
 fn void adapter_info(void* native, uint index, AdapterInfo* out) {}
 
-fn int device_open(void* native_instance, uint adapter_index, void** out)
+fn int device_open(void* native_instance, uint adapter_index, uint flags, void** out)
 {
 	*out = null;
 	return rhift::STATUS_UNSUPPORTED;
