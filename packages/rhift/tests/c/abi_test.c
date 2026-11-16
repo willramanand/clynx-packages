@@ -2652,11 +2652,14 @@ static void test_bind_groups(void)
     st.filter = RHIFT_FILTER_NEAREST; st.address = RHIFT_ADDRESS_CLAMP;
     RhiftLayoutSet sets[2] = { { 0, 5, b, 0, 0 }, { 2, 1, &st, 0, 0 } };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, sets, 2, 0 };
-    RhiftPipelineLayout layout = { 0 }, twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
+    RhiftPipelineLayout layout = { 0 }, twin = { 0 }, stage_twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
     for (int k = 0; k < 5; k++) b[k].count = 1; /* count 1 == count 0: the twin still has an identical list */
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &twin), RHIFT_OK);
     for (int k = 0; k < 5; k++) b[k].count = 0;
+    b[4].stages = RHIFT_STAGE_FRAGMENT; /* R143: differs from `layout` in one binding's stages only */
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &stage_twin), RHIFT_OK);
+    b[4].stages = 0;
     EXPECT(api->pipeline_layout_create(inst, other, &ld, &olayout), RHIFT_OK);
     b[1].access = RHIFT_ACCESS_READ_WRITE;
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &rw_layout), RHIFT_UNSUPPORTED); /* B9: no STORAGE_RW */
@@ -2674,7 +2677,7 @@ static void test_bind_groups(void)
     memset(&e5[4], 0, sizeof e5[4]);
     e5[4].binding = 4; e5[4].handle = ub2.v; e5[4].offset = 256; e5[4].range = 0;
     RhiftBindGroupDesc gd = { sizeof gd, 0, layout, 0, 5, e5, 0 };
-    RhiftBindGroup group = { 0 }, twin_group = { 0 }, sgroup = { 0 }, gbad = { 0 };
+    RhiftBindGroup group = { 0 }, twin_group = { 0 }, stage_group = { 0 }, sgroup = { 0 }, gbad = { 0 };
     RhiftBindGroupDesc g2 = gd;
 
     /* Desc-level rules. */
@@ -2742,6 +2745,8 @@ static void test_bind_groups(void)
     EXPECT(api->bind_group_create(inst, dev, &gd, &group), RHIFT_OK);
     g2 = gd; g2.layout = twin;
     EXPECT(api->bind_group_create(inst, dev, &g2, &twin_group), RHIFT_OK);
+    g2.layout = stage_twin;
+    EXPECT(api->bind_group_create(inst, dev, &g2, &stage_group), RHIFT_OK);
     RhiftBindGroupDesc sgd = { sizeof sgd, 0, layout, 2, 0, NULL, 0 };
     RhiftBindEntry stat = { 0 };
     stat.binding = 0; stat.handle = smp.v;
@@ -2752,6 +2757,7 @@ static void test_bind_groups(void)
     EXPECT(api->bind_group_destroy(inst, other, group), RHIFT_WRONG_DEVICE);
     /* The group keeps its layout alive. */
     EXPECT(api->pipeline_layout_destroy(inst, dev, twin), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, stage_twin), RHIFT_OK);
 
     /* Pipeline + list. */
     RhiftGraphicsPipelineDesc pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
@@ -2834,6 +2840,7 @@ static void test_bind_groups(void)
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);  /* set 2 (static sampler only) unbound */
     EXPECT(api->cmd_bind_group(inst, list, 2, sgroup, 0, NULL), RHIFT_OK);
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_bind_group(inst, list, 0, stage_group, 1, dyn), RHIFT_INVALID_ARG); /* stages differ: no fit */
     EXPECT(api->cmd_bind_group(inst, list, 0, twin_group, 1, dyn), RHIFT_OK);    /* identical binding list */
     EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
     EXPECT(api->cmd_set_pipeline(inst, list, pipe), RHIFT_OK);                   /* groups stay bound */
@@ -2878,6 +2885,7 @@ static void test_bind_groups(void)
     EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_OK);
 
     EXPECT(api->bind_group_destroy(inst, dev, twin_group), RHIFT_OK);
+    EXPECT(api->bind_group_destroy(inst, dev, stage_group), RHIFT_OK);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* sgroup, layouts, resources freed with it */
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
     EXPECT_TRUE(g_allocs == g_frees);
