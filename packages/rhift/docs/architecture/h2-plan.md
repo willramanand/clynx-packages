@@ -428,8 +428,10 @@ lock schema change. Floors only rise.
 - rhift.h text for the lead (RhiftDeviceDesc capacity block, after "report what was granted."): "A bind group
   charges one descriptor_capacity slot per binding that is neither a sampler nor RHIFT_BINDING_FLAG_DYNAMIC_OFFSET,
   at least one per group, and one sampler_capacity slot per dynamic (non-static) sampler; a group that does not fit
-  -> OUT_OF_MEMORY + a WARNING line, at the same count on both backends (D3D12 takes contiguous ranges:
-  fragmentation can refuse earlier)."
+  -> OUT_OF_MEMORY + a WARNING line, at the same count per budget on both backends (D3D12 budget = heap pair
+  shared per instance + adapter; Vulkan = per device). Either can refuse earlier: D3D12 takes contiguous ranges
+  (fragmentation); Vulkan pool per-type sizes refuse groups with more than one dynamic-offset buffer or static
+  sampler sooner." (Lead edit after review: "same count" overclaimed.)
 - Backend edit (flag): vulkan pipeline.c3 `blend_fits(desc, independent_blend)` pure, features_ok calls it; unit
   test `h2f_blend_fits_without_independent_blend` (op / mask / on-off differ refused, format-only differ + 1 target ok).
   Budget rule above: D3D12 bindgroup.c3 + Vulkan bindgroup.c3 / device.c3 edits (flag).
