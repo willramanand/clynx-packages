@@ -399,6 +399,17 @@ $assert $reflect(TextureViewDesc.mip_count).offset == 16 : "TextureViewDesc.mip_
 $assert $Typeof((TextureViewDesc){}.mip_count)::typeid == uint::typeid : "TextureViewDesc.mip_count type";
 $assert $reflect(TextureViewDesc.reserved0).offset == 20 : "TextureViewDesc.reserved0 offset";
 $assert $Typeof((TextureViewDesc){}.reserved0)::typeid == uint::typeid : "TextureViewDesc.reserved0 type";
+$assert CommandPoolDesc::size == 20 && CommandPoolDesc::alignment == 4 && CommandPoolDesc::members.len == 5 : "CommandPoolDesc layout";
+$assert $reflect(CommandPoolDesc.size).offset == 0 : "CommandPoolDesc.size offset";
+$assert $Typeof((CommandPoolDesc){}.size)::typeid == uint::typeid : "CommandPoolDesc.size type";
+$assert $reflect(CommandPoolDesc.flags).offset == 4 : "CommandPoolDesc.flags offset";
+$assert $Typeof((CommandPoolDesc){}.flags)::typeid == uint::typeid : "CommandPoolDesc.flags type";
+$assert $reflect(CommandPoolDesc.queue_type).offset == 8 : "CommandPoolDesc.queue_type offset";
+$assert $Typeof((CommandPoolDesc){}.queue_type)::typeid == uint::typeid : "CommandPoolDesc.queue_type type";
+$assert $reflect(CommandPoolDesc.max_lists).offset == 12 : "CommandPoolDesc.max_lists offset";
+$assert $Typeof((CommandPoolDesc){}.max_lists)::typeid == uint::typeid : "CommandPoolDesc.max_lists type";
+$assert $reflect(CommandPoolDesc.max_list_objects).offset == 16 : "CommandPoolDesc.max_list_objects offset";
+$assert $Typeof((CommandPoolDesc){}.max_list_objects)::typeid == uint::typeid : "CommandPoolDesc.max_list_objects type";
 $assert CommandListDesc::size == 8 && CommandListDesc::alignment == 4 && CommandListDesc::members.len == 2 : "CommandListDesc layout";
 $assert $reflect(CommandListDesc.size).offset == 0 : "CommandListDesc.size offset";
 $assert $Typeof((CommandListDesc){}.size)::typeid == uint::typeid : "CommandListDesc.size type";
@@ -865,7 +876,7 @@ alias AbiSigApiV1_pipeline_layout_create @private = fn int(Instance* instance, D
 alias AbiSigApiV1_pipeline_layout_destroy @private = fn int(Instance* instance, Device device, PipelineLayout layout);
 alias AbiSigApiV1_graphics_pipeline_create @private = fn int(Instance* instance, Device device, GraphicsPipelineDesc* desc, Pipeline* out);
 alias AbiSigApiV1_pipeline_destroy @private = fn int(Instance* instance, Device device, Pipeline pipeline);
-alias AbiSigApiV1_command_pool_create @private = fn int(Instance* instance, Device device, uint queue_type, CommandPool* out);
+alias AbiSigApiV1_command_pool_create @private = fn int(Instance* instance, Device device, CommandPoolDesc* desc, CommandPool* out);
 alias AbiSigApiV1_command_pool_destroy @private = fn int(Instance* instance, Device device, CommandPool pool);
 alias AbiSigApiV1_cmd_begin_rendering @private = fn int(Instance* instance, CommandList list, RenderingDesc* desc);
 alias AbiSigApiV1_cmd_end_rendering @private = fn int(Instance* instance, CommandList list);
@@ -917,6 +928,7 @@ fn void abi_signature_checks() @private
 	BufferDesc bufferdesc_v;
 	TextureDesc texturedesc_v;
 	TextureViewDesc textureviewdesc_v;
+	CommandPoolDesc commandpooldesc_v;
 	CommandListDesc commandlistdesc_v;
 	FenceOp fenceop_v;
 	SubmitDesc submitdesc_v;

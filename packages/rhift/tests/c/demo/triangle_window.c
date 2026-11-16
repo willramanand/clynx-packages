@@ -12,6 +12,7 @@
 #define MAX_BLOB_BYTES (1u << 20)
 
 static const RhiftApiV1 *api;
+static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 static int g_quit, g_resized;
 static uint32_t g_w = 640, g_h = 480;
 
@@ -158,7 +159,7 @@ int main(int argc, char **argv)
     RhiftSwapchain sc = { 0 };
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
 
     gpu_shaders_attr_vs_vertex verts[3];
     memset(verts, 0, sizeof verts);

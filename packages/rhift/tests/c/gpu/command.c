@@ -14,6 +14,7 @@
 #include "../../gpu/shaders/out/gpu_shaders.h"
 
 static const RhiftApiV1 *api;
+static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
 #define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
@@ -108,7 +109,7 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     RhiftQueue q = { 0 };
     EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
     RhiftCommandPool pool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
 
     /* Target, readback, vertex buffer. */
     RhiftTextureDesc td;
@@ -318,7 +319,7 @@ static void test_mip_copy(RhiftInstance inst, RhiftDevice dev)
     RhiftQueue q = { 0 };
     EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
     RhiftCommandPool pool = { 0 };
-    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, dev, &g_pool_desc, &pool), RHIFT_OK);
     RhiftTextureDesc td;
     memset(&td, 0, sizeof td);
     td.size = sizeof td;

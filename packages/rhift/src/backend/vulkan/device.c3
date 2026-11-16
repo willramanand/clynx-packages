@@ -334,8 +334,8 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.max_memory_allocations = l.maxMemoryAllocationCount;
 	out.descriptor_capacity = d.descriptor_capacity;
 	out.sampler_capacity = d.sampler_capacity;
-	out.max_pool_lists = rhift::MAX_POOL_LISTS;
-	out.max_list_objects = rhift::MAX_LIST_OBJECTS;
+	out.max_pool_lists = rhift::POOL_LISTS_LIMIT;
+	out.max_list_objects = rhift::LIST_OBJECTS_LIMIT;
 }
 
 <*

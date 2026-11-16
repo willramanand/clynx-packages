@@ -112,7 +112,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check, ui
         EXPECT_TRUE(caps.max_memory_allocations >= 4096); /* Vulkan spec floor */
         EXPECT_TRUE(caps.descriptor_capacity == RHIFT_DEFAULT_DESCRIPTOR_CAPACITY &&
                     caps.sampler_capacity == RHIFT_DEFAULT_SAMPLER_CAPACITY); /* defaults asked, granted */
-        EXPECT_TRUE(caps.max_pool_lists == RHIFT_MAX_POOL_LISTS && caps.max_list_objects == RHIFT_MAX_LIST_OBJECTS);
+        EXPECT_TRUE(caps.max_pool_lists == 1024 && caps.max_list_objects == 65536); /* 2.4c bounds */
         EXPECT_TRUE(caps.reserved0 == 0);
         if (round == 0)
             printf("  caps: flags 0x%x, dyn UB %u, allocations %u, descriptors %u, samplers %u, pool lists %u, list objects %u\n",
