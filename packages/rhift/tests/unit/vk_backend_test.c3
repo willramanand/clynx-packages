@@ -59,19 +59,30 @@ fn void c18_stage_fits() @test
 	test::@check(!vulkan::stage_fits(0xFFFF_FFFF, 8, 0xFFFF_FFFF), "no wrap");
 }
 
-// C1: integer clear conversion (D3D rule: trunc toward zero, clamp, NaN -> 0); out-of-range is unit-only (NVIDIA
-// D3D12 wraps there, so the GPU test stays in range).
+// C1 + B10: integer clear conversion, one core rule for both backends (trunc toward zero, NaN / negative -> 0,
+// saturate at the largest float below 2^32 / 2^31 so D3D12's float clear and Vulkan's uint32 agree); out-of-range is
+// unit-only (NVIDIA D3D12 wraps there, so the GPU test stays in range).
 fn void c1_clear_uint() @test
 {
-	test::eq(vulkan::clear_uint(1.0f), 1u);
-	test::eq(vulkan::clear_uint(7.9f), 7u);
-	test::eq(vulkan::clear_uint(2147483648.0f), 0x8000_0000u);
-	test::eq(vulkan::clear_uint(4294967040.0f), 0xFFFF_FF00u);
-	test::eq(vulkan::clear_uint(4294967296.0f), 0xFFFF_FFFFu);
-	test::eq(vulkan::clear_uint(5e9f), 0xFFFF_FFFFu);
-	test::eq(vulkan::clear_uint(-3.0f), 0u);
-	test::eq(vulkan::clear_uint(0.5f), 0u);
-	test::eq(vulkan::clear_uint(bitcast(0x7FC0_0000u, float)), 0u);
+	test::eq(rhift::clear_uint(1.0f), 1u);
+	test::eq(rhift::clear_uint(7.9f), 7u);
+	test::eq(rhift::clear_uint(2147483648.0f), 0x8000_0000u);
+	test::eq(rhift::clear_uint(4294967040.0f), 0xFFFF_FF00u);
+	test::eq(rhift::clear_uint(4294967296.0f), 0xFFFF_FF00u);
+	test::eq(rhift::clear_uint(5e9f), 0xFFFF_FF00u);
+	test::eq(rhift::clear_uint(-3.0f), 0u);
+	test::eq(rhift::clear_uint(0.5f), 0u);
+	test::eq(rhift::clear_uint(bitcast(0x7FC0_0000u, float)), 0u);
+	test::eq(rhift::clear_int(-7.9f), -7);
+	test::eq(rhift::clear_int(3e9f), 0x7FFF_FF80);  // largest float below 2^31 (D3D12 clears through floats)
+	test::eq(rhift::clear_int(-3e9f), (int)0x8000_0000u);
+	test::eq(rhift::clear_int(bitcast(0x7FC0_0000u, float)), 0);
+	float[4] k = { 5e9f, -1.0f, 7.5f, bitcast(0x7FC0_0000u, float) };
+	rhift::clear_canon(rhift::FORMAT_R32_UINT, &k);
+	test::eq(k[0], 4294967040.0f);
+	test::eq(k[1], 0.0f);
+	test::eq(k[2], 7.0f);
+	test::eq(k[3], 0.0f);
 	gen::VkClearColorValue v;
 	float[4] c = { 1.0f, 2.0f, 3.0f, 4.0f };
 	vulkan::clear_color(rhift::FORMAT_R32_UINT, &c, &v);
@@ -135,9 +146,7 @@ fn void c1_format_texel() @test
 	test::eq(rhift::format_texel(rhift::FORMAT_R32_UINT), rhift::TEXEL_UINT);
 	test::eq(rhift::format_texel(rhift::FORMAT_RGBA16_FLOAT), rhift::TEXEL_HALF);
 	test::eq(rhift::format_texel(rhift::FORMAT_UNDEFINED), 0u);
-	test::eq(vulkan::clear_int(-3.9f), -3);
-	test::eq(vulkan::clear_int(7.9f), 7);
-	test::eq(vulkan::clear_int(3e9f), 0x7FFF_FFFF);
-	test::eq(vulkan::clear_int(-3e9f), (int)0x8000_0000u);
-	test::eq(vulkan::clear_int(bitcast(0x7FC0_0000u, float)), 0);
+	test::eq(rhift::clear_int(-3.9f), -3);
+	test::eq(rhift::clear_int(7.9f), 7);
+	test::eq(rhift::clear_int(2147483520.0f), 0x7FFF_FF80);
 }

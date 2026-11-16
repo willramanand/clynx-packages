@@ -2,7 +2,7 @@
 // UPLOAD / READBACK buffers stay mapped for their life. A view = CPU descriptors (descriptor.c3): an SRV when the
 // texture is SAMPLED, an RTV when it is a COLOR_ATTACHMENT. Callers (rhift/resource.c3) hold the instance mutex.
 module rhift::backend::d3d12 @feat(WIN32);
-import rhift, rhift::pal, rhift::backend::d3d12::gen;
+import rhift, rhift::pal, rhift::core::text, rhift::backend::d3d12::gen;
 
 const uint DEFAULT_SHADER_4_COMPONENT_MAPPING = 0x1688;  // D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 1, 2, 3) (macro)
 
@@ -73,11 +73,42 @@ fn bool castable(TextureDesc* d) @private
 	return false;
 }
 
+// D3D12 debug layer: a CPU-visible (UPLOAD / READBACK) buffer's width must be below this.
+const ulong CPU_VISIBLE_BUFFER_LIMIT = 0xFFFF0000;
+
+<*
+ H.1 B9: sizes no allocation on this adapter can hold are refused before the driver sees them (on an RTX 5090 a
+ 2^40-byte CreateCommittedResource removed the device; WARP logged debug-layer errors). Bounds: the per-resource GPU
+ VA range, the CPU-visible buffer limit, and dedicated + shared adapter memory (64 KiB placement granularity).
+ Sizes under these that still do not fit right now stay the driver's E_OUTOFMEMORY.
+*>
+fn int buffer_fits(NativeDevice* dev, BufferDesc* d) @private
+{
+	ulong size = (d.byte_size + 0xFFFF) & ~(ulong)0xFFFF;  // byte_size <= 2^40: no wrap
+	char[] why;
+	if (size > dev.inst.mem_bytes[dev.adapter_index]) why = "larger than the adapter's dedicated + shared memory";
+	if (d.memory != rhift::MEMORY_DEVICE && size >= CPU_VISIBLE_BUFFER_LIMIT)
+	{
+		why = "past the CPU-visible buffer limit (4 GiB - 64 KiB)";
+	}
+	if (size >= dev.va_limit) why = "past the per-resource GPU virtual address range";
+	if (!why.len) return rhift::STATUS_OK;
+	TextBuf t;
+	t.put("rhift d3d12: buffer_create OUT_OF_MEMORY: ");
+	t.put_uint(d.byte_size);
+	t.put(" bytes ");
+	t.put(why);
+	dev.log.line(rhift::LOG_WARNING, t.view());
+	return rhift::STATUS_OUT_OF_MEMORY;
+}
+
 fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapped)
 {
 	*out = null;
 	*mapped = null;
 	NativeDevice* dev = native_device;
+	int status = buffer_fits(dev, d);
+	if (status) return status;
 	NativeBuffer* b = pal::mem_alloc(dev.inst.alloc, NativeBuffer::size, NativeBuffer::alignment) ?? null;
 	if (!b) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(b, 0, NativeBuffer::size);
@@ -103,7 +134,7 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 		default:
 			if (d.usage & rhift::BUFFER_USAGE_STORAGE) desc.flags = gen::D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	}
-	int status = committed_create(dev, d.memory, &desc, state, null, "ID3D12Device::CreateCommittedResource(buffer)",
+	status = committed_create(dev, d.memory, &desc, state, null, "ID3D12Device::CreateCommittedResource(buffer)",
 		&b.resource);
 	if (!status && d.memory != rhift::MEMORY_DEVICE)
 	{

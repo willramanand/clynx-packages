@@ -23,6 +23,7 @@ struct NativeInstance
 	void*[MAX_ADAPTERS] adapters;  // IDXGIAdapter1
 	AdapterInfo[MAX_ADAPTERS] info;
 	bool[MAX_ADAPTERS] probed;  // info.type / info.flags final (adapter_probe / adapter_fill ran)
+	ulong[MAX_ADAPTERS] mem_bytes;  // dedicated video + shared system memory: no resource can be larger (H.1 B9)
 	// D3D12CreateDevice hands back the SAME ID3D12Device for an adapter while one is alive, so a second RhiftDevice on
 	// an adapter shares the first one's NativeDevice (refs); the live-object check runs when the last one closes.
 	NativeDevice*[MAX_ADAPTERS] devices;
@@ -82,7 +83,16 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	void* warp;
 	hr = ((gen::FnIDXGIFactory4_EnumWarpAdapter)slot(ni.factory, gen::IDXGIFACTORY4_ENUMWARPADAPTER))(
 		ni.factory, &gen::iid_IDXGIAdapter1, &warp);
-	if (hr < 0) return fail(ni.log, "IDXGIFactory4::EnumWarpAdapter", hr);
+	if (hr < 0)
+	{
+		// H.1 B8: WARP is optional (Server Core / stripped images lack it): the hardware adapters still serve.
+		TextBuf t;
+		t.put("rhift d3d12: IDXGIFactory4::EnumWarpAdapter failed (hr ");
+		t.put_hex((uint)hr);
+		t.put("): no WARP adapter");
+		ni.log.line(rhift::LOG_WARNING, t.view());
+		return rhift::STATUS_OK;
+	}
 	if (!add_adapter(ni, warp, true)) release(&warp);
 	return rhift::STATUS_OK;
 }
@@ -91,6 +101,10 @@ fn int open_native(NativeInstance* ni, uint flags) @private
  DEBUG / GPU_VALIDATION / GPU_CRASH_INFO (H0e): every interface fetched before any setter runs, so a refused
  instance_create leaves no process-global state behind. All three are process-global and one-way (M1-OC11): they
  apply to every later D3D12 device in the process. SYNC_VALIDATION: no D3D12 equivalent → UNSUPPORTED.
+ H.1 B1: enabling the debug layer (or GPU-based validation) while a D3D12 device is alive removes that device, so a
+ tool not yet on is switched on only while the registry (registry.c3) holds no live device; else UNSUPPORTED +
+ WARNING. A tool Rhift already switched on is reused (no call). DRED never removes a device (it applies to devices
+ created later), so GPU_CRASH_INFO is not gated here: device_open refuses a device created without it (B7).
 *>
 fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get_debug, uint flags) @private
 {
@@ -99,10 +113,26 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 		say(ni.log, rhift::LOG_WARNING, "SYNC_VALIDATION unsupported (Vulkan only)");
 		return rhift::STATUS_UNSUPPORTED;
 	}
+	reg_lock();
+	defer reg_unlock();
+	bool need_debug = (flags & rhift::INSTANCE_FLAG_DEBUG) && !g_debug_on;
+	bool need_gbv = (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) && !g_gbv_on;
+	bool need_dred = (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO) && !g_dred_on;
+	if ((need_debug || need_gbv) && g_live_count)
+	{
+		TextBuf t;
+		t.put("rhift d3d12: ");
+		t.put(need_debug ? "DEBUG" : "GPU_VALIDATION");
+		t.put(" unsupported: ");
+		t.put_uint((ulong)g_live_count);
+		t.put(" D3D12 device(s) of other instances alive (enabling the debug layer would remove them); create the debug instance first");
+		ni.log.line(rhift::LOG_WARNING, t.view());
+		return rhift::STATUS_UNSUPPORTED;
+	}
 	void* debug;
 	void* debug1;
 	void* dred;
-	if (flags & rhift::INSTANCE_FLAG_DEBUG)
+	if (need_debug || need_gbv)
 	{
 		int hr = get_debug(&gen::iid_ID3D12Debug, &debug);
 		if (hr < 0)
@@ -115,7 +145,7 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 			ni.log.line(rhift::LOG_WARNING, t.view());
 			return rhift::STATUS_UNSUPPORTED;
 		}
-		if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION)
+		if (need_gbv)
 		{
 			debug1 = query(debug, &gen::iid_ID3D12Debug1);
 			if (!debug1)
@@ -126,7 +156,7 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 			}
 		}
 	}
-	if (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO)
+	if (need_dred)
 	{
 		int hr = get_debug(&gen::iid_ID3D12DeviceRemovedExtendedDataSettings, &dred);
 		if (hr < 0)
@@ -141,19 +171,22 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 			return rhift::STATUS_UNSUPPORTED;
 		}
 	}
-	if (debug)
+	if (need_debug)
 	{
 		// Process-global and one-way: every later device in this process is a debug device.
 		((gen::FnID3D12Debug_EnableDebugLayer)slot(debug, gen::ID3D12DEBUG_ENABLEDEBUGLAYER))(debug);
-		release(&debug);
-		ni.debug = true;
+		g_debug_on = true;
 	}
+	release(&debug);
+	if (flags & rhift::INSTANCE_FLAG_DEBUG) ni.debug = true;
 	if (debug1)
 	{
 		((gen::FnID3D12Debug1_SetEnableGPUBasedValidation)slot(debug1, gen::ID3D12DEBUG1_SETENABLEGPUBASEDVALIDATION))(debug1, 1);
 		release(&debug1);
+		g_gbv_on = true;
 		say(ni.log, rhift::LOG_INFO, "GPU-based validation on (process-global)");
 	}
+	if (flags & rhift::INSTANCE_FLAG_GPU_CRASH_INFO) ni.crash_info = true;
 	if (dred)
 	{
 		((gen::FnID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement)slot(dred,
@@ -161,7 +194,7 @@ fn int enable_debug_tools(NativeInstance* ni, gen::PfnD3D12GetDebugInterface get
 		((gen::FnID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement)slot(dred,
 			gen::ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS_SETPAGEFAULTENABLEMENT))(dred, gen::D3D12_DRED_ENABLEMENT_FORCED_ON);
 		release(&dred);
-		ni.crash_info = true;
+		g_dred_on = true;
 		say(ni.log, rhift::LOG_INFO, "DRED auto-breadcrumbs + page faults on (process-global)");
 	}
 	return rhift::STATUS_OK;
@@ -184,6 +217,7 @@ fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 	info.vendor_id = desc.vendorId;
 	info.device_id = desc.deviceId;
 	info.vram_bytes = desc.dedicatedVideoMemory;
+	ni.mem_bytes[ni.adapter_count] = (ulong)desc.dedicatedVideoMemory + (ulong)desc.sharedSystemMemory;
 	pal::mem_copy(&info.luid, &desc.adapterLuid, 8);
 	info.luid_valid = 1;
 	text::utf16_to_utf8(&desc.description, &info.name);
@@ -225,6 +259,8 @@ fn void adapter_fill(NativeInstance* ni, uint index, void* device)
 fn void adapter_probe(NativeInstance* ni, uint index) @private
 {
 	if (ni.probed[index]) return;
+	reg_lock();  // H.1 B1: no debug layer switched on while this transient device lives
+	defer reg_unlock();
 	void* device;
 	int hr = ni.create_device(ni.adapters[index], gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &device);
 	if (hr >= 0)

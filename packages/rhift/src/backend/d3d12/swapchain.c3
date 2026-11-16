@@ -253,6 +253,8 @@ fn int swapchain_image(void* native_device, void* native, uint index, void** out
 	return rhift::STATUS_OK;
 }
 
+const ulong ACQUIRE_SLICE_NS = 100_000_000;  // H.1 B4: removal re-check period of the frame-latency wait
+
 <*
  Occlusion test first (`test`), then the frame-latency wait (`wait`: <= timeout_ns, TIMEOUT takes nothing), so no
  early return follows a successful wait (it would burn a frame slot).
@@ -276,16 +278,39 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, bool wait, u
 	}
 	else if (slot_taken)
 	{
+		// H.1 B4: a removed device never releases the frame-latency object, so the wait runs in <= 100 ms slices and
+		// checks for removal before each (LOST instead of hanging an INFINITE acquire, and device_destroy behind it).
 		ulong t0 = pal::time_now_ns();
-		ulong limit = timeout_ns == rhift::TIMEOUT_INFINITE ? pal::WAIT_INFINITE : timeout_ns;
-		pal::WaitResult? r = pal::handle_wait(s.waitable, limit);
-		*wait_ns = pal::time_now_ns() - t0;
-		if (catch r)
+		bool infinite = timeout_ns == rhift::TIMEOUT_INFINITE;
+		ulong deadline = infinite || timeout_ns > ulong::max - t0 ? ulong::max : t0 + timeout_ns;
+		gen::FnID3D12Device_GetDeviceRemovedReason removed = (gen::FnID3D12Device_GetDeviceRemovedReason)slot(
+			s.dev.device, gen::ID3D12DEVICE_GETDEVICEREMOVEDREASON);
+		while (true)
 		{
-			say(s.dev.log, rhift::LOG_ERROR, "frame-latency wait failed (WaitForSingleObject)");
-			return rhift::STATUS_INTERNAL;
+			int why = removed(s.dev.device);
+			if (why < 0)
+			{
+				*wait_ns = pal::time_now_ns() - t0;
+				fail(s.dev.log, "acquire: device removed (GetDeviceRemovedReason), frame-latency wait", why);
+				return rhift::STATUS_LOST;
+			}
+			ulong now = pal::time_now_ns();
+			ulong left = infinite ? ACQUIRE_SLICE_NS : now < deadline ? deadline - now : 0;
+			pal::WaitResult? r = pal::handle_wait(s.waitable, left < ACQUIRE_SLICE_NS ? left : ACQUIRE_SLICE_NS);
+			if (catch r)
+			{
+				*wait_ns = pal::time_now_ns() - t0;
+				say(s.dev.log, rhift::LOG_ERROR, "frame-latency wait failed (WaitForSingleObject)");
+				return rhift::STATUS_INTERNAL;
+			}
+			if (r != pal::WaitResult.TIMEOUT) break;
+			if (!infinite && pal::time_now_ns() >= deadline)
+			{
+				*wait_ns = pal::time_now_ns() - t0;
+				return rhift::STATUS_TIMEOUT;
+			}
 		}
-		if (r == pal::WaitResult.TIMEOUT) return rhift::STATUS_TIMEOUT;
+		*wait_ns = pal::time_now_ns() - t0;
 	}
 	*index = ((gen::FnIDXGISwapChain3_GetCurrentBackBufferIndex)slot(s.swapchain,
 		gen::IDXGISWAPCHAIN3_GETCURRENTBACKBUFFERINDEX))(s.swapchain);

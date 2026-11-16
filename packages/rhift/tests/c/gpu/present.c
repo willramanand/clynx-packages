@@ -327,6 +327,8 @@ static RhiftSwapchainImage image_out(void)
 /* One frame into the acquired image: clear (+ the triangle scene when `pipe` is set, at 64x64), optional readback
    (image -> COPY_SRC -> rb), image -> PRESENT, submit listing `sc`, present. `before` = the image's access (0 the
    first time each image is used after create / resize, PRESENT after). Returns the present status. */
+static uint32_t g_submit_flags; /* frame()'s submit flags (H.1 B4: TEST_HOLD) */
+
 static RhiftStatus frame(Ctx *c, RhiftSwapchain sc, const RhiftSwapchainImage *img, uint32_t w, uint32_t h,
                          uint32_t before, RhiftPipeline pipe, int readback)
 {
@@ -374,6 +376,7 @@ static RhiftStatus frame(Ctx *c, RhiftSwapchain sc, const RhiftSwapchainImage *i
     sub.list_count = 1;
     sub.swapchains = &sc;
     sub.swapchain_count = 1;
+    sub.flags = g_submit_flags;
     uint64_t serial = 0;
     EXPECT(api->queue_submit(c->inst, c->q, &sub, &serial), RHIFT_OK);
     if (readback && serial) EXPECT(api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
@@ -522,6 +525,63 @@ static void h0d_run(Ctx *c, RhiftSwapchain sc, Win *wnd, int frames, uint64_t ti
 
 static int g_software; /* the tested adapter is RHIFT_ADAPTER_TYPE_SOFTWARE */
 
+/* H.1 B4 / C7: thread B's releasing submit, made while thread A's acquire waits. */
+typedef struct Release {
+    Ctx *c;
+    RhiftStatus status;
+    double at_ms; /* when the submit returned, from the release thread's start */
+} Release;
+
+static void release_main(void *p)
+{
+    Release *r = (Release *)p;
+    double t0 = now_ms();
+    gpu_sleep_ms(300);
+    RhiftSubmitDesc sd;
+    memset(&sd, 0, sizeof sd);
+    sd.size = sizeof sd;
+    uint64_t serial = 0;
+    r->status = api->queue_submit(r->c->inst, r->c->q, &sd, &serial); /* no TEST_HOLD: lets the held frame run */
+    r->at_ms = now_ms() - t0;
+}
+
+/* H.1 B4 / C7 (D3D12): the acquire's frame-latency wait must not hold the instance lock. WAITABLE latency 1; frame 0
+   submitted with TEST_HOLD, so its present cannot finish and the next acquire waits; only another thread's plain
+   submit (300 ms later) releases it. Old code: that submit blocked on the instance lock the waiting acquire held ->
+   acquire TIMEOUT after 3 s. Now: acquire OK in ~300 ms, the submit returns while the acquire still waits. */
+static void test_acquire_unlocked(Ctx *c, Win *wnd)
+{
+    RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+    sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
+    sd.max_latency = 1;
+    RhiftSwapchain sc = { 0 };
+    EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+    if (!sc.v) return;
+    uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+    g_submit_flags = RHIFT_SUBMIT_FLAG_TEST_HOLD;
+    EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+    g_submit_flags = 0;
+    Release rel = { c, RHIFT_INTERNAL, 0 };
+    GpuThread t;
+    memset(&t, 0, sizeof t);
+    EXPECT_TRUE(gpu_thread_start(&t, release_main, &rel));
+    double t0 = now_ms();
+    RhiftSwapchainImage im = image_out();
+    RhiftStatus s = api->swapchain_acquire(c->inst, c->dev, sc, 3000000000ull, &im);
+    double t_acq = now_ms() - t0;
+    EXPECT_TRUE(gpu_thread_join(&t, 10000));
+    EXPECT(s, RHIFT_OK);
+    EXPECT(rel.status, RHIFT_OK);
+    EXPECT_TRUE(t_acq < 2500.0 && rel.at_ms < 2500.0);
+    printf("  acquire while another thread submits (H.1 B4): %s in %.1f ms, release submit returned at %.1f ms\n",
+           s == RHIFT_OK ? "OK" : "failed", t_acq, rel.at_ms);
+    if (s == RHIFT_OK) {
+        uint32_t i = im.index % RHIFT_MAX_SWAPCHAIN_IMAGES;
+        EXPECT(frame(c, sc, &im, TARGET, TARGET, access[i], (RhiftPipeline){ 0 }, 0), RHIFT_OK);
+    }
+    EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+}
+
 static void test_h0d(Ctx *c, Win *wnd)
 {
     int d3d = test_backend() == RHIFT_BACKEND_D3D12;
@@ -669,6 +729,8 @@ static void test_h0d(Ctx *c, Win *wnd)
         EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
         EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
     }
+
+    if (d3d) test_acquire_unlocked(c, wnd);
 }
 
 /* 1 = ran, 0 = skipped (SKIP printed). */

@@ -110,9 +110,9 @@ static void test_buffers(RhiftInstance inst, RhiftDevice dev)
     /* H.1 C2: RHIFT_MAX_BUFFER_SIZE (2^40) passes core validation but no adapter holds it in one allocation:
        OUT_OF_MEMORY before any driver call that breaks a limit (Vulkan: maxBufferSize / maxMemoryAllocationSize /
        heap size; the validation layer reported the old allocateMemory past the heap), no ERROR line, handle zero.
-       Vulkan only: D3D12 has no such guard yet (debug layer ERRORs; NVIDIA removed the device; H.1 lane C report). */
+       H.1 B9: D3D12 too (it once logged debug-layer errors on WARP and removed the device on an RTX 5090). */
     int errors_before = g_log.errors;
-    for (uint32_t m = RHIFT_MEMORY_DEVICE; test_backend() == RHIFT_BACKEND_VULKAN && m <= RHIFT_MEMORY_READBACK; m++) {
+    for (uint32_t m = RHIFT_MEMORY_DEVICE; m <= RHIFT_MEMORY_READBACK; m++) {
         uint32_t usage = m == RHIFT_MEMORY_DEVICE ? RHIFT_BUFFER_USAGE_STORAGE
                        : m == RHIFT_MEMORY_UPLOAD ? RHIFT_BUFFER_USAGE_COPY_SRC : RHIFT_BUFFER_USAGE_COPY_DST;
         RhiftBufferDesc huge = buffer_desc(usage, RHIFT_MAX_BUFFER_SIZE, m);
@@ -122,6 +122,22 @@ static void test_buffers(RhiftInstance inst, RhiftDevice dev)
     }
     EXPECT_TRUE(g_log.errors == errors_before);
     EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
+
+    /* H.1 B9: below the 2^40 cases, both backends: 2^39 DEVICE (no test machine has 512 GiB) -> OUT_OF_MEMORY, 4 GiB
+       UPLOAD (D3D12 CPU-visible limit; Vulkan may grant it) OK or OUT_OF_MEMORY, no driver error, device still usable. */
+    int e0, e1, w;
+    gpu_log_counts(&e0, &w);
+    tmp.v = 0;
+    RhiftBufferDesc half = buffer_desc(RHIFT_BUFFER_USAGE_STORAGE, RHIFT_MAX_BUFFER_SIZE / 2, RHIFT_MEMORY_DEVICE);
+    EXPECT(api->buffer_create(inst, dev, &half, &tmp), RHIFT_OUT_OF_MEMORY);
+    RhiftBufferDesc up4 = buffer_desc(RHIFT_BUFFER_USAGE_COPY_SRC, 4ull << 30, RHIFT_MEMORY_UPLOAD);
+    RhiftStatus s4 = api->buffer_create(inst, dev, &up4, &tmp);
+    if (s4 == RHIFT_OK) EXPECT(api->buffer_destroy(inst, dev, tmp), RHIFT_OK); /* Vulkan may grant it */
+    else EXPECT(s4, RHIFT_OUT_OF_MEMORY);
+    gpu_log_counts(&e1, &w);
+    check_status(e1 - e0, 0, "2^39 / 4 GiB buffers: 0 new errors", __LINE__);
+    EXPECT(api->buffer_create(inst, dev, &big, &bb), RHIFT_OK); /* device not removed */
+    EXPECT(api->buffer_destroy(inst, dev, bb), RHIFT_OK);
     /* `up` left live: device_destroy frees it. */
 }
 

@@ -148,7 +148,10 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 			LayoutBinding* b = &s.bindings[order[k]];
 			params[np++] = {
 				.parameterType = gen::D3D12_ROOT_PARAMETER_TYPE_CBV,
-				.descriptor = { .shaderRegister = b.binding, .registerSpace = s.set },
+				// H.1 B3: 1.1 defaults root CBVs to DATA_STATIC_WHILE_SET_AT_EXECUTE (a copy into the buffer between
+				// draws without a re-bind is undefined + a debug-layer error); Vulkan has no such rule.
+				.descriptor = { .shaderRegister = b.binding, .registerSpace = s.set,
+					.flags = gen::D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE },
 				.shaderVisibility = visibility(b.stages, !b.stages),
 			};
 		}
@@ -189,6 +192,9 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 					.baseShaderRegister = b.binding,
 					.registerSpace = s.set,
 					.offsetInDescriptorsFromTableStart = gen::D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND,
+					// H.1 B3: CBV / SRV data may change between draws (copies, writes); UAV already volatile.
+					// Descriptors stay STATIC (bind groups are immutable). Sampler ranges take no data flags.
+					.flags = sampler ? 0 : gen::D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
 				};
 			}
 			if (nr == first) continue;

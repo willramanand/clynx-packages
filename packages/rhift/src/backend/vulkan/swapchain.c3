@@ -422,11 +422,20 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 	*suboptimal = false;
 	if (test && zero_extent(s)) return rhift::STATUS_NOT_READY;  // still minimized
 	uint slot = s.next_acquire;
-	// The slot's semaphore must have no pending wait: the submit that consumed it last has to be done.
+	// The slot's semaphore must have no pending wait: the submit that consumed it last has to be done. H.1 C7: one
+	// deadline covers both waits (the acquire gets what the queue wait left).
 	if (s.acquire_serial[slot])
 	{
+		bool finite = timeout_ns && timeout_ns != rhift::TIMEOUT_INFINITE;
+		ulong start = pal::time_now_ns();
+		ulong deadline = timeout_ns > ulong::max - start ? ulong::max : start + timeout_ns;
 		int status = queue_wait(s.q, s.acquire_serial[slot], timeout_ns);
 		if (status) return status;
+		if (finite)
+		{
+			ulong now = pal::time_now_ns();
+			timeout_ns = now < deadline ? deadline - now : 0;
+		}
 	}
 	uint i;
 	gen::VkResult r = dev.vkd.acquireNextImageKHR(dev.device, s.swapchain, timeout_ns, s.acquire[slot], (gen::VkFence)0, &i);
