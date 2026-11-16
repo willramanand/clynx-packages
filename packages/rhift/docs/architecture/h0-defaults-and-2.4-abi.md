@@ -465,7 +465,7 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   keep all six 0 (any nonzero → INVALID_ARG). Same rule for factors and ops = one thing to remember.
 - Open call (reserved factors): 12 CONSTANT / 13 ONE_MINUS_CONSTANT → UNSUPPORTED (no set-blend-constant command;
   D3D12 / Vulkan default constants differ); 14-17 SRC1_* dual source → UNSUPPORTED (needs feature + 1-target rule).
-  Values > 17 → INVALID_ARG. No separate CONSTANT_ALPHA (D3D12 has none).
+  Values > 17 → INVALID_ARG. No separate CONSTANT_ALPHA (optional on D3D12: ALPHA_FACTOR needs alphaBlendFactorSupported).
 - Open call (alpha slots): *_COLOR factors (incl. SRC1_COLOR) in src_alpha / dst_alpha → INVALID_ARG (D3D12 refuses
   them; Vulkan would take them) → one portable rule in core.
 - Open call (MIN / MAX): factors still checked, backends then pass ONE / ONE (both APIs ignore them; D3D12 debug layer
@@ -494,5 +494,7 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   5090 both backends, lavapipe: debug layer / validation 0 errors).
 - Floors: abi_test 1293 → 1475 (check.ps1, check-linux.sh); pipeline 52 → 132 (D3D12 + Vulkan steps, check-linux.sh);
   golden 152 → 173 (D3D12), 151 → 172 (Vulkan, check-linux.sh). Gate + `-Hardware` GREEN 22/22 (incl. WSL lavapipe).
-- Untested: INDEPENDENT_BLEND = 0 path (every device here has it); MIN / MAX / SUBTRACT pixels (pipeline creation
-  only, no golden); write_disable pixels only for B (additive golden).
+- Untested: INDEPENDENT_BLEND = 0 path (every device here has it); pixels for factors other than ONE / ZERO /
+  ONE_MINUS_SRC_ALPHA (+ SRC_ALPHA via the unchanged-golden-free ALPHA preset: no pixel check) and for MIN / MAX /
+  SUBTRACT / REVERSE_SUBTRACT direction (creation only); write_disable pixels only for B (additive golden); demo
+  (`tests/c/demo/triangle_window.c`) source-compatible, not built here (H0d lane owns it).
