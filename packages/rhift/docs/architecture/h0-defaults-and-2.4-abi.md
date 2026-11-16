@@ -495,6 +495,6 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 - Floors: abi_test 1293 → 1475 (check.ps1, check-linux.sh); pipeline 52 → 132 (D3D12 + Vulkan steps, check-linux.sh);
   golden 152 → 173 (D3D12), 151 → 172 (Vulkan, check-linux.sh). Gate + `-Hardware` GREEN 22/22 (incl. WSL lavapipe).
 - Untested: INDEPENDENT_BLEND = 0 path (every device here has it); pixels for factors other than ONE / ZERO /
-  ONE_MINUS_SRC_ALPHA (+ SRC_ALPHA via the unchanged-golden-free ALPHA preset: no pixel check) and for MIN / MAX /
+  ONE_MINUS_SRC_ALPHA (SRC_ALPHA = ALPHA preset: no pixel check) and for MIN / MAX /
   SUBTRACT / REVERSE_SUBTRACT direction (creation only); write_disable pixels only for B (additive golden); demo
   (`tests/c/demo/triangle_window.c`) source-compatible, not built here (H0d lane owns it).
