@@ -18,7 +18,7 @@ struct NativeDevice
 	uint graphics_family;
 	gen::VkQueue graphics_queue;
 	gen::VkPhysicalDeviceLimits limits;
-	uint live_children;  // native child objects alive (queue semaphores; buffers / images / views / memory; layouts / pipelines)
+	uint live_children;  // native child objects alive (queue semaphores; buffers / images / views / memory; layouts / pipelines; command pools)
 	gen::VkPhysicalDevice physical;
 	gen::VkPhysicalDeviceMemoryProperties memory_props;
 	bool fill_mode_non_solid;  // optional features, enabled when present (VK-1.7: wireframe, per-target blend)
@@ -170,7 +170,11 @@ fn int open_device(NativeDevice* d, uint index) @private
 		|| !d.vkd.createSampler || !d.vkd.destroySampler || !d.vkd.createDescriptorSetLayout
 		|| !d.vkd.destroyDescriptorSetLayout || !d.vkd.createPipelineLayout || !d.vkd.destroyPipelineLayout
 		|| !d.vkd.createShaderModule || !d.vkd.destroyShaderModule || !d.vkd.createGraphicsPipelines
-		|| !d.vkd.destroyPipeline)
+		|| !d.vkd.destroyPipeline || !d.vkd.createCommandPool || !d.vkd.destroyCommandPool || !d.vkd.resetCommandPool
+		|| !d.vkd.allocateCommandBuffers || !d.vkd.beginCommandBuffer || !d.vkd.endCommandBuffer
+		|| !d.vkd.cmdBeginRendering || !d.vkd.cmdEndRendering || !d.vkd.cmdBindPipeline || !d.vkd.cmdSetViewport
+		|| !d.vkd.cmdSetScissor || !d.vkd.cmdBindVertexBuffers || !d.vkd.cmdPushConstants || !d.vkd.cmdDraw
+		|| !d.vkd.cmdCopyImageToBuffer || !d.vkd.cmdPipelineBarrier2)
 	{
 		say(d.log, rhift::LOG_ERROR, name, ": device lacks core commands");
 		return rhift::STATUS_INTERNAL;

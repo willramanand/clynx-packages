@@ -555,9 +555,13 @@ fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture text
 	if (!r.width || !r.height || (ulong)r.x + r.width > w || (ulong)r.y + r.height > h) return STATUS_INVALID_ARG;
 	DeviceCaps caps;
 	backend_device_caps(inst, &inst.table.slots[owner], &caps);
-	ulong row_bytes = (ulong)r.width * texel_bytes(t.format);
+	uint texel = texel_bytes(t.format);
+	ulong row_bytes = (ulong)r.width * texel;
 	if (!caps.copy_row_pitch_align || !caps.copy_offset_align) return STATUS_INTERNAL;
-	if (row_pitch % caps.copy_row_pitch_align || offset % caps.copy_offset_align || row_pitch < row_bytes)
+	// + the texel-size multiple rule rhift.h states next to the caps (Vulkan reports optimal hints, possibly 1;
+	// its bufferRowLength is in texels): a no-op where the aligns are already multiples (D3D12 256 / 512).
+	if (row_pitch % caps.copy_row_pitch_align || offset % caps.copy_offset_align || row_pitch < row_bytes
+		|| row_pitch % texel || offset % texel)
 	{
 		return STATUS_INVALID_ARG;
 	}
