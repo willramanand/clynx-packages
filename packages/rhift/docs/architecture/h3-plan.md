@@ -296,3 +296,36 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   shader tool's run-dir cwd can leave that dir behind (ignore_errors); POSIX output file is open to the same uid; child output on disk unbounded until the timeout (only read-back capped);
   a Windows Python without the CVE-2024-4030 fix now goes red by design (refusal; Get-Python takes any 3.x); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
   no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
+
+### H.3i (lane B: gate items)
+- Hard links, standalone Linux → `tools/lib/linux_contain.sh` `build_links` (first symlink / regular file with link
+  count > 1 under a dir, dir itself incl., never followed; find error = refusal). check-linux.sh: before `rm -rf
+  build/linux` (RED 0/0) + last step after the run. drvfs reports NTFS link counts (probed). Test
+  `tests/gate/linux_contain_test.sh` (10 checks, fixtures in a private `/tmp` dir) = own step; floor
+  `linux_contain_checks` 10. Step minimum 12 → 15 (check-linux.sh + check.ps1; 15 without present, 16 with).
+- UNC spellings: two real gaps, not only untested.
+  - `include_closure.closure`: lexical compare → a header reported as `\\?\C:\…`, `\\?\UNC\localhost\C$\…`,
+    `\\localhost\C$\…` (or the root given so) counted as outside → planted header passed. Fix: lexical miss → walk
+    the path's ancestors, match the root's file identity (st_dev + st_ino, cached); lexical hit = no I/O (`\\server\share`
+    roots never looked up); root without identity → device / UNC path red. Tests `Spellings` (4, Windows only; every
+    root × path spelling pair; admin-share pairs loud SKIP when `\\localhost\X$` unreachable).
+  - `contain.ps1`: GetFullPath leaves `..` under `\\?\` / `\\?\UNC\` → output `build\..\..\outside` passed the
+    build/ prefix test (refused later only by the `/IMPLIB` '/' vs '\' mismatch); real project.json refused under a
+    `\\?\` root. Fix `ConvertTo-PlainPath`: fold device forms to drive / `\\server\share`, then GetFullPath; else
+    (`\\?\GLOBALROOT`, `\\.\pipe`) refused. contain_test +8 (36 here); floor `gate_contain_checks` 28 → 32 (= checks
+    that run without the admin share).
+- GBV all-SKIP: check.ps1 GPU validation step counts rows run; 0 → red unless `-AllowNoDebugLayer` (loud SKIP line).
+  No env seam (plant = `$d3dLayer = $false` in a scratch edit).
+- golden.c: header-text literals (4 instances / first_instance 3; first_vertex 5 / first_instance 7 / 3) =
+  `_Static_assert`s on the defines; per-instance tables sized by initializer + row count == INST_COUNT (short table
+  zero-filled silently); split-stream stride / offsets (8, 0, 8) named + asserted vs InstElem + generated inst_vs
+  offset deltas; base_vertex triangle inside IDS_VB_COUNT (old: IDS_FIRST_VERTEX 10 compiled, wrote ids[12] of 12).
+- limits.c `refs_case`: unused `layout` / `Res` params dropped (no plant: cleanup).
+- Red on old: (1) master check-linux.sh + hard link build/linux/plant.lib → GREEN 14/14, plant silently removed;
+  new → refused, RED 0/0. (2) Spellings on master include_closure: 37 subtest failures (12 planted pairs passed);
+  contain_test on master contain.ps1: 6 failed. (3) GBV plant (`$d3dLayer = $false`): old step PASS, GATE GREEN
+  25/25; new → FAIL "all 2 GPU validation rows SKIPped", GATE RED 24/25; + `-AllowNoDebugLayer` → loud SKIP,
+  GREEN 25/25. (4) gcc -Werror: master
+  golden.c with INST_COUNT 5 / color offset 12 / IDS_FIRST_VERTEX 10 compiles; new → static assertion failed.
+- Floors: `gate_contain_checks` 28 → 32, new `linux_contain_checks` {linux: 10}. tests/bindings +4 (40 → 44 here;
+  `bindings_tests` floor left to the merge: lane A measures it).
