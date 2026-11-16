@@ -42,8 +42,9 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
   skip ceiling — never the gate. Floor 153 run (measured, brief said ~144), ≤ 1 skip (opt-in net fetch).
 - D3 + D5: `tools/floors.json` shared by check.ps1 (`Floor`) + check-linux.sh (`floor` / `at_least`: capture number,
   compare; no regex-encoded floors). Missing key / platform, ≤ 0, non-int = red. Split only nostd (55 / 53) +
-  Linux-only posix_event_test; layout_vulkan raised to measured 4013/122/318/260 (cl = gcc). D3D12 / DComp / GPU
-  per-test floors stay inline (one platform each).
+  Linux-only posix_event_test; layout_vulkan raised to measured 4013/122/318/260 (cl = gcc). D3D12 / DComp floors
+  stay inline (Windows only). GPU per-test floors stay inline in each gate's test table (adapter-specific: WARP /
+  hw / lavapipe; Linux list current vs measured, not stale) — candidate for floors.json in a later pass.
 - D4: data flow per function: each VertexIndex / InstanceIndex load only as operand 1 of `OpISub` with a load of the
   matching base builtin; id var only as an `OpLoad` pointer.
 - Calls taken: D7 rejects relative depfile inputs (no resolve guess); D9 compares case-folded abspath; D10 deadline
