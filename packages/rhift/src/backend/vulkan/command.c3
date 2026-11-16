@@ -151,12 +151,23 @@ fn gen::VkAttachmentLoadOp load_op(uint op) @private
 *>
 fn void clear_color(uint format, float[4]* clear, gen::VkClearColorValue* out)
 {
-	if (format == rhift::FORMAT_R32_UINT)
+	switch (rhift::format_texel(format))
 	{
-		for (uint c = 0; c < 4; c++) out.uint32[c] = clear_uint((*clear)[c]);
-		return;
+		case rhift::TEXEL_UINT:
+			for (uint c = 0; c < 4; c++) out.uint32[c] = clear_uint((*clear)[c]);
+		case rhift::TEXEL_INT:
+			for (uint c = 0; c < 4; c++) out.int32[c] = clear_int((*clear)[c]);
+		default:
+			out.float32 = *clear;
 	}
-	out.float32 = *clear;
+}
+
+fn int clear_int(float f)
+{
+	if (f != f) return 0;                     // NaN
+	if (f >= 2147483648.0f) return 0x7FFF_FFFF;
+	if (f <= -2147483648.0f) return (int)0x8000_0000u;
+	return (int)f;                            // in range: truncates toward zero
 }
 
 fn uint clear_uint(float f)

@@ -126,3 +126,18 @@ fn void c15_instance_commands() @test
 	g.getPhysicalDeviceSurfacePresentModesKHR = null;
 	test::@check(!vulkan::surface_commands_ok(&g), "SurfacePresentModes");
 }
+
+// C1: the clear conversion keys on the format's texel kind; every known format has one (a new format added without a
+// kind fails here instead of silently clearing as float).
+fn void c1_format_texel() @test
+{
+	for (uint f = 1; f <= rhift::FORMAT_LAST; f++) test::@check(rhift::format_texel(f) != 0, "format without a texel kind");
+	test::eq(rhift::format_texel(rhift::FORMAT_R32_UINT), rhift::TEXEL_UINT);
+	test::eq(rhift::format_texel(rhift::FORMAT_RGBA16_FLOAT), rhift::TEXEL_HALF);
+	test::eq(rhift::format_texel(rhift::FORMAT_UNDEFINED), 0u);
+	test::eq(vulkan::clear_int(-3.9f), -3);
+	test::eq(vulkan::clear_int(7.9f), 7);
+	test::eq(vulkan::clear_int(3e9f), 0x7FFF_FFFF);
+	test::eq(vulkan::clear_int(-3e9f), (int)0x8000_0000u);
+	test::eq(vulkan::clear_int(bitcast(0x7FC0_0000u, float)), 0);
+}
