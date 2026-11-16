@@ -6,9 +6,9 @@
           barriers (COPY_DST -> COPY_DST between writes, COPY_DST -> COPY_SRC before reads) and checks every byte.
      R150 shader-visible heap full: own instance (D3D12 sizes the heap pair per adapter per instance at the first
           device), tiny descriptor_capacity / sampler_capacity: groups fill it -> OUT_OF_MEMORY + WARNING (status, no
-          crash), a freed group's slots are reused, device destroy leaks nothing. D3D12 counts exactly (view heap /
-          sampler heap); Vulkan's pool (maxSets = descriptor_capacity) must refuse no later than the D3D12 count +
-          the set budget.
+          crash), a freed group's slots are reused, device destroy leaks nothing. Every backend + driver refuses at
+          the same group count (the shared rule rhift::group_view_slots / group_sampler_slots; Vulkan charges it
+          before vkAllocateDescriptorSets).
      R157 D3D12 CPU view heaps: 1100 render-target views (> RTV_CHUNK 1024: chain growth) and 4200 sampled views
           (> SRV_CHUNK 4096); the last RTV clears + reads back exactly; all freed, made again (slot reuse).
      R145 command pools: max_lists 2 -> a third list (recording or in flight) is OUT_OF_MEMORY until a submitted one
@@ -237,8 +237,9 @@ static RhiftStatus group_make(Dev *d, RhiftPipelineLayout layout, const Res *r, 
 /* ---- R150: shader-visible heap full ---- */
 
 /* Fresh instance + device with descriptor / sampler capacity; groups of layout `tex` (dynamic sampler: 2 view-heap
-   slots + 1 sampler slot each on D3D12; one set on Vulkan) until refused. d3d12_fits = exact D3D12 group count. */
-static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samplers, uint32_t d3d12_fits,
+   slots + 1 sampler slot each, the shared budget rule of both backends) until refused. fits = the exact group count
+   on every backend + driver (Vulkan charges the budget itself: lavapipe's pool allocates past maxSets). */
+static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samplers, uint32_t fits,
                            const char *full_warning)
 {
     RhiftInstanceDesc id = instance_desc(g_backend, g_debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0);
@@ -268,19 +269,9 @@ static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samp
         if (last != RHIFT_OK) break;
         made++;
     }
-    if (g_backend == RHIFT_BACKEND_VULKAN && made == MAX_TRY) {
-        /* Vulkan: the pool limit is the driver's (lavapipe allocates past maxSets); nothing to refuse here */
-        gpu_log_watch(NULL);
-        printf("  heap full (descriptor_capacity %u, sampler_capacity %u): driver allocates past the pool limits "
-               "(%u groups OK), not checked\n", descriptors, samplers, made);
-        dev_close(&d);
-        EXPECT(api->instance_destroy(inst), RHIFT_OK);
-        return;
-    }
     EXPECT(last, RHIFT_OUT_OF_MEMORY);
     EXPECT_TRUE(gpu_log_watch(NULL) >= 1);
-    if (g_backend == RHIFT_BACKEND_D3D12) EXPECT_TRUE(made == d3d12_fits);
-    else EXPECT_TRUE(made >= 1 && made <= descriptors);
+    EXPECT_TRUE(made == fits); /* the shared budget rule: same count on every backend + driver */
     /* a freed group's slots are reused; the heap is full again after */
     if (made) {
         EXPECT(api->bind_group_destroy(inst, d.dev, g[made - 1]), RHIFT_OK);
@@ -296,10 +287,9 @@ static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samp
 
 static void test_heap_full(uint32_t adapter)
 {
-    int vk = g_backend == RHIFT_BACKEND_VULKAN;
-    /* view heap limits: 5 slots = 2 groups of 2 (D3D12); sampler heap limits: 1 slot = 1 group. */
-    heap_full_case(adapter, 5, 64, 2, vk ? "descriptor pool full" : "CBV / SRV / UAV heap full");
-    heap_full_case(adapter, 64, 1, 1, vk ? "descriptor pool full" : "sampler heap full");
+    /* view budget: 5 slots = 2 groups of 2; sampler budget: 1 slot = 1 group. The WARNING names the capacity. */
+    heap_full_case(adapter, 5, 64, 2, "full (RhiftDeviceDesc.descriptor_capacity)");
+    heap_full_case(adapter, 64, 1, 1, "full (RhiftDeviceDesc.sampler_capacity)");
 }
 
 /* ---- R157: D3D12 CPU view heap chain growth (Vulkan: plain image views, same checks) ---- */

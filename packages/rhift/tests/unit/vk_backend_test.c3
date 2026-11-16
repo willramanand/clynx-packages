@@ -208,3 +208,23 @@ fn void h2f_blend_fits_without_independent_blend() @test
 	d.color_count = 0;
 	test::@check(vulkan::blend_fits(&d, false), "depth-only / no targets");
 }
+
+// H.2f (R150): the bind group budget rule both backends charge, and Vulkan's overflow-safe fit.
+fn void h2f_group_budget_rule() @test
+{
+	rhift::LayoutBinding[5] b;
+	b[0].kind = rhift::BINDING_KIND_UNIFORM_BUFFER;
+	b[1].kind = rhift::BINDING_KIND_UNIFORM_BUFFER;
+	b[1].flags = rhift::BINDING_FLAG_DYNAMIC_OFFSET;
+	b[2].kind = rhift::BINDING_KIND_TEXTURE;
+	b[3].kind = rhift::BINDING_KIND_SAMPLER;
+	b[4].kind = rhift::BINDING_KIND_SAMPLER;
+	b[4].flags = rhift::BINDING_FLAG_STATIC_SAMPLER;
+	rhift::LayoutSet s = { .binding_count = 5, .bindings = &b };
+	test::@check(rhift::group_view_slots(&s) == 2, "view slots");  // UB + texture; dynamic-offset UB is a root descriptor
+	test::@check(rhift::group_sampler_slots(&s) == 1, "sampler slots");  // dynamic sampler; static lives in the layout
+	test::@check(vulkan::slots_fit(3, 2, 5), "exactly full");
+	test::@check(!vulkan::slots_fit(4, 2, 5), "one over");
+	test::@check(vulkan::slots_fit(5, 0, 5), "zero slots at full");
+	test::@check(!vulkan::slots_fit(1, 0xFFFF_FFFF, 5), "no overflow wrap");
+}
