@@ -29,11 +29,13 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] S3 Reflection → layout model, declared pipeline layouts, off-layout fixtures red
 - [x] S4 Generated host code C / C++ / C3 with size + offset asserts
 - [ ] S5 Shared Slang modules, dump; dev hot reload later
+  - From H.2 (R163): S4 type gaps on demand: half / bool / double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
 
 ## M1 T0 on D3D12 (design `docs/architecture/m1-d3d12-t0.md`; P/F cut + build order there)
 - [x] 1.1 (P) Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [x] 1.2 (P) Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
+  - From H.2 (R133, OC4): drain timeout → leak natives, never free in use; then rewrite rhift.h:30-32 lifetime text.
 - [x] 1.4 (P, as 1.5a) Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
 - [x] 1.5 (P, as 1.5a) Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
 - [ ] 1.6 RQ-13 shader tool = Lane S (S1-S4 done before 1.7)
@@ -43,8 +45,15 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.10 (P, user ran demo 2026-11-15: triangle OK) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [x] 1.11 (P) Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
+  - From H.2: TEST_HOOKS native fail points + tests: removed device → LOST (R132, Vulkan R159); C11 / C13 / C16, A6
+    (R133-134); DComp create failure (R140); Vulkan GPU_CRASH_INFO refusal + crash payload (R144); event / heap create
+    (R149); LOST in present (R153); allocator / Close / Reset / submit (R155); serializer / RootSig / PSO (R156);
+    E_OUTOFMEMORY / Map (R157); Vulkan OOM / bind / map / no memory type / format unsupported (R158).
 - [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
+  - From H.2 (R137): B11 cache header v1 = 104 B (features @24); fixtures at that size.
 - [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); flat table + lock-free read if lookup > budget
+  - From H.2: per-list ref dedupe O(n²) → hash set (R145, OC10); D3D12 `range_take` scans from 0 (~94 µs / group
+    create), group destroy ~55 µs (H.2f).
 
 ## V Vulkan triangle prototype (after M1 triangle; user 2026-11-15)
 - Same path as M1 up to triangle + readback golden, on Vulkan (Windows + lavapipe on Linux), lane S SPIR-V.
@@ -76,11 +85,22 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] H.3 0.5 fuzz harness + security review (ABI input, pipeline cache, shader fetch)
 
 ## M2 T0 on Vulkan (parity)
+- [ ] 2.0 Research: D3D12 FIFO Present ~2 s stall (H.2d: 9 / 20 hw runs, Vulkan 0 / 20, 6 harness variants no fix)
+  → PresentMon / ETW (DWM, flip-model transitions); root-cause before 2.1 (Vortex hitch risk), not OS noise until shown.
 - [ ] 2.1 Vulkan backend rest of 1.1-1.12 beyond V (lost, cache, etc.), lavapipe in CI (M0-OC4)
+  - From H.2: Vulkan WAITABLE via present_wait (R140); split barriers (R138); Vulkan hw TEST_HOLD pin test (H.2a);
+    swapchain `same_window` compares kind + display only (H.2d); pool per-type sizes refuse multi-dynamic-UB /
+    multi-static-sampler groups early (H.2f: size pools or keep header caveat).
 - [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
+  - From H.2: lavapipe syncval WAW probable false positive (R142); lavapipe DEBUG + validation (R147, R151); XCB /
+    Wayland on GPU (R151); Vulkan shader↔layout check at pipeline create (H.2d).
 - [ ] 2.3 Dev-only hazard tracker (§Security)
 - [ ] 2.4 Pre-freeze ABI prep for T1 + T2 (both backends, shapes only, bits stay UNSUPPORTED): M3 doc B1-B12 + M4 doc
   F1-F18 RESERVE / CONTRACT items, per M4 "Reconciliation with M3". Moved before H.1 as 2.4a-h (user 2026-11-16, D1).
+- [ ] 2.5 HDR output (RQ-9 T0 gap, rhift-requirements.md:102-104; H.2 R153): scRGB / HDR10 swapchain formats + colour
+  space + metadata, both backends.
+- [ ] 2.6 Freeze checkpoint: never-abort delta (docs/architecture/never-abort.md) + allocator sweep over all M2 code,
+  then ABI freeze.
 
 ## M3 T1 3D core (design `docs/architecture/m3-t1.md`; both backends per step; after M2 + 2.4)
 - M3a raster: [ ] 3.1 feature bits + caps probe + adapter_features · [ ] 3.2 blob feature scan (+ byte-wise reads) ·
@@ -88,6 +108,11 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   [ ] 3.7 samplers + anisotropy · [ ] 3.8 MSAA + resolve
 - M3b compute: [ ] 3.9 compute + RW storage + ROBUST · [ ] 3.10 storage textures · [ ] 3.11 indexed / indirect / MDI ·
   [ ] 3.12 subgroups · [ ] 3.13 16-bit + int64 atomics · [ ] 3.14 Vortex scenes + perf · [ ] 3.15 validation sweep + sign-off
+- From H.2: 3.2 B8 blob feature scan (R137); 3.3 DS clear values (R147); 3.4 comparison samplers (R164) + storage
+  access / compare (R143); 3.6 multi-slice footprint (R146); 3.9 read past `range` OOB until ROBUST (R137), UAV /
+  GLOBAL barriers (R155), RW storage + structured views (R150), STORAGE_RW reachable (R143); new step
+  `cmd_set_blend_constant` → CONSTANT factors (R139); SRC1 dual-source + fixture (R166); `blend_fits` compare
+  `blend_state()` outputs (H.2f).
 - Found by planner: D3D12 SM query seeded 6.0 (`d3d12/device.c3:93`) → never reports > SM 6.0; fix in 3.1.
 
 ## M4 T2 scale (design `docs/architecture/m4-t2.md`; both backends per step)
@@ -96,6 +121,10 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   [ ] 4.5 own suballocator (C3 port of OffsetAllocator, u32-in-block offsets, CPU-side metadata) + heaps (+ allocator guards below) · [ ] 4.6 upload streaming · [ ] 4.7 indirect count · [ ] 4.8 buffer device address
 - M4b: [ ] 4.9 bindless arrays · [ ] 4.10 descriptor-heap mode · [ ] 4.11 transient aliasing · [ ] 4.12 residency +
   budget · [ ] 4.13 Vortex-shaped perf acceptance
+- From H.2: 4.0 F12 probe empty shader, lavapipe skips (R136); 4.1 recording under instance lock (R155); 4.2 F7
+  COMPUTE / COPY untested (R141); 4.3 F4 RhiftFenceDesc + max_timeline_delta, fence stages ≠ 0 (R137); 4.5 one
+  VkDeviceMemory per resource (R158), DISCARD aliasing (R141); 4.9 bindless / arrays (R164), `group_view_slots`
+  sums `b.count` (H.2f); 4.9 / 4.11 TRANSIENT groups (R150); 4.11 enhanced aliasing (R138).
 - Min spec: only RTX 5090 here → GTX 1060 / RX 580 runs = user sign-off item (M3-OC3, M4-OC7; costs money).
 - Allocator = C3 port of Aaltonen's OffsetAllocator (user 2026-11-15): metadata CPU RAM only, u32 offset in block +
   64-bit block base, pool unit = alignment, >4 GiB → dedicated, node cap host-settable. Design: m4-t2.md 4.5.
@@ -128,48 +157,13 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.9 Opacity micromaps + shader execution reordering (VK_EXT_opacity_micromap / NV SER; DXR 1.2 / SM 6.9)
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
-## Deferred to H
-- H.2f residuals (reviewer PASS, nits): Vulkan pool per-type sizes refuse multi-dynamic-UB / multi-static-sampler groups early (size pools with saturating multiples after driver mem check, or keep header caveat); `blend_fits` compare `blend_state()` outputs (MIN/MAX ignored factors over-refuse w/o independentBlend); `group_view_slots` sum `b.count` when T2 binding arrays land; golden.c instancing literals -> static asserts; limits.c `refs_case` unused params; GBV rows all-SKIP without d3d12SDKLayers.dll passes; D3D12 `range_take` scan from 0 / O(n^2) dup check -> 1.14.
-- H.2d residuals: D3D12 FIFO Present ~2 s stall (9 stalls / 20 hw runs, Vulkan 0/20, 6 harness variants no fix) unexplained → research with PresentMon / ETW (DWM, flip-model transitions) before M2 (Vortex hitch risk) — not accepted as OS noise until root-caused; D3D12 window destroyed → acquire/present OK until resize → OUT_OF_DATE (document); NOT_READY via real minimize unobserved on D3D12; verifier: same_window compares kind+display (same HWND diff display / XLIB vs XCB same XID skip core rule); no NONE abi_test case for one-swapchain-per-window → H.2e; rhift.h gaps (WARNING not ERROR for window-in-use/lost, one-per-window rule + order, D3D12 E_ACCESSDENIED create/resize, D3D12 stretches outside extent, D3D12 OK after window destroyed until resize) → H.2e.
-- H.2b residuals (verifier 3): rhift.h:991 NativeWindow reserved "checked first" but DCOMP/kind check runs earlier (swapchain.c3:89) → H.2e reorder/reword; pipeline reserved0 "checked first" = per entry (reword) → H.2e; D3D12 2nd swapchain same HWND → INTERNAL vs Vulkan INVALID_ARG → H.2d; Vulkan no shader↔layout check at pipeline create (D3D12 E_INVALIDARG → INVALID_ARG) → core validation in M2 parity.
-- H.2c residuals (verifier): s1_mutations.py not a gate step (run by hand) → H.2e/H.3 make it a gate step; standalone check-linux.sh has no hard-link check (Windows gate covers build/linux); include closure skipped when Linux uses distro headers; header swap between compile and closure hash (local-writer TOCTOU) → H.3; UNC root spelling unrun; win_settle resize→8→0 check manual only.
-- H.1 B residuals (verifier): instance_destroy takes no lock / ignores in-flight unlocked calls (acquire/present/queue_wait) though header says destruction thread-safe → H.2 fix (instance in-call count like A2); check-linux.sh present_run discards skip-probe failures + free retry masks Xvfb OUT_OF_DATE race (14 fails seen) → H.2; d3d12 buffer_fits refuses all if adapter reports 0 dedicated + 0 shared; drain_lock per NativeDevice, two DEBUG instances sharing info queue w/o InfoQueue1 race; untested: pin INVALID_ARG paths, device_destroy during wait, removed device → LOST, Vulkan shared deadline, B5.
-- H.1 C residuals (verifiers): wedged close leaks VkInstance whose create-info pNext messenger still points at freed backend struct (dormant per spec; fix comment); C11/C13/C16 untested (need never-finishing GPU / driver refusals); C6 GTX 1060 / RX 580 limits from public data, not run; resize/acquire UNSUPPORTED/INTERNAL unlisted in header; core frees views/buffers/memory while work pending on wedged teardown (predates lane).
-- H.1 A residuals (verifier): D3D12 latency credit may add 1 frame latency after ResizeBuffers refills waitable; A6 untested; host mixing own waitable wait + library waits after drop unspecified; instance_destroy ignores device in-call count (host contract); A5 fixed (pal::thread_token, merged with verifier PASS).
-- H.1 D residuals (verifier): fetch deadline not covering connect/TLS/headers phase; compile write() re-reads manifest after build; demo triangle_window.c loads blobs without sha256 check; DK1 TOCTOU verify→exec → H.3.
-- 2.4h: SV_VertexID/InstanceID exclude base everywhere (SPIR-V lowered, raw-id SPIR-V = build error); Vulkan T0 floor needs graphics|compute family (graphics-only fallback dropped); viewport 16384-65535 widths accepted but floor promises 16384; F12 probe empty shader only, no real resource heap bind, lavapipe skips; builder left stray rhift.h edit in main checkout (discarded, backup scratchpad) → H.1 check worktree discipline.
-- 2.4g: F4 text only (RhiftFenceDesc + max_timeline_delta cap land 4.3); FenceOp stages must be 0 on signal; backends get DeviceDesc* (unused beyond flags); H0-31 text: Vulkan read past `range` = OOB until ROBUST; B11 cache header v1 96→104 B (features @24, 1.13 unbuilt); D3D12 heap pair per adapter per instance, ID3D12Device per process; B8 blob-feature scan lands M3 3.2; MAX_SWAPCHAIN_IMAGES 8 (lavapipe MAILBOX now required); untested: 8-image swapchains on real backends, stages≠0 path (all fence ops refused).
-- H0b: barrier model fixed per adapter at first native open (later device asking other model → UNSUPPORTED + WARNING; 2nd ID3D12Device = false leak report); enhanced textures via CreateCommittedResource3 in COMMON, buffers legacy create; UPLOAD/READBACK buffer barriers skipped; DISCARD flag only RT/DS-write/UAV after; untested: adapter w/o enhanced (legacy only via flag), buffer sub-range barriers, enhanced aliasing/split.
-- 2.4f: CUSTOM factors/ops start at 1 (0 → INVALID_ARG); CONSTANT factors UNSUPPORTED until a `cmd_set_blend_constant` entry exists (append, FREE → M3 3.x); SRC1 dual-source reserved; *_COLOR in alpha slot INVALID_ARG; presets lowered to CUSTOM in core; untested: no-INDEPENDENT_BLEND path, pixels for MIN/MAX/SUBTRACT + non-ONE/ZERO factors, write_disable other channels; Vulkan hw prints a few WARNINGs on pipeline/golden (not compared vs master).
-- H0d: D3D12 MAILBOX/IMMEDIATE always get internal latency object (2 queued; else Present(0) stalled ~2 s); WAITABLE acquire waits only when timeout_ns ≠ 0; Vulkan WAITABLE UNSUPPORTED (present_wait needs present ids + entry); RHIFT_MAX_SWAPCHAIN_IMAGES 3 → lavapipe MAILBOX refused (raise in 2.4g); intermittent ~2 s FIFO stalls in gpu_present also on master (investigate H.1); TEST_SUBOPTIMAL = SwapchainDesc.flags 0x80000000 under TEST_HOOKS; untested: Vulkan WAITABLE, real SUBOPTIMAL on Windows, no-tearing path, DComp create failure, multi-monitor. User manual demo: see h0 doc "H0d P".
-- 2.4e: Barrier 64 B; queue_before/after = plain RHIFT_QUEUE_* valid only with QUEUE_* flag; reserved ≠ 0 → UNSUPPORTED (global rule); D3D12 DISCARD = DiscardResource (no aliasing barrier on committed resources; aliasing lands with placed, 1.4F/4.5); LOAD_OP_DONT_CARE → DiscardResource rect; NativeView AddRefs resource (ResizeBuffers needs views destroyed first); COMPUTE refuses PRESENT, COPY allows HOST_READ; untested: F7 COMPUTE/COPY (pools GRAPHICS only), discard effect itself.
-- Linux layer fix: Vulkan falls back to VkValidationFeaturesEXT when layer lacks VK_EXT_layer_settings (Ubuntu 1.3.275); lavapipe sync-validation shows probable false-positive WAW on reused readback buffer after timeline host wait (not gated; 5090 clean) → re-check with newer layer, then add lavapipe syncval run.
-- 2.4d: LayoutBinding 64 B in place (old 48-B arrays undetectable, no shim); stages 0 = all, D3D12 root visibility = union (VERTEX / PIXEL / ALL), Vulkan per-binding stageFlags, push range ALL; count 0 ≡ 1; storage-texture `access` + compare enum → M3; STORAGE_RW bit absent → B9 always refuses, bind.c3 refusals unreachable; untested: shader reading stage-restricted binding on GPU, fit refusal on stages-only diff.
-- H0e: GPU_VALIDATION / SYNC_VALIDATION without DEBUG → INVALID_ARG; Vulkan toggles via VK_EXT_layer_settings (not deprecated VkValidationFeaturesEXT); Vulkan GPU_CRASH_INFO refused at device_create (per adapter); gate proves flag reaches backend, not layer activation (GPU-AV warning seen manually); abi_test floor 1194 after merge (raise to real); untested: seeded syncval hazard, refusal paths (no Debug1 / no layer_settings / no DRED), GBV on WARP, crash payload (→ 1.12), lavapipe UNSUPPORTED paths only.
-- 2.4c: pool create keeps device arg `(inst, device, desc, out)`; per-list ref storage made on first use (not at create; up-front max ≈ 512 MiB); destroy epoch instance-wide (not per device); bind of destroyed-object group forces scan; per-list duplicate check linear → O(n²) near 65536 objects (needs hash set, perf); untested: GPU list with many objects, 1024/65536 only on NONE.
-- 2.4b: texture_create now accepts mip chains (pulled from M3 3.5; >1 mip + COLOR_ATTACHMENT → UNSUPPORTED); zero width/height/depth/layer_count = to edge; aspect / flags ≠ 0 → UNSUPPORTED; backends still get mip + 2D rect (layers/3D/aspect reach them in M3); abi_test floor 1093 after H0c merge (raise to real combined count); untested: sampling mipped texture on GPU, multi-slice footprint beyond overflow cases.
-- H0c: TextureDesc 64→88 B; CLEAR_VALUE ignored w/o COLOR_ATTACHMENT; clear_* ignored when flag off; depth/stencil clear stored, unused until depth formats; castable texture clear format = own format; untested: clear through cast view (D3D12 may warn), DS clear values, lavapipe DEBUG.
-- 2.4a: NONE caps report default capacities (no per-device store); Vulkan READBACK_CACHED = any HOST_VISIBLE|COHERENT|CACHED type (per-resource type mask may exclude); H0-26 warning via normal log, once per heap pair; layout_abi floors 160/10/40 vs real 841/44/198 (raise in H); untested: caps bits off (no such adapter here), ENHANCED_BARRIERS 0 until H0b.
-- H0f: host allocator now called outside instance lock (queue_wait pool grow; Vulkan barrier recording already did) → rhift.h must state allocator callbacks thread-safe (H.1); core adapter_info now takes instance lock; NativeView stores CPU handles (no slot-index rebuild); untested: event / heap create failure, lazy probe on no-FL11_0 adapter, lavapipe exact counts (Linux floors set from Windows counts).
-- 1.7b: extra ABI beyond brief (user review in H.0/2.4): cmd_copy_buffer (M3 3.5 signature), cmd_copy_buffer_to_texture, sampler_create early, DeviceCaps reserved0 → storage_offset_align; no TRANSIENT groups (flags → UNSUPPORTED); B3 64-B redesign → 2.4; D3D12 UBs rounded to 256 B; D3D12 shader-visible heap pair per adapter, first device_create sizes it (2nd device with other capacity unchecked); RW storage / storage textures UNSUPPORTED at group create; group fits pipeline if same layout or identical binding list w/o static samplers; untested: heap/pool full, structured views, LINEAR/WRAP/MIRROR on GPU, identical-layout group on GPU, mip>0 copies.
-- VK-1.10: no SUBOPTIMAL resize hint in ABI (OK + INFO log once; host resizes on window events); Vulkan rotation check = "images rotate" only (cold 5090 run 16/30, cause unknown); extent outside surface range → OUT_OF_DATE, not clamped; Linux test via runtime-loaded libX11 + own Xvfb (WSLg X socket read-only), minimize untested (no WM); untested: XCB / Wayland / VK_SURFACE on GPU, 3-image chain, SUBOPTIMAL, surface lost, mutable-format refusal, acquire-then-destroy w/o submit, lavapipe validation; user ran demo 2026-11-15: drag-resize + minimize OK.
-- VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
-- 1.10: test window can't hide (64×64 topmost flash during gate); present holds queue lock (submits wait ≤ vblank / ~2 s covered); untested: no desktop / locked / RDP, NOT_READY, OUT_OF_DATE after failed resize, 2nd swapchain same window, LOST in present, window destroyed first; waitable latency, DComp, premul, HDR, mailbox = F.
-- 1.11: goldens = PAM per scene (clear, triangle exact; blend tol 1, 5090 at limit, no headroom); front face = CW as seen in image, pinned by triangle.pam; doc said --update-golden .new.pam, built RHIFT_GOLDEN_RECORD=1 → build/golden/.
-- 1.8/1.9: legacy barriers only (enhanced = F, OC5; legacy ignores DISCARD / DONT_CARE); command_list_begin signature changed in place (pre-release); recording calls take instance lock (serialized MT recording); clear without optimized clear value → debug WARNING per clear; untested: MT pools, D3D12 pool exhaustion, allocator/Close/Reset/submit failure, scratch OOM, MRT, instancing, mip>0 copies, UAV/GLOBAL barriers.
-- 1.7: core reads shader blob words via *(uint*) on host ptr → misaligned blob may trap in safe mode (fix: byte reads); untested serializer error, CreateRootSignature fail, PSO E_INVALIDARG, OOM paths.
-- 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
-- VK-1.5a: one VkDeviceMemory per resource (maxMemoryAllocationCount cap, → suballocate); untested OOM / bind / map failure, no-memory-type, format-unsupported.
-- VK-1.2: untested: Vulkan adapter below T0, device lost, D3D12 no-debug-layer path; lavapipe gpu_device 61 vs floor 60; D3D12 caps concurrent waiters at 8, Vulkan none.
-- 1.2: two D3D12 instances in one process share native device; RHIFT_SUBMIT_FLAG_TEST_HOLD test hook; teardown wait capped 10 s.
-- 1.1: adapter-type probe device costs ~155 ms/adapter at instance create; same D3D12 device per adapter → 2 RhiftDevices on one adapter = false leak report (fix 1.2+); debug-layer-missing SKIP path untested; driver shader caches under %LOCALAPPDATA%.
-- 0.4: Vulkan pin hash flip not red-proved; real Xlib check runs only with libx11-dev in WSL (user: `sudo apt install libx11-dev`).
-- S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
-- S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
-- 0.3: cross-instance handles undetected; use-after-instance-destroy = host contract; unlocked query vs destroy race.
-- S2: vertex_id_semantic fix valid only with firstVertex = 0 (Ptah fix a); base-vertex consumers differ D3D12 vs Vulkan → decide before M3 draws with base vertex. No real dual-source fixture.
-- 0.2b: tests for panic reentrancy guard + mem_free null free_fn; hard links under build/ not detected.
-- Never-abort audit before ABI freeze (end M2).
+## Deferred to H.3
+H.2 triaged every older line (docs/architecture/h2-plan.md Triage: a fixed, b/d deleted, c routed to steps above).
+- Security: DK1 TOCTOU verify→exec; header-swap TOCTOU; driver-value guards (H.3 scope).
+- Gate: standalone check-linux.sh no hard-link check; include closure skipped with distro headers; UNC spelling
+  not run (H.2c); GBV rows all-SKIP without d3d12SDKLayers.dll still pass (H.2f).
+- Test nits (H.2f): golden.c instancing literals → static asserts; limits.c `refs_case` unused params.
+- Manual sign-off states (no desktop / locked / RDP, absent hw): list in h2-plan Triage bucket d.
 
 ## Sign-off (per milestone; user runs manual part)
 - M0: `pwsh -NoProfile -File tools/check.ps1` green; feasibility notes reviewed by user.
