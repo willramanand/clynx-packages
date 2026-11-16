@@ -5,7 +5,10 @@
 // VK_ERROR_DEVICE_LOST → LOST (1.12 builds on it).
 // TEST_HOLD (instance TEST_HOOKS): the submit also waits on a second timeline semaphore the host signals
 // (vkSignalSemaphore) at the next plain submit / flush / close, so a serial stays deterministically pending
-// (timeline semaphores allow wait-before-signal).
+// (timeline semaphores allow wait-before-signal). The hold semaphore is made at queue_open (instance TEST_HOOKS), so
+// live_children only moves under the instance mutex (H.1 C13).
+// Close / swapchain idle (H.1 C16): vkQueueWaitIdle only after a bounded timeline wait; a stalled timeline marks the
+// device wedged (ERROR, no wait-idle, the semaphores / VkDevice leaked rather than destroyed while in use).
 module rhift::backend::vulkan;
 import rhift, rhift::pal, rhift::backend::vulkan::gen;
 
@@ -14,7 +17,7 @@ struct NativeQueue
 	NativeDevice* dev;
 	gen::VkQueue queue;          // the device's graphics queue (one per VkDevice at T0)
 	gen::VkSemaphore timeline;   // serial timeline
-	gen::VkSemaphore hold;       // TEST_HOLD timeline, made on the first held submit
+	gen::VkSemaphore hold;       // TEST_HOLD timeline (instance TEST_HOOKS), made at queue_open
 	pal::Mutex lock;             // VkQueue access, submit order, hold state
 	bool lock_ok;
 	ulong submitted;             // last serial handed out (written under the lock, read atomically)
@@ -35,6 +38,7 @@ fn int queue_open(void* native_device, uint type, uint index, void** out)
 	q.lock.init();
 	q.lock_ok = true;
 	int status = make_timeline(d, &q.timeline);
+	if (!status && d.inst.test_hooks) status = make_timeline(d, &q.hold);
 	if (status)
 	{
 		queue_close(q);
@@ -81,12 +85,52 @@ fn void queue_close(void* native)
 	NativeDevice* d = q.dev;
 	if (q.lock_ok) q.lock.lock();
 	release_hold(q);
-	if (q.queue) d.vkd.queueWaitIdle(q.queue);
+	bool idle = queue_idle(q, CLOSE_WAIT_NS);
 	if (q.lock_ok) q.lock.unlock();
+	if (!idle)
+	{
+		// H.1 C16: core's drain already gave up; the semaphores may still be in use: leak them (the device too).
+		if (q.lock_ok) q.lock.destroy();
+		pal::mem_free(d.inst.alloc, q);
+		return;
+	}
 	destroy_semaphore(d, &q.hold);
 	destroy_semaphore(d, &q.timeline);
 	if (q.lock_ok) q.lock.destroy();
 	pal::mem_free(d.inst.alloc, q);
+}
+
+const ulong CLOSE_WAIT_NS = 1_000_000_000;  // after core's 10 s drain: one more second, then wedged
+
+<*
+ H.1 C16: idle the queue only once its timeline reached the last submitted serial within `timeout_ns` (vkQueueWaitIdle
+ is unbounded). A stalled timeline logs an ERROR, marks the device wedged and skips the wait-idle. Caller holds the
+ lock (or the queue is not shared yet). True = the queue is idle.
+*>
+fn bool queue_idle(NativeQueue* q, ulong timeout_ns) @private
+{
+	NativeDevice* d = q.dev;
+	if (!q.queue) return true;
+	if (d.wedged) return false;
+	if (q.timeline && q.submitted)
+	{
+		gen::VkSemaphoreWaitInfo info = {
+			.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+			.semaphoreCount = 1,
+			.pSemaphores = &q.timeline,
+			.pValues = &q.submitted,
+		};
+		gen::VkResult r = d.vkd.waitSemaphores(d.device, &info, timeout_ns);
+		if (r == gen::VK_TIMEOUT)
+		{
+			d.wedged = true;
+			say(d.log, rhift::LOG_ERROR, "queue timeline stalled past the idle bound: skipping vkQueueWaitIdle");
+			return false;
+		}
+		// DEVICE_LOST etc.: the wait-idle below returns at once too.
+	}
+	d.vkd.queueWaitIdle(q.queue);
+	return true;
 }
 
 <*
@@ -141,11 +185,7 @@ fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, vo
 	bool held;
 	if (flags & rhift::SUBMIT_FLAG_TEST_HOLD)
 	{
-		if (!q.hold)
-		{
-			int status = make_timeline(d, &q.hold);
-			if (status) return status;
-		}
+		if (!q.hold) return rhift::STATUS_INTERNAL;  // core admits TEST_HOLD only with TEST_HOOKS (hold made at open)
 		wait.semaphore = q.hold;
 		wait.value = q.hold_value + 1;
 		wait.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;

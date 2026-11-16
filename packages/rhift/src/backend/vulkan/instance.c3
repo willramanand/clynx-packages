@@ -38,6 +38,7 @@ struct NativeInstance
 	gen::VkDebugUtilsMessengerEXT messenger;
 	uint api_version;    // requested + granted instance version
 	bool debug;
+	bool test_hooks;     // INSTANCE_FLAG_TEST_HOOKS: queues make their TEST_HOLD semaphore at open (H.1 C13)
 	bool crash_info;     // GPU_CRASH_INFO: device_open needs VK_EXT_device_fault (H0e)
 	bool surface;        // VK_KHR_surface enabled (+ at least one platform surface extension)
 	bool win32_surface;  // platform surface extensions enabled (VK-1.10)
@@ -65,6 +66,7 @@ fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
 	pal::mem_set(ni, 0, NativeInstance::size);
 	ni.alloc = a;
 	ni.log = log;
+	ni.test_hooks = (flags & rhift::INSTANCE_FLAG_TEST_HOOKS) != 0;
 	int status = open_native(ni, flags);
 	if (status)
 	{

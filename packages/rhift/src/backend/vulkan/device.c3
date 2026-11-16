@@ -34,6 +34,7 @@ struct NativeDevice
 	ulong max_allocation_size;  // VkPhysicalDeviceMaintenance3Properties.maxMemoryAllocationSize
 	uint allocations;           // live vkAllocateMemory allocations (vs limits.maxMemoryAllocationCount)
 	uint samplers;              // H.1 C19: live VkSamplers, host + static (vs limits.maxSamplerAllocationCount)
+	bool wedged;                // H.1 C16: a queue's timeline missed the close bound: no wait-idle, objects leaked
 }
 
 fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
@@ -411,6 +412,13 @@ fn void close_device(NativeDevice* d, bool report) @private
 	NativeInstance* ni = d.inst;
 	if (!d.device || !d.vkd.destroyDevice)
 	{
+		pal::mem_free(ni.alloc, d);
+		return;
+	}
+	if (d.wedged)
+	{
+		// H.1 C16: vkDeviceWaitIdle would block forever and destroying a device with work pending is invalid: leak it.
+		say(d.log, rhift::LOG_ERROR, "device still busy at destroy (queue timeline stalled): VkDevice leaked");
 		pal::mem_free(ni.alloc, d);
 		return;
 	}

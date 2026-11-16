@@ -330,18 +330,29 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	return rhift::STATUS_OK;
 }
 
-fn void idle_queue(NativeSwapchain* s) @private
+<*
+ Present's semaphore wait is a queue operation the timeline does not cover: wait-idle, bounded first (H.1 C16).
+*>
+fn bool idle_queue(NativeSwapchain* s) @private
 {
 	s.q.lock.lock();
-	s.dev.vkd.queueWaitIdle(s.q.queue);  // present's semaphore wait is a queue operation the timeline does not cover
+	bool idle = queue_idle(s.q, IDLE_WAIT_NS);
 	s.q.lock.unlock();
+	return idle;
 }
+
+const ulong IDLE_WAIT_NS = 10_000_000_000;  // swapchain destroy / resize: same bound as core's destroy drain
 
 fn void swapchain_destroy(void* native)
 {
 	NativeSwapchain* s = native;
 	if (!s) return;
-	idle_queue(s);
+	if (!idle_queue(s))
+	{
+		// H.1 C16: the swapchain + its semaphores may still be in use: leak them (the device is wedged).
+		pal::mem_free(s.dev.inst.alloc, s);
+		return;
+	}
 	swapchain_free(s);
 }
 
@@ -426,7 +437,11 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
 		default: return fail(dev.log, "vkAcquireNextImageKHR", r);
 	}
-	if (i >= s.count) return rhift::STATUS_INTERNAL;
+	if (i >= s.count)
+	{
+		consume_semaphore(s, s.acquire[slot]);  // H.1 C11: the acquire signaled it; leave it unsignaled for the ring
+		return rhift::STATUS_INTERNAL;
+	}
 	s.acquire_serial[slot] = 0;
 	s.frame_acquire = slot;
 	s.next_acquire = (slot + 1) % ACQUIRE_RING;
@@ -473,14 +488,40 @@ fn int swapchain_present(void* native, bool* suboptimal)
 			note_suboptimal(s, suboptimal);
 			return rhift::STATUS_OK;
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
-		default: return fail(dev.log, "vkQueuePresentKHR", r);
+		// OUT_OF_DATE / SURFACE_LOST: the present still counts as enqueued (its wait runs: spec, vkQueuePresentKHR).
+		case gen::VK_ERROR_SURFACE_LOST_KHR:
+		case gen::VK_ERROR_DEVICE_LOST:
+			return fail(dev.log, "vkQueuePresentKHR", r);
+		default:
+			// H.1 C11: a rejected present (OOM, ...) left the image's present semaphore signaled; the next submit for
+			// that image would signal it again. Consume it with an empty wait-only submit.
+			consume_semaphore(s, s.present[s.current]);
+			return fail(dev.log, "vkQueuePresentKHR", r);
 	}
+}
+
+<*
+ H.1 C11: unsignal a binary semaphore whose signal was submitted but whose wait never will be (an empty submit that
+ only waits on it), under the queue lock. A failure here is logged; the device is likely lost.
+*>
+fn void consume_semaphore(NativeSwapchain* s, gen::VkSemaphore sem) @private
+{
+	NativeDevice* dev = s.dev;
+	gen::VkSemaphoreSubmitInfo wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = sem,
+		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+	gen::VkSubmitInfo2 info = { .sType = gen::VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = 1,
+		.pWaitSemaphoreInfos = &wait };
+	s.q.lock.lock();
+	gen::VkResult r = dev.vkd.queueSubmit2(s.q.queue, 1, &info, (gen::VkFence)0);
+	s.q.lock.unlock();
+	if (r != gen::VK_SUCCESS) fail(dev.log, "vkQueueSubmit2 (consume semaphore)", r);
 }
 
 fn int swapchain_resize(void* native, uint width, uint height, uint* count)
 {
 	NativeSwapchain* s = native;
-	idle_queue(s);
+	*count = s.count;
+	if (!idle_queue(s)) return rhift::STATUS_LOST;  // H.1 C16: wedged queue; the old swapchain stays
 	s.suboptimal_logged = false;  // a new extent: log the next SUBOPTIMAL again
 	int status = build(s, width, height);
 	*count = s.count;
