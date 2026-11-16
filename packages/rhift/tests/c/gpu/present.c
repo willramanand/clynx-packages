@@ -112,7 +112,7 @@ static int interactive_desktop(void)
     return ws && GetUserObjectInformationW(ws, UOI_FLAGS, &f, sizeof f, NULL) && (f.dwFlags & WSF_VISIBLE);
 }
 
-static HWND make_window(void)
+static HWND make_window(int x)
 {
     WNDCLASSEXW wc;
     memset(&wc, 0, sizeof wc);
@@ -122,7 +122,7 @@ static HWND make_window(void)
     wc.lpszClassName = L"RhiftPresentTest";
     RegisterClassExW(&wc);
     HWND w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, wc.lpszClassName, L"rhift present test", WS_POPUP,
-                             0, 0, TARGET, TARGET, NULL, NULL, wc.hInstance, NULL);
+                             x, 0, TARGET, TARGET, NULL, NULL, wc.hInstance, NULL);
     if (w) {
         ShowWindow(w, SW_SHOWNOACTIVATE);
         pump();
@@ -133,9 +133,11 @@ static HWND make_window(void)
 /* NULL = a window can be made here, else the SKIP reason. */
 static const char *win_unavailable(void) { return interactive_desktop() ? NULL : "no interactive desktop (non-visible window station)"; }
 
-static int win_open(Win *w)
+/* Window at (x, 0): the main one at 0; extra ones to its right, never overlapping (a covered flip-model window is the
+   documented ~2 s FIFO block). */
+static int win_open_at(Win *w, int x)
 {
-    HWND h = make_window();
+    HWND h = make_window(x);
     w->kind = RHIFT_WINDOW_WIN32_HWND;
     w->window = h;
     w->display = GetModuleHandleW(NULL);
@@ -160,6 +162,17 @@ static void win_restore(Win *w)
 {
     ShowWindow((HWND)w->window, SW_SHOWNOACTIVATE);
     pump();
+}
+
+/* The host's view of its window: client size; returns 1 when minimized (iconic). */
+static int win_client(Win *w, uint32_t *width, uint32_t *height)
+{
+    RECT r;
+    memset(&r, 0, sizeof r);
+    GetClientRect((HWND)w->window, &r);
+    *width = (uint32_t)(r.right - r.left);
+    *height = (uint32_t)(r.bottom - r.top);
+    return IsIconic((HWND)w->window) != 0;
 }
 
 static void win_close(Win *w)
@@ -203,6 +216,8 @@ static struct {
     int (*NextEvent)(void *, void *);
     int (*GetGeometry)(void *, unsigned long, unsigned long *, int *, int *, unsigned *, unsigned *, unsigned *,
                        unsigned *);
+    void *(*SetErrorHandler)(int (*)(void *, void *));
+    int x_errors;       /* X protocol errors seen (own handler; Xlib's default one exits the process) */
     int settle_waits;   /* resizes whose geometry lagged XSync (a window manager applies them: WSLg) */
     double settle_max;  /* longest such wait, ms */
 } g_x;
@@ -221,6 +236,13 @@ static void pump(void)
     while (g_x.dpy && g_x.Pending(g_x.dpy)) g_x.NextEvent(g_x.dpy, ev);
 }
 
+static int x_error(void *dpy, void *ev)
+{
+    (void)dpy; (void)ev;
+    g_x.x_errors++;
+    return 0;
+}
+
 static const char *win_unavailable(void)
 {
     const char *d = getenv("DISPLAY");
@@ -229,10 +251,11 @@ static const char *win_unavailable(void)
     if (!g_x.lib) return "libX11.so.6 not loadable";
     int ok = X_SYM(OpenDisplay) && X_SYM(CloseDisplay) && X_SYM(DefaultRootWindow) && X_SYM(CreateSimpleWindow) &&
              X_SYM(MapWindow) && X_SYM(ResizeWindow) && X_SYM(DestroyWindow) && X_SYM(Sync) && X_SYM(Pending) &&
-             X_SYM(NextEvent) && X_SYM(GetGeometry);
+             X_SYM(NextEvent) && X_SYM(GetGeometry) && X_SYM(SetErrorHandler);
     if (!ok) return "libX11.so.6 lacks an Xlib entry point";
     g_x.dpy = g_x.OpenDisplay(NULL);
     if (!g_x.dpy) return "XOpenDisplay failed ($DISPLAY has no server)";
+    g_x.SetErrorHandler(x_error);
     return NULL;
 }
 
@@ -263,9 +286,9 @@ static void win_settle(unsigned long xw, uint32_t width, uint32_t height)
     if (polls > 1 && waited > g_x.settle_max) g_x.settle_max = waited;
 }
 
-static int win_open(Win *w)
+static int win_open_at(Win *w, int x)
 {
-    unsigned long xw = g_x.CreateSimpleWindow(g_x.dpy, g_x.DefaultRootWindow(g_x.dpy), 0, 0, TARGET, TARGET, 0, 0, 0);
+    unsigned long xw = g_x.CreateSimpleWindow(g_x.dpy, g_x.DefaultRootWindow(g_x.dpy), x, 0, TARGET, TARGET, 0, 0, 0);
     if (!xw) return 0;
     g_x.MapWindow(g_x.dpy, xw);
     g_x.Sync(g_x.dpy, 0);
@@ -294,6 +317,14 @@ static int win_minimize(Win *w)
 
 static void win_restore(Win *w) { (void)w; }
 
+static int win_client(Win *w, uint32_t *width, uint32_t *height) /* unused: no minimize here */
+{
+    (void)w;
+    *width = TARGET;
+    *height = TARGET;
+    return 0;
+}
+
 static void win_close(Win *w)
 {
     g_x.DestroyWindow(g_x.dpy, (unsigned long)w->window_id);
@@ -303,6 +334,7 @@ static void win_close(Win *w)
 
 static void win_shutdown(void)
 {
+    if (g_x.dpy && g_x.x_errors) printf("  X11: %d protocol errors (own handler)\n", g_x.x_errors);
     if (g_x.dpy && g_x.settle_waits)
         printf("  X11 window: %d resizes / maps waited for the window manager, longest %.1f ms\n",
                g_x.settle_waits, g_x.settle_max);
@@ -310,7 +342,7 @@ static void win_shutdown(void)
     g_x.dpy = NULL;
 }
 
-static int win_open_dcomp(Win *w) { return win_open(w); } /* DCOMP is refused before the window is touched */
+static int win_open_dcomp(Win *w) { return win_open_at(w, TARGET); } /* DCOMP is refused before the window is touched */
 #endif
 
 /* ---- device side ---- */
@@ -324,6 +356,8 @@ typedef struct Ctx {
     RhiftPipelineLayout layout;
     RhiftPipeline unorm, srgb;
     const uint8_t *mapped;
+    uint32_t adapter;
+    int extra_live; /* live-object lines from extra devices (the final check counts the main device's) */
 } Ctx;
 
 typedef struct Push {
@@ -358,6 +392,100 @@ static RhiftSwapchainImage image_out(void)
     memset(&i, 0, sizeof i);
     i.size = sizeof i;
     return i;
+}
+
+/* ---- H.2d: per-call timing of the main thread's acquire / submit / wait / present / resize (R140 ~2 s stall hunt).
+   Every call is recorded in a buffer (no printing while frames run: it would perturb the timing) and summarised at
+   the end: per kind the call count + max, the calls >= 500 ms, and each call >= 250 ms with its section + start time.
+   RHIFT_PRESENT_TRACE=1 also dumps every call. Measured only, never asserted (a stall is the OS's, not a result). */
+enum { T_ACQ, T_SUB, T_WAIT, T_PRES, T_RESIZE, T_KINDS };
+static const char *const k_tkind[T_KINDS] = { "acquire", "submit", "wait", "present", "resize" };
+#define TRACE_CAP 8192
+typedef struct TimeEv {
+    const char *section;
+    int kind;
+    int status;
+    double at, ms;
+} TimeEv;
+static struct {
+    const char *section;
+    double t0;
+    int n, dropped;
+    uint32_t calls[T_KINDS], over[T_KINDS];
+    double max[T_KINDS];
+    TimeEv ev[TRACE_CAP];
+} g_t;
+
+static void t_note(int kind, double start, RhiftStatus s)
+{
+    double ms = now_ms() - start;
+    g_t.calls[kind]++;
+    if (ms > g_t.max[kind]) g_t.max[kind] = ms;
+    if (ms >= 500.0) g_t.over[kind]++;
+    if (g_t.n < TRACE_CAP) g_t.ev[g_t.n++] = (TimeEv){ g_t.section, kind, s, start - g_t.t0, ms };
+    else g_t.dropped++;
+}
+
+static RhiftStatus t_acquire(RhiftInstance inst, RhiftDevice dev, RhiftSwapchain sc, uint64_t timeout_ns,
+                             RhiftSwapchainImage *out)
+{
+    double t = now_ms();
+    RhiftStatus s = api->swapchain_acquire(inst, dev, sc, timeout_ns, out);
+    t_note(T_ACQ, t, s);
+    return s;
+}
+
+static RhiftStatus t_submit(RhiftInstance inst, RhiftQueue q, const RhiftSubmitDesc *d, uint64_t *serial)
+{
+    double t = now_ms();
+    RhiftStatus s = api->queue_submit(inst, q, d, serial);
+    t_note(T_SUB, t, s);
+    return s;
+}
+
+static RhiftStatus t_wait(RhiftInstance inst, RhiftDevice dev, RhiftQueue q, uint64_t serial, uint64_t timeout_ns)
+{
+    double t = now_ms();
+    RhiftStatus s = api->queue_wait(inst, dev, q, serial, timeout_ns);
+    t_note(T_WAIT, t, s);
+    return s;
+}
+
+static RhiftStatus t_present(RhiftInstance inst, RhiftDevice dev, RhiftSwapchain sc)
+{
+    double t = now_ms();
+    RhiftStatus s = api->swapchain_present(inst, dev, sc);
+    t_note(T_PRES, t, s);
+    return s;
+}
+
+static RhiftStatus t_resize(RhiftInstance inst, RhiftDevice dev, RhiftSwapchain sc, uint32_t w, uint32_t h)
+{
+    double t = now_ms();
+    RhiftStatus s = api->swapchain_resize(inst, dev, sc, w, h);
+    t_note(T_RESIZE, t, s);
+    return s;
+}
+
+static void t_section(const char *name) { g_t.section = name; }
+
+static void t_report(void)
+{
+    uint32_t over = 0;
+    printf("  timing:");
+    for (int k = 0; k < T_KINDS; k++) {
+        printf(" %s %u max %.1f ms%s", k_tkind[k], g_t.calls[k], g_t.max[k], k + 1 < T_KINDS ? "," : "");
+        over += g_t.over[k];
+    }
+    printf("; calls >= 500 ms: %u\n", over);
+    int trace = env_or("RHIFT_PRESENT_TRACE", "")[0] == '1';
+    for (int i = 0; i < g_t.n; i++) {
+        const TimeEv *e = &g_t.ev[i];
+        if (trace || e->ms >= 250.0)
+            printf("    %s %s %s at %.1f ms: %.3f ms, status %d\n", trace ? "call" : "slow call", e->section ? e->section : "-",
+                   k_tkind[e->kind], e->at, e->ms, e->status);
+    }
+    if (g_t.dropped) printf("    (%d calls past the trace buffer)\n", g_t.dropped);
 }
 
 /* One frame into the acquired image: clear (+ the triangle scene when `pipe` is set, at 64x64), optional readback
@@ -414,9 +542,9 @@ static RhiftStatus frame(Ctx *c, RhiftSwapchain sc, const RhiftSwapchainImage *i
     sub.swapchain_count = 1;
     sub.flags = g_submit_flags;
     uint64_t serial = 0;
-    EXPECT(api->queue_submit(c->inst, c->q, &sub, &serial), RHIFT_OK);
-    if (readback && serial) EXPECT(api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
-    RhiftStatus s = api->swapchain_present(c->inst, c->dev, sc);
+    EXPECT(t_submit(c->inst, c->q, &sub, &serial), RHIFT_OK);
+    if (readback && serial) EXPECT(t_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    RhiftStatus s = t_present(c->inst, c->dev, sc);
     pump();
     return s;
 }
@@ -517,7 +645,7 @@ static RhiftStatus h0d_frame(Ctx *c, RhiftSwapchain sc, uint64_t timeout_ns, uin
                              uint64_t *wait_ns, RhiftSwapchainImage *out)
 {
     RhiftSwapchainImage im = image_out();
-    RhiftStatus s = api->swapchain_acquire(c->inst, c->dev, sc, timeout_ns, &im);
+    RhiftStatus s = t_acquire(c->inst, c->dev, sc, timeout_ns, &im);
     if (out) *out = im;
     if (s != RHIFT_OK) return s;
     if (wait_ns) *wait_ns += im.wait_ns;
@@ -549,11 +677,11 @@ static void h0d_run(Ctx *c, RhiftSwapchain sc, Win *wnd, int frames, uint64_t ti
         EXPECT_TRUE(im.image_count >= 2 && im.image_count <= RHIFT_MAX_SWAPCHAIN_IMAGES && im.index < im.image_count);
     }
     win_resize(wnd, 48, 40);
-    EXPECT(api->swapchain_resize(c->inst, c->dev, sc, 48, 40), RHIFT_OK);
+    EXPECT(t_resize(c->inst, c->dev, sc, 48, 40), RHIFT_OK);
     memset(access, 0, sizeof access);
     for (int f = 0; f < 3; f++) EXPECT(h0d_frame(c, sc, timeout_ns, 48, 40, access, wait_ns, NULL), RHIFT_OK);
     win_resize(wnd, TARGET, TARGET);
-    EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+    EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
     memset(access, 0, sizeof access);
     EXPECT(h0d_frame(c, sc, timeout_ns, TARGET, TARGET, access, wait_ns, NULL), RHIFT_OK);
     EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
@@ -637,6 +765,7 @@ static void test_h0d(Ctx *c, Win *wnd)
     int mailbox_required = g_software; /* lavapipe X11 offers MAILBOX with 4+ images (refused by the old cap of 3) */
 #endif
     static const char *names[3] = { "fifo", "mailbox", "immediate" };
+    t_section("h0d modes");
 
     /* modes: create = query. FIFO always; D3D12 MAILBOX (SyncInterval 0, no tearing) always. */
     for (uint32_t m = RHIFT_PRESENT_FIFO; m <= RHIFT_PRESENT_IMMEDIATE; m++) {
@@ -650,6 +779,7 @@ static void test_h0d(Ctx *c, Win *wnd)
         printf("  mode %s: %s, %.1f ms\n", names[m], s == RHIFT_OK ? "OK (frames + resize)" : "UNSUPPORTED", now_ms() - t0);
     }
 
+    t_section("h0d waitable");
     /* WAITABLE max_latency 1. D3D12: (a) acquire waits (finite timeout, wait_ns summed), (b) the host waits on the
        handle + acquire(0) (no second wait: no deadlock at latency 1), then resize. Vulkan: UNSUPPORTED (M1-OC8). */
     {
@@ -731,6 +861,7 @@ static void test_h0d(Ctx *c, Win *wnd)
     }
 
     /* SUBOPTIMAL through the test hook (TEST_HOOKS instance): set at the acquire after a present, 0 after resize. */
+    t_section("h0d suboptimal");
     {
         RhiftSwapchainDesc sd = sc_desc(wnd, 0);
         sd.flags = RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL;
@@ -742,9 +873,9 @@ static void test_h0d(Ctx *c, Win *wnd)
         EXPECT_TRUE(im.flags == 0); /* nothing presented yet */
         EXPECT(h0d_frame(c, sc, RHIFT_TIMEOUT_INFINITE, TARGET, TARGET, access, NULL, &im), RHIFT_OK);
         EXPECT_TRUE(im.flags == RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL);
-        EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+        EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
         im = image_out();
-        EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        EXPECT(t_acquire(c->inst, c->dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
         EXPECT_TRUE(im.flags == 0);
         if (im.texture.v) {
             memset(access, 0, sizeof access);
@@ -757,6 +888,7 @@ static void test_h0d(Ctx *c, Win *wnd)
        (bounded acquires: a frame slot or acquire semaphore the drop leaked would TIMEOUT / trip validation), and
        destroy mid-frame is clean. Plain FIFO, then (D3D12) WAITABLE latency 1, where the acquire's frame-latency slot
        must be credited back or the next acquire waits forever. */
+    t_section("h0d mid-frame resize");
     for (int waitable = 0; waitable <= d3d; waitable++) {
         RhiftSwapchainDesc sd = sc_desc(wnd, 0);
         if (waitable) { sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; sd.max_latency = 1; }
@@ -765,18 +897,287 @@ static void test_h0d(Ctx *c, Win *wnd)
         uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
         for (int round = 0; round < 3; round++) {
             RhiftSwapchainImage im = image_out();
-            EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
-            EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+            EXPECT(t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+            EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
             memset(access, 0, sizeof access);
             for (int f = 0; f < 3; f++)
                 EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
         }
         RhiftSwapchainImage im = image_out();
-        EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+        EXPECT(t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
         EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
     }
 
+    t_section("h0d unlocked acquire");
     if (d3d) test_acquire_unlocked(c, wnd);
+}
+
+/* ---- H.2d: swapchain edge cases ---- */
+
+#define CHAIN_FRAMES 20 /* > 2 x the Vulkan acquire-semaphore ring (MAX images + 1): every ring slot reused */
+
+/* n-image chain: CHAIN_FRAMES frames, resize there and back with frames between, destroy. */
+static void h2d_chain(Ctx *c, Win *wnd, uint32_t n, uint32_t mode)
+{
+    RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+    sd.image_count = n;
+    sd.present_mode = mode;
+    RhiftSwapchain sc = { 0 };
+    RhiftStatus s = api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc);
+    printf("  chain %u (%s): create %d\n", n, mode == RHIFT_PRESENT_MAILBOX ? "mailbox" : "fifo", s);
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) return;
+    uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+    uint32_t seen = 0, count = 0, distinct = 0;
+    RhiftSwapchainImage im;
+    for (int f = 0; f < CHAIN_FRAMES; f++) {
+        EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, &im), RHIFT_OK);
+        if (!im.texture.v) break;
+        count = im.image_count;
+        seen |= 1u << (im.index % 32);
+    }
+    win_resize(wnd, 48, 40);
+    EXPECT(t_resize(c->inst, c->dev, sc, 48, 40), RHIFT_OK);
+    memset(access, 0, sizeof access);
+    for (int f = 0; f < 3; f++) EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, 48, 40, access, NULL, &im), RHIFT_OK);
+    EXPECT_TRUE(im.image_count == count);
+    win_resize(wnd, TARGET, TARGET);
+    EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+    memset(access, 0, sizeof access);
+    EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+    EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+    for (uint32_t b = seen; b; b &= b - 1) distinct++;
+    printf("  chain %u: image_count %u, %u distinct images in %d frames\n", n, count, distinct, CHAIN_FRAMES);
+    EXPECT_TRUE(count >= n && count <= RHIFT_MAX_SWAPCHAIN_IMAGES);
+    if (test_backend() == RHIFT_BACKEND_D3D12) EXPECT_TRUE(count == n && distinct == n); /* FLIP_DISCARD: in order */
+    else EXPECT_TRUE(distinct >= 2);
+}
+
+static void test_h2d(Ctx *c, Win *wnd)
+{
+    int d3d = test_backend() == RHIFT_BACKEND_D3D12;
+    int errors0, warnings0, errors1, warnings1;
+
+    /* 3- and 8-image chains (FIFO). */
+    t_section("h2d chains");
+    h2d_chain(c, wnd, 3, RHIFT_PRESENT_FIFO);
+    h2d_chain(c, wnd, RHIFT_MAX_SWAPCHAIN_IMAGES, RHIFT_PRESENT_FIFO);
+
+    /* A second swapchain on a window that has one. */
+    t_section("h2d second swapchain");
+    {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        RhiftSwapchain a = { 0 }, b = { 0 };
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &a), RHIFT_OK);
+        gpu_log_counts(&errors0, &warnings0);
+        RhiftStatus s = api->swapchain_create(c->inst, c->dev, c->q, &sd, &b);
+        gpu_log_counts(&errors1, &warnings1);
+        printf("  second swapchain on one window: %d (%d error lines, %d warnings)\n", s, errors1 - errors0,
+               warnings1 - warnings0);
+        EXPECT(s, RHIFT_INVALID_ARG);
+        EXPECT_TRUE(b.v == 0 && errors1 == errors0);
+        if (b.v) EXPECT(api->swapchain_destroy(c->inst, c->dev, b), RHIFT_OK);
+        /* Same window, another device: the driver's answer (DXGI E_ACCESSDENIED / VK NATIVE_WINDOW_IN_USE ->
+           INVALID_ARG + WARNING; Mesa's X11 WSI makes it). */
+        RhiftDeviceDesc dd = device_desc(c->adapter);
+        RhiftDevice d2 = { 0 };
+        RhiftQueue q2 = { 0 };
+        EXPECT(api->device_create(c->inst, &dd, &d2), RHIFT_OK);
+        EXPECT(api->device_queue(c->inst, d2, RHIFT_QUEUE_GRAPHICS, 0, &q2), RHIFT_OK);
+        RhiftSwapchain x = { 0 };
+        gpu_log_counts(&errors0, &warnings0);
+        RhiftStatus xs = api->swapchain_create(c->inst, d2, q2, &sd, &x);
+        gpu_log_counts(&errors1, &warnings1);
+        printf("  same window, other device: %d (%d error lines, %d warnings)\n", xs, errors1 - errors0,
+               warnings1 - warnings0);
+#ifdef _WIN32
+        EXPECT(xs, RHIFT_INVALID_ARG);
+#else
+        EXPECT_TRUE(xs == RHIFT_INVALID_ARG || xs == RHIFT_OK);
+#endif
+        EXPECT_TRUE(errors1 == errors0);
+        if (x.v) EXPECT(api->swapchain_destroy(c->inst, d2, x), RHIFT_OK);
+        int live0 = g_log.live_lines;
+        EXPECT(api->device_destroy(c->inst, d2), RHIFT_OK);
+        c->extra_live += g_log.live_lines - live0;
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, a), RHIFT_OK);
+    }
+
+    /* Resize to an extent the window does not have. */
+    t_section("h2d resize outside surface");
+    {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        RhiftSwapchain sc = { 0 };
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+        uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+        EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+        RhiftStatus r = t_resize(c->inst, c->dev, sc, 48, 40); /* window stays TARGET x TARGET */
+        RhiftSwapchainImage im = image_out();
+        RhiftStatus a = t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im);
+        RhiftStatus p = a == RHIFT_OK ? frame(c, sc, &im, 48, 40, 0, (RhiftPipeline){ 0 }, 0) : a;
+        RhiftStatus r2 = t_resize(c->inst, c->dev, sc, TARGET, TARGET);
+        memset(access, 0, sizeof access);
+        RhiftStatus f2 = r2 == RHIFT_OK ? h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL) : r2;
+        printf("  resize outside surface: resize %d, acquire %d, present %d; back: resize %d, frame %d\n", r, a, p, r2, f2);
+        RhiftStatus want = test_backend() == RHIFT_BACKEND_D3D12 ? RHIFT_OK : RHIFT_OUT_OF_DATE;
+        EXPECT(r, want);
+        EXPECT(a, want);
+        EXPECT(p, want);
+        EXPECT(r2, RHIFT_OK);
+        EXPECT(f2, RHIFT_OK);
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+    }
+
+    /* The window dies before its swapchain (host contract broken): no crash, destroy OK. */
+    t_section("h2d window destroyed");
+    {
+        Win w2;
+        memset(&w2, 0, sizeof w2);
+        int opened = win_open_at(&w2, 2 * (int)TARGET);
+        EXPECT_TRUE(opened);
+        if (opened) {
+            RhiftSwapchainDesc sd = sc_desc(&w2, 0);
+            RhiftSwapchain sc = { 0 };
+            EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+            uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+            EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+            win_close(&w2);
+            gpu_log_counts(&errors0, &warnings0);
+            /* frames until the backend notices (D3D12: Present keeps returning OK on a dead HWND) */
+            char seq[2 * 10 + 1];
+            memset(seq, 0, sizeof seq);
+            RhiftStatus a = RHIFT_OK, p = RHIFT_OK;
+            for (int f = 0; f < 10 && a == RHIFT_OK && p == RHIFT_OK; f++) {
+                RhiftSwapchainImage fi = image_out();
+                a = t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &fi);
+                p = a;
+                if (a == RHIFT_OK) {
+                    uint32_t i = fi.index % RHIFT_MAX_SWAPCHAIN_IMAGES;
+                    p = frame(c, sc, &fi, TARGET, TARGET, access[i], (RhiftPipeline){ 0 }, 0);
+                    access[i] = RHIFT_ACCESS_BIT_PRESENT;
+                }
+                seq[2 * f] = (char)('0' + a % 10);
+                seq[2 * f + 1] = (char)('0' + p % 10);
+            }
+            printf("  window destroyed: acquire/present pairs %s\n", seq);
+            RhiftSwapchainImage im;
+            RhiftStatus r = t_resize(c->inst, c->dev, sc, TARGET, TARGET);
+            im = image_out();
+            RhiftStatus a2 = t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im);
+            RhiftStatus p2 = a2 == RHIFT_OK ? frame(c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0) : a2;
+            gpu_log_counts(&errors1, &warnings1);
+            printf("  window destroyed first: acquire %d, present %d, resize %d, acquire %d, present %d (%d error lines, "
+                   "%d warnings)\n", a, p, r, a2, p2, errors1 - errors0, warnings1 - warnings0);
+            EXPECT_TRUE(a == RHIFT_OK || a == RHIFT_OUT_OF_DATE);
+            EXPECT_TRUE(p == RHIFT_OK || p == RHIFT_OUT_OF_DATE);
+            EXPECT(r, RHIFT_OUT_OF_DATE);
+            EXPECT(a2, RHIFT_OUT_OF_DATE);
+            EXPECT_TRUE(errors1 == errors0);
+            EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+        }
+    }
+
+    /* Minimize, host flow (Windows): the client rect goes 0 x 0 -> swapchain_resize(0, 0) -> acquire NOT_READY; restore
+       -> resize back -> frames. Present itself never reports the minimized topmost tool window as occluded on D3D12
+       (measured: 16 frames over 466 ms after SW_MINIMIZE, all OK), so the deterministic NOT_READY is the host's zero
+       extent. */
+    t_section("h2d minimize");
+    {
+        Win w3;
+        memset(&w3, 0, sizeof w3);
+        int opened = win_open_at(&w3, 3 * (int)TARGET);
+        EXPECT_TRUE(opened);
+        if (opened) {
+            RhiftSwapchainDesc sd = sc_desc(&w3, 0);
+            RhiftSwapchain sc = { 0 };
+            EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+            uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+            for (int f = 0; f < 3; f++) EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+            if (win_minimize(&w3)) {
+                uint32_t cw, ch;
+                int iconic = win_client(&w3, &cw, &ch);
+                EXPECT_TRUE(iconic && cw == 0 && ch == 0);
+                EXPECT(t_resize(c->inst, c->dev, sc, cw, ch), RHIFT_OK);
+                RhiftSwapchainImage im = image_out();
+                RhiftStatus a = t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im);
+                EXPECT(a, RHIFT_NOT_READY);
+                EXPECT_TRUE(im.texture.v == 0);
+                win_restore(&w3);
+                uint32_t rw, rh;
+                EXPECT_TRUE(!win_client(&w3, &rw, &rh) && rw == TARGET && rh == TARGET);
+                EXPECT(t_resize(c->inst, c->dev, sc, rw, rh), RHIFT_OK);
+                memset(access, 0, sizeof access);
+                RhiftStatus f2 = h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL);
+                EXPECT(f2, RHIFT_OK);
+                printf("  minimize (host flow): iconic %d, client %ux%u, acquire %d; restored %ux%u, frame %d\n", iconic,
+                       cw, ch, a, rw, rh, f2);
+            } else {
+                printf("  minimize (host flow): not run (X11 test window: no window manager to iconify it)\n");
+            }
+            EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+            win_close(&w3);
+        }
+    }
+
+    /* D3D12 frame-latency credit around ResizeBuffers (R134): WAITABLE latency 1. wait_ns per frame before and after
+       a mid-frame resize (acquired, never submitted: the dropped slot is credited), then a probe on a fresh swapchain:
+       after acquire + mid-frame resize, is the waitable object signaled (= ResizeBuffers gave the slot back too)? */
+    t_section("h2d latency credit");
+    if (d3d) {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
+        sd.max_latency = 1;
+        RhiftSwapchain sc = { 0 };
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+        uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+        double before[6], after[6];
+        for (int f = 0; f < 6; f++) {
+            uint64_t w = 0;
+            EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, &w, NULL), RHIFT_OK);
+            before[f] = (double)w / 1e6;
+        }
+        RhiftSwapchainImage im = image_out();
+        EXPECT(t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+        EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+        memset(access, 0, sizeof access);
+        for (int f = 0; f < 6; f++) {
+            uint64_t w = 0;
+            EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, &w, NULL), RHIFT_OK);
+            after[f] = (double)w / 1e6;
+        }
+        printf("  latency credit: wait_ms before resize %.2f %.2f %.2f %.2f %.2f %.2f; after %.2f %.2f %.2f %.2f %.2f "
+               "%.2f\n", before[0], before[1], before[2], before[3], before[4], before[5], after[0], after[1], after[2],
+               after[3], after[4], after[5]);
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+#ifdef _WIN32
+        int probe[3] = { -1, -1, -1 }, take = -1;
+        for (int variant = 0; variant < 3; variant++) {
+            /* 0: acquire + mid-frame resize; 1: presented frame + plain resize; 2: acquire + resize, no frame before */
+            sc.v = 0;
+            EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+            uint64_t handle = 0;
+            EXPECT(api->swapchain_wait_handle(c->inst, c->dev, sc, &handle), RHIFT_OK);
+            memset(access, 0, sizeof access);
+            if (variant != 2)
+                for (int f = 0; f < 3; f++) EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+            if (variant != 1) {
+                im = image_out();
+                EXPECT(t_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+            } else {
+                gpu_sleep_ms(100); /* every presented frame shown: the slot is back */
+                take = WaitForSingleObject((HANDLE)(uintptr_t)handle, 0) == WAIT_OBJECT_0; /* as an acquire would */
+            }
+            EXPECT(t_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+            gpu_sleep_ms(100);
+            probe[variant] = WaitForSingleObject((HANDLE)(uintptr_t)handle, 0) == WAIT_OBJECT_0;
+            EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+        }
+        printf("  latency probe (waitable signaled after ResizeBuffers with its slot taken): mid-frame %d, after "
+               "present %d (slot taken first: %d), first frame %d\n", probe[0], probe[1], take, probe[2]);
+        EXPECT_TRUE(take == 1); /* positive control: the handle works and is signaled once frames are shown */
+        EXPECT_TRUE(probe[0] == 0 && probe[1] == 0 && probe[2] == 0); /* ResizeBuffers never hands back a slot */
+#endif
+    }
 }
 
 /* 1 = ran, 0 = skipped (SKIP printed). */
@@ -785,6 +1186,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     Ctx c;
     memset(&c, 0, sizeof c);
     c.inst = inst;
+    c.adapter = adapter;
     RhiftDeviceDesc dd = device_desc(adapter);
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &c.dev), RHIFT_OK);
@@ -838,11 +1240,12 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     }
 
     /* golden: frame 0 into image 0, read back before present. */
+    t_section("golden");
     static uint8_t img[IMG_BYTES];
     double t0 = now_ms();
     uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
     RhiftSwapchainImage im = image_out();
-    EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+    EXPECT(t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
     EXPECT_TRUE(im.index < RHIFT_MAX_SWAPCHAIN_IMAGES && im.texture.v && im.view.v);
     EXPECT_TRUE(im.flags == 0 && (test_backend() == RHIFT_BACKEND_D3D12 ? im.image_count == 2
                                                                         : im.image_count >= 2 && im.image_count <= RHIFT_MAX_SWAPCHAIN_IMAGES));
@@ -857,11 +1260,17 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
 
     /* frames: N presents, images alternate (2 images, FLIP_DISCARD). Vulkan: acquire order is the driver's (spec), so
        only "images rotate" is asserted there (RTX 5090: strict alternation, one cold run measured 16 of 30). */
-    uint32_t last_index = im.index, rotations = 0, presented = 1;
+    t_section("frames");
+    uint32_t last_index = im.index, rotations = 0, presented = 1, seen = 1u << (im.index % 32), distinct = 0;
+    char seq[FRAMES + 1];
+    memset(seq, 0, sizeof seq);
     for (int f = 0; f < FRAMES; f++) {
         im = image_out();
-        EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        EXPECT(t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
         if (!im.texture.v) break;
+        seq[f] = (char)('0' + im.index % 10);
+        EXPECT_TRUE(im.index < im.image_count);
+        seen |= 1u << (im.index % 32);
         if (im.index != last_index) rotations++;
         last_index = im.index;
         RhiftStatus ps = frame(&c, sc, &im, TARGET, TARGET, access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES], c.unorm, 0);
@@ -869,10 +1278,14 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
         access[im.index % RHIFT_MAX_SWAPCHAIN_IMAGES] = RHIFT_ACCESS_BIT_PRESENT;
         presented += ps == RHIFT_OK;
     }
-    EXPECT_TRUE(test_backend() == RHIFT_BACKEND_VULKAN ? rotations > 0 : rotations == FRAMES);
-    printf("  frames: %u presented, %u image rotations, %.1f ms\n", presented, rotations, now_ms() - t0);
+    for (uint32_t b = seen; b; b &= b - 1) distinct++;
+    /* H.2d: at least 2 images handed out (hw: all 2; Vulkan order is the driver's; rotations measured: hw 27-30 of 30) */
+    EXPECT_TRUE(test_backend() == RHIFT_BACKEND_VULKAN ? rotations > 0 && distinct >= 2 : rotations == FRAMES);
+    printf("  frames: %u presented, %u image rotations, %u of %u images used, %.1f ms, index sequence %s\n", presented,
+           rotations, distinct, im.image_count, now_ms() - t0, seq);
 
     /* resize: window + swapchain; the old image goes STALE; each new extent renders one frame. */
+    t_section("resize");
     t0 = now_ms();
     RhiftTexture old = im.texture;
     RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
@@ -880,36 +1293,37 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     for (int r = 0; r < RESIZES; r++) {
         uint32_t w = 16 + (uint32_t)r * 5, h = 72 - (uint32_t)r * 3;
         win_resize(wnd, w, h);
-        EXPECT(api->swapchain_resize(inst, c.dev, sc, w, h), RHIFT_OK);
+        EXPECT(t_resize(inst, c.dev, sc, w, h), RHIFT_OK);
         EXPECT(api->texture_view_create(inst, c.dev, old, &vd, &tv), RHIFT_STALE_HANDLE);
         im = image_out();
-        EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
+        EXPECT(t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_OK);
         if (!im.texture.v) break;
         EXPECT(frame(&c, sc, &im, w, h, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
         old = im.texture;
     }
     /* zero extent (minimized host): OK, acquire NOT_READY until a real resize. */
-    EXPECT(api->swapchain_resize(inst, c.dev, sc, 0, 0), RHIFT_OK);
+    EXPECT(t_resize(inst, c.dev, sc, 0, 0), RHIFT_OK);
     im = image_out();
-    EXPECT(api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_NOT_READY);
+    EXPECT(t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im), RHIFT_NOT_READY);
     EXPECT_TRUE(im.texture.v == 0);
     win_resize(wnd, TARGET, TARGET);
-    EXPECT(api->swapchain_resize(inst, c.dev, sc, TARGET, TARGET), RHIFT_OK);
+    EXPECT(t_resize(inst, c.dev, sc, TARGET, TARGET), RHIFT_OK);
     printf("  resize: %d resizes + zero extent, %.1f ms\n", RESIZES, now_ms() - t0);
 
     /* minimize: measured (DWM decides whether a minimized flip-model window is occluded). */
+    t_section("minimize");
     if (!win_minimize(wnd)) {
         printf("  minimized: not run (X11 test window: no window manager to iconify it)\n");
     } else {
         im = image_out();
-        RhiftStatus ma = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+        RhiftStatus ma = t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
         EXPECT_TRUE(ma == RHIFT_OK || ma == RHIFT_NOT_READY);
         RhiftStatus mp = ma == RHIFT_OK ? frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0) : ma;
         EXPECT_TRUE(mp == RHIFT_OK || mp == RHIFT_NOT_READY);
         RhiftStatus ma2 = RHIFT_OK;
         if (mp == RHIFT_NOT_READY) { /* occluded: the next acquire tests first */
             im = image_out();
-            ma2 = api->swapchain_acquire(inst, c.dev, sc, 0, &im);
+            ma2 = t_acquire(inst, c.dev, sc, 0, &im);
             EXPECT_TRUE(ma2 == RHIFT_OK || ma2 == RHIFT_NOT_READY);
             if (ma2 == RHIFT_OK) EXPECT(frame(&c, sc, &im, TARGET, TARGET, 0, (RhiftPipeline){ 0 }, 0), RHIFT_OK);
         }
@@ -919,13 +1333,15 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     EXPECT(api->swapchain_destroy(inst, c.dev, sc), RHIFT_OK);
 
     test_h0d(&c, wnd);
+    test_h2d(&c, wnd);
 
+    t_section("srgb");
     /* srgb: BGRA8_UNORM images, BGRA8_SRGB view + pipeline; read back the encoded bytes. */
     sd = sc_desc(wnd, RHIFT_FORMAT_BGRA8_SRGB);
     EXPECT(api->swapchain_create(inst, c.dev, c.q, &sd, &sc), RHIFT_OK);
     for (int tries = 0; tries < 2; tries++) { /* first acquire may follow an occluded window restore */
         im = image_out();
-        s = api->swapchain_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+        s = t_acquire(inst, c.dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
         if (s == RHIFT_OK) break;
         gpu_sleep_ms(50);
         pump();
@@ -946,7 +1362,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade: swapchain, images, pool, buffers */
     EXPECT(api->swapchain_present(inst, c.dev, sc), RHIFT_STALE_HANDLE);
     if (debug) {
-        EXPECT_TRUE(g_log.live_lines == live_before + 1);
+        EXPECT_TRUE(g_log.live_lines == live_before + 1 + c.extra_live);
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
     return 1;
@@ -955,6 +1371,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, int debug, const Bl
 int main(void)
 {
     g_test = "gpu_present";
+    g_t.t0 = now_ms();
     gpu_log_init();
     setvbuf(stdout, NULL, _IONBF, 0);
     EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
@@ -995,7 +1412,7 @@ int main(void)
     else if (adapter != UINT32_MAX) {
         Win wnd;
         memset(&wnd, 0, sizeof wnd);
-        int opened = win_open(&wnd);
+        int opened = win_open_at(&wnd, 0);
         EXPECT_TRUE(opened);
         if (opened) {
             RhiftAdapterInfo info;
@@ -1009,6 +1426,7 @@ int main(void)
         }
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    if (ran) t_report();
     win_shutdown(); /* X11: the display connection outlives the instance (its surfaces) */
     for (int i = 0; i < 2; i++) free(blobs[i].bytes);
 
