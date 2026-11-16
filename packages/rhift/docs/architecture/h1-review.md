@@ -175,9 +175,16 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
   old code TIMEOUT 3.0 s (WARP + 5090). Untested: removed-device LOST (RemoveDevice trips the error-count harness),
   Vulkan deadline.
 - B9: d3d12 buffer_create refuses before the driver (VA bits ≥ 40, CPU-visible < 0xFFFF0000, dedicated + shared
-  memory). Test resource.c D3D12-only (Vulkan heap bound = lane C). B10: core `clear_canon` for R32_UINT (attachment
-  clear by view format, texture clear_color by texture format); golden test D3D12-only until lane C C1 merges.
-- Lane C overlap: "no clear value" debug WARNINGs from lane C's test_uint_clear (7 different clears vs one texture
-  clear value) not silenced here — not cheap without their test; follow-up after merge.
-- Floors (D3D12, check.ps1 inline): device 129 → 163, resource 172 → 183, command 151 → 197, golden 193 → 281,
-  present 2546 → 2569.
+  memory). B10: core `clear_canon` (attachment clear by view format, texture clear_color by texture format).
+- After the lane C merge: one integer clear rule, `rhift::clear_uint` / `clear_int` (saturate at the largest float
+  below 2^32 / 2^31), used by clear_canon and the Vulkan clear value (lane C's own copy saturated at 2^32 - 1; equal
+  end-to-end only because the core ran first). B9 + C2 buffer cases and golden test_uint_clear_range run on both
+  backends. Lane C's test_uint_clear: one target per case with its clear value → the 7 D3D12 "no clear value"
+  WARNINGs gone (test asserts 0 new warnings).
+- Flaky unit `device_destroy_races_unlocked_calls` (Linux, bad != 0): none::queue_submit stored `submitted` before
+  `completed`; device_wait_idle reads `submitted` unlocked and none::queue_wait never waits → TIMEOUT in the gap.
+  Fix: completed first. Proof: temp spin between the stores → fails every run old order, passes new.
+- Floors re-measured after the lane C merge (inline; floors.json shared keys measured equal, unchanged): D3D12
+  (WARP = 5090) device 163, queue 570, resource 191, pipeline 140, command 279, golden 281, present 2571; Vulkan
+  hw device 115, queue 571, resource 192, pipeline 140, command 279, golden 280, present 1805; GBV command ≥ 279;
+  lavapipe device 114, resource 192, pipeline 140, command 279, golden 280, present 1794.
