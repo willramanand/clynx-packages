@@ -314,3 +314,16 @@ lock schema change. Floors only rise.
   T1), unassigned backend id (forward compat; carved out of unknown enum → INVALID_ARG). Driver-failure UNSUPPORTED
   covers caps / format-feature refusals. NativeWindow reserved0/1 INVALID_ARG → UNSUPPORTED (block rule); red on old
   2 cases `1 != 6`.
+- 2nd verifier round (lead calls): D3D12 PSO E_INVALIDARG → INVALID_ARG kept (runtime refusing the desc = host
+  error), now named in the status block + graphics_pipeline_create entry. Correction: 92e8460 claimed the mapping
+  sentence matches status_of; it missed this site (pipeline.c3 maps E_INVALIDARG itself, outside status_of).
+  Unused color target reserved0 INVALID_ARG → UNSUPPORTED (reserved first, every entry); red on old 2 cases `1 != 6`;
+  abi_test floor 1697 → 1699.
+- Deferred → M2 parity: Vulkan has no shader ↔ layout check at pipeline create (mismatch = validation error / UB);
+  core shader ↔ layout match validation would give both backends the D3D12 INVALID_ARG answer.
+- Sweep (self, final): every `.reserved*` check in src/rhift + src/backend → UNSUPPORTED (device, texture, view,
+  layout / set / binding / push, bind group + entries, pipeline desc / streams / attrs / color targets, rendering +
+  attachments, barriers, NativeWindow); FenceOp unread (non-empty waits / signals UNSUPPORTED until fences);
+  AdapterInfo / DeviceCaps reserved are outputs. INVALID_ARG from driver results: D3D12 PSO E_INVALIDARG and Vulkan
+  NATIVE_WINDOW_IN_USE (both named); d3d12 device_open adapter_index guard is behind the core check (unreachable).
+  No other mismatch.

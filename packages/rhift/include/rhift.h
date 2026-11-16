@@ -88,7 +88,8 @@ extern "C" {
    A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver or the device's capabilities / format
    features do not support it), else INTERNAL, usually with an ERROR line (an out-of-memory result may come without
    one); on swapchain entries also OUT_OF_DATE (surface lost) and INVALID_ARG (the window is in use by another
-   swapchain / API). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown tail,
+   swapchain / API); on graphics_pipeline_create also INVALID_ARG (D3D12: the runtime refuses the desc, e.g. a shader /
+   layout mismatch the core cannot prove). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown tail,
    reserved fields, unassigned backend id), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry
    or desc names them. */
 typedef int32_t RhiftStatus;
@@ -1144,6 +1145,8 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*pipeline_layout_create)(RhiftInstance instance, RhiftDevice device,
                                           const RhiftPipelineLayoutDesc *desc, RhiftPipelineLayout *out);
     RhiftStatus (*pipeline_layout_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipelineLayout layout);
+    /* graphics_pipeline_create: D3D12 runtime refusing the desc (E_INVALIDARG: shader signature / layout mismatch)
+       -> INVALID_ARG + ERROR line. Vulkan has no such check until core shader <-> layout validation (M2 parity). */
     RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
                                             const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
     RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
