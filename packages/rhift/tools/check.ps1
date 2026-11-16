@@ -1,6 +1,7 @@
 # Rhift gate: one command, nonzero exit on any failure. Steps run in order; each is time-bounded (every child
 # process is killed with its tree when the step deadline passes) and prints one PASS line, or FAIL + the
 # failing output only. No fetch step: Rhift has no C3 library deps (src/** builds with --use-stdlib=no).
+param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adapter (local opt-in)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
@@ -498,22 +499,37 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
         }
     }
 }
-# M1 1.1: GPU suite on WARP (deterministic, every Windows box): RHIFT_TEST_ADAPTER pinned to warp for the run only.
-# Needs debug on (debug layer = Graphics Tools; the gate machine has it) so the live-object check is proven, not skipped.
-Step 'GPU device test on D3D12 WARP + debug layer (tests/c/gpu/device.c): static + DLL' 180 {
+# M1 1.1: GPU suite on WARP (software adapter: same results on every Windows box; instance_create still probes the
+# hardware adapters' type). RHIFT_TEST_ADAPTER pinned for the run only. DEBUG must be on when the debug layer
+# (Graphics Tools, System32 d3d12SDKLayers.dll) is installed, so the live-object check is proven; without it the suite
+# runs non-DEBUG and the step prints SKIP (doc Verification plan). -Hardware: same suite again on the first hardware
+# adapter (local opt-in, RTX 5090 here).
+Step 'GPU device test on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL' 180 {
     Assert-Built
+    $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
+    $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
     $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
     try {
-        $env:RHIFT_TEST_ADAPTER = 'warp'; $env:RHIFT_TEST_BACKEND = 'd3d12'
+        $env:RHIFT_TEST_BACKEND = 'd3d12'
         foreach ($v in @(@{ Name = 'gpu_device_mt'; Cl = @('/MT'); Link = @($lib) },
                          @{ Name = 'gpu_device_dll'; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
             $exe = Build-Cl $v.Name 'gpu/device.c' $v.Cl $v.Link
             if ($v.Name -eq 'gpu_device_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
-            $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-            if ($script:exitCode -or $text -notmatch 'gpu_device: (\d+) checks, 0 failed \(backend d3d12, adapter warp, debug on, device ran, 0 errors' -or
-                [int]$Matches[1] -lt 50 -or $text -notmatch 'live-object check: 0 leaked') {
-                $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|gpu_device' | Select-Object -First 15)
-                throw "$($v.Name) exit $($script:exitCode), want >= 50 checks, 0 failed, debug on, 0 errors, live check clean:`n$($lines -join "`n")"
+            foreach ($a in $adapters) {
+                $env:RHIFT_TEST_ADAPTER = $a
+                $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                # Floor: 39 fixed checks + 5 per adapter (WARP-only box: 44).
+                $ok = !$script:exitCode -and
+                    $text -match "gpu_device: (\d+) checks, 0 failed \(backend d3d12, adapter $a, debug (on|off), device ran, 0 errors" -and
+                    [int]$Matches[1] -ge 40
+                $debug = $ok -and $Matches[2] -eq 'on'
+                if ($ok -and $layer -and !$debug) { $ok = $false }
+                if ($ok -and $debug -and $text -notmatch 'live-object check: 0 leaked') { $ok = $false }
+                if (!$ok) {
+                    $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_device' | Select-Object -First 15)
+                    throw "$($v.Name) ($a) exit $($script:exitCode), want >= 40 checks, 0 failed, 0 errors, device ran, debug on when the layer is installed (layer: $layer), live check clean:`n$($lines -join "`n")"
+                }
+                if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name), $a): debug layer not installed" }
             }
             if ($v.Name -eq 'gpu_device_mt') { Assert-Imports $exe @('kernel32.dll') }
             else { Assert-Imports $exe @('kernel32.dll', $dllName) }

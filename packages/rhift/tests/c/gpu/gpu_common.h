@@ -1,7 +1,7 @@
 /* M1 GPU tests: shared host scaffolding. Backend-neutral C11 over include/rhift.h only (no d3d12.h / vulkan.h): the
    same test source drives every backend. Environment:
      RHIFT_TEST_BACKEND = d3d12 (default) | vulkan
-     RHIFT_TEST_ADAPTER = warp (default: the software adapter, deterministic, gate) | hw (first non-software adapter)
+     RHIFT_TEST_ADAPTER = warp (default: the software adapter, gate) | hw (first integrated / discrete adapter)
    Log hook: counts ERROR / WARNING lines (thread-safe: D3D12 debug messages may arrive on the runtime's thread) and
    keeps the last live-object check line. Exit code = failed-check count (capped). */
 #ifndef RHIFT_GPU_COMMON_H
@@ -126,7 +126,8 @@ static uint32_t pick_adapter(const RhiftApiV1 *api, RhiftInstance inst, int hw)
         memset(&info, 0, sizeof info);
         info.size = sizeof info;
         if (api->adapter_info(inst, i, &info) != RHIFT_OK) continue;
-        if ((info.type == RHIFT_ADAPTER_TYPE_SOFTWARE) != !hw) continue;
+        int is_hw = info.type == RHIFT_ADAPTER_TYPE_INTEGRATED || info.type == RHIFT_ADAPTER_TYPE_DISCRETE;
+        if (hw ? !is_hw : info.type != RHIFT_ADAPTER_TYPE_SOFTWARE) continue; /* UNKNOWN: never picked */
         return i;
     }
     return UINT32_MAX;

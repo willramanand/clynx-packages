@@ -40,7 +40,8 @@ static void test_adapters(RhiftInstance inst, uint32_t backend)
         EXPECT(api->adapter_info(inst, i, &info), RHIFT_OK);
         EXPECT_TRUE(info.size == sizeof info && info.reserved0 == 0 && info.luid_valid == 1);
         EXPECT_TRUE(info.name[0] != 0 && memchr(info.name, 0, sizeof info.name) != NULL);
-        EXPECT_TRUE(info.type >= RHIFT_ADAPTER_TYPE_SOFTWARE && info.type <= RHIFT_ADAPTER_TYPE_DISCRETE);
+        /* UNKNOWN only for a hardware adapter that cannot make an FL11_0 device (never the one under test). */
+        EXPECT_TRUE(info.type <= RHIFT_ADAPTER_TYPE_DISCRETE);
         printf("  adapter %u: %s [%s] vendor 0x%04x device 0x%04x vram %llu MiB driver 0x%016llx luid %02x%02x%02x%02x%02x%02x%02x%02x\n",
                i, info.name, adapter_type_name(info.type), info.vendor_id, info.device_id,
                (unsigned long long)(info.vram_bytes >> 20), (unsigned long long)info.driver_version, info.luid[7],
