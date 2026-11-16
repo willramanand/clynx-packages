@@ -182,3 +182,58 @@ fn void c7_acquire_shared_deadline() @test
 	ulong start = ulong::max - 10;
 	test::eq(vulkan::acquire_left(ulong::max - 1, start, start + 5), 5ul);  // saturated deadline: max - now
 }
+
+// H.2f (R139): no-INDEPENDENT_BLEND path (every test adapter reports independentBlend): per-target blend state
+// refused, identical states (formats may differ) and single targets accepted; with the feature anything goes.
+fn void h2f_blend_fits_without_independent_blend() @test
+{
+	rhift::GraphicsPipelineDesc d;
+	d.color_count = 2;
+	d.colors[0] = { .format = rhift::FORMAT_RGBA8_UNORM, .blend = rhift::BLEND_CUSTOM, .src_color = rhift::BLEND_FACTOR_ONE,
+		.dst_color = rhift::BLEND_FACTOR_ONE, .src_alpha = rhift::BLEND_FACTOR_ONE, .dst_alpha = rhift::BLEND_FACTOR_ONE };
+	d.colors[1] = d.colors[0];
+	d.colors[1].format = rhift::FORMAT_RGBA8_SRGB;
+	test::@check(vulkan::blend_fits(&d, false), "identical blend, formats differ");
+	d.colors[1].color_op = rhift::BLEND_OP_MIN;
+	test::@check(!vulkan::blend_fits(&d, false), "color op differs");
+	test::@check(vulkan::blend_fits(&d, true), "independentBlend on");
+	d.colors[1] = d.colors[0];
+	d.colors[1].write_disable = rhift::WRITE_DISABLE_G;
+	test::@check(!vulkan::blend_fits(&d, false), "write mask differs");
+	d.colors[1] = d.colors[0];
+	d.colors[1].blend = rhift::BLEND_NONE;
+	test::@check(!vulkan::blend_fits(&d, false), "blend on / off differs");
+	d.color_count = 1;
+	test::@check(vulkan::blend_fits(&d, false), "one target");
+	d.color_count = 0;
+	test::@check(vulkan::blend_fits(&d, false), "depth-only / no targets");
+}
+
+// H.2f (R150): the bind group budget rule both backends charge, and Vulkan's overflow-safe fit.
+fn void h2f_group_budget_rule() @test
+{
+	rhift::LayoutBinding[5] b;
+	b[0].kind = rhift::BINDING_KIND_UNIFORM_BUFFER;
+	b[1].kind = rhift::BINDING_KIND_UNIFORM_BUFFER;
+	b[1].flags = rhift::BINDING_FLAG_DYNAMIC_OFFSET;
+	b[2].kind = rhift::BINDING_KIND_TEXTURE;
+	b[3].kind = rhift::BINDING_KIND_SAMPLER;
+	b[4].kind = rhift::BINDING_KIND_SAMPLER;
+	b[4].flags = rhift::BINDING_FLAG_STATIC_SAMPLER;
+	rhift::LayoutSet s = { .binding_count = 5, .bindings = &b };
+	test::@check(rhift::group_view_slots(&s) == 2, "view slots");  // UB + texture; dynamic-offset UB is a root descriptor
+	test::@check(rhift::group_sampler_slots(&s) == 1, "sampler slots");  // dynamic sampler; static lives in the layout
+	s.bindings = &b[1];  // the dynamic-offset UB alone: no view-table binding
+	s.binding_count = 1;
+	test::@check(rhift::group_view_slots(&s) == 1, "dynamic-only group: the 1-slot minimum");
+	test::@check(rhift::group_sampler_slots(&s) == 0, "dynamic-only group: no sampler slot");
+	s.bindings = &b[3];
+	s.binding_count = 2;  // dynamic + static sampler
+	test::@check(rhift::group_view_slots(&s) == 1, "sampler-only group: the 1-slot minimum");
+	s.binding_count = 0;
+	test::@check(rhift::group_view_slots(&s) == 1, "empty set: the 1-slot minimum");
+	test::@check(vulkan::slots_fit(3, 2, 5), "exactly full");
+	test::@check(!vulkan::slots_fit(4, 2, 5), "one over");
+	test::@check(vulkan::slots_fit(5, 0, 5), "zero slots at full");
+	test::@check(!vulkan::slots_fit(1, 0xFFFF_FFFF, 5), "no overflow wrap");
+}
