@@ -9,7 +9,7 @@ module rhift;
 import rhift::pal, rhift::core::handle;
 
 const ulong DESTROY_WAIT_NS = 10_000_000_000;  // blocking-destroy stand-in bound: 10 s per queue, then log + go on
-const uint MAX_IDLE_QUEUES = 8;                // device_wait_idle snapshot (T0 opens at most one queue per device)
+const uint MAX_IDLE_QUEUES = 12;               // device_wait_idle snapshot: 3 types x RHIFT_MAX_QUEUES_PER_TYPE 4 (F1)
 
 fn int device_queue(Instance* inst, Device device, uint type, uint index, Queue* out)
 {

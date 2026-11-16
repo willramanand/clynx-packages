@@ -29,7 +29,7 @@ fn int device_create(Instance* inst, DeviceDesc* desc, Device* out)
 	Slot* s = &inst.table.slots[handle::index_of(h)];
 	s.state = (ushort)frames;
 	void* native;
-	status = backend_device_open(inst, d.adapter_index, d.flags, &native);
+	status = backend_device_open(inst, d.adapter_index, &d, &native);
 	if (status)
 	{
 		inst.table.release(handle::index_of(h));

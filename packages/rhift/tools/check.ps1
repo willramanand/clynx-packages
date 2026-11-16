@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1475) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1584) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1475 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1584 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -253,8 +253,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
     $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
-        [int]$Matches[1] -lt 160 -or [int]$Matches[2] -lt 10 -or [int]$Matches[3] -lt 40) {
-        throw "layout_abi output not understood or below floor (160 static checks, 10 structs, 40 defines): $($text.Trim())"
+        [int]$Matches[1] -lt 975 -or [int]$Matches[2] -lt 46 -or [int]$Matches[3] -lt 244) {
+        throw "layout_abi output not understood or below floor (975 static checks, 46 structs, 244 defines): $($text.Trim())"
     }
 }
 # Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID

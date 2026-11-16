@@ -7,13 +7,27 @@
      zeroed before validation.
    - Descs start with `uint32_t size` (= sizeof the struct the host compiled against). Smaller than v1 or above
      RHIFT_MAX_DESC_SIZE -> INVALID_ARG; larger than this library knows -> accepted only if the unknown tail is all
-     zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED.
+     zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED;
+     an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value).
    - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*). Every other object is a checked
      64-bit handle in the instance's table: index 24 | generation 24 | type tag 16; 0 is never valid.
      Zero / wrong type -> INVALID_ARG, destroyed or never-issued -> STALE_HANDLE, other device's -> WRONG_DEVICE.
      Never a crash, in every build mode. Handles from another instance are not detected (no global state).
-   - Threading: creation / destruction thread-safe. A command list is recorded on the thread that began it;
-     recording calls from any other thread -> WRONG_THREAD.
+   - Threading (frozen at M2 2.4g, F15): creation / destruction thread-safe. A command list is recorded on the thread
+     that began it; recording calls from any other thread -> WRONG_THREAD. Lists of different pools may record on
+     different threads at once (today recording serializes inside the library; the split is internal, M4 4.1).
+     Destroying an object while another thread records a list that references it: that recording call or the submit
+     returns STALE_HANDLE (or OK if it already completed its use), never UB. queue_submit / swapchain_present on one
+     queue are host-synchronized (one thread per queue at a time). The library owns no threads. The host allocator callbacks
+     (RhiftAllocFn / RhiftFreeFn) are called from any thread that calls into Rhift, also outside any library lock, so
+     they must be thread-safe.
+   - Lifetime (F14): objects reached without a checked reference (later: bindless array slots, heap indices and
+     device addresses) are kept alive by the host until every submission using them completed; the
+     library retires their memory + heap index by serial (M2 1.3), never reuses them earlier; under ROBUST a stale
+     slot reads the null descriptor.
+   - Blocking destroys (marked "may wait (bounded)"): until deferred retire (M2 1.3) such a destroy waits for the
+     device's submitted work, at most 10 s per queue; past that bound it logs an ERROR and releases anyway (a hung GPU
+     is the device-lost path, not a knob). 1.3 removes the wait without a contract change.
    - Sized out structs (RhiftAdapterInfo, RhiftDeviceCaps): the host sets `size` (>= 4, <= RHIFT_MAX_DESC_SIZE, else
      INVALID_ARG); the library writes min(size, known) bytes, zero-fills the rest and leaves `size` as the host set it.
    - Pre-freeze growth (until end of M2): v1 descs gain tail fields in place; the M0 size stays the accepted minimum
@@ -113,7 +127,8 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
 #define RHIFT_MAX_LOG_BYTES 512u /* one line incl. its NUL; longer messages are truncated */
 
 /* Host allocator: both callbacks or neither (neither = OS heap). alloc must honour `alignment` (power of two,
-   <= 4096) or return NULL. */
+   <= 4096) or return NULL. Both must be thread-safe: called from any thread that calls into Rhift, also outside any
+   library lock (e.g. queue_wait growing its wait pool). */
 typedef void *(*RhiftAllocFn)(void *user, size_t size, size_t alignment);
 typedef void (*RhiftFreeFn)(void *user, void *ptr);
 /* Diagnostics sink: one line per call, `msg` NUL-terminated UTF-8, `len` bytes without the NUL (< RHIFT_MAX_LOG_BYTES).
@@ -162,19 +177,28 @@ typedef struct RhiftAdapterInfo {
     uint32_t reserved1;      /* 0 */
 } RhiftAdapterInfo;
 
-/* Device flags (RhiftDeviceDesc.flags; 0x1 reserved for NO_ROBUST: UNSUPPORTED today).
+/* Device flags (RhiftDeviceDesc.flags; unknown bits -> UNSUPPORTED).
+   - NO_ROBUST (reserved, F17; UNSUPPORTED until bindless lands): BINDLESS / DESCRIPTOR_HEAP features imply the
+     ROBUST feature (bit 15) unless this flag opts out.
    - LEGACY_BARRIERS: D3D12 records barriers with legacy ResourceBarrier even where enhanced barriers
      (ID3D12GraphicsCommandList7::Barrier, OPTIONS12.EnhancedBarriersSupported) exist; without it D3D12 picks enhanced
      when the device has them (RHIFT_CAPS_FLAG_ENHANCED_BARRIERS says which model is in use). Same results either way.
      D3D12 shares one native device per adapter per instance: a device asking for the other model than a live device
      of the same instance + adapter already uses -> UNSUPPORTED (+ WARNING). Vulkan / NONE: accepted, no effect. */
+#define RHIFT_DEVICE_FLAG_NO_ROBUST 0x1u
 #define RHIFT_DEVICE_FLAG_LEGACY_BARRIERS 0x2u
+
+/* RhiftDeviceDesc.features (M2 2.4g, F8): one bit per optional feature; a feature is usable only when its bit was
+   enabled at device_create (bit off -> the feature's desc values / entries are refused). Ranges by tier: T1 bits 0-15
+   (ROBUST = bit 15), T2 16-31 (21 reserved), T3 32-47, T4 48-62; bit 63 reserved. No bit is defined yet: every
+   nonzero mask -> UNSUPPORTED on every backend. A bit asked for that the adapter lacks -> UNSUPPORTED (availability
+   before open: an adapter_features entry, M3 3.1). */
 
 typedef struct RhiftDeviceDesc {
     uint32_t size;
-    uint32_t flags;           /* RHIFT_DEVICE_FLAG_* (unknown bits -> UNSUPPORTED) */
-    uint64_t features;        /* feature-tier mask; NONE backend supports none (nonzero -> UNSUPPORTED) */
-    uint32_t frames_in_flight; /* 0 = 2, else 1..8 */
+    uint32_t flags;           /* RHIFT_DEVICE_FLAG_* (unknown bits and reserved NO_ROBUST -> UNSUPPORTED) */
+    uint64_t features;        /* feature bit mask (ranges above); none defined yet: nonzero -> UNSUPPORTED */
+    uint32_t frames_in_flight; /* 0 = 2, else 1..8 (else INVALID_ARG); stored, no effect until frame_begin (M1 1.2F) */
     uint32_t reserved0;       /* 0 */
     uint32_t adapter_index;   /* index into the instance's adapter snapshot (adapter_count); 0 = first */
     uint32_t mode;            /* RHIFT_DEVICE_MODE_* */
@@ -183,9 +207,13 @@ typedef struct RhiftDeviceDesc {
     /* M1 1.7b (tail: a 40-byte desc reads as 0 = defaults). Bind group descriptor budget of the device, fixed at
        create: CBV / SRV / UAV-class descriptors (0 = RHIFT_DEFAULT_DESCRIPTOR_CAPACITY, else 1 ..
        RHIFT_MAX_DESCRIPTOR_CAPACITY) and dynamic samplers (0 = RHIFT_DEFAULT_SAMPLER_CAPACITY, else 1 ..
-       RHIFT_MAX_SAMPLER_CAPACITY); above -> INVALID_ARG. D3D12: heap pair per adapter, first opener sizes it, shared
-       (every RhiftDevice on the adapter uses it; a later device asking more gets a debug WARNING once).
-       RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. */
+       RHIFT_MAX_SAMPLER_CAPACITY); above -> INVALID_ARG. One shader-visible heap pair (CBV / SRV / UAV + sampler) per
+       native device, shared by its bind groups (later: bindless arrays and heap indices draw from it too, F13).
+       D3D12: one native device per adapter per instance, so the pair is per adapter: the first opener sizes it, every
+       later RhiftDevice of that instance + adapter shares it (one asking more gets a debug WARNING once). Vulkan: per
+       RhiftDevice. RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. D3D12 also hands
+       out one ID3D12Device per adapter per process: two instances on one adapter share it (removal is seen by both:
+       LOST), each with its own heap pair, queues and objects. */
     uint32_t descriptor_capacity;
     uint32_t sampler_capacity;
 } RhiftDeviceDesc;
@@ -251,12 +279,19 @@ typedef struct RhiftDeviceCaps {
 #define RHIFT_MEMORY_UPLOAD 1u
 #define RHIFT_MEMORY_READBACK 2u
 
+/* Buffer / texture flags reserved for M4 (F6; same bits on RhiftBufferDesc.flags and RhiftTextureDesc.flags), each
+   UNSUPPORTED until it lands: CONCURRENT = usable by several queue types without ownership transfers (Vulkan
+   SHARING_MODE_CONCURRENT; D3D12 needs nothing); DEDICATED = own native allocation even under a suballocating memory
+   strategy. */
+#define RHIFT_BUFFER_FLAG_CONCURRENT 0x1u /* reserved: UNSUPPORTED */
+#define RHIFT_BUFFER_FLAG_DEDICATED 0x2u  /* reserved: UNSUPPORTED */
+
 typedef struct RhiftBufferDesc {
     uint32_t size;
     uint32_t usage;     /* RHIFT_BUFFER_USAGE_*, nonzero */
     uint64_t byte_size; /* 1 .. RHIFT_MAX_BUFFER_SIZE */
     uint32_t memory;    /* RHIFT_MEMORY_* (M1 1.4; 0 = DEVICE) */
-    uint32_t reserved0; /* 0 */
+    uint32_t flags;     /* RHIFT_BUFFER_FLAG_* (M2 2.4g; all reserved: nonzero -> UNSUPPORTED) */
 } RhiftBufferDesc;
 
 /* Texel formats (M1 1.5). 0 = UNDEFINED (never valid where a format is required). Depth formats: T1. */
@@ -283,7 +318,9 @@ typedef struct RhiftBufferDesc {
 #define RHIFT_TEXTURE_USAGE_COPY_SRC 0x04u
 #define RHIFT_TEXTURE_USAGE_COPY_DST 0x08u
 #define RHIFT_MAX_VIEW_FORMATS 4u
-/* RhiftTextureDesc.flags. 0x1 / 0x2 reserved (later); any bit not defined here -> UNSUPPORTED. */
+/* RhiftTextureDesc.flags; any bit not defined here -> UNSUPPORTED. CONCURRENT / DEDICATED: as the buffer flags. */
+#define RHIFT_TEXTURE_FLAG_CONCURRENT 0x1u /* reserved: UNSUPPORTED */
+#define RHIFT_TEXTURE_FLAG_DEDICATED 0x2u  /* reserved: UNSUPPORTED */
 #define RHIFT_TEXTURE_FLAG_CLEAR_VALUE 0x4u /* clear_color / clear_depth / clear_stencil hold the optimized clear */
 
 /* Textures start UNDEFINED (contents + state; barriers: 1.9). width / height 1 .. RhiftDeviceCaps.max_texture_2d,
@@ -350,20 +387,34 @@ typedef struct RhiftCommandListDesc {
 } RhiftCommandListDesc;
 
 /* Queues + submission serials (M1 1.2). A queue is a device-owned singleton per (type, index): device_queue returns
-   the same handle on every call and it dies with its device. T0: GRAPHICS 0 only, every other pair -> UNSUPPORTED
-   (an unknown type -> INVALID_ARG). Each queue_submit gets the next serial of ITS queue (1, 2, ...): a monotonic
-   timeline that completes in order. queue_wait / queue_serial_completed take the owning device too: a queue of
-   another device -> WRONG_DEVICE. */
+   the same handle on every call and it dies with its device. A (type, index) exists iff it was requested at
+   device_create (F1); the default (and, until the per-type count tail lands, the only) request is {GRAPHICS: 1}, so
+   GRAPHICS 0 is the only queue: every other pair -> UNSUPPORTED (an unknown type -> INVALID_ARG). Each queue_submit
+   gets the next serial of ITS queue (1, 2, ...): a monotonic timeline that completes in order. That serial timeline
+   is a fence (F3; queue_fence, M4 4.3): other queues and the host may wait on it, nothing else ever signals it (a
+   host or submit signal on it -> INVALID_ARG). queue_wait / queue_serial_completed take the owning device too: a
+   queue of another device -> WRONG_DEVICE. */
 #define RHIFT_QUEUE_GRAPHICS 0u
 #define RHIFT_QUEUE_COMPUTE 1u
 #define RHIFT_QUEUE_COPY 2u
 #define RHIFT_TIMEOUT_INFINITE 0xFFFFFFFFFFFFFFFFull /* queue_wait timeout_ns: no deadline */
 
-/* Fence wait / signal element (cross-queue sync lands in F; waits / signals must be empty until then). */
+/* Fence wait / signal element (cross-queue sync lands in F; waits / signals must be empty until then: non-empty ->
+   UNSUPPORTED). `stages` (M2 2.4g, F2): pipeline stages a wait blocks (0 = all commands; D3D12 always waits for the
+   whole queue); its pipeline-stage bits are defined with fences (M4 4.3; not the RHIFT_STAGE_* shader stages), every
+   nonzero value -> UNSUPPORTED until then. On a
+   signal `stages` must be 0.
+   Timeline rules (M2 2.4g, F4; enforced when fences land, all INVALID_ARG): a fence is a monotonic u64 timeline; a
+   signal value must exceed the fence's highest pending or host signal; value - completed must not exceed the device's
+   max timeline delta (caps tail at M4 4.3: D3D12 2^63, Vulkan maxTimelineSemaphoreValueDifference); the same fence
+   waited >= a value it signals in one submit is refused. A wait never satisfied is a host bug: the GPU hangs, the
+   device is removed (TDR) and calls return LOST, never UB. fence_create (M4 4.3) takes a size-first RhiftFenceDesc
+   {size, flags (EXPORTABLE reserved), initial_value}. */
 typedef struct RhiftFenceOp {
     RhiftFence fence;
     uint64_t value;
-    uint64_t reserved0; /* 0 */
+    uint32_t stages;    /* 0 = all commands (only value until M4 4.3; nonzero -> UNSUPPORTED) */
+    uint32_t reserved0; /* 0 */
 } RhiftFenceOp;
 
 /* Counts bound what a host can make the library read: lists <= RHIFT_MAX_SUBMIT_LISTS, waits / signals <=
@@ -522,7 +573,9 @@ typedef struct RhiftSamplerDesc {
    `handle` by the binding's kind:
    - UNIFORM_BUFFER: a UNIFORM buffer; offset % RhiftDeviceCaps.uniform_offset_align; range 1 ..
      RHIFT_MAX_UNIFORM_RANGE (0 = to the end of the buffer; DYNAMIC_OFFSET bindings need an explicit range);
-     offset + range <= byte size (overflow-checked).
+     offset + range <= byte size (overflow-checked). Host contract: shaders read inside `range`. D3D12 rounds UNIFORM
+     buffer + CBV sizes up to 256 B, so a read past `range` up to that block end stays inside the buffer (values
+     unspecified, not out of bounds); on other backends a read past `range` is out of bounds (ROBUST, bit 15, later).
    - STORAGE_BUFFER (access READ): a STORAGE buffer; offset % storage_offset_align and % 4 (stride 0) or % stride;
      range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE: refused at layout create (B9).
    - TEXTURE: a texture view of a SAMPLED texture; shape 2D (else UNSUPPORTED); texel FLOAT / HALF for the T0
@@ -561,7 +614,10 @@ typedef struct RhiftBindGroupDesc {
    whose header size == byte_size and whose chunk table lies inside it; Vulkan: SPIR-V, magic 0x07230203, size % 4;
    NONE: either), 1 .. RHIFT_MAX_SHADER_BLOB_BYTES, else INVALID_ARG before any driver sees it. `entry` = the entry
    point (NUL-terminated, 1 .. 255 bytes; Vulkan uses it, D3D12 ignores it but it is checked). Host contract: blob
-   bytes stay unchanged during the call. Fragment blob all zero (bytes NULL, byte_size 0, entry NULL) = no fragment
+   bytes stay unchanged during the call. Feature rule (B8, every pipeline create, all tiers): a blob whose required
+   features (wave ops, 16-bit / 64-bit types, typeless storage, ...) are not all enabled device features ->
+   UNSUPPORTED + a WARNING naming the feature, never driver UB; NONE applies the same scan. The scan lands with the
+   T1 features (M3 3.2); until then only the container is checked. Fragment blob all zero (bytes NULL, byte_size 0, entry NULL) = no fragment
    stage. Vertex input: streams[stream_count] (per-stream stride: also what draws use, 1.8), attrs[attr_count] with
    unique locations < RHIFT_MAX_VERTEX_ATTRS, stream < stream_count, offset % 4 == 0, offset + format size <= stride
    (stride 0: <= RHIFT_MAX_VERTEX_STRIDE); semantic = D3D12 semantic name (identifier, 1 .. 63 bytes, no trailing
@@ -704,7 +760,7 @@ typedef struct RhiftGraphicsPipelineDesc {
    UNSUPPORTED) and to the thread that created it: command_list_begin on any other thread -> WRONG_THREAD; its lists
    record on that thread only. At most max_lists (RhiftCommandPoolDesc) lists of a pool are recording or in flight at
    once; more -> OUT_OF_MEMORY (a submitted list's slot is reused once its serial completed). queue_submit consumes
-   its lists (handles stale after; one-shot, M1-OC6). Host contract: objects a list references (views, pipelines, buffers,
+   its lists (handles stale after; one-shot, M1-OC6; fixed for T0-T2: no re-submit, no bundles / secondary lists). Host contract: objects a list references (views, pipelines, buffers,
    textures) live until its submission completed; destroying one before submit makes that submit STALE_HANDLE.
    Recording rules (else INVALID_ARG; none of them is backend-specific): draws only inside begin / end_rendering with
    a pipeline set whose color formats equal the attachments' and every pipeline stream bound with enough bytes;
@@ -921,7 +977,7 @@ typedef struct RhiftNativeWindow {
      NONE backend: accepts every shape above, no effect (its swapchain_wait_handle -> UNSUPPORTED).
      TEST_SUBOPTIMAL  test-only, needs RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED): every present reports
                    suboptimal, on any backend (exercises RhiftSwapchainImage.flags). */
-#define RHIFT_MAX_SWAPCHAIN_IMAGES 3u
+#define RHIFT_MAX_SWAPCHAIN_IMAGES 8u /* M2 2.4g (was 3): Vulkan drivers may need 4+ (lavapipe X11 MAILBOX) */
 #define RHIFT_ALPHA_OPAQUE 0u
 #define RHIFT_ALPHA_PREMULTIPLIED 1u      /* D3D12: needs DCOMP; Vulkan: compositeAlpha PRE_MULTIPLIED */
 #define RHIFT_PRESENT_FIFO 0u              /* vsync, never tears, always supported */
@@ -978,7 +1034,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; first waits (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / pools / lists / queues; may wait (bounded) for its submitted work */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
@@ -1010,7 +1066,7 @@ typedef struct RhiftApiV1 {
                               uint64_t timeout_ns);
     /* Blocks until everything submitted on every queue of the device completed (or LOST). */
     RhiftStatus (*device_wait_idle)(RhiftInstance instance, RhiftDevice device);
-    /* M1 1.4 / 1.5. Destroying a buffer / texture first waits (bounded) for the device's submitted work (blocking
+    /* M1 1.4 / 1.5. Destroying a buffer / texture may wait (bounded) for the device's submitted work (blocking
        stand-in until deferred retire). */
     /* UPLOAD / READBACK buffer: `*out` = its CPU address, valid until the buffer dies (persistent map; the same
        address every call). DEVICE buffer -> INVALID_ARG. Host contract: no access through it after destroy. */
@@ -1026,14 +1082,14 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*texture_view_create)(RhiftInstance instance, RhiftDevice device, RhiftTexture texture,
                                        const RhiftTextureViewDesc *desc, RhiftTextureView *out);
     RhiftStatus (*texture_view_destroy)(RhiftInstance instance, RhiftDevice device, RhiftTextureView view);
-    /* M1 1.7. Destroying a layout / pipeline first waits (bounded) for the device's submitted work (as resources). */
+    /* M1 1.7. Destroying a layout / pipeline may wait (bounded) for the device's submitted work (as resources). */
     RhiftStatus (*pipeline_layout_create)(RhiftInstance instance, RhiftDevice device,
                                           const RhiftPipelineLayoutDesc *desc, RhiftPipelineLayout *out);
     RhiftStatus (*pipeline_layout_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipelineLayout layout);
     RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
                                             const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
     RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
-    /* M1 1.8: command pools (see RhiftCommandPool rules + RhiftCommandPoolDesc). Destroy waits (bounded) for the
+    /* M1 1.8: command pools (see RhiftCommandPool rules + RhiftCommandPoolDesc). Destroy may wait (bounded) for the
        device's submitted work and takes the pool's unsubmitted lists with it. */
     RhiftStatus (*command_pool_create)(RhiftInstance instance, RhiftDevice device, const RhiftCommandPoolDesc *desc,
                                        RhiftCommandPool *out);
@@ -1072,7 +1128,7 @@ typedef struct RhiftApiV1 {
        threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
-    /* Waits (bounded) for the swapchain queue's submitted work; images + their views go with it. */
+    /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. */
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
        occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns; LOST.
@@ -1100,7 +1156,7 @@ typedef struct RhiftApiV1 {
        UNSUPPORTED (M1-OC8). */
     RhiftStatus (*swapchain_wait_handle)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                          uint64_t *out);
-    /* M1 1.7b: samplers + bind groups (see RhiftBindGroupDesc). Destroys wait (bounded) for the device's work. */
+    /* M1 1.7b: samplers + bind groups (see RhiftBindGroupDesc). Destroys may wait (bounded) for the device's work. */
     RhiftStatus (*sampler_create)(RhiftInstance instance, RhiftDevice device, const RhiftSamplerDesc *desc,
                                   RhiftSampler *out);
     RhiftStatus (*sampler_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSampler sampler);
@@ -1215,7 +1271,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBuffer
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftBufferDesc *)0)->byte_size) == 8, "RhiftBufferDesc.byte_size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, memory) == 16 && sizeof(((RhiftBufferDesc *)0)->memory) == 4, "RhiftBufferDesc.memory");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, reserved0) == 20 && sizeof(((RhiftBufferDesc *)0)->reserved0) == 4, "RhiftBufferDesc.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, flags) == 20 && sizeof(((RhiftBufferDesc *)0)->flags) == 4, "RhiftBufferDesc.flags");
 RHIFT_STATIC_ASSERT(sizeof(RhiftTextureDesc) == 88 && RHIFT_ALIGNOF(RhiftTextureDesc) == 4, "RhiftTextureDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, size) == 0 && sizeof(((RhiftTextureDesc *)0)->size) == 4, "RhiftTextureDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, flags) == 4 && sizeof(((RhiftTextureDesc *)0)->flags) == 4, "RhiftTextureDesc.flags");
@@ -1252,7 +1308,8 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(sizeof(RhiftFenceOp) == 24 && RHIFT_ALIGNOF(RhiftFenceOp) == 8, "RhiftFenceOp layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, fence) == 0 && sizeof(((RhiftFenceOp *)0)->fence) == 8, "RhiftFenceOp.fence");
 RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, value) == 8 && sizeof(((RhiftFenceOp *)0)->value) == 8, "RhiftFenceOp.value");
-RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 16 && sizeof(((RhiftFenceOp *)0)->reserved0) == 8, "RhiftFenceOp.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, stages) == 16 && sizeof(((RhiftFenceOp *)0)->stages) == 4, "RhiftFenceOp.stages");
+RHIFT_STATIC_ASSERT(offsetof(RhiftFenceOp, reserved0) == 20 && sizeof(((RhiftFenceOp *)0)->reserved0) == 4, "RhiftFenceOp.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftSubmitDesc) == 56 && RHIFT_ALIGNOF(RhiftSubmitDesc) == 8, "RhiftSubmitDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, size) == 0 && sizeof(((RhiftSubmitDesc *)0)->size) == 4, "RhiftSubmitDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, flags) == 4 && sizeof(((RhiftSubmitDesc *)0)->flags) == 4, "RhiftSubmitDesc.flags");

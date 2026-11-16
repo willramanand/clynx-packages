@@ -33,13 +33,13 @@ struct NativeDevice
 	ShaderHeaps* shader_heaps; // shader-visible CBV / SRV / UAV + sampler heaps (bindgroup.c3)
 }
 
-fn int device_open(void* native_instance, uint adapter_index, uint flags, void** out)
+fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
 {
 	*out = null;
 	NativeInstance* ni = native_instance;
 	if (adapter_index >= ni.adapter_count) return rhift::STATUS_INVALID_ARG;
 	NativeDevice* shared = ni.devices[adapter_index];
-	bool legacy = (flags & rhift::DEVICE_FLAG_LEGACY_BARRIERS) != 0;
+	bool legacy = (desc.flags & rhift::DEVICE_FLAG_LEGACY_BARRIERS) != 0;
 	if (shared)
 	{
 		// One native device per adapter per instance: its barrier model is the first opener's (H0b). A device that

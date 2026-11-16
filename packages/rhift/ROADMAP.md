@@ -67,7 +67,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   H0f (internal only) may run as 2nd lane.
 - [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [x] 2.4c B2+F16 pool desc (P) · [x] 2.4d layout
   family (B3/F9-F12/B9/B10) · [x] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [x] 2.4f B5 colour
-  target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
+  target 40 B · [x] 2.4g contract + reserve text (P) (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
 - [x] H0b enhanced barriers auto + LEGACY flag (P) · [x] H0c clear value + view casting (P) · [x] H0d present (waitable, modes,
   DComp, premul, SUBOPTIMAL tail) · [x] H0e debug toggles (P) (sync val, GBV/GPU-AV, DRED) · [x] H0f internals (P) (waiter
   pool grows, chained CPU heaps, lazy adapter probe)
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 2.4g: F4 text only (RhiftFenceDesc + max_timeline_delta cap land 4.3); FenceOp stages must be 0 on signal; backends get DeviceDesc* (unused beyond flags); H0-31 text: Vulkan read past `range` = OOB until ROBUST; B11 cache header v1 96→104 B (features @24, 1.13 unbuilt); D3D12 heap pair per adapter per instance, ID3D12Device per process; B8 blob-feature scan lands M3 3.2; MAX_SWAPCHAIN_IMAGES 8 (lavapipe MAILBOX now required); untested: 8-image swapchains on real backends, stages≠0 path (all fence ops refused).
 - H0b: barrier model fixed per adapter at first native open (later device asking other model → UNSUPPORTED + WARNING; 2nd ID3D12Device = false leak report); enhanced textures via CreateCommittedResource3 in COMMON, buffers legacy create; UPLOAD/READBACK buffer barriers skipped; DISCARD flag only RT/DS-write/UAV after; untested: adapter w/o enhanced (legacy only via flag), buffer sub-range barriers, enhanced aliasing/split.
 - 2.4f: CUSTOM factors/ops start at 1 (0 → INVALID_ARG); CONSTANT factors UNSUPPORTED until a `cmd_set_blend_constant` entry exists (append, FREE → M3 3.x); SRC1 dual-source reserved; *_COLOR in alpha slot INVALID_ARG; presets lowered to CUSTOM in core; untested: no-INDEPENDENT_BLEND path, pixels for MIN/MAX/SUBTRACT + non-ONE/ZERO factors, write_disable other channels; Vulkan hw prints a few WARNINGs on pipeline/golden (not compared vs master).
 - H0d: D3D12 MAILBOX/IMMEDIATE always get internal latency object (2 queued; else Present(0) stalled ~2 s); WAITABLE acquire waits only when timeout_ns ≠ 0; Vulkan WAITABLE UNSUPPORTED (present_wait needs present ids + entry); RHIFT_MAX_SWAPCHAIN_IMAGES 3 → lavapipe MAILBOX refused (raise in 2.4g); intermittent ~2 s FIFO stalls in gpu_present also on master (investigate H.1); TEST_SUBOPTIMAL = SwapchainDesc.flags 0x80000000 under TEST_HOOKS; untested: Vulkan WAITABLE, real SUBOPTIMAL on Windows, no-tearing path, DComp create failure, multi-monitor. User manual demo: see h0 doc "H0d P".
