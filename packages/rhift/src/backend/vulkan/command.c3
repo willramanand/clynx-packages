@@ -146,35 +146,21 @@ fn gen::VkAttachmentLoadOp load_op(uint op) @private
 }
 
 <*
- H.1 C1: RhiftColorAttachment.clear for a view format, by the D3D12 rule for integer formats (ClearRenderTargetView
- on a UINT target): truncate toward zero, clamp to the range, NaN -> 0. Float / UNORM / sRGB formats pass through.
+ H.1 C1: RhiftColorAttachment.clear for a view format: integer formats fill .uint32 / .int32 by core's one rule
+ (rhift::clear_uint / clear_int, H.1 B10: core already canonicalized the value, the conversion is exact), float /
+ UNORM / sRGB formats pass through.
 *>
 fn void clear_color(uint format, float[4]* clear, gen::VkClearColorValue* out)
 {
 	switch (rhift::format_texel(format))
 	{
 		case rhift::TEXEL_UINT:
-			for (uint c = 0; c < 4; c++) out.uint32[c] = clear_uint((*clear)[c]);
+			for (uint c = 0; c < 4; c++) out.uint32[c] = rhift::clear_uint((*clear)[c]);
 		case rhift::TEXEL_INT:
-			for (uint c = 0; c < 4; c++) out.int32[c] = clear_int((*clear)[c]);
+			for (uint c = 0; c < 4; c++) out.int32[c] = rhift::clear_int((*clear)[c]);
 		default:
 			out.float32 = *clear;
 	}
-}
-
-fn int clear_int(float f)
-{
-	if (f != f) return 0;                     // NaN
-	if (f >= 2147483648.0f) return 0x7FFF_FFFF;
-	if (f <= -2147483648.0f) return (int)0x8000_0000u;
-	return (int)f;                            // in range: truncates toward zero
-}
-
-fn uint clear_uint(float f)
-{
-	if (!(f > 0.0f)) return 0;               // NaN, negative, zero
-	if (f >= 4294967296.0f) return 0xFFFF_FFFF;
-	return (uint)f;                          // in range: truncates toward zero
 }
 
 fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors, uint count, Rect2D* area)
