@@ -402,3 +402,8 @@ Detail + tables: docs/architecture/never-abort.md.
   shape rule in code (rhift.h "checked first" holds again; H.2b residual).
 - After H.2d merge: rhift.h swapchain text (one per window per device, E_ACCESSDENIED, WARNING levels, Vulkan-only
   extent OUT_OF_DATE, D3D12 OK-until-resize); abi_test NONE pins one-per-window (red vs 9f43740 lib).
+- Sweep widened: gpu queue + pipeline + present, many_views / many_samplers (8 creates dense + full-count growth
+  bodies swept one run per allocation shape). Present sweep found core device_drain use-after-free (D3D12 wait-event
+  OOM ignored → destroy / resize freed in-flight objects); fixed: non-allocating poll fallback. Gate: default = subset
+  (abi + resource + command + queue), `-Sweep` / `-Hardware` / `check-linux.sh --sweep` = full. Unreached runs
+  (wait event timing) tolerated when no status differs.

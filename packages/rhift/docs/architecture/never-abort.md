@@ -16,20 +16,38 @@ Baseline at H.2e (OC8); M2 2.6 re-audits the delta over M2 code before the freez
   for n = 1..total fail call n alone, and fail every call from n on. Each run: injected call made; every status equal
   to the clean run until the first deviation, which is OUT_OF_MEMORY; no trap; allocs == frees after
   instance_destroy; GPU: live-object check 0 leaked. tests/c/abi_test.c (NONE, 11 scenarios),
-  tests/c/gpu/alloc_sweep.h (resource: buffers + textures; command: render, mip_copy, buffer_decay, uint_clear).
-  Gate: abi_test on the safe lib and a `--safe=no -O3` lib, GPU on D3D12 WARP (check.ps1) and lavapipe
-  (check-linux.sh). Floors `alloc_sweep_*` = run counts.
+  tests/c/gpu/alloc_sweep.h bodies:
+  - resource: buffers, textures, many_views, many_samplers (8 creates each: same path as the full 5000 / 4100, linear
+    cost), views_growth + samplers_growth (full counts: descriptor heap chains grow) swept sparsely = one run per
+    distinct (size, alignment) allocation shape of the clean run + the last call (~10 of ~13000 calls).
+  - command: render, mip_copy, buffer_decay, uint_clear.
+  - queue: serials, refusals, pending, blocked_waiters (16 threads), held_destroy, two_devices, destroy_during_wait.
+  - pipeline: layouts, pipelines, static_samplers.
+  - present: fifo, srgb_view, waitable (swapchain on the test window: 3 frames, resize, 2 frames, destroy).
+  Unreached run: the injected call is never made (D3D12 allocates its wait event only when the fence is not done yet:
+  GPU timing); not a failure unless a status differs. Bulk loops EXPECT each call while sweeping (first deviation =
+  the OOM itself).
+  Gate modes: default = subset (abi_test safe + `--safe=no -O3`; gpu resource + command + queue); `check.ps1 -Sweep`
+  (implied by `-Hardware`) and `check-linux.sh --sweep` = full (+ gpu pipeline + present). GPU on D3D12 WARP
+  (check.ps1) and lavapipe (check-linux.sh). Floors `alloc_sweep_*` = run counts (per mode: the keys a mode runs).
 
 ## Sweep results (H.2e)
 | suite | runs | failed | notes |
 |---|---|---|---|
 | abi_test NONE, safe + `--safe=no -O3` | 1050 | 0 | 1 absorbed run (queue_exhaustion: freed slot retried) |
-| gpu_resource D3D12 WARP | 336 | 0 | 5 absorbed (buffers: failing call on a path with a fallback) |
+| gpu_resource D3D12 WARP | 518 | 0 | 5 absorbed (buffers: failing call on a path with a fallback) |
 | gpu_command D3D12 WARP | 396 | 0 | ERROR "queue_wait: wait event allocation failed" = OOM path's own line |
-| gpu_resource / gpu_command Vulkan (hw, lavapipe) | see floors | 0 | |
+| gpu_queue D3D12 WARP (subset) | 152-154 | 0 | a few unreached (wait event); count varies with GPU timing: floor 145 |
+| gpu_pipeline D3D12 WARP (full) | 472 | 0 | |
+| gpu_present D3D12 WARP (full) | 372 (6 runs) | 0 | found the device_drain use-after-free (below); clean-run calls vary (63-65 fifo, wait event): floor 350 |
+| lavapipe: resource / command / queue / pipeline / present | 406 / 432 / 216 / 516 / 322 | 0 | present waitable UNSUPPORTED there |
 
-No crash or leak found: every allocation site maps a null `mem_alloc` to OUT_OF_MEMORY and unwinds (R155 scratch
-OOM: barrier + submit scratch in core/command.c3 run under the command sweep). One wrong status found (Vulkan, below).
+Gate time (WARP): sweep step ~210 s before; subset adds queue (~40 s) + resource growth bodies; full adds pipeline
+(~135 s) + present (~115 s). Linux full sweep ~90 s.
+
+Every allocation site maps a null `mem_alloc` to OUT_OF_MEMORY and unwinds (R155 scratch OOM: barrier + submit
+scratch in core/command.c3 run under the command sweep). One wrong status found (Vulkan, below); one crash (present
+sweep: device_drain, below).
 Oracle proof: making one OOM path return INTERNAL (command.c3:206) turns the NONE sweep red.
 Vulkan command sweep logs validation ERRORs (image layout) on runs where a barrier failed with OUT_OF_MEMORY and the
 test, by design, submits anyway: host ignored a failed call; not a library fault (ERROR lines allowed in sweep mode).
@@ -51,6 +69,7 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 | rhift/bind.c3 flush dirty groups | lookup result ignored before deref | skip on non-OK (defensive) | invariant: bind-time checked |
 | rhift/bind.c3 `dyn_items[32]` | coupled to root budget silently | `$assert MAX_ROOT_DWORDS / 2 <= MAX_DYNAMIC_OFFSETS` | compile time |
 | d3d12/instance.c3 adapter loop | index unbounded (spin if NOT_FOUND never comes) | index < 64 | runtime value |
+| rhift/queue.c3 device_drain | wait status ignored but TIMEOUT: D3D12 wait-event OOM -> destroy / resize freed objects in flight (use-after-free) | non-OK / TIMEOUT / LOST -> drain_poll (completed serial, 1 ms OS-event naps, no host alloc, same bound) | present sweep WARP, red on old: exit 0xC0000409 / 0xC0000005 at `fifo at n=40/63` after "deleted prior to executing the command list" |
 
 ## Justified (no guard needed)
 | site / class | why it cannot fire |
@@ -70,5 +89,6 @@ test, by design, submits anyway: host ignored a failed call; not a library fault
 
 ## Open (H.3)
 - Driver-value guards have no red test (needs a fake ICD / DXGI shim): H.3 fuzz.
-- Sweep excludes gpu_resource many_views / many_samplers (quadratic) and pipeline / queue / present suites.
+- Sweep: gpu device / golden suites not swept (device create + golden draws covered by the other bodies); growth
+  bodies sparse (one run per allocation shape), not every call.
 - M2 2.6: delta audit + sweep over M2 code before the freeze (OC8).
