@@ -251,7 +251,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   everywhere, `supported="disabled"` refused, require `depends` evaluated. 300 structs/unions, 253 commands, loader
   tables `VkGlobalFns` / `VkInstanceFns` / `VkDeviceFns` with `load()` → count of unresolved core commands. vk.xml +
   6 headers pinned (`vulkan_sdk.headers`). Xlib `Window` / `VisualID` = 8 B (LP64); cl check uses stand-ins → real
-  Xlib check owed to 0.2c.
+  Xlib check: 0.2c Linux suite (`RHIFT_REAL_XLIB`, needs libx11-dev).
 - No externs in generated code: COM via vtable slots, Vulkan via PFN aliases + `vkGet*ProcAddr` (backend loads the
   DLL / .so). Scan: `rhift::backend::{d3d12,vulkan}` modules only in their dirs, `gen` imported only under
   `src/backend/`.
@@ -270,11 +270,12 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - C3 0.8.5 notes: `$Typeof(x)::typeid`, `T::alignment`, `T::members.len`; fn-type alias needs Pascal name; no inline
   fn type in exprs; distinct-typedef handle needs `(VkInstance)null`.
 
-### 0.2c Linux via WSL (`tools/check.ps1` → 15/15 GREEN, ~52 s warm; Linux suite 9/9, 22-37 s; prototype mode)
+### 0.2c Linux via WSL (`tools/check.ps1` → 18/18 GREEN, ~36 s warm; Linux suite 10/10, ~22 s; prototype mode)
 - Distro here = `Ubuntu` (24.04.4), not `Ubuntu-24.04` → `tools/lib/wsl.ps1` picks by `/etc/os-release` (ID ubuntu,
   VERSION_ID 24.04; `RHIFT_WSL_DISTRO` overrides; docker-desktop* never started; `WSL_UTF8=1` vs UTF-16 `-l`). No
   WSL / no such distro → `SKIP` line, not a step; anything inside the distro failing = FAIL. Gate step requires
-  `check-linux: GREEN n/n`, n ≥ 9. Gate edits: 1 dot-source, `posix.py --check` in generators, 1 trailing step.
+  `check-linux: GREEN n/n`, n ≥ 10; suite `SKIP` lines echoed as `linux: SKIP …`. Gate edits: 1 dot-source,
+  `posix.py --check` in generators, 1 trailing step.
 - c3c: `c3-linux.tar.gz` pinned (`c3_linux`: url, sha256, size, `files.c3/c3c` sha256) → `tools/fetch-c3-linux.py`
   (WSL python3 -I, stdlib) → `.local/c3-linux/c3/`. https-only hops, size cap, sha before tar parse; members: only
   reg + dir, no abs / `..` / `\` / `:` / NUL / dup (case-folded) / file-as-parent, all under `c3/`, count + size caps;
@@ -304,6 +305,16 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - Vulkan: `vulkan_min.c3` loader name by `@if($feat(WIN32))` (top-level `$if` / `import … @if` not allowed in
   0.8.5 → `nostd_panic` moves its WER call into an `@if` submodule), optional argv device-name filter. Lavapipe
   via `VK_DRIVER_FILES` + `VK_ICD_FILENAMES` = `lvp_icd.json` → `llvmpipe (LLVM 20.1.2, 256 bits)`, api 1.4,
-  1.3 device + timeline signal/wait; NEEDED libc only. `vulkan_check.c` under gcc vs pinned SDK headers via
-  `wslpath` (distro has no `libvulkan-dev`; distro headers preferred when present).
+  1.3 device + timeline signal/wait; NEEDED libc only. Rebased on 0.4: probe uses `src/backend/vulkan/gen` (in the
+  suite's `find src` sources; d3d12 gen modules are `@feat(WIN32)` → drop out); `cstr` helper restored (0.4 dropped
+  it, filter + loader name need it).
+- 0.4 checks under gcc / LP64 (step `s_layout`): `layout_abi.c` (98 static, 8 structs, 23 defines; floors = cl's)
+  + `layout_vulkan.c` vs pinned SDK headers via `wslpath` (distro has no `libvulkan-dev`; distro headers preferred)
+  → 3840 static + 81 runtime, floors = cl's. `vulkan.py` now emits a portable check: real `windows.h` under `_WIN32`,
+  Win32 stand-ins elsewhere; real `X11/Xlib.h` under `RHIFT_REAL_XLIB`, uint64_t stand-ins otherwise; platform type
+  size + sign asserted only vs real headers (cl: HINSTANCE / HWND / HMONITOR / HANDLE / DWORD / LPCWSTR; gcc: Window
+  / VisualID). Suite sets `RHIFT_REAL_XLIB` iff `/usr/include/X11/Xlib.h` exists, else prints `SKIP real Xlib …`
+  (this box: no libx11-dev → SKIP). Proved once by hand: Ubuntu 24.04 `libx11-dev` + `x11proto-dev` debs
+  (`apt-get download`, extracted under `build/linux/`, removed) → check passes; planted `sizeof(Window) == 4` →
+  static assertion.
 - Not ported: C3-host link step (`tests/c3host`), `filter_check.c` (Win32 exception filter concept).
