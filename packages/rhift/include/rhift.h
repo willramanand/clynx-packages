@@ -381,7 +381,18 @@ typedef struct RhiftSubmitDesc {
    must not be a declared (set, binding) (M1-OC3; Vulkan ignores the D3D fields but they are checked everywhere).
    Rules (else INVALID_ARG): set numbers < RHIFT_MAX_LAYOUT_SETS, unique; bindings per set <= RHIFT_MAX_SET_BINDINGS,
    binding numbers <= RHIFT_MAX_BINDING_INDEX, unique within a set; a field a kind does not use must be 0; nonzero
-   count with a NULL array. Portable root budget (every backend, = the D3D12 root signature it maps to): push size / 4
+   count with a NULL array. Slots are intervals per register class: a binding of `count` N takes registers
+   binding .. binding + N - 1 of its class in its set, intervals must not overlap, and a runtime array
+   (RHIFT_BINDING_COUNT_RUNTIME) is the highest binding of its class in its set (Vulkan: the highest binding number
+   of the set). T0: count 0 / 1 only, so intervals are single registers. Not yet supported (UNSUPPORTED, checked
+   after the INVALID_ARG rules of the binding): count > 1 or RUNTIME (binding arrays, T2), flags PARTIALLY_BOUND /
+   UPDATE_AFTER_BIND, shapes 2D_MS / 2D_MS_ARRAY (M3 MSAA), compare != 0, max_anisotropy > 1, a READ_WRITE storage
+   buffer or any STORAGE_TEXTURE (both need the STORAGE_RW device feature, B9; no device enables features yet), set
+   flags (UPDATE_AFTER_BIND) and layout flags (DESCRIPTOR_HEAP). Contract for when they land: no DYNAMIC_OFFSET uniform
+   buffer in an UPDATE_AFTER_BIND set or in a DESCRIPTOR_HEAP layout. `stages` (RHIFT_STAGE_* mask, 0 = all stages;
+   other bits -> INVALID_ARG) = the shader stages that read the binding: Vulkan stageFlags; D3D12 root parameter
+   visibility (the union of the bindings a parameter covers; VERTEX only -> VERTEX, FRAGMENT only -> PIXEL, else ALL).
+   A shader stage reading a binding its `stages` leaves out = host error (driver validation). Portable root budget (every backend, = the D3D12 root signature it maps to): push size / 4
    + 2 per dynamic-offset uniform buffer + 1 per set with any other non-sampler binding + 1 per set with a dynamic
    (non-static) sampler <= RHIFT_MAX_ROOT_DWORDS, else UNSUPPORTED (+ a WARNING line naming the count). Destroying a
    layout while pipelines made from it live is fine: they keep what they need. */
@@ -394,17 +405,25 @@ typedef struct RhiftSubmitDesc {
 
 #define RHIFT_BINDING_KIND_UNIFORM_BUFFER 1u  /* flags: DYNAMIC_OFFSET */
 #define RHIFT_BINDING_KIND_TEXTURE 2u         /* shape, texel, texel_components */
-#define RHIFT_BINDING_KIND_STORAGE_TEXTURE 3u /* shape, texel, texel_components (read-write) */
+#define RHIFT_BINDING_KIND_STORAGE_TEXTURE 3u /* shape, texel, texel_components, format (read-write) */
 #define RHIFT_BINDING_KIND_STORAGE_BUFFER 4u  /* access, stride (multiple of 4, <= MAX_STORAGE_STRIDE; 0 = byte-address) */
-#define RHIFT_BINDING_KIND_SAMPLER 5u         /* flags: STATIC_SAMPLER (+ filter, address); else bound at draw (1.7b) */
+#define RHIFT_BINDING_KIND_SAMPLER 5u         /* flags: STATIC_SAMPLER (+ filter, address, compare, max_anisotropy);
+                                                 else bound at draw (1.7b) */
 #define RHIFT_BINDING_FLAG_DYNAMIC_OFFSET 0x1u
 #define RHIFT_BINDING_FLAG_STATIC_SAMPLER 0x2u
+#define RHIFT_BINDING_FLAG_PARTIALLY_BOUND 0x4u   /* reserved (binding arrays): UNSUPPORTED */
+#define RHIFT_BINDING_FLAG_UPDATE_AFTER_BIND 0x8u /* reserved: UNSUPPORTED */
+#define RHIFT_BINDING_COUNT_RUNTIME 0xFFFFFFFFu   /* reserved: runtime-sized array (count); UNSUPPORTED */
+#define RHIFT_SET_FLAG_UPDATE_AFTER_BIND 0x1u     /* RhiftLayoutSet.flags, reserved: UNSUPPORTED */
+#define RHIFT_LAYOUT_FLAG_DESCRIPTOR_HEAP 0x1u    /* RhiftPipelineLayoutDesc.flags, reserved: UNSUPPORTED */
 #define RHIFT_SHAPE_1D 1u
 #define RHIFT_SHAPE_2D 2u
 #define RHIFT_SHAPE_2D_ARRAY 3u
 #define RHIFT_SHAPE_3D 4u
 #define RHIFT_SHAPE_CUBE 5u
 #define RHIFT_SHAPE_CUBE_ARRAY 6u
+#define RHIFT_SHAPE_2D_MS 7u       /* reserved (M3 MSAA): UNSUPPORTED */
+#define RHIFT_SHAPE_2D_MS_ARRAY 8u /* reserved (M3 MSAA): UNSUPPORTED */
 #define RHIFT_TEXEL_FLOAT 1u
 #define RHIFT_TEXEL_HALF 2u
 #define RHIFT_TEXEL_INT 3u
@@ -428,15 +447,20 @@ typedef struct RhiftLayoutBinding {
     uint32_t stride;           /* storage buffers */
     uint32_t filter;           /* RHIFT_FILTER_*: static samplers */
     uint32_t address;          /* RHIFT_ADDRESS_*: static samplers */
+    uint32_t format;           /* RHIFT_FORMAT_*: storage textures (0 = without-format access) */
+    uint32_t compare;          /* static samplers: comparison function, 0 = none (nonzero UNSUPPORTED until M3) */
+    uint32_t max_anisotropy;   /* static samplers: 0 / 1 = off, <= 16 (> 1 UNSUPPORTED until M3) */
+    uint32_t count;            /* array size: 0 = 1; > 1 / RHIFT_BINDING_COUNT_RUNTIME UNSUPPORTED until T2 */
+    uint32_t stages;           /* RHIFT_STAGE_* mask of the reading stages; 0 = all */
     uint32_t reserved0;        /* 0 */
-    uint32_t reserved1;        /* 0 */
 } RhiftLayoutBinding;
 
 typedef struct RhiftLayoutSet {
     uint32_t set;           /* 0 .. RHIFT_MAX_LAYOUT_SETS - 1 */
     uint32_t binding_count; /* <= RHIFT_MAX_SET_BINDINGS */
     const RhiftLayoutBinding *bindings;
-    uint64_t reserved0;     /* 0 */
+    uint32_t flags;         /* RHIFT_SET_FLAG_* (reserved: 0) */
+    uint32_t reserved0;     /* 0 */
 } RhiftLayoutSet;
 
 typedef struct RhiftPushConstantsDesc {
@@ -448,7 +472,7 @@ typedef struct RhiftPushConstantsDesc {
 
 typedef struct RhiftPipelineLayoutDesc {
     uint32_t size;
-    uint32_t flags;                     /* reserved: 0 */
+    uint32_t flags;                     /* RHIFT_LAYOUT_FLAG_* (reserved: 0) */
     const RhiftPushConstantsDesc *push; /* NULL = no push block */
     const RhiftLayoutSet *sets;
     uint32_t set_count;                 /* <= RHIFT_MAX_LAYOUT_SETS */
@@ -619,7 +643,10 @@ typedef struct RhiftGraphicsPipelineDesc {
    a pipeline set whose color formats equal the attachments' and every pipeline stream bound with enough bytes;
    barriers, copies and command_list_end only outside rendering; push constants need a pipeline (ranges inside its
    layout's declared push size; set again after every cmd_set_pipeline); viewport + scissor only inside rendering
-   (begin_rendering sets both to the render area). Objects must belong to the list's device, else WRONG_DEVICE. */
+   (begin_rendering sets both to the render area). Bind points: cmd_push_constants and cmd_bind_group take no
+   bind-point parameter; they target the bind point (graphics / compute) of the last cmd_set_pipeline. Push state is
+   invalid after any cmd_set_pipeline; a bound group survives every pipeline switch and applies at a draw / dispatch
+   when it fits that pipeline's layout (RhiftBindGroupDesc), else the draw refuses (T0: graphics only). Objects must belong to the list's device, else WRONG_DEVICE. */
 /* Pool desc defaults + guaranteed minimums of the caps (M2 2.4c: the real limit is caps max_pool_lists /
    max_list_objects). More distinct objects in one list than its pool's max_list_objects -> OUT_OF_MEMORY. */
 #define RHIFT_MAX_POOL_LISTS 64u
@@ -1112,7 +1139,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
-RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutBinding) == 48 && RHIFT_ALIGNOF(RhiftLayoutBinding) == 4, "RhiftLayoutBinding layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutBinding) == 64 && RHIFT_ALIGNOF(RhiftLayoutBinding) == 4, "RhiftLayoutBinding layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, binding) == 0 && sizeof(((RhiftLayoutBinding *)0)->binding) == 4, "RhiftLayoutBinding.binding");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, kind) == 4 && sizeof(((RhiftLayoutBinding *)0)->kind) == 4, "RhiftLayoutBinding.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, flags) == 8 && sizeof(((RhiftLayoutBinding *)0)->flags) == 4, "RhiftLayoutBinding.flags");
@@ -1123,13 +1150,18 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, access) == 24 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, stride) == 28 && sizeof(((RhiftLayoutBinding *)0)->stride) == 4, "RhiftLayoutBinding.stride");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, filter) == 32 && sizeof(((RhiftLayoutBinding *)0)->filter) == 4, "RhiftLayoutBinding.filter");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, address) == 36 && sizeof(((RhiftLayoutBinding *)0)->address) == 4, "RhiftLayoutBinding.address");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved0) == 40 && sizeof(((RhiftLayoutBinding *)0)->reserved0) == 4, "RhiftLayoutBinding.reserved0");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved1) == 44 && sizeof(((RhiftLayoutBinding *)0)->reserved1) == 4, "RhiftLayoutBinding.reserved1");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, format) == 40 && sizeof(((RhiftLayoutBinding *)0)->format) == 4, "RhiftLayoutBinding.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, compare) == 44 && sizeof(((RhiftLayoutBinding *)0)->compare) == 4, "RhiftLayoutBinding.compare");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, max_anisotropy) == 48 && sizeof(((RhiftLayoutBinding *)0)->max_anisotropy) == 4, "RhiftLayoutBinding.max_anisotropy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, count) == 52 && sizeof(((RhiftLayoutBinding *)0)->count) == 4, "RhiftLayoutBinding.count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, stages) == 56 && sizeof(((RhiftLayoutBinding *)0)->stages) == 4, "RhiftLayoutBinding.stages");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved0) == 60 && sizeof(((RhiftLayoutBinding *)0)->reserved0) == 4, "RhiftLayoutBinding.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutSet) == 24 && RHIFT_ALIGNOF(RhiftLayoutSet) == 8, "RhiftLayoutSet layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, set) == 0 && sizeof(((RhiftLayoutSet *)0)->set) == 4, "RhiftLayoutSet.set");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, binding_count) == 4 && sizeof(((RhiftLayoutSet *)0)->binding_count) == 4, "RhiftLayoutSet.binding_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, bindings) == 8 && sizeof(((RhiftLayoutSet *)0)->bindings) == 8, "RhiftLayoutSet.bindings");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, reserved0) == 16 && sizeof(((RhiftLayoutSet *)0)->reserved0) == 8, "RhiftLayoutSet.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, flags) == 16 && sizeof(((RhiftLayoutSet *)0)->flags) == 4, "RhiftLayoutSet.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, reserved0) == 20 && sizeof(((RhiftLayoutSet *)0)->reserved0) == 4, "RhiftLayoutSet.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftPushConstantsDesc) == 16 && RHIFT_ALIGNOF(RhiftPushConstantsDesc) == 4, "RhiftPushConstantsDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, size) == 0 && sizeof(((RhiftPushConstantsDesc *)0)->size) == 4, "RhiftPushConstantsDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, d3d_space) == 4 && sizeof(((RhiftPushConstantsDesc *)0)->d3d_space) == 4, "RhiftPushConstantsDesc.d3d_space");

@@ -59,6 +59,17 @@ fn gen::D3D12DescriptorRangeType range_type(LayoutBinding* b) @private
 	}
 }
 
+<*
+ Root parameter visibility from the union of the RHIFT_STAGE_* masks it covers (`all` = some binding had stages 0).
+*>
+fn gen::D3D12ShaderVisibility visibility(uint stages, bool all) @private
+{
+	if (all) return gen::D3D12_SHADER_VISIBILITY_ALL;
+	if (stages == rhift::STAGE_VERTEX) return gen::D3D12_SHADER_VISIBILITY_VERTEX;
+	if (stages == rhift::STAGE_FRAGMENT) return gen::D3D12_SHADER_VISIBILITY_PIXEL;
+	return gen::D3D12_SHADER_VISIBILITY_ALL;
+}
+
 fn gen::D3D12TextureAddressMode address_mode(uint address) @private
 {
 	switch (address)
@@ -138,13 +149,15 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 			params[np++] = {
 				.parameterType = gen::D3D12_ROOT_PARAMETER_TYPE_CBV,
 				.descriptor = { .shaderRegister = b.binding, .registerSpace = s.set },
-				.shaderVisibility = gen::D3D12_SHADER_VISIBILITY_ALL,
+				.shaderVisibility = visibility(b.stages, !b.stages),
 			};
 		}
 		// Two passes over the set's bindings: the CBV / SRV / UAV table, then the sampler table.
 		for (uint pass = 0; pass < 2; pass++)
 		{
 			uint first = nr;
+			uint union_stages;
+			bool any_all;
 			for (uint j = 0; j < s.binding_count; j++)
 			{
 				LayoutBinding* b = &s.bindings[j];
@@ -164,10 +177,12 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 						.maxLOD = FLOAT32_MAX,
 						.shaderRegister = b.binding,
 						.registerSpace = s.set,
-						.shaderVisibility = gen::D3D12_SHADER_VISIBILITY_ALL,
+						.shaderVisibility = visibility(b.stages, !b.stages),
 					};
 					continue;
 				}
+				union_stages |= b.stages;
+				if (!b.stages) any_all = true;
 				ranges[nr++] = {
 					.rangeType = range_type(b),
 					.numDescriptors = 1,
@@ -181,7 +196,7 @@ fn int layout_create(void* native_device, PipelineLayoutDesc* d, void** out)
 			params[np++] = {
 				.parameterType = gen::D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
 				.descriptorTable = { .numDescriptorRanges = nr - first, .pDescriptorRanges = &ranges[first] },
-				.shaderVisibility = gen::D3D12_SHADER_VISIBILITY_ALL,
+				.shaderVisibility = visibility(union_stages, any_all),
 			};
 		}
 	}

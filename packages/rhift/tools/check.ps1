@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1194) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1239) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1194 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1239 checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -517,7 +517,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # Per-test floors (checks per adapter run) so a gutted test cannot pass; tests are tests/c/gpu/<Test>.c.
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
-        foreach ($tst in @(@{ Test = 'device'; Floor = 105 }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 152 },
+        foreach ($tst in @(@{ Test = 'device'; Floor = 105 }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 52 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 152 },
                            @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -576,7 +576,7 @@ else {
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 79 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 46 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 151 },
+            foreach ($tst in @(@{ Test = 'device'; Floor = 79 }, @{ Test = 'queue'; Floor = 571 }, @{ Test = 'resource'; Floor = 173 }, @{ Test = 'pipeline'; Floor = 52 }, @{ Test = 'command'; Floor = 132 }, @{ Test = 'golden'; Floor = 151 },
                                @{ Test = 'present'; Floor = 700; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },

@@ -99,8 +99,9 @@ static void test_layouts(RhiftInstance inst, RhiftDevice dev)
     push.size = GPU_SHADERS_TRI_PUSH_SIZE;
 
     /* Typed sets -> a real root signature: set 0 = UB b0, dynamic UB b1 (root CBV), texture t2, read storage
-       buffer t3, read-write storage buffer u4, storage texture u5, static sampler s6, dynamic sampler s7; set 2 =
-       sampler only (its own sampler table). */
+       buffer t3, (u4 / u5 below), static sampler s6, dynamic sampler s7; set 2 = sampler only (its own sampler
+       table). Read-write storage (buffer u4, texture u5) needs STORAGE_RW (B9, 2.4d): UNSUPPORTED, so the OK
+       layout gets two read storage buffers t4 / t5 instead. */
     RhiftLayoutBinding b[8];
     memset(b, 0, sizeof b);
     b[0].binding = 0; b[0].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
@@ -111,15 +112,37 @@ static void test_layouts(RhiftInstance inst, RhiftDevice dev)
     b[4].binding = 4; b[4].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[4].access = RHIFT_ACCESS_READ_WRITE;
     b[5].binding = 5; b[5].kind = RHIFT_BINDING_KIND_STORAGE_TEXTURE; b[5].shape = RHIFT_SHAPE_2D;
     b[5].texel = RHIFT_TEXEL_FLOAT; b[5].texel_components = 4;
+    RhiftLayoutBinding rw4 = b[4], rw5 = b[5];
     b[6].binding = 6; b[6].kind = RHIFT_BINDING_KIND_SAMPLER; b[6].flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
     b[6].filter = RHIFT_FILTER_LINEAR; b[6].address = RHIFT_ADDRESS_WRAP;
     b[7].binding = 7; b[7].kind = RHIFT_BINDING_KIND_SAMPLER;
     RhiftLayoutBinding s2 = { 0 };
     s2.binding = 0; s2.kind = RHIFT_BINDING_KIND_SAMPLER;
-    RhiftLayoutSet sets[2] = { { 0, 8, b, 0 }, { 2, 1, &s2, 0 } };
+    RhiftLayoutSet sets[2] = { { 0, 8, b, 0, 0 }, { 2, 1, &s2, 0, 0 } };
     RhiftPipelineLayoutDesc sd = { sizeof sd, 0, &push, sets, 2, 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_UNSUPPORTED); /* u4 + u5 */
+    b[5].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[5].access = RHIFT_ACCESS_READ; b[5].shape = 0; b[5].texel = 0;
+    b[5].texel_components = 0;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_UNSUPPORTED); /* u4 */
+    b[4].access = RHIFT_ACCESS_READ;
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &l), RHIFT_OK);
     EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[5] = rw5;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_UNSUPPORTED); /* u5 */
+    b[4] = rw4; b[5] = rw4; b[5].binding = 5; b[5].access = RHIFT_ACCESS_READ;
+    b[4].access = RHIFT_ACCESS_READ;
+    EXPECT_TRUE(bad.v == 0);
+    /* Per-binding stages (2.4d) -> D3D12 root visibility (VERTEX / PIXEL / ALL per parameter) / Vulkan stageFlags:
+       the root signature / set layouts must still build. Create-only (no shader reads these). */
+    b[0].stages = RHIFT_STAGE_VERTEX; b[1].stages = RHIFT_STAGE_FRAGMENT;
+    b[2].stages = RHIFT_STAGE_FRAGMENT; b[3].stages = RHIFT_STAGE_FRAGMENT;
+    b[4].stages = RHIFT_STAGE_FRAGMENT; b[5].stages = RHIFT_STAGE_FRAGMENT;
+    b[6].stages = RHIFT_STAGE_FRAGMENT; b[7].stages = RHIFT_STAGE_VERTEX | RHIFT_STAGE_FRAGMENT;
+    s2.stages = RHIFT_STAGE_COMPUTE;
+    EXPECT(api->pipeline_layout_create(inst, dev, &sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    for (int k = 0; k < 8; k++) b[k].stages = 0;
+    s2.stages = 0;
     b[7].binding = 6; /* duplicate binding */
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
     b[7].binding = 7;
@@ -132,7 +155,7 @@ static void test_layouts(RhiftInstance inst, RhiftDevice dev)
         dyn[i].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
     }
     RhiftPushConstantsDesc big = { 128, 7, 0, 0 };
-    RhiftLayoutSet dset = { 0, 17, dyn, 0 };
+    RhiftLayoutSet dset = { 0, 17, dyn, 0, 0 };
     RhiftPipelineLayoutDesc bd = { sizeof bd, 0, &big, &dset, 1, 0 };
     int warnings_before, errors;
     gpu_log_counts(&errors, &warnings_before);
