@@ -302,6 +302,7 @@ lock schema change. Floors only rise.
   | graphics `entry` (D3D12), `semantic` (Vulkan) | checked | reason: portable desc |
   | blend factors under MIN / MAX | checked | reason: unused by both APIs |
   | WIN32_HWND `display` (D3D12) | unread | reason: one desc carries Vulkan's HINSTANCE |
+  | ColorAttachment `clear` when load_op != CLEAR | unread | reason: hosts reuse structs (as D3D12 / Vulkan) |
 - R134 rule: party that waited for a dropped WAITABLE frame owns the next wait; switch only after a present.
 - R133 comment: wedged close leaves the pNext create-time messenger dangling but dormant (spec: create / destroy
   only). R143 stages-only fit: coverage, no red-on-old (group_fits already bytewise).
@@ -309,3 +310,7 @@ lock schema change. Floors only rise.
   clear_* 8 cases `0 != 1`; TEST_HOOKS == 0x80000000 + flags 0x8 `0 != 6`. Floors: abi_test 1670 → 1697.
 - NONE queue_wait: nap event create failure TIMEOUT → INTERNAL (rhift.h: infinite waits never TIMEOUT). No test: PAL
   has no fault seam for Event.init. Doc now > OC11 250-line cap (284 before H.2b).
+- Verifier round (lead calls): UNSUPPORTED sites named in rhift.h, kept: begin_rendering color_count 0 (attachment-less,
+  T1), unassigned backend id (forward compat; carved out of unknown enum → INVALID_ARG). Driver-failure UNSUPPORTED
+  covers caps / format-feature refusals. NativeWindow reserved0/1 INVALID_ARG → UNSUPPORTED (block rule); red on old
+  2 cases `1 != 6`.
