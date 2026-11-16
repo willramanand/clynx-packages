@@ -1,0 +1,208 @@
+# H.0 defaults + 2.4 pre-freeze ABI: decision list (design doc)
+
+Status: draft for user decision. No ABI change before user ticks "Decide first". Sources: ROADMAP "H.0" + "Deferred to H",
+m1-d3d12-t0.md impl notes, m3-t1.md B1-B12, m4-t2.md F1-F20 + "Reconciliation with M3", include/rhift.h (cites = today).
+
+## Problem
+Prototype took ~35 silent defaults (fixed caps, refused modes, hard-coded backend picks). User rule (2026-11-15): each →
+(a) host-settable, (b) cap host reads, (c) fixed contract + reason. Separately M3/M4 planners found 30 ABI items that
+must land before M2 freeze. Two lists touch same structs → decide together, build grouped by struct.
+
+## Approach
+- Freeze rule (m3:78-82): only **P** (positional entry args), **E** (sizeless array elements), **R** (rules tightened
+  later) block freeze. Tails (size-first), appended entries / enum values / bits, UNSUPPORTED→OK, INVALID_ARG→OK
+  relaxes = FREE after freeze. Column "Kind" uses this; FREE rows can wait.
+- `RHIFT_API_VERSION_1` stays (pre-release; m1:330-333 allows in-place until end M2).
+- Build grouped by struct / entry family → one `abi.py` regen per family. Phase cap 8 steps (M3-OC1 precedent).
+- "untested: ..." lines in Deferred = H.1 test debt, not defaults → no rows here.
+
+## Part A — H.0 defaults
+Class: a settable · b cap · c fixed contract. Who: P = Ptah, V = Vortex.
+
+| ID | Today (where) | Options → [default] | Class | ABI | Kind | Who |
+|---|---|---|---|---|---|---|
+| H0-1 | D3D12 legacy barriers only (`d3d12/barrier.c3:1-9`); DISCARD + DONT_CARE ignored on D3D12 (`rhift.h:635-636`) | fixed legacy · host select · [auto: enhanced if OPTIONS12.EnhancedBarriersSupported else legacy; `DEVICE_FLAG_LEGACY_BARRIERS 0x2` forces legacy; caps bit ENHANCED_BARRIERS; DISCARD honoured on both paths] | a+b | flag bit + caps bit | R (DISCARD text, F18) | both (P Win10 RQ-OC5, V aliasing) |
+| H0-2 | no optimized clear value (`d3d12/memory.c3:33` passes null) → 1 debug WARNING per clear | none · [TextureDesc tail `float clear_color[4]; float clear_depth; uint32_t clear_stencil` + `TEXTURE_FLAG_CLEAR_VALUE 0x4`; mismatch = perf only; Vulkan ignores] | a | TextureDesc tail | FREE | both |
+| H0-3 | every `cmd_*` takes instance mutex (`src/rhift/command.c3:6,311,369,493`) | do lock split in H · [contract now (F15), build in M4 4.1 = sole owner; D6 closed] | c→a | none (text) | R | V |
+| H0-4 | UPLOAD ∌ STORAGE / COPY_DST; READBACK = COPY_DST only (`resource.c3:81-82`, `rhift.h:204-207`) | [c keep; reason: D3D12 READBACK no UAV, UPLOAD fixed GENERIC_READ; relax later = FREE] | c | none | — | neither |
+| H0-5 | texture UPLOAD / READBACK → UNSUPPORTED (`resource.c3:194`) | linear textures · [c DEVICE only, stage via buffer copies; keep UNSUPPORTED code so F19 can open] | c | none | — | neither |
+| H0-6 | cast views refused (`resource.c3:289-291`); resources typed | [a build via existing `view_formats` (`rhift.h:247-249`): D3D12 TYPELESS same class, Vulkan MUTABLE_FORMAT + format list; drop "UNSUPPORTED until F"] | a | none | — | both (P sRGB/UNORM) |
+| H0-7 | 1 VkDeviceMemory / committed resource per object (`vulkan/memory.c3:43-65`); SUBALLOC refused (`device.c3:20`) | [cap `max_memory_allocations` now (Vulkan maxMemoryAllocationCount; D3D12 0xFFFFFFFF); SUBALLOC + `suballoc_block_bytes` tail at M4 4.5] | b, a later | caps tail now | FREE | V |
+| H0-8 | OffsetAllocator node cap (plan `m4-t2.md:299-301`) | [DeviceDesc tail `suballoc_max_allocs_per_block` 0 = 131072, max 1<<20; granted value in caps; full → new block, then OUT_OF_MEMORY] | a+b | tails at 4.5 | FREE | V |
+| H0-9 | clears = LOAD_OP_CLEAR only (M1-OC4, m1:761,877) | [c for T0; `cmd_clear_texture` appended in M3 3.5] | c | none now | FREE | V |
+| H0-10 | 0 colour attachments → UNSUPPORTED (`command.c3:300`) | [c until M3 3.3 depth; relax = FREE] | c | none | — | V |
+| H0-11 | Vulkan checks dyn-UB limit at layout create (`vulkan/pipeline.c3:121`; 5090 = 15); ABI says 32 (`rhift.h:446`) | [b caps tail `max_dynamic_uniform_buffers` (D3D12 32; Vulkan min(limit, 32)); `RHIFT_MAX_DYNAMIC_OFFSETS` stays ceiling] | b | caps tail | FREE | both (P 1/layout: OK) |
+| H0-12 | root budget 64 DWORD core-computed (`pipeline.c3:205`, `rhift.h:339-342`) | [c fixed: D3D12 hard limit; same on all backends → no backend-only layout] | c | none | — | both |
+| H0-13 | Vulkan fillModeNonSolid / independentBlend / maintenance5 enabled if present (`vulkan/device.c3:127-134`), missing → UNSUPPORTED + WARNING (`vulkan/pipeline.c3:361-373`); D3D12 always | feature bits · T0 floor · [b caps bits WIREFRAME 0x1, INDEPENDENT_BLEND 0x2, POINT_LIST 0x4; enable-if-present stays (core features, no cost → not Principle 2)] | b | caps flags tail | FREE | neither (V debug) |
+| H0-14 | D3D12 8 pooled wait events/queue → 9th waiter OUT_OF_MEMORY (`d3d12/queue.c3:12,175-176`); Vulkan no cap | cap in caps · [a internal: event free list grows on demand, no cap; fix m4-t2.md:229 text] | a | none | — | V |
+| H0-15 | destroys wait ≤ 10 s/queue then ERROR + release (`src/rhift/queue.c3:11,217`); text "first waits (bounded)" (`rhift.h:758,790,806,813`) | tail `teardown_timeout_ms` · [c text → "may wait (bounded; ERROR + release past the bound)"; 1.3 removes waits without contract change; hang = 1.12 LOST path, not a knob] | c | none (text) | R | both |
+| H0-16 | submit caps 256 lists / 64 fence ops / 16 swapchains (`rhift.h:314-316`, `queue.c3:69-70`) | [c trust-boundary bounds; raising later = FREE] | c | none | — | neither |
+| H0-17 | host types always COHERENT; READBACK prefers CACHED (`vulkan/memory.c3:4-6,28-37`) | flush/invalidate entries · [c coherent only + b caps bit READBACK_CACHED 0x8 (0 = CPU reads slow)] | c+b | caps bit | FREE | V |
+| H0-18 | viewport [-32768, 32767] (`command.c3:20-21`, `rhift.h:588-589`); Vulkan floor does not check viewportBoundsRange (`vulkan/device.c3:87-101`; spec min far lower) | [c keep + Vulkan T0 floor: viewportBoundsRange ⊇ ±32768, maxViewportDimensions ≥ 16384 (with B7)] | c | none | R (floor) | both |
+| H0-19 | DEBUG only; GPU_VALIDATION / GPU_CRASH_INFO UNSUPPORTED (`abi.c3:37`, `rhift.h:87-93`); syncval env-only (`tools/check.ps1:575`); D3D12 layer process-global (OC11, `d3d12/instance.c3:79`) | [a append `INSTANCE_FLAG_SYNC_VALIDATION 0x10` (Vulkan VkValidationFeatures; D3D12 UNSUPPORTED); build GPU_VALIDATION (GBV / GPU-AV) + GPU_CRASH_INFO (DRED / VK_EXT_device_fault); OC11 stays process-global (c)] | a | flag bit | FREE | both |
+| H0-20 | FIFO / OPAQUE / no DComp / no WAITABLE only (`src/rhift/swapchain.c3:111-112`; Vulkan FIFO hard `vulkan/swapchain.c3:253`); present holds queue lock (`d3d12/swapchain.c3:121-126`) | [a impl only, fields exist (`rhift.h:712-737`): IMMEDIATE (D3D12 ALLOW_TEARING), MAILBOX (D3D12 SyncInterval 0 no-tear, windowed), WAITABLE + max_latency (D3D12; Vulkan UNSUPPORTED = OC8), DCOMP + PREMUL (D3D12); refusal at create = query; text: present may delay its queue's submits ≤ 1 vblank] | a | none | — | P (latency-1 waitable, DComp premul: reqs:201-203) |
+| H0-21 | SUBOPTIMAL → OK + INFO once (`vulkan/swapchain.c3:11,347-350`); actual image count hidden (`:225`) | new status (breaks `== OK`) · flag on present (P!) · [b `RhiftSwapchainImage` tail `uint32_t flags` (SUBOPTIMAL 0x1; present's reported at next acquire) + `uint32_t image_count`] | b | out-struct tail 32→40 | FREE | V |
+| H0-22 | 1.7b `cmd_copy_buffer` (`rhift.h:895-896`) | [keep = M3 3.5 signature; 3.5 shrinks] | — | none | — | both |
+| H0-23 | 1.7b `cmd_copy_buffer_to_texture` positional (`rhift.h:889-891`) | [rewrite with B1 struct] | — | entry sig | **P** | both |
+| H0-24 | 1.7b `sampler_create` T0 subset (`rhift.h:416-425`) | [keep; aniso / LOD / compare tail in M3 3.7] | — | none | FREE | both |
+| H0-25 | 1.7b caps `reserved0` → `storage_offset_align` (`rhift.h:192`) | [keep; caps has no reserved left → all new caps = tail] | — | none | — | both |
+| H0-26 | D3D12 shader-visible heap pair per adapter; first `device_create` sizes, later sizes ignored (`d3d12/bindgroup.c3:2,103-106`, `rhift.h:164-165`) | refuse 2nd device · per-device quota · [c+b text "D3D12: per adapter, first opener sizes, shared"; caps tail `descriptor_capacity` / `sampler_capacity` = granted; WARNING when a later device asks more] | b+c | caps tail | R (F13 text) | both (M5 Ptah-in-Vortex) |
+| H0-27 | D3D12 CPU heaps fixed RTV 1024 / SRV 4096 (`d3d12/descriptor.c3:9-10`) | [a internal: chained heaps grow on demand] | a | none | — | V |
+| H0-28 | pool 64 lists / 256 objects (`rhift.h:578-579`, `command.c3:47,53`) | → B2 + F16 (Part B) | a+b | Part B | P | V |
+| H0-29 | `frames_in_flight` stored, unused (`device.c3:16,30`) | [c keep field + range 1..8; text "no effect until frame_begin (1.2F)"] | c | none | — | both (V 8 slots) |
+| H0-30 | D3D12 adapter-type probe ~155 ms/adapter at instance_create (`d3d12/instance.c3:129-134`) | D3DKMT · [a internal lazy probe on first `adapter_info` / `device_create`, cached; same mechanism as F8 `adapter_features`] | a | none | — | P (first-frame budget) |
+| H0-31 | D3D12 UB alloc + CBV rounded to 256 B (`d3d12/resource.c3:60`, `bindgroup.c3:14`) | [c text: shader reads past `range` stay inside the buffer] | c | none | — | both |
+| H0-32 | unknown enum → INVALID_ARG, unknown bit → UNSUPPORTED (M4-OC1) | [c keep] | c | none | — | both |
+| H0-33 | one-shot lists (M1-OC6, `rhift.h:570-571`) | [c fixed T0-T2; no bundles] | c | none | — | both |
+| H0-34 | 2 D3D12 instances share native device (m1:491) | [c text: per process] | c | none | — | neither |
+
+## Part B — 2.4 pre-freeze ABI (M3 B + M4 F, reconciled per m4:105-118)
+
+| ID | Change | Why | Kind | [default] | 1.7b status |
+|---|---|---|---|---|---|
+| B1 | `cmd_copy_texture_to_buffer` (`rhift.h:840-842`) + `cmd_copy_buffer_to_texture` (`:889-891`) → `(inst, list, const RhiftBufferTextureCopy*)` {size, flags, texture, mip, layer_base, layer_count, aspect, x, y, z, w, h, depth, buffer, offset u64, row_pitch, rows_per_layer} | layers / 3D / aspect | P | do | worse: 2nd positional entry added |
+| B2+F16 | `command_pool_create` (`:815-816`) → `const RhiftCommandPoolDesc*` {size, flags, queue_type, max_lists 0=64 ≤1024, max_list_objects 0=256 ≤65536}; refs heap (`command.c3:47`); header consts = guaranteed min; caps tail max_pool_lists / max_list_objects; destroy-epoch skips submit scan | non-bindless 3D lists | P | do | no |
+| B3 (+F9 bits) | LayoutBinding 48→64 B (`:375-388`): + format, compare, max_anisotropy, count (0=1), stages; flags PARTIALLY_BOUND 0x4, UPDATE_AFTER_BIND 0x8 reserved; shapes 2D_MS 7, 2D_MS_ARRAY 8. F9 rename superseded | storage tex, compare, arrays | E | do; `RHIFT_BINDING_COUNT_RUNTIME` 0xFFFFFFFF reserved now (open: reconciliation silent) | no |
+| B4 (+F5 bits) | Barrier 56→64 B (`:660-674`): + aspect, split_id, queues u16/u16; flags QUEUE_RELEASE 0x2, QUEUE_ACQUIRE 0x4. F5 `queue_other` superseded | depth, split, ownership | E | do | no |
+| B5 | ColorTarget 12→40 B (`:540-544`): CUSTOM factors + ops + write_disable; pipeline desc 216→440 | G-buffer, additive | E | full (M3-OC8) · alt: `write_disable` in reserved0 = non-breaking | no |
+| B6 | SV_VertexID / InstanceID exclude base everywhere (text `:832-834`; lane S `fixups.py:6,91`) | base vertex, MDI | R | do; spirv-dis verify | no |
+| B7 | Vulkan T0 floor + shaderDrawParameters, fullDrawIndexUint32 (`vulkan/device.c3:55-101`) + H0-18 viewport + graphics\|compute family required (drop graphics-only fallback `:75-77`) | B6; dispatch on GRAPHICS lists | R | do | no |
+| B8 | rule text: blob features ⊄ enabled bits → UNSUPPORTED + WARNING (scan built M3 3.2; `pipeline.c3:267-312`) | driver UB | R | do (text) | no |
+| B9 | layouts refuse RW storage buffer + STORAGE_TEXTURE without STORAGE_RW (`pipeline.c3:74,86`) | T0 = read-only storage | R | do | half: group create refuses (`bind.c3:263,266`) |
+| B10 | text: push + groups follow last `cmd_set_pipeline` bind point; no param | compute + graphics in one list | P avoided | do, **adopt 1.7b fit rule** (group survives any switch if it fits, `rhift.h:441-442,882-884`) over B10 "same layout only" | groups already bind-point agnostic |
+| B11 | pipeline cache header v1 + `u64 features` (m1:335-337) | PSO under other mask | file fmt | do in 1.13 doc | n/a |
+| B12 | none; resolve = `cmd_resolve_texture` | decided | — | — | — |
+| F1 | text: (type, index) exists iff requested at create, default {GRAPHICS:1} (`rhift.h:285-289`); `queue_counts[3]` tail FREE later; `MAX_IDLE_QUEUES` 8→12 (`queue.c3:12`) | Vulkan queues fixed at create | R | do | no |
+| F2 | FenceOp `reserved0` u64 → `stages` u32 + `reserved0` u32 (`:296-300`) | wait stage | RESERVE | do | no |
+| F3 | text: queue serial = fence, never host/submit-signalled | cross-queue | R | do | no |
+| F4 | timeline rules (monotonic, `max_timeline_delta`, hang → LOST); `RhiftFenceDesc` shape | sync | R | do (text) | no |
+| F6 | BufferDesc `reserved0` → `flags` (`:217`); CONCURRENT 0x1, DEDICATED 0x2 on buffer + texture (`:252`) | streaming, dedicated | RESERVE | do | no |
+| F7 | barrier stage 0 = every stage of the list's queue type; access per queue type (`:626-636`) | COMPUTE / COPY lists | R | do | no |
+| F8 | bit ranges in `features` text (`:154`): T1 0-15 (ROBUST 15), T2 16-31 (21 reserved), T3 32-47, T4 48-62, 63 reserved; `backend_device_open` gets desc (`backend.c3:56`); `adapter_features` = M3 3.1 | per-bit enable | RESERVE | do | no |
+| F10 | text: slots = intervals per register class; runtime array = highest binding (`:332-338`) | arrays | R | do | no |
+| F11 | LayoutSet `reserved0` u64 → `flags` u32 + `reserved0` u32 (`:390-395`); SET_FLAG_UPDATE_AFTER_BIND 0x1 | UAB | RESERVE | do | no |
+| F12 | `LAYOUT_FLAG_DESCRIPTOR_HEAP 0x1` reserved (`:406`); no DYNAMIC_OFFSET in heap layouts | heap mode | RESERVE | do + pull 4.0 coexistence probe into 2.4 | no |
+| F13 | text: one shader-visible heap pair per native device (D3D12: per adapter, H0-26); caps report granted | bindless shares heap | R | do (text) | done (`rhift.h:161-167`, `d3d12/bindgroup.c3`) except per-adapter wording + caps |
+| F14 | text: heap / array / address-reached objects kept alive by host until submit completes | indirect lifetime | R | do | no |
+| F15 | text: §Threading frozen; destroy racing recording → STALE_HANDLE or OK, never UB | parallel recording (H0-3) | R | do | no |
+| F17 | `DEVICE_FLAG_NO_ROBUST 0x1` reserved (`:153`) → bit 15 | bindless implies ROBUST | RESERVE | do | no |
+| F18 | text: placed / aliased first use = DISCARD barrier; D3D12 legacy must honour DISCARD (H0-1) | aliasing | R | do | no |
+| F19 | DEVICE_UPLOAD memory 3 + cap `device_upload_bytes` | ReBAR | FREE | not 2.4 | — |
+| F20 | handle 24-bit index | fine | FREE | nothing | — |
+| M3-NB | m3:103-139 tail meanings (view dim, usage STORAGE 0x10 / DEPTH 0x20, formats, format_caps, depth tails, indirect structs) | pin defaults | FREE | keep in m3 doc, not rhift.h | — |
+
+`array_index` in BindEntry (m4 D5) is already done (`rhift.h:450`). m4-t2.md:72 "0 layout changes" is stale (B3, B4 grow structs).
+
+## Conflicts (H.0 × 2.4 × docs)
+| # | Clash | Resolution [default] |
+|---|---|---|
+| X1 | H0-23 positional entry vs B1 struct | rewrite both entries in one step (2.4b) |
+| X2 | H0-1 legacy ignores DISCARD vs F18 contract; B4 split_id; B12 RESOLVE_DEST under enhanced | barrier family = one 2.4 step for shapes + H0 step for enhanced impl; legacy path emits aliasing / discard |
+| X3 | H0-13 caps bits vs B7 floor vs F8 feature bits (Principle 2 "bit off → no feature") | free core features: enable-if-present + caps bit; extensions with cost: feature bit; floor only for B6 / B7 needs |
+| X4 | H0-3 / F15 / M4 4.1 / D6 all claim lock split | F15 text in 2.4, impl owner = 4.1 |
+| X5 | H0-26 per-adapter heap vs F13 "per device" | F13 text says per native device (D3D12 per adapter) + caps granted |
+| X6 | H0-11 Vulkan limit 15 vs `RHIFT_MAX_DYNAMIC_OFFSETS` 32 vs Ptah dyn-CBV layout | cap authoritative; Ptah uses 1 → fine |
+| X7 | H0-14 remove waiter cap vs m4-t2.md:229 "cap 8 as today" | remove; edit m4 text |
+| X8 | F1 3×4 queues vs `MAX_IDLE_QUEUES` 8 | raise to 12 in F1 step |
+| X9 | F12 answer needs 4.0 probe, 4.0 is post-freeze | pull probe slice into 2.4 (2.4h) |
+| X10 | B10 "same layout only" vs 1.7b "fits" | keep 1.7b rule (implemented, re-emits on root-sig change) |
+| X11 | Ptah profile "root SRV storage" (reqs:202) vs 1.7b / M3 "never root SRV" | keep "never root SRV" (no bounds check); Ptah uses table SRV; reqs line updated |
+| X12 | F6 / F17 / H0-1 / H0-2 / H0-19 bit claims | allocation table below |
+
+## Bit allocation (one table, all new bits)
+| Field | Bits |
+|---|---|
+| InstanceDesc.flags | existing 0x1-0x8; 0x10 SYNC_VALIDATION (H0-19) |
+| DeviceDesc.flags | 0x1 NO_ROBUST (F17), 0x2 LEGACY_BARRIERS (H0-1) |
+| BufferDesc.flags (new) | 0x1 CONCURRENT, 0x2 DEDICATED (F6) |
+| TextureDesc.flags | 0x1 CONCURRENT, 0x2 DEDICATED (F6), 0x4 CLEAR_VALUE (H0-2) |
+| LayoutBinding.flags | existing 0x1, 0x2; 0x4 PARTIALLY_BOUND, 0x8 UPDATE_AFTER_BIND (F9) |
+| LayoutSet.flags | 0x1 UPDATE_AFTER_BIND (F11) |
+| PipelineLayoutDesc.flags | 0x1 DESCRIPTOR_HEAP (F12) |
+| Barrier.flags | existing 0x1 DISCARD; 0x2 QUEUE_RELEASE, 0x4 QUEUE_ACQUIRE (F5) |
+| DeviceCaps.flags (new tail) | 0x1 WIREFRAME, 0x2 INDEPENDENT_BLEND, 0x4 POINT_LIST, 0x8 READBACK_CACHED, 0x10 ENHANCED_BARRIERS |
+| SwapchainImage.flags (new tail) | 0x1 SUBOPTIMAL |
+
+DeviceCaps tail order (32 B → 64 B): flags, max_dynamic_uniform_buffers, max_memory_allocations, descriptor_capacity,
+sampler_capacity, max_pool_lists, max_list_objects, reserved0.
+
+## Decide first (block most work)
+1. **D1 Order**: 2.4 shapes + H0 caps before H.1 review / H.3 fuzz (review + fuzz final ABI once) [default] vs ROADMAP order H → M2 2.4.
+2. **D2 Barrier model** H0-1: auto enhanced + LEGACY flag + caps bit [default] vs legacy fixed. Gates F18, B4, B12.
+3. **D3 Optional-feature policy** X3: caps bits for free core features [default] vs feature bits vs T0 floor.
+4. **D4 T0 floor tightening** B7 + H0-18 + compute family, plus B6 vertex-id contract [default do]. Drops adapters lacking them (none known on desktop / lavapipe; verify).
+5. **D5 Lock-split owner** H0-3: F15 text now, impl M4 4.1 [default] vs build in H.
+6. **D6 Blend element** B5: full 40 B [default] vs `write_disable` in reserved0 (non-breaking, no custom factors).
+7. **D7 F12 probe** pulled into 2.4 [default] vs keep reserve + risk device-wide heap mode post-freeze.
+8. **D8 Ptah present** H0-20 (WAITABLE / DComp / premul / modes) in H phase [default] vs M2.
+
+## Steps
+Order if D1 accepted: H0a → 2.4a-h → H0b-f → H.1. One lane (rhift.h serial); a 2nd lane may take H0f (internal only).
+
+### Phase 2.4 (pre-freeze shapes; 8 steps)
+- 2.4a [O] Caps tail (= H0a, runs first; table above; values both backends + NONE). Check: abi_test (old 32-B caps
+  still accepted, new fields), `gpu/device.c` prints + asserts per backend, gate + `-Hardware`.
+- 2.4b [O] B1 copy struct, both entries (X1). Check: abi_test copy rules (layer/depth > 1 → UNSUPPORTED, 64-bit
+  footprint overflow), new mip > 0 copy case in `gpu/command.c`, goldens 4 compared both backends.
+- 2.4c [O] B2 + F16 pool desc + heap refs + destroy-epoch. Check: abi_test exhaustion at custom max_list_objects,
+  65537 → INVALID_ARG, max_lists bound; gate.
+- 2.4d [O] Layout family: B3 + F9 bits + RUNTIME sentinel + F10 + F11 + F12 reserve + B9 + B10 text (X10). Check:
+  abi_test layout cases (count > 1 / RW storage without bit → UNSUPPORTED), `gpu/pipeline.c` + textured golden, both backends.
+- 2.4e [O] Barrier family shapes: B4 + F5 bits + F7 + F18 text; D3D12 legacy honours DISCARD (aliasing barrier).
+  Check: abi_test barrier rules, `gpu/command.c` both backends, syncval clean on Vulkan step.
+- 2.4f [S] B5 colour target 40 B (or D6 alt). Check: abi_test blend rules (factors ≠ 0 without CUSTOM → INVALID_ARG),
+  blend golden unchanged, new `additive` golden (CUSTOM ONE/ONE) both backends.
+- 2.4g [O] Contracts + reserves text: F1 (+ MAX_IDLE_QUEUES 12), F2, F3, F4, F6, F8 (+ device_open desc), F13, F14,
+  F15, F17, B8, H0-15 / 29 / 31 / 32 / 33 / 34 texts; B11 into m1 1.13 section. Check: abi.py regen, pins = renames
+  only (no offset change), gate.
+- 2.4h [O] B6 + B7 floor (+ H0-18, compute family) + F12 probe (`probes/`, outside src). Check: check-shaders.ps1;
+  new golden draw with first_vertex ≠ 0 identical on both backends; lavapipe + 5090 still FLAG_T0; probe report in impl notes.
+
+### Phase H0 (defaults, non-breaking; 5 steps after 2.4)
+- H0b [O] D3D12 enhanced barriers auto + LEGACY flag (H0-1). Check: command + golden on 5090 both models (flag), WARP
+  enhanced (unverified so far: SKIP with reason if absent), debug layer clean.
+- H0c [O] Clear value tail + view casting (H0-2, H0-6). Check: clear-scene WARNING count 0 asserted; new sRGB-view-
+  of-UNORM golden both backends.
+- H0d [O] Present (H0-20, H0-21): WAITABLE, modes, DComp + premul, SwapchainImage tail; TEST_HOOKS forced SUBOPTIMAL.
+  Check: `present.c` new cases both backends; user runs `tools/demo.ps1` waitable + DComp (manual sign-off).
+- H0e [O] Debug toggles (H0-19). Check: Vulkan gate step uses SYNC_VALIDATION flag instead of env var; GBV / GPU-AV run
+  on one test green; DRED / device_fault payload in 1.12 lost test (or SKIP until 1.12).
+- H0f [O] Internals: waiter pool grows (H0-14), chained CPU heaps (H0-27), lazy adapter probe (H0-30). Check:
+  `gpu/queue.c` 16 concurrent D3D12 waiters OK; `gpu/resource.c` 5000 views OK; instance_create DEBUG time printed,
+  < 50 ms target on 5090 box.
+
+Later (not here): H0-7 / H0-8 tails → M4 4.5; H0-9 → M3 3.5; H0-10 → M3 3.3; F19 → M4.
+
+## File map
+- `include/rhift.h`; `tools/bindings/abi.py` → regen `src/rhift/abi_layout.c3`, `tests/c/layout_abi.c`.
+- Core `src/rhift/{abi,command,bind,pipeline,device,queue,resource,swapchain,instance}.c3`.
+- D3D12 `src/backend/d3d12/{barrier,bindgroup,descriptor,memory,queue,instance,swapchain,resource,command}.c3`.
+- Vulkan `src/backend/vulkan/{device,barrier,memory,swapchain,instance,pipeline,command}.c3`.
+- Lane S `tools/shaders/rhift_shaders/fixups.py` (B6). Probe `probes/f12_heap_coexist/` (2.4h).
+- Tests `tests/c/abi_test.c`, `tests/c/gpu/{device,queue,resource,pipeline,command,golden,present}.c`,
+  `tests/gpu/golden/*.pam`; gate `tools/check.ps1`, `check-linux.sh` floors.
+- Docs: m4-t2.md (:72 summary, :229 waiter text), m3-t1.md (B10 rule, 3.5 shrink), rhift-requirements.md:202, ROADMAP H / 2.4.
+
+## Verification
+- Every step: `pwsh -NoProfile -File tools/check.ps1` green; GPU steps also `-Hardware` (5090 D3D12 + Vulkan, syncval
+  on); B6 `tools/check-shaders.ps1`. abi.py regen; abi_test + per-test floors raised to real counts.
+- Goldens: existing 4 must stay byte-identical; new (`additive`, `srgb_view`, `base_vertex`) via RHIFT_GOLDEN_RECORD
+  + user look.
+- Manual (user): demo waitable + DComp (H0d).
+
+## Format / bump plan
+- `RHIFT_API_VERSION_1` unchanged; in-place allowed until end M2 (m1:330-333). Breaking in place: B1, B2, B3, B4, B5
+  (+ H0-23). Renames, same layout: F2, F6, F11. Tails: DeviceCaps 32→64, TextureDesc +24, SwapchainImage 32→40.
+  Old min sizes stay valid for tails.
+- No consumer ships against v1 yet → no shim. After 2.4: freeze rule = append-only.
+- Pipeline cache v1 header gains u64 features before 1.13 (B11). Lane S schema 1 unchanged; B6 → lock rebuild.
+
+## Security review point
+New host-supplied counts get bounds at the trust boundary, each with a test: max_list_objects ≤ 65536, max_lists
+≤ 1024, LayoutBinding.count (> 1 UNSUPPORTED until T2), copy struct (layer / depth / rows 64-bit footprint overflow),
+queue_counts ≤ 4 (FREE later), suballoc node cap ≤ 1<<20 (4.5), clear value (no bound needed, floats passed through).
+Review = H.3 (reviewer high) over final ABI (D1); prototype mode: bound + test land with each step.
+
+## Open calls (defaults taken; user may overrule)
+D1-D8 above, plus: H0-15 no timeout knob [c]; H0-26 shared heap + caps (no per-device quota); B3 RUNTIME sentinel
+reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; M3-NB stays in m3 doc.
