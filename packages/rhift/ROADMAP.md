@@ -32,7 +32,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 
 ## M1 T0 on D3D12 (design `docs/architecture/m1-d3d12-t0.md`; P/F cut + build order there)
 - [x] 1.1 (P) Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
-- [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
+- [x] 1.2 (P) Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
 - [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
 - [ ] 1.5 Buffers, 2D textures, views, bounded `texture_write` / buffer write (RQ-4, §Security)
@@ -50,6 +50,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - Same path as M1 up to triangle + readback golden, on Vulkan (Windows + lavapipe on Linux), lane S SPIR-V.
 - ABI changes Vulkan forces land here, before H.
 - V trailing lane (lead 2026-11-15): each M1 P step mirrored on Vulkan right after it lands. [x] VK-1.1 device open.
+- [ ] VK-1.2 Vulkan queues/submit/serials/timeline wait (add `vulkan::` arms to `backend_queue_*` in `src/rhift/backend.c3`); re-enable `test_two_devices` + queue.c on Vulkan
 - [ ] VK-1.1b ABI fit fixes F1-F8 (m1 doc impl notes VK-1.1): uuid, adapter flags T0, vram = device-local, vendor id doc, copy-align caps semantics, T0 floor check both backends, D3D12 missing-layer → WARNING
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
@@ -84,6 +85,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 1.2: two D3D12 instances in one process share native device; RHIFT_SUBMIT_FLAG_TEST_HOLD test hook; teardown wait capped 10 s.
 - 1.1: adapter-type probe device costs ~155 ms/adapter at instance create; same D3D12 device per adapter → 2 RhiftDevices on one adapter = false leak report (fix 1.2+); debug-layer-missing SKIP path untested; driver shader caches under %LOCALAPPDATA%.
 - 0.4: Vulkan pin hash flip not red-proved; real Xlib check runs only with libx11-dev in WSL (user: `sudo apt install libx11-dev`).
 - S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.

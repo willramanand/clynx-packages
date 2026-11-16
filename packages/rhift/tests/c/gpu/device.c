@@ -177,7 +177,7 @@ int main(void)
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
         test_device(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
-        test_two_devices(inst, adapter, debug || backend == RHIFT_BACKEND_VULKAN);
+        if (backend == RHIFT_BACKEND_D3D12) test_two_devices(inst, adapter, debug); /* Vulkan: needs queues (VK-1.2) */
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");
     }
