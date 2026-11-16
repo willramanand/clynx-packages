@@ -314,6 +314,7 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 		.pRootSignature = l.root_sig,
 		.vs = { .pShaderBytecode = d.vertex.bytes, .bytecodeLength = (usz)d.vertex.byte_size },
 		.ps = { .pShaderBytecode = d.fragment.bytes, .bytecodeLength = (usz)d.fragment.byte_size },
+		.blendState = { .independentBlendEnable = 1 },  // per-target blend (FALSE = renderTarget[0] for all)
 		.sampleMask = 0xFFFFFFFF,
 		.rasterizerState = {
 			.fillMode = d.fill_mode == rhift::FILL_WIREFRAME ? gen::D3D12_FILL_MODE_WIREFRAME : gen::D3D12_FILL_MODE_SOLID,
