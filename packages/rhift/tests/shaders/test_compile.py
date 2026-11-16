@@ -6,6 +6,7 @@ on a temp copy, never in tree.
 """
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -26,6 +27,8 @@ from rhift_shaders import compile as cm  # noqa: E402
 from rhift_shaders import fixups as fx  # noqa: E402
 from rhift_shaders import lock as lk  # noqa: E402
 from rhift_shaders import manifest as mf  # noqa: E402
+from rhift_shaders import privdir  # noqa: E402
+from rhift_shaders import snapshot  # noqa: E402
 from rhift_shaders import toolchain as tc  # noqa: E402
 
 
@@ -579,6 +582,189 @@ class RealCompile(unittest.TestCase):
             self.skipTest(f'cannot create symlink: {error}')
         with self.assertRaises(ShaderError):
             cm.build(manifest, ROOT)
+
+
+class ToolSnapshot(unittest.TestCase):
+    """H.3h DK1 snapshot.tools on a fake verified tool (no real tools needed): pinned binaries only, hashed on the
+    copy, private dir, removed on success and on error."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name).resolve()
+        self.parent = self.base / 'snaps'
+        self.parent.mkdir()
+        src = self.base / 'install'
+        (src / 'licenses' / 'fake').mkdir(parents=True)
+        blobs = {'fake.exe': b'MZ fake exe', 'fake.dll': b'MZ fake dll', 'licenses/fake/LICENSE': b'notice'}
+        for rel, data in blobs.items():
+            (src / rel).write_bytes(data)
+        (src / tc.STAMP).write_bytes(b'{}')
+        self.tool = tc.Tool('fake', '1', '0' * 64, src, {rel: cm.sha256_bytes(d) for rel, d in blobs.items()})
+        self.chain = tc.Toolchain({'fake': self.tool})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_copies_exactly_the_pinned_binaries_then_removes_them(self):
+        with snapshot.tools(self.chain, self.parent) as run:
+            tool = run.tools['fake']
+            self.assertTrue(tool.dir.is_relative_to(self.parent))
+            self.assertEqual(sorted(p.name for p in tool.dir.iterdir()), ['fake.dll', 'fake.exe'])
+            self.assertEqual(tool.path('fake.exe').read_bytes(), b'MZ fake exe')
+            self.assertEqual(tool.files, self.tool.files)
+            self.assertEqual(privdir.acl_problems(tool.dir.parent), [])  # read back: DACL (Windows) / mode
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_source_changed_after_verify_red_and_cleaned(self):
+        (self.tool.dir / 'fake.dll').write_bytes(b'MZ planted')
+        with self.assertRaisesRegex(ToolchainError, r'fake\.dll sha256 .* \(changed after verify\)'):
+            with snapshot.tools(self.chain, self.parent):
+                self.fail('body must not run')
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_error_in_body_cleans_up(self):
+        with self.assertRaisesRegex(RuntimeError, 'boom'):
+            with snapshot.tools(self.chain, self.parent):
+                raise RuntimeError('boom')
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_snapshot_dir_others_may_write_refused(self):
+        from test_privdir import LoosenedMkdtemp
+        with LoosenedMkdtemp(), self.assertRaisesRegex(ToolchainError, 'is not private'):
+            with snapshot.tools(self.chain, self.parent):
+                self.fail('body must not run')
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_unsafe_names_and_oversize_red(self):
+        for bad in ('..', 'sub/x.exe', 'sub\\x.exe', 'NUL', 'x.exe.'):
+            with self.subTest(bad):
+                files = {**self.tool.files, bad: '0' * 64}
+                chain = tc.Toolchain({'fake': dataclasses.replace(self.tool, files=files)})
+                with self.assertRaisesRegex(ToolchainError, 'not a flat file name'):
+                    with snapshot.tools(chain, self.parent):
+                        pass
+        real = snapshot.MAX_TOOL_FILE_BYTES
+        snapshot.MAX_TOOL_FILE_BYTES = 4
+        try:
+            with self.assertRaisesRegex(ToolchainError, 'larger than 4 bytes'):
+                with snapshot.tools(self.chain, self.parent):
+                    pass
+        finally:
+            snapshot.MAX_TOOL_FILE_BYTES = real
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+
+def _swap_binary(path: Path) -> None:
+    """Replace a tool binary in place with another runnable exe (System32 whoami: prints, exits 0)."""
+    stand_in = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'whoami.exe'
+    path.unlink()
+    shutil.copyfile(stand_in, path)
+
+
+class SnapshotExec(unittest.TestCase):
+    """H.3h DK1: tools run from a per-build snapshot of the verified bytes, never from the install dir in place.
+    Each case works on its own copy of the tool root (never the checkout's .local); the swap is real."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.chain = _toolchain()
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.temp.name).resolve()
+        cls.reference = cm.build(copy_fixture('basic', cls.dir / 'ref'), ROOT)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.root = self.dir / f'root-{self._testMethodName}'
+        for tool in self.chain.tools.values():
+            shutil.copytree(tool.dir, self.root / tool.dir.relative_to(ROOT))
+        shutil.copy(ROOT / 'dependencies.json', self.root / 'dependencies.json')
+        self.manifest = copy_fixture('basic', self.dir / f'm-{self._testMethodName}')
+        self.slangc = tc.verify_tools(self.root).slangc
+        self.pinned = tc.sha256_file(self.slangc)
+        self.executed: list[Path] = []
+        self.dxc_dirs: list[Path] = []
+        self.real_run, self.real_verify = cm.run_tool, tc.verify_tools
+
+    def tearDown(self):
+        cm.run_tool, tc.verify_tools = self.real_run, self.real_verify
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def recording(self, exe, args):
+        self.executed.append(Path(exe))
+        if '-dxc-path' in args:
+            self.dxc_dirs.append(Path(args[args.index('-dxc-path') + 1]))
+        return self.real_run(exe, args)
+
+    def test_swap_after_verify_before_exec_runs_verified_copy(self):
+        def swap_then_run(exe, args):
+            if not self.executed:
+                _swap_binary(self.slangc)  # the window: verified, not yet executed
+            return self.recording(exe, args)
+
+        cm.run_tool = swap_then_run
+        files = cm.build(self.manifest, self.root)
+        self.assertNotEqual(tc.sha256_file(self.slangc), self.pinned)  # the swap really landed
+        self.assertEqual(dict(files), dict(self.reference))
+        self.assertTrue(self.executed)
+        for exe in self.executed:
+            self.assertFalse(exe.is_relative_to(self.root), f'{exe} ran from the install dir')
+            self.assertFalse(exe.exists(), f'{exe}: snapshot not cleaned up')
+        self.assertTrue(self.dxc_dirs)  # slangc loads dxcompiler.dll from -dxc-path: the snapshot too
+        for dxc in self.dxc_dirs:
+            self.assertFalse(dxc.is_relative_to(self.root), f'-dxc-path {dxc} is the install dir')
+            self.assertEqual(dxc.parent, self.executed[0].parent.parent)
+
+    def test_swap_between_verify_and_snapshot_red_nothing_runs(self):
+        def verify_then_swap(*args, **kwargs):
+            chain = self.real_verify(*args, **kwargs)
+            _swap_binary(chain.slangc)
+            return chain
+
+        tc.verify_tools, cm.run_tool = verify_then_swap, self.recording
+        with self.assertRaisesRegex(ToolchainError, r'slangc\.exe.*sha256'):
+            cm.build(self.manifest, self.root)
+        self.assertEqual(self.executed, [])
+
+    def test_snapshot_dir_renamed_and_replaced_before_exec_is_impossible_or_red(self):
+        # Verifier probe_substitute: a holder of FILE_DELETE_CHILD on %TEMP% renames the private snapshot away and
+        # plants its own dir (slangc.exe -> whoami.exe) under the same name. Here we do it ourselves (we hold every
+        # right a foreign user could): the held handle makes the rename fail, else the identity check must go red.
+        planted = []
+
+        def substitute_then_run(exe, args):
+            if not self.executed:
+                snap = Path(exe).parent.parent
+                moved = snap.with_name(snap.name + '-moved')
+                try:
+                    os.rename(snap, moved)
+                except OSError:
+                    planted.append('rename refused')
+                else:
+                    shutil.copytree(moved, snap)
+                    target = snap / Path(exe).parent.name / Path(exe).name
+                    target.unlink()
+                    shutil.copyfile(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'whoami.exe',
+                                    target)
+                    planted.append(moved)
+            return self.recording(exe, args)
+
+        cm.run_tool = substitute_then_run
+        try:
+            try:
+                files = cm.build(self.manifest, self.root)
+            except ToolchainError as error:
+                self.assertIn('replaced while in use', str(error))  # POSIX: rename allowed, identity check red
+            else:
+                self.assertEqual(planted, ['rename refused'], 'substituted snapshot ran')
+                self.assertEqual(dict(files), dict(self.reference))
+        finally:
+            for path in planted:
+                if isinstance(path, Path):
+                    shutil.rmtree(path, ignore_errors=True)
+                    shutil.rmtree(path.with_name(path.name[:-len('-moved')]), ignore_errors=True)
 
 
 if __name__ == '__main__':

@@ -181,16 +181,14 @@ s_abi() {
     [ "$(needed abi_test_so)" = 'libc.so.6 librhift.so' ] || die "abi_test_so NEEDED [$(needed abi_test_so)]; want [libc.so.6 librhift.so]"
     nm abi_test_so | grep -q ' T rhift_get_api' && die 'abi_test_so carries its own rhift_get_api (static copy)' || true
 }
-# Generated layouts vs vulkan.h: distro headers if installed, else the pinned SDK headers (dependencies.json).
-vulkan_include() {
-    local inc=/usr/include
-    if [ ! -f "$inc/vulkan/vulkan.h" ]; then
-        inc=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["vulkan_sdk"]["root"])' "$ROOT/dependencies.json")
-        command -v wslpath > /dev/null && inc=$(wslpath -u "$inc")
-        inc=$inc/Include
-    fi
-    [ -f "$inc/vulkan/vulkan.h" ] || die "no vulkan.h (distro or pinned SDK): $inc"
-    echo "$inc"
+# Generated layouts vs vulkan.h: the pinned SDK headers only (dependencies.json vulkan_sdk; OC11, no distro branch).
+vulkan_sdk_root() {
+    local sdk
+    # Pinned root only: a LunarG Linux VULKAN_SDK lays headers out as include/ (lowercase), not the pinned Include/.
+    sdk=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["vulkan_sdk"]["root"])' "$ROOT/dependencies.json")
+    command -v wslpath > /dev/null && sdk=$(wslpath -u "$sdk")
+    [ -f "$sdk/Include/vulkan/vulkan_core.h" ] || die "pinned Vulkan SDK headers not found: $sdk"
+    echo "$sdk"
 }
 # Real Xlib check needs X11/Xlib.h (libx11-dev); without it layout_vulkan.c keeps its uint64_t stand-ins.
 XLIB_H=/usr/include/X11/Xlib.h
@@ -202,18 +200,18 @@ s_layout() {
     cat abi.txt
     at_least '^layout_abi: ([0-9]+) static checks match rhift.h \(([0-9]+) structs, ([0-9]+) defines\)' abi.txt \
         layout_abi_checks layout_abi_structs layout_abi_defines
-    local inc xlib=()
-    inc=$(vulkan_include)
+    local sdk xlib=()
+    sdk=$(vulkan_sdk_root)
     [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)
-    run gcc -std=c11 -Wall -Wextra -Werror -MD -MF layout_vulkan.d "-I$inc" "${xlib[@]}" -o layout_vulkan "$ROOT/tests/c/layout_vulkan.c"
-    # H.2c: -I<SDK>/Include comes before the system headers, so a file planted there would shadow one unseen: every
-    # header gcc opened under the pinned SDK root must be a sha256 pin (distro headers: the distro's business).
-    if [ "$inc" != /usr/include ]; then
-        python3 -I "$ROOT/tools/bindings/include_closure.py" --root "${inc%/Include}" --format make layout_vulkan.d \
-            > closure.txt 2>&1 || die "layout_vulkan include closure: $(cat closure.txt)"
-        cat closure.txt
-        at_least '^include_closure: ([0-9]+) SDK headers opened, all pinned' closure.txt layout_vulkan_sdk_headers
-    fi
+    # H.3h: gcc reads a private snapshot (mkdtemp under /tmp, mode read back) of exactly the pinned Include/ headers,
+    # sha256 checked on the copy, never the SDK dir; H.2c closure over the snapshot always runs (every header opened
+    # under it is a pin, no vulkan/ header from anywhere else). sdk_snapshot.py removes the snapshot, also on error.
+    # --parent /tmp, not $TMPDIR: under WSL build/linux/ sits on drvfs (/mnt/c), whose dirs are all mode 777 -> refused.
+    run python3 -I "$ROOT/tools/bindings/sdk_snapshot.py" --src "$sdk" --format make --depfile layout_vulkan.d --parent /tmp -- \
+        gcc -std=c11 -Wall -Wextra -Werror -MD -MF layout_vulkan.d "-I@SDK@/Include" "${xlib[@]}" -o layout_vulkan \
+        "$ROOT/tests/c/layout_vulkan.c" < /dev/null > closure.txt 2>&1 || die "layout_vulkan snapshot compile / include closure: $(cat closure.txt)"
+    cat closure.txt
+    at_least '^include_closure: ([0-9]+) SDK headers opened, all pinned' closure.txt layout_vulkan_sdk_headers
     run ./layout_vulkan > vk.txt 2>&1 || die "layout_vulkan exit $?: $(cat vk.txt)"
     cat vk.txt
     at_least '^layout_vulkan: ([0-9]+) static \+ ([0-9]+) runtime checks match SDK \(([0-9]+) structs, ([0-9]+) signatures\)' vk.txt \

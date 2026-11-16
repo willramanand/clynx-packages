@@ -1,6 +1,7 @@
 """Manifest compile: Slang -> DXIL + SPIR-V, fix-ups, spirv-val, lock, `--check` (RQ-13 S2).
 
-Chain per entry x target: verify pinned tools (S1, every run) -> slangc (argv only, env = SystemRoot + PATH
+Chain per entry x target: verify pinned tools (S1, every run) -> copy the verified bytes into a private per-build
+snapshot dir, hashed as written, and run them from there (DK1, snapshot.py) -> slangc (argv only, env = SystemRoot + PATH
 (tool dir; System32), empty temp cwd, stdin closed, timeout, `-warnings-as-errors all`, any diagnostic = red,
 mapped to manifest-relative `file:line:col`) -> capped blob read + reflection JSON (4 MiB cap) fitted to the
 entry's declared layout (S3, reflect.py) -> SPIR-V fix-ups + version check + spirv-val
@@ -10,11 +11,11 @@ The lock holds no absolute paths, so the same tree builds byte-identical outputs
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 from . import ShaderError, ToolchainError
@@ -23,7 +24,9 @@ from . import gen_c, gen_c3
 from . import hostgen
 from . import lock as lock_mod
 from . import manifest as mf
+from . import privdir
 from . import reflect as rf
+from . import snapshot
 from . import toolchain as tc
 
 MAX_SOURCE_BYTES = 1 << 20
@@ -57,15 +60,13 @@ def tool_env(tool_dir: Path) -> dict:
 
 
 def run_tool(exe: Path, args: list[str]) -> tuple[int, str]:
-    """argv only, minimal env, empty temp cwd, stdin closed, output capped. Returns (rc, output)."""
-    with tempfile.TemporaryDirectory(prefix='rhift-shaders-cwd-') as cwd:
-        try:
-            proc = subprocess.run([str(exe), *args], cwd=cwd, env=tool_env(exe.parent), stdin=subprocess.DEVNULL,
-                                  capture_output=True, timeout=TOOL_TIMEOUT, shell=False)
-        except subprocess.TimeoutExpired as error:
-            raise ShaderError(f'{exe.name} timed out after {TOOL_TIMEOUT}s') from error
-    output = (proc.stdout + proc.stderr)[:MAX_TOOL_OUTPUT].decode('utf-8', 'replace').strip()
-    return proc.returncode, output
+    """argv only, minimal env, empty private cwd, stdin closed, output to a file (a grandchild holding the stream cannot
+    hold the timeout open, privdir.run) and capped. Returns (rc, output)."""
+    try:  # cwd: privdir.run's own private dir (no DLL / file planted next to the tool's cwd)
+        rc, data = privdir.run([str(exe), *args], TOOL_TIMEOUT, MAX_TOOL_OUTPUT, env=tool_env(exe.parent))
+    except subprocess.TimeoutExpired as error:
+        raise ShaderError(f'{exe.name} timed out after {TOOL_TIMEOUT}s') from error
+    return rc, data.decode('utf-8', 'replace').strip()
 
 
 def _relative(raw: str, base: Path) -> str:
@@ -199,6 +200,16 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
     return blob
 
 
+@contextlib.contextmanager
+def _work_dir():
+    """Private dir for blobs / reflection / depfiles the tools write and the build reads back (privdir.make)."""
+    work = privdir.make('rhift-shaders-')
+    try:
+        yield work
+    finally:
+        privdir.remove(work, ignore_errors=True)
+
+
 class BuildFiles(dict):
     """build() result: {manifest-relative path: bytes} (a plain dict for comparisons) + the manifest it was built
     from, parsed (`manifest`) and as the exact bytes parsed (`manifest_bytes`). `write` places files by this
@@ -229,12 +240,12 @@ def _build(manifest_path: Path, manifest: dict, manifest_bytes: bytes, root: Pat
     notes: dict[str, str] = {}
     models: dict[str, dict] = {}
     raw: dict[str, dict] = {}
-    with tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
-        work = Path(temp).resolve()
+    # DK1 (H.3h): run the verified bytes from a private per-build snapshot, never the install dir in place.
+    with snapshot.tools(chain) as run_chain, _work_dir() as work:
         for entry in manifest['entries']:
             for target in entry['targets']:
                 files[mf.output_name(manifest, entry, target)] = _compile_one(
-                    chain, manifest, base, work, entry, target, notes, inputs, models, raw)
+                    run_chain, manifest, base, work, entry, target, notes, inputs, models, raw)
     host = None
     if manifest['host_code']:  # S4: host structs / slots / blob table, hashed into the lock like any output
         host = hostgen.build(manifest, raw, models, {rel: sha256_bytes(data) for rel, data in files.items()})

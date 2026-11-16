@@ -4,7 +4,9 @@ the SDK root must be a dependencies.json `vulkan_sdk.headers` pin with the pinne
 The layout checks add `<SDK>/Include` to the include path, so a file planted there (e.g. `Include/stdint.h`) would
 shadow a system header in the check without touching any pinned file. The compiler's own record of what it opened is
 the ground truth: cl `/showIncludes` ("Note: including file: <path>") on Windows, a gcc `-MD` / `-M` dependency file
-on Linux. Headers outside the SDK root (compiler / Windows SDK / distro) are not this check's business.
+on Linux. Headers outside the SDK root (compiler / Windows SDK / libc) are not this check's business, except a
+`vulkan/` or `vk_video/` header from anywhere else (a distro copy picked up for a header the SDK root lacks) -> red.
+H.3h: the gates compile against a snapshot of exactly the pinned headers and run this over it (sdk_snapshot.py).
 
 Usage: python -I include_closure.py --root <SDK root> --format msvc|make <compiler output or .d file>
 Exit 0 + "include_closure: N SDK headers opened, all pinned" or a SystemExit naming each unpinned / changed file.
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gen_common import DEPS  # noqa: E402
 
+VULKAN_DIRS = ('vulkan', 'vk_video')  # header dirs only the pinned SDK may supply
 MSVC_NOTE = re.compile(r'^Note: including file:\s*(.+?)\s*$')
 
 
@@ -60,6 +63,9 @@ def closure(paths, root, pins):
     for p in dict.fromkeys(paths):
         n = norm(p)
         if n != root_n and not n.startswith(root_n.rstrip(os.sep) + os.sep):
+            # H.3h: a Vulkan header the SDK root lacks would resolve to a system copy (/usr/include/vulkan) unseen.
+            if os.path.basename(os.path.dirname(n)) in VULKAN_DIRS:
+                problems.append(f'Vulkan header opened outside the SDK root: {p}')
             continue
         rel = pin_by_norm.get(n)
         if rel is None:

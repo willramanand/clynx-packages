@@ -72,11 +72,14 @@ function Assert-Run([string]$exe, [string]$expect, [string[]]$arguments = @()) {
     $text = Invoke-Tool $exe $arguments (Split-Path $exe)
     if ($text -notmatch [regex]::Escape($expect)) { throw "$(Split-Path $exe -Leaf) output lacks '$expect'" }
 }
-function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs, [string[]]$lang = @('/std:c11')) {
+function Get-ClArgs([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs, [string[]]$lang = @('/std:c11')) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $script:clOut = Invoke-Tool $msvc.Cl (@('/nologo') + $lang + @('/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
-        "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs)
-    "$dir/$name.exe"
+    @('/nologo') + $lang + @('/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
+        "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs
+}
+function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs, [string[]]$lang = @('/std:c11')) {
+    $script:clOut = Invoke-Tool $msvc.Cl (Get-ClArgs $name $source $clArgs $linkArgs $lang)
+    "$out/$name/$name.exe"
 }
 # A no-stdlib Rhift lib may leave unresolved only the kernel32 functions the generated PAL declares (cl-checked
 # vs the SDK) + the mem* intrinsics LLVM lowers to (host CRT provides them; Rhift never defines them).
@@ -212,18 +215,17 @@ Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_
     }
 }
 # Generated Vulkan bindings (tools/bindings/vulkan.py): struct layouts, enum / constant values, PFN signatures and
-# type kinds cl-checked against the pinned SDK headers (the generators step verified their sha256 at the same root).
+# type kinds cl-checked against the pinned SDK headers. H.3h: cl reads a private snapshot of exactly the pinned
+# Include/ headers (sha256 checked on the copy), never the SDK dir, so a header swapped there mid-compile is never read;
+# H.2c closure over the snapshot: every header cl opened under it is a pin, no vulkan/ header from elsewhere.
 Step 'Vulkan bindings match SDK (cl layout_vulkan.c)' 180 {
     $vkSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root }
-    $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', '/showIncludes', "/I$vkSdk/Include") @()
-    # H.2c: /I<SDK>/Include is searched before the system headers, so a file planted there (Include/stdint.h) would
-    # shadow one unseen: every header cl opened under the SDK root must be a sha256 pin (include_closure.py).
-    $deps = "$out/layout_vulkan/includes.txt"
-    [System.IO.File]::WriteAllText($deps, $script:clOut)
-    $closure = Invoke-Tool $python @('-I', "$root/tools/bindings/include_closure.py", '--root', $vkSdk, '--format', 'msvc', $deps) $root @(0, 1)
-    if ($closure -notmatch 'include_closure: (\d+) SDK headers opened, all pinned' -or [int]$Matches[1] -lt (Floor 'layout_vulkan_sdk_headers')) {
-        throw "layout_vulkan include closure: $($closure.Trim())"
+    $clArgs = Get-ClArgs 'layout_vulkan' 'layout_vulkan.c' @('/MT', '/showIncludes', '/I@SDK@/Include') @()
+    $closure = Invoke-Tool $python (@('-I', "$root/tools/bindings/sdk_snapshot.py", '--src', $vkSdk, '--format', 'msvc', '--', $msvc.Cl) + $clArgs) $root @(0, 1)
+    if ($script:exitCode -or $closure -notmatch 'include_closure: (\d+) SDK headers opened, all pinned' -or [int]$Matches[1] -lt (Floor 'layout_vulkan_sdk_headers')) {
+        throw "layout_vulkan snapshot compile / include closure: $($closure.Trim())"
     }
+    $exe = "$out/layout_vulkan/layout_vulkan.exe"
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_vulkan: (\d+) static \+ (\d+) runtime checks match SDK \((\d+) structs, (\d+) signatures\)' -or
         [int]$Matches[1] -lt (Floor 'layout_vulkan_static') -or [int]$Matches[2] -lt (Floor 'layout_vulkan_runtime') -or
