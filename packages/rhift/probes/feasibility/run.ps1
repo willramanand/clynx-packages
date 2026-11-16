@@ -8,9 +8,6 @@ $c3c = "$root/tools/c3c.ps1"
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 $msvc = Get-Msvc
-$vulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else {
-    (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root
-}
 . "$root/tools/lib/python.ps1"
 $python = Get-Python
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -42,8 +39,9 @@ function Probe([string]$name, [scriptblock]$body) {
 }
 
 Probe 'generators' {
-    Invoke-Checked 'd3d12.py --check' { & $python -I "$root/tools/bindings/d3d12.py" --check }
-    Invoke-Checked 'vulkan.py --check' { & $python -I "$root/tools/bindings/vulkan.py" --check }
+    foreach ($g in 'd3d12', 'vulkan') {
+        Invoke-Checked "$g.py --check" { & $python -I "$root/tools/bindings/$g.py" --check }
+    }
     Write-Host '    d3d12 + vulkan generated files byte-identical to committed'
 }
 
@@ -88,19 +86,19 @@ Probe 'a-abi-link-dll' {
 }
 
 Probe 'b-d3d12-warp' {
-    $exe = Build-Cl 'd3d12_check' @("$probe/generated/d3d12_check.c") @('/MT') @('dxguid.lib')
-    Invoke-Bounded $exe
+    # Production bindings (src/backend/d3d12/gen; cl-checked by the gate's layout step).
+    $gen = @(Get-ChildItem -LiteralPath "$root/src/backend/d3d12/gen" -File -Filter '*.c3' | ForEach-Object { $_.FullName })
+    if ($gen.Count -ne 3) { throw "expected 3 generated d3d12 binding files, found $($gen.Count)" }
     $dir = "$out/d3d12_warp"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" "$probe/generated/d3d12.c3" @pal -o "$dir/d3d12_warp" @nostd @palExe }
+    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" @gen @pal -o "$dir/d3d12_warp" @nostd @palExe }
     Invoke-Bounded "$dir/d3d12_warp.exe"
     Assert-Dependents $msvc "$dir/d3d12_warp.exe" @('kernel32.dll')  # d3d12 / dxgi via pal::lib_open only
 }
 
 Probe 'c-vulkan-1.3' {
-    $exe = Build-Cl 'vulkan_check' @("$probe/generated/vulkan_check.c") @('/MT', "/I$vulkanSdk/Include") @()
-    Invoke-Bounded $exe
+    # Production bindings (src/backend/vulkan/gen; cl-checked by the gate's layout step).
     $dir = "$out/vulkan_min"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$probe/generated/vulkan.c3" @pal -o "$dir/vulkan_min" @nostd @palExe }
+    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$root/src/backend/vulkan/gen/vulkan.c3" @pal -o "$dir/vulkan_min" @nostd @palExe }
     Invoke-Bounded "$dir/vulkan_min.exe"
     Assert-Dependents $msvc "$dir/vulkan_min.exe" @('kernel32.dll')  # vulkan-1 via pal::lib_open only
 }

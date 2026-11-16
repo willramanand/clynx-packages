@@ -160,9 +160,9 @@ function Assert-Run([string]$exe, [string]$expect, [string[]]$arguments = @()) {
     $text = Invoke-Tool $exe $arguments (Split-Path $exe)
     if ($text -notmatch [regex]::Escape($expect)) { throw "$(Split-Path $exe -Leaf) output lacks '$expect'" }
 }
-function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs) {
+function Build-Cl([string]$name, [string]$source, [string[]]$clArgs, [string[]]$linkArgs, [string[]]$lang = @('/std:c11')) {
     $dir = "$out/$name"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
+    Invoke-Tool $msvc.Cl (@('/nologo') + $lang + @('/W4', '/WX', "/I$root/include") + $clArgs + @("/Fo$dir/", "/Fe$dir/$name.exe",
         "$root/tests/c/$source", '/link') + $msvc.LibPaths + $linkArgs) | Out-Null
     "$dir/$name.exe"
 }
@@ -236,12 +236,48 @@ Step "c3c pin ($c3cPin)" 30 {
 }
 Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
+    Invoke-Tool $python @('-I', "$root/tools/bindings/abi.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
 }
 Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
     Assert-Run $exe 'kernel32_check: '
+}
+# rhift.h <-> C3 mirror (tools/bindings/abi.py): the header as cl compiles it has the layout + values the generated
+# src/rhift/abi_layout.c3 asserts on the C3 side (that half fails the C3 builds below).
+Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
+    $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
+        [int]$Matches[1] -lt 80 -or [int]$Matches[2] -lt 8 -or [int]$Matches[3] -lt 20) {
+        throw "layout_abi output not understood or below floor (80 static checks, 8 structs, 20 defines): $($text.Trim())"
+    }
+}
+# Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID
+# cl-checked against the pinned SDK headers. Floors on the printed counts: a gutted check cannot pass.
+Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_dcomp.cpp)' 180 {
+    $exe = Build-Cl 'layout_d3d12' 'layout_d3d12.c' @('/MT') @('dxguid.lib')
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_d3d12: (\d+) static checks, (\d+) GUIDs match SDK' -or [int]$Matches[1] -lt 8000 -or [int]$Matches[2] -lt 100) {
+        throw "layout_d3d12 output not understood or below floor (8000 static checks, 100 GUIDs): $($text.Trim())"
+    }
+    $exe = Build-Cl 'layout_dcomp' 'layout_dcomp.cpp' @('/MT') @() @('/TP', '/std:c++17', '/EHsc')
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_dcomp: (\d+) slots dispatched, (\d+) static checks match SDK' -or [int]$Matches[1] -lt 50 -or [int]$Matches[2] -lt 100) {
+        throw "layout_dcomp output not understood or below floor (50 slots, 100 static checks): $($text.Trim())"
+    }
+}
+# Generated Vulkan bindings (tools/bindings/vulkan.py): struct layouts, enum / constant values, PFN signatures and
+# type kinds cl-checked against the pinned SDK headers (the generators step verified their sha256 at the same root).
+Step 'Vulkan bindings match SDK (cl layout_vulkan.c)' 180 {
+    $vkSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root }
+    $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', "/I$vkSdk/Include") @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_vulkan: (\d+) static \+ (\d+) runtime checks match SDK \((\d+) structs, (\d+) signatures\)' -or
+        [int]$Matches[1] -lt 3500 -or [int]$Matches[2] -lt 70 -or [int]$Matches[3] -lt 280 -or [int]$Matches[4] -lt 240) {
+        throw "layout_vulkan output not understood or below floor (3500 static, 70 runtime, 280 structs, 240 signatures): $($text.Trim())"
+    }
 }
 Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
     # Whole-file scan (constructs may span lines) over code with `//` + `/* */` comments and string literals blanked
@@ -258,6 +294,11 @@ Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
         @{ Why = 'OS module outside src/pal/<os>/'; Re = '\bmodule\s+rhift\s*::\s*pal\s*::\s*(os|kernel32)\b'; Allowed = { $rel -like 'src/pal/win32/*' -or $rel -like 'src/pal/posix/*' } },
         @{ Why = 'compile-time source / exec / name splicing'; Re = '\$(include|exec|embed|eval|evaltype)\b'; Allowed = { $false } },
         @{ Why = 'compiler builtin outside src/pal/'; Re = '\$\$'; Allowed = $inPal },
+        # Generated API bindings (COM slots / Vulkan PFNs) are backend-private: declared only in the API's own backend
+        # dir, imported only by backend code.
+        @{ Why = 'rhift::backend::d3d12 module outside src/backend/d3d12/'; Re = '\bmodule\s+rhift\s*::\s*backend\s*::\s*d3d12\b'; Allowed = { $rel -like 'src/backend/d3d12/*' } },
+        @{ Why = 'rhift::backend::vulkan module outside src/backend/vulkan/'; Re = '\bmodule\s+rhift\s*::\s*backend\s*::\s*vulkan\b'; Allowed = { $rel -like 'src/backend/vulkan/*' } },
+        @{ Why = 'generated binding module imported outside src/backend/'; Re = '\bimport\b[^;]*\bbackend\s*::\s*(d3d12|vulkan)\s*::\s*gen\b'; Allowed = { $rel -like 'src/backend/*' } },
         # ABI paths validate host input with explicit code: contracts trap in safe builds and vanish under --safe=no.
         @{ Why = 'contract / `!!` on an ABI path (src/rhift, src/backend)'; Re = '@require\b|@ensure\b|\[&(in|out|inout)\]|!!'; Allowed = { $rel -notlike 'src/rhift/*' -and $rel -notlike 'src/backend/*' } }
     )
