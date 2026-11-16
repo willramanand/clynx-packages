@@ -206,3 +206,20 @@ Review = H.3 (reviewer high) over final ABI (D1); prototype mode: bound + test l
 ## Open calls (defaults taken; user may overrule)
 D1-D8 above, plus: H0-15 no timeout knob [c]; H0-26 shared heap + caps (no per-device quota); B3 RUNTIME sentinel
 reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; M3-NB stays in m3 doc.
+
+## H0f P implementation notes
+- H0-14: `d3d12/queue.c3` wait events = `WaitEvent` nodes (own alloc each, never move) on a free list + an all-list;
+  `take_event` reuses or makes one under the queue lock, no cap. Alloc fail → OUT_OF_MEMORY; OS refuses event →
+  INTERNAL. Nodes freed at queue_close only (stale-registration rule kept). m4-t2.md waiter text fixed (X7).
+- H0-27: `d3d12/descriptor.c3` per-kind chain of CPU heaps (RTV 1024 / SRV 4096 slots per heap); full → `heap_grow`
+  appends one heap (+ chunk array, free stack sized to all slots so a give never allocates); grow failure leaves the
+  chain intact. Index = chunk * size + slot. `NativeView` keeps `rtv_cpu` / `srv_cpu`: command.c3 + bindgroup.c3 read
+  those, never the chain (recording runs outside the instance mutex while a create may grow the chunk array).
+- H0-30: `d3d12/instance.c3` snapshot no longer makes probe devices. `adapter_probe` on first `adapter_info` (core
+  now takes the instance mutex around `backend_adapter_info`); `device_open` fills the cache from its own device
+  (`adapter_fill`, no extra probe). Same FL11_0 + t0_missing + ARCHITECTURE.UMA queries → same type / flags.
+- Tests: `gpu/queue.c` blocked waiters 4 → 16 (both backends); `gpu/resource.c` `test_many_views` 5000 SRV+RTV views,
+  1500 destroyed + re-made, all destroyed (instance max_objects 16384). instance_create ms already printed by
+  `gpu/device.c`. Floors raised to real counts.
+- Open: host allocator now also called from `queue_wait` (outside the instance mutex) on pool growth; Vulkan
+  barrier scratch already did this, so allocator must be thread-safe in practice; rhift.h does not say so (H.1 text).

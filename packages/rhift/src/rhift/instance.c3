@@ -140,7 +140,9 @@ fn int adapter_info(Instance* inst, uint index, AdapterInfo* out)
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	if (index >= backend_adapter_count(inst)) return STATUS_INVALID_ARG;
 	AdapterInfo info;  // zeroed
+	inst.lock.lock();  // the backend may probe + cache on first call (D3D12 H0f)
 	backend_adapter_info(inst, index, &info);
+	inst.lock.unlock();
 	info.name[info.name.len - 1] = 0;  // always NUL-terminated, whatever the backend wrote
 	out_finish(out, host_size, &info, AdapterInfo::size);
 	return STATUS_OK;

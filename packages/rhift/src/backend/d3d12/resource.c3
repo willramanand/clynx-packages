@@ -25,6 +25,8 @@ struct NativeView
 	NativeDevice* dev;
 	uint rtv;  // descriptor index or NO_DESCRIPTOR
 	uint srv;
+	usz rtv_cpu;  // its CPU handle (0 = none): readers never walk the chain, which may grow meanwhile
+	usz srv_cpu;
 }
 
 fn gen::DXGIFormat dxgi_format(uint format) @private
@@ -154,6 +156,8 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 	v.dev = dev;
 	v.rtv = NO_DESCRIPTOR;
 	v.srv = NO_DESCRIPTOR;
+	v.rtv_cpu = 0;
+	v.srv_cpu = 0;
 	gen::DXGIFormat f = dxgi_format(format);
 	gen::D3D12CpuDescriptorHandle cpu;
 	int status = rhift::STATUS_OK;
@@ -162,6 +166,7 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 		status = descriptor_take(dev, SRV, &v.srv, &cpu);
 		if (!status)
 		{
+			v.srv_cpu = cpu.ptr;
 			gen::D3D12ShaderResourceViewDesc srv = {
 				.format = f,
 				.viewDimension = gen::D3D12_SRV_DIMENSION_TEXTURE2D,
@@ -178,6 +183,7 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 		status = descriptor_take(dev, RTV, &v.rtv, &cpu);
 		if (!status)
 		{
+			v.rtv_cpu = cpu.ptr;
 			gen::D3D12RenderTargetViewDesc rtv = { .format = f, .viewDimension = gen::D3D12_RTV_DIMENSION_TEXTURE2D };
 			rtv.texture2D = { .mipSlice = mip_base, .planeSlice = 0 };
 			((gen::FnID3D12Device_CreateRenderTargetView)slot(dev.device, gen::ID3D12DEVICE_CREATERENDERTARGETVIEW))(

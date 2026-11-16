@@ -2,14 +2,20 @@
 // Submit = ExecuteCommandLists (1.8, when lists) then Signal(fence, ++submitted) under the queue lock, so fence values and
 // submission order agree. Wait = fast path on GetCompletedValue, else SetEventOnCompletion on a pooled event + a
 // deadline loop that re-reads the fence (an event wake alone is never trusted: a stale registration from an earlier
-// timed-out wait may fire a reused event). Events live as long as the queue (never closed while a registration can
-// still fire). Completed == UINT64_MAX = device removed → LOST (1.12 builds on it).
+// timed-out wait may fire a reused event). Event pool (H0f): free list that grows on demand, one node per concurrent
+// waiter high-water, no cap; only a failed allocation -> OUT_OF_MEMORY. Nodes never move and live as long as the queue
+// (never closed while a registration can still fire). Completed == UINT64_MAX = device removed → LOST (1.12 builds on it).
 // TEST_HOLD (instance TEST_HOOKS): the queue GPU-waits on a second fence the CPU signals at the next plain submit /
 // flush / close, so a serial stays deterministically pending.
 module rhift::backend::d3d12 @feat(WIN32);
 import rhift, rhift::pal, rhift::backend::d3d12::gen;
 
-const uint WAIT_EVENTS = 8;  // concurrent queue_wait callers per queue; more → OUT_OF_MEMORY
+struct WaitEvent
+{
+	pal::Event event;
+	WaitEvent* next_free;  // free list link (valid while free)
+	WaitEvent* next_all;   // every node of the queue, for queue_close
+}
 
 struct NativeQueue
 {
@@ -22,9 +28,8 @@ struct NativeQueue
 	ulong submitted;    // last serial handed out (written under the lock, read atomically)
 	ulong hold_value;   // last value the queue waits for on hold_fence
 	bool hold_pending;  // hold_fence not yet signaled up to hold_value
-	pal::Event[WAIT_EVENTS] events;
-	uint events_made;
-	uint events_busy;   // bitmask of events in use
+	WaitEvent* events_all;   // every event made (grows on demand, freed at close)
+	WaitEvent* events_free;  // idle events
 }
 
 fn int queue_open(void* native_device, uint type, uint index, void** out)
@@ -62,15 +67,6 @@ fn int make_queue(NativeQueue* q) @private
 	hr = ((gen::FnID3D12Device_CreateFence)slot(d.device, gen::ID3D12DEVICE_CREATEFENCE))(
 		d.device, 0, gen::D3D12_FENCE_FLAG_NONE, &gen::iid_ID3D12Fence, &q.fence);
 	if (hr < 0) return fail(d.log, "ID3D12Device::CreateFence", hr);
-	for (uint i = 0; i < WAIT_EVENTS; i++)
-	{
-		if (catch q.events[i].init(false))
-		{
-			say(d.log, rhift::LOG_ERROR, "wait event not creatable");
-			return rhift::STATUS_INTERNAL;
-		}
-		q.events_made++;
-	}
 	return rhift::STATUS_OK;
 }
 
@@ -86,7 +82,13 @@ fn void queue_close(void* native)
 	release(&q.hold_fence);
 	release(&q.fence);
 	release(&q.queue);
-	for (uint i = 0; i < q.events_made; i++) q.events[i].destroy();
+	for (WaitEvent* e = q.events_all; e;)
+	{
+		WaitEvent* next = e.next_all;
+		e.event.destroy();
+		pal::mem_free(q.dev.inst.alloc, e);
+		e = next;
+	}
 	if (q.lock_ok) q.lock.destroy();
 	pal::mem_free(q.dev.inst.alloc, q);
 }
@@ -169,14 +171,10 @@ fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 	ulong start = pal::time_now_ns();
 	bool infinite = timeout_ns == rhift::TIMEOUT_INFINITE || timeout_ns > ulong::max - start;
 	ulong deadline = infinite ? 0 : start + timeout_ns;
-	int index = take_event(q);
-	if (index < 0)
-	{
-		say(q.dev.log, rhift::LOG_ERROR, "queue_wait: more concurrent waiters than wait events");
-		return rhift::STATUS_OUT_OF_MEMORY;
-	}
-	pal::Event* event = &q.events[index];
-	int status = rhift::STATUS_OK;
+	WaitEvent* node;
+	int status = take_event(q, &node);
+	if (status) return status;
+	pal::Event* event = &node.event;
 	for (;;)
 	{
 		if (catch event.reset())
@@ -216,29 +214,49 @@ fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 			break;
 		}
 	}
-	give_event(q, index);
+	give_event(q, node);
 	return status;
 }
 
-fn int take_event(NativeQueue* q) @private
+<*
+ An idle wait event: reuse a free one, else make one (no cap). Allocation failure -> OUT_OF_MEMORY; an event the OS
+ refuses -> INTERNAL.
+*>
+fn int take_event(NativeQueue* q, WaitEvent** out) @private
 {
 	q.lock.lock();
 	defer q.lock.unlock();
-	for (uint i = 0; i < q.events_made; i++)
+	WaitEvent* e = q.events_free;
+	if (e)
 	{
-		if (!(q.events_busy & (1u << i)))
-		{
-			q.events_busy |= 1u << i;
-			return (int)i;
-		}
+		q.events_free = e.next_free;
+		*out = e;
+		return rhift::STATUS_OK;
 	}
-	return -1;
+	e = pal::mem_alloc(q.dev.inst.alloc, WaitEvent::size, WaitEvent::alignment) ?? null;
+	if (!e)
+	{
+		say(q.dev.log, rhift::LOG_ERROR, "queue_wait: wait event allocation failed");
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
+	pal::mem_set(e, 0, WaitEvent::size);
+	if (catch e.event.init(false))
+	{
+		pal::mem_free(q.dev.inst.alloc, e);
+		say(q.dev.log, rhift::LOG_ERROR, "queue_wait: wait event not creatable");
+		return rhift::STATUS_INTERNAL;
+	}
+	e.next_all = q.events_all;
+	q.events_all = e;
+	*out = e;
+	return rhift::STATUS_OK;
 }
 
-fn void give_event(NativeQueue* q, int index) @private
+fn void give_event(NativeQueue* q, WaitEvent* e) @private
 {
 	q.lock.lock();
-	q.events_busy &= ~(1u << (uint)index);
+	e.next_free = q.events_free;
+	q.events_free = e;
 	q.lock.unlock();
 }
 

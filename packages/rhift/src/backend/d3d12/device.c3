@@ -61,6 +61,7 @@ fn int open_device(NativeDevice* d, void* adapter) @private
 {
 	int hr = d.inst.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &d.device);
 	if (hr < 0) return fail(d.log, "D3D12CreateDevice(FL11_0)", hr);
+	adapter_fill(d.inst, d.adapter_index, d.device);  // lazy adapter probe (H0f): this device answers it for free
 	if (d.inst.debug) attach_debug(d);
 	uint missing = t0_missing(d.device);
 	if (missing & T0_NO_SM_6_0)
