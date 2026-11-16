@@ -972,8 +972,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     }
     printf("  %d scenes (record + submit + wait + readback + compare): %.1f ms\n", SCENE_COUNT, now_ms() - t0);
     test_volatile(&c);
-    /* Vulkan joins once lane C's integer clear (H.1 C1: .uint32 from the canonical float) is merged. */
-    if (backend == RHIFT_BACKEND_D3D12) test_uint_clear_range(&c, debug);
+    test_uint_clear_range(&c, debug);
 
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade frees the pool + objects */
     if (debug) {

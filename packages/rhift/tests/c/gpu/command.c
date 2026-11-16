@@ -482,11 +482,13 @@ static void test_buffer_decay(RhiftInstance inst, RhiftDevice dev)
 
 /* H.1 C1: a CLEAR of an integer (R32_UINT) target takes RhiftColorAttachment.clear by the D3D rule: truncate toward
    zero, clamp to the format's range, NaN -> 0. Vulkan used to write the float bits (1.0 -> 0x3F800000). One list: per
-   case clear a 4x4 target, copy it to its own 1 KiB readback slot; every texel of slot k must equal want[k]. */
+   case clear a 4x4 target, copy it to its own 1 KiB readback slot; every texel of slot k must equal want[k]. One
+   target per case created with that case's clear value (H.1 B10: canonicalized like the clear), so the D3D12 debug
+   layer raises no "no clear value" / mismatch WARNING. */
 static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
 {
     enum { CASES = 7, SLOT = 1024 };
-    /* In range only: above 2^32 NVIDIA D3D12 wraps (5e9 -> 0x2A05F200) where WARP clamps; the clamp is unit-tested. */
+    /* In range here; the saturating cases are golden.c test_uint_clear_range (H.1 B10). */
     static const float clear[CASES] = { 1.0f, 7.0f, 2147483648.0f, 7.9f, -3.0f, 4294967040.0f, 0.0f };
     static const uint32_t want[CASES] = { 1u, 7u, 0x80000000u, 7u, 0u, 0xFFFFFF00u, 0u };
     RhiftQueue q = { 0 };
@@ -500,13 +502,19 @@ static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
     td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
     td.width = 4;
     td.height = 4;
-    RhiftTexture tex = { 0 };
-    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE;
     RhiftTextureViewDesc vd;
     memset(&vd, 0, sizeof vd);
     vd.size = sizeof vd;
-    RhiftTextureView view = { 0 };
-    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
+    RhiftTexture texs[CASES];
+    RhiftTextureView views[CASES];
+    memset(texs, 0, sizeof texs);
+    memset(views, 0, sizeof views);
+    for (uint32_t k = 0; k < CASES; k++) {
+        td.clear_color[0] = clear[k];
+        EXPECT(api->texture_create(inst, dev, &td, &texs[k]), RHIFT_OK);
+        EXPECT(api->texture_view_create(inst, dev, texs[k], &vd, &views[k]), RHIFT_OK);
+    }
     RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, CASES * SLOT, RHIFT_MEMORY_READBACK, 0 };
     RhiftBuffer rb = { 0 };
     EXPECT(api->buffer_create(inst, dev, &rd, &rb), RHIFT_OK);
@@ -516,13 +524,16 @@ static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
     RhiftCommandListDesc cd = { sizeof cd, 0 };
     RhiftCommandList list = { 0 };
     EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    int e0, w0, e1, w1;
+    gpu_log_counts(&e0, &w0);
     for (uint32_t k = 0; k < CASES; k++) {
-        RhiftBarrier b = tex_barrier(tex, k ? RHIFT_ACCESS_BIT_COPY_SRC : 0, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+        RhiftTexture tex = texs[k];
+        RhiftBarrier b = tex_barrier(tex, 0, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
         b.flags = RHIFT_BARRIER_FLAG_DISCARD;
         EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
         RhiftColorAttachment ca;
         memset(&ca, 0, sizeof ca);
-        ca.view = view;
+        ca.view = views[k];
         ca.load_op = RHIFT_LOAD_OP_CLEAR;
         ca.store_op = RHIFT_STORE_OP_STORE;
         ca.clear[0] = clear[k];
@@ -540,6 +551,8 @@ static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
         c.offset = (uint64_t)k * SLOT;
         EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &c), RHIFT_OK);
     }
+    gpu_log_counts(&e1, &w1);
+    EXPECT_TRUE(w1 == w0); /* every clear matches its target's clear value */
     RhiftBarrier hb;
     memset(&hb, 0, sizeof hb);
     hb.kind = RHIFT_BARRIER_KIND_BUFFER; hb.handle = rb.v;
@@ -569,8 +582,10 @@ static void test_uint_clear(RhiftInstance inst, RhiftDevice dev)
     }
     EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
-    EXPECT(api->texture_view_destroy(inst, dev, view), RHIFT_OK);
-    EXPECT(api->texture_destroy(inst, dev, tex), RHIFT_OK);
+    for (uint32_t k = 0; k < CASES; k++) {
+        EXPECT(api->texture_view_destroy(inst, dev, views[k]), RHIFT_OK);
+        EXPECT(api->texture_destroy(inst, dev, texs[k]), RHIFT_OK);
+    }
 }
 
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
