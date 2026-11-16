@@ -676,6 +676,29 @@ static void test_h0d(Ctx *c, Win *wnd)
         }
         EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
     }
+
+    /* H.1 A3: the window resizes mid-frame (acquired, never submitted): resize gives the image back, frames go on
+       (bounded acquires: a frame slot or acquire semaphore the drop leaked would TIMEOUT / trip validation), and
+       destroy mid-frame is clean. Plain FIFO, then (D3D12) WAITABLE latency 1, where the acquire's frame-latency slot
+       must be credited back or the next acquire waits forever. */
+    for (int waitable = 0; waitable <= d3d; waitable++) {
+        RhiftSwapchainDesc sd = sc_desc(wnd, 0);
+        if (waitable) { sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; sd.max_latency = 1; }
+        RhiftSwapchain sc = { 0 };
+        EXPECT(api->swapchain_create(c->inst, c->dev, c->q, &sd, &sc), RHIFT_OK);
+        uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 };
+        for (int round = 0; round < 3; round++) {
+            RhiftSwapchainImage im = image_out();
+            EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+            EXPECT(api->swapchain_resize(c->inst, c->dev, sc, TARGET, TARGET), RHIFT_OK);
+            memset(access, 0, sizeof access);
+            for (int f = 0; f < 3; f++)
+                EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
+        }
+        RhiftSwapchainImage im = image_out();
+        EXPECT(api->swapchain_acquire(c->inst, c->dev, sc, WAIT_TIMEOUT_NS, &im), RHIFT_OK);
+        EXPECT(api->swapchain_destroy(c->inst, c->dev, sc), RHIFT_OK);
+    }
 }
 
 /* 1 = ran, 0 = skipped (SKIP printed). */

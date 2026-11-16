@@ -424,10 +424,14 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
 		default: return fail(dev.log, "vkAcquireNextImageKHR", r);
 	}
-	if (i >= s.count) return rhift::STATUS_INTERNAL;
 	s.acquire_serial[slot] = 0;
 	s.frame_acquire = slot;
 	s.next_acquire = (slot + 1) % ACQUIRE_RING;
+	if (i >= s.count)
+	{
+		swapchain_drop(s);  // H.1 A6: the semaphore was signaled all the same
+		return rhift::STATUS_INTERNAL;
+	}
 	s.current = i;
 	*index = i;
 	return rhift::STATUS_OK;
@@ -442,6 +446,19 @@ fn void submit_ops(NativeSwapchain* s, gen::VkSemaphoreSubmitInfo* wait, gen::Vk
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
 	*signal = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = s.present[s.current],
 		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+}
+
+<*
+ Drop the acquired, never submitted image (H.1 A3, core backend_swapchain_drop): its acquire semaphore's signal is
+ consumed by a wait-only submit whose serial guards the slot's reuse (acquire waits for it). On a failed submit
+ (logged) the semaphore stays signaled: the device is lost or out of memory anyway.
+*>
+fn void swapchain_drop(void* native)
+{
+	NativeSwapchain* s = native;
+	ulong serial;
+	if (queue_consume(s.q, s.acquire[s.frame_acquire], &serial)) return;
+	s.acquire_serial[s.frame_acquire] = serial;
 }
 
 fn void submitted(NativeSwapchain* s, ulong serial) => s.acquire_serial[s.frame_acquire] = serial;

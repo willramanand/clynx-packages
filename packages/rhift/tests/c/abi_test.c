@@ -2294,7 +2294,6 @@ static void test_swapchains(void)
     EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img2), RHIFT_INVALID_ARG); /* one image at a time */
     EXPECT_TRUE(img2.texture.v == 0);
     EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_INVALID_ARG); /* acquired, never submitted */
-    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_INVALID_ARG); /* between acquire + present */
     EXPECT(api->texture_destroy(inst, dev, img.texture), RHIFT_INVALID_ARG);  /* owned by the swapchain */
     EXPECT(api->texture_view_destroy(inst, dev, img.view), RHIFT_INVALID_ARG);
     RhiftTextureViewDesc vd = view_desc();
@@ -2354,8 +2353,9 @@ static void test_swapchains(void)
     EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
     EXPECT(api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &img), RHIFT_OK);
     EXPECT_TRUE(img.texture.v != img2.texture.v);
-    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_INVALID_ARG);
     EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    /* Between the submit that wrote it and present (H.1 A3: from acquire to that submit, resize drops the image). */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 8, 8), RHIFT_INVALID_ARG);
     EXPECT(api->swapchain_present(inst, dev, sc), RHIFT_OK);
     EXPECT(api->swapchain_resize(inst, dev, sc, 0, 16), RHIFT_OK);
     img2.index = 7;
@@ -2447,6 +2447,11 @@ static void test_swapchain_tail(void)
     memset(&img, 0, sizeof img); img.size = sizeof img;
     EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
     EXPECT_TRUE(img.flags == 0 && img.image_count == 2);
+    /* H.1 A3: resize mid-frame (acquired above, never submitted) gives the image back; acquire works after it. */
+    EXPECT(api->swapchain_resize(inst, dev, sc, 32, 32), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, img.view), RHIFT_STALE_HANDLE); /* the dropped image's view is gone */
+    memset(&img, 0, sizeof img); img.size = sizeof img;
+    EXPECT(api->swapchain_acquire(inst, dev, sc, 0, &img), RHIFT_OK);
     /* Non-OK acquire zeroes the tail too. */
     EXPECT(present_frame(inst, dev, q, sc), RHIFT_OK);
     EXPECT(api->swapchain_resize(inst, dev, sc, 0, 0), RHIFT_OK);

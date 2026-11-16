@@ -1139,7 +1139,8 @@ typedef struct RhiftApiV1 {
        threads) by up to one vblank. */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
-    /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. */
+    /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. Any state: an
+       acquired, never submitted image is given back first (as swapchain_resize). */
     RhiftStatus (*swapchain_destroy)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* OK + `*out` filled; NOT_READY = nothing to draw into now (zero extent from swapchain_resize, or the window is
        occluded / minimized: skip the frame, not an error); OUT_OF_DATE = resize first; TIMEOUT after timeout_ns; LOST.
@@ -1156,9 +1157,12 @@ typedef struct RhiftApiV1 {
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE;
        LOST. The acquired image is released whatever the result. */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
-    /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between acquire and
-       present (else INVALID_ARG). Waits for the swapchain queue; old image handles go STALE. width or height 0
-       (minimized) = OK, acquire returns NOT_READY until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
+    /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
+       that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
+       resized mid-frame): OK, the acquired image is given back unused (H.1); WAITABLE with a host-side wait
+       (timeout_ns 0) then skips its next wait on the handle (the dropped frame's slot is still free). Waits for the
+       swapchain queue; old image handles go STALE. width or height 0 (minimized) = OK, acquire returns NOT_READY
+       until a nonzero resize; above max_texture_2d -> INVALID_ARG. */
     RhiftStatus (*swapchain_resize)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                     uint32_t width, uint32_t height);
     /* WAITABLE swapchain: `*out` = OS wait handle (Windows HANDLE: DXGI's frame-latency waitable object), owned by
