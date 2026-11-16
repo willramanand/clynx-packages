@@ -64,23 +64,29 @@ fn bool format_blendable(uint format) @inline => format >= FORMAT_RGBA8_UNORM &&
 // ---- layouts ----
 
 <*
- One binding of a set (a library copy): INVALID_ARG / UNSUPPORTED per the rhift.h layout rules.
+ One binding of a set (a library copy): INVALID_ARG / UNSUPPORTED per the rhift.h layout rules. Order: reserved field
+ + unknown flag bits (UNSUPPORTED), then every INVALID_ARG rule, then the not-yet-supported features (UNSUPPORTED).
+ count 0 is normalised to 1 in the copy (group fit compares binding lists bytewise).
 *>
 fn int binding_check(LayoutBinding* b) @private
 {
-	if (b.reserved0 || b.reserved1) return STATUS_UNSUPPORTED;
+	const uint KNOWN_FLAGS = BINDING_FLAG_DYNAMIC_OFFSET | BINDING_FLAG_STATIC_SAMPLER | BINDING_FLAG_PARTIALLY_BOUND
+		| BINDING_FLAG_UPDATE_AFTER_BIND;
+	if (b.reserved0) return STATUS_UNSUPPORTED;
+	if (b.flags & ~KNOWN_FLAGS) return STATUS_UNSUPPORTED;
 	if (b.binding > MAX_BINDING_INDEX) return STATUS_INVALID_ARG;
-	if (b.flags & ~(BINDING_FLAG_DYNAMIC_OFFSET | BINDING_FLAG_STATIC_SAMPLER)) return STATUS_UNSUPPORTED;
 	bool tex = b.kind == BINDING_KIND_TEXTURE || b.kind == BINDING_KIND_STORAGE_TEXTURE;
 	if (b.kind < BINDING_KIND_UNIFORM_BUFFER || b.kind > BINDING_KIND_SAMPLER) return STATUS_INVALID_ARG;
 	if ((b.flags & BINDING_FLAG_DYNAMIC_OFFSET) && b.kind != BINDING_KIND_UNIFORM_BUFFER) return STATUS_INVALID_ARG;
 	if ((b.flags & BINDING_FLAG_STATIC_SAMPLER) && b.kind != BINDING_KIND_SAMPLER) return STATUS_INVALID_ARG;
+	if (b.stages & ~(STAGE_VERTEX | STAGE_FRAGMENT | STAGE_COMPUTE)) return STATUS_INVALID_ARG;
 	if (tex)
 	{
-		if (b.shape < SHAPE_1D || b.shape > SHAPE_CUBE_ARRAY) return STATUS_INVALID_ARG;
+		if (b.shape < SHAPE_1D || b.shape > SHAPE_2D_MS_ARRAY) return STATUS_INVALID_ARG;
 		if (b.texel < TEXEL_FLOAT || b.texel > TEXEL_UINT || b.texel_components > 4) return STATUS_INVALID_ARG;
 	}
 	else if (b.shape || b.texel || b.texel_components) return STATUS_INVALID_ARG;
+	if (b.kind != BINDING_KIND_STORAGE_TEXTURE && b.format) return STATUS_INVALID_ARG;
 	if (b.kind == BINDING_KIND_STORAGE_BUFFER)
 	{
 		if (b.access < ACCESS_READ || b.access > ACCESS_READ_WRITE) return STATUS_INVALID_ARG;
@@ -90,8 +96,18 @@ fn int binding_check(LayoutBinding* b) @private
 	if (b.flags & BINDING_FLAG_STATIC_SAMPLER)
 	{
 		if (b.filter > FILTER_LINEAR || b.address > ADDRESS_MIRROR) return STATUS_INVALID_ARG;
+		if (b.max_anisotropy > 16) return STATUS_INVALID_ARG;
 	}
-	else if (b.filter || b.address) return STATUS_INVALID_ARG;
+	else if (b.filter || b.address || b.compare || b.max_anisotropy) return STATUS_INVALID_ARG;
+	// Not yet supported (shapes valid above).
+	if (b.count == 0) b.count = 1;
+	if (b.count != 1) return STATUS_UNSUPPORTED;  // binding arrays (T2), incl. BINDING_COUNT_RUNTIME
+	if (b.flags & (BINDING_FLAG_PARTIALLY_BOUND | BINDING_FLAG_UPDATE_AFTER_BIND)) return STATUS_UNSUPPORTED;
+	if (b.shape == SHAPE_2D_MS || b.shape == SHAPE_2D_MS_ARRAY) return STATUS_UNSUPPORTED;  // M3 MSAA
+	if (b.compare || b.max_anisotropy > 1) return STATUS_UNSUPPORTED;                     // M3 samplers
+	// B9: read-write storage needs the STORAGE_RW feature (device_create enables no features yet).
+	if (b.kind == BINDING_KIND_STORAGE_TEXTURE) return STATUS_UNSUPPORTED;
+	if (b.kind == BINDING_KIND_STORAGE_BUFFER && b.access == ACCESS_READ_WRITE) return STATUS_UNSUPPORTED;
 	return STATUS_OK;
 }
 
@@ -138,7 +154,7 @@ fn int pipeline_layout_create(Instance* inst, Device device, PipelineLayoutDesc*
 	PipelineLayoutDesc d;
 	int status = read_desc(desc, PipelineLayoutDesc::size, PipelineLayoutDesc::size, &d);
 	if (status) return status;
-	if (d.flags || d.reserved0) return STATUS_UNSUPPORTED;
+	if (d.flags || d.reserved0) return STATUS_UNSUPPORTED;  // LAYOUT_FLAG_DESCRIPTOR_HEAP reserved (F12)
 	if (d.set_count > MAX_LAYOUT_SETS || (d.set_count && !d.sets)) return STATUS_INVALID_ARG;
 	PushConstantsDesc push;
 	if (d.push)
@@ -155,7 +171,7 @@ fn int pipeline_layout_create(Instance* inst, Device device, PipelineLayoutDesc*
 	{
 		sets[i] = d.sets[i];
 		LayoutSet* s = &sets[i];
-		if (s.reserved0) return STATUS_UNSUPPORTED;
+		if (s.flags || s.reserved0) return STATUS_UNSUPPORTED;  // SET_FLAG_UPDATE_AFTER_BIND reserved (F11)
 		if (s.set >= MAX_LAYOUT_SETS || s.binding_count > MAX_SET_BINDINGS) return STATUS_INVALID_ARG;
 		if (s.binding_count && !s.bindings) return STATUS_INVALID_ARG;
 		for (uint j = 0; j < i; j++) if (sets[j].set == s.set) return STATUS_INVALID_ARG;

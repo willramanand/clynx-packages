@@ -462,7 +462,7 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     b[2].binding = GPU_SHADERS_TEX_ALBEDO_BINDING; b[2].kind = RHIFT_BINDING_KIND_TEXTURE; b[2].shape = RHIFT_SHAPE_2D;
     b[2].texel = RHIFT_TEXEL_FLOAT; b[2].texel_components = 4;
     b[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; b[3].kind = RHIFT_BINDING_KIND_SAMPLER;
-    RhiftLayoutSet set = { GPU_SHADERS_TEX_TINT_SET, 4, b, 0 };
+    RhiftLayoutSet set = { GPU_SHADERS_TEX_TINT_SET, 4, b, 0, 0 };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, &set, 1, 0 };
     EXPECT(api->pipeline_layout_create(c->inst, c->dev, &ld, &c->tex_layout), RHIFT_OK);
 

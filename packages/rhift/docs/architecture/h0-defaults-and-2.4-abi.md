@@ -362,3 +362,39 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
 - Untested: syncval negative control (no seeded hazard); refusal paths (no ID3D12Debug1, layer without
   VK_EXT_layer_settings, no DRED settings); GBV on WARP; DRED QI on a non-DRED device; DRED / device_fault payload on
   a real loss (1.12).
+
+### 2.4d P (layout family: B3 + F9 bits + F10 + F11 + F12 reserve + B9 + B10 text)
+- `RhiftLayoutBinding` 48 → 64 B / align 4 in place (m3-t1 B3 order): binding, kind, flags, shape, texel,
+  texel_components, access, stride, filter, address, format, compare, max_anisotropy, count, stages, reserved0 (old
+  reserved1 gone). `RhiftLayoutSet` 24 B: `reserved0` u64 → `flags` u32 + `reserved0` u32 (F11). New defines:
+  BINDING_FLAG_PARTIALLY_BOUND 0x4, UPDATE_AFTER_BIND 0x8, BINDING_COUNT_RUNTIME 0xFFFFFFFF, SET_FLAG_UPDATE_AFTER_BIND
+  0x1, LAYOUT_FLAG_DESCRIPTOR_HEAP 0x1, SHAPE_2D_MS 7, 2D_MS_ARRAY 8. API version 1 unchanged.
+- Open call (old 48-B arrays): LayoutBinding has no size field and is reached through `bindings` (stride =
+  sizeof); an old-layout array is not detectable at runtime → in place, no shim, host recompiles. Guard = the 64-B
+  pin (abi.py + abi_test sizeof check), not a refusal.
+- Check order per binding (rhift.h): reserved0 / unknown flag bits UNSUPPORTED → every INVALID_ARG rule (field a kind
+  does not use ≠ 0 incl. format / compare / max_anisotropy; stages ⊄ VERTEX|FRAGMENT|COMPUTE; shape > 8; static
+  sampler aniso > 16) → not-yet-supported UNSUPPORTED: count ∉ {0, 1} (incl. RUNTIME; the trust-boundary bound until
+  T2), PARTIALLY_BOUND / UAB, MS shapes, compare ≠ 0, aniso > 1, STORAGE_TEXTURE, READ_WRITE storage buffer (B9).
+  Set flags / reserved0, layout flags (DESCRIPTOR_HEAP) → UNSUPPORTED. Texts: F10 interval rule, F11 / F12 "no
+  DYNAMIC_OFFSET UB in a UAB set / heap layout", B10 bind-point rule next to the recording rules (1.7b fit rule kept, X10).
+- B9: no STORAGE_RW feature bit exists and device_create refuses any `features` → gate is unconditional today; the
+  bind-group refusals (`bind.c3`) are now unreachable defence, kept.
+- count 0 normalised to 1 in the library copy (group fit compares binding lists bytewise → count 0 vs 1 twins fit;
+  abi_test twin layout uses count 1). stages NOT normalised: a different mask = a different list (Vulkan set-layout
+  compatibility needs equal stageFlags).
+- Open call: `stages` wired (trivial): RHIFT_STAGE_* mask, 0 = all. Vulkan per-binding stageFlags (0 → STAGE_ALL as
+  before; push range stays ALL). D3D12: each root parameter's visibility = union of the bindings it covers (table pass,
+  dynamic CBV, static sampler): exactly VERTEX → VERTEX, exactly FRAGMENT → PIXEL, any 0 / COMPUTE / mix → ALL.
+- Open call: storage-texture `access` (B3 "access now storage textures too") not added: STORAGE_TEXTURE refused
+  anyway; `access` stays storage-buffer only (≠ 0 on a storage texture INVALID_ARG) until M3 storage step. `format`
+  allowed (unchecked) on storage textures only; compare values undefined until M3 (no enum invented).
+- Shader tooling untouched: hostgen emits slot constants only (no LayoutBinding host code) → check-shaders.ps1 not run.
+- Tests: abi_test `test_layout_family` (sizes; count 2 / 64 / 0xFFFFFFFE / RUNTIME UNSUPPORTED, INVALID_ARG before
+  them; flags 0x4 / 0x8 / 0x10; MS shapes vs 9; format / compare / aniso per kind; stages ok + bad bit; RW storage
+  buffer + storage texture UNSUPPORTED, bad stride / shape still INVALID_ARG; set flags / reserved0; DESCRIPTOR_HEAP);
+  `rw_layout` now UNSUPPORTED at layout create (contract change, B9). `gpu/pipeline.c`: u4 / u5 layouts UNSUPPORTED,
+  OK layout uses read storage t4 / t5; new create-only layout with mixed stages (D3D12 VERTEX / PIXEL / ALL params,
+  Vulkan stageFlags). Goldens unchanged. Floors: abi_test 1194 → 1239, pipeline 46 → 52 (D3D12, Vulkan, check-linux.sh).
+- Untested: a shader actually reading a stage-restricted binding on GPU (goldens keep stages 0).
+- H0e also regenerates abi.py outputs → lead re-runs `tools/bindings/abi.py` after merging both.

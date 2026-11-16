@@ -35,6 +35,19 @@ struct NativePipeline
 	uint push_stages;
 }
 
+<*
+ A binding's `stages` (RHIFT_STAGE_* mask, 0 = all) -> VkShaderStageFlags.
+*>
+fn uint stage_flags(uint stages) @private
+{
+	if (!stages) return STAGES;
+	uint f;
+	if (stages & rhift::STAGE_VERTEX) f |= (uint)gen::VK_SHADER_STAGE_VERTEX_BIT;
+	if (stages & rhift::STAGE_FRAGMENT) f |= (uint)gen::VK_SHADER_STAGE_FRAGMENT_BIT;
+	if (stages & rhift::STAGE_COMPUTE) f |= (uint)gen::VK_SHADER_STAGE_COMPUTE_BIT;
+	return f;
+}
+
 fn gen::VkDescriptorType descriptor_type(LayoutBinding* b) @private
 {
 	switch (b.kind)
@@ -186,7 +199,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 		{
 			LayoutBinding* b = &s.bindings[j];
 			scratch[j] = { .binding = b.binding, .descriptorType = descriptor_type(b), .descriptorCount = 1,
-				.stageFlags = STAGES };
+				.stageFlags = stage_flags(b.stages) };
 			if (!(b.flags & rhift::BINDING_FLAG_STATIC_SAMPLER)) continue;
 			gen::VkFilter f = b.filter == rhift::FILTER_LINEAR ? gen::VK_FILTER_LINEAR : gen::VK_FILTER_NEAREST;
 			gen::VkSamplerAddressMode m = address_mode(b.address);

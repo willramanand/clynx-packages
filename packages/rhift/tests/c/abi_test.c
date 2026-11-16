@@ -961,6 +961,109 @@ static RhiftGraphicsPipelineDesc pipe_desc(RhiftPipelineLayout layout, const voi
     return d;
 }
 
+/* M2 2.4d layout family on `sd` (sets[0] = b[0] UB, b[1] 2D texture, b[2] static sampler; valid on entry, restored). */
+static void test_layout_family(RhiftInstance inst, RhiftDevice dev, RhiftPipelineLayoutDesc *sd, RhiftLayoutBinding *b,
+                               RhiftLayoutSet *sets)
+{
+    RhiftPipelineLayout l = { 0 }, bad = { 0 };
+    EXPECT_TRUE(sizeof(RhiftLayoutBinding) == 64 && sizeof(RhiftLayoutSet) == 24);
+    /* count: 0 / 1 = one binding; arrays (T2) + the runtime sentinel UNSUPPORTED; INVALID_ARG rules come first. */
+    static const uint32_t counts[] = { 2, 64, 0xFFFFFFFEu, RHIFT_BINDING_COUNT_RUNTIME };
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+        b[1].count = counts[i];
+        EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+        EXPECT_TRUE(bad.v == 0);
+    }
+    b[1].count = 2; b[0].shape = RHIFT_SHAPE_2D;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[0].shape = 0;
+    b[0].count = RHIFT_BINDING_COUNT_RUNTIME; b[1].count = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[0].count = 1; b[2].count = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[0].count = b[1].count = b[2].count = 0;
+    /* Reserved binding flags (F9) + unknown bits. */
+    b[1].flags = RHIFT_BINDING_FLAG_PARTIALLY_BOUND;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].flags = RHIFT_BINDING_FLAG_UPDATE_AFTER_BIND;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].flags = 0x10;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET; /* still a per-kind INVALID_ARG */
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[1].flags = 0;
+    /* MS shapes reserved (M3); past them INVALID_ARG. */
+    b[1].shape = RHIFT_SHAPE_2D_MS;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].shape = RHIFT_SHAPE_2D_MS_ARRAY;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].shape = 9;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[1].shape = RHIFT_SHAPE_2D;
+    /* format: storage textures only. */
+    b[1].format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[1].format = 0; b[0].format = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[0].format = 0;
+    /* compare / max_anisotropy: static samplers only; on one, compare + aniso > 1 UNSUPPORTED (M3), aniso > 16 bad. */
+    b[0].compare = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[0].compare = 0; b[1].max_anisotropy = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[1].max_anisotropy = 0;
+    b[2].compare = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[2].compare = 0; b[2].max_anisotropy = 16;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[2].max_anisotropy = 17;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[2].max_anisotropy = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[2].max_anisotropy = 0;
+    /* stages: RHIFT_STAGE_* mask, other bits INVALID_ARG. */
+    b[0].stages = RHIFT_STAGE_VERTEX | RHIFT_STAGE_FRAGMENT; b[1].stages = RHIFT_STAGE_FRAGMENT;
+    b[2].stages = RHIFT_STAGE_COMPUTE;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[1].stages = 0x8;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[0].stages = b[1].stages = b[2].stages = 0;
+    /* B9: read-write storage (buffer READ_WRITE, any STORAGE_TEXTURE) needs STORAGE_RW -> UNSUPPORTED. */
+    RhiftLayoutBinding keep = b[1];
+    memset(&b[1], 0, sizeof b[1]);
+    b[1].binding = 1; b[1].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER; b[1].access = RHIFT_ACCESS_READ; b[1].stride = 16;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+    b[1].access = RHIFT_ACCESS_READ_WRITE;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].stride = 3; /* INVALID_ARG before the feature gate */
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    memset(&b[1], 0, sizeof b[1]);
+    b[1].binding = 1; b[1].kind = RHIFT_BINDING_KIND_STORAGE_TEXTURE; b[1].shape = RHIFT_SHAPE_2D;
+    b[1].texel = RHIFT_TEXEL_FLOAT; b[1].texel_components = 4;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    b[1].shape = 0;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_INVALID_ARG);
+    b[1] = keep;
+    /* F11 set flags + F12 layout flags reserved. */
+    sets[0].flags = RHIFT_SET_FLAG_UPDATE_AFTER_BIND;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    sets[0].flags = 0; sets[1].reserved0 = 1;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    sets[1].reserved0 = 0;
+    sd->flags = RHIFT_LAYOUT_FLAG_DESCRIPTOR_HEAP;
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &bad), RHIFT_UNSUPPORTED);
+    sd->flags = 0;
+    EXPECT_TRUE(bad.v == 0);
+    EXPECT(api->pipeline_layout_create(inst, dev, sd, &l), RHIFT_OK);
+    EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_OK);
+}
+
 static void test_pipelines(void)
 {
     RhiftInstanceDesc id = instance_desc();
@@ -1010,7 +1113,7 @@ static void test_pipelines(void)
     b[1].texel_components = 4;
     b[2].binding = 2; b[2].kind = RHIFT_BINDING_KIND_SAMPLER; b[2].flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
     b[2].filter = RHIFT_FILTER_LINEAR; b[2].address = RHIFT_ADDRESS_WRAP;
-    RhiftLayoutSet sets[2] = { { 0, 3, b, 0 }, { 1, 0, NULL, 0 } };
+    RhiftLayoutSet sets[2] = { { 0, 3, b, 0, 0 }, { 1, 0, NULL, 0, 0 } };
     RhiftPipelineLayoutDesc sd = { sizeof sd, 0, &push, sets, 2, 0 };
     RhiftPipelineLayout with_sets = { 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &with_sets), RHIFT_OK);
@@ -1030,9 +1133,10 @@ static void test_pipelines(void)
     b[1].kind = RHIFT_BINDING_KIND_TEXTURE;
     b[0].binding = 64;
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
-    b[0].binding = 0; b[0].reserved1 = 1;
+    b[0].binding = 0; b[0].reserved0 = 1;
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_UNSUPPORTED);
-    b[0].reserved1 = 0;
+    b[0].reserved0 = 0;
+    test_layout_family(inst, dev, &sd, b, sets);
     push.d3d_space = 0; /* push slot (space 0, register 0) == declared (set 0, binding 0) */
     EXPECT(api->pipeline_layout_create(inst, dev, &sd, &bad), RHIFT_INVALID_ARG);
     push.d3d_space = 7;
@@ -1048,7 +1152,7 @@ static void test_pipelines(void)
         dyn[i].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
     }
     RhiftPushConstantsDesc big = { 128, 7, 0, 0 };
-    RhiftLayoutSet dset = { 0, 17, dyn, 0 };
+    RhiftLayoutSet dset = { 0, 17, dyn, 0, 0 };
     RhiftPipelineLayoutDesc bd = { sizeof bd, 0, &big, &dset, 1, 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &bd, &bad), RHIFT_UNSUPPORTED);
     dset.binding_count = 16;
@@ -2079,14 +2183,17 @@ static void test_bind_groups(void)
     memset(&st, 0, sizeof st);
     st.binding = 0; st.kind = RHIFT_BINDING_KIND_SAMPLER; st.flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
     st.filter = RHIFT_FILTER_NEAREST; st.address = RHIFT_ADDRESS_CLAMP;
-    RhiftLayoutSet sets[2] = { { 0, 5, b, 0 }, { 2, 1, &st, 0 } };
+    RhiftLayoutSet sets[2] = { { 0, 5, b, 0, 0 }, { 2, 1, &st, 0, 0 } };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, sets, 2, 0 };
     RhiftPipelineLayout layout = { 0 }, twin = { 0 }, rw_layout = { 0 }, olayout = { 0 };
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+    for (int k = 0; k < 5; k++) b[k].count = 1; /* count 1 == count 0: the twin still has an identical list */
     EXPECT(api->pipeline_layout_create(inst, dev, &ld, &twin), RHIFT_OK);
+    for (int k = 0; k < 5; k++) b[k].count = 0;
     EXPECT(api->pipeline_layout_create(inst, other, &ld, &olayout), RHIFT_OK);
     b[1].access = RHIFT_ACCESS_READ_WRITE;
-    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &rw_layout), RHIFT_OK);
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &rw_layout), RHIFT_UNSUPPORTED); /* B9: no STORAGE_RW */
+    EXPECT_TRUE(rw_layout.v == 0);
     b[1].access = RHIFT_ACCESS_READ;
 
     RhiftBindEntry e[4];
@@ -2122,8 +2229,6 @@ static void test_bind_groups(void)
     EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_WRONG_DEVICE);
     g2 = gd; g2.layout.v = ub.v;
     EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_INVALID_ARG);
-    g2 = gd; g2.layout = rw_layout;
-    EXPECT(api->bind_group_create(inst, dev, &g2, &gbad), RHIFT_UNSUPPORTED); /* RW storage: T1 (B9) */
 
     /* Entry rules (each case mutates one entry, then restores it). */
     RhiftBindEntry keep;

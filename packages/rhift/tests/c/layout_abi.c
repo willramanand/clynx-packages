@@ -136,7 +136,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
-RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutBinding) == 48 && RHIFT_ALIGNOF(RhiftLayoutBinding) == 4, "RhiftLayoutBinding layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutBinding) == 64 && RHIFT_ALIGNOF(RhiftLayoutBinding) == 4, "RhiftLayoutBinding layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, binding) == 0 && sizeof(((RhiftLayoutBinding *)0)->binding) == 4, "RhiftLayoutBinding.binding");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, kind) == 4 && sizeof(((RhiftLayoutBinding *)0)->kind) == 4, "RhiftLayoutBinding.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, flags) == 8 && sizeof(((RhiftLayoutBinding *)0)->flags) == 4, "RhiftLayoutBinding.flags");
@@ -147,13 +147,18 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, access) == 24 && sizeof(((Rhift
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, stride) == 28 && sizeof(((RhiftLayoutBinding *)0)->stride) == 4, "RhiftLayoutBinding.stride");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, filter) == 32 && sizeof(((RhiftLayoutBinding *)0)->filter) == 4, "RhiftLayoutBinding.filter");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, address) == 36 && sizeof(((RhiftLayoutBinding *)0)->address) == 4, "RhiftLayoutBinding.address");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved0) == 40 && sizeof(((RhiftLayoutBinding *)0)->reserved0) == 4, "RhiftLayoutBinding.reserved0");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved1) == 44 && sizeof(((RhiftLayoutBinding *)0)->reserved1) == 4, "RhiftLayoutBinding.reserved1");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, format) == 40 && sizeof(((RhiftLayoutBinding *)0)->format) == 4, "RhiftLayoutBinding.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, compare) == 44 && sizeof(((RhiftLayoutBinding *)0)->compare) == 4, "RhiftLayoutBinding.compare");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, max_anisotropy) == 48 && sizeof(((RhiftLayoutBinding *)0)->max_anisotropy) == 4, "RhiftLayoutBinding.max_anisotropy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, count) == 52 && sizeof(((RhiftLayoutBinding *)0)->count) == 4, "RhiftLayoutBinding.count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, stages) == 56 && sizeof(((RhiftLayoutBinding *)0)->stages) == 4, "RhiftLayoutBinding.stages");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved0) == 60 && sizeof(((RhiftLayoutBinding *)0)->reserved0) == 4, "RhiftLayoutBinding.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutSet) == 24 && RHIFT_ALIGNOF(RhiftLayoutSet) == 8, "RhiftLayoutSet layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, set) == 0 && sizeof(((RhiftLayoutSet *)0)->set) == 4, "RhiftLayoutSet.set");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, binding_count) == 4 && sizeof(((RhiftLayoutSet *)0)->binding_count) == 4, "RhiftLayoutSet.binding_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, bindings) == 8 && sizeof(((RhiftLayoutSet *)0)->bindings) == 8, "RhiftLayoutSet.bindings");
-RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, reserved0) == 16 && sizeof(((RhiftLayoutSet *)0)->reserved0) == 8, "RhiftLayoutSet.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, flags) == 16 && sizeof(((RhiftLayoutSet *)0)->flags) == 4, "RhiftLayoutSet.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, reserved0) == 20 && sizeof(((RhiftLayoutSet *)0)->reserved0) == 4, "RhiftLayoutSet.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftPushConstantsDesc) == 16 && RHIFT_ALIGNOF(RhiftPushConstantsDesc) == 4, "RhiftPushConstantsDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, size) == 0 && sizeof(((RhiftPushConstantsDesc *)0)->size) == 4, "RhiftPushConstantsDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, d3d_space) == 4 && sizeof(((RhiftPushConstantsDesc *)0)->d3d_space) == 4, "RhiftPushConstantsDesc.d3d_space");
@@ -473,12 +478,19 @@ _Static_assert(RHIFT_BINDING_KIND_STORAGE_BUFFER == 4, "RHIFT_BINDING_KIND_STORA
 _Static_assert(RHIFT_BINDING_KIND_SAMPLER == 5, "RHIFT_BINDING_KIND_SAMPLER");
 _Static_assert(RHIFT_BINDING_FLAG_DYNAMIC_OFFSET == 1, "RHIFT_BINDING_FLAG_DYNAMIC_OFFSET");
 _Static_assert(RHIFT_BINDING_FLAG_STATIC_SAMPLER == 2, "RHIFT_BINDING_FLAG_STATIC_SAMPLER");
+_Static_assert(RHIFT_BINDING_FLAG_PARTIALLY_BOUND == 4, "RHIFT_BINDING_FLAG_PARTIALLY_BOUND");
+_Static_assert(RHIFT_BINDING_FLAG_UPDATE_AFTER_BIND == 8, "RHIFT_BINDING_FLAG_UPDATE_AFTER_BIND");
+_Static_assert(RHIFT_BINDING_COUNT_RUNTIME == 4294967295u, "RHIFT_BINDING_COUNT_RUNTIME");
+_Static_assert(RHIFT_SET_FLAG_UPDATE_AFTER_BIND == 1, "RHIFT_SET_FLAG_UPDATE_AFTER_BIND");
+_Static_assert(RHIFT_LAYOUT_FLAG_DESCRIPTOR_HEAP == 1, "RHIFT_LAYOUT_FLAG_DESCRIPTOR_HEAP");
 _Static_assert(RHIFT_SHAPE_1D == 1, "RHIFT_SHAPE_1D");
 _Static_assert(RHIFT_SHAPE_2D == 2, "RHIFT_SHAPE_2D");
 _Static_assert(RHIFT_SHAPE_2D_ARRAY == 3, "RHIFT_SHAPE_2D_ARRAY");
 _Static_assert(RHIFT_SHAPE_3D == 4, "RHIFT_SHAPE_3D");
 _Static_assert(RHIFT_SHAPE_CUBE == 5, "RHIFT_SHAPE_CUBE");
 _Static_assert(RHIFT_SHAPE_CUBE_ARRAY == 6, "RHIFT_SHAPE_CUBE_ARRAY");
+_Static_assert(RHIFT_SHAPE_2D_MS == 7, "RHIFT_SHAPE_2D_MS");
+_Static_assert(RHIFT_SHAPE_2D_MS_ARRAY == 8, "RHIFT_SHAPE_2D_MS_ARRAY");
 _Static_assert(RHIFT_TEXEL_FLOAT == 1, "RHIFT_TEXEL_FLOAT");
 _Static_assert(RHIFT_TEXEL_HALF == 2, "RHIFT_TEXEL_HALF");
 _Static_assert(RHIFT_TEXEL_INT == 3, "RHIFT_TEXEL_INT");
@@ -692,12 +704,17 @@ _Static_assert(_Generic(((RhiftLayoutBinding *)0)->access, uint32_t: 1, default:
 _Static_assert(_Generic(((RhiftLayoutBinding *)0)->stride, uint32_t: 1, default: 0), "RhiftLayoutBinding.stride type");
 _Static_assert(_Generic(((RhiftLayoutBinding *)0)->filter, uint32_t: 1, default: 0), "RhiftLayoutBinding.filter type");
 _Static_assert(_Generic(((RhiftLayoutBinding *)0)->address, uint32_t: 1, default: 0), "RhiftLayoutBinding.address type");
+_Static_assert(_Generic(((RhiftLayoutBinding *)0)->format, uint32_t: 1, default: 0), "RhiftLayoutBinding.format type");
+_Static_assert(_Generic(((RhiftLayoutBinding *)0)->compare, uint32_t: 1, default: 0), "RhiftLayoutBinding.compare type");
+_Static_assert(_Generic(((RhiftLayoutBinding *)0)->max_anisotropy, uint32_t: 1, default: 0), "RhiftLayoutBinding.max_anisotropy type");
+_Static_assert(_Generic(((RhiftLayoutBinding *)0)->count, uint32_t: 1, default: 0), "RhiftLayoutBinding.count type");
+_Static_assert(_Generic(((RhiftLayoutBinding *)0)->stages, uint32_t: 1, default: 0), "RhiftLayoutBinding.stages type");
 _Static_assert(_Generic(((RhiftLayoutBinding *)0)->reserved0, uint32_t: 1, default: 0), "RhiftLayoutBinding.reserved0 type");
-_Static_assert(_Generic(((RhiftLayoutBinding *)0)->reserved1, uint32_t: 1, default: 0), "RhiftLayoutBinding.reserved1 type");
 _Static_assert(_Generic(((RhiftLayoutSet *)0)->set, uint32_t: 1, default: 0), "RhiftLayoutSet.set type");
 _Static_assert(_Generic(((RhiftLayoutSet *)0)->binding_count, uint32_t: 1, default: 0), "RhiftLayoutSet.binding_count type");
 _Static_assert(_Generic(((RhiftLayoutSet *)0)->bindings, const RhiftLayoutBinding *: 1, default: 0), "RhiftLayoutSet.bindings type");
-_Static_assert(_Generic(((RhiftLayoutSet *)0)->reserved0, uint64_t: 1, default: 0), "RhiftLayoutSet.reserved0 type");
+_Static_assert(_Generic(((RhiftLayoutSet *)0)->flags, uint32_t: 1, default: 0), "RhiftLayoutSet.flags type");
+_Static_assert(_Generic(((RhiftLayoutSet *)0)->reserved0, uint32_t: 1, default: 0), "RhiftLayoutSet.reserved0 type");
 _Static_assert(_Generic(((RhiftPushConstantsDesc *)0)->size, uint32_t: 1, default: 0), "RhiftPushConstantsDesc.size type");
 _Static_assert(_Generic(((RhiftPushConstantsDesc *)0)->d3d_space, uint32_t: 1, default: 0), "RhiftPushConstantsDesc.d3d_space type");
 _Static_assert(_Generic(((RhiftPushConstantsDesc *)0)->d3d_register, uint32_t: 1, default: 0), "RhiftPushConstantsDesc.d3d_register type");
@@ -901,6 +918,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 895 static checks match rhift.h (46 structs, 200 defines)");
+    puts("layout_abi: 912 static checks match rhift.h (46 structs, 207 defines)");
     return 0;
 }

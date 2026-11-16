@@ -206,8 +206,12 @@ struct LayoutBinding
 	uint stride;
 	uint filter;
 	uint address;
+	uint format;
+	uint compare;
+	uint max_anisotropy;
+	uint count;
+	uint stages;
 	uint reserved0;
-	uint reserved1;
 }
 
 struct LayoutSet
@@ -215,7 +219,8 @@ struct LayoutSet
 	uint set;
 	uint binding_count;
 	LayoutBinding* bindings;
-	ulong reserved0;
+	uint flags;
+	uint reserved0;
 }
 
 struct PushConstantsDesc
