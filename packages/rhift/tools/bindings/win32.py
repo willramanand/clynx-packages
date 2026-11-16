@@ -58,6 +58,10 @@ FUNCTIONS = [
     ('ReleaseSRWLockExclusive', 'void', [('PSRWLOCK', 'lock')]),
     ('TryAcquireSRWLockExclusive', 'BOOLEAN', [('PSRWLOCK', 'lock')]),
     ('GetCurrentThreadId', 'DWORD', []),
+    ('TlsAlloc', 'DWORD', []),
+    ('TlsFree', 'BOOL', [('DWORD', 'index')]),
+    ('TlsGetValue', 'LPVOID', [('DWORD', 'index')]),
+    ('TlsSetValue', 'BOOL', [('DWORD', 'index'), ('LPVOID', 'value')]),
     # time
     ('QueryPerformanceCounter', 'BOOL', [('LARGE_INTEGER *', 'count')]),
     ('QueryPerformanceFrequency', 'BOOL', [('LARGE_INTEGER *', 'frequency')]),

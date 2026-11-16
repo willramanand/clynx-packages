@@ -24,6 +24,10 @@ _Static_assert(sizeof(int *) == sizeof(void *), "int * -> int*: pointer size");
 _Static_assert(sizeof(*(int *)0) == sizeof(int), "int * pointee int");
 _Static_assert(sizeof(int) == 4 && (int)-1 < 0, "int * pointee int: 4-byte signed");
 _Static_assert(sizeof(nfds_t) == 8 && (nfds_t)-1 > 0, "nfds_t -> ulong: 8-byte unsigned");
+_Static_assert(sizeof(pthread_key_t) == 4 && (pthread_key_t)-1 > 0, "pthread_key_t -> uint: 4-byte unsigned");
+_Static_assert(sizeof(pthread_key_t *) == sizeof(void *), "pthread_key_t * -> uint*: pointer size");
+_Static_assert(sizeof(*(pthread_key_t *)0) == sizeof(pthread_key_t), "pthread_key_t * pointee pthread_key_t");
+_Static_assert(sizeof(pthread_key_t) == 4 && (pthread_key_t)-1 > 0, "pthread_key_t * pointee pthread_key_t: 4-byte unsigned");
 _Static_assert(sizeof(pthread_mutex_t *) == sizeof(void *), "pthread_mutex_t * -> void*: pointer size");
 _Static_assert(sizeof(pthread_t) == 8 && (pthread_t)-1 > 0, "pthread_t -> ulong: 8-byte unsigned");
 _Static_assert(sizeof(size_t) == 8 && (size_t)-1 > 0, "size_t -> usz: 8-byte unsigned");
@@ -33,6 +37,7 @@ _Static_assert(sizeof(*(struct pollfd *)0) == sizeof(struct pollfd), "struct pol
 _Static_assert(sizeof(struct timespec *) == sizeof(void *), "struct timespec * -> Timespec*: pointer size");
 _Static_assert(sizeof(*(struct timespec *)0) == sizeof(struct timespec), "struct timespec * pointee is struct timespec");
 _Static_assert(sizeof(unsigned int) == 4 && (unsigned int)-1 > 0, "unsigned int -> uint: 4-byte unsigned");
+_Static_assert(sizeof(void (*)(void *)) == sizeof(void *), "void (*)(void *) -> void*: pointer size");
 _Static_assert(sizeof(void *) == sizeof(void *), "void * -> void*: pointer size");
 _Static_assert(sizeof(void **) == sizeof(void *), "void ** -> void**: pointer size");
 _Static_assert(sizeof(*(void **)0) == sizeof(void *), "void ** pointee: pointer");
@@ -65,6 +70,10 @@ _Static_assert(_Generic(&pthread_mutex_lock, int (*)(pthread_mutex_t *): 1, defa
 _Static_assert(_Generic(&pthread_mutex_trylock, int (*)(pthread_mutex_t *): 1, default: 0), "pthread_mutex_trylock prototype");
 _Static_assert(_Generic(&pthread_mutex_unlock, int (*)(pthread_mutex_t *): 1, default: 0), "pthread_mutex_unlock prototype");
 _Static_assert(_Generic(&pthread_self, pthread_t (*)(void): 1, default: 0), "pthread_self prototype");
+_Static_assert(_Generic(&pthread_key_create, int (*)(pthread_key_t *, void (*)(void *)): 1, default: 0), "pthread_key_create prototype");
+_Static_assert(_Generic(&pthread_key_delete, int (*)(pthread_key_t): 1, default: 0), "pthread_key_delete prototype");
+_Static_assert(_Generic(&pthread_getspecific, void * (*)(pthread_key_t): 1, default: 0), "pthread_getspecific prototype");
+_Static_assert(_Generic(&pthread_setspecific, int (*)(pthread_key_t, const void *): 1, default: 0), "pthread_setspecific prototype");
 _Static_assert(_Generic(&clock_gettime, int (*)(clockid_t, struct timespec *): 1, default: 0), "clock_gettime prototype");
 _Static_assert(_Generic(&eventfd, int (*)(unsigned int, int): 1, default: 0), "eventfd prototype");
 _Static_assert(_Generic(&poll, int (*)(struct pollfd *, nfds_t, int): 1, default: 0), "poll prototype");
@@ -78,6 +87,6 @@ _Static_assert(_Generic(&dlclose, int (*)(void *): 1, default: 0), "dlclose prot
 
 int main(void)
 {
-    puts("posix_check: 18 prototypes, 17 types, 2 structs, 1 opaque, 7 constants match glibc");
+    puts("posix_check: 22 prototypes, 20 types, 2 structs, 1 opaque, 7 constants match glibc");
     return 0;
 }

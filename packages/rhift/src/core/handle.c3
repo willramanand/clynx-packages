@@ -26,7 +26,7 @@ struct Slot
 	ushort state;  // per type
 	uint owner;    // owning slot index (device) or NO_SLOT
 	uint next_free;
-	ulong thread;  // per type (command list: recording thread id; device: in-call count + DEVICE_DYING, H.1 A2)
+	ulong thread;  // per type (command pool / list: pal::thread_token of the recording thread; device: in-call count + DEVICE_DYING, H.1 A2)
 	ulong data;    // per type (buffer byte size, device frames in flight)
 }
 

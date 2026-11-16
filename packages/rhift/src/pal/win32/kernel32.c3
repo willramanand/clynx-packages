@@ -37,6 +37,10 @@ extern fn void acquire_srw_lock_exclusive(void* lock) @cname("AcquireSRWLockExcl
 extern fn void release_srw_lock_exclusive(void* lock) @cname("ReleaseSRWLockExclusive");
 extern fn char try_acquire_srw_lock_exclusive(void* lock) @cname("TryAcquireSRWLockExclusive");
 extern fn uint get_current_thread_id() @cname("GetCurrentThreadId");
+extern fn uint tls_alloc() @cname("TlsAlloc");
+extern fn int tls_free(uint index) @cname("TlsFree");
+extern fn void* tls_get_value(uint index) @cname("TlsGetValue");
+extern fn int tls_set_value(uint index, void* value) @cname("TlsSetValue");
 extern fn int query_performance_counter(long* count) @cname("QueryPerformanceCounter");
 extern fn int query_performance_frequency(long* frequency) @cname("QueryPerformanceFrequency");
 extern fn void* create_event_w(void* attributes, int manual_reset, int initial_state, ushort* name) @cname("CreateEventW");
