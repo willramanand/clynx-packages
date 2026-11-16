@@ -68,7 +68,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 2.4a caps tail (= H0a) (P) · [ ] 2.4b B1 copy struct (both entries) · [ ] 2.4c B2+F16 pool desc · [ ] 2.4d layout
   family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
   target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
-- [ ] H0b enhanced barriers auto + LEGACY flag · [ ] H0c clear value + view casting · [ ] H0d present (waitable, modes,
+- [ ] H0b enhanced barriers auto + LEGACY flag · [x] H0c clear value + view casting (P) · [ ] H0d present (waitable, modes,
   DComp, premul, SUBOPTIMAL tail) · [ ] H0e debug toggles (sync val, GBV/GPU-AV, DRED) · [x] H0f internals (P) (waiter
   pool grows, chained CPU heaps, lazy adapter probe)
 - [ ] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- H0c: TextureDesc 64→88 B; CLEAR_VALUE ignored w/o COLOR_ATTACHMENT; clear_* ignored when flag off; depth/stencil clear stored, unused until depth formats; castable texture clear format = own format; untested: clear through cast view (D3D12 may warn), DS clear values, lavapipe DEBUG.
 - 2.4a: NONE caps report default capacities (no per-device store); Vulkan READBACK_CACHED = any HOST_VISIBLE|COHERENT|CACHED type (per-resource type mask may exclude); H0-26 warning via normal log, once per heap pair; layout_abi floors 160/10/40 vs real 841/44/198 (raise in H); untested: caps bits off (no such adapter here), ENHANCED_BARRIERS 0 until H0b.
 - H0f: host allocator now called outside instance lock (queue_wait pool grow; Vulkan barrier recording already did) → rhift.h must state allocator callbacks thread-safe (H.1); core adapter_info now takes instance lock; NativeView stores CPU handles (no slot-index rebuild); untested: event / heap create failure, lazy probe on no-FL11_0 adapter, lavapipe exact counts (Linux floors set from Windows counts).
 - 1.7b: extra ABI beyond brief (user review in H.0/2.4): cmd_copy_buffer (M3 3.5 signature), cmd_copy_buffer_to_texture, sampler_create early, DeviceCaps reserved0 → storage_offset_align; no TRANSIENT groups (flags → UNSUPPORTED); B3 64-B redesign → 2.4; D3D12 UBs rounded to 256 B; D3D12 shader-visible heap pair per adapter, first device_create sizes it (2nd device with other capacity unchecked); RW storage / storage textures UNSUPPORTED at group create; group fits pipeline if same layout or identical binding list w/o static samplers; untested: heap/pool full, structured views, LINEAR/WRAP/MIRROR on GPU, identical-layout group on GPU, mip>0 copies.
