@@ -9,6 +9,10 @@ function Assert-NoReparse {
     $hits = @(@(Get-Item -LiteralPath $b -Force) + @(Get-ChildItem -LiteralPath $b -Recurse -Force -Attributes ReparsePoint) |
         Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint })
     if ($hits) { throw "reparse point (junction / symlink) under the build tree: $($hits[0].FullName): refused" }
+    # H.2c: a hard link (file link count > 1) is no reparse point, but a tool that rewrites the file in place (cl,
+    # link, Copy-Item over it) writes the other name's data too, which may live outside the repo.
+    $hard = @(Get-ChildItem -LiteralPath $b -Recurse -File -Force | Where-Object LinkType -ceq 'HardLink')
+    if ($hard) { throw "hard-linked file (link count > 1) under the build tree: $($hard[0].FullName): refused" }
 }
 # project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
 # any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
@@ -95,10 +99,18 @@ function Get-Artifacts {
         Strays = $strays
     }
 }
-# Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
+# Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass). H.2c:
+# also bounded above: a planted file dated in the future would otherwise pass for one the build never wrote.
 function Assert-Fresh([string[]]$files, [DateTime]$start) {
     foreach ($f in $files) {
         if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
-        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
+        $t = (Get-Item -LiteralPath $f).LastWriteTimeUtc
+        if ($t -lt $start) { throw "$f predates this build (stale)" }
+        if ($t -gt [DateTime]::UtcNow.AddSeconds(2)) { throw "$f is dated in the future ($($t.ToString('o'))): not written by this build" }
     }
+}
+# H.2c: delete gated artifacts (Get-Artifacts paths, already contained) before the build that must produce them.
+function Remove-Artifacts([string[]]$files) {
+    Assert-NoReparse
+    foreach ($f in $files) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
 }

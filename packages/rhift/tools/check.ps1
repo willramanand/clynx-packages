@@ -295,6 +295,7 @@ Step 'build rhift static-lib + dll (no stdlib)' 300 {
 Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)' 300 {
     $a = Get-Artifacts
     foreach ($mode in @(@(), @('--safe=no', '-O3'))) {
+        Remove-Artifacts @($a.NostdExe)
         $start = [DateTime]::UtcNow
         C3 (@('build', 'nostd') + $mode)
         Assert-Fresh @($a.NostdExe) $start
@@ -318,6 +319,7 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         throw "nostd cwd-plant exit $($script:exitCode):`n$($fails -join "`n")"
     }
     # Own panic (safe build): compiler-generated panics reach rhift::pal::panic::panic_fn, which logs then traps.
+    Remove-Artifacts @($a.PanicExe)
     $start = [DateTime]::UtcNow
     C3 @('build', 'nostd-panic')
     Assert-Fresh @($a.PanicExe) $start
@@ -325,6 +327,7 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         $text = Invoke-Tool $a.PanicExe @($case.Arg) (Split-Path $a.PanicExe) @($trapExit)
         if ($text -notmatch [regex]::Escape($case.Want)) { throw "nostd-panic $($case.Arg) output lacks '$($case.Want)'" }
     }
+    Remove-Artifacts @($a.NostdLib)
     $start = [DateTime]::UtcNow
     C3 @('build', 'nostd-lib')
     Assert-Fresh @($a.NostdLib) $start

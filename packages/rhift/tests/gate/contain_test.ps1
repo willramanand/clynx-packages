@@ -90,6 +90,25 @@ try {
     Junction "$root/build" "$base/outside$script:n"
     Check 'build/ itself a junction' { Assert-NoReparse } 'reparse point'
 
+    # H.2c: hard-linked files (link count > 1) under build/: an in-place rewrite would change the other name too.
+    $root = New-Root
+    $outside = "$base/outside$script:n"; New-Item -ItemType Directory -Force -Path $outside | Out-Null
+    Set-Content -LiteralPath "$outside/victim.txt" -Value 'keep'
+    New-Item -ItemType Directory -Force -Path "$root/build/rhift" | Out-Null
+    New-Item -ItemType HardLink -Path "$root/build/rhift/rhift.lib" -Target "$outside/victim.txt" | Out-Null
+    Check 'hard link under build/' { Get-Artifacts } 'hard-linked file'
+    Check 'hard link refused before removal' { Remove-Artifacts @("$root/build/rhift/rhift.lib") } 'hard-linked file'
+    Check 'hard link target untouched' { if ((Get-Content -LiteralPath "$outside/victim.txt" -Raw).Trim() -cne 'keep') { throw 'victim changed' } } ''
+    $root = New-Root
+    New-Item -ItemType Directory -Force -Path "$root/build/a" | Out-Null
+    Set-Content -LiteralPath "$root/build/a/one.obj" -Value 'x'
+    New-Item -ItemType HardLink -Path "$root/build/a/two.obj" -Target "$root/build/a/one.obj" | Out-Null
+    Check 'hard link pair inside build/' { Assert-NoReparse } 'hard-linked file'
+    $root = New-Root
+    Set-Content -LiteralPath "$root/build/plain.lib" -Value 'x'
+    Check 'plain file under build/' { Assert-NoReparse } ''
+    Check 'Remove-Artifacts removes a plain artifact' { Remove-Artifacts @("$root/build/plain.lib"); if (Test-Path -LiteralPath "$root/build/plain.lib") { throw 'still there' } } ''
+
     # Fresh-artifact check.
     $root = New-Root
     $f = "$root/build/x.lib"
@@ -100,6 +119,8 @@ try {
     Check 'artifact predates the build' { Assert-Fresh @($f) $start } 'predates'
     (Get-Item -LiteralPath $f).LastWriteTimeUtc = [DateTime]::UtcNow
     Check 'artifact written now' { Assert-Fresh @($f) $start } ''
+    (Get-Item -LiteralPath $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(1)
+    Check 'artifact dated in the future (planted)' { Assert-Fresh @($f) $start } 'in the future'
 } finally {
     # Junctions first (delete the link, never its target), then the tree; all of it is under the temp dir.
     Get-ChildItem -LiteralPath $base -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue |
