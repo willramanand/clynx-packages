@@ -484,3 +484,13 @@ Detail + tables: docs/architecture/never-abort.md.
   Pipeline cache: no code yet (R137 -> 1.13), nothing to bound.
 - Residuals -> H.3: driver / runtime value guards (no fake ICD / DXGI shim), D3D12 info-queue message parse
   hardening, ABI descriptor fuzz.
+- Review follow-up (on 18d7479; check.ps1 -Hardware 26/26, 1023 s; sweeps unchanged, 0 failed; shaders untouched):
+  - D3D12 flags reset only when d3d12.dll really unloads (new `pal::lib_resident`, generated GetModuleHandleExW /
+    RTLD_NOLOAD bindings): a host-held DLL keeps the tools on, a later DEBUG instance reuses them. device.c
+    `test_debug_while_host_holds_d3d12` red on old (4 failed). DRED + GBV variant `test_tools_after_last_instance`
+    (INFO line logged again; red before the reset). B1 refusal test now asks GPU_VALIDATION (debug layer is on there).
+    rhift.h: "on until the last instance is destroyed and d3d12.dll unloads".
+  - drain_poll: backoff 1 ms doubling to 100 ms, one ERROR per drain (`quiet` backend query), `pal::sleep_ms` when no
+    nap event (also device / instance destroy waits); TIMEOUT line prints the real bound. Unit test red on old (3 != 1).
+  - gpu_common.h g_failed atomic. Floors: device D3D12 198, Vulkan hw 141, Linux 140; nostd 64 / 62, cwd 5.
+  - Untested: the no-event sleep branch (event create cannot be forced to fail).
