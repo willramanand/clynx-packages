@@ -81,6 +81,14 @@ class Header:
                 ctype = v.group(1).strip() + (f'[{v.group(3)}]' if v.group(3) else '')
                 members.append((ctype, v.group(2)))
             self.structs[m.group(1)] = members
+        # H.1 D11: every struct body in the header must be one the regex above parsed (else its layout would go
+        # unpinned silently): `struct X { ... };` without typedef, `} X, *PX;`, nested / anonymous bodies ...
+        bodies = [m.group(2) if m.group(1) == 'struct' else '<union>'
+                  for m in re.finditer(r'\b(struct|union)\s*(\w*)\s*\{', flat)]
+        unparsed = [name or '<anonymous>' for name in bodies if name not in self.structs]
+        if unparsed or len(bodies) != len(self.structs):
+            raise SystemExit(f'rhift.h: {len(bodies)} struct bodies, {len(self.structs)} parsed; not understood: '
+                             f'{unparsed or "a struct defined twice"}')
         for m in re.finditer(r'RHIFT_IMPORT\s+([\w\s\*]+?)\b(\w+)\s*\(([^)]*)\)\s*;', flat):
             self.exports.append((m.group(2), m.group(1).strip(), self.params(m.group(3))))
         for want in ('RhiftApiV1', 'RhiftInstanceDesc'):

@@ -242,6 +242,11 @@ Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/posix.py", '--check')
+    # Generator parser unit tests (tests/bindings): unparsed header forms are red, never silently unpinned.
+    $text = Invoke-Tool $python @('-I', '-m', 'unittest', 'discover', '-s', "$root/tests/bindings", '-t', "$root/tests/bindings")
+    if ($text -notmatch '(?m)^Ran (\d+) tests?' -or [int]$Matches[1] -lt 3 -or $text -notmatch '(?m)^OK\s*$') {
+        throw "tests/bindings: want >= 3 tests run, OK:`n$($text.Trim())"
+    }
 }
 Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
