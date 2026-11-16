@@ -667,9 +667,10 @@ typedef struct RhiftBindGroupDesc {
    unique locations < RHIFT_MAX_VERTEX_ATTRS, stream < stream_count, offset % 4 == 0, offset + format size <= stride
    (stride 0: <= RHIFT_MAX_VERTEX_STRIDE); semantic = D3D12 semantic name (identifier, 1 .. 63 bytes, no trailing
    digit: the index is semantic_index; Vulkan ignores it, checked everywhere). Color targets: colors[0 .. color_count)
-   each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0. T0: depth
-   (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face CCW, fill
-   SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
+   each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0 (reserved0
+   nonzero -> UNSUPPORTED on any entry, checked first; any other nonzero field of an unused entry -> INVALID_ARG).
+   T0: depth (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face
+   CCW, fill SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
 #define RHIFT_MAX_SHADER_BLOB_BYTES (16u << 20)
 #define RHIFT_MAX_SHADER_ENTRY_BYTES 256u /* entry incl. its NUL */
 #define RHIFT_MAX_SEMANTIC_BYTES 64u      /* semantic incl. its NUL */
@@ -765,7 +766,8 @@ typedef struct RhiftVertexAttr {
     uint32_t reserved0; /* 0 */
 } RhiftVertexAttr;
 
-/* 40 B (M2 2.4f). Check order per used target: reserved0 / unknown write_disable bit -> UNSUPPORTED; format, blend
+/* 40 B (M2 2.4f). reserved0 nonzero -> UNSUPPORTED on every entry, used or unused (H.2b). Check order per used
+   target: reserved0 / unknown write_disable bit -> UNSUPPORTED; format, blend
    enum, blendable format, factor / op rules -> INVALID_ARG; reserved factor -> UNSUPPORTED. Targets with different
    blend state (blend, factors, ops, write_disable) need caps RHIFT_CAPS_FLAG_INDEPENDENT_BLEND, else UNSUPPORTED. */
 typedef struct RhiftColorTarget {

@@ -1416,6 +1416,13 @@ static void test_pipelines(void)
     pd.colors[1].format = RHIFT_FORMAT_RGBA8_UNORM; /* unused entry not zero */
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.colors[1].format = 0;
+    /* H.2b: reserved0 nonzero -> UNSUPPORTED on every entry, used or unused (was INVALID_ARG when unused); checked
+       before the unused entry's other fields. */
+    pd.colors[1].reserved0 = 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.colors[1].format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_UNSUPPORTED);
+    pd.colors[1].format = 0; pd.colors[1].reserved0 = 0;
     pd.colors[0].format = RHIFT_FORMAT_R32_UINT; pd.colors[0].blend = RHIFT_BLEND_ALPHA;
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
