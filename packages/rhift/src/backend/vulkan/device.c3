@@ -70,6 +70,8 @@ struct T0Facts
 	uint max_color_attachments;
 	uint[2] max_viewport_dimensions;
 	float[2] viewport_bounds;
+	uint max_uniform_range;          // H.1 C6: >= RHIFT_MAX_UNIFORM_RANGE (core validates bind ranges against it)
+	uint[2] max_framebuffer;         // H.1 C6: maxFramebufferWidth / Height >= 16384 (render area of a 16K target)
 	uint family_count;
 	uint[MAX_QUEUE_FAMILIES] family_flags;
 	uint[MAX_QUEUE_FAMILIES] family_queues;
@@ -108,6 +110,8 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 	f.max_color_attachments = props.limits.maxColorAttachments;
 	f.max_viewport_dimensions = props.limits.maxViewportDimensions;
 	f.viewport_bounds = props.limits.viewportBoundsRange;
+	f.max_uniform_range = props.limits.maxUniformBufferRange;
+	f.max_framebuffer = { props.limits.maxFramebufferWidth, props.limits.maxFramebufferHeight };
 	return t0_floor(&f, missing);
 }
 
@@ -170,6 +174,21 @@ fn uint t0_floor(T0Facts* f, TextBuf* missing)
 		missing.put(", ");
 		missing.put_int(f.viewport_bounds[1] > -1e9f && f.viewport_bounds[1] < 1e9f ? (long)f.viewport_bounds[1] : 0);
 		missing.put("] lacks [-32768, 32767];");
+	}
+	// H.1 C6: a floor, not a per-device clamp: T0 hardware all meets it (GTX 1060 / RTX 5090 65536, RX 580 2^32-1,
+	// lavapipe checked in the Linux suite), so RHIFT_MAX_UNIFORM_RANGE stays one constant on every backend.
+	if (f.max_uniform_range < rhift::MAX_UNIFORM_RANGE)
+	{
+		missing.put(" maxUniformBufferRange ");
+		missing.put_uint(f.max_uniform_range);
+		missing.put(" < 65536;");
+	}
+	uint fmin = f.max_framebuffer[0] < f.max_framebuffer[1] ? f.max_framebuffer[0] : f.max_framebuffer[1];
+	if (fmin < rhift::T0_MIN_TEXTURE_2D)
+	{
+		missing.put(" maxFramebufferWidth/Height ");
+		missing.put_uint(fmin);
+		missing.put(" < 16384;");
 	}
 	return family;
 }
