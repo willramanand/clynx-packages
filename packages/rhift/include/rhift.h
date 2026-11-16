@@ -30,6 +30,10 @@
      is the device-lost path, not a knob). 1.3 removes the wait without a contract change.
    - Sized out structs (RhiftAdapterInfo, RhiftDeviceCaps): the host sets `size` (>= 4, <= RHIFT_MAX_DESC_SIZE, else
      INVALID_ARG); the library writes min(size, known) bytes, zero-fills the rest and leaves `size` as the host set it.
+   - Alignment (H.1): every host input the library reads (descs, sized out structs' `size`, arrays, shader blobs, push
+     constant / buffer_write bytes) may sit at any address; it is copied / read byte-wise, never trapped on. A
+     misaligned shader blob reaches the driver as an aligned copy. Out-params the library writes (handles, serials,
+     counts) follow their C type's alignment.
    - Pre-freeze growth (until end of M2): v1 descs gain tail fields in place; the M0 size stays the accepted minimum
      (InstanceDesc 40, DeviceDesc 24, BufferDesc 16), new fields read as 0 from an older host. */
 #ifndef RHIFT_H

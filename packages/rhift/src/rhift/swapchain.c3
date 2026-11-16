@@ -380,7 +380,7 @@ fn int submit_swapchains_check(Instance* inst, Slot* q, uint q_index, Swapchain*
 	SwapchainObj** objs)
 {
 	ulong[MAX_SUBMIT_SWAPCHAINS] handles;
-	for (uint i = 0; i < count; i++) handles[i] = list[i].v;
+	if (count) pal::mem_copy(&handles, list, (usz)count * Swapchain::size);  // host array: any alignment
 	for (uint i = 0; i < count; i++)
 	{
 		Slot* s;

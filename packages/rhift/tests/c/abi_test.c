@@ -1259,6 +1259,41 @@ static void test_pipelines(void)
     pd.vertex.entry = NULL;
     EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pbad), RHIFT_INVALID_ARG);
     pd.vertex.entry = "vs_main";
+    /* H.1 A1: host bytes carry no alignment promise. An odd chunk offset (37: header + body bounds hold, the body
+       size reads as 0), a blob at an odd address and descs / sized out structs at odd addresses all read like aligned
+       ones (old code: misaligned u32 load -> safe-mode trap). */
+    {
+        static uint64_t raw[64]; /* 8-aligned base; +1 = odd */
+        unsigned char *odd_bytes = (unsigned char *)raw + 1;
+        RhiftPipeline odd = { 0 };
+        g_dxbc[8] = 37;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        g_dxbc[8] = 36;
+        memcpy(odd_bytes, g_dxbc, sizeof g_dxbc);
+        RhiftGraphicsPipelineDesc md = pipe_desc(layout, odd_bytes, sizeof g_dxbc);
+        odd.v = 0;
+        EXPECT(api->graphics_pipeline_create(inst, dev, &md, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        static uint64_t raw_desc[(sizeof(RhiftGraphicsPipelineDesc) + 16) / 8];
+        unsigned char *odd_desc = (unsigned char *)raw_desc + 1;
+        md = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+        memcpy(odd_desc, &md, sizeof md);
+        odd.v = 0;
+        EXPECT(api->graphics_pipeline_create(inst, dev, (const RhiftGraphicsPipelineDesc *)(void *)odd_desc, &odd), RHIFT_OK);
+        if (odd.v) EXPECT(api->pipeline_destroy(inst, dev, odd), RHIFT_OK);
+        uint32_t bad_size = 2; /* size < 4 at an odd address: still read, still refused */
+        memcpy(odd_desc, &bad_size, 4);
+        EXPECT(api->graphics_pipeline_create(inst, dev, (const RhiftGraphicsPipelineDesc *)(void *)odd_desc, &odd), RHIFT_INVALID_ARG);
+        static uint64_t raw_caps[(sizeof(RhiftDeviceCaps) + 16) / 8];
+        unsigned char *odd_caps = (unsigned char *)raw_caps + 1;
+        uint32_t caps_size = sizeof(RhiftDeviceCaps);
+        memcpy(odd_caps, &caps_size, 4);
+        EXPECT(api->device_caps(inst, dev, (RhiftDeviceCaps *)(void *)odd_caps), RHIFT_OK);
+        RhiftDeviceCaps caps;
+        memcpy(&caps, odd_caps, sizeof caps);
+        EXPECT_TRUE(caps.size == sizeof caps && caps.max_texture_2d != 0);
+    }
     /* Vertex input. */
     RhiftVertexStream vstream = { 16, 0, 0 };
     RhiftVertexAttr attrs[2] = {

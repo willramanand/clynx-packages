@@ -1,7 +1,7 @@
 // C3 mirror of include/rhift.h (ground truth). abi_layout.c3 (generated from the header) asserts every size, offset,
 // member type and signature here; any drift is a compile error. Plus the size-first desc reader every entry uses.
 module rhift;
-import rhift::pal;
+import rhift::pal, rhift::core::bytes;
 
 // Header constants (API_VERSION_1, MAX_DESC_SIZE, BACKEND_NONE, BUFFER_USAGE_*, MAX_BUFFER_SIZE, STATUS_*) are
 // generated into abi_layout.c3 from rhift.h.
@@ -650,7 +650,7 @@ fn int get_api(uint version, ApiV1** out) @export("rhift_get_api")
 fn int read_desc(void* src, uint min_size, uint known_size, void* dst)
 {
 	if (!src) return STATUS_INVALID_ARG;
-	uint size = *(uint*)src;
+	uint size = bytes::load_u32_le(src);  // host desc: any alignment (copied below, never read in place)
 	if (size < min_size || size < uint::size || size > MAX_DESC_SIZE) return STATUS_INVALID_ARG;
 	pal::mem_set(dst, 0, known_size);
 	pal::mem_copy(dst, src, size < known_size ? size : known_size);
@@ -671,7 +671,7 @@ fn int out_begin(void* dst, uint* host_size)
 {
 	*host_size = 0;
 	if (!dst) return STATUS_INVALID_ARG;
-	uint size = *(uint*)dst;
+	uint size = bytes::load_u32_le(dst);
 	if (size < uint::size || size > MAX_DESC_SIZE) return STATUS_INVALID_ARG;
 	pal::mem_set((char*)dst + uint::size, 0, size - uint::size);
 	*host_size = size;

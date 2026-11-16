@@ -328,7 +328,7 @@ fn int cmd_begin_rendering(Instance* inst, CommandList list, RenderingDesc* desc
 	if (d.color_count > MAX_COLOR_TARGETS || (d.color_count && !d.colors)) return STATUS_INVALID_ARG;
 	if (!d.color_count) return STATUS_UNSUPPORTED;  // attachment-less / depth-only passes: T1 (depth)
 	ColorAttachment[MAX_COLOR_TARGETS] colors;
-	for (uint i = 0; i < d.color_count; i++) colors[i] = d.colors[i];
+	pal::mem_copy(&colors, d.colors, (usz)d.color_count * ColorAttachment::size);  // host array: any alignment
 	if (!d.area.width || !d.area.height) return STATUS_INVALID_ARG;
 	for (uint i = 0; i < d.color_count; i++)
 	{
@@ -417,7 +417,8 @@ fn bool viewport_coord_ok(float v) @inline @private => v >= VIEWPORT_MIN && v <=
 fn int cmd_set_viewport(Instance* inst, CommandList list, Viewport* viewport)
 {
 	if (!instance_ok(inst) || !viewport) return STATUS_INVALID_ARG;
-	Viewport v = *viewport;
+	Viewport v;
+	pal::mem_copy(&v, viewport, Viewport::size);
 	// Every comparison is false for NaN, so NaN / inf fail here.
 	if (!viewport_coord_ok(v.x) || !viewport_coord_ok(v.y) || !(v.width > 0.0f) || !(v.height > 0.0f) ||
 		!viewport_coord_ok(v.x + v.width) || !viewport_coord_ok(v.y + v.height)) return STATUS_INVALID_ARG;
@@ -435,7 +436,8 @@ fn int cmd_set_viewport(Instance* inst, CommandList list, Viewport* viewport)
 fn int cmd_set_scissor(Instance* inst, CommandList list, Rect2D* scissor)
 {
 	if (!instance_ok(inst) || !scissor) return STATUS_INVALID_ARG;
-	Rect2D r = *scissor;
+	Rect2D r;
+	pal::mem_copy(&r, scissor, Rect2D::size);
 	if ((ulong)r.x + r.width > int::max || (ulong)r.y + r.height > int::max) return STATUS_INVALID_ARG;
 	inst.lock.lock();
 	defer inst.lock.unlock();
@@ -454,7 +456,14 @@ fn int cmd_bind_vertex_buffers(Instance* inst, CommandList list, uint first, uin
 	if ((ulong)first + count > MAX_VERTEX_STREAMS) return STATUS_INVALID_ARG;
 	if (count && (!buffers || !offsets)) return STATUS_INVALID_ARG;
 	VertexBind[MAX_VERTEX_STREAMS] binds;
-	for (uint i = 0; i < count; i++) binds[i] = { .buffer = buffers[i].v, .offset = offsets[i] };
+	Buffer[MAX_VERTEX_STREAMS] bufs;
+	ulong[MAX_VERTEX_STREAMS] offs;
+	if (count)
+	{
+		pal::mem_copy(&bufs, buffers, (usz)count * Buffer::size);
+		pal::mem_copy(&offs, offsets, (usz)count * ulong::size);
+	}
+	for (uint i = 0; i < count; i++) binds[i] = { .buffer = bufs[i].v, .offset = offs[i] };
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	ListObj* e;
@@ -891,7 +900,7 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 	ulong* handles = (ulong*)scratch;
 	ListObj** objs = (ListObj**)(scratch + (usz)count * ulong::size);
 	void** natives = (void**)(scratch + (usz)count * (ulong::size + uptr::size));
-	for (uint i = 0; i < count; i++) handles[i] = lists[i].v;
+	pal::mem_copy(handles, lists, (usz)count * CommandList::size);  // host array: any alignment
 	uint queue_type = q.state >> 8;
 	for (uint i = 0; i < count; i++)
 	{

@@ -7,7 +7,7 @@
 // layout's handle may be destroyed first; the backend layout dies with the last reference. All entries run under
 // the instance mutex (as resources); destroys drain the device's queues first (M1-OC7).
 module rhift;
-import rhift::pal, rhift::core::handle, rhift::core::text;
+import rhift::pal, rhift::core::handle, rhift::core::text, rhift::core::bytes;
 
 const uint DXBC_MAGIC = 0x43425844;  // "DXBC" little-endian
 const uint SPIRV_MAGIC = 0x07230203;
@@ -194,7 +194,7 @@ fn int pipeline_layout_create(Instance* inst, Device device, PipelineLayoutDesc*
 	PushConstantsDesc push;
 	if (d.push)
 	{
-		push = *d.push;
+		pal::mem_copy(&push, d.push, PushConstantsDesc::size);  // host struct: copied, any alignment
 		if (push.reserved0) return STATUS_UNSUPPORTED;
 		if (push.size < 4 || push.size > MAX_PUSH_BYTES || push.size % 4) return STATUS_INVALID_ARG;
 		if (push.d3d_space > 63 || push.d3d_register > 63) return STATUS_INVALID_ARG;
@@ -202,9 +202,9 @@ fn int pipeline_layout_create(Instance* inst, Device device, PipelineLayoutDesc*
 	// Sets first (small), so the binding total is known before the host's binding arrays are read.
 	LayoutSet[MAX_LAYOUT_SETS] sets;
 	uint total;
+	if (d.set_count) pal::mem_copy(&sets, d.sets, (usz)d.set_count * LayoutSet::size);
 	for (uint i = 0; i < d.set_count; i++)
 	{
-		sets[i] = d.sets[i];
 		LayoutSet* s = &sets[i];
 		if (s.flags || s.reserved0) return STATUS_UNSUPPORTED;  // SET_FLAG_UPDATE_AFTER_BIND reserved (F11)
 		if (s.set >= MAX_LAYOUT_SETS || s.binding_count > MAX_SET_BINDINGS) return STATUS_INVALID_ARG;
@@ -313,12 +313,12 @@ fn void layout_unref(Instance* inst, LayoutObj* l)
 
 <*
  Container check for the instance backend (rhift.h): D3D12 DXBC, Vulkan SPIR-V, NONE either. Bounds-checked reads
- only (size already in 1 .. MAX_SHADER_BLOB_BYTES).
+ only (size already in 1 .. MAX_SHADER_BLOB_BYTES), byte-wise: a host blob has no alignment (H.1 A1).
 *>
 fn bool blob_container_ok(uint backend, char* p, ulong size) @private
 {
-	bool dxbc = size >= DXBC_HEADER_BYTES && *(uint*)p == DXBC_MAGIC;
-	bool spirv = size >= SPIRV_HEADER_BYTES && !(size % 4) && *(uint*)p == SPIRV_MAGIC;
+	bool dxbc = size >= DXBC_HEADER_BYTES && bytes::load_u32_le(p) == DXBC_MAGIC;
+	bool spirv = size >= SPIRV_HEADER_BYTES && !(size % 4) && bytes::load_u32_le(p) == SPIRV_MAGIC;
 	switch (backend)
 	{
 		case BACKEND_D3D12: if (!dxbc) return false;
@@ -329,14 +329,14 @@ fn bool blob_container_ok(uint backend, char* p, ulong size) @private
 	// table + every chunk header (8 B) + chunk body inside the blob.
 	bool signed;
 	for (uint i = 4; i < 20; i++) if (p[i]) signed = true;
-	if (!signed || *(uint*)(p + 24) != size) return false;
-	ulong chunks = *(uint*)(p + 28);
+	if (!signed || bytes::load_u32_le(p + 24) != size) return false;
+	ulong chunks = bytes::load_u32_le(p + 28);
 	if (chunks > (size - DXBC_HEADER_BYTES) / 4) return false;
 	for (ulong i = 0; i < chunks; i++)
 	{
-		ulong off = *(uint*)(p + DXBC_HEADER_BYTES + i * 4);
+		ulong off = bytes::load_u32_le(p + DXBC_HEADER_BYTES + i * 4);
 		if (off < DXBC_HEADER_BYTES + chunks * 4 || off > size - 8) return false;
-		ulong body = *(uint*)(p + off + 4);
+		ulong body = bytes::load_u32_le(p + off + 4);
 		if (body > size - 8 - off) return false;
 	}
 	return true;
@@ -370,6 +370,21 @@ fn int blob_check(Instance* inst, ShaderBlob* blob, char* entry, bool optional, 
 	blob.entry = entry;
 	if (!blob_container_ok(inst.backend, blob.bytes, blob.byte_size)) return STATUS_INVALID_ARG;
 	*present = true;
+	return STATUS_OK;
+}
+
+<*
+ `blob.bytes` not 4-aligned → repointed at a 4-aligned heap copy (`*copy`, caller frees); else `*copy` null.
+*>
+fn int blob_aligned(Instance* inst, ShaderBlob* blob, void** copy) @private
+{
+	*copy = null;
+	if (!blob.bytes || !((uptr)blob.bytes & 3)) return STATUS_OK;
+	void* p = pal::mem_alloc(&inst.alloc, (usz)blob.byte_size, 4) ?? null;
+	if (!p) return STATUS_OUT_OF_MEMORY;
+	pal::mem_copy(p, blob.bytes, (usz)blob.byte_size);
+	blob.bytes = p;
+	*copy = p;
 	return STATUS_OK;
 }
 
@@ -410,15 +425,15 @@ fn int graphics_pipeline_create(Instance* inst, Device device, GraphicsPipelineD
 	VertexStream[MAX_VERTEX_STREAMS] streams;
 	VertexAttr[MAX_VERTEX_ATTRS] attrs;
 	char[MAX_SEMANTIC_BYTES][MAX_VERTEX_ATTRS] semantics;
+	if (d.stream_count) pal::mem_copy(&streams, d.streams, (usz)d.stream_count * VertexStream::size);
+	if (d.attr_count) pal::mem_copy(&attrs, d.attrs, (usz)d.attr_count * VertexAttr::size);
 	for (uint i = 0; i < d.stream_count; i++)
 	{
-		streams[i] = d.streams[i];
 		if (streams[i].reserved0) return STATUS_UNSUPPORTED;
 		if (streams[i].stride > MAX_VERTEX_STRIDE || streams[i].per_instance > 1) return STATUS_INVALID_ARG;
 	}
 	for (uint i = 0; i < d.attr_count; i++)
 	{
-		attrs[i] = d.attrs[i];
 		VertexAttr* a = &attrs[i];
 		if (a.reserved0) return STATUS_UNSUPPORTED;
 		if (a.location >= MAX_VERTEX_ATTRS || a.stream >= d.stream_count) return STATUS_INVALID_ARG;
@@ -483,7 +498,14 @@ fn int graphics_pipeline_create(Instance* inst, Device device, GraphicsPipelineD
 		uint end = attrs[i].offset + vertex_format_bytes(attrs[i].format);  // <= MAX_VERTEX_STRIDE (checked above)
 		if (end > p.stream_ends[attrs[i].stream]) p.stream_ends[attrs[i].stream] = end;
 	}
-	status = backend_pipeline_create(inst, dev, l.native, &d, &p.native);
+	// A misaligned host blob reaches the driver as a 4-aligned copy (Vulkan pCode is uint32_t*; H.1 A1).
+	void* vs_copy;
+	void* fs_copy;
+	status = blob_aligned(inst, &d.vertex, &vs_copy);
+	if (!status) status = blob_aligned(inst, &d.fragment, &fs_copy);
+	if (!status) status = backend_pipeline_create(inst, dev, l.native, &d, &p.native);
+	if (vs_copy) pal::mem_free(&inst.alloc, vs_copy);
+	if (fs_copy) pal::mem_free(&inst.alloc, fs_copy);
 	if (status)
 	{
 		pal::mem_free(&inst.alloc, p);
