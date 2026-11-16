@@ -33,7 +33,7 @@ CORE = 'Include/vulkan/vulkan_core.h'
 MAX_HEADERS = 256
 MAX_HEADER_BYTES = 16 << 20  # vulkan_core.h ~1.2 MiB
 MAX_OUTPUT_BYTES = 16 << 20
-COMPILE_TIMEOUT = 600
+COMPILE_TIMEOUT = 150  # under the 180 s gate step: the timeout, not the gate kill, ends a hung compile (cleanup runs)
 
 
 class SnapshotError(Exception):

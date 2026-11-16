@@ -245,7 +245,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 | snapshot dir | `mkdtemp` (Win py3.13: SYSTEM / Admins / OWNER ACL, checked icacls; POSIX 0700), O_EXCL files, removed on exit + error | ToolSnapshot cleanup cases, CheckedCompile cleanup |
 | SDK header bytes | 18 pins, ≤ 16 MiB each, ≤ 256 pins, sha256 on read + on copy | CheckedCompile mid-compile swap / changed / missing |
 | header pin names (dependencies.json) | `Include/` only, no `..` / empty / `\` / `:` / ctrl, ≤ 512 chars | CheckedCompile bad pin names |
-| compiler output / depfile | ≤ 16 MiB, stale depfile deleted first, 600 s timeout | CLI make depfile test |
+| compiler output / depfile | ≤ 16 MiB, stale depfile deleted first, 150 s compile timeout (under the 180 s step; cleanup runs) | CLI make depfile test |
 | includes outside root | `vulkan/`, `vk_video/` → red | Closure outside-root test |
 
 - Red on old: SnapshotExec on 481799d → both cases ran swapped binary (`slangc rc=1`); CheckedCompile on the in-place
@@ -253,5 +253,5 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 - Floors: shader_tests_run 156 → 162, shader_tests_run_unfetched 124 → 130, bindings_tests 30 → 37;
   layout_vulkan_sdk_headers 18 holds Linux (closure now always runs).
 - Residuals: same-user writer (owns temp dir + repo) not a boundary; gate killed mid-step (deadline `Kill`) leaks
-  the temp snapshot; DK1 has no Linux exec path (pinned tools are Windows .exe; code portable, no Linux gate);
+  the temp snapshot only if the gate kills python itself; DK1 has no Linux exec path (pinned tools are Windows .exe; code portable, no Linux gate);
   `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
