@@ -398,4 +398,7 @@ Detail + tables: docs/architecture/never-abort.md.
   device create UNSUPPORTED (or presentation silently off); fixed → OUT_OF_MEMORY. No trap, no leak found.
 - Driver / runtime value guards (Vulkan counts, names, heap index; D3D12 info-queue message, root error blob, adapter
   loop; QPF 0) have no red test: no fake ICD / DXGI shim (H.3 fuzz).
-- S1 mutation walk = gate step (check-shaders.ps1, floor 15). rhift.h "checked first" wording narrowed (H.2b residual).
+- S1 mutation walk = gate step (check-shaders.ps1, floor 15). NativeWindow reserved check moved ahead of the DCOMP
+  shape rule in code (rhift.h "checked first" holds again; H.2b residual).
+- After H.2d merge: rhift.h swapchain text (one per window per device, E_ACCESSDENIED, WARNING levels, Vulkan-only
+  extent OUT_OF_DATE, D3D12 OK-until-resize); abi_test NONE pins one-per-window (red vs 9f43740 lib).
