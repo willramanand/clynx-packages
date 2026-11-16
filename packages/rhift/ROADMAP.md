@@ -40,7 +40,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.7 (P) Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
 - [x] 1.8 (P) Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
 - [x] 1.9 (P) Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
-- [x] 1.10 (P) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
+- [x] 1.10 (P, user ran demo 2026-11-15: triangle OK) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [x] 1.11 (P) Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
 - [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
