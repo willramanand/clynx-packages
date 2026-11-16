@@ -1,19 +1,8 @@
 // RhiftStatus (include/rhift.h): int32, append-only, numbers never reused.
 module rhift;
 
-const int STATUS_OK = 0;
-const int STATUS_INVALID_ARG = 1;
-const int STATUS_STALE_HANDLE = 2;
-const int STATUS_WRONG_DEVICE = 3;
-const int STATUS_WRONG_THREAD = 4;
-const int STATUS_OUT_OF_MEMORY = 5;
-const int STATUS_UNSUPPORTED = 6;
-const int STATUS_LOST = 7;
-const int STATUS_OUT_OF_DATE = 8;
-const int STATUS_NOT_READY = 9;
-const int STATUS_TIMEOUT = 10;
-const int STATUS_INTERNAL = 11;
-const int STATUS_COUNT = 12;
+// STATUS_OK .. STATUS_INTERNAL: generated into abi_layout.c3 from rhift.h.
+const int STATUS_COUNT = STATUS_INTERNAL + 1;
 
 <*
  Static NUL-terminated name. Unknown status → "?" + INVALID_ARG. Null out → INVALID_ARG.

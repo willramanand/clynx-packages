@@ -1,14 +1,12 @@
-// C3 mirror of include/rhift.h (ground truth). Same layout numbers as the header's _Static_asserts; any drift is a
-// compile error on one side. Plus the size-first desc reader every entry uses.
+// C3 mirror of include/rhift.h (ground truth). abi_layout.c3 (generated from the header) asserts every size, offset,
+// member type and signature here; any drift is a compile error. Plus the size-first desc reader every entry uses.
 module rhift;
 import rhift::pal;
 
-const uint API_VERSION_1 = 1;
-const uint MAX_DESC_SIZE = 4096;
-const uint BACKEND_NONE = 1;
-
-const uint BUFFER_USAGE_ALL = 0x7F;  // VERTEX | INDEX | UNIFORM | STORAGE | INDIRECT | COPY_SRC | COPY_DST
-const ulong MAX_BUFFER_SIZE = 1UL << 40;
+// Header constants (API_VERSION_1, MAX_DESC_SIZE, BACKEND_NONE, BUFFER_USAGE_*, MAX_BUFFER_SIZE, STATUS_*) are
+// generated into abi_layout.c3 from rhift.h.
+const uint BUFFER_USAGE_ALL = BUFFER_USAGE_VERTEX | BUFFER_USAGE_INDEX | BUFFER_USAGE_UNIFORM | BUFFER_USAGE_STORAGE |
+	BUFFER_USAGE_INDIRECT | BUFFER_USAGE_COPY_SRC | BUFFER_USAGE_COPY_DST;
 
 // Handle type tags (bits 48-63 of every handle).
 const ushort TYPE_DEVICE = 1;
@@ -80,24 +78,6 @@ struct ApiV1
 	CommandListEndFn command_list_end;
 	CommandListDestroyFn command_list_destroy;
 }
-
-// Layout pins: same literals as include/rhift.h.
-$assert Device::size == 8 && Buffer::size == 8 && CommandList::size == 8;
-$assert InstanceDesc::size == 40;
-$assert $reflect(InstanceDesc.max_objects).offset == 12;
-$assert $reflect(InstanceDesc.alloc_fn).offset == 16;
-$assert $reflect(InstanceDesc.free_fn).offset == 24;
-$assert $reflect(InstanceDesc.alloc_user).offset == 32;
-$assert DeviceDesc::size == 24;
-$assert $reflect(DeviceDesc.features).offset == 8;
-$assert $reflect(DeviceDesc.frames_in_flight).offset == 16;
-$assert $reflect(DeviceDesc.reserved0).offset == 20;
-$assert BufferDesc::size == 16;
-$assert $reflect(BufferDesc.byte_size).offset == 8;
-$assert CommandListDesc::size == 8;
-$assert $reflect(ApiV1.status_name).offset == 8;
-$assert $reflect(ApiV1.command_list_destroy).offset == 8 + 10 * 8;
-$assert ApiV1::size == 8 + 11 * 8;
 
 ApiV1 api_v1 @private = {
 	.size = ApiV1::size,

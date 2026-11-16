@@ -1,5 +1,6 @@
-/* rhift.h: Rhift C ABI (C11). Hand-written ground truth (M0-OC2); C3 mirror = src/rhift/abi.c3, both sides assert
-   the same sizes / offsets (C _Static_assert below, C3 $assert).
+/* rhift.h: Rhift C ABI (C11). Hand-written ground truth (M0-OC2); C3 mirror = src/rhift/abi.c3. tools/bindings/abi.py
+   parses this header and generates the layout pins at the end, the C3 consts + mirror checks
+   (src/rhift/abi_layout.c3) and tests/c/layout_abi.c.
 
    Rules (docs/architecture/m0-foundation.md §Step 0.3):
    - One export: rhift_get_api(version, &table). Every table entry returns RhiftStatus; results via out-params only,
@@ -125,25 +126,51 @@ typedef struct RhiftApiV1 {
    this library does not ship. NULL out -> INVALID_ARG. Any thread. */
 RHIFT_IMPORT RhiftStatus rhift_get_api(uint32_t version, const RhiftApiV1 **out);
 
-/* Layout pins (64-bit targets); src/rhift/abi.c3 asserts the same numbers. */
+/* BEGIN GENERATED layout pins (tools/bindings/abi.py; do not edit): 64-bit targets. */
 #if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFu
-_Static_assert(sizeof(RhiftDevice) == 8 && sizeof(RhiftBuffer) == 8 && sizeof(RhiftCommandList) == 8, "handle size");
-_Static_assert(sizeof(RhiftInstanceDesc) == 40, "RhiftInstanceDesc size");
-_Static_assert(offsetof(RhiftInstanceDesc, max_objects) == 12, "RhiftInstanceDesc.max_objects");
-_Static_assert(offsetof(RhiftInstanceDesc, alloc_fn) == 16, "RhiftInstanceDesc.alloc_fn");
-_Static_assert(offsetof(RhiftInstanceDesc, free_fn) == 24, "RhiftInstanceDesc.free_fn");
-_Static_assert(offsetof(RhiftInstanceDesc, alloc_user) == 32, "RhiftInstanceDesc.alloc_user");
-_Static_assert(sizeof(RhiftDeviceDesc) == 24, "RhiftDeviceDesc size");
-_Static_assert(offsetof(RhiftDeviceDesc, features) == 8, "RhiftDeviceDesc.features");
-_Static_assert(offsetof(RhiftDeviceDesc, frames_in_flight) == 16, "RhiftDeviceDesc.frames_in_flight");
-_Static_assert(offsetof(RhiftDeviceDesc, reserved0) == 20, "RhiftDeviceDesc.reserved0");
-_Static_assert(sizeof(RhiftBufferDesc) == 16, "RhiftBufferDesc size");
-_Static_assert(offsetof(RhiftBufferDesc, byte_size) == 8, "RhiftBufferDesc.byte_size");
-_Static_assert(sizeof(RhiftCommandListDesc) == 8, "RhiftCommandListDesc size");
-_Static_assert(offsetof(RhiftApiV1, status_name) == 8, "RhiftApiV1.status_name");
-_Static_assert(offsetof(RhiftApiV1, command_list_destroy) == 8 + 10 * 8, "RhiftApiV1.command_list_destroy");
-_Static_assert(sizeof(RhiftApiV1) == 8 + 11 * 8, "RhiftApiV1 size");
+_Static_assert(sizeof(RhiftDevice) == 8 && _Alignof(RhiftDevice) == 8, "RhiftDevice layout");
+_Static_assert(offsetof(RhiftDevice, v) == 0 && sizeof(((RhiftDevice *)0)->v) == 8, "RhiftDevice.v");
+_Static_assert(sizeof(RhiftBuffer) == 8 && _Alignof(RhiftBuffer) == 8, "RhiftBuffer layout");
+_Static_assert(offsetof(RhiftBuffer, v) == 0 && sizeof(((RhiftBuffer *)0)->v) == 8, "RhiftBuffer.v");
+_Static_assert(sizeof(RhiftCommandList) == 8 && _Alignof(RhiftCommandList) == 8, "RhiftCommandList layout");
+_Static_assert(offsetof(RhiftCommandList, v) == 0 && sizeof(((RhiftCommandList *)0)->v) == 8, "RhiftCommandList.v");
+_Static_assert(sizeof(RhiftInstanceDesc) == 40 && _Alignof(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
+_Static_assert(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
+_Static_assert(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
+_Static_assert(offsetof(RhiftInstanceDesc, backend) == 8 && sizeof(((RhiftInstanceDesc *)0)->backend) == 4, "RhiftInstanceDesc.backend");
+_Static_assert(offsetof(RhiftInstanceDesc, max_objects) == 12 && sizeof(((RhiftInstanceDesc *)0)->max_objects) == 4, "RhiftInstanceDesc.max_objects");
+_Static_assert(offsetof(RhiftInstanceDesc, alloc_fn) == 16 && sizeof(((RhiftInstanceDesc *)0)->alloc_fn) == 8, "RhiftInstanceDesc.alloc_fn");
+_Static_assert(offsetof(RhiftInstanceDesc, free_fn) == 24 && sizeof(((RhiftInstanceDesc *)0)->free_fn) == 8, "RhiftInstanceDesc.free_fn");
+_Static_assert(offsetof(RhiftInstanceDesc, alloc_user) == 32 && sizeof(((RhiftInstanceDesc *)0)->alloc_user) == 8, "RhiftInstanceDesc.alloc_user");
+_Static_assert(sizeof(RhiftDeviceDesc) == 24 && _Alignof(RhiftDeviceDesc) == 8, "RhiftDeviceDesc layout");
+_Static_assert(offsetof(RhiftDeviceDesc, size) == 0 && sizeof(((RhiftDeviceDesc *)0)->size) == 4, "RhiftDeviceDesc.size");
+_Static_assert(offsetof(RhiftDeviceDesc, flags) == 4 && sizeof(((RhiftDeviceDesc *)0)->flags) == 4, "RhiftDeviceDesc.flags");
+_Static_assert(offsetof(RhiftDeviceDesc, features) == 8 && sizeof(((RhiftDeviceDesc *)0)->features) == 8, "RhiftDeviceDesc.features");
+_Static_assert(offsetof(RhiftDeviceDesc, frames_in_flight) == 16 && sizeof(((RhiftDeviceDesc *)0)->frames_in_flight) == 4, "RhiftDeviceDesc.frames_in_flight");
+_Static_assert(offsetof(RhiftDeviceDesc, reserved0) == 20 && sizeof(((RhiftDeviceDesc *)0)->reserved0) == 4, "RhiftDeviceDesc.reserved0");
+_Static_assert(sizeof(RhiftBufferDesc) == 16 && _Alignof(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
+_Static_assert(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
+_Static_assert(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
+_Static_assert(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftBufferDesc *)0)->byte_size) == 8, "RhiftBufferDesc.byte_size");
+_Static_assert(sizeof(RhiftCommandListDesc) == 8 && _Alignof(RhiftCommandListDesc) == 4, "RhiftCommandListDesc layout");
+_Static_assert(offsetof(RhiftCommandListDesc, size) == 0 && sizeof(((RhiftCommandListDesc *)0)->size) == 4, "RhiftCommandListDesc.size");
+_Static_assert(offsetof(RhiftCommandListDesc, flags) == 4 && sizeof(((RhiftCommandListDesc *)0)->flags) == 4, "RhiftCommandListDesc.flags");
+_Static_assert(sizeof(RhiftApiV1) == 96 && _Alignof(RhiftApiV1) == 8, "RhiftApiV1 layout");
+_Static_assert(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
+_Static_assert(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
+_Static_assert(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
+_Static_assert(offsetof(RhiftApiV1, instance_create) == 16 && sizeof(((RhiftApiV1 *)0)->instance_create) == 8, "RhiftApiV1.instance_create");
+_Static_assert(offsetof(RhiftApiV1, instance_destroy) == 24 && sizeof(((RhiftApiV1 *)0)->instance_destroy) == 8, "RhiftApiV1.instance_destroy");
+_Static_assert(offsetof(RhiftApiV1, device_create) == 32 && sizeof(((RhiftApiV1 *)0)->device_create) == 8, "RhiftApiV1.device_create");
+_Static_assert(offsetof(RhiftApiV1, device_destroy) == 40 && sizeof(((RhiftApiV1 *)0)->device_destroy) == 8, "RhiftApiV1.device_destroy");
+_Static_assert(offsetof(RhiftApiV1, buffer_create) == 48 && sizeof(((RhiftApiV1 *)0)->buffer_create) == 8, "RhiftApiV1.buffer_create");
+_Static_assert(offsetof(RhiftApiV1, buffer_destroy) == 56 && sizeof(((RhiftApiV1 *)0)->buffer_destroy) == 8, "RhiftApiV1.buffer_destroy");
+_Static_assert(offsetof(RhiftApiV1, buffer_byte_size) == 64 && sizeof(((RhiftApiV1 *)0)->buffer_byte_size) == 8, "RhiftApiV1.buffer_byte_size");
+_Static_assert(offsetof(RhiftApiV1, command_list_begin) == 72 && sizeof(((RhiftApiV1 *)0)->command_list_begin) == 8, "RhiftApiV1.command_list_begin");
+_Static_assert(offsetof(RhiftApiV1, command_list_end) == 80 && sizeof(((RhiftApiV1 *)0)->command_list_end) == 8, "RhiftApiV1.command_list_end");
+_Static_assert(offsetof(RhiftApiV1, command_list_destroy) == 88 && sizeof(((RhiftApiV1 *)0)->command_list_destroy) == 8, "RhiftApiV1.command_list_destroy");
 #endif
+/* END GENERATED layout pins */
 
 #ifdef __cplusplus
 }

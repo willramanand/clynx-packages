@@ -236,12 +236,23 @@ Step "c3c pin ($c3cPin)" 30 {
 }
 Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
+    Invoke-Tool $python @('-I', "$root/tools/bindings/abi.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
 }
 Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
     Assert-Run $exe 'kernel32_check: '
+}
+# rhift.h <-> C3 mirror (tools/bindings/abi.py): the header as cl compiles it has the layout + values the generated
+# src/rhift/abi_layout.c3 asserts on the C3 side (that half fails the C3 builds below).
+Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
+    $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
+        [int]$Matches[1] -lt 80 -or [int]$Matches[2] -lt 8 -or [int]$Matches[3] -lt 20) {
+        throw "layout_abi output not understood or below floor (80 static checks, 8 structs, 20 defines): $($text.Trim())"
+    }
 }
 # Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID
 # cl-checked against the pinned SDK headers. Floors on the printed counts: a gutted check cannot pass.
