@@ -89,8 +89,8 @@ typedef struct Scene {
     const char *name;
     uint32_t tol; /* per-channel tolerance vs golden and vs analytic */
 } Scene;
-/* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on all three. Blend keeps 1 because the analytic
-   reference rounds half up while hardware may round half to even (76.5 -> 76 / 77). */
+/* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on clear + triangle; blend differs by exactly 1 on
+   every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. */
 static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 } };
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
