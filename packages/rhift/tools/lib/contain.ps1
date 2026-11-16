@@ -18,13 +18,27 @@ function Assert-NoReparse {
 # prefixes (a `\\?\` repo root let output 'build\..\..\x' pass the build/ prefix test) and a mixed `/` `\` spelling
 # fails the prefix test of a good path: fold device forms to the plain drive / `\\server\share` form, then
 # GetFullPath; anything else (\\?\GLOBALROOT, \\.\pipe, a relative result) is refused.
+# Review H.3i: a `\\?\` path is literal (no Win32 normalisation: `repo.\build`, `repo \build` name a sibling of
+# repo, `..` is a name), so folding it into GetFullPath would rename what it points at: a `\\?\` / `\\?\UNC\` form
+# is accepted only when already canonical (GetFullPath leaves it unchanged) and is refused otherwise. `\\.\` paths
+# are Win32-normalised, so they fold.
 function ConvertTo-PlainPath([string]$path) {
-    $s = $path.Replace('/', '\')
+    $o = [StringComparison]::Ordinal
     $ci = [StringComparison]::OrdinalIgnoreCase
-    if ($s.StartsWith('\\?\UNC\', $ci) -or $s.StartsWith('\\.\UNC\', $ci)) { $s = '\\' + $s.Substring(8) }
-    elseif ($s.StartsWith('\\?\') -or $s.StartsWith('\\.\')) { $s = $s.Substring(4) }
+    $literal = $null
+    if ($path.StartsWith('\\?\UNC\', $ci)) { $literal = '\\' + $path.Substring(8) }
+    elseif ($path.StartsWith('\\?\', $o)) { $literal = $path.Substring(4) }
+    $s = ($literal ?? $path).Replace('/', '\')
+    if ($null -eq $literal) {
+        if ($s.StartsWith('\\.\UNC\', $ci)) { $s = '\\' + $s.Substring(8) }
+        elseif ($s.StartsWith('\\.\', $o)) { $s = $s.Substring(4) }
+    }
     if ($s -notmatch '\A([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)') { throw "path '$path' is not a drive or \\server\share path: refused" }
-    [System.IO.Path]::GetFullPath($s)
+    $f = [System.IO.Path]::GetFullPath($s)
+    if ($null -ne $literal -and !$f.Equals($literal, $ci)) {
+        throw "path '$path' is a literal \\?\ path that is not canonical (Win32 reads it as '$f'): refused"
+    }
+    $f
 }
 # project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
 # any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
@@ -59,7 +73,9 @@ function Get-Artifacts {
     foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
         if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
     }
-    $full = { param($rel) ConvertTo-PlainPath ([System.IO.Path]::Combine($root, "$rel")) }
+    # Relative values resolve against the plain root (as c3c's cwd does); an absolute value replaces it.
+    $rootPlain = ConvertTo-PlainPath $root
+    $full = { param($rel) ConvertTo-PlainPath ([System.IO.Path]::Combine($rootPlain, "$rel")) }
     $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
     $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
@@ -99,7 +115,7 @@ function Get-Artifacts {
     # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
     $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
         $f = & $full $_
-        if ([System.IO.Path]::GetDirectoryName($f) -ne (ConvertTo-PlainPath $root).TrimEnd($sep)) {
+        if ([System.IO.Path]::GetDirectoryName($f) -ne $rootPlain.TrimEnd($sep)) {
             throw "stray path $f is not directly in the repo root: refused"
         }
         $f }
