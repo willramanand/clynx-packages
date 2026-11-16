@@ -57,3 +57,16 @@ Status per finding: open / fixed (commit) / doc (contract text instead of code) 
 | C17 | LOW | vulkan/device.c3:362-376 | leak count = instance-wide validation delta | filter by object handle / message id | open |
 | C18 | LOW | vulkan/pipeline.c3:140 | maxPerStageResources sum omits colour attachments | include | open |
 | C19 | LOW | vulkan sampler paths | maxSamplerAllocationCount not tracked | count in sampler_create + build_layout | open |
+
+## Slice B — D3D12 backend
+
+| # | Sev | Where | Defect | Fix | Status |
+|---|-----|-------|--------|-----|--------|
+| B1 | HIGH | d3d12/instance.c3:144-156 | DEBUG / GPU_VALIDATION instance enables debug layer while another instance's device alive → that device removed (LOST, no cause) | process-wide live D3D12 device count; >0 → DEBUG/GPU_VALIDATION UNSUPPORTED + WARNING (or per-device ID3D12DeviceFactory); header text; test DEBUG instance while other device alive | open |
+| B2 | MED | d3d12/barrier.c3:73-99 | legacy buffer barriers: buffers decay to COMMON after ExecuteCommandLists; host `before` mismatches → debug-layer ERROR across submits | legacy: first touch per buffer per list uses COMMON as StateBefore; test two submits under legacy + DEBUG | open |
+| B3 | MED | d3d12/pipeline.c3:149-153,186-192 | RS 1.1 flags 0 = DATA_STATIC_WHILE_SET_AT_EXECUTE; groups not re-set after copy into UB mid-list → stale uniforms | DATA_VOLATILE (or redirty groups after buffer barrier/copy); pixel test same-pipeline UB update between draws | open |
+| B4 | MED | d3d12/swapchain.c3:270-281; core swapchain.c3:188-201 | latency wait under instance mutex stalls all threads; after device removed latency never releases → INFINITE wait hang, destroy blocked | check removal before wait, wait in ≤100 ms slices re-checking, wait outside instance lock (ties C7) | open |
+| B5 | LOW | d3d12/queue.c3:225-260 vs swapchain.c3:298-304 | event pool shares q.lock with present (held across vsync) → queue_wait timeout overrun | separate small lock for event pool | open |
+| B6 | LOW | d3d12/device.c3:172-179 | shared ID3D12Device: each instance's InfoQueue callback gets all messages; live-object report cross-talk | process-wide device registry (B1) / filter by report_thread | open |
+| B7 | LOW | d3d12/device.c3:82-90 | GPU_CRASH_INFO "on" logged though shared pre-existing device lacks DRED | prove via DRED settings1 / registry | open |
+| B8 | LOW | d3d12/instance.c3:85 | EnumWarpAdapter failure refuses whole instance | WARNING + continue without WARP | open |
