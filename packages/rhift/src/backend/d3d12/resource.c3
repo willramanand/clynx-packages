@@ -47,6 +47,30 @@ fn gen::DXGIFormat dxgi_format(uint format) @private
 	}
 }
 
+<*
+ TYPELESS format of a castable class (RGBA8 / BGRA8: the only classes with more than one member).
+*>
+fn gen::DXGIFormat dxgi_typeless(uint format) @private
+{
+	switch (format)
+	{
+		case rhift::FORMAT_RGBA8_UNORM:
+		case rhift::FORMAT_RGBA8_SRGB: return gen::DXGI_FORMAT_R8G8B8A8_TYPELESS;
+		case rhift::FORMAT_BGRA8_UNORM:
+		case rhift::FORMAT_BGRA8_SRGB: return gen::DXGI_FORMAT_B8G8R8A8_TYPELESS;
+		default: return dxgi_format(format);
+	}
+}
+
+<*
+ H0-6: the texture lists a view format other than its own (core checked: same texel class), so views may cast.
+*>
+fn bool castable(TextureDesc* d) @private
+{
+	foreach (f : d.view_formats) if (f && f != d.format) return true;
+	return false;
+}
+
 fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapped)
 {
 	*out = null;
@@ -77,7 +101,7 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 		default:
 			if (d.usage & rhift::BUFFER_USAGE_STORAGE) desc.flags = gen::D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	}
-	int status = committed_create(dev, d.memory, &desc, state, "ID3D12Device::CreateCommittedResource(buffer)",
+	int status = committed_create(dev, d.memory, &desc, state, null, "ID3D12Device::CreateCommittedResource(buffer)",
 		&b.resource);
 	if (!status && d.memory != rhift::MEMORY_DEVICE)
 	{
@@ -118,14 +142,18 @@ fn int texture_create(void* native_device, TextureDesc* d, void** out)
 		.height = d.height,
 		.depthOrArraySize = 1,
 		.mipLevels = (ushort)d.mip_count,
-		.format = dxgi_format(d.format),
+		.format = castable(d) ? dxgi_typeless(d.format) : dxgi_format(d.format),
 		.sampleDesc = { .count = 1, .quality = 0 },
 		.layout = gen::D3D12_TEXTURE_LAYOUT_UNKNOWN,
 		.flags = d.usage & rhift::TEXTURE_USAGE_COLOR_ATTACHMENT ? gen::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
 			: gen::D3D12_RESOURCE_FLAG_NONE,
 	};
+	// H0-2: optimized clear value (render targets only; the clear format is the texture's own, typed).
+	gen::D3D12ClearValue clear = { .format = dxgi_format(d.format) };
+	clear.color = d.clear_color;
+	bool has_clear = (d.flags & rhift::TEXTURE_FLAG_CLEAR_VALUE) && (d.usage & rhift::TEXTURE_USAGE_COLOR_ATTACHMENT);
 	int status = committed_create(dev, rhift::MEMORY_DEVICE, &desc, gen::D3D12_RESOURCE_STATE_COMMON,
-		"ID3D12Device::CreateCommittedResource(texture)", &t.resource);
+		has_clear ? &clear : null, "ID3D12Device::CreateCommittedResource(texture)", &t.resource);
 	if (status)
 	{
 		texture_destroy(t);

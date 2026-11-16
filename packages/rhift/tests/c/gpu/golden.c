@@ -17,6 +17,13 @@
                at a dynamic offset of one uniform_offset_align (block 0 would zero the image), the read-only raw
                storage buffer (filled by cmd_copy_buffer) at an entry offset of one storage_offset_align (offset 0
                would saturate it). Every channel is an exact n/255 (exact).
+     srgb_view (H0c) the triangle scene rendered into an RGBA8_UNORM texture (view_formats RGBA8_SRGB, castable:
+               D3D12 TYPELESS, Vulkan MUTABLE_FORMAT) through an RGBA8_SRGB view + an SRGB pipeline. Clear + triangle
+               colours are the linear decodes of chosen sRGB bytes, so the stored (encoded) bytes read back through
+               the UNORM copy must be those bytes; an uncast (UNORM) write would store the linear values instead.
+   Clear value (H0c, H0-2): the UNORM target carries TEXTURE_FLAG_CLEAR_VALUE = colour A, so every clear of it matches
+   (D3D12 debug layer: no clear WARNING; the clear scene asserts 0 new warnings when debug is on). The srgb_view
+   target has no clear value: D3D12 debug must warn on its clear (control).
    Env: RHIFT_GOLDEN_RECORD=1 writes build/golden/<backend>-<adapter>-<mt|dll>/<scene>.pam (never tests/: copy by
    hand after looking at it); a missing golden is then not a failure. Gate never sets it (check.ps1 clears it and
    requires "0 recorded"). A mismatch prints the over-tolerance count + first pixel and writes <scene>.actual.pam +
@@ -89,6 +96,28 @@ static const float k_clear[4] = { 0.2f, 0.4f, 0.6f, 1.0f };      /* A = 51 102 1
 static const float k_tri[4] = { 1.0f, 0.8f, 0.0f, 1.0f };        /* 255 204 0 255 */
 static const float k_culled[4] = { 1.0f, 0.0f, 1.0f, 1.0f };     /* must never appear */
 static const float k_quad[4] = { 0.25f, 0.125f, 0.0f, 0.5f };    /* premultiplied, half alpha */
+/* srgb_view: stored bytes (sRGB-encoded); the linear floats drawn are their decodes (srgb_init). */
+static const uint8_t k_srgb_clear_b[4] = { 64, 128, 192, 255 };
+static const uint8_t k_srgb_tri_b[4] = { 230, 100, 20, 255 };
+static float k_srgb_clear[4], k_srgb_tri[4];
+
+/* x^2.4 = x^2 * (x^2)^(1/5): fifth root by Newton (no libm: gcc links tests without -lm). x in (0.04, 1]. */
+static double pow24(double x)
+{
+    double a = x * x, r = 1.0;
+    for (int i = 0; i < 60; i++) r -= (r - a / (r * r * r * r)) / 5.0;
+    return a * r;
+}
+
+static double srgb_decode(double c) { return c <= 0.04045 ? c / 12.92 : pow24((c + 0.055) / 1.055); }
+
+static void srgb_init(void)
+{
+    for (int i = 0; i < 4; i++) {
+        k_srgb_clear[i] = i == 3 ? k_srgb_clear_b[i] / 255.0f : (float)srgb_decode(k_srgb_clear_b[i] / 255.0);
+        k_srgb_tri[i] = i == 3 ? k_srgb_tri_b[i] / 255.0f : (float)srgb_decode(k_srgb_tri_b[i] / 255.0);
+    }
+}
 
 /* Textured scene (1.7b): 4x4 texture, quad pixel rect [16, 48)^2, 8 px per texel. */
 #define TEX 4u
@@ -107,15 +136,16 @@ static void texel(uint32_t i, uint32_t j, uint8_t *out)
     out[3] = 255;
 }
 
-enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_COUNT };
+enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_SRGB, SCENE_COUNT };
 typedef struct Scene {
     const char *name;
     uint32_t tol; /* per-channel tolerance vs golden and vs analytic */
 } Scene;
 /* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on clear + triangle; blend differs by exactly 1 on
    every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. textured:
-   exact on WARP, lavapipe and the 5090 (doc 1.7b P). */
-static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 }, { "textured", 0 } };
+   exact on WARP, lavapipe and the 5090 (doc 1.7b P). srgb_view: exact everywhere (doc H0c P). */
+static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 }, { "textured", 0 },
+                                             { "srgb_view", 0 } };
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
 static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
@@ -144,6 +174,12 @@ static void analytic(int scene, uint8_t *img)
             double cx = x + 0.5, cy = y + 0.5;
             double c[4];
             for (int i = 0; i < 4; i++) c[i] = (double)unorm8(k_clear[i]) / 255.0;
+            if (scene == SCENE_SRGB) {
+                uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
+                memcpy(p, inside(&k_verts[0], cx, cy) ? k_srgb_tri_b : k_srgb_clear_b, 4);
+                inside(&k_verts[3], cx, cy); /* culled: only the tie check */
+                continue;
+            }
             if (scene == SCENE_TEXTURED) {
                 uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
                 for (int i = 0; i < 4; i++) p[i] = unorm8(c[i]);
@@ -220,6 +256,13 @@ typedef struct Ctx {
     RhiftPipeline cull, blend;
     const uint8_t *mapped;
     uint32_t tex_access; /* current access of tex (0 = never used) */
+    const float *clear, *tri; /* tex's clear + triangle colours */
+    /* srgb_view scene (H0c): swapped with tex / view / cull / tex_access / clear / tri around that scene */
+    RhiftTexture srgb_tex;
+    RhiftTextureView srgb_view;
+    RhiftPipeline srgb_cull;
+    uint32_t srgb_access;
+    const float *srgb_clear, *srgb_tri;
     /* textured scene (1.7b) */
     RhiftPipelineLayout tex_layout;
     RhiftPipeline tex_pipe;
@@ -271,7 +314,7 @@ static int render(Ctx *c, int scene, uint8_t *img)
     ca.view = c->view;
     ca.load_op = RHIFT_LOAD_OP_CLEAR;
     ca.store_op = RHIFT_STORE_OP_STORE;
-    memcpy(ca.clear, k_clear, sizeof ca.clear);
+    memcpy(ca.clear, c->clear, sizeof ca.clear);
     RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, TARGET, TARGET }, &ca, 1, 0 };
     EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
     uint64_t off = 0;
@@ -282,10 +325,10 @@ static int render(Ctx *c, int scene, uint8_t *img)
         EXPECT(api->cmd_bind_group(c->inst, l, 0, c->group, 1, &c->dyn_offset), RHIFT_OK);
         EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_OK);
     }
-    if (scene >= SCENE_TRIANGLE && scene <= SCENE_BLEND) {
+    if ((scene >= SCENE_TRIANGLE && scene <= SCENE_BLEND) || scene == SCENE_SRGB) {
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->cull), RHIFT_OK);
         EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->vb, &off), RHIFT_OK);
-        push_color(c, l, k_tri);
+        push_color(c, l, c->tri);
         EXPECT(api->cmd_draw(c->inst, l, 3, 1, 0, 0), RHIFT_OK);
         push_color(c, l, k_culled);
         EXPECT(api->cmd_draw(c->inst, l, 3, 1, 3, 0), RHIFT_OK);
@@ -530,7 +573,7 @@ static void setup_textured(Ctx *c, const Blob *blobs)
     EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &c->group), RHIFT_OK);
 }
 
-static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uint32_t blend)
+static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uint32_t blend, uint32_t format)
 {
     RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
     RhiftVertexAttr attrs[2] = {
@@ -553,11 +596,22 @@ static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uin
     pd.cull_mode = cull;
     pd.front_face = RHIFT_FRONT_FACE_CW;
     pd.color_count = 1;
-    pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    pd.colors[0].format = format;
     pd.colors[0].blend = blend;
     RhiftPipeline p = { 0 };
     EXPECT(api->graphics_pipeline_create(c->inst, c->dev, &pd, &p), RHIFT_OK);
     return p;
+}
+
+/* srgb_view scene: make the castable texture + its SRGB view / pipeline the current target (call again to undo). */
+static void swap_srgb(Ctx *c)
+{
+    RhiftTexture t = c->tex; c->tex = c->srgb_tex; c->srgb_tex = t;
+    RhiftTextureView v = c->view; c->view = c->srgb_view; c->srgb_view = v;
+    RhiftPipeline p = c->cull; c->cull = c->srgb_cull; c->srgb_cull = p;
+    uint32_t a = c->tex_access; c->tex_access = c->srgb_access; c->srgb_access = a;
+    const float *f = c->clear; c->clear = c->srgb_clear; c->srgb_clear = f;
+    f = c->tri; c->tri = c->srgb_tri; c->srgb_tri = f;
 }
 
 /* 1 = scenes ran, 0 = backend cannot record yet (SKIP printed). */
@@ -585,9 +639,22 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     td.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC;
     td.width = TARGET;
     td.height = TARGET;
+    td.flags = RHIFT_TEXTURE_FLAG_CLEAR_VALUE; /* H0-2: every clear of tex uses colour A */
+    memcpy(td.clear_color, k_clear, sizeof td.clear_color);
     EXPECT(api->texture_create(inst, c.dev, &td, &c.tex), RHIFT_OK);
     RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
     EXPECT(api->texture_view_create(inst, c.dev, c.tex, &vd, &c.view), RHIFT_OK);
+    c.clear = k_clear;
+    c.tri = k_tri;
+    /* srgb_view target (H0-6): UNORM texture, castable to SRGB; the scene renders through the SRGB view. */
+    td.flags = 0;
+    memset(td.clear_color, 0, sizeof td.clear_color);
+    td.view_formats[0] = RHIFT_FORMAT_RGBA8_SRGB;
+    EXPECT(api->texture_create(inst, c.dev, &td, &c.srgb_tex), RHIFT_OK);
+    vd.format = RHIFT_FORMAT_RGBA8_SRGB;
+    EXPECT(api->texture_view_create(inst, c.dev, c.srgb_tex, &vd, &c.srgb_view), RHIFT_OK);
+    c.srgb_clear = k_srgb_clear;
+    c.srgb_tri = k_srgb_tri;
     RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, PITCH * TARGET, RHIFT_MEMORY_READBACK, 0 };
     EXPECT(api->buffer_create(inst, c.dev, &rd, &c.rb), RHIFT_OK);
     void *mapped = NULL;
@@ -609,14 +676,27 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
                                     GPU_SHADERS_TRI_PUSH_D3D_REGISTER, 0 };
     RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
     EXPECT(api->pipeline_layout_create(inst, c.dev, &ld, &c.layout), RHIFT_OK);
-    c.cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE);
-    c.blend = make_pipeline(&c, blobs, RHIFT_CULL_NONE, RHIFT_BLEND_PREMULTIPLIED);
+    c.cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE, RHIFT_FORMAT_RGBA8_UNORM);
+    c.blend = make_pipeline(&c, blobs, RHIFT_CULL_NONE, RHIFT_BLEND_PREMULTIPLIED, RHIFT_FORMAT_RGBA8_UNORM);
+    c.srgb_cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE, RHIFT_FORMAT_RGBA8_SRGB);
     setup_textured(&c, blobs);
 
     static uint8_t img[IMG_BYTES];
     double t0 = now_ms();
-    for (int s = 0; s < SCENE_COUNT; s++)
+    for (int s = 0; s < SCENE_COUNT; s++) {
+        if (s == SCENE_SRGB) swap_srgb(&c);
+        int w0, w1, e;
+        gpu_log_counts(&e, &w0);
         if (render(&c, s, img)) check_scene(s, img);
+        gpu_log_counts(&e, &w1);
+        printf("    %d new warnings\n", w1 - w0);
+        /* H0-2: the clear matches tex's clear value -> no clear WARNING (D3D12 debug layer warns on a mismatch). */
+        if (s == SCENE_CLEAR && debug) check_status(w1 - w0, 0, "clear scene: 0 new warnings", __LINE__);
+        /* Control: srgb_tex has no clear value, so the D3D12 debug layer warns on its clear (the pre-H0c state of
+           every texture): proves the clear scene's 0 would catch a missing / ignored clear value. */
+        if (s == SCENE_SRGB && debug && backend == RHIFT_BACKEND_D3D12) EXPECT_TRUE(w1 - w0 >= 1);
+        if (s == SCENE_SRGB) swap_srgb(&c);
+    }
     printf("  %d scenes (record + submit + wait + readback + compare): %.1f ms\n", SCENE_COUNT, now_ms() - t0);
 
     EXPECT(api->device_destroy(inst, c.dev), RHIFT_OK); /* cascade frees the pool + objects */
@@ -650,6 +730,7 @@ int main(void)
     EXPECT_TRUE(have_out);
     if (!have_out) return 1;
     self_test();
+    srgb_init();
 
     /* Geometry sanity: no pixel centre on any edge (analytic() counts ties). */
     static uint8_t scratch[IMG_BYTES];

@@ -260,15 +260,24 @@ typedef struct RhiftBufferDesc {
 #define RHIFT_TEXTURE_USAGE_COPY_SRC 0x04u
 #define RHIFT_TEXTURE_USAGE_COPY_DST 0x08u
 #define RHIFT_MAX_VIEW_FORMATS 4u
+/* RhiftTextureDesc.flags. 0x1 / 0x2 reserved (later); any bit not defined here -> UNSUPPORTED. */
+#define RHIFT_TEXTURE_FLAG_CLEAR_VALUE 0x4u /* clear_color / clear_depth / clear_stencil hold the optimized clear */
 
 /* Textures start UNDEFINED (contents + state; barriers: 1.9). width / height 1 .. RhiftDeviceCaps.max_texture_2d,
    else INVALID_ARG. depth_or_layers / mip_count / sample_count: 0 or 1 (= 1) in T0, more -> UNSUPPORTED.
    view_formats: extra formats views may use (0 = unused entry); each must be a known format of the same texel class
    as `format` (RGBA8 UNORM / SRGB, BGRA8 UNORM / SRGB; every other format is its own class), else INVALID_ARG.
-   Views in a listed format other than `format` itself: UNSUPPORTED until format casting lands (F). */
+   Listing a format other than `format` makes the texture castable: views may then use `format` or any listed one
+   (e.g. an sRGB view of an RGBA8_UNORM texture: writes encode, reads decode; the bytes stay the texture's). D3D12
+   creates such a texture TYPELESS, Vulkan MUTABLE_FORMAT + a format list (castable textures may be slower).
+   TEXTURE_FLAG_CLEAR_VALUE: clear_color (color formats; clear_depth / clear_stencil for depth formats, none yet) is
+   the value the texture is expected to be cleared with (D3D12 optimized clear value, in `format`; Vulkan ignores
+   it). A hint only: clearing with any other value is legal (D3D12: may be slower, debug layer WARNING). Without the
+   flag, or on a texture without COLOR_ATTACHMENT usage, the clear_* fields are ignored.
+   Size-first tail: a host desc of 64 bytes (no clear_* fields) stays valid (= no clear value). */
 typedef struct RhiftTextureDesc {
     uint32_t size;
-    uint32_t flags;           /* reserved: 0 */
+    uint32_t flags;           /* RHIFT_TEXTURE_FLAG_* */
     uint32_t dim;             /* RHIFT_TEXTURE_DIM_* */
     uint32_t format;          /* RHIFT_FORMAT_*, not UNDEFINED */
     uint32_t usage;           /* RHIFT_TEXTURE_USAGE_*, nonzero */
@@ -280,6 +289,9 @@ typedef struct RhiftTextureDesc {
     uint32_t memory;          /* RHIFT_MEMORY_*: DEVICE */
     uint32_t reserved0;       /* 0 */
     uint32_t view_formats[4]; /* RHIFT_MAX_VIEW_FORMATS */
+    float clear_color[4];     /* RGBA, as RhiftColorAttachment.clear */
+    float clear_depth;
+    uint32_t clear_stencil;
 } RhiftTextureDesc;
 
 /* A view of one texture: usable as a sampled image (texture usage SAMPLED) and / or a color attachment
@@ -1006,7 +1018,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBuffe
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, byte_size) == 8 && sizeof(((RhiftBufferDesc *)0)->byte_size) == 8, "RhiftBufferDesc.byte_size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, memory) == 16 && sizeof(((RhiftBufferDesc *)0)->memory) == 4, "RhiftBufferDesc.memory");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, reserved0) == 20 && sizeof(((RhiftBufferDesc *)0)->reserved0) == 4, "RhiftBufferDesc.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftTextureDesc) == 64 && RHIFT_ALIGNOF(RhiftTextureDesc) == 4, "RhiftTextureDesc layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftTextureDesc) == 88 && RHIFT_ALIGNOF(RhiftTextureDesc) == 4, "RhiftTextureDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, size) == 0 && sizeof(((RhiftTextureDesc *)0)->size) == 4, "RhiftTextureDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, flags) == 4 && sizeof(((RhiftTextureDesc *)0)->flags) == 4, "RhiftTextureDesc.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, dim) == 8 && sizeof(((RhiftTextureDesc *)0)->dim) == 4, "RhiftTextureDesc.dim");
@@ -1020,6 +1032,9 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, sample_count) == 36 && sizeof(((R
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, memory) == 40 && sizeof(((RhiftTextureDesc *)0)->memory) == 4, "RhiftTextureDesc.memory");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, reserved0) == 44 && sizeof(((RhiftTextureDesc *)0)->reserved0) == 4, "RhiftTextureDesc.reserved0");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, view_formats) == 48 && sizeof(((RhiftTextureDesc *)0)->view_formats) == 16, "RhiftTextureDesc.view_formats");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, clear_color) == 64 && sizeof(((RhiftTextureDesc *)0)->clear_color) == 16, "RhiftTextureDesc.clear_color");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, clear_depth) == 80 && sizeof(((RhiftTextureDesc *)0)->clear_depth) == 4, "RhiftTextureDesc.clear_depth");
+RHIFT_STATIC_ASSERT(offsetof(RhiftTextureDesc, clear_stencil) == 84 && sizeof(((RhiftTextureDesc *)0)->clear_stencil) == 4, "RhiftTextureDesc.clear_stencil");
 RHIFT_STATIC_ASSERT(sizeof(RhiftTextureViewDesc) == 24 && RHIFT_ALIGNOF(RhiftTextureViewDesc) == 4, "RhiftTextureViewDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, size) == 0 && sizeof(((RhiftTextureViewDesc *)0)->size) == 4, "RhiftTextureViewDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureViewDesc, flags) == 4 && sizeof(((RhiftTextureViewDesc *)0)->flags) == 4, "RhiftTextureViewDesc.flags");
