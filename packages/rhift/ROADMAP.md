@@ -159,7 +159,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 
 ## Deferred to H.3
 H.2 triaged every older line (docs/architecture/h2-plan.md Triage: a fixed, b/d deleted, c routed to steps above).
-- Security: DK1 TOCTOU verify→exec; header-swap TOCTOU; driver-value guards (H.3 scope).
+- Security: driver-value guards (H.3 scope). DK1 + header-swap TOCTOU done (H.3h, c70c23a).
 - Gate: standalone check-linux.sh no hard-link check; include closure skipped with distro headers; UNC spelling
   not run (H.2c); GBV rows all-SKIP without d3d12SDKLayers.dll still pass (H.2f).
 - H.2 close residuals (verifier PASS, non-blocking): no test for DEBUG accepted while another instance's device alive +
