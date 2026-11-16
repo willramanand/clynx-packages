@@ -207,6 +207,8 @@ fn int buffer_entry(Instance* inst, Device device, LayoutBinding* b, BindEntry* 
 	ulong avail = buf.byte_size - e.offset;
 	if (uniform && (b.flags & BINDING_FLAG_DYNAMIC_OFFSET) && !e.range) return STATUS_INVALID_ARG;
 	ulong range = e.range ? e.range : avail;
+	// H.1 A8: a UNIFORM range 0 binds the first 64 KiB (the most a uniform binding can see), not the whole tail.
+	if (uniform && !e.range && range > (ulong)MAX_UNIFORM_RANGE) range = MAX_UNIFORM_RANGE;
 	if (range > avail || range % unit) return STATUS_INVALID_ARG;
 	if (range > (uniform ? (ulong)MAX_UNIFORM_RANGE : (ulong)MAX_STORAGE_RANGE)) return STATUS_INVALID_ARG;
 	*item = { .handle = e.handle, .offset = e.offset, .range = range, .byte_size = buf.byte_size };

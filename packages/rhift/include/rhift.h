@@ -576,7 +576,8 @@ typedef struct RhiftSamplerDesc {
    order; binding unknown / repeated / missing -> INVALID_ARG); a set of static samplers only takes 0 entries.
    `handle` by the binding's kind:
    - UNIFORM_BUFFER: a UNIFORM buffer; offset % RhiftDeviceCaps.uniform_offset_align; range 1 ..
-     RHIFT_MAX_UNIFORM_RANGE (0 = to the end of the buffer; DYNAMIC_OFFSET bindings need an explicit range);
+     RHIFT_MAX_UNIFORM_RANGE (0 = min(to the end of the buffer, RHIFT_MAX_UNIFORM_RANGE); DYNAMIC_OFFSET bindings need
+     an explicit range);
      offset + range <= byte size (overflow-checked). Host contract: shaders read inside `range`. D3D12 rounds UNIFORM
      buffer + CBV sizes up to 256 B, so a read past `range` up to that block end stays inside the buffer (values
      unspecified, not out of bounds); on other backends a read past `range` is out of bounds (ROBUST, bit 15, later).
@@ -600,7 +601,7 @@ typedef struct RhiftBindEntry {
     uint32_t array_index; /* reserved: 0 */
     uint64_t handle;      /* RhiftBuffer / RhiftTextureView / RhiftSampler .v, by the binding's kind */
     uint64_t offset;      /* buffers: byte offset; else 0 */
-    uint64_t range;       /* buffers: bytes, 0 = to the end; else 0 */
+    uint64_t range;       /* buffers: bytes, 0 = to the end (UNIFORM: at most RHIFT_MAX_UNIFORM_RANGE); else 0 */
     uint32_t reserved0;   /* 0 */
     uint32_t reserved1;   /* 0 */
 } RhiftBindEntry;

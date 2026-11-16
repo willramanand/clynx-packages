@@ -2624,6 +2624,20 @@ static void test_bind_groups(void)
     ENTRY_CASE(4, e5[4].offset = UINT64_MAX - 255, RHIFT_INVALID_ARG);
 #undef ENTRY_CASE
     EXPECT_TRUE(gbad.v == 0);
+    /* H.1 A8: a non-dynamic UNIFORM entry with range 0 binds min(to the end, 65536): a buffer larger than 64 KiB is OK. */
+    {
+        RhiftBufferDesc bigd = { sizeof bigd, RHIFT_BUFFER_USAGE_UNIFORM, 2 * RHIFT_MAX_UNIFORM_RANGE, RHIFT_MEMORY_UPLOAD, 0 };
+        RhiftBuffer big = { 0 };
+        RhiftBindGroup bg = { 0 };
+        EXPECT(api->buffer_create(inst, dev, &bigd, &big), RHIFT_OK);
+        keep = e5[4]; e5[4].handle = big.v; e5[4].offset = 256; e5[4].range = 0;
+        EXPECT(api->bind_group_create(inst, dev, &gd, &bg), RHIFT_OK);
+        e5[4].range = RHIFT_MAX_UNIFORM_RANGE + 256; /* an explicit range still has the cap */
+        EXPECT(api->bind_group_create(inst, dev, &gd, &gbad), RHIFT_INVALID_ARG);
+        e5[4] = keep;
+        EXPECT(api->bind_group_destroy(inst, dev, bg), RHIFT_OK);
+        EXPECT(api->buffer_destroy(inst, dev, big), RHIFT_OK);
+    }
     EXPECT(api->bind_group_create(inst, dev, &gd, &group), RHIFT_OK);
     g2 = gd; g2.layout = twin;
     EXPECT(api->bind_group_create(inst, dev, &g2, &twin_group), RHIFT_OK);
