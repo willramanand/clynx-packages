@@ -24,6 +24,7 @@ import os
 import shutil
 import stat
 import sys
+import time
 import urllib.request
 import zipfile
 import zlib
@@ -37,7 +38,9 @@ MAX_BIN_BYTES = 128 << 20
 MAX_NOTICE_BYTES = 4 << 20
 MAX_NOTICE_TOTAL = 32 << 20
 CHUNK = 1 << 20
-TIMEOUT_S = 60
+TIMEOUT_S = 60            # per socket operation (connect, each recv)
+DOWNLOAD_DEADLINE_S = 1800  # whole download, wall clock (H.1 D10): a slow drip within TIMEOUT_S still ends
+_clock = time.monotonic
 
 
 class FetchError(ToolchainError):
@@ -178,16 +181,21 @@ def _open(url: str):
 
 
 def download(url: str, target: Path, size: int) -> None:
-    """Stream url -> new file target; red on non-https (any hop) or a byte count != pin."""
+    """Stream url -> new file target; red on non-https (any hop), a byte count != pin, or past the wall-clock
+    deadline. read1 = at most one socket read per block, so the deadline is checked at least every TIMEOUT_S."""
     if not url.startswith('https://'):
         raise FetchError(f'{url}: only https downloads are allowed')
+    deadline = _clock() + DOWNLOAD_DEADLINE_S
     with _open(url) as response, target.open('xb') as out:
         final = getattr(response, 'url', url) or url
         if not str(final).startswith('https://'):
             raise FetchError(f'{url}: redirected to non-https {final}')
+        read = getattr(response, 'read1', None) or response.read
         written = 0
         while True:
-            block = response.read(CHUNK)
+            if _clock() > deadline:
+                raise FetchError(f'{url}: download deadline of {DOWNLOAD_DEADLINE_S} s passed after {written} bytes')
+            block = read(CHUNK)
             if not block:
                 break
             written += len(block)

@@ -361,6 +361,10 @@ def check_names(model: dict, languages: list) -> None:
     for vertex in model['vertex']:
         for attribute in vertex['attributes']:
             _check_member(f'entry {vertex["entry"]} vertex input {attribute["name"]}', attribute['name'], c3)
+            semantic = attribute['semantic']  # reflection text, emitted as a C / C3 string literal (H.1 D8)
+            if semantic and not (isinstance(semantic, str) and C_IDENT.fullmatch(semantic)):
+                _fail(f'entry {vertex["entry"]} vertex input {attribute["name"]}: semantic {semantic!r} is not an '
+                      'identifier')
     upper = {}
     for s in model['structs']:
         key = s['host'].lower()

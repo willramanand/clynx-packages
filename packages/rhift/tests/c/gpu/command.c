@@ -11,56 +11,13 @@
    0 errors (D3D12 debug layer / Vulkan validation layer check the barrier states; D3D12: 1 WARNING per device,
    ClearRenderTargetView without an optimized clear value, M1-OC4); clean live check. */
 #include "gpu_common.h"
-#include "../../gpu/shaders/out/gpu_shaders.h"
+#include "gpu_blob.h"
 
 static const RhiftApiV1 *api;
 static const RhiftCommandPoolDesc g_pool_desc = { sizeof(RhiftCommandPoolDesc), 0, RHIFT_QUEUE_GRAPHICS, 0, 0 };
 
-#define MAX_BLOB_BYTES (1u << 20)
 #define TARGET 64u
 #define PITCH 256u
-
-typedef struct Blob {
-    uint8_t *bytes;
-    size_t size;
-} Blob;
-
-/* tests/gpu/shaders/out/<name>, located from this file's path. 1 = loaded. */
-static int load_blob(const char *name, Blob *out)
-{
-    out->bytes = NULL;
-    out->size = 0;
-    char path[1024];
-    const char *file = __FILE__;
-    size_t dir = 0;
-    for (size_t i = 0; file[i]; i++)
-        if (file[i] == '/' || file[i] == '\\') dir = i + 1;
-    const char *rel = "../../gpu/shaders/out/";
-    if (dir + strlen(rel) + strlen(name) + 1 > sizeof path) return 0;
-    memcpy(path, file, dir);
-    memcpy(path + dir, rel, strlen(rel));
-    memcpy(path + dir + strlen(rel), name, strlen(name) + 1);
-    FILE *f = NULL;
-#ifdef _WIN32
-    if (fopen_s(&f, path, "rb")) f = NULL;
-#else
-    f = fopen(path, "rb");
-#endif
-    if (!f) {
-        fprintf(stderr, "gpu_command: cannot open %s\n", path);
-        return 0;
-    }
-    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
-    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
-    fclose(f);
-    if (!buf || !n || n == MAX_BLOB_BYTES) {
-        free(buf);
-        return 0;
-    }
-    out->bytes = buf;
-    out->size = n;
-    return 1;
-}
 
 static RhiftShaderBlob shader(const Blob *b, uint32_t index)
 {
@@ -462,12 +419,10 @@ int main(void)
 
     /* Blobs in the backend's container: SPIR-V on Vulkan, DXIL on D3D12. */
     int vk = backend == RHIFT_BACKEND_VULKAN;
-#define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[3];
-    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS), &blobs[0]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[1]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[2]);
-#undef BLOB_FILE
+    int loaded = load_blob(GPU_SHADERS_BLOB_TRI_VS, vk, &blobs[0]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_ATTR_VS, vk, &blobs[1]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TRI_PS, vk, &blobs[2]);
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);

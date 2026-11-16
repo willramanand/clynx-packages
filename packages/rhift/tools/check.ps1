@@ -181,9 +181,9 @@ function Assert-Undef([string]$lib) {
 # tests/c/abi_test.c: exit = failed-check count; a floor on the check count so a gutted test cannot pass.
 function Assert-AbiTest([string]$exe) {
     $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 1584) {
+    if ($script:exitCode -or $text -notmatch 'abi_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt (Floor 'abi_test')) {
         $fails = @(($text -split "`r?`n") -match 'abi_test' | Select-Object -First 15)
-        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= 1584 checks, 0 failed:`n$($fails -join "`n")"
+        throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= $(Floor 'abi_test') checks, 0 failed:`n$($fails -join "`n")"
     }
 }
 # Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
@@ -223,8 +223,17 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $lib = $dll = $impLib = $dllName = $nostdLib = $null  # set only by a passing build step
 function Assert-Built { if (!$script:lib) { throw 'no artifacts: build step failed' } }
 function Assert-Nostd { if (!$script:nostdLib) { throw 'no rhift_nostd.lib: no-stdlib harness step failed' } }
-try { $msvc = Get-Msvc; $python = Get-Python }
+try { $msvc = Get-Msvc; $python = Get-Python; $floors = Get-Content -LiteralPath "$root/tools/floors.json" -Raw | ConvertFrom-Json -AsHashtable }
 catch { Write-Host "FAIL setup: $($_.Exception.Message)"; exit 1 }
+# H.1 D5: shared gate floors (tools/floors.json; tools/check-linux.sh reads the same file). A key's 'windows' value
+# when it has one; a missing key / platform or a non-positive value throws (a typo can never disable a floor).
+function Floor([string]$key) {
+    $v = $script:floors[$key]
+    if ($v -is [System.Collections.IDictionary]) { $v = $v['windows'] }
+    if ($v -isnot [long] -and $v -isnot [int]) { throw "tools/floors.json: '$key' has no windows integer floor" }
+    if ($v -le 0) { throw "tools/floors.json: '$key' floor $v not positive" }
+    [int]$v
+}
 # 0xC000001D (STATUS_ILLEGAL_INSTRUCTION): llvm.trap = how the Rhift panic hook ends the process.
 $trapExit = -1073741795
 $allowUndef = @('memcpy', 'memset', 'memmove', 'memcmp', '__chkstk', '_fltused') +
@@ -242,10 +251,32 @@ Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/vulkan.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/win32.py", '--check')
     Invoke-Tool $python @('-I', "$root/tools/bindings/posix.py", '--check')
+    # Generator parser unit tests (tests/bindings): unparsed header forms are red, never silently unpinned.
+    $text = Invoke-Tool $python @('-I', '-m', 'unittest', 'discover', '-s', "$root/tests/bindings", '-t', "$root/tests/bindings")
+    if ($text -notmatch '(?m)^Ran (\d+) tests?' -or [int]$Matches[1] -lt (Floor 'bindings_tests') -or $text -notmatch '(?m)^OK\s*$') {
+        throw "tests/bindings: want >= $(Floor 'bindings_tests') tests run, OK:`n$($text.Trim())"
+    }
 }
 Step 'kernel32 externs match SDK (cl kernel32_check.c)' 120 {
     $exe = Build-Cl 'kernel32_check' 'kernel32_check.c' @('/MT') @()
     Assert-Run $exe 'kernel32_check: '
+}
+# H.1 D1: RQ-13 shader tool gate (unit tests with run floor + skip ceiling, pinned tools verify, committed GPU test
+# shaders byte-identical to a fresh build). Tools required: unfetched is red here (no -AllowUnfetched).
+Step 'shader tool + GPU test shaders (tools/check-shaders.ps1)' 600 {
+    $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tools/check-shaders.ps1")
+    foreach ($want in 'PASS shader unit tests', 'PASS verify-tools', 'PASS GPU test shaders --check') {
+        if ($text -notmatch "(?m)^$([regex]::Escape($want))") { throw "check-shaders.ps1 output lacks '$want':`n$((($text -split "`r?`n") -match '^(PASS|FAIL|SKIP|\*)') -join "`n")" }
+    }
+}
+# H.1 D1: the committed GPU test blobs hash to gpu_shaders.h's generated table (the GPU tests load through the same
+# tests/c/gpu/gpu_blob.h check); SHA-256 vectors + tamper cases. Exit = failed-check count.
+Step 'GPU test shader blobs match gpu_shaders.h sha256 (cl blob_check.c)' 60 {
+    $exe = Build-Cl 'blob_check' 'blob_check.c' @('/MT') @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+    if ($script:exitCode -or $text -notmatch 'blob_check: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt (Floor 'blob_check')) {
+        throw "blob_check exit $($script:exitCode), want >= $(Floor 'blob_check') checks, 0 failed:`n$((($text -split "`r?`n") -match 'FAIL|blob_check:') -join "`n")"
+    }
 }
 # rhift.h <-> C3 mirror (tools/bindings/abi.py): the header as cl compiles it has the layout + values the generated
 # src/rhift/abi_layout.c3 asserts on the C3 side (that half fails the C3 builds below).
@@ -253,8 +284,8 @@ Step 'rhift.h layout matches generated pins (cl layout_abi.c)' 60 {
     $exe = Build-Cl 'layout_abi' 'layout_abi.c' @('/MT') @()
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_abi: (\d+) static checks match rhift.h \((\d+) structs, (\d+) defines\)' -or
-        [int]$Matches[1] -lt 975 -or [int]$Matches[2] -lt 46 -or [int]$Matches[3] -lt 244) {
-        throw "layout_abi output not understood or below floor (975 static checks, 46 structs, 244 defines): $($text.Trim())"
+        [int]$Matches[1] -lt (Floor 'layout_abi_checks') -or [int]$Matches[2] -lt (Floor 'layout_abi_structs') -or [int]$Matches[3] -lt (Floor 'layout_abi_defines')) {
+        throw "layout_abi output not understood or below tools/floors.json layout_abi_* floors: $($text.Trim())"
     }
 }
 # Generated COM bindings (tools/bindings/d3d12.py): every struct / enum / #define / vtable slot / signature / GUID
@@ -278,8 +309,9 @@ Step 'Vulkan bindings match SDK (cl layout_vulkan.c)' 180 {
     $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', "/I$vkSdk/Include") @()
     $text = Invoke-Tool $exe @() (Split-Path $exe)
     if ($text -notmatch 'layout_vulkan: (\d+) static \+ (\d+) runtime checks match SDK \((\d+) structs, (\d+) signatures\)' -or
-        [int]$Matches[1] -lt 3500 -or [int]$Matches[2] -lt 70 -or [int]$Matches[3] -lt 280 -or [int]$Matches[4] -lt 240) {
-        throw "layout_vulkan output not understood or below floor (3500 static, 70 runtime, 280 structs, 240 signatures): $($text.Trim())"
+        [int]$Matches[1] -lt (Floor 'layout_vulkan_static') -or [int]$Matches[2] -lt (Floor 'layout_vulkan_runtime') -or
+        [int]$Matches[3] -lt (Floor 'layout_vulkan_structs') -or [int]$Matches[4] -lt (Floor 'layout_vulkan_signatures')) {
+        throw "layout_vulkan output not understood or below tools/floors.json layout_vulkan_* floors: $($text.Trim())"
     }
 }
 Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
@@ -363,9 +395,9 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
         Assert-Imports $a.NostdExe @('kernel32.dll')
         # Exit = failed-check count: accept any code here, then report the harness's own FAIL lines.
         $text = Invoke-Tool $a.NostdExe @() (Split-Path $a.NostdExe) @(0..255)
-        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt 55) {
+        if ($script:exitCode -or $text -notmatch 'nostd selftest: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt (Floor 'nostd')) {
             $fails = @(($text -split "`r?`n") -match 'nostd FAIL|nostd selftest' | Select-Object -First 10)
-            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= 55 checks, 0 failed:`n$($fails -join "`n")"
+            throw "nostd ($($mode -join ' ')) exit $($script:exitCode), want >= $(Floor 'nostd') checks, 0 failed:`n$($fails -join "`n")"
         }
     }
     # No-cwd DLL search: a loadable DLL planted in the cwd (cwd != exe dir) must not resolve by bare name.
@@ -469,8 +501,8 @@ foreach ($mode in @(@{ Name = 'safe'; Args = @() }, @{ Name = '--safe=no -O3'; A
     Step "C3 tests, stdlib runner over no-stdlib src ($($mode.Name))" 300 {
         Get-Artifacts | Out-Null  # contains every project.json output (test target included) before building
         $text = C3 (@('test', 'test') + $mode.Args)
-        if ($text -notmatch 'Test Result: PASSED: (\d+) passed, 0 failed' -or [int]$Matches[1] -lt 1) {
-            throw 'test runner did not report PASSED with >= 1 test'
+        if ($text -notmatch 'Test Result: PASSED: (\d+) passed, 0 failed' -or [int]$Matches[1] -lt (Floor 'c3_unit_tests')) {
+            throw "test runner did not report PASSED with >= $(Floor 'c3_unit_tests') tests (H.1 D3 floor)"
         }
     }
 }

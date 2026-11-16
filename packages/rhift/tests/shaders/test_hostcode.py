@@ -125,6 +125,21 @@ class Model(unittest.TestCase):
         with self.assertRaisesRegex(ShaderError, 'C / C\\+\\+ member'):
             hg.check_names(model, ['c'])
 
+    def test_reflection_names_not_identifiers_red(self):
+        # H.1 D8: a reflected semantic is emitted as a C / C3 string literal; newline / quote / non-ASCII text must be
+        # a ShaderError (was: broken literal, or a UnicodeEncodeError traceback from .encode('ascii')).
+        for semantic in ('TEX\nCOORD', 'TEX"COORD', 'TEXCOORDé', 'TEX COORD', 'TEXCOORD\\'):
+            attribute = {'name': 'uv', 'semantic': semantic}
+            model = {'structs': [], 'vertex': [{'entry': 'v', 'attributes': [attribute]}]}
+            with self.subTest(semantic), self.assertRaisesRegex(ShaderError, 'not an identifier'):
+                hg.check_names(model, ['c', 'c3'])
+        hg.check_names({'structs': [], 'vertex': [{'entry': 'v', 'attributes': [
+            {'name': 'uv', 'semantic': 'TEXCOORD'}, {'name': 'p', 'semantic': None}]}]}, ['c', 'c3'])
+        for value in ('a\nb', 'café', 'tab\there'):
+            with self.subTest(value), self.assertRaisesRegex(ShaderError, 'not printable ASCII'):
+                gen_c._str(value)
+        self.assertEqual(gen_c._str('a"b\\c'), '"a\\"b\\\\c"')
+
     def test_matrix_memory_order(self):
         matrix = {'kind': 'matrix', 'scalar': 'float', 'rows': 4, 'cols': 3}
         for layout, c_dims, c3_dims in (('row_major', b'm[4][3]', b'float[3][4] m'),

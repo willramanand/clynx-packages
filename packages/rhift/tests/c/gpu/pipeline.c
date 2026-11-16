@@ -11,55 +11,11 @@
    triangle + vertex-attr + VS-only + blend / topology / raster variants, layout destroyed before its pipelines, device
    destroy with live pipelines; 0 errors; clean live check (Vulkan: every device_destroy, debug or not). */
 #include "gpu_common.h"
-#include "../../gpu/shaders/out/gpu_shaders.h"
+#include "gpu_blob.h"
 
 static const RhiftApiV1 *api;
 static int g_warnings_expected;
 static uint32_t g_backend;
-
-#define MAX_BLOB_BYTES (1u << 20)
-
-typedef struct Blob {
-    uint8_t *bytes;
-    size_t size;
-} Blob;
-
-/* tests/gpu/shaders/out/<name>, located from this file's path. 1 = loaded. */
-static int load_blob(const char *name, Blob *out)
-{
-    out->bytes = NULL;
-    out->size = 0;
-    char path[1024];
-    const char *file = __FILE__;
-    size_t dir = 0;
-    for (size_t i = 0; file[i]; i++)
-        if (file[i] == '/' || file[i] == '\\') dir = i + 1;
-    const char *rel = "../../gpu/shaders/out/";
-    if (dir + strlen(rel) + strlen(name) + 1 > sizeof path) return 0;
-    memcpy(path, file, dir);
-    memcpy(path + dir, rel, strlen(rel));
-    memcpy(path + dir + strlen(rel), name, strlen(name) + 1);
-    FILE *f = NULL;
-#ifdef _WIN32
-    if (fopen_s(&f, path, "rb")) f = NULL;
-#else
-    f = fopen(path, "rb");
-#endif
-    if (!f) {
-        fprintf(stderr, "gpu_pipeline: cannot open %s\n", path);
-        return 0;
-    }
-    uint8_t *buf = (uint8_t *)malloc(MAX_BLOB_BYTES);
-    size_t n = buf ? fread(buf, 1, MAX_BLOB_BYTES, f) : 0;
-    fclose(f);
-    if (!buf || !n || n == MAX_BLOB_BYTES) {
-        free(buf);
-        return 0;
-    }
-    out->bytes = buf;
-    out->size = n;
-    return 1;
-}
 
 static RhiftShaderBlob shader(const Blob *b, uint32_t index)
 {
@@ -367,13 +323,11 @@ int main(void)
 
     /* Blobs: tri_vs, attr_vs, tri_ps in the backend's container + tri_vs in the other one (manifest outputs). */
     int vk = backend == RHIFT_BACKEND_VULKAN;
-#define BLOB_FILE(i, use_spv) ((use_spv) ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
     Blob blobs[4];
-    int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS, vk), &blobs[0]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS, vk), &blobs[1]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS, vk), &blobs[2]);
-    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_VS, !vk), &blobs[3]);
-#undef BLOB_FILE
+    int loaded = load_blob(GPU_SHADERS_BLOB_TRI_VS, vk, &blobs[0]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_ATTR_VS, vk, &blobs[1]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TRI_PS, vk, &blobs[2]);
+    loaded &= load_blob(GPU_SHADERS_BLOB_TRI_VS, !vk, &blobs[3]);
     EXPECT_TRUE(loaded);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
