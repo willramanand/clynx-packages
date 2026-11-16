@@ -62,7 +62,7 @@ static void test_adapters(RhiftInstance inst, uint32_t backend)
 }
 
 /* live_check: device_destroy must log one clean "live-object check" line (D3D12: DEBUG only; Vulkan: always). */
-static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
+static void test_device(RhiftInstance inst, uint32_t adapter, int live_check, uint32_t backend)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
     RhiftDevice dev = { 0 };
@@ -97,6 +97,27 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
         EXPECT_TRUE(caps.copy_offset_align >= 1 && (caps.copy_offset_align & (caps.copy_offset_align - 1)) == 0);
         EXPECT_TRUE(caps.storage_offset_align >= 4 && caps.storage_offset_align <= 256 &&
                     (caps.storage_offset_align & (caps.storage_offset_align - 1)) == 0);
+        /* 2.4a tail. */
+        const uint32_t known = RHIFT_CAPS_FLAG_WIREFRAME | RHIFT_CAPS_FLAG_INDEPENDENT_BLEND | RHIFT_CAPS_FLAG_POINT_LIST |
+                               RHIFT_CAPS_FLAG_READBACK_CACHED | RHIFT_CAPS_FLAG_ENHANCED_BARRIERS;
+        EXPECT_TRUE((caps.flags & ~known) == 0);
+        EXPECT_TRUE((caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) == 0); /* until H0b */
+        if (backend == RHIFT_BACKEND_D3D12) {
+            const uint32_t core = RHIFT_CAPS_FLAG_WIREFRAME | RHIFT_CAPS_FLAG_INDEPENDENT_BLEND | RHIFT_CAPS_FLAG_POINT_LIST;
+            EXPECT_TRUE((caps.flags & core) == core);
+            EXPECT_TRUE(caps.max_dynamic_uniform_buffers == RHIFT_MAX_DYNAMIC_OFFSETS);
+            EXPECT_TRUE(caps.max_memory_allocations == 0xffffffffu);
+        }
+        EXPECT_TRUE(caps.max_dynamic_uniform_buffers >= 1 && caps.max_dynamic_uniform_buffers <= RHIFT_MAX_DYNAMIC_OFFSETS);
+        EXPECT_TRUE(caps.max_memory_allocations >= 4096); /* Vulkan spec floor */
+        EXPECT_TRUE(caps.descriptor_capacity == RHIFT_DEFAULT_DESCRIPTOR_CAPACITY &&
+                    caps.sampler_capacity == RHIFT_DEFAULT_SAMPLER_CAPACITY); /* defaults asked, granted */
+        EXPECT_TRUE(caps.max_pool_lists == RHIFT_MAX_POOL_LISTS && caps.max_list_objects == RHIFT_MAX_LIST_OBJECTS);
+        EXPECT_TRUE(caps.reserved0 == 0);
+        if (round == 0)
+            printf("  caps: flags 0x%x, dyn UB %u, allocations %u, descriptors %u, samplers %u, pool lists %u, list objects %u\n",
+                   caps.flags, caps.max_dynamic_uniform_buffers, caps.max_memory_allocations, caps.descriptor_capacity,
+                   caps.sampler_capacity, caps.max_pool_lists, caps.max_list_objects);
         EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
         printf("  device round %d: create %.1f ms\n", round, t1 - t0);
         if (live_check) {
@@ -109,7 +130,8 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live_check)
 
 /* Two RhiftDevices on one adapter. D3D12 (shared): both hold the one ID3D12Device D3D12 hands back; the first destroy
    must not run the live-object check (the other device and its queue are alive: that was a false leak report), the
-   last one does. Vulkan: a VkDevice each, so every destroy logs its own clean check (live: always). */
+   last one does. Vulkan: a VkDevice each, so every destroy logs its own clean check (live: always). b asks a larger
+   descriptor budget (H0-26): D3D12 grants a's (shared heap pair) + one WARNING; Vulkan grants b its own. */
 static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int shared)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
@@ -123,8 +145,24 @@ static void test_two_devices(RhiftInstance inst, uint32_t adapter, int live, int
     int live_before = g_log.live_lines;
     gpu_log_counts(&errors0, &warnings0);
     EXPECT(api->device_create(inst, &dd, &a), RHIFT_OK);
+    dd.descriptor_capacity = 2 * RHIFT_DEFAULT_DESCRIPTOR_CAPACITY;
     EXPECT(api->device_create(inst, &dd, &b), RHIFT_OK);
     EXPECT_TRUE(a.v != 0 && b.v != 0 && a.v != b.v);
+    RhiftDeviceCaps cb;
+    memset(&cb, 0, sizeof cb);
+    cb.size = sizeof cb;
+    EXPECT(api->device_caps(inst, b, &cb), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(cb.descriptor_capacity == (shared ? RHIFT_DEFAULT_DESCRIPTOR_CAPACITY : 2 * RHIFT_DEFAULT_DESCRIPTOR_CAPACITY));
+    EXPECT_TRUE(cb.sampler_capacity == RHIFT_DEFAULT_SAMPLER_CAPACITY);
+    EXPECT_TRUE(warnings1 == warnings0 + (shared ? 1 : 0));
+    if (shared) { /* once per heap pair: a third device asking more stays silent */
+        RhiftDevice c = { 0 };
+        EXPECT(api->device_create(inst, &dd, &c), RHIFT_OK);
+        EXPECT(api->device_destroy(inst, c), RHIFT_OK);
+        gpu_log_counts(&errors1, &warnings1);
+        EXPECT_TRUE(warnings1 == warnings0 + 1);
+    }
     EXPECT(api->device_queue(inst, a, RHIFT_QUEUE_GRAPHICS, 0, &qa), RHIFT_OK);
     EXPECT(api->device_queue(inst, b, RHIFT_QUEUE_GRAPHICS, 0, &qb), RHIFT_OK);
     EXPECT(api->queue_submit(inst, qb, &sd, &serial), RHIFT_OK);
@@ -185,7 +223,7 @@ int main(void)
         api->adapter_info(inst, adapter, &info);
         printf("  testing adapter %u: %s\n", adapter, info.name);
         int live = debug || backend == RHIFT_BACKEND_VULKAN;
-        test_device(inst, adapter, live);
+        test_device(inst, adapter, live, backend);
         test_two_devices(inst, adapter, live, backend == RHIFT_BACKEND_D3D12);
     } else {
         printf("  SKIP device: no %s adapter\n", hw ? "hardware" : "software");

@@ -161,8 +161,9 @@ typedef struct RhiftDeviceDesc {
     /* M1 1.7b (tail: a 40-byte desc reads as 0 = defaults). Bind group descriptor budget of the device, fixed at
        create: CBV / SRV / UAV-class descriptors (0 = RHIFT_DEFAULT_DESCRIPTOR_CAPACITY, else 1 ..
        RHIFT_MAX_DESCRIPTOR_CAPACITY) and dynamic samplers (0 = RHIFT_DEFAULT_SAMPLER_CAPACITY, else 1 ..
-       RHIFT_MAX_SAMPLER_CAPACITY); above -> INVALID_ARG. D3D12: one shader-visible heap pair per native device
-       (shared by every RhiftDevice on the same adapter: the first device_create on it sizes the pair). */
+       RHIFT_MAX_SAMPLER_CAPACITY); above -> INVALID_ARG. D3D12: heap pair per adapter, first opener sizes it, shared
+       (every RhiftDevice on the adapter uses it; a later device asking more gets a debug WARNING once).
+       RhiftDeviceCaps.descriptor_capacity / sampler_capacity report what was granted. */
     uint32_t descriptor_capacity;
     uint32_t sampler_capacity;
 } RhiftDeviceDesc;
@@ -190,7 +191,25 @@ typedef struct RhiftDeviceCaps {
     uint32_t copy_offset_align;     /* buffer <-> texture copy buffer offset; same texel-block rule */
     uint32_t max_color_attachments;
     uint32_t storage_offset_align;  /* storage buffer bind entry offset (M1 1.7b; plus % 4 raw / % stride) */
+    /* M2 2.4a tail (32 -> 64 B; a 32-byte host gets the first 8 fields only). */
+    uint32_t flags;                       /* RHIFT_CAPS_FLAG_* (the rest 0) */
+    uint32_t max_dynamic_uniform_buffers; /* dynamic UNIFORM_BUFFER bindings per pipeline layout, 1 ..
+                                             RHIFT_MAX_DYNAMIC_OFFSETS (D3D12 32; Vulkan min(limit, 32)) */
+    uint32_t max_memory_allocations;      /* live native allocations (COMMITTED: one per buffer / texture);
+                                             0xFFFFFFFF = no fixed limit (D3D12) */
+    uint32_t descriptor_capacity;         /* granted bind group CBV / SRV / UAV-class budget (RhiftDeviceDesc) */
+    uint32_t sampler_capacity;            /* granted dynamic sampler budget (RhiftDeviceDesc) */
+    uint32_t max_pool_lists;              /* RHIFT_MAX_POOL_LISTS today */
+    uint32_t max_list_objects;            /* RHIFT_MAX_LIST_OBJECTS today */
+    uint32_t reserved0;                   /* 0 */
 } RhiftDeviceCaps;
+
+/* RhiftDeviceCaps.flags: optional features the device has (bit 0 -> the matching desc value is UNSUPPORTED). */
+#define RHIFT_CAPS_FLAG_WIREFRAME 0x1u         /* RHIFT_FILL_WIREFRAME */
+#define RHIFT_CAPS_FLAG_INDEPENDENT_BLEND 0x2u /* color targets with different blend states */
+#define RHIFT_CAPS_FLAG_POINT_LIST 0x4u        /* RHIFT_TOPOLOGY_POINT_LIST */
+#define RHIFT_CAPS_FLAG_READBACK_CACHED 0x8u   /* READBACK memory is CPU-cached (0: CPU reads are slow) */
+#define RHIFT_CAPS_FLAG_ENHANCED_BARRIERS 0x10u /* native enhanced barriers in use (always 0 until H0b) */
 
 #define RHIFT_BUFFER_USAGE_VERTEX 0x01u
 #define RHIFT_BUFFER_USAGE_INDEX 0x02u
@@ -964,7 +983,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, memory_strategy) == 32 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved1) == 36 && sizeof(((RhiftDeviceDesc *)0)->reserved1) == 4, "RhiftDeviceDesc.reserved1");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, descriptor_capacity) == 40 && sizeof(((RhiftDeviceDesc *)0)->descriptor_capacity) == 4, "RhiftDeviceDesc.descriptor_capacity");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, sampler_capacity) == 44 && sizeof(((RhiftDeviceDesc *)0)->sampler_capacity) == 4, "RhiftDeviceDesc.sampler_capacity");
-RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 32 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 64 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, size) == 0 && sizeof(((RhiftDeviceCaps *)0)->size) == 4, "RhiftDeviceCaps.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_texture_2d) == 4 && sizeof(((RhiftDeviceCaps *)0)->max_texture_2d) == 4, "RhiftDeviceCaps.max_texture_2d");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_push_bytes) == 8 && sizeof(((RhiftDeviceCaps *)0)->max_push_bytes) == 4, "RhiftDeviceCaps.max_push_bytes");
@@ -973,6 +992,14 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_row_pitch_align) == 16 && siz
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_offset_align) == 20 && sizeof(((RhiftDeviceCaps *)0)->copy_offset_align) == 4, "RhiftDeviceCaps.copy_offset_align");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_color_attachments) == 24 && sizeof(((RhiftDeviceCaps *)0)->max_color_attachments) == 4, "RhiftDeviceCaps.max_color_attachments");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, storage_offset_align) == 28 && sizeof(((RhiftDeviceCaps *)0)->storage_offset_align) == 4, "RhiftDeviceCaps.storage_offset_align");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, flags) == 32 && sizeof(((RhiftDeviceCaps *)0)->flags) == 4, "RhiftDeviceCaps.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_dynamic_uniform_buffers) == 36 && sizeof(((RhiftDeviceCaps *)0)->max_dynamic_uniform_buffers) == 4, "RhiftDeviceCaps.max_dynamic_uniform_buffers");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_memory_allocations) == 40 && sizeof(((RhiftDeviceCaps *)0)->max_memory_allocations) == 4, "RhiftDeviceCaps.max_memory_allocations");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, descriptor_capacity) == 44 && sizeof(((RhiftDeviceCaps *)0)->descriptor_capacity) == 4, "RhiftDeviceCaps.descriptor_capacity");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, sampler_capacity) == 48 && sizeof(((RhiftDeviceCaps *)0)->sampler_capacity) == 4, "RhiftDeviceCaps.sampler_capacity");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_pool_lists) == 52 && sizeof(((RhiftDeviceCaps *)0)->max_pool_lists) == 4, "RhiftDeviceCaps.max_pool_lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_list_objects) == 56 && sizeof(((RhiftDeviceCaps *)0)->max_list_objects) == 4, "RhiftDeviceCaps.max_list_objects");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, reserved0) == 60 && sizeof(((RhiftDeviceCaps *)0)->reserved0) == 4, "RhiftDeviceCaps.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 24 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");

@@ -322,6 +322,31 @@ static void test_adapters_caps(RhiftInstance inst)
     EXPECT_TRUE(caps.max_texture_2d >= 16384 && caps.max_push_bytes == 128 && caps.uniform_offset_align == 256);
     EXPECT_TRUE(caps.copy_row_pitch_align == 256 && caps.copy_offset_align == 512 && caps.max_color_attachments == 8);
     EXPECT_TRUE(caps.storage_offset_align == 16);
+    /* 2.4a tail (NONE values). */
+    EXPECT_TRUE(sizeof caps == 64);
+    EXPECT_TRUE(caps.flags == (RHIFT_CAPS_FLAG_WIREFRAME | RHIFT_CAPS_FLAG_INDEPENDENT_BLEND | RHIFT_CAPS_FLAG_POINT_LIST |
+                               RHIFT_CAPS_FLAG_READBACK_CACHED));
+    EXPECT_TRUE(caps.max_dynamic_uniform_buffers == RHIFT_MAX_DYNAMIC_OFFSETS && caps.max_memory_allocations == 0xffffffffu);
+    EXPECT_TRUE(caps.descriptor_capacity == RHIFT_DEFAULT_DESCRIPTOR_CAPACITY &&
+                caps.sampler_capacity == RHIFT_DEFAULT_SAMPLER_CAPACITY);
+    EXPECT_TRUE(caps.max_pool_lists == RHIFT_MAX_POOL_LISTS && caps.max_list_objects == RHIFT_MAX_LIST_OBJECTS);
+    EXPECT_TRUE(caps.reserved0 == 0 && caps.size == 64);
+    /* Pre-2.4a host (32 B): the first 8 fields written, the tail untouched. */
+    memset(&caps, 0xcc, sizeof caps);
+    caps.size = 32;
+    EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);
+    EXPECT_TRUE(caps.size == 32 && caps.storage_offset_align == 16 && caps.max_texture_2d >= 16384);
+    EXPECT_TRUE(caps.flags == 0xccccccccu && caps.reserved0 == 0xccccccccu);
+    /* Newer host (96 B): known 64 B written, unknown tail zeroed, size kept. */
+    struct {
+        RhiftDeviceCaps c;
+        uint32_t extra[8];
+    } wide;
+    memset(&wide, 0xcc, sizeof wide);
+    wide.c.size = sizeof wide;
+    EXPECT(api->device_caps(inst, dev, &wide.c), RHIFT_OK);
+    EXPECT_TRUE(wide.c.size == 96 && wide.c.max_list_objects == RHIFT_MAX_LIST_OBJECTS && wide.c.reserved0 == 0);
+    EXPECT_TRUE(wide.extra[0] == 0 && wide.extra[7] == 0);
     memset(&caps, 0xcc, sizeof caps);
     caps.size = 12;
     EXPECT(api->device_caps(inst, dev, &caps), RHIFT_OK);

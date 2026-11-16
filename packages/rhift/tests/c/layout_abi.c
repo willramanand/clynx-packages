@@ -65,7 +65,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, memory_strategy) == 32 && sizeof((
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, reserved1) == 36 && sizeof(((RhiftDeviceDesc *)0)->reserved1) == 4, "RhiftDeviceDesc.reserved1");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, descriptor_capacity) == 40 && sizeof(((RhiftDeviceDesc *)0)->descriptor_capacity) == 4, "RhiftDeviceDesc.descriptor_capacity");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceDesc, sampler_capacity) == 44 && sizeof(((RhiftDeviceDesc *)0)->sampler_capacity) == 4, "RhiftDeviceDesc.sampler_capacity");
-RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 32 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftDeviceCaps) == 64 && RHIFT_ALIGNOF(RhiftDeviceCaps) == 4, "RhiftDeviceCaps layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, size) == 0 && sizeof(((RhiftDeviceCaps *)0)->size) == 4, "RhiftDeviceCaps.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_texture_2d) == 4 && sizeof(((RhiftDeviceCaps *)0)->max_texture_2d) == 4, "RhiftDeviceCaps.max_texture_2d");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_push_bytes) == 8 && sizeof(((RhiftDeviceCaps *)0)->max_push_bytes) == 4, "RhiftDeviceCaps.max_push_bytes");
@@ -74,6 +74,14 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_row_pitch_align) == 16 && siz
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, copy_offset_align) == 20 && sizeof(((RhiftDeviceCaps *)0)->copy_offset_align) == 4, "RhiftDeviceCaps.copy_offset_align");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_color_attachments) == 24 && sizeof(((RhiftDeviceCaps *)0)->max_color_attachments) == 4, "RhiftDeviceCaps.max_color_attachments");
 RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, storage_offset_align) == 28 && sizeof(((RhiftDeviceCaps *)0)->storage_offset_align) == 4, "RhiftDeviceCaps.storage_offset_align");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, flags) == 32 && sizeof(((RhiftDeviceCaps *)0)->flags) == 4, "RhiftDeviceCaps.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_dynamic_uniform_buffers) == 36 && sizeof(((RhiftDeviceCaps *)0)->max_dynamic_uniform_buffers) == 4, "RhiftDeviceCaps.max_dynamic_uniform_buffers");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_memory_allocations) == 40 && sizeof(((RhiftDeviceCaps *)0)->max_memory_allocations) == 4, "RhiftDeviceCaps.max_memory_allocations");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, descriptor_capacity) == 44 && sizeof(((RhiftDeviceCaps *)0)->descriptor_capacity) == 4, "RhiftDeviceCaps.descriptor_capacity");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, sampler_capacity) == 48 && sizeof(((RhiftDeviceCaps *)0)->sampler_capacity) == 4, "RhiftDeviceCaps.sampler_capacity");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_pool_lists) == 52 && sizeof(((RhiftDeviceCaps *)0)->max_pool_lists) == 4, "RhiftDeviceCaps.max_pool_lists");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, max_list_objects) == 56 && sizeof(((RhiftDeviceCaps *)0)->max_list_objects) == 4, "RhiftDeviceCaps.max_list_objects");
+RHIFT_STATIC_ASSERT(offsetof(RhiftDeviceCaps, reserved0) == 60 && sizeof(((RhiftDeviceCaps *)0)->reserved0) == 4, "RhiftDeviceCaps.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftBufferDesc) == 24 && RHIFT_ALIGNOF(RhiftBufferDesc) == 8, "RhiftBufferDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, size) == 0 && sizeof(((RhiftBufferDesc *)0)->size) == 4, "RhiftBufferDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBufferDesc, usage) == 4 && sizeof(((RhiftBufferDesc *)0)->usage) == 4, "RhiftBufferDesc.usage");
@@ -379,6 +387,11 @@ _Static_assert(RHIFT_DEVICE_MODE_OWN == 0, "RHIFT_DEVICE_MODE_OWN");
 _Static_assert(RHIFT_DEVICE_MODE_ADOPT == 1, "RHIFT_DEVICE_MODE_ADOPT");
 _Static_assert(RHIFT_MEMORY_STRATEGY_COMMITTED == 0, "RHIFT_MEMORY_STRATEGY_COMMITTED");
 _Static_assert(RHIFT_MEMORY_STRATEGY_SUBALLOC == 1, "RHIFT_MEMORY_STRATEGY_SUBALLOC");
+_Static_assert(RHIFT_CAPS_FLAG_WIREFRAME == 1, "RHIFT_CAPS_FLAG_WIREFRAME");
+_Static_assert(RHIFT_CAPS_FLAG_INDEPENDENT_BLEND == 2, "RHIFT_CAPS_FLAG_INDEPENDENT_BLEND");
+_Static_assert(RHIFT_CAPS_FLAG_POINT_LIST == 4, "RHIFT_CAPS_FLAG_POINT_LIST");
+_Static_assert(RHIFT_CAPS_FLAG_READBACK_CACHED == 8, "RHIFT_CAPS_FLAG_READBACK_CACHED");
+_Static_assert(RHIFT_CAPS_FLAG_ENHANCED_BARRIERS == 16, "RHIFT_CAPS_FLAG_ENHANCED_BARRIERS");
 _Static_assert(RHIFT_BUFFER_USAGE_VERTEX == 1, "RHIFT_BUFFER_USAGE_VERTEX");
 _Static_assert(RHIFT_BUFFER_USAGE_INDEX == 2, "RHIFT_BUFFER_USAGE_INDEX");
 _Static_assert(RHIFT_BUFFER_USAGE_UNIFORM == 4, "RHIFT_BUFFER_USAGE_UNIFORM");
@@ -585,6 +598,14 @@ _Static_assert(_Generic(((RhiftDeviceCaps *)0)->copy_row_pitch_align, uint32_t: 
 _Static_assert(_Generic(((RhiftDeviceCaps *)0)->copy_offset_align, uint32_t: 1, default: 0), "RhiftDeviceCaps.copy_offset_align type");
 _Static_assert(_Generic(((RhiftDeviceCaps *)0)->max_color_attachments, uint32_t: 1, default: 0), "RhiftDeviceCaps.max_color_attachments type");
 _Static_assert(_Generic(((RhiftDeviceCaps *)0)->storage_offset_align, uint32_t: 1, default: 0), "RhiftDeviceCaps.storage_offset_align type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->flags, uint32_t: 1, default: 0), "RhiftDeviceCaps.flags type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->max_dynamic_uniform_buffers, uint32_t: 1, default: 0), "RhiftDeviceCaps.max_dynamic_uniform_buffers type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->max_memory_allocations, uint32_t: 1, default: 0), "RhiftDeviceCaps.max_memory_allocations type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->descriptor_capacity, uint32_t: 1, default: 0), "RhiftDeviceCaps.descriptor_capacity type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->sampler_capacity, uint32_t: 1, default: 0), "RhiftDeviceCaps.sampler_capacity type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->max_pool_lists, uint32_t: 1, default: 0), "RhiftDeviceCaps.max_pool_lists type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->max_list_objects, uint32_t: 1, default: 0), "RhiftDeviceCaps.max_list_objects type");
+_Static_assert(_Generic(((RhiftDeviceCaps *)0)->reserved0, uint32_t: 1, default: 0), "RhiftDeviceCaps.reserved0 type");
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->size, uint32_t: 1, default: 0), "RhiftBufferDesc.size type");
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->usage, uint32_t: 1, default: 0), "RhiftBufferDesc.usage type");
 _Static_assert(_Generic(((RhiftBufferDesc *)0)->byte_size, uint64_t: 1, default: 0), "RhiftBufferDesc.byte_size type");
@@ -826,6 +847,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 820 static checks match rhift.h (44 structs, 193 defines)");
+    puts("layout_abi: 841 static checks match rhift.h (44 structs, 198 defines)");
     return 0;
 }

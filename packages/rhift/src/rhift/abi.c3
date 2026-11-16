@@ -107,6 +107,14 @@ struct DeviceCaps
 	uint copy_offset_align;
 	uint max_color_attachments;
 	uint storage_offset_align;
+	uint flags;
+	uint max_dynamic_uniform_buffers;
+	uint max_memory_allocations;
+	uint descriptor_capacity;
+	uint sampler_capacity;
+	uint max_pool_lists;
+	uint max_list_objects;
+	uint reserved0;
 }
 
 struct BufferDesc

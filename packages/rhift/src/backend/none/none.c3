@@ -40,6 +40,16 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_offset_align = 512;
 	out.max_color_attachments = rhift::T0_MIN_COLOR_ATTACHMENTS;
 	out.storage_offset_align = 16;
+	// 2.4a tail: no GPU, every optional feature accepted. No descriptor budget is kept (native = null, groups are
+	// slots only): the default capacities are reported.
+	out.flags = rhift::CAPS_FLAG_WIREFRAME | rhift::CAPS_FLAG_INDEPENDENT_BLEND | rhift::CAPS_FLAG_POINT_LIST
+		| rhift::CAPS_FLAG_READBACK_CACHED;
+	out.max_dynamic_uniform_buffers = rhift::MAX_DYNAMIC_OFFSETS;
+	out.max_memory_allocations = 0xFFFF_FFFF;
+	out.descriptor_capacity = rhift::DEFAULT_DESCRIPTOR_CAPACITY;
+	out.sampler_capacity = rhift::DEFAULT_SAMPLER_CAPACITY;
+	out.max_pool_lists = rhift::MAX_POOL_LISTS;
+	out.max_list_objects = rhift::MAX_LIST_OBJECTS;
 }
 
 // ---- queues (M1 1.2): a serial timeline with no GPU. A submit completes at once (completed == submitted); with
