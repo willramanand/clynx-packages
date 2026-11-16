@@ -239,7 +239,9 @@ fn int group_create(void* native_device, void* layout, LayoutSet* s, BindItem* i
 	NativeDevice* dev = native_device;
 	ShaderHeaps* sh = dev.shader_heaps;
 	if (!sh) return rhift::STATUS_INTERNAL;
-	uint tables = rhift::group_view_slots(s);  // H.2f: the shared budget rule (Vulkan charges the same)
+	// H.2f: the shared budget rule (Vulkan charges the same). A group with no view-table binding still takes its
+	// 1-slot minimum as a real heap slot (never written or bound: the pipeline has no table param for that set).
+	uint tables = rhift::group_view_slots(s);
 	uint samplers = rhift::group_sampler_slots(s);
 	NativeGroup* g = pal::mem_alloc(dev.inst.alloc, NativeGroup::size, NativeGroup::alignment) ?? null;
 	if (!g) return rhift::STATUS_OUT_OF_MEMORY;

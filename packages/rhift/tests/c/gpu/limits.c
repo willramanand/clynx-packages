@@ -221,7 +221,22 @@ static void res_make(Dev *d, Res *r)
     EXPECT(api->sampler_create(d->inst, d->dev, &sd, &r->smp), RHIFT_OK);
 }
 
-static RhiftStatus group_make(Dev *d, RhiftPipelineLayout layout, const Res *r, int dynamic_sampler, RhiftBindGroup *out)
+/* Layout of one dynamic-offset uniform buffer only (no view-table binding: D3D12 binds it as a root descriptor). */
+static RhiftPipelineLayout dyn_layout(Dev *d)
+{
+    RhiftLayoutBinding b;
+    memset(&b, 0, sizeof b);
+    b.binding = GPU_SHADERS_TEX_TINT_BINDING; b.kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+    b.flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    RhiftLayoutSet set = { GPU_SHADERS_TEX_TINT_SET, 1, &b, 0, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, &set, 1, 0 };
+    RhiftPipelineLayout l = { 0 };
+    EXPECT(api->pipeline_layout_create(d->inst, d->dev, &ld, &l), RHIFT_OK);
+    return l;
+}
+
+/* entries: 4 = tex layout + dynamic sampler, 3 = tex layout + static sampler, 1 = dyn_layout */
+static RhiftStatus group_make(Dev *d, RhiftPipelineLayout layout, const Res *r, uint32_t entries, RhiftBindGroup *out)
 {
     RhiftBindEntry e[4];
     memset(e, 0, sizeof e);
@@ -229,17 +244,18 @@ static RhiftStatus group_make(Dev *d, RhiftPipelineLayout layout, const Res *r, 
     e[1].binding = GPU_SHADERS_TEX_ADDS_BINDING; e[1].handle = r->sb.v; e[1].range = 16;
     e[2].binding = GPU_SHADERS_TEX_ALBEDO_BINDING; e[2].handle = r->view.v;
     e[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; e[3].handle = r->smp.v;
-    RhiftBindGroupDesc gd = { sizeof gd, 0, layout, GPU_SHADERS_TEX_TINT_SET, dynamic_sampler ? 4u : 3u, e, 0 };
+    RhiftBindGroupDesc gd = { sizeof gd, 0, layout, GPU_SHADERS_TEX_TINT_SET, entries, e, 0 };
     out->v = 0;
     return api->bind_group_create(d->inst, d->dev, &gd, out);
 }
 
 /* ---- R150: shader-visible heap full ---- */
 
-/* Fresh instance + device with descriptor / sampler capacity; groups of layout `tex` (dynamic sampler: 2 view-heap
-   slots + 1 sampler slot each, the shared budget rule of both backends) until refused. fits = the exact group count
-   on every backend + driver (Vulkan charges the budget itself: lavapipe's pool allocates past maxSets). */
-static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samplers, uint32_t fits,
+/* Fresh instance + device with descriptor / sampler capacity; groups until refused, of layout `tex` with a dynamic
+   sampler (2 descriptor slots + 1 sampler slot each) or, dyn_only, of dyn_layout (no view: the 1-slot minimum every
+   group pays). The shared budget rule of both backends: fits = the exact group count on every backend + driver
+   (Vulkan charges the budget itself: lavapipe's pool allocates past maxSets). */
+static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samplers, int dyn_only, uint32_t fits,
                            const char *full_warning)
 {
     RhiftInstanceDesc id = instance_desc(g_backend, g_debug ? RHIFT_INSTANCE_FLAG_DEBUG : 0);
@@ -256,7 +272,8 @@ static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samp
     caps.size = sizeof caps;
     EXPECT(api->device_caps(inst, d.dev, &caps), RHIFT_OK);
     EXPECT_TRUE(caps.descriptor_capacity == descriptors && caps.sampler_capacity == samplers);
-    RhiftPipelineLayout layout = tex_layout(&d, 0);
+    RhiftPipelineLayout layout = dyn_only ? dyn_layout(&d) : tex_layout(&d, 0);
+    uint32_t entries = dyn_only ? 1u : 4u;
     Res r;
     res_make(&d, &r);
     enum { MAX_TRY = 128 };
@@ -265,7 +282,7 @@ static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samp
     RhiftStatus last = RHIFT_OK;
     gpu_log_watch(full_warning);
     while (made < MAX_TRY) {
-        last = group_make(&d, layout, &r, 1, &g[made]);
+        last = group_make(&d, layout, &r, entries, &g[made]);
         if (last != RHIFT_OK) break;
         made++;
     }
@@ -275,21 +292,23 @@ static void heap_full_case(uint32_t adapter, uint32_t descriptors, uint32_t samp
     /* a freed group's slots are reused; the heap is full again after */
     if (made) {
         EXPECT(api->bind_group_destroy(inst, d.dev, g[made - 1]), RHIFT_OK);
-        EXPECT(group_make(&d, layout, &r, 1, &g[made - 1]), RHIFT_OK);
+        EXPECT(group_make(&d, layout, &r, entries, &g[made - 1]), RHIFT_OK);
         RhiftBindGroup extra;
-        EXPECT(group_make(&d, layout, &r, 1, &extra), RHIFT_OUT_OF_MEMORY);
+        EXPECT(group_make(&d, layout, &r, entries, &extra), RHIFT_OUT_OF_MEMORY);
     }
-    printf("  heap full (descriptor_capacity %u, sampler_capacity %u): %u groups, then OUT_OF_MEMORY + WARNING\n",
-           descriptors, samplers, made);
+    printf("  heap full (%s, descriptor_capacity %u, sampler_capacity %u): %u groups, then OUT_OF_MEMORY + WARNING\n",
+           dyn_only ? "dynamic-UB-only groups" : "tex groups", descriptors, samplers, made);
     dev_close(&d); /* cascade frees the groups */
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
 }
 
 static void test_heap_full(uint32_t adapter)
 {
-    /* view budget: 5 slots = 2 groups of 2; sampler budget: 1 slot = 1 group. The WARNING names the capacity. */
-    heap_full_case(adapter, 5, 64, 2, "full (RhiftDeviceDesc.descriptor_capacity)");
-    heap_full_case(adapter, 64, 1, 1, "full (RhiftDeviceDesc.sampler_capacity)");
+    /* view budget: 5 slots = 2 groups of 2; sampler budget: 1 slot = 1 group; groups with no view still take the
+       1-slot minimum: 3 slots = 3 groups. The WARNING names the capacity. */
+    heap_full_case(adapter, 5, 64, 0, 2, "full (RhiftDeviceDesc.descriptor_capacity)");
+    heap_full_case(adapter, 64, 1, 0, 1, "full (RhiftDeviceDesc.sampler_capacity)");
+    heap_full_case(adapter, 3, 64, 1, 3, "full (RhiftDeviceDesc.descriptor_capacity)");
 }
 
 /* ---- R157: D3D12 CPU view heap chain growth (Vulkan: plain image views, same checks) ---- */
@@ -515,7 +534,7 @@ static void test_many_refs(Dev *d, const Blob *blobs)
     if (!g) { EXPECT_TRUE(0); return; }
     double t0 = now_ms();
     int fails = 0;
-    for (uint32_t i = 0; i < big; i++) fails += group_make(d, layout, &r, 0, &g[i]) != RHIFT_OK;
+    for (uint32_t i = 0; i < big; i++) fails += group_make(d, layout, &r, 3u, &g[i]) != RHIFT_OK;
     EXPECT_TRUE(fails == 0);
     printf("  %u bind groups: %.1f ms\n", big, now_ms() - t0);
     if (!fails) {

@@ -223,6 +223,15 @@ fn void h2f_group_budget_rule() @test
 	rhift::LayoutSet s = { .binding_count = 5, .bindings = &b };
 	test::@check(rhift::group_view_slots(&s) == 2, "view slots");  // UB + texture; dynamic-offset UB is a root descriptor
 	test::@check(rhift::group_sampler_slots(&s) == 1, "sampler slots");  // dynamic sampler; static lives in the layout
+	s.bindings = &b[1];  // the dynamic-offset UB alone: no view-table binding
+	s.binding_count = 1;
+	test::@check(rhift::group_view_slots(&s) == 1, "dynamic-only group: the 1-slot minimum");
+	test::@check(rhift::group_sampler_slots(&s) == 0, "dynamic-only group: no sampler slot");
+	s.bindings = &b[3];
+	s.binding_count = 2;  // dynamic + static sampler
+	test::@check(rhift::group_view_slots(&s) == 1, "sampler-only group: the 1-slot minimum");
+	s.binding_count = 0;
+	test::@check(rhift::group_view_slots(&s) == 1, "empty set: the 1-slot minimum");
 	test::@check(vulkan::slots_fit(3, 2, 5), "exactly full");
 	test::@check(!vulkan::slots_fit(4, 2, 5), "one over");
 	test::@check(vulkan::slots_fit(5, 0, 5), "zero slots at full");
