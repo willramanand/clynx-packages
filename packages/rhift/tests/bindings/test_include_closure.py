@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -176,8 +177,36 @@ class Spellings(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn('path spelling not comparable', problems[0])
 
+    def test_failed_ancestor_stat_on_device_spelling_is_red(self):
+        # Review H.3i: a stat that fails while walking a `\\?\` path's ancestors (a case-sensitive directory, an
+        # unreadable parent) must not read as "outside". Every lookup but the root's fails here.
+        root_id = ic._identity(self.root)
+        real = ic._identity
+        with unittest.mock.patch.object(ic, '_identity', lambda p: root_id if p == self.root else None):
+            _, problems = ic.closure(['\\\\?\\' + str(self.plant)], self.root, self.pins)
+        self.assertIs(ic._identity, real)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('path spelling not comparable', problems[0])
 
-PINNED = {'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n', 'Include/vulkan/vulkan_core.h': b'/* core */\n'}
+    def test_planted_header_in_case_sensitive_directory_is_red(self):
+        # Review H.3i: the walk stat'ed the normcased (lowercased) spelling, which names nothing in a case-sensitive
+        # directory: the `\\?\` plant passed as "outside". Needs `fsutil file setCaseSensitiveInfo` (WSL feature).
+        cs = Path(self.tmp.name) / 'cs'
+        cs.mkdir()
+        r = subprocess.run(['fsutil', 'file', 'setCaseSensitiveInfo', str(cs), 'enable'], capture_output=True)
+        if r.returncode != 0:
+            print('test_include_closure SKIP case-sensitive directory: fsutil setCaseSensitiveInfo failed',
+                  file=sys.stderr)
+            self.skipTest('fsutil setCaseSensitiveInfo unavailable')
+        root = cs / 'SDK'
+        shutil.copytree(self.root, root)
+        self.assertFalse(os.path.exists(os.path.normcase(str(root))), 'directory is not case-sensitive')
+        _, problems = ic.closure(['\\\\?\\' + str(root / 'Include' / 'stdint.h')], root, self.pins)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('unpinned file under the SDK root opened', problems[0])
+
+
+PINNED ={'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n', 'Include/vulkan/vulkan_core.h': b'/* core */\n'}
 EVIL = b'/* swapped core: wrong layouts */\n'
 
 

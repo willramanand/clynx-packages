@@ -84,27 +84,34 @@ class _Under:
             self._ids[d] = _identity(d)
         return self._ids[d]
 
-    def rel(self, n):
-        """normcased rel (os.sep) of normalized path `n` under the root, '' for the root itself, None if outside."""
+    def rel(self, n, raw):
+        """normcased rel (os.sep) of path `raw` (`n` = norm(raw)) under the root, '' for the root itself, None if
+        outside, '?' if a `\\` / `//` spelling cannot be placed."""
         if n == self.root_n:
             return ''
         if n.startswith(self.prefix):
             return n[len(self.prefix):]
         if self._root_id is False:
             self._root_id = _identity(self._root)
+        unc = n.startswith(('\\\\', '//'))
         if self._root_id is None:
             # No identity for the root: another spelling cannot be placed. Fail closed for the spellings that can
             # alias a local directory (device / UNC forms); plain drive / POSIX paths stay lexical.
-            return '?' if n.startswith(('\\\\', '//')) else None
-        parts, cur = [], n
+            return '?' if unc else None
+        # Walk the ancestors in the reported spelling (abspath, case kept: in a case-sensitive directory the
+        # normcased spelling names nothing, and a failed stat must not read as "outside"); normcase only the rel.
+        parts, cur = [], os.path.abspath(raw)
         while True:
             parent = os.path.dirname(cur)
             if parent == cur:
                 return None
             parts.append(os.path.basename(cur))
             cur = parent
-            if self._id(cur) == self._root_id:
-                return os.sep.join(reversed(parts))
+            ident = self._id(cur)
+            if ident is None and unc:
+                return '?'
+            if ident == self._root_id:
+                return os.path.normcase(os.sep.join(reversed(parts)))
 
 
 def closure(paths, root, pins):
@@ -114,9 +121,9 @@ def closure(paths, root, pins):
     opened, problems = [], []
     for p in dict.fromkeys(paths):
         n = norm(p)
-        r = under.rel(n)
+        r = under.rel(n, p)
         if r == '?':
-            problems.append(f'path spelling not comparable with the SDK root (root has no file identity): {p}')
+            problems.append(f'path spelling not comparable with the SDK root (no file identity): {p}')
             continue
         if r is None:
             # H.3h: a Vulkan header the SDK root lacks would resolve to a system copy (/usr/include/vulkan) unseen.
