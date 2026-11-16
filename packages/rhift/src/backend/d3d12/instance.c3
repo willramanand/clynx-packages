@@ -82,7 +82,16 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	void* warp;
 	hr = ((gen::FnIDXGIFactory4_EnumWarpAdapter)slot(ni.factory, gen::IDXGIFACTORY4_ENUMWARPADAPTER))(
 		ni.factory, &gen::iid_IDXGIAdapter1, &warp);
-	if (hr < 0) return fail(ni.log, "IDXGIFactory4::EnumWarpAdapter", hr);
+	if (hr < 0)
+	{
+		// H.1 B8: WARP is optional (Server Core / stripped images lack it): the hardware adapters still serve.
+		TextBuf t;
+		t.put("rhift d3d12: IDXGIFactory4::EnumWarpAdapter failed (hr ");
+		t.put_hex((uint)hr);
+		t.put("): no WARP adapter");
+		ni.log.line(rhift::LOG_WARNING, t.view());
+		return rhift::STATUS_OK;
+	}
 	if (!add_adapter(ni, warp, true)) release(&warp);
 	return rhift::STATUS_OK;
 }
