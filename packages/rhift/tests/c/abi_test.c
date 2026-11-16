@@ -1736,6 +1736,15 @@ static void test_commands(void)
     }
     v2 = vp; v2.x = 32767.0f; /* x + width past the D3D12 bound */
     EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    /* H.2b OC2: width / height <= 16384 (the T0 floor every backend meets), even with x + width inside the bound. */
+    v2 = vp; v2.x = -16384.0f; v2.width = 16384.0f; v2.height = 16384.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_OK);
+    v2.x = -16385.0f; v2.width = 16385.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2.x = -16384.0f; v2.width = 16384.0f; v2.y = -20000.0f; v2.height = 20000.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2 = vp; v2.width = 16384.5f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
     EXPECT(api->cmd_set_scissor(inst, list, &sc), RHIFT_OK);
     RhiftRect2D s2 = { 0x7FFFFFFFu, 0, 1, 1 };
     EXPECT(api->cmd_set_scissor(inst, list, &s2), RHIFT_INVALID_ARG);

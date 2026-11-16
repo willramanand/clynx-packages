@@ -799,8 +799,9 @@ typedef struct RhiftRect2D {
     uint32_t height;
 } RhiftRect2D;
 
-/* D3D convention (y down from the top-left, depth 0..1); width / height > 0, min_depth <= max_depth in [0, 1];
-   every value finite, x, y, x + width, y + height in [-32768, 32767] (else INVALID_ARG). */
+/* D3D convention (y down from the top-left, depth 0..1); width / height in (0, 16384] (RHIFT_T0_MIN_TEXTURE_2D: the
+   viewport size every backend takes, H.2b), min_depth <= max_depth in [0, 1]; every value finite, x, y, x + width,
+   y + height in [-32768, 32767] (else INVALID_ARG). */
 typedef struct RhiftViewport {
     float x;
     float y;
