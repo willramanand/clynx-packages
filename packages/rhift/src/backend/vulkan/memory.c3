@@ -80,8 +80,13 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 *>
 fn bool allocation_fits(ulong size, ulong max_size, ulong heap_size, uint live, uint max_count)
 {
-	return size <= max_size && size <= heap_size && live < max_count;
+	return size <= max_size && size <= heap_size && count_fits(live, max_count);
 }
+
+<*
+ H.1 C4 / C19: one more object with `live` alive now stays under a device count limit.
+*>
+fn bool count_fits(uint live, uint max_count) @inline => live < max_count;
 
 fn void memory_free(NativeDevice* d, gen::VkDeviceMemory* m)
 {

@@ -216,6 +216,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 				.borderColor = gen::VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
 			};
 			gen::VkSampler* slot = &l.samplers[l.sampler_count];
+			if (!count_fits(dev.samplers, dev.limits.maxSamplerAllocationCount)) return rhift::STATUS_OUT_OF_MEMORY;  // H.1 C19
 			gen::VkResult r = dev.vkd.createSampler(dev.device, &si, null, slot);
 			if (r != gen::VK_SUCCESS)
 			{
@@ -224,6 +225,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 			}
 			l.sampler_count++;
 			dev.live_children++;
+			dev.samplers++;
 			scratch[j].pImmutableSamplers = slot;
 		}
 		gen::VkDescriptorSetLayoutCreateInfo info = {
@@ -280,6 +282,7 @@ fn void layout_destroy(void* native)
 	{
 		dev.vkd.destroySampler(dev.device, l.samplers[i], null);
 		dev.live_children--;
+		dev.samplers--;
 	}
 	if (l.samplers) pal::mem_free(dev.inst.alloc, l.samplers);
 	pal::mem_free(dev.inst.alloc, l);

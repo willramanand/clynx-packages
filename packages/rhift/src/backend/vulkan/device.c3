@@ -33,6 +33,7 @@ struct NativeDevice
 	ulong max_buffer_size;      // VkPhysicalDeviceMaintenance4Properties.maxBufferSize
 	ulong max_allocation_size;  // VkPhysicalDeviceMaintenance3Properties.maxMemoryAllocationSize
 	uint allocations;           // live vkAllocateMemory allocations (vs limits.maxMemoryAllocationCount)
+	uint samplers;              // H.1 C19: live VkSamplers, host + static (vs limits.maxSamplerAllocationCount)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)

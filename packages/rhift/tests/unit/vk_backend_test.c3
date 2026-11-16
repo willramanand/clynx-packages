@@ -32,3 +32,20 @@ fn void c2_c4_allocation_fits() @test
 	test::@check(!vulkan::allocation_fits(4096, max, heap, 4096, 4096), "count at maxMemoryAllocationCount");
 	test::@check(!vulkan::allocation_fits(4096, max, heap, 0, 0), "zero count limit");
 }
+
+// C19: sampler count guard (also the C4 count leg).
+fn void c19_count_fits() @test
+{
+	test::@check(vulkan::count_fits(3999, 4000), "4000th sampler fits");
+	test::@check(!vulkan::count_fits(4000, 4000), "4001st refused");
+	test::@check(!vulkan::count_fits(0, 0), "zero limit");
+}
+
+// C5: pool SAMPLER count = dynamic budget + one static sampler per set (the 5090 / lavapipe over-commit pools, so the
+// GPU test cannot go red there).
+fn void c5_pool_sampler_count() @test
+{
+	test::eq(vulkan::pool_sampler_count(256, 4096), 4352u);
+	test::eq(vulkan::pool_sampler_count(1, 64), 65u);
+	test::eq(vulkan::pool_sampler_count(0xFFFF_FFF0, 64), 0xFFFF_FFFFu);
+}
