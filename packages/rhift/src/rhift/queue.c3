@@ -2,13 +2,16 @@
 // queue_wait, device_wait_idle, and the device teardown shared by device_destroy / instance_destroy. A queue is a
 // device-owned singleton per (type, index): the slot (type TYPE_QUEUE, owner = device, state = type << 8 | index,
 // data = backend object) is made on the first device_queue call and reused after. Serial timeline = per queue
-// (backend.c3 hooks): submit 1, 2, ...; completes in order. Creation under the instance mutex; submit / query / wait
-// read their slot unlocked (the table never moves) and never take the instance mutex while blocking (a submit with
-// lists holds it while it validates + submits: it never blocks on the GPU).
+// (backend.c3 hooks): submit 1, 2, ...; completes in order. Every entry looks its slot up under the instance mutex
+// (queue_serial_completed holds it across the cheap read; a submit with lists holds it while it validates + submits:
+// it never blocks on the GPU). queue_wait, device_wait_idle and an empty submit drop it for the backend call inside
+// the device's in-call count, which device_destroy / instance_destroy wait for (H.1 A2, H.2a).
 module rhift;
 import rhift::pal, rhift::core::handle;
 
-const ulong DESTROY_WAIT_NS = 10_000_000_000;  // blocking-destroy stand-in bound: 10 s per queue, then log + go on
+// Blocking-destroy stand-in bound: 10 s per queue, then log + go on; also device_destroy / instance_destroy's wait
+// for unlocked calls (Instance.destroy_wait_ns).
+const ulong DESTROY_WAIT_NS = 10_000_000_000;
 const uint MAX_IDLE_QUEUES = 12;               // device_wait_idle snapshot: 3 types x RHIFT_MAX_QUEUES_PER_TYPE 4 (F1)
 
 fn int device_queue(Instance* inst, Device device, uint type, uint index, Queue* out)
@@ -57,7 +60,7 @@ fn int Instance.queue_slot(&self, Queue queue, Slot** out)
 {
 	int status = check_status(self.table.lookup(queue.v, TYPE_QUEUE, out));
 	if (status) return status;
-	if (self.table.slots[(*out).owner].thread & DEVICE_DYING)  // its device is being destroyed (H.1 A2)
+	if (self.table.slots[(*out).owner].thread & DEVICE_DYING || self.dying)  // device / instance being destroyed (H.1 A2, H.2a)
 	{
 		*out = null;
 		return STATUS_STALE_HANDLE;

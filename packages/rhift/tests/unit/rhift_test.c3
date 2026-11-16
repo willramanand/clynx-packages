@@ -287,6 +287,234 @@ fn void device_destroy_races_unlocked_calls() @test
 	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
 }
 
+// Quarantine allocator (H.2a): a freed block is zero-filled and kept (released only by quarantine_release), so a use
+// after free reads zeros instead of crashing and any write after free stays visible to quarantine_dirty. Zero keeps
+// a freed pal::Mutex usable (SRWLOCK_INIT / glibc PTHREAD_MUTEX_INITIALIZER are all zero): old code fails on the
+// checks, never hangs.
+struct QuarantineBlock
+{
+	usz size;
+	QuarantineBlock* next;
+	ulong[2] pad;  // header = 32 bytes: the user block stays 16-aligned
+}
+
+struct Quarantine
+{
+	pal::Mutex lock;
+	QuarantineBlock* freed;
+	uint allocs;
+	uint frees;
+}
+
+fn void* quarantine_alloc(void* user, usz size, usz align)
+{
+	if (align > 16) return null;
+	pal::Allocator os = pal::os_allocator();
+	QuarantineBlock* b = pal::mem_alloc(&os, QuarantineBlock::size + size, 16) ?? null;
+	if (!b) return null;
+	b.size = size;
+	b.next = null;
+	Quarantine* q = user;
+	q.lock.lock();
+	q.allocs++;
+	q.lock.unlock();
+	return (char*)b + QuarantineBlock::size;
+}
+
+fn void quarantine_free(void* user, void* p)
+{
+	if (!p) return;
+	Quarantine* q = user;
+	QuarantineBlock* b = (QuarantineBlock*)((char*)p - QuarantineBlock::size);
+	pal::mem_set(p, 0, b.size);
+	q.lock.lock();
+	b.next = q.freed;
+	q.freed = b;
+	q.frees++;
+	q.lock.unlock();
+}
+
+<*
+ Freed blocks written after their free (any non-zero byte).
+*>
+fn uint quarantine_dirty(Quarantine* q)
+{
+	uint dirty;
+	for (QuarantineBlock* b = q.freed; b; b = b.next)
+	{
+		char* p = (char*)b + QuarantineBlock::size;
+		for (usz i = 0; i < b.size; i++)
+		{
+			if (p[i])
+			{
+				dirty++;
+				break;
+			}
+		}
+	}
+	return dirty;
+}
+
+fn void quarantine_release(Quarantine* q)
+{
+	pal::Allocator os = pal::os_allocator();
+	for (QuarantineBlock* b = q.freed; b;)
+	{
+		QuarantineBlock* next = b.next;
+		pal::mem_free(&os, b);
+		b = next;
+	}
+	q.freed = null;
+}
+
+struct ParkArgs
+{
+	Instance* inst;
+	Device dev;
+	Queue queue;
+	ulong serial;
+	int status;
+}
+
+fn int park_worker(void* p)
+{
+	ParkArgs* a = p;
+	ApiV1* t;
+	rhift::get_api(1, &t);
+	a.status = t.queue_wait(a.inst, a.dev, a.queue, a.serial, 3_000_000_000);  // finite: old code returns, never hangs
+	return 0;
+}
+
+<*
+ Unlocked in-call count of `dev` (read under the instance mutex, as the core does).
+*>
+fn ulong in_calls(Instance* inst, Device dev)
+{
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	return inst.table.slots[handle::index_of(dev.v)].thread & ~rhift::DEVICE_DYING;
+}
+
+<*
+ H.2a (R132 / R134): instance_destroy against calls already inside the backend without the instance mutex. Three
+ threads park in queue_wait on held (TEST_HOLD) serials of two devices (in-call counts read under the mutex, so the
+ race is set up, not hoped for); then instance_destroy. It must release the held work, wait for those calls to leave,
+ and only then free: every waiter OK, no freed block written afterwards. Old code freed the queues + table + instance
+ under them: the waiters read a zeroed queue (TIMEOUT after 3 s) and their device_leave wrote into the freed table.
+*>
+fn void instance_destroy_races_unlocked_calls() @test
+{
+	ApiV1* t = api();
+	Quarantine qu;
+	qu.lock.init();
+	InstanceDesc id = { .size = InstanceDesc::size, .backend = rhift::BACKEND_NONE, .flags = rhift::INSTANCE_FLAG_TEST_HOOKS,
+		.alloc_fn = &quarantine_alloc, .free_fn = &quarantine_free, .alloc_user = &qu };
+	Instance* inst;
+	test::eq(t.instance_create(&id, &inst), rhift::STATUS_OK);
+	Device[2] devs;
+	Queue[2] queues;
+	ulong[2] held;
+	SubmitDesc hold = { .size = SubmitDesc::size, .flags = rhift::SUBMIT_FLAG_TEST_HOLD };
+	for (int i = 0; i < 2; i++)
+	{
+		devs[i] = new_device(inst);
+		test::eq(t.device_queue(inst, devs[i], rhift::QUEUE_GRAPHICS, 0, &queues[i]), rhift::STATUS_OK);
+		test::eq(t.queue_submit(inst, queues[i], &hold, &held[i]), rhift::STATUS_OK);
+	}
+	ParkArgs[3] args;
+	for (int i = 0; i < 3; i++)
+	{
+		int d = i == 2 ? 1 : i;
+		args[i] = { .inst = inst, .dev = devs[d], .queue = queues[d], .serial = held[d], .status = -1 };
+	}
+	Thread[3] th;
+	for (int i = 0; i < 3; i++) th[i].create(&park_worker, &args[i])!!;
+	ulong t0 = pal::time_now_ns();
+	while ((in_calls(inst, devs[0]) < 1 || in_calls(inst, devs[1]) < 2) && pal::time_now_ns() - t0 < 2_000_000_000) {}
+	test::eq(in_calls(inst, devs[0]), 1ul);
+	test::eq(in_calls(inst, devs[1]), 2ul);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_OK);
+	foreach (&w : th) w.join()!!;
+	foreach (a : args) test::eq(a.status, rhift::STATUS_OK);
+	test::eq(quarantine_dirty(&qu), 0u);
+	test::eq(qu.allocs, qu.frees);
+	quarantine_release(&qu);
+	qu.lock.destroy();
+}
+
+fn void count_errors(void* user, uint level, char* msg, usz len)
+{
+	if (level == rhift::LOG_ERROR) pal::atomic_fetch_add((uint*)user, 1, pal::Ordering.RELAXED);
+}
+
+fn void forge_in_call(Instance* inst, Device dev, long delta)
+{
+	inst.lock.lock();
+	inst.table.slots[handle::index_of(dev.v)].thread += (ulong)delta;
+	inst.lock.unlock();
+}
+
+struct DestroyArgs
+{
+	Instance* inst;
+	int status;
+}
+
+fn int destroy_worker(void* p)
+{
+	DestroyArgs* a = p;
+	ApiV1* t;
+	rhift::get_api(1, &t);
+	a.status = t.instance_destroy(a.inst);
+	return 0;
+}
+
+<*
+ H.2a (OC1): while instance_destroy waits, the instance is dying (device lookups STALE_HANDLE, device_create and a
+ second instance_destroy INVALID_ARG); an in-call count that never drops -> TIMEOUT + one ERROR line, instance kept
+ and usable. The in-call count is forged on the slot (a NONE call cannot stay inside past the flush).
+*>
+fn void instance_destroy_dying_and_timeout() @test
+{
+	ApiV1* t = api();
+	uint errors;
+	InstanceDesc id = { .size = InstanceDesc::size, .backend = rhift::BACKEND_NONE, .log_fn = &count_errors, .log_user = &errors };
+	Instance* inst;
+	test::eq(t.instance_create(&id, &inst), rhift::STATUS_OK);
+	Device dev = new_device(inst);
+	inst.destroy_wait_ns = 20_000_000;
+	forge_in_call(inst, dev, 1);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_TIMEOUT);
+	test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);
+	DeviceCaps caps = { .size = DeviceCaps::size };
+	test::eq(t.device_caps(inst, dev, &caps), rhift::STATUS_OK);  // kept: dying cleared
+	Device d2 = new_device(inst);
+	test::eq(t.device_destroy(inst, d2), rhift::STATUS_OK);
+	// Dying window: another thread's destroy waits on the forged count (bound 5 s); probe meanwhile.
+	inst.destroy_wait_ns = 5_000_000_000;
+	DestroyArgs args = { .inst = inst, .status = -1 };
+	Thread th;
+	th.create(&destroy_worker, &args)!!;
+	bool dying;
+	ulong t0 = pal::time_now_ns();
+	while (!dying && pal::time_now_ns() - t0 < 2_000_000_000)
+	{
+		inst.lock.lock();
+		dying = inst.dying;
+		inst.lock.unlock();
+	}
+	test::eq(dying, true);
+	test::eq(t.device_caps(inst, dev, &caps), rhift::STATUS_STALE_HANDLE);
+	DeviceDesc dd = { .size = DeviceDesc::size };
+	test::eq(t.device_create(inst, &dd, &d2), rhift::STATUS_INVALID_ARG);
+	test::eq(t.device_destroy(inst, dev), rhift::STATUS_STALE_HANDLE);
+	test::eq(t.instance_destroy(inst), rhift::STATUS_INVALID_ARG);  // only the waiting destroy may free
+	forge_in_call(inst, dev, -1);  // the "call" leaves: the waiting destroy goes on
+	th.join()!!;
+	test::eq(args.status, rhift::STATUS_OK);
+	test::eq(pal::atomic_load(&errors, pal::Ordering.RELAXED), 1u);
+}
+
 fn void exhaustion_and_allocator() @test
 {
 	ApiV1* t = api();
