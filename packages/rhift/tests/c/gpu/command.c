@@ -200,7 +200,8 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
     b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
     EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, PITCH), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &(RhiftBufferTextureCopy){
+            .size = sizeof(RhiftBufferTextureCopy), .texture = tex, .buffer = rb, .row_pitch = PITCH }), RHIFT_OK);
     RhiftBarrier hb;
     memset(&hb, 0, sizeof hb);
     hb.kind = RHIFT_BARRIER_KIND_BUFFER; hb.handle = rb.v;
@@ -259,8 +260,9 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     EXPECT(api->command_list_end(inst, la), RHIFT_OK);
     b = tex_barrier(tex, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
     EXPECT(api->cmd_barrier(inst, lb, &b, 1), RHIFT_OK);
-    RhiftRect2D part = { 16, 16, 40, 40 };
-    EXPECT(api->cmd_copy_texture_to_buffer(inst, lb, tex, 0, &part, rb, 0, PITCH), RHIFT_OK);
+    RhiftBufferTextureCopy part = { .size = sizeof part, .texture = tex, .x = 16, .y = 16, .width = 40, .height = 40,
+                                    .buffer = rb, .row_pitch = PITCH };
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, lb, &part), RHIFT_OK);
     EXPECT(api->command_list_end(inst, lb), RHIFT_OK);
     RhiftCommandList two[2] = { la, lb };
     sub.lists = two; sub.list_count = 2;
@@ -286,6 +288,116 @@ static void test_render(RhiftInstance inst, RhiftDevice dev, const Blob *blobs)
     EXPECT(api->cmd_barrier(inst, open, &b, 0), RHIFT_OK);
 }
 
+/* 2.4b: buffer -> texture -> buffer round trip through mip 1 (B1 copy struct). A 16x16 RGBA8 texture with 2 mips:
+   distinct patterns uploaded to mip 0 (staging offset 0) and mip 1 (offset 4096), then mip 0, mip 1 and a mip-1
+   sub-rect (2,3 4x2, zero width / height elsewhere = to the edge) read back at offsets 0 / 4096 / 6144. A backend that
+   ignored `mip` would read mip 0's pattern (or garbage) for mip 1. */
+#define MIP_TEX 16u
+static uint32_t mip_texel(uint32_t mip, uint32_t x, uint32_t y)
+{
+    return (uint32_t)(0x5A + mip) | (x << 8) | (y << 16) | ((mip + 1u) << 24);
+}
+
+static void expect_mip_rows(const uint8_t *img, uint32_t mip, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h,
+                            int line)
+{
+    int bad = 0;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t got;
+            memcpy(&got, img + (size_t)y * PITCH + (size_t)x * 4, 4);
+            if (got != mip_texel(mip, x0 + x, y0 + y) && !bad++)
+                fprintf(stderr, "%s:%d: mip %u texel (%u,%u) = %08x, want %08x\n", __FILE__, line, mip, x0 + x,
+                        y0 + y, got, mip_texel(mip, x0 + x, y0 + y));
+        }
+    EXPECT_TRUE(bad == 0);
+}
+
+static void test_mip_copy(RhiftInstance inst, RhiftDevice dev)
+{
+    RhiftQueue q = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.format = RHIFT_FORMAT_RGBA8_UNORM;
+    td.usage = RHIFT_TEXTURE_USAGE_COPY_DST | RHIFT_TEXTURE_USAGE_COPY_SRC;
+    td.width = MIP_TEX;
+    td.height = MIP_TEX;
+    td.mip_count = 2;
+    RhiftTexture tex = { 0 };
+    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+    RhiftBufferDesc sd = { sizeof sd, RHIFT_BUFFER_USAGE_COPY_SRC, 8192, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer staging = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &sd, &staging), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, 8192, RHIFT_MEMORY_READBACK, 0 };
+    RhiftBuffer rb = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &rd, &rb), RHIFT_OK);
+    void *mapped = NULL;
+    EXPECT(api->buffer_map(inst, dev, rb, &mapped), RHIFT_OK);
+    uint32_t row[MIP_TEX];
+    for (uint32_t mip = 0; mip < 2; mip++) {
+        uint32_t n = MIP_TEX >> mip;
+        for (uint32_t y = 0; y < n; y++) {
+            for (uint32_t x = 0; x < n; x++) row[x] = mip_texel(mip, x, y);
+            EXPECT(api->buffer_write(inst, dev, staging, mip * 4096ull + (uint64_t)y * PITCH, row, n * 4), RHIFT_OK);
+        }
+    }
+
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 };
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    RhiftBarrier b = tex_barrier(tex, 0, RHIFT_ACCESS_BIT_COPY_DST);
+    b.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    RhiftBufferTextureCopy c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    c.texture = tex;
+    c.buffer = staging;
+    c.row_pitch = PITCH;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &c), RHIFT_OK); /* mip 0, whole */
+    c.mip = 1; c.offset = 4096;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &c), RHIFT_OK); /* mip 1, whole (8x8) */
+    c.width = 9;
+    EXPECT(api->cmd_copy_buffer_to_texture(inst, list, &c), RHIFT_INVALID_ARG); /* past mip 1 */
+    c.width = 0;
+    b = tex_barrier(tex, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_COPY_SRC);
+    EXPECT(api->cmd_barrier(inst, list, &b, 1), RHIFT_OK);
+    c.buffer = rb;
+    c.mip = 0; c.offset = 0;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &c), RHIFT_OK);
+    c.mip = 1; c.offset = 4096;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &c), RHIFT_OK);
+    c.offset = 6144; c.x = 2; c.y = 3; c.width = 4; c.height = 2;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, &c), RHIFT_OK);
+    RhiftBarrier hb;
+    memset(&hb, 0, sizeof hb);
+    hb.kind = RHIFT_BARRIER_KIND_BUFFER; hb.handle = rb.v;
+    hb.access_before = RHIFT_ACCESS_BIT_COPY_DST; hb.access_after = RHIFT_ACCESS_BIT_HOST_READ;
+    EXPECT(api->cmd_barrier(inst, list, &hb, 1), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    RhiftSubmitDesc sub;
+    memset(&sub, 0, sizeof sub);
+    sub.size = sizeof sub;
+    sub.lists = &list; sub.list_count = 1;
+    uint64_t serial = 0;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->queue_wait(inst, dev, q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    const uint8_t *img = (const uint8_t *)mapped;
+    if (img) {
+        expect_mip_rows(img, 0, 0, 0, MIP_TEX, MIP_TEX, __LINE__);
+        expect_mip_rows(img + 4096, 1, 0, 0, MIP_TEX / 2, MIP_TEX / 2, __LINE__);
+        expect_mip_rows(img + 6144, 1, 2, 3, 4, 2, __LINE__);
+    }
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
+    EXPECT(api->buffer_destroy(inst, dev, staging), RHIFT_OK);
+    EXPECT(api->texture_destroy(inst, dev, tex), RHIFT_OK);
+}
+
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
@@ -294,6 +406,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Bl
     int live_before = g_log.live_lines;
     EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
     test_render(inst, dev, blobs);
+    test_mip_copy(inst, dev);
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
     if (live) {
         EXPECT_TRUE(g_log.live_lines == live_before + 1);

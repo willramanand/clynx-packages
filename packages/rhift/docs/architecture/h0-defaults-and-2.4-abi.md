@@ -241,3 +241,34 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   capacities = descriptor pool sizes stored at bind open (per VkDevice, so a 2nd device gets its own).
 - NONE: all 4 feature bits, 32, 0xFFFFFFFF, capacities = defaults (no per-device budget kept: native is null).
 - max_pool_lists / max_list_objects = fixed 64 / 256 everywhere until 2.4c.
+
+### 2.4b P (B1 copy struct, both entries; X1 + H0-23)
+- `RhiftBufferTextureCopy` 80 B / align 8, no padding: size, flags, texture, mip, layer_base, layer_count, aspect,
+  x, y, z, width, height, depth, buffer, offset u64, row_pitch, rows_per_layer. Both entries →
+  `(inst, list, const RhiftBufferTextureCopy*)` in place, API version 1. Read once (`read_desc` snapshot, size 80
+  min = known; zero tail OK, nonzero tail UNSUPPORTED) before the instance lock.
+- Open calls taken: names `width` / `height` (header convention, m3-t1 B1) over the h0 row's `w` / `h`.
+  width / height / depth 0 = to the edge, layer_count 0 = to the last layer (as Barrier) → zeroed region = whole
+  mip = old NULL rect. Origin at / past the edge resolves to 0 → INVALID_ARG (was: width 0 → INVALID_ARG). aspect 0
+  only (nonzero UNSUPPORTED, no aspect constants until depth formats; none added, H0c owns the header tail).
+  flags ≠ 0 → UNSUPPORTED (as texture_create). rows_per_layer nonzero < height → INVALID_ARG.
+- Check order (rhift.h states it): struct → flags / aspect → list / handles / usages → mip → resolved extents nonzero
+  + rows_per_layer → 64-bit checked footprint (`pitch × rows × (layers × depth − 1) + pitch × (h − 1) + row bytes`)
+  → layer_count / depth > 1 UNSUPPORTED → region in texture → aligns → offset + footprint ≤ size. Footprint before
+  the shape check so the overflow bound is reachable + tested today (layer_count 2^32−1 × depth 2^24 → INVALID_ARG;
+  × depth 1 fits → UNSUPPORTED).
+- Backends unchanged: core resolves to mip + one 2D rect (layer 0, z 0, one slice) and calls the old internal
+  `backend_cmd_copy_*` (D3D12 / Vulkan / NONE / Linux stubs untouched). Layers / 3D / aspect / rows_per_layer reach
+  backends with M3 textures.
+- Pulled forward from m3-t1 3.5 (needed for the step's mip > 0 GPU check; T0 refused mip_count > 1): `texture_create`
+  mip_count ≤ 1 + floor(log2(max(w, h))) (m3 3.5 "full chain") else INVALID_ARG (also bounds the D3D12 `(ushort)`
+  cast); > 1 with COLOR_ATTACHMENT → UNSUPPORTED (m3 "attachment roles need mip_count 1"; begin_rendering only knows
+  mip 0). Backends already carried mip_count (create, view range, whole-texture barriers, copy subresource). abi_test
+  case "mip_count 2 → UNSUPPORTED" replaced (contract change, not a loosened gate): 64² × 7 OK, 8 / 2^32−1 / 1² × 2
+  INVALID_ARG, attachment × 2 UNSUPPORTED. Untested on GPU: sampling a mipped SAMPLED texture (golden `mips` = 3.5).
+- Tests: abi_test copy rules (struct size / tail / flags / aspect, layer / depth UNSUPPORTED, layer_base / z out of
+  range, rows_per_layer, footprint overflow both sides, offset wrap, edge-resolve, mip 1 extent on a 2-mip texture,
+  usages, WRONG_DEVICE; same subset for buffer → texture). `gpu/command.c` `test_mip_copy`: 16×16 2-mip texture,
+  distinct per-mip patterns up via staging, mip 0 / mip 1 / mip-1 sub-rect back, exact, both backends. Goldens
+  unchanged (4 compared, 0 recorded: D3D12 warp + hw, Vulkan hw + lavapipe). Floors: abi_test 1047 → 1093,
+  command 82 → 132 (both loops + check-linux.sh).

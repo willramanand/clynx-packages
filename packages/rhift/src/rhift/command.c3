@@ -532,77 +532,103 @@ fn int cmd_draw(Instance* inst, CommandList list, uint vertex_count, uint instan
 
 <*
  Shared buffer <-> texture copy check + record: `to_texture` = buffer -> texture (texture COPY_DST, buffer COPY_SRC),
- else texture -> buffer (texture COPY_SRC, buffer COPY_DST). Same alignment + size rules both ways (rhift.h).
+ else texture -> buffer (texture COPY_SRC, buffer COPY_DST). Same rules both ways, in the order rhift.h states at
+ RhiftBufferTextureCopy. The host struct is read once (read_desc snapshot) before any check.
 *>
-fn int copy_buffer_texture(Instance* inst, CommandList list, Texture texture, uint mip, Rect2D* rect, Buffer buffer,
-	ulong offset, uint row_pitch, bool to_texture) @private
+fn int copy_buffer_texture(Instance* inst, CommandList list, BufferTextureCopy* desc, bool to_texture) @private
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
-	Rect2D r;
-	bool whole = !rect;
-	if (rect) r = *rect;
+	BufferTextureCopy c;
+	int status = read_desc(desc, BufferTextureCopy::size, BufferTextureCopy::size, &c);
+	if (status) return status;
+	if (c.flags || c.aspect) return STATUS_UNSUPPORTED;
 	inst.lock.lock();
 	defer inst.lock.unlock();
 	ListObj* e;
-	int status = inst.recording(list, &e);
+	status = inst.recording(list, &e);
 	if (status) return status;
 	if (e.rendering) return STATUS_INVALID_ARG;
 	uint owner = list_owner(inst, e);
 	Slot* ts;
-	status = inst.list_object(owner, texture.v, TYPE_TEXTURE, &ts);
+	status = inst.list_object(owner, c.texture.v, TYPE_TEXTURE, &ts);
 	if (status) return status;
 	Slot* bs;
-	status = inst.list_object(owner, buffer.v, TYPE_BUFFER, &bs);
+	status = inst.list_object(owner, c.buffer.v, TYPE_BUFFER, &bs);
 	if (status) return status;
 	TextureObj* t = (TextureObj*)(uptr)ts.data;
 	BufferObj* b = (BufferObj*)(uptr)bs.data;
 	uint t_usage = to_texture ? TEXTURE_USAGE_COPY_DST : TEXTURE_USAGE_COPY_SRC;
 	uint b_usage = to_texture ? BUFFER_USAGE_COPY_SRC : BUFFER_USAGE_COPY_DST;
 	if (!(t.usage & t_usage) || !(b.usage & b_usage)) return STATUS_INVALID_ARG;
-	if (mip >= t.mips) return STATUS_INVALID_ARG;
-	uint w = t.width >> mip;
-	uint h = t.height >> mip;
-	if (!w) w = 1;
-	if (!h) h = 1;
-	if (whole) r = { .width = w, .height = h };
-	if (!r.width || !r.height || (ulong)r.x + r.width > w || (ulong)r.y + r.height > h) return STATUS_INVALID_ARG;
-	DeviceCaps caps;
-	backend_device_caps(inst, &inst.table.slots[owner], &caps);
+	if (c.mip >= t.mips) return STATUS_INVALID_ARG;
+	// Mip extent (P textures: 2D, one layer, depth 1).
+	ulong mw = (ulong)(t.width >> c.mip);
+	ulong mh = (ulong)(t.height >> c.mip);
+	if (!mw) mw = 1;
+	if (!mh) mh = 1;
+	ulong md = 1;
+	ulong layers = 1;
+	// 0 = to the edge / last layer; an origin at or past the edge resolves to 0 (empty -> INVALID_ARG).
+	ulong w = c.width ? c.width : (c.x < mw ? mw - c.x : 0);
+	ulong h = c.height ? c.height : (c.y < mh ? mh - c.y : 0);
+	ulong d = c.depth ? c.depth : (c.z < md ? md - c.z : 0);
+	ulong lc = c.layer_count ? c.layer_count : (c.layer_base < layers ? layers - c.layer_base : 0);
+	if (!w || !h || !d || !lc) return STATUS_INVALID_ARG;
+	if (c.rows_per_layer && c.rows_per_layer < h) return STATUS_INVALID_ARG;
+	ulong rows = c.rows_per_layer ? c.rows_per_layer : h;
 	uint texel = texel_bytes(t.format);
-	ulong row_bytes = (ulong)r.width * texel;
-	if (!caps.copy_row_pitch_align || !caps.copy_offset_align) return STATUS_INTERNAL;
-	// + the texel-size multiple rule rhift.h states next to the caps (Vulkan reports optimal hints, possibly 1;
-	// its bufferRowLength is in texels): a no-op where the aligns are already multiples (D3D12 256 / 512).
-	if (row_pitch % caps.copy_row_pitch_align || offset % caps.copy_offset_align || row_pitch < row_bytes
-		|| row_pitch % texel || offset % texel)
+	ulong row_bytes = w * texel;  // w <= 2^32, texel <= 16: no wrap
+	// footprint = pitch * rows * (slices - 1) + pitch * (h - 1) + row bytes, every step checked against 2^64.
+	ulong slices = lc * d;        // both < 2^32: no wrap
+	ulong layer_bytes = (ulong)c.row_pitch * rows;  // both < 2^32: no wrap
+	ulong last_rows = (ulong)c.row_pitch * (h - 1); // both < 2^32: no wrap
+	if (slices > 1 && layer_bytes > ulong::max / (slices - 1)) return STATUS_INVALID_ARG;
+	ulong footprint = layer_bytes * (slices - 1);
+	if (last_rows > ulong::max - footprint) return STATUS_INVALID_ARG;
+	footprint += last_rows;
+	if (row_bytes > ulong::max - footprint) return STATUS_INVALID_ARG;
+	footprint += row_bytes;
+	if (lc > 1 || d > 1) return STATUS_UNSUPPORTED;
+	if ((ulong)c.layer_base + lc > layers || (ulong)c.z + d > md || (ulong)c.x + w > mw || (ulong)c.y + h > mh)
 	{
 		return STATUS_INVALID_ARG;
 	}
-	// offset + pitch * (h - 1) + row bytes <= size, never wrapping: each term against what is left.
-	ulong span = (ulong)row_pitch * (ulong)(r.height - 1) + row_bytes;  // no wrap: height <= max_texture_2d
-	if (offset > b.byte_size || span > b.byte_size - offset) return STATUS_INVALID_ARG;
-	status = e.use(texture.v);
+	DeviceCaps caps;
+	backend_device_caps(inst, &inst.table.slots[owner], &caps);
+	if (!caps.copy_row_pitch_align || !caps.copy_offset_align) return STATUS_INTERNAL;
+	// + the texel-size multiple rule rhift.h states next to the caps (Vulkan reports optimal hints, possibly 1;
+	// its bufferRowLength is in texels): a no-op where the aligns are already multiples (D3D12 256 / 512).
+	if (c.row_pitch % caps.copy_row_pitch_align || c.offset % caps.copy_offset_align || c.row_pitch < row_bytes
+		|| c.row_pitch % texel || c.offset % texel)
+	{
+		return STATUS_INVALID_ARG;
+	}
+	// offset + footprint <= size, never wrapping: each term against what is left.
+	if (c.offset > b.byte_size || footprint > b.byte_size - c.offset) return STATUS_INVALID_ARG;
+	status = e.use(c.texture.v);
 	if (status) return status;
-	status = e.use(buffer.v);
+	status = e.use(c.buffer.v);
 	if (status) return status;
+	// P backends take mip + one 2D rect (layer 0, z 0, one slice): exactly what passed the checks above.
+	Rect2D r = { .x = c.x, .y = c.y, .width = (uint)w, .height = (uint)h };
 	if (to_texture)
 	{
-		backend_cmd_copy_buffer_to_texture(inst, e.native, b.native, offset, row_pitch, t.native, t.format, mip, &r);
+		backend_cmd_copy_buffer_to_texture(inst, e.native, b.native, c.offset, c.row_pitch, t.native, t.format, c.mip,
+			&r);
 	}
 	else
 	{
-		backend_cmd_copy_texture_to_buffer(inst, e.native, t.native, t.format, mip, &r, b.native, offset, row_pitch);
+		backend_cmd_copy_texture_to_buffer(inst, e.native, t.native, t.format, c.mip, &r, b.native, c.offset,
+			c.row_pitch);
 	}
 	return STATUS_OK;
 }
 
-fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture texture, uint mip, Rect2D* rect,
-	Buffer buffer, ulong offset, uint row_pitch)
-	=> copy_buffer_texture(inst, list, texture, mip, rect, buffer, offset, row_pitch, false);
+fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, BufferTextureCopy* copy)
+	=> copy_buffer_texture(inst, list, copy, false);
 
-fn int cmd_copy_buffer_to_texture(Instance* inst, CommandList list, Buffer buffer, ulong offset, uint row_pitch,
-	Texture texture, uint mip, Rect2D* rect)
-	=> copy_buffer_texture(inst, list, texture, mip, rect, buffer, offset, row_pitch, true);
+fn int cmd_copy_buffer_to_texture(Instance* inst, CommandList list, BufferTextureCopy* copy)
+	=> copy_buffer_texture(inst, list, copy, true);
 
 fn int cmd_copy_buffer(Instance* inst, CommandList list, Buffer src, ulong src_offset, Buffer dst, ulong dst_offset,
 	ulong size)

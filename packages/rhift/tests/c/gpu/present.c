@@ -363,7 +363,8 @@ static RhiftStatus frame(Ctx *c, RhiftSwapchain sc, const RhiftSwapchainImage *i
         b = barrier(RHIFT_BARRIER_KIND_TEXTURE, img->texture.v, last, RHIFT_ACCESS_BIT_COPY_SRC);
         EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
         last = RHIFT_ACCESS_BIT_COPY_SRC;
-        EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, img->texture, 0, NULL, c->rb, 0, PITCH), RHIFT_OK);
+        EXPECT(api->cmd_copy_texture_to_buffer(c->inst, l, &(RhiftBufferTextureCopy){
+                .size = sizeof(RhiftBufferTextureCopy), .texture = img->texture, .buffer = c->rb, .row_pitch = PITCH }), RHIFT_OK);
         b = barrier(RHIFT_BARRIER_KIND_BUFFER, c->rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
         EXPECT(api->cmd_barrier(c->inst, l, &b, 1), RHIFT_OK);
     }
