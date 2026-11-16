@@ -73,6 +73,8 @@ typedef struct RhiftFence { uint64_t v; } RhiftFence;           /* no entry crea
 typedef struct RhiftSwapchain { uint64_t v; } RhiftSwapchain;   /* no entry creates one yet (presentation: 1.10) */
 typedef struct RhiftTexture { uint64_t v; } RhiftTexture;
 typedef struct RhiftTextureView { uint64_t v; } RhiftTextureView;
+typedef struct RhiftPipelineLayout { uint64_t v; } RhiftPipelineLayout;
+typedef struct RhiftPipeline { uint64_t v; } RhiftPipeline;
 
 /* Backends. */
 #define RHIFT_BACKEND_NONE 1u   /* no GPU: objects + checks only (tests, fuzzing); one virtual adapter */
@@ -306,6 +308,187 @@ typedef struct RhiftSubmitDesc {
     uint32_t swapchain_count;
 } RhiftSubmitDesc;
 
+/* Pipeline layouts (M1 1.7) = the lane S manifest `layouts` schema 1 (tools/shaders/rhift_shaders/layout.py): an
+   optional push-constant block + up to RHIFT_MAX_LAYOUT_SETS sets of typed bindings. Slot identity (set, binding):
+   Vulkan descriptor set / binding; D3D12 register space `set`, register `<class><binding>` (class by kind: uniform
+   buffer b, texture + read storage buffer t, storage texture + read_write storage buffer u, sampler s). Push block:
+   Vulkan range [0, size) for all stages; D3D12 root constants at register(b<d3d_register>, space<d3d_space>), which
+   must not be a declared (set, binding) (M1-OC3; Vulkan ignores the D3D fields but they are checked everywhere).
+   Rules (else INVALID_ARG): set numbers < RHIFT_MAX_LAYOUT_SETS, unique; bindings per set <= RHIFT_MAX_SET_BINDINGS,
+   binding numbers <= RHIFT_MAX_BINDING_INDEX, unique within a set; a field a kind does not use must be 0; nonzero
+   count with a NULL array. Portable root budget (every backend, = the D3D12 root signature it maps to): push size / 4
+   + 2 per dynamic-offset uniform buffer + 1 per set with any other non-sampler binding + 1 per set with a dynamic
+   (non-static) sampler <= RHIFT_MAX_ROOT_DWORDS, else UNSUPPORTED (+ a WARNING line naming the count). Destroying a
+   layout while pipelines made from it live is fine: they keep what they need. */
+#define RHIFT_MAX_LAYOUT_SETS 8u
+#define RHIFT_MAX_SET_BINDINGS 64u
+#define RHIFT_MAX_BINDING_INDEX 63u
+#define RHIFT_MAX_PUSH_BYTES 128u     /* push size: 4 .. 128, multiple of 4 */
+#define RHIFT_MAX_STORAGE_STRIDE 2048u
+#define RHIFT_MAX_ROOT_DWORDS 64u
+
+#define RHIFT_BINDING_KIND_UNIFORM_BUFFER 1u  /* flags: DYNAMIC_OFFSET */
+#define RHIFT_BINDING_KIND_TEXTURE 2u         /* shape, texel, texel_components */
+#define RHIFT_BINDING_KIND_STORAGE_TEXTURE 3u /* shape, texel, texel_components (read-write) */
+#define RHIFT_BINDING_KIND_STORAGE_BUFFER 4u  /* access, stride (multiple of 4, <= MAX_STORAGE_STRIDE; 0 = byte-address) */
+#define RHIFT_BINDING_KIND_SAMPLER 5u         /* flags: STATIC_SAMPLER (+ filter, address); else bound at draw (1.7b) */
+#define RHIFT_BINDING_FLAG_DYNAMIC_OFFSET 0x1u
+#define RHIFT_BINDING_FLAG_STATIC_SAMPLER 0x2u
+#define RHIFT_SHAPE_1D 1u
+#define RHIFT_SHAPE_2D 2u
+#define RHIFT_SHAPE_2D_ARRAY 3u
+#define RHIFT_SHAPE_3D 4u
+#define RHIFT_SHAPE_CUBE 5u
+#define RHIFT_SHAPE_CUBE_ARRAY 6u
+#define RHIFT_TEXEL_FLOAT 1u
+#define RHIFT_TEXEL_HALF 2u
+#define RHIFT_TEXEL_INT 3u
+#define RHIFT_TEXEL_UINT 4u
+#define RHIFT_ACCESS_READ 1u
+#define RHIFT_ACCESS_READ_WRITE 2u
+#define RHIFT_FILTER_NEAREST 0u
+#define RHIFT_FILTER_LINEAR 1u
+#define RHIFT_ADDRESS_CLAMP 0u
+#define RHIFT_ADDRESS_WRAP 1u
+#define RHIFT_ADDRESS_MIRROR 2u
+
+typedef struct RhiftLayoutBinding {
+    uint32_t binding;          /* 0 .. RHIFT_MAX_BINDING_INDEX */
+    uint32_t kind;             /* RHIFT_BINDING_KIND_* */
+    uint32_t flags;            /* RHIFT_BINDING_FLAG_* (per kind) */
+    uint32_t shape;            /* RHIFT_SHAPE_*: textures */
+    uint32_t texel;            /* RHIFT_TEXEL_*: textures */
+    uint32_t texel_components; /* textures: 0 or 1 = scalar, 2 .. 4 */
+    uint32_t access;           /* RHIFT_ACCESS_*: storage buffers */
+    uint32_t stride;           /* storage buffers */
+    uint32_t filter;           /* RHIFT_FILTER_*: static samplers */
+    uint32_t address;          /* RHIFT_ADDRESS_*: static samplers */
+    uint32_t reserved0;        /* 0 */
+    uint32_t reserved1;        /* 0 */
+} RhiftLayoutBinding;
+
+typedef struct RhiftLayoutSet {
+    uint32_t set;           /* 0 .. RHIFT_MAX_LAYOUT_SETS - 1 */
+    uint32_t binding_count; /* <= RHIFT_MAX_SET_BINDINGS */
+    const RhiftLayoutBinding *bindings;
+    uint64_t reserved0;     /* 0 */
+} RhiftLayoutSet;
+
+typedef struct RhiftPushConstantsDesc {
+    uint32_t size;         /* bytes: 4 .. RHIFT_MAX_PUSH_BYTES, multiple of 4 (the declared size: uploads use it) */
+    uint32_t d3d_space;    /* 0 .. 63 */
+    uint32_t d3d_register; /* 0 .. 63 */
+    uint32_t reserved0;    /* 0 */
+} RhiftPushConstantsDesc;
+
+typedef struct RhiftPipelineLayoutDesc {
+    uint32_t size;
+    uint32_t flags;                     /* reserved: 0 */
+    const RhiftPushConstantsDesc *push; /* NULL = no push block */
+    const RhiftLayoutSet *sets;
+    uint32_t set_count;                 /* <= RHIFT_MAX_LAYOUT_SETS */
+    uint32_t reserved0;                 /* 0 */
+} RhiftPipelineLayoutDesc;
+
+/* Graphics pipelines (M1 1.7). Shader blobs: the instance backend's container (D3D12: signed DXIL `DXBC` container
+   whose header size == byte_size and whose chunk table lies inside it; Vulkan: SPIR-V, magic 0x07230203, size % 4;
+   NONE: either), 1 .. RHIFT_MAX_SHADER_BLOB_BYTES, else INVALID_ARG before any driver sees it. `entry` = the entry
+   point (NUL-terminated, 1 .. 255 bytes; Vulkan uses it, D3D12 ignores it but it is checked). Host contract: blob
+   bytes stay unchanged during the call. Fragment blob all zero (bytes NULL, byte_size 0, entry NULL) = no fragment
+   stage. Vertex input: streams[stream_count] (per-stream stride: also what draws use, 1.8), attrs[attr_count] with
+   unique locations < RHIFT_MAX_VERTEX_ATTRS, stream < stream_count, offset % 4 == 0, offset + format size <= stride
+   (stride 0: <= RHIFT_MAX_VERTEX_STRIDE); semantic = D3D12 semantic name (identifier, 1 .. 63 bytes, no trailing
+   digit: the index is semantic_index; Vulkan ignores it, checked everywhere). Color targets: colors[0 .. color_count)
+   each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0. T0: depth
+   (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face CCW, fill
+   SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
+#define RHIFT_MAX_SHADER_BLOB_BYTES (16u << 20)
+#define RHIFT_MAX_SHADER_ENTRY_BYTES 256u /* entry incl. its NUL */
+#define RHIFT_MAX_SEMANTIC_BYTES 64u      /* semantic incl. its NUL */
+#define RHIFT_MAX_VERTEX_STREAMS 8u
+#define RHIFT_MAX_VERTEX_ATTRS 16u
+#define RHIFT_MAX_VERTEX_STRIDE 2048u
+#define RHIFT_MAX_COLOR_TARGETS 8u
+
+#define RHIFT_VERTEX_FORMAT_FLOAT32 1u
+#define RHIFT_VERTEX_FORMAT_FLOAT32X2 2u
+#define RHIFT_VERTEX_FORMAT_FLOAT32X3 3u
+#define RHIFT_VERTEX_FORMAT_FLOAT32X4 4u
+#define RHIFT_VERTEX_FORMAT_UINT32 5u
+#define RHIFT_VERTEX_FORMAT_UINT32X2 6u
+#define RHIFT_VERTEX_FORMAT_UINT32X3 7u
+#define RHIFT_VERTEX_FORMAT_UINT32X4 8u
+#define RHIFT_VERTEX_FORMAT_SINT32 9u
+#define RHIFT_VERTEX_FORMAT_SINT32X2 10u
+#define RHIFT_VERTEX_FORMAT_SINT32X3 11u
+#define RHIFT_VERTEX_FORMAT_SINT32X4 12u
+#define RHIFT_VERTEX_FORMAT_UNORM8X4 13u
+
+#define RHIFT_TOPOLOGY_TRIANGLE_LIST 0u
+#define RHIFT_TOPOLOGY_TRIANGLE_STRIP 1u
+#define RHIFT_TOPOLOGY_LINE_LIST 2u
+#define RHIFT_TOPOLOGY_LINE_STRIP 3u
+#define RHIFT_TOPOLOGY_POINT_LIST 4u
+#define RHIFT_CULL_NONE 0u
+#define RHIFT_CULL_FRONT 1u
+#define RHIFT_CULL_BACK 2u
+#define RHIFT_FRONT_FACE_CCW 0u
+#define RHIFT_FRONT_FACE_CW 1u
+#define RHIFT_FILL_SOLID 0u
+#define RHIFT_FILL_WIREFRAME 1u
+#define RHIFT_BLEND_NONE 0u
+#define RHIFT_BLEND_PREMULTIPLIED 1u /* color + alpha: ONE, ONE_MINUS_SRC_ALPHA, ADD */
+#define RHIFT_BLEND_ALPHA 2u         /* color: SRC_ALPHA, ONE_MINUS_SRC_ALPHA; alpha: ONE, ONE_MINUS_SRC_ALPHA */
+
+typedef struct RhiftShaderBlob {
+    const void *bytes;
+    uint64_t byte_size;
+    const char *entry;
+} RhiftShaderBlob;
+
+typedef struct RhiftVertexStream {
+    uint32_t stride;       /* bytes, <= RHIFT_MAX_VERTEX_STRIDE */
+    uint32_t per_instance; /* 0 = per vertex, 1 = per instance (step 1) */
+    uint32_t reserved0;    /* 0 */
+} RhiftVertexStream;
+
+typedef struct RhiftVertexAttr {
+    uint32_t location;
+    uint32_t semantic_index;
+    const char *semantic;
+    uint32_t format; /* RHIFT_VERTEX_FORMAT_* */
+    uint32_t offset;
+    uint32_t stream;
+    uint32_t reserved0; /* 0 */
+} RhiftVertexAttr;
+
+typedef struct RhiftColorTarget {
+    uint32_t format;    /* RHIFT_FORMAT_* */
+    uint32_t blend;     /* RHIFT_BLEND_* */
+    uint32_t reserved0; /* 0 */
+} RhiftColorTarget;
+
+typedef struct RhiftGraphicsPipelineDesc {
+    uint32_t size;
+    uint32_t flags; /* reserved: 0 */
+    RhiftPipelineLayout layout;
+    RhiftShaderBlob vertex;
+    RhiftShaderBlob fragment;
+    const RhiftVertexStream *streams;
+    const RhiftVertexAttr *attrs;
+    uint32_t stream_count; /* <= RHIFT_MAX_VERTEX_STREAMS */
+    uint32_t attr_count;   /* <= RHIFT_MAX_VERTEX_ATTRS */
+    uint32_t topology;     /* RHIFT_TOPOLOGY_* */
+    uint32_t cull_mode;    /* RHIFT_CULL_* */
+    uint32_t front_face;   /* RHIFT_FRONT_FACE_* */
+    uint32_t fill_mode;    /* RHIFT_FILL_* */
+    uint32_t color_count;  /* <= RHIFT_MAX_COLOR_TARGETS */
+    uint32_t depth_format; /* T0: RHIFT_FORMAT_UNDEFINED */
+    RhiftColorTarget colors[8]; /* RHIFT_MAX_COLOR_TARGETS */
+    uint32_t sample_count; /* 0 or 1 */
+    uint32_t reserved0;    /* 0 */
+} RhiftGraphicsPipelineDesc;
+
 typedef struct RhiftApiV1 {
     uint32_t size;    /* sizeof the table this library ships (>= the host's sizeof(RhiftApiV1)) */
     uint32_t version; /* RHIFT_API_VERSION_1 */
@@ -313,7 +496,7 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*instance_create)(const RhiftInstanceDesc *desc, RhiftInstance *out);
     RhiftStatus (*instance_destroy)(RhiftInstance instance); /* destroys every object it still holds */
     RhiftStatus (*device_create)(RhiftInstance instance, const RhiftDeviceDesc *desc, RhiftDevice *out);
-    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / lists / queues; first waits (bounded) for its submitted work */
+    RhiftStatus (*device_destroy)(RhiftInstance instance, RhiftDevice device); /* + its buffers / textures / views / layouts / pipelines / lists / queues; first waits (bounded) for its submitted work */
     RhiftStatus (*buffer_create)(RhiftInstance instance, RhiftDevice device, const RhiftBufferDesc *desc,
                                  RhiftBuffer *out);
     RhiftStatus (*buffer_destroy)(RhiftInstance instance, RhiftDevice device, RhiftBuffer buffer);
@@ -360,6 +543,13 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*texture_view_create)(RhiftInstance instance, RhiftDevice device, RhiftTexture texture,
                                        const RhiftTextureViewDesc *desc, RhiftTextureView *out);
     RhiftStatus (*texture_view_destroy)(RhiftInstance instance, RhiftDevice device, RhiftTextureView view);
+    /* M1 1.7. Destroying a layout / pipeline first waits (bounded) for the device's submitted work (as resources). */
+    RhiftStatus (*pipeline_layout_create)(RhiftInstance instance, RhiftDevice device,
+                                          const RhiftPipelineLayoutDesc *desc, RhiftPipelineLayout *out);
+    RhiftStatus (*pipeline_layout_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipelineLayout layout);
+    RhiftStatus (*graphics_pipeline_create)(RhiftInstance instance, RhiftDevice device,
+                                            const RhiftGraphicsPipelineDesc *desc, RhiftPipeline *out);
+    RhiftStatus (*pipeline_destroy)(RhiftInstance instance, RhiftDevice device, RhiftPipeline pipeline);
 } RhiftApiV1;
 
 /* `*out` = the table for `version` (static, lives as long as the library), or NULL + UNSUPPORTED for a version
@@ -384,6 +574,10 @@ RHIFT_STATIC_ASSERT(sizeof(RhiftTexture) == 8 && RHIFT_ALIGNOF(RhiftTexture) == 
 RHIFT_STATIC_ASSERT(offsetof(RhiftTexture, v) == 0 && sizeof(((RhiftTexture *)0)->v) == 8, "RhiftTexture.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftTextureView) == 8 && RHIFT_ALIGNOF(RhiftTextureView) == 8, "RhiftTextureView layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftTextureView, v) == 0 && sizeof(((RhiftTextureView *)0)->v) == 8, "RhiftTextureView.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftPipelineLayout) == 8 && RHIFT_ALIGNOF(RhiftPipelineLayout) == 8, "RhiftPipelineLayout layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayout, v) == 0 && sizeof(((RhiftPipelineLayout *)0)->v) == 8, "RhiftPipelineLayout.v");
+RHIFT_STATIC_ASSERT(sizeof(RhiftPipeline) == 8 && RHIFT_ALIGNOF(RhiftPipeline) == 8, "RhiftPipeline layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipeline, v) == 0 && sizeof(((RhiftPipeline *)0)->v) == 8, "RhiftPipeline.v");
 RHIFT_STATIC_ASSERT(sizeof(RhiftInstanceDesc) == 56 && RHIFT_ALIGNOF(RhiftInstanceDesc) == 8, "RhiftInstanceDesc layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, size) == 0 && sizeof(((RhiftInstanceDesc *)0)->size) == 4, "RhiftInstanceDesc.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftInstanceDesc, flags) == 4 && sizeof(((RhiftInstanceDesc *)0)->flags) == 4, "RhiftInstanceDesc.flags");
@@ -472,7 +666,76 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, list_count) == 40 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, wait_count) == 44 && sizeof(((RhiftSubmitDesc *)0)->wait_count) == 4, "RhiftSubmitDesc.wait_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, signal_count) == 48 && sizeof(((RhiftSubmitDesc *)0)->signal_count) == 4, "RhiftSubmitDesc.signal_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftSubmitDesc, swapchain_count) == 52 && sizeof(((RhiftSubmitDesc *)0)->swapchain_count) == 4, "RhiftSubmitDesc.swapchain_count");
-RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 208 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutBinding) == 48 && RHIFT_ALIGNOF(RhiftLayoutBinding) == 4, "RhiftLayoutBinding layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, binding) == 0 && sizeof(((RhiftLayoutBinding *)0)->binding) == 4, "RhiftLayoutBinding.binding");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, kind) == 4 && sizeof(((RhiftLayoutBinding *)0)->kind) == 4, "RhiftLayoutBinding.kind");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, flags) == 8 && sizeof(((RhiftLayoutBinding *)0)->flags) == 4, "RhiftLayoutBinding.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, shape) == 12 && sizeof(((RhiftLayoutBinding *)0)->shape) == 4, "RhiftLayoutBinding.shape");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, texel) == 16 && sizeof(((RhiftLayoutBinding *)0)->texel) == 4, "RhiftLayoutBinding.texel");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, texel_components) == 20 && sizeof(((RhiftLayoutBinding *)0)->texel_components) == 4, "RhiftLayoutBinding.texel_components");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, access) == 24 && sizeof(((RhiftLayoutBinding *)0)->access) == 4, "RhiftLayoutBinding.access");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, stride) == 28 && sizeof(((RhiftLayoutBinding *)0)->stride) == 4, "RhiftLayoutBinding.stride");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, filter) == 32 && sizeof(((RhiftLayoutBinding *)0)->filter) == 4, "RhiftLayoutBinding.filter");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, address) == 36 && sizeof(((RhiftLayoutBinding *)0)->address) == 4, "RhiftLayoutBinding.address");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved0) == 40 && sizeof(((RhiftLayoutBinding *)0)->reserved0) == 4, "RhiftLayoutBinding.reserved0");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutBinding, reserved1) == 44 && sizeof(((RhiftLayoutBinding *)0)->reserved1) == 4, "RhiftLayoutBinding.reserved1");
+RHIFT_STATIC_ASSERT(sizeof(RhiftLayoutSet) == 24 && RHIFT_ALIGNOF(RhiftLayoutSet) == 8, "RhiftLayoutSet layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, set) == 0 && sizeof(((RhiftLayoutSet *)0)->set) == 4, "RhiftLayoutSet.set");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, binding_count) == 4 && sizeof(((RhiftLayoutSet *)0)->binding_count) == 4, "RhiftLayoutSet.binding_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, bindings) == 8 && sizeof(((RhiftLayoutSet *)0)->bindings) == 8, "RhiftLayoutSet.bindings");
+RHIFT_STATIC_ASSERT(offsetof(RhiftLayoutSet, reserved0) == 16 && sizeof(((RhiftLayoutSet *)0)->reserved0) == 8, "RhiftLayoutSet.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftPushConstantsDesc) == 16 && RHIFT_ALIGNOF(RhiftPushConstantsDesc) == 4, "RhiftPushConstantsDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, size) == 0 && sizeof(((RhiftPushConstantsDesc *)0)->size) == 4, "RhiftPushConstantsDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, d3d_space) == 4 && sizeof(((RhiftPushConstantsDesc *)0)->d3d_space) == 4, "RhiftPushConstantsDesc.d3d_space");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, d3d_register) == 8 && sizeof(((RhiftPushConstantsDesc *)0)->d3d_register) == 4, "RhiftPushConstantsDesc.d3d_register");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPushConstantsDesc, reserved0) == 12 && sizeof(((RhiftPushConstantsDesc *)0)->reserved0) == 4, "RhiftPushConstantsDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftPipelineLayoutDesc) == 32 && RHIFT_ALIGNOF(RhiftPipelineLayoutDesc) == 8, "RhiftPipelineLayoutDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, size) == 0 && sizeof(((RhiftPipelineLayoutDesc *)0)->size) == 4, "RhiftPipelineLayoutDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, flags) == 4 && sizeof(((RhiftPipelineLayoutDesc *)0)->flags) == 4, "RhiftPipelineLayoutDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, push) == 8 && sizeof(((RhiftPipelineLayoutDesc *)0)->push) == 8, "RhiftPipelineLayoutDesc.push");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, sets) == 16 && sizeof(((RhiftPipelineLayoutDesc *)0)->sets) == 8, "RhiftPipelineLayoutDesc.sets");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, set_count) == 24 && sizeof(((RhiftPipelineLayoutDesc *)0)->set_count) == 4, "RhiftPipelineLayoutDesc.set_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftPipelineLayoutDesc, reserved0) == 28 && sizeof(((RhiftPipelineLayoutDesc *)0)->reserved0) == 4, "RhiftPipelineLayoutDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftShaderBlob) == 24 && RHIFT_ALIGNOF(RhiftShaderBlob) == 8, "RhiftShaderBlob layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftShaderBlob, bytes) == 0 && sizeof(((RhiftShaderBlob *)0)->bytes) == 8, "RhiftShaderBlob.bytes");
+RHIFT_STATIC_ASSERT(offsetof(RhiftShaderBlob, byte_size) == 8 && sizeof(((RhiftShaderBlob *)0)->byte_size) == 8, "RhiftShaderBlob.byte_size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftShaderBlob, entry) == 16 && sizeof(((RhiftShaderBlob *)0)->entry) == 8, "RhiftShaderBlob.entry");
+RHIFT_STATIC_ASSERT(sizeof(RhiftVertexStream) == 12 && RHIFT_ALIGNOF(RhiftVertexStream) == 4, "RhiftVertexStream layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexStream, stride) == 0 && sizeof(((RhiftVertexStream *)0)->stride) == 4, "RhiftVertexStream.stride");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexStream, per_instance) == 4 && sizeof(((RhiftVertexStream *)0)->per_instance) == 4, "RhiftVertexStream.per_instance");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexStream, reserved0) == 8 && sizeof(((RhiftVertexStream *)0)->reserved0) == 4, "RhiftVertexStream.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftVertexAttr) == 32 && RHIFT_ALIGNOF(RhiftVertexAttr) == 8, "RhiftVertexAttr layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, location) == 0 && sizeof(((RhiftVertexAttr *)0)->location) == 4, "RhiftVertexAttr.location");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, semantic_index) == 4 && sizeof(((RhiftVertexAttr *)0)->semantic_index) == 4, "RhiftVertexAttr.semantic_index");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, semantic) == 8 && sizeof(((RhiftVertexAttr *)0)->semantic) == 8, "RhiftVertexAttr.semantic");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, format) == 16 && sizeof(((RhiftVertexAttr *)0)->format) == 4, "RhiftVertexAttr.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, offset) == 20 && sizeof(((RhiftVertexAttr *)0)->offset) == 4, "RhiftVertexAttr.offset");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, stream) == 24 && sizeof(((RhiftVertexAttr *)0)->stream) == 4, "RhiftVertexAttr.stream");
+RHIFT_STATIC_ASSERT(offsetof(RhiftVertexAttr, reserved0) == 28 && sizeof(((RhiftVertexAttr *)0)->reserved0) == 4, "RhiftVertexAttr.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftColorTarget) == 12 && RHIFT_ALIGNOF(RhiftColorTarget) == 4, "RhiftColorTarget layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, format) == 0 && sizeof(((RhiftColorTarget *)0)->format) == 4, "RhiftColorTarget.format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, blend) == 4 && sizeof(((RhiftColorTarget *)0)->blend) == 4, "RhiftColorTarget.blend");
+RHIFT_STATIC_ASSERT(offsetof(RhiftColorTarget, reserved0) == 8 && sizeof(((RhiftColorTarget *)0)->reserved0) == 4, "RhiftColorTarget.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftGraphicsPipelineDesc) == 216 && RHIFT_ALIGNOF(RhiftGraphicsPipelineDesc) == 8, "RhiftGraphicsPipelineDesc layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, size) == 0 && sizeof(((RhiftGraphicsPipelineDesc *)0)->size) == 4, "RhiftGraphicsPipelineDesc.size");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, flags) == 4 && sizeof(((RhiftGraphicsPipelineDesc *)0)->flags) == 4, "RhiftGraphicsPipelineDesc.flags");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, layout) == 8 && sizeof(((RhiftGraphicsPipelineDesc *)0)->layout) == 8, "RhiftGraphicsPipelineDesc.layout");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, vertex) == 16 && sizeof(((RhiftGraphicsPipelineDesc *)0)->vertex) == 24, "RhiftGraphicsPipelineDesc.vertex");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, fragment) == 40 && sizeof(((RhiftGraphicsPipelineDesc *)0)->fragment) == 24, "RhiftGraphicsPipelineDesc.fragment");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, streams) == 64 && sizeof(((RhiftGraphicsPipelineDesc *)0)->streams) == 8, "RhiftGraphicsPipelineDesc.streams");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, attrs) == 72 && sizeof(((RhiftGraphicsPipelineDesc *)0)->attrs) == 8, "RhiftGraphicsPipelineDesc.attrs");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, stream_count) == 80 && sizeof(((RhiftGraphicsPipelineDesc *)0)->stream_count) == 4, "RhiftGraphicsPipelineDesc.stream_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, attr_count) == 84 && sizeof(((RhiftGraphicsPipelineDesc *)0)->attr_count) == 4, "RhiftGraphicsPipelineDesc.attr_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, topology) == 88 && sizeof(((RhiftGraphicsPipelineDesc *)0)->topology) == 4, "RhiftGraphicsPipelineDesc.topology");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, cull_mode) == 92 && sizeof(((RhiftGraphicsPipelineDesc *)0)->cull_mode) == 4, "RhiftGraphicsPipelineDesc.cull_mode");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, front_face) == 96 && sizeof(((RhiftGraphicsPipelineDesc *)0)->front_face) == 4, "RhiftGraphicsPipelineDesc.front_face");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, fill_mode) == 100 && sizeof(((RhiftGraphicsPipelineDesc *)0)->fill_mode) == 4, "RhiftGraphicsPipelineDesc.fill_mode");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, color_count) == 104 && sizeof(((RhiftGraphicsPipelineDesc *)0)->color_count) == 4, "RhiftGraphicsPipelineDesc.color_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, depth_format) == 108 && sizeof(((RhiftGraphicsPipelineDesc *)0)->depth_format) == 4, "RhiftGraphicsPipelineDesc.depth_format");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, colors) == 112 && sizeof(((RhiftGraphicsPipelineDesc *)0)->colors) == 96, "RhiftGraphicsPipelineDesc.colors");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, sample_count) == 208 && sizeof(((RhiftGraphicsPipelineDesc *)0)->sample_count) == 4, "RhiftGraphicsPipelineDesc.sample_count");
+RHIFT_STATIC_ASSERT(offsetof(RhiftGraphicsPipelineDesc, reserved0) == 212 && sizeof(((RhiftGraphicsPipelineDesc *)0)->reserved0) == 4, "RhiftGraphicsPipelineDesc.reserved0");
+RHIFT_STATIC_ASSERT(sizeof(RhiftApiV1) == 240 && RHIFT_ALIGNOF(RhiftApiV1) == 8, "RhiftApiV1 layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, size) == 0 && sizeof(((RhiftApiV1 *)0)->size) == 4, "RhiftApiV1.size");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, version) == 4 && sizeof(((RhiftApiV1 *)0)->version) == 4, "RhiftApiV1.version");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, status_name) == 8 && sizeof(((RhiftApiV1 *)0)->status_name) == 8, "RhiftApiV1.status_name");
@@ -500,6 +763,10 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_create) == 176 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_destroy) == 184 && sizeof(((RhiftApiV1 *)0)->texture_destroy) == 8, "RhiftApiV1.texture_destroy");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_view_create) == 192 && sizeof(((RhiftApiV1 *)0)->texture_view_create) == 8, "RhiftApiV1.texture_view_create");
 RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, texture_view_destroy) == 200 && sizeof(((RhiftApiV1 *)0)->texture_view_destroy) == 8, "RhiftApiV1.texture_view_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_layout_create) == 208 && sizeof(((RhiftApiV1 *)0)->pipeline_layout_create) == 8, "RhiftApiV1.pipeline_layout_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_layout_destroy) == 216 && sizeof(((RhiftApiV1 *)0)->pipeline_layout_destroy) == 8, "RhiftApiV1.pipeline_layout_destroy");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, graphics_pipeline_create) == 224 && sizeof(((RhiftApiV1 *)0)->graphics_pipeline_create) == 8, "RhiftApiV1.graphics_pipeline_create");
+RHIFT_STATIC_ASSERT(offsetof(RhiftApiV1, pipeline_destroy) == 232 && sizeof(((RhiftApiV1 *)0)->pipeline_destroy) == 8, "RhiftApiV1.pipeline_destroy");
 #endif
 /* END GENERATED layout pins */
 

@@ -145,3 +145,20 @@ fn int view_create(void* texture, void** out)
 }
 
 fn void view_destroy(void* native) {}
+
+// Pipeline layouts + pipelines (1.7 P): validated by the core; nothing native.
+fn int layout_create(PipelineLayoutDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_OK;
+}
+
+fn void layout_destroy(void* native) {}
+
+fn int pipeline_create(void* layout, GraphicsPipelineDesc* d, void** out)
+{
+	*out = null;
+	return rhift::STATUS_OK;
+}
+
+fn void pipeline_destroy(void* native) {}

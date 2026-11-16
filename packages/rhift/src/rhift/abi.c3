@@ -15,6 +15,8 @@ const ushort TYPE_COMMAND_LIST = 3;
 const ushort TYPE_QUEUE = 4;
 const ushort TYPE_TEXTURE = 5;
 const ushort TYPE_TEXTURE_VIEW = 6;
+const ushort TYPE_PIPELINE_LAYOUT = 7;
+const ushort TYPE_PIPELINE = 8;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
@@ -38,6 +40,8 @@ struct Fence { ulong v; }
 struct Swapchain { ulong v; }
 struct Texture { ulong v; }
 struct TextureView { ulong v; }
+struct PipelineLayout { ulong v; }
+struct Pipeline { ulong v; }
 
 struct InstanceDesc
 {
@@ -157,6 +161,102 @@ struct SubmitDesc
 	uint swapchain_count;
 }
 
+struct LayoutBinding
+{
+	uint binding;
+	uint kind;
+	uint flags;
+	uint shape;
+	uint texel;
+	uint texel_components;
+	uint access;
+	uint stride;
+	uint filter;
+	uint address;
+	uint reserved0;
+	uint reserved1;
+}
+
+struct LayoutSet
+{
+	uint set;
+	uint binding_count;
+	LayoutBinding* bindings;
+	ulong reserved0;
+}
+
+struct PushConstantsDesc
+{
+	uint size;
+	uint d3d_space;
+	uint d3d_register;
+	uint reserved0;
+}
+
+struct PipelineLayoutDesc
+{
+	uint size;
+	uint flags;
+	PushConstantsDesc* push;
+	LayoutSet* sets;
+	uint set_count;
+	uint reserved0;
+}
+
+struct ShaderBlob
+{
+	void* bytes;
+	ulong byte_size;
+	char* entry;
+}
+
+struct VertexStream
+{
+	uint stride;
+	uint per_instance;
+	uint reserved0;
+}
+
+struct VertexAttr
+{
+	uint location;
+	uint semantic_index;
+	char* semantic;
+	uint format;
+	uint offset;
+	uint stream;
+	uint reserved0;
+}
+
+struct ColorTarget
+{
+	uint format;
+	uint blend;
+	uint reserved0;
+}
+
+struct GraphicsPipelineDesc
+{
+	uint size;
+	uint flags;
+	PipelineLayout layout;
+	ShaderBlob vertex;
+	ShaderBlob fragment;
+	VertexStream* streams;
+	VertexAttr* attrs;
+	uint stream_count;
+	uint attr_count;
+	uint topology;
+	uint cull_mode;
+	uint front_face;
+	uint fill_mode;
+	uint color_count;
+	uint depth_format;
+	ColorTarget[8] colors;
+	uint sample_count;
+	uint reserved0;
+}
+
 alias StatusNameFn = fn int(int status, char** out);
 alias InstanceCreateFn = fn int(InstanceDesc* desc, Instance** out);
 alias InstanceDestroyFn = fn int(Instance* instance);
@@ -182,6 +282,10 @@ alias TextureCreateFn = fn int(Instance* instance, Device device, TextureDesc* d
 alias TextureDestroyFn = fn int(Instance* instance, Device device, Texture texture);
 alias TextureViewCreateFn = fn int(Instance* instance, Device device, Texture texture, TextureViewDesc* desc, TextureView* out);
 alias TextureViewDestroyFn = fn int(Instance* instance, Device device, TextureView view);
+alias PipelineLayoutCreateFn = fn int(Instance* instance, Device device, PipelineLayoutDesc* desc, PipelineLayout* out);
+alias PipelineLayoutDestroyFn = fn int(Instance* instance, Device device, PipelineLayout layout);
+alias GraphicsPipelineCreateFn = fn int(Instance* instance, Device device, GraphicsPipelineDesc* desc, Pipeline* out);
+alias PipelineDestroyFn = fn int(Instance* instance, Device device, Pipeline pipeline);
 
 struct ApiV1
 {
@@ -212,6 +316,10 @@ struct ApiV1
 	TextureDestroyFn texture_destroy;
 	TextureViewCreateFn texture_view_create;
 	TextureViewDestroyFn texture_view_destroy;
+	PipelineLayoutCreateFn pipeline_layout_create;
+	PipelineLayoutDestroyFn pipeline_layout_destroy;
+	GraphicsPipelineCreateFn graphics_pipeline_create;
+	PipelineDestroyFn pipeline_destroy;
 }
 
 ApiV1 api_v1 @private = {
@@ -242,6 +350,10 @@ ApiV1 api_v1 @private = {
 	.texture_destroy = &texture_destroy,
 	.texture_view_create = &texture_view_create,
 	.texture_view_destroy = &texture_view_destroy,
+	.pipeline_layout_create = &pipeline_layout_create,
+	.pipeline_layout_destroy = &pipeline_layout_destroy,
+	.graphics_pipeline_create = &graphics_pipeline_create,
+	.pipeline_destroy = &pipeline_destroy,
 };
 
 <*
