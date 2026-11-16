@@ -247,26 +247,42 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
     (truncated `/showIncludes` could hide an include). `compile.run_tool` uses it too.
   - Header pin names: `normalize_entry` rules (devices `NUL` / `com1`, trailing `.` / space, ctrl, `:`), no trailing
     `/`; digest must be 64 lowercase hex.
+- Verifier fixes (rename + replace of a private dir; forgeable output file):
+  - Windows: own DACL does not stop a rename: FILE_DELETE_CHILD on the parent does (%TEMP% grants M,DC to foreign
+    SIDs). `make()` now opens the dir WITHOUT FILE_SHARE_DELETE (GENERIC_READ, BACKUP_SEMANTICS, OPEN_REPARSE_POINT)
+    and holds that handle until `remove()` → rename / delete by anyone fail (sharing violation). Owner / DACL /
+    attributes judged through that handle: owner must be our user (or Administrators: elevated default owner),
+    reparse point / non-dir / non-empty → refused (a dir swapped in before the pin is owned by the swapper → refused).
+  - POSIX: owner uid must be ours; parent must be sticky or owner-only writable, owned by us or root.
+  - `verify_held()`: every held dir's identity (volume + file ID / st_dev + st_ino) re-checked by path before each
+    child start + after each exit (= before every exec and read-back).
+  - `run()`: output file in its own held private dir, Windows share mode 0 (no second handle at all), POSIX O_EXCL
+    0600; that dir is the child's cwd (shader tools no longer get a %TEMP%-inherited cwd where a DLL could be planted).
+    Timeout kills the whole tree (Windows job object, child created suspended then assigned; POSIX own session +
+    killpg) so no grandchild keeps the run dir open → removed.
 - Security (trust boundary = local writer of `.local/toolchain` / SDK dir / temp root):
 
 | Input | Bound | Test |
 |---|---|---|
 | tool binary bytes (install dir) | read once ≤ 256 MiB, ≤ 64 per tool, sha256 vs pin on read + on copy | SnapshotExec (2 real swaps; `-dxc-path` under snapshot, outside root), ToolSnapshot changed / oversize |
 | tool / binary names (stamp) | one safe component (`normalize_entry`, no `/` `\`, devices) | ToolSnapshot unsafe names |
-| snapshot / work dir | `privdir.make`: access read back (Win DACL, POSIX mode + uid), loose → refused + removed; O_EXCL files; removed on exit + error | test_privdir PrivateDir (3), ToolSnapshot + CheckedCompile loosened-dir refusal |
+| snapshot / work / run dir | `privdir.make`: Win handle without FILE_SHARE_DELETE held for the dir's life (no rename / replace); owner = us, DACL, not reparse, empty, read through it; POSIX uid + mode + sticky-or-private parent; identity re-verified around every child; loose → refused + removed; O_EXCL files; removed on exit + error | test_privdir PrivateDir (8: held rename refused under parent Everyone F, foreign owner, planted non-empty, parent not sticky), SnapshotExec rename + replace, ToolSnapshot + CheckedCompile loosened-dir refusal |
 | SDK header bytes | 18 pins, ≤ 16 MiB each, ≤ 256 pins, sha256 on read + on copy | CheckedCompile mid-compile swap / changed / missing |
 | header pin names + digests (dependencies.json) | `Include/` only, `normalize_entry` rules, ≤ 512 chars, no trailing `/`; digest `[0-9a-f]{64}` | CheckedCompile bad pin names / digests |
-| compiler / tool output, depfile | file not pipe, ≤ 16 MiB (over → red), stale depfile deleted first, 150 s compile timeout not stretchable by a grandchild (cleanup runs) | BoundedRun (2), CheckedCompile hung compiler + grandchild, CLI make depfile |
+| compiler / tool output, depfile | file not pipe, in a held private dir, Win share mode 0 (no forged second writer); ≤ 16 MiB (over → red), stale depfile deleted first, 150 s compile timeout not stretchable by a grandchild, tree killed on timeout (cleanup runs) | BoundedRun (5), CheckedCompile hung compiler + grandchild, CLI make depfile |
 | includes outside root | `vulkan/`, `vk_video/` → red | Closure outside-root test |
 
 - Red on old: SnapshotExec on 481799d → both cases ran swapped binary (`slangc rc=1`); CheckedCompile on the in-place
   flow (compile reads SDK dir, closure after) → mid-compile swap compiled swapped bytes, closure passed. Review fixes
   vs 7bbce0e: hung compiler + grandchild 25.1 s (> 12 s bound, pipes); loosened (Everyone: M) dir used by both
-  snapshots; `NUL.h` / `com1` / `x.h.` / `x.h ` / uppercase / non-hex digests accepted.
-- Floors: shader_tests_run 156 → 168, shader_tests_run_unfetched 124 → 136, bindings_tests 30 → 39;
+  snapshots; `NUL.h` / `com1` / `x.h.` / `x.h ` / uppercase / non-hex digests accepted. Verifier fixes vs 78ba813:
+  SnapshotExec rename + replace → renamed, whoami.exe ran (`slangc rc=1`); held-dir rename under parent Everyone F
+  succeeded; planted non-empty dir accepted; old TemporaryFile output admitted a second FILE_APPEND_DATA handle.
+- Floors: shader_tests_run 156 → 177, shader_tests_run_unfetched 124 → 144, bindings_tests 30 → 39;
   layout_vulkan_sdk_headers 18 holds Linux (closure now always runs).
 - Residuals: same-user writer (owns temp dir + repo) not a boundary; gate killed mid-step (deadline `Kill`) leaks
-  the temp snapshot only if the gate kills python itself; a grandchild still holding a snapshot file on the error path
-  can leave it behind (rmtree ignore_errors); child output on disk unbounded until the timeout (only read-back capped);
+  the temp snapshot only if the gate kills python itself; after a normal child exit descendants live on (mspdbsrv may
+  serve later compiles), so one still holding a file in a dir can leave it behind (rmtree ignore_errors); renaming
+  the temp root itself needs rights on the user profile (out of scope); POSIX output file is open to the same uid; child output on disk unbounded until the timeout (only read-back capped);
   a Windows Python without the CVE-2024-4030 fix now goes red by design (refusal; Get-Python takes any 3.x); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
   no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
