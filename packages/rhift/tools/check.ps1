@@ -5,100 +5,7 @@ param([switch]$Hardware)  # -Hardware: GPU suite also on the first hardware adap
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = "$root/build/gate"
-# build/ and everything below it must be plain directories + files: a junction / symlink there would turn the clean
-# step (and c3c's writes) into deletes / writes outside the repo, whatever the path strings say.
-function Assert-NoReparse {
-    $b = Join-Path $root 'build'
-    if (!(Test-Path -LiteralPath $b)) { return }
-    $hits = @(@(Get-Item -LiteralPath $b -Force) + @(Get-ChildItem -LiteralPath $b -Recurse -Force -Attributes ReparsePoint) |
-        Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint })
-    if ($hits) { throw "reparse point (junction / symlink) under the build tree: $($hits[0].FullName): refused" }
-}
-# project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
-# any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
-$projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
-$targetKeys = @('type', 'name', 'output', 'windef', 'link-args', 'no-entry', 'sources', 'use-stdlib', 'panicfn')
-$targetTypes = @{ rhift = 'static-lib'; 'rhift-dll' = 'dynamic-lib'; nostd = 'executable'; 'nostd-panic' = 'executable'
-    'nostd-lib' = 'static-lib'; test = 'test' }
-# Gated artifacts come from project.json (c3c's output resolution), never from hardcoded paths: a stale file at an
-# old path must not be gated when the project builds somewhere else.
-function Get-Artifacts {
-    Assert-NoReparse
-    $p = Get-Content -LiteralPath "$root/project.json" -Raw | ConvertFrom-Json
-    $bad = @($p.PSObject.Properties.Name | Where-Object { $projectKeys -cnotcontains $_ })
-    if ($bad) { throw "project.json key(s) not allowlisted: $($bad -join ', '): refused" }
-    $names = @($p.targets.PSObject.Properties.Name)
-    if ((@($names | Sort-Object) -join ',') -cne (@($targetTypes.Keys | Sort-Object) -join ',')) {
-        throw "project.json targets [$($names -join ', ')], want exactly [$(($targetTypes.Keys | Sort-Object) -join ', ')]"
-    }
-    # Inputs (sources, windef): repo-relative under src/ or tests/, no `..`, no rooted / drive / UNC form.
-    $inRepo = { param($v, $what)
-        if ("$v" -cnotmatch '\A(src|tests)/[A-Za-z0-9_./*-]+\z' -or "$v" -match '\.\.') { throw "project.json $what '$v' is not a repo input path: refused" } }
-    foreach ($k in 'sources', 'test-sources') { foreach ($v in @($p.$k)) { & $inRepo $v $k } }
-    foreach ($t in $p.targets.PSObject.Properties) {
-        $bad = @($t.Value.PSObject.Properties.Name | Where-Object { $targetKeys -cnotcontains $_ })
-        if ($bad) { throw "project.json target $($t.Name) key(s) not allowlisted: $($bad -join ', '): refused" }
-        if ($t.Value.type -cne $targetTypes[$t.Name]) { throw "project.json target $($t.Name) type '$($t.Value.type)': want $($targetTypes[$t.Name])" }
-        foreach ($v in @($t.Value.sources)) { if ($null -ne $v) { & $inRepo $v "$($t.Name) sources" } }
-        if ($null -ne $t.Value.windef) { & $inRepo $t.Value.windef "$($t.Name) windef" }
-        # Linker flags can name output files (/MAP:, /PDB:, /OUT: ...): only rhift-dll's single /IMPLIB: (checked below).
-        if ($null -ne $t.Value.'link-args' -and $t.Name -cne 'rhift-dll') { throw "project.json target $($t.Name) link-args: refused" }
-    }
-    foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
-        if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
-    }
-    $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
-    $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
-    if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
-    $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
-    if (!$ns -or !$np -or !$nl) { throw 'project.json lacks targets nostd / nostd-panic / nostd-lib' }
-    # Every path below is built from project.json, which a branch can change: contain each one before any step
-    # deletes, builds into or runs it (build/ for outputs, the repo root for c3c's stray implib files).
-    $buildDir = & $full 'build'
-    $sep = [System.IO.Path]::DirectorySeparatorChar
-    $inBuild = { param($path, $what)
-        if (!$path.StartsWith("$buildDir$sep", [StringComparison]::OrdinalIgnoreCase)) {
-            throw "project.json $what $path is outside build/: refused"
-        }
-        $path }
-    $named = { param($t, $default, $what)
-        $n = "$($t.name ?? $default)"
-        if ($n -cnotmatch '\A[A-Za-z0-9_-]+\z') { throw "project.json $what name '$n' is not a plain file name: refused" }
-        $n }
-    # Every target that c3c may build (incl. test) writes to its output or the global one.
-    & $inBuild (& $full $p.output) 'global output' | Out-Null
-    foreach ($t in $p.targets.PSObject.Properties) {
-        if ($t.Value.output) { & $inBuild (& $full $t.Value.output) "$($t.Name) output" | Out-Null }
-    }
-    $stDir = & $inBuild (& $full ($st.output ?? $p.output)) 'rhift output'
-    $dlDir = & $inBuild (& $full ($dl.output ?? $p.output)) 'rhift-dll output'
-    $nsDir = & $inBuild (& $full ($ns.output ?? $p.output)) 'nostd output'
-    $npDir = & $inBuild (& $full ($np.output ?? $p.output)) 'nostd-panic output'
-    $nlDir = & $inBuild (& $full ($nl.output ?? $p.output)) 'nostd-lib output'
-    $stName = & $named $st 'rhift' 'rhift'; $dlName = & $named $dl 'rhift-dll' 'rhift-dll'
-    $nsName = & $named $ns 'nostd' 'nostd'; $npName = & $named $np 'nostd-panic' 'nostd-panic'
-    $nlName = & $named $nl 'nostd-lib' 'nostd-lib'
-    # c3c writes the DLL import lib relative to the cwd; project.json must redirect it with /IMPLIB:.
-    $imp = @($dl.'link-args')
-    if ($imp.Count -ne 1 -or "$($imp[0])" -cnotmatch '\A/IMPLIB:build/[A-Za-z0-9_./-]+\.lib\z') {
-        throw "project.json rhift-dll link-args must be exactly [/IMPLIB:build/<path>.lib], got [$($imp -join ', ')]"
-    }
-    $impLib = & $inBuild (& $full $imp[0].Substring(8)) 'rhift-dll /IMPLIB'
-    # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
-    $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
-        $f = & $full $_
-        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
-            throw "stray path $f is not directly in the repo root: refused"
-        }
-        $f }
-    [pscustomobject]@{
-        Lib = "$stDir/$stName.lib"; Dll = "$dlDir/$dlName.dll"; ImpLib = $impLib
-        DllName = "$dlName.dll"
-        NostdExe = "$nsDir/$nsName.exe"; PanicExe = "$npDir/$npName.exe"; NostdLib = "$nlDir/$nlName.lib"
-        Dirs = @($stDir, $dlDir, $nsDir, $npDir, $nlDir) | Sort-Object -Unique
-        Strays = $strays
-    }
-}
+. "$root/tools/lib/contain.ps1"
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 . "$root/tools/lib/python.ps1"
@@ -186,14 +93,6 @@ function Assert-AbiTest([string]$exe) {
         throw "$(Split-Path $exe -Leaf) exit $($script:exitCode), want >= $(Floor 'abi_test') checks, 0 failed:`n$($fails -join "`n")"
     }
 }
-# Fresh artifact check: exists + written during this step (a stale file from an earlier run can never pass).
-function Assert-Fresh([string[]]$files, [DateTime]$start) {
-    foreach ($f in $files) {
-        if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "build did not produce $f" }
-        if ((Get-Item -LiteralPath $f).LastWriteTimeUtc -lt $start) { throw "$f predates this build (stale)" }
-    }
-}
-
 $results = [System.Collections.Generic.List[object]]::new()
 function Step([string]$name, [int]$seconds, [scriptblock]$body) {
     $script:log = ''; $script:limit = $seconds; $script:toolFailed = $false
@@ -244,6 +143,13 @@ $c3cPin = if ($env:C3C) { "version only, `$env:C3C=$env:C3C not hashed" } else {
 Step "c3c pin ($c3cPin)" 30 {
     $v = C3 @('--version')
     if ($v -notmatch 'C3 Compiler Version:') { throw 'c3c --version output not understood' }
+}
+# H.2c: the containment functions every later step relies on (tools/lib/contain.ps1), tested against temp roots.
+Step 'gate containment tests (tests/gate/contain_test.ps1: project.json allowlist, build-tree links, fresh artifacts)' 60 {
+    $text = Invoke-Tool $pwsh @('-NoProfile', '-File', "$root/tests/gate/contain_test.ps1") $root @(0..255)
+    if ($script:exitCode -or $text -notmatch 'contain_test: (\d+) checks, 0 failed' -or [int]$Matches[1] -lt (Floor 'gate_contain_checks')) {
+        throw "contain_test exit $($script:exitCode), want >= $(Floor 'gate_contain_checks') checks, 0 failed:`n$((($text -split "`r?`n") -match 'contain_test') -join "`n")"
+    }
 }
 Step 'generators --check (byte-identical)' 120 {
     Invoke-Tool $python @('-I', "$root/tools/bindings/d3d12.py", '--check')
