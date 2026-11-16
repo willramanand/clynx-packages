@@ -18,7 +18,7 @@ struct NativeDevice
 	uint graphics_family;
 	gen::VkQueue graphics_queue;
 	gen::VkPhysicalDeviceLimits limits;
-	uint live_children;  // native child objects alive (grows with 1.2+: queues' semaphores, memory, ...)
+	uint live_children;  // native child objects alive (1.2: queue timeline / hold semaphores; memory, ... later)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -133,7 +133,9 @@ fn int open_device(NativeDevice* d, uint index) @private
 		return fail(d.log, "vkCreateDevice", r);
 	}
 	d.vkd.load(ni.vki.getDeviceProcAddr, d.device);  // count ignored: swapchain / debug-utils entries need their extension
-	if (!d.vkd.destroyDevice || !d.vkd.getDeviceQueue || !d.vkd.deviceWaitIdle)
+	if (!d.vkd.destroyDevice || !d.vkd.getDeviceQueue || !d.vkd.deviceWaitIdle || !d.vkd.queueWaitIdle
+		|| !d.vkd.queueSubmit2 || !d.vkd.createSemaphore || !d.vkd.destroySemaphore || !d.vkd.getSemaphoreCounterValue
+		|| !d.vkd.waitSemaphores || !d.vkd.signalSemaphore)
 	{
 		say(d.log, rhift::LOG_ERROR, name, ": device lacks core commands");
 		return rhift::STATUS_INTERNAL;
