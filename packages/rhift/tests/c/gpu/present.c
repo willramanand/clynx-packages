@@ -528,7 +528,9 @@ static int g_software; /* the tested adapter is RHIFT_ADAPTER_TYPE_SOFTWARE */
 /* H.1 B4 / C7: thread B's releasing submit, made while thread A's acquire waits. */
 typedef struct Release {
     Ctx *c;
+    RhiftSwapchain sc;
     RhiftStatus status;
+    RhiftStatus pin[3]; /* H.2a: 2nd acquire / resize / destroy while the acquire is parked */
     double at_ms; /* when the submit returned, from the release thread's start */
 } Release;
 
@@ -537,6 +539,12 @@ static void release_main(void *p)
     Release *r = (Release *)p;
     double t0 = now_ms();
     gpu_sleep_ms(300);
+    /* The acquire is parked (it cannot finish before the submit below): the swapchain is pinned. Destroy last, so an
+       unpinned swapchain would show as a wrong status before it is freed. */
+    RhiftSwapchainImage im = image_out();
+    r->pin[0] = api->swapchain_acquire(r->c->inst, r->c->dev, r->sc, 0, &im);
+    r->pin[1] = api->swapchain_resize(r->c->inst, r->c->dev, r->sc, TARGET / 2, TARGET / 2);
+    r->pin[2] = api->swapchain_destroy(r->c->inst, r->c->dev, r->sc);
     RhiftSubmitDesc sd;
     memset(&sd, 0, sizeof sd);
     sd.size = sizeof sd;
@@ -548,7 +556,8 @@ static void release_main(void *p)
 /* H.1 B4 / C7 (D3D12): the acquire's frame-latency wait must not hold the instance lock. WAITABLE latency 1; frame 0
    submitted with TEST_HOLD, so its present cannot finish and the next acquire waits; only another thread's plain
    submit (300 ms later) releases it. Old code: that submit blocked on the instance lock the waiting acquire held ->
-   acquire TIMEOUT after 3 s. Now: acquire OK in ~300 ms, the submit returns while the acquire still waits. */
+   acquire TIMEOUT after 3 s. Now: acquire OK in ~300 ms, the submit returns while the acquire still waits. H.2a:
+   before its submit, the release thread checks the pin: 2nd acquire / resize / destroy -> INVALID_ARG. */
 static void test_acquire_unlocked(Ctx *c, Win *wnd)
 {
     RhiftSwapchainDesc sd = sc_desc(wnd, 0);
@@ -561,7 +570,7 @@ static void test_acquire_unlocked(Ctx *c, Win *wnd)
     g_submit_flags = RHIFT_SUBMIT_FLAG_TEST_HOLD;
     EXPECT(h0d_frame(c, sc, WAIT_TIMEOUT_NS, TARGET, TARGET, access, NULL, NULL), RHIFT_OK);
     g_submit_flags = 0;
-    Release rel = { c, RHIFT_INTERNAL, 0 };
+    Release rel = { c, sc, RHIFT_INTERNAL, { RHIFT_OK, RHIFT_OK, RHIFT_OK }, 0 };
     GpuThread t;
     memset(&t, 0, sizeof t);
     EXPECT_TRUE(gpu_thread_start(&t, release_main, &rel));
@@ -572,6 +581,7 @@ static void test_acquire_unlocked(Ctx *c, Win *wnd)
     EXPECT_TRUE(gpu_thread_join(&t, 10000));
     EXPECT(s, RHIFT_OK);
     EXPECT(rel.status, RHIFT_OK);
+    for (int k = 0; k < 3; k++) EXPECT(rel.pin[k], RHIFT_INVALID_ARG); /* H.2a: pinned while the acquire waits */
     EXPECT_TRUE(t_acq < 2500.0 && rel.at_ms < 2500.0);
     printf("  acquire while another thread submits (H.1 B4): %s in %.1f ms, release submit returned at %.1f ms\n",
            s == RHIFT_OK ? "OK" : "failed", t_acq, rel.at_ms);
