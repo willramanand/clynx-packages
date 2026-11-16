@@ -40,7 +40,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.7 (P) Pipeline layouts (root constants, dyn-offset CBV, tables, static samplers) + graphics pipelines (RQ-5, RQ-6 T0)
 - [x] 1.8 (P) Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
 - [x] 1.9 (P) Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
-- [ ] 1.10 Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
+- [x] 1.10 (P) Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
 - [x] 1.11 (P) Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
 - [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
@@ -55,6 +55,8 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] VK-1.5a Vulkan memory types (UPLOAD host-visible|coherent, READBACK host-cached), buffers, 2D textures, views; gate Vulkan steps build tests/c/gpu/resource.c
 - [x] VK-1.7 Vulkan set layouts + VkPipelineLayout (dyn-offset UB within limit), SPIR-V modules by entry, dynamic rendering formats, dynamic viewport/scissor; gate Vulkan steps build tests/c/gpu/pipeline.c
 - [x] VK-1.8 Vulkan command lists/passes/draws/copies/barriers (sync2); negative-height viewport (ABI = D3D y-up); culled-triangle golden confirms front face
+- [ ] 1.7b Bind groups (D3D12 + Vulkan together): per m1 1.7 + M3 doc "Design now for 1.7b" + M4 F13 (one device-wide shader-visible heap); triangle samples a texture, golden
+- [ ] VK-1.10 Vulkan present (Win32 surface; Xlib / XCB / Wayland compiled; suboptimal / out-of-date); gate Vulkan lists add present
 - [ ] V.1 Instance/device/queues/fences/memory/buffers/textures (M1 1.1-1.5 equivalents)
 - [ ] V.2 Pipeline layouts + pipelines + command lists + barriers (1.7-1.9 equivalents)
 - [ ] V.3 Present (Win32 surface; Wayland/X11 compiled) + offscreen readback golden, same golden as D3D12
@@ -77,9 +79,27 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] 2.1 Vulkan backend rest of 1.1-1.12 beyond V (lost, cache, etc.), lavapipe in CI (M0-OC4)
 - [ ] 2.2 One conformance suite both backends, validation clean (sync validation, GBV)
 - [ ] 2.3 Dev-only hazard tracker (§Security)
+- [ ] 2.4 Pre-freeze ABI prep for T1 + T2 (both backends, shapes only, bits stay UNSUPPORTED): M3 doc B1-B12 + M4 doc
+  F1-F18 RESERVE / CONTRACT items, per M4 "Reconciliation with M3". Decide with H.0 list (user).
 
-## M3 T1 3D core · M4 T2 scale · M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
-- Step lists written when M2 closes. T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
+## M3 T1 3D core (design `docs/architecture/m3-t1.md`; both backends per step; after M2 + 2.4)
+- M3a raster: [ ] 3.1 feature bits + caps probe + adapter_features · [ ] 3.2 blob feature scan (+ byte-wise reads) ·
+  [ ] 3.3 depth · [ ] 3.4 stencil + comparison samplers · [ ] 3.5 copies / mips / clears · [ ] 3.6 arrays / 3D / cube ·
+  [ ] 3.7 samplers + anisotropy · [ ] 3.8 MSAA + resolve
+- M3b compute: [ ] 3.9 compute + RW storage + ROBUST · [ ] 3.10 storage textures · [ ] 3.11 indexed / indirect / MDI ·
+  [ ] 3.12 subgroups · [ ] 3.13 16-bit + int64 atomics · [ ] 3.14 Vortex scenes + perf · [ ] 3.15 validation sweep + sign-off
+- Found by planner: D3D12 SM query seeded 6.0 (`d3d12/device.c3:93`) → never reports > SM 6.0; fix in 3.1.
+
+## M4 T2 scale (design `docs/architecture/m4-t2.md`; both backends per step)
+- M4a: [ ] 4.0 T2 probe + bit map (answers F12 heap/set coexistence) · [ ] 4.1 recording without instance mutex ·
+  [ ] 4.2 COMPUTE + COPY queues · [ ] 4.3 fences + cross-queue timeline · [ ] 4.4 queue ownership + CONCURRENT ·
+  [ ] 4.5 own TLSF suballocator + heaps · [ ] 4.6 upload streaming · [ ] 4.7 indirect count · [ ] 4.8 buffer device address
+- M4b: [ ] 4.9 bindless arrays · [ ] 4.10 descriptor-heap mode · [ ] 4.11 transient aliasing · [ ] 4.12 residency +
+  budget · [ ] 4.13 Vortex-shaped perf acceptance
+- Min spec: only RTX 5090 here → GTX 1060 / RX 580 runs = user sign-off item (M3-OC3, M4-OC7; costs money).
+
+## M5 interop (ADOPT, export, fence import/export, Ptah-in-Vortex)
+- Step list written when M4 closes. T4 bits: specified, UNSUPPORTED until a consumer trigger (RQ-OC9).
 
 ## M6 T3 next-gen (user 2026-11-15: planned, not trigger-gated; overrides RQ-OC9 for T3)
 Needs M3 (compute, storage) + M4 (BDA, bindless). Design doc `docs/architecture/m6-t3.md` at M4 end. Each step:
@@ -98,6 +118,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 
 ## Deferred to H
 - VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
+- 1.10: test window can't hide (64×64 topmost flash during gate); present holds queue lock (submits wait ≤ vblank / ~2 s covered); untested: no desktop / locked / RDP, NOT_READY, OUT_OF_DATE after failed resize, 2nd swapchain same window, LOST in present, window destroyed first; waitable latency, DComp, premul, HDR, mailbox = F.
 - 1.11: goldens = PAM per scene (clear, triangle exact; blend tol 1, 5090 at limit, no headroom); front face = CW as seen in image, pinned by triangle.pam; doc said --update-golden .new.pam, built RHIFT_GOLDEN_RECORD=1 → build/golden/.
 - 1.8/1.9: legacy barriers only (enhanced = F, OC5; legacy ignores DISCARD / DONT_CARE); command_list_begin signature changed in place (pre-release); recording calls take instance lock (serialized MT recording); clear without optimized clear value → debug WARNING per clear; untested: MT pools, D3D12 pool exhaustion, allocator/Close/Reset/submit failure, scratch OOM, MRT, instancing, mip>0 copies, UAV/GLOBAL barriers.
 - 1.7: core reads shader blob words via *(uint*) on host ptr → misaligned blob may trap in safe mode (fix: byte reads); untested serializer error, CreateRootSignature fail, PSO E_INVALIDARG, OOM paths.
