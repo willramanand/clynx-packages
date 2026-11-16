@@ -46,7 +46,10 @@ def parse_make(text):
 
 
 def norm(path):
-    return os.path.normcase(os.path.realpath(path))
+    """Lexical (abspath, not realpath): cl / gcc report paths composed from the -I argument, and a symlink /
+    junction under the SDK root that points elsewhere must still count as under the root (realpath would resolve it
+    out of the check). Content is hashed through the path, links followed."""
+    return os.path.normcase(os.path.abspath(path))
 
 
 def closure(paths, root, pins):

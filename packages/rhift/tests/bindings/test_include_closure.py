@@ -48,6 +48,24 @@ class Closure(unittest.TestCase):
         self.assertIn('unpinned file under the SDK root opened', problems[0])
         self.assertIn('stdint.h', problems[0])
 
+    def test_header_through_a_link_out_of_the_sdk_root_is_red(self):
+        # A directory link under Include/ (Windows: a junction, no privilege needed; POSIX: a symlink) to a folder
+        # outside the root: the opened path is under the root as the compiler spells it, so it must be pinned.
+        elsewhere = Path(self.tmp.name) / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / 'stdint.h').write_bytes(b'/* shadows <stdint.h> */\n')
+        link = self.root / 'Include' / 'sys'
+        if sys.platform == 'win32':
+            import _winapi
+            _winapi.CreateJunction(str(elsewhere), str(link))
+        else:
+            link.symlink_to(elsewhere, target_is_directory=True)
+        opened_path = str(link / 'stdint.h')
+        self.assertTrue(Path(opened_path).is_file())
+        _, problems = ic.closure(self.core + [opened_path], self.root, self.pins)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('unpinned file under the SDK root opened', problems[0])
+
     def test_changed_pinned_header_is_red(self):
         (self.root / 'Include/vulkan/vulkan_core.h').write_bytes(b'/* core, edited */\n')
         _, problems = ic.closure(self.core, self.root, self.pins)
