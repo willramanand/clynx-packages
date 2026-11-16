@@ -88,6 +88,8 @@ _Static_assert(VK_KHR_SWAPCHAIN_SPEC_VERSION == 70u, "VK_KHR_SWAPCHAIN_SPEC_VERS
 _Static_assert(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_SPEC_VERSION == 1u, "VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_SPEC_VERSION");
 _Static_assert(VK_EXT_DEBUG_UTILS_SPEC_VERSION == 2u, "VK_EXT_DEBUG_UTILS_SPEC_VERSION");
 _Static_assert(VK_KHR_MAINTENANCE_5_SPEC_VERSION == 1u, "VK_KHR_MAINTENANCE_5_SPEC_VERSION");
+_Static_assert(VK_EXT_LAYER_SETTINGS_SPEC_VERSION == 2u, "VK_EXT_LAYER_SETTINGS_SPEC_VERSION");
+_Static_assert(VK_EXT_DEVICE_FAULT_SPEC_VERSION == 2u, "VK_EXT_DEVICE_FAULT_SPEC_VERSION");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_LOAD) == 0, "VK_ATTACHMENT_LOAD_OP_LOAD");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_CLEAR) == 1, "VK_ATTACHMENT_LOAD_OP_CLEAR");
 _Static_assert((int)(VK_ATTACHMENT_LOAD_OP_DONT_CARE) == 2, "VK_ATTACHMENT_LOAD_OP_DONT_CARE");
@@ -934,6 +936,10 @@ _Static_assert((int)(VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR) == 1000338002, 
 _Static_assert((int)(VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR) == 1000338003, "VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR) == 1000470005, "VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR");
 _Static_assert((int)(VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR) == 1000470006, "VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR");
+_Static_assert((int)(VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT) == 1000496000, "VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT");
+_Static_assert((int)(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT) == 1000341000, "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT");
+_Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT) == 1000341001, "VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT");
+_Static_assert((int)(VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT) == 1000341002, "VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_COMMAND) == 0, "VK_SYSTEM_ALLOCATION_SCOPE_COMMAND");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_OBJECT) == 1, "VK_SYSTEM_ALLOCATION_SCOPE_OBJECT");
 _Static_assert((int)(VK_SYSTEM_ALLOCATION_SCOPE_CACHE) == 2, "VK_SYSTEM_ALLOCATION_SCOPE_CACHE");
@@ -1044,6 +1050,7 @@ _Static_assert((unsigned)(VK_TOOL_PURPOSE_MODIFYING_FEATURES_BIT) == 16u, "VK_TO
 _Static_assert((unsigned)(VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT) == 1u, "VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT");
 _Static_assert((unsigned)(VK_RENDERING_SUSPENDING_BIT) == 2u, "VK_RENDERING_SUSPENDING_BIT");
 _Static_assert((unsigned)(VK_RENDERING_RESUMING_BIT) == 4u, "VK_RENDERING_RESUMING_BIT");
+_Static_assert((int)(VK_DEVICE_FAULT_VENDOR_BINARY_HEADER_VERSION_ONE_EXT) == 1, "VK_DEVICE_FAULT_VENDOR_BINARY_HEADER_VERSION_ONE_EXT");
 _Static_assert((int)(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) == 0, "VK_COLOR_SPACE_SRGB_NONLINEAR_KHR");
 _Static_assert((int)(VK_COLORSPACE_SRGB_NONLINEAR_KHR) == 0, "VK_COLORSPACE_SRGB_NONLINEAR_KHR");
 _Static_assert((unsigned)(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 1u, "VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR");
@@ -1136,6 +1143,21 @@ _Static_assert((int)(VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY) == 0, "V
 _Static_assert((int)(VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL) == 1, "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL");
 _Static_assert((int)(VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE) == 2, "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE");
 _Static_assert((unsigned)(VK_SUBMIT_PROTECTED_BIT) == 1u, "VK_SUBMIT_PROTECTED_BIT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_NONE_EXT) == 0, "VK_DEVICE_FAULT_ADDRESS_TYPE_NONE_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT) == 1, "VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_EXT) == 2, "VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT) == 3, "VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_UNKNOWN_EXT) == 4, "VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_UNKNOWN_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_INVALID_EXT) == 5, "VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_INVALID_EXT");
+_Static_assert((int)(VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_FAULT_EXT) == 6, "VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_FAULT_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_BOOL32_EXT) == 0, "VK_LAYER_SETTING_TYPE_BOOL32_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_INT32_EXT) == 1, "VK_LAYER_SETTING_TYPE_INT32_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_INT64_EXT) == 2, "VK_LAYER_SETTING_TYPE_INT64_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_UINT32_EXT) == 3, "VK_LAYER_SETTING_TYPE_UINT32_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_UINT64_EXT) == 4, "VK_LAYER_SETTING_TYPE_UINT64_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_FLOAT32_EXT) == 5, "VK_LAYER_SETTING_TYPE_FLOAT32_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_FLOAT64_EXT) == 6, "VK_LAYER_SETTING_TYPE_FLOAT64_EXT");
+_Static_assert((int)(VK_LAYER_SETTING_TYPE_STRING_EXT) == 7, "VK_LAYER_SETTING_TYPE_STRING_EXT");
 _Static_assert((int)(VK_VENDOR_ID_KHRONOS) == 65536, "VK_VENDOR_ID_KHRONOS");
 _Static_assert((int)(VK_VENDOR_ID_VIV) == 65537, "VK_VENDOR_ID_VIV");
 _Static_assert((int)(VK_VENDOR_ID_VSI) == 65538, "VK_VENDOR_ID_VSI");
@@ -2126,6 +2148,17 @@ _Static_assert(offsetof(VkPresentInfoKHR, pSwapchains) == 40 && sizeof(((VkPrese
 _Static_assert(offsetof(VkPresentInfoKHR, pImageIndices) == 48 && sizeof(((VkPresentInfoKHR *)0)->pImageIndices) == 8, "VkPresentInfoKHR.pImageIndices");
 _Static_assert(offsetof(VkPresentInfoKHR, pResults) == 56 && sizeof(((VkPresentInfoKHR *)0)->pResults) == 8, "VkPresentInfoKHR.pResults");
 _Static_assert(sizeof(VkPresentInfoKHR) == 64 && _Alignof(VkPresentInfoKHR) == 8, "VkPresentInfoKHR layout");
+_Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, sType) == 0 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->sType) == 4, "VkLayerSettingsCreateInfoEXT.sType");
+_Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, pNext) == 8 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->pNext) == 8, "VkLayerSettingsCreateInfoEXT.pNext");
+_Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, settingCount) == 16 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->settingCount) == 4, "VkLayerSettingsCreateInfoEXT.settingCount");
+_Static_assert(offsetof(VkLayerSettingsCreateInfoEXT, pSettings) == 24 && sizeof(((VkLayerSettingsCreateInfoEXT *)0)->pSettings) == 8, "VkLayerSettingsCreateInfoEXT.pSettings");
+_Static_assert(sizeof(VkLayerSettingsCreateInfoEXT) == 32 && _Alignof(VkLayerSettingsCreateInfoEXT) == 8, "VkLayerSettingsCreateInfoEXT layout");
+_Static_assert(offsetof(VkLayerSettingEXT, pLayerName) == 0 && sizeof(((VkLayerSettingEXT *)0)->pLayerName) == 8, "VkLayerSettingEXT.pLayerName");
+_Static_assert(offsetof(VkLayerSettingEXT, pSettingName) == 8 && sizeof(((VkLayerSettingEXT *)0)->pSettingName) == 8, "VkLayerSettingEXT.pSettingName");
+_Static_assert(offsetof(VkLayerSettingEXT, type) == 16 && sizeof(((VkLayerSettingEXT *)0)->type) == 4, "VkLayerSettingEXT.type");
+_Static_assert(offsetof(VkLayerSettingEXT, valueCount) == 20 && sizeof(((VkLayerSettingEXT *)0)->valueCount) == 4, "VkLayerSettingEXT.valueCount");
+_Static_assert(offsetof(VkLayerSettingEXT, pValues) == 24 && sizeof(((VkLayerSettingEXT *)0)->pValues) == 8, "VkLayerSettingEXT.pValues");
+_Static_assert(sizeof(VkLayerSettingEXT) == 32 && _Alignof(VkLayerSettingEXT) == 8, "VkLayerSettingEXT layout");
 _Static_assert(offsetof(VkDevicePrivateDataCreateInfo, sType) == 0 && sizeof(((VkDevicePrivateDataCreateInfo *)0)->sType) == 4, "VkDevicePrivateDataCreateInfo.sType");
 _Static_assert(offsetof(VkDevicePrivateDataCreateInfo, pNext) == 8 && sizeof(((VkDevicePrivateDataCreateInfo *)0)->pNext) == 8, "VkDevicePrivateDataCreateInfo.pNext");
 _Static_assert(offsetof(VkDevicePrivateDataCreateInfo, privateDataSlotRequestCount) == 16 && sizeof(((VkDevicePrivateDataCreateInfo *)0)->privateDataSlotRequestCount) == 4, "VkDevicePrivateDataCreateInfo.privateDataSlotRequestCount");
@@ -3455,6 +3488,44 @@ _Static_assert(offsetof(VkSubresourceLayout2, sType) == 0 && sizeof(((VkSubresou
 _Static_assert(offsetof(VkSubresourceLayout2, pNext) == 8 && sizeof(((VkSubresourceLayout2 *)0)->pNext) == 8, "VkSubresourceLayout2.pNext");
 _Static_assert(offsetof(VkSubresourceLayout2, subresourceLayout) == 16 && sizeof(((VkSubresourceLayout2 *)0)->subresourceLayout) == 40, "VkSubresourceLayout2.subresourceLayout");
 _Static_assert(sizeof(VkSubresourceLayout2) == 56 && _Alignof(VkSubresourceLayout2) == 8, "VkSubresourceLayout2 layout");
+_Static_assert(offsetof(VkPhysicalDeviceFaultFeaturesEXT, sType) == 0 && sizeof(((VkPhysicalDeviceFaultFeaturesEXT *)0)->sType) == 4, "VkPhysicalDeviceFaultFeaturesEXT.sType");
+_Static_assert(offsetof(VkPhysicalDeviceFaultFeaturesEXT, pNext) == 8 && sizeof(((VkPhysicalDeviceFaultFeaturesEXT *)0)->pNext) == 8, "VkPhysicalDeviceFaultFeaturesEXT.pNext");
+_Static_assert(offsetof(VkPhysicalDeviceFaultFeaturesEXT, deviceFault) == 16 && sizeof(((VkPhysicalDeviceFaultFeaturesEXT *)0)->deviceFault) == 4, "VkPhysicalDeviceFaultFeaturesEXT.deviceFault");
+_Static_assert(offsetof(VkPhysicalDeviceFaultFeaturesEXT, deviceFaultVendorBinary) == 20 && sizeof(((VkPhysicalDeviceFaultFeaturesEXT *)0)->deviceFaultVendorBinary) == 4, "VkPhysicalDeviceFaultFeaturesEXT.deviceFaultVendorBinary");
+_Static_assert(sizeof(VkPhysicalDeviceFaultFeaturesEXT) == 24 && _Alignof(VkPhysicalDeviceFaultFeaturesEXT) == 8, "VkPhysicalDeviceFaultFeaturesEXT layout");
+_Static_assert(offsetof(VkDeviceFaultAddressInfoEXT, addressType) == 0 && sizeof(((VkDeviceFaultAddressInfoEXT *)0)->addressType) == 4, "VkDeviceFaultAddressInfoEXT.addressType");
+_Static_assert(offsetof(VkDeviceFaultAddressInfoEXT, reportedAddress) == 8 && sizeof(((VkDeviceFaultAddressInfoEXT *)0)->reportedAddress) == 8, "VkDeviceFaultAddressInfoEXT.reportedAddress");
+_Static_assert(offsetof(VkDeviceFaultAddressInfoEXT, addressPrecision) == 16 && sizeof(((VkDeviceFaultAddressInfoEXT *)0)->addressPrecision) == 8, "VkDeviceFaultAddressInfoEXT.addressPrecision");
+_Static_assert(sizeof(VkDeviceFaultAddressInfoEXT) == 24 && _Alignof(VkDeviceFaultAddressInfoEXT) == 8, "VkDeviceFaultAddressInfoEXT layout");
+_Static_assert(offsetof(VkDeviceFaultVendorInfoEXT, description) == 0 && sizeof(((VkDeviceFaultVendorInfoEXT *)0)->description) == 256, "VkDeviceFaultVendorInfoEXT.description");
+_Static_assert(offsetof(VkDeviceFaultVendorInfoEXT, vendorFaultCode) == 256 && sizeof(((VkDeviceFaultVendorInfoEXT *)0)->vendorFaultCode) == 8, "VkDeviceFaultVendorInfoEXT.vendorFaultCode");
+_Static_assert(offsetof(VkDeviceFaultVendorInfoEXT, vendorFaultData) == 264 && sizeof(((VkDeviceFaultVendorInfoEXT *)0)->vendorFaultData) == 8, "VkDeviceFaultVendorInfoEXT.vendorFaultData");
+_Static_assert(sizeof(VkDeviceFaultVendorInfoEXT) == 272 && _Alignof(VkDeviceFaultVendorInfoEXT) == 8, "VkDeviceFaultVendorInfoEXT layout");
+_Static_assert(offsetof(VkDeviceFaultCountsEXT, sType) == 0 && sizeof(((VkDeviceFaultCountsEXT *)0)->sType) == 4, "VkDeviceFaultCountsEXT.sType");
+_Static_assert(offsetof(VkDeviceFaultCountsEXT, pNext) == 8 && sizeof(((VkDeviceFaultCountsEXT *)0)->pNext) == 8, "VkDeviceFaultCountsEXT.pNext");
+_Static_assert(offsetof(VkDeviceFaultCountsEXT, addressInfoCount) == 16 && sizeof(((VkDeviceFaultCountsEXT *)0)->addressInfoCount) == 4, "VkDeviceFaultCountsEXT.addressInfoCount");
+_Static_assert(offsetof(VkDeviceFaultCountsEXT, vendorInfoCount) == 20 && sizeof(((VkDeviceFaultCountsEXT *)0)->vendorInfoCount) == 4, "VkDeviceFaultCountsEXT.vendorInfoCount");
+_Static_assert(offsetof(VkDeviceFaultCountsEXT, vendorBinarySize) == 24 && sizeof(((VkDeviceFaultCountsEXT *)0)->vendorBinarySize) == 8, "VkDeviceFaultCountsEXT.vendorBinarySize");
+_Static_assert(sizeof(VkDeviceFaultCountsEXT) == 32 && _Alignof(VkDeviceFaultCountsEXT) == 8, "VkDeviceFaultCountsEXT layout");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, sType) == 0 && sizeof(((VkDeviceFaultInfoEXT *)0)->sType) == 4, "VkDeviceFaultInfoEXT.sType");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, pNext) == 8 && sizeof(((VkDeviceFaultInfoEXT *)0)->pNext) == 8, "VkDeviceFaultInfoEXT.pNext");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, description) == 16 && sizeof(((VkDeviceFaultInfoEXT *)0)->description) == 256, "VkDeviceFaultInfoEXT.description");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, pAddressInfos) == 272 && sizeof(((VkDeviceFaultInfoEXT *)0)->pAddressInfos) == 8, "VkDeviceFaultInfoEXT.pAddressInfos");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, pVendorInfos) == 280 && sizeof(((VkDeviceFaultInfoEXT *)0)->pVendorInfos) == 8, "VkDeviceFaultInfoEXT.pVendorInfos");
+_Static_assert(offsetof(VkDeviceFaultInfoEXT, pVendorBinaryData) == 288 && sizeof(((VkDeviceFaultInfoEXT *)0)->pVendorBinaryData) == 8, "VkDeviceFaultInfoEXT.pVendorBinaryData");
+_Static_assert(sizeof(VkDeviceFaultInfoEXT) == 296 && _Alignof(VkDeviceFaultInfoEXT) == 8, "VkDeviceFaultInfoEXT layout");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, headerSize) == 0 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->headerSize) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.headerSize");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, headerVersion) == 4 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->headerVersion) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.headerVersion");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, vendorID) == 8 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->vendorID) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.vendorID");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, deviceID) == 12 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->deviceID) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.deviceID");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, driverVersion) == 16 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->driverVersion) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.driverVersion");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, pipelineCacheUUID) == 20 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->pipelineCacheUUID) == 16, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.pipelineCacheUUID");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, applicationNameOffset) == 36 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->applicationNameOffset) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.applicationNameOffset");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, applicationVersion) == 40 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->applicationVersion) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.applicationVersion");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, engineNameOffset) == 44 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->engineNameOffset) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.engineNameOffset");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, engineVersion) == 48 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->engineVersion) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.engineVersion");
+_Static_assert(offsetof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT, apiVersion) == 52 && sizeof(((VkDeviceFaultVendorBinaryHeaderVersionOneEXT *)0)->apiVersion) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT.apiVersion");
+_Static_assert(sizeof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT) == 56 && _Alignof(VkDeviceFaultVendorBinaryHeaderVersionOneEXT) == 4, "VkDeviceFaultVendorBinaryHeaderVersionOneEXT layout");
 _Static_assert(offsetof(VkDeviceImageSubresourceInfo, sType) == 0 && sizeof(((VkDeviceImageSubresourceInfo *)0)->sType) == 4, "VkDeviceImageSubresourceInfo.sType");
 _Static_assert(offsetof(VkDeviceImageSubresourceInfo, pNext) == 8 && sizeof(((VkDeviceImageSubresourceInfo *)0)->pNext) == 8, "VkDeviceImageSubresourceInfo.pNext");
 _Static_assert(offsetof(VkDeviceImageSubresourceInfo, pCreateInfo) == 16 && sizeof(((VkDeviceImageSubresourceInfo *)0)->pCreateInfo) == 8, "VkDeviceImageSubresourceInfo.pCreateInfo");
@@ -3712,6 +3783,7 @@ _Static_assert(_Generic((PFN_vkCmdBindIndexBuffer2KHR)0, void (VKAPI_PTR *)(VkCo
 _Static_assert(_Generic((PFN_vkGetRenderingAreaGranularityKHR)0, void (VKAPI_PTR *)(VkDevice device, const VkRenderingAreaInfo* pRenderingAreaInfo, VkExtent2D* pGranularity): 1, default: 0), "vkGetRenderingAreaGranularityKHR");
 _Static_assert(_Generic((PFN_vkGetDeviceImageSubresourceLayoutKHR)0, void (VKAPI_PTR *)(VkDevice device, const VkDeviceImageSubresourceInfo* pInfo, VkSubresourceLayout2* pLayout): 1, default: 0), "vkGetDeviceImageSubresourceLayoutKHR");
 _Static_assert(_Generic((PFN_vkGetImageSubresourceLayout2KHR)0, void (VKAPI_PTR *)(VkDevice device, VkImage image, const VkImageSubresource2* pSubresource, VkSubresourceLayout2* pLayout): 1, default: 0), "vkGetImageSubresourceLayout2KHR");
+_Static_assert(_Generic((PFN_vkGetDeviceFaultInfoEXT)0, VkResult (VKAPI_PTR *)(VkDevice device, VkDeviceFaultCountsEXT* pFaultCounts, VkDeviceFaultInfoEXT* pFaultInfo): 1, default: 0), "vkGetDeviceFaultInfoEXT");
 _Static_assert(sizeof(VkAccessFlagBits) == 4, "VkAccessFlagBits: u4");
 _Static_assert(sizeof(VkAccessFlagBits2) == 8, "VkAccessFlagBits2: u8");
 _Static_assert(sizeof(VkAccessFlags) == 4 && ((VkAccessFlags)-1 > 0), "VkAccessFlags: u4");
@@ -3781,6 +3853,8 @@ _Static_assert(sizeof(VkDescriptorUpdateTemplateType) == 4, "VkDescriptorUpdateT
 _Static_assert(sizeof(VkDevice) == 8, "VkDevice: ptr");
 _Static_assert(sizeof(VkDeviceAddress) == 8 && ((VkDeviceAddress)-1 > 0), "VkDeviceAddress: u8");
 _Static_assert(sizeof(VkDeviceCreateFlags) == 4 && ((VkDeviceCreateFlags)-1 > 0), "VkDeviceCreateFlags: u4");
+_Static_assert(sizeof(VkDeviceFaultAddressTypeEXT) == 4, "VkDeviceFaultAddressTypeEXT: s4");
+_Static_assert(sizeof(VkDeviceFaultVendorBinaryHeaderVersionEXT) == 4, "VkDeviceFaultVendorBinaryHeaderVersionEXT: s4");
 _Static_assert(sizeof(VkDeviceGroupPresentModeFlagBitsKHR) == 4, "VkDeviceGroupPresentModeFlagBitsKHR: u4");
 _Static_assert(sizeof(VkDeviceGroupPresentModeFlagsKHR) == 4 && ((VkDeviceGroupPresentModeFlagsKHR)-1 > 0), "VkDeviceGroupPresentModeFlagsKHR: u4");
 _Static_assert(sizeof(VkDeviceMemory) == 8, "VkDeviceMemory: x8");
@@ -3840,6 +3914,7 @@ _Static_assert(sizeof(VkInstance) == 8, "VkInstance: ptr");
 _Static_assert(sizeof(VkInstanceCreateFlagBits) == 4, "VkInstanceCreateFlagBits: u4");
 _Static_assert(sizeof(VkInstanceCreateFlags) == 4 && ((VkInstanceCreateFlags)-1 > 0), "VkInstanceCreateFlags: u4");
 _Static_assert(sizeof(VkInternalAllocationType) == 4, "VkInternalAllocationType: s4");
+_Static_assert(sizeof(VkLayerSettingTypeEXT) == 4, "VkLayerSettingTypeEXT: s4");
 _Static_assert(sizeof(VkLogicOp) == 4, "VkLogicOp: s4");
 _Static_assert(sizeof(VkMemoryAllocateFlagBits) == 4, "VkMemoryAllocateFlagBits: u4");
 _Static_assert(sizeof(VkMemoryAllocateFlags) == 4 && ((VkMemoryAllocateFlags)-1 > 0), "VkMemoryAllocateFlags: u4");
@@ -3983,6 +4058,8 @@ int main(void)
     if (strcmp(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME, "VK_KHR_swapchain_mutable_format") != 0) { fprintf(stderr, "VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, "VK_EXT_debug_utils") != 0) { fprintf(stderr, "VK_EXT_DEBUG_UTILS_EXTENSION_NAME\n"); failures++; }
     if (strcmp(VK_KHR_MAINTENANCE_5_EXTENSION_NAME, "VK_KHR_maintenance5") != 0) { fprintf(stderr, "VK_KHR_MAINTENANCE_5_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_EXT_LAYER_SETTINGS_EXTENSION_NAME, "VK_EXT_layer_settings") != 0) { fprintf(stderr, "VK_EXT_LAYER_SETTINGS_EXTENSION_NAME\n"); failures++; }
+    if (strcmp(VK_EXT_DEVICE_FAULT_EXTENSION_NAME, "VK_EXT_device_fault") != 0) { fprintf(stderr, "VK_EXT_DEVICE_FAULT_EXTENSION_NAME\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_NONE != 0ull) { fprintf(stderr, "VK_ACCESS_2_NONE\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT != 1ull) { fprintf(stderr, "VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT\n"); failures++; }
     if ((uint64_t)VK_ACCESS_2_INDEX_READ_BIT != 2ull) { fprintf(stderr, "VK_ACCESS_2_INDEX_READ_BIT\n"); failures++; }
@@ -4096,6 +4173,6 @@ int main(void)
 #ifdef RHIFT_REAL_XLIB
     puts("layout_vulkan: Xlib Window / VisualID checked against real X11/Xlib.h");
 #endif
-    puts("layout_vulkan: 3914 static + 119 runtime checks match SDK (309 structs, 259 signatures)");
+    puts("layout_vulkan: 3989 static + 121 runtime checks match SDK (317 structs, 260 signatures)");
     return 0;
 }
