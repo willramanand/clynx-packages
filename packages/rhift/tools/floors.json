@@ -13,7 +13,7 @@
   "c3_unit_tests": {"windows": 35, "linux": 33},
   "posix_event_test": {"linux": 13},
   "blob_check": 152,
-  "bindings_tests": 30,
+  "bindings_tests": 37,
   "shader_tests_run": 162,
   "shader_tests_run_unfetched": 130,
   "shader_tests_skipped_max": 1,
