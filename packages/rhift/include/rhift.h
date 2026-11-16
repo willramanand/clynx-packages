@@ -9,6 +9,8 @@
      RHIFT_MAX_DESC_SIZE -> INVALID_ARG; larger than this library knows -> accepted only if the unknown tail is all
      zero, else UNSUPPORTED (never silently ignore a field the host set). Reserved / unknown flag bits -> UNSUPPORTED;
      an unknown enum value -> INVALID_ARG (fixed: a host checks a feature / caps bit before using a newer value).
+     Test-only flags (RHIFT_*_FLAG_TEST_*: TEST_HOLD, TEST_SUBOPTIMAL) are bit 31 of their field (H.2b OC7) and need
+     RHIFT_INSTANCE_FLAG_TEST_HOOKS (else UNSUPPORTED); TEST_HOOKS itself is the opt-in switch, an ordinary bit.
    - RhiftInstance is the only pointer; its lifetime is a host contract (like FILE*). Every other object is a checked
      64-bit handle in the instance's table: index 24 | generation 24 | type tag 16; 0 is never valid.
      Zero / wrong type -> INVALID_ARG, destroyed or never-issued -> STALE_HANDLE, other device's -> WRONG_DEVICE.
@@ -113,7 +115,7 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
    - GPU_CRASH_INFO: D3D12 DRED auto-breadcrumbs + page-fault reporting (no layer needed). Vulkan VK_EXT_device_fault,
      a per-adapter extension: instance_create accepts the flag, device_create is UNSUPPORTED on an adapter without
      it. Fault payload reporting (log_fn) arrives with the device-lost path (M1 1.12); today enablement only.
-   - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD).
+   - TEST_HOOKS: test-only hooks (RHIFT_SUBMIT_FLAG_TEST_HOLD, RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL).
    - SYNC_VALIDATION (needs DEBUG; Vulkan only): synchronization validation (validation layer setting validate_sync via
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
    D3D12: the debug layer, GPU-based validation and DRED are process-global and one-way (M1-OC11): set before the
@@ -441,7 +443,7 @@ typedef struct RhiftFenceOp {
    submit is valid: it only advances the serial.
    TEST_HOLD (needs RHIFT_INSTANCE_FLAG_TEST_HOOKS, else UNSUPPORTED): the submission stays pending until the next
    submit on the queue without TEST_HOLD (or device_wait_idle / device_destroy) lets it complete. */
-#define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x1u
+#define RHIFT_SUBMIT_FLAG_TEST_HOLD 0x80000000u /* test-only (TEST_HOOKS); bit 0 until H.2b */
 #define RHIFT_MAX_SUBMIT_LISTS 256u
 #define RHIFT_MAX_SUBMIT_FENCE_OPS 64u
 #define RHIFT_MAX_SUBMIT_SWAPCHAINS 16u

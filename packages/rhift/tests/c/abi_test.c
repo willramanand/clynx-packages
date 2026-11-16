@@ -622,6 +622,12 @@ static void test_queue_hold(void)
     RhiftSubmitDesc plain = submit_desc(), hold = submit_desc();
     hold.flags = RHIFT_SUBMIT_FLAG_TEST_HOLD;
     uint64_t s1 = 0, s2 = 0, s3 = 0, done = 99;
+    /* OC7: a test-only flag is bit 31 of its field; bit 0 (TEST_HOLD before H.2b) is an unknown bit, also here. */
+    EXPECT_TRUE(RHIFT_SUBMIT_FLAG_TEST_HOLD == 0x80000000u && RHIFT_SWAPCHAIN_FLAG_TEST_SUBOPTIMAL == 0x80000000u);
+    RhiftSubmitDesc low = submit_desc();
+    low.flags = 0x1u;
+    EXPECT(api->queue_submit(inst, q, &low, &s1), RHIFT_UNSUPPORTED);
+    EXPECT_TRUE(s1 == 0);
     EXPECT(api->queue_submit(inst, q, &plain, &s1), RHIFT_OK);
     EXPECT(api->queue_submit(inst, q, &hold, &s2), RHIFT_OK);
     EXPECT_TRUE(s1 == 1 && s2 == 2);
