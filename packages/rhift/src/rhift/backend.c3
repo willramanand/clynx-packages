@@ -190,8 +190,7 @@ fn void backend_queue_flush(Instance* inst, Slot* queue)
 	}
 }
 
-// ---- M1 1.4 / 1.5: resources. Natives opaque (void*); the core objects (resource.c3) hold them. Vulkan: not yet
-// (VK lane), UNSUPPORTED. ----
+// ---- M1 1.4 / 1.5 + VK-1.5a: resources. Natives opaque (void*); the core objects (resource.c3) hold them. ----
 
 <*
  Create the backend buffer for a validated desc (memory + usage matrix checked by the core). UPLOAD / READBACK:
@@ -206,7 +205,7 @@ fn int backend_buffer_create(Instance* inst, Slot* device, BufferDesc* d, void**
 	{
 		case BACKEND_NONE: return none::buffer_create(&inst.alloc, d, out, mapped);
 		case BACKEND_D3D12: return d3d12::buffer_create(native, d, out, mapped);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::buffer_create(native, d, out, mapped);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -217,6 +216,7 @@ fn void backend_buffer_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::buffer_destroy(&inst.alloc, native);
 		case BACKEND_D3D12: d3d12::buffer_destroy(native);
+		case BACKEND_VULKAN: vulkan::buffer_destroy(native);
 	}
 }
 
@@ -231,7 +231,7 @@ fn int backend_texture_create(Instance* inst, Slot* device, TextureDesc* d, void
 	{
 		case BACKEND_NONE: return none::texture_create(d, out);
 		case BACKEND_D3D12: return d3d12::texture_create(native, d, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::texture_create(native, d, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -242,6 +242,7 @@ fn void backend_texture_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::texture_destroy(native);
 		case BACKEND_D3D12: d3d12::texture_destroy(native);
+		case BACKEND_VULKAN: vulkan::texture_destroy(native);
 	}
 }
 
@@ -258,7 +259,7 @@ fn int backend_view_create(Instance* inst, Slot* device, void* texture, uint usa
 	{
 		case BACKEND_NONE: return none::view_create(texture, out);
 		case BACKEND_D3D12: return d3d12::view_create(native, texture, usage, format, mip_base, mip_count, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN: return vulkan::view_create(native, texture, usage, format, mip_base, mip_count, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -269,5 +270,6 @@ fn void backend_view_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::view_destroy(native);
 		case BACKEND_D3D12: d3d12::view_destroy(native);
+		case BACKEND_VULKAN: vulkan::view_destroy(native);
 	}
 }

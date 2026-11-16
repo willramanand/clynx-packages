@@ -18,7 +18,9 @@ struct NativeDevice
 	uint graphics_family;
 	gen::VkQueue graphics_queue;
 	gen::VkPhysicalDeviceLimits limits;
-	uint live_children;  // native child objects alive (1.2: queue timeline / hold semaphores; memory, ... later)
+	uint live_children;  // native child objects alive (queue semaphores; VkBuffer / VkImage / VkImageView / VkDeviceMemory)
+	gen::VkPhysicalDevice physical;
+	gen::VkPhysicalDeviceMemoryProperties memory_props;
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -135,7 +137,10 @@ fn int open_device(NativeDevice* d, uint index) @private
 	d.vkd.load(ni.vki.getDeviceProcAddr, d.device);  // count ignored: swapchain / debug-utils entries need their extension
 	if (!d.vkd.destroyDevice || !d.vkd.getDeviceQueue || !d.vkd.deviceWaitIdle || !d.vkd.queueWaitIdle
 		|| !d.vkd.queueSubmit2 || !d.vkd.createSemaphore || !d.vkd.destroySemaphore || !d.vkd.getSemaphoreCounterValue
-		|| !d.vkd.waitSemaphores || !d.vkd.signalSemaphore)
+		|| !d.vkd.waitSemaphores || !d.vkd.signalSemaphore || !d.vkd.createBuffer || !d.vkd.destroyBuffer
+		|| !d.vkd.createImage || !d.vkd.destroyImage || !d.vkd.createImageView || !d.vkd.destroyImageView
+		|| !d.vkd.allocateMemory || !d.vkd.freeMemory || !d.vkd.mapMemory || !d.vkd.getBufferMemoryRequirements
+		|| !d.vkd.getImageMemoryRequirements || !d.vkd.bindBufferMemory || !d.vkd.bindImageMemory)
 	{
 		say(d.log, rhift::LOG_ERROR, name, ": device lacks core commands");
 		return rhift::STATUS_INTERNAL;
@@ -145,6 +150,8 @@ fn int open_device(NativeDevice* d, uint index) @private
 	gen::VkPhysicalDeviceProperties props;
 	ni.vki.getPhysicalDeviceProperties(pd, &props);
 	d.limits = props.limits;
+	d.physical = pd;
+	ni.vki.getPhysicalDeviceMemoryProperties(pd, &d.memory_props);
 	return rhift::STATUS_OK;
 }
 
