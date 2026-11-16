@@ -150,6 +150,12 @@ fn WaitResult? Event.wait(&self, ulong timeout_ns) => os::event_wait(self, timeo
  OS handle for APIs that signal it directly (HANDLE for ID3D12Fence::SetEventOnCompletion; eventfd on POSIX).
 *>
 fn void* Event.native(&self) @inline => os::event_native(self);
+<*
+ Foreign OS wait handle (Windows HANDLE another API made, e.g. a DXGI frame-latency waitable object): wait up to
+ `timeout_ns` (as Event.wait; a successful wait on a semaphore takes one count) / close it. POSIX: OS_ERROR / no-op.
+*>
+fn WaitResult? handle_wait(void* handle, ulong timeout_ns) => os::handle_wait(handle, timeout_ns);
+fn void handle_close(void* handle) => os::handle_close(handle);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dynamic libraries. `name` is NUL-terminated UTF-8, <= MAX_PATH_BYTES: either a bare file name (searched in the
