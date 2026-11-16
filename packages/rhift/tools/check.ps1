@@ -542,13 +542,13 @@ Step 'GPU device + queue tests on D3D12 WARP (+ -Hardware: first hw adapter), de
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
 }
-# V trailing lane VK-1.1: the same GPU suite on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
+# V trailing lane VK-1.1 / VK-1.2: the same GPU suite (device + queue) on Vulkan. Windows has no software Vulkan ICD (no lavapipe build), so it
 # runs only under -Hardware (first hardware device; RTX 5090 here); the gate's software Vulkan coverage is the Linux
 # suite's lavapipe step. DEBUG must be on when the SDK registers VK_LAYER_KHRONOS_validation (HKLM ExplicitLayers);
 # without the layer the suite runs non-DEBUG (own-count leak check only) and the step prints SKIP for debug.
-if (!$Hardware) { Write-Host 'SKIP        GPU device test on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
+if (!$Hardware) { Write-Host 'SKIP        GPU device + queue tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
 else {
-    Step 'GPU device test on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
+    Step 'GPU device + queue tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
         Assert-Built
         if (!(Test-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll" -PathType Leaf)) { throw 'no System32 vulkan-1.dll (Vulkan loader): -Hardware needs a Vulkan driver' }
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
@@ -557,24 +557,28 @@ else {
         $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
         try {
             $env:RHIFT_TEST_BACKEND = 'vulkan'; $env:RHIFT_TEST_ADAPTER = 'hw'
-            foreach ($v in @(@{ Name = 'gpu_device_vk_mt'; Cl = @('/MT'); Link = @($lib) },
-                             @{ Name = 'gpu_device_vk_dll'; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
-                $exe = Build-Cl $v.Name 'gpu/device.c' $v.Cl $v.Link
-                if ($v.Name -eq 'gpu_device_vk_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
-                $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-                $ok = !$script:exitCode -and
-                    $text -match 'gpu_device: (\d+) checks, 0 failed \(backend vulkan, adapter hw, debug (on|off), device ran, 0 errors' -and
-                    [int]$Matches[1] -ge 40
-                $debug = $ok -and $Matches[2] -eq 'on'
-                if ($ok -and $layer -and !$debug) { $ok = $false }
-                if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
-                if (!$ok) {
-                    $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_device' | Select-Object -First 15)
-                    throw "$($v.Name) exit $($script:exitCode), want >= 40 checks, 0 failed, 0 errors, device ran, debug on when the layer is registered (layer: $layer), live check clean:`n$($lines -join "`n")"
+            # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c.
+            foreach ($tst in @(@{ Test = 'device'; Floor = 60 }, @{ Test = 'queue'; Floor = 500 })) {
+                foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) },
+                                 @{ Name = "gpu_$($tst.Test)_vk_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) })) {
+                    $exe = Build-Cl $v.Name "gpu/$($tst.Test).c" $v.Cl $v.Link
+                    if ($v.Name -like '*_dll') { Copy-Item -LiteralPath $dll -Destination (Split-Path $exe) -Force }
+                    $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+                    $ok = !$script:exitCode -and
+                        $text -match "gpu_$($tst.Test): (\d+) checks, 0 failed \(backend vulkan, adapter hw, debug (on|off), device ran, 0 errors" -and
+                        [int]$Matches[1] -ge $tst.Floor
+                    $debug = $ok -and $Matches[2] -eq 'on'
+                    if ($ok -and $layer -and !$debug) { $ok = $false }
+                    if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts') { $ok = $false }
+                    if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
+                    if (!$ok) {
+                        $lines = @(($text -split "`r?`n") -match "FAIL|ERROR|SKIP|gpu_$($tst.Test)" | Select-Object -First 15)
+                        throw "$($v.Name) exit $($script:exitCode), want >= $($tst.Floor) checks, 0 failed, 0 errors, device ran, debug on when the layer is registered (layer: $layer), live check clean:`n$($lines -join "`n")"
+                    }
+                    if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name)): validation layer not registered" }
+                    if ($v.Name -like '*_mt') { Assert-Imports $exe @('kernel32.dll') }
+                    else { Assert-Imports $exe @('kernel32.dll', $dllName) }
                 }
-                if (!$debug) { Write-Host "       SKIP debug checks ($($v.Name)): validation layer not registered" }
-                if ($v.Name -eq 'gpu_device_vk_mt') { Assert-Imports $exe @('kernel32.dll') }
-                else { Assert-Imports $exe @('kernel32.dll', $dllName) }
             }
         } finally {
             foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
