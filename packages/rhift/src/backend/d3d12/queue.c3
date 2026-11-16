@@ -23,8 +23,10 @@ struct NativeQueue
 	void* queue;        // ID3D12CommandQueue
 	void* fence;        // ID3D12Fence: the serial timeline
 	void* hold_fence;   // ID3D12Fence, made on the first TEST_HOLD submit
-	pal::Mutex lock;    // submit order, hold state, the event pool
+	pal::Mutex lock;    // submit order, hold state (held across a present: swapchain_present)
 	bool lock_ok;
+	pal::Mutex event_lock;  // the event pool only (H.1 B5): a waiter never queues behind a present / submit
+	bool event_lock_ok;
 	ulong submitted;    // last serial handed out (written under the lock, read atomically)
 	ulong hold_value;   // last value the queue waits for on hold_fence
 	bool hold_pending;  // hold_fence not yet signaled up to hold_value
@@ -43,6 +45,8 @@ fn int queue_open(void* native_device, uint type, uint index, void** out)
 	q.dev = d;
 	q.lock.init();
 	q.lock_ok = true;
+	q.event_lock.init();
+	q.event_lock_ok = true;
 	int status = make_queue(q);
 	if (status)
 	{
@@ -90,6 +94,7 @@ fn void queue_close(void* native)
 		e = next;
 	}
 	if (q.lock_ok) q.lock.destroy();
+	if (q.event_lock_ok) q.event_lock.destroy();
 	pal::mem_free(q.dev.inst.alloc, q);
 }
 
@@ -224,8 +229,8 @@ fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 *>
 fn int take_event(NativeQueue* q, WaitEvent** out) @private
 {
-	q.lock.lock();
-	defer q.lock.unlock();
+	q.event_lock.lock();
+	defer q.event_lock.unlock();
 	WaitEvent* e = q.events_free;
 	if (e)
 	{
@@ -254,10 +259,10 @@ fn int take_event(NativeQueue* q, WaitEvent** out) @private
 
 fn void give_event(NativeQueue* q, WaitEvent* e) @private
 {
-	q.lock.lock();
+	q.event_lock.lock();
 	e.next_free = q.events_free;
 	q.events_free = e;
-	q.lock.unlock();
+	q.event_lock.unlock();
 }
 
 fn void queue_flush(void* native)
