@@ -1,6 +1,7 @@
 """Manifest compile: Slang -> DXIL + SPIR-V, fix-ups, spirv-val, lock, `--check` (RQ-13 S2).
 
-Chain per entry x target: verify pinned tools (S1, every run) -> slangc (argv only, env = SystemRoot + PATH
+Chain per entry x target: verify pinned tools (S1, every run) -> copy the verified bytes into a private per-build
+snapshot dir, hashed as written, and run them from there (DK1, snapshot.py) -> slangc (argv only, env = SystemRoot + PATH
 (tool dir; System32), empty temp cwd, stdin closed, timeout, `-warnings-as-errors all`, any diagnostic = red,
 mapped to manifest-relative `file:line:col`) -> capped blob read + reflection JSON (4 MiB cap) fitted to the
 entry's declared layout (S3, reflect.py) -> SPIR-V fix-ups + version check + spirv-val
@@ -24,6 +25,7 @@ from . import hostgen
 from . import lock as lock_mod
 from . import manifest as mf
 from . import reflect as rf
+from . import snapshot
 from . import toolchain as tc
 
 MAX_SOURCE_BYTES = 1 << 20
@@ -229,12 +231,13 @@ def _build(manifest_path: Path, manifest: dict, manifest_bytes: bytes, root: Pat
     notes: dict[str, str] = {}
     models: dict[str, dict] = {}
     raw: dict[str, dict] = {}
-    with tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
+    # DK1 (H.3h): run the verified bytes from a private per-build snapshot, never the install dir in place.
+    with snapshot.tools(chain) as run_chain, tempfile.TemporaryDirectory(prefix='rhift-shaders-') as temp:
         work = Path(temp).resolve()
         for entry in manifest['entries']:
             for target in entry['targets']:
                 files[mf.output_name(manifest, entry, target)] = _compile_one(
-                    chain, manifest, base, work, entry, target, notes, inputs, models, raw)
+                    run_chain, manifest, base, work, entry, target, notes, inputs, models, raw)
     host = None
     if manifest['host_code']:  # S4: host structs / slots / blob table, hashed into the lock like any output
         host = hostgen.build(manifest, raw, models, {rel: sha256_bytes(data) for rel, data in files.items()})
