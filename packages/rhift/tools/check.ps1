@@ -326,7 +326,12 @@ Step 'no-stdlib harness (PAL + language checks, safe + --safe=no -O3, own panic)
     foreach ($case in @(@{ Arg = 'c'; Want = 'rhift panic: @require "x > 0" violated' }, @{ Arg = 'b'; Want = 'rhift panic: Array index out of bounds' })) {
         $text = Invoke-Tool $a.PanicExe @($case.Arg) (Split-Path $a.PanicExe) @($trapExit)
         if ($text -notmatch [regex]::Escape($case.Want)) { throw "nostd-panic $($case.Arg) output lacks '$($case.Want)'" }
+        $n = ([regex]::Matches($text, 'rhift panic:')).Count
+        if ($n -ne 1) { throw "nostd-panic $($case.Arg): $n 'rhift panic:' messages, want exactly 1" }
     }
+    # H.2c: a panic while one is in progress (in_panic set) traps at once, printing nothing.
+    $text = Invoke-Tool $a.PanicExe @('r') (Split-Path $a.PanicExe) @($trapExit)
+    if ($text -match 'rhift panic') { throw "nostd-panic r (re-entry) printed a message, want a silent trap: $($text.Trim())" }
     Remove-Artifacts @($a.NostdLib)
     $start = [DateTime]::UtcNow
     C3 @('build', 'nostd-lib')

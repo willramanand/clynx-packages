@@ -8,7 +8,7 @@
   "layout_vulkan_runtime": 122,
   "layout_vulkan_structs": 318,
   "layout_vulkan_signatures": 260,
-  "nostd": {"windows": 56, "linux": 54},
+  "nostd": {"windows": 59, "linux": 57},
   "c3_unit_tests": 25,
   "posix_event_test": {"linux": 13},
   "blob_check": 104,

@@ -2,8 +2,10 @@
 // rhift::pal::panic_fn (project.json `panicfn`). `nostd_panic contract|bounds` must print "rhift panic: ..." to
 // stderr and die by trap (0xC000001D / SIGILL); any other exit = fail. The host side (not Rhift) turns off the WER
 // dialog on Windows.
+// `nostd_panic r` (H.2c): a panic while one is already in progress (in_panic set: a fault while logging, or a second
+// thread) must trap at once and print nothing, so the first panic's message stays the only one.
 module rhift_nostd_panic;
-import rhift::pal, rhift_nostd_panic::host;
+import rhift::pal, rhift::pal::panic, rhift_nostd_panic::host;
 
 <*
  @require x > 0 : "probe precondition"
@@ -20,6 +22,9 @@ fn int entry(int argc, char** argv) @export("main")
 	{
 		case 'c': return positive(runtime_zero);
 		case 'b': return items[runtime_zero + 4];
+		case 'r':
+			panic::in_panic = 1;
+			return items[runtime_zero + 4];
 		default: return 3;
 	}
 }

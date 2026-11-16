@@ -132,7 +132,12 @@ s_panic() {
         rc=0; run ./nostd_panic $arg < /dev/null 2> "out-$arg.txt" || rc=$?
         [ $rc -eq 132 ] || die "nostd_panic $arg exit $rc; want 132 (SIGILL trap)"
         grep -qF "$want" "out-$arg.txt" || die "nostd_panic $arg output lacks '$want'"
+        [ "$(grep -o 'rhift panic:' "out-$arg.txt" | wc -l)" -eq 1 ] || die "nostd_panic $arg: want exactly 1 'rhift panic:' message"
     done
+    # H.2c: a panic while one is in progress (in_panic set) traps at once, printing nothing.
+    rc=0; run ./nostd_panic r < /dev/null > out-r.txt 2>&1 || rc=$?
+    [ $rc -eq 132 ] || die "nostd_panic r exit $rc; want 132 (SIGILL trap)"
+    if grep -q 'rhift panic' out-r.txt; then die "nostd_panic r (re-entry) printed a message, want a silent trap: $(cat out-r.txt)"; fi
 }
 s_unit() {
     local d=$OUT/unit; mkdir -p "$d"; cd "$d"
