@@ -90,3 +90,41 @@ fn void c17_names_object() @test
 	test::@check(!vulkan::names_object(&objs, 1, 0x5678), "past count");
 	test::@check(!vulkan::names_object(null, 2, 0x1234), "no list");
 }
+
+// C14: feature structs chained only for the versions that define them (no 1.2 / 1.3 adapter here: unit-only).
+fn void c14_chain_features() @test
+{
+	gen::VkPhysicalDeviceFeatures2 f2;
+	gen::VkPhysicalDeviceVulkan11Features f11;
+	gen::VkPhysicalDeviceVulkan12Features f12;
+	gen::VkPhysicalDeviceVulkan13Features f13;
+	vulkan::chain_features(gen::VK_API_VERSION_1_3 | 280, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == &f11 && f11.pNext == &f12 && f12.pNext == &f13 && f13.pNext == null, "1.3 chain");
+	vulkan::chain_features(gen::VK_API_VERSION_1_2 | 7, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == &f11 && f11.pNext == &f12 && f12.pNext == null, "1.2: no 1.3 struct");
+	vulkan::chain_features(gen::VK_API_VERSION_1_1, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == null, "1.1: no 1.2 structs");
+}
+
+// C15: every instance command the backend calls is checked (a loader / ICD lacking one fails cleanly at create).
+fn void c15_instance_commands() @test
+{
+	gen::VkInstanceFns f;
+	mem::set(&f, 0xFF, gen::VkInstanceFns::size);
+	test::@check(vulkan::core_commands_ok(&f) && vulkan::surface_commands_ok(&f), "all present");
+	gen::VkInstanceFns g = f;
+	g.getPhysicalDeviceProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "Properties");
+	g = f;
+	g.getPhysicalDeviceFeatures = null;
+	test::@check(!vulkan::core_commands_ok(&g), "Features");
+	g = f;
+	g.getPhysicalDeviceFormatProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "FormatProperties");
+	g = f;
+	g.enumerateDeviceExtensionProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "EnumerateDeviceExtensionProperties");
+	g = f;
+	g.getPhysicalDeviceSurfacePresentModesKHR = null;
+	test::@check(!vulkan::surface_commands_ok(&g), "SurfacePresentModes");
+}

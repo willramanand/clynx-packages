@@ -85,10 +85,20 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 {
 	T0Facts f = { .api = api };
 	gen::VkPhysicalDeviceVulkan13Features f13 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
-	gen::VkPhysicalDeviceVulkan12Features f12 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13 };
-	gen::VkPhysicalDeviceVulkan11Features f11 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12 };
-	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11 };
-	ni.vki.getPhysicalDeviceFeatures2(pd, &f2);
+	gen::VkPhysicalDeviceVulkan12Features f12 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+	gen::VkPhysicalDeviceVulkan11Features f11 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+	// H.1 C14: only structs the device's version knows (VUID-VkPhysicalDeviceFeatures2-pNext-pNext on a 1.2 device);
+	// unchained structs stay zero, so t0_floor reports the version + the features it lacks.
+	if (version_core(api) >= gen::VK_API_VERSION_1_1)
+	{
+		chain_features(api, &f2, &f11, &f12, &f13);
+		ni.vki.getPhysicalDeviceFeatures2(pd, &f2);
+	}
+	else
+	{
+		ni.vki.getPhysicalDeviceFeatures(pd, &f2.features);
+	}
 	f.dynamic_rendering = f13.dynamicRendering != 0;
 	f.synchronization2 = f13.synchronization2 != 0;
 	f.timeline_semaphore = f12.timelineSemaphore != 0;
@@ -113,6 +123,24 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 	f.max_uniform_range = props.limits.maxUniformBufferRange;
 	f.max_framebuffer = { props.limits.maxFramebufferWidth, props.limits.maxFramebufferHeight };
 	return t0_floor(&f, missing);
+}
+
+<*
+ H.1 C14: the feature query chain for a device of version `api`: Vulkan11/12Features from 1.2 (their structs are 1.2
+ core), Vulkan13Features from 1.3. Pure (unit-tested).
+*>
+fn void chain_features(uint api, gen::VkPhysicalDeviceFeatures2* f2, gen::VkPhysicalDeviceVulkan11Features* f11,
+	gen::VkPhysicalDeviceVulkan12Features* f12, gen::VkPhysicalDeviceVulkan13Features* f13)
+{
+	uint v = version_core(api);
+	f2.pNext = null;
+	f11.pNext = null;
+	f12.pNext = null;
+	f13.pNext = null;
+	if (v < gen::VK_API_VERSION_1_2) return;
+	f2.pNext = f11;
+	f11.pNext = f12;
+	if (v >= gen::VK_API_VERSION_1_3) f12.pNext = f13;
 }
 
 <*

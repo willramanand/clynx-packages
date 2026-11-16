@@ -221,9 +221,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		return fail(ni.log, "vkCreateInstance", r);
 	}
 	ni.vki.load(ni.gipa, ni.instance);  // count ignored: surface / debug-utils entries resolve only when enabled
-	if (!ni.vki.destroyInstance || !ni.vki.enumeratePhysicalDevices || !ni.vki.getPhysicalDeviceProperties2
-		|| !ni.vki.getPhysicalDeviceFeatures2 || !ni.vki.getPhysicalDeviceMemoryProperties
-		|| !ni.vki.getPhysicalDeviceQueueFamilyProperties || !ni.vki.createDevice || !ni.vki.getDeviceProcAddr)
+	if (!core_commands_ok(&ni.vki))
 	{
 		say(ni.log, rhift::LOG_ERROR, "instance lacks Vulkan 1.1 instance commands");
 		return rhift::STATUS_UNSUPPORTED;
@@ -240,8 +238,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	}
 	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION) say(ni.log, rhift::LOG_INFO, "synchronization validation on (", mechanism, ")");
 	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) say(ni.log, rhift::LOG_INFO, "GPU-assisted validation on (", mechanism, ")");
-	if (ni.surface && (!ni.vki.destroySurfaceKHR || !ni.vki.getPhysicalDeviceSurfaceSupportKHR
-		|| !ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR || !ni.vki.getPhysicalDeviceSurfaceFormatsKHR
+	if (ni.surface && (!surface_commands_ok(&ni.vki)
 		|| (ni.win32_surface && !ni.vki.createWin32SurfaceKHR) || (ni.xlib_surface && !ni.vki.createXlibSurfaceKHR)
 		|| (ni.xcb_surface && !ni.vki.createXcbSurfaceKHR) || (ni.wayland_surface && !ni.vki.createWaylandSurfaceKHR)))
 	{
@@ -249,6 +246,28 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		ni.surface = false;
 	}
 	return snapshot(ni);
+}
+
+<*
+ Every core instance command the backend calls (H.1 C15: Properties / Features / FormatProperties /
+ EnumerateDeviceExtensionProperties were called unchecked). Pure (unit-tested).
+*>
+fn bool core_commands_ok(gen::VkInstanceFns* f)
+{
+	return f.destroyInstance && f.enumeratePhysicalDevices && f.getPhysicalDeviceProperties
+		&& f.getPhysicalDeviceProperties2 && f.getPhysicalDeviceFeatures && f.getPhysicalDeviceFeatures2
+		&& f.getPhysicalDeviceFormatProperties && f.getPhysicalDeviceMemoryProperties
+		&& f.getPhysicalDeviceQueueFamilyProperties && f.enumerateDeviceExtensionProperties && f.createDevice
+		&& f.getDeviceProcAddr;
+}
+
+<*
+ Every VK_KHR_surface command the backend calls (H.1 C15: GetPhysicalDeviceSurfacePresentModesKHR was unchecked).
+*>
+fn bool surface_commands_ok(gen::VkInstanceFns* f)
+{
+	return f.destroySurfaceKHR && f.getPhysicalDeviceSurfaceSupportKHR && f.getPhysicalDeviceSurfaceCapabilitiesKHR
+		&& f.getPhysicalDeviceSurfaceFormatsKHR && f.getPhysicalDeviceSurfacePresentModesKHR;
 }
 
 <*
