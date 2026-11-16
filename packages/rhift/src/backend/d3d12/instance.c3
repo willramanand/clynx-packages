@@ -1,6 +1,8 @@
 // D3D12 native instance: dxgi.dll + d3d12.dll loaded through the PAL (no import libs: the lib imports KERNEL32 only),
 // the debug layer (DEBUG, process-global, before any device), the DXGI factory and the adapter snapshot: hardware
 // adapters by EnumAdapterByGpuPreference(HIGH_PERFORMANCE) minus software ones, then WARP once (EnumWarpAdapter).
+// Hardware type + T0 flag need a device on the adapter (~155 ms each on hardware): probed lazily (H0f) on the first
+// adapter_info, or filled from the real device at device_open, then cached; callers hold the instance mutex.
 module rhift::backend::d3d12 @feat(WIN32);
 import rhift, rhift::pal, rhift::core::text, rhift::backend::d3d12::gen;
 
@@ -18,6 +20,7 @@ struct NativeInstance
 	uint adapter_count;
 	void*[MAX_ADAPTERS] adapters;  // IDXGIAdapter1
 	AdapterInfo[MAX_ADAPTERS] info;
+	bool[MAX_ADAPTERS] probed;  // info.type / info.flags final (adapter_probe / adapter_fill ran)
 	// D3D12CreateDevice hands back the SAME ID3D12Device for an adapter while one is alive, so a second RhiftDevice on
 	// an adapter shares the first one's NativeDevice (refs); the live-object check runs when the last one closes.
 	NativeDevice*[MAX_ADAPTERS] devices;
@@ -101,9 +104,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 
 <*
  Take `adapter` into the snapshot (true) or refuse it (false: software adapter from the hardware list, or GetDesc1
- failed). Hardware type: a probe device's ARCHITECTURE.UMA (integrated) vs not (discrete); UNKNOWN when no FL11_0
- device can be made on it. ADAPTER_FLAG_T0 when the probe meets every T0 check (else device_create fails with the
- reason).
+ failed). Type + T0 flag: adapter_probe, on first need.
 *>
 fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 {
@@ -126,23 +127,47 @@ fn bool add_adapter(NativeInstance* ni, void* adapter, bool warp) @private
 		adapter, &gen::iid_IDXGIDevice, &umd);
 	if (hr >= 0) info.driver_version = (ulong)umd;
 	if (software || warp) info.type = rhift::ADAPTER_TYPE_SOFTWARE;
-	// Probe device (WARP too, ~4 ms): hardware kind + the T0 flag (FL11_0 + t0_missing, as device_open checks).
-	void* device;
-	hr = ni.create_device(adapter, gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &device);
-	if (hr >= 0)
-	{
-		if (!t0_missing(device)) info.flags = rhift::ADAPTER_FLAG_T0;
-		if (!software && !warp)
-		{
-			gen::D3D12FeatureDataArchitecture arch;
-			hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
-				device, gen::D3D12_FEATURE_ARCHITECTURE, &arch, (uint)gen::D3D12FeatureDataArchitecture::size);
-			if (hr >= 0) info.type = arch.uma ? rhift::ADAPTER_TYPE_INTEGRATED : rhift::ADAPTER_TYPE_DISCRETE;
-		}
-		release(&device);
-	}
+	ni.probed[ni.adapter_count] = false;
 	ni.adapters[ni.adapter_count++] = adapter;
 	return true;
+}
+
+<*
+ Final type + T0 flag of adapter `index` from an FL11_0 device on it (the probe's or device_open's own): hardware kind
+ = ARCHITECTURE.UMA (integrated) vs not (discrete); ADAPTER_FLAG_T0 when every T0 check holds (else device_create
+ fails with the reason). Software / WARP keep type SOFTWARE. Caller holds the instance mutex.
+*>
+fn void adapter_fill(NativeInstance* ni, uint index, void* device)
+{
+	if (ni.probed[index]) return;
+	AdapterInfo* info = &ni.info[index];
+	if (!t0_missing(device)) info.flags |= rhift::ADAPTER_FLAG_T0;
+	if (info.type != rhift::ADAPTER_TYPE_SOFTWARE)
+	{
+		gen::D3D12FeatureDataArchitecture arch;
+		int hr = ((gen::FnID3D12Device_CheckFeatureSupport)slot(device, gen::ID3D12DEVICE_CHECKFEATURESUPPORT))(
+			device, gen::D3D12_FEATURE_ARCHITECTURE, &arch, (uint)gen::D3D12FeatureDataArchitecture::size);
+		if (hr >= 0) info.type = arch.uma ? rhift::ADAPTER_TYPE_INTEGRATED : rhift::ADAPTER_TYPE_DISCRETE;
+	}
+	ni.probed[index] = true;
+}
+
+<*
+ Probe device (WARP ~4 ms, hardware ~155 ms) on first need: adapter_fill, then release (D3D12CreateDevice hands back
+ the live device when one exists; release only drops the extra ref). No FL11_0 device → type stays UNKNOWN /
+ SOFTWARE, no T0 flag (cached too: the same answer as the snapshot probe gave). Caller holds the instance mutex.
+*>
+fn void adapter_probe(NativeInstance* ni, uint index) @private
+{
+	if (ni.probed[index]) return;
+	void* device;
+	int hr = ni.create_device(ni.adapters[index], gen::D3D_FEATURE_LEVEL_11_0, &gen::iid_ID3D12Device, &device);
+	if (hr >= 0)
+	{
+		adapter_fill(ni, index, device);
+		release(&device);
+	}
+	ni.probed[index] = true;
 }
 
 fn void instance_close(void* native)
@@ -162,5 +187,6 @@ fn uint adapter_count(void* native) => ((NativeInstance*)native).adapter_count;
 fn void adapter_info(void* native, uint index, AdapterInfo* out)
 {
 	NativeInstance* ni = native;
+	adapter_probe(ni, index);
 	*out = ni.info[index];
 }
