@@ -66,7 +66,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   2.4a-h (pre-freeze ABI shapes) → H0b-f (defaults) → H.1-H.3 (review + fuzz final ABI once). One rhift.h lane;
   H0f (internal only) may run as 2nd lane.
 - [x] 2.4a caps tail (= H0a) (P) · [x] 2.4b B1 copy struct (both entries) (P) · [x] 2.4c B2+F16 pool desc (P) · [x] 2.4d layout
-  family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
+  family (B3/F9-F12/B9/B10) · [x] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
   target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
 - [ ] H0b enhanced barriers auto + LEGACY flag · [x] H0c clear value + view casting (P) · [ ] H0d present (waitable, modes,
   DComp, premul, SUBOPTIMAL tail) · [x] H0e debug toggles (P) (sync val, GBV/GPU-AV, DRED) · [x] H0f internals (P) (waiter
@@ -129,6 +129,8 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 2.4e: Barrier 64 B; queue_before/after = plain RHIFT_QUEUE_* valid only with QUEUE_* flag; reserved ≠ 0 → UNSUPPORTED (global rule); D3D12 DISCARD = DiscardResource (no aliasing barrier on committed resources; aliasing lands with placed, 1.4F/4.5); LOAD_OP_DONT_CARE → DiscardResource rect; NativeView AddRefs resource (ResizeBuffers needs views destroyed first); COMPUTE refuses PRESENT, COPY allows HOST_READ; untested: F7 COMPUTE/COPY (pools GRAPHICS only), discard effect itself.
+- Linux layer fix: Vulkan falls back to VkValidationFeaturesEXT when layer lacks VK_EXT_layer_settings (Ubuntu 1.3.275); lavapipe sync-validation shows probable false-positive WAW on reused readback buffer after timeline host wait (not gated; 5090 clean) → re-check with newer layer, then add lavapipe syncval run.
 - 2.4d: LayoutBinding 64 B in place (old 48-B arrays undetectable, no shim); stages 0 = all, D3D12 root visibility = union (VERTEX / PIXEL / ALL), Vulkan per-binding stageFlags, push range ALL; count 0 ≡ 1; storage-texture `access` + compare enum → M3; STORAGE_RW bit absent → B9 always refuses, bind.c3 refusals unreachable; untested: shader reading stage-restricted binding on GPU, fit refusal on stages-only diff.
 - H0e: GPU_VALIDATION / SYNC_VALIDATION without DEBUG → INVALID_ARG; Vulkan toggles via VK_EXT_layer_settings (not deprecated VkValidationFeaturesEXT); Vulkan GPU_CRASH_INFO refused at device_create (per adapter); gate proves flag reaches backend, not layer activation (GPU-AV warning seen manually); abi_test floor 1194 after merge (raise to real); untested: seeded syncval hazard, refusal paths (no Debug1 / no layer_settings / no DRED), GBV on WARP, crash payload (→ 1.12), lavapipe UNSUPPORTED paths only.
 - 2.4c: pool create keeps device arg `(inst, device, desc, out)`; per-list ref storage made on first use (not at create; up-front max ≈ 512 MiB); destroy epoch instance-wide (not per device); bind of destroyed-object group forces scan; per-list duplicate check linear → O(n²) near 65536 objects (needs hash set, perf); untested: GPU list with many objects, 1024/65536 only on NONE.
