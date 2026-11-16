@@ -69,7 +69,7 @@ fn int list_create(void* native_device, uint queue_type, void** out)
 *>
 fn int vk_status(NativeDevice* d, char[] what, gen::VkResult r) @private
 {
-	if (r == gen::VK_ERROR_OUT_OF_HOST_MEMORY || r == gen::VK_ERROR_OUT_OF_DEVICE_MEMORY) return rhift::STATUS_OUT_OF_MEMORY;
+	if (status_of(r) == rhift::STATUS_OUT_OF_MEMORY) return rhift::STATUS_OUT_OF_MEMORY;  // C9: every OOM-class code
 	return fail(d.log, what, r);
 }
 

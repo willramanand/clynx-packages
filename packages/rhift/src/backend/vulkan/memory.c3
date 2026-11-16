@@ -96,6 +96,6 @@ fn int map_persistent(NativeDevice* d, gen::VkDeviceMemory m, void** out)
 *>
 fn int quiet_oom(NativeDevice* d, char[] what, gen::VkResult r)
 {
-	if (r == gen::VK_ERROR_OUT_OF_HOST_MEMORY || r == gen::VK_ERROR_OUT_OF_DEVICE_MEMORY) return rhift::STATUS_OUT_OF_MEMORY;
+	if (status_of(r) == rhift::STATUS_OUT_OF_MEMORY) return rhift::STATUS_OUT_OF_MEMORY;  // C9: every OOM-class code
 	return fail(d.log, what, r);
 }

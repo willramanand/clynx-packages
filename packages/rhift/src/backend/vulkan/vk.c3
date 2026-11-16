@@ -30,7 +30,15 @@ fn int status_of(gen::VkResult r)
 	{
 		case gen::VK_SUCCESS: return rhift::STATUS_OK;
 		case gen::VK_ERROR_OUT_OF_HOST_MEMORY:
-		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY: return rhift::STATUS_OUT_OF_MEMORY;
+		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY:
+		case gen::VK_ERROR_TOO_MANY_OBJECTS:
+		case gen::VK_ERROR_FRAGMENTATION:
+		case gen::VK_ERROR_OUT_OF_POOL_MEMORY:
+		case gen::VK_ERROR_FRAGMENTED_POOL: return rhift::STATUS_OUT_OF_MEMORY;
+		// H.1 C9: a lost surface reads as OUT_OF_DATE (host destroys + recreates the swapchain; the new one makes a
+		// new surface); a window another API / swapchain owns is the host's argument error.
+		case gen::VK_ERROR_SURFACE_LOST_KHR: return rhift::STATUS_OUT_OF_DATE;
+		case gen::VK_ERROR_NATIVE_WINDOW_IN_USE_KHR: return rhift::STATUS_INVALID_ARG;
 		case gen::VK_ERROR_LAYER_NOT_PRESENT:
 		case gen::VK_ERROR_EXTENSION_NOT_PRESENT:
 		case gen::VK_ERROR_FEATURE_NOT_PRESENT:
