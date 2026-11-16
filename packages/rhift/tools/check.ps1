@@ -257,6 +257,17 @@ Step 'D3D12 / DXGI / DComp bindings match SDK (cl layout_d3d12.c, cl /TP layout_
         throw "layout_dcomp output not understood or below floor (50 slots, 100 static checks): $($text.Trim())"
     }
 }
+# Generated Vulkan bindings (tools/bindings/vulkan.py): struct layouts, enum / constant values, PFN signatures and
+# type kinds cl-checked against the pinned SDK headers (the generators step verified their sha256 at the same root).
+Step 'Vulkan bindings match SDK (cl layout_vulkan.c)' 180 {
+    $vkSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root }
+    $exe = Build-Cl 'layout_vulkan' 'layout_vulkan.c' @('/MT', "/I$vkSdk/Include") @()
+    $text = Invoke-Tool $exe @() (Split-Path $exe)
+    if ($text -notmatch 'layout_vulkan: (\d+) static \+ (\d+) runtime checks match SDK \((\d+) structs, (\d+) signatures\)' -or
+        [int]$Matches[1] -lt 3500 -or [int]$Matches[2] -lt 70 -or [int]$Matches[3] -lt 280 -or [int]$Matches[4] -lt 240) {
+        throw "layout_vulkan output not understood or below floor (3500 static, 70 runtime, 280 structs, 240 signatures): $($text.Trim())"
+    }
+}
 Step 'src/** no-stdlib rules (imports, externs, OS modules)' 30 {
     # Whole-file scan (constructs may span lines) over code with `//` + `/* */` comments and string literals blanked
     # (newlines kept for line numbers). `<* *>` contracts are code (@require compiles) and stay. Externs live only in

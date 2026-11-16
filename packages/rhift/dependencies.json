@@ -30,7 +30,15 @@
   },
   "vulkan_sdk": {
     "version": "1.4.341.1",
-    "root": "C:/VulkanSDK/1.4.341.1"
+    "root": "C:/VulkanSDK/1.4.341.1",
+    "headers": {
+      "share/vulkan/registry/vk.xml": "6839cfab5984681a9d589ce3eeb27501df8a0fe902148fee736397925dea5b68",
+      "Include/vulkan/vk_platform.h": "23417b1203d8e1d6900d576dc01099346d8523a179390f5209de08e6e439ebc5",
+      "Include/vulkan/vulkan_core.h": "dc340d0561e1eb333af35b4766d36f96445e451479839276f3412fb275f4623a",
+      "Include/vulkan/vulkan_win32.h": "44b000b0ed817cd82b8242f317a7db7e841dcc352103cc86ef48a13af63fe070",
+      "Include/vulkan/vulkan_xlib.h": "25b689032e9594d6ede0483e009ca47eb918a7265b044a3dea1d807a7f1f9c56",
+      "Include/vulkan/vulkan_wayland.h": "e7a5c86176e3553f62bead239bec5119e2aba5905a9df987a39e958c623e4c2f"
+    }
   },
   "slang": {
     "version": "v2026.22",

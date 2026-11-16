@@ -8,9 +8,6 @@ $c3c = "$root/tools/c3c.ps1"
 . "$root/tools/lib/msvc.ps1"
 . "$root/tools/lib/dumpbin.ps1"
 $msvc = Get-Msvc
-$vulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else {
-    (Get-Content -LiteralPath "$root/dependencies.json" -Raw | ConvertFrom-Json).vulkan_sdk.root
-}
 . "$root/tools/lib/python.ps1"
 $python = Get-Python
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -42,8 +39,10 @@ function Probe([string]$name, [scriptblock]$body) {
 }
 
 Probe 'generators' {
-    Invoke-Checked 'vulkan.py --check' { & $python -I "$root/tools/bindings/vulkan.py" --check }
-    Write-Host '    vulkan generated files byte-identical to committed'
+    foreach ($g in 'd3d12', 'vulkan') {
+        Invoke-Checked "$g.py --check" { & $python -I "$root/tools/bindings/$g.py" --check }
+    }
+    Write-Host '    d3d12 + vulkan generated files byte-identical to committed'
 }
 
 # 0.2b: every C3 probe builds with --use-stdlib=no (as src/** does). (a) needs no PAL; (b)/(c) link the PAL sources
@@ -97,10 +96,9 @@ Probe 'b-d3d12-warp' {
 }
 
 Probe 'c-vulkan-1.3' {
-    $exe = Build-Cl 'vulkan_check' @("$probe/generated/vulkan_check.c") @('/MT', "/I$vulkanSdk/Include") @()
-    Invoke-Bounded $exe
+    # Production bindings (src/backend/vulkan/gen; cl-checked by the gate's layout step).
     $dir = "$out/vulkan_min"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$probe/generated/vulkan.c3" @pal -o "$dir/vulkan_min" @nostd @palExe }
+    Invoke-Checked 'c3c compile vulkan_min' { & $c3c compile "$probe/vulkan_min.c3" "$root/src/backend/vulkan/gen/vulkan.c3" @pal -o "$dir/vulkan_min" @nostd @palExe }
     Invoke-Bounded "$dir/vulkan_min.exe"
     Assert-Dependents $msvc "$dir/vulkan_min.exe" @('kernel32.dll')  # vulkan-1 via pal::lib_open only
 }
