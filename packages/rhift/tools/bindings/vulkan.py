@@ -17,7 +17,8 @@ Reads the Vulkan SDK registry + headers pinned (path + sha256) in dependencies.j
 Platform types (registry `requires` = windows.h / X11/Xlib.h / wayland-client.h) map by PLATFORM; Xlib's Window /
 VisualID are C `unsigned long` = 8 bytes on LP64 (the only Xlib target). layout_vulkan.c compiles on both hosts:
 real windows.h under _WIN32 (cl gate), Win32 stand-ins elsewhere (gcc, Linux suite 0.2c); real X11/Xlib.h when
-RHIFT_REAL_XLIB is defined (Linux suite, libx11-dev present), uint64_t stand-ins otherwise. Each platform type's
+RHIFT_REAL_XLIB is defined (Linux suite, libx11-dev present), uint64_t stand-ins otherwise; XCB likewise
+(xcb_window_t / xcb_visualid_t = uint32_t; real xcb/xcb.h under RHIFT_REAL_XCB, libxcb1-dev). Each platform type's
 size + signedness is asserted only against its real header (stand-ins would make it a tautology).
 """
 import os
@@ -36,7 +37,8 @@ SDK = Path(os.environ.get('VULKAN_SDK') or PIN['root'])  # may relocate; file id
 REGISTRY = 'share/vulkan/registry/vk.xml'
 FEATURES = ['VK_VERSION_1_0', 'VK_VERSION_1_1', 'VK_VERSION_1_2', 'VK_VERSION_1_3']
 EXTENSIONS = ['VK_KHR_surface', 'VK_KHR_win32_surface', 'VK_KHR_wayland_surface', 'VK_KHR_xlib_surface',
-              'VK_KHR_swapchain', 'VK_EXT_debug_utils', 'VK_KHR_maintenance5']
+              'VK_KHR_xcb_surface', 'VK_KHR_swapchain', 'VK_KHR_swapchain_mutable_format', 'VK_EXT_debug_utils',
+              'VK_KHR_maintenance5']
 MODULE = 'rhift::backend::vulkan::gen'
 OUT_C3 = ROOT / 'src/backend/vulkan/gen/vulkan.c3'
 OUT_C = ROOT / 'tests/c/layout_vulkan.c'
@@ -52,6 +54,7 @@ PLATFORM = {  # registry platform type -> (C3 by-value type or None = opaque, ki
     'DWORD': ('uint', 'u4'), 'LPCWSTR': ('ushort*', 'ptr'), 'SECURITY_ATTRIBUTES': (None, None),
     'Display': (None, None), 'wl_display': (None, None), 'wl_surface': (None, None),
     'Window': ('ulong', 'u8'), 'VisualID': ('ulong', 'u8'),  # XID = unsigned long, LP64
+    'xcb_connection_t': (None, None), 'xcb_window_t': ('uint', 'u4'), 'xcb_visualid_t': ('uint', 'u4'),  # uint32_t XIDs
 }
 PTR = 8
 LOADER = 'vkGetInstanceProcAddr'  # resolved from the loader library by the backend, not through a table
@@ -578,9 +581,14 @@ def generate():
              '/* Xlib stand-ins (LP64 X11: XID = unsigned long = 8 bytes); real check: RHIFT_REAL_XLIB (Linux suite). */',
              'typedef struct _XDisplay Display;', 'typedef uint64_t Window;', 'typedef uint64_t VisualID;', '#endif',
              '#include <vulkan/vulkan_xlib.h>', 'struct wl_display;', 'struct wl_surface;',
-             '#include <vulkan/vulkan_wayland.h>', '']
+             '#include <vulkan/vulkan_wayland.h>',
+             '#ifdef RHIFT_REAL_XCB', '#include <xcb/xcb.h>', '#else',
+             '/* XCB stand-ins (xcb_window_t / xcb_visualid_t = uint32_t); real check: RHIFT_REAL_XCB (libxcb1-dev). */',
+             'typedef struct xcb_connection_t xcb_connection_t;', 'typedef uint32_t xcb_window_t;',
+             'typedef uint32_t xcb_visualid_t;', '#endif', '#include <vulkan/vulkan_xcb.h>', '']
     # Platform type kinds vs the real header only (same rule as kind_c: size, then signedness for integers).
-    plat = {'_WIN32': ['HINSTANCE', 'HWND', 'HMONITOR', 'HANDLE', 'DWORD', 'LPCWSTR'], 'RHIFT_REAL_XLIB': ['Window', 'VisualID']}
+    plat = {'_WIN32': ['HINSTANCE', 'HWND', 'HMONITOR', 'HANDLE', 'DWORD', 'LPCWSTR'], 'RHIFT_REAL_XLIB': ['Window', 'VisualID'],
+            'RHIFT_REAL_XCB': ['xcb_window_t', 'xcb_visualid_t']}
     for guard, names in plat.items():
         ctext.append(f'#ifdef {guard}')
         for n in names:
