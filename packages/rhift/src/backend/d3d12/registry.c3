@@ -30,11 +30,14 @@ uint g_live_count @private;  // entries with holders > 0
 bool g_debug_on @private;    // what Rhift switched on (a host enabling a tool itself is invisible here)
 bool g_gbv_on @private;
 bool g_dred_on @private;
-// Instances holding d3d12.dll open (H.2 close). The tool state above lives in d3d12.dll: when the last instance
-// closes the DLL and it really unloads (pal::lib_resident false), the state is gone, so the flags reset (a DEBUG
+// Instances holding d3d12.dll open (H.2 close). The tool state above lives in d3d12.dll: when it is not resident
+// (pal::lib_resident false) with no Rhift holder, it unloaded and took the state along, so the flags reset (a DEBUG
 // instance created after every earlier instance was destroyed got a non-debug device: no InfoQueue, no live-object
-// check). Switching a tool on again is safe then: an unloaded DLL means no D3D12 device alive in the process. While
-// anyone else keeps it mapped, the flags stay: the tools are still on.
+// check). Checked under the registry lock at the last close (unloaded with it) and at the first open (mapped past the
+// last close, unloaded later). Switching a tool on again is safe then: an unloaded DLL means no D3D12 device alive in
+// the process. While anyone keeps it mapped, the flags stay: the tools are still on, and switching the debug layer on
+// again would remove the host's devices. Blind spot: the host holding it past Rhift's last close, then freeing and
+// loading it again before the next instance looks resident throughout (rhift.h).
 uint g_lib_holders @private;
 
 fn void reg_lock() @inline => g_reg.lock();

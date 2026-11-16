@@ -147,8 +147,11 @@ typedef struct RhiftBindGroup { uint64_t v; } RhiftBindGroup;     /* bind_group_
      VK_EXT_layer_settings). D3D12: UNSUPPORTED (no equivalent). UNSUPPORTED when the layer cannot do it.
    D3D12: the debug layer, GPU-based validation and DRED are process-global (M1-OC11) and stay on until the last
    Rhift instance is destroyed and d3d12.dll unloads (a later instance then starts fresh; while the host keeps
-   d3d12.dll loaded they stay on): set before the instance's first device, they apply to every later D3D12 device in
-   the process, also ones from other instances without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
+   d3d12.dll loaded they stay on; a host that holds d3d12.dll past the last Rhift instance, then frees it and loads it
+   again before the next one, loses the tools unseen: the next DEBUG instance takes them as on, so its device logs WARNING "no ID3D12InfoQueue" and skips the
+   live-object check, and a GPU_CRASH_INFO device runs without DRED though it logs it on): set before the
+   instance's first device, they apply to every later D3D12 device in the process, also ones from other instances
+   without the flag; a device already alive on an adapter is shared as is (D3D12CreateDevice returns it). Switching
    the debug layer on removes every live D3D12 device, so a DEBUG or GPU_VALIDATION instance_create while any device
    of another Rhift instance is alive is UNSUPPORTED + WARNING when the tool is not already on (create debug instances
    first; Rhift cannot see devices the host made itself). GPU_CRASH_INFO: device_create is UNSUPPORTED + WARNING when
