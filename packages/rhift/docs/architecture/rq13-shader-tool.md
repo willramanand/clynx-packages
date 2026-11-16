@@ -266,6 +266,7 @@ H.2c mitigations (each test red on the old code; proof in the commit body):
 | gate: no hard link (link count > 1) under build/; no future-dated artifact; nostd outputs cleared before build | `tests/gate/contain_test.ps1` (28 checks, floor `gate_contain_checks`) |
 | Linux present_run: one run, SKIP vs result from that run, no retry | `tests/gate/present_run_test.sh` (36 checks, floor `present_run_checks`) |
 | Vulkan SDK pin: flipped digest / byte red at any `VULKAN_SDK` root; every header the cl check includes pinned (`vk_video/*.h` added) | `tests/bindings/test_vulkan.py` `Pins` |
+| SDK include closure: every header cl (`/showIncludes`) / gcc (`-MD`) opened under the SDK root is a sha256 pin; planted `Include/stdint.h` red | `tests/bindings/test_include_closure.py`; gate `layout_vulkan` steps |
 | vulkan.py KHR → 1.4 promotion: conflicting enum, dangling / chained command alias red | `test_vulkan.py` `EnumPromotion`, `CommandPromotion` |
 | D3D12 default 4-component mapping generated + cl-checked (no hand constant) | `test_d3d12.py`, `layout_d3d12.c` |
 | panic re-entry traps silently; one message per panic; mem_free never calls a null free_fn | `nostd_panic r` (both gates), nostd selftest |

@@ -198,7 +198,15 @@ s_layout() {
     local inc xlib=()
     inc=$(vulkan_include)
     [ -f "$XLIB_H" ] && xlib=(-DRHIFT_REAL_XLIB)
-    run gcc -std=c11 -Wall -Wextra -Werror "-I$inc" "${xlib[@]}" -o layout_vulkan "$ROOT/tests/c/layout_vulkan.c"
+    run gcc -std=c11 -Wall -Wextra -Werror -MD -MF layout_vulkan.d "-I$inc" "${xlib[@]}" -o layout_vulkan "$ROOT/tests/c/layout_vulkan.c"
+    # H.2c: -I<SDK>/Include comes before the system headers, so a file planted there would shadow one unseen: every
+    # header gcc opened under the pinned SDK root must be a sha256 pin (distro headers: the distro's business).
+    if [ "$inc" != /usr/include ]; then
+        python3 -I "$ROOT/tools/bindings/include_closure.py" --root "${inc%/Include}" --format make layout_vulkan.d \
+            > closure.txt 2>&1 || die "layout_vulkan include closure: $(cat closure.txt)"
+        cat closure.txt
+        at_least '^include_closure: ([0-9]+) SDK headers opened, all pinned' closure.txt layout_vulkan_sdk_headers
+    fi
     run ./layout_vulkan > vk.txt 2>&1 || die "layout_vulkan exit $?: $(cat vk.txt)"
     cat vk.txt
     at_least '^layout_vulkan: ([0-9]+) static \+ ([0-9]+) runtime checks match SDK \(([0-9]+) structs, ([0-9]+) signatures\)' vk.txt \
