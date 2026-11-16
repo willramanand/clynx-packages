@@ -30,7 +30,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] S4 Generated host code C / C++ / C3 with size + offset asserts
 - [ ] S5 Shared Slang modules, dump; dev hot reload later
 
-## M1 T0 on D3D12 (design doc per phase, written at M0 end)
+## M1 T0 on D3D12 (design `docs/architecture/m1-d3d12-t0.md`; P/F cut + build order there)
 - [ ] 1.1 Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
