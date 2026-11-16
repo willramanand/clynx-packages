@@ -3,8 +3,8 @@
 The layout checks (tests/c/layout_vulkan.c) compile against `<SDK>/Include`. Hashing those headers after the compile
 (H.2c include closure) leaves a window: a header swapped in for the compile and back before the hash passes. Here the
 compile never sees the SDK dir: every `vulkan_sdk.headers` pin under `Include/` is read once (capped), hashed, compared
-with its pin, and those same bytes are written with exclusive create into a fresh private temp dir (`mkdtemp`:
-owner-only on POSIX, the per-user %TEMP% ACL on Windows), then re-hashed from the copy. The compiler runs with every
+with its pin, and those same bytes are written with exclusive create into a fresh private temp dir (privdir.make:
+mkdtemp, then owner-only access read back on both OSes), then re-hashed from the copy. The compiler runs with every
 `@SDK@` in its argv replaced by the snapshot root; the include closure (include_closure.py) then runs over the
 snapshot, always (Linux too: the distro vulkan.h branch is gone). The snapshot is removed on exit, also on error.
 
@@ -18,9 +18,9 @@ import argparse
 import hashlib
 import os
 import shutil
+import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -28,12 +28,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import include_closure as ic  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'shaders'))
+from rhift_shaders import ToolchainError, privdir  # noqa: E402  (private dir + bounded run, shared with DK1)
+from rhift_shaders import toolchain as tc  # noqa: E402  (pinned-path name rules)
+
 TOKEN = '@SDK@'
 CORE = 'Include/vulkan/vulkan_core.h'
 MAX_HEADERS = 256
 MAX_HEADER_BYTES = 16 << 20  # vulkan_core.h ~1.2 MiB
 MAX_OUTPUT_BYTES = 16 << 20
 COMPILE_TIMEOUT = 150  # under the 180 s gate step: the timeout, not the gate kill, ends a hung compile (cleanup runs)
+_HEX64 = re.compile(r'[0-9a-f]{64}')
 
 
 class SnapshotError(Exception):
@@ -46,11 +51,13 @@ def pinned_headers(deps: dict) -> dict:
     for rel, digest in deps['vulkan_sdk']['headers'].items():
         if not rel.startswith('Include/'):
             continue
-        parts = rel.split('/')
-        if (len(rel) > 512 or '\\' in rel or ':' in rel or any(part in ('', '.', '..') for part in parts)
-                or any(ord(ch) < 0x20 for ch in rel)):
+        try:  # the shader tool's archive-entry rules: no .. / empty / ctrl / ':' / device names / trailing . or space
+            plain = len(rel) <= 512 and tc.normalize_entry(rel) == rel and not rel.endswith('/')
+        except ToolchainError:
+            plain = False
+        if not plain:
             raise SnapshotError(f'dependencies.json vulkan_sdk header {rel!r}: not a plain relative path')
-        if not isinstance(digest, str) or len(digest) != 64:
+        if not isinstance(digest, str) or not _HEX64.fullmatch(digest):
             raise SnapshotError(f'dependencies.json vulkan_sdk header {rel}: sha256 malformed')
         pins[rel] = digest
     if not pins or len(pins) > MAX_HEADERS:
@@ -61,7 +68,10 @@ def pinned_headers(deps: dict) -> dict:
 def snapshot(src: Path, pins: dict, parent: Path | None = None) -> Path:
     """Fresh private dir holding exactly the pinned headers, bytes verified as read and as written. The caller
     removes it (checked_compile does, also on error); on any failure here it is already gone."""
-    snap = Path(tempfile.mkdtemp(prefix='rhift-sdk-', dir=parent)).resolve()
+    try:
+        snap = privdir.make('rhift-sdk-', parent)  # DACL / mode read back, not assumed
+    except ToolchainError as error:
+        raise SnapshotError(str(error)) from None
     try:
         for rel, digest in sorted(pins.items()):
             try:
@@ -119,15 +129,16 @@ def _run_compiler(argv: list, snap: Path, fmt: str, depfile: Path | None) -> str
     args = [arg.replace(TOKEN, str(snap)) for arg in argv]
     if depfile is not None and os.path.lexists(depfile):
         depfile.unlink()  # a stale depfile must never stand in for this compile's
-    try:
-        proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMPILE_TIMEOUT,
-                              shell=False)
+    try:  # output to a file, not pipes: a grandchild holding stdout cannot hold the timeout open (privdir.run)
+        rc, data = privdir.run(args, COMPILE_TIMEOUT, MAX_OUTPUT_BYTES + 1)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SnapshotError(f'compiler {Path(argv[0]).name}: {error}') from error
-    output = (proc.stdout + proc.stderr)[:MAX_OUTPUT_BYTES].decode('utf-8', 'replace')
-    if proc.returncode != 0:
+    if len(data) > MAX_OUTPUT_BYTES:  # truncated /showIncludes text could hide an include
+        raise SnapshotError(f'compiler {Path(argv[0]).name}: output larger than {MAX_OUTPUT_BYTES} bytes')
+    output = data.decode('utf-8', 'replace')
+    if rc != 0:
         tail = '\n'.join(line for line in output.splitlines() if not ic.MSVC_NOTE.match(line))[-4000:]
-        raise SnapshotError(f'compiler {Path(argv[0]).name} exit {proc.returncode}:\n{tail}')
+        raise SnapshotError(f'compiler {Path(argv[0]).name} exit {rc}:\n{tail}')
     if fmt == 'msvc':
         return output
     try:

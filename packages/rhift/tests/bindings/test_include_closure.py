@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -164,9 +168,63 @@ class CheckedCompile(unittest.TestCase):
         with self.assertRaises(ss.SnapshotError):
             ss.checked_compile(self.sdk, self.pins, self.fake_cl, 'msvc', self.parent)
         self.assertEqual(list(self.parent.iterdir()), [])
-        for bad in ('Include/../x.h', 'Include//x.h', 'Include/a\\b.h', 'Include/C:x.h'):
+        for bad in ('Include/../x.h', 'Include//x.h', 'Include/a\\b.h', 'Include/C:x.h', 'Include/NUL.h',
+                    'Include/com1', 'Include/x.h.', 'Include/x.h ', 'Include/x/', 'Include/\x01.h'):
             with self.subTest(bad), self.assertRaisesRegex(ss.SnapshotError, 'not a plain relative path'):
                 ss.pinned_headers({'vulkan_sdk': {'headers': {bad: '0' * 64}}})
+        for digest in ('A' * 64, '0' * 63, 'g' * 64, '0' * 64 + '\n', 64):
+            with self.subTest(digest), self.assertRaisesRegex(ss.SnapshotError, 'sha256 malformed'):
+                ss.pinned_headers({'vulkan_sdk': {'headers': {'Include/x.h': digest}}})
+
+    def test_snapshot_dir_others_may_write_refused(self):
+        # The dir's access is read back (DACL on Windows, mode on POSIX), never assumed from mkdtemp.
+        real = tempfile.mkdtemp
+
+        def loose(*args, **kwargs):
+            path = real(*args, **kwargs)
+            if sys.platform == 'win32':
+                subprocess.run(['icacls', path, '/grant', '*S-1-1-0:(OI)(CI)(M)'], check=True, capture_output=True)
+            else:
+                os.chmod(path, 0o777)
+            return path
+
+        compiled = []
+        tempfile.mkdtemp = loose
+        try:
+            with self.assertRaisesRegex(ss.SnapshotError, 'is not private'):
+                ss.checked_compile(self.sdk, self.pins, lambda root: compiled.append(root), 'msvc', self.parent)
+        finally:
+            tempfile.mkdtemp = real
+        self.assertEqual(compiled, [])
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_hung_compiler_with_grandchild_on_stdout_times_out_and_cleans_up(self):
+        # link.exe -> VCTIP: a grandchild that inherited stdout must not hold the compile timeout open (pipes would
+        # wait for it), so sdk_snapshot times out itself and removes the snapshot before the gate's step kill.
+        tools = Path(self.tmp.name) / 'tools'
+        tools.mkdir()
+        fake = tools / 'hang_cc.py'
+        fake.write_text("import subprocess, sys, time\n"
+                        "grand = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(25)'])\n"
+                        "open(sys.argv[1], 'w').write(str(grand.pid))\n"
+                        "print('cc up', flush=True)\n"
+                        "time.sleep(60)\n", encoding='utf-8')
+        pid_file = tools / 'grand.pid'
+        real_pins, real_timeout = ss.pinned_headers, ss.COMPILE_TIMEOUT
+        ss.pinned_headers, ss.COMPILE_TIMEOUT = (lambda deps: self.pins), 3
+        start = time.monotonic()
+        try:
+            with self.assertRaisesRegex(SystemExit, 'compiler'):
+                ss.main(['--src', str(self.sdk), '--format', 'msvc', '--parent', str(self.parent), '--',
+                         sys.executable, '-I', str(fake), str(pid_file), '@SDK@/Include'])
+        finally:
+            ss.pinned_headers, ss.COMPILE_TIMEOUT = real_pins, real_timeout
+            try:
+                os.kill(int(pid_file.read_text()), signal.SIGTERM)
+            except (OSError, ValueError):
+                pass
+        self.assertLess(time.monotonic() - start, 12)
+        self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_cli_make_depfile_with_token(self):
         # The gate path: argv @SDK@ substituted, depfile read after the compile, closure over the snapshot.
