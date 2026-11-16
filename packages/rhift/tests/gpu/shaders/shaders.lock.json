@@ -1,0 +1,395 @@
+{
+  "entries": {
+    "attr_vs": {
+      "entry": "vs_attr",
+      "layout": "tri",
+      "reflection": {
+        "dxil": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        },
+        "spirv": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        }
+      },
+      "source": "tri.slang",
+      "stage": "vertex",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    },
+    "tri_ps": {
+      "entry": "ps_main",
+      "layout": "tri",
+      "reflection": {
+        "dxil": {
+          "bindings": [],
+          "inputs": [],
+          "outputs": [
+            {
+              "location": 0,
+              "name": "result",
+              "semantic": "SV_TARGET",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        },
+        "spirv": {
+          "bindings": [],
+          "inputs": [],
+          "outputs": [
+            {
+              "location": 0,
+              "name": "result",
+              "semantic": "SV_TARGET",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        }
+      },
+      "source": "tri.slang",
+      "stage": "fragment",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    },
+    "tri_vs": {
+      "entry": "vs_main",
+      "layout": "tri",
+      "reflection": {
+        "dxil": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": null,
+              "name": "vid",
+              "semantic": "SV_VERTEXID",
+              "semantic_index": 0,
+              "type": "uint"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        },
+        "spirv": {
+          "bindings": [],
+          "inputs": [
+            {
+              "location": null,
+              "name": "vid",
+              "semantic": "SV_VULKANVERTEXID",
+              "semantic_index": 0,
+              "type": "uint"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "result",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": {
+            "name": "push",
+            "size": 32
+          }
+        }
+      },
+      "source": "tri.slang",
+      "stage": "vertex",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    }
+  },
+  "fixups": {
+    "applied": {},
+    "index0_dual_source": false,
+    "vertex_id_semantic": "RHIFT_VERTEX_ID"
+  },
+  "flags": [
+    "-warnings-as-errors",
+    "all",
+    "-fvk-use-entrypoint-name",
+    "-matrix-layout-row-major"
+  ],
+  "host": {
+    "blobs": [
+      {
+        "dxil": "tri_vs.dxil",
+        "dxil_sha256": "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401",
+        "entry": "vs_main",
+        "name": "tri_vs",
+        "spirv": "tri_vs.spv",
+        "spirv_sha256": "be6e7f572c5e7dae830b5384818b83af9555ba66650c43d206c9e6a5c7d597c0",
+        "stage": "vertex"
+      },
+      {
+        "dxil": "attr_vs.dxil",
+        "dxil_sha256": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
+        "entry": "vs_attr",
+        "name": "attr_vs",
+        "spirv": "attr_vs.spv",
+        "spirv_sha256": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
+        "stage": "vertex"
+      },
+      {
+        "dxil": "tri_ps.dxil",
+        "dxil_sha256": "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca",
+        "entry": "ps_main",
+        "name": "tri_ps",
+        "spirv": "tri_ps.spv",
+        "spirv_sha256": "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0",
+        "stage": "fragment"
+      }
+    ],
+    "constants": [
+      [
+        "TRI_PUSH_SIZE",
+        32
+      ],
+      [
+        "TRI_PUSH_D3D_SPACE",
+        7
+      ],
+      [
+        "TRI_PUSH_D3D_REGISTER",
+        0
+      ]
+    ],
+    "languages": [
+      "c"
+    ],
+    "matrix_layout": "row_major",
+    "prefix": "gpu_shaders",
+    "structs": [
+      {
+        "fields": [
+          {
+            "name": "color",
+            "offset": 0,
+            "size": 16,
+            "type": {
+              "count": 4,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          },
+          {
+            "name": "offset",
+            "offset": 16,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          },
+          {
+            "name": "scale",
+            "offset": 24,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          }
+        ],
+        "host": "Push",
+        "name": "Push",
+        "size": 32,
+        "target": null
+      }
+    ],
+    "target_specific": [],
+    "vertex": [
+      {
+        "attributes": [
+          {
+            "location": 0,
+            "name": "position",
+            "offset": 0,
+            "semantic": "POSITION",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          },
+          {
+            "location": 1,
+            "name": "uv",
+            "offset": 8,
+            "semantic": "TEXCOORD",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          }
+        ],
+        "entry": "attr_vs",
+        "stride": 16
+      }
+    ]
+  },
+  "inputs": {
+    "tri.slang": "e0ebc94275ed1b11c52284ce80c6039ba34c6a2f8aeffebf01bee29ba9339e84"
+  },
+  "layouts": {
+    "tri": {
+      "push_constants": {
+        "d3d_register": 0,
+        "d3d_space": 7,
+        "name": "push",
+        "size": 32
+      },
+      "sets": []
+    }
+  },
+  "manifest": {
+    "path": "shaders.json",
+    "sha256": "a7c134b4db41f7a424e172cbc86c0a7c13fda7233137dccb9ee64e90996f978f"
+  },
+  "outputs": {
+    "out/attr_vs.dxil": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
+    "out/attr_vs.spv": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
+    "out/gpu_shaders.h": "18f007e37925424780f329b47a536d46a4b18af47b16c2d553451f516ffa35ca",
+    "out/tri_ps.dxil": "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca",
+    "out/tri_ps.spv": "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0",
+    "out/tri_vs.dxil": "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401",
+    "out/tri_vs.spv": "be6e7f572c5e7dae830b5384818b83af9555ba66650c43d206c9e6a5c7d597c0"
+  },
+  "schema": 1,
+  "targets": {
+    "dxil": {
+      "defines": {
+        "RHIFT_VERTEX_ID": "SV_VertexID"
+      },
+      "profile": "sm_6_0"
+    },
+    "spirv": {
+      "defines": {
+        "RHIFT_VERTEX_ID": "SV_VulkanVertexID"
+      },
+      "env": "vulkan1.3",
+      "profile": "spirv_1_6"
+    }
+  },
+  "tier": "T0",
+  "tools": {
+    "dxc": {
+      "archive_sha256": "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1",
+      "files": {
+        "dxcompiler.dll": "0689e2fee0a1c9df8662a59680469f24e2a3ad7ce6bbbcc9284f7a83172bfc59"
+      },
+      "version": "v1.9.2609"
+    },
+    "slang": {
+      "archive_sha256": "dd0c4a86bd44cdb7e9cf712af0c8ebf2fff1bba19fa5e3c128ff87384e8ff17b",
+      "files": {
+        "slang-compiler.dll": "e789248bf32683474b3777bc0bcded47a1ef03467dabf58f7e826ddf642b091b",
+        "slang-glsl-module.dll": "d162b6c216e2c06c3634b643e10acc28692a9416e6b5803937b479818b2ebf7f",
+        "slang-glslang.dll": "f22191fa329af74dd2fc20d9937726b5fd20b8111b3572da1149e0a54a0e5e05",
+        "slangc.exe": "8ae8e2683a90427e07207864921492f620ff171d1a7a990fb120a5f66cfe5ef6"
+      },
+      "version": "v2026.22"
+    },
+    "spirv_tools": {
+      "archive_sha256": "8be84e1d3242b92be4ad43d5a2db5b929ed073df6976e191797918ea4a3b0fd8",
+      "files": {
+        "spirv-dis.exe": "edbc614483ba78927bb8d1f71610dfac1f2e6e6081810842bd11b64b7025602e",
+        "spirv-val.exe": "77d64aff86a5ec7b22dcae6c36f55565e772468b2f7378bb265ccd4d03bf1a60"
+      },
+      "version": "v2026.4"
+    }
+  }
+}

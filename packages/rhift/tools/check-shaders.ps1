@@ -24,4 +24,8 @@ if ($fetched.Count -eq 0) {
 & $python -I "$root/tools/shaders/rhift-shaders.py" verify-tools
 if ($LASTEXITCODE) { Write-Host 'FAIL verify-tools'; exit 1 }
 Write-Host 'PASS verify-tools'
+# 3. Committed GPU test shaders (M1-OC9): outputs + lock beside the manifest must equal a fresh build.
+& $python -I "$root/tools/shaders/rhift-shaders.py" compile --check "$root/tests/gpu/shaders/shaders.json"
+if ($LASTEXITCODE) { Write-Host 'FAIL GPU test shaders --check (tests/gpu/shaders)'; exit 1 }
+Write-Host 'PASS GPU test shaders --check'
 exit 0
