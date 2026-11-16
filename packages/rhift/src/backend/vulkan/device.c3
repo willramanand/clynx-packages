@@ -29,6 +29,8 @@ struct NativeDevice
 	gen::VkDescriptorPool descriptor_pool;  // bind groups (bindgroup.c3)
 	uint descriptor_capacity;  // the pool's sizes (device_bind_open): caps report them
 	uint sampler_capacity;
+	uint view_slots;           // H.2f: budget charged by live groups (rhift::group_view_slots / group_sampler_slots),
+	uint sampler_slots;        // refused at the capacities before the driver, as D3D12's heaps refuse
 	// H.1 C2 / C4: allocation limits read at open; sizes / counts past them refuse OUT_OF_MEMORY before the driver.
 	ulong max_buffer_size;      // VkPhysicalDeviceMaintenance4Properties.maxBufferSize
 	ulong max_allocation_size;  // VkPhysicalDeviceMaintenance3Properties.maxMemoryAllocationSize

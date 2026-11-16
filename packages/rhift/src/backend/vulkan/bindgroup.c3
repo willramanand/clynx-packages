@@ -17,6 +17,8 @@ struct NativeGroup
 {
 	NativeDevice* dev;
 	gen::VkDescriptorSet set;
+	uint view_slots;     // what this group charged (NativeDevice.view_slots / sampler_slots)
+	uint sampler_slots;
 }
 
 fn int device_bind_open(void* native, uint descriptors, uint samplers)
@@ -65,6 +67,11 @@ fn uint pool_sampler_count(uint samplers, uint descriptors) @inline
 {
 	return samplers > 0xFFFF_FFFF - descriptors ? 0xFFFF_FFFF : samplers + descriptors;
 }
+
+<*
+ H.2f: `n` more slots fit a budget with `used` taken (overflow-safe; used <= cap holds).
+*>
+fn bool slots_fit(uint used, uint n, uint cap) @inline => used <= cap && n <= cap - used;
 
 <*
  close_device, before vkDestroyDevice: every group is gone by then (the core frees children first).
@@ -136,6 +143,20 @@ fn int group_create(void* native_device, void* layout, LayoutSet* s, BindItem* i
 	NativeDevice* dev = native_device;
 	NativeLayout* l = layout;
 	if (!dev.descriptor_pool || s.set >= rhift::MAX_LAYOUT_SETS) return rhift::STATUS_INTERNAL;
+	// H.2f (R150): charge the shared budget rule first, so this desc fails at the same count as on D3D12 whatever
+	// the driver's pool does past its limits (lavapipe allocates past maxSets).
+	uint views = rhift::group_view_slots(s);
+	uint samplers = rhift::group_sampler_slots(s);
+	if (!slots_fit(dev.view_slots, views, dev.descriptor_capacity))
+	{
+		say(dev.log, rhift::LOG_WARNING, "vulkan: descriptor pool full (RhiftDeviceDesc.descriptor_capacity)");
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
+	if (!slots_fit(dev.sampler_slots, samplers, dev.sampler_capacity))
+	{
+		say(dev.log, rhift::LOG_WARNING, "vulkan: descriptor pool full (RhiftDeviceDesc.sampler_capacity)");
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
 	NativeGroup* g = pal::mem_alloc(dev.inst.alloc, NativeGroup::size, NativeGroup::alignment) ?? null;
 	if (!g) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(g, 0, NativeGroup::size);
@@ -187,6 +208,10 @@ fn int group_create(void* native_device, void* layout, LayoutSet* s, BindItem* i
 		}
 	}
 	if (n) dev.vkd.updateDescriptorSets(dev.device, n, &writes, 0, null);
+	g.view_slots = views;
+	g.sampler_slots = samplers;
+	dev.view_slots += views;
+	dev.sampler_slots += samplers;
 	*out = g;
 	return rhift::STATUS_OK;
 }
@@ -197,6 +222,8 @@ fn void group_destroy(void* native)
 	if (!g) return;
 	NativeDevice* dev = g.dev;
 	if (dev.descriptor_pool) dev.vkd.freeDescriptorSets(dev.device, dev.descriptor_pool, 1, &g.set);
+	dev.view_slots -= g.view_slots;
+	dev.sampler_slots -= g.sampler_slots;
 	pal::mem_free(dev.inst.alloc, g);
 }
 

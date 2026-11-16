@@ -407,3 +407,56 @@ Detail + tables: docs/architecture/never-abort.md.
   OOM ignored → destroy / resize freed in-flight objects); fixed: non-allocating poll fallback. Gate: default = subset
   (abi + resource + command + queue), `-Sweep` / `-Hardware` / `check-linux.sh --sweep` = full. Unreached runs
   (wait event timing) tolerated when no status differs.
+### H.2f (GPU coverage)
+- Goldens +8 (cover.slang: `inst_vs` / `inst_ps` / `mrt_ps` via shader tool + lock), all analytic diff 0 first run,
+  recorded on WARP, D3D12 WARP / legacy / hw + Vulkan hw + lavapipe match (0 recorded): `blend_ops` (8 bands:
+  MIN / MAX / SUBTRACT / REVERSE_SUBTRACT, DST_COLOR / SRC_COLOR, ONE_MINUS_DST_COLOR / ZERO + alpha factors,
+  write_disable R|A + G), `linear` (4x4 LINEAR CLAMP, samples on 1/16 texel steps), `address` (NEAREST WRAP top,
+  MIRROR below), `mip_chain` (16x16, 5 solid mips, quads 16..1 px + mip_base 2 view), `mrt0` / `mrt1` (mrt_ps, target
+  1 ONE / ONE ADD per-target blend), `instanced` (4 instances, per_instance stream, first_instance 3), `clear_cast`
+  (castable UNORM + CLEAR_VALUE cleared through SRGB view). Static-sampler layouts re-render `linear` + `address`
+  against the same goldens.
+- Counts: golden D3D12 646 (was 303), Vulkan hw 645 (302); new `gpu_limits` 204 WARP + hw; lavapipe golden 645, limits
+  204. Floors raised (also blob_check 104 -> 152, c3 unit 34 win / 32 linux), pins `goldens 17 compared, 0 recorded`.
+- Non-golden (`test_stage_layouts` in golden.c, rest in new tests/c/gpu/limits.c): identical-layout reuse renders
+  exact; FRAGMENT-only layout renders exact, group of the VERTEX|FRAGMENT layout on it -> INVALID_ARG; buffer
+  sub-range copies (4 writes incl. overlap, 2 reads; RhiftBarrier has no range -> whole-buffer barriers between);
+  view chains 2 x 1100 RTVs + 4200 SRVs (D3D12 CPU heap pages grow + recycle); pool lists max_pool_lists 1024 + 1 ->
+  OOM (submits batched by RHIFT_MAX_SUBMIT_LISTS 256); refs 1024 + 65536 in one list (extra -> OOM, unrelated
+  destroy scan, submit + wait); shader-visible heap full (D3D12 view (5,64) -> 2 groups, sampler (64,1) -> 1 group,
+  OOM + WARNING, freed slot reused).
+- Deviations: limits needs `max_objects = 80000` (handle table default 4096 caps objects before any pool / heap
+  limit); no rhift.h text needed.
+- Timings (65536 refs, measured, not asserted): group create D3D12 ~6.1 s (~94 us each: `range_take` linear bitmap
+  scan from 0) vs Vulkan 0.37 s; destroy ~3.5 s both (~55 us each); bind 65536 refs 1.5 s (O(n^2) dedupe); submit +
+  wait 3-4 ms. 1024 pool lists WARP 52 ms, hw D3D12 379 ms. Perf items -> 1.14 (lead routes), not fixed: D3D12
+  `range_take` scans from slot 0 each create; group destroy ~55 us each both backends; O(n^2) list dup check.
+- Bind group budget, one rule (lead follow-up; library fix, red on old): old Vulkan only had the driver pool
+  (maxSets = descriptor_capacity, sampler pool = samplers + descriptors) -> hw NVIDIA (5,64) 5 groups, (64,1) 64;
+  lavapipe allocates past maxSets: 128 groups, never refused (old lib + new limits.c on lavapipe: 8 failed). Now
+  core `rhift::group_view_slots` (non-sampler, no DYNAMIC_OFFSET) + `group_sampler_slots` (dynamic samplers), D3D12
+  sizes its ranges from them, Vulkan charges `NativeDevice.view_slots / sampler_slots` before
+  vkAllocateDescriptorSets -> OUT_OF_MEMORY + WARNING "vulkan: descriptor pool full (RhiftDeviceDesc.<capacity>)".
+  limits.c asserts the same count everywhere: (5,64) 2, (64,1) 1 on WARP, hw D3D12, hw Vulkan, lavapipe.
+  Second follow-up: every group charges >= 1 descriptor slot (`group_view_slots` = max(1, views)), so Vulkan's
+  live-set cap (maxSets = descriptor_capacity) is the shared rule; D3D12 takes the 1-slot minimum as a real heap slot
+  (never written / bound: no table param). Dynamic-UB-only groups, capacity 3: old D3D12 WARP 128 groups (4 failed),
+  now 3 on every backend. Unit `h2f_group_budget_rule` (slot rule incl. minimum + overflow-safe `slots_fit`). Left:
+  D3D12 ranges are contiguous (fragmentation can refuse earlier); the Vulkan driver pool can still refuse on its own
+  (per-type sizes, static samplers past one per set: generic "capacities" WARNING).
+- rhift.h text for the lead (RhiftDeviceDesc capacity block, after "report what was granted."): "A bind group
+  charges one descriptor_capacity slot per binding that is neither a sampler nor RHIFT_BINDING_FLAG_DYNAMIC_OFFSET,
+  at least one per group, and one sampler_capacity slot per dynamic (non-static) sampler; a group that does not fit
+  -> OUT_OF_MEMORY + a WARNING line, at the same count per budget on both backends (D3D12 budget = heap pair
+  shared per instance + adapter; Vulkan = per device). Either can refuse earlier: D3D12 takes contiguous ranges
+  (fragmentation); Vulkan pool per-type sizes refuse groups with more than one dynamic-offset buffer or static
+  sampler sooner." (Lead edit after review: "same count" overclaimed.)
+- Backend edit (flag): vulkan pipeline.c3 `blend_fits(desc, independent_blend)` pure, features_ok calls it; unit
+  test `h2f_blend_fits_without_independent_blend` (op / mask / on-off differ refused, format-only differ + 1 target ok).
+  Budget rule above: D3D12 bindgroup.c3 + Vulkan bindgroup.c3 / device.c3 edits (flag).
+- GBV: D3D12 GPU-based validation now runs on WARP every gate (default + legacy barriers, ~2 s), hw rows under
+  -Hardware as before.
+- Warnings kept: D3D12 `clear_cast` 1 debug WARNING "clear values do not match" (clear value in texture format vs
+  SRGB RTV; R147 cast clear = own format, hint only). Doc R154: RHIFT_GOLDEN_RECORD writes build/golden only, copy by hand.
+- Contact sheet (user review): scratchpad h2f/h2f-goldens.png (row 1 blend_ops linear address mip_chain, row 2 mrt0
+  mrt1 instanced clear_cast).

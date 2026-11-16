@@ -539,7 +539,7 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
 # adapter (local opt-in, RTX 5090 here). H0b barrier models: device / command / golden / present print the run's model;
 # default runs must be enhanced (WARP: enhanced, or legacy + SKIP line when the adapter lacks it); command + golden +
 # present (static) run again under RHIFT_TEST_DEVICE_FLAGS=legacy_barriers and must be legacy (same floors + goldens).
-Step 'GPU device + queue + resource + pipeline + command + golden + present tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL, enhanced + legacy barriers' 360 {
+Step 'GPU device + queue + resource + pipeline + command + golden + limits + present tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL, enhanced + legacy barriers' 360 {
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
@@ -551,7 +551,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
         foreach ($tst in @(@{ Test = 'device'; Floor = 172; Model = $true }, @{ Test = 'queue'; Floor = 580 }, @{ Test = 'resource'; Floor = 191 }, @{ Test = 'pipeline'; Floor = 140 },
-                           @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 303; Model = $true; Legacy = $true },
+                           @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 646; Model = $true; Legacy = $true }, @{ Test = 'limits'; Floor = 204 },
                            @{ Test = 'present'; Floor = 3331; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -578,7 +578,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
                     $debug = $ok -and $Matches[2] -eq 'on'
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $debug -and $text -notmatch 'live-object check: 0 leaked') { $ok = $false }
-                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 7 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 17 compared, 0 recorded') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     # H0b: the run's barrier model (else both runs could silently be one model).
                     $model = if ($text -match 'barrier model: (enhanced|legacy)') { $Matches[1] } else { 'none' }
@@ -630,9 +630,9 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
 # runs only under -Hardware (first hardware device; RTX 5090 here); the gate's software Vulkan coverage is the Linux
 # suite's lavapipe step. DEBUG must be on when the SDK registers VK_LAYER_KHRONOS_validation (HKLM ExplicitLayers);
 # without the layer the suite runs non-DEBUG (own-count leak check only) and the step prints SKIP for debug.
-if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
+if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden + limits + present tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
 else {
-    Step 'GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
+    Step 'GPU device + queue + resource + pipeline + command + golden + limits + present tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
         Assert-Built
         if (!(Test-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll" -PathType Leaf)) { throw 'no System32 vulkan-1.dll (Vulkan loader): -Hardware needs a Vulkan driver' }
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
@@ -648,7 +648,7 @@ else {
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 581 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 302 },
+            foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 581 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 645 }, @{ Test = 'limits'; Floor = 204 },
                                @{ Test = 'present'; Floor = 2328; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -667,7 +667,7 @@ else {
                     $debug = $ok -and $Matches[2] -eq 'on'
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts') { $ok = $false }
-                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 7 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 17 compared, 0 recorded') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
                     if ($ok -and $debug -and $text -notmatch 'rhift vulkan: synchronization validation on') { $ok = $false }
@@ -685,44 +685,51 @@ else {
         }
     }
 }
-# H0e: one small test (command.c: copies, barriers, draws) under RHIFT_INSTANCE_FLAG_GPU_VALIDATION on the first hardware
-# adapter, both backends: D3D12 GPU-based validation, Vulkan GPU-AV (+ sync validation). Needs the debug / validation
-# layer (else SKIP); the toggle's INFO line proves the flag reached the backend. -Hardware only (GBV / GPU-AV are slow).
-if (!$Hardware) { Write-Host 'SKIP        GPU validation (GBV / GPU-AV) run of tests/c/gpu/command.c: runs under -Hardware' }
-else {
-    Step 'GPU validation (D3D12 GBV + Vulkan GPU-AV) run of tests/c/gpu/command.c, first hw adapter: static' 300 {
-        Assert-Built
-        $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'VK_KHRONOS_VALIDATION_VALIDATE_SYNC', 'RHIFT_GOLDEN_RECORD', 'RHIFT_TEST_INSTANCE_FLAGS', 'RHIFT_TEST_DEVICE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
-        try {
-            $exe = Build-Cl 'gpu_command_gpuval_mt' 'gpu/command.c' @('/MT') @($lib)
-            $env:RHIFT_TEST_ADAPTER = 'hw'; $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = $null; $env:RHIFT_GOLDEN_RECORD = $null
-            $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
-            $d3dLayer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
-            # H0b: D3D12 GBV under both barrier models (enhanced = hw default; legacy = LEGACY_BARRIERS).
-            $runs = @(
-                @{ Backend = 'd3d12'; Flags = 'gpu_validation'; Line = 'rhift d3d12: GPU-based validation on'; Layer = $d3dLayer;
+# H0e: one small test (command.c: copies, barriers, draws) under RHIFT_INSTANCE_FLAG_GPU_VALIDATION: D3D12 GPU-based
+# validation, Vulkan GPU-AV (+ sync validation). Needs the debug / validation layer (else SKIP); the toggle's INFO line
+# proves the flag reached the backend. H.2f: D3D12 WARP runs GBV too (~2 s: every gate); -Hardware adds the first
+# hardware adapter on both backends.
+Step "GPU validation (D3D12 GBV on WARP$(if ($Hardware) { ' + hw, Vulkan GPU-AV on hw' })) run of tests/c/gpu/command.c: static" 300 {
+    Assert-Built
+    $saved = @{}; foreach ($n in 'RHIFT_TEST_ADAPTER', 'RHIFT_TEST_BACKEND', 'VK_KHRONOS_VALIDATION_VALIDATE_SYNC', 'RHIFT_GOLDEN_RECORD', 'RHIFT_TEST_INSTANCE_FLAGS', 'RHIFT_TEST_DEVICE_FLAGS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        $exe = Build-Cl 'gpu_command_gpuval_mt' 'gpu/command.c' @('/MT') @($lib)
+        $env:VK_KHRONOS_VALIDATION_VALIDATE_SYNC = $null; $env:RHIFT_GOLDEN_RECORD = $null
+        $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
+        $d3dLayer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
+        # H0b: D3D12 GBV under both barrier models (enhanced = hw default; legacy = LEGACY_BARRIERS). WARP's default
+        # model is not pinned (a WARP without enhanced barriers runs legacy: the D3D12 step's SKIP rule).
+        $gbv = 'rhift d3d12: GPU-based validation on'
+        $runs = @(
+            @{ Adapter = 'warp'; Backend = 'd3d12'; Flags = 'gpu_validation'; Line = $gbv; Layer = $d3dLayer; DevFlags = $null },
+            @{ Adapter = 'warp'; Backend = 'd3d12'; Flags = 'gpu_validation'; Line = $gbv; Layer = $d3dLayer;
+               DevFlags = 'legacy_barriers'; Model = 'barrier model: legacy' })
+        if ($Hardware) {
+            $runs += @(
+                @{ Adapter = 'hw'; Backend = 'd3d12'; Flags = 'gpu_validation'; Line = $gbv; Layer = $d3dLayer;
                    DevFlags = $null; Model = 'barrier model: enhanced' },
-                @{ Backend = 'd3d12'; Flags = 'gpu_validation'; Line = 'rhift d3d12: GPU-based validation on'; Layer = $d3dLayer;
+                @{ Adapter = 'hw'; Backend = 'd3d12'; Flags = 'gpu_validation'; Line = $gbv; Layer = $d3dLayer;
                    DevFlags = 'legacy_barriers'; Model = 'barrier model: legacy' },
-                @{ Backend = 'vulkan'; Flags = 'gpu_validation,sync_validation'; Line = 'rhift vulkan: GPU-assisted validation on';
+                @{ Adapter = 'hw'; Backend = 'vulkan'; Flags = 'gpu_validation,sync_validation'; Line = 'rhift vulkan: GPU-assisted validation on';
                    Layer = (Test-Path -LiteralPath $key) -and [bool](@((Get-Item -LiteralPath $key).GetValueNames()) |
                        Where-Object { $_ -like '*VkLayer_khronos_validation.json' -and (Test-Path -LiteralPath $_ -PathType Leaf) }) })
-            foreach ($r in $runs) {
-                if (!$r.Layer) { Write-Host "       SKIP GPU validation ($($r.Backend)): debug / validation layer not installed"; continue }
-                $env:RHIFT_TEST_BACKEND = $r.Backend; $env:RHIFT_TEST_INSTANCE_FLAGS = $r.Flags; $env:RHIFT_TEST_DEVICE_FLAGS = $r.DevFlags
-                $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
-                $ok = !$script:exitCode -and
-                    $text -match "gpu_command: (\d+) checks, 0 failed \(backend $($r.Backend), adapter hw, debug on, device ran, 0 errors" -and
-                    [int]$Matches[1] -ge 279 -and $text -match [regex]::Escape($r.Line) -and $text -match 'live-object check: 0 leaked' -and
-                    (!$r.Model -or $text -match [regex]::Escape($r.Model))
-                if (!$ok) {
-                    $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_command|validation|barrier model' | Select-Object -First 15)
-                    throw "gpu_command ($($r.Backend), $($r.Flags), device flags '$($r.DevFlags)') exit $($script:exitCode), want >= 279 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean$(if ($r.Model) { ", '$($r.Model)'" }):`n$($lines -join "`n")"
-                }
-            }
-        } finally {
-            foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
         }
+        foreach ($r in $runs) {
+            if (!$r.Layer) { Write-Host "       SKIP GPU validation ($($r.Backend), $($r.Adapter)): debug / validation layer not installed"; continue }
+            $env:RHIFT_TEST_ADAPTER = $r.Adapter
+            $env:RHIFT_TEST_BACKEND = $r.Backend; $env:RHIFT_TEST_INSTANCE_FLAGS = $r.Flags; $env:RHIFT_TEST_DEVICE_FLAGS = $r.DevFlags
+            $text = Invoke-Tool $exe @() (Split-Path $exe) @(0..255)
+            $ok = !$script:exitCode -and
+                $text -match "gpu_command: (\d+) checks, 0 failed \(backend $($r.Backend), adapter $($r.Adapter), debug on, device ran, 0 errors" -and
+                [int]$Matches[1] -ge 279 -and $text -match [regex]::Escape($r.Line) -and $text -match 'live-object check: 0 leaked' -and
+                (!$r.Model -or $text -match [regex]::Escape($r.Model))
+            if (!$ok) {
+                $lines = @(($text -split "`r?`n") -match 'FAIL|ERROR|SKIP|gpu_command|validation|barrier model' | Select-Object -First 15)
+                throw "gpu_command ($($r.Backend), $($r.Adapter), $($r.Flags), device flags '$($r.DevFlags)') exit $($script:exitCode), want >= 279 checks, 0 failed, 0 errors, debug on, '$($r.Line)', live check clean$(if ($r.Model) { ", '$($r.Model)'" }):`n$($lines -join "`n")"
+            }
+        }
+    } finally {
+        foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
 }
 Step 'no process-wide handler (SetUnhandledExceptionFilter before/after: static, PAL lib, DLL)' 180 {

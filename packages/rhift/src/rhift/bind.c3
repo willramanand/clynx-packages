@@ -451,3 +451,32 @@ fn void list_groups_emit(Instance* inst, ListObj* e, PipelineObj* p)
 		e.groups_dirty &= ~(1u << set);
 	}
 }
+
+<*
+ H.2f (R150): the bind group budget rule both backends charge, so one desc hits the same limit everywhere. A group
+ takes one descriptor_capacity slot per binding that is not a sampler and has no dynamic offset (D3D12: its view
+ table; dynamic-offset buffers are root descriptors), at least one per group (so the live group cap, Vulkan's pool
+ maxSets = descriptor_capacity, is the same on D3D12), and one sampler_capacity slot per dynamic sampler (static
+ samplers live in the layout).
+*>
+fn uint group_view_slots(LayoutSet* s)
+{
+	uint n;
+	for (uint j = 0; j < s.binding_count; j++)
+	{
+		LayoutBinding* b = &s.bindings[j];
+		if (b.kind != BINDING_KIND_SAMPLER && !(b.flags & BINDING_FLAG_DYNAMIC_OFFSET)) n++;
+	}
+	return n ? n : 1;
+}
+
+fn uint group_sampler_slots(LayoutSet* s)
+{
+	uint n;
+	for (uint j = 0; j < s.binding_count; j++)
+	{
+		LayoutBinding* b = &s.bindings[j];
+		if (b.kind == BINDING_KIND_SAMPLER && !(b.flags & BINDING_FLAG_STATIC_SAMPLER)) n++;
+	}
+	return n;
+}
