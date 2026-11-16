@@ -85,13 +85,13 @@ extern "C" {
                     objects passed stay valid unless the entry says otherwise.
      LOST           the device was removed (hang / reset / driver update): any later call on that device or its
                     objects that reaches the driver.
-   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver or the device's capabilities / format
-   features do not support it), else INTERNAL, usually with an ERROR line (an out-of-memory result may come without
-   one); on swapchain entries also OUT_OF_DATE (surface lost) and INVALID_ARG (the window is in use by another
-   swapchain / API); on graphics_pipeline_create also INVALID_ARG (D3D12: the runtime refuses the desc, e.g. a shader /
-   layout mismatch the core cannot prove). Apart from that mapping and the desc rules above (unknown flag bits, nonzero unknown tail,
-   reserved fields, unassigned backend id), UNSUPPORTED, OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry
-   or desc names them. */
+   A driver failure maps to OUT_OF_MEMORY, LOST, UNSUPPORTED (the driver or the device's capabilities / format features
+   do not support it), else INTERNAL, usually with an ERROR line (an out-of-memory result may come without one); on
+   swapchain entries also OUT_OF_DATE (surface lost) and INVALID_ARG (the window is in use by another swapchain / API;
+   D3D12 E_ACCESSDENIED), those two with a WARNING line, not ERROR; on graphics_pipeline_create also INVALID_ARG (D3D12:
+   the runtime refuses the desc, e.g. a shader / layout mismatch the core cannot prove). Apart from that mapping and the
+   desc rules above (unknown flag bits, nonzero unknown tail, reserved fields, unassigned backend id), UNSUPPORTED,
+   OUT_OF_DATE, NOT_READY and TIMEOUT come only where an entry or desc names them. */
 typedef int32_t RhiftStatus;
 #define RHIFT_OK 0
 #define RHIFT_INVALID_ARG 1
@@ -989,8 +989,8 @@ typedef struct RhiftBarrier {
      VK_SURFACE   window_id = host VkSurfaceKHR: reserved, UNSUPPORTED on every backend (a host surface belongs to
                   the host's VkInstance, never Rhift's; until an instance export / adopt API)
    T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. reserved0 / reserved1
-   nonzero -> UNSUPPORTED (first among the window's own checks; was INVALID_ARG until H.2b). The window must outlive the
-   swapchain (host contract). */
+   nonzero -> UNSUPPORTED (checked first among the window rules, before the DCOMP shape rule; was INVALID_ARG until
+   H.2b). The window must outlive the swapchain (host contract). */
 #define RHIFT_WINDOW_WIN32_HWND 1u
 #define RHIFT_WINDOW_WAYLAND 2u
 #define RHIFT_WINDOW_XLIB 3u
@@ -1192,6 +1192,9 @@ typedef struct RhiftApiV1 {
        kept: a long-timeout acquire blocks it that long). D3D12: a removed device ends a waiting acquire with LOST
        (checked every 100 ms). Present holds its queue's submit lock while the OS takes the frame, so it may delay its
        queue's submits (other threads) by up to one vblank. */
+    /* A window has at most one swapchain per device: a second -> INVALID_ARG (core rule, H.2d), checked before the
+       backend's UNSUPPORTED / OUT_OF_DATE. Another device / API on the same window: the driver's answer (D3D12
+       E_ACCESSDENIED + NVIDIA Vulkan NATIVE_WINDOW_IN_USE refuse it -> INVALID_ARG; Mesa may allow it). */
     RhiftStatus (*swapchain_create)(RhiftInstance instance, RhiftDevice device, RhiftQueue queue,
                                     const RhiftSwapchainDesc *desc, RhiftSwapchain *out);
     /* May wait (bounded) for the swapchain queue's submitted work; images + their views go with it. Any state: an
@@ -1211,22 +1214,23 @@ typedef struct RhiftApiV1 {
     RhiftStatus (*swapchain_acquire)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain,
                                      uint64_t timeout_ns, RhiftSwapchainImage *out);
     /* OK; NOT_READY = window occluded / minimized (frame dropped, next acquire tells when to draw again); OUT_OF_DATE
-       (resize; see swapchain_resize for a lost surface). The acquired image is released whatever the result. */
+       (resize; see swapchain_resize for a lost surface). The acquired image is released whatever the result. D3D12:
+       acquire + present may keep returning OK after the window was destroyed, until swapchain_resize (OUT_OF_DATE). */
     RhiftStatus (*swapchain_present)(RhiftInstance instance, RhiftDevice device, RhiftSwapchain swapchain);
     /* New extent (call on the window's size change; host knows it, Rhift never asks the OS). Not between a submit
        that listed the swapchain and its present (else INVALID_ARG). After acquire, before that submit (the window
        resized mid-frame): OK, the acquired image is given back unused (H.1; WAITABLE: see the end). Waits for the
        swapchain queue; old image handles go STALE. width or height 0 (minimized) = OK, acquire returns NOT_READY
        until a nonzero resize; above max_texture_2d -> INVALID_ARG.
-       Extras: OUT_OF_DATE = the new extent is outside what the window's surface allows right now
-       (resize again with the window's current size) or the surface itself is lost (Vulkan SURFACE_LOST: the window
-       was destroyed / recreated): if a resize to the window's current size still returns OUT_OF_DATE, destroy the
-       swapchain and create a new one for the window (resizing again cannot recover a lost surface); TIMEOUT = the
-       swapchain queue did not go idle within its bound (old swapchain kept, acquire returns OUT_OF_DATE until a
-       resize returns OK: retry later); UNSUPPORTED = the surface now needs a shape Rhift cannot make (Vulkan: more
-       images than RHIFT_MAX_SWAPCHAIN_IMAGES for its present mode) or the driver refused the resize: destroy the
-       swapchain and create one with a plainer desc. Any failure past the argument checks leaves no images (old
-       handles STALE): acquire returns OUT_OF_DATE until a resize returns OK.
+       Extras: OUT_OF_DATE = (Vulkan) the new extent is outside what the window's surface allows right now (resize again
+       with the window's current size; D3D12 stretches instead: OK), or the surface itself is lost (Vulkan SURFACE_LOST;
+       D3D12: the window was destroyed; acquire stays OUT_OF_DATE, destroy works): if a resize to the window's current
+       size still returns OUT_OF_DATE, destroy the swapchain and create a new one for the window (resizing again cannot
+       recover a lost surface); TIMEOUT = the swapchain queue did not go idle within its bound (old swapchain kept,
+       acquire returns OUT_OF_DATE until a resize returns OK: retry later); UNSUPPORTED = the surface now needs a shape
+       Rhift cannot make (Vulkan: more images than RHIFT_MAX_SWAPCHAIN_IMAGES for its present mode) or the driver
+       refused the resize: destroy the swapchain and create one with a plainer desc. Any failure past the argument
+       checks leaves no images (old handles STALE): acquire returns OUT_OF_DATE until a resize returns OK.
        WAITABLE after a dropped frame (H.2b): the dropped frame's slot carries over to the next frame, so the party
        that waited for the dropped frame also owns the next one. Acquire waited (timeout_ns != 0): the next acquire
        also passes timeout_ns != 0 (it takes the carried slot without waiting). The host waited (timeout_ns 0): it
