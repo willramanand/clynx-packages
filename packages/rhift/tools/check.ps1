@@ -600,6 +600,29 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # 1.10 manual demo (tests/c/demo/triangle_window.c, run by tools/demo.ps1): compiled + import-checked, never run.
         $exe = Build-Cl 'demo_triangle_window' 'demo/triangle_window.c' @('/MT') @($lib, 'user32.lib')
         Assert-Imports $exe @('kernel32.dll', 'user32.dll')
+        # H.2c (R135): the demo loads blobs through gpu_blob.h (sha256 vs gpu_shaders.h). `blobs` mode: committed
+        # blobs verify; a copy of tests/c + the blob dir with every blob byte-flipped (gpu_blob.h finds blobs next
+        # to its own __FILE__) is refused with gpu_blob's sha256 FAIL line, exit 1.
+        $text = Invoke-Tool $exe @('blobs') (Split-Path $exe)
+        if ($text -notmatch 'demo blobs: 4 of 4 verified') { throw "demo blobs: committed blobs not verified:`n$($text.Trim())" }
+        $tamper = "$out/demo_tamper"
+        foreach ($d in 'tests/c/demo', 'tests/c/gpu', 'tests/gpu/shaders/out') {
+            New-Item -ItemType Directory -Force -Path "$tamper/$d" | Out-Null
+            Copy-Item -Path "$root/$d/*" -Destination "$tamper/$d" -Force
+        }
+        $blobs = @(Get-ChildItem -LiteralPath "$tamper/tests/gpu/shaders/out" -File | Where-Object Extension -cin '.dxil', '.spv')
+        if ($blobs.Count -lt 4) { throw "demo tamper: only $($blobs.Count) blobs copied" }
+        foreach ($b in $blobs) {
+            $bytes = [System.IO.File]::ReadAllBytes($b.FullName); $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 1
+            [System.IO.File]::WriteAllBytes($b.FullName, $bytes)
+        }
+        $dir = "$tamper/build"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Invoke-Tool $msvc.Cl (@('/nologo', '/std:c11', '/W4', '/WX', "/I$root/include", '/MT', "/Fo$dir/", "/Fe$dir/demo_tamper.exe",
+            "$tamper/tests/c/demo/triangle_window.c", '/link') + $msvc.LibPaths + @($lib, 'user32.lib')) | Out-Null
+        $text = Invoke-Tool "$dir/demo_tamper.exe" @('blobs') $dir @(0..255)
+        if ($script:exitCode -ne 1 -or $text -notmatch 'gpu_blob: FAIL .* sha256' -or $text -notmatch 'demo blobs: 0 of 4 verified') {
+            throw "demo blobs: tampered copy not refused (exit $($script:exitCode)):`n$($text.Trim())"
+        }
     } finally {
         foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
     }
