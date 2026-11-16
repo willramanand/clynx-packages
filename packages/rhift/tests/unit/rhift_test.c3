@@ -151,9 +151,11 @@ fn void wrong_thread() @test
 	ApiV1* t = api();
 	Instance* inst = new_instance();
 	Device dev = new_device(inst);
+	CommandPool pool;
+	test::eq(t.command_pool_create(inst, dev, rhift::QUEUE_GRAPHICS, &pool), rhift::STATUS_OK);
 	CommandListDesc cd = { .size = CommandListDesc::size };
 	CommandList list;
-	test::eq(t.command_list_begin(inst, dev, &cd, &list), rhift::STATUS_OK);
+	test::eq(t.command_list_begin(inst, pool, &cd, &list), rhift::STATUS_OK);
 	EndArgs args = { .inst = inst, .list = list, .status = -1 };
 	Thread th;
 	th.create(fn int(void* p) {

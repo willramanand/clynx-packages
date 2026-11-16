@@ -33,6 +33,8 @@ struct PipelineObj
 	uint[MAX_COLOR_TARGETS] color_formats;
 	uint stream_count;
 	uint[MAX_VERTEX_STREAMS] strides;
+	uint[MAX_VERTEX_STREAMS] stream_ends;  // per stream: max attribute offset + bytes (0 = no attribute reads it)
+	uint per_instance;                      // bit i = stream i steps per instance
 	void* native;
 }
 
@@ -420,7 +422,16 @@ fn int graphics_pipeline_create(Instance* inst, Device device, GraphicsPipelineD
 	p.color_count = d.color_count;
 	for (uint i = 0; i < d.color_count; i++) p.color_formats[i] = d.colors[i].format;
 	p.stream_count = d.stream_count;
-	for (uint i = 0; i < d.stream_count; i++) p.strides[i] = streams[i].stride;
+	for (uint i = 0; i < d.stream_count; i++)
+	{
+		p.strides[i] = streams[i].stride;
+		if (streams[i].per_instance) p.per_instance |= 1u << i;
+	}
+	for (uint i = 0; i < d.attr_count; i++)
+	{
+		uint end = attrs[i].offset + vertex_format_bytes(attrs[i].format);  // <= MAX_VERTEX_STRIDE (checked above)
+		if (end > p.stream_ends[attrs[i].stream]) p.stream_ends[attrs[i].stream] = end;
+	}
 	status = backend_pipeline_create(inst, dev, l.native, &d, &p.native);
 	if (status)
 	{

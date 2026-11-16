@@ -17,6 +17,7 @@ const ushort TYPE_TEXTURE = 5;
 const ushort TYPE_TEXTURE_VIEW = 6;
 const ushort TYPE_PIPELINE_LAYOUT = 7;
 const ushort TYPE_PIPELINE = 8;
+const ushort TYPE_COMMAND_POOL = 9;
 
 // v1 minimum desc sizes (the M0 structs): pre-freeze tail growth keeps an older host's smaller desc valid.
 const uint INSTANCE_DESC_MIN_SIZE = 40;
@@ -28,6 +29,8 @@ const uint FORMAT_LAST = FORMAT_RGBA32_FLOAT;  // formats 1..FORMAT_LAST are kno
 const uint INSTANCE_FLAGS_ALL = INSTANCE_FLAG_DEBUG | INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO |
 	INSTANCE_FLAG_TEST_HOOKS;
 const uint SUBMIT_FLAGS_ALL = SUBMIT_FLAG_TEST_HOLD;
+const uint ACCESS_BITS_ALL = ACCESS_BIT_HOST_READ * 2 - 1;  // ACCESS_BIT_* are contiguous from bit 0
+const uint STAGES_ALL = STAGE_VERTEX | STAGE_FRAGMENT | STAGE_COMPUTE;
 const uint INSTANCE_FLAGS_LATER = INSTANCE_FLAG_GPU_VALIDATION | INSTANCE_FLAG_GPU_CRASH_INFO;  // defined, UNSUPPORTED (F)
 
 alias LogFn = fn void(void* user, uint level, char* msg, usz len);
@@ -42,6 +45,7 @@ struct Texture { ulong v; }
 struct TextureView { ulong v; }
 struct PipelineLayout { ulong v; }
 struct Pipeline { ulong v; }
+struct CommandPool { ulong v; }
 
 struct InstanceDesc
 {
@@ -257,6 +261,61 @@ struct GraphicsPipelineDesc
 	uint reserved0;
 }
 
+struct Rect2D
+{
+	uint x;
+	uint y;
+	uint width;
+	uint height;
+}
+
+struct Viewport
+{
+	float x;
+	float y;
+	float width;
+	float height;
+	float min_depth;
+	float max_depth;
+}
+
+struct ColorAttachment
+{
+	TextureView view;
+	uint load_op;
+	uint store_op;
+	float[4] clear;
+	uint reserved0;
+	uint reserved1;
+}
+
+struct RenderingDesc
+{
+	uint size;
+	uint flags;
+	Rect2D area;
+	ColorAttachment* colors;
+	uint color_count;
+	uint reserved0;
+}
+
+struct Barrier
+{
+	uint kind;
+	uint flags;
+	ulong handle;
+	uint mip_base;
+	uint mip_count;
+	uint layer_base;
+	uint layer_count;
+	uint access_before;
+	uint access_after;
+	uint stages_before;
+	uint stages_after;
+	uint reserved0;
+	uint reserved1;
+}
+
 alias StatusNameFn = fn int(int status, char** out);
 alias InstanceCreateFn = fn int(InstanceDesc* desc, Instance** out);
 alias InstanceDestroyFn = fn int(Instance* instance);
@@ -265,7 +324,7 @@ alias DeviceDestroyFn = fn int(Instance* instance, Device device);
 alias BufferCreateFn = fn int(Instance* instance, Device device, BufferDesc* desc, Buffer* out);
 alias BufferDestroyFn = fn int(Instance* instance, Device device, Buffer buffer);
 alias BufferByteSizeFn = fn int(Instance* instance, Device device, Buffer buffer, ulong* out);
-alias CommandListBeginFn = fn int(Instance* instance, Device device, CommandListDesc* desc, CommandList* out);
+alias CommandListBeginFn = fn int(Instance* instance, CommandPool pool, CommandListDesc* desc, CommandList* out);
 alias CommandListEndFn = fn int(Instance* instance, CommandList list);
 alias CommandListDestroyFn = fn int(Instance* instance, Device device, CommandList list);
 alias AdapterCountFn = fn int(Instance* instance, uint* out);
@@ -286,6 +345,18 @@ alias PipelineLayoutCreateFn = fn int(Instance* instance, Device device, Pipelin
 alias PipelineLayoutDestroyFn = fn int(Instance* instance, Device device, PipelineLayout layout);
 alias GraphicsPipelineCreateFn = fn int(Instance* instance, Device device, GraphicsPipelineDesc* desc, Pipeline* out);
 alias PipelineDestroyFn = fn int(Instance* instance, Device device, Pipeline pipeline);
+alias CommandPoolCreateFn = fn int(Instance* instance, Device device, uint queue_type, CommandPool* out);
+alias CommandPoolDestroyFn = fn int(Instance* instance, Device device, CommandPool pool);
+alias CmdBeginRenderingFn = fn int(Instance* instance, CommandList list, RenderingDesc* desc);
+alias CmdEndRenderingFn = fn int(Instance* instance, CommandList list);
+alias CmdSetPipelineFn = fn int(Instance* instance, CommandList list, Pipeline pipeline);
+alias CmdSetViewportFn = fn int(Instance* instance, CommandList list, Viewport* viewport);
+alias CmdSetScissorFn = fn int(Instance* instance, CommandList list, Rect2D* scissor);
+alias CmdBindVertexBuffersFn = fn int(Instance* instance, CommandList list, uint first, uint count, Buffer* buffers, ulong* offsets);
+alias CmdPushConstantsFn = fn int(Instance* instance, CommandList list, uint offset, uint size, void* bytes);
+alias CmdDrawFn = fn int(Instance* instance, CommandList list, uint vertex_count, uint instance_count, uint first_vertex, uint first_instance);
+alias CmdCopyTextureToBufferFn = fn int(Instance* instance, CommandList list, Texture texture, uint mip, Rect2D* rect, Buffer buffer, ulong offset, uint row_pitch);
+alias CmdBarrierFn = fn int(Instance* instance, CommandList list, Barrier* barriers, uint count);
 
 struct ApiV1
 {
@@ -320,6 +391,18 @@ struct ApiV1
 	PipelineLayoutDestroyFn pipeline_layout_destroy;
 	GraphicsPipelineCreateFn graphics_pipeline_create;
 	PipelineDestroyFn pipeline_destroy;
+	CommandPoolCreateFn command_pool_create;
+	CommandPoolDestroyFn command_pool_destroy;
+	CmdBeginRenderingFn cmd_begin_rendering;
+	CmdEndRenderingFn cmd_end_rendering;
+	CmdSetPipelineFn cmd_set_pipeline;
+	CmdSetViewportFn cmd_set_viewport;
+	CmdSetScissorFn cmd_set_scissor;
+	CmdBindVertexBuffersFn cmd_bind_vertex_buffers;
+	CmdPushConstantsFn cmd_push_constants;
+	CmdDrawFn cmd_draw;
+	CmdCopyTextureToBufferFn cmd_copy_texture_to_buffer;
+	CmdBarrierFn cmd_barrier;
 }
 
 ApiV1 api_v1 @private = {
@@ -354,6 +437,18 @@ ApiV1 api_v1 @private = {
 	.pipeline_layout_destroy = &pipeline_layout_destroy,
 	.graphics_pipeline_create = &graphics_pipeline_create,
 	.pipeline_destroy = &pipeline_destroy,
+	.command_pool_create = &command_pool_create,
+	.command_pool_destroy = &command_pool_destroy,
+	.cmd_begin_rendering = &cmd_begin_rendering,
+	.cmd_end_rendering = &cmd_end_rendering,
+	.cmd_set_pipeline = &cmd_set_pipeline,
+	.cmd_set_viewport = &cmd_set_viewport,
+	.cmd_set_scissor = &cmd_set_scissor,
+	.cmd_bind_vertex_buffers = &cmd_bind_vertex_buffers,
+	.cmd_push_constants = &cmd_push_constants,
+	.cmd_draw = &cmd_draw,
+	.cmd_copy_texture_to_buffer = &cmd_copy_texture_to_buffer,
+	.cmd_barrier = &cmd_barrier,
 };
 
 <*

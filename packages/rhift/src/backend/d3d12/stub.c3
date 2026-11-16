@@ -86,3 +86,38 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 }
 
 fn void pipeline_destroy(void* native) {}
+
+// Command lists + barriers (1.8 / 1.9 P): unreachable here, same names as the WIN32 module (command.c3, barrier.c3).
+fn int list_create(void* native_device, uint queue_type, void** out)
+{
+	*out = null;
+	return rhift::STATUS_UNSUPPORTED;
+}
+
+fn int list_close(void* native) => rhift::STATUS_UNSUPPORTED;
+
+fn int list_reset(void* native) => rhift::STATUS_UNSUPPORTED;
+
+fn void list_destroy(void* native) {}
+
+fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors, uint count, Rect2D* area) {}
+
+fn void cmd_end_rendering(void* native) {}
+
+fn void cmd_set_pipeline(void* native, void* pipeline) {}
+
+fn void cmd_set_viewport(void* native, Viewport* v) {}
+
+fn void cmd_set_scissor(void* native, Rect2D* s) {}
+
+fn void cmd_push_constants(void* native, void* pipeline, uint offset, uint size, void* bytes) {}
+
+fn void cmd_draw(void* native, VertexBinding* vbs, uint vb_count, uint vertex_count, uint instance_count,
+	uint first_vertex, uint first_instance) {}
+
+fn void cmd_copy_texture_to_buffer(void* native, void* texture, uint format, uint mip, Rect2D* rect, void* buffer,
+	ulong offset, uint row_pitch) {}
+
+fn int cmd_barrier(void* native, BarrierItem* items, uint count) => rhift::STATUS_UNSUPPORTED;
+
+fn int queue_submit_lists(void* native, uint flags, void** lists, uint count, ulong* serial) => rhift::STATUS_UNSUPPORTED;

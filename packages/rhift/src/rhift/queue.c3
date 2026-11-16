@@ -1,9 +1,10 @@
-// Queue entries (M1 1.2): device_queue, queue_submit, queue_serial_completed, queue_wait, device_wait_idle, and the
-// device teardown shared by device_destroy / instance_destroy. A queue is a device-owned singleton per (type, index):
-// the slot (type TYPE_QUEUE, owner = device, state = type << 8 | index, data = backend object) is made on the first
-// device_queue call and reused after. Serial timeline = per queue (backend.c3 hooks): submit 1, 2, ...; completes in
-// order. Creation under the instance mutex; submit / query / wait read their slot unlocked (the table never moves) and
-// never take the instance mutex while blocking.
+// Queue entries (M1 1.2): device_queue, queue_submit (with lists: command.c3 submit_lists), queue_serial_completed,
+// queue_wait, device_wait_idle, and the device teardown shared by device_destroy / instance_destroy. A queue is a
+// device-owned singleton per (type, index): the slot (type TYPE_QUEUE, owner = device, state = type << 8 | index,
+// data = backend object) is made on the first device_queue call and reused after. Serial timeline = per queue
+// (backend.c3 hooks): submit 1, 2, ...; completes in order. Creation under the instance mutex; submit / query / wait
+// read their slot unlocked (the table never moves) and never take the instance mutex while blocking (a submit with
+// lists holds it while it validates + submits: it never blocks on the GPU).
 module rhift;
 import rhift::pal, rhift::core::handle;
 
@@ -69,13 +70,24 @@ fn int queue_submit(Instance* inst, Queue queue, SubmitDesc* desc, ulong* out_se
 		d.signal_count > MAX_SUBMIT_FENCE_OPS || d.swapchain_count > MAX_SUBMIT_SWAPCHAINS) return STATUS_INVALID_ARG;
 	if ((d.list_count && !d.lists) || (d.wait_count && !d.waits) || (d.signal_count && !d.signals) ||
 		(d.swapchain_count && !d.swapchains)) return STATUS_INVALID_ARG;
-	// Command lists record nothing yet (1.8), fences are F, swapchains are 1.10: refused, never ignored.
-	if (d.list_count || d.wait_count || d.signal_count || d.swapchain_count) return STATUS_UNSUPPORTED;
+	// Fences are F, swapchains are 1.10: refused, never ignored.
+	if (d.wait_count || d.signal_count || d.swapchain_count) return STATUS_UNSUPPORTED;
 	if ((d.flags & SUBMIT_FLAG_TEST_HOLD) && !(inst.flags & INSTANCE_FLAG_TEST_HOOKS)) return STATUS_UNSUPPORTED;
+	if (!d.list_count)
+	{
+		Slot* q;
+		status = inst.queue_slot(queue, &q);
+		if (status) return status;
+		return backend_queue_submit(inst, q, d.flags, out_serial);
+	}
+	// Lists (1.8): their core objects are freed only under the instance mutex, so validation + submit hold it (lock
+	// order: instance, then the backend queue lock).
+	inst.lock.lock();
+	defer inst.lock.unlock();
 	Slot* q;
 	status = inst.queue_slot(queue, &q);
 	if (status) return status;
-	return backend_queue_submit(inst, q, d.flags, out_serial);
+	return submit_lists(inst, q, d.lists, d.list_count, d.flags, out_serial);
 }
 
 fn int queue_serial_completed(Instance* inst, Device device, Queue queue, ulong* out)

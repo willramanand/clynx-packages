@@ -162,3 +162,12 @@ fn int pipeline_create(void* layout, GraphicsPipelineDesc* d, void** out)
 }
 
 fn void pipeline_destroy(void* native) {}
+
+// Command lists (1.8 P): validated + tracked by the core; nothing native (a non-null token, never dereferenced).
+fn int list_create(void** out)
+{
+	*out = (void*)(uptr)1;
+	return rhift::STATUS_OK;
+}
+
+fn void list_destroy(void* native) {}

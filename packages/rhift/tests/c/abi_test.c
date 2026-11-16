@@ -457,7 +457,7 @@ static void test_queues(RhiftInstance inst)
     memset(ops, 0, sizeof ops);
     RhiftSwapchain chains[1] = { { 1 } };
     sd = submit_desc(); sd.lists = lists; sd.list_count = 1;
-    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED); /* lists land in 1.8 */
+    EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_INVALID_ARG); /* 1.8: lists run; { 1 } is no list handle */
     sd = submit_desc(); sd.waits = ops; sd.wait_count = 1;
     EXPECT(api->queue_submit(inst, q, &sd, &out), RHIFT_UNSUPPORTED);
     sd = submit_desc(); sd.signals = ops; sd.signal_count = 2;
@@ -576,7 +576,7 @@ static void test_queue_exhaustion(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
-struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftStatus status; };
+struct EndArgs { RhiftInstance inst; RhiftCommandList list; RhiftCommandPool pool; RhiftStatus status, begin; };
 #ifdef _WIN32
 static DWORD WINAPI end_on_other_thread(LPVOID p)
 #else
@@ -585,6 +585,9 @@ static void *end_on_other_thread(void *p)
 {
     struct EndArgs *a = p;
     a->status = api->command_list_end(a->inst, a->list);
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    a->begin = api->command_list_begin(a->inst, a->pool, &cd, &l); /* the pool is the main thread's */
     return 0;
 }
 
@@ -596,12 +599,16 @@ static void test_threads(RhiftInstance inst)
     EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
     RhiftCommandListDesc cd = { sizeof cd, 0 };
     RhiftCommandList list = { 1 };
-    EXPECT(api->command_list_begin(inst, dev, NULL, &list), RHIFT_INVALID_ARG);
+    RhiftCommandPool pool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, NULL, &list), RHIFT_INVALID_ARG);
     cd.flags = 1;
-    EXPECT(api->command_list_begin(inst, dev, &cd, &list), RHIFT_UNSUPPORTED);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_UNSUPPORTED);
     cd.flags = 0;
-    EXPECT(api->command_list_begin(inst, dev, &cd, &list), RHIFT_OK);
-    struct EndArgs args = { inst, list, -1 };
+    RhiftCommandPool dev_as_pool = { dev.v };
+    EXPECT(api->command_list_begin(inst, dev_as_pool, &cd, &list), RHIFT_INVALID_ARG);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    struct EndArgs args = { inst, list, pool, -1, -1 };
 #ifdef _WIN32
     HANDLE t = CreateThread(NULL, 0, end_on_other_thread, &args, 0, NULL);
     EXPECT_TRUE(t != NULL);
@@ -613,6 +620,7 @@ static void test_threads(RhiftInstance inst)
     if (started) pthread_join(t, NULL);
 #endif
     EXPECT(args.status, RHIFT_WRONG_THREAD);
+    EXPECT(args.begin, RHIFT_WRONG_THREAD);
     RhiftBuffer list_as_buf = { list.v };
     uint64_t size;
     EXPECT(api->buffer_byte_size(inst, dev, list_as_buf, &size), RHIFT_INVALID_ARG);
@@ -1072,6 +1080,367 @@ static void test_pipelines(void)
     EXPECT_TRUE(g_allocs == g_frees);
 }
 
+/* M1 1.8 P + 1.9 P (NONE): pools (type, exhaustion + reuse), recording rules, copy + barrier validation, submit
+   (consumes; a refused submit leaves lists intact; stale referenced objects), cascades (pool / device destroy). */
+static RhiftBarrier barrier(uint32_t kind, uint64_t h, uint32_t before, uint32_t after)
+{
+    RhiftBarrier b;
+    memset(&b, 0, sizeof b);
+    b.kind = kind; b.handle = h; b.access_before = before; b.access_after = after;
+    return b;
+}
+
+static void test_commands(void)
+{
+    RhiftInstanceDesc id = instance_desc();
+    id.alloc_fn = count_alloc; id.free_fn = count_free;
+    g_allocs = g_frees = 0;
+    RhiftInstance inst = NULL;
+    EXPECT(api->instance_create(&id, &inst), RHIFT_OK);
+    if (!inst) return;
+    RhiftDeviceDesc dd = { .size = sizeof dd };
+    RhiftDevice dev = { 0 }, other = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    EXPECT(api->device_create(inst, &dd, &other), RHIFT_OK);
+    RhiftQueue q = { 0 }, oq = { 0 };
+    EXPECT(api->device_queue(inst, dev, RHIFT_QUEUE_GRAPHICS, 0, &q), RHIFT_OK);
+    EXPECT(api->device_queue(inst, other, RHIFT_QUEUE_GRAPHICS, 0, &oq), RHIFT_OK);
+    make_dxbc();
+
+    /* Pools. */
+    RhiftCommandPool pool = { 0 }, pbad = { 0 }, opool = { 0 };
+    EXPECT(api->command_pool_create(inst, dev, 3, &pbad), RHIFT_INVALID_ARG);
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_COMPUTE, &pbad), RHIFT_UNSUPPORTED);
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, NULL), RHIFT_INVALID_ARG);
+    EXPECT_TRUE(pbad.v == 0);
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_pool_create(inst, other, RHIFT_QUEUE_GRAPHICS, &opool), RHIFT_OK);
+    EXPECT(api->command_pool_destroy(inst, other, pool), RHIFT_WRONG_DEVICE);
+
+    /* Objects: a 64x64 RGBA8 target + view, vertex / uniform / readback buffers, pipelines. */
+    RhiftTextureDesc td = texture_desc(RHIFT_FORMAT_RGBA8_UNORM,
+        RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT | RHIFT_TEXTURE_USAGE_COPY_SRC, 64, 64);
+    RhiftTexture tex = { 0 }, sampled = { 0 }, otex = { 0 };
+    EXPECT(api->texture_create(inst, dev, &td, &tex), RHIFT_OK);
+    EXPECT(api->texture_create(inst, other, &td, &otex), RHIFT_OK);
+    RhiftTextureDesc sd = texture_desc(RHIFT_FORMAT_RGBA8_UNORM, RHIFT_TEXTURE_USAGE_SAMPLED, 64, 64);
+    EXPECT(api->texture_create(inst, dev, &sd, &sampled), RHIFT_OK);
+    RhiftTextureViewDesc vd = view_desc();
+    RhiftTextureView view = { 0 }, sview = { 0 }, oview = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, sampled, &vd, &sview), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, other, otex, &vd, &oview), RHIFT_OK);
+    RhiftBufferDesc bd = { sizeof bd, RHIFT_BUFFER_USAGE_VERTEX, 160, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer vb = { 0 }, rb = { 0 }, ub = { 0 };
+    EXPECT(api->buffer_create(inst, dev, &bd, &vb), RHIFT_OK);
+    bd.usage = RHIFT_BUFFER_USAGE_UNIFORM;
+    EXPECT(api->buffer_create(inst, dev, &bd, &ub), RHIFT_OK);
+    RhiftBufferDesc rd = { sizeof rd, RHIFT_BUFFER_USAGE_COPY_DST, 256 * 64, RHIFT_MEMORY_READBACK, 0 };
+    EXPECT(api->buffer_create(inst, dev, &rd, &rb), RHIFT_OK);
+    RhiftPushConstantsDesc push = { 32, 7, 0, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, NULL, 0, 0 };
+    RhiftPipelineLayout layout = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &layout), RHIFT_OK);
+    RhiftGraphicsPipelineDesc pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+    RhiftPipeline pipe = { 0 }, vpipe = { 0 }, bgra = { 0 }, unused = { 0 };
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &pipe), RHIFT_OK);
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &unused), RHIFT_OK);
+    RhiftVertexStream vstream = { 16, 0, 0 };
+    RhiftVertexAttr attrs[1] = { { 0, 0, "POSITION", RHIFT_VERTEX_FORMAT_FLOAT32X2, 8, 0, 0 } };
+    pd.streams = &vstream; pd.stream_count = 1; pd.attrs = attrs; pd.attr_count = 1;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &vpipe), RHIFT_OK);
+    pd = pipe_desc(layout, g_dxbc, sizeof g_dxbc);
+    pd.colors[0].format = RHIFT_FORMAT_BGRA8_UNORM;
+    EXPECT(api->graphics_pipeline_create(inst, dev, &pd, &bgra), RHIFT_OK);
+
+    /* Begin. */
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList list = { 0 }, l2 = { 0 }, ol = { 0 };
+    RhiftCommandPool zero_pool = { 0 };
+    EXPECT(api->command_list_begin(inst, zero_pool, &cd, &list), RHIFT_INVALID_ARG);
+    EXPECT(api->command_list_begin(inst, pool, &cd, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+
+    /* Rendering desc rules. */
+    RhiftColorAttachment ca;
+    memset(&ca, 0, sizeof ca);
+    ca.view = view; ca.load_op = RHIFT_LOAD_OP_CLEAR; ca.store_op = RHIFT_STORE_OP_STORE;
+    ca.clear[3] = 1.0f;
+    RhiftColorAttachment two[2] = { ca, ca };
+    RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, 64, 64 }, &ca, 1, 0 };
+    RhiftRenderingDesc r = rdesc;
+    EXPECT(api->cmd_begin_rendering(inst, list, NULL), RHIFT_INVALID_ARG);
+    r.flags = 1;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_UNSUPPORTED);
+    r = rdesc; r.reserved0 = 1;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_UNSUPPORTED);
+    r = rdesc; r.color_count = 0;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_UNSUPPORTED);
+    r = rdesc; r.color_count = RHIFT_MAX_COLOR_TARGETS + 1;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc; r.colors = NULL;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc; r.area.width = 0;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc; r.area.x = 1; /* 1 + 64 > 64 */
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc; r.area.y = UINT32_MAX; /* no wrap */
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc; r.colors = two; r.color_count = 2; /* same view twice */
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    r = rdesc;
+    ca.load_op = 3;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    ca.load_op = RHIFT_LOAD_OP_CLEAR; ca.store_op = 2;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    ca.store_op = RHIFT_STORE_OP_STORE; ca.reserved1 = 1;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_UNSUPPORTED);
+    ca.reserved1 = 0; ca.view = sview; /* texture without COLOR_ATTACHMENT */
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_INVALID_ARG);
+    ca.view = oview;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_WRONG_DEVICE);
+    RhiftTextureView dead = { 0 };
+    EXPECT(api->texture_view_create(inst, dev, tex, &vd, &dead), RHIFT_OK);
+    EXPECT(api->texture_view_destroy(inst, dev, dead), RHIFT_OK);
+    ca.view = dead;
+    EXPECT(api->cmd_begin_rendering(inst, list, &r), RHIFT_STALE_HANDLE);
+    ca.view = view;
+
+    /* Outside rendering. */
+    RhiftViewport vp = { 0, 0, 64, 64, 0, 1 };
+    RhiftRect2D sc = { 0, 0, 64, 64 };
+    uint32_t pc[8] = { 0 };
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_viewport(inst, list, &vp), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_scissor(inst, list, &sc), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 32, pc), RHIFT_INVALID_ARG); /* no pipeline */
+    RhiftBarrier tb = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, 0, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT);
+    tb.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(inst, list, &tb, 1), RHIFT_OK);
+
+    /* Inside rendering. */
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_INVALID_ARG); /* nested */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);         /* no pipeline */
+    EXPECT(api->cmd_barrier(inst, list, &tb, 1), RHIFT_INVALID_ARG);
+    EXPECT(api->command_list_end(inst, list), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 256), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_viewport(inst, list, &vp), RHIFT_OK);
+    EXPECT(api->cmd_set_viewport(inst, list, NULL), RHIFT_INVALID_ARG);
+    RhiftViewport v2 = vp; v2.width = 0;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2 = vp; v2.height = -1.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2 = vp; v2.min_depth = 0.75f; v2.max_depth = 0.5f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    v2 = vp; v2.max_depth = 2.0f;
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    {
+        volatile float zero = 0.0f;
+        v2 = vp; v2.x = zero / zero; /* NaN */
+        EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+        v2 = vp; v2.width = 1.0f / zero; /* inf */
+        EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    }
+    v2 = vp; v2.x = 32767.0f; /* x + width past the D3D12 bound */
+    EXPECT(api->cmd_set_viewport(inst, list, &v2), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_scissor(inst, list, &sc), RHIFT_OK);
+    RhiftRect2D s2 = { 0x7FFFFFFFu, 0, 1, 1 };
+    EXPECT(api->cmd_set_scissor(inst, list, &s2), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_scissor(inst, list, NULL), RHIFT_INVALID_ARG);
+
+    /* Pipeline + push constants. */
+    RhiftPipeline zero_pipe = { 0 };
+    EXPECT(api->cmd_set_pipeline(inst, list, zero_pipe), RHIFT_INVALID_ARG);
+    RhiftPipeline layout_as_pipe = { layout.v };
+    EXPECT(api->cmd_set_pipeline(inst, list, layout_as_pipe), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_pipeline(inst, list, pipe), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 32, pc), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, list, 16, 16, pc), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, list, 16, 20, pc), RHIFT_INVALID_ARG); /* past 32 */
+    EXPECT(api->cmd_push_constants(inst, list, 2, 4, pc), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 6, pc), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 0, pc), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 4, NULL), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_push_constants(inst, list, UINT32_MAX - 3, 8, pc), RHIFT_INVALID_ARG);
+
+    /* Draws. */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 0, 1, 0, 0), RHIFT_OK); /* no-op */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, UINT32_MAX, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_draw(inst, list, 1, 2, 0, UINT32_MAX), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_set_pipeline(inst, list, bgra), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG); /* BGRA pipeline, RGBA attachment */
+    EXPECT(api->cmd_set_pipeline(inst, list, vpipe), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG); /* stream 0 unbound */
+    uint64_t off = 0;
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, &ub, &off), RHIFT_INVALID_ARG); /* not VERTEX */
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 8, 1, &vb, &off), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, UINT32_MAX, 2, &vb, &off), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, NULL, &off), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, &vb, NULL), RHIFT_INVALID_ARG);
+    off = 160;
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, &vb, &off), RHIFT_INVALID_ARG); /* offset == size */
+    off = 0;
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 0, NULL, NULL), RHIFT_OK);
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, &vb, &off), RHIFT_OK);
+    /* 160 B, stride 16, attr end 16: 10 vertices fit, 11 do not. */
+    EXPECT(api->cmd_draw(inst, list, 10, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 11, 1, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_draw(inst, list, 2, 1, 8, 0), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 2, 1, 9, 0), RHIFT_INVALID_ARG);
+    off = 16;
+    EXPECT(api->cmd_bind_vertex_buffers(inst, list, 0, 1, &vb, &off), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 10, 1, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_draw(inst, list, 9, 1, 0, 0), RHIFT_OK);
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG);
+
+    /* Copies: rb = 64 rows x 256 B; NONE aligns pitch 256, offset 512. */
+    RhiftRect2D cr = { 0, 0, 64, 64 };
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 256), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_OK);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 1, NULL, rb, 0, 256), RHIFT_INVALID_ARG); /* no mip 1 */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 0), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 300), RHIFT_INVALID_ARG); /* % 256 */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 256, 256), RHIFT_INVALID_ARG); /* % 512 */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 512, 256), RHIFT_INVALID_ARG); /* past end */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0, 512), RHIFT_INVALID_ARG);   /* past end */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, rb, 0xFFFFFFFFFFFFFE00ull, 256), RHIFT_INVALID_ARG);
+    cr.height = 32;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 512, 256), RHIFT_OK);
+    cr.x = 1;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_INVALID_ARG); /* 1 + 64 > 64 */
+    cr.x = 0; cr.width = 0;
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, &cr, rb, 0, 256), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, sampled, 0, NULL, rb, 0, 256), RHIFT_INVALID_ARG); /* no COPY_SRC */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, tex, 0, NULL, vb, 0, 256), RHIFT_INVALID_ARG);     /* no COPY_DST */
+    EXPECT(api->cmd_copy_texture_to_buffer(inst, list, otex, 0, NULL, rb, 0, 256), RHIFT_WRONG_DEVICE);
+
+    /* Barriers. */
+    RhiftBarrier bs[3];
+    EXPECT(api->cmd_barrier(inst, list, NULL, 0), RHIFT_OK);
+    EXPECT(api->cmd_barrier(inst, list, NULL, 1), RHIFT_INVALID_ARG);
+    EXPECT(api->cmd_barrier(inst, list, bs, RHIFT_MAX_BARRIERS + 1), RHIFT_INVALID_ARG);
+    bs[0] = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_ACCESS_BIT_COPY_SRC);
+    bs[1] = barrier(RHIFT_BARRIER_KIND_BUFFER, vb.v, 0, RHIFT_ACCESS_BIT_VERTEX_INPUT);
+    bs[2] = barrier(RHIFT_BARRIER_KIND_GLOBAL, 0, RHIFT_ACCESS_BIT_STORAGE_WRITE, RHIFT_ACCESS_BIT_STORAGE_READ);
+    EXPECT(api->cmd_barrier(inst, list, bs, 3), RHIFT_OK);
+#define BAR(field, value, want) do { RhiftBarrier x_ = bs[0]; x_.field = (value); \
+        EXPECT(api->cmd_barrier(inst, list, &x_, 1), (want)); } while (0)
+    BAR(kind, 0, RHIFT_INVALID_ARG);
+    BAR(kind, 4, RHIFT_INVALID_ARG);
+    BAR(flags, 2, RHIFT_UNSUPPORTED);
+    BAR(reserved0, 1, RHIFT_UNSUPPORTED);
+    BAR(reserved1, 1, RHIFT_UNSUPPORTED);
+    BAR(access_after, 0x4000, RHIFT_UNSUPPORTED);                        /* unknown access bit */
+    BAR(stages_before, 8, RHIFT_UNSUPPORTED);                            /* unknown stage bit */
+    BAR(access_after, RHIFT_ACCESS_BIT_DEPTH_WRITE, RHIFT_UNSUPPORTED);  /* T1 */
+    BAR(access_after, 0, RHIFT_INVALID_ARG);                             /* texture after 0 */
+    BAR(access_after, RHIFT_ACCESS_BIT_COPY_SRC | RHIFT_ACCESS_BIT_SAMPLED, RHIFT_INVALID_ARG);          /* 2 layouts */
+    BAR(access_after, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT | RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_INVALID_ARG); /* write + */
+    BAR(access_after, RHIFT_ACCESS_BIT_UNIFORM, RHIFT_INVALID_ARG);       /* buffer-only bit */
+    BAR(access_after, RHIFT_ACCESS_BIT_SAMPLED, RHIFT_INVALID_ARG);       /* no SAMPLED usage */
+    BAR(access_after, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_INVALID_ARG);      /* no COPY_DST usage */
+    BAR(access_after, RHIFT_ACCESS_BIT_STORAGE_WRITE, RHIFT_INVALID_ARG); /* no storage textures in T0 */
+    BAR(access_after, RHIFT_ACCESS_BIT_PRESENT, RHIFT_OK);
+    BAR(mip_count, 1, RHIFT_OK);
+    BAR(mip_count, 2, RHIFT_INVALID_ARG);
+    BAR(mip_base, 1, RHIFT_INVALID_ARG);
+    BAR(layer_count, 2, RHIFT_INVALID_ARG);
+    BAR(handle, otex.v, RHIFT_WRONG_DEVICE);
+    BAR(handle, vb.v, RHIFT_INVALID_ARG); /* a buffer handle as a texture */
+    BAR(handle, 0, RHIFT_INVALID_ARG);
+    bs[0] = bs[1];
+    BAR(access_after, RHIFT_ACCESS_BIT_INDEX, RHIFT_INVALID_ARG);            /* no INDEX usage */
+    BAR(access_after, RHIFT_ACCESS_BIT_COLOR_ATTACHMENT, RHIFT_INVALID_ARG); /* texture-only bit */
+    BAR(access_after, RHIFT_ACCESS_BIT_HOST_READ, RHIFT_INVALID_ARG);        /* not READBACK */
+    BAR(flags, RHIFT_BARRIER_FLAG_DISCARD, RHIFT_INVALID_ARG);
+    BAR(mip_count, 1, RHIFT_INVALID_ARG);
+    BAR(access_after, 0, RHIFT_OK);
+    BAR(handle, rb.v, RHIFT_INVALID_ARG); /* rb: COPY_DST only, not VERTEX */
+    bs[0] = barrier(RHIFT_BARRIER_KIND_BUFFER, rb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_HOST_READ);
+    EXPECT(api->cmd_barrier(inst, list, bs, 1), RHIFT_OK);
+    bs[0] = bs[2];
+    BAR(handle, tex.v, RHIFT_INVALID_ARG);
+    BAR(access_after, RHIFT_ACCESS_BIT_COPY_SRC, RHIFT_UNSUPPORTED); /* GLOBAL: storage only in T0 */
+    BAR(mip_count, 1, RHIFT_INVALID_ARG);
+    BAR(access_before, RHIFT_ACCESS_BIT_STORAGE_READ | RHIFT_ACCESS_BIT_STORAGE_WRITE, RHIFT_OK);
+#undef BAR
+
+    /* End + submit rules. */
+    EXPECT(api->command_list_begin(inst, pool, &cd, &l2), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, opool, &cd, &ol), RHIFT_OK);
+    RhiftSubmitDesc sub;
+    memset(&sub, 0, sizeof sub);
+    sub.size = sizeof sub;
+    RhiftCommandList lists[3] = { list, l2, list };
+    uint64_t serial = 7;
+    sub.lists = lists; sub.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_INVALID_ARG); /* still recording */
+    EXPECT_TRUE(serial == 0);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, l2), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, ol), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_INVALID_ARG);     /* twice */
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_INVALID_ARG); /* ended */
+    sub.list_count = 3;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_INVALID_ARG); /* list twice */
+    lists[2] = ol;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_WRONG_DEVICE);
+    sub.list_count = 2;
+    EXPECT(api->queue_submit(inst, oq, &sub, &serial), RHIFT_WRONG_DEVICE);
+    EXPECT(api->pipeline_destroy(inst, dev, bgra), RHIFT_OK); /* `list` used it */
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK); /* never submitted */
+    lists[0] = l2; sub.list_count = 1;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK); /* empty list */
+    EXPECT_TRUE(serial == 1);
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_STALE_HANDLE); /* consumed */
+    EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_STALE_HANDLE);
+
+    /* A pipeline destroyed while recorded: the next use is STALE, never a dangling read. */
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->cmd_set_pipeline(inst, list, unused), RHIFT_OK);
+    EXPECT(api->pipeline_destroy(inst, dev, unused), RHIFT_OK);
+    EXPECT(api->cmd_push_constants(inst, list, 0, 4, pc), RHIFT_STALE_HANDLE);
+    EXPECT(api->cmd_begin_rendering(inst, list, &rdesc), RHIFT_OK);
+    EXPECT(api->cmd_draw(inst, list, 3, 1, 0, 0), RHIFT_STALE_HANDLE);
+    EXPECT(api->cmd_end_rendering(inst, list), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_OK);
+    lists[0] = list;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, list), RHIFT_OK);
+
+    /* Pool exhaustion: 64 lists recording, the 65th -> OUT_OF_MEMORY; completed submissions come back. */
+    RhiftCommandList many[RHIFT_MAX_POOL_LISTS];
+    for (uint32_t i = 0; i < RHIFT_MAX_POOL_LISTS; i++)
+        EXPECT(api->command_list_begin(inst, pool, &cd, &many[i]), RHIFT_OK);
+    list.v = 5;
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OUT_OF_MEMORY);
+    EXPECT_TRUE(list.v == 0);
+    for (uint32_t i = 0; i < RHIFT_MAX_POOL_LISTS; i++) EXPECT(api->command_list_end(inst, many[i]), RHIFT_OK);
+    sub.lists = many; sub.list_count = RHIFT_MAX_POOL_LISTS;
+    EXPECT(api->queue_submit(inst, q, &sub, &serial), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK); /* NONE completes at once */
+
+    /* Pool destroy takes its live lists; device destroy the rest. */
+    EXPECT(api->command_list_begin(inst, pool, &cd, &l2), RHIFT_OK);
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_destroy(inst, dev, l2), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_pool_create(inst, dev, RHIFT_QUEUE_GRAPHICS, &pool), RHIFT_OK);
+    EXPECT(api->command_list_begin(inst, pool, &cd, &list), RHIFT_OK);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    EXPECT(api->command_list_end(inst, list), RHIFT_STALE_HANDLE);
+    EXPECT(api->command_pool_destroy(inst, dev, pool), RHIFT_STALE_HANDLE);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK); /* `other` + its pool + an ended list still live */
+    EXPECT_TRUE(g_allocs == g_frees);
+}
+
 int main(void)
 {
     test_version_table();
@@ -1092,6 +1461,7 @@ int main(void)
     test_exhaustion();
     test_resources();
     test_pipelines();
+    test_commands();
     printf("abi_test: %d checks, %d failed\n", g_run, g_failed);
     return g_failed > 99 ? 99 : g_failed;
 }

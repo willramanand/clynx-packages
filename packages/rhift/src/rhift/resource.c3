@@ -324,7 +324,8 @@ fn int texture_view_destroy(Instance* inst, Device device, TextureView view)
 }
 
 <*
- Free the core object (+ its backend object) of a buffer / texture / view slot; `data` = 0 after. Other types: no-op.
+ Free the core object (+ its backend object) of a resource / pipeline / pool slot; `data` = 0 after. Other types:
+ no-op.
  The caller releases the slot; a texture's views must already be gone.
 *>
 fn void resource_free(Instance* inst, Slot* s)
@@ -343,6 +344,13 @@ fn void resource_free(Instance* inst, Slot* s)
 		case TYPE_PIPELINE:
 			pipeline_free(inst, obj);
 			s.data = 0;
+			return;
+		case TYPE_COMMAND_POOL:
+			pool_free(inst, obj);  // its list entries too (command.c3)
+			s.data = 0;
+			return;
+		case TYPE_COMMAND_LIST:
+			s.data = 0;  // the entry belongs to its pool
 			return;
 		default: return;
 	}
