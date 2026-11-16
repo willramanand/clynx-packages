@@ -200,9 +200,15 @@ static const float k_mrt1_clear[4] = { 10 / 255.0f, 20 / 255.0f, 30 / 255.0f, 1.
 #define INST_FIRST 3u
 #define INST_COUNT 4u
 static const Px k_inst_tri[3] = { { 4, 4 }, { 20, 4 }, { 4, 26 } };
-static const float k_inst_shift_px[INST_COUNT][2] = { { 0, 0 }, { 32, 0 }, { 0, 32 }, { 32, 32 } };
-static const uint8_t k_inst_rgba[INST_COUNT][4] = { { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 },
-                                                    { 255, 255, 255, 255 } };
+static const float k_inst_shift_px[][2] = { { 0, 0 }, { 32, 0 }, { 0, 32 }, { 32, 32 } };
+static const uint8_t k_inst_rgba[][4] = { { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 },
+                                          { 255, 255, 255, 255 } };
+/* H.3i: the scene text (header + above: "4 instances", "first_instance 3", "elements 0..2 are junk") and the tables
+   must agree with the draw; a table shorter than INST_COUNT would zero-fill (a black instance at 0, 0) silently. */
+_Static_assert(INST_COUNT == 4 && INST_FIRST == 3, "golden.c instanced scene text says 4 instances from first_instance 3");
+_Static_assert(INST_FIRST >= 1, "instanced scene needs junk elements below first_instance");
+_Static_assert(sizeof k_inst_shift_px / sizeof k_inst_shift_px[0] == INST_COUNT, "k_inst_shift_px rows != INST_COUNT");
+_Static_assert(sizeof k_inst_rgba / sizeof k_inst_rgba[0] == INST_COUNT, "k_inst_rgba rows != INST_COUNT");
 
 /* base_vertex scene (2.4h B6): triangle pixel corners (instance 0), instances shifted right by IDS_SHIFT px. */
 #define IDS_FIRST_VERTEX 5u
@@ -211,6 +217,11 @@ static const uint8_t k_inst_rgba[INST_COUNT][4] = { { 255, 0, 0, 255 }, { 0, 255
 #define IDS_SHIFT 16.0 /* = 0.5 NDC (ids_vs) */
 #define IDS_VB_COUNT 12u
 static const Px k_ids_tri[3] = { { 4, 8 }, { 14, 8 }, { 4, 40 } };
+/* H.3i: the header's "first_vertex 5, first_instance 7, 3 x 3"; the triangle's 3 elements fit the stream (the fill
+   writes ids[IDS_FIRST_VERTEX + k]) with junk after it. */
+_Static_assert(IDS_FIRST_VERTEX == 5 && IDS_FIRST_INSTANCE == 7 && IDS_INSTANCES == 3,
+               "golden.c base_vertex scene text says first_vertex 5, first_instance 7, 3 instances");
+_Static_assert(IDS_FIRST_VERTEX + 3 < IDS_VB_COUNT, "base_vertex triangle must fit the stream with junk after it");
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
 static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
@@ -1283,14 +1294,27 @@ static void setup_cover(Ctx *c, const Blob *blobs)
 
     /* Instancing: stream 0 per vertex (position), stream 1 per instance (shift + colour). */
     typedef struct InstElem { float shift[2]; float color[4]; } InstElem;
-    RhiftVertexStream streams[2] = { { 8, 0, 0 }, { sizeof(InstElem), 1, 0 } };
+    /* H.3i: the split-stream literals (the generated inst_vs layout is one interleaved stream), checked against
+       InstElem and the generated offsets' deltas: stream 0 = float2 position, stream 1 = InstElem. */
+#define INST_POS_STRIDE 8u
+#define INST_SHIFT_OFF 0u
+#define INST_COLOR_OFF 8u
+    _Static_assert(INST_POS_STRIDE == sizeof(float[2]) &&
+                   INST_POS_STRIDE == GPU_SHADERS_INST_VS_IN_SHIFT_OFFSET - GPU_SHADERS_INST_VS_IN_POSITION_OFFSET,
+                   "instanced stream 0 stride = the float2 position");
+    _Static_assert(INST_SHIFT_OFF == offsetof(InstElem, shift) && INST_COLOR_OFF == offsetof(InstElem, color),
+                   "instanced stream 1 attr offsets = InstElem fields");
+    _Static_assert(INST_COLOR_OFF - INST_SHIFT_OFF ==
+                       GPU_SHADERS_INST_VS_IN_COLOR_OFFSET - GPU_SHADERS_INST_VS_IN_SHIFT_OFFSET,
+                   "instanced stream 1 shift -> color distance = inst_vs layout's");
+    RhiftVertexStream streams[2] = { { INST_POS_STRIDE, 0, 0 }, { sizeof(InstElem), 1, 0 } };
     RhiftVertexAttr iattrs[3] = {
         { GPU_SHADERS_INST_VS_IN_POSITION_LOCATION, GPU_SHADERS_INST_VS_IN_POSITION_SEMANTIC_INDEX,
           GPU_SHADERS_INST_VS_IN_POSITION_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, 0, 0, 0 },
         { GPU_SHADERS_INST_VS_IN_SHIFT_LOCATION, GPU_SHADERS_INST_VS_IN_SHIFT_SEMANTIC_INDEX,
-          GPU_SHADERS_INST_VS_IN_SHIFT_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, 0, 1, 0 },
+          GPU_SHADERS_INST_VS_IN_SHIFT_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, INST_SHIFT_OFF, 1, 0 },
         { GPU_SHADERS_INST_VS_IN_COLOR_LOCATION, GPU_SHADERS_INST_VS_IN_COLOR_SEMANTIC_INDEX,
-          GPU_SHADERS_INST_VS_IN_COLOR_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X4, 8, 1, 0 },
+          GPU_SHADERS_INST_VS_IN_COLOR_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X4, INST_COLOR_OFF, 1, 0 },
     };
     pd.vertex = shader(&blobs[5], GPU_SHADERS_BLOB_INST_VS);
     pd.fragment = shader(&blobs[6], GPU_SHADERS_BLOB_INST_PS);
