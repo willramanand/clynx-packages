@@ -242,6 +242,11 @@ static void test_instance_desc(void)
     RhiftDeviceDesc dd = { .size = sizeof dd };
     EXPECT(api->device_create((RhiftInstance)junk, &dd, &dev), RHIFT_INVALID_ARG);
     EXPECT(api->instance_destroy((RhiftInstance)junk), RHIFT_INVALID_ARG);
+    /* H.2e: a misaligned pointer into readable memory is refused before any typed load (was a trap / UB). */
+    volatile uintptr_t skew = 1;
+    RhiftInstance odd = (RhiftInstance)((char *)junk + skew);
+    EXPECT(api->instance_destroy(odd), RHIFT_INVALID_ARG);
+    EXPECT(api->device_create(odd, &dd, &dev), RHIFT_INVALID_ARG);
 }
 
 static void test_handles(RhiftInstance inst)

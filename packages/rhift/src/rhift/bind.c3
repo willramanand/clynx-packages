@@ -27,6 +27,10 @@ struct GroupItem
 	ulong byte_size;
 }
 
+// H.2e: dyn_items / D3D12 dyn_va hold MAX_DYNAMIC_OFFSETS; pipeline_layout_create caps a layout at MAX_ROOT_DWORDS with
+// 2 DWORDs per dynamic uniform buffer, so a set never has more.
+$assert MAX_ROOT_DWORDS / 2 <= MAX_DYNAMIC_OFFSETS;
+
 struct GroupObj
 {
 	LayoutObj* layout;  // referenced (refs)
@@ -34,7 +38,7 @@ struct GroupObj
 	uint set_index;     // host index of the set in the layout
 	uint item_count;    // = the set's binding_count
 	uint dyn_count;
-	uint[MAX_DYNAMIC_OFFSETS] dyn_items;  // item index per dynamic uniform buffer, ascending binding number
+	uint[MAX_DYNAMIC_OFFSETS] dyn_items;  // H.2e: <= 32 per set via the root budget (2 DWORDs each), asserted below  // item index per dynamic uniform buffer, ascending binding number
 	void* native;
 	// GroupItem[item_count] follows (GroupObj::size is a multiple of 8)
 }
@@ -440,7 +444,7 @@ fn void list_groups_emit(Instance* inst, ListObj* e, PipelineObj* p)
 		LayoutSet* ls = layout_set(l, set, &i);
 		if (!ls || !ls.binding_count) continue;
 		Slot* gs;
-		inst.table.lookup(e.groups[set], TYPE_BIND_GROUP, &gs);
+		if (check_status(inst.table.lookup(e.groups[set], TYPE_BIND_GROUP, &gs)) != STATUS_OK) continue;  // H.2e: defensive
 		GroupObj* g = (GroupObj*)(uptr)gs.data;
 		backend_cmd_bind_group(inst, e.native, p.native, set, i, g.native, &e.dyn_offsets[set * MAX_DYNAMIC_OFFSETS],
 			g.dyn_count);
