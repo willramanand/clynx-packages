@@ -114,6 +114,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 | `include/rhift.h`, `src/rhift/{abi,status,instance,device}.c3`, `src/core/handle.c3`, `src/backend/none/none.c3` | 0.3 |
 | `tests/c/abi_test.c` (replaces 0.2 `abi_link.c`), `tests/unit/*.c3` | 0.3 |
 | `tools/bindings/{gen_common,d3d12,vulkan,abi}.py`, `src/backend/{d3d12,vulkan}/gen/*.c3`, `src/rhift/abi_layout.c3`, `tests/c/layout_{d3d12,vulkan,abi}.c`, `tests/c/layout_dcomp.cpp` | 0.4 |
+| `tools/check-linux.sh`, `tools/fetch-c3-linux.py`, `tools/lib/wsl.ps1`, `tools/bindings/posix.py`, `tests/c/{posix_check,posix_event_test}.c` | 0.2c |
 | `fuzz/*` | 0.5 |
 
 ## Verification
@@ -122,6 +123,7 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
 - 0.2b: gate green; planted std import / extern / OS-module import / OS module outside `pal/<os>/` / POSIX error /
   unused POSIX extern / harness fail / lib_open bound off-by-one / panic hook / ungenerated extern → red;
   0.2 artifacts (stdlib) → filter + dbghelp + UNDEF checks red.
+- 0.2c: Linux suite green in WSL; dropped EINTR retry / dropped fd < 0 guard / wrong constant / wrong prototype → red.
 - 0.3: tests per status path (stale, foreign, zero, wrong type, bad size, reserved bit, wrong thread) green in both
   build modes; C test calls through table; each guard shown red on a planted bug.
 - 0.4: two generator runs byte-identical; flipped header hash → red; layout tests green.
@@ -267,3 +269,41 @@ Status: draft 2026-11-15 (lead). Source: `docs/architecture/rhift-requirements.m
   + Vulkan `_Generic`), pinned-hash flip, mirror member type / fn alias drift (abi).
 - C3 0.8.5 notes: `$Typeof(x)::typeid`, `T::alignment`, `T::members.len`; fn-type alias needs Pascal name; no inline
   fn type in exprs; distinct-typedef handle needs `(VkInstance)null`.
+
+### 0.2c Linux via WSL (`tools/check.ps1` → 15/15 GREEN, ~52 s warm; Linux suite 9/9, 22-37 s; prototype mode)
+- Distro here = `Ubuntu` (24.04.4), not `Ubuntu-24.04` → `tools/lib/wsl.ps1` picks by `/etc/os-release` (ID ubuntu,
+  VERSION_ID 24.04; `RHIFT_WSL_DISTRO` overrides; docker-desktop* never started; `WSL_UTF8=1` vs UTF-16 `-l`). No
+  WSL / no such distro → `SKIP` line, not a step; anything inside the distro failing = FAIL. Gate step requires
+  `check-linux: GREEN n/n`, n ≥ 9. Gate edits: 1 dot-source, `posix.py --check` in generators, 1 trailing step.
+- c3c: `c3-linux.tar.gz` pinned (`c3_linux`: url, sha256, size, `files.c3/c3c` sha256) → `tools/fetch-c3-linux.py`
+  (WSL python3 -I, stdlib) → `.local/c3-linux/c3/`. https-only hops, size cap, sha before tar parse; members: only
+  reg + dir, no abs / `..` / `\` / `:` / NUL / dup (case-folded) / file-as-parent, all under `c3/`, count + size caps;
+  exclusive creates, modes 0755 / 0644 only; staging → swap; reuse only if stamp sha + pinned file hashes match.
+  Static binary (= `c3-linux-static` sha). c3c writes temp objs to `/tmp` → suite exports `TMPDIR` (+
+  `XDG_CACHE_HOME`, `MESA_SHADER_CACHE_DISABLE`) under `build/linux/`; nothing written outside the repo.
+- No Linux targets in `project.json` (gate allowlists exact targets; `rhift-dll` link-args = MSVC `/IMPLIB`) →
+  suite drives c3c by command line from `build/linux/<step>/` (relative `-o`), sources = `find src -name '*.c3'`.
+- POSIX externs: `tools/bindings/posix.py` owns a marked GENERATED block inside `src/pal/posix/os.c3` (not its own
+  module: gate extern / OS-module / cross-compile rules keep naming one POSIX file) + `tests/c/posix_check.c`
+  (gcc `-std=c11 -pedantic -Werror` vs glibc): 18 prototypes (`_Generic` exact fn-ptr), 17 types (size + sign,
+  pointees), `timespec` / `pollfd` size / align / offset / field type, `pthread_mutex_t` 40 B ≤ align 8, 7 constants.
+  C3 side `$assert`s the same table. Red: `POLLIN == 2`, `poll` nfds as `int` → static assertion.
+- `.so`: `librhift.so` via `-z --version-script` (global `rhift_get_api`, local `*`) `-z --as-needed -z -soname`:
+  `nm -D` defined = `rhift_get_api` only, NEEDED `libc.so.6` only (without `--as-needed` + `libgcc_s.so.1`).
+  `rhift.a` / `rhift_nostd.a` UNDEF ⊆ POSIX `@cname`s + mem*. Static host NEEDED libc only, no dynamic `rhift_*`;
+  shared host NEEDED `libc.so.6 librhift.so` (rpath `$ORIGIN`), no static copy.
+- Runs: nostd safe + `--safe=no -O3` (53 checks: Win32-only lib checks drop out; Linux floor 53, Windows 55 kept);
+  no-cwd `.so` plant (bare name NOT_FOUND, absolute loads); nostd_panic c / b → stderr text + exit 132 (SIGILL;
+  `ulimit -c 0`); unit tests 8/8 both modes; `abi_test.c` (POSIX shims: pthread, `posix_memalign`) 118 checks
+  static + shared, floor 110.
+- New `tests/c/posix_event_test.c` (gcc host + `rhift_nostd.a`; host owns signals / rlimits, C3 hooks only touch the
+  PAL), 13 checks: RLIMIT_NOFILE soft 0 → `Event.init` faults; limit restored BEFORE the sentinel checks (found: poll
+  returns EINVAL when nfds > RLIMIT_NOFILE, which masked a missing guard) → native null, wait 0 / INFINITE + signal
+  fault, double destroy, fd 0 still open. SIGALRM every 5 ms during a 60 ms wait → TIMEOUT after ≥ 60 ms, ~12
+  interrupts. Red: EINTR → OS_ERROR (code 2); fd < 0 guard removed (code 3; INFINITE would hang).
+- Vulkan: `vulkan_min.c3` loader name by `@if($feat(WIN32))` (top-level `$if` / `import … @if` not allowed in
+  0.8.5 → `nostd_panic` moves its WER call into an `@if` submodule), optional argv device-name filter. Lavapipe
+  via `VK_DRIVER_FILES` + `VK_ICD_FILENAMES` = `lvp_icd.json` → `llvmpipe (LLVM 20.1.2, 256 bits)`, api 1.4,
+  1.3 device + timeline signal/wait; NEEDED libc only. `vulkan_check.c` under gcc vs pinned SDK headers via
+  `wslpath` (distro has no `libvulkan-dev`; distro headers preferred when present).
+- Not ported: C3-host link step (`tests/c3host`), `filter_check.c` (Win32 exception filter concept).
