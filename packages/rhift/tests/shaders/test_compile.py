@@ -197,6 +197,41 @@ class DrawIds(unittest.TestCase):
             with self.subTest(builtins), self.assertRaisesRegex(ShaderError, f'{what} id read without its base'):
                 fx.check_draw_ids(builtin_module(*builtins))
 
+    # H.1 D4: data flow, not builtin presence. %1 VertexIndex, %2 BaseVertex, %3 InstanceIndex, %4 BaseInstance;
+    # %9 int type; %30 = load base vertex, %31 = load vertex index, %32 = %31 - %30 (the lowered read).
+    LOWERED = [_instr(61, 9, 30, 2), _instr(61, 9, 31, 1), _instr(130, 9, 32, 31, 30), _instr(124, 9, 33, 32)]
+
+    def flow_module(self, *body: list[int]) -> bytes:
+        decorations = [w for n, b in ((1, fx.BUILTIN_VERTEX_INDEX), (2, fx.BUILTIN_BASE_VERTEX),
+                                      (3, fx.BUILTIN_INSTANCE_INDEX), (4, fx.BUILTIN_BASE_INSTANCE))
+                       for w in _instr(71, n, fx.DECORATION_BUILTIN, b)]
+        function = [*_instr(54, 9, 20, 0, 21), *_instr(248, 22), *[w for i in body for w in i], *_instr(253),
+                    *_instr(56)]
+        words = [fx.SPIRV_MAGIC, 0x00010600, 0, 100, 0, *decorations, *function]
+        return struct.pack(f'<{len(words)}I', *words)
+
+    def test_lowered_reads_ok(self):
+        fx.check_draw_ids(self.flow_module(*self.LOWERED))
+        fx.check_draw_ids(self.flow_module())  # declared, never read
+        # literal operands equal to the id load (%31) are not uses: extract index, shuffle component
+        fx.check_draw_ids(self.flow_module(*self.LOWERED, _instr(81, 9, 40, 33, 31), _instr(79, 9, 41, 33, 33, 31)))
+        instance = [_instr(61, 9, 50, 4), _instr(61, 9, 51, 3), _instr(130, 9, 52, 51, 50)]
+        fx.check_draw_ids(self.flow_module(*self.LOWERED, *instance))
+
+    def test_mixed_raw_and_lowered_read_red(self):
+        cases = {
+            'second raw load': [*self.LOWERED, _instr(61, 9, 34, 1), _instr(124, 9, 35, 34)],
+            'lowered load reused raw': [*self.LOWERED, _instr(128, 9, 36, 31, 33)],  # OpIAdd
+            'wrong base': [_instr(61, 9, 30, 4), _instr(61, 9, 31, 1), _instr(130, 9, 32, 31, 30)],
+            'reversed operands': [_instr(61, 9, 30, 2), _instr(61, 9, 31, 1), _instr(130, 9, 32, 30, 31)],
+            'pointer copied': [*self.LOWERED, _instr(83, 9, 37, 1)],  # OpCopyObject of the variable
+            'raw instance': [*self.LOWERED, _instr(61, 9, 50, 4), _instr(61, 9, 51, 3), _instr(124, 9, 52, 51)],
+        }
+        for label, body in cases.items():
+            what = 'instance' if 'instance' in label else 'vertex'
+            with self.subTest(label), self.assertRaisesRegex(ShaderError, f'{what} id read without its base'):
+                fx.check_draw_ids(self.flow_module(*body))
+
 
 class Helpers(unittest.TestCase):
     def test_diagnostic_mapped_to_relative_file_line(self):
@@ -334,6 +369,21 @@ class RealCompile(unittest.TestCase):
         src = manifest.parent / 'tri.slang'
         src.write_text(src.read_text(encoding='utf-8').replace('iid : SV_InstanceID', 'iid : SV_VulkanInstanceID'),
                        encoding='utf-8')
+        with self.assertRaisesRegex(ShaderError, r'tri\.slang:vs_main \[spirv\]: SPIR-V: instance id read without'):
+            cm.build(manifest, ROOT)
+
+    def test_mixed_raw_and_lowered_instance_id_red(self):
+        # H.1 D4: SV_InstanceID (lowered: InstanceIndex - BaseInstance) beside SV_VulkanInstanceID (raw) in one entry:
+        # both builtins are declared, so a presence check passes; the data-flow check sees the raw read.
+        manifest = self.fresh_copy('mixedid')
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+        del data['targets']['dxil']
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        src = manifest.parent / 'tri.slang'
+        text = src.read_text(encoding='utf-8')
+        text = text.replace('uint iid : SV_InstanceID)', 'uint iid : SV_InstanceID, uint riid : SV_VulkanInstanceID)')
+        text = text.replace('float(iid) * 0.25', 'float(iid + riid) * 0.25')
+        src.write_text(text, encoding='utf-8')
         with self.assertRaisesRegex(ShaderError, r'tri\.slang:vs_main \[spirv\]: SPIR-V: instance id read without'):
             cm.build(manifest, ROOT)
 
