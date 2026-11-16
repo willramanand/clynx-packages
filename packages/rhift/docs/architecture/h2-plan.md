@@ -282,3 +282,28 @@ lock schema change. Floors only rise.
   (≤ 10 s) for calls already inside the library; a call that has not entered yet when it starts is the host's to
   prevent. While it waits, calls on the instance's devices -> STALE_HANDLE, device_create and a second
   instance_destroy -> INVALID_ARG; on timeout it returns TIMEOUT + ERROR and the instance stays alive and usable."
+
+### H.2b (pre-freeze ABI rules + text)
+- Status block above the RHIFT_* codes: universal set + one driver-failure mapping line (OOM / LOST / UNSUPPORTED /
+  INTERNAL + ERROR); per-entry lists extras only. resize + UNSUPPORTED (Vulkan rebuild > MAX images) + "no images
+  after any failure past arg checks"; swapchain_create + Vulkan OUT_OF_DATE (build extent / surface lost). TIMEOUT /
+  NOT_READY / OUT_OF_DATE return sites grepped: all named (device_wait_idle infinite: no TIMEOUT).
+- OC2: `VIEWPORT_MAX_EXTENT` 16384 C3 const (no new #define → pins untouched). OC3: byte compare (-0.0 / NaN set);
+  color format + flag: clear_depth / clear_stencil must be 0 (was silently ignored). 64-B host unchanged.
+- OC7: TEST_HOLD 0x1 → 0x80000000; open call: TEST_HOOKS (instance 0x8) stays, it is the opt-in switch, rule text
+  says so. Pins: only RHIFT_SUBMIT_FLAG_TEST_HOLD value moves (abi_layout.c3 + layout_abi.c); layouts identical.
+- Ignored audit (rhift.h "ignor*"; "no effect" sites out of word scope: NONE instance flags, device flag on Vulkan /
+  NONE, frames_in_flight, NONE swapchain shapes):
+
+  | field | was | now |
+  |---|---|---|
+  | clear_* w/o CLEAR_VALUE / w/o COLOR_ATTACHMENT / depth+stencil on color | ignored | INVALID_ARG (OC3) |
+  | push block d3d_register / d3d_space (Vulkan) | checked | reason: portable desc |
+  | graphics `entry` (D3D12), `semantic` (Vulkan) | checked | reason: portable desc |
+  | blend factors under MIN / MAX | checked | reason: unused by both APIs |
+  | WIN32_HWND `display` (D3D12) | unread | reason: one desc carries Vulkan's HINSTANCE |
+- R134 rule: party that waited for a dropped WAITABLE frame owns the next wait; switch only after a present.
+- R133 comment: wedged close leaves the pNext create-time messenger dangling but dormant (spec: create / destroy
+  only). R143 stages-only fit: coverage, no red-on-old (group_fits already bytewise).
+- Red on old: TEST_HOLD 0x1 submit `0 != 6`; viewport 16385 / 20000 / 16384.5 `0 != 1` (inside rendering);
+  clear_* 8 cases `0 != 1`. Floors: abi_test 1670 → 1694. Doc now > OC11 250-line cap (284 before H.2b).
