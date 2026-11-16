@@ -2401,6 +2401,8 @@ static void test_swapchains(void)
     d = base; d.composition = RHIFT_COMPOSITION_DCOMP; d.window.kind = RHIFT_WINDOW_WAYLAND;
     d.window.display = (void *)(uintptr_t)8;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG);
+    d.window.reserved0 = 1; /* H.2e: window reserved fields checked first, before the DCOMP shape rule */
+    EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_UNSUPPORTED);
     d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &bad), RHIFT_INVALID_ARG); /* max_latency 0 */
     d = base; d.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE; d.max_latency = 17;
@@ -2418,6 +2420,16 @@ static void test_swapchains(void)
     d = base; d.view_format = RHIFT_FORMAT_BGRA8_SRGB; d.view_formats[0] = RHIFT_FORMAT_BGRA8_SRGB;
     d.image_count = 3; d.usage |= RHIFT_TEXTURE_USAGE_COPY_SRC;
     EXPECT(api->swapchain_create(inst, dev, q, &d, &sc), RHIFT_OK);
+    {   /* H.2d core rule: one swapchain per window per device (NONE has no OS to refuse it). */
+        RhiftSwapchain twin = { 0 };
+        EXPECT(api->swapchain_create(inst, dev, q, &base, &twin), RHIFT_INVALID_ARG);
+        EXPECT_TRUE(twin.v == 0);
+        RhiftSwapchainDesc w2 = base; w2.window.window = (void *)(uintptr_t)0x5678; /* another window: OK */
+        EXPECT(api->swapchain_create(inst, dev, q, &w2, &twin), RHIFT_OK);
+        EXPECT(api->swapchain_destroy(inst, dev, twin), RHIFT_OK);
+        EXPECT(api->swapchain_create(inst, other, oq, &base, &twin), RHIFT_OK); /* same window, other device */
+        EXPECT(api->swapchain_destroy(inst, other, twin), RHIFT_OK);
+    }
     EXPECT(api->swapchain_destroy(inst, other, sc), RHIFT_WRONG_DEVICE);
     uint64_t wh = 9;
     EXPECT(api->swapchain_wait_handle(inst, dev, sc, &wh), RHIFT_INVALID_ARG); /* not WAITABLE */
