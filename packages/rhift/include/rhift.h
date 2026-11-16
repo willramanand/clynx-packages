@@ -514,7 +514,8 @@ typedef struct RhiftRect2D {
     uint32_t height;
 } RhiftRect2D;
 
-/* D3D convention (y down from the top-left, depth 0..1); width / height > 0, min_depth <= max_depth in [0, 1]. */
+/* D3D convention (y down from the top-left, depth 0..1); width / height > 0, min_depth <= max_depth in [0, 1];
+   every value finite, x, y, x + width, y + height in [-32768, 32767] (else INVALID_ARG). */
 typedef struct RhiftViewport {
     float x;
     float y;
