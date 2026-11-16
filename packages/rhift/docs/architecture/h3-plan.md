@@ -228,30 +228,44 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 
 ### H.3h (lane B: snapshots, DK1 + SDK header swap)
 - DK1 → `tools/shaders/rhift_shaders/snapshot.py` `tools(chain)`: after `verify_tools`, each pinned binary read once,
-  hashed vs pin, same bytes written (O_EXCL) to fresh `mkdtemp` (one subdir per tool, DLLs beside exe), copy re-hashed;
-  `_build` runs slangc / spirv-val / dxc dir from there; dir removed on exit + error. Lock / `run_tool` unchanged →
+  hashed vs pin, same bytes written (O_EXCL) to fresh private dir (one subdir per tool, DLLs beside exe), copy
+  re-hashed; `_build` runs slangc / spirv-val / dxc dir from there; dir removed on exit + error. Lock unchanged →
   committed shaders byte-identical. File map said `rhift_shaders/snapshot.py` ✓.
 - Header swap → `tools/bindings/sdk_snapshot.py` = gate entry both OSes: snapshot exactly the 18 pinned `Include/`
   headers (hash on read + on copy) → compiler argv `@SDK@` → snapshot root → closure over snapshot (always) → cleanup.
-  check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), WSL snapshot in `/tmp`.
+  check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), WSL snapshot in `/tmp`;
+  `VULKAN_SDK` may relocate the Linux SDK root (bytes still pinned).
 - `include_closure.closure`: `vulkan/` / `vk_video/` header opened outside the root → red (a header missing from the
   snapshot cannot fall back to a distro copy unseen).
-- Security (trust boundary = local writer of `.local/toolchain` / SDK dir):
+- Review fixes → `rhift_shaders/privdir.py`, shared by both snapshots + the shader work dir:
+  - `make()`: mkdtemp, then access read back. Windows: DACL via GetNamedSecurityInfoW; any allow ACE granting a
+    write / delete / DAC / owner right to a SID other than SYSTEM, Administrators, OWNER RIGHTS, CREATOR OWNER, owner,
+    process user → refused + removed; NULL DACL / non allow-deny ACE → refused. (Owner-only mkdtemp only on Pythons
+    with the CVE-2024-4030 fix; Get-Python takes any 3.x.) POSIX: dir, own uid, no group / other bits.
+  - `run()`: child stdout + stderr → anonymous temp file, not pipes; timeout waits on child only (a grandchild holding
+    a pipe kept `communicate()` open: link.exe → VCTIP). Output read back capped; compiler output > 16 MiB → red
+    (truncated `/showIncludes` could hide an include). `compile.run_tool` uses it too.
+  - Header pin names: `normalize_entry` rules (devices `NUL` / `com1`, trailing `.` / space, ctrl, `:`), no trailing
+    `/`; digest must be 64 lowercase hex.
+- Security (trust boundary = local writer of `.local/toolchain` / SDK dir / temp root):
 
 | Input | Bound | Test |
 |---|---|---|
-| tool binary bytes (install dir) | read once ≤ 256 MiB, ≤ 64 per tool, sha256 vs pin on read + on copy | SnapshotExec (2 real swaps), ToolSnapshot changed / oversize |
+| tool binary bytes (install dir) | read once ≤ 256 MiB, ≤ 64 per tool, sha256 vs pin on read + on copy | SnapshotExec (2 real swaps; `-dxc-path` under snapshot, outside root), ToolSnapshot changed / oversize |
 | tool / binary names (stamp) | one safe component (`normalize_entry`, no `/` `\`, devices) | ToolSnapshot unsafe names |
-| snapshot dir | `mkdtemp` (Win py3.13: SYSTEM / Admins / OWNER ACL, checked icacls; POSIX 0700), O_EXCL files, removed on exit + error | ToolSnapshot cleanup cases, CheckedCompile cleanup |
+| snapshot / work dir | `privdir.make`: access read back (Win DACL, POSIX mode + uid), loose → refused + removed; O_EXCL files; removed on exit + error | test_privdir PrivateDir (3), ToolSnapshot + CheckedCompile loosened-dir refusal |
 | SDK header bytes | 18 pins, ≤ 16 MiB each, ≤ 256 pins, sha256 on read + on copy | CheckedCompile mid-compile swap / changed / missing |
-| header pin names (dependencies.json) | `Include/` only, no `..` / empty / `\` / `:` / ctrl, ≤ 512 chars | CheckedCompile bad pin names |
-| compiler output / depfile | ≤ 16 MiB, stale depfile deleted first, 150 s compile timeout (under the 180 s step; cleanup runs) | CLI make depfile test |
+| header pin names + digests (dependencies.json) | `Include/` only, `normalize_entry` rules, ≤ 512 chars, no trailing `/`; digest `[0-9a-f]{64}` | CheckedCompile bad pin names / digests |
+| compiler / tool output, depfile | file not pipe, ≤ 16 MiB (over → red), stale depfile deleted first, 150 s compile timeout not stretchable by a grandchild (cleanup runs) | BoundedRun (2), CheckedCompile hung compiler + grandchild, CLI make depfile |
 | includes outside root | `vulkan/`, `vk_video/` → red | Closure outside-root test |
 
 - Red on old: SnapshotExec on 481799d → both cases ran swapped binary (`slangc rc=1`); CheckedCompile on the in-place
-  flow (compile reads SDK dir, closure after) → mid-compile swap compiled swapped bytes, closure passed.
-- Floors: shader_tests_run 156 → 162, shader_tests_run_unfetched 124 → 130, bindings_tests 30 → 37;
+  flow (compile reads SDK dir, closure after) → mid-compile swap compiled swapped bytes, closure passed. Review fixes
+  vs 7bbce0e: hung compiler + grandchild 25.1 s (> 12 s bound, pipes); loosened (Everyone: M) dir used by both
+  snapshots; `NUL.h` / `com1` / `x.h.` / `x.h ` / uppercase / non-hex digests accepted.
+- Floors: shader_tests_run 156 → 168, shader_tests_run_unfetched 124 → 136, bindings_tests 30 → 39;
   layout_vulkan_sdk_headers 18 holds Linux (closure now always runs).
 - Residuals: same-user writer (owns temp dir + repo) not a boundary; gate killed mid-step (deadline `Kill`) leaks
-  the temp snapshot only if the gate kills python itself; DK1 has no Linux exec path (pinned tools are Windows .exe; code portable, no Linux gate);
-  `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
+  the temp snapshot only if the gate kills python itself; a grandchild still holding a snapshot file on the error path
+  can leave it behind (rmtree ignore_errors); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
+  no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
