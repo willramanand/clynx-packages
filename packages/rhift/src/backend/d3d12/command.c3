@@ -94,12 +94,11 @@ fn void set_viewport_scissor(NativeList* l, uint x, uint y, uint w, uint h) @pri
 fn void cmd_begin_rendering(void* native, void** views, ColorAttachment* colors, uint count, Rect2D* area)
 {
 	NativeList* l = native;
-	CpuHeap* heap = &l.dev.descriptors.heaps[DescriptorKind.RTV.ordinal];  // a view lives: the heaps exist
 	gen::D3D12CpuDescriptorHandle[rhift::MAX_COLOR_TARGETS] rtvs;
 	for (uint i = 0; i < count; i++)
 	{
 		NativeView* v = views[i];
-		rtvs[i].ptr = heap.start + (usz)v.rtv * heap.stride;
+		rtvs[i].ptr = v.rtv_cpu;
 	}
 	((gen::FnID3D12GraphicsCommandList_OMSetRenderTargets)slot(l.list, gen::ID3D12GRAPHICSCOMMANDLIST_OMSETRENDERTARGETS))(
 		l.list, count, &rtvs, 0, null);

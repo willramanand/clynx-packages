@@ -212,8 +212,7 @@ fn void write_descriptor(NativeDevice* dev, LayoutBinding* b, BindItem* it, usz 
 				dev.device, buf.resource, &srv, h);
 		case rhift::BINDING_KIND_TEXTURE:
 			NativeView* v = it.native;
-			CpuHeap* src = &dev.descriptors.heaps[DescriptorKind.SRV.ordinal];  // the view's SRV keeps it open
-			gen::D3D12CpuDescriptorHandle from = { .ptr = src.start + (usz)v.srv * src.stride };
+			gen::D3D12CpuDescriptorHandle from = { .ptr = v.srv_cpu };  // the view keeps its SRV heap alive
 			((gen::FnID3D12Device_CopyDescriptorsSimple)slot(dev.device, gen::ID3D12DEVICE_COPYDESCRIPTORSSIMPLE))(
 				dev.device, 1, h, from, gen::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 		default:  // dynamic sampler
