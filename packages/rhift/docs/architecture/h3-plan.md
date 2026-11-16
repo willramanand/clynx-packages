@@ -234,7 +234,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 - Header swap → `tools/bindings/sdk_snapshot.py` = gate entry both OSes: snapshot exactly the 18 pinned `Include/`
   headers (hash on read + on copy) → compiler argv `@SDK@` → snapshot root → closure over snapshot (always) → cleanup.
   check.ps1 `Get-ClArgs` split from `Build-Cl`; check-linux.sh distro branch gone (OC11), WSL snapshot in `/tmp`;
-  `VULKAN_SDK` may relocate the Linux SDK root (bytes still pinned).
+  Linux takes the pinned root only (a LunarG Linux `VULKAN_SDK` uses lowercase `include/`; review nit 4 option dropped).
 - `include_closure.closure`: `vulkan/` / `vk_video/` header opened outside the root → red (a header missing from the
   snapshot cannot fall back to a distro copy unseen).
 - Review fixes → `rhift_shaders/privdir.py`, shared by both snapshots + the shader work dir:
@@ -267,5 +267,6 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   layout_vulkan_sdk_headers 18 holds Linux (closure now always runs).
 - Residuals: same-user writer (owns temp dir + repo) not a boundary; gate killed mid-step (deadline `Kill`) leaks
   the temp snapshot only if the gate kills python itself; a grandchild still holding a snapshot file on the error path
-  can leave it behind (rmtree ignore_errors); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
+  can leave it behind (rmtree ignore_errors); child output on disk unbounded until the timeout (only read-back capped);
+  a Windows Python without the CVE-2024-4030 fix now goes red by design (refusal; Get-Python takes any 3.x); DK1 has no Linux exec path (pinned tools are Windows .exe; code portable,
   no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.

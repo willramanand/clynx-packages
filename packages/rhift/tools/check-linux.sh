@@ -184,9 +184,9 @@ s_abi() {
 # Generated layouts vs vulkan.h: the pinned SDK headers only (dependencies.json vulkan_sdk; OC11, no distro branch).
 vulkan_sdk_root() {
     local sdk
-    # VULKAN_SDK may relocate the SDK (as on Windows); the bytes stay pinned (sdk_snapshot.py hashes each header).
-    sdk=${VULKAN_SDK:-$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["vulkan_sdk"]["root"])' "$ROOT/dependencies.json")}
-    case $sdk in [A-Za-z]:[\\/]*) command -v wslpath > /dev/null && sdk=$(wslpath -u "$sdk") ;; esac
+    # Pinned root only: a LunarG Linux VULKAN_SDK lays headers out as include/ (lowercase), not the pinned Include/.
+    sdk=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["vulkan_sdk"]["root"])' "$ROOT/dependencies.json")
+    command -v wslpath > /dev/null && sdk=$(wslpath -u "$sdk")
     [ -f "$sdk/Include/vulkan/vulkan_core.h" ] || die "pinned Vulkan SDK headers not found: $sdk"
     echo "$sdk"
 }
