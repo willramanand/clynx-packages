@@ -3,7 +3,11 @@
    [-Backend d3d12|vulkan] [-Frames N]. Close the window (or Esc) to quit. Resize / minimize the window: WM_SIZE ->
    swapchain_resize; an OUT_OF_DATE acquire / present / resize (Vulkan surface moved on) -> resize again.
    Environment as the GPU tests: RHIFT_TEST_BACKEND (d3d12 | vulkan), RHIFT_TEST_ADAPTER (warp | hw). Optional argv[1] =
-   frame count, then exit (0 = until closed). Exit code 0 = clean (no failed calls, no ERROR log lines). */
+   frame count, then exit (0 = until closed). Exit code 0 = clean (no failed calls, no ERROR log lines).
+   H0d options (environment, set by tools/demo.ps1): RHIFT_DEMO_PRESENT fifo | mailbox | immediate (-Present),
+   RHIFT_DEMO_WAITABLE=1 (-Waitable: WAITABLE max_latency 1, acquire waits with a 2 s timeout; wait_ns stats printed),
+   RHIFT_DEMO_DCOMP=1 (-DComp: WS_EX_NOREDIRECTIONBITMAP window, composition DCOMP + PREMULTIPLIED, a half-transparent
+   clear: the desktop shows through around the opaque triangle). A refused shape prints its status (create = query). */
 #include "../gpu/gpu_common.h"
 #include "../gpu/golden_pam.h"
 #include <math.h>
@@ -88,6 +92,15 @@ int main(int argc, char **argv)
     g_test = "demo";
     gpu_log_init();
     long frames_wanted = argc > 1 ? strtol(argv[1], NULL, 10) : 0;
+    const char *mode_env = env_or("RHIFT_DEMO_PRESENT", "fifo");
+    uint32_t mode = RHIFT_PRESENT_FIFO;
+    if (!strcmp(mode_env, "mailbox")) mode = RHIFT_PRESENT_MAILBOX;
+    else if (!strcmp(mode_env, "immediate")) mode = RHIFT_PRESENT_IMMEDIATE;
+    int waitable = !strcmp(env_or("RHIFT_DEMO_WAITABLE", "0"), "1");
+    int dcomp = !strcmp(env_or("RHIFT_DEMO_DCOMP", "0"), "1");
+    static const char *mode_names[3] = { "fifo", "mailbox", "immediate" };
+    printf("demo: present %s%s%s\n", mode_names[mode], waitable ? ", waitable (latency 1)" : "",
+           dcomp ? ", dcomp + premultiplied" : "");
     EXPECT(rhift_get_api(RHIFT_API_VERSION_1, &api), RHIFT_OK);
     if (!api) return 1;
     uint32_t backend = test_backend();
@@ -134,7 +147,8 @@ int main(int argc, char **argv)
     RegisterClassExW(&wc);
     RECT r = { 0, 0, (LONG)g_w, (LONG)g_h };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"Rhift triangle (1.10 P)", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    HWND wnd = CreateWindowExW(dcomp ? WS_EX_NOREDIRECTIONBITMAP : 0, wc.lpszClassName, L"Rhift triangle (1.10 P, H0d)",
+                               WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                                CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
     if (!wnd) {
         fprintf(stderr, "demo: CreateWindowExW failed\n");
@@ -211,12 +225,24 @@ int main(int argc, char **argv)
     sd.view_format = RHIFT_FORMAT_BGRA8_SRGB; /* sRGB view on UNORM images: the flip-model sRGB path */
     sd.view_formats[0] = RHIFT_FORMAT_BGRA8_SRGB;
     sd.usage = RHIFT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+    sd.present_mode = mode;
+    if (waitable) {
+        sd.flags = RHIFT_SWAPCHAIN_FLAG_WAITABLE;
+        sd.max_latency = 1;
+    }
+    if (dcomp) {
+        sd.composition = RHIFT_COMPOSITION_DCOMP;
+        sd.alpha = RHIFT_ALPHA_PREMULTIPLIED;
+    }
     s = api->swapchain_create(inst, dev, q, &sd, &sc);
+    if (s == RHIFT_UNSUPPORTED) printf("demo: swapchain_create UNSUPPORTED for this shape (reason in the INFO line above)\n");
     EXPECT(s, RHIFT_OK);
     if (s != RHIFT_OK || g_failed) g_quit = 1;
 
     uint32_t access[RHIFT_MAX_SWAPCHAIN_IMAGES] = { 0 }; /* per image: 0 after create / resize, PRESENT after use */
-    long frames = 0, skipped = 0;
+    long frames = 0, skipped = 0, suboptimal = 0;
+    uint64_t wait_total = 0, wait_max = 0;
+    const uint64_t timeout = waitable ? 2000000000ull : RHIFT_TIMEOUT_INFINITE; /* WAITABLE: acquire waits, bounded */
     double t0 = now_ms(), last_report = t0;
     while (!g_quit && (!frames_wanted || frames < frames_wanted)) {
         pump();
@@ -235,7 +261,7 @@ int main(int argc, char **argv)
         RhiftSwapchainImage im;
         memset(&im, 0, sizeof im);
         im.size = sizeof im;
-        s = api->swapchain_acquire(inst, dev, sc, RHIFT_TIMEOUT_INFINITE, &im);
+        s = api->swapchain_acquire(inst, dev, sc, timeout, &im);
         if (s == RHIFT_NOT_READY) { /* minimized / occluded */
             skipped++;
             gpu_sleep_ms(16);
@@ -247,6 +273,12 @@ int main(int argc, char **argv)
         }
         EXPECT(s, RHIFT_OK);
         if (s != RHIFT_OK) break;
+        wait_total += im.wait_ns;
+        if (im.wait_ns > wait_max) wait_max = im.wait_ns;
+        if (im.flags & RHIFT_SWAPCHAIN_IMAGE_FLAG_SUBOPTIMAL) {
+            suboptimal++;
+            g_resized = 1; /* the window extent moved on: resize at the next frame */
+        }
         uint32_t slot = im.index % RHIFT_MAX_SWAPCHAIN_IMAGES;
 
         double t = (now_ms() - t0) / 1000.0;
@@ -265,6 +297,10 @@ int main(int argc, char **argv)
         ca.clear[1] = 0.03f;
         ca.clear[2] = 0.06f;
         ca.clear[3] = 1.0f;
+        if (dcomp) { /* premultiplied: rgb already times alpha */
+            for (int c = 0; c < 3; c++) ca.clear[c] *= 0.5f;
+            ca.clear[3] = 0.5f;
+        }
         RhiftRenderingDesc rd = { sizeof rd, 0, { 0, 0, g_w, g_h }, &ca, 1, 0 };
         EXPECT(api->cmd_begin_rendering(inst, l, &rd), RHIFT_OK);
         uint64_t off = 0;
@@ -304,7 +340,10 @@ int main(int argc, char **argv)
         if (g_failed) break;
         double now = now_ms();
         if (now - last_report >= 2000.0) {
-            printf("demo: %ld frames, %ld skipped (minimized / occluded), %u x %u\n", frames, skipped, g_w, g_h);
+            printf("demo: %ld frames, %ld skipped (minimized / occluded), %u x %u", frames, skipped, g_w, g_h);
+            if (waitable && frames)
+                printf(", acquire wait avg %.3f ms max %.3f ms", (double)wait_total / (double)frames / 1e6, (double)wait_max / 1e6);
+            printf("\n");
             last_report = now;
         }
     }
@@ -317,6 +356,11 @@ int main(int argc, char **argv)
     free((void *)ps.bytes);
     int errors, warnings;
     gpu_log_counts(&errors, &warnings);
-    printf("demo: %ld frames, %d failed calls, %d errors, %d warnings\n", frames, g_failed, errors, warnings);
+    double secs = (now_ms() - t0) / 1000.0;
+    printf("demo: %ld frames (%.1f fps), %ld suboptimal, %d failed calls, %d errors, %d warnings\n", frames,
+           secs > 0 ? (double)frames / secs : 0.0, suboptimal, g_failed, errors, warnings);
+    if (waitable && frames)
+        printf("demo: acquire wait avg %.3f ms max %.3f ms over %ld frames\n", (double)wait_total / (double)frames / 1e6,
+               (double)wait_max / 1e6, frames);
     return g_failed || errors ? 1 : 0;
 }
