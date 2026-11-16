@@ -1895,7 +1895,8 @@ static void test_commands(void)
     BAR(access_after, RHIFT_ACCESS_BIT_SAMPLED, RHIFT_INVALID_ARG);       /* no SAMPLED usage */
     BAR(access_after, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_INVALID_ARG);      /* no COPY_DST usage */
     BAR(access_after, RHIFT_ACCESS_BIT_STORAGE_WRITE, RHIFT_INVALID_ARG); /* no storage textures in T0 */
-    BAR(access_after, RHIFT_ACCESS_BIT_PRESENT, RHIFT_OK);
+    BAR(access_after, RHIFT_ACCESS_BIT_PRESENT, RHIFT_INVALID_ARG);       /* H.1 C12: not a swapchain image */
+    BAR(access_before, RHIFT_ACCESS_BIT_PRESENT, RHIFT_INVALID_ARG);
     BAR(mip_count, 1, RHIFT_OK);
     BAR(mip_count, 2, RHIFT_INVALID_ARG);
     BAR(mip_base, 1, RHIFT_INVALID_ARG);

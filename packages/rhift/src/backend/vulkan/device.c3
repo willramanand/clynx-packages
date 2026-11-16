@@ -29,6 +29,12 @@ struct NativeDevice
 	gen::VkDescriptorPool descriptor_pool;  // bind groups (bindgroup.c3)
 	uint descriptor_capacity;  // the pool's sizes (device_bind_open): caps report them
 	uint sampler_capacity;
+	// H.1 C2 / C4: allocation limits read at open; sizes / counts past them refuse OUT_OF_MEMORY before the driver.
+	ulong max_buffer_size;      // VkPhysicalDeviceMaintenance4Properties.maxBufferSize
+	ulong max_allocation_size;  // VkPhysicalDeviceMaintenance3Properties.maxMemoryAllocationSize
+	uint allocations;           // live vkAllocateMemory allocations (vs limits.maxMemoryAllocationCount)
+	uint samplers;              // H.1 C19: live VkSamplers, host + static (vs limits.maxSamplerAllocationCount)
+	bool wedged;                // H.1 C16: a queue's timeline missed the close bound: no wait-idle, objects leaked
 }
 
 fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
@@ -65,6 +71,8 @@ struct T0Facts
 	uint max_color_attachments;
 	uint[2] max_viewport_dimensions;
 	float[2] viewport_bounds;
+	uint max_uniform_range;          // H.1 C6: >= RHIFT_MAX_UNIFORM_RANGE (core validates bind ranges against it)
+	uint[2] max_framebuffer;         // H.1 C6: maxFramebufferWidth / Height >= 16384 (render area of a 16K target)
 	uint family_count;
 	uint[MAX_QUEUE_FAMILIES] family_flags;
 	uint[MAX_QUEUE_FAMILIES] family_queues;
@@ -78,10 +86,20 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 {
 	T0Facts f = { .api = api };
 	gen::VkPhysicalDeviceVulkan13Features f13 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
-	gen::VkPhysicalDeviceVulkan12Features f12 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13 };
-	gen::VkPhysicalDeviceVulkan11Features f11 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12 };
-	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11 };
-	ni.vki.getPhysicalDeviceFeatures2(pd, &f2);
+	gen::VkPhysicalDeviceVulkan12Features f12 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+	gen::VkPhysicalDeviceVulkan11Features f11 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+	gen::VkPhysicalDeviceFeatures2 f2 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+	// H.1 C14: only structs the device's version knows (VUID-VkPhysicalDeviceFeatures2-pNext-pNext on a 1.2 device);
+	// unchained structs stay zero, so t0_floor reports the version + the features it lacks.
+	if (version_core(api) >= gen::VK_API_VERSION_1_1)
+	{
+		chain_features(api, &f2, &f11, &f12, &f13);
+		ni.vki.getPhysicalDeviceFeatures2(pd, &f2);
+	}
+	else
+	{
+		ni.vki.getPhysicalDeviceFeatures(pd, &f2.features);
+	}
 	f.dynamic_rendering = f13.dynamicRendering != 0;
 	f.synchronization2 = f13.synchronization2 != 0;
 	f.timeline_semaphore = f12.timelineSemaphore != 0;
@@ -103,7 +121,27 @@ fn uint t0_check(NativeInstance* ni, gen::VkPhysicalDevice pd, uint api, TextBuf
 	f.max_color_attachments = props.limits.maxColorAttachments;
 	f.max_viewport_dimensions = props.limits.maxViewportDimensions;
 	f.viewport_bounds = props.limits.viewportBoundsRange;
+	f.max_uniform_range = props.limits.maxUniformBufferRange;
+	f.max_framebuffer = { props.limits.maxFramebufferWidth, props.limits.maxFramebufferHeight };
 	return t0_floor(&f, missing);
+}
+
+<*
+ H.1 C14: the feature query chain for a device of version `api`: Vulkan11/12Features from 1.2 (their structs are 1.2
+ core), Vulkan13Features from 1.3. Pure (unit-tested).
+*>
+fn void chain_features(uint api, gen::VkPhysicalDeviceFeatures2* f2, gen::VkPhysicalDeviceVulkan11Features* f11,
+	gen::VkPhysicalDeviceVulkan12Features* f12, gen::VkPhysicalDeviceVulkan13Features* f13)
+{
+	uint v = version_core(api);
+	f2.pNext = null;
+	f11.pNext = null;
+	f12.pNext = null;
+	f13.pNext = null;
+	if (v < gen::VK_API_VERSION_1_2) return;
+	f2.pNext = f11;
+	f11.pNext = f12;
+	if (v >= gen::VK_API_VERSION_1_3) f12.pNext = f13;
 }
 
 <*
@@ -165,6 +203,21 @@ fn uint t0_floor(T0Facts* f, TextBuf* missing)
 		missing.put(", ");
 		missing.put_int(f.viewport_bounds[1] > -1e9f && f.viewport_bounds[1] < 1e9f ? (long)f.viewport_bounds[1] : 0);
 		missing.put("] lacks [-32768, 32767];");
+	}
+	// H.1 C6: a floor, not a per-device clamp: T0 hardware all meets it (GTX 1060 / RTX 5090 65536, RX 580 2^32-1,
+	// lavapipe checked in the Linux suite), so RHIFT_MAX_UNIFORM_RANGE stays one constant on every backend.
+	if (f.max_uniform_range < rhift::MAX_UNIFORM_RANGE)
+	{
+		missing.put(" maxUniformBufferRange ");
+		missing.put_uint(f.max_uniform_range);
+		missing.put(" < 65536;");
+	}
+	uint fmin = f.max_framebuffer[0] < f.max_framebuffer[1] ? f.max_framebuffer[0] : f.max_framebuffer[1];
+	if (fmin < rhift::T0_MIN_TEXTURE_2D)
+	{
+		missing.put(" maxFramebufferWidth/Height ");
+		missing.put_uint(fmin);
+		missing.put(" < 16384;");
 	}
 	return family;
 }
@@ -291,9 +344,14 @@ fn int open_device(NativeDevice* d, uint index) @private
 	}
 	d.vkd.getDeviceQueue(d.device, family, 0, &d.graphics_queue);
 	d.graphics_family = family;
-	gen::VkPhysicalDeviceProperties props;
-	ni.vki.getPhysicalDeviceProperties(pd, &props);
-	d.limits = props.limits;
+	// Maintenance3/4 properties are core in 1.1 / 1.3 (the T0 floor guarantees 1.3).
+	gen::VkPhysicalDeviceMaintenance4Properties m4 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES };
+	gen::VkPhysicalDeviceMaintenance3Properties m3 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES, .pNext = &m4 };
+	gen::VkPhysicalDeviceProperties2 props = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &m3 };
+	ni.vki.getPhysicalDeviceProperties2(pd, &props);
+	d.limits = props.properties.limits;
+	d.max_buffer_size = m4.maxBufferSize;
+	d.max_allocation_size = m3.maxMemoryAllocationSize;
 	d.physical = pd;
 	ni.vki.getPhysicalDeviceMemoryProperties(pd, &d.memory_props);
 	d.fill_mode_non_solid = e2.features.fillModeNonSolid != 0;
@@ -357,11 +415,21 @@ fn void close_device(NativeDevice* d, bool report) @private
 		pal::mem_free(ni.alloc, d);
 		return;
 	}
+	if (d.wedged)
+	{
+		// H.1 C16: vkDeviceWaitIdle would block forever and destroying a device with work pending is invalid: leak it.
+		say(d.log, rhift::LOG_ERROR, "device still busy at destroy (queue timeline stalled): VkDevice leaked");
+		ni.wedged = true;  // the instance + loader stay too (instance_close)
+		pal::mem_free(ni.alloc, d);
+		return;
+	}
 	if (d.vkd.deviceWaitIdle) d.vkd.deviceWaitIdle(d.device);
 	descriptor_pool_close(d);
-	uint errors_before = pal::atomic_load(&ni.validation_errors, SEQ_CST);
+	pal::atomic_store(&ni.closing_errors, 0, SEQ_CST);
+	pal::atomic_store(&ni.closing_thread, pal::thread_id(), SEQ_CST);
 	uint beats_before = pal::atomic_load(&ni.heartbeats, SEQ_CST);
-	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive
+	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive, on this thread
+	pal::atomic_store(&ni.closing_thread, 0, SEQ_CST);
 	d.device = (gen::VkDevice)null;
 	if (report)
 	{
@@ -372,7 +440,7 @@ fn void close_device(NativeDevice* d, bool report) @private
 		if (ni.debug)
 		{
 			heartbeat(ni);
-			leaked += pal::atomic_load(&ni.validation_errors, SEQ_CST) - errors_before;
+			leaked += pal::atomic_load(&ni.closing_errors, SEQ_CST);  // H.1 C17: this device's errors only
 			layer_ok = pal::atomic_load(&ni.heartbeats, SEQ_CST) != beats_before;
 		}
 		if (!layer_ok)

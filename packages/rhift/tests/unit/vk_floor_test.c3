@@ -12,6 +12,7 @@ fn T0Facts t0_device()
 		.shader_draw_parameters = true, .full_draw_index_uint32 = true,
 		.max_image_2d = 16384, .max_color_attachments = 8,
 		.max_viewport_dimensions = { 16384, 16384 }, .viewport_bounds = { -32768.0f, 32767.0f },
+		.max_uniform_range = 65536, .max_framebuffer = { 16384, 16384 },
 		.family_count = 2,
 	};
 	f.family_flags[0] = gen::VK_QUEUE_GRAPHICS_BIT | gen::VK_QUEUE_COMPUTE_BIT | gen::VK_QUEUE_TRANSFER_BIT;
@@ -74,6 +75,10 @@ fn void t0_floor_each_piece() @test
 	f = t0_device(); f.viewport_bounds = { -32768.0f, 32766.0f }; below(f, "viewportBoundsRange");
 	f = t0_device(); f.viewport_bounds = { -32767.0f, 32767.0f }; below(f, "viewportBoundsRange");
 	f = t0_device(); f.viewport_bounds = { bitcast(0x7FC0_0000u, float), 32767.0f }; below(f, "viewportBoundsRange");
+	// H.1 C6.
+	f = t0_device(); f.max_uniform_range = 65535; below(f, "maxUniformBufferRange 65535");
+	f = t0_device(); f.max_framebuffer = { 8192, 16384 }; below(f, "maxFramebufferWidth/Height 8192");
+	f = t0_device(); f.max_framebuffer = { 16384, 4096 }; below(f, "maxFramebufferWidth/Height 4096");
 }
 
 fn void t0_floor_queue_family() @test

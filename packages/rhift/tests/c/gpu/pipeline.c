@@ -306,6 +306,47 @@ static void test_pipelines(RhiftInstance inst, RhiftDevice dev, const Blob *vs, 
 }
 
 /* live: device_destroy logs a live-object check (D3D12: DEBUG only; Vulkan: always). */
+/* H.1 C5: static samplers do not draw on the dynamic sampler budget (D3D12: root signature static samplers; Vulkan:
+   immutable samplers still take pool SAMPLER descriptors, so the pool reserves one per set). A device with
+   sampler_capacity 1 makes 48 groups of a static-sampler-only set (0 entries) - each OK, no ERROR / WARNING (the
+   old pool held 1 SAMPLER descriptor: the 2nd group was "descriptor pool full"). */
+static void test_static_sampler_groups(RhiftInstance inst, uint32_t adapter)
+{
+    enum { N = 48 };
+    RhiftDeviceDesc dd = device_desc(adapter);
+    dd.descriptor_capacity = 64;
+    dd.sampler_capacity = 1;
+    RhiftDevice dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    RhiftLayoutBinding st;
+    memset(&st, 0, sizeof st);
+    st.binding = 0; st.kind = RHIFT_BINDING_KIND_SAMPLER; st.flags = RHIFT_BINDING_FLAG_STATIC_SAMPLER;
+    st.filter = RHIFT_FILTER_LINEAR; st.address = RHIFT_ADDRESS_CLAMP;
+    RhiftLayoutSet set = { 0, 1, &st, 0, 0 };
+    RhiftPushConstantsDesc push = { 16, 0, 7, 0 }; /* D3D slot b7: clear of (set 0, binding 0) */
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, &push, &set, 1, 0 };
+    RhiftPipelineLayout l = { 0 };
+    EXPECT(api->pipeline_layout_create(inst, dev, &ld, &l), RHIFT_OK);
+    int errors0, warnings0, errors1, warnings1;
+    gpu_log_counts(&errors0, &warnings0);
+    RhiftBindGroupDesc gd;
+    memset(&gd, 0, sizeof gd);
+    gd.size = sizeof gd;
+    gd.layout = l;
+    gd.set = 0;
+    static RhiftBindGroup g[N];
+    int made = 0;
+    for (int i = 0; i < N; i++) {
+        memset(&g[i], 0, sizeof g[i]);
+        made += api->bind_group_create(inst, dev, &gd, &g[i]) == RHIFT_OK;
+    }
+    gpu_log_counts(&errors1, &warnings1);
+    printf("  %d / %d static-sampler groups with sampler_capacity 1\n", made, N);
+    EXPECT_TRUE(made == N);
+    EXPECT_TRUE(errors1 == errors0 && warnings1 == warnings0);
+    EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+}
+
 static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Blob *blobs)
 {
     RhiftDeviceDesc dd = device_desc(adapter);
@@ -327,6 +368,7 @@ static void test_device(RhiftInstance inst, uint32_t adapter, int live, const Bl
         EXPECT_TRUE(strstr(g_log.live, ": 0 leaked (") != NULL);
     }
     EXPECT(api->pipeline_layout_destroy(inst, dev, l), RHIFT_STALE_HANDLE);
+    test_static_sampler_groups(inst, adapter); /* own device: after the live-line checks above */
 }
 
 int main(void)

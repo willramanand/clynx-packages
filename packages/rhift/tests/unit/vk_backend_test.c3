@@ -1,0 +1,143 @@
+// H.1 fix C: pure Vulkan backend helpers that real adapters cannot drive red (status map, limit guards, clear
+// conversion, feature chain shape). Each test names the finding it covers.
+module rhift_vk_backend_test;
+import rhift, rhift::backend::vulkan, rhift::backend::vulkan::gen, std::core::test;
+
+// C9: driver result codes the old map sent to INTERNAL.
+fn void c9_status_map() @test
+{
+	test::eq(vulkan::status_of(gen::VK_ERROR_TOO_MANY_OBJECTS), rhift::STATUS_OUT_OF_MEMORY);
+	test::eq(vulkan::status_of(gen::VK_ERROR_FRAGMENTATION), rhift::STATUS_OUT_OF_MEMORY);
+	test::eq(vulkan::status_of(gen::VK_ERROR_OUT_OF_POOL_MEMORY), rhift::STATUS_OUT_OF_MEMORY);
+	test::eq(vulkan::status_of(gen::VK_ERROR_FRAGMENTED_POOL), rhift::STATUS_OUT_OF_MEMORY);
+	test::eq(vulkan::status_of(gen::VK_ERROR_SURFACE_LOST_KHR), rhift::STATUS_OUT_OF_DATE);
+	test::eq(vulkan::status_of(gen::VK_ERROR_NATIVE_WINDOW_IN_USE_KHR), rhift::STATUS_INVALID_ARG);
+	// Unchanged rows.
+	test::eq(vulkan::status_of(gen::VK_ERROR_OUT_OF_DEVICE_MEMORY), rhift::STATUS_OUT_OF_MEMORY);
+	test::eq(vulkan::status_of(gen::VK_ERROR_DEVICE_LOST), rhift::STATUS_LOST);
+	test::eq(vulkan::status_of(gen::VK_ERROR_UNKNOWN), rhift::STATUS_INTERNAL);
+}
+
+// C2 / C4: allocation guard (5090: maxMemoryAllocationCount 2^32-1, so the count edge is unit-only).
+fn void c2_c4_allocation_fits() @test
+{
+	ulong max = 1ul << 32;
+	ulong heap = 32ul << 30;
+	test::@check(vulkan::allocation_fits(4096, max, heap, 0, 4096), "small fits");
+	test::@check(vulkan::allocation_fits(max, max, heap, 0, 4096), "size == maxMemoryAllocationSize fits");
+	test::@check(!vulkan::allocation_fits(max + 1, max, heap, 0, 4096), "past maxMemoryAllocationSize");
+	test::@check(!vulkan::allocation_fits(1ul << 40, (ulong)-1, heap, 0, 4096), "past heap size");
+	test::@check(vulkan::allocation_fits(heap, (ulong)-1, heap, 0, 4096), "size == heap fits");
+	test::@check(vulkan::allocation_fits(4096, max, heap, 4095, 4096), "last allocation under the count");
+	test::@check(!vulkan::allocation_fits(4096, max, heap, 4096, 4096), "count at maxMemoryAllocationCount");
+	test::@check(!vulkan::allocation_fits(4096, max, heap, 0, 0), "zero count limit");
+}
+
+// C19: sampler count guard (also the C4 count leg).
+fn void c19_count_fits() @test
+{
+	test::@check(vulkan::count_fits(3999, 4000), "4000th sampler fits");
+	test::@check(!vulkan::count_fits(4000, 4000), "4001st refused");
+	test::@check(!vulkan::count_fits(0, 0), "zero limit");
+}
+
+// C5: pool SAMPLER count = dynamic budget + one static sampler per set (the 5090 / lavapipe over-commit pools, so the
+// GPU test cannot go red there).
+fn void c5_pool_sampler_count() @test
+{
+	test::eq(vulkan::pool_sampler_count(256, 4096), 4352u);
+	test::eq(vulkan::pool_sampler_count(1, 64), 65u);
+	test::eq(vulkan::pool_sampler_count(0xFFFF_FFF0, 64), 0xFFFF_FFFFu);
+}
+
+// C18: colour attachments count toward maxPerStageResources (5090 / lavapipe limits are huge: unit-only).
+fn void c18_stage_fits() @test
+{
+	test::@check(vulkan::stage_fits(120, 8, 128), "exactly at the limit");
+	test::@check(!vulkan::stage_fits(121, 8, 128), "colour attachments push it over");
+	test::@check(vulkan::stage_fits(128, 0, 128), "no attachments");
+	test::@check(!vulkan::stage_fits(0xFFFF_FFFF, 8, 0xFFFF_FFFF), "no wrap");
+}
+
+// C1: integer clear conversion (D3D rule: trunc toward zero, clamp, NaN -> 0); out-of-range is unit-only (NVIDIA
+// D3D12 wraps there, so the GPU test stays in range).
+fn void c1_clear_uint() @test
+{
+	test::eq(vulkan::clear_uint(1.0f), 1u);
+	test::eq(vulkan::clear_uint(7.9f), 7u);
+	test::eq(vulkan::clear_uint(2147483648.0f), 0x8000_0000u);
+	test::eq(vulkan::clear_uint(4294967040.0f), 0xFFFF_FF00u);
+	test::eq(vulkan::clear_uint(4294967296.0f), 0xFFFF_FFFFu);
+	test::eq(vulkan::clear_uint(5e9f), 0xFFFF_FFFFu);
+	test::eq(vulkan::clear_uint(-3.0f), 0u);
+	test::eq(vulkan::clear_uint(0.5f), 0u);
+	test::eq(vulkan::clear_uint(bitcast(0x7FC0_0000u, float)), 0u);
+	gen::VkClearColorValue v;
+	float[4] c = { 1.0f, 2.0f, 3.0f, 4.0f };
+	vulkan::clear_color(rhift::FORMAT_R32_UINT, &c, &v);
+	test::eq(v.uint32[0], 1u);
+	test::eq(v.uint32[3], 4u);
+	vulkan::clear_color(rhift::FORMAT_RGBA8_UNORM, &c, &v);
+	test::eq(v.float32[1], 2.0f);
+}
+
+// C17: leak errors are those raised on the thread inside vkDestroyDevice (a foreign thread's error is not a leak).
+fn void c17_closing_match() @test
+{
+	test::@check(vulkan::closing_match(42, 42), "destroying thread");
+	test::@check(!vulkan::closing_match(42, 7), "other thread");
+	test::@check(!vulkan::closing_match(0, 0), "no device closing");
+}
+
+// C14: feature structs chained only for the versions that define them (no 1.2 / 1.3 adapter here: unit-only).
+fn void c14_chain_features() @test
+{
+	gen::VkPhysicalDeviceFeatures2 f2;
+	gen::VkPhysicalDeviceVulkan11Features f11;
+	gen::VkPhysicalDeviceVulkan12Features f12;
+	gen::VkPhysicalDeviceVulkan13Features f13;
+	vulkan::chain_features(gen::VK_API_VERSION_1_3 | 280, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == &f11 && f11.pNext == &f12 && f12.pNext == &f13 && f13.pNext == null, "1.3 chain");
+	vulkan::chain_features(gen::VK_API_VERSION_1_2 | 7, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == &f11 && f11.pNext == &f12 && f12.pNext == null, "1.2: no 1.3 struct");
+	vulkan::chain_features(gen::VK_API_VERSION_1_1, &f2, &f11, &f12, &f13);
+	test::@check(f2.pNext == null, "1.1: no 1.2 structs");
+}
+
+// C15: every instance command the backend calls is checked (a loader / ICD lacking one fails cleanly at create).
+fn void c15_instance_commands() @test
+{
+	gen::VkInstanceFns f;
+	mem::set(&f, 0xFF, gen::VkInstanceFns::size);
+	test::@check(vulkan::core_commands_ok(&f) && vulkan::surface_commands_ok(&f), "all present");
+	gen::VkInstanceFns g = f;
+	g.getPhysicalDeviceProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "Properties");
+	g = f;
+	g.getPhysicalDeviceFeatures = null;
+	test::@check(!vulkan::core_commands_ok(&g), "Features");
+	g = f;
+	g.getPhysicalDeviceFormatProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "FormatProperties");
+	g = f;
+	g.enumerateDeviceExtensionProperties = null;
+	test::@check(!vulkan::core_commands_ok(&g), "EnumerateDeviceExtensionProperties");
+	g = f;
+	g.getPhysicalDeviceSurfacePresentModesKHR = null;
+	test::@check(!vulkan::surface_commands_ok(&g), "SurfacePresentModes");
+}
+
+// C1: the clear conversion keys on the format's texel kind; every known format has one (a new format added without a
+// kind fails here instead of silently clearing as float).
+fn void c1_format_texel() @test
+{
+	for (uint f = 1; f <= rhift::FORMAT_LAST; f++) test::@check(rhift::format_texel(f) != 0, "format without a texel kind");
+	test::eq(rhift::format_texel(rhift::FORMAT_R32_UINT), rhift::TEXEL_UINT);
+	test::eq(rhift::format_texel(rhift::FORMAT_RGBA16_FLOAT), rhift::TEXEL_HALF);
+	test::eq(rhift::format_texel(rhift::FORMAT_UNDEFINED), 0u);
+	test::eq(vulkan::clear_int(-3.9f), -3);
+	test::eq(vulkan::clear_int(7.9f), 7);
+	test::eq(vulkan::clear_int(3e9f), 0x7FFF_FFFF);
+	test::eq(vulkan::clear_int(-3e9f), (int)0x8000_0000u);
+	test::eq(vulkan::clear_int(bitcast(0x7FC0_0000u, float)), 0);
+}

@@ -38,6 +38,8 @@ struct NativeInstance
 	gen::VkDebugUtilsMessengerEXT messenger;
 	uint api_version;    // requested + granted instance version
 	bool debug;
+	bool wedged;         // H.1 C16: a device was leaked busy: instance_close leaks the VkInstance, messenger + loader
+	bool test_hooks;     // INSTANCE_FLAG_TEST_HOOKS: queues make their TEST_HOLD semaphore at open (H.1 C13)
 	bool crash_info;     // GPU_CRASH_INFO: device_open needs VK_EXT_device_fault (H0e)
 	bool surface;        // VK_KHR_surface enabled (+ at least one platform surface extension)
 	bool win32_surface;  // platform surface extensions enabled (VK-1.10)
@@ -47,6 +49,12 @@ struct NativeInstance
 	// Messenger counters (any thread: atomics).
 	uint validation_errors;
 	uint heartbeats;
+	// H.1 C17: the thread inside vkDestroyDevice now (0 = none; device destroy runs under the instance mutex, so one at
+	// a time) + the validation errors raised on it: the layer reports a destroyed device's live children synchronously
+	// on the destroying thread, so the live-object check counts only those, not other threads' (devices') errors.
+	// (Matching the message's object list fails: the layer names its own VkDevice, not the loader's handle.)
+	ulong closing_thread;
+	uint closing_errors;
 	uint adapter_count;
 	gen::VkPhysicalDevice[MAX_ADAPTERS] devices;
 	uint[MAX_ADAPTERS] device_api;  // VkPhysicalDeviceProperties.apiVersion
@@ -61,6 +69,7 @@ fn int instance_open(pal::Allocator* a, Log* log, uint flags, void** out)
 	pal::mem_set(ni, 0, NativeInstance::size);
 	ni.alloc = a;
 	ni.log = log;
+	ni.test_hooks = (flags & rhift::INSTANCE_FLAG_TEST_HOOKS) != 0;
 	int status = open_native(ni, flags);
 	if (status)
 	{
@@ -217,9 +226,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		return fail(ni.log, "vkCreateInstance", r);
 	}
 	ni.vki.load(ni.gipa, ni.instance);  // count ignored: surface / debug-utils entries resolve only when enabled
-	if (!ni.vki.destroyInstance || !ni.vki.enumeratePhysicalDevices || !ni.vki.getPhysicalDeviceProperties2
-		|| !ni.vki.getPhysicalDeviceFeatures2 || !ni.vki.getPhysicalDeviceMemoryProperties
-		|| !ni.vki.getPhysicalDeviceQueueFamilyProperties || !ni.vki.createDevice || !ni.vki.getDeviceProcAddr)
+	if (!core_commands_ok(&ni.vki))
 	{
 		say(ni.log, rhift::LOG_ERROR, "instance lacks Vulkan 1.1 instance commands");
 		return rhift::STATUS_UNSUPPORTED;
@@ -236,8 +243,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 	}
 	if (flags & rhift::INSTANCE_FLAG_SYNC_VALIDATION) say(ni.log, rhift::LOG_INFO, "synchronization validation on (", mechanism, ")");
 	if (flags & rhift::INSTANCE_FLAG_GPU_VALIDATION) say(ni.log, rhift::LOG_INFO, "GPU-assisted validation on (", mechanism, ")");
-	if (ni.surface && (!ni.vki.destroySurfaceKHR || !ni.vki.getPhysicalDeviceSurfaceSupportKHR
-		|| !ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR || !ni.vki.getPhysicalDeviceSurfaceFormatsKHR
+	if (ni.surface && (!surface_commands_ok(&ni.vki)
 		|| (ni.win32_surface && !ni.vki.createWin32SurfaceKHR) || (ni.xlib_surface && !ni.vki.createXlibSurfaceKHR)
 		|| (ni.xcb_surface && !ni.vki.createXcbSurfaceKHR) || (ni.wayland_surface && !ni.vki.createWaylandSurfaceKHR)))
 	{
@@ -245,6 +251,28 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		ni.surface = false;
 	}
 	return snapshot(ni);
+}
+
+<*
+ Every core instance command the backend calls (H.1 C15: Properties / Features / FormatProperties /
+ EnumerateDeviceExtensionProperties were called unchecked). Pure (unit-tested).
+*>
+fn bool core_commands_ok(gen::VkInstanceFns* f)
+{
+	return f.destroyInstance && f.enumeratePhysicalDevices && f.getPhysicalDeviceProperties
+		&& f.getPhysicalDeviceProperties2 && f.getPhysicalDeviceFeatures && f.getPhysicalDeviceFeatures2
+		&& f.getPhysicalDeviceFormatProperties && f.getPhysicalDeviceMemoryProperties
+		&& f.getPhysicalDeviceQueueFamilyProperties && f.enumerateDeviceExtensionProperties && f.createDevice
+		&& f.getDeviceProcAddr;
+}
+
+<*
+ Every VK_KHR_surface command the backend calls (H.1 C15: GetPhysicalDeviceSurfacePresentModesKHR was unchecked).
+*>
+fn bool surface_commands_ok(gen::VkInstanceFns* f)
+{
+	return f.destroySurfaceKHR && f.getPhysicalDeviceSurfaceSupportKHR && f.getPhysicalDeviceSurfaceCapabilitiesKHR
+		&& f.getPhysicalDeviceSurfaceFormatsKHR && f.getPhysicalDeviceSurfacePresentModesKHR;
 }
 
 <*
@@ -441,7 +469,14 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 		default: return gen::VK_FALSE;
 	}
 	bool validation = (types & gen::VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0;
-	if (level == rhift::LOG_ERROR && validation) pal::atomic_fetch_add(&ni.validation_errors, 1, SEQ_CST);
+	if (level == rhift::LOG_ERROR && validation)
+	{
+		pal::atomic_fetch_add(&ni.validation_errors, 1, SEQ_CST);
+		if (closing_match(pal::atomic_load(&ni.closing_thread, SEQ_CST), pal::thread_id()))
+		{
+			pal::atomic_fetch_add(&ni.closing_errors, 1, SEQ_CST);
+		}
+	}
 	// Loader GENERAL errors describe the host machine (a stale third-party layer manifest, an unreadable ICD JSON),
 	// not this API use: forwarded as WARNING so they stay visible without counting as validation failures.
 	if (level == rhift::LOG_ERROR && !(types & (gen::VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
@@ -452,11 +487,31 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 	return gen::VK_FALSE;
 }
 
+<*
+ H.1 C17: a validation error counts toward the closing device's leaks only when raised on the destroying thread.
+*>
+fn bool closing_match(ulong closing_thread, ulong thread) @inline => closing_thread != 0 && closing_thread == thread;
+
 fn void instance_close(void* native)
 {
 	NativeInstance* ni = native;
 	if (!ni) return;
 	// The core closes every device before this (instance_destroy).
+	if (ni.wedged)
+	{
+		// H.1 C16: a leaked VkDevice may still run work: destroying its instance / unloading the driver is invalid, so
+		// both stay. Everything that can call back into core memory goes now: the messenger (pUserData = ni, whose log
+		// + allocator point into the core Instance freed right after this) is destroyed, then ni itself is freed: the
+		// leaked VkInstance / VkDevice keep no reference to core or backend memory.
+		say(ni.log, rhift::LOG_ERROR, "instance closed with a busy device leaked: VkInstance + loader leaked too");
+		if (ni.instance && ni.messenger && ni.vki.destroyDebugUtilsMessengerEXT)
+		{
+			ni.vki.destroyDebugUtilsMessengerEXT(ni.instance, ni.messenger, null);
+		}
+		ni.messenger = (gen::VkDebugUtilsMessengerEXT)0;
+		pal::mem_free(ni.alloc, ni);
+		return;
+	}
 	if (ni.instance && ni.vki.destroyInstance)
 	{
 		if (ni.messenger) ni.vki.destroyDebugUtilsMessengerEXT(ni.instance, ni.messenger, null);

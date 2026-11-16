@@ -1,5 +1,5 @@
 // Vulkan presentation (VK-1.10, mirror of D3D12 1.10 P): a VkSurfaceKHR from the host's window (WIN32_HWND, XLIB,
-// XCB, WAYLAND; VK_SURFACE = the host's own surface, never destroyed here) + a VkSwapchainKHR on it (FIFO / MAILBOX /
+// XCB, WAYLAND; VK_SURFACE = UNSUPPORTED until instance export / adopt, H.1 C3) + a VkSwapchainKHR on it (FIFO / MAILBOX /
 // IMMEDIATE when the surface offers the mode, OPAQUE / INHERIT or PRE_MULTIPLIED composite alpha, SRGB_NONLINEAR, the core's image format; MUTABLE_FORMAT + a format list when a view format
 // differs: VK_KHR_swapchain_mutable_format). Images = NativeTextures borrowing the swapchain's VkImages.
 // Sync per frame: acquire signals a binary semaphore from a ring of MAX_SWAPCHAIN_IMAGES + 1 (a slot is reused only
@@ -87,8 +87,10 @@ fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
 	switch (w.kind)
 	{
 		case rhift::WINDOW_VK_SURFACE:
-			s.surface = (gen::VkSurfaceKHR)w.window_id;
-			return rhift::STATUS_OK;
+			// H.1 C3: a host surface comes from the host's VkInstance, never Rhift's (no instance export / adopt
+			// yet), so using it breaks VkSurfaceKHR commonparent rules. UNSUPPORTED until adopt / export lands.
+			say(s.dev.log, rhift::LOG_INFO, "swapchain: WINDOW_VK_SURFACE unsupported (surface of a foreign VkInstance)");
+			return rhift::STATUS_UNSUPPORTED;
 		case rhift::WINDOW_WIN32_HWND:
 			if (!ni.win32_surface) return rhift::STATUS_UNSUPPORTED;
 			gen::VkWin32SurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
@@ -328,18 +330,31 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	return rhift::STATUS_OK;
 }
 
-fn void idle_queue(NativeSwapchain* s) @private
+<*
+ Present's semaphore wait is a queue operation the timeline does not cover: wait-idle, bounded first (H.1 C16).
+*>
+fn bool idle_queue(NativeSwapchain* s) @private
 {
 	s.q.lock.lock();
-	s.dev.vkd.queueWaitIdle(s.q.queue);  // present's semaphore wait is a queue operation the timeline does not cover
+	bool idle = queue_idle(s.q, IDLE_WAIT_NS);
 	s.q.lock.unlock();
+	return idle;
 }
+
+const ulong IDLE_WAIT_NS = 10_000_000_000;  // swapchain destroy / resize: same bound as core's destroy drain
 
 fn void swapchain_destroy(void* native)
 {
 	NativeSwapchain* s = native;
 	if (!s) return;
-	idle_queue(s);
+	if (!idle_queue(s))
+	{
+		// H.1 C16: the swapchain + its semaphores (+ an own surface) may still be in use: leak them; the device and
+		// instance follow (wedged).
+		s.dev.wedged = true;
+		pal::mem_free(s.dev.inst.alloc, s);
+		return;
+	}
 	swapchain_free(s);
 }
 
@@ -488,6 +503,15 @@ fn int swapchain_present(void* native, bool* suboptimal)
 			note_suboptimal(s, suboptimal);
 			return rhift::STATUS_OK;
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
+		case gen::VK_ERROR_OUT_OF_HOST_MEMORY:
+		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY:
+			// H.1 C11: a present refused for memory enqueued nothing, so the image's present semaphore stays signaled
+			// and the next submit for that image would signal it again: consume it. Other
+			// errors are left alone: OUT_OF_DATE / SURFACE_LOST / FULL_SCREEN_EXCLUSIVE_MODE_LOST still run the wait
+			// (spec, vkQueuePresentKHR), and a consume there would wait on a semaphore never signaled again.
+			ulong serial;
+			queue_consume(s.q, s.present[s.current], &serial);  // wait-only submit (H.1 A3 helper); failure logged
+			return fail(dev.log, "vkQueuePresentKHR", r);
 		default: return fail(dev.log, "vkQueuePresentKHR", r);
 	}
 }
@@ -495,7 +519,8 @@ fn int swapchain_present(void* native, bool* suboptimal)
 fn int swapchain_resize(void* native, uint width, uint height, uint* count)
 {
 	NativeSwapchain* s = native;
-	idle_queue(s);
+	*count = s.count;
+	if (!idle_queue(s)) return rhift::STATUS_TIMEOUT;  // H.1 C16: queue stalled; old swapchain kept, the host may retry
 	s.suboptimal_logged = false;  // a new extent: log the next SUBOPTIMAL again
 	int status = build(s, width, height);
 	*count = s.count;
