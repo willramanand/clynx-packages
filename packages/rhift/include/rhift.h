@@ -583,7 +583,8 @@ typedef struct RhiftSamplerDesc {
    - STORAGE_BUFFER (access READ): a STORAGE buffer; offset % storage_offset_align and % 4 (stride 0) or % stride;
      range 1 .. RHIFT_MAX_STORAGE_RANGE (0 = to the end), % 4 or % stride. access READ_WRITE: refused at layout create (B9).
    - TEXTURE: a texture view of a SAMPLED texture; shape 2D (else UNSUPPORTED); texel FLOAT / HALF for the T0
-     (unorm / float) formats (else INVALID_ARG). STORAGE_TEXTURE: refused at layout create (B9).
+     (unorm / float) formats (else INVALID_ARG); the view's format must be of that texel type (an integer format such
+     as R32_UINT -> INVALID_ARG). STORAGE_TEXTURE: refused at layout create (B9).
    - SAMPLER (non-static): a sampler. offset / range 0.
    array_index: reserved for binding arrays (0, else UNSUPPORTED). Objects of another device -> WRONG_DEVICE. The
    group keeps its layout alive; the resources it names must outlive its use (a draw / submit whose group names a

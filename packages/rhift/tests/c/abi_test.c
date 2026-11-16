@@ -2521,6 +2521,12 @@ static void test_bind_groups(void)
     RhiftTextureView view = { 0 }, rview = { 0 };
     EXPECT(api->texture_view_create(inst, dev, tex, &vd, &view), RHIFT_OK);
     EXPECT(api->texture_view_create(inst, dev, target, &vd, &rview), RHIFT_OK);
+    /* H.1 A4: an integer-format view must not reach a FLOAT / HALF texture binding (sampled as float). */
+    RhiftTextureDesc utd = texture_desc(RHIFT_FORMAT_R32_UINT, RHIFT_TEXTURE_USAGE_SAMPLED, 4, 4);
+    RhiftTexture utex = { 0 };
+    RhiftTextureView uview = { 0 };
+    EXPECT(api->texture_create(inst, dev, &utd, &utex), RHIFT_OK);
+    EXPECT(api->texture_view_create(inst, dev, utex, &vd, &uview), RHIFT_OK);
     RhiftBufferDesc ubd = { sizeof ubd, RHIFT_BUFFER_USAGE_UNIFORM, 1024, RHIFT_MEMORY_UPLOAD, 0 };
     RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST, 256, RHIFT_MEMORY_DEVICE, 0 };
     RhiftBufferDesc cbd = { sizeof cbd, RHIFT_BUFFER_USAGE_COPY_SRC, 256, RHIFT_MEMORY_UPLOAD, 0 };
@@ -2611,6 +2617,7 @@ static void test_bind_groups(void)
     ENTRY_CASE(2, e5[2].handle = rview.v, RHIFT_INVALID_ARG);     /* texture not SAMPLED */
     ENTRY_CASE(2, e5[2].offset = 4, RHIFT_INVALID_ARG);
     ENTRY_CASE(2, e5[2].handle = tex.v, RHIFT_INVALID_ARG);       /* a texture, not a view */
+    ENTRY_CASE(2, e5[2].handle = uview.v, RHIFT_INVALID_ARG);     /* H.1 A4: R32_UINT view, FLOAT binding */
     ENTRY_CASE(3, e5[3].handle = osmp.v, RHIFT_WRONG_DEVICE);
     ENTRY_CASE(3, e5[3].range = 4, RHIFT_INVALID_ARG);
     ENTRY_CASE(3, e5[3].handle = view.v, RHIFT_INVALID_ARG);

@@ -275,6 +275,9 @@ fn int bind_group_create(Instance* inst, Device device, BindGroupDesc* desc, Bin
 				ViewObj* v = (ViewObj*)(uptr)vs.data;
 				TextureObj* t = (TextureObj*)(uptr)inst.table.slots[v.texture].data;
 				if (!(t.usage & TEXTURE_USAGE_SAMPLED)) return STATUS_INVALID_ARG;
+				// The view's texel type must match the binding's (H.1 A4): the binding is FLOAT / HALF (checked above), so
+				// an integer view format would be sampled as float. R32_UINT is the only integer T0 format.
+				if (v.format == FORMAT_R32_UINT) return STATUS_INVALID_ARG;
 				items[j] = { .handle = e.handle };
 				bitems[j] = { .native = v.native };
 			default:  // SAMPLER
