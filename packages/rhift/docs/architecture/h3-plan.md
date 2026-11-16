@@ -250,7 +250,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 - Verifier fixes (rename + replace of a private dir; forgeable output file):
   - Windows: own DACL does not stop a rename: FILE_DELETE_CHILD on the parent does (%TEMP% grants M,DC to foreign
     SIDs). `make()` now opens the dir WITHOUT FILE_SHARE_DELETE (GENERIC_READ, BACKUP_SEMANTICS, OPEN_REPARSE_POINT)
-    and holds that handle until `remove()` → rename / delete by anyone fail (sharing violation). Owner / DACL /
+    and holds that handle until `remove()` → rename / delete by anyone fail (access check first, then share check: sharing violation). Owner / DACL /
     attributes judged through that handle: owner must be our user (or Administrators: elevated default owner),
     reparse point / non-dir / non-empty → refused (a dir swapped in before the pin is owned by the swapper → refused).
   - POSIX: owner uid must be ours; parent must be sticky or owner-only writable, owned by us or root.

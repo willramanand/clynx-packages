@@ -128,8 +128,10 @@ class PrivateDir(unittest.TestCase):
     def test_held_dir_cannot_be_renamed_or_replacement_is_detected(self):
         # Verifier: anyone with FILE_DELETE_CHILD on the parent may rename a dir whatever its own DACL says.
         # Windows: parent grants Everyone F (DC included, this dir only); the held handle (no FILE_SHARE_DELETE)
-        # still makes rename + delete fail for every opener (the sharing check precedes the access check; shown
-        # here as the owner, who holds every right a foreign user could), so the path keeps naming our dir.
+        # still makes rename + delete fail for every opener: an open needs DELETE to pass both the access check
+        # (done first: a SID without rights gets access denied) and the share check (a SID with DC gets a sharing
+        # violation), and no user-mode opener skips the share check. Shown here as the owner, who holds every
+        # right a foreign user could, so the path keeps naming our dir.
         # POSIX (sticky / private parent: only we can rename): a rename + replace is caught by the identity check.
         moved = self.parent / 'moved'
         if os.name == 'nt':
@@ -262,7 +264,8 @@ class BoundedRun(unittest.TestCase):
 
     def test_grandchild_outliving_a_normal_exit_leaves_no_run_dir(self):
         # link.exe -> VCTIP: a grandchild inherits stdout and outlives the child, which exits 0. Its handle keeps the
-        # output file open; the name is unlinked through our own handle (POSIX semantics) so the dir still goes.
+        # output file open; through our own handle the file is renamed beside the run dir and marked
+        # delete-on-last-close, so the run dir goes now and the file goes with the grandchild.
         code = ('import subprocess, sys\n'
                 'subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(5)"])\nprint("bye")')
         start = time.monotonic()
