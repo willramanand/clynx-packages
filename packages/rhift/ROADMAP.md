@@ -31,7 +31,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [ ] S5 Shared Slang modules, dump; dev hot reload later
 
 ## M1 T0 on D3D12 (design `docs/architecture/m1-d3d12-t0.md`; P/F cut + build order there)
-- [ ] 1.1 Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
+- [x] 1.1 (P) Instance/adapters/device open (OWN), WARP, caps + limits, debug layer + DRED flags (RQ-1, RQ-12)
 - [ ] 1.2 Queues, submission serials, timeline fences, frame begin/end + wait ms (RQ-2)
 - [ ] 1.3 Serial-keyed deferred retire; close-after-lost leak-free drain
 - [ ] 1.4 Memory COMMITTED + placed heap + upload ring + budget query (RQ-3)
@@ -82,6 +82,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- 1.1: adapter-type probe device costs ~155 ms/adapter at instance create; same D3D12 device per adapter → 2 RhiftDevices on one adapter = false leak report (fix 1.2+); debug-layer-missing SKIP path untested; driver shader caches under %LOCALAPPDATA%.
 - 0.4: Vulkan pin hash flip not red-proved; real Xlib check runs only with libx11-dev in WSL (user: `sudo apt install libx11-dev`).
 - S4: tail-size mismatch DXIL vs SPIR-V allowed (host size = larger) → RHI must upload declared push/cbuffer size (1.7); not yet: half/bool/double, padded cbuffer arrays, float3x3 in cbuffer, nested arrays.
 - S3: comparison samplers reflect as plain samplers (static comparison sampler needs declared-only flag); bindless, resource arrays, MSAA, parameter blocks not yet supported (→ M3/M4).
