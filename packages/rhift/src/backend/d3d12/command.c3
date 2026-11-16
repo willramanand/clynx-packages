@@ -12,6 +12,7 @@ struct NativeList
 	NativeDevice* dev;
 	void* allocator;  // ID3D12CommandAllocator
 	void* list;       // ID3D12GraphicsCommandList
+	void* list7;      // ID3D12GraphicsCommandList7 (enhanced-barrier devices only: Barrier, H0b)
 	bool open;
 	bool heaps_bound;  // SetDescriptorHeaps issued since the last Reset (bindgroup.c3)
 }
@@ -39,6 +40,16 @@ fn int list_create(void* native_device, uint queue_type, void** out)
 	{
 		list_destroy(l);
 		return fail(d.log, "ID3D12Device::CreateCommandList", hr);
+	}
+	if (d.enhanced)
+	{
+		l.list7 = query(l.list, &gen::iid_ID3D12GraphicsCommandList7);
+		if (!l.list7)  // OPTIONS12 said yes: a device without the interface is a broken runtime
+		{
+			list_destroy(l);
+			say(d.log, rhift::LOG_ERROR, "enhanced barriers on but no ID3D12GraphicsCommandList7");
+			return rhift::STATUS_INTERNAL;
+		}
 	}
 	l.open = true;
 	*out = l;
@@ -75,6 +86,7 @@ fn void list_destroy(void* native)
 {
 	NativeList* l = native;
 	if (!l) return;
+	release(&l.list7);
 	release(&l.list);
 	release(&l.allocator);
 	pal::mem_free(l.dev.inst.alloc, l);

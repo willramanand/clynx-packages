@@ -4,6 +4,7 @@
      RHIFT_TEST_ADAPTER = warp (default: the software adapter, gate) | hw (first integrated / discrete adapter)
      RHIFT_TEST_INSTANCE_FLAGS = comma list of sync_validation, gpu_validation, gpu_crash_info (H0e): OR'd into every
        instance_desc that asks for DEBUG (they need it), so a whole test runs under those toggles (gate)
+     RHIFT_TEST_DEVICE_FLAGS = legacy_barriers (H0b): RHIFT_DEVICE_FLAG_LEGACY_BARRIERS on every device_desc
    Log hook: counts ERROR / WARNING lines (thread-safe: D3D12 debug messages may arrive on the runtime's thread) and
    keeps the last live-object check line. Exit code = failed-check count (capped). Hosts: Windows (cl) and POSIX
    (gcc -std=c11 -pedantic, Linux suite): only the lock / env / clock shims below differ. */
@@ -313,13 +314,41 @@ static inline RhiftInstanceDesc instance_desc(uint32_t backend, uint32_t flags)
     return d;
 }
 
+/* RHIFT_TEST_DEVICE_FLAGS as device flags (unknown name: exit 250). */
+static inline uint32_t test_device_flags(void)
+{
+    const char *v = env_or("RHIFT_TEST_DEVICE_FLAGS", "");
+    if (!v[0]) return 0;
+    if (!strcmp(v, "legacy_barriers")) return RHIFT_DEVICE_FLAG_LEGACY_BARRIERS;
+    fprintf(stderr, "%s: unknown RHIFT_TEST_DEVICE_FLAGS '%s'\n", g_test, v);
+    exit(250);
+}
+
 static inline RhiftDeviceDesc device_desc(uint32_t adapter)
 {
     RhiftDeviceDesc d;
     memset(&d, 0, sizeof d);
     d.size = sizeof d;
+    d.flags = test_device_flags();
     d.adapter_index = adapter;
     return d;
+}
+
+/* H0b: which barrier model `dev` uses (caps ENHANCED_BARRIERS). Prints "barrier model: enhanced | legacy | native"
+   (gate greps it); LEGACY_BARRIERS or a non-D3D12 backend must report caps bit 0. D3D12 legacy without the flag = the adapter lacks
+   enhanced barriers: SKIP line with the reason. Always 2 checks. */
+static inline void report_barrier_model(const RhiftApiV1 *a, RhiftInstance inst, RhiftDevice dev, uint32_t backend)
+{
+    RhiftDeviceCaps caps;
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    check_status(a->device_caps(inst, dev, &caps), RHIFT_OK, "device_caps (barrier model)", __LINE__);
+    int enhanced = (caps.flags & RHIFT_CAPS_FLAG_ENHANCED_BARRIERS) != 0;
+    int legacy_asked = (test_device_flags() & RHIFT_DEVICE_FLAG_LEGACY_BARRIERS) != 0;
+    EXPECT_TRUE(!enhanced || (!legacy_asked && backend == RHIFT_BACKEND_D3D12));
+    printf("  barrier model: %s\n", backend != RHIFT_BACKEND_D3D12 ? "native (not D3D12)" : enhanced ? "enhanced" : "legacy");
+    if (!enhanced && !legacy_asked && backend == RHIFT_BACKEND_D3D12)
+        printf("  SKIP enhanced barriers: adapter lacks OPTIONS12.EnhancedBarriersSupported (legacy path ran)\n");
 }
 
 #endif

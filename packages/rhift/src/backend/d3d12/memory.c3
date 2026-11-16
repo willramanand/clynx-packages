@@ -15,7 +15,8 @@ fn gen::D3D12HeapType heap_type(uint memory) @private
 }
 
 <*
- CreateCommittedResource on the heap for `memory` in `state` (UPLOAD must be GENERIC_READ, READBACK COPY_DEST).
+ CreateCommittedResource on the heap for `memory` in `state` (UPLOAD must be GENERIC_READ, READBACK COPY_DEST);
+ enhanced-barrier devices create textures with CreateCommittedResource3 in layout COMMON (`state` unused there).
  `clear` = optimized clear value (render targets only) or null. `*out` = the ID3D12Resource; failure logged (what =
  the object kind) + mapped to a status.
 *>
@@ -30,8 +31,26 @@ fn int committed_create(NativeDevice* d, uint memory, gen::D3D12ResourceDesc* de
 		.creationNodeMask = 1,
 		.visibleNodeMask = 1,
 	};
-	int hr = ((gen::FnID3D12Device_CreateCommittedResource)slot(d.device, gen::ID3D12DEVICE_CREATECOMMITTEDRESOURCE))(
-		d.device, &props, gen::D3D12_HEAP_FLAG_NONE, desc, state, clear, &gen::iid_ID3D12Resource, out);
+	int hr;
+	if (d.enhanced && desc.dimension != gen::D3D12_RESOURCE_DIMENSION_BUFFER)
+	{
+		// H0b enhanced: textures get an initial layout (CreateCommittedResource3). COMMON = what legacy creation gives
+		// (state COMMON); the first barrier's before 0 is layout UNDEFINED, valid from any layout. Buffers have no
+		// layout: the legacy create stays (enhanced barriers take legacy-created buffers as is).
+		gen::D3D12ResourceDesc1 desc1 = {
+			.dimension = desc.dimension, .alignment = desc.alignment, .width = desc.width, .height = desc.height,
+			.depthOrArraySize = desc.depthOrArraySize, .mipLevels = desc.mipLevels, .format = desc.format,
+			.sampleDesc = desc.sampleDesc, .layout = desc.layout, .flags = desc.flags,
+		};
+		hr = ((gen::FnID3D12Device10_CreateCommittedResource3)slot(d.device10, gen::ID3D12DEVICE10_CREATECOMMITTEDRESOURCE3))(
+			d.device10, &props, gen::D3D12_HEAP_FLAG_NONE, &desc1, gen::D3D12_BARRIER_LAYOUT_COMMON, clear, null, 0, null,
+			&gen::iid_ID3D12Resource, out);
+	}
+	else
+	{
+		hr = ((gen::FnID3D12Device_CreateCommittedResource)slot(d.device, gen::ID3D12DEVICE_CREATECOMMITTEDRESOURCE))(
+			d.device, &props, gen::D3D12_HEAP_FLAG_NONE, desc, state, clear, &gen::iid_ID3D12Resource, out);
+	}
 	if (!d.info_queue1) drain(d);
 	if (hr < 0)
 	{

@@ -162,9 +162,17 @@ typedef struct RhiftAdapterInfo {
     uint32_t reserved1;      /* 0 */
 } RhiftAdapterInfo;
 
+/* Device flags (RhiftDeviceDesc.flags; 0x1 reserved for NO_ROBUST: UNSUPPORTED today).
+   - LEGACY_BARRIERS: D3D12 records barriers with legacy ResourceBarrier even where enhanced barriers
+     (ID3D12GraphicsCommandList7::Barrier, OPTIONS12.EnhancedBarriersSupported) exist; without it D3D12 picks enhanced
+     when the device has them (RHIFT_CAPS_FLAG_ENHANCED_BARRIERS says which model is in use). Same results either way.
+     D3D12 shares one native device per adapter per instance: a device asking for the other model than a live device
+     of the same instance + adapter already uses -> UNSUPPORTED (+ WARNING). Vulkan / NONE: accepted, no effect. */
+#define RHIFT_DEVICE_FLAG_LEGACY_BARRIERS 0x2u
+
 typedef struct RhiftDeviceDesc {
     uint32_t size;
-    uint32_t flags;           /* reserved: 0 */
+    uint32_t flags;           /* RHIFT_DEVICE_FLAG_* (unknown bits -> UNSUPPORTED) */
     uint64_t features;        /* feature-tier mask; NONE backend supports none (nonzero -> UNSUPPORTED) */
     uint32_t frames_in_flight; /* 0 = 2, else 1..8 */
     uint32_t reserved0;       /* 0 */
@@ -224,7 +232,7 @@ typedef struct RhiftDeviceCaps {
 #define RHIFT_CAPS_FLAG_INDEPENDENT_BLEND 0x2u /* color targets with different blend states */
 #define RHIFT_CAPS_FLAG_POINT_LIST 0x4u        /* RHIFT_TOPOLOGY_POINT_LIST */
 #define RHIFT_CAPS_FLAG_READBACK_CACHED 0x8u   /* READBACK memory is CPU-cached (0: CPU reads are slow) */
-#define RHIFT_CAPS_FLAG_ENHANCED_BARRIERS 0x10u /* native enhanced barriers in use (always 0 until H0b) */
+#define RHIFT_CAPS_FLAG_ENHANCED_BARRIERS 0x10u /* D3D12 enhanced barriers in use (RHIFT_DEVICE_FLAG_LEGACY_BARRIERS) */
 
 #define RHIFT_BUFFER_USAGE_VERTEX 0x01u
 #define RHIFT_BUFFER_USAGE_INDEX 0x02u
@@ -760,9 +768,11 @@ typedef struct RhiftRenderingDesc {
    only on READBACK buffers. GLOBAL = handle 0, storage accesses only in T0 (else UNSUPPORTED). Ranges: mip / layer
    count 0 = to the end; T0 = the whole resource only (a part -> UNSUPPORTED). DEPTH_* -> UNSUPPORTED (T1).
    DISCARD (textures only): contents not kept; a placed / aliased resource's first use must be a DISCARD barrier (F18;
-   activation). Vulkan: old layout UNDEFINED. D3D12 legacy: DiscardResource after the transition when `after` is
+   activation). Vulkan: old layout UNDEFINED. D3D12 enhanced: layout before UNDEFINED (+ TEXTURE_BARRIER_FLAG_DISCARD
+   when `after` is COLOR_ATTACHMENT / STORAGE_*). D3D12 legacy: DiscardResource after the transition when `after` is
    COLOR_ATTACHMENT (placed resources add a null-before aliasing barrier). D3D12 legacy barriers (P): access 0 =
    COMMON, so `before` must be what the resource really was (UPLOAD / READBACK buffers keep a fixed state: no-op).
+   D3D12 enhanced (H0b): texture `before` 0 = layout UNDEFINED; both models give the same results.
    Checks per barrier, in order: reserved0 / unknown flag bits -> UNSUPPORTED; kind, QUEUE_RELEASE with
    QUEUE_ACQUIRE, queue_before / queue_after nonzero without a QUEUE_* flag or > RHIFT_QUEUE_COPY or equal with one,
    the list's queue type != queue_before (RELEASE) / queue_after (ACQUIRE), aspect on a buffer / GLOBAL -> INVALID_ARG;
