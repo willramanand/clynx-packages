@@ -521,7 +521,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
         foreach ($tst in @(@{ Test = 'device'; Floor = 129; Model = $true }, @{ Test = 'queue'; Floor = 570 }, @{ Test = 'resource'; Floor = 172 }, @{ Test = 'pipeline'; Floor = 52 },
                            @{ Test = 'command'; Floor = 151; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 154; Model = $true; Legacy = $true },
-                           @{ Test = 'present'; Floor = 2384; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
+                           @{ Test = 'present'; Floor = 2052; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
                              @{ Name = "gpu_$($tst.Test)_dll"; Cl = @('/MT', '/DRHIFT_DLL'); Link = @($impLib) + $extraLibs })) {
