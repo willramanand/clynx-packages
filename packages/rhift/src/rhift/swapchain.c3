@@ -34,31 +34,36 @@ struct SwapchainObj
 }
 
 <*
- Window check shared by every backend: kind known, fields the kind does not use zero. T0: WIN32_HWND only (other
- known kinds -> UNSUPPORTED; Vulkan V.3 widens this).
+ Window check shared by every backend: kind known, fields the kind does not use zero (shape first), then the
+ backend's kinds: D3D12 / NONE take WIN32_HWND only; Vulkan (VK-1.10) takes WIN32_HWND (+ display = HINSTANCE),
+ WAYLAND, XLIB, XCB, VK_SURFACE (whether this OS's loader has the platform surface is the backend's call:
+ UNSUPPORTED). METAL_LAYER / DCOMP_VISUAL: UNSUPPORTED everywhere in T0.
 *>
-fn int window_check(NativeWindow* w) @private
+fn int window_check(uint backend, NativeWindow* w) @private
 {
 	if (w.reserved0 || w.reserved1) return STATUS_INVALID_ARG;
+	bool vk = backend == BACKEND_VULKAN;
 	switch (w.kind)
 	{
 		case WINDOW_WIN32_HWND:
 			if (!w.window || w.window_id) return STATUS_INVALID_ARG;
+			if (vk && !w.display) return STATUS_INVALID_ARG;  // vkCreateWin32SurfaceKHR needs the HINSTANCE
 			return STATUS_OK;
 		case WINDOW_WAYLAND:
 			if (!w.display || !w.window || w.window_id) return STATUS_INVALID_ARG;
-			return STATUS_UNSUPPORTED;
+			return vk ? STATUS_OK : STATUS_UNSUPPORTED;
 		case WINDOW_XLIB:
 		case WINDOW_XCB:
 			if (!w.display || w.window || !w.window_id) return STATUS_INVALID_ARG;
-			return STATUS_UNSUPPORTED;
+			if (w.kind == WINDOW_XCB && w.window_id > 0xFFFF_FFFF) return STATUS_INVALID_ARG;  // xcb_window_t = uint32_t
+			return vk ? STATUS_OK : STATUS_UNSUPPORTED;
 		case WINDOW_METAL_LAYER:
 		case WINDOW_DCOMP_VISUAL:
 			if (w.display || !w.window || w.window_id) return STATUS_INVALID_ARG;
 			return STATUS_UNSUPPORTED;
 		case WINDOW_VK_SURFACE:
 			if (w.display || w.window || !w.window_id) return STATUS_INVALID_ARG;
-			return STATUS_UNSUPPORTED;
+			return vk ? STATUS_OK : STATUS_UNSUPPORTED;
 		default: return STATUS_INVALID_ARG;
 	}
 }
@@ -71,7 +76,7 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	SwapchainDesc d;
 	int status = read_desc(desc, SwapchainDesc::size, SwapchainDesc::size, &d);
 	if (status) return status;
-	status = window_check(&d.window);
+	status = window_check(inst.backend, &d.window);
 	if (status) return status;
 	if (d.flags & ~SWAPCHAIN_FLAG_WAITABLE) return STATUS_UNSUPPORTED;
 	if (!(d.flags & SWAPCHAIN_FLAG_WAITABLE) && d.max_latency) return STATUS_INVALID_ARG;
@@ -138,7 +143,8 @@ fn int swapchain_create(Instance* inst, Device device, Queue queue, SwapchainDes
 	sc.view_formats = d.view_formats;
 	sc.usage = d.usage;
 	sc.count = d.image_count;
-	status = backend_swapchain_create(inst, dev, q, &d, &sc.native);
+	status = backend_swapchain_create(inst, dev, q, &d, &sc.native, &sc.count);
+	if (!status && (!sc.count || sc.count > MAX_SWAPCHAIN_IMAGES)) status = STATUS_INTERNAL;
 	if (!status) status = images_make(inst, dev, index, sc);
 	if (status)
 	{
@@ -183,7 +189,7 @@ fn int swapchain_acquire(Instance* inst, Device device, Swapchain swapchain, ulo
 	if (sc.zero) return STATUS_NOT_READY;
 	if (sc.broken || !sc.has_images) return STATUS_OUT_OF_DATE;
 	uint index;
-	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, &index);
+	status = backend_swapchain_acquire(inst, sc.native, sc.occluded, timeout_ns, &index);
 	if (status == STATUS_NOT_READY) return status;  // still occluded
 	sc.occluded = false;
 	if (status) return status;
@@ -243,7 +249,8 @@ fn int swapchain_resize(Instance* inst, Device device, Swapchain swapchain, uint
 		return STATUS_OK;
 	}
 	sc.zero = false;
-	status = backend_swapchain_resize(inst, sc.native, width, height);
+	status = backend_swapchain_resize(inst, sc.native, width, height, &sc.count);
+	if (!status && (!sc.count || sc.count > MAX_SWAPCHAIN_IMAGES)) status = STATUS_INTERNAL;
 	if (!status) status = images_make(inst, dev, handle::index_of(swapchain.v), sc);
 	if (status) images_free(inst, sc);
 	sc.broken = status != STATUS_OK;

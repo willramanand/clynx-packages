@@ -1,0 +1,436 @@
+// Vulkan presentation (VK-1.10, mirror of D3D12 1.10 P): a VkSurfaceKHR from the host's window (WIN32_HWND, XLIB,
+// XCB, WAYLAND; VK_SURFACE = the host's own surface, never destroyed here) + a VkSwapchainKHR on it (FIFO, OPAQUE /
+// INHERIT composite alpha, SRGB_NONLINEAR, the core's image format; MUTABLE_FORMAT + a format list when a view format
+// differs: VK_KHR_swapchain_mutable_format). Images = NativeTextures borrowing the swapchain's VkImages.
+// Sync per frame: acquire signals a binary semaphore from a ring of MAX_SWAPCHAIN_IMAGES + 1 (a slot is reused only
+// after the queue timeline passed the submit that waited on it); the submit listing the swapchain waits on it
+// (ALL_COMMANDS; barrier.c3 also gives swapchain-image transitions a COLOR_ATTACHMENT_OUTPUT source so they chain
+// after it) and signals the image's binary present semaphore, which vkQueuePresentKHR waits on (present takes binary
+// semaphores only, so the queue timeline cannot be used there). Present is not on the timeline: resize / destroy idle
+// the queue first (vkQueueWaitIdle under the queue lock) before touching the swapchain or its semaphores.
+// Status map: SUBOPTIMAL = OK (an image was acquired / the present was queued; logged once per swapchain at INFO, the
+// ABI has no hint field: the host resizes on its window's size events); OUT_OF_DATE with a zero surface extent
+// (minimized) = NOT_READY, else OUT_OF_DATE; acquire VK_TIMEOUT / VK_NOT_READY = TIMEOUT. A requested extent outside the
+// surface's [min, max] image extent = OUT_OF_DATE (core image sizes are the host's: never clamped behind its back).
+// Callers hold the instance mutex.
+module rhift::backend::vulkan;
+import rhift, rhift::pal, rhift::backend::vulkan::gen;
+
+const uint ACQUIRE_RING = rhift::MAX_SWAPCHAIN_IMAGES + 1;
+const uint MAX_SURFACE_FORMATS = 256;
+const uint EXTENT_ANY = 0xFFFF_FFFF;  // currentExtent "the swapchain decides"
+
+struct NativeSwapchain
+{
+	NativeDevice* dev;
+	NativeQueue* q;
+	gen::VkSurfaceKHR surface;
+	bool own_surface;            // false for WINDOW_VK_SURFACE (the host's)
+	gen::VkSwapchainKHR swapchain;
+	gen::VkFormat format;
+	gen::VkFormat[rhift::MAX_VIEW_FORMATS + 1] view_formats;
+	uint view_format_count;      // > 1 → MUTABLE_FORMAT + format list
+	uint usage;                  // VkImageUsageFlags
+	gen::VkCompositeAlphaFlagBitsKHR alpha;
+	uint requested;              // image count asked for
+	uint count;
+	gen::VkImage[rhift::MAX_SWAPCHAIN_IMAGES] images;
+	gen::VkSemaphore[rhift::MAX_SWAPCHAIN_IMAGES] present;  // per image: submit signals, present waits
+	gen::VkSemaphore[ACQUIRE_RING] acquire;
+	ulong[ACQUIRE_RING] acquire_serial;  // serial of the submit that waited on the slot (0 = none yet)
+	uint next_acquire;
+	uint frame_acquire;          // slot the current acquired image signaled
+	uint current;                // acquired image index
+	bool suboptimal_logged;
+}
+
+fn int swapchain_create(void* native_device, void* native_queue, SwapchainDesc* d, void** out, uint* count)
+{
+	*out = null;
+	NativeDevice* dev = native_device;
+	if (!dev.swapchain) return rhift::STATUS_UNSUPPORTED;  // no surface extension / VK_KHR_swapchain on this setup
+	NativeSwapchain* s = pal::mem_alloc(dev.inst.alloc, NativeSwapchain::size, NativeSwapchain::alignment) ?? null;
+	if (!s) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(s, 0, NativeSwapchain::size);
+	s.dev = dev;
+	s.q = native_queue;
+	s.requested = *count;
+	int status = make_surface(s, &d.window);
+	if (!status) status = pick_config(s, d);
+	if (!status) status = make_semaphores(s);
+	if (!status) status = build(s, d.width, d.height);
+	if (status)
+	{
+		swapchain_free(s);
+		return status;
+	}
+	*count = s.count;
+	*out = s;
+	return rhift::STATUS_OK;
+}
+
+fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
+{
+	NativeInstance* ni = s.dev.inst;
+	gen::VkResult r;
+	switch (w.kind)
+	{
+		case rhift::WINDOW_VK_SURFACE:
+			s.surface = (gen::VkSurfaceKHR)w.window_id;
+			return rhift::STATUS_OK;
+		case rhift::WINDOW_WIN32_HWND:
+			if (!ni.win32_surface) return rhift::STATUS_UNSUPPORTED;
+			gen::VkWin32SurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+				.hinstance = w.display, .hwnd = w.window };
+			r = ni.vki.createWin32SurfaceKHR(ni.instance, &info, null, &s.surface);
+		case rhift::WINDOW_XLIB:
+			if (!ni.xlib_surface) return rhift::STATUS_UNSUPPORTED;
+			gen::VkXlibSurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
+				.dpy = w.display, .window = w.window_id };
+			r = ni.vki.createXlibSurfaceKHR(ni.instance, &info, null, &s.surface);
+		case rhift::WINDOW_XCB:
+			if (!ni.xcb_surface) return rhift::STATUS_UNSUPPORTED;
+			gen::VkXcbSurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
+				.connection = w.display, .window = (uint)w.window_id };  // core: window_id fits uint32_t
+			r = ni.vki.createXcbSurfaceKHR(ni.instance, &info, null, &s.surface);
+		case rhift::WINDOW_WAYLAND:
+			if (!ni.wayland_surface) return rhift::STATUS_UNSUPPORTED;
+			gen::VkWaylandSurfaceCreateInfoKHR info = { .sType = gen::VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+				.display = w.display, .surface = w.window };
+			r = ni.vki.createWaylandSurfaceKHR(ni.instance, &info, null, &s.surface);
+		default: return rhift::STATUS_UNSUPPORTED;  // core already refused the rest
+	}
+	if (r != gen::VK_SUCCESS)
+	{
+		s.surface = (gen::VkSurfaceKHR)0;
+		return fail(s.dev.log, "vkCreate*SurfaceKHR", r);
+	}
+	s.own_surface = true;
+	return rhift::STATUS_OK;
+}
+
+<*
+ Surface checks done once at create: the queue family can present to it, the format (SRGB_NONLINEAR) + usage +
+ composite alpha are offered, view formats need the mutable-format extension when they differ.
+*>
+fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
+{
+	NativeDevice* dev = s.dev;
+	NativeInstance* ni = dev.inst;
+	gen::VkBool32 supported;
+	gen::VkResult r = ni.vki.getPhysicalDeviceSurfaceSupportKHR(dev.physical, dev.graphics_family, s.surface, &supported);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetPhysicalDeviceSurfaceSupportKHR", r);
+	if (!supported)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: the graphics queue family cannot present to this surface");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	s.format = vk_format(d.format);
+	uint n;
+	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, null);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);
+	if (n > MAX_SURFACE_FORMATS) n = MAX_SURFACE_FORMATS;
+	gen::VkSurfaceFormatKHR* formats = pal::mem_alloc(ni.alloc, (usz)(n ? n : 1) * gen::VkSurfaceFormatKHR::size,
+		gen::VkSurfaceFormatKHR::alignment) ?? null;
+	if (!formats) return rhift::STATUS_OUT_OF_MEMORY;
+	defer pal::mem_free(ni.alloc, formats);
+	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, formats);
+	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);
+	bool found;
+	for (uint i = 0; i < n; i++)
+	{
+		if (formats[i].format == s.format && formats[i].colorSpace == gen::VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) found = true;
+	}
+	if (!found)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: surface does not offer the image format (SRGB_NONLINEAR)");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	s.view_formats[0] = s.format;
+	s.view_format_count = 1;
+	foreach (f : d.view_formats)
+	{
+		if (!f) continue;
+		gen::VkFormat vf = vk_format(f);
+		bool dup;
+		for (uint i = 0; i < s.view_format_count; i++) if (s.view_formats[i] == vf) dup = true;
+		if (!dup) s.view_formats[s.view_format_count++] = vf;
+	}
+	if (s.view_format_count > 1 && !dev.mutable_format)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: view formats need ", cstr(gen::VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME));
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	gen::VkSurfaceCapabilitiesKHR caps;
+	r = ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR(dev.physical, s.surface, &caps);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r);
+	s.usage = image_usage(d.usage);
+	if ((caps.supportedUsageFlags & s.usage) != s.usage)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: surface does not offer the requested image usage");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	if (caps.supportedCompositeAlpha & gen::VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+	{
+		s.alpha = gen::VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	}
+	else if (caps.supportedCompositeAlpha & gen::VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+	{
+		s.alpha = gen::VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;  // the window system's own (opaque window) setting
+	}
+	else
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: surface offers neither OPAQUE nor INHERIT composite alpha");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	return rhift::STATUS_OK;  // FIFO: always supported (spec)
+}
+
+fn int make_semaphores(NativeSwapchain* s) @private
+{
+	NativeDevice* dev = s.dev;
+	gen::VkSemaphoreCreateInfo info = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+	for (uint i = 0; i < ACQUIRE_RING + rhift::MAX_SWAPCHAIN_IMAGES; i++)
+	{
+		gen::VkSemaphore* sem = i < ACQUIRE_RING ? &s.acquire[i] : &s.present[i - ACQUIRE_RING];
+		gen::VkResult r = dev.vkd.createSemaphore(dev.device, &info, null, sem);
+		if (r != gen::VK_SUCCESS)
+		{
+			*sem = (gen::VkSemaphore)0;
+			return fail(dev.log, "vkCreateSemaphore(binary)", r);
+		}
+		dev.live_children++;
+	}
+	return rhift::STATUS_OK;
+}
+
+<*
+ (Re)make the VkSwapchainKHR at `width` x `height` (old one retired through oldSwapchain, then destroyed: the queue is
+ idle) and fetch its images.
+*>
+fn int build(NativeSwapchain* s, uint width, uint height) @private
+{
+	NativeDevice* dev = s.dev;
+	NativeInstance* ni = dev.inst;
+	gen::VkSurfaceCapabilitiesKHR caps;
+	gen::VkResult r = ni.vki.getPhysicalDeviceSurfaceCapabilitiesKHR(dev.physical, s.surface, &caps);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r);
+	if (width < caps.minImageExtent.width || width > caps.maxImageExtent.width
+		|| height < caps.minImageExtent.height || height > caps.maxImageExtent.height)
+	{
+		// The window's size moved on (or it is minimized: max 0): the host resizes again with the new extent.
+		say(dev.log, rhift::LOG_WARNING, "swapchain: extent outside the surface's current image extent: OUT_OF_DATE");
+		return rhift::STATUS_OUT_OF_DATE;
+	}
+	uint want = s.requested < caps.minImageCount ? caps.minImageCount : s.requested;
+	if (caps.maxImageCount && want > caps.maxImageCount) want = caps.maxImageCount;
+	if (want > rhift::MAX_SWAPCHAIN_IMAGES)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: surface needs more images than RHIFT_MAX_SWAPCHAIN_IMAGES");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	gen::VkImageFormatListCreateInfo list = {
+		.sType = gen::VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
+		.viewFormatCount = s.view_format_count,
+		.pViewFormats = &s.view_formats[0],
+	};
+	bool mutable = s.view_format_count > 1;
+	gen::VkSwapchainKHR old = s.swapchain;
+	gen::VkSwapchainCreateInfoKHR info = {
+		.sType = gen::VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+		.pNext = mutable ? &list : null,
+		.flags = mutable ? gen::VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR : 0,
+		.surface = s.surface,
+		.minImageCount = want,
+		.imageFormat = s.format,
+		.imageColorSpace = gen::VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+		.imageExtent = { .width = width, .height = height },
+		.imageArrayLayers = 1,
+		.imageUsage = s.usage,
+		.imageSharingMode = gen::VK_SHARING_MODE_EXCLUSIVE,
+		.preTransform = caps.currentTransform,
+		.compositeAlpha = s.alpha,
+		.presentMode = gen::VK_PRESENT_MODE_FIFO_KHR,
+		// COPY_SRC: the host may read the image back (golden), so obscured pixels must stay defined.
+		.clipped = s.usage & gen::VK_IMAGE_USAGE_TRANSFER_SRC_BIT ? gen::VK_FALSE : gen::VK_TRUE,
+		.oldSwapchain = old,
+	};
+	gen::VkSwapchainKHR made;
+	r = dev.vkd.createSwapchainKHR(dev.device, &info, null, &made);
+	if (old)
+	{
+		dev.vkd.destroySwapchainKHR(dev.device, old, null);  // retired either way (spec: old is retired by the call)
+		dev.live_children--;
+		s.swapchain = (gen::VkSwapchainKHR)0;
+		s.count = 0;
+	}
+	if (r != gen::VK_SUCCESS)
+	{
+		if (r == gen::VK_ERROR_OUT_OF_DATE_KHR) return rhift::STATUS_OUT_OF_DATE;
+		return fail(dev.log, "vkCreateSwapchainKHR", r);
+	}
+	s.swapchain = made;
+	dev.live_children++;
+	uint n;
+	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, null);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
+	if (!n || n > rhift::MAX_SWAPCHAIN_IMAGES)
+	{
+		say(dev.log, rhift::LOG_WARNING, "swapchain: driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES");
+		return rhift::STATUS_UNSUPPORTED;
+	}
+	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, &s.images[0]);
+	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
+	s.count = n;
+	return rhift::STATUS_OK;
+}
+
+fn void idle_queue(NativeSwapchain* s) @private
+{
+	s.q.lock.lock();
+	s.dev.vkd.queueWaitIdle(s.q.queue);  // present's semaphore wait is a queue operation the timeline does not cover
+	s.q.lock.unlock();
+}
+
+fn void swapchain_destroy(void* native)
+{
+	NativeSwapchain* s = native;
+	if (!s) return;
+	idle_queue(s);
+	swapchain_free(s);
+}
+
+fn void swapchain_free(NativeSwapchain* s) @private
+{
+	NativeDevice* dev = s.dev;
+	NativeInstance* ni = dev.inst;
+	if (s.swapchain)
+	{
+		dev.vkd.destroySwapchainKHR(dev.device, s.swapchain, null);
+		dev.live_children--;
+	}
+	foreach (&sem : s.acquire) destroy_semaphore(dev, sem);
+	foreach (&sem : s.present) destroy_semaphore(dev, sem);
+	if (s.own_surface && s.surface) ni.vki.destroySurfaceKHR(ni.instance, s.surface, null);
+	pal::mem_free(ni.alloc, s);
+}
+
+<*
+ NativeTexture borrowing image `index` (texture_destroy leaves the VkImage to the swapchain).
+*>
+fn int swapchain_image(void* native, uint index, void** out)
+{
+	*out = null;
+	NativeSwapchain* s = native;
+	NativeDevice* dev = s.dev;
+	if (index >= s.count) return rhift::STATUS_INTERNAL;
+	NativeTexture* t = pal::mem_alloc(dev.inst.alloc, NativeTexture::size, NativeTexture::alignment) ?? null;
+	if (!t) return rhift::STATUS_OUT_OF_MEMORY;
+	pal::mem_set(t, 0, NativeTexture::size);
+	t.dev = dev;
+	t.image = s.images[index];
+	t.swapchain = true;
+	*out = t;
+	return rhift::STATUS_OK;
+}
+
+<*
+ Surface extent 0 x 0 now (minimized / hidden window): OUT_OF_DATE then reads as NOT_READY.
+*>
+fn bool zero_extent(NativeSwapchain* s) @private
+{
+	gen::VkSurfaceCapabilitiesKHR caps;
+	gen::VkResult r = s.dev.inst.vki.getPhysicalDeviceSurfaceCapabilitiesKHR(s.dev.physical, s.surface, &caps);
+	return r == gen::VK_SUCCESS && (!caps.currentExtent.width || !caps.currentExtent.height);
+}
+
+fn void note_suboptimal(NativeSwapchain* s) @private
+{
+	if (s.suboptimal_logged) return;
+	s.suboptimal_logged = true;
+	say(s.dev.log, rhift::LOG_INFO, "swapchain SUBOPTIMAL (treated as OK): the host should resize to the window extent");
+}
+
+fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index)
+{
+	NativeSwapchain* s = native;
+	NativeDevice* dev = s.dev;
+	*index = 0;
+	if (test && zero_extent(s)) return rhift::STATUS_NOT_READY;  // still minimized
+	uint slot = s.next_acquire;
+	// The slot's semaphore must have no pending wait: the submit that consumed it last has to be done.
+	if (s.acquire_serial[slot])
+	{
+		int status = queue_wait(s.q, s.acquire_serial[slot], timeout_ns);
+		if (status) return status;
+	}
+	uint i;
+	gen::VkResult r = dev.vkd.acquireNextImageKHR(dev.device, s.swapchain, timeout_ns, s.acquire[slot], (gen::VkFence)0, &i);
+	switch (r)
+	{
+		case gen::VK_SUCCESS: break;
+		case gen::VK_SUBOPTIMAL_KHR: note_suboptimal(s);
+		case gen::VK_TIMEOUT:
+		case gen::VK_NOT_READY: return rhift::STATUS_TIMEOUT;
+		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
+		default: return fail(dev.log, "vkAcquireNextImageKHR", r);
+	}
+	if (i >= s.count) return rhift::STATUS_INTERNAL;
+	s.acquire_serial[slot] = 0;
+	s.frame_acquire = slot;
+	s.next_acquire = (slot + 1) % ACQUIRE_RING;
+	s.current = i;
+	*index = i;
+	return rhift::STATUS_OK;
+}
+
+<*
+ queue_submit_lists (queue lock held): the waits / signals the submit carrying this swapchain's acquired image needs.
+*>
+fn void submit_ops(NativeSwapchain* s, gen::VkSemaphoreSubmitInfo* wait, gen::VkSemaphoreSubmitInfo* signal)
+{
+	*wait = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = s.acquire[s.frame_acquire],
+		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+	*signal = { .sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = s.present[s.current],
+		.stageMask = gen::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+}
+
+fn void submitted(NativeSwapchain* s, ulong serial) => s.acquire_serial[s.frame_acquire] = serial;
+
+<*
+ Present the acquired image after the submit that wrote it (its present semaphore), under the queue lock.
+*>
+fn int swapchain_present(void* native)
+{
+	NativeSwapchain* s = native;
+	NativeDevice* dev = s.dev;
+	gen::VkPresentInfoKHR info = {
+		.sType = gen::VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+		.waitSemaphoreCount = 1,
+		.pWaitSemaphores = &s.present[s.current],
+		.swapchainCount = 1,
+		.pSwapchains = &s.swapchain,
+		.pImageIndices = &s.current,
+	};
+	s.q.lock.lock();
+	gen::VkResult r = dev.vkd.queuePresentKHR(s.q.queue, &info);
+	s.q.lock.unlock();
+	switch (r)
+	{
+		case gen::VK_SUCCESS: return rhift::STATUS_OK;
+		case gen::VK_SUBOPTIMAL_KHR:
+			note_suboptimal(s);
+			return rhift::STATUS_OK;
+		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
+		default: return fail(dev.log, "vkQueuePresentKHR", r);
+	}
+}
+
+fn int swapchain_resize(void* native, uint width, uint height, uint* count)
+{
+	NativeSwapchain* s = native;
+	idle_queue(s);
+	int status = build(s, width, height);
+	*count = s.count;
+	return status;
+}

@@ -706,10 +706,12 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
 
 <*
  Run `count` (1 .. MAX_SUBMIT_LISTS, array non-null: checked) lists on queue `q`: all validated first (nothing
- consumed on a refusal), then one backend submit; the lists are consumed either way after it (a failed backend submit
+ consumed on a refusal), then one backend submit (with the native `swapchains` the submit writes: Vulkan waits on
+ their acquires + signals their presents); the lists are consumed either way after it (a failed backend submit
  leaves its entries DEAD: the GPU may or may not have seen them).
 *>
-fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uint flags, ulong* out_serial)
+fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uint flags, void** swapchains,
+	uint swapchain_count, ulong* out_serial)
 {
 	usz bytes = (usz)count * (ulong::size + 2 * uptr::size);
 	char* scratch = pal::mem_alloc(&inst.alloc, bytes, 8) ?? null;
@@ -739,7 +741,7 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 		objs[i] = e;
 		natives[i] = e.native;
 	}
-	int status = backend_queue_submit_lists(inst, q, flags, natives, count, out_serial);
+	int status = backend_queue_submit_lists(inst, q, flags, natives, count, swapchains, swapchain_count, out_serial);
 	for (uint i = 0; i < count; i++)
 	{
 		ListObj* e = objs[i];

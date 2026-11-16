@@ -525,34 +525,40 @@ fn int backend_cmd_barrier(Instance* inst, void* list, BarrierItem* items, uint 
 }
 
 <*
- Submit `count` closed backend lists (in order) then signal the next serial, as backend_queue_submit. `lists` is the
- core's scratch: the backend may overwrite it.
+ Submit `count` (0 ok) closed backend lists (in order) then signal the next serial, as backend_queue_submit. `lists`
+ is the core's scratch: the backend may overwrite it. `swapchains` (`swapchain_count` natives, each holding an
+ acquired image, checked): the images this submit writes; Vulkan waits on their acquire semaphores and signals their
+ present semaphores in the same batch (D3D12 / NONE: nothing to wire).
 *>
-fn int backend_queue_submit_lists(Instance* inst, Slot* queue, uint flags, void** lists, uint count, ulong* serial)
+fn int backend_queue_submit_lists(Instance* inst, Slot* queue, uint flags, void** lists, uint count, void** swapchains,
+	uint swapchain_count, ulong* serial)
 {
 	void* native = (void*)(uptr)queue.data;
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return none::queue_submit(native, flags, serial);
 		case BACKEND_D3D12: return d3d12::queue_submit_lists(native, flags, lists, count, serial);
-		case BACKEND_VULKAN: return vulkan::queue_submit_lists(native, flags, lists, count, serial);
+		case BACKEND_VULKAN:
+			return vulkan::queue_submit_lists(native, flags, lists, count, swapchains, swapchain_count, serial);
 		default: return STATUS_INTERNAL;
 	}
 }
 
-// ---- presentation (M1 1.10 P): D3D12 + NONE; Vulkan = V.3 (UNSUPPORTED until then). ----
+// ---- presentation (M1 1.10 P: D3D12 + NONE; VK-1.10: Vulkan) ----
 
 <*
- Native swapchain for a validated desc on `queue` (a GRAPHICS queue of `device`).
+ Native swapchain for a validated desc on `queue` (a GRAPHICS queue of `device`). `*count` = requested image count
+ in, the backend's real count out (Vulkan may make more; D3D12 / NONE keep it).
 *>
-fn int backend_swapchain_create(Instance* inst, Slot* device, Slot* queue, SwapchainDesc* d, void** out)
+fn int backend_swapchain_create(Instance* inst, Slot* device, Slot* queue, SwapchainDesc* d, void** out, uint* count)
 {
 	*out = null;
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return none::swapchain_create(&inst.alloc, d, out);
 		case BACKEND_D3D12: return d3d12::swapchain_create((void*)(uptr)device.data, (void*)(uptr)queue.data, d, out);
-		case BACKEND_VULKAN: return STATUS_UNSUPPORTED;
+		case BACKEND_VULKAN:
+			return vulkan::swapchain_create((void*)(uptr)device.data, (void*)(uptr)queue.data, d, out, count);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -566,6 +572,7 @@ fn void backend_swapchain_destroy(Instance* inst, void* native)
 	{
 		case BACKEND_NONE: none::swapchain_destroy(&inst.alloc, native);
 		case BACKEND_D3D12: d3d12::swapchain_destroy(native);
+		case BACKEND_VULKAN: vulkan::swapchain_destroy(native);
 	}
 }
 
@@ -579,6 +586,7 @@ fn int backend_swapchain_image(Instance* inst, Slot* device, void* native, uint 
 	{
 		case BACKEND_NONE: return none::texture_create(null, out);
 		case BACKEND_D3D12: return d3d12::swapchain_image((void*)(uptr)device.data, native, index, out);
+		case BACKEND_VULKAN: return vulkan::swapchain_image(native, index, out);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -586,13 +594,14 @@ fn int backend_swapchain_image(Instance* inst, Slot* device, void* native, uint 
 <*
  `*index` = the image to draw into now. `test`: the last present was occluded -> ask first (NOT_READY = still).
 *>
-fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, uint* index)
+fn int backend_swapchain_acquire(Instance* inst, void* native, bool test, ulong timeout_ns, uint* index)
 {
 	*index = 0;
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return none::swapchain_acquire(native, index);
 		case BACKEND_D3D12: return d3d12::swapchain_acquire(native, test, index);
+		case BACKEND_VULKAN: return vulkan::swapchain_acquire(native, test, timeout_ns, index);
 		default: return STATUS_INTERNAL;
 	}
 }
@@ -607,19 +616,21 @@ fn int backend_swapchain_present(Instance* inst, void* native, Slot* queue)
 	{
 		case BACKEND_NONE: return none::swapchain_present(native);
 		case BACKEND_D3D12: return d3d12::swapchain_present(native, (void*)(uptr)queue.data);
+		case BACKEND_VULKAN: return vulkan::swapchain_present(native);
 		default: return STATUS_INTERNAL;
 	}
 }
 
 <*
- New nonzero extent; the images' backend textures are gone and the queue is idle.
+ New nonzero extent; the images' backend textures are gone and the queue is idle. `*count` as at create.
 *>
-fn int backend_swapchain_resize(Instance* inst, void* native, uint width, uint height)
+fn int backend_swapchain_resize(Instance* inst, void* native, uint width, uint height, uint* count)
 {
 	switch (inst.backend)
 	{
 		case BACKEND_NONE: return STATUS_OK;
 		case BACKEND_D3D12: return d3d12::swapchain_resize(native, width, height);
+		case BACKEND_VULKAN: return vulkan::swapchain_resize(native, width, height, count);
 		default: return STATUS_INTERNAL;
 	}
 }

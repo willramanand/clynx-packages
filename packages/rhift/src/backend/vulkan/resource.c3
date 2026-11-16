@@ -18,6 +18,7 @@ struct NativeTexture
 	NativeDevice* dev;
 	gen::VkImage image;
 	gen::VkDeviceMemory memory;
+	bool swapchain;  // a swapchain's VkImage (swapchain.c3): borrowed, never destroyed or counted here
 }
 
 struct NativeView
@@ -198,7 +199,7 @@ fn void texture_destroy(void* native)
 	NativeTexture* t = native;
 	if (!t) return;
 	NativeDevice* dev = t.dev;
-	if (t.image)
+	if (t.image && !t.swapchain)
 	{
 		dev.vkd.destroyImage(dev.device, t.image, null);
 		dev.live_children--;

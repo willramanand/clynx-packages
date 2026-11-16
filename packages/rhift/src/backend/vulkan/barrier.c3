@@ -8,7 +8,8 @@
 // Access + stage per bit: shader accesses (UNIFORM, SAMPLED, STORAGE_*) take the side's stage bits (0 = vertex +
 // fragment shader), the rest their fixed stage (vertex / index input, colour output, copy, draw-indirect, host).
 // Access 0 / PRESENT = stage NONE + access NONE (nothing to wait for / make available; a present acquire is the
-// swapchain semaphore's job). UPLOAD / READBACK buffers are barriered like any other (HOST_READ → HOST stage makes the
+// swapchain semaphore's job; VK-1.10: on a swapchain image a NONE source stage becomes COLOR_ATTACHMENT_OUTPUT so the
+// layout transition chains after the submit's acquire-semaphore wait). UPLOAD / READBACK buffers are barriered like any other (HOST_READ → HOST stage makes the
 // copy visible to the mapped pointer). Whole resource, queue family IGNORED (T0: one queue).
 module rhift::backend::vulkan;
 import rhift, rhift::pal, rhift::backend::vulkan::gen;
@@ -142,6 +143,8 @@ fn int cmd_barrier(void* native, BarrierItem* items, uint count)
 		switch (it.kind)
 		{
 			case rhift::BARRIER_KIND_TEXTURE:
+				NativeTexture* t = it.native;
+				if (t.swapchain && !src.stages) src.stages = gen::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 				ib[ni++] = {
 					.sType = gen::VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
 					.srcStageMask = src.stages,
@@ -152,7 +155,7 @@ fn int cmd_barrier(void* native, BarrierItem* items, uint count)
 					.newLayout = image_layout(it.after),
 					.srcQueueFamilyIndex = gen::VK_QUEUE_FAMILY_IGNORED,
 					.dstQueueFamilyIndex = gen::VK_QUEUE_FAMILY_IGNORED,
-					.image = ((NativeTexture*)it.native).image,
+					.image = t.image,
 					.subresourceRange = { .aspectMask = gen::VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0,
 						.levelCount = gen::VK_REMAINING_MIP_LEVELS, .baseArrayLayer = 0,
 						.layerCount = gen::VK_REMAINING_ARRAY_LAYERS },
