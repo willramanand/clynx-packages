@@ -401,8 +401,11 @@ struct Barrier
 	uint access_after;
 	uint stages_before;
 	uint stages_after;
+	uint aspect;
+	uint split_id;
+	ushort queue_before;
+	ushort queue_after;
 	uint reserved0;
-	uint reserved1;
 }
 
 struct NativeWindow

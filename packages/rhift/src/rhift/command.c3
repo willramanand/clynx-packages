@@ -740,6 +740,58 @@ fn int access_check(uint access, bool texture, uint usage, uint memory) @private
 	return STATUS_OK;
 }
 
+// F7: what a list of each queue type may name in a barrier (COPY lists: no shader stages at all).
+const uint ACCESS_NOT_COMPUTE = ACCESS_BIT_COLOR_ATTACHMENT | ACCESS_DEPTH | ACCESS_BIT_VERTEX_INPUT | ACCESS_BIT_INDEX
+	| ACCESS_BIT_PRESENT;
+const uint ACCESS_COPY_QUEUE = ACCESS_BIT_COPY_SRC | ACCESS_BIT_COPY_DST | ACCESS_BIT_HOST_READ;
+const uint BARRIER_FLAGS_KNOWN = BARRIER_FLAG_DISCARD | BARRIER_FLAG_QUEUE_RELEASE | BARRIER_FLAG_QUEUE_ACQUIRE;
+const uint BARRIER_FLAGS_QUEUE = BARRIER_FLAG_QUEUE_RELEASE | BARRIER_FLAG_QUEUE_ACQUIRE;
+
+<*
+ F7 per-queue-type rules for one barrier (unknown bits already refused) recorded on a list of `queue_type`; INVALID_ARG
+ on a bit that queue type cannot do. Then stage 0 resolves to the queue type's shader stages (GRAPHICS keeps 0: the
+ backends' every-graphics-stage default).
+*>
+fn int queue_type_check(uint queue_type, Barrier* b) @private
+{
+	uint access = b.access_before | b.access_after;
+	uint stages = b.stages_before | b.stages_after;
+	switch (queue_type)
+	{
+		case QUEUE_COMPUTE:
+			if (access & ACCESS_NOT_COMPUTE || stages & (STAGE_VERTEX | STAGE_FRAGMENT)) return STATUS_INVALID_ARG;
+			if (!b.stages_before) b.stages_before = STAGE_COMPUTE;
+			if (!b.stages_after) b.stages_after = STAGE_COMPUTE;
+		case QUEUE_COPY:
+			if (access & ~ACCESS_COPY_QUEUE || stages) return STATUS_INVALID_ARG;
+		default:
+	}
+	return STATUS_OK;
+}
+
+<*
+ The B4 / F5 fields of one barrier (reserved0 and unknown flags already refused): malformed combinations INVALID_ARG,
+ then the not-yet-supported ones UNSUPPORTED (aspect / split_id: M3; queue ownership: M4).
+*>
+fn int barrier_ext_check(uint queue_type, Barrier* b) @private
+{
+	uint q = b.flags & BARRIER_FLAGS_QUEUE;
+	if (q == BARRIER_FLAGS_QUEUE) return STATUS_INVALID_ARG;
+	if (!q && (b.queue_before || b.queue_after)) return STATUS_INVALID_ARG;
+	if (q)
+	{
+		if (b.queue_before > QUEUE_COPY || b.queue_after > QUEUE_COPY || b.queue_before == b.queue_after)
+		{
+			return STATUS_INVALID_ARG;
+		}
+		if (q == BARRIER_FLAG_QUEUE_RELEASE && b.queue_before != queue_type) return STATUS_INVALID_ARG;
+		if (q == BARRIER_FLAG_QUEUE_ACQUIRE && b.queue_after != queue_type) return STATUS_INVALID_ARG;
+	}
+	if (b.aspect && b.kind != BARRIER_KIND_TEXTURE) return STATUS_INVALID_ARG;
+	if (b.aspect || b.split_id || q) return STATUS_UNSUPPORTED;
+	return STATUS_OK;
+}
+
 fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint count)
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
@@ -751,7 +803,7 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
 	if (status) return status;
 	if (e.rendering) return STATUS_INVALID_ARG;
 	if (!count) return STATUS_OK;
-	// Heap scratch (up to 1024 x 56 B: no big stack frame): the host array is copied once, validated, then resolved.
+	// Heap scratch (no big stack frame): the host array is copied once, validated, then resolved.
 	usz bytes = (usz)count * (Barrier::size + BarrierItem::size);
 	char* scratch = pal::mem_alloc(&inst.alloc, bytes, 8) ?? null;
 	if (!scratch) return STATUS_OUT_OF_MEMORY;
@@ -760,16 +812,21 @@ fn int cmd_barrier(Instance* inst, CommandList list, Barrier* barriers, uint cou
 	BarrierItem* items = (BarrierItem*)(scratch + (usz)count * Barrier::size);
 	pal::mem_copy(copy, barriers, (usz)count * Barrier::size);
 	uint owner = list_owner(inst, e);
+	uint queue_type = e.pool.queue_type;
 	for (uint i = 0; i < count; i++)
 	{
 		Barrier* b = &copy[i];
-		if (b.reserved0 || b.reserved1 || b.flags & ~BARRIER_FLAG_DISCARD) return STATUS_UNSUPPORTED;
+		if (b.reserved0 || b.flags & ~BARRIER_FLAGS_KNOWN) return STATUS_UNSUPPORTED;
 		if (b.kind < BARRIER_KIND_TEXTURE || b.kind > BARRIER_KIND_GLOBAL) return STATUS_INVALID_ARG;
+		status = barrier_ext_check(queue_type, b);
+		if (status) return status;
 		if ((b.access_before | b.access_after) & ~ACCESS_BITS_ALL || (b.stages_before | b.stages_after) & ~STAGES_ALL)
 		{
 			return STATUS_UNSUPPORTED;
 		}
 		if ((b.access_before | b.access_after) & ACCESS_DEPTH) return STATUS_UNSUPPORTED;  // T1
+		status = queue_type_check(queue_type, b);
+		if (status) return status;
 		if (b.flags & BARRIER_FLAG_DISCARD && b.kind != BARRIER_KIND_TEXTURE) return STATUS_INVALID_ARG;
 		BarrierItem* it = &items[i];
 		*it = { .kind = b.kind, .flags = b.flags, .before = b.access_before, .after = b.access_after,

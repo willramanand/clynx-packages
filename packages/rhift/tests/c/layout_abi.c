@@ -279,7 +279,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, area) == 8 && sizeof(((RhiftRen
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, colors) == 24 && sizeof(((RhiftRenderingDesc *)0)->colors) == 8, "RhiftRenderingDesc.colors");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, color_count) == 32 && sizeof(((RhiftRenderingDesc *)0)->color_count) == 4, "RhiftRenderingDesc.color_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, reserved0) == 36 && sizeof(((RhiftRenderingDesc *)0)->reserved0) == 4, "RhiftRenderingDesc.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftBarrier) == 56 && RHIFT_ALIGNOF(RhiftBarrier) == 8, "RhiftBarrier layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBarrier) == 64 && RHIFT_ALIGNOF(RhiftBarrier) == 8, "RhiftBarrier layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, kind) == 0 && sizeof(((RhiftBarrier *)0)->kind) == 4, "RhiftBarrier.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, flags) == 4 && sizeof(((RhiftBarrier *)0)->flags) == 4, "RhiftBarrier.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, handle) == 8 && sizeof(((RhiftBarrier *)0)->handle) == 8, "RhiftBarrier.handle");
@@ -291,8 +291,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_before) == 32 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_after) == 36 && sizeof(((RhiftBarrier *)0)->access_after) == 4, "RhiftBarrier.access_after");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_before) == 40 && sizeof(((RhiftBarrier *)0)->stages_before) == 4, "RhiftBarrier.stages_before");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_after) == 44 && sizeof(((RhiftBarrier *)0)->stages_after) == 4, "RhiftBarrier.stages_after");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 48 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved1) == 52 && sizeof(((RhiftBarrier *)0)->reserved1) == 4, "RhiftBarrier.reserved1");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, aspect) == 48 && sizeof(((RhiftBarrier *)0)->aspect) == 4, "RhiftBarrier.aspect");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, split_id) == 52 && sizeof(((RhiftBarrier *)0)->split_id) == 4, "RhiftBarrier.split_id");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, queue_before) == 56 && sizeof(((RhiftBarrier *)0)->queue_before) == 2, "RhiftBarrier.queue_before");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, queue_after) == 58 && sizeof(((RhiftBarrier *)0)->queue_after) == 2, "RhiftBarrier.queue_after");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 60 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftNativeWindow) == 40 && RHIFT_ALIGNOF(RhiftNativeWindow) == 8, "RhiftNativeWindow layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, kind) == 0 && sizeof(((RhiftNativeWindow *)0)->kind) == 4, "RhiftNativeWindow.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, reserved0) == 4 && sizeof(((RhiftNativeWindow *)0)->reserved0) == 4, "RhiftNativeWindow.reserved0");
@@ -552,6 +555,8 @@ _Static_assert(RHIFT_BARRIER_KIND_TEXTURE == 1, "RHIFT_BARRIER_KIND_TEXTURE");
 _Static_assert(RHIFT_BARRIER_KIND_BUFFER == 2, "RHIFT_BARRIER_KIND_BUFFER");
 _Static_assert(RHIFT_BARRIER_KIND_GLOBAL == 3, "RHIFT_BARRIER_KIND_GLOBAL");
 _Static_assert(RHIFT_BARRIER_FLAG_DISCARD == 1, "RHIFT_BARRIER_FLAG_DISCARD");
+_Static_assert(RHIFT_BARRIER_FLAG_QUEUE_RELEASE == 2, "RHIFT_BARRIER_FLAG_QUEUE_RELEASE");
+_Static_assert(RHIFT_BARRIER_FLAG_QUEUE_ACQUIRE == 4, "RHIFT_BARRIER_FLAG_QUEUE_ACQUIRE");
 _Static_assert(RHIFT_ACCESS_BIT_VERTEX_INPUT == 1, "RHIFT_ACCESS_BIT_VERTEX_INPUT");
 _Static_assert(RHIFT_ACCESS_BIT_INDEX == 2, "RHIFT_ACCESS_BIT_INDEX");
 _Static_assert(RHIFT_ACCESS_BIT_UNIFORM == 4, "RHIFT_ACCESS_BIT_UNIFORM");
@@ -831,8 +836,11 @@ _Static_assert(_Generic(((RhiftBarrier *)0)->access_before, uint32_t: 1, default
 _Static_assert(_Generic(((RhiftBarrier *)0)->access_after, uint32_t: 1, default: 0), "RhiftBarrier.access_after type");
 _Static_assert(_Generic(((RhiftBarrier *)0)->stages_before, uint32_t: 1, default: 0), "RhiftBarrier.stages_before type");
 _Static_assert(_Generic(((RhiftBarrier *)0)->stages_after, uint32_t: 1, default: 0), "RhiftBarrier.stages_after type");
+_Static_assert(_Generic(((RhiftBarrier *)0)->aspect, uint32_t: 1, default: 0), "RhiftBarrier.aspect type");
+_Static_assert(_Generic(((RhiftBarrier *)0)->split_id, uint32_t: 1, default: 0), "RhiftBarrier.split_id type");
+_Static_assert(_Generic(((RhiftBarrier *)0)->queue_before, uint16_t: 1, default: 0), "RhiftBarrier.queue_before type");
+_Static_assert(_Generic(((RhiftBarrier *)0)->queue_after, uint16_t: 1, default: 0), "RhiftBarrier.queue_after type");
 _Static_assert(_Generic(((RhiftBarrier *)0)->reserved0, uint32_t: 1, default: 0), "RhiftBarrier.reserved0 type");
-_Static_assert(_Generic(((RhiftBarrier *)0)->reserved1, uint32_t: 1, default: 0), "RhiftBarrier.reserved1 type");
 _Static_assert(_Generic(((RhiftNativeWindow *)0)->kind, uint32_t: 1, default: 0), "RhiftNativeWindow.kind type");
 _Static_assert(_Generic(((RhiftNativeWindow *)0)->reserved0, uint32_t: 1, default: 0), "RhiftNativeWindow.reserved0 type");
 _Static_assert(_Generic(((RhiftNativeWindow *)0)->display, void *: 1, default: 0), "RhiftNativeWindow.display type");
@@ -918,6 +926,6 @@ _Static_assert(_Generic(&rhift_get_api, RhiftStatus (*)(uint32_t, const RhiftApi
 
 int main(void)
 {
-    puts("layout_abi: 912 static checks match rhift.h (46 structs, 207 defines)");
+    puts("layout_abi: 920 static checks match rhift.h (46 structs, 209 defines)");
     return 0;
 }

@@ -722,9 +722,9 @@ typedef struct RhiftBufferTextureCopy {
 
 #define RHIFT_LOAD_OP_LOAD 0u
 #define RHIFT_LOAD_OP_CLEAR 1u
-#define RHIFT_LOAD_OP_DONT_CARE 2u
+#define RHIFT_LOAD_OP_DONT_CARE 2u  /* render area undefined at begin (D3D12: DiscardResource of the area) */
 #define RHIFT_STORE_OP_STORE 0u
-#define RHIFT_STORE_OP_DONT_CARE 1u
+#define RHIFT_STORE_OP_DONT_CARE 1u /* contents after end undefined (D3D12 P: kept) */
 
 /* One color attachment: a view of a COLOR_ATTACHMENT texture (barrier it to RHIFT_ACCESS_BIT_COLOR_ATTACHMENT first).
    CLEAR clears the render area to `clear` (rgba, the view's format). */
@@ -749,20 +749,32 @@ typedef struct RhiftRenderingDesc {
 
 /* Barriers (M1 1.9): cmd_barrier records one batch (one native call). Access bits say how the resource was / will be
    used (RHIFT_ACCESS_BIT_*); 0 = none (before: contents undefined; resources start there). Stage bits qualify shader
-   accesses (UNIFORM,
-   SAMPLED, STORAGE_*): 0 = every graphics stage. A texture side must map to one image layout (COLOR_ATTACHMENT;
-   SAMPLED; STORAGE_READ / WRITE; COPY_SRC; COPY_DST; PRESENT): mixing -> INVALID_ARG; buffer-only bits (VERTEX_INPUT,
-   INDEX, UNIFORM, INDIRECT, HOST_READ) on a texture -> INVALID_ARG; a write bit (STORAGE_WRITE, COLOR_ATTACHMENT,
-   COPY_DST) with any other bit (except STORAGE_READ with STORAGE_WRITE) -> INVALID_ARG; after 0 on a texture ->
-   INVALID_ARG; each bit needs the matching usage (else INVALID_ARG); HOST_READ only on READBACK buffers. GLOBAL =
-   handle 0, storage accesses only in T0 (else UNSUPPORTED). Ranges: mip / layer count 0 = to the end; T0 = the whole
-   resource only (a part -> UNSUPPORTED). DEPTH_* -> UNSUPPORTED (T1). D3D12 legacy barriers (P): access 0 = COMMON,
-   so `before` must be what the resource really was (UPLOAD / READBACK buffers keep a fixed state: no-op there). */
+   accesses (UNIFORM, SAMPLED, STORAGE_*): 0 = every shader stage of the list's queue type (GRAPHICS lists: VERTEX |
+   FRAGMENT, name STAGE_COMPUTE for dispatch work; COMPUTE lists: COMPUTE; COPY lists: none). Per queue type (F7):
+   COMPUTE lists refuse COLOR_ATTACHMENT / DEPTH_* / VERTEX_INPUT / INDEX / PRESENT and VERTEX / FRAGMENT stages; COPY
+   lists take COPY_SRC / COPY_DST / HOST_READ only and stages 0 (else INVALID_ARG). A texture side must map to one
+   image layout (COLOR_ATTACHMENT; SAMPLED; STORAGE_READ / WRITE; COPY_SRC; COPY_DST; PRESENT): mixing -> INVALID_ARG;
+   buffer-only bits (VERTEX_INPUT, INDEX, UNIFORM, INDIRECT, HOST_READ) on a texture -> INVALID_ARG; a write bit
+   (STORAGE_WRITE, COLOR_ATTACHMENT, COPY_DST) with any other bit (except STORAGE_READ with STORAGE_WRITE) ->
+   INVALID_ARG; after 0 on a texture -> INVALID_ARG; each bit needs the matching usage (else INVALID_ARG); HOST_READ
+   only on READBACK buffers. GLOBAL = handle 0, storage accesses only in T0 (else UNSUPPORTED). Ranges: mip / layer
+   count 0 = to the end; T0 = the whole resource only (a part -> UNSUPPORTED). DEPTH_* -> UNSUPPORTED (T1).
+   DISCARD (textures only): contents not kept; a placed / aliased resource's first use must be a DISCARD barrier (F18;
+   activation). Vulkan: old layout UNDEFINED. D3D12 legacy: DiscardResource after the transition when `after` is
+   COLOR_ATTACHMENT (placed resources add a null-before aliasing barrier). D3D12 legacy barriers (P): access 0 =
+   COMMON, so `before` must be what the resource really was (UPLOAD / READBACK buffers keep a fixed state: no-op).
+   Checks per barrier, in order: reserved0 / unknown flag bits -> UNSUPPORTED; kind, QUEUE_RELEASE with
+   QUEUE_ACQUIRE, queue_before / queue_after nonzero without a QUEUE_* flag or > RHIFT_QUEUE_COPY or equal with one,
+   the list's queue type != queue_before (RELEASE) / queue_after (ACQUIRE), aspect on a buffer / GLOBAL -> INVALID_ARG;
+   then aspect != 0 (M3 depth / stencil), split_id != 0 (M3 split barriers), QUEUE_RELEASE / QUEUE_ACQUIRE (M4
+   multi-queue) -> UNSUPPORTED; then the access / range rules above. */
 #define RHIFT_MAX_BARRIERS 1024u
 #define RHIFT_BARRIER_KIND_TEXTURE 1u
 #define RHIFT_BARRIER_KIND_BUFFER 2u
 #define RHIFT_BARRIER_KIND_GLOBAL 3u
-#define RHIFT_BARRIER_FLAG_DISCARD 0x1u /* contents not kept (Vulkan old layout UNDEFINED) */
+#define RHIFT_BARRIER_FLAG_DISCARD 0x1u       /* contents not kept (activation of a placed / aliased resource) */
+#define RHIFT_BARRIER_FLAG_QUEUE_RELEASE 0x2u /* reserved (M4): release queue_before -> queue_after; UNSUPPORTED */
+#define RHIFT_BARRIER_FLAG_QUEUE_ACQUIRE 0x4u /* reserved (M4): ownership acquire on queue_after; UNSUPPORTED */
 #define RHIFT_ACCESS_BIT_VERTEX_INPUT 0x1u
 #define RHIFT_ACCESS_BIT_INDEX 0x2u
 #define RHIFT_ACCESS_BIT_UNIFORM 0x4u
@@ -793,8 +805,11 @@ typedef struct RhiftBarrier {
     uint32_t access_after;
     uint32_t stages_before; /* RHIFT_STAGE_* */
     uint32_t stages_after;
-    uint32_t reserved0; /* 0 */
-    uint32_t reserved1; /* 0 */
+    uint32_t aspect;       /* 0 = all aspects (nonzero: M3 depth / stencil, UNSUPPORTED) */
+    uint32_t split_id;     /* 0 = none (nonzero: M3 split barriers, UNSUPPORTED) */
+    uint16_t queue_before; /* RHIFT_QUEUE_* with QUEUE_RELEASE / QUEUE_ACQUIRE (source queue type), else 0 */
+    uint16_t queue_after;  /* RHIFT_QUEUE_* with QUEUE_RELEASE / QUEUE_ACQUIRE (destination queue type), else 0 */
+    uint32_t reserved0;    /* 0 */
 } RhiftBarrier;
 
 /* Presentation (M1 1.10). The HOST owns the native window (Rhift never creates one); a swapchain presents into it on
@@ -1297,7 +1312,7 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, area) == 8 && sizeof(((RhiftRen
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, colors) == 24 && sizeof(((RhiftRenderingDesc *)0)->colors) == 8, "RhiftRenderingDesc.colors");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, color_count) == 32 && sizeof(((RhiftRenderingDesc *)0)->color_count) == 4, "RhiftRenderingDesc.color_count");
 RHIFT_STATIC_ASSERT(offsetof(RhiftRenderingDesc, reserved0) == 36 && sizeof(((RhiftRenderingDesc *)0)->reserved0) == 4, "RhiftRenderingDesc.reserved0");
-RHIFT_STATIC_ASSERT(sizeof(RhiftBarrier) == 56 && RHIFT_ALIGNOF(RhiftBarrier) == 8, "RhiftBarrier layout");
+RHIFT_STATIC_ASSERT(sizeof(RhiftBarrier) == 64 && RHIFT_ALIGNOF(RhiftBarrier) == 8, "RhiftBarrier layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, kind) == 0 && sizeof(((RhiftBarrier *)0)->kind) == 4, "RhiftBarrier.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, flags) == 4 && sizeof(((RhiftBarrier *)0)->flags) == 4, "RhiftBarrier.flags");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, handle) == 8 && sizeof(((RhiftBarrier *)0)->handle) == 8, "RhiftBarrier.handle");
@@ -1309,8 +1324,11 @@ RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_before) == 32 && sizeof(((Rhif
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, access_after) == 36 && sizeof(((RhiftBarrier *)0)->access_after) == 4, "RhiftBarrier.access_after");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_before) == 40 && sizeof(((RhiftBarrier *)0)->stages_before) == 4, "RhiftBarrier.stages_before");
 RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, stages_after) == 44 && sizeof(((RhiftBarrier *)0)->stages_after) == 4, "RhiftBarrier.stages_after");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 48 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
-RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved1) == 52 && sizeof(((RhiftBarrier *)0)->reserved1) == 4, "RhiftBarrier.reserved1");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, aspect) == 48 && sizeof(((RhiftBarrier *)0)->aspect) == 4, "RhiftBarrier.aspect");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, split_id) == 52 && sizeof(((RhiftBarrier *)0)->split_id) == 4, "RhiftBarrier.split_id");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, queue_before) == 56 && sizeof(((RhiftBarrier *)0)->queue_before) == 2, "RhiftBarrier.queue_before");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, queue_after) == 58 && sizeof(((RhiftBarrier *)0)->queue_after) == 2, "RhiftBarrier.queue_after");
+RHIFT_STATIC_ASSERT(offsetof(RhiftBarrier, reserved0) == 60 && sizeof(((RhiftBarrier *)0)->reserved0) == 4, "RhiftBarrier.reserved0");
 RHIFT_STATIC_ASSERT(sizeof(RhiftNativeWindow) == 40 && RHIFT_ALIGNOF(RhiftNativeWindow) == 8, "RhiftNativeWindow layout");
 RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, kind) == 0 && sizeof(((RhiftNativeWindow *)0)->kind) == 4, "RhiftNativeWindow.kind");
 RHIFT_STATIC_ASSERT(offsetof(RhiftNativeWindow, reserved0) == 4 && sizeof(((RhiftNativeWindow *)0)->reserved0) == 4, "RhiftNativeWindow.reserved0");

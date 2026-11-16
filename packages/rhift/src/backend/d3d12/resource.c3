@@ -27,6 +27,8 @@ struct NativeView
 	uint srv;
 	usz rtv_cpu;  // its CPU handle (0 = none): readers never walk the chain, which may grow meanwhile
 	usz srv_cpu;
+	void* resource;  // the texture's ID3D12Resource, AddRef'd (LOAD_OP_DONT_CARE discards through it)
+	uint mip;        // its subresource (one layer, plane 0)
 }
 
 fn gen::DXGIFormat dxgi_format(uint format) @private
@@ -186,6 +188,9 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 	v.srv = NO_DESCRIPTOR;
 	v.rtv_cpu = 0;
 	v.srv_cpu = 0;
+	v.resource = t.resource;
+	((gen::FnIUnknown_AddRef)slot(v.resource, gen::IUNKNOWN_ADDREF))(v.resource);
+	v.mip = mip_base;
 	gen::DXGIFormat f = dxgi_format(format);
 	gen::D3D12CpuDescriptorHandle cpu;
 	int status = rhift::STATUS_OK;
@@ -235,5 +240,6 @@ fn void view_destroy(void* native)
 	NativeDevice* dev = v.dev;
 	descriptor_give(dev, RTV, v.rtv);
 	descriptor_give(dev, SRV, v.srv);
+	release(&v.resource);
 	pal::mem_free(dev.inst.alloc, v);
 }
