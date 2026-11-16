@@ -42,9 +42,8 @@ function Probe([string]$name, [scriptblock]$body) {
 }
 
 Probe 'generators' {
-    Invoke-Checked 'd3d12.py --check' { & $python -I "$root/tools/bindings/d3d12.py" --check }
     Invoke-Checked 'vulkan.py --check' { & $python -I "$root/tools/bindings/vulkan.py" --check }
-    Write-Host '    d3d12 + vulkan generated files byte-identical to committed'
+    Write-Host '    vulkan generated files byte-identical to committed'
 }
 
 # 0.2b: every C3 probe builds with --use-stdlib=no (as src/** does). (a) needs no PAL; (b)/(c) link the PAL sources
@@ -88,10 +87,11 @@ Probe 'a-abi-link-dll' {
 }
 
 Probe 'b-d3d12-warp' {
-    $exe = Build-Cl 'd3d12_check' @("$probe/generated/d3d12_check.c") @('/MT') @('dxguid.lib')
-    Invoke-Bounded $exe
+    # Production bindings (src/backend/d3d12/gen; cl-checked by the gate's layout step).
+    $gen = @(Get-ChildItem -LiteralPath "$root/src/backend/d3d12/gen" -File -Filter '*.c3' | ForEach-Object { $_.FullName })
+    if ($gen.Count -ne 3) { throw "expected 3 generated d3d12 binding files, found $($gen.Count)" }
     $dir = "$out/d3d12_warp"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" "$probe/generated/d3d12.c3" @pal -o "$dir/d3d12_warp" @nostd @palExe }
+    Invoke-Checked 'c3c compile d3d12_warp' { & $c3c compile "$probe/d3d12_warp.c3" @gen @pal -o "$dir/d3d12_warp" @nostd @palExe }
     Invoke-Bounded "$dir/d3d12_warp.exe"
     Assert-Dependents $msvc "$dir/d3d12_warp.exe" @('kernel32.dll')  # d3d12 / dxgi via pal::lib_open only
 }

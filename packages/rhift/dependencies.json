@@ -8,7 +8,25 @@
   },
   "windows_sdk": {
     "version": "10.0.26100.0",
-    "root": "C:/Program Files (x86)/Windows Kits/10"
+    "root": "C:/Program Files (x86)/Windows Kits/10",
+    "headers": {
+      "shared/winerror.h": "607a0b5fb2ce91048147796f618cd1d408ffc603cfc3a34dc710be087e7d1a5c",
+      "shared/dxgiformat.h": "0ac14d7da595c528e0f14c64685d83596c392d36a0ab49ce2ecab05299e6c0d0",
+      "shared/dxgicommon.h": "bef78ab75f5dd09bf8f8f26fbfc66c6b5770b0eeb968ec4b87934cf8d187f490",
+      "shared/dxgitype.h": "1fd2510bb1b5ee2fc240a9505e0ff5fee603cb80ccc576a7c03780f23337effa",
+      "shared/dxgi.h": "4b983ac75717296191a5faef4a87ff0b02b0e8d6202cd5af85bf75accea2cbbe",
+      "shared/dxgi1_2.h": "437968928ac29f1b5facb43035b89e85d2ac605f57bdbd354af94d57d9b3c31a",
+      "shared/dxgi1_3.h": "481308a20158c062d70fee7801a23d390827ddfe2b40d792cdb31d532650db99",
+      "shared/dxgi1_4.h": "69f8a3028afe3560fbb026dbdc3dfa923e17d4a8bfe93173a1737a522fd95e11",
+      "shared/dxgi1_5.h": "b8a349eb873e50e992ffc619e353037c936b9e867407380683a1d949e23fd07d",
+      "shared/dxgi1_6.h": "720f9f871e82118e1a33997558ec1ccd7fbd00e27cfce13a0b803448f5f99c9f",
+      "um/dxgidebug.h": "e198d71f54e0c731e184d10052d2676ef8c7ee14f3aad9cb8f3a5ce9a35b6133",
+      "um/d3dcommon.h": "1eae450a81bc357709f07feb724ca5813dde3c3fd8bb44f603f2172ae9e43b04",
+      "um/d3d12.h": "f8dea334693a9b57aaecd297af6af478b611b9b9a0b2cbfcfe8e04a521209492",
+      "um/d3d12sdklayers.h": "81ee27d0ef90086145ae9ccdc8f4241448c745ffa27851999b9f882cad64c621",
+      "shared/dcomptypes.h": "447e4adf411b9818d68bb6f5a0a9ef9f423b95cc2b10610f51936dc921135594",
+      "um/dcomp.h": "09539255b912f1072b276c6e33dd55fa80eb1a5c953c465e89a960f6e1d881d6"
+    }
   },
   "vulkan_sdk": {
     "version": "1.4.341.1",
