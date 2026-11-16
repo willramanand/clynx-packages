@@ -392,6 +392,40 @@ static void seeded_sync_hazard(RhiftInstance inst, int hw)
     EXPECT(api->device_destroy(inst, dev), RHIFT_OK); /* the list is never submitted */
 }
 
+/* H.2 close (D3D12, first in the process): a DEBUG instance that made no device, destroyed, then a new DEBUG instance.
+   The debug layer switched on by the first is gone with it (d3d12.dll unloads when its last instance closes it), so
+   the second must switch it on again: its device has an InfoQueue and logs one clean live-object check. Old code kept
+   "already on" and opened a non-debug device (WARNING "no ID3D12InfoQueue", no live check: the queue alloc sweep's
+   leak oracle was blind there). Vulkan: the same check, always on. */
+static void test_debug_after_last_instance(uint32_t backend, int hw)
+{
+    RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);
+    RhiftInstance inst = NULL;
+    RhiftStatus s = api->instance_create(&d, &inst);
+    int debug = s == RHIFT_OK;
+    if (inst) EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    else EXPECT(s, RHIFT_UNSUPPORTED); /* no debug layer installed */
+    inst = NULL;
+    if (!debug) d = instance_desc(backend, 0);
+    EXPECT(api->instance_create(&d, &inst), RHIFT_OK);
+    if (!inst) return;
+    int errors0, warnings0, errors1, warnings1;
+    int live_before = g_log.live_lines;
+    gpu_log_counts(&errors0, &warnings0);
+    RhiftDeviceDesc dd = device_desc(pick_adapter(api, inst, hw));
+    RhiftDevice dev = { 0 };
+    EXPECT(api->device_create(inst, &dd, &dev), RHIFT_OK);
+    if (dev.v) EXPECT(api->device_destroy(inst, dev), RHIFT_OK);
+    gpu_log_counts(&errors1, &warnings1);
+    EXPECT_TRUE(errors1 == errors0 && warnings1 == warnings0);
+    if (debug || backend == RHIFT_BACKEND_VULKAN)
+        EXPECT_TRUE(g_log.live_lines == live_before + 1 && strstr(g_log.live, ": 0 leaked (") != NULL);
+    else EXPECT_TRUE(g_log.live_lines == live_before);
+    EXPECT(api->instance_destroy(inst), RHIFT_OK);
+    printf("  DEBUG instance after the last one closed: %s\n",
+           g_log.live_lines == live_before + 1 ? "live-object check ran" : "no live-object check");
+}
+
 static void test_debug_toggles(uint32_t backend, int hw, int debug)
 {
     /* SYNC_VALIDATION: Vulkan with the layer → on + its INFO line; D3D12 → UNSUPPORTED; no layer → UNSUPPORTED. */
@@ -470,6 +504,7 @@ int main(void)
     int hw = test_wants_hw();
     /* Skipped under RHIFT_TEST_INSTANCE_FLAGS (the gate's GPU_VALIDATION run): GBV + the debug layer are on already. */
     const char *tf = getenv("RHIFT_TEST_INSTANCE_FLAGS");
+    test_debug_after_last_instance(backend, hw); /* before any device in the process (d3d12.dll still unloadable) */
     if (backend == RHIFT_BACKEND_D3D12 && (!tf || !*tf)) test_debug_after_device(backend, hw);
 
     RhiftInstanceDesc d = instance_desc(backend, RHIFT_INSTANCE_FLAG_DEBUG);

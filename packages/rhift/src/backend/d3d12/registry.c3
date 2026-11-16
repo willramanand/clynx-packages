@@ -30,6 +30,11 @@ uint g_live_count @private;  // entries with holders > 0
 bool g_debug_on @private;    // what Rhift switched on (a host enabling a tool itself is invisible here)
 bool g_gbv_on @private;
 bool g_dred_on @private;
+// Instances holding d3d12.dll open (H.2 close). The tool state above lives in d3d12.dll: when the last instance
+// closes the DLL it may unload and drop it, so the flags reset with the last holder (a DEBUG instance created after
+// every earlier instance was destroyed got a non-debug device: no InfoQueue, no live-object check). Switching a tool on
+// again is safe then: no instance means no Rhift device alive.
+uint g_lib_holders @private;
 
 fn void reg_lock() @inline => g_reg.lock();
 fn void reg_unlock() @inline => g_reg.unlock();

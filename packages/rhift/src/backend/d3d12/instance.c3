@@ -53,6 +53,12 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 {
 	ni.dxgi_lib = pal::lib_open("dxgi.dll") ?? (pal::Library)null;
 	ni.d3d12_lib = pal::lib_open("d3d12.dll") ?? (pal::Library)null;
+	if (ni.d3d12_lib)
+	{
+		reg_lock();
+		g_lib_holders++;
+		reg_unlock();
+	}
 	if (!ni.dxgi_lib || !ni.d3d12_lib)
 	{
 		say(ni.log, rhift::LOG_ERROR, "dxgi.dll / d3d12.dll not loadable");
@@ -281,7 +287,19 @@ fn void instance_close(void* native)
 	release(&ni.factory);
 	// The core closes every device before this (instance_destroy), so no COM object outlives the DLLs.
 	if (ni.dcomp_lib) pal::lib_close(ni.dcomp_lib);
-	if (ni.d3d12_lib) pal::lib_close(ni.d3d12_lib);
+	if (ni.d3d12_lib)
+	{
+		// Last holder: d3d12.dll may unload with its debug-tool state (registry.c3 g_lib_holders).
+		reg_lock();
+		pal::lib_close(ni.d3d12_lib);
+		if (!--g_lib_holders)
+		{
+			g_debug_on = false;
+			g_gbv_on = false;
+			g_dred_on = false;
+		}
+		reg_unlock();
+	}
 	if (ni.dxgi_lib) pal::lib_close(ni.dxgi_lib);
 	pal::mem_free(ni.alloc, ni);
 }
