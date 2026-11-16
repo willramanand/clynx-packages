@@ -206,3 +206,21 @@ Review = H.3 (reviewer high) over final ABI (D1); prototype mode: bound + test l
 ## Open calls (defaults taken; user may overrule)
 D1-D8 above, plus: H0-15 no timeout knob [c]; H0-26 shared heap + caps (no per-device quota); B3 RUNTIME sentinel
 reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; M3-NB stays in m3 doc.
+
+## Implementation notes
+
+### 2.4a P (caps tail, = H0a)
+- `RhiftDeviceCaps` 32 → 64 B: 8 × u32 tail in table order, no padding. Size-first out rule unchanged: 32-B host gets
+  first 8 fields (tail untouched), larger host gets 64 B + zeroed rest (abi_test: 64 / 32 / 96 B).
+- `RHIFT_CAPS_FLAG_*` 0x1-0x10. ENHANCED_BARRIERS always 0 until H0b (header + device.c assert).
+- D3D12: WIREFRAME / INDEPENDENT_BLEND / POINT_LIST always; READBACK_CACHED = `GetCustomHeapProperties(READBACK)`
+  page property WRITE_BACK, read once at device open (caps stays query-free: core calls it on validation paths);
+  dyn UB 32; allocations 0xFFFFFFFF; capacities = shared heap pair's granted sizes.
+- H0-26: later device asking > granted → one WARNING per heap pair (`ShaderHeaps.warned`); device.c checks a 2nd
+  device asking 2× default gets the default + exactly one warning, a 3rd stays silent.
+- Vulkan: bits = enabled optional features (fillModeNonSolid / independentBlend / maintenance5, the ones features_ok
+  gates); READBACK_CACHED = device has a HOST_VISIBLE | COHERENT | CACHED type (approximation: a resource's
+  memoryTypeBits could exclude it); dyn UB min(maxDescriptorSetUniformBuffersDynamic, 32); maxMemoryAllocationCount;
+  capacities = descriptor pool sizes stored at bind open (per VkDevice, so a 2nd device gets its own).
+- NONE: all 4 feature bits, 32, 0xFFFFFFFF, capacities = defaults (no per-device budget kept: native is null).
+- max_pool_lists / max_list_objects = fixed 64 / 256 everywhere until 2.4c.
