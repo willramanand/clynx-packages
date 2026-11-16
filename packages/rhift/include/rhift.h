@@ -669,9 +669,9 @@ typedef struct RhiftBindGroupDesc {
    (stride 0: <= RHIFT_MAX_VERTEX_STRIDE); semantic = D3D12 semantic name (identifier, 1 .. 63 bytes, no trailing
    digit: the index is semantic_index; Vulkan ignores it, checked everywhere). Color targets: colors[0 .. color_count)
    each a format (not UNDEFINED); blend needs a UNORM / SRGB / RGBA16_FLOAT format; unused entries all 0 (reserved0
-   nonzero -> UNSUPPORTED on any entry, checked first; any other nonzero field of an unused entry -> INVALID_ARG).
-   T0: depth (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull NONE, front face
-   CCW, fill SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
+   nonzero -> UNSUPPORTED on any entry, checked first within the entry; any other nonzero field of an unused entry ->
+   INVALID_ARG). T0: depth (depth_format != 0) and MSAA (sample_count > 1) -> UNSUPPORTED. Rasterizer zero = cull
+   NONE, front face CCW, fill SOLID. A pipeline keeps its layout alive (the layout's handle may be destroyed first). */
 #define RHIFT_MAX_SHADER_BLOB_BYTES (16u << 20)
 #define RHIFT_MAX_SHADER_ENTRY_BYTES 256u /* entry incl. its NUL */
 #define RHIFT_MAX_SEMANTIC_BYTES 64u      /* semantic incl. its NUL */
@@ -989,8 +989,8 @@ typedef struct RhiftBarrier {
      VK_SURFACE   window_id = host VkSurfaceKHR: reserved, UNSUPPORTED on every backend (a host surface belongs to
                   the host's VkInstance, never Rhift's; until an instance export / adopt API)
    T0 D3D12: WIN32_HWND only; every other known kind -> UNSUPPORTED, unknown -> INVALID_ARG. reserved0 / reserved1
-   nonzero -> UNSUPPORTED (checked first; was INVALID_ARG until H.2b). The window must outlive the swapchain (host
-   contract). */
+   nonzero -> UNSUPPORTED (first among the window's own checks; was INVALID_ARG until H.2b). The window must outlive the
+   swapchain (host contract). */
 #define RHIFT_WINDOW_WIN32_HWND 1u
 #define RHIFT_WINDOW_WAYLAND 2u
 #define RHIFT_WINDOW_XLIB 3u
