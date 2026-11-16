@@ -704,7 +704,8 @@ typedef struct RhiftBindGroupDesc {
 #define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR 15u /* reserved (dual source): UNSUPPORTED */
 #define RHIFT_BLEND_FACTOR_SRC1_ALPHA 16u           /* reserved (dual source): UNSUPPORTED */
 #define RHIFT_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA 17u /* reserved (dual source): UNSUPPORTED */
-/* Blend ops. 0 / above MAX -> INVALID_ARG under CUSTOM. MIN / MAX ignore the factors (which must still be valid). */
+/* Blend ops. 0 / above MAX -> INVALID_ARG under CUSTOM. MIN / MAX do not use the factors (both APIs define it so);
+   the factors are still checked. */
 #define RHIFT_BLEND_OP_ADD 1u
 #define RHIFT_BLEND_OP_SUBTRACT 2u         /* src - dst */
 #define RHIFT_BLEND_OP_REVERSE_SUBTRACT 3u /* dst - src */
@@ -947,7 +948,8 @@ typedef struct RhiftBarrier {
 /* Presentation (M1 1.10). The HOST owns the native window (Rhift never creates one); a swapchain presents into it on
    one queue of its device. RhiftNativeWindow = tagged platform window (a struct, not a C union: fields a kind does not
    use must be 0, else INVALID_ARG). Kinds:
-     WIN32_HWND   window = HWND (Vulkan also needs display = the window's HINSTANCE; D3D12 ignores display)
+     WIN32_HWND   window = HWND (Vulkan also needs display = the window's HINSTANCE; D3D12 does not read display, any
+                  value: one portable desc carries what Vulkan needs)
      WAYLAND      display = wl_display*, window = wl_surface*
      XLIB         display = Display*, window_id = Window
      XCB          display = xcb_connection_t*, window_id = xcb_window_t
