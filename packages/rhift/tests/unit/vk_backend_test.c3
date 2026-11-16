@@ -81,14 +81,12 @@ fn void c1_clear_uint() @test
 	test::eq(v.float32[1], 2.0f);
 }
 
-// C17: leak errors are matched to the closing VkDevice by the message's object list.
-fn void c17_names_object() @test
+// C17: leak errors are those raised on the thread inside vkDestroyDevice (a foreign thread's error is not a leak).
+fn void c17_closing_match() @test
 {
-	gen::VkDebugUtilsObjectNameInfoEXT[2] objs = { { .objectHandle = 0x1234 }, { .objectHandle = 0x5678 } };
-	test::@check(vulkan::names_object(&objs, 2, 0x5678), "second object");
-	test::@check(!vulkan::names_object(&objs, 2, 0x9999), "other device");
-	test::@check(!vulkan::names_object(&objs, 1, 0x5678), "past count");
-	test::@check(!vulkan::names_object(null, 2, 0x1234), "no list");
+	test::@check(vulkan::closing_match(42, 42), "destroying thread");
+	test::@check(!vulkan::closing_match(42, 7), "other thread");
+	test::@check(!vulkan::closing_match(0, 0), "no device closing");
 }
 
 // C14: feature structs chained only for the versions that define them (no 1.2 / 1.3 adapter here: unit-only).

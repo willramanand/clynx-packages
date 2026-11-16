@@ -349,7 +349,9 @@ fn void swapchain_destroy(void* native)
 	if (!s) return;
 	if (!idle_queue(s))
 	{
-		// H.1 C16: the swapchain + its semaphores may still be in use: leak them (the device is wedged).
+		// H.1 C16: the swapchain + its semaphores (+ an own surface) may still be in use: leak them; the device and
+		// instance follow (wedged).
+		s.dev.wedged = true;
 		pal::mem_free(s.dev.inst.alloc, s);
 		return;
 	}
@@ -488,15 +490,15 @@ fn int swapchain_present(void* native, bool* suboptimal)
 			note_suboptimal(s, suboptimal);
 			return rhift::STATUS_OK;
 		case gen::VK_ERROR_OUT_OF_DATE_KHR: return zero_extent(s) ? rhift::STATUS_NOT_READY : rhift::STATUS_OUT_OF_DATE;
-		// OUT_OF_DATE / SURFACE_LOST: the present still counts as enqueued (its wait runs: spec, vkQueuePresentKHR).
-		case gen::VK_ERROR_SURFACE_LOST_KHR:
-		case gen::VK_ERROR_DEVICE_LOST:
-			return fail(dev.log, "vkQueuePresentKHR", r);
-		default:
-			// H.1 C11: a rejected present (OOM, ...) left the image's present semaphore signaled; the next submit for
-			// that image would signal it again. Consume it with an empty wait-only submit.
+		case gen::VK_ERROR_OUT_OF_HOST_MEMORY:
+		case gen::VK_ERROR_OUT_OF_DEVICE_MEMORY:
+			// H.1 C11: a present refused for memory enqueued nothing, so the image's present semaphore stays signaled
+			// and the next submit for that image would signal it again: consume it (empty wait-only submit). Other
+			// errors are left alone: OUT_OF_DATE / SURFACE_LOST / FULL_SCREEN_EXCLUSIVE_MODE_LOST still run the wait
+			// (spec, vkQueuePresentKHR), and a consume there would wait on a semaphore never signaled again.
 			consume_semaphore(s, s.present[s.current]);
 			return fail(dev.log, "vkQueuePresentKHR", r);
+		default: return fail(dev.log, "vkQueuePresentKHR", r);
 	}
 }
 
@@ -521,7 +523,7 @@ fn int swapchain_resize(void* native, uint width, uint height, uint* count)
 {
 	NativeSwapchain* s = native;
 	*count = s.count;
-	if (!idle_queue(s)) return rhift::STATUS_LOST;  // H.1 C16: wedged queue; the old swapchain stays
+	if (!idle_queue(s)) return rhift::STATUS_TIMEOUT;  // H.1 C16: queue stalled; old swapchain kept, the host may retry
 	s.suboptimal_logged = false;  // a new extent: log the next SUBOPTIMAL again
 	int status = build(s, width, height);
 	*count = s.count;

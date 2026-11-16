@@ -419,16 +419,17 @@ fn void close_device(NativeDevice* d, bool report) @private
 	{
 		// H.1 C16: vkDeviceWaitIdle would block forever and destroying a device with work pending is invalid: leak it.
 		say(d.log, rhift::LOG_ERROR, "device still busy at destroy (queue timeline stalled): VkDevice leaked");
+		ni.wedged = true;  // the instance + loader stay too (instance_close)
 		pal::mem_free(ni.alloc, d);
 		return;
 	}
 	if (d.vkd.deviceWaitIdle) d.vkd.deviceWaitIdle(d.device);
 	descriptor_pool_close(d);
 	pal::atomic_store(&ni.closing_errors, 0, SEQ_CST);
-	pal::atomic_store(&ni.closing_device, (ulong)(uptr)d.device, SEQ_CST);
+	pal::atomic_store(&ni.closing_thread, pal::thread_id(), SEQ_CST);
 	uint beats_before = pal::atomic_load(&ni.heartbeats, SEQ_CST);
-	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive, naming this VkDevice
-	pal::atomic_store(&ni.closing_device, 0, SEQ_CST);
+	d.vkd.destroyDevice(d.device, null);  // validation layer: one error per child still alive, on this thread
+	pal::atomic_store(&ni.closing_thread, 0, SEQ_CST);
 	d.device = (gen::VkDevice)null;
 	if (report)
 	{

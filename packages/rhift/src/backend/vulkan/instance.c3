@@ -38,6 +38,7 @@ struct NativeInstance
 	gen::VkDebugUtilsMessengerEXT messenger;
 	uint api_version;    // requested + granted instance version
 	bool debug;
+	bool wedged;         // H.1 C16: a device was leaked busy: instance_close leaks the VkInstance, messenger + loader
 	bool test_hooks;     // INSTANCE_FLAG_TEST_HOOKS: queues make their TEST_HOLD semaphore at open (H.1 C13)
 	bool crash_info;     // GPU_CRASH_INFO: device_open needs VK_EXT_device_fault (H0e)
 	bool surface;        // VK_KHR_surface enabled (+ at least one platform surface extension)
@@ -48,9 +49,11 @@ struct NativeInstance
 	// Messenger counters (any thread: atomics).
 	uint validation_errors;
 	uint heartbeats;
-	// H.1 C17: the VkDevice in vkDestroyDevice now (0 = none; device destroy runs under the instance mutex, so one at a
-	// time) + the validation errors naming it: the live-object check counts only those, not other devices' errors.
-	ulong closing_device;
+	// H.1 C17: the thread inside vkDestroyDevice now (0 = none; device destroy runs under the instance mutex, so one at
+	// a time) + the validation errors raised on it: the layer reports a destroyed device's live children synchronously
+	// on the destroying thread, so the live-object check counts only those, not other threads' (devices') errors.
+	// (Matching the message's object list fails: the layer names its own VkDevice, not the loader's handle.)
+	ulong closing_thread;
 	uint closing_errors;
 	uint adapter_count;
 	gen::VkPhysicalDevice[MAX_ADAPTERS] devices;
@@ -469,8 +472,7 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 	if (level == rhift::LOG_ERROR && validation)
 	{
 		pal::atomic_fetch_add(&ni.validation_errors, 1, SEQ_CST);
-		ulong closing = pal::atomic_load(&ni.closing_device, SEQ_CST);
-		if (closing && data && names_object(data.pObjects, data.objectCount, closing))
+		if (closing_match(pal::atomic_load(&ni.closing_thread, SEQ_CST), pal::thread_id()))
 		{
 			pal::atomic_fetch_add(&ni.closing_errors, 1, SEQ_CST);
 		}
@@ -486,21 +488,22 @@ fn gen::VkBool32 on_message(gen::VkDebugUtilsMessageSeverityFlagBitsEXT severity
 }
 
 <*
- H.1 C17: a message's object list names `handle` (bounded: a layer never lists more than a few objects).
+ H.1 C17: a validation error counts toward the closing device's leaks only when raised on the destroying thread.
 *>
-fn bool names_object(gen::VkDebugUtilsObjectNameInfoEXT* objects, uint count, ulong handle)
-{
-	if (!objects) return false;
-	uint n = count < 64 ? count : 64;
-	for (uint i = 0; i < n; i++) if (objects[i].objectHandle == handle) return true;
-	return false;
-}
+fn bool closing_match(ulong closing_thread, ulong thread) @inline => closing_thread != 0 && closing_thread == thread;
 
 fn void instance_close(void* native)
 {
 	NativeInstance* ni = native;
 	if (!ni) return;
 	// The core closes every device before this (instance_destroy).
+	if (ni.wedged)
+	{
+		// H.1 C16: a leaked VkDevice may still run work: destroying its instance / unloading the driver is invalid, and
+		// the messenger (pUserData = ni) may still call back: leak all of it.
+		say(ni.log, rhift::LOG_ERROR, "instance closed with a busy device leaked: VkInstance + loader leaked too");
+		return;
+	}
 	if (ni.instance && ni.vki.destroyInstance)
 	{
 		if (ni.messenger) ni.vki.destroyDebugUtilsMessengerEXT(ni.instance, ni.messenger, null);

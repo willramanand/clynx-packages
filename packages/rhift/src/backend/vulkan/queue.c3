@@ -7,8 +7,9 @@
 // (vkSignalSemaphore) at the next plain submit / flush / close, so a serial stays deterministically pending
 // (timeline semaphores allow wait-before-signal). The hold semaphore is made at queue_open (instance TEST_HOOKS), so
 // live_children only moves under the instance mutex (H.1 C13).
-// Close / swapchain idle (H.1 C16): vkQueueWaitIdle only after a bounded timeline wait; a stalled timeline marks the
-// device wedged (ERROR, no wait-idle, the semaphores / VkDevice leaked rather than destroyed while in use).
+// Close / swapchain idle (H.1 C16): vkQueueWaitIdle only after a bounded timeline wait (re-tried on every call). A
+// stall at a destroy marks the device wedged: ERROR, no wait-idle, the objects still in use leaked (semaphores,
+// swapchain, VkDevice, then the VkInstance + loader) rather than destroyed; a stall at resize is a TIMEOUT.
 module rhift::backend::vulkan;
 import rhift, rhift::pal, rhift::backend::vulkan::gen;
 
@@ -90,6 +91,7 @@ fn void queue_close(void* native)
 	if (!idle)
 	{
 		// H.1 C16: core's drain already gave up; the semaphores may still be in use: leak them (the device too).
+		d.wedged = true;
 		if (q.lock_ok) q.lock.destroy();
 		pal::mem_free(d.inst.alloc, q);
 		return;
@@ -104,14 +106,13 @@ const ulong CLOSE_WAIT_NS = 1_000_000_000;  // after core's 10 s drain: one more
 
 <*
  H.1 C16: idle the queue only once its timeline reached the last submitted serial within `timeout_ns` (vkQueueWaitIdle
- is unbounded). A stalled timeline logs an ERROR, marks the device wedged and skips the wait-idle. Caller holds the
- lock (or the queue is not shared yet). True = the queue is idle.
+ is unbounded). A stalled timeline logs an ERROR and skips the wait-idle. Caller holds the
+ lock (or the queue is not shared yet). True = the queue is idle. The caller decides what a stall means.
 *>
 fn bool queue_idle(NativeQueue* q, ulong timeout_ns) @private
 {
 	NativeDevice* d = q.dev;
 	if (!q.queue) return true;
-	if (d.wedged) return false;
 	if (q.timeline && q.submitted)
 	{
 		gen::VkSemaphoreWaitInfo info = {
@@ -123,7 +124,6 @@ fn bool queue_idle(NativeQueue* q, ulong timeout_ns) @private
 		gen::VkResult r = d.vkd.waitSemaphores(d.device, &info, timeout_ns);
 		if (r == gen::VK_TIMEOUT)
 		{
-			d.wedged = true;
 			say(d.log, rhift::LOG_ERROR, "queue timeline stalled past the idle bound: skipping vkQueueWaitIdle");
 			return false;
 		}
