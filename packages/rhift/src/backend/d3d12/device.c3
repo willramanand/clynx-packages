@@ -24,6 +24,7 @@ struct NativeDevice
 	uint live_leaked;    // any other live object
 	uint off_thread;     // report messages delivered on another thread than the closing one
 	Descriptors* descriptors;  // CPU RTV / SRV heaps while any view lives (descriptor.c3)
+	ShaderHeaps* shader_heaps; // shader-visible CBV / SRV / UAV + sampler heaps (bindgroup.c3)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, void** out)
@@ -194,6 +195,7 @@ fn void device_close(void* native)
 		return;
 	}
 	if (d.inst.devices[d.adapter_index] == d) d.inst.devices[d.adapter_index] = null;
+	shader_heaps_close(d);  // before the live-object report: the heaps are not leaks
 	if (d.info_queue && d.device) report_live(d);
 	if (d.info_queue1)
 	{
@@ -252,4 +254,5 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_row_pitch_align = gen::D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
 	out.copy_offset_align = gen::D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
 	out.max_color_attachments = gen::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
+	out.storage_offset_align = 16;  // raw SRV firstElement is in 4-byte units; 16 = the portable floor
 }

@@ -40,6 +40,9 @@ struct ListObj
 	uint[MAX_COLOR_TARGETS] color_formats;
 	ulong pipeline;      // handle, 0 = none
 	VertexBind[MAX_VERTEX_STREAMS] vbs;
+	ulong[MAX_LAYOUT_SETS] groups;  // bind group handle per set number, 0 = none (bind.c3)
+	uint groups_dirty;              // bit per set number: emit before the next draw
+	uint[MAX_LAYOUT_SETS * MAX_DYNAMIC_OFFSETS] dyn_offsets;  // per set: its group's dynamic offsets
 	uint ref_count;
 	ulong[MAX_LIST_OBJECTS] refs;  // distinct handles the recorded commands use
 }
@@ -376,6 +379,7 @@ fn int cmd_set_pipeline(Instance* inst, CommandList list, Pipeline pipeline)
 	backend_cmd_set_pipeline(inst, e.native, ((PipelineObj*)(uptr)s.data).native);
 	e.pipeline = pipeline.v;
 	e.vb_dirty = true;  // strides come from the pipeline
+	e.groups_dirty = (1u << MAX_LAYOUT_SETS) - 1;  // a new root signature / layout: re-emit every bound set
 	return STATUS_OK;
 }
 
@@ -514,7 +518,10 @@ fn int cmd_draw(Instance* inst, CommandList list, uint vertex_count, uint instan
 		if (end && vertex_count && instance_count && (n - 1) * p.strides[i] + end > avail) return STATUS_INVALID_ARG;
 		vbs[i] = { .buffer = b.native, .offset = e.vbs[i].offset, .size = avail, .stride = p.strides[i] };
 	}
+	status = list_groups_check(inst, e, p);
+	if (status) return status;
 	if (!vertex_count || !instance_count) return STATUS_OK;
+	list_groups_emit(inst, e, p);
 	backend_cmd_draw(inst, e.native, &vbs, e.vb_dirty ? p.stream_count : 0, vertex_count, instance_count,
 		first_vertex, first_instance);
 	e.vb_dirty = false;
@@ -523,8 +530,12 @@ fn int cmd_draw(Instance* inst, CommandList list, uint vertex_count, uint instan
 
 // ---- copies ----
 
-fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture texture, uint mip, Rect2D* rect,
-	Buffer buffer, ulong offset, uint row_pitch)
+<*
+ Shared buffer <-> texture copy check + record: `to_texture` = buffer -> texture (texture COPY_DST, buffer COPY_SRC),
+ else texture -> buffer (texture COPY_SRC, buffer COPY_DST). Same alignment + size rules both ways (rhift.h).
+*>
+fn int copy_buffer_texture(Instance* inst, CommandList list, Texture texture, uint mip, Rect2D* rect, Buffer buffer,
+	ulong offset, uint row_pitch, bool to_texture) @private
 {
 	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
 	Rect2D r;
@@ -545,7 +556,9 @@ fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture text
 	if (status) return status;
 	TextureObj* t = (TextureObj*)(uptr)ts.data;
 	BufferObj* b = (BufferObj*)(uptr)bs.data;
-	if (!(t.usage & TEXTURE_USAGE_COPY_SRC) || !(b.usage & BUFFER_USAGE_COPY_DST)) return STATUS_INVALID_ARG;
+	uint t_usage = to_texture ? TEXTURE_USAGE_COPY_DST : TEXTURE_USAGE_COPY_SRC;
+	uint b_usage = to_texture ? BUFFER_USAGE_COPY_SRC : BUFFER_USAGE_COPY_DST;
+	if (!(t.usage & t_usage) || !(b.usage & b_usage)) return STATUS_INVALID_ARG;
 	if (mip >= t.mips) return STATUS_INVALID_ARG;
 	uint w = t.width >> mip;
 	uint h = t.height >> mip;
@@ -572,7 +585,53 @@ fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture text
 	if (status) return status;
 	status = e.use(buffer.v);
 	if (status) return status;
-	backend_cmd_copy_texture_to_buffer(inst, e.native, t.native, t.format, mip, &r, b.native, offset, row_pitch);
+	if (to_texture)
+	{
+		backend_cmd_copy_buffer_to_texture(inst, e.native, b.native, offset, row_pitch, t.native, t.format, mip, &r);
+	}
+	else
+	{
+		backend_cmd_copy_texture_to_buffer(inst, e.native, t.native, t.format, mip, &r, b.native, offset, row_pitch);
+	}
+	return STATUS_OK;
+}
+
+fn int cmd_copy_texture_to_buffer(Instance* inst, CommandList list, Texture texture, uint mip, Rect2D* rect,
+	Buffer buffer, ulong offset, uint row_pitch)
+	=> copy_buffer_texture(inst, list, texture, mip, rect, buffer, offset, row_pitch, false);
+
+fn int cmd_copy_buffer_to_texture(Instance* inst, CommandList list, Buffer buffer, ulong offset, uint row_pitch,
+	Texture texture, uint mip, Rect2D* rect)
+	=> copy_buffer_texture(inst, list, texture, mip, rect, buffer, offset, row_pitch, true);
+
+fn int cmd_copy_buffer(Instance* inst, CommandList list, Buffer src, ulong src_offset, Buffer dst, ulong dst_offset,
+	ulong size)
+{
+	if (!instance_ok(inst)) return STATUS_INVALID_ARG;
+	if (!size || size % 4 || src_offset % 4 || dst_offset % 4 || src.v == dst.v) return STATUS_INVALID_ARG;
+	inst.lock.lock();
+	defer inst.lock.unlock();
+	ListObj* e;
+	int status = inst.recording(list, &e);
+	if (status) return status;
+	if (e.rendering) return STATUS_INVALID_ARG;
+	uint owner = list_owner(inst, e);
+	Slot* ss;
+	status = inst.list_object(owner, src.v, TYPE_BUFFER, &ss);
+	if (status) return status;
+	Slot* ds;
+	status = inst.list_object(owner, dst.v, TYPE_BUFFER, &ds);
+	if (status) return status;
+	BufferObj* s = (BufferObj*)(uptr)ss.data;
+	BufferObj* d = (BufferObj*)(uptr)ds.data;
+	if (!(s.usage & BUFFER_USAGE_COPY_SRC) || !(d.usage & BUFFER_USAGE_COPY_DST)) return STATUS_INVALID_ARG;
+	if (src_offset > s.byte_size || size > s.byte_size - src_offset) return STATUS_INVALID_ARG;
+	if (dst_offset > d.byte_size || size > d.byte_size - dst_offset) return STATUS_INVALID_ARG;
+	status = e.use(src.v);
+	if (status) return status;
+	status = e.use(dst.v);
+	if (status) return status;
+	backend_cmd_copy_buffer(inst, e.native, s.native, src_offset, d.native, dst_offset, size);
 	return STATUS_OK;
 }
 
@@ -736,6 +795,8 @@ fn int submit_lists(Instance* inst, Slot* q, CommandList* lists, uint count, uin
 			ulong h = e.refs[r];
 			Slot* rs;
 			status = check_status(inst.table.lookup(h, (ushort)(h >> 48), &rs));
+			if (status) return status;
+			if (rs.type == TYPE_BIND_GROUP) status = group_alive(inst, (GroupObj*)(uptr)rs.data);  // what it names
 			if (status) return status;
 		}
 		objs[i] = e;

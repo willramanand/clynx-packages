@@ -132,7 +132,7 @@ s_event() {
 }
 abi_run() {
     run "$1" < /dev/null > "$1.txt" 2>&1 || die "$(basename "$1") exit $?: $(grep abi_test "$1.txt" | head -10)"
-    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 900)}' || die "$(basename "$1"): want >= 900 checks, 0 failed: $(tail -3 "$1.txt")"
+    grep -Eo 'abi_test: [0-9]+ checks, 0 failed' "$1.txt" | awk '{exit !($2 >= 1035)}' || die "$(basename "$1"): want >= 1035 checks, 0 failed: $(tail -3 "$1.txt")"
 }
 s_abi() {
     local d=$OUT/abi; mkdir -p "$d"; cd "$d"
@@ -199,7 +199,7 @@ gpu_run() {
     expect 'testing adapter [0-9]+: llvmpipe' "$exe.txt"
     expect 'live-object check: 0 leaked \(own counts' "$exe.txt"
     if grep -q 'debug on' "$exe.txt"; then expect 'live-object check: 0 leaked \(own counts \+ validation layer\)' "$exe.txt"; fi
-    if [ "$test" = golden ]; then expect 'goldens 3 compared, 0 recorded' "$exe.txt"; fi  # record mode cleared above
+    if [ "$test" = golden ]; then expect 'goldens 4 compared, 0 recorded' "$exe.txt"; fi  # record mode cleared above
 }
 s_gpu_vulkan() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
@@ -207,7 +207,7 @@ s_gpu_vulkan() {
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
     cp "$OUT/lib/librhift.so" .
     local t floor
-    for t in device:60 queue:500 resource:160 pipeline:46 command:82 golden:82; do
+    for t in device:60 queue:500 resource:160 pipeline:46 command:82 golden:128; do
         floor=${t#*:}; t=${t%%:*}
         run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
         [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"

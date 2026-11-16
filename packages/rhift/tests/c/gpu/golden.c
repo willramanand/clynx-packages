@@ -11,6 +11,12 @@
                A Y flip without a winding fix, or a winding / cull bug, moves or drops a triangle (exact).
      blend     triangle scene + a premultiplied half-alpha quad (cull NONE, RHIFT_BLEND_PREMULTIPLIED) over part of
                both: blend rounding may differ by 1 between rasterizers (tolerance 1).
+     textured  (1.7b, tex_vs + tex_ps, layout `tex` = one bind group) clear A + a quad over pixels [16, 48)^2 sampling
+               an uploaded 4x4 texture (cmd_copy_buffer_to_texture) with a dynamic NEAREST sampler: 8x8 pixels per
+               texel, pixel centres never on a texel edge. Colour = texel * UB scale + storage add: the UB is read
+               at a dynamic offset of one uniform_offset_align (block 0 would zero the image), the read-only raw
+               storage buffer (filled by cmd_copy_buffer) at an entry offset of one storage_offset_align (offset 0
+               would saturate it). Every channel is an exact n/255 (exact).
    Env: RHIFT_GOLDEN_RECORD=1 writes build/golden/<backend>-<adapter>-<mt|dll>/<scene>.pam (never tests/: copy by
    hand after looking at it); a missing golden is then not a failure. Gate never sets it (check.ps1 clears it and
    requires "0 recorded"). A mismatch prints the over-tolerance count + first pixel and writes <scene>.actual.pam +
@@ -84,14 +90,32 @@ static const float k_tri[4] = { 1.0f, 0.8f, 0.0f, 1.0f };        /* 255 204 0 25
 static const float k_culled[4] = { 1.0f, 0.0f, 1.0f, 1.0f };     /* must never appear */
 static const float k_quad[4] = { 0.25f, 0.125f, 0.0f, 0.5f };    /* premultiplied, half alpha */
 
-enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_COUNT };
+/* Textured scene (1.7b): 4x4 texture, quad pixel rect [16, 48)^2, 8 px per texel. */
+#define TEX 4u
+#define QUAD_MIN 16u
+#define QUAD_MAX 48u
+static const float k_scale_bad[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; /* UB block 0 */
+static const float k_scale[4] = { 1.0f, 1.0f, 0.0f, 1.0f };     /* UB block 1 (dynamic offset): drop blue */
+static const float k_add_bad[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   /* storage at offset 0 */
+#define ADD_BLUE 32u                                             /* storage at the entry offset: + 32/255 blue */
+
+static void texel(uint32_t i, uint32_t j, uint8_t *out)
+{
+    out[0] = (uint8_t)(15 + 60 * i);
+    out[1] = (uint8_t)(15 + 60 * j);
+    out[2] = 200; /* scaled to 0 */
+    out[3] = 255;
+}
+
+enum { SCENE_CLEAR, SCENE_TRIANGLE, SCENE_BLEND, SCENE_TEXTURED, SCENE_COUNT };
 typedef struct Scene {
     const char *name;
     uint32_t tol; /* per-channel tolerance vs golden and vs analytic */
 } Scene;
 /* Tolerances measured (doc 1.11 P): WARP vs RTX 5090 identical on clear + triangle; blend differs by exactly 1 on
-   every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. */
-static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 } };
+   every quad pixel (blend arithmetic rounding: 191.25 -> 191 WARP / 192 5090), so blend alone gets 1. textured:
+   exact on WARP, lavapipe and the 5090 (doc 1.7b P). */
+static const Scene k_scenes[SCENE_COUNT] = { { "clear", 0 }, { "triangle", 0 }, { "blend", 1 }, { "textured", 0 } };
 
 /* Edge function at a pixel centre; 0 = centre on the edge (forbidden: rasterizer tie rules would decide). */
 static double edge(Px a, Px b, double x, double y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
@@ -120,6 +144,16 @@ static void analytic(int scene, uint8_t *img)
             double cx = x + 0.5, cy = y + 0.5;
             double c[4];
             for (int i = 0; i < 4; i++) c[i] = (double)unorm8(k_clear[i]) / 255.0;
+            if (scene == SCENE_TEXTURED) {
+                uint8_t *p = img + ((size_t)y * TARGET + x) * 4;
+                for (int i = 0; i < 4; i++) p[i] = unorm8(c[i]);
+                if (x >= QUAD_MIN && x < QUAD_MAX && y >= QUAD_MIN && y < QUAD_MAX) {
+                    uint8_t t[4];
+                    texel((x - QUAD_MIN) / ((QUAD_MAX - QUAD_MIN) / TEX), (y - QUAD_MIN) / ((QUAD_MAX - QUAD_MIN) / TEX), t);
+                    p[0] = t[0]; p[1] = t[1]; p[2] = ADD_BLUE; p[3] = t[3];
+                }
+                continue;
+            }
             if (scene >= SCENE_TRIANGLE) {
                 if (inside(&k_verts[0], cx, cy))
                     for (int i = 0; i < 4; i++) c[i] = (double)unorm8(k_tri[i]) / 255.0;
@@ -186,6 +220,12 @@ typedef struct Ctx {
     RhiftPipeline cull, blend;
     const uint8_t *mapped;
     uint32_t tex_access; /* current access of tex (0 = never used) */
+    /* textured scene (1.7b) */
+    RhiftPipelineLayout tex_layout;
+    RhiftPipeline tex_pipe;
+    RhiftBuffer quad_vb;
+    RhiftBindGroup group;
+    uint32_t dyn_offset; /* = uniform_offset_align */
 } Ctx;
 
 typedef struct Push {
@@ -235,7 +275,14 @@ static int render(Ctx *c, int scene, uint8_t *img)
     RhiftRenderingDesc rdesc = { sizeof rdesc, 0, { 0, 0, TARGET, TARGET }, &ca, 1, 0 };
     EXPECT(api->cmd_begin_rendering(c->inst, l, &rdesc), RHIFT_OK);
     uint64_t off = 0;
-    if (scene >= SCENE_TRIANGLE) {
+    if (scene == SCENE_TEXTURED) {
+        EXPECT(api->cmd_set_pipeline(c->inst, l, c->tex_pipe), RHIFT_OK);
+        EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->quad_vb, &off), RHIFT_OK);
+        EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_INVALID_ARG); /* set 0 declared, nothing bound */
+        EXPECT(api->cmd_bind_group(c->inst, l, 0, c->group, 1, &c->dyn_offset), RHIFT_OK);
+        EXPECT(api->cmd_draw(c->inst, l, 6, 1, 0, 0), RHIFT_OK);
+    }
+    if (scene >= SCENE_TRIANGLE && scene <= SCENE_BLEND) {
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->cull), RHIFT_OK);
         EXPECT(api->cmd_bind_vertex_buffers(c->inst, l, 0, 1, &c->vb, &off), RHIFT_OK);
         push_color(c, l, k_tri);
@@ -243,7 +290,7 @@ static int render(Ctx *c, int scene, uint8_t *img)
         push_color(c, l, k_culled);
         EXPECT(api->cmd_draw(c->inst, l, 3, 1, 3, 0), RHIFT_OK);
     }
-    if (scene >= SCENE_BLEND) {
+    if (scene == SCENE_BLEND) {
         EXPECT(api->cmd_set_pipeline(c->inst, l, c->blend), RHIFT_OK);
         push_color(c, l, k_quad);
         EXPECT(api->cmd_draw(c->inst, l, 6, 1, 6, 0), RHIFT_OK);
@@ -330,6 +377,159 @@ static void check_scene(int scene, const uint8_t *got)
     check_status(d.count ? 1 : 0, 0, "golden match", __LINE__);
 }
 
+/* One-time list + wait (setup uploads). 1 = done. */
+static int run_list(Ctx *c, RhiftCommandList l)
+{
+    EXPECT(api->command_list_end(c->inst, l), RHIFT_OK);
+    RhiftSubmitDesc sub;
+    memset(&sub, 0, sizeof sub);
+    sub.size = sizeof sub;
+    sub.lists = &l;
+    sub.list_count = 1;
+    uint64_t serial = 0;
+    RhiftStatus s = api->queue_submit(c->inst, c->q, &sub, &serial);
+    EXPECT(s, RHIFT_OK);
+    if (s != RHIFT_OK) return 0;
+    EXPECT(api->queue_wait(c->inst, c->dev, c->q, serial, RHIFT_TIMEOUT_INFINITE), RHIFT_OK);
+    return 1;
+}
+
+/* Textured scene objects (1.7b): layout `tex`, pipeline, quad, 4x4 texture + storage buffer uploaded by copies,
+   uniform buffer with two blocks, NEAREST sampler, one bind group. */
+static void setup_textured(Ctx *c, const Blob *blobs)
+{
+    RhiftDeviceCaps caps;
+    memset(&caps, 0, sizeof caps);
+    caps.size = sizeof caps;
+    EXPECT(api->device_caps(c->inst, c->dev, &caps), RHIFT_OK);
+    uint32_t ua = caps.uniform_offset_align, sa = caps.storage_offset_align, pitch = caps.copy_row_pitch_align;
+    if (pitch < TEX * 4) pitch = TEX * 4;
+    EXPECT_TRUE(ua >= 1 && ua <= 256 && sa >= 4 && sa <= 256 && pitch <= 256);
+    printf("  textured: uniform_offset_align %u, storage_offset_align %u, row pitch %u\n", ua, sa, pitch);
+    c->dyn_offset = ua;
+
+    RhiftLayoutBinding b[4];
+    memset(b, 0, sizeof b);
+    b[0].binding = GPU_SHADERS_TEX_TINT_BINDING; b[0].kind = RHIFT_BINDING_KIND_UNIFORM_BUFFER;
+    b[0].flags = RHIFT_BINDING_FLAG_DYNAMIC_OFFSET;
+    b[1].binding = GPU_SHADERS_TEX_ADDS_BINDING; b[1].kind = RHIFT_BINDING_KIND_STORAGE_BUFFER;
+    b[1].access = RHIFT_ACCESS_READ;
+    b[2].binding = GPU_SHADERS_TEX_ALBEDO_BINDING; b[2].kind = RHIFT_BINDING_KIND_TEXTURE; b[2].shape = RHIFT_SHAPE_2D;
+    b[2].texel = RHIFT_TEXEL_FLOAT; b[2].texel_components = 4;
+    b[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; b[3].kind = RHIFT_BINDING_KIND_SAMPLER;
+    RhiftLayoutSet set = { GPU_SHADERS_TEX_TINT_SET, 4, b, 0 };
+    RhiftPipelineLayoutDesc ld = { sizeof ld, 0, NULL, &set, 1, 0 };
+    EXPECT(api->pipeline_layout_create(c->inst, c->dev, &ld, &c->tex_layout), RHIFT_OK);
+
+    RhiftVertexStream stream = { GPU_SHADERS_TEX_VS_VERTEX_STRIDE, 0, 0 };
+    RhiftVertexAttr attrs[2] = {
+        { GPU_SHADERS_TEX_VS_IN_POSITION_LOCATION, GPU_SHADERS_TEX_VS_IN_POSITION_SEMANTIC_INDEX,
+          GPU_SHADERS_TEX_VS_IN_POSITION_SEMANTIC, RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_TEX_VS_IN_POSITION_OFFSET, 0, 0 },
+        { GPU_SHADERS_TEX_VS_IN_UV_LOCATION, GPU_SHADERS_TEX_VS_IN_UV_SEMANTIC_INDEX, GPU_SHADERS_TEX_VS_IN_UV_SEMANTIC,
+          RHIFT_VERTEX_FORMAT_FLOAT32X2, GPU_SHADERS_TEX_VS_IN_UV_OFFSET, 0, 0 },
+    };
+    RhiftGraphicsPipelineDesc pd;
+    memset(&pd, 0, sizeof pd);
+    pd.size = sizeof pd;
+    pd.layout = c->tex_layout;
+    pd.vertex = shader(&blobs[2], GPU_SHADERS_BLOB_TEX_VS);
+    pd.fragment = shader(&blobs[3], GPU_SHADERS_BLOB_TEX_PS);
+    pd.streams = &stream;
+    pd.stream_count = 1;
+    pd.attrs = attrs;
+    pd.attr_count = 2;
+    pd.cull_mode = RHIFT_CULL_NONE;
+    pd.front_face = RHIFT_FRONT_FACE_CW;
+    pd.color_count = 1;
+    pd.colors[0].format = RHIFT_FORMAT_RGBA8_UNORM;
+    EXPECT(api->graphics_pipeline_create(c->inst, c->dev, &pd, &c->tex_pipe), RHIFT_OK);
+
+    /* Quad: pixel corners -> NDC, uv 0..1 (v down = texture row 0 on top). */
+    static const float q[6][4] = {
+        { QUAD_MIN, QUAD_MIN, 0, 0 }, { QUAD_MAX, QUAD_MIN, 1, 0 }, { QUAD_MAX, QUAD_MAX, 1, 1 },
+        { QUAD_MIN, QUAD_MIN, 0, 0 }, { QUAD_MAX, QUAD_MAX, 1, 1 }, { QUAD_MIN, QUAD_MAX, 0, 1 },
+    };
+    gpu_shaders_tex_vs_vertex verts[6];
+    for (int i = 0; i < 6; i++) {
+        verts[i].position[0] = q[i][0] / 32.0f - 1.0f;
+        verts[i].position[1] = 1.0f - q[i][1] / 32.0f;
+        verts[i].uv[0] = q[i][2];
+        verts[i].uv[1] = q[i][3];
+    }
+    RhiftBufferDesc vbd = { sizeof vbd, RHIFT_BUFFER_USAGE_VERTEX, sizeof verts, RHIFT_MEMORY_UPLOAD, 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &vbd, &c->quad_vb), RHIFT_OK);
+    EXPECT(api->buffer_write(c->inst, c->dev, c->quad_vb, 0, verts, sizeof verts), RHIFT_OK);
+
+    /* Uniform buffer: block 0 = k_scale_bad, block 1 (dynamic offset ua) = k_scale. */
+    RhiftBufferDesc ubd = { sizeof ubd, RHIFT_BUFFER_USAGE_UNIFORM, 2 * ua < 32 ? 32 : 2 * ua, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer ub = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &ubd, &ub), RHIFT_OK);
+    EXPECT(api->buffer_write(c->inst, c->dev, ub, 0, k_scale_bad, sizeof k_scale_bad), RHIFT_OK);
+    EXPECT(api->buffer_write(c->inst, c->dev, ub, ua, k_scale, sizeof k_scale), RHIFT_OK);
+
+    /* Staging: texture rows at 0 (pitch), storage contents at TEX * pitch: k_add_bad at 0, the add at sa. */
+    uint64_t sbase = (uint64_t)TEX * pitch;
+    uint64_t sbytes = sa + 16;
+    RhiftBufferDesc std = { sizeof std, RHIFT_BUFFER_USAGE_COPY_SRC, sbase + sbytes, RHIFT_MEMORY_UPLOAD, 0 };
+    RhiftBuffer staging = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &std, &staging), RHIFT_OK);
+    uint8_t row[256];
+    for (uint32_t j = 0; j < TEX; j++) {
+        memset(row, 0, sizeof row);
+        for (uint32_t i = 0; i < TEX; i++) texel(i, j, row + i * 4);
+        EXPECT(api->buffer_write(c->inst, c->dev, staging, (uint64_t)j * pitch, row, TEX * 4), RHIFT_OK);
+    }
+    float add[4] = { 0.0f, 0.0f, (float)(ADD_BLUE / 255.0), 0.0f };
+    for (uint32_t k = 0; k < sa; k += 16)
+        EXPECT(api->buffer_write(c->inst, c->dev, staging, sbase + k, k_add_bad, sizeof k_add_bad), RHIFT_OK);
+    EXPECT(api->buffer_write(c->inst, c->dev, staging, sbase + sa, add, sizeof add), RHIFT_OK);
+
+    RhiftBufferDesc sbd = { sizeof sbd, RHIFT_BUFFER_USAGE_STORAGE | RHIFT_BUFFER_USAGE_COPY_DST, sbytes,
+                            RHIFT_MEMORY_DEVICE, 0 };
+    RhiftBuffer sb = { 0 };
+    EXPECT(api->buffer_create(c->inst, c->dev, &sbd, &sb), RHIFT_OK);
+    RhiftTextureDesc td;
+    memset(&td, 0, sizeof td);
+    td.size = sizeof td;
+    td.format = RHIFT_FORMAT_RGBA8_UNORM;
+    td.usage = RHIFT_TEXTURE_USAGE_SAMPLED | RHIFT_TEXTURE_USAGE_COPY_DST;
+    td.width = TEX;
+    td.height = TEX;
+    RhiftTexture tex = { 0 };
+    EXPECT(api->texture_create(c->inst, c->dev, &td, &tex), RHIFT_OK);
+    RhiftTextureViewDesc vd = { sizeof vd, 0, 0, 0, 0, 0 };
+    RhiftTextureView view = { 0 };
+    EXPECT(api->texture_view_create(c->inst, c->dev, tex, &vd, &view), RHIFT_OK);
+
+    RhiftCommandListDesc cd = { sizeof cd, 0 };
+    RhiftCommandList l = { 0 };
+    EXPECT(api->command_list_begin(c->inst, c->pool, &cd, &l), RHIFT_OK);
+    RhiftBarrier bar = barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, 0, RHIFT_ACCESS_BIT_COPY_DST);
+    bar.flags = RHIFT_BARRIER_FLAG_DISCARD;
+    EXPECT(api->cmd_barrier(c->inst, l, &bar, 1), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer_to_texture(c->inst, l, staging, 0, pitch, tex, 0, NULL), RHIFT_OK);
+    EXPECT(api->cmd_copy_buffer(c->inst, l, staging, sbase, sb, 0, sbytes), RHIFT_OK);
+    RhiftBarrier after[2] = {
+        barrier(RHIFT_BARRIER_KIND_TEXTURE, tex.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_SAMPLED),
+        barrier(RHIFT_BARRIER_KIND_BUFFER, sb.v, RHIFT_ACCESS_BIT_COPY_DST, RHIFT_ACCESS_BIT_STORAGE_READ),
+    };
+    EXPECT(api->cmd_barrier(c->inst, l, after, 2), RHIFT_OK);
+    run_list(c, l);
+
+    RhiftSamplerDesc smd = { sizeof smd, 0, RHIFT_FILTER_NEAREST, RHIFT_FILTER_NEAREST, RHIFT_FILTER_NEAREST,
+                             RHIFT_ADDRESS_CLAMP, RHIFT_ADDRESS_CLAMP, RHIFT_ADDRESS_CLAMP };
+    RhiftSampler smp = { 0 };
+    EXPECT(api->sampler_create(c->inst, c->dev, &smd, &smp), RHIFT_OK);
+    RhiftBindEntry e[4];
+    memset(e, 0, sizeof e);
+    e[0].binding = GPU_SHADERS_TEX_TINT_BINDING; e[0].handle = ub.v; e[0].range = 16;
+    e[1].binding = GPU_SHADERS_TEX_ADDS_BINDING; e[1].handle = sb.v; e[1].offset = sa; e[1].range = 16;
+    e[2].binding = GPU_SHADERS_TEX_ALBEDO_BINDING; e[2].handle = view.v;
+    e[3].binding = GPU_SHADERS_TEX_NEAREST_BINDING; e[3].handle = smp.v;
+    RhiftBindGroupDesc gd = { sizeof gd, 0, c->tex_layout, GPU_SHADERS_TEX_TINT_SET, 4, e, 0 };
+    EXPECT(api->bind_group_create(c->inst, c->dev, &gd, &c->group), RHIFT_OK);
+}
+
 static RhiftPipeline make_pipeline(Ctx *c, const Blob *blobs, uint32_t cull, uint32_t blend)
 {
     RhiftVertexStream stream = { GPU_SHADERS_ATTR_VS_VERTEX_STRIDE, 0, 0 };
@@ -411,6 +611,7 @@ static int test_device(RhiftInstance inst, uint32_t adapter, uint32_t backend, i
     EXPECT(api->pipeline_layout_create(inst, c.dev, &ld, &c.layout), RHIFT_OK);
     c.cull = make_pipeline(&c, blobs, RHIFT_CULL_BACK, RHIFT_BLEND_NONE);
     c.blend = make_pipeline(&c, blobs, RHIFT_CULL_NONE, RHIFT_BLEND_PREMULTIPLIED);
+    setup_textured(&c, blobs);
 
     static uint8_t img[IMG_BYTES];
     double t0 = now_ms();
@@ -455,11 +656,15 @@ int main(void)
     g_ties = 0;
     for (int s = 0; s < SCENE_COUNT; s++) analytic(s, scratch);
     EXPECT_TRUE(g_ties == 0);
+    /* Textured: quad edges on pixel corners, texel edges every 8 px (centres at +0.5: never on one). */
+    EXPECT_TRUE((QUAD_MAX - QUAD_MIN) % TEX == 0);
 
 #define BLOB_FILE(i) (vk ? gpu_shaders_blobs[i].spirv : gpu_shaders_blobs[i].dxil)
-    Blob blobs[2];
+    Blob blobs[4];
     int loaded = load_blob(BLOB_FILE(GPU_SHADERS_BLOB_ATTR_VS), &blobs[0]);
     loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TRI_PS), &blobs[1]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_VS), &blobs[2]);
+    loaded &= load_blob(BLOB_FILE(GPU_SHADERS_BLOB_TEX_PS), &blobs[3]);
 #undef BLOB_FILE
     EXPECT_TRUE(loaded);
 
@@ -493,7 +698,7 @@ int main(void)
         ran = test_device(inst, adapter, backend, debug, blobs);
     }
     EXPECT(api->instance_destroy(inst), RHIFT_OK);
-    for (int i = 0; i < 2; i++) free(blobs[i].bytes);
+    for (int i = 0; i < 4; i++) free(blobs[i].bytes);
 
     int errors, warnings;
     gpu_log_counts(&errors, &warnings);

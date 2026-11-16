@@ -76,6 +76,280 @@
         "spirv"
       ]
     },
+    "tex_ps": {
+      "entry": "ps_tex",
+      "layout": "tex",
+      "reflection": {
+        "dxil": {
+          "bindings": [
+            {
+              "binding": 0,
+              "kind": "uniform_buffer",
+              "name": "tint",
+              "set": 0,
+              "size": 16
+            },
+            {
+              "access": "read",
+              "binding": 1,
+              "kind": "storage_buffer",
+              "name": "adds",
+              "set": 0,
+              "stride": 0
+            },
+            {
+              "binding": 2,
+              "kind": "texture",
+              "name": "albedo",
+              "set": 0,
+              "shape": "2d",
+              "texel": "float4"
+            },
+            {
+              "binding": 3,
+              "kind": "sampler",
+              "name": "nearest",
+              "set": 0
+            }
+          ],
+          "inputs": [
+            {
+              "location": null,
+              "name": "position",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            },
+            {
+              "location": 0,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": 0,
+              "name": "result",
+              "semantic": "SV_TARGET",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": null
+        },
+        "spirv": {
+          "bindings": [
+            {
+              "binding": 0,
+              "kind": "uniform_buffer",
+              "name": "tint",
+              "set": 0,
+              "size": 16
+            },
+            {
+              "access": "read",
+              "binding": 1,
+              "kind": "storage_buffer",
+              "name": "adds",
+              "set": 0,
+              "stride": 0
+            },
+            {
+              "binding": 2,
+              "kind": "texture",
+              "name": "albedo",
+              "set": 0,
+              "shape": "2d",
+              "texel": "float4"
+            },
+            {
+              "binding": 3,
+              "kind": "sampler",
+              "name": "nearest",
+              "set": 0
+            }
+          ],
+          "inputs": [
+            {
+              "location": null,
+              "name": "position",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            },
+            {
+              "location": 0,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": 0,
+              "name": "result",
+              "semantic": "SV_TARGET",
+              "semantic_index": 0,
+              "type": "float4"
+            }
+          ],
+          "push_constants": null
+        }
+      },
+      "source": "tex.slang",
+      "stage": "fragment",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    },
+    "tex_vs": {
+      "entry": "vs_tex",
+      "layout": "tex",
+      "reflection": {
+        "dxil": {
+          "bindings": [
+            {
+              "binding": 0,
+              "kind": "uniform_buffer",
+              "name": "tint",
+              "set": 0,
+              "size": 16
+            },
+            {
+              "access": "read",
+              "binding": 1,
+              "kind": "storage_buffer",
+              "name": "adds",
+              "set": 0,
+              "stride": 0
+            },
+            {
+              "binding": 2,
+              "kind": "texture",
+              "name": "albedo",
+              "set": 0,
+              "shape": "2d",
+              "texel": "float4"
+            },
+            {
+              "binding": 3,
+              "kind": "sampler",
+              "name": "nearest",
+              "set": 0
+            }
+          ],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "position",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            },
+            {
+              "location": 0,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "push_constants": null
+        },
+        "spirv": {
+          "bindings": [
+            {
+              "binding": 0,
+              "kind": "uniform_buffer",
+              "name": "tint",
+              "set": 0,
+              "size": 16
+            },
+            {
+              "access": "read",
+              "binding": 1,
+              "kind": "storage_buffer",
+              "name": "adds",
+              "set": 0,
+              "stride": 0
+            },
+            {
+              "binding": 2,
+              "kind": "texture",
+              "name": "albedo",
+              "set": 0,
+              "shape": "2d",
+              "texel": "float4"
+            },
+            {
+              "binding": 3,
+              "kind": "sampler",
+              "name": "nearest",
+              "set": 0
+            }
+          ],
+          "inputs": [
+            {
+              "location": 0,
+              "name": "position",
+              "semantic": "POSITION",
+              "semantic_index": 0,
+              "type": "float2"
+            },
+            {
+              "location": 1,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "outputs": [
+            {
+              "location": null,
+              "name": "position",
+              "semantic": "SV_POSITION",
+              "semantic_index": 0,
+              "type": "float4"
+            },
+            {
+              "location": 0,
+              "name": "uv",
+              "semantic": "TEXCOORD",
+              "semantic_index": 0,
+              "type": "float2"
+            }
+          ],
+          "push_constants": null
+        }
+      },
+      "source": "tex.slang",
+      "stage": "vertex",
+      "targets": [
+        "dxil",
+        "spirv"
+      ]
+    },
     "tri_ps": {
       "entry": "ps_main",
       "layout": "tri",
@@ -224,9 +498,107 @@
         "spirv": "tri_ps.spv",
         "spirv_sha256": "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0",
         "stage": "fragment"
+      },
+      {
+        "dxil": "tex_vs.dxil",
+        "dxil_sha256": "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1",
+        "entry": "vs_tex",
+        "name": "tex_vs",
+        "spirv": "tex_vs.spv",
+        "spirv_sha256": "381933563c95f6d72640b514131cc18bbcf49cde2078a7949880e65104891847",
+        "stage": "vertex"
+      },
+      {
+        "dxil": "tex_ps.dxil",
+        "dxil_sha256": "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6",
+        "entry": "ps_tex",
+        "name": "tex_ps",
+        "spirv": "tex_ps.spv",
+        "spirv_sha256": "ed0915b12712d03d5b69c4d9e39bb63b3bddc0615ab3aab3a173c753625e171e",
+        "stage": "fragment"
       }
     ],
     "constants": [
+      [
+        "TEX_TINT_SET",
+        0
+      ],
+      [
+        "TEX_TINT_BINDING",
+        0
+      ],
+      [
+        "TEX_TINT_D3D_SPACE",
+        0
+      ],
+      [
+        "TEX_TINT_D3D_REGISTER",
+        0
+      ],
+      [
+        "TEX_TINT_D3D_CLASS",
+        "b"
+      ],
+      [
+        "TEX_ADDS_SET",
+        0
+      ],
+      [
+        "TEX_ADDS_BINDING",
+        1
+      ],
+      [
+        "TEX_ADDS_D3D_SPACE",
+        0
+      ],
+      [
+        "TEX_ADDS_D3D_REGISTER",
+        1
+      ],
+      [
+        "TEX_ADDS_D3D_CLASS",
+        "t"
+      ],
+      [
+        "TEX_ALBEDO_SET",
+        0
+      ],
+      [
+        "TEX_ALBEDO_BINDING",
+        2
+      ],
+      [
+        "TEX_ALBEDO_D3D_SPACE",
+        0
+      ],
+      [
+        "TEX_ALBEDO_D3D_REGISTER",
+        2
+      ],
+      [
+        "TEX_ALBEDO_D3D_CLASS",
+        "t"
+      ],
+      [
+        "TEX_NEAREST_SET",
+        0
+      ],
+      [
+        "TEX_NEAREST_BINDING",
+        3
+      ],
+      [
+        "TEX_NEAREST_D3D_SPACE",
+        0
+      ],
+      [
+        "TEX_NEAREST_D3D_REGISTER",
+        3
+      ],
+      [
+        "TEX_NEAREST_D3D_CLASS",
+        "s"
+      ],
       [
         "TRI_PUSH_SIZE",
         32
@@ -283,6 +655,24 @@
         "name": "Push",
         "size": 32,
         "target": null
+      },
+      {
+        "fields": [
+          {
+            "name": "scale",
+            "offset": 0,
+            "size": 16,
+            "type": {
+              "count": 4,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          }
+        ],
+        "host": "Tint",
+        "name": "Tint",
+        "size": 16,
+        "target": null
       }
     ],
     "target_specific": [],
@@ -318,13 +708,82 @@
         ],
         "entry": "attr_vs",
         "stride": 16
+      },
+      {
+        "attributes": [
+          {
+            "location": 0,
+            "name": "position",
+            "offset": 0,
+            "semantic": "POSITION",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          },
+          {
+            "location": 1,
+            "name": "uv",
+            "offset": 8,
+            "semantic": "TEXCOORD",
+            "semantic_index": 0,
+            "size": 8,
+            "type": {
+              "count": 2,
+              "kind": "vector",
+              "scalar": "float"
+            }
+          }
+        ],
+        "entry": "tex_vs",
+        "stride": 16
       }
     ]
   },
   "inputs": {
+    "tex.slang": "f104fa19a04c5766f13db2440960950745a61078d220572b6c871ba0a64a433b",
     "tri.slang": "e0ebc94275ed1b11c52284ce80c6039ba34c6a2f8aeffebf01bee29ba9339e84"
   },
   "layouts": {
+    "tex": {
+      "push_constants": null,
+      "sets": [
+        {
+          "bindings": [
+            {
+              "binding": 0,
+              "dynamic_offset": true,
+              "kind": "uniform_buffer",
+              "name": "tint"
+            },
+            {
+              "access": "read",
+              "binding": 1,
+              "kind": "storage_buffer",
+              "name": "adds",
+              "stride": 0
+            },
+            {
+              "binding": 2,
+              "kind": "texture",
+              "name": "albedo",
+              "shape": "2d",
+              "texel": "float4"
+            },
+            {
+              "binding": 3,
+              "kind": "sampler",
+              "name": "nearest",
+              "static": null
+            }
+          ],
+          "set": 0
+        }
+      ]
+    },
     "tri": {
       "push_constants": {
         "d3d_register": 0,
@@ -337,12 +796,16 @@
   },
   "manifest": {
     "path": "shaders.json",
-    "sha256": "a7c134b4db41f7a424e172cbc86c0a7c13fda7233137dccb9ee64e90996f978f"
+    "sha256": "0fb838fa8d35f49ecee242319c3a99363a5b651980bca3c1edd66de064d3752d"
   },
   "outputs": {
     "out/attr_vs.dxil": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
     "out/attr_vs.spv": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
-    "out/gpu_shaders.h": "18f007e37925424780f329b47a536d46a4b18af47b16c2d553451f516ffa35ca",
+    "out/gpu_shaders.h": "e1ebe568c6fbd39156ddea1f43a6ece0fd26f47bbff51aa877c60555bef430bd",
+    "out/tex_ps.dxil": "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6",
+    "out/tex_ps.spv": "ed0915b12712d03d5b69c4d9e39bb63b3bddc0615ab3aab3a173c753625e171e",
+    "out/tex_vs.dxil": "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1",
+    "out/tex_vs.spv": "381933563c95f6d72640b514131cc18bbcf49cde2078a7949880e65104891847",
     "out/tri_ps.dxil": "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca",
     "out/tri_ps.spv": "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0",
     "out/tri_vs.dxil": "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401",

@@ -39,6 +39,7 @@ fn void device_caps(void* native, DeviceCaps* out)
 	out.copy_row_pitch_align = 256;
 	out.copy_offset_align = 512;
 	out.max_color_attachments = rhift::T0_MIN_COLOR_ATTACHMENTS;
+	out.storage_offset_align = 16;
 }
 
 // ---- queues (M1 1.2): a serial timeline with no GPU. A submit completes at once (completed == submitted); with
