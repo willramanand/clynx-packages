@@ -174,6 +174,10 @@ def _compile_one(chain: tc.Toolchain, manifest: dict, base: Path, work: Path, en
             blob, note = fx.patch_index0(blob)
             if note:
                 notes[rel_out] = note
+        try:
+            fx.check_draw_ids(blob)
+        except ShaderError as error:
+            raise ShaderError(f'{where}: {error}') from None
         want = tuple(int(part) for part in spec['profile'].split('_')[1:])
         if fx.spirv_version(blob) != want:
             raise ShaderError(f'{where}: SPIR-V version {fx.spirv_version(blob)} != profile {want}')

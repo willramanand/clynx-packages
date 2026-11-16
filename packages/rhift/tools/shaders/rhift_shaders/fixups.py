@@ -3,9 +3,14 @@
 
 - index0_dual_source: Slang drops `Index 0` on the dual-source partner (even with `[[vk::index(0)]]`) while
   emitting `Index 1` at the same Location; consumers (naga) reject that. Inserts `OpDecorate <partner> Index 0`.
-- vertex_id_semantic: `SV_VertexID` on SPIR-V pulls in the DrawParameters capability (naga rejects it) and dxc
-  rejects `SV_VulkanVertexID`, so a define names the semantic per target (SV_VulkanVertexID = BuiltIn VertexIndex
-  on SPIR-V, SV_VertexID on DXIL). Ptah: equal semantics only while firstVertex = 0 (gpu-rhi.md §3 fix a).
+- vertex_id_semantic: a define naming the vertex-id semantic. 2.4h B6: SV_VertexID on both targets (was
+  SV_VulkanVertexID = raw BuiltIn VertexIndex on SPIR-V, which includes the base: equal to DXIL only while
+  firstVertex = 0). Slang lowers SV_VertexID / SV_InstanceID on SPIR-V to VertexIndex - BaseVertex /
+  InstanceIndex - BaseInstance (DrawParameters capability; Rhift's Vulkan T0 floor enables shaderDrawParameters),
+  matching DXIL, where the ids never include the base. Key kept so manifests and sources stay unchanged.
+- check_draw_ids (always, SPIR-V): a module reading VertexIndex / InstanceIndex without BaseVertex / BaseInstance
+  sees ids WITH the base (e.g. a source using SV_VulkanVertexID / SV_VulkanInstanceID directly): red, since the
+  DXIL twin would see them without it.
 """
 from __future__ import annotations
 
@@ -16,10 +21,15 @@ from . import ShaderError
 SPIRV_MAGIC = 0x07230203
 OP_DECORATE = 71
 OP_VARIABLE = 59
+DECORATION_BUILTIN = 11
 DECORATION_LOCATION = 30
 DECORATION_INDEX = 32
 STORAGE_OUTPUT = 3
-VERTEX_ID = {'spirv': 'SV_VulkanVertexID', 'dxil': 'SV_VertexID'}
+VERTEX_ID = {'spirv': 'SV_VertexID', 'dxil': 'SV_VertexID'}
+BUILTIN_VERTEX_INDEX = 42
+BUILTIN_INSTANCE_INDEX = 43
+BUILTIN_BASE_VERTEX = 4424
+BUILTIN_BASE_INSTANCE = 4425
 
 
 def spirv_words(blob: bytes) -> list[int]:
@@ -84,6 +94,17 @@ def patch_index0(blob: bytes) -> tuple[bytes, str]:
         words[at:at] = [(4 << 16) | OP_DECORATE, var, DECORATION_INDEX, 0]
     note = '; '.join(notes) if notes else (f'inserted Index 0 x{len(inserts)}' if inserts else '')
     return struct.pack(f'<{len(words)}I', *words), note
+
+
+def check_draw_ids(blob: bytes) -> None:
+    """B6: an id builtin without its base builtin = an id that includes first_vertex / first_instance: red."""
+    builtins = {ops[2] for _, opcode, ops in spirv_instructions(spirv_words(blob))
+                if opcode == OP_DECORATE and len(ops) >= 3 and ops[1] == DECORATION_BUILTIN}
+    for index, base, what in ((BUILTIN_VERTEX_INDEX, BUILTIN_BASE_VERTEX, 'vertex'),
+                              (BUILTIN_INSTANCE_INDEX, BUILTIN_BASE_INSTANCE, 'instance')):
+        if index in builtins and base not in builtins:
+            raise ShaderError(f'SPIR-V: {what} id read without its base (SV_Vulkan*ID?): ids must exclude '
+                              f'first_vertex / first_instance as on DXIL; use SV_VertexID / SV_InstanceID')
 
 
 def target_defines(fixups: dict, target: str) -> dict:

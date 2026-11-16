@@ -5,8 +5,8 @@ struct Push { float4 color; float2 offset; float2 scale; };
 
 [[vk::push_constant]] ConstantBuffer<Push> push : register(b0, space7);
 
-// tri_vs: vertex id 0..2 -> (-0.5, -0.5), (0.5, -0.5), (0, 0.5) before scale + offset (draw with first_vertex 0:
-// the vertex_id_semantic fix-up is only valid there, lane S S2).
+// tri_vs: vertex id 0..2 -> (-0.5, -0.5), (0.5, -0.5), (0, 0.5) before scale + offset (ids exclude first_vertex
+// on both targets since 2.4h B6; any first_vertex draws the same triangle).
 [shader("vertex")]
 float4 vs_main(uint vid : RHIFT_VERTEX_ID) : SV_Position {
     float2 p = vid == 0u ? float2(-0.5, -0.5) : (vid == 1u ? float2(0.5, -0.5) : float2(0.0, 0.5));

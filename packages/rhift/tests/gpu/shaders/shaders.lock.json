@@ -431,7 +431,7 @@
             {
               "location": null,
               "name": "vid",
-              "semantic": "SV_VULKANVERTEXID",
+              "semantic": "SV_VERTEXID",
               "semantic_index": 0,
               "type": "uint"
             }
@@ -478,7 +478,7 @@
         "entry": "vs_main",
         "name": "tri_vs",
         "spirv": "tri_vs.spv",
-        "spirv_sha256": "be6e7f572c5e7dae830b5384818b83af9555ba66650c43d206c9e6a5c7d597c0",
+        "spirv_sha256": "9f13ca24b4934a451971e2fe7eb2ab9c7ab0cbdac0e50a1805203ebf5a3792d0",
         "stage": "vertex"
       },
       {
@@ -745,7 +745,7 @@
   },
   "inputs": {
     "tex.slang": "f104fa19a04c5766f13db2440960950745a61078d220572b6c871ba0a64a433b",
-    "tri.slang": "e0ebc94275ed1b11c52284ce80c6039ba34c6a2f8aeffebf01bee29ba9339e84"
+    "tri.slang": "15cef8199414ab309a0358b77d6a1b54402a1f1832d1accdf7361a05264e0a94"
   },
   "layouts": {
     "tex": {
@@ -801,7 +801,7 @@
   "outputs": {
     "out/attr_vs.dxil": "586b1eac30e491c32e6feb981b5588a1666205a32087694f61af5927ae462b30",
     "out/attr_vs.spv": "be7ee98291bda1609caa7463ee32bf6b8e2566accf7cb629981370a067ed0491",
-    "out/gpu_shaders.h": "e1ebe568c6fbd39156ddea1f43a6ece0fd26f47bbff51aa877c60555bef430bd",
+    "out/gpu_shaders.h": "73d13beffa927aa91f9a4b90df9c03a93fe163a216f98e174b53ebf8df084767",
     "out/tex_ps.dxil": "ec6d70e7a015fd4578cdbdd8f2e0ae856b74a27bd02a326c36857ec2a1f27fb6",
     "out/tex_ps.spv": "ed0915b12712d03d5b69c4d9e39bb63b3bddc0615ab3aab3a173c753625e171e",
     "out/tex_vs.dxil": "89f7994b0c533fd7a76d35d7fb5b63d06c36ba9a2d9521f32151f429a5e8a2b1",
@@ -809,7 +809,7 @@
     "out/tri_ps.dxil": "e9e5e747fc3029de9badff32ffd1dfad00f98021178fd6b1d99dc154d78b7eca",
     "out/tri_ps.spv": "488d2428ea76431fbf9e2d9cb97a3683f3e7dc3c1740f67af8309a42edf34dc0",
     "out/tri_vs.dxil": "fd8ca721174236a7d8a1dc5087ee4586c4f45d37a38a13aee3c4eeb275da8401",
-    "out/tri_vs.spv": "be6e7f572c5e7dae830b5384818b83af9555ba66650c43d206c9e6a5c7d597c0"
+    "out/tri_vs.spv": "9f13ca24b4934a451971e2fe7eb2ab9c7ab0cbdac0e50a1805203ebf5a3792d0"
   },
   "schema": 1,
   "targets": {
@@ -821,7 +821,7 @@
     },
     "spirv": {
       "defines": {
-        "RHIFT_VERTEX_ID": "SV_VulkanVertexID"
+        "RHIFT_VERTEX_ID": "SV_VertexID"
       },
       "env": "vulkan1.3",
       "profile": "spirv_1_6"
