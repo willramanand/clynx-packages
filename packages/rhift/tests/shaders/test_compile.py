@@ -110,6 +110,48 @@ class Manifest(unittest.TestCase):
             with self.assertRaises(ShaderError):
                 mf.load(path)
 
+    def test_lock_naming_the_manifest_rejected(self):
+        # H.1 D9: a manifest named *.lock.json whose lock is itself would be overwritten by `write`.
+        with tempfile.TemporaryDirectory() as temp:
+            for name, lock in (('m.lock.json', 'm.lock.json'), ('m.lock.json', 'M.lock.json')):
+                with self.subTest(lock):
+                    path = Path(temp) / name
+                    path.write_bytes(encode(base_manifest(lock=lock)))
+                    with self.assertRaisesRegex(ShaderError, 'is the manifest file itself'):
+                        mf.load(path)
+            path = Path(temp) / 'shaders.json'
+            path.write_bytes(encode(base_manifest(lock='m.lock.json')))
+            self.assertEqual(mf.load(path)['lock'], 'm.lock.json')
+
+    def test_manifest_read_once_per_build_and_check(self):
+        # H.1 D6: the lock's manifest hash must cover the bytes parsed: one read, not parse-read + hash-read.
+        class Stop(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = (Path(temp) / 'shaders.json').resolve()
+            path.write_bytes(encode(base_manifest()))
+            reads = []
+            real_read, real_verify = tc.read_capped, tc.verify_tools
+
+            def counting(target, limit):
+                if Path(target).resolve() == path:
+                    reads.append(target)
+                return real_read(target, limit)
+
+            def stop(*_):
+                raise Stop
+
+            tc.read_capped, tc.verify_tools = counting, stop
+            try:
+                for label, call in (('build', cm.build), ('check', cm.check)):
+                    reads.clear()
+                    with self.subTest(label), self.assertRaises(Stop):
+                        call(path, ROOT)
+                    self.assertEqual(len(reads), 1, label)
+            finally:
+                tc.read_capped, tc.verify_tools = real_read, real_verify
+
     def test_fixup_define_clash_red(self):
         manifest = mf.parse(encode(base_manifest(defines={'FIXTURE_VERTEX_ID': 'x'})))
         with self.assertRaises(ShaderError):

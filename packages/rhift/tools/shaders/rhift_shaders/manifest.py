@@ -28,6 +28,7 @@ Schema 1:
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -219,7 +220,9 @@ def parse(data: bytes, where: str = 'manifest') -> dict:
     return manifest  # entry names are lowercase-only + unique -> output names never case-collide
 
 
-def load(path: Path) -> dict:
+def load_bytes(path: Path) -> tuple[dict, bytes]:
+    """Read the manifest once: (parsed manifest, the exact bytes parsed) so the lock hashes what was parsed (H.1 D6).
+    The lock must not name the manifest file itself (H.1 D9: `write` would overwrite it)."""
     try:
         data = tc.read_capped(path, MAX_MANIFEST_BYTES)
     except OSError as error:
@@ -228,7 +231,15 @@ def load(path: Path) -> dict:
         raise
     except tc.ToolchainError as error:
         raise ShaderError(f'manifest: {error}') from error
-    return parse(data, path.name)
+    manifest = parse(data, path.name)
+    lock = Path(path).parent / manifest['lock']
+    if os.path.abspath(lock).casefold() == os.path.abspath(path).casefold():  # case-insensitive FS too
+        _fail(f'lock {manifest["lock"]!r} is the manifest file itself')
+    return manifest, data
+
+
+def load(path: Path) -> dict:
+    return load_bytes(path)[0]
 
 
 def host_outputs(manifest: dict) -> dict:

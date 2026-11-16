@@ -201,9 +201,13 @@ def build(manifest_path: Path, root: Path | None = None, deps_path: Path | None 
     `root` holds .local/toolchain + dependencies.json (default: the Rhift repo); it is independent of the
     manifest dir, so a manifest anywhere builds with the repo's pinned tools."""
     manifest_path = Path(manifest_path).resolve()
+    return _build(manifest_path, *mf.load_bytes(manifest_path), root, deps_path)
+
+
+def _build(manifest_path: Path, manifest: dict, manifest_bytes: bytes, root: Path | None,
+           deps_path: Path | None) -> dict:
+    """build() on a manifest already read: `manifest` was parsed from exactly `manifest_bytes` (one read, H.1 D6)."""
     base = manifest_path.parent
-    manifest = mf.load(manifest_path)
-    manifest_bytes = read_capped(manifest_path, mf.MAX_MANIFEST_BYTES, 'manifest')
     chain = tc.verify_tools(root, deps_path)  # S1: exactly the pinned files, every run
     files: dict[str, bytes] = {}
     inputs: dict[str, str] = {}
@@ -248,8 +252,8 @@ def check(manifest_path: Path, root: Path | None = None, deps_path: Path | None 
     """Rebuild out of tree and byte-compare with what sits beside the manifest. Returns problems ([] = green)."""
     manifest_path = Path(manifest_path).resolve()
     base = manifest_path.parent
-    manifest = mf.load(manifest_path)
-    files = build(manifest_path, root, deps_path)
+    manifest, manifest_bytes = mf.load_bytes(manifest_path)
+    files = _build(manifest_path, manifest, manifest_bytes, root, deps_path)
     problems = []
     for rel, data in sorted(files.items()):
         path = tc.require_plain(base, base / rel, ShaderError)
