@@ -43,6 +43,10 @@ fresh; ln -s /nonexistent "$d/tree/dangling"
 check 'dangling symlink' '^symlink: ' "$d/tree"
 fresh; ln -s "$d/outside" "$d/linked"
 check 'tree root itself a symlink' '^symlink: .*/linked$' "$d/linked"
+fresh; mkfifo "$d/tree/a/b/rhift.a"
+check 'FIFO under the tree' '^special file \(fifo\): .*/tree/a/b/rhift.a$' "$d/tree"
+fresh; python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$d/tree/a/sock"
+check 'socket under the tree' '^special file \(socket\): .*/tree/a/sock$' "$d/tree"
 
 echo "linux_contain_test: $CHECKS checks, $FAILED failed"
 exit $FAILED

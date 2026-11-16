@@ -26,5 +26,5 @@
   "alloc_sweep_gpu_present": {"windows": 350, "linux": 322},
   "gate_contain_checks": {"windows": 34},
   "present_run_checks": {"linux": 36},
-  "linux_contain_checks": {"linux": 10}
+  "linux_contain_checks": {"linux": 12}
 }
