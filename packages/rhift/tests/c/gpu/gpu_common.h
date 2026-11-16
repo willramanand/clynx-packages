@@ -150,7 +150,9 @@ typedef struct GpuLog {
     GpuLock lock;
     int errors, warnings, infos;
     int live_lines;
+    int live_leaked;            /* live-object check lines that do not report ": 0 leaked (" (H.2 close) */
     char live[LIVE_LINE_BYTES]; /* last "live-object check" line */
+    int in_use_deleted;         /* D3D12 debug layer: an object freed while a command list / the GPU used it */
     int bad_lines;              /* len / NUL / bound contract broken */
     const char *watch;          /* substring counted into watch_hits (set under the lock; H0e toggle lines) */
     int watch_hits;
@@ -170,9 +172,19 @@ static inline void gpu_log_fn(void *user, uint32_t level, const char *msg, size_
     if (msg && l->watch && strstr(msg, l->watch)) l->watch_hits++;
     if (msg && strstr(msg, "live-object check")) {
         l->live_lines++;
+        if (!strstr(msg, ": 0 leaked (")) l->live_leaked++;
         copy_str(l->live, sizeof l->live, msg);
     }
     fprintf(stderr, "  [%s] %s\n", tag, msg ? msg : "(null)");
+    /* Always a library fault (a destroy / resize freed an object the GPU may still use): fail the test at once, before
+       the use-after-free that usually follows can end the process (H.2e device_drain crash). */
+    if (msg && (strstr(msg, "was deleted prior to executing the command list") ||
+                strstr(msg, "referenced by GPU operations in-flight"))) {
+        l->in_use_deleted++;
+        g_failed++;
+        fprintf(stderr, "%s FAIL debug layer: object deleted while in use\n", g_test);
+        fflush(stderr);
+    }
     gpu_unlock(&l->lock);
 }
 

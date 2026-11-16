@@ -2,8 +2,9 @@
    Each scenario runs on its own instance + device through a counting allocator: once clean (total = allocation calls),
    then for n = 1 .. total once with call n failing and once with every call from n on failing. Per run: the injected
    call happened, the first status that differs from the clean run is OUT_OF_MEMORY (later cascades on objects never
-   made are expected), no trap, allocs == frees after instance_destroy, and a live-object check (D3D12 DEBUG, Vulkan
-   always) reports 0 leaked. ERROR lines are allowed (an out-of-memory result may log one). Include after
+   made are expected), no trap, allocs == frees after instance_destroy, every live-object check line of the run
+   (D3D12 DEBUG, Vulkan always; the clean run must log one) reports 0 leaked, and no D3D12 debug-layer
+   deleted-while-in-use message. ERROR lines are allowed (an out-of-memory result may log one). Include after
    gpu_common.h. RHIFT_TEST_SWEEP_VERBOSE=1 prints each run before it starts (to find a run that traps). */
 #ifndef RHIFT_ALLOC_SWEEP_H
 #define RHIFT_ALLOC_SWEEP_H
@@ -87,7 +88,7 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
     s_calls = 0;
     s_allocs = s_frees = 0;
     s_fail_at = n;
-    int live_before = g_log.live_lines;
+    int live_before = g_log.live_lines, leaked_before = g_log.live_leaked, deleted_before = g_log.in_use_deleted;
     RhiftInstanceDesc d = instance_desc(backend, flags);
     if (g_sweep_max_objects) d.max_objects = g_sweep_max_objects;
     d.alloc_fn = sweep_alloc;
@@ -112,7 +113,13 @@ static const char *sweep_run(const RhiftApiV1 *a, uint32_t backend, uint32_t fla
     if (s_dev_line && s_dev_calls < n) return "deviation before the injected call";
     if (s_dev_line && s_dev_got != RHIFT_OUT_OF_MEMORY) return "first deviation not OUT_OF_MEMORY";
     if (s_allocs != s_frees) return "allocs != frees (leak / double free)";
-    if (g_log.live_lines != live_before && !strstr(g_log.live, ": 0 leaked (")) return "live-object check: leaked";
+    int live_lines = g_log.live_lines - live_before;
+    /* Every live-object line of the run (one per native device: two_devices, held_destroy make more than one), not
+       only the last. */
+    if (g_log.live_leaked != leaked_before) return "live-object check: leaked";
+    if (g_log.in_use_deleted != deleted_before) return "debug layer: object deleted while in use";
+    if (!n && !live_lines && (backend == RHIFT_BACKEND_VULKAN || (flags & RHIFT_INSTANCE_FLAG_DEBUG)))
+        return "clean run logged no live-object check line (leak oracle blind)";
     return NULL;
 }
 
