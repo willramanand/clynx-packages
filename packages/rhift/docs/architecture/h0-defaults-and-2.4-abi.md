@@ -398,3 +398,20 @@ reserved now; H0-20 D3D12 MAILBOX = SyncInterval 0 no-tear; X11 Ptah table SRV; 
   Vulkan stageFlags). Goldens unchanged. Floors: abi_test 1194 → 1239, pipeline 46 → 52 (D3D12, Vulkan, check-linux.sh).
 - Untested: a shader actually reading a stage-restricted binding on GPU (goldens keep stages 0).
 - H0e also regenerates abi.py outputs → lead re-runs `tools/bindings/abi.py` after merging both.
+
+## Linux layer fix (2026-11-16)
+
+- Cause: WSL Ubuntu 24.04 `vulkan-validationlayers` 1.3.275 manifest advertises `VK_EXT_debug_report`,
+  `VK_EXT_debug_utils`, `VK_EXT_validation_features`, no `VK_EXT_layer_settings` → H0e SYNC_VALIDATION →
+  UNSUPPORTED → `gpu_device` test_debug_toggles RED (first Linux run with layer present).
+- Fix (rhift, not test): `VK_EXT_validation_features` added to `tools/bindings/vulkan.py`; instance_create picks
+  layer_settings (validate_sync / gpuav_enable) when the layer offers it, else `VkValidationFeaturesEXT`
+  (SYNCHRONIZATION_VALIDATION; GPU_ASSISTED + RESERVE_BINDING_SLOT), else UNSUPPORTED (WARNING names both).
+  INFO lines now end `(layer_settings)` / `(validation_features)`; gate regexes match the prefix only. Test stays strict.
+- Linux suite: 12/12 GREEN, DEBUG on lavapipe (layer live-object check), real Xlib Window/VisualID check, Xvfb
+  present: all RUN, no SKIP. gpu_queue floor 570 → 571 (debug on/off same). golden 148 (off) / 151 (on): floor kept.
+- Known, not gated: lavapipe + `RHIFT_TEST_INSTANCE_FLAGS=sync_validation` → 1.3.275 syncval reports
+  SYNC-HAZARD-WRITE-AFTER-WRITE on readback buffer reuse (gpu_golden 4, gpu_command 1). Prior write is ordered by
+  COPY_DST→HOST_READ barrier + timeline-semaphore host wait (`vkWaitSemaphores`, queue_wait); likely 1.3.275 syncval does not
+  track host timeline waits → false positive (inferred, not bisected). Same tests clean under current layer on the 5090 (-Hardware sync run).
+  GPU-AV on lavapipe via validation_features: no extra errors.
