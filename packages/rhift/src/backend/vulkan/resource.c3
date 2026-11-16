@@ -67,6 +67,11 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 	if (!b) return rhift::STATUS_OUT_OF_MEMORY;
 	pal::mem_set(b, 0, NativeBuffer::size);
 	b.dev = dev;
+	if (d.byte_size > dev.max_buffer_size)  // H.1 C2: VUID-VkBufferCreateInfo-size-06409; quiet like a driver OOM
+	{
+		pal::mem_free(dev.inst.alloc, b);
+		return rhift::STATUS_OUT_OF_MEMORY;
+	}
 	gen::VkBufferCreateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
 		.size = d.byte_size,

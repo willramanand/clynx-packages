@@ -107,6 +107,20 @@ static void test_buffers(RhiftInstance inst, RhiftDevice dev)
     RhiftBuffer bb = { 0 };
     EXPECT(api->buffer_create(inst, dev, &big, &bb), RHIFT_OK);
     EXPECT(api->buffer_destroy(inst, dev, bb), RHIFT_OK);
+    /* H.1 C2: RHIFT_MAX_BUFFER_SIZE (2^40) passes core validation but no adapter holds it in one allocation:
+       OUT_OF_MEMORY before any driver call that breaks a limit (Vulkan: maxBufferSize / maxMemoryAllocationSize /
+       heap size; the validation layer reported the old allocateMemory past the heap), no ERROR line, handle zero.
+       Vulkan only: D3D12 has no such guard yet (debug layer ERRORs; NVIDIA removed the device; H.1 lane C report). */
+    int errors_before = g_log.errors;
+    for (uint32_t m = RHIFT_MEMORY_DEVICE; test_backend() == RHIFT_BACKEND_VULKAN && m <= RHIFT_MEMORY_READBACK; m++) {
+        uint32_t usage = m == RHIFT_MEMORY_DEVICE ? RHIFT_BUFFER_USAGE_STORAGE
+                       : m == RHIFT_MEMORY_UPLOAD ? RHIFT_BUFFER_USAGE_COPY_SRC : RHIFT_BUFFER_USAGE_COPY_DST;
+        RhiftBufferDesc huge = buffer_desc(usage, RHIFT_MAX_BUFFER_SIZE, m);
+        RhiftBuffer hb = { 0 };
+        EXPECT(api->buffer_create(inst, dev, &huge, &hb), RHIFT_OUT_OF_MEMORY);
+        EXPECT_TRUE(hb.v == 0);
+    }
+    EXPECT_TRUE(g_log.errors == errors_before);
     EXPECT(api->buffer_destroy(inst, dev, rb), RHIFT_OK);
     /* `up` left live: device_destroy frees it. */
 }

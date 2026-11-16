@@ -53,6 +53,11 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 		say(d.log, rhift::LOG_ERROR, what, ": no memory type fits");
 		return rhift::STATUS_UNSUPPORTED;
 	}
+	gen::VkDeviceSize heap = d.memory_props.memoryHeaps[d.memory_props.memoryTypes[type].heapIndex].size;
+	if (!allocation_fits(req.size, d.max_allocation_size, heap, d.allocations, d.limits.maxMemoryAllocationCount))
+	{
+		return rhift::STATUS_OUT_OF_MEMORY;  // H.1 C2 / C4: past a device limit; quiet like a driver OOM
+	}
 	gen::VkMemoryAllocateInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
 		.allocationSize = req.size,
@@ -65,7 +70,17 @@ fn int memory_alloc(NativeDevice* d, uint memory, gen::VkMemoryRequirements* req
 		return quiet_oom(d, "vkAllocateMemory", r);
 	}
 	d.live_children++;
+	d.allocations++;
 	return rhift::STATUS_OK;
+}
+
+<*
+ H.1 C2 / C4: one more allocation of `size` stays within maxMemoryAllocationSize, the heap's size and
+ maxMemoryAllocationCount (`live` allocations now). Allocating past any of them is a VU violation, not an OOM.
+*>
+fn bool allocation_fits(ulong size, ulong max_size, ulong heap_size, uint live, uint max_count)
+{
+	return size <= max_size && size <= heap_size && live < max_count;
 }
 
 fn void memory_free(NativeDevice* d, gen::VkDeviceMemory* m)
@@ -74,6 +89,7 @@ fn void memory_free(NativeDevice* d, gen::VkDeviceMemory* m)
 	d.vkd.freeMemory(d.device, *m, null);  // implicitly unmaps
 	*m = (gen::VkDeviceMemory)0;
 	d.live_children--;
+	d.allocations--;
 }
 
 <*

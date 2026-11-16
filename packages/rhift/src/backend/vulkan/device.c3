@@ -29,6 +29,10 @@ struct NativeDevice
 	gen::VkDescriptorPool descriptor_pool;  // bind groups (bindgroup.c3)
 	uint descriptor_capacity;  // the pool's sizes (device_bind_open): caps report them
 	uint sampler_capacity;
+	// H.1 C2 / C4: allocation limits read at open; sizes / counts past them refuse OUT_OF_MEMORY before the driver.
+	ulong max_buffer_size;      // VkPhysicalDeviceMaintenance4Properties.maxBufferSize
+	ulong max_allocation_size;  // VkPhysicalDeviceMaintenance3Properties.maxMemoryAllocationSize
+	uint allocations;           // live vkAllocateMemory allocations (vs limits.maxMemoryAllocationCount)
 }
 
 fn int device_open(void* native_instance, uint adapter_index, DeviceDesc* desc, void** out)
@@ -291,9 +295,14 @@ fn int open_device(NativeDevice* d, uint index) @private
 	}
 	d.vkd.getDeviceQueue(d.device, family, 0, &d.graphics_queue);
 	d.graphics_family = family;
-	gen::VkPhysicalDeviceProperties props;
-	ni.vki.getPhysicalDeviceProperties(pd, &props);
-	d.limits = props.limits;
+	// Maintenance3/4 properties are core in 1.1 / 1.3 (the T0 floor guarantees 1.3).
+	gen::VkPhysicalDeviceMaintenance4Properties m4 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES };
+	gen::VkPhysicalDeviceMaintenance3Properties m3 = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES, .pNext = &m4 };
+	gen::VkPhysicalDeviceProperties2 props = { .sType = gen::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &m3 };
+	ni.vki.getPhysicalDeviceProperties2(pd, &props);
+	d.limits = props.properties.limits;
+	d.max_buffer_size = m4.maxBufferSize;
+	d.max_allocation_size = m3.maxMemoryAllocationSize;
 	d.physical = pd;
 	ni.vki.getPhysicalDeviceMemoryProperties(pd, &d.memory_props);
 	d.fill_mode_non_solid = e2.features.fillModeNonSolid != 0;

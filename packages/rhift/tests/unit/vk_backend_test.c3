@@ -17,3 +17,18 @@ fn void c9_status_map() @test
 	test::eq(vulkan::status_of(gen::VK_ERROR_DEVICE_LOST), rhift::STATUS_LOST);
 	test::eq(vulkan::status_of(gen::VK_ERROR_UNKNOWN), rhift::STATUS_INTERNAL);
 }
+
+// C2 / C4: allocation guard (5090: maxMemoryAllocationCount 2^32-1, so the count edge is unit-only).
+fn void c2_c4_allocation_fits() @test
+{
+	ulong max = 1ul << 32;
+	ulong heap = 32ul << 30;
+	test::@check(vulkan::allocation_fits(4096, max, heap, 0, 4096), "small fits");
+	test::@check(vulkan::allocation_fits(max, max, heap, 0, 4096), "size == maxMemoryAllocationSize fits");
+	test::@check(!vulkan::allocation_fits(max + 1, max, heap, 0, 4096), "past maxMemoryAllocationSize");
+	test::@check(!vulkan::allocation_fits(1ul << 40, (ulong)-1, heap, 0, 4096), "past heap size");
+	test::@check(vulkan::allocation_fits(heap, (ulong)-1, heap, 0, 4096), "size == heap fits");
+	test::@check(vulkan::allocation_fits(4096, max, heap, 4095, 4096), "last allocation under the count");
+	test::@check(!vulkan::allocation_fits(4096, max, heap, 4096, 4096), "count at maxMemoryAllocationCount");
+	test::@check(!vulkan::allocation_fits(4096, max, heap, 0, 0), "zero count limit");
+}
