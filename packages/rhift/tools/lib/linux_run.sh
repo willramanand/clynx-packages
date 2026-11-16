@@ -22,7 +22,7 @@ gpu_verify() {
     expect 'testing adapter [0-9]+: llvmpipe' "$exe.txt" || return 1
     expect 'live-object check: 0 leaked \(own counts' "$exe.txt" || return 1
     if grep -q 'debug on' "$exe.txt"; then expect 'live-object check: 0 leaked \(own counts \+ validation layer\)' "$exe.txt" || return 1; fi
-    if [ "$test" = golden ]; then expect 'goldens 7 compared, 0 recorded' "$exe.txt" || return 1; fi  # record mode cleared above
+    if [ "$test" = golden ]; then expect 'goldens 17 compared, 0 recorded' "$exe.txt" || return 1; fi  # record mode cleared above
 }
 gpu_run() {
     local icd=$1 exe=$2 test=$3 floor=$4

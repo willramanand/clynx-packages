@@ -229,7 +229,7 @@ s_vulkan() {
     cat out.txt
     expect "^vulkan_min: device 'llvmpipe" out.txt
 }
-# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a / VK-1.7 / VK-1.8: backend-neutral GPU suite (tests/c/gpu/{device,queue,resource,pipeline,command,golden}.c) on the Vulkan backend
+# V trailing lane VK-1.1 / VK-1.2 / VK-1.5a / VK-1.7 / VK-1.8: backend-neutral GPU suite (tests/c/gpu/{device,queue,resource,pipeline,command,golden,limits}.c) on the Vulkan backend
 # over lavapipe (the gate's software Vulkan coverage), static + shared. DEBUG needs VK_LAYER_KHRONOS_validation (not
 # in this distro by default): the suite then runs non-DEBUG (own-count leak check) and this step prints SKIP for the
 # layer checks. Per-test floors (checks per run) so a gutted test cannot pass.
@@ -239,7 +239,7 @@ s_gpu_vulkan() {
     [ -f "$icd" ] || die "lavapipe ICD manifest not found: $icd"
     cp "$OUT/lib/librhift.so" .
     local t floor
-    for t in device:114 queue:581 resource:192 pipeline:140 command:279 golden:302; do
+    for t in device:114 queue:581 resource:192 pipeline:140 command:279 golden:645 limits:170; do
         floor=${t#*:}; t=${t%%:*}
         run gcc "${CFLAGS[@]}" -o "gpu_${t}_static" "$ROOT/tests/c/gpu/$t.c" "$OUT/lib/rhift.a"
         [ "$(needed "gpu_${t}_static")" = libc.so.6 ] || die "gpu_${t}_static NEEDED [$(needed "gpu_${t}_static")]; want [libc.so.6] (loader via pal::lib_open only)"
@@ -310,7 +310,7 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     if ! grep -qs '"name": *"VK_LAYER_KHRONOS_validation"' /usr/share/vulkan/explicit_layer.d/*.json; then
         echo 'SKIP Vulkan DEBUG checks on lavapipe: VK_LAYER_KHRONOS_validation not installed (vulkan-validationlayers)'
     fi
-    step 'GPU device + queue + resource + pipeline + command + golden tests on Vulkan lavapipe (tests/c/gpu/{device,queue,resource,pipeline,command,golden}.c, gcc): static + shared' s_gpu_vulkan
+    step 'GPU device + queue + resource + pipeline + command + golden + limits tests on Vulkan lavapipe (tests/c/gpu/{device,queue,resource,pipeline,command,golden,limits}.c, gcc): static + shared' s_gpu_vulkan
     present_display
     if [ -n "$PRESENT_DISPLAY" ]; then
         step "GPU present test on Vulkan lavapipe into an X11 window (DISPLAY $PRESENT_DISPLAY${XVFB_PID:+, Xvfb}): static + shared" s_gpu_present

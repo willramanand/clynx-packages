@@ -462,7 +462,7 @@ Step 'rhift.h as C++ (cl /TP /std:c++17 + /std:c++20 /W4 /WX, static lib)' 180 {
 # adapter (local opt-in, RTX 5090 here). H0b barrier models: device / command / golden / present print the run's model;
 # default runs must be enhanced (WARP: enhanced, or legacy + SKIP line when the adapter lacks it); command + golden +
 # present (static) run again under RHIFT_TEST_DEVICE_FLAGS=legacy_barriers and must be legacy (same floors + goldens).
-Step 'GPU device + queue + resource + pipeline + command + golden + present tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL, enhanced + legacy barriers' 360 {
+Step 'GPU device + queue + resource + pipeline + command + golden + limits + present tests on D3D12 WARP (+ -Hardware: first hw adapter), debug layer when installed: static + DLL, enhanced + legacy barriers' 360 {
     Assert-Built
     $layer = Test-Path -LiteralPath "$env:SystemRoot/System32/d3d12SDKLayers.dll" -PathType Leaf
     $adapters = @('warp') + $(if ($Hardware) { @('hw') } else { @() })
@@ -474,7 +474,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
         # 1.10 present: the test makes its own Win32 window (user32, test code only); without an interactive desktop
         # it prints SKIP + "device skipped", accepted for present alone (and reported).
         foreach ($tst in @(@{ Test = 'device'; Floor = 172; Model = $true }, @{ Test = 'queue'; Floor = 580 }, @{ Test = 'resource'; Floor = 191 }, @{ Test = 'pipeline'; Floor = 140 },
-                           @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 303; Model = $true; Legacy = $true },
+                           @{ Test = 'command'; Floor = 279; Model = $true; Legacy = $true }, @{ Test = 'golden'; Floor = 646; Model = $true; Legacy = $true }, @{ Test = 'limits'; Floor = 182 },
                            @{ Test = 'present'; Floor = 3331; Model = $true; Legacy = $true; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
             $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
             foreach ($v in @(@{ Name = "gpu_$($tst.Test)_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -501,7 +501,7 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
                     $debug = $ok -and $Matches[2] -eq 'on'
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $debug -and $text -notmatch 'live-object check: 0 leaked') { $ok = $false }
-                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 7 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 17 compared, 0 recorded') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     # H0b: the run's barrier model (else both runs could silently be one model).
                     $model = if ($text -match 'barrier model: (enhanced|legacy)') { $Matches[1] } else { 'none' }
@@ -553,9 +553,9 @@ Step 'GPU device + queue + resource + pipeline + command + golden + present test
 # runs only under -Hardware (first hardware device; RTX 5090 here); the gate's software Vulkan coverage is the Linux
 # suite's lavapipe step. DEBUG must be on when the SDK registers VK_LAYER_KHRONOS_validation (HKLM ExplicitLayers);
 # without the layer the suite runs non-DEBUG (own-count leak check only) and the step prints SKIP for debug.
-if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
+if (!$Hardware) { Write-Host 'SKIP        GPU device + queue + resource + pipeline + command + golden + limits + present tests on Vulkan (Windows): no software Vulkan ICD; runs under -Hardware' }
 else {
-    Step 'GPU device + queue + resource + pipeline + command + golden + present tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
+    Step 'GPU device + queue + resource + pipeline + command + golden + limits + present tests on Vulkan, first hw adapter (validation layer when installed): static + DLL' 180 {
         Assert-Built
         if (!(Test-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll" -PathType Leaf)) { throw 'no System32 vulkan-1.dll (Vulkan loader): -Hardware needs a Vulkan driver' }
         $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
@@ -571,7 +571,7 @@ else {
             $env:RHIFT_GOLDEN_RECORD = $null # record mode never runs in the gate (it would let a missing golden pass)
             # Per-test floors (checks per run), as the D3D12 step; VK-1.2 added queue.c, VK-1.5a resource.c, VK-1.7 pipeline.c, VK-1.8 command.c + golden.c (the D3D12 goldens),
             # VK-1.10 present.c (own Win32 window, same golden as D3D12; SKIP without an interactive desktop, as the D3D12 step).
-            foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 581 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 302 },
+            foreach ($tst in @(@{ Test = 'device'; Floor = 115 }, @{ Test = 'queue'; Floor = 581 }, @{ Test = 'resource'; Floor = 192 }, @{ Test = 'pipeline'; Floor = 140 }, @{ Test = 'command'; Floor = 279 }, @{ Test = 'golden'; Floor = 645 }, @{ Test = 'limits'; Floor = 182 },
                                @{ Test = 'present'; Floor = 2328; Libs = @('user32.lib'); Imports = @('user32.dll') })) {
                 $extraLibs = @($tst.Libs | Where-Object { $_ }); $extraImports = @($tst.Imports | Where-Object { $_ })
                 foreach ($v in @(@{ Name = "gpu_$($tst.Test)_vk_mt"; Cl = @('/MT'); Link = @($lib) + $extraLibs },
@@ -590,7 +590,7 @@ else {
                     $debug = $ok -and $Matches[2] -eq 'on'
                     if ($ok -and $layer -and !$debug) { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts') { $ok = $false }
-                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 7 compared, 0 recorded') { $ok = $false }
+                    if ($ok -and $tst.Test -eq 'golden' -and $text -notmatch 'goldens 17 compared, 0 recorded') { $ok = $false }
                     if ($ok -and $tst.Test -eq 'present' -and $text -notmatch 'goldens 1 compared') { $ok = $false }
                     if ($ok -and $text -notmatch 'live-object check: 0 leaked \(own counts \+ validation layer\)' -and $debug) { $ok = $false }
                     if ($ok -and $debug -and $text -notmatch 'rhift vulkan: synchronization validation on') { $ok = $false }
