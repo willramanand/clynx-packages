@@ -69,7 +69,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
   family (B3/F9-F12/B9/B10) · [ ] 2.4e barrier family (B4/F5/F7/F18, legacy honours DISCARD) · [ ] 2.4f B5 colour
   target 40 B · [ ] 2.4g contract + reserve text (F1-F4, F6, F8, F13-F15, F17, B8) · [ ] 2.4h B6+B7 floor + F12 probe
 - [ ] H0b enhanced barriers auto + LEGACY flag · [ ] H0c clear value + view casting · [ ] H0d present (waitable, modes,
-  DComp, premul, SUBOPTIMAL tail) · [ ] H0e debug toggles (sync val, GBV/GPU-AV, DRED) · [ ] H0f internals (waiter
+  DComp, premul, SUBOPTIMAL tail) · [ ] H0e debug toggles (sync val, GBV/GPU-AV, DRED) · [x] H0f internals (P) (waiter
   pool grows, chained CPU heaps, lazy adapter probe)
 - [ ] H.1 Reviewer + fresh verifier over everything since 0.2b, both backends; fix findings
 - [ ] H.2 Deferred findings: S1 third verify (never finished), 0.2b gate containment/isolation if not landed
@@ -129,6 +129,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 - [ ] 6.10 Sample scenes: RT shadows/reflections + mesh-shader meshlet renderer; perf vs raw API ≤ 5% (Principle 7)
 
 ## Deferred to H
+- H0f: host allocator now called outside instance lock (queue_wait pool grow; Vulkan barrier recording already did) → rhift.h must state allocator callbacks thread-safe (H.1); core adapter_info now takes instance lock; NativeView stores CPU handles (no slot-index rebuild); untested: event / heap create failure, lazy probe on no-FL11_0 adapter, lavapipe exact counts (Linux floors set from Windows counts).
 - 1.7b: extra ABI beyond brief (user review in H.0/2.4): cmd_copy_buffer (M3 3.5 signature), cmd_copy_buffer_to_texture, sampler_create early, DeviceCaps reserved0 → storage_offset_align; no TRANSIENT groups (flags → UNSUPPORTED); B3 64-B redesign → 2.4; D3D12 UBs rounded to 256 B; D3D12 shader-visible heap pair per adapter, first device_create sizes it (2nd device with other capacity unchecked); RW storage / storage textures UNSUPPORTED at group create; group fits pipeline if same layout or identical binding list w/o static samplers; untested: heap/pool full, structured views, LINEAR/WRAP/MIRROR on GPU, identical-layout group on GPU, mip>0 copies.
 - VK-1.10: no SUBOPTIMAL resize hint in ABI (OK + INFO log once; host resizes on window events); Vulkan rotation check = "images rotate" only (cold 5090 run 16/30, cause unknown); extent outside surface range → OUT_OF_DATE, not clamped; Linux test via runtime-loaded libX11 + own Xvfb (WSLg X socket read-only), minimize untested (no WM); untested: XCB / Wayland / VK_SURFACE on GPU, 3-image chain, SUBOPTIMAL, surface lost, mutable-format refusal, acquire-then-destroy w/o submit, lavapipe validation; user ran demo 2026-11-15: drag-resize + minimize OK.
 - VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
