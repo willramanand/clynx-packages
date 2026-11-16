@@ -41,7 +41,7 @@ Each step: builder (worktree) → gate green → merge; max 2 lanes. Review defe
 - [x] 1.8 (P) Command lists + per-thread pools, dynamic-rendering passes, draws, copies, clears, labels, timestamps (RQ-7)
 - [x] 1.9 (P) Barriers: access-kind batches, enhanced + legacy, split barriers, optional pass helper (RQ-8)
 - [ ] 1.10 Presentation: HWND flip + DComp composition, premul, waitable latency, resize/occlusion (RQ-9 T0)
-- [ ] 1.11 Offscreen + readback, pixel goldens (RQ-10 part)
+- [x] 1.11 (P) Offscreen + readback, pixel goldens (RQ-10 part)
 - [ ] 1.12 Device lost: detect, LOST latch per call, DRED payload, fault injection, recovery test (RQ-11)
 - [ ] 1.13 Pipeline cache: SHA-256 (own impl), header validation, fixtures (§Security)
 - [ ] 1.14 Perf: P-dx / P-nri floor probes, Ptah B1-B8, microbench vs raw ≤ 5% (Principle 7); flat table + lock-free read if lookup > budget
@@ -89,6 +89,7 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 
 ## Deferred to H
 - VK-1.7: DeviceCaps lacks dynamic-UB limit (5090 = 15 vs portable 32) → add cap; optional features (fillModeNonSolid, independentBlend, maintenance5) missing → UNSUPPORTED on Vulkan, OK on D3D12, untested; vulkan.py now maps KHR→1.4 promoted names (generator logic change, unreviewed); 1.7b dyn offsets = ascending binding order.
+- 1.11: goldens = PAM per scene (clear, triangle exact; blend tol 1, 5090 at limit, no headroom); front face = CW as seen in image, pinned by triangle.pam; doc said --update-golden .new.pam, built RHIFT_GOLDEN_RECORD=1 → build/golden/.
 - 1.8/1.9: legacy barriers only (enhanced = F, OC5; legacy ignores DISCARD / DONT_CARE); command_list_begin signature changed in place (pre-release); recording calls take instance lock (serialized MT recording); clear without optimized clear value → debug WARNING per clear; untested: MT pools, D3D12 pool exhaustion, allocator/Close/Reset/submit failure, scratch OOM, MRT, instancing, mip>0 copies, UAV/GLOBAL barriers.
 - 1.7: core reads shader blob words via *(uint*) on host ptr → misaligned blob may trap in safe mode (fix: byte reads); untested serializer error, CreateRootSignature fail, PSO E_INVALIDARG, OOM paths.
 - 1.5a: untested: descriptor heap full, E_OUTOFMEMORY on create, Map failure; D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING hand-defined 0x1688 (→ generate); descriptor heaps lazy (first view), not at device open.
