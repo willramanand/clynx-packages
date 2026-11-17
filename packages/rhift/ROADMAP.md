@@ -160,14 +160,13 @@ RTX 5090 (all T3 present); WARP / lavapipe gaps → test skips with reason. Lane
 ## Deferred to H.3
 H.2 triaged every older line (docs/architecture/h2-plan.md Triage: a fixed, b/d deleted, c routed to steps above).
 - Security: driver-value guards (H.3 scope). DK1 + header-swap TOCTOU done (H.3h, c70c23a).
-- Gate: standalone check-linux.sh no hard-link check; include closure skipped with distro headers; UNC spelling
-  not run (H.2c); GBV rows all-SKIP without d3d12SDKLayers.dll still pass (H.2f).
+- Gate: H.2c / H.2f items done (H.3i, 1e11106). Open from H.3i verifier: contain.ps1 refuse DOS reserved names
+  (NUL / CON / COMn ...) in segments + target names (S1, N1); long-path (> MAX_PATH) case untested (N2).
 - H.2 close residuals (verifier PASS, non-blocking): no test for DEBUG accepted while another instance's device alive +
   layer already on (mutant always-re-enable passes); concurrent host FreeLibrary between residency check and Rhift
   load (take counted GetModuleHandleExW ref at first open); registry.c3:36-37 comment overstates; device.c
   `test_debug_after_last_instance` no skip when no adapter (Vulkan warp on Windows, not gated); quiet-drain LOST
   log untested; no-event sleep branch untested; D3D12 info-queue match by message ID, not English text.
-- Test nits (H.2f): golden.c instancing literals → static asserts; limits.c `refs_case` unused params.
 - Manual sign-off states (no desktop / locked / RDP, absent hw): list in h2-plan Triage bucket d.
 
 ## Sign-off (per milestone; user runs manual part)
