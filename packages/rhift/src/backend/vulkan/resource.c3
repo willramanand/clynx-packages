@@ -81,6 +81,7 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 	};
 	int status = rhift::STATUS_OK;
 	gen::VkResult r = dev.vkd.createBuffer(dev.device, &info, null, &b.buffer);
+	r = made(r, (ulong)b.buffer != 0);  // H.3j G05
 	if (r != gen::VK_SUCCESS)
 	{
 		b.buffer = (gen::VkBuffer)0;
@@ -91,7 +92,7 @@ fn int buffer_create(void* native_device, BufferDesc* d, void** out, void** mapp
 		dev.live_children++;
 		gen::VkMemoryRequirements req;
 		dev.vkd.getBufferMemoryRequirements(dev.device, b.buffer, &req);
-		status = memory_alloc(dev, d.memory, &req, "buffer", &b.memory);
+		status = memory_alloc(dev, d.memory, &req, d.byte_size, "buffer", &b.memory);
 	}
 	if (!status)
 	{
@@ -196,6 +197,7 @@ fn int texture_create(void* native_device, TextureDesc* d, void** out)
 	};
 	int status = rhift::STATUS_OK;
 	gen::VkResult r = dev.vkd.createImage(dev.device, &info, null, &t.image);
+	r = made(r, (ulong)t.image != 0);  // H.3j G09
 	if (r != gen::VK_SUCCESS)
 	{
 		t.image = (gen::VkImage)0;
@@ -206,7 +208,7 @@ fn int texture_create(void* native_device, TextureDesc* d, void** out)
 		dev.live_children++;
 		gen::VkMemoryRequirements req;
 		dev.vkd.getImageMemoryRequirements(dev.device, t.image, &req);
-		status = memory_alloc(dev, rhift::MEMORY_DEVICE, &req, "texture", &t.memory);
+		status = memory_alloc(dev, rhift::MEMORY_DEVICE, &req, 1, "texture", &t.memory);
 	}
 	if (!status)
 	{
@@ -268,6 +270,7 @@ fn int view_create(void* native_device, void* texture, uint usage, uint format, 
 		},
 	};
 	gen::VkResult r = dev.vkd.createImageView(dev.device, &info, null, &v.view);
+	r = made(r, (ulong)v.view != 0);  // H.3j G10
 	if (r != gen::VK_SUCCESS)
 	{
 		v.view = (gen::VkImageView)0;

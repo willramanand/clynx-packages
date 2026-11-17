@@ -113,6 +113,7 @@ fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
 			r = ni.vki.createWaylandSurfaceKHR(ni.instance, &info, null, &s.surface);
 		default: return rhift::STATUS_UNSUPPORTED;  // core already refused the rest
 	}
+	r = made(r, (ulong)s.surface != 0);  // H.3j G27: the loader dereferences the surface on every query
 	if (r != gen::VK_SUCCESS)
 	{
 		s.surface = (gen::VkSurfaceKHR)0;
@@ -167,16 +168,17 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 	uint n;
 	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, null);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);
-	if (n > MAX_SURFACE_FORMATS) n = MAX_SURFACE_FORMATS;
+	if (n > MAX_SURFACE_FORMATS) n = MAX_SURFACE_FORMATS;  // H.3j E18
 	gen::VkSurfaceFormatKHR* formats = pal::mem_alloc(ni.alloc, (usz)(n ? n : 1) * gen::VkSurfaceFormatKHR::size,
 		gen::VkSurfaceFormatKHR::alignment) ?? null;
 	if (!formats) return rhift::STATUS_OUT_OF_MEMORY;
 	defer pal::mem_free(ni.alloc, formats);
+	pal::mem_set(formats, 0, (usz)(n ? n : 1) * gen::VkSurfaceFormatKHR::size);  // H.3j: a skipped slot reads UNDEFINED
 	uint cap = n;
 	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, formats);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);
 	bool found;
-	for (uint i = 0; i < n && i < cap; i++)  // H.2e: 2nd count never trusted past the allocation
+	for (uint i = 0; i < n && i < cap; i++)  // H.2e / H.3j E19: 2nd count never trusted past the allocation
 	{
 		if (formats[i].format == s.format && formats[i].colorSpace == gen::VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) found = true;
 	}
@@ -240,7 +242,7 @@ fn int pick_mode(NativeSwapchain* s, uint present_mode) @private
 	uint n = modes.len;
 	gen::VkResult r = dev.inst.vki.getPhysicalDeviceSurfacePresentModesKHR(dev.physical, s.surface, &n, &modes[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfacePresentModesKHR", r);
-	for (uint i = 0; i < n && i < modes.len; i++)  // H.2e: driver count never trusted past modes[16]
+	for (uint i = 0; i < n && i < modes.len; i++)  // H.2e / H.3j E20: driver count never trusted past modes[16]
 	{
 		if (modes[i] == want)
 		{
@@ -260,6 +262,7 @@ fn int make_semaphores(NativeSwapchain* s) @private
 	{
 		gen::VkSemaphore* sem = i < ACQUIRE_RING ? &s.acquire[i] : &s.present[i - ACQUIRE_RING];
 		gen::VkResult r = dev.vkd.createSemaphore(dev.device, &info, null, sem);
+		r = made(r, (ulong)*sem != 0);  // H.3j G21
 		if (r != gen::VK_SUCCESS)
 		{
 			*sem = (gen::VkSemaphore)0;
@@ -290,7 +293,7 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	}
 	uint want = s.requested < caps.minImageCount ? caps.minImageCount : s.requested;
 	if (caps.maxImageCount && want > caps.maxImageCount) want = caps.maxImageCount;
-	if (want > rhift::MAX_SWAPCHAIN_IMAGES)
+	if (want > rhift::MAX_SWAPCHAIN_IMAGES)  // H.3j E21
 	{
 		return unsupported(dev, "the surface needs more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
@@ -320,8 +323,9 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 		.clipped = s.usage & gen::VK_IMAGE_USAGE_TRANSFER_SRC_BIT ? gen::VK_FALSE : gen::VK_TRUE,
 		.oldSwapchain = old,
 	};
-	gen::VkSwapchainKHR made;
-	r = dev.vkd.createSwapchainKHR(dev.device, &info, null, &made);
+	gen::VkSwapchainKHR created;
+	r = dev.vkd.createSwapchainKHR(dev.device, &info, null, &created);
+	r = made(r, (ulong)created != 0);  // H.3j G22
 	if (old)
 	{
 		dev.vkd.destroySwapchainKHR(dev.device, old, null);  // retired either way (spec: old is retired by the call)
@@ -334,17 +338,38 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 		if (r == gen::VK_ERROR_OUT_OF_DATE_KHR) return rhift::STATUS_OUT_OF_DATE;
 		return fail(dev.log, "vkCreateSwapchainKHR", r);
 	}
-	s.swapchain = made;
+	s.swapchain = created;
 	dev.live_children++;
 	uint n;
 	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, null);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
-	if (!n || n > rhift::MAX_SWAPCHAIN_IMAGES)
+	if (!n)  // H.3j E22: no image to present
+	{
+		say(dev.log, rhift::LOG_ERROR, "vkGetSwapchainImagesKHR returned 0 images (driver contract)");
+		return rhift::STATUS_INTERNAL;
+	}
+	if (n > rhift::MAX_SWAPCHAIN_IMAGES)  // H.3j E22: images[] / present[] hold MAX
 	{
 		return unsupported(dev, "the driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
+	uint cap = n;
+	// H.3j G24: a resize leaves the destroyed swapchain's handles in images[]; a slot the driver does not write must
+	// read null (refused below), never a dead image. Only [0, cap) can reach s.count (G23).
+	pal::mem_set(&s.images[0], 0, (usz)cap * gen::VkImage::size);
 	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, &s.images[0]);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
+	if (!n || n > cap)  // H.3j G23: s.count indexes images[] / present[]
+	{
+		say(dev.log, rhift::LOG_ERROR, !n ? "vkGetSwapchainImagesKHR returned 0 images (driver contract)"
+			: "vkGetSwapchainImagesKHR: second count past the first (driver contract)");
+		return rhift::STATUS_INTERNAL;
+	}
+	for (uint i = 0; i < n; i++)
+	{
+		if (s.images[i]) continue;
+		say(dev.log, rhift::LOG_ERROR, "vkGetSwapchainImagesKHR returned a null image (driver contract)");  // H.3j G24
+		return rhift::STATUS_INTERNAL;
+	}
 	s.count = n;
 	return rhift::STATUS_OK;
 }
@@ -476,8 +501,9 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 	s.acquire_serial[slot] = 0;
 	s.frame_acquire = slot;
 	s.next_acquire = (slot + 1) % ACQUIRE_RING;
-	if (i >= s.count)
+	if (i >= s.count)  // H.3j E23
 	{
+		say(dev.log, rhift::LOG_ERROR, "vkAcquireNextImageKHR returned an index past the image count (driver contract)");
 		swapchain_drop(s);  // H.1 A6: the semaphore was signaled all the same
 		return rhift::STATUS_INTERNAL;
 	}

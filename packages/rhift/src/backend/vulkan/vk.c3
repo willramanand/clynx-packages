@@ -50,6 +50,15 @@ fn int status_of(gen::VkResult r)
 	}
 }
 
+<*
+ H.3j: VK_SUCCESS with a null out-handle breaks the driver contract (a null dispatchable handle crashes the loader's
+ next trampoline; a null counted one skips its destroy, so live_children / allocation / sampler counts drift). made()
+ turns it into this code, so the call's own failure path runs: fail() logs ERROR, status_of() maps it to INTERNAL.
+*>
+const gen::VkResult NULL_HANDLE_ON_SUCCESS = -0x5248_0001;
+
+fn gen::VkResult made(gen::VkResult r, bool have) @inline => r == gen::VK_SUCCESS && !have ? NULL_HANDLE_ON_SUCCESS : r;
+
 fn void say(Log* log, uint level, char[] a, char[] b = "", char[] c = "")
 {
 	TextBuf t;
@@ -81,9 +90,16 @@ fn int fail(Log* log, char[] what, gen::VkResult r)
 	TextBuf t;
 	t.put("rhift vulkan: ");
 	t.put(what);
-	t.put(" failed (VkResult ");
-	t.put_int(r);
-	t.put(")");
+	if (r == NULL_HANDLE_ON_SUCCESS)
+	{
+		t.put(" returned VK_SUCCESS with a null handle (driver contract)");
+	}
+	else
+	{
+		t.put(" failed (VkResult ");
+		t.put_int(r);
+		t.put(")");
+	}
 	bool host = status == rhift::STATUS_OUT_OF_DATE || status == rhift::STATUS_INVALID_ARG;
 	log.line(host ? rhift::LOG_WARNING : rhift::LOG_ERROR, t.view());
 	return status;

@@ -231,6 +231,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 			gen::VkSampler* slot = &l.samplers[l.sampler_count];
 			if (!count_fits(dev.samplers, dev.limits.maxSamplerAllocationCount)) return rhift::STATUS_OUT_OF_MEMORY;  // H.1 C19
 			gen::VkResult r = dev.vkd.createSampler(dev.device, &si, null, slot);
+			r = made(r, (ulong)*slot != 0);  // H.3j G12
 			if (r != gen::VK_SUCCESS)
 			{
 				*slot = (gen::VkSampler)0;
@@ -247,6 +248,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 			.pBindings = n ? scratch : null,
 		};
 		gen::VkResult r = dev.vkd.createDescriptorSetLayout(dev.device, &info, null, &l.set_layouts[index]);
+		r = made(r, (ulong)l.set_layouts[index] != 0);  // H.3j G13
 		if (r != gen::VK_SUCCESS)
 		{
 			l.set_layouts[index] = (gen::VkDescriptorSetLayout)0;
@@ -264,6 +266,7 @@ fn int build_layout(NativeDevice* dev, NativeLayout* l, PipelineLayoutDesc* d, u
 		.pPushConstantRanges = l.push_bytes ? &range : null,
 	};
 	gen::VkResult r = dev.vkd.createPipelineLayout(dev.device, &info, null, &l.layout);
+	r = made(r, (ulong)l.layout != 0);  // H.3j G14
 	if (r != gen::VK_SUCCESS)
 	{
 		l.layout = (gen::VkPipelineLayout)0;
@@ -400,6 +403,7 @@ fn int shader_module(NativeDevice* dev, ShaderBlob* blob, gen::VkShaderModule* o
 		.pCode = (uint*)blob.bytes,
 	};
 	gen::VkResult r = dev.vkd.createShaderModule(dev.device, &info, null, out);
+	r = made(r, (ulong)*out != 0);  // H.3j G15
 	if (r == gen::VK_SUCCESS)
 	{
 		dev.live_children++;
@@ -598,6 +602,7 @@ fn int pipeline_create(void* native_device, void* layout, GraphicsPipelineDesc* 
 	p.push_bytes = l.push_bytes;
 	p.push_stages = STAGES;
 	gen::VkResult r = dev.vkd.createGraphicsPipelines(dev.device, (gen::VkPipelineCache)0, 1, &info, null, &p.pipeline);
+	r = made(r, (ulong)p.pipeline != 0);  // H.3j G16
 	if (r != gen::VK_SUCCESS)
 	{
 		// Core Vulkan returns only OOM here (no driver-side refusal code, unlike D3D12 E_INVALIDARG: a bad interface
