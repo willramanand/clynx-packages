@@ -659,7 +659,8 @@ fn gen::VkResult fk_acquire(gen::VkDevice dv, gen::VkSwapchainKHR sc, ulong time
 // ---------------------------------------------------------------------------------------------------------------
 // Counts + indices + null handles on the instance side.
 
-// E01 + G01: an over-count (unwritten slots stay null) and a null handle in the list: both dropped, never queried.
+// E01 + G01: an over-count (unwritten slots stay null) and a null handle in the list: both dropped, never queried;
+// one ERROR "(driver contract)" per snapshot.
 fn void h3j_physical_device_list() @test
 {
 	World w;
@@ -670,7 +671,8 @@ fn void h3j_physical_device_list() @test
 	test::eq(vulkan::snapshot(&w.ni), rhift::STATUS_OK);
 	test::eq(w.ni.adapter_count, 2u);
 	test::@check(!fk.null_pd_seen, "a null VkPhysicalDevice reached the driver");
-	test::@check(w.cap.warnings >= 1, "dropped devices not reported");
+	test::@check(w.cap.contract, "dropped devices not reported as a driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);  // one line, not one per slot
 	// A null handle inside the reported count.
 	w.init();
 	fk.pds = { PD, (gen::VkPhysicalDevice)null, (gen::VkPhysicalDevice)(void*)(uptr)0x20, (gen::VkPhysicalDevice)null };
@@ -679,6 +681,8 @@ fn void h3j_physical_device_list() @test
 	test::eq(vulkan::snapshot(&w.ni), rhift::STATUS_OK);
 	test::eq(w.ni.adapter_count, 2u);
 	test::@check(!fk.null_pd_seen, "a null VkPhysicalDevice reached the driver");
+	test::@check(w.cap.contract, "dropped device not reported as a driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
 	for (uint i = 0; i < w.ni.adapter_count; i++) test::@check((void*)w.ni.devices[i] != null, "null device kept at %s", i);
 }
 

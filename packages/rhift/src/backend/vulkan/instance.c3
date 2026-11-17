@@ -343,19 +343,24 @@ fn int snapshot(NativeInstance* ni) @private
 	// Stable sort by rank: 4 passes, enumeration order kept inside each rank. Each device's rank is read once (H.2e:
 	// a driver answering differently per pass could add one device several times, past MAX_ADAPTERS).
 	uint[MAX_ADAPTERS] ranks;
+	bool null_seen;
 	for (uint i = 0; i < count; i++)
 	{
 		if (!found[i])
 		{
 			// H.3j G01: a null VkPhysicalDevice (unwritten slot under an over-count, or a lie) would crash the loader's
-			// next trampoline: dropped (rank 4 is never added).
+			// next trampoline: dropped (rank 4 is never added). The rest of the list stays usable.
 			ranks[i] = 4;
-			say(ni.log, rhift::LOG_WARNING, "driver listed a null physical device: dropped");
+			null_seen = true;
 			continue;
 		}
 		gen::VkPhysicalDeviceProperties props;
 		ni.vki.getPhysicalDeviceProperties(found[i], &props);
 		ranks[i] = rank_of(props.deviceType);  // H.3j E02: read once per device
+	}
+	if (null_seen)  // one line per snapshot, however many slots
+	{
+		say(ni.log, rhift::LOG_ERROR, "vkEnumeratePhysicalDevices listed a null physical device: dropped (driver contract)");
 	}
 	for (uint rank = 0; rank < 4; rank++)
 	{
