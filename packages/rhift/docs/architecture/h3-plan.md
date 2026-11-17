@@ -349,5 +349,11 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
     row ran"; + `-AllowNoDebugLayer` → PASS, `GATE GREEN (GBV skipped: -AllowNoDebugLayer): 26/26`.
   - Linux scan: FIFO / socket / device node (anything not plain dir / file) refused as "special file (<type>)".
     Tests +2 (mkfifo, AF_UNIX socket): both pass on 519a74a. Floor `linux_contain_checks` 10 → 12.
+  - Verifier FAIL (8a2abf5): `\\.\` still folded strip-then-GetFullPath, but Win32 normalises `\\.\` with the root
+    at `\\.\` (`..` eats the drive / share): `\\.\C:\..\<rest>\build\x` (= `\\.\<rest>\…`), `//./C:/../…` and
+    `\\.\UNC\localhost\C$\..\…` (admin-share root) accepted; master refused. Fix: every device form (`\\?\`, `\\.\`,
+    any slash spelling, `UNC\` or not) canonical-only (stripped path == its GetFullPath, ordinal ignore case); only
+    exact `\\?\` stays literal (no slash conversion). contain_test +3, all accepted on 8a2abf5 (42 checks here).
+    Floor `gate_contain_checks` 34 → 36.
   - Known limit: check-linux.sh pre-scan before `rm -rf build/linux` = check-then-use (a link planted between scan
     and rm survives the scan). Low impact: `rm -rf` never follows links, so it removes the link, not its target.
