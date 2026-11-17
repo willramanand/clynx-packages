@@ -298,17 +298,23 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   no Linux gate); `vulkan.py` generator reads vk.xml via `read_pinned` (hash of bytes parsed, no window) untouched.
 
 ### H.3j (lane B: Vulkan driver values)
-- Inventory → never-abort.md "Driver values (H.3j, Vulkan)": 55 guarded rows (E01–E28 + E30 bounds / strings /
-  enums, G01–G26 null-on-success + lie checks) + 8 justified rows (E29 already bounded). Classes: count, index, string / NUL, size /
+- Inventory → never-abort.md "Driver values (H.3j, Vulkan)": 58 guarded rows (E01–E28 + E30 bounds / strings /
+  enums, G01–G29 null-on-success + lie checks) + 12 justified rows (E29 already bounded; comparison / bitmask-only
+  values listed one by one). Classes: count, index, string / NUL, size /
   alignment, null handle on VK_SUCCESS, enum.
 - `made(r, have)` (vk.c3): VK_SUCCESS + null out-handle → NULL_HANDLE_ON_SUCCESS → one ERROR "(driver contract)" →
-  INTERNAL. Every counted create goes through it (G03, G05, G07–G22, G26). `memory_alloc` takes `min_size`: driver
-  requirement 0 or below the resource bytes → ERROR + INTERNAL (G06). queue_completed clamps to the last submitted
-  serial (G25). Swapchain 2nd image count + null images checked in the backend (G23 / G24), not only in core.
-- Tests: new `tests/unit/vk_driver_values_test.c3` (37 tests), not vk_backend_test.c3 as the substep row said
+  INTERNAL. Every counted create goes through it (G03, G05, G07–G22, G26, G27 surface, G29 instance: was UNSUPPORTED via
+  core_commands_ok, now INTERNAL like the rest; `open_native` split into `open_loaded` so tests enter past the loader). `memory_alloc` takes `min_size`: driver
+  requirement 0 or below the resource bytes → ERROR + INTERNAL (G06). queue_completed and queue_wait's first counter read clamp to the last
+  submitted serial (G25 / G28): only completed > submitted is stopped; an early in-range value is the driver contract
+  (device_drain frees on queue_wait OK). Swapchain 2nd image count + null images checked in the backend (G23 / G24), not only in core. Image count 0
+  from either call = one ERROR "returned 0 images (driver contract)" + INTERNAL; > MAX = capability UNSUPPORTED (INFO);
+  acquire index past the count = one ERROR + INTERNAL.
+- Tests: new `tests/unit/vk_driver_values_test.c3` (40 tests), not vk_backend_test.c3 as the substep row said
   (deviation: fake vki / vkd tables + test allocator with planted tail records are self-contained; no existing
   vk_backend_test.c3). Oracles avoid traps where possible: sentinel records planted past allocations / struct ends,
-  allocation-size records, unterminated names with a planted suffix, status + ERROR + create / destroy counts.
+  allocation-size records, unterminated names with a planted suffix, status + ERROR + create / destroy counts
+  (null_handle: exactly one ERROR).
   E15 + E30 reuse vk_floor_test (t0_floor_queue_family, t0_floor_each_piece).
 - Red on removal (mutation script: each guard removed alone, unit suite in safe + `--safe=no -O3`; FAIL = named test
   red, CRASH = trap / fault exit):
@@ -325,5 +331,18 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 
   57 mutants (one per guard + E25b pow2 cap + E28b), all red in safe mode, 56 in no-safe (E20 safe-only: the
   stack array has no sentinel oracle). Run on 4f34e6b (post-G26 fake).
-- Floors: c3_unit_tests 35/33 → 72/70 (+37). Shared file with lane A (`tools/floors.json`, one line).
+- Review round (10411a3): reviewer mutants that stayed green now red, plus the new guards; each FAIL in both modes:
+
+| mutant | test |
+|---|---|
+| G23 `n > cap` dropped (was masked by G24: fake left slots null) | h3j_swapchain_images_lie |
+| E21 `want > MAX + 1` (test used MAX + 2) | h3j_swapchain_image_bounds |
+| E23 `i > s.count` (test used index 7) | h3j_acquire_index |
+| E22 zero check dropped | h3j_swapchain_image_bounds |
+| E23 ERROR line removed | h3j_acquire_index |
+| G27 surface made() removed | h3j_null_surface |
+| G28 queue_wait clamp removed | h3j_wait_past_submitted |
+| G29 instance made() removed | h3j_null_instance |
+
+- Floors: c3_unit_tests 35/33 → 75/73 (+40). Shared file with lane A (`tools/floors.json`, one line).
 - No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (step k).
