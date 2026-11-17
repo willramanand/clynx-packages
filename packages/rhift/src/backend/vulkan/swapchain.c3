@@ -173,6 +173,7 @@ fn int pick_config(NativeSwapchain* s, SwapchainDesc* d) @private
 		gen::VkSurfaceFormatKHR::alignment) ?? null;
 	if (!formats) return rhift::STATUS_OUT_OF_MEMORY;
 	defer pal::mem_free(ni.alloc, formats);
+	pal::mem_set(formats, 0, (usz)(n ? n : 1) * gen::VkSurfaceFormatKHR::size);  // H.3j: a skipped slot reads UNDEFINED
 	uint cap = n;
 	r = ni.vki.getPhysicalDeviceSurfaceFormatsKHR(dev.physical, s.surface, &n, formats);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return fail(dev.log, "vkGetPhysicalDeviceSurfaceFormatsKHR", r);

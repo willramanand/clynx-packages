@@ -16,6 +16,8 @@ struct TestAlloc
 	char* tail;      // record planted after each allocation (read only by an index past the allocation)
 	usz tail_len;
 	uint tail_reps;
+	char* body;      // record repeated over each allocation's own bytes (stale heap content a driver may not overwrite)
+	usz body_len;
 }
 
 fn void* ta_alloc(void* user, usz size, usz alignment)
@@ -27,6 +29,7 @@ fn void* ta_alloc(void* user, usz size, usz alignment)
 	usz extra = t.tail ? t.tail_len * t.tail_reps : 0;
 	char* p = os.alloc_fn(null, size + extra, alignment);
 	if (!p) return null;
+	if (t.body) for (usz i = 0; i < size; i++) p[i] = t.body[i % t.body_len];
 	for (usz i = 0; i < extra; i++) p[size + i] = t.tail[i % t.tail_len];
 	return p;
 }
@@ -852,6 +855,40 @@ fn void h3j_device_extension_name_bound() @test
 	unterminated_name(&name);
 	bool oom;
 	test::@check(!vulkan::device_has_extension(&w.ni, PD, &name[0], &oom), "name read past extensionName[256]");
+}
+
+// E08 / E11 / E19 tail: the driver reports more entries than it writes (2nd count within the allocation). Each
+// allocation starts filled with the wanted record (stale heap): an unwritten slot must read empty, never a match.
+fn void h3j_lists_unwritten_slots() @test
+{
+	World w;
+	w.init();
+	gen::VkExtensionProperties rec;
+	pal::mem_set(&rec, 0, gen::VkExtensionProperties::size);
+	fill_name(&rec.extensionName[0], WANTED);
+	w.ta.body = (char*)&rec;
+	w.ta.body_len = gen::VkExtensionProperties::size;
+	fk.list_write = 1;
+	fk.list_report = 3;
+	test::@check(!vulkan::has_extension(&w.ni, null, WANTED), "instance list: unwritten slot read as listed");
+	fk.dext_report1 = 4;
+	bool oom;
+	test::@check(!vulkan::device_has_extension(&w.ni, PD, WANTED, &oom), "device list: unwritten slot read as listed");
+	test::@check(!oom, "oom");
+	// Surface formats: wanted format in every stale slot, the driver writes one other format and reports 4.
+	World w2;
+	NativeSwapchain s;
+	SwapchainDesc sd = { .size = SwapchainDesc::size, .format = rhift::FORMAT_BGRA8_UNORM,
+		.usage = rhift::TEXTURE_USAGE_COLOR_ATTACHMENT, .present_mode = rhift::PRESENT_FIFO };
+	swapchain_world(&w2, &s);
+	gen::VkSurfaceFormatKHR frec = { .format = gen::VK_FORMAT_B8G8R8A8_UNORM, .colorSpace = gen::VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+	w2.ta.body = (char*)&frec;
+	w2.ta.body_len = gen::VkSurfaceFormatKHR::size;
+	fk.fmt_value = gen::VK_FORMAT_R8_UNORM;
+	fk.fmt_report1 = 4;
+	fk.fmt_write = 1;
+	fk.fmt_report2 = 4;
+	test::eq(vulkan::pick_config(&s, &sd), rhift::STATUS_UNSUPPORTED);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

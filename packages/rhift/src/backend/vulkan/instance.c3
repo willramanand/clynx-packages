@@ -476,6 +476,7 @@ fn bool has_extension(NativeInstance* ni, char* layer, char* name) @private
 		return false;
 	}
 	defer pal::mem_free(ni.alloc, list);
+	pal::mem_set(list, 0, gen::VkExtensionProperties::size * MAX_EXTENSIONS);  // H.3j: a slot the driver skips reads empty
 	gen::VkResult r = ni.vkg.enumerateInstanceExtensionProperties(layer, &count, &(*list)[0]);
 	if (r != gen::VK_SUCCESS && r != gen::VK_INCOMPLETE) return false;
 	for (uint i = 0; i < count && i < MAX_EXTENSIONS; i++)  // H.3j E08
