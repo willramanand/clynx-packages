@@ -316,12 +316,14 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 | guard | safe | no-safe | test |
 |---|---|---|---|
 | E01, E04, E06, E13 | FAIL | CRASH | h3j_physical_device_list, h3j_vram_sum, h3j_layer_count, h3j_queue_family_count |
-| E20 | FAIL (bounds trap) | green: stack over-read of modes[16] unobserved | h3j_present_mode_count |
+| E20 | FAIL | green: stack over-read of modes[16] unobserved | h3j_present_mode_count |
 | E02, E03, E05, E07–E12, E14, E16–E19, E21–E26 (+ pow2 cap E25b) | FAIL | FAIL | one per row (never-abort.md) |
 | E15, E30 | FAIL | FAIL | t0_floor_queue_family, t0_floor_each_piece |
 | G01–G26 | FAIL | FAIL | one per row (never-abort.md) |
+| E27 (status_of default → OK) | FAIL (14 tests) | FAIL | h3j_unknown_enums, c9_status_map, every null-handle test |
+| E28 (rank_of / type_of defaults) | FAIL | FAIL | h3j_unknown_enums |
 
-  54 mutants, 54 red in safe mode, 53 in no-safe (E20 safe-only). E27 / E28 = `default` arms (no removable
-  guard; pinned by h3j_unknown_enums).
+  57 mutants (one per guard + E25b pow2 cap + E28b), all red in safe mode, 56 in no-safe (E20 safe-only: the
+  stack array has no sentinel oracle). Run on 4f34e6b (post-G26 fake).
 - Floors: c3_unit_tests 35/33 → 72/70 (+37). Shared file with lane A (`tools/floors.json`, one line).
 - No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (step k).
