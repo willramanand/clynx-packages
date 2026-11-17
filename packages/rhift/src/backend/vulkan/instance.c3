@@ -97,6 +97,14 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		return rhift::STATUS_UNSUPPORTED;
 	}
 	ni.vkg.load(ni.gipa);
+	return open_loaded(ni, flags);
+}
+
+<*
+ open_native past the loader: global commands resolved (unit tests enter here with fake ones).
+*>
+fn int open_loaded(NativeInstance* ni, uint flags) @private
+{
 	if (!ni.vkg.createInstance || !ni.vkg.enumerateInstanceVersion || !ni.vkg.enumerateInstanceLayerProperties
 		|| !ni.vkg.enumerateInstanceExtensionProperties)
 	{
@@ -222,6 +230,7 @@ fn int open_native(NativeInstance* ni, uint flags) @private
 		.ppEnabledExtensionNames = &extensions[0],
 	};
 	r = ni.vkg.createInstance(&info, null, &ni.instance);
+	r = made(r, (void*)ni.instance != null);  // H.3j G29: INTERNAL like every other null-on-success
 	if (r != gen::VK_SUCCESS)
 	{
 		ni.instance = (gen::VkInstance)null;

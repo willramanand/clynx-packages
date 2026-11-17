@@ -113,6 +113,7 @@ fn int make_surface(NativeSwapchain* s, NativeWindow* w) @private
 			r = ni.vki.createWaylandSurfaceKHR(ni.instance, &info, null, &s.surface);
 		default: return rhift::STATUS_UNSUPPORTED;  // core already refused the rest
 	}
+	r = made(r, (ulong)s.surface != 0);  // H.3j G27: the loader dereferences the surface on every query
 	if (r != gen::VK_SUCCESS)
 	{
 		s.surface = (gen::VkSurfaceKHR)0;
@@ -341,7 +342,12 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	uint n;
 	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, null);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
-	if (!n || n > rhift::MAX_SWAPCHAIN_IMAGES)  // H.3j E22
+	if (!n)  // H.3j E22: no image to present
+	{
+		say(dev.log, rhift::LOG_ERROR, "vkGetSwapchainImagesKHR returned 0 images (driver contract)");
+		return rhift::STATUS_INTERNAL;
+	}
+	if (n > rhift::MAX_SWAPCHAIN_IMAGES)  // H.3j E22: images[] / present[] hold MAX
 	{
 		return unsupported(dev, "the driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
@@ -350,7 +356,8 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
 	if (!n || n > cap)  // H.3j G23: s.count indexes images[] / present[]
 	{
-		say(dev.log, rhift::LOG_ERROR, "vkGetSwapchainImagesKHR: second count outside the first (driver contract)");
+		say(dev.log, rhift::LOG_ERROR, !n ? "vkGetSwapchainImagesKHR returned 0 images (driver contract)"
+			: "vkGetSwapchainImagesKHR: second count past the first (driver contract)");
 		return rhift::STATUS_INTERNAL;
 	}
 	for (uint i = 0; i < n; i++)
@@ -492,6 +499,7 @@ fn int swapchain_acquire(void* native, bool test, ulong timeout_ns, uint* index,
 	s.next_acquire = (slot + 1) % ACQUIRE_RING;
 	if (i >= s.count)  // H.3j E23
 	{
+		say(dev.log, rhift::LOG_ERROR, "vkAcquireNextImageKHR returned an index past the image count (driver contract)");
 		swapchain_drop(s);  // H.1 A6: the semaphore was signaled all the same
 		return rhift::STATUS_INTERNAL;
 	}

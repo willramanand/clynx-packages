@@ -964,6 +964,7 @@ macro void null_handle(World* w, int status)
 {
 	test::eq(status, rhift::STATUS_INTERNAL);
 	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
 	test::eq(w.d.live_children, 0u);
 	test::eq(w.d.allocations, 0u);
 	test::eq(w.d.samplers, 0u);
@@ -1195,13 +1196,14 @@ fn void h3j_null_swapchain() @test
 	test::eq(s.count, 2u);
 }
 
-// E21 + E22: image counts past RHIFT_MAX_SWAPCHAIN_IMAGES (surface minimum, driver's first count) or 0.
+// E21 + E22: image counts past RHIFT_MAX_SWAPCHAIN_IMAGES (surface minimum, driver's first count: UNSUPPORTED, the
+// boundary MAX + 1) or 0 (driver contract: INTERNAL).
 fn void h3j_swapchain_image_bounds() @test
 {
 	World w;
 	NativeSwapchain s;
 	swapchain_world(&w, &s);
-	fk.caps_min = rhift::MAX_SWAPCHAIN_IMAGES + 2;
+	fk.caps_min = rhift::MAX_SWAPCHAIN_IMAGES + 1;
 	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_UNSUPPORTED);
 	test::eq(fk.swapchain_creates, 0u);
 	swapchain_world(&w, &s);
@@ -1212,7 +1214,10 @@ fn void h3j_swapchain_image_bounds() @test
 	test::eq(s.count, 0u);
 	swapchain_world(&w, &s);
 	fk.img_report1 = 0;
-	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_UNSUPPORTED);
+	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
+	test::eq(fk.image_calls, 1u);
 	test::eq(s.count, 0u);
 }
 
@@ -1221,8 +1226,20 @@ fn void h3j_swapchain_images_lie() @test
 {
 	World w;
 	NativeSwapchain s;
+	// Over-count: the slots past the write hold non-null stale handles, so only G23 (not G24) can refuse it.
 	swapchain_world(&w, &s);
+	for (uint i = 2; i < rhift::MAX_SWAPCHAIN_IMAGES; i++) s.images[i] = (gen::VkImage)(0x700 + (ulong)i);
 	fk.img_report2 = 5;
+	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
+	test::eq(s.count, 0u);
+	// Second count past RHIFT_MAX_SWAPCHAIN_IMAGES (first = MAX).
+	swapchain_world(&w, &s);
+	for (uint i = 0; i < rhift::MAX_SWAPCHAIN_IMAGES; i++) s.images[i] = (gen::VkImage)(0x700 + (ulong)i);
+	fk.img_report1 = rhift::MAX_SWAPCHAIN_IMAGES;
+	fk.img_write = rhift::MAX_SWAPCHAIN_IMAGES;
+	fk.img_report2 = rhift::MAX_SWAPCHAIN_IMAGES + 1;
 	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
 	test::@check(w.cap.contract, "no driver-contract ERROR");
 	test::eq(s.count, 0u);
@@ -1249,12 +1266,14 @@ fn void h3j_acquire_index() @test
 	s.q = &q;
 	s.count = 2;
 	s.swapchain = (gen::VkSwapchainKHR)0x44;
-	fk.acquire_index = 7;
+	fk.acquire_index = 2;  // == count: the boundary
 	uint index = 99;
 	bool suboptimal;
 	test::eq(vulkan::swapchain_acquire(&s, false, 0, &index, &suboptimal), rhift::STATUS_INTERNAL);
 	test::eq(index, 0u);
 	test::eq(fk.submits, 1u);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
 }
 
 // E18 + E19: surface format counts: a sizing lie never sizes the allocation; a second count past it never read.
@@ -1337,6 +1356,80 @@ fn void h3j_completed_past_submitted() @test
 	fk.counter = 3;
 	test::eq(vulkan::queue_completed(&q, &done, false), rhift::STATUS_OK);
 	test::eq(done, 3ul);
+}
+
+// G28: queue_wait's first counter read clamped the same way: a value past the last submitted serial does not
+// satisfy a wait on a later serial (backend entry, below core's serial check).
+fn void h3j_wait_past_submitted() @test
+{
+	World w;
+	w.init();
+	NativeQueue q = { .dev = &w.d, .submitted = 5 };
+	fk.counter = 100;
+	test::eq(vulkan::queue_wait(&q, 5, 0), rhift::STATUS_OK);
+	test::eq(vulkan::queue_wait(&q, 7, 0), rhift::STATUS_TIMEOUT);
+}
+
+fn gen::VkResult fk_create_win32_surface(gen::VkInstance i, gen::VkWin32SurfaceCreateInfoKHR* ci, gen::VkAllocationCallbacks* ac,
+	gen::VkSurfaceKHR* out)
+{
+	*out = (gen::VkSurfaceKHR)next_handle();
+	return gen::VK_SUCCESS;
+}
+
+// G27: vkCreate*SurfaceKHR VK_SUCCESS with a null surface (the loader dereferences it on every surface query).
+fn void h3j_null_surface() @test
+{
+	for (uint at = 1; at <= 2; at++)
+	{
+		World w;
+		w.init();
+		w.ni.win32_surface = true;
+		w.ni.vki.createWin32SurfaceKHR = &fk_create_win32_surface;
+		NativeSwapchain s = { .dev = &w.d };
+		NativeWindow win = { .kind = rhift::WINDOW_WIN32_HWND };
+		fk.null_at = at;  // 1 = null, 2 = honest
+		int status = vulkan::make_surface(&s, &win);
+		if (at == 1)
+		{
+			test::eq(status, rhift::STATUS_INTERNAL);
+			test::@check(w.cap.contract, "no driver-contract ERROR");
+			test::eq(w.cap.errors, 1u);
+			test::@check(!s.own_surface, "null surface owned");
+			continue;
+		}
+		test::eq(status, rhift::STATUS_OK);
+		test::@check(s.own_surface && (ulong)s.surface != 0, "honest surface");
+	}
+}
+
+fn gen::VkResult fk_instance_version(uint* out)
+{
+	*out = gen::VK_API_VERSION_1_3;
+	return gen::VK_SUCCESS;
+}
+
+fn gen::VkResult fk_create_instance(gen::VkInstanceCreateInfo* ci, gen::VkAllocationCallbacks* ac, gen::VkInstance* out)
+{
+	*out = (gen::VkInstance)null;
+	return gen::VK_SUCCESS;
+}
+
+fn gen::PFN_vkVoidFunction fk_gipa(gen::VkInstance i, char* name) => null;
+
+// G29: vkCreateInstance VK_SUCCESS with a null instance: INTERNAL (driver contract) like every other create, before
+// any instance command is resolved against it.
+fn void h3j_null_instance() @test
+{
+	World w;
+	w.init();
+	w.ni.gipa = &fk_gipa;
+	w.ni.vkg.enumerateInstanceVersion = &fk_instance_version;
+	w.ni.vkg.createInstance = &fk_create_instance;
+	test::eq(vulkan::open_loaded(&w.ni, 0), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(w.cap.errors, 1u);
+	test::@check((void*)w.ni.instance == null, "instance");
 }
 
 // E27 + E28: out-of-range enums: an unknown VkResult (and the contract code) → INTERNAL; an unknown deviceType →

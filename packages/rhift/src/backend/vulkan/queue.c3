@@ -286,7 +286,7 @@ fn int queue_wait(void* native, ulong serial, ulong timeout_ns)
 	ulong done;
 	gen::VkResult r = d.vkd.getSemaphoreCounterValue(d.device, q.timeline, &done);
 	if (r != gen::VK_SUCCESS) return fail(d.log, "vkGetSemaphoreCounterValue", r);
-	if (done >= serial) return rhift::STATUS_OK;
+	if (clamp_completed(done, queue_submitted(q)) >= serial) return rhift::STATUS_OK;  // H.3j G28: as G25
 	if (!timeout_ns) return rhift::STATUS_TIMEOUT;
 	gen::VkSemaphoreWaitInfo info = {
 		.sType = gen::VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
