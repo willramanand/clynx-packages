@@ -895,20 +895,38 @@ fn void h3j_memory_type_count() @test
 	test::eq(vulkan::first_type(&w.d, 0xFFFF_FFFF, gen::VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT), vulkan::NO_MEMORY_TYPE);
 }
 
-// E17: a memory type naming a heap past the heap list: refused before any allocation.
+// E17: a memory type naming a heap past the heap list: ERROR "(driver contract)" + INTERNAL before any allocation.
+// Boundaries: heapIndex == memoryHeapCount; heapIndex == VK_MAX_MEMORY_HEAPS under a count lie. The heap at the
+// index holds a big stale size, so a loosened guard would allocate.
 fn void h3j_memory_heap_index() @test
 {
+	gen::VkMemoryRequirements req = { .size = 4096, .alignment = 256, .memoryTypeBits = 1 };
+	gen::VkDeviceMemory m;
 	World w;
 	w.init();
 	w.d.memory_props.memoryTypes[0].heapIndex = 5;
 	w.d.memory_props.memoryHeaps[5].size = 1ul << 40;  // a stale heap past memoryHeapCount
-	gen::VkMemoryRequirements req = { .size = 4096, .alignment = 256, .memoryTypeBits = 1 };
-	gen::VkDeviceMemory m;
-	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_UNSUPPORTED);
+	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
 	test::eq(fk.alloc_calls, 0u);
-	w.d.memory_props.memoryTypes[0].heapIndex = 99;  // past VK_MAX_MEMORY_HEAPS too
+	// heapIndex == memoryHeapCount (1).
+	w.init();
+	w.d.memory_props.memoryTypes[0].heapIndex = 1;
+	w.d.memory_props.memoryHeaps[1].size = 1ul << 40;
+	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(fk.alloc_calls, 0u);
+	// heapIndex == VK_MAX_MEMORY_HEAPS (16), memoryHeapCount lies (1000): memoryHeaps[16] is past the array.
+	w.init();
+	w.d.memory_props.memoryTypes[0].heapIndex = gen::VK_MAX_MEMORY_HEAPS;
 	w.d.memory_props.memoryHeapCount = 1000;
-	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_UNSUPPORTED);
+	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(fk.alloc_calls, 0u);
+	w.init();
+	w.d.memory_props.memoryTypes[0].heapIndex = 99;  // far past VK_MAX_MEMORY_HEAPS
+	w.d.memory_props.memoryHeapCount = 1000;
+	test::eq(vulkan::memory_alloc(&w.d, rhift::MEMORY_DEVICE, &req, 1, "test", &m), rhift::STATUS_INTERNAL);
 	test::eq(fk.alloc_calls, 0u);
 }
 
