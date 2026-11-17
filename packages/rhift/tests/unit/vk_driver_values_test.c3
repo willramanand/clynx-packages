@@ -43,6 +43,8 @@ struct Cap
 	uint errors;
 	uint warnings;
 	bool contract;  // an ERROR line naming the driver contract
+	char[] needle;  // set by a test: an ERROR line containing it sets `needle_seen` (pins which guard refused)
+	bool needle_seen;
 }
 
 fn bool has(char[] v, char[] s)
@@ -62,6 +64,7 @@ fn void cap_sink(void* user, uint level, char* msg, usz len)
 	if (level == rhift::LOG_ERROR) c.errors++;
 	if (level == rhift::LOG_WARNING) c.warnings++;
 	if (level == rhift::LOG_ERROR && has(msg[:len], "driver contract")) c.contract = true;
+	if (level == rhift::LOG_ERROR && c.needle.len && has(msg[:len], c.needle)) c.needle_seen = true;
 }
 
 struct World
@@ -1226,22 +1229,27 @@ fn void h3j_swapchain_images_lie() @test
 {
 	World w;
 	NativeSwapchain s;
-	// Over-count: the slots past the write hold non-null stale handles, so only G23 (not G24) can refuse it.
+	// Over-count at the boundary (cap + 1): the slots past the write hold non-null stale handles, and the needle pins
+	// the G23 line, so G24 cannot mask a dropped or loosened G23.
 	swapchain_world(&w, &s);
+	w.cap.needle = "second count past the first";
 	for (uint i = 2; i < rhift::MAX_SWAPCHAIN_IMAGES; i++) s.images[i] = (gen::VkImage)(0x700 + (ulong)i);
-	fk.img_report2 = 5;
+	fk.img_report2 = 3;
 	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
 	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::@check(w.cap.needle_seen, "not refused by G23");
 	test::eq(w.cap.errors, 1u);
 	test::eq(s.count, 0u);
 	// Second count past RHIFT_MAX_SWAPCHAIN_IMAGES (first = MAX).
 	swapchain_world(&w, &s);
+	w.cap.needle = "second count past the first";
 	for (uint i = 0; i < rhift::MAX_SWAPCHAIN_IMAGES; i++) s.images[i] = (gen::VkImage)(0x700 + (ulong)i);
 	fk.img_report1 = rhift::MAX_SWAPCHAIN_IMAGES;
 	fk.img_write = rhift::MAX_SWAPCHAIN_IMAGES;
 	fk.img_report2 = rhift::MAX_SWAPCHAIN_IMAGES + 1;
 	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
 	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::@check(w.cap.needle_seen, "not refused by G23");
 	test::eq(s.count, 0u);
 	swapchain_world(&w, &s);
 	fk.img_report2 = 0;
@@ -1251,6 +1259,27 @@ fn void h3j_swapchain_images_lie() @test
 	fk.img_null_at = 2;
 	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
 	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::eq(s.count, 0u);
+}
+
+// G24 on resize: the rebuild's 2nd count stays within the 1st but the driver writes fewer handles than it reports.
+// The unwritten slot must not keep the destroyed swapchain's image (non-null, so G24 alone would pass it).
+fn void h3j_swapchain_resize_stale_image() @test
+{
+	World w;
+	NativeSwapchain s;
+	swapchain_world(&w, &s);
+	fk.img_report1 = 3;
+	fk.img_write = 3;
+	fk.img_report2 = 3;
+	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_OK);
+	test::eq(s.count, 3u);
+	s.images[2] = (gen::VkImage)0xDEAD;  // the old swapchain's image 2 (destroyed by the rebuild below)
+	fk.img_write = 2;  // the rebuild writes 2 handles, reports 3
+	w.cap.needle = "null image";
+	test::eq(vulkan::build(&s, 64, 64), rhift::STATUS_INTERNAL);
+	test::@check(w.cap.contract, "no driver-contract ERROR");
+	test::@check(w.cap.needle_seen, "not refused by G24");
 	test::eq(s.count, 0u);
 }
 

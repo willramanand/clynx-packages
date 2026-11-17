@@ -352,6 +352,9 @@ fn int build(NativeSwapchain* s, uint width, uint height) @private
 		return unsupported(dev, "the driver made more images than RHIFT_MAX_SWAPCHAIN_IMAGES (this present mode)");
 	}
 	uint cap = n;
+	// H.3j G24: a resize leaves the destroyed swapchain's handles in images[]; a slot the driver does not write must
+	// read null (refused below), never a dead image. Only [0, cap) can reach s.count (G23).
+	pal::mem_set(&s.images[0], 0, (usz)cap * gen::VkImage::size);
 	r = dev.vkd.getSwapchainImagesKHR(dev.device, s.swapchain, &n, &s.images[0]);
 	if (r != gen::VK_SUCCESS) return fail(dev.log, "vkGetSwapchainImagesKHR", r);
 	if (!n || n > cap)  // H.3j G23: s.count indexes images[] / present[]
