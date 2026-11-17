@@ -206,7 +206,7 @@ class Spellings(unittest.TestCase):
         self.assertIn('unpinned file under the SDK root opened', problems[0])
 
 
-PINNED ={'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n', 'Include/vulkan/vulkan_core.h': b'/* core */\n'}
+PINNED = {'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n', 'Include/vulkan/vulkan_core.h': b'/* core */\n'}
 EVIL = b'/* swapped core: wrong layouts */\n'
 
 

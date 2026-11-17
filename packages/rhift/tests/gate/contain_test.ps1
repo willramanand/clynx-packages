@@ -90,8 +90,13 @@ try {
         'trailing dot' = { param($r) '\\?\' + (& $plain $r) + '.\build\x' }
         'trailing space' = { param($r) '\\?\' + (& $plain $r) + '\build\x ' }
     }
+    # Verify H.3i: `\\.\` normalises with the root at `\\.\`: `\\.\C:\..\<rest>` is `\\.\<rest>` (no drive), yet the
+    # old strip-then-GetFullPath read it as C:\<rest>. Same for `//./` and `\\.\UNC\server\share\..`.
+    $lit['\\.\ drive ..'] = { param($r) $f = & $plain $r; "\\.\$($f.Substring(0, 3))..$($f.Substring(2))\build\x" }
+    $lit['//./ drive ..'] = { param($r) $f = & $plain $r; ("//./$($f.Substring(0, 3))..$($f.Substring(2))\build\x").Replace('\', '/') }
     if ($spell.Contains('admin share \\localhost\X$')) {
         $lit['UNC trailing dot'] = { param($r) $f = & $plain $r; "\\?\UNC\localhost\$($f[0])`$$($f.Substring(2)).\build\x" }
+        $lit['UNC \\.\ share ..'] = { param($r) $f = & $plain $r; "\\.\UNC\localhost\$($f[0])`$\..$($f.Substring(2))\build\x" }
     }
     foreach ($k in $lit.Keys) {
         $out = & $lit[$k] "$base/r$($script:n + 1)"  # the root New-Root creates next
@@ -99,7 +104,7 @@ try {
             foreach ($t in $p.targets.PSObject.Properties) { if ($t.Value.output) { $t.Value.output = $out } } }
         # The UNC output against the admin-share spelling of the root (old: both folded, so the escape passed).
         if ($k -clike 'UNC*') { $root = & $spell['admin share \\localhost\X$'] $root }
-        Check "literal \\?\ output, $k" { Get-Artifacts } 'not canonical'
+        Check "device-path output, $k" { Get-Artifacts } 'not canonical'
     }
     Check 'device-namespace path (\\?\GLOBALROOT) refused' { ConvertTo-PlainPath '\\?\GLOBALROOT\Device\HarddiskVolume1\rhift\build' } 'not a drive or'
     Check 'pipe path (\\.\pipe) refused' { ConvertTo-PlainPath '\\.\pipe\rhift' } 'not a drive or'

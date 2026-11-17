@@ -20,23 +20,24 @@ function Assert-NoReparse {
 # GetFullPath; anything else (\\?\GLOBALROOT, \\.\pipe, a relative result) is refused.
 # Review H.3i: a `\\?\` path is literal (no Win32 normalisation: `repo.\build`, `repo \build` name a sibling of
 # repo, `..` is a name), so folding it into GetFullPath would rename what it points at: a `\\?\` / `\\?\UNC\` form
-# is accepted only when already canonical (GetFullPath leaves it unchanged) and is refused otherwise. `\\.\` paths
-# are Win32-normalised, so they fold.
+# is accepted only when already canonical (GetFullPath leaves it unchanged) and is refused otherwise.
+# Verify H.3i: `\\.\` / `//./` paths are Win32-normalised, but with the root at `\\.\`: `\\.\C:\..\x` is `\\.\x`
+# (`..` eats the drive / share), so strip-then-normalise is not normalise-then-strip. Every device form (`\\?\`,
+# `\\.\`, any slash spelling, `UNC\` or not) gets the same rule: accepted only when the stripped path is already
+# canonical (no `.` / `..` segment, no trailing dot / space, `\` only for the literal `\\?\` form).
 function ConvertTo-PlainPath([string]$path) {
     $o = [StringComparison]::Ordinal
     $ci = [StringComparison]::OrdinalIgnoreCase
-    $literal = $null
-    if ($path.StartsWith('\\?\UNC\', $ci)) { $literal = '\\' + $path.Substring(8) }
-    elseif ($path.StartsWith('\\?\', $o)) { $literal = $path.Substring(4) }
-    $s = ($literal ?? $path).Replace('/', '\')
-    if ($null -eq $literal) {
-        if ($s.StartsWith('\\.\UNC\', $ci)) { $s = '\\' + $s.Substring(8) }
-        elseif ($s.StartsWith('\\.\', $o)) { $s = $s.Substring(4) }
-    }
-    if ($s -notmatch '\A([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)') { throw "path '$path' is not a drive or \\server\share path: refused" }
-    $f = [System.IO.Path]::GetFullPath($s)
-    if ($null -ne $literal -and !$f.Equals($literal, $ci)) {
-        throw "path '$path' is a literal \\?\ path that is not canonical (Win32 reads it as '$f'): refused"
+    # Only the exact `\\?\` prefix is literal (no slash conversion); `//?/`, `\\.\`, `//./` are Win32-normalised.
+    $s = if ($path.StartsWith('\\?\', $o)) { $path } else { $path.Replace('/', '\') }
+    $device = $true
+    if ($s.StartsWith('\\?\UNC\', $ci) -or $s.StartsWith('\\.\UNC\', $ci)) { $t = '\\' + $s.Substring(8) }
+    elseif ($s.StartsWith('\\?\', $o) -or $s.StartsWith('\\.\', $o)) { $t = $s.Substring(4) }
+    else { $t = $s; $device = $false }
+    if ($t -notmatch '\A([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)') { throw "path '$path' is not a drive or \\server\share path: refused" }
+    $f = [System.IO.Path]::GetFullPath($t)
+    if ($device -and !$f.Equals($t, $ci)) {
+        throw "path '$path' is a device path that is not canonical (Win32 / the file system read it as '$f' only after normalising): refused"
     }
     $f
 }
