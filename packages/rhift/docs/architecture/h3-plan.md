@@ -299,8 +299,8 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 
 ### H.3j (lane B: Vulkan driver values)
 - Inventory → never-abort.md "Driver values (H.3j, Vulkan)": 58 guarded rows (E01–E28 + E30 bounds / strings /
-  enums, G01–G29 null-on-success + lie checks) + 12 justified rows (E29 already bounded; comparison / bitmask-only
-  values listed one by one). Classes: count, index, string / NUL, size /
+  enums, G01–G29 null-on-success + lie checks) + 15 justified rows (E29 already bounded; comparison / bitmask-only
+  values, null proc pointers, masks, ids listed one by one). Classes: count, index, string / NUL, size /
   alignment, null handle on VK_SUCCESS, enum.
 - `made(r, have)` (vk.c3): VK_SUCCESS + null out-handle → NULL_HANDLE_ON_SUCCESS → one ERROR "(driver contract)" →
   INTERNAL. Every counted create goes through it (G03, G05, G07–G22, G26, G27 surface, G29 instance: was UNSUPPORTED via
@@ -310,7 +310,7 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   (device_drain frees on queue_wait OK). Swapchain 2nd image count + null images checked in the backend (G23 / G24), not only in core. Image count 0
   from either call = one ERROR "returned 0 images (driver contract)" + INTERNAL; > MAX = capability UNSUPPORTED (INFO);
   acquire index past the count = one ERROR + INTERNAL.
-- Tests: new `tests/unit/vk_driver_values_test.c3` (40 tests), not vk_backend_test.c3 as the substep row said
+- Tests: new `tests/unit/vk_driver_values_test.c3` (42 tests), not vk_backend_test.c3 as the substep row said
   (deviation: fake vki / vkd tables + test allocator with planted tail records are self-contained; no existing
   vk_backend_test.c3). Oracles avoid traps where possible: sentinel records planted past allocations / struct ends,
   allocation-size records, unterminated names with a planted suffix, status + ERROR + create / destroy counts
@@ -344,5 +344,17 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
 | G28 queue_wait clamp removed | h3j_wait_past_submitted |
 | G29 instance made() removed | h3j_null_instance |
 
-- Floors: c3_unit_tests 35/33 → 75/73 (+40). Shared file with lane A (`tools/floors.json`, one line).
+- Floors: c3_unit_tests 35/33 → 77/75 (+42). Shared file with lane A (`tools/floors.json`, one line).
+- Verifier round (FAIL on 9a08698), each fix with its red proof (old code = test red on the pre-fix source; mutant
+  = guard loosened, the test red):
+
+| fix | red proof | test |
+|---|---|---|
+| G24 resize: images[0, cap) zeroed before the 2nd vkGetSwapchainImagesKHR (a driver writing fewer than it reports left the destroyed swapchain's image, non-null, in the slot) | old code: OK with the dead handle | h3j_swapchain_resize_stale_image |
+| G23 test at the boundary (2nd count cap + 1, was 5) + G23 log line pinned (needle), so zeroed slots + G24 cannot mask it | mutants `n > cap + 1`, G23 dropped | h3j_swapchain_images_lie |
+| E17 → ERROR "(driver contract)" + INTERNAL (was UNSUPPORTED); boundaries heapIndex == count, == 16 under count 1000 | old status; mutants `>` for either bound, 16 bound dropped | h3j_memory_heap_index |
+| G01 null physical device: one ERROR "(driver contract)" per snapshot (was WARNING per slot); device dropped, snapshot OK | old code | h3j_physical_device_list |
+| instance / device extension lists + surface formats zeroed before the fill (unwritten slots read stale heap) | each zeroing dropped alone | h3j_lists_unwritten_slots (test allocator pre-fills the body with the wanted record) |
+| never-abort.md: E26 text (caps promise past the ABI range, core never sizes by it); justified rows null proc pointers, masks, ids; comparison row lists every limit; cites re-synced | doc | - |
+
 - No rhift.h lines queued for lane A. Open: D3D12 / DXGI driver values (step k).
