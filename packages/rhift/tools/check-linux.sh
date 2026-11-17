@@ -21,6 +21,10 @@ esac
 for p in "$ROOT/build" "$OUT"; do
     if [ -L "$p" ]; then echo "check-linux: $p is a symlink: refused"; echo 'check-linux: RED 0/0'; exit 1; fi
 done
+# H.3i: no symlink / hard-linked file anywhere below build/linux either (contain.ps1's rule; check.ps1 scans before
+# it starts WSL, a standalone run scans here, and again after the last step).
+. "$ROOT/tools/lib/linux_contain.sh"
+if ! hit=$(build_links "$OUT"); then echo "check-linux: $hit under the build tree: refused"; echo 'check-linux: RED 0/0'; exit 1; fi
 rm -rf "$OUT"
 mkdir -p "$OUT/tmp" "$OUT/cache"
 export TMPDIR=$OUT/tmp XDG_CACHE_HOME=$OUT/cache MESA_SHADER_CACHE_DISABLE=true
@@ -314,6 +318,17 @@ s_gate_runners() {
     cat "$OUT/present_run_test.txt"
     at_least '^present_run_test: ([0-9]+) checks, 0 failed' "$OUT/present_run_test.txt" present_run_checks
 }
+# H.3i: the build-tree link scan (tools/lib/linux_contain.sh) against fixture trees in /tmp.
+s_gate_links() {
+    bash "$ROOT/tests/gate/linux_contain_test.sh" < /dev/null > "$OUT/linux_contain_test.txt" 2>&1 || die "linux_contain_test exit $?: $(cat "$OUT/linux_contain_test.txt")"
+    cat "$OUT/linux_contain_test.txt"
+    at_least '^linux_contain_test: ([0-9]+) checks, 0 failed' "$OUT/linux_contain_test.txt" linux_contain_checks
+}
+# H.3i: a link that appeared under build/linux during the run (planted, or made by a step) is red too.
+s_links_after() {
+    local hit
+    hit=$(build_links "$OUT") || die "$hit"
+}
 s_gpu_present() {
     local d=$OUT/gpu; mkdir -p "$d"; cd "$d"
     local icd=${RHIFT_LVP_ICD:-/usr/share/vulkan/icd.d/lvp_icd.json}
@@ -343,6 +358,7 @@ s_present_sweep() {
 }
 
 step 'gate GPU runners: one run, SKIP vs result from its output (tests/gate/present_run_test.sh)' s_gate_runners
+step 'gate build-tree links: symlink / hard link refused (tests/gate/linux_contain_test.sh)' s_gate_links
 step 'toolchain: gcc + binutils + pinned Linux c3c (fetch, sha256, version)' s_toolchain
 if [ -f "$OUT/c3c-path.txt" ]; then
     C3C=$(cat "$OUT/c3c-path.txt")
@@ -377,5 +393,6 @@ if [ -f "$OUT/c3c-path.txt" ]; then
     fi
     if [ -n "$XVFB_PID" ]; then kill "$XVFB_PID" 2> /dev/null || true; wait "$XVFB_PID" 2> /dev/null || true; fi
 fi
-if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 12 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
+step 'build tree after the run: no symlink / hard-linked file under build/linux' s_links_after
+if [ $PASSED -eq $TOTAL ] && [ $TOTAL -ge 15 ]; then echo "check-linux: GREEN $PASSED/$TOTAL"; exit 0; fi
 echo "check-linux: RED $PASSED/$TOTAL"; exit 1

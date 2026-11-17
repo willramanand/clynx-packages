@@ -60,6 +60,55 @@ try {
     Check 'rooted global output' { Get-Artifacts } 'outside build/'
     $root = New-Root { param($p) $p.output = 'build/../src' }
     Check 'global output escaping via ..' { Get-Artifacts } 'outside build/'
+    # H.3i (H.2c gap): the repo root in other spellings. Old: a `\\?\` root left `..` unresolved, so an escaping
+    # output passed the build/ prefix test, and the real project.json was refused ('/' vs '\'). Admin-share forms
+    # only when \\localhost\X$ is reachable (loud SKIP otherwise; the floor counts the `\\?\` checks only).
+    $escape = { param($p) $p.output = 'build\..\..\outside'
+        foreach ($t in $p.targets.PSObject.Properties) { if ($t.Value.output) { $t.Value.output = 'build\..\..\outside' } } }
+    $plain = { param($r) [System.IO.Path]::GetFullPath($r) }
+    $spell = [ordered]@{ 'device \\?\' = { param($r) '\\?\' + (& $plain $r) } }
+    $drive = (& $plain $base).Substring(0, 1)
+    if ([System.IO.Directory]::Exists("\\localhost\$drive`$\")) {
+        $spell['admin share \\localhost\X$'] = { param($r) $f = & $plain $r; "\\localhost\$($f[0])`$$($f.Substring(2))" }
+        $spell['device UNC \\?\UNC\localhost\X$'] = { param($r) $f = & $plain $r; "\\?\UNC\localhost\$($f[0])`$$($f.Substring(2))" }
+    } else { Write-Host "contain_test SKIP admin-share root spellings: \\localhost\$drive`$ not reachable" }
+    foreach ($k in $spell.Keys) {
+        $root = & $spell[$k] (New-Root)
+        Check "real project.json ($k root)" {
+            $a = Get-Artifacts
+            $b = (& $plain ($root -replace '^\\\\\?\\UNC\\', '\\' -replace '^\\\\\?\\', '')) + '\build\'
+            foreach ($f in @($a.Lib, $a.Dll, $a.ImpLib, $a.NostdExe, $a.PanicExe, $a.NostdLib)) {
+                if (!$f.StartsWith($b, [StringComparison]::OrdinalIgnoreCase)) { throw "$f not under $b" }
+            }
+        } ''
+        $root = & $spell[$k] (New-Root $escape)
+        Check "output escaping via .. ($k root)" { Get-Artifacts } 'global output .*outside build/'
+    }
+    # Review H.3i: a `\\?\` output is literal: `repo.\build\x` names sibling dir `repo.` (outside the repo) and
+    # `build\x ` a dir `x ` no Win32 path reaches, while GetFullPath reads both as repo\build\x. Old: accepted.
+    $lit = [ordered]@{
+        'trailing dot' = { param($r) '\\?\' + (& $plain $r) + '.\build\x' }
+        'trailing space' = { param($r) '\\?\' + (& $plain $r) + '\build\x ' }
+    }
+    # Verify H.3i: `\\.\` normalises with the root at `\\.\`: `\\.\C:\..\<rest>` is `\\.\<rest>` (no drive), yet the
+    # old strip-then-GetFullPath read it as C:\<rest>. Same for `//./` and `\\.\UNC\server\share\..`.
+    $lit['\\.\ drive ..'] = { param($r) $f = & $plain $r; "\\.\$($f.Substring(0, 3))..$($f.Substring(2))\build\x" }
+    $lit['//./ drive ..'] = { param($r) $f = & $plain $r; ("//./$($f.Substring(0, 3))..$($f.Substring(2))\build\x").Replace('\', '/') }
+    if ($spell.Contains('admin share \\localhost\X$')) {
+        $lit['UNC trailing dot'] = { param($r) $f = & $plain $r; "\\?\UNC\localhost\$($f[0])`$$($f.Substring(2)).\build\x" }
+        $lit['UNC \\.\ share ..'] = { param($r) $f = & $plain $r; "\\.\UNC\localhost\$($f[0])`$\..$($f.Substring(2))\build\x" }
+    }
+    foreach ($k in $lit.Keys) {
+        $out = & $lit[$k] "$base/r$($script:n + 1)"  # the root New-Root creates next
+        $root = New-Root { param($p) $p.output = $out
+            foreach ($t in $p.targets.PSObject.Properties) { if ($t.Value.output) { $t.Value.output = $out } } }
+        # The UNC output against the admin-share spelling of the root (old: both folded, so the escape passed).
+        if ($k -clike 'UNC*') { $root = & $spell['admin share \\localhost\X$'] $root }
+        Check "device-path output, $k" { Get-Artifacts } 'not canonical'
+    }
+    Check 'device-namespace path (\\?\GLOBALROOT) refused' { ConvertTo-PlainPath '\\?\GLOBALROOT\Device\HarddiskVolume1\rhift\build' } 'not a drive or'
+    Check 'pipe path (\\.\pipe) refused' { ConvertTo-PlainPath '\\.\pipe\rhift' } 'not a drive or'
+
     $root = New-Root { param($p) $p.targets.nostd | Add-Member -NotePropertyName 'link-args' -NotePropertyValue @('/MAP:C:/x.map') -Force }
     Check 'link-args on a non-DLL target' { Get-Artifacts } 'link-args: refused'
     $root = New-Root { param($p) $p.targets.'rhift-dll'.'link-args' = @('/IMPLIB:../x.lib') }

@@ -464,8 +464,7 @@ static void test_pool_lists(Dev *d)
 
 /* ---- R145: lists with 1024 / 65536 distinct objects ---- */
 
-static void refs_case(Dev *d, RhiftPipelineLayout layout, RhiftPipeline pipe, const Res *r, RhiftBindGroup *g,
-                      uint32_t objects)
+static void refs_case(Dev *d, RhiftPipeline pipe, RhiftBindGroup *g, uint32_t objects)
 {
     RhiftCommandPoolDesc pd = { sizeof pd, 0, RHIFT_QUEUE_GRAPHICS, 0, objects };
     RhiftCommandPool pool = { 0 };
@@ -491,8 +490,6 @@ static void refs_case(Dev *d, RhiftPipelineLayout layout, RhiftPipeline pipe, co
     printf("  list with %u objects (%u groups + 1 pipeline), one more OUT_OF_MEMORY: bind %.1f ms, submit+wait %.1f ms\n",
            objects, objects - 1, t_bind, t_submit);
     EXPECT(api->command_pool_destroy(d->inst, d->dev, pool), RHIFT_OK);
-    (void)layout;
-    (void)r;
 }
 
 static void test_many_refs(Dev *d, const Blob *blobs)
@@ -538,8 +535,8 @@ static void test_many_refs(Dev *d, const Blob *blobs)
     EXPECT_TRUE(fails == 0);
     printf("  %u bind groups: %.1f ms\n", big, now_ms() - t0);
     if (!fails) {
-        refs_case(d, layout, pipe, &r, g, 1024);
-        refs_case(d, layout, pipe, &r, g, big);
+        refs_case(d, pipe, g, 1024);
+        refs_case(d, pipe, g, big);
     }
     t0 = now_ms();
     for (uint32_t i = 0; i < big; i++) fails += api->bind_group_destroy(d->inst, d->dev, g[i]) != RHIFT_OK;

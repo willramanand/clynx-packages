@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -97,6 +98,112 @@ class Closure(unittest.TestCase):
         _, problems = ic.closure(self.core + [str(distro)], self.root, self.pins)
         self.assertEqual(len(problems), 1)
         self.assertIn('Vulkan header opened outside the SDK root', problems[0])
+
+
+def _spellings(path):
+    """H.3i: names of one existing local Windows path: plain, `\\\\?\\` device form, and (when the admin share is
+    reachable) `\\\\localhost\\X$` + `\\\\?\\UNC\\localhost\\X$`."""
+    s = str(path)
+    out = {'plain': s, 'device': '\\\\?\\' + s}
+    share = '\\\\localhost\\' + s[0] + '$' + s[2:]
+    if os.path.isdir('\\\\localhost\\' + s[0] + '$\\'):
+        out['admin_share'] = share
+        out['device_unc'] = '\\\\?\\UNC\\' + share[2:]
+    return out
+
+
+@unittest.skipUnless(sys.platform == 'win32', 'UNC / device path spellings: Windows only')
+class Spellings(unittest.TestCase):
+    """H.3i (H.2c gap): the compiler may report another spelling of the root than the gate passed. Old closure()
+    compared lexically: every planted header below spelled differently from the root passed as "outside"."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / 'sdk'
+        files = {'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n',
+                 'Include/vulkan/vulkan_core.h': b'/* core */\n'}
+        for rel, data in files.items():
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_bytes(data)
+        self.pins = {rel: hashlib.sha256(data).hexdigest() for rel, data in files.items()}
+        self.plant = self.root / 'Include' / 'stdint.h'
+        self.plant.write_bytes(b'/* shadows <stdint.h> */\n')
+        self.names = _spellings(self.root)
+        if 'admin_share' not in self.names:
+            print('test_include_closure SKIP admin-share spellings: \\\\localhost\\X$ not reachable', file=sys.stderr)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _pairs(self):
+        for rk, rs in self.names.items():
+            for pk, ps in self.names.items():
+                yield f'root {rk}, paths {pk}', rs, ps
+
+    def test_planted_header_in_any_spelling_is_red(self):
+        for label, root, base in self._pairs():
+            with self.subTest(label):
+                plant = base + '\\Include\\stdint.h'
+                _, problems = ic.closure([plant], root, self.pins)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn('unpinned file under the SDK root opened', problems[0])
+
+    def test_pinned_headers_in_any_spelling_pass_and_changed_is_red(self):
+        for label, root, base in self._pairs():
+            with self.subTest(label):
+                core = [base + '\\Include\\vulkan\\vulkan.h', base + '\\Include\\vulkan\\vulkan_core.h']
+                opened, problems = ic.closure(core, root, self.pins)
+                self.assertEqual(problems, [])
+                self.assertEqual(sorted(opened), sorted(self.pins))
+        (self.root / 'Include/vulkan/vulkan_core.h').write_bytes(b'/* core, edited */\n')
+        for label, root, base in self._pairs():
+            with self.subTest('changed: ' + label):
+                _, problems = ic.closure([base + '\\Include\\vulkan\\vulkan_core.h'], root, self.pins)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn('pinned file changed', problems[0])
+
+    def test_server_share_root_is_compared_lexically_without_io(self):
+        # \\server\share: no lookup of an unreachable host (a lexical hit never stats); other case + separators.
+        root = '\\\\rhift-no-such-host.invalid\\share\\sdk'
+        _, problems = ic.closure(['//RHIFT-NO-SUCH-HOST.INVALID/Share/SDK/Include/stdint.h'], root, self.pins)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('unpinned file under the SDK root opened', problems[0])
+
+    def test_device_spelling_with_root_of_unknown_identity_fails_closed(self):
+        # Root path absent (no file identity): a \\?\ or UNC path outside it lexically cannot be placed -> red;
+        # a plain drive path outside it (a system header) stays outside.
+        root = Path(self.tmp.name) / 'absent'
+        _, problems = ic.closure(['\\\\?\\' + str(self.plant), str(self.plant)], root, self.pins)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('path spelling not comparable', problems[0])
+
+    def test_failed_ancestor_stat_on_device_spelling_is_red(self):
+        # Review H.3i: a stat that fails while walking a `\\?\` path's ancestors (a case-sensitive directory, an
+        # unreadable parent) must not read as "outside". Every lookup but the root's fails here.
+        root_id = ic._identity(self.root)
+        real = ic._identity
+        with unittest.mock.patch.object(ic, '_identity', lambda p: root_id if p == self.root else None):
+            _, problems = ic.closure(['\\\\?\\' + str(self.plant)], self.root, self.pins)
+        self.assertIs(ic._identity, real)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('path spelling not comparable', problems[0])
+
+    def test_planted_header_in_case_sensitive_directory_is_red(self):
+        # Review H.3i: the walk stat'ed the normcased (lowercased) spelling, which names nothing in a case-sensitive
+        # directory: the `\\?\` plant passed as "outside". Needs `fsutil file setCaseSensitiveInfo` (WSL feature).
+        cs = Path(self.tmp.name) / 'cs'
+        cs.mkdir()
+        r = subprocess.run(['fsutil', 'file', 'setCaseSensitiveInfo', str(cs), 'enable'], capture_output=True)
+        if r.returncode != 0:
+            print('test_include_closure SKIP case-sensitive directory: fsutil setCaseSensitiveInfo failed',
+                  file=sys.stderr)
+            self.skipTest('fsutil setCaseSensitiveInfo unavailable')
+        root = cs / 'SDK'
+        shutil.copytree(self.root, root)
+        self.assertFalse(os.path.exists(os.path.normcase(str(root))), 'directory is not case-sensitive')
+        _, problems = ic.closure(['\\\\?\\' + str(root / 'Include' / 'stdint.h')], root, self.pins)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('unpinned file under the SDK root opened', problems[0])
 
 
 PINNED = {'Include/vulkan/vulkan.h': b'#include "vulkan_core.h"\n', 'Include/vulkan/vulkan_core.h': b'/* core */\n'}

@@ -14,6 +14,33 @@ function Assert-NoReparse {
     $hard = @(Get-ChildItem -LiteralPath $b -Recurse -File -Force | Where-Object LinkType -ceq 'HardLink')
     if ($hard) { throw "hard-linked file (link count > 1) under the build tree: $($hard[0].FullName): refused" }
 }
+# H.3i: one spelling for every contained path. GetFullPath leaves `..` unresolved under the `\\?\` / `\\?\UNC\`
+# prefixes (a `\\?\` repo root let output 'build\..\..\x' pass the build/ prefix test) and a mixed `/` `\` spelling
+# fails the prefix test of a good path: fold device forms to the plain drive / `\\server\share` form, then
+# GetFullPath; anything else (\\?\GLOBALROOT, \\.\pipe, a relative result) is refused.
+# Review H.3i: a `\\?\` path is literal (no Win32 normalisation: `repo.\build`, `repo \build` name a sibling of
+# repo, `..` is a name), so folding it into GetFullPath would rename what it points at: a `\\?\` / `\\?\UNC\` form
+# is accepted only when already canonical (GetFullPath leaves it unchanged) and is refused otherwise.
+# Verify H.3i: `\\.\` / `//./` paths are Win32-normalised, but with the root at `\\.\`: `\\.\C:\..\x` is `\\.\x`
+# (`..` eats the drive / share), so strip-then-normalise is not normalise-then-strip. Every device form (`\\?\`,
+# `\\.\`, any slash spelling, `UNC\` or not) gets the same rule: accepted only when the stripped path is already
+# canonical (no `.` / `..` segment, no trailing dot / space, `\` only for the literal `\\?\` form).
+function ConvertTo-PlainPath([string]$path) {
+    $o = [StringComparison]::Ordinal
+    $ci = [StringComparison]::OrdinalIgnoreCase
+    # Only the exact `\\?\` prefix is literal (no slash conversion); `//?/`, `\\.\`, `//./` are Win32-normalised.
+    $s = if ($path.StartsWith('\\?\', $o)) { $path } else { $path.Replace('/', '\') }
+    $device = $true
+    if ($s.StartsWith('\\?\UNC\', $ci) -or $s.StartsWith('\\.\UNC\', $ci)) { $t = '\\' + $s.Substring(8) }
+    elseif ($s.StartsWith('\\?\', $o) -or $s.StartsWith('\\.\', $o)) { $t = $s.Substring(4) }
+    else { $t = $s; $device = $false }
+    if ($t -notmatch '\A([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)') { throw "path '$path' is not a drive or \\server\share path: refused" }
+    $f = [System.IO.Path]::GetFullPath($t)
+    if ($device -and !$f.Equals($t, $ci)) {
+        throw "path '$path' is a device path that is not canonical (Win32 / the file system read it as '$f' only after normalising): refused"
+    }
+    $f
+}
 # project.json keys the gate understands. c3c resolves many more (build-dir, extension, script dirs, link args ...),
 # any of which can move a write or delete outside build/: an unknown key is refused, not ignored.
 $projectKeys = @('langrev', 'version', 'sources', 'test-sources', 'output', 'wincrt', 'use-stdlib', 'panicfn', 'targets')
@@ -47,7 +74,9 @@ function Get-Artifacts {
     foreach ($k in @($p.panicfn) + @($p.targets.PSObject.Properties.Value.panicfn)) {
         if ($null -ne $k -and "$k" -cnotmatch '\A[A-Za-z_][\w:]*\z') { throw "project.json panicfn '$k': refused" }
     }
-    $full = { param($rel) [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, "$rel")) }
+    # Relative values resolve against the plain root (as c3c's cwd does); an absolute value replaces it.
+    $rootPlain = ConvertTo-PlainPath $root
+    $full = { param($rel) ConvertTo-PlainPath ([System.IO.Path]::Combine($rootPlain, "$rel")) }
     $st = $p.targets.rhift; $dl = $p.targets.'rhift-dll'
     if (!$st -or !$dl) { throw 'project.json lacks targets rhift / rhift-dll' }
     $ns = $p.targets.nostd; $np = $p.targets.'nostd-panic'; $nl = $p.targets.'nostd-lib'
@@ -87,7 +116,7 @@ function Get-Artifacts {
     # c3c's default implib/exp location (cwd = root) when /IMPLIB is dropped: stray files a host could bind.
     $strays = @("$dlName.lib", "$dlName.exp", "$stName.lib", "$stName.exp") | ForEach-Object {
         $f = & $full $_
-        if ([System.IO.Path]::GetDirectoryName($f) -ne [System.IO.Path]::GetFullPath($root).TrimEnd($sep)) {
+        if ([System.IO.Path]::GetDirectoryName($f) -ne $rootPlain.TrimEnd($sep)) {
             throw "stray path $f is not directly in the repo root: refused"
         }
         $f }
