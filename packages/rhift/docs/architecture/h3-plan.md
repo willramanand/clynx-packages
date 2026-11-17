@@ -329,3 +329,25 @@ m0-foundation.md 0.5 (:103-105, :118, :130); rhift-requirements.md §Security (:
   golden.c with INST_COUNT 5 / color offset 12 / IDS_FIRST_VERTEX 10 compiles; new → static assertion failed.
 - Floors: `gate_contain_checks` 28 → 32, new `linux_contain_checks` {linux: 10}. tests/bindings +4 (40 → 44 here;
   `bindings_tests` floor left to the merge: lane A measures it).
+- Review fixes (reviewer FAIL on 519a74a):
+  - `\\?\` fold escape: `\\?\` paths are literal (no Win32 normalisation) → folding via GetFullPath renamed the
+    target: output `\\?\<root>.\build\x` = sibling dir `<root>.` outside the repo, accepted as `<root>\build\x`
+    (master refused). Fix: `\\?\` / `\\?\UNC\` accepted only when GetFullPath leaves it unchanged (ordinal, ignore
+    case), else "not canonical"; `\\.\` (Win32-normalised) still folds; relative values resolve against the plain
+    root (escape-via-`..` keeps its message); ordinal StartsWith. contain_test +3 (trailing dot, trailing space
+    `build\x `, `\\?\UNC\` vs admin-share root; last one admin share only): all 3 accepted on 519a74a. Floor
+    `gate_contain_checks` 32 → 34 (39 checks here).
+  - include_closure fail-open: walk stat'ed the normcased path → in a case-sensitive dir nothing found → `\\?\`
+    plant "outside". Fix: walk `os.path.abspath(p)` case kept, normcase only the rel; failed ancestor stat on a
+    `\\` / `//` path → "not comparable" (red). Tests +2 (real case-sensitive dir via `fsutil file
+    setCaseSensitiveInfo`, loud SKIP if unavailable; mocked stat failure): both FAIL on 519a74a. tests/bindings
+    44 → 46.
+  - GBV partial SKIP: rows counted across backends → `-Hardware` run with every D3D12 row SKIPped + Vulkan run went
+    green. Fix: ≥ 1 D3D12 row must run; under `-Hardware` the Vulkan row too; else red unless `-AllowNoDebugLayer`,
+    which now shows in the step name and the final line `GATE GREEN (GBV skipped: -AllowNoDebugLayer)`. Plant
+    (`$d3dLayer = $false`, `-Hardware`): 519a74a → GBV PASS, GATE GREEN 26/26; new → FAIL "no d3d12 GPU validation
+    row ran"; + `-AllowNoDebugLayer` → PASS, `GATE GREEN (GBV skipped: -AllowNoDebugLayer): 26/26`.
+  - Linux scan: FIFO / socket / device node (anything not plain dir / file) refused as "special file (<type>)".
+    Tests +2 (mkfifo, AF_UNIX socket): both pass on 519a74a. Floor `linux_contain_checks` 10 → 12.
+  - Known limit: check-linux.sh pre-scan before `rm -rf build/linux` = check-then-use (a link planted between scan
+    and rm survives the scan). Low impact: `rm -rf` never follows links, so it removes the link, not its target.
