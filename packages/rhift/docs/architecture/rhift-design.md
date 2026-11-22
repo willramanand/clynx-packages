@@ -1158,3 +1158,15 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   `core.map(&mut buf)` after multi-source `from` (R4-14) · persistent-mapped raw pointer API (unsafe).
 - **R-G31** Labels: linear push / pop token pair (default) · `ref struct` wrapping the list (`lbl.cl.draw(..)`) ·
   closure-scoped `cl.labelled(name, fn(cl) {..})`.
+
+## 11. User decisions (walkthrough 2026-11-21)
+
+- **U1 Principle 11 async (accepted):** GPU waits are awaitable: fences, `wait`, readback, uploads, present pacing
+  (`let data = await buf.read_back(q)`); blocking form kept as fallback. Adds R9 language needs (async fence
+  futures, executor-free poll, cancel). To apply across §2, §4.3, §4.5, §4.9, §7 R9 group.
+- **U2 Backend dispatch = option C (accepted):** app code generic over `B: Backend`, one runtime `match` at startup
+  (`rhift.pick(.auto)` → `run<B>(&dev)`); zero per-call dispatch. Per-call `Gpu` enum facade (~150 forwarders, R4-6
+  generator) dropped from core; `Gpu` enum / dyn only at C ABI (G4) + dynamic editor level. Stress: big generic call
+  graphs, monomorphization × 3 backends, compile time + code size measured (G2 perf check). Rewrite §4.2, R-G for
+  dispatch.
+- **U3 Frame graph (R-G6 accepted):** keep optional `rhift::graph`.
