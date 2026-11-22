@@ -1,7 +1,7 @@
 # Rhift design (G0): Crux-native GPU layer
 
-Status: draft 2026-11-21 (G0, lane C). Paper only: no Crux code builds, no compiler changes. User walks this doc
-with the lead before G1; every decision is numbered R-G1.. in §10 (accept / override).
+Status: accepted by user 2026-11-21 (walkthrough §11). G0, lane C. Paper only: no Crux code builds, no compiler
+changes. Decisions R-G1..R-G31 in §10, user verdicts U1-U10 in §11 (body below already applies them).
 Inputs: `reference/c3/docs/architecture/rhift-requirements.md` (= `REQ`), `reference/c3/ROADMAP.md` (= `C3R`),
 C3 m0/m1/m3/m4/h0-h3/never-abort docs (lessons), Vortex RHI (`ProjectVortex/src/Simulation/VortexRHI/public/Vortex/RHI/*.h`
 + `VortexRenderer` use sites, read-only), Crux spec `cairn/docs/Crux_Language_Spec.md` (= `spec`), Crux design docs
@@ -49,8 +49,9 @@ core, implicit keep-alive, Rhift-owned threads). A frame graph exists, but as an
    only where types cannot see (GPU timelines, C ABI).
 2. **Ownership = CPU-side lifetime; serials = GPU-side lifetime.** Owner tokens say who may use / retire an
    object. Retire is deferred until the GPU is done (§4.4). The borrow checker never pretends to see the GPU.
-3. **Static dispatch first.** Backends implement one interface; `Device<B>` monomorphizes. A closed enum facade
-   (`Gpu`) covers runtime choice. No vtable on any hot path.
+3. **Static dispatch first.** Backends implement one interface; app code is generic over `B: Backend` and
+   monomorphizes. Runtime backend choice = one `match` at startup (`rhift.pick(.auto)` → `run<B>(&dev)`, U2), never
+   per call. No vtable, no per-call enum branch on any hot path.
 4. **Allocation visible** (spec rule 11a): every GPU allocation names its placement; CPU-side scratch comes from
    explicit allocators; record calls never allocate.
 5. **Hot paths infallible.** Recording calls return `void`; recording faults (OOM in a command chunk) mark the list
@@ -65,16 +66,22 @@ core, implicit keep-alive, Rhift-owned threads). A frame graph exists, but as an
 9. **No global state** (spec T11, embeddable): no statics with state, no process-wide hooks; instance = root.
 10. **Measure.** Every perf claim has a raw twin microbench; every safety claim has a rejection test (compile-fail
     fixture) or a runtime test.
+11. **GPU waits are awaitable** (U1). Every wait on the GPU timeline (fences / `wait`, readback, upload completion,
+    present pacing) has an async form returning a future (`let data = await buf.read_back(q)`) that needs no
+    executor of Rhift's own and is safe to drop (cancel = stop waiting, GPU work unaffected). The blocking form
+    stays as the fallback for hosts without an executor and for R8-only builds. Async lands with R9 (§7 R9 group).
 
 ## 3. Architecture
 
 ```
 app / Ptah / Vortex adapter / tools
-   │  Crux API (typed + dynamic)                     C ABI (G4): rhift.h, function table, handle tables
-   ▼                                                    │
-rhift::graph   optional frame graph (closures, transients, barrier derivation)
-rhift::core    Instance<B>, Device<B>, Queue<B>, tokens, retire, frames, recording, typed layer
-   │  interface hal::Backend (static dispatch)        rhift::Gpu enum facade (runtime choice) ◄─┘
+   │  app code generic over B: Backend               C ABI (G4): rhift.h, function table, handle tables
+   │  startup: rhift.pick(.auto) -> run<B>(&dev)        │   + dynamic editor level
+   ▼  (one match, zero per-call dispatch)               ▼
+rhift::graph   optional frame graph (closures, transients, barrier derivation)      capi::Gpu enum / dyn
+rhift::core    Instance<B>, Device<B>, Queue<B>, tokens, retire, frames, recording,   (runtime choice at
+               typed layer, async waits (R9)                                           the C / editor edge)
+   │  interface hal::Backend (static dispatch)
    ▼
 rhift::hal::d3d12 | hal::vulkan | hal::null    (+ wrappers: Validated<B>, Faulty<B>, Traced<B>)
    ▼
@@ -170,27 +177,45 @@ pub struct Vulkan {} impl Backend for Vulkan { /* ... */ }
 pub struct Null {}   impl Backend for Null { /* records calls, validates, no GPU */ }
 ```
 
-Core types are generic over `B`: `Instance<B>`, `Device<B>`, `Queue<B>`, `CommandList<B>`, `Pass<B>`. Apps that
-pick one backend at build time write `type G = rhift::Device<rhift::hal::Vulkan>;` (transparent alias [B]) and
-pay zero dispatch; unused backends are not compiled (`@build::feature`, [P:H5]; G2 depends on H5).
-
-Gating rule: spec §16 rule 5 keeps conditions off fields + variants (E0122), so `Gpu` cannot drop a variant per
-build. Each `hal::<backend>` module + its bindings import is gated as a whole declaration; when off, a gated-in stub
-`pub struct D3d12 {}` with an uninhabited `Device` type takes its place (`Instance.create` → `.unsupported`), so the
-variant stays but its arm is dead code and no binding is parsed (R-G28; proposal H5-2).
-
-Runtime choice: `rhift::Gpu` = closed enum facade:
+Core types are generic over `B`: `Instance<B>`, `Device<B>`, `Queue<B>`, `CommandList<B>`, `Pass<B>`. **App code
+is generic too** (U2, option C): the renderer, frame loop, passes and samples are `fn ..<B: Backend>(..)`, and the
+only runtime backend choice is one `match` at startup:
 
 ```c
-pub enum Gpu { d3d12 { dev: Device<D3d12> }, vulkan { dev: Device<Vulkan> }, null { dev: Device<Null> } }
-pub fn Gpu.create_buffer(self: &Gpu, desc: &BufferDesc, at: Placement): Buffer fails GpuError {
-    match self {                                  // one predictable branch per call
-        .d3d12 { dev } => return dev.core.create_buffer(desc, at),
-        .vulkan { dev } => return dev.core.create_buffer(desc, at),
-        .null { dev } => return dev.core.create_buffer(desc, at),
+pub enum Picked { d3d12, vulkan, null }          // ordinary enum value, no payload, no forwarders
+pub fn pick(pref: Preference): Picked fails GpuError;   // .auto = D3D12 on Windows, else Vulkan; env / flag override
+
+fn main(): i32 fails GpuError {
+    match try rhift.pick(.auto) {                // the one dispatch in the program
+        .d3d12 => return run<rhift::hal::D3d12>(),
+        .vulkan => return run<rhift::hal::Vulkan>(),
+        .null => return run<rhift::hal::Null>(),
     }
 }
+fn run<B: Backend>(): i32 fails GpuError {
+    let inst = try Instance.create<B>(.{ debug: .validation });
+    var dev = try inst.open(&inst.adapters()[0], .{});
+    return frame_loop<B>(&mut dev);              // every call below: static, monomorphized, inlinable
+}
 ```
+
+Zero per-call dispatch; a build-time single-backend app skips the `match` (`type G = rhift::Device<rhift::hal::Vulkan>;`,
+transparent alias [B]). Cost moves to compile time: the app's generic call graph is instantiated once per enabled
+backend (3 with Null). That cost is a measured G2 check (S3, §9 G2.1): compile time + code size of 3 backends ×
+samples vs 1 backend, within P1 budgets; an overrun is a language / compiler problem (U6), not a reason to bring
+back a facade. Unused backends are not compiled (`@build::feature`, [P:H5]; G2 depends on H5).
+
+No per-call `Gpu` facade in core (U2): the ~150 hand-written `match` forwarders and their generator are dropped.
+A `Gpu` enum (or a dyn table) exists only where the backend is data, not code: the C ABI (§4.13, `capi::Gpu`, one
+branch per C call is the C-edge cost anyway) and the dynamic editor level (tools that open a device chosen at run
+time and drive it through runtime-reflected layouts).
+
+Gating rule (R-G28 flipped by U9): an inactive backend is a **gated enum variant** (H5-2 language fix: conditions
+on variants of closed enums, match arms of an inactive variant gated too, exhaustiveness per configuration), so
+`Picked.d3d12` / `capi::Gpu.d3d12` and their arms vanish when feature `d3d12` is off; each `hal::<backend>` module +
+its bindings import is gated as a whole declaration, no binding parsed. Fallback only if the H5 review rejects
+H5-2 (U6 rule: written case + user OK): gated-in stub `pub struct D3d12 {}` with an uninhabited `Device` type
+(`Instance.create` → `.unsupported`), variant kept, arm dead code.
 
 Wrappers via generics (zero cost when unused): `Validated<B>` (dev-only hazard tracker, C3 M2 2.3),
 `Faulty<B>` (fault injection: fail call n, device lost at serial s), `Traced<B>` (records a call trace for
@@ -199,11 +224,11 @@ replay / golden diffs). Each is `impl<B: Backend> Backend for Validated<B>` (gen
 Reasoning: the interface is the backend contract checked by the compiler (completeness E0702-class errors replace
 C3's "forgot the vulkan:: arm" review findings). Generic wrappers replace C3 `TEST_HOOKS` builds.
 Alternatives: (a) `&Backend` interface references (dyn) — vtable per call, object safety forbids generic methods
-and receiver-less functions, rejected for hot paths; (b) enum only (C3 switch) — simple, but no wrappers without
-editing every arm and no single-backend monomorphization; (c) `@target`-selected single backend per build — kept
-as a build profile on top of (generic + enum), not the only mode (tests open two backends in one process).
-Gap: the enum facade is ~150 hand-written `match` forwarders × 3 arms; generic closures (`fn<B>(..)`) are excluded
-by spec §11, so a `visit` helper cannot replace them → generated by `tools/gen_facade` (R4-6).
+and receiver-less functions, rejected for hot paths (kept at the C ABI / editor edge only); (b) enum only (C3
+switch) — simple, but no wrappers without editing every arm and no single-backend monomorphization; rejected (U4);
+(c) generic core + per-call `Gpu` enum facade (draft R-G1) — one branch per call + ~150 generated forwarders;
+superseded by U2; (d) `@target`-selected single backend per build — kept as a build profile on top of generic app
+code, not the only mode (tests open two backends in one process).
 
 ### 4.3 Queues, submission, synchronization
 
@@ -224,7 +249,18 @@ pub fn Queue.submit_batch<B: Backend>(self: &mut Queue<B>, batch: Batch<B>): Sub
 pub fn Queue.wait_for<B: Backend>(self: &mut Queue<B>, other: Submission);     // GPU-side cross-queue wait
 pub fn DeviceCore.completed<B: Backend>(self: &DeviceCore<B>, q: QueueId): Serial;   // Atomic<u64> cache [P:H4]
 pub fn DeviceCore.wait<B: Backend>(self: &DeviceCore<B>, s: Submission, timeout_ns: u64): bool fails GpuError;
+// async form (Principle 11, [P: R9-1] + [G: R9-2]): future borrows the core, completes at the serial
+pub fn DeviceCore.done<B: Backend>(self: &DeviceCore<B>, s: Submission): FenceWait<B> from self;
+impl<B: Backend> Future for FenceWait<B> { type Output = Result<void, GpuError>; /* poll: compare completed() */ }
 ```
+
+Async waits (U1): `await core.done(sub)` replaces a blocking `wait` inside an async frame loop or tool task.
+`FenceWait` is executor-free: `poll` compares the cached completed serial (one atomic load) and, when not reached,
+registers the waker with the device's **wake source** — a native event (D3D12 `SetEventOnCompletion` /
+Vulkan timeline semaphore + `os::WaitHandle`) the host's executor or reactor already waits on (R9-2); Rhift owns no
+thread and no executor (Principle 7). Dropping an un-awaited `FenceWait` = cancel: it deregisters its waker, the
+GPU work and the serial are unaffected (R9-3). Blocking fallback: `wait(s, timeout)` stays for hosts without an
+executor and for builds before R9; `FenceWait.block(timeout)` = same path.
 
 Disjoint public fields (spec §6 field disjointness [B]) give the threading model for free:
 
@@ -261,7 +297,8 @@ check at submit. Vulkan lowers to the release / acquire barrier pair; D3D12 lowe
 `COMMON` (copy queues only see `COMMON`; implicit promotion / decay cover the graphics side), acquire to nothing.
 
 Reasoning: `&mut Queue` = C3 "externally synchronized" rule, enforced by the checker. Timeline serials (D3D12
-fence values, Vulkan timeline semaphores) are the only GPU-time sync primitive in the API. Binary semaphores for
+fence values, Vulkan timeline semaphores) are the only GPU-time sync primitive in the API; blocking and async
+waits are two views of the same serial. Binary semaphores for
 present stay backend-internal but are carried by `FrameImage`: `submit_present` waits its acquire semaphore and
 signals its render-done semaphore (§4.9). Alternatives: (a) queues behind a mutex in the device (hidden lock on submit,
 rejected: policy + cost); (b) `Queue` as a separate owned value taken from the device (lets a queue outlive /
@@ -349,8 +386,8 @@ Allocation is visible at every create (rule 11a). `GpuPool` is internally synchr
 works from jobs.
 
 Mapped memory as typed, loan-carrying views. Map / flush / invalidate need the native device, so the mapping
-must borrow both the device and the buffer; a returned borrow cannot name two sources (spec §6), but a
-`ref struct` literal may carry several loans:
+must borrow both the device and the buffer; a returned borrow cannot name two sources (spec §6 today), but a
+`ref struct` literal may carry several loans. Shape today (pre-R4-14; the chosen `core.map` surface follows):
 
 ```c
 @layout::gpu("std430")                           // [P:H3.4]
@@ -371,8 +408,29 @@ fn upload_lights<B: Backend>(core: &DeviceCore<B>, buf: &mut Buffer, lights: Sli
 
 `WriteSlice<T>` holds the mapped raw pointer, so it is neither `Share` nor `Transfer` by inference (spec §12
 rule 7); Rhift adds `unsafe impl Transfer` (invariant: exclusive loan on a disjoint mapped range) and
-`split_at(n)` for parallel fill from scoped jobs, never `Share`. Multi-source `from a, b` (R4-14) would let
-`core.map(&mut buf)` replace the literal.
+`split_at(n)` for parallel fill from scoped jobs, never `Share`.
+
+Chosen surface (R-G30 flipped by U9): multi-source `from a, b` (R4-14) lets the core build the mapping, so the
+caller-built literal above is only the pre-R4-14 shape:
+
+```c
+pub fn DeviceCore.map<B: Backend>(self: &DeviceCore<B>, buf: &mut Buffer): Mapping<B> from self, buf;   // [G: R4-14]
+
+fn upload_lights<B: Backend>(core: &DeviceCore<B>, buf: &mut Buffer, lights: Slice<Light>) {
+    var m = core.map(buf);                       // loans on core + buf, device-id check once
+    m.write<Light>(0, lights.len() as u64).copy_from(lights);
+}                                                // slice end flushes; m ends -> both loans end
+```
+
+Fallback (last resort, U6): keep the `Mapping { core, buf }` literal if R4-14 is proven unfeasible. Ring flush at
+`FrameRing.end` stays either way.
+
+Async readback + upload (Principle 11, U1): `let data = await buf.read_back(q, &mut staging)` copies into a readback
+staging buffer, submits, awaits the serial (`FenceWait`, §4.3), invalidates and returns a `ReadSlice<T>` tied to
+the mapping; `await q.upload(&mut dst, src_slice)` = staged copy whose future completes when the GPU copy is done
+(dst usable by other queues without a `wait_for`). Both are thin compositions of submit + `done` + `map`, no new
+sync primitive; drop before completion = cancel the wait, staging memory retired by epoch (§4.4). Blocking
+fallback: `wait` + `Mapping.read` (the §4.8 compute example).
 
 Per-frame upload ring: `frame.upload.alloc<T>(n): WriteSlice<T> from frame` — single source, no device needed at
 slice end: the ring records dirty ranges and `FrameRing.end(frame, core, last)` flushes them in one call. The slice
@@ -393,7 +451,10 @@ device desc for terse code; (b) VMA / D3D12MA via C — rejected (C3 decision ke
 Model = bind groups (set / table) + push constants + optional bindless heap (C3 shape kept: maps to Vulkan sets,
 D3D12 tables, Metal argument tables). Crux adds typing.
 
-Typed level (generated by the shader tool from Slang reflection, R-G7):
+Typed level (generated by the shader tool from Slang reflection, R-G7 / U7). Slang is the source of truth: every
+generated struct carries compile-time `size_of` + per-field `offset_of` asserts against the reflection data, so a
+layout mismatch (hand edit, stale module, `@layout::gpu` rule bug) is a compile error, never silent GPU data
+corruption (S5):
 
 ```c
 // generated: shaders/gen/material.cx  (from material.slang; never hand-edited, lock-hashed)
@@ -402,6 +463,7 @@ module shaders::material;
 @layout::gpu("std140")
 pub c struct Params { pub base_color: f32[4]; pub roughness: f32; pub _pad: u8[12]; }
 static_assert(memory::size_of<Params>() == 32, "matches Slang reflection");   // [P:H2.3]
+static_assert(memory::offset_of<Params>(.roughness) == 16, "matches Slang reflection");   // one per field (U7)
 
 pub ref struct Group0 {                          // borrows resources only while creating the group
     pub params: UniformRange<Params>;            // typed buffer range: Params is the shader's type
@@ -443,7 +505,8 @@ general but every mismatch is runtime; kept as the dynamic level.
 
 ### 4.7 Shaders + pipelines
 
-Slang stays the one shader language for the typed level (R-G26); offline compile only (C3 RQ-13 kept). Blobs enter the binary with `@embed`
+Slang is the only shader source language (R-G26 / U5: mature, no Crux shading phase); the dynamic level still
+accepts any prebuilt DXIL / SPIR-V blob with runtime reflection data. Offline compile only (C3 RQ-13 kept). Blobs enter the binary with `@embed`
 [P:L4] (aligned for SPIR-V u32 words):
 
 ```c
@@ -457,10 +520,13 @@ pub const VERTEX: VertexLayout = VertexLayout.of<Vertex>(&[                 // c
     attr(0, .rg32_float, offset_of<Vertex>(.pos)), attr(1, .rgb32_float, offset_of<Vertex>(.color)),
 ]);                                              // stride = size_of<Vertex>(); offset_of / size_of [P:H2.3]
 static_assert(VERTEX.stride == 20, "matches Slang reflection");
+static_assert(memory::offset_of<Vertex>(.color) == 8, "matches Slang reflection");   // per field (R-G7 / U7)
+static_assert(memory::size_of<Push>() == 16, "matches Slang reflection");
 ```
 
-No hardcoded stride: the layout is derived from the Crux struct; the generated `static_assert` pins it against
-the shader's reflection, so editing `Vertex` without re-running the tool fails the build.
+No hardcoded stride: the layout is derived from the Crux struct; the generated `size_of` / `offset_of`
+`static_assert`s pin it against the shader's reflection data (Slang = source of truth), so editing `Vertex` without
+re-running the tool fails the build.
 
 Typed pipelines carry their interface as type parameters:
 
@@ -545,8 +611,8 @@ var cl = try pool.begin();
 }
 cl.copy_buffer(&hist_gpu, &hist_readback);       // outside passes
 let done = try dev.graphics.submit(move cl);   // or the compute queue when granted
-discard try dev.core.wait(done, 1_000_000_000);
-let m = Mapping { core: &dev.core, buf: &mut hist_readback };
+discard try dev.core.wait(done, 1_000_000_000);  // blocking fallback; async: try await dev.core.done(done)
+let m = dev.core.map(&mut hist_readback);        // R4-14 (§4.5)
 if let bins = m.read<u32>(done, 0, 256) { report(bins.as_slice()); }
 ```
 
@@ -574,6 +640,8 @@ let sub = try dev.graphics.submit(move cl);       // forgetting this line -> E02
 - Labels: linear push / pop pair, no loan: `let l = cl.push_label("shadows"); .. cl.pop_label(move l);` —
   forgetting the pop = E0208; out-of-order pops caught by a depth stamp in the token (one compare). A `ref struct`
   label borrowing `cl` would block every recording call in between (Vortex: 30 `BeginDebugLabel` sites).
+  Optional helper after R4d (R-G31, U10): `cl.labelled("shadows", fn(cl: &mut CommandList<B>) { .. })` = push +
+  closure + pop, for scopes without `try` inside; the token pair stays the primary form.
 - Queries: `cl.timestamp(&mut qpool, i)`; resolve into readback buffer; `FrameStats` exposes per-pass GPU ms.
 - Immediate submit (Vortex `SubmitImmediate`): `q.immediate(&mut pool, fn(cl: &mut CommandList<B>) { .. })` —
   closure [P:R4d d3]; returns `Submission`.
@@ -581,8 +649,9 @@ let sub = try dev.graphics.submit(move cl);       // forgetting this line -> E02
   calls stay `void` (Principle 5).
 
 Alternatives: (a) closure-scoped passes `cl.render(desc, fn(p: &mut Pass<B>) { .. })` — equal safety, but `try`
-inside a closure body needs `fails` closures and adds closure codegen to every pass; kept for `graph` passes;
-(b) begin/end calls with runtime state latch (C3) — rejected.
+inside a closure body needs `fails` closures and adds closure codegen to every pass; core keeps `ref struct Pass`
+(R-G5), `rhift::graph` uses the closure-scoped form for its passes (U7, §4.10); (b) begin/end calls with runtime
+state latch (C3) — rejected.
 
 ### 4.9 Swapchain, surface, present
 
@@ -637,6 +706,24 @@ Present modes fifo / mailbox / immediate, alpha opaque / premultiplied, HDR colo
 kept), frame-latency waitable exposed as `os::WaitHandle` for host loops (Ptah B8 idle budget). Swapchain images
 start in an undefined state; `image.view()` gives the render target; `.present` is an access kind.
 
+Present pacing (Principle 11, U1): `await swap.ready()` completes when the swapchain can accept the next frame
+(DXGI frame-latency waitable / Vulkan `VK_KHR_present_wait` id, else the previous frame's `FenceWait`), so an async
+frame loop yields instead of blocking in `acquire`; `ready()` is a `PresentWait<B> from self` future over the same
+wake source as §4.3, drop = cancel. Blocking fallback: the host waits the `os::WaitHandle` itself, or `acquire`
+blocks as today.
+
+```c
+async fn frame_loop<B: Backend>(dev: &mut Device<B>, swap: &mut Swapchain<B>, ring: &mut FrameRing<B>)
+    fails GpuError {                              // [P: R9-4] await inside the frame loop
+    while (running()) {
+        try await swap.ready();                   // pacing: yields, no blocked thread
+        var frame = try ring.begin(&dev.core);    // slot reuse waits via FenceWait when needed
+        // acquire / record / submit_present as above
+    }
+    return ok();
+}
+```
+
 Alternatives: (a) copyable image index + runtime state (C3, Vortex `FrameAcquireResult.ok`) — rejected;
 (b) callback-based frame (`swap.frame(fn(img) {..})`) — hides the present failure path inside the closure.
 
@@ -654,8 +741,9 @@ pub fn FrameRing.end<B: Backend>(frame: Frame<B>, core: &DeviceCore<B>, last: Su
     // linear: forgetting end -> E0208; flushes the upload ring's dirty non-coherent ranges in one call
 ```
 
-Frame graph (`rhift::graph`, optional, R-G6): declare passes with read / write sets; the graph culls, orders,
-allocates transients (aliased in placed heaps), derives batched barriers, runs passes.
+Frame graph (`rhift::graph`, optional, R-G6 / U3): declare passes with read / write sets; the graph culls, orders,
+allocates transients (aliased in placed heaps), derives batched barriers, runs passes. Graph passes use the
+closure-scoped pass form (R-G5 / U7): the graph begins / ends each pass around the closure.
 
 ```c
 fn render<B: Backend>(frame: &mut Frame<B>, cl: &mut CommandList<B>, scene: &Scene, image: &FrameImage<B>)
@@ -678,7 +766,8 @@ names, unused writes → errors at `execute` with pass labels.
 
 The gap: each closure has its own anonymous `ref struct` type; `Graph` must hold N of them until `execute`.
 Spec today: borrowing closures cannot go into containers (D120 / D122), only `own Fn` (all captures owned) can be
-heap-stored. Fallback if R4-5 does not land by G2: plan iteration without stored closures:
+heap-stored. R4-5 is a G2 gate need (frame graph). Fallback (last resort, U6: written case + user OK) if R4-5 is
+proven unfeasible: plan iteration without stored closures:
 
 ```c
 let plan = try g.compile();
@@ -737,7 +826,11 @@ kept); background pipeline compile = caller-driven job with `&DeviceCore`.
 
 ### 4.13 C ABI export (G4)
 
-`rhift::capi` = hand-written safe-boundary layer over the `Gpu` facade:
+`rhift::capi` = hand-written safe-boundary layer. The backend is data here (C hosts pick at run time), so this is
+the one place a `Gpu` enum lives (U2): `enum Gpu { d3d12 { dev: Device<D3d12> }, vulkan { .. }, null { .. } }`
+(variants gated per H5-2), each entry matches once and calls generic core; the C call already pays validation,
+so the branch is noise. The dynamic editor level reuses the same enum (or a dyn table) for devices chosen at run
+time.
 
 ```c
 c struct RhiftBufferDesc { size_bytes: u32; _reserved0: u32; size: u64; usage: u32; memory: u32; }  // size-first
@@ -746,13 +839,13 @@ distinct RhiftBuffer: u64;                                       // index + gene
 
 export C unsafe fn rhift_buffer_create(dev: RhiftDevice, desc: (const RhiftBufferDesc*)?, out: RhiftBuffer*?)
     : RhiftStatus {
-    // 1 validate pointers, size field, enums, bounds (overflow-checked)  2 Gpu.create_buffer
+    // 1 validate pointers, size field, enums, bounds (overflow-checked)  2 match Gpu -> core create_buffer
     // 3 move the linear token into the per-device handle table, write the handle   -> never panics
 }
 export C fn rhift_get_api(version: u32): (const RhiftApiV1*)?;   // static function table [P:H4 static]
 ```
 
-- Linear tokens live in handle tables (`Store<T>` / `Handle<T>`, spec §6 [G: R5-2 unscheduled]); C handles get
+- Linear tokens live in handle tables (`Store<T>` / `Handle<T>`, spec §6 [G: R5-2, R5 roadmap row]); C handles get
   the C3 checks: stale / foreign → status. Thread checks for C callers stay runtime (C has no `Transfer`).
 - Header + ABI manifest generated by `export C` tooling (spec §14); `abi_cpp` / C11 / Crux-host link tests;
   fuzz every entry 1e6 iterations on Null + WARP (C3 kept); never-panic reachability gate.
@@ -817,18 +910,24 @@ queue, readback, headless); **game** (frame ring, upload ring, bindless, graph).
 
 ## 6. Stress points (where Rhift pushes Crux hardest)
 
-| # | Stress point | Features exercised | Risk if Crux falls short |
+**Fallback rule (U6, user):** the fallbacks below are last resort only. When Crux falls short, fix the language /
+compiler / std first: new need in §7 → its owning phase. A fallback is taken only if that fix is proven unfeasible
+or clearly not worth it, and only after the lead writes the case (evidence, cost, what is lost) and the user
+decides. Never silently take a fallback.
+
+| # | Stress point | Features exercised | If Crux falls short |
 |---|---|---|---|
-| S1 | **Linear tokens at scale**: every resource, child token (view, group, bindless slot, queue transfer, label), command list, batch, frame, frame image, pending barrier is linear; scenes hold 10^5 of them | `linear`, `errdefer`, containers of linear (D120 lift), destructure-consume | falls back to copyable handles + runtime checks (C3 safety level) |
-| S2 | **Frame graph closures**: N borrowing closures stored until `execute`, in a frame arena | closures (R4d d3), `ref T` containers, arena loans (R5) | falls back to plan iteration (less ergonomic, still safe) |
-| S3 | **Backend interface with ~12 associated types + receiver-less fns + generic wrappers** | R4c c2-c5, generic impls, monomorphization cost (P2) | compile time / code size blow-up; enum-only fallback |
-| S4 | **Borrowed protocol objects with destructors**: `Pass`, `Draws`, `Dispatches`, `Mapping`, `FrameImage` (linear ref struct) | `ref struct` + `drop` + `from self`, reborrows, field disjointness | runtime state latches return |
-| S5 | **GPU layout exactness**: push / uniform / storage structs match Slang byte-for-byte; vec3 / f16 / Simd fields | H3 `@layout::gpu`, H7 `Simd` / `f16`, `static_assert`, `offset_of` | silent GPU data corruption (worst bug class) |
-| S6 | **COM + Vulkan FFI volume**: ~1500 bound functions, pNext chains, out-params, struct returns, SAL contracts | R6a bind-c, H9 COM mode, H2 raw ptrs / `Uninit`, `std::dylib` | hand-written bindings, C3-style generator scripts |
-| S7 | **Typed pipelines via phantom generics** + generated reflection modules | generic structs with unused params, assoc consts, `Plain` bound | untyped API only |
-| S8 | **Share / Transfer correctness** of device internals (lock-free retire, atomics, COM thread rules) | H4 atomics, `unsafe impl Share`, R8 scoped jobs | data races hidden behind `unsafe impl` |
-| S9 | **Never-abort C edge over a panicking language** | panic reachability analysis, checked arithmetic APIs | host process killed by a Rhift bounds check |
-| S10 | **Perf parity with checks on**: monomorphized hot paths, no Result on record calls, inlining across modules | generics + cross-module inlining, P2 | ≤ 5% bar missed, forced to remove checks (forbidden) |
+| S1 | **Linear tokens at scale**: every resource, child token (view, group, bindless slot, queue transfer, label), command list, batch, frame, frame image, pending barrier is linear; scenes hold 10^5 of them | `linear`, `errdefer`, containers of linear (D120 lift), destructure-consume | fix in language first (R4-4, R4-5, R5-2); fallback (last resort): copyable handles + runtime checks (C3 safety level) |
+| S2 | **Frame graph closures**: N borrowing closures stored until `execute`, in a frame arena | closures (R4d d3), `ref T` containers, arena loans (R5) | fix in language first (R4-5, R5-3); fallback (last resort): plan iteration (less ergonomic, still safe) |
+| S3 | **Generic app code over ~12-assoc-type backend interface + receiver-less fns + generic wrappers**, whole renderer monomorphized × 3 backends (U2) | R4c c2-c5, generic impls, monomorphization cost (P1 / P2). **Measured at G2** (U6): compile time + code size, 3 backends × samples vs 1 backend, within P1 budgets; overrun = language / compiler problem | fix in language / compiler first (instantiation sharing, P2 backend); fallback (last resort): per-call `Gpu` enum facade (dropped by U2) |
+| S4 | **Borrowed protocol objects with destructors**: `Pass`, `Draws`, `Dispatches`, `Mapping`, `FrameImage` (linear ref struct) | `ref struct` + `drop` + `from self` / `from a, b`, reborrows, field disjointness | fix in language first (R4-7, R4-13, R4-14); fallback (last resort): runtime state latches |
+| S5 | **GPU layout exactness**: push / uniform / storage structs match Slang byte-for-byte; vec3 / f16 / Simd fields | H3 `@layout::gpu`, H7 `Simd` / `f16`, `static_assert`, `offset_of` | fix in language first (H3-1, H3-2); no fallback: silent GPU data corruption is not acceptable |
+| S6 | **COM + Vulkan FFI volume**: ~1500 bound functions, pNext chains, out-params, struct returns, SAL contracts | R6a bind-c, H9 COM mode, H2 raw ptrs / `Uninit`, `std::dylib` | fix in tools / language first (R6a-1, H9-1, H9-2); fallback (last resort): hand-written bindings, C3-style generator scripts |
+| S7 | **Typed pipelines via phantom generics** + generated reflection modules | generic structs with unused params, assoc consts, `Plain` bound | fix in language first (R4-3, R4-10, R4-11); fallback (last resort): untyped API only |
+| S8 | **Share / Transfer correctness** of device internals (lock-free retire, atomics, COM thread rules) | H4 atomics, `unsafe impl Share`, R8 scoped jobs | fix in language first (H4-1, H9-4); no fallback: data races hidden behind `unsafe impl` are not acceptable |
+| S9 | **Never-abort C edge over a panicking language** | panic reachability analysis, checked arithmetic APIs | fix in tools first (R6a-5); fallback (last resort): manual audit + fuzz only |
+| S10 | **Perf parity with checks on**: monomorphized hot paths, no Result on record calls, inlining across modules | generics + cross-module inlining, P2 | fix in compiler first (P2); removing checks is forbidden, never a fallback |
+| S11 | **Async GPU waits** (U1): awaitable fence / readback / upload / present-pacing futures, executor-free, cancel on drop, `await` in the frame loop | R9 async (`Future`, wakers, `async fn` with `fails`), `os::WaitHandle`, borrows held across `await` | fix in language first (R9-1..R9-4); fallback (last resort): blocking waits only (Principle 11 lost) |
 
 Top 3 = S1, S2, S3 (they decide whether Crux delivers Principle 1 / 3).
 
@@ -837,23 +936,24 @@ Top 3 = S1, S2, S3 (they decide whether Crux delivers Principle 1 / 3).
 Format: **need** — why Rhift needs it — pickup step — gap / proposal (proposals, not decisions).
 
 ### R4 generics, interfaces, closures (`generics-borrowing.md`, `r4-foundations.md`)
-- R4-1 **Receiver-less interface functions** + call through a type param (`B.create_buffer(..)`) — backend
+- R4-1 (**G1 gate**) **Receiver-less interface functions** + call through a type param (`B.create_buffer(..)`) — backend
   contract (§4.2) — R4c c2 slice 2 / c3 — [G] spec §11 shows only `self` methods; proposal: allow `fn` without
   `self` in interfaces, callable as `T.name(..)`; not object-safe (fine: never via `&I`).
 - R4-2 **Bounds on associated types** (`type Device: RawDevice;`) — split backend interface per object — c5 —
   [G] spec excludes initially; workaround = one big interface (chosen); lift later = smaller interfaces.
-- R4-3 **Phantom / unused type parameters** (`Pipeline<Bind, Push, Vert>`, `VertexRange<V>`) — typed pipelines
+- R4-3 (**G1 gate**) **Phantom / unused type parameters** (`Pipeline<Bind, Push, Vert>`, `VertexRange<V>`) — typed pipelines
   (S7) — c5 — [G] spec silent; proposal: unused params allowed, variance-free (no lifetimes), zero size.
-- R4-4 **Destructure-consume of a linear value in its defining module** (`let CommandList { raw, .. } = move cl;`)
+- R4-4 (**G1 gate**) **Destructure-consume of a linear value in its defining module** (`let CommandList { raw, .. } = move cl;`)
   — `Batch.add`, C ABI tables (§4.3, §4.13) — R4b b5 — [G] spec lists consumers (move into fn / field / return)
   but not destructuring; proposal: destructuring in the defining module consumes.
-- R4-5 **Containers of `ref` values in an arena** (store N borrowing closures as `&mut FnMut(..)` in a frame arena
+- R4-5 (**G2 gate (frame graph)**) **Containers of `ref` values in an arena** (store N borrowing closures as `&mut FnMut(..)` in a frame arena
   list) — frame graph (S2) — c5 + d3 + R5 arena — [G] D120 / D122 reject; proposal: `ArenaList<ref T>` whose
   loans join the arena's scope (arena outlives all, reset needs no live loans).
-- R4-6 **Generic closures** (`fn<B: Backend>(d: &Device<B>)`) to collapse the `Gpu` facade — §4.2 — d3 — [G]
-  excluded by spec §11 (keep excluded); Rhift generates forwarders instead. Log the boilerplate cost (friction).
-- R4-7 **Linear `ref struct` with `from` result and destructor** (`FrameImage`, `Frame`, `PendingBarriers`) —
-  §4.8-§4.10 — b6 / b7 — check: spec allows linear + destructor on ref structs; need tests for `match try ..`
+- R4-6 **dropped by U2** (id kept). Was: generic closures (`fn<B: Backend>(d: &Device<B>)`) to collapse a per-call
+  `Gpu` facade. U2 removed the facade (generic app code + one startup `match`, §4.2), so no need remains; generic
+  closures stay excluded by spec §11.
+- R4-7 (**G1 gate**) **Linear `ref struct` with `from` result and destructor** (`FrameImage`, `Frame`,
+  `PendingBarriers`) — §4.8-§4.10 — b6 / b7 — [P]; check: spec allows linear + destructor on ref structs; need tests for `match try ..`
   binding a linear payload by move (with R4-13).
 - R4-8 **Field-disjoint borrows of public fields into scoped jobs** (`&dev.core` + `&mut dev.graphics`) — §4.3 —
   b7 + R8 — [B] for locals; need tests across closures / jobs.
@@ -867,12 +967,13 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R4-12 **Compile-time field iteration** (`const fn` over `fields_of<T>()`) to derive vertex / binding layouts
   from hand-written structs — §4.6 / §4.7 alternative (a) — R4 later / §13 design — [G] spec §13 excludes
   generic reflection loops; Rhift's default does not need it (shader tool generates); proposal only.
-- R4-13 **`ref enum`**: tagged unions whose payloads borrow (`Placement.pool { pool: &GpuPool }`) or hold a
+- R4-13 (**G1 gate**) **`ref enum`**: tagged unions whose payloads borrow (`Placement.pool { pool: &GpuPool }`) or hold a
   `ref struct` (`Acquired.ready { image: FrameImage }`) — §4.5, §4.9 — b6 — [G] spec §6 allows borrowed fields
   only in `ref struct`; proposal: `ref enum` with `ref struct` storage rules, linear if any payload is linear.
-- R4-14 **Multi-source returned borrows** (`fn DeviceCore.map(self: &DeviceCore<B>, buf: &mut Buffer):
+- R4-14 (**G1 gate**) **Multi-source returned borrows** (`fn DeviceCore.map(self: &DeviceCore<B>, buf: &mut Buffer):
   Mapping<B> from self, buf`) — §4.5 — b6 / b7 — [G] spec §6 rejects several independent dependencies;
-  workaround = caller-built `ref struct` literal (chosen); proposal: `from a, b` = union of both loans.
+  proposal: `from a, b` = union of both loans (chosen by U9 / R-G30: `core.map(&mut buf)`); fallback (last
+  resort, U6) = caller-built `ref struct` literal.
 
 ### L core ergonomics (`core-ergonomics.md`)
 - L-1 `@embed(.., align = N)` for SPIR-V / DXIL, large blobs — §4.7 — L4 — planned [P]; check: align honoured in
@@ -894,29 +995,29 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   "`reflect` descriptors v1 (public fields, read + checked write)".
 
 ### H2 raw memory + unsafe (`raw-memory.md`, not written yet)
-- H2-1 `&raw mut` chains for Vulkan `pNext` + a safe `ref struct Chain` builder that borrows each link and only
+- H2-1 (**G1 gate**) `&raw mut` chains for Vulkan `pNext` + a safe `ref struct Chain` builder that borrows each link and only
   materialises pointers at the FFI call — device / feature queries — H2.0 — [P]; check: pattern compiles without
   `unsafe` outside the call.
-- H2-2 `Uninit<T>` out-params for `vkCreate*` / COM `**ppv` (`_COM_Outptr_`) — every create — H2.0 / H2.3 — [P];
+- H2-2 (**G1 gate**) `Uninit<T>` out-params for `vkCreate*` / COM `**ppv` (`_COM_Outptr_`) — every create — H2.0 / H2.3 — [P];
   want ergonomic `Uninit<T>.new()` → `&raw mut` → `assume_init` in one unsafe block.
-- H2-3 `memory::read_from<T>` + `Plain` for pipeline-cache headers, DXBC / SPIR-V scans (C3 A1) — H2.3 — [P].
-- H2-4 **Slice from raw parts** (`unsafe Slice.from_raw(ptr, len)` / `SliceMut`) for mapped GPU memory and
+- H2-3 (**G1 gate**) `memory::read_from<T>` + `Plain` for pipeline-cache headers, DXBC / SPIR-V scans (C3 A1) — H2.3 — [P].
+- H2-4 (**G1 gate**) **Slice from raw parts** (`unsafe Slice.from_raw(ptr, len)` / `SliceMut`) for mapped GPU memory and
   driver-returned arrays — §4.5 — H2.2 — [G] spec §15 rule list has no raw-parts view constructor; proposal: add
   with alignment + bounds obligations, `--unsafe-checks` covered.
-- H2-5 **Provenance of foreign pointers** (mapped memory, `vkGetInstanceProcAddr` results) — §4.5 — H2.0 — [G]
+- H2-5 (**G1 gate**) **Provenance of foreign pointers** (mapped memory, `vkGetInstanceProcAddr` results) — §4.5 — H2.0 — [G]
   clarify: a pointer returned by `extern C` carries foreign-allocation provenance (no `with_exposed_provenance`
   needed).
 
 ### H3 layout control (`layout-control.md`, not written yet)
-- H3-1 `@layout::gpu("std140" | "std430" | "scalar" | "hlsl_cbuffer")` on generated + hand-written structs; the
+- H3-1 (**G1 gate**) `@layout::gpu("std140" | "std430" | "scalar" | "hlsl_cbuffer")` on generated + hand-written structs; the
   shader tool also emits `static_assert(offset_of ..)` — S5 — H3.4 — [P]; ask: check `hlsl_cbuffer` against DXC
   reflection, std430 against spirv-reflect in H3 tests (C3 lane S had both oracles).
-- H3-2 GPU layout of `Simd` / `f16` / `bf16` fields (vec3 = size 12 align 16 in std430; `Simd<f32, 3>` CPU size
+- H3-2 (**G1 gate**) GPU layout of `Simd` / `f16` / `bf16` fields (vec3 = size 12 align 16 in std430; `Simd<f32, 3>` CPU size
   = 16) — S5 — H3.4 + H7.0 — [G] proposal: `@layout::gpu` computes GPU rules per field and rejects a field whose
   CPU layout differs (E0841 with fix: `f32[3]` + align); math lib exposes GPU-facing `Vec3` as `c struct`.
 - H3-3 Bitfields in Vulkan / D3D12 structs (`VkAccelerationStructureInstanceKHR`, C3 skipped them) — T3 ray
   tracing — H3.3 — [P].
-- H3-4 `distinct` handles with exact C ABI (`VkBuffer` = u64 non-dispatchable, `RhiftBuffer`) — bindings + C ABI
+- H3-4 (**G1 gate**) `distinct` handles with exact C ABI (`VkBuffer` = u64 non-dispatchable, `RhiftBuffer`) — bindings + C ABI
   — H3.1 — [P] (spec §15 rule 5).
 
 ### H4 atomics + statics (`memory-model.md`, not written yet)
@@ -930,10 +1031,10 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 ### H5 build conditions (`build-config.md`, not written yet)
 - H5-1 `@build::feature("d3d12" | "vulkan" | "null")` + `@target::os("windows")` compile whole backends out; an
   inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it.
-- H5-2 **Gated enum variants / fields** (`Gpu.d3d12` only with feature `d3d12`) — §4.2 — H5.3 — [G] spec §16
-  rule 5 keeps E0122; workaround = gated stub backend types (R-G28, chosen) or one whole-enum decl per feature
-  combination (2^n); proposal: allow conditions on variants of closed enums, match arms of an inactive variant
-  must be gated too (exhaustiveness per configuration).
+- H5-2 **Gated enum variants / fields** (`Picked.d3d12`, `capi::Gpu.d3d12` only with feature `d3d12`) — §4.2 —
+  H5.3 — [G] spec §16 rule 5 keeps E0122; proposal (chosen by U9 / R-G28 flip): allow conditions on variants of
+  closed enums, match arms of an inactive variant must be gated too (exhaustiveness per configuration). Fallback
+  only if the H5 review rejects it: gated stub backend types (or one whole-enum decl per feature combination, 2^n).
 
 ### H6 codegen control
 - H6-1 `@link::visibility("hidden")` for all non-API symbols in the static lib + DLL export list (C3 M0-OC6:
@@ -945,14 +1046,14 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   ROADMAP G "Math lib" — [P]; decision needed in H7.0: which math types are `@layout::gpu`-safe.
 
 ### H9 native interop (`native-interop.md`, not written yet)
-- H9-1 COM mode from `d3d12.h` / `dxgi1_6.h` / `dcomp.h` **C declarations** (CINTERFACE), incl. struct-returning
+- H9-1 (**G1 gate**) COM mode from `d3d12.h` / `dxgi1_6.h` / `dcomp.h` **C declarations** (CINTERFACE), incl. struct-returning
   methods (`GetCPUDescriptorHandleForHeapStart`, `GetDesc`, `GetAdapterLuid`: C3 found these need the hidden
   return pointer form) — G1 — H9.3 — [P]; ask: one test per struct-returning method shape.
-- H9-2 **SAL annotations → pointer contracts** (`_In_reads_(n)`, `_Out_writes_`, `_COM_Outptr_`, `_In_opt_`) so
+- H9-2 (**G1 gate**) **SAL annotations → pointer contracts** (`_In_reads_(n)`, `_Out_writes_`, `_COM_Outptr_`, `_In_opt_`) so
   the binding tool emits nullability + length obligations — S6 — H9.0 / R6a header tool — [G] spec §14 import keeps
   non-null annotations as obligations but does not mention SAL; proposal: SAL + Vulkan `len` / `optional` (vk.xml)
   as binding-overlay inputs.
-- H9-3 **Library + symbols bundle**: `Symbol<F>` borrows its `Library` (spec §14), so a table of `Symbol`s cannot
+- H9-3 (**G1 gate**) **Library + symbols bundle**: `Symbol<F>` borrows its `Library` (spec §14), so a table of `Symbol`s cannot
   sit next to the `Library` in one owned struct — G1 — H9.2 — [G] gap partly exists: spec §14 already lets the
   caller copy the raw fn pointer out of a `Symbol` (unsafe, caller obligation), so an owned `{ lib, table of raw
   extern fn ptrs }` works today with one unsafe invariant; proposal for the safe form:
@@ -962,20 +1063,20 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   doc citation as invariant comment.
 
 ### R5 allocation + collections
-- R5-1 `Allocator` interface for all CPU-side metadata + fault-injecting allocator for sweeps — §4.5 / §4.11 —
+- R5-1 (**G1 gate**) `Allocator` interface for all CPU-side metadata + fault-injecting allocator for sweeps — §4.5 / §4.11 —
   R5 allocator core (lane B) — [P].
 - R5-2 **`Store<T>` / `Handle<T>`** (spec §6 Handles) for C ABI tables + `ResourceTable` — §4.4 / §4.13 — R5 —
   [G] specified but on no roadmap row; proposal: R5 row "checked handle store" with generation-exhaustion tests.
-- R5-3 Arena with `create` returning arena-tied loans, reset only without live loans — frame arena, graph —
+- R5-3 (**G1 gate**) Arena with `create` returning arena-tied loans, reset only without live loans — frame arena, graph —
   R5 — [P].
-- R5-4 `ArrayList<T>` with explicit allocator + `reserve`, no growth on hot paths (record chunks) — §4.8 — R5 — [P].
+- R5-4 (**G1 gate**) `ArrayList<T>` with explicit allocator + `reserve`, no growth on hot paths (record chunks) — §4.8 — R5 — [P].
 
 ### R6a OS layer + C interop
-- R6a-1 `crux bind-c` on `vulkan_core.h` + `vulkan_win32.h` / `vulkan_xcb.h` / `vulkan_wayland.h`, xcb, Win32
+- R6a-1 (**G1 gate**) `crux bind-c` on `vulkan_core.h` + `vulkan_win32.h` / `vulkan_xcb.h` / `vulkan_wayland.h`, xcb, Win32
   subset; cached per SDK — G1 — R6a C header import tool — [P]; ask: overlay file for vk.xml facts (H9-2).
-- R6a-2 C callbacks with context (`VkDebugUtilsMessengerCallbackEXT` + `pUserData`, D3D12 InfoQueue1 callback,
+- R6a-2 (**G1 gate**) C callbacks with context (`VkDebugUtilsMessengerCallbackEXT` + `pUserData`, D3D12 InfoQueue1 callback,
   Win32 `WndProc` for samples) — G1 — R6a C interop M3 — [P] (spec §14 callback contracts).
-- R6a-3 `os::WaitHandle` (Win32 HANDLE / fd) for the waitable swapchain + host loops — §4.9 — R6a — [G] no OS
+- R6a-3 (**G1 gate**) `os::WaitHandle` (Win32 HANDLE / fd) for the waitable swapchain + host loops — §4.9 — R6a — [G] no OS
   handle type planned; proposal: owned `WaitHandle` with `wait(timeout)`.
 - R6a-4 Process spawn + SHA-256 + file atomic rename for the shader tool port and pipeline cache — §4.7 — R6a /
   R7 — [P].
@@ -987,13 +1088,36 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R8-1 Scoped jobs borrowing `&DeviceCore` + per-job `CommandPool` — §4.3 — R8 — [P].
 - R8-2 Mutex + lock-free MPSC for retire queue / pools — §4.12 — R8 — [P].
 - R8-3 `MainThread<T>` for window-thread-bound host objects in samples (Win32 message loop) — samples — R8 — [P].
-- R8-4 Blocking fence waits on worker threads; later `async` wait (R9) — §4.3 — R8 / R9 — [P].
+- R8-4 Blocking fence waits on worker threads (the Principle 11 fallback); async form = R9 group — §4.3 — R8 —
+  [P].
 - R8-5 **Scoped job returns a linear value** (`let h = s.spawn(fn(): CommandList<B> { .. }); batch.add(move
   h.join());`) — jobs that begin their own lists (§4.3) — R8 — [G] spec §12 scoped jobs cover borrows, not linear
   results; proposal: linear join handle (dropping it unjoined = E0208), `join` moves the result out.
 
-Counts: R4 14 · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · R5 4 · R6a 5 · R8 5 = **55**
-(gaps [G]: 25).
+### R9 async (owning doc = R9 design gate, ROADMAP R9 "Async I/O design")
+- R9-1 **`async fn` with `fails` + `try await`, borrows held across `await`** (`async fn frame_loop<B>(dev: &mut
+  Device<B>, ..)`, `try await core.done(s)`) — Principle 11, §4.3 / §4.5 / §4.9 — R9 async design — [P] spec §12
+  (operation values, loans kept to completion); check: generic `async fn` over `B: Backend`, loans on
+  `&DeviceCore` / `&mut Swapchain` through a suspended operation.
+- R9-2 **Awaitable leaf futures without executor dependency** (`FenceWait`, `PresentWait`: hand-written leaf
+  operation = poll + waker registration on a native wake source, `os::WaitHandle` / fd) — §4.3 / §4.9 — R9 async
+  design — [G] spec §12 defines `async fn` operations and library executors but no interface for a library-written
+  leaf operation or waker; proposal: std leaf-operation interface (poll, waker) + reactor hook for native handles
+  (IOCP / epoll / eventfd), so any executor drives Rhift futures and Rhift links no executor.
+- R9-3 **Safe cancel on drop** (dropping a pending `FenceWait` / `read_back` deregisters its waker synchronously;
+  GPU work unaffected, staging retired by epoch) — §4.3 / §4.5 — R9 cancellation design — [G] spec §12 leaves the
+  cancellation representation to the R9 gate; proposal: drop of a not-completed leaf operation = synchronous
+  destructor (no async drop), test: drop at every poll state under ASan / TSan.
+- R9-4 **`await` in the frame loop** (one long-lived task per window: `await swap.ready()` each frame, no
+  allocation per await, rule 11a) — §4.9 — R9 async design — [P] spec §12 (task-frame storage proof pending);
+  check: task frame allocated once, steady-state frame loop allocation-free, async entry / executor startup rule
+  (spec §2: async entry points = later extension).
+
+G1 gate = needed before G1 starts (G1 = raw bindings + triangle, §9): R4-1, R4-3, R4-4, R4-7, R4-13, R4-14, all
+H2-*, H3-1, H3-2, H3-4, H9-1, H9-2, H9-3, R6a-1, R6a-2, R6a-3, R5-1, R5-3, R5-4 (23: 11 [G], 12 [P]). G2 gate (frame graph): R4-5.
+
+Counts: R4 14 (R4-6 dropped by U2: 13 live) · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · R5 4 · R6a 5 ·
+R8 5 · R9 4 = **59** ids, **58** live (gaps [G]: 26 live, was 25 before U1 / U2; G1 gate 23, G2 gate 1).
 
 ## 8. C3 choices kept / rejected + why
 
@@ -1003,14 +1127,14 @@ Counts: R4 14 · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · 
 | Per-feature bits, tiers = bundles, missing → open fails naming it | kept + extended | capability tokens make the check static (§4.1) |
 | C ABI is the only API | rejected (as primary) | Crux API is primary (types carry protocols); C ABI = G4 layer over it |
 | `{index, generation}` checked handles everywhere | rejected in Crux API, kept at C ABI | linear tokens are statically valid; C callers still need runtime checks |
-| Switch dispatch, no fn-pointer table | kept in spirit | enum facade = switch; plus generics for single-backend apps |
+| Switch dispatch, no fn-pointer table | rejected (U2) | generic app code + one startup `match`; enum switch only at the C ABI / editor edge |
 | Size-first descs, append-only enums | kept at C ABI only | Crux descs use field defaults (source-level growth, no ABI) |
 | Serial-keyed deferred destruction | kept + epoch rule | covers retire-before-submit safely (§4.4) |
 | Explicit batched barriers, sync2 / enhanced + legacy, split barriers | kept | mechanism; split = linear pending token |
 | "No render graph" non-goal | rejected | optional `rhift::graph`; Vortex + editors need it; flexes closures |
 | Memory strategy per device (COMMITTED / SUBALLOC) | changed | per-call `Placement` (allocation visible, rule 11a) |
 | OffsetAllocator port + guards 1-5 (VMA heuristics audit, validator, A/B, soak) | kept | algorithm + guards are language-independent |
-| Slang + offline RQ-13 tool, lock file, reflection checks | kept | generated output = Crux modules + C header; tool port to Crux = R-G8 |
+| Slang + offline RQ-13 tool, lock file, reflection checks | kept | Slang = only shader source language (U5 / R-G26); generated output = Crux modules (with `size_of` / `offset_of` asserts) + C header; tool port to Crux = R-G8 |
 | Generated host code for C / C++ / C3 | changed | Crux (typed level) + C (ABI) |
 | Never-abort in every build | kept at C edge | Crux API panics on contract violation (Crux semantics), C ABI never |
 | Runtime thread-id check per command list | rejected | `Transfer` / not `Share` (static); C ABI keeps a check |
@@ -1033,7 +1157,7 @@ Counts: R4 14 · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · 
 ## 9. G1-G4 step outline (each step < 1 h or sliced; checks per step)
 
 Readiness (ROADMAP G): G1 needs R6a C interop + header import, H2, H3, H9 COM / dylib / varargs, generics +
-closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/friction-log.md` (Crux repo) and updates
+closures + owned text (exact list = §7 "G1 gate" tags); H4 + H7 before G2; R4-5 before G2.8. Each step logs friction → `docs/friction-log.md` (Crux repo) and updates
 §7 here.
 
 **G1 Crux calls Vulkan + D3D12 directly (no Rhift abstraction yet): window + triangle, Windows + Linux**
@@ -1055,8 +1179,10 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   (window + triangle on both backends, both OSes).
 
 **G2 Rhift core in Crux (device, resources, frames, recording, swapchain, bindings, pipelines, graph v1)**
-- G2.1 `hal::Backend` interface + `hal::Null` + core `Instance` / `Device` / features / tokens. Check: Null suite;
-  compile-fail fixtures for token misuse (E0208, E0202).
+- G2.1 `hal::Backend` interface + `hal::Null` + core `Instance` / `Device` / features / tokens + `rhift.pick` /
+  `run<B>` startup dispatch (U2). Check: Null suite; compile-fail fixtures for token misuse (E0208, E0202);
+  **S3 measurement** (U6): compile time + code size of 3 backends × samples vs 1 backend, recorded per G2 step,
+  within P1 budgets (overrun = language / compiler issue filed in §7, not a facade).
 - G2.2 Queues, serials, epochs, retire, child pins, close. Check: retire-before-submit test, parent-retired-first
   pin tests + reject fixtures (§4.4 Verification), close-after-lost leak-free (debug layer live-object report 0).
 - G2.3 Memory: placements, OffsetAllocator port (+ fuzz 1e6, parity trace vs C++ OffsetAllocator), upload ring,
@@ -1073,8 +1199,9 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   off-layout binding → build red, generated `static_assert`s compile.
 - G2.8 `rhift::graph` v1 (closure form if R4-5 landed, else plan form) + `Validated<B>` + `Faulty<B>`. Check:
   Vortex-shaped 16-pass topology test, barrier set == hand-written twin, hazard tracker catches planted bugs.
-- G2.9 Phase end: conformance suite both backends, validation + GBV clean, microbench vs raw twin ≤ 5%, security
-  review (pipeline cache, blobs). Check: reviewer high + gates.
+- G2.9 Phase end: conformance suite both backends, validation + GBV clean, microbench vs raw twin ≤ 5%, S3
+  compile-time + code-size table (3 vs 1 backend) within P1 budgets, async waits (`done`, `read_back`, `ready`)
+  vs blocking twins when R9 landed, security review (pipeline cache, blobs). Check: reviewer high + gates.
 
 **G3 Parity with C3 samples + scenarios**
 - G3.1 Port C3 scenarios (46 GPU cases + `abi_test` + sweep scenarios) as Crux tests. Check: all pass on WARP +
@@ -1098,8 +1225,8 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 
 ## 10. Open questions / decisions for user review (default taken = first option)
 
-- **R-G1** Backend abstraction: generic `Device<B>` + `Gpu` enum facade + generic wrappers (default) · enum only
-  (C3) · `&Backend` dyn.
+- **R-G1** *Superseded by U2* (generic app code + one startup `match`, `Gpu` enum only at C ABI / editor level).
+  Draft text: generic `Device<B>` + `Gpu` enum facade + generic wrappers (default) · enum only (C3) · `&Backend` dyn.
 - **R-G2** Resource ownership: linear owner tokens + device stores + explicit `retire` (default) · owners with
   `drop` + `AtomicShared` device pointer · copyable handles + destroy (C3).
 - **R-G3** GPU-deferred retire by recording epochs (default) · retire only after N frames (simpler, coarse) ·
@@ -1149,12 +1276,14 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 - **R-G27** Derived objects (views, groups, bindless slots, transfer tokens): linear child tokens pinning parents,
   parent destroy waits for pins 0 + epoch (default) · views as `ref struct` borrows · texture-owned views via
   `&Texture` + pins for groups only.
-- **R-G28** Backend gating: whole-module `@build::feature` + stub backend types keep `Gpu` variants (default) · one
+- **R-G28** *Flipped by U9: gated enum variants via H5-2 (stubs only if the H5 review rejects it).* Draft text:
+  backend gating: whole-module `@build::feature` + stub backend types keep `Gpu` variants (default) · one
   whole-enum decl per feature combination · wait for gated variants (H5-2).
 - **R-G29** Present: `submit_present(cl, image)` + `skip(image)` + swapchain `held` backstop on error exits
   (default) · `submit(cl, signal: &image)` then `present(image)` (two calls, same tokens) · present semaphores
   exposed to apps.
-- **R-G30** Mapping: caller-built `Mapping { core, buf }` ref struct + ring flush at `FrameRing.end` (default) ·
+- **R-G30** *Flipped by U9: `core.map(&mut buf)` via multi-source `from` (R4-14), ring flush kept.* Draft text:
+  mapping: caller-built `Mapping { core, buf }` ref struct + ring flush at `FrameRing.end` (default) ·
   `core.map(&mut buf)` after multi-source `from` (R4-14) · persistent-mapped raw pointer API (unsafe).
 - **R-G31** Labels: linear push / pop token pair (default) · `ref struct` wrapping the list (`lbl.cl.draw(..)`) ·
   closure-scoped `cl.labelled(name, fn(cl) {..})`.
