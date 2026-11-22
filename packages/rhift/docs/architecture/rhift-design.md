@@ -1186,3 +1186,5 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   only with a written case + user OK). **R-G28 flipped:** gated enum variants via H5-2 language fix (stubs only if the
   H5 review rejects it). **R-G30 flipped:** multi-source `from` (R4-14) -> `core.map(&mut buf)`; ring flush at
   `FrameRing.end` kept either way.
+- **U10 Batch 4:** R-G25, R-G26, R-G27, R-G29 defaults accepted; R-G31 default + optional closure-scoped label helper
+  after R4d. All R-G1..R-G31 decided.
