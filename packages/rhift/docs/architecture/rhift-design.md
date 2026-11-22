@@ -1182,3 +1182,7 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   generated modules (mismatch = compile error; Slang = source of truth).
 - **U8 Batch 2:** R-G9..R-G16 defaults accepted. R-G13 note: WSL Linux = lavapipe (software) -> G1 proves Linux
   correctness only; real-GPU Linux perf waits for a native Linux host.
+- **U9 Batch 3:** R-G17..R-G24 defaults accepted. R-G22 tightened by U6 (gaps fixed in the language; Rhift workaround
+  only with a written case + user OK). **R-G28 flipped:** gated enum variants via H5-2 language fix (stubs only if the
+  H5 review rejects it). **R-G30 flipped:** multi-source `from` (R4-14) -> `core.map(&mut buf)`; ring flush at
+  `FrameRing.end` kept either way.
