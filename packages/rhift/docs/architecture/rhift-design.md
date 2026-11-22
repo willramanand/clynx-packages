@@ -1170,3 +1170,5 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   graphs, monomorphization × 3 backends, compile time + code size measured (G2 perf check). Rewrite §4.2, R-G for
   dispatch.
 - **U3 Frame graph (R-G6 accepted):** keep optional `rhift::graph`.
+- **U4 C3 table (§8) accepted as is**, except row "Switch dispatch" -> rejected (U2: generic app code + one startup dispatch).
+- **U5 Shaders = Slang only (user: mature).** No Crux shading phase; R-G on Slang as sole shader language = accepted.
