@@ -153,7 +153,8 @@ module rhift::hal;
 
 pub interface Backend {                          // [P:R4c c2-c5]
     type Device; type Queue; type Buffer; type Texture; type View; type Sampler;
-    type Layout; type Pipeline; type Group; type CommandList; type Swapchain; type Heap;
+    type Layout; type Pipeline; type Group; type CommandList; type CommandAllocator;
+    type Swapchain; type Heap;
 
     // receiver-less interface functions, called as B.create_buffer(..)   [G: R4-1]
     fn create_buffer(dev: &Self.Device, desc: &BufferDesc, at: Placement): Self.Buffer fails GpuError;
@@ -171,7 +172,12 @@ pub struct Null {}   impl Backend for Null { /* records calls, validates, no GPU
 
 Core types are generic over `B`: `Instance<B>`, `Device<B>`, `Queue<B>`, `CommandList<B>`, `Pass<B>`. Apps that
 pick one backend at build time write `type G = rhift::Device<rhift::hal::Vulkan>;` (transparent alias [B]) and
-pay zero dispatch; unused backends are not compiled (`@build::feature`, [P:H5]).
+pay zero dispatch; unused backends are not compiled (`@build::feature`, [P:H5]; G2 depends on H5).
+
+Gating rule: spec §16 rule 5 keeps conditions off fields + variants (E0122), so `Gpu` cannot drop a variant per
+build. Each `hal::<backend>` module + its bindings import is gated as a whole declaration; when off, a gated-in stub
+`pub struct D3d12 {}` with an uninhabited `Device` type takes its place (`Instance.create` → `.unsupported`), so the
+variant stays but its arm is dead code and no binding is parsed (R-G28; proposal H5-2).
 
 Runtime choice: `rhift::Gpu` = closed enum facade:
 
@@ -223,25 +229,41 @@ pub fn DeviceCore.wait<B: Backend>(self: &DeviceCore<B>, s: Submission, timeout_
 Disjoint public fields (spec §6 field disjointness [B]) give the threading model for free:
 
 ```c
-fn frame<B: Backend>(dev: &mut Device<B>, scene: &Scene) fails GpuError {
+fn frame<B: Backend>(dev: &mut Device<B>, pa: &mut CommandPool<B>, pb: &mut CommandPool<B>, scene: &Scene)
+    fails GpuError {
     let core = &dev.core;                         // shared: workers may record with it
     let q = &mut dev.graphics;                    // exclusive: only this thread submits
-    var batch = q.batch();
-    jobs::scope(fn(s: &mut jobs::Scope) {         // scoped jobs [P:R8], borrows allowed
-        s.spawn(fn() { record_shadows(core, scene); });   // each job: own CommandPool, Transfer
-    });
-    discard try q.submit_batch(move batch);
+    var shadows = try pa.begin();                 // lists begun on this thread, lent to jobs
+    var main = try pb.begin();
+    jobs::scope(fn(s: &mut jobs::Scope) {         // scoped jobs [P:R8], borrows allowed, joined at scope end
+        s.spawn(fn() { record_shadows(core, &mut shadows, scene); });
+        record_main(core, &mut main, scene);
+    });                                           // loans end: both lists are back here
+    var batch = q.batch();                        // owned value, no loan on q (D129: no two-phase borrows)
+    batch.add(move shadows); batch.add(move main);
+    discard try q.submit_batch(move batch);       // checks batch.queue == q.id
     return ok();
 }
 ```
+
+A job that begins its own list (pool per job, count known only at run time) must hand a linear value back through
+`join`: scoped jobs returning linear values = [G: R8-5]. Until then the lend pattern above covers fixed fan-out.
 
 Batch: `submit_batch` consumes a linear `Batch<B>` that took linear command lists by value (`batch.add(move cl)`).
 Containers of linear values are not admitted by plain generic `T` (generics-borrowing D120), so `Batch` is a
 Rhift-owned container that destructures each token into its internal key on `add` (R4-4).
 
+Cross-queue resource ownership (R-G25): buffers touched by >1 queue family are created `CONCURRENT` (Vulkan) —
+cheap, no transfer step. Textures stay `EXCLUSIVE` (concurrent images lose compression on some GPUs) and move
+between queues by a **linear transfer token**: `let t = copy_cl.release(&tex, to: .graphics);` …
+`gfx_cl.acquire(move t);` — forgetting the acquire half = E0208, acquiring on the wrong queue family = runtime
+check at submit. Vulkan lowers to the release / acquire barrier pair; D3D12 lowers release to a barrier into
+`COMMON` (copy queues only see `COMMON`; implicit promotion / decay cover the graphics side), acquire to nothing.
+
 Reasoning: `&mut Queue` = C3 "externally synchronized" rule, enforced by the checker. Timeline serials (D3D12
-fence values, Vulkan timeline semaphores) are the only GPU-time sync primitive in the API; binary semaphores for
-present are backend-internal. Alternatives: (a) queues behind a mutex in the device (hidden lock on submit,
+fence values, Vulkan timeline semaphores) are the only GPU-time sync primitive in the API. Binary semaphores for
+present stay backend-internal but are carried by `FrameImage`: `submit_present` waits its acquire semaphore and
+signals its render-done semaphore (§4.9). Alternatives: (a) queues behind a mutex in the device (hidden lock on submit,
 rejected: policy + cost); (b) `Queue` as a separate owned value taken from the device (lets a queue outlive /
 race device close; field split keeps the device borrowed while a queue is used).
 
@@ -257,7 +279,7 @@ pub linear struct Buffer {                       // linear [P:R4b b5]: must be r
     pub address: GpuAddress?;                    // BDA / GPU VA when granted
 }
 pub linear struct Texture { key: Key; pub desc: TextureInfo; }
-pub linear struct View { key: Key; pub texture: TextureKey; pub format: Format; }
+pub linear struct View { key: Key; pub format: Format; }   // child: pins its texture (below)
 
 pub fn DeviceCore.create_buffer<B: Backend>(self: &DeviceCore<B>, desc: &BufferDesc, at: Placement)
     : Buffer fails GpuError;
@@ -271,6 +293,15 @@ pub fn Buffer.abandon(self: Buffer);             // consume without destroy: dev
   once every command list *opened* at or before that epoch has been submitted and its serial completed, or was
   abandoned. So `cl.draw(&vb); dev.core.retire(move vb); q.submit(move cl)` is legal and safe; the GPU finishes
   with `vb` before its memory is freed. One atomic epoch counter + per-queue completed serial; no per-use tracking.
+  Cost of the rule: a command list left open pins **every** retire stamped after it opened (memory held, never
+  freed early); `Validated<B>` warns on lists open > `frames_in_flight` frames.
+- **Derived objects pin their parents** (R-G27). Views, bind groups, bindless slots and transfer tokens are
+  linear **child tokens**; creating one bumps a pin count on each parent slot in the store (create path, not
+  record path). Retiring a parent with pins > 0 is legal: the slot moves to a pending list and is destroyed only
+  when its pins reach 0 **and** its own epoch completed; retiring a child unpins after the child's epoch. So
+  `retire(move tex)` while a group still names its view keeps the native texture alive until the group, view
+  and slot are retired and the GPU passed them: no dangling descriptor, ever. Abandoned children keep parents
+  until close (bounded leak, visible). Children store no loan, so renderers can keep them in ordinary structs.
 - **Static validity:** a token cannot be stale (unique, consumed once), so the safe Crux API skips the
   generation check C3 paid on every call; only a device-id compare remains (one token, wrong device). The C ABI
   moves tokens into `Store`-style handle tables and checks `{index, generation}` there (§4.13).
@@ -282,10 +313,18 @@ pub fn Buffer.abandon(self: Buffer);             // consume without destroy: dev
   container-of-linear lift (R4-5) or unsafe `Uninit` slots inside Rhift (H2) — the latter is G2's plan.
 
 Error exits: a linear token alive on an error exit is cleaned up field-wise (spec §9 [P:R4b b5]); the native object
-stays in the store until close (leak bounded by device lifetime, never use-after-free).
+stays in the store until close (leak bounded by device lifetime, never use-after-free: epochs cover GPU use,
+pins cover derived objects, tokens cover CPU use).
+
+Verification (G2.2 / G2.4): compile-fail `tests/reject/` — use of a view / group after `retire(move ..)` (E0208
+use-after-move), `retire(move tex)` while `&tex` is lent to a recording call (E0202); runtime on `hal::Null` +
+WARP + lavapipe — retire texture → bind its group → submit → complete: native texture alive (live-object count)
+until view, group and bindless slot are retired and their epochs completed, then 0; GBV / sync validation clean.
 
 Alternatives: (a) copyable `Handle<T>` + explicit destroy (C3): every call validates generation, forgotten
-destroy = silent leak, double destroy = runtime status; (b) owners with `drop` that enqueue retire: `drop` cannot
+destroy = silent leak, double destroy = runtime status; derived-object alternatives: views as `ref struct`
+borrowing the texture (sound, but cannot live in renderer structs, spec §6 storage) or views owned by the
+texture behind `&Texture` accessors (sound for views, groups still need pins) — both rejected for R-G27; (b) owners with `drop` that enqueue retire: `drop` cannot
 take the device argument, so the owner would need a refcounted device pointer (`AtomicShared`, R8) or a global
 registry (T11 violation) — kept as R-G2 option b; (c) `ref struct` owners borrowing the device: cannot live in
 ordinary structs (spec §6 storage rule) → unusable for renderers. Chosen: linear tokens (strongest checks, no
@@ -294,7 +333,7 @@ refcount, no globals); cost = explicit `retire` lines, which is the protocol GPU
 ### 4.5 Memory + allocators
 
 ```c
-pub enum Placement {
+pub ref enum Placement {                         // [G: R4-13 ref enum]
     committed,                                   // own allocation (Ptah default: smallest footprint)
     dedicated,                                   // never suballocated (Vortex DedicatedDevice)
     pool { pool: &GpuPool },                     // suballocated (OffsetAllocator port, C3 m4 4.5 design kept)
@@ -303,26 +342,42 @@ pub enum Placement {
 pub enum MemoryUsage { device, upload, readback }    // Vortex AutoPreferDevice / HostMappedSequentialWrite / Readback
 ```
 
-`Placement` with a borrowed payload makes the enum a borrowed value: it is passed directly, never stored (spec §6
-optional-of-borrow rules [B]). Allocation is visible at every create (rule 11a). `GpuPool` is internally
-synchronized (`Share`), so `&GpuPool` works from jobs.
+Spec §6 allows borrowed fields only in `ref struct`s, so an enum with a borrowed payload needs a `ref enum`
+(same storage rules as `ref struct`; R4-13). Fallback today: `ref struct Placement { kind: PlacementKind; pool:
+&GpuPool?; heap: &Heap?; offset: u64 }` + constructors (`Placement.pool(&p)`), runtime kind/field check.
+Allocation is visible at every create (rule 11a). `GpuPool` is internally synchronized (`Share`), so `&GpuPool`
+works from jobs.
 
-Mapped memory as typed, loan-carrying views:
+Mapped memory as typed, loan-carrying views. Map / flush / invalidate need the native device, so the mapping
+must borrow both the device and the buffer; a returned borrow cannot name two sources (spec §6), but a
+`ref struct` literal may carry several loans:
 
 ```c
 @layout::gpu("std430")                           // [P:H3.4]
 c struct Light { position: f32[3]; radius: f32; color: f32[3]; intensity: f32; }
 
-pub fn Buffer.map_write<T: Plain>(self: &mut Buffer, first: u64, count: u64): WriteSlice<T> from self;  // [G: R4-10]
-fn upload_lights(buf: &mut Buffer, lights: Slice<Light>) {
-    var dst = buf.map_write<Light>(0, lights.len() as u64);
+pub ref struct Mapping<B: Backend> { pub core: &DeviceCore<B>; pub buf: &mut Buffer; }   // both loans, one value
+pub fn Mapping.write<B: Backend, T: Plain>(self: &mut Mapping<B>, first: u64, count: u64)
+    : WriteSlice<T> from self;                   // [G: R4-10 Plain bound]; device-id check once here
+pub fn Mapping.read<B: Backend, T: Plain>(self: &Mapping<B>, after: Submission, first: u64, count: u64)
+    : ReadSlice<T>? from self;                   // none until `after` completed; invalidates non-coherent ranges
+
+fn upload_lights<B: Backend>(core: &DeviceCore<B>, buf: &mut Buffer, lights: Slice<Light>) {
+    var m = Mapping { core: core, buf: buf };
+    var dst = m.write<Light>(0, lights.len() as u64);
     dst.copy_from(lights);                       // write-only view: no reads from write-combined memory
-}                                                // dst ends -> flush non-coherent ranges (atom-aligned)
+}                                                // dst ends -> flush non-coherent ranges (atom-aligned) via m.core
 ```
 
-Per-frame upload ring: `frame.upload.alloc<T>(n): WriteSlice<T> from frame` — the slice cannot outlive the frame
-(loan), so "CPU writes a ring region the GPU still reads" can only come from a wrong frames-in-flight count, which
-the ring checks against completed serials. Limits of the model (documented, not hidden): the borrow checker sees
+`WriteSlice<T>` holds the mapped raw pointer, so it is neither `Share` nor `Transfer` by inference (spec §12
+rule 7); Rhift adds `unsafe impl Transfer` (invariant: exclusive loan on a disjoint mapped range) and
+`split_at(n)` for parallel fill from scoped jobs, never `Share`. Multi-source `from a, b` (R4-14) would let
+`core.map(&mut buf)` replace the literal.
+
+Per-frame upload ring: `frame.upload.alloc<T>(n): WriteSlice<T> from frame` — single source, no device needed at
+slice end: the ring records dirty ranges and `FrameRing.end(frame, core, last)` flushes them in one call. The slice
+cannot outlive the frame (loan), so "CPU writes a ring region the GPU still reads" can only come from a wrong
+frames-in-flight count, which the ring checks against completed serials. Limits of the model (documented, not hidden): the borrow checker sees
 CPU aliasing only; CPU-write vs GPU-read races are prevented by serial gating, not by types.
 
 Budget: `DeviceCore.memory_budget(): Budget` (DXGI QueryVideoMemoryInfo / VK_EXT_memory_budget). Transient aliasing
@@ -358,18 +413,29 @@ impl GroupLayout for Group0 {
     fn write(self: &Group0, w: &mut GroupWriter) { /* fixed sequence, no hashing */ }
 }
 
+pub linear struct Group<L: GroupLayout> { key: Key; }   // child token: pins every resource it names (§4.4)
+
 // app
-let group = try dev.core.create_group(&layout_m, shaders::material::Group0 {
+let group: Group<shaders::material::Group0> = try dev.core.create_group(&layout_m, shaders::material::Group0 {
     params: params_buf.uniform<Params>(0), albedo: &albedo_view, sampler: &linear_clamp,
 });
 ```
 
 Dynamic level (editors, viewers): `LayoutDesc` built from runtime reflection JSON, `GroupWriter.set(binding, ..)`
-with runtime type checks → `.invalid` errors. Typed `write` lowers to the same writer calls.
+with runtime type checks → `.invalid` errors. Typed `write` lowers to the same writer calls. Editors expose a
+group's CPU-side params through `reflect` structs (spec §13 runtime descriptors [G: L-7, no roadmap row]): the
+property panel walks `Params`' descriptors and writes through a checked loan — no hand-written per-material UI.
 
-Bindless: `BindlessHeap` (needs `BindlessCap`) returns copyable `TextureIndex` / `BufferIndex` (`distinct u32`).
-Freed indices return to the free list only after the retire epoch completes; out-of-range GPU reads are defined
-(ROBUST bit, C3 §Security kept).
+Bindless: `BindlessHeap` (needs `BindlessCap`) hands out a linear `BindlessSlot` child token (pins its resource);
+`slot.index(): TextureIndex` (`distinct u32`, copyable) goes into shader data. `heap.remove(move slot)` writes a
+null descriptor and returns the index to the free list only after the retire epoch completes, so a stale index
+reads null, never freed memory; out-of-range GPU reads are defined (ROBUST bit, C3 §Security kept).
+
+Vulkan descriptor backend (R-G24): groups = `VkDescriptorSet` from per-layout pools (widest support: lavapipe,
+validation, MoltenVK); per-draw small groups may use push descriptors (`VK_KHR_push_descriptor`, core 1.4);
+`VK_EXT_descriptor_buffer` = later optional path behind a cap. D3D12: one shader-visible CBV/SRV/UAV heap + one
+sampler heap per device; persistent groups + bindless in a static region (free list), per-frame groups from a
+serial-gated ring region.
 
 Alternatives: (a) derive layouts from hand-written Crux structs by compile-time reflection — best ergonomics, but
 spec §13 excludes generic reflection loops; proposal R4-12 / L-7; (b) untyped binding API only (C3, Vortex) —
@@ -377,7 +443,7 @@ general but every mismatch is runtime; kept as the dynamic level.
 
 ### 4.7 Shaders + pipelines
 
-Slang stays the one shader language; offline compile only (C3 RQ-13 kept). Blobs enter the binary with `@embed`
+Slang stays the one shader language for the typed level (R-G26); offline compile only (C3 RQ-13 kept). Blobs enter the binary with `@embed`
 [P:L4] (aligned for SPIR-V u32 words):
 
 ```c
@@ -387,13 +453,19 @@ pub const VS: ShaderBlobs = {
 };
 pub c struct Push { pub tint: f32[4]; }
 @layout::gpu("scalar") pub c struct Vertex { pub pos: f32[2]; pub color: f32[3]; }
-pub const VERTEX: VertexLayout = { stride: 20, attrs: [ /* from reflection + offset_of<Vertex> */ ] };
+pub const VERTEX: VertexLayout = VertexLayout.of<Vertex>(&[                 // const fn [G: L-7]
+    attr(0, .rg32_float, offset_of<Vertex>(.pos)), attr(1, .rgb32_float, offset_of<Vertex>(.color)),
+]);                                              // stride = size_of<Vertex>(); offset_of / size_of [P:H2.3]
+static_assert(VERTEX.stride == 20, "matches Slang reflection");
 ```
+
+No hardcoded stride: the layout is derived from the Crux struct; the generated `static_assert` pins it against
+the shader's reflection, so editing `Vertex` without re-running the tool fails the build.
 
 Typed pipelines carry their interface as type parameters:
 
 ```c
-pub struct Pipeline<Bind, Push, Vert> { key: Key; }      // phantom params [G: R4-3]; linear like other resources
+pub linear struct Pipeline<Bind, Push, Vert> { key: Key; }      // phantom params [G: R4-3]
 
 let tri: Pipeline<NoGroups, triangle::Push, triangle::Vertex> = try dev.core.create_graphics(GraphicsDesc {
     vs: triangle::VS, fs: triangle::FS,
@@ -415,19 +487,67 @@ module object; Vulkan modules are created and destroyed inside `create_graphics`
 ### 4.8 Command recording
 
 ```c
-pub linear struct CommandList<B: Backend> { raw: B.CommandList; epoch: u64; fault: RecordFault?; }
+pub linear struct CommandList<B: Backend> { raw: B.CommandList; alloc: B.CommandAllocator; epoch: u64;
+                                            fault: RecordFault?; }
 // Transfer, not Share [P:H4]: may move to another thread, never used from two threads at once.
 
 pub fn CommandPool.begin<B: Backend>(self: &mut CommandPool<B>): CommandList<B> fails GpuError;
+```
 
+Native model (R-G23, C3 VK-1.8 rule kept): each `CommandList` **owns its native allocator** — D3D12
+`ID3D12CommandAllocator` + list, Vulkan one TRANSIENT `VkCommandPool` + one primary `VkCommandBuffer`. `CommandPool`
+is only a recycler: `begin` leases a free pair (reset once its serial completed) or creates one; submit returns
+the pair to the pool's serial-gated free list. So moving a list to another thread never shares a native pool
+with a list recorded elsewhere (Vulkan pools are externally synchronized), and `Transfer` on the list is true.
+
+```c
 pub ref struct Pass<B: Backend> { cl: &mut CommandList<B>; }      // [P:R4b b6]
 drop Pass { /* end rendering */ }                                  // runs before the loan on cl ends
 
 pub ref struct Draws<B: Backend, Bind, Push, Vert> { pass: &mut Pass<B>; }
 pub fn Pass.pipeline<B: Backend, G, P, V>(self: &mut Pass<B>, p: &Pipeline<G, P, V>): Draws<B, G, P, V> from self;
+pub fn Draws.bind<B: Backend, G, P, V, L: GroupLayout>(self: &mut Draws<B, G, P, V>, at: SetSlot<G, L>,
+    group: &Group<L>);                           // SetSlot<G, L> = generated phantom const: pipeline G, set index, layout L
 pub fn Draws.push<B: Backend, G, P: Plain, V>(self: &mut Draws<B, G, P, V>, value: &P);
 pub fn Draws.vertices<B: Backend, G, P, V>(self: &mut Draws<B, G, P, V>, slot: u32, r: VertexRange<V>);
 pub fn Draws.draw<B: Backend, G, P, V>(self: &mut Draws<B, G, P, V>, d: Draw);
+
+// compute: same shape, no render targets, needs the capability token
+pub linear struct ComputePipeline<Bind, Push> { key: Key; }        // from create_compute(ComputeDesc { cs, .. })
+pub ref struct ComputePass<B: Backend> { cl: &mut CommandList<B>; }
+pub fn CommandList.compute<B: Backend>(self: &mut CommandList<B>, cap: ComputeCap): ComputePass<B> from self;
+pub ref struct Dispatches<B: Backend, Bind, Push> { pass: &mut ComputePass<B>; }
+pub fn ComputePass.pipeline<B: Backend, G, P>(self: &mut ComputePass<B>, p: &ComputePipeline<G, P>)
+    : Dispatches<B, G, P> from self;
+pub fn Dispatches.bind<B: Backend, G, P, L: GroupLayout>(self: &mut Dispatches<B, G, P>, at: SetSlot<G, L>,
+    group: &Group<L>);
+pub fn Dispatches.dispatch<B: Backend, G, P>(self: &mut Dispatches<B, G, P>, groups: u32[3]);
+```
+
+Generated per shader (from Slang reflection): `pub const SET0: SetSlot<material::Bind, material::Group0> =
+SetSlot.at(0);`. Binding the wrong group is a type error, not a runtime layout compare:
+
+```c
+d.bind(material::SET0, &material_group);         // ok: Group<material::Group0>
+d.bind(material::SET0, &frame_group);            // type error: Group<frame::Group1> where Group<material::Group0>
+d.bind(skin::SET0, &material_group);             // type error: SetSlot<skin::Bind, ..> vs pipeline Bind = material::Bind
+```
+
+Compute + readback (compute-tool client, §5):
+
+```c
+var cl = try pool.begin();
+{
+    var cp = cl.compute(compute_cap);
+    var k = cp.pipeline(&histogram);
+    k.bind(histogram::SET0, &hist_group);
+    k.dispatch([(w + 15) / 16, (h + 15) / 16, 1]);
+}
+cl.copy_buffer(&hist_gpu, &hist_readback);       // outside passes
+let done = try dev.graphics.submit(move cl);   // or the compute queue when granted
+discard try dev.core.wait(done, 1_000_000_000);
+let m = Mapping { core: &dev.core, buf: &mut hist_readback };
+if let bins = m.read<u32>(done, 0, 256) { report(bins.as_slice()); }
 ```
 
 Use:
@@ -451,7 +571,9 @@ let sub = try dev.graphics.submit(move cl);       // forgetting this line -> E02
   batch (sync2 / enhanced barriers, legacy fallback; C3 RQ-8 kept). Access kinds are an enum; split barriers =
   `begin_barriers` returning a linear `PendingBarriers` that `end_barriers` consumes (forgetting the end half is a
   compile error, a C3 runtime-hazard class).
-- Labels: `let _l = cl.label("shadows");` ref struct, pop on drop (Vortex 30 `BeginDebugLabel` sites).
+- Labels: linear push / pop pair, no loan: `let l = cl.push_label("shadows"); .. cl.pop_label(move l);` —
+  forgetting the pop = E0208; out-of-order pops caught by a depth stamp in the token (one compare). A `ref struct`
+  label borrowing `cl` would block every recording call in between (Vortex: 30 `BeginDebugLabel` sites).
 - Queries: `cl.timestamp(&mut qpool, i)`; resolve into readback buffer; `FrameStats` exposes per-pass GPU ms.
 - Immediate submit (Vortex `SubmitImmediate`): `q.immediate(&mut pool, fn(cl: &mut CommandList<B>) { .. })` —
   closure [P:R4d d3]; returns `Submission`.
@@ -480,19 +602,35 @@ pub unsafe fn DeviceCore.create_swapchain<B: Backend>(self: &DeviceCore<B>, w: N
 Acquire returns a **linear borrowed image** that locks the swapchain until present:
 
 ```c
-pub linear ref struct FrameImage<B: Backend> { swap: &mut Swapchain<B>; index: u32; }
-pub enum Acquired<B: Backend> { ready { image: FrameImage<B> }, suboptimal { image: FrameImage<B> }, out_of_date, occluded }
+pub linear ref struct FrameImage<B: Backend> { swap: &mut Swapchain<B>; index: u32; sems: PresentSems; }
+pub ref enum Acquired<B: Backend> {              // [G: R4-13 ref enum: payload is a ref struct]
+    ready { image: FrameImage<B> }, suboptimal { image: FrameImage<B> }, out_of_date, occluded,
+}
 
 pub fn Swapchain.acquire<B: Backend>(self: &mut Swapchain<B>, q: &Queue<B>): Acquired<B> fails GpuError from self;
-pub fn Queue.present<B: Backend>(self: &mut Queue<B>, image: FrameImage<B>) fails GpuError;
+// submit waits sems.acquired, signals sems.render_done, then presents waiting render_done; consumes both
+pub fn Queue.submit_present<B: Backend>(self: &mut Queue<B>, cl: CommandList<B>, image: FrameImage<B>)
+    : Submission fails GpuError;
+// image not drawn: empty submit that only waits sems.acquired (Vulkan needs the wait before the semaphore is reused)
+pub fn Queue.skip<B: Backend>(self: &mut Queue<B>, image: FrameImage<B>) fails GpuError;
 
 match try swap.acquire(&dev.graphics) {
-    .ready { image } => { try draw_into(&mut dev, &image); try dev.graphics.present(move image); },
-    .suboptimal { image } => { try dev.graphics.present(move image); try swap.resize(window.size()); },
+    .ready { image } => {
+        var cl = try frame.pool.begin();          // error exit with `image` live: backstop below
+        draw_into(&mut cl, &image, scene);
+        discard try dev.graphics.submit_present(move cl, move image);
+    },
+    .suboptimal { image } => { try dev.graphics.skip(move image); try swap.resize(window.size()); },
     .out_of_date => try swap.resize(window.size()),
-    .occluded => {},                              // skip: no work, no error (C3 RQ-9 kept)
+    .occluded => {},                              // no work, no error (C3 RQ-9 kept)
 }
 ```
+
+Fallback until R4-13: `acquire` returns a `linear ref struct Acquired { status: AcquireStatus; image: FrameImage? }`.
+Error exits: field-wise cleanup of a live `FrameImage` cannot run a GPU submit, so the swapchain keeps a `held`
+latch (set by acquire, cleared by `submit_present` / `skip`); the next `acquire`, `resize` or destroy that finds it
+set issues the wait-only submit itself (runtime backstop, off the hot path; C3 h1-review C8). Batches:
+`Batch.present(move image)` attaches the image to a `submit_batch` the same way.
 
 `resize` while an image is held → E0202 (C3 finding A3 "acquire without submit → stuck" is unrepresentable).
 Present modes fifo / mailbox / immediate, alpha opaque / premultiplied, HDR color spaces + metadata (C3 M2 2.5
@@ -512,7 +650,8 @@ pub linear ref struct Frame<B: Backend> {
     pub slot: u32; pub stats: FrameStats;            // fence-wait ms, acquire-wait ms (Vortex)
 }
 pub fn FrameRing.begin<B: Backend>(self: &mut FrameRing<B>, core: &DeviceCore<B>): Frame<B> fails GpuError from self;
-pub fn FrameRing.end<B: Backend>(frame: Frame<B>, last: Submission);   // linear: forgetting end -> E0208
+pub fn FrameRing.end<B: Backend>(frame: Frame<B>, core: &DeviceCore<B>, last: Submission);
+    // linear: forgetting end -> E0208; flushes the upload ring's dirty non-coherent ranges in one call
 ```
 
 Frame graph (`rhift::graph`, optional, R-G6): declare passes with read / write sets; the graph culls, orders,
@@ -586,7 +725,8 @@ so app code needs one wrapping variant per family; rejected for the core, open f
 |---|---|---|---|
 | `DeviceCore<B>` | yes (`unsafe impl`, internal locks / atomics) | yes | create / retire / pools from jobs |
 | `Queue<B>` | no | yes | submit = `&mut`; render thread may own it |
-| `CommandPool<B>`, `CommandList<B>` | no | yes | one recorder at a time, any thread (replaces C3 thread-id check, finding A5) |
+| `CommandPool<B>`, `CommandList<B>` | no | yes | one recorder at a time, any thread (replaces C3 thread-id check, finding A5); each list owns its native allocator / `VkCommandPool` (R-G23), so lists from one pool record on different threads safely |
+| `WriteSlice<T>` | no | yes (`unsafe impl`, disjoint mapped range) | parallel upload fill via `split_at` |
 | `Swapchain<B>` | no | yes | present thread = queue owner |
 | tokens (`Buffer`, ..) | yes (no interior mutability) | yes | binding from any thread |
 | `GpuPool`, `BindlessHeap` | yes (internal lock-free free lists) | yes | streaming workers |
@@ -600,7 +740,8 @@ kept); background pipeline compile = caller-driven job with `&DeviceCore`.
 `rhift::capi` = hand-written safe-boundary layer over the `Gpu` facade:
 
 ```c
-c struct RhiftBufferDesc { size_bytes: u32; size: u64; usage: u32; memory: u32; reserved: u32; }  // size-first
+c struct RhiftBufferDesc { size_bytes: u32; _reserved0: u32; size: u64; usage: u32; memory: u32; }  // size-first
+static_assert(memory::size_of<RhiftBufferDesc>() == 24, "no hidden padding: every byte named");  // [P:H2.3]
 distinct RhiftBuffer: u64;                                       // index + generation (+ type tag)
 
 export C unsafe fn rhift_buffer_create(dev: RhiftDevice, desc: (const RhiftBufferDesc*)?, out: RhiftBuffer*?)
@@ -641,9 +782,9 @@ use sites in `VortexRenderer` (counts = grep of `src/Simulation`, 2026-11-21).
 | `DeviceCreateInfo` {SDL_Window, validation, GPU markers} | `InstanceDesc.debug`, `NativeWindow` from SDL3 properties (HWND / wl_surface / xcb) |
 | `ConfigureSwapchain`, `BeginFrame` / `EndFrame`, `FrameAcquireResult{ok}` | `Swapchain.acquire` → linear `FrameImage`; `FrameRing.begin/end` |
 | `GetLastBeginFrameFenceWaitMs`, `..AcquireWaitMs` | `Frame.stats` (fence-wait, acquire-wait ms) |
-| `CreateBuffer` / `UpdateBuffer` / `DestroyBuffer` | `create_buffer(desc, placement)`, `map_write` / upload ring / `queue.write_buffer`, `retire` |
+| `CreateBuffer` / `UpdateBuffer` / `DestroyBuffer` | `create_buffer(desc, placement)`, `Mapping.write` / upload ring / `queue.write_buffer`, `retire` |
 | `AllocateBuffer/Image(usage)` {HostMappedSequentialWrite, AutoPreferDevice, HostMappedReadback, DedicatedDevice} (9) | `MemoryUsage` {upload, device, readback} × `Placement` {committed, dedicated, pool, placed} |
-| `FlushAllocation` (non-coherent, 2) | `WriteSlice` end flushes atom-aligned ranges |
+| `FlushAllocation` (non-coherent, 2) | `WriteSlice` end flushes atom-aligned ranges via its `Mapping`; ring flushes at `FrameRing.end` |
 | `CreateTexture` / `CreateTextureView` / `CreateImageView` raw (7) / `CreateSampler` | `create_texture`, `create_view` (format reinterpret, mip / layer ranges), `create_sampler` (compare, aniso, LOD) |
 | `CreateShaderModule` + `CreateGraphicsPipeline` / `CreatePipelineLayout` / `CreateDescriptorSetLayout` | blobs in `GraphicsDesc`; `create_layout`; typed via generated modules |
 | `CreateRawVulkanGraphicsPipeline`, `GetVulkan*` accessors, raw descriptor pools / sets / `UpdateDescriptorSets` | `native()` export + ADOPT import for migration; steady state: bind groups + `BindlessHeap` |
@@ -652,9 +793,9 @@ use sites in `VortexRenderer` (counts = grep of `src/Simulation`, 2026-11-21).
 | `GetCurrentFrameSlot` (8), `GetFrameCommandBuffer` (15), `IsFrameCommandBufferRecording` (9) | `Frame.slot`, `Frame.pool.begin()`; "is recording" = a live `CommandList` value (type, not query) |
 | `SubmitImmediate(std::function)` (8) | `queue.immediate(&mut pool, fn(cl) {..})` + `wait` |
 | `GetCurrentSubmissionSerial` (13) / `GetLastSubmissionSerial` (6), serial-gated releases | `Submission`, `completed()`, `retire` epochs |
-| `UsesDedicatedUploadQueue` | `Device.copy: Queue?` + `wait_for` |
+| `UsesDedicatedUploadQueue` | `Device.copy: Queue?` + `wait_for`; buffers `CONCURRENT`, textures via linear release → acquire token (§4.3, R-G25) |
 | `WaitIdle` (11) | `DeviceCore.wait_idle()` (fails) |
-| debug-label fn pointers, `BeginDebugLabel` (30) | `cl.label(name)` ref struct, pop on drop |
+| debug-label fn pointers, `BeginDebugLabel` (30) | `cl.push_label(name)` → linear token → `cl.pop_label(move l)` |
 | swapchain image / view / extent, Transition…ForColorAttachment / ForPresent / ForReadback / Restore | `FrameImage.view()/extent()`; transitions = barriers with `.present` / `.copy_src` access kinds; readback needs `SwapchainDesc.usage.copy_src` |
 | `pipelineBarrier` (26) | `cl.barriers(batch)` or `graph` derivation |
 | copies (copyBuffer 5, copyBufferToImage 2, copyImageToBuffer 4), clears (color 2, depth 2) | `cl.copy_*`, `cl.clear_*` (outside passes) / load-op clears |
@@ -678,10 +819,10 @@ queue, readback, headless); **game** (frame ring, upload ring, bindless, graph).
 
 | # | Stress point | Features exercised | Risk if Crux falls short |
 |---|---|---|---|
-| S1 | **Linear tokens at scale**: every resource, command list, batch, frame, frame image, pending barrier is linear; scenes hold 10^5 of them | `linear`, `errdefer`, containers of linear (D120 lift), destructure-consume | falls back to copyable handles + runtime checks (C3 safety level) |
+| S1 | **Linear tokens at scale**: every resource, child token (view, group, bindless slot, queue transfer, label), command list, batch, frame, frame image, pending barrier is linear; scenes hold 10^5 of them | `linear`, `errdefer`, containers of linear (D120 lift), destructure-consume | falls back to copyable handles + runtime checks (C3 safety level) |
 | S2 | **Frame graph closures**: N borrowing closures stored until `execute`, in a frame arena | closures (R4d d3), `ref T` containers, arena loans (R5) | falls back to plan iteration (less ergonomic, still safe) |
 | S3 | **Backend interface with ~12 associated types + receiver-less fns + generic wrappers** | R4c c2-c5, generic impls, monomorphization cost (P2) | compile time / code size blow-up; enum-only fallback |
-| S4 | **Borrowed protocol objects with destructors**: `Pass`, `Draws`, `FrameImage` (linear ref struct), labels | `ref struct` + `drop` + `from self`, reborrows, field disjointness | runtime state latches return |
+| S4 | **Borrowed protocol objects with destructors**: `Pass`, `Draws`, `Dispatches`, `Mapping`, `FrameImage` (linear ref struct) | `ref struct` + `drop` + `from self`, reborrows, field disjointness | runtime state latches return |
 | S5 | **GPU layout exactness**: push / uniform / storage structs match Slang byte-for-byte; vec3 / f16 / Simd fields | H3 `@layout::gpu`, H7 `Simd` / `f16`, `static_assert`, `offset_of` | silent GPU data corruption (worst bug class) |
 | S6 | **COM + Vulkan FFI volume**: ~1500 bound functions, pNext chains, out-params, struct returns, SAL contracts | R6a bind-c, H9 COM mode, H2 raw ptrs / `Uninit`, `std::dylib` | hand-written bindings, C3-style generator scripts |
 | S7 | **Typed pipelines via phantom generics** + generated reflection modules | generic structs with unused params, assoc consts, `Plain` bound | untyped API only |
@@ -712,13 +853,13 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R4-6 **Generic closures** (`fn<B: Backend>(d: &Device<B>)`) to collapse the `Gpu` facade — §4.2 — d3 — [G]
   excluded by spec §11 (keep excluded); Rhift generates forwarders instead. Log the boilerplate cost (friction).
 - R4-7 **Linear `ref struct` with `from` result and destructor** (`FrameImage`, `Frame`, `PendingBarriers`) —
-  §4.8-§4.10 — b6 / b7 — check: spec allows linear + destructor on ref structs; need tests for linear payload in
-  an enum (`Acquired.ready { image }`) and `match try ..` binding it by move.
+  §4.8-§4.10 — b6 / b7 — check: spec allows linear + destructor on ref structs; need tests for `match try ..`
+  binding a linear payload by move (with R4-13).
 - R4-8 **Field-disjoint borrows of public fields into scoped jobs** (`&dev.core` + `&mut dev.graphics`) — §4.3 —
   b7 + R8 — [B] for locals; need tests across closures / jobs.
 - R4-9 **Const generics with linear arrays** (`submit_n<const N: usize>(lists: CommandList<B>[N])`) — fixed-size
   submits without a batch object — c6 — check: array of linear is linear (spec §9); consumption of the array.
-- R4-10 **`Plain` (and `Copy`) as generic bounds** (`fn map_write<T: Plain>`) — mapped memory, push constants —
+- R4-10 **`Plain` (and `Copy`) as generic bounds** (`fn Mapping.write<T: Plain>`) — mapped memory, push constants —
   c3 + H2.3 — [G] spec §15 makes `Plain` an inferred property, not a bound; proposal: compiler marker interface
   like `Copy` (D121).
 - R4-11 **Associated constants in interfaces** (`const LAYOUT: LayoutDesc;`) — generated group layouts (§4.6) —
@@ -726,6 +867,12 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R4-12 **Compile-time field iteration** (`const fn` over `fields_of<T>()`) to derive vertex / binding layouts
   from hand-written structs — §4.6 / §4.7 alternative (a) — R4 later / §13 design — [G] spec §13 excludes
   generic reflection loops; Rhift's default does not need it (shader tool generates); proposal only.
+- R4-13 **`ref enum`**: tagged unions whose payloads borrow (`Placement.pool { pool: &GpuPool }`) or hold a
+  `ref struct` (`Acquired.ready { image: FrameImage }`) — §4.5, §4.9 — b6 — [G] spec §6 allows borrowed fields
+  only in `ref struct`; proposal: `ref enum` with `ref struct` storage rules, linear if any payload is linear.
+- R4-14 **Multi-source returned borrows** (`fn DeviceCore.map(self: &DeviceCore<B>, buf: &mut Buffer):
+  Mapping<B> from self, buf`) — §4.5 — b6 / b7 — [G] spec §6 rejects several independent dependencies;
+  workaround = caller-built `ref struct` literal (chosen); proposal: `from a, b` = union of both loans.
 
 ### L core ergonomics (`core-ergonomics.md`)
 - L-1 `@embed(.., align = N)` for SPIR-V / DXIL, large blobs — §4.7 — L4 — planned [P]; check: align honoured in
@@ -741,6 +888,10 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - L-6 **Native flag sets** (`BufferUsage = .vertex | .copy_dst`) — every desc — L or R5 — [G] spec has C flag
   enums (§14) but no native flags type; proposal: std `Flags<E>` over a fieldless enum (needs variant-count query,
   §13) with `BitOr` (c7).
+- L-7 **`const fn` + `reflect` runtime descriptors** (`VertexLayout.of<Vertex>(..)`, editor property panels over
+  `reflect struct Params`) — §4.6 / §4.7 — no roadmap row (ROADMAP "`const fn` later") — [G] both in spec §13,
+  unscheduled; proposal: R-phase rows "const fn v1 (struct literals, calls, `offset_of` / `size_of`)" and
+  "`reflect` descriptors v1 (public fields, read + checked write)".
 
 ### H2 raw memory + unsafe (`raw-memory.md`, not written yet)
 - H2-1 `&raw mut` chains for Vulkan `pNext` + a safe `ref struct Chain` builder that borrows each link and only
@@ -776,9 +927,13 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - H4-2 `static` constant tables of `extern C fn` pointers (`rhift_get_api` function table) — §4.13 — H4.3 — [P];
   check: function addresses are constant initializers, table lands in rodata, `.CRT$XC*` empty.
 
-### H5 build conditions (`build-config.md`)
+### H5 build conditions (`build-config.md`, not written yet)
 - H5-1 `@build::feature("d3d12" | "vulkan" | "null")` + `@target::os("windows")` compile whole backends out; an
-  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P].
+  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it.
+- H5-2 **Gated enum variants / fields** (`Gpu.d3d12` only with feature `d3d12`) — §4.2 — H5.3 — [G] spec §16
+  rule 5 keeps E0122; workaround = gated stub backend types (R-G28, chosen) or one whole-enum decl per feature
+  combination (2^n); proposal: allow conditions on variants of closed enums, match arms of an inactive variant
+  must be gated too (exhaustiveness per configuration).
 
 ### H6 codegen control
 - H6-1 `@link::visibility("hidden")` for all non-API symbols in the static lib + DLL export list (C3 M0-OC6:
@@ -797,8 +952,10 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   the binding tool emits nullability + length obligations — S6 — H9.0 / R6a header tool — [G] spec §14 import keeps
   non-null annotations as obligations but does not mention SAL; proposal: SAL + Vulkan `len` / `optional` (vk.xml)
   as binding-overlay inputs.
-- H9-3 **Library + symbols bundle**: `Symbol<F>` borrows its `Library` (spec §14), so a loader table of 400 Vulkan
-  fn pointers cannot sit next to the `Library` in one owned struct — G1 — H9.2 — [G] proposal:
+- H9-3 **Library + symbols bundle**: `Symbol<F>` borrows its `Library` (spec §14), so a table of `Symbol`s cannot
+  sit next to the `Library` in one owned struct — G1 — H9.2 — [G] gap partly exists: spec §14 already lets the
+  caller copy the raw fn pointer out of a `Symbol` (unsafe, caller obligation), so an owned `{ lib, table of raw
+  extern fn ptrs }` works today with one unsafe invariant; proposal for the safe form:
   `Library.load_table<T: c struct of fn ptrs>(): Loaded<T> fails` owning both, table access `&T` from the owner.
 - H9-4 Per-interface thread-safety in COM mode output (`ID3D12Device` Share, command lists Transfer) — §4.12 —
   H9.3 — [G] proposal: binding config lists Share / Transfer per interface, emitted as `unsafe impl` with the SDK
@@ -831,9 +988,12 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R8-2 Mutex + lock-free MPSC for retire queue / pools — §4.12 — R8 — [P].
 - R8-3 `MainThread<T>` for window-thread-bound host objects in samples (Win32 message loop) — samples — R8 — [P].
 - R8-4 Blocking fence waits on worker threads; later `async` wait (R9) — §4.3 — R8 / R9 — [P].
+- R8-5 **Scoped job returns a linear value** (`let h = s.spawn(fn(): CommandList<B> { .. }); batch.add(move
+  h.join());`) — jobs that begin their own lists (§4.3) — R8 — [G] spec §12 scoped jobs cover borrows, not linear
+  results; proposal: linear join handle (dropping it unjoined = E0208), `join` moves the result out.
 
-Counts: R4 12 · L 6 · H2 5 · H3 4 · H4 2 · H5 1 · H6 1 · H7 2 · H9 4 · R5 4 · R6a 5 · R8 4 = **50**
-(gaps [G]: 20).
+Counts: R4 14 · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · R5 4 · R6a 5 · R8 5 = **55**
+(gaps [G]: 25).
 
 ## 8. C3 choices kept / rejected + why
 
@@ -897,8 +1057,8 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 **G2 Rhift core in Crux (device, resources, frames, recording, swapchain, bindings, pipelines, graph v1)**
 - G2.1 `hal::Backend` interface + `hal::Null` + core `Instance` / `Device` / features / tokens. Check: Null suite;
   compile-fail fixtures for token misuse (E0208, E0202).
-- G2.2 Queues, serials, epochs, retire, close. Check: retire-before-submit test, close-after-lost leak-free (debug
-  layer live-object report 0).
+- G2.2 Queues, serials, epochs, retire, child pins, close. Check: retire-before-submit test, parent-retired-first
+  pin tests + reject fixtures (§4.4 Verification), close-after-lost leak-free (debug layer live-object report 0).
 - G2.3 Memory: placements, OffsetAllocator port (+ fuzz 1e6, parity trace vs C++ OffsetAllocator), upload ring,
   `WriteSlice`. Check: allocator fuzz, alloc sweep (failing `Allocator`), budget query.
 - G2.4 Textures, views, samplers, layouts, bind groups (typed + dynamic), pipelines, pipeline cache. Check:
@@ -907,7 +1067,8 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 - G2.5 Recording: `Pass`, `Draws`, barriers, labels, queries, immediate. Check: textured golden both backends;
   rejection fixtures (nested pass, wrong push type).
 - G2.6 Swapchain + frame ring (HWND flip, DComp, Vulkan Win32 / xcb / Wayland), present modes, waitable, resize,
-  occlusion. Check: present suite (C3 `present.c` scenarios), 0 presents when idle.
+  occlusion. Check: present suite (C3 `present.c` scenarios), 0 presents when idle, `skip` + error-exit backstop
+  (acquire → fail → re-acquire / destroy) clean under Vulkan sync validation.
 - G2.7 Shader tool: generated Crux modules (typed level) + port decision R-G8. Check: two runs byte-identical,
   off-layout binding → build red, generated `static_assert`s compile.
 - G2.8 `rhift::graph` v1 (closure form if R4-5 landed, else plan form) + `Validated<B>` + `Faulty<B>`. Check:
@@ -973,3 +1134,27 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   (matches Vortex, adds a C dependency).
 - **R-G22** Language gaps marked [G]: lead files each as an input to the named design doc's step 0; none is
   built for Rhift's sake without that doc's own review (default).
+- **R-G23** Native list model: each `CommandList` owns its allocator / `VkCommandPool`, `CommandPool` = serial-gated
+  recycler (default, C3 VK-1.8) · one native pool per `CommandPool` (lists then not `Transfer`-safe) · per-thread
+  pools owned by Rhift (hidden thread policy).
+- **R-G24** Descriptors: Vulkan `VkDescriptorSet` pools + push descriptors for small per-draw groups; D3D12 one
+  shader-visible resource + sampler heap, static region + serial-gated ring (default) · `VK_EXT_descriptor_buffer`
+  as primary (less support: lavapipe / MoltenVK gaps) · bindless-only model (no groups).
+- **R-G25** Queue ownership: buffers `CONCURRENT`, textures `EXCLUSIVE` + linear release → acquire token, D3D12
+  release = barrier to `COMMON` (default) · everything `CONCURRENT` (simple; texture compression loss) · explicit
+  ownership barriers without tokens (forgettable half).
+- **R-G26** Shader language: Slang only for the typed level + generated modules; dynamic level accepts any
+  DXIL / SPIR-V blob with runtime reflection data (default) · Slang only everywhere · also HLSL / GLSL sources in
+  the shader tool.
+- **R-G27** Derived objects (views, groups, bindless slots, transfer tokens): linear child tokens pinning parents,
+  parent destroy waits for pins 0 + epoch (default) · views as `ref struct` borrows · texture-owned views via
+  `&Texture` + pins for groups only.
+- **R-G28** Backend gating: whole-module `@build::feature` + stub backend types keep `Gpu` variants (default) · one
+  whole-enum decl per feature combination · wait for gated variants (H5-2).
+- **R-G29** Present: `submit_present(cl, image)` + `skip(image)` + swapchain `held` backstop on error exits
+  (default) · `submit(cl, signal: &image)` then `present(image)` (two calls, same tokens) · present semaphores
+  exposed to apps.
+- **R-G30** Mapping: caller-built `Mapping { core, buf }` ref struct + ring flush at `FrameRing.end` (default) ·
+  `core.map(&mut buf)` after multi-source `from` (R4-14) · persistent-mapped raw pointer API (unsafe).
+- **R-G31** Labels: linear push / pop token pair (default) · `ref struct` wrapping the list (`lbl.cl.draw(..)`) ·
+  closure-scoped `cl.labelled(name, fn(cl) {..})`.
