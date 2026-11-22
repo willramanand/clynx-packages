@@ -1180,3 +1180,5 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 - **U7 Batch 1:** R-G1 superseded by U2. R-G2, R-G3, R-G4, R-G8 defaults accepted. R-G5 default + closure-scoped pass form
   in `rhift::graph`. R-G6 = U3. R-G7 default + compile-time `offset_of` / `size_of` asserts vs reflection data in the
   generated modules (mismatch = compile error; Slang = source of truth).
+- **U8 Batch 2:** R-G9..R-G16 defaults accepted. R-G13 note: WSL Linux = lavapipe (software) -> G1 proves Linux
+  correctness only; real-GPU Linux perf waits for a native Linux host.
