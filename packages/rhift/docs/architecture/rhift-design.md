@@ -1172,3 +1172,8 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
 - **U3 Frame graph (R-G6 accepted):** keep optional `rhift::graph`.
 - **U4 C3 table (§8) accepted as is**, except row "Switch dispatch" -> rejected (U2: generic app code + one startup dispatch).
 - **U5 Shaders = Slang only (user: mature).** No Crux shading phase; R-G on Slang as sole shader language = accepted.
+- **U6 Stress points (§6) accepted + S11 async GPU waits (U1) + S3 measured at G2** (compile time + code size, 3 backends
+  × samples vs 1 backend, within P1 budgets; overrun = language problem). **Fallback rule (user):** fallbacks in §6 are
+  last resort only. When Crux falls short, fix the language / compiler / std first (new need in §7 -> owning phase).
+  Fallback only if the fix is proven unfeasible or clearly not worth it: lead writes the case (evidence, cost, what
+  is lost) and the user decides. Never silently take a fallback.
