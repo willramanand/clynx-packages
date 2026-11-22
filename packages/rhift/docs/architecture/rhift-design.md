@@ -1177,3 +1177,6 @@ closures + owned text; H4 + H7 before G2. Each step logs friction → `docs/fric
   last resort only. When Crux falls short, fix the language / compiler / std first (new need in §7 -> owning phase).
   Fallback only if the fix is proven unfeasible or clearly not worth it: lead writes the case (evidence, cost, what
   is lost) and the user decides. Never silently take a fallback.
+- **U7 Batch 1:** R-G1 superseded by U2. R-G2, R-G3, R-G4, R-G8 defaults accepted. R-G5 default + closure-scoped pass form
+  in `rhift::graph`. R-G6 = U3. R-G7 default + compile-time `offset_of` / `size_of` asserts vs reflection data in the
+  generated modules (mismatch = compile error; Slang = source of truth).
