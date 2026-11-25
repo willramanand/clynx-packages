@@ -205,3 +205,54 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   Running `crux bind-c` against identical SDK headers via two different temp umbrella paths emits byte-identical `.cx` files, but `.bind-c.toml`'s `key = "<sha256>"` differs because the umbrella header path is hashed into `key`.
 - **Wanted**: Manifest `key` should either hash header contents (independent of temporary staging path) or separate content digest from local cache key so regeneration `--check` diffs work cleanly out of the box.
 - **Did instead**: `tools/gen-bindings.py` verifies `.cx` byte-for-byte and strips only the `key = "..."` line when diffing `.bind-c.toml`.
+
+## F-020 (G1.2/G1.5) — No `Box<T>` (heap-pinned single value) or RAII zeroed C-buffer in `std`
+- **Severity**: `ugly`
+- **Repro**:
+  C callbacks (`Win32 GWLP_USERDATA`, `VkDebugUtilsMessengerCreateInfoEXT.pUserData`) require a single heap-pinned struct with a stable address, and Vulkan/Win32 queries (`VkPhysicalDeviceProperties`, `VkExtensionProperties[N]`) require an RAII zeroed heap buffer. Without `Box<T>` or `RawBuf<T>` in `std`, every module repeats `memory::alloc` + `p.write(...)` + `drop fn` + `memory::free`.
+- **Wanted**: `std::boxed::Box<T>` (with fallible `Box.try_new` / `try_new_in` and stable address for C `pUserData`) and a zeroed heap slice/buffer helper for C out-structs/arrays.
+- **Did instead**: Hand-rolled raw `alloc`/`free` wrappers three times (`WinState*` in `win32_window.cx`, `DebugCountersBox` and `RawBuf<T>` in `vulkan_loader.cx`).
+
+## F-021 (G1.5) — `std::ffi::CStr` has no safe inbound C-string constructors (`from_ptr` / `from_ptr_bounded`)
+- **Severity**: `ugly`
+- **Repro**:
+  `std::ffi::CStr` / `CString` currently cover passing strings *to* C (`from_bytes_with_nul_unchecked`, `.ptr()`), but offer no safe way to read NUL-terminated C strings *back* from C structs/callbacks (`VkLayerProperties.layerName: c_char[256]`, `VkDebugUtilsMessengerCallbackDataEXT.pMessage: (const c_char*)?`).
+- **Wanted**: `unsafe CStr.from_ptr_bounded(ptr: const c_char*, max_len: usize): CStr?` (plus bounded equality and lossy/ASCII conversion helpers) in `std::ffi`.
+- **Did instead**: Hand-wrote `cstr_eq_bounded`, `cstr_eq_cstr_bounded`, and a 1024-byte stack ASCII sanitizer in `samples/triangle/src/vulkan_loader.cx`.
+
+## F-022 (G1.2–G1.5) — No `Option`/`Result` error-mapping combinators (`ok_or`, `map_err`)
+- **Severity**: `ugly`
+- **Repro**:
+  ```crux
+  // Repeated ~10+ times across FFI/OS modules just to convert AllocError / DylibError / T*? -> local error enum:
+  match list.try_reserve(n) {
+      ok() => {},
+      err(e) => { return err(VkError.out_of_memory); },
+  }
+  ```
+- **Wanted**: `Option.ok_or(err)` and `Result.map_err(...)` (or `try` error-mapping syntax) to eliminate repetitive 5-line `match` boilerplate at every FFI and fallible-allocation boundary.
+- **Did instead**: Duplicated `unwrap_ptr<T>(opt: T*?, err_kind)` in both `win32_window.cx` and `xcb_window.cx`, plus dozens of explicit `match` blocks across `samples/`.
+
+## F-023 (G1.4/G1.5) — No bulk slice/list copy or fill methods (`ArrayList.try_extend_from_slice`, `SliceMut.copy_from_slice`/`fill`)
+- **Severity**: `minor`
+- **Repro**:
+  `ArrayList` provides element-wise `push`/`try_push`/`push_within_capacity` (no `try_extend_from_slice` / `try_resize_zeroed`), and `SliceMut` provides `swap`/`reverse` (no `copy_from_slice` / `fill`), despite `memory::copy_nonoverlapping` and `memory::set_bytes` existing at the raw-pointer level.
+- **Wanted**: Safe bulk operations `ArrayList.try_extend_from_slice`, `ArrayList.try_resize_zeroed`, `SliceMut.copy_from_slice`, and `SliceMut.fill`.
+- **Did instead**: Wrote manual byte-by-byte `for` loops for GPU readback copies (`d3d12_triangle.cx`, `vulkan_triangle.cx`) and PAM header assembly (`golden.cx`).
+
+## F-024 (G1.2–G1.5) — Missing integer parsing (`parse_u32`) and concise formatted `io::println`/`eprintln`
+- **Severity**: `minor`
+- **Repro**:
+  No `StringView` integer parser for CLI args (`--frames N`), and `io::println` / `io::eprintln` only accept `StringView` (printing an `HRESULT` / `VkResult` / diff pixel coordinate requires manually wiring `std::io::Printer` or `std::fmt::Buffer`).
+- **Wanted**: Overflow-checked `parse_u32` / `parse_i64` (etc.) on `StringView`, and ergonomic formatted `io::println` / `io::eprintln` (e.g. direct `$"..."` support).
+- **Did instead**: Hand-wrote `parse_u32` in `main.cx`, digit-by-digit decimal formatting (`push_u32_dec` in `golden.cx`, `make_class_name` in `win32_window.cx`), and static diagnostic strings in CLI/test error paths.
+
+## F-025 (G1.3/G1.5) — No explicit endian byte helpers (`u32.from_le_bytes` / `to_le_bytes`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // Repeated when decoding SPIR-V / DXBC headers and aligned u32 shader words:
+  let w = (b0 as u32) | ((b1 as u32) << 8) | ((b2 as u32) << 16) | ((b3 as u32) << 24);
+  ```
+- **Wanted**: Explicit `from_le_bytes` / `to_le_bytes` / `from_be_bytes` / `to_be_bytes` on fixed-width integers (clearer and endian-safe compared to native-endian `memory::read_from<u32>`).
+- **Did instead**: Hand-shifted bytes into `u32` in `shaders/src/lib.cx` and `samples/triangle/src/vulkan_triangle.cx`.
