@@ -14,7 +14,7 @@ Friction log: `docs/crux-friction.md`.
   - Check: window opens, receives resize/close events, closes cleanly on Windows and Linux (WSLg / Xvfb).
 - [x] **G1.3 Shaders**: `shaders/triangle.slang` → DXIL + SPIR-V via pinned `slangc` / `dxc` / `spirv-val` (reusing C3 tool pins as data), hash lock + `@embed` in Crux.
   - Check: blobs hash-locked, `spirv-val` clean, regen deterministic, Crux test verifies embedded magic headers.
-- [ ] **G1.4 D3D12 triangle**: device (WARP + real GPU), queue, fence, swapchain (HWND flip), root signature, PSO, draw, present; small safe Rhift command-list layer owning lifetimes (D-C363); offscreen render + readback golden.
+- [x] **G1.4 D3D12 triangle**: device (WARP + real GPU), queue, fence, swapchain (HWND flip), root signature, PSO, draw, present; small safe Rhift command-list layer owning lifetimes (D-C363); offscreen render + readback golden.
   - Check: golden PAM matches `reference/c3/` triangle golden (tolerance 0) on both WARP and real GPU; D3D12 debug layer clean; window demo builds and runs.
 - [ ] **G1.5 Vulkan triangle (Win + Linux)**: instance (dylib loader), device, dynamic rendering, sync2, swapchain (Win32 / xcb), offscreen render + readback golden.
   - Check: same golden as G1.4 (tolerance 0) on Windows real GPU + software/WARP (where available) and Linux WSL lavapipe; Vulkan validation + sync validation clean.

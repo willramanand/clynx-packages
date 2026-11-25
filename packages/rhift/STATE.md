@@ -3,15 +3,15 @@
 AUTORUN: target G1, started 2026-11-25
 
 ## NOW
-- Completed **G1.3 Shaders** (cold reviewer PASS after fixes): `shaders/triangle.slang` -> DXIL `sm_6_0` + SPIR-V `1.6` (`spirv-val` vulkan1.3 clean, byte-identical regen), TOCTOU-safe verified tool snapshot in `tools/compile-shaders.py`, `tests/test_compile_shaders.py` (9/9), `rhift_shaders` (`@build::embed` + `ShaderBlob`).
+- Completed **G1.4 D3D12 triangle** (cold reviewer + cold verifier PASS): sealed `SafeCommandList`, `RenderTargetView`, and `SafeFence` (D-C363); D3D12 offscreen golden matches `triangle.pam` (tolerance 0, 0 debug messages) on both WARP and RTX 5090 hardware; HWND flip swapchain demo runs clean on HW + WARP; `sample_common::golden` PAM compare tested.
 - Gate green Win + Linux (WSL), dev & release.
 
 ## NEXT
-- **G1.4 D3D12 triangle**: `docs/architecture/rhift-design.md` §9 (L1173-1175); `ROADMAP.md` G1.4; `reference/c3/tests/gpu/golden/triangle.pam`; `reference/c3/tests/c/gpu/golden.c` (L83-92).
-- Gate: D3D12 device (WARP + real GPU), queue, fence, root sig, PSO, small safe command-list wrapper (D-C363), offscreen render + readback matching `triangle.pam` (tolerance 0, WARP + hw), D3D12 debug layer 0 errors/warnings, HWND flip swapchain window demo builds + runs.
+- **G1.5 Vulkan triangle (Win + Linux)**: `docs/architecture/rhift-design.md` §9; `ROADMAP.md` G1.5; `bindings/vulkan/src/{win32,linux}.cx`; `shaders/out/triangle_{vs,ps}.spv`.
+- Gate: dynamic `vulkan-1.dll` / `libvulkan.so.1` loader (no import lib), Vulkan 1.3 dynamic rendering + sync2 + `shaderDrawParameters`, negative-height viewport matching D3D12 y-up/CW winding, offscreen golden matching `triangle.pam` (tolerance 0) on Windows RTX 5090 + Linux WSL lavapipe, `VK_LAYER_KHRONOS_validation` + sync validation clean, Win32 + xcb swapchain window demo builds + runs.
 
 ## User review
 - None yet.
 
 ## Friction
-- Count: 7 (`docs/crux-friction.md`: F-001..F-003 `minor`, F-004..F-007 `ugly`).
+- Count: 10 (`docs/crux-friction.md`: F-001..F-003, F-010 `minor`; F-004..F-009 `ugly`).
