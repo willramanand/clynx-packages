@@ -3,16 +3,15 @@
 AUTORUN: target G1, started 2026-11-25
 
 ## NOW
-- Completed **G1.0 Repo skeleton**: `crux.toml`, `crux.lock`, `src/lib.cx`, `tests/smoke.cx`, `tools/check.ps1`, `tools/check-linux.sh`.
-- Gate green Win + Linux (WSL) dev & release (`1/1` unit test + `1/1` standalone test).
-- Compiler worktree `C:/repos/cairn/.claude/worktrees/rhift-cc` built Win + Linux Release (`04b3b01c`).
+- Completed **G1.1 Bindings** (cold reviewer + cold verifier PASS): `bindings/d3d12` (D3D12+DXGI COM, 215 sealed ifaces, 745 clang-matched records, D-C360/D-C362/D-C363), `bindings/vulkan` (Win32 1368 + Linux xcb 1346 clang-matched records), `bindings.lock.json` (7/7), `tools/gen-bindings.py`, `tests/bindings_layout.cx`, `tests/test_gen_bindings.py` (10/10).
+- Gate green Win + Linux (WSL) dev & release; byte-identical regen verified both OSes.
 
 ## NEXT
-- **G1.1 Bindings**: `docs/architecture/rhift-design.md` §3 (L88-94), §9 (L1166-1168); `ROADMAP.md` G1.1; `C:/repos/cairn/.claude/worktrees/rhift-cc/tests/bind_c/{test_bind_com_sdk.py,test_bind_c_sdk.py,sdk/com-overlay.toml}`.
-- Gate: `crux bind-c` D3D12/DXGI (`--com` + overlay, D-C363), Vulkan (+ Win32 / xcb surface, `vk.xml` overlay), layout parity vs clang (`--emit-layout`), regen byte-identical, Win + Linux check green.
+- **G1.2 Sample window helpers**: `docs/architecture/rhift-design.md` §9 (L1169-1170), §10 R-G21 (L1260); `ROADMAP.md` G1.2; `C:/repos/cairn/.claude/worktrees/rhift-cc/tests/bind_c/sdk_main.cx` (L9-55).
+- Gate: minimal Win32 (`WndProc`) + Linux xcb window helpers in `samples/common/`; window opens, handles resize/close events, closes cleanly on Windows and Linux (WSLg / Xvfb).
 
 ## User review
 - None yet.
 
 ## Friction
-- Count: 2 (`docs/crux-friction.md`: F-001, F-002 — both `minor`).
+- Count: 3 (`docs/crux-friction.md`: F-001..F-003 — all `minor`).

@@ -8,7 +8,7 @@ Friction log: `docs/crux-friction.md`.
 
 - [x] **G1.0 Repo skeleton**: Crux package `rhift` (`crux.toml`, `src/`, `tests/`, gate scripts `tools/check.ps1` and `tools/check-linux.sh`), `.gitignore` clean, C3 stays in `reference/c3/`.
   - Check: `crux build` + `crux test` smoke suite green on Windows and Linux (WSL).
-- [ ] **G1.1 Bindings**: `crux bind-c` → `bindings/vulkan` (+ Win32 / xcb surface headers, `vk.xml` overlay), COM mode (`--com` + overlay) → `bindings/d3d12`, `bindings/dxgi`; lock file + regen script; generated layout tests vs clang (`size_of` / `offset_of`).
+- [x] **G1.1 Bindings**: `crux bind-c` → `bindings/vulkan` (+ Win32 / xcb surface headers, `vk.xml` overlay), COM mode (`--com` + overlay) → `bindings/d3d12` (bundles DXGI for shared nominal types); lock file + regen script; generated layout tests vs clang (`size_of` / `offset_of`).
   - Check: layout tests green on Windows + Linux; regen byte-identical; D3D12 command-list methods stay `unsafe` (D-C363).
 - [ ] **G1.2 Sample window helpers**: minimal Win32 (`WndProc`) and Linux xcb helpers in `samples/common/` (not Rhift core).
   - Check: window opens, receives resize/close events, closes cleanly on Windows and Linux (WSLg / Xvfb).
