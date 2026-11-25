@@ -125,6 +125,9 @@ fn main(): i32 {
                 discard io::eprintln("invalid --frames value");
                 return 2;
             }
+        } else {
+            discard io::eprintln("unknown argument");
+            return 2;
         }
         i += 1;
     }

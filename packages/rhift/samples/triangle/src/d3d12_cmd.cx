@@ -49,8 +49,8 @@ pub c struct CopyLocationSubresource {
 
 @target::os("windows")
 pub c struct RootParamConstants {
-    pub param_type: i32;
-    pub pad0: u32;
+    // Packed as u64 (low 32 bits = ParameterType, high 32 bits = 0) so align_of == 8 matches x64 D3D12_ROOT_PARAMETER.
+    pub param_type_padded: u64;
     pub constants: d3d::D3D12_ROOT_CONSTANTS;
     pub pad1: u32;
     pub visibility: i32;
@@ -75,15 +75,20 @@ const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
 @target::os("windows")
 pub fn verify_union_layouts(): bool {
     return memory::size_of<TransitionBarrier>() == 32
+        && memory::align_of<TransitionBarrier>() == 8
         && memory::offset_of<TransitionBarrier>(.transition) == 8
         && memory::size_of<CopyLocationPlaced>() == 48
+        && memory::align_of<CopyLocationPlaced>() == 8
         && memory::offset_of<CopyLocationPlaced>(.placed) == 16
         && memory::size_of<CopyLocationSubresource>() == 48
+        && memory::align_of<CopyLocationSubresource>() == 8
         && memory::offset_of<CopyLocationSubresource>(.subresource_index) == 16
         && memory::size_of<RootParamConstants>() == 32
+        && memory::align_of<RootParamConstants>() == 8
         && memory::offset_of<RootParamConstants>(.constants) == 8
         && memory::offset_of<RootParamConstants>(.visibility) == 24
         && memory::size_of<ClearColorValue>() == 20
+        && memory::align_of<ClearColorValue>() == 4
         && memory::offset_of<ClearColorValue>(.color) == 4;
 }
 
@@ -282,10 +287,11 @@ pub fn SafeCommandList.create(device: &Com<d3d::ID3D12Device>): SafeCommandList 
     }
 }
 
-// Escape hatch (Principle 12): raw COM command list access.
+// Escape hatch (Principle 12): raw non-owning pointer to the underlying COM command list.
+// Dereferencing or calling methods through it requires `unsafe`, preserving D-C363 sealing for safe code.
 @target::os("windows")
-pub fn SafeCommandList.native(self: &SafeCommandList): &Com<d3d::ID3D12GraphicsCommandList> {
-    return &self.list;
+pub fn SafeCommandList.native(self: &SafeCommandList): d3d::ID3D12GraphicsCommandList* {
+    return self.list.as_raw();
 }
 
 @target::os("windows")
@@ -300,11 +306,11 @@ fn retain_obj<T: com::Interface>(
 
 @target::os("windows")
 pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
-    if (self.in_flight) {
+    if (self.in_flight || !self.closed) {
         return err(com::HResult.new(com::E_FAIL));
     }
     try self.allocator.get().Reset();
-    // SAFETY: `self.allocator` is owned by `self` and idle (`!self.in_flight`).
+    // SAFETY: `self.allocator` is owned by `self`, closed, and idle (`!self.in_flight`).
     unsafe {
         try self.list.get().Reset(self.allocator.get(), null);
     }
@@ -312,6 +318,37 @@ pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
     self.retained.clear();
     self.closed = false;
     return ok();
+}
+
+// Best-effort cleanup after an external queue drain (e.g. error exit mid-recording),
+// releasing any retained back-buffer references before a swapchain is torn down.
+@target::os("windows")
+pub fn SafeCommandList.abandon_after_drain(self: &mut SafeCommandList) {
+    if (self.in_flight) {
+        return;
+    }
+    if (!self.closed) {
+        discard self.list.get().Close();
+        self.closed = true;
+    }
+    match self.allocator.get().Reset() {
+        ok() => {
+            var reset_ok = false;
+            unsafe {
+                match self.list.get().Reset(self.allocator.get(), null) {
+                    ok() => {
+                        reset_ok = true;
+                    },
+                    err(e) => {},
+                }
+            }
+            if (reset_ok) {
+                self.closed = false;
+                self.retained.clear();
+            }
+        },
+        err(e) => {},
+    }
 }
 
 @target::os("windows")
@@ -370,9 +407,9 @@ pub fn SafeCommandList.set_render_target(
 }
 
 @target::os("windows")
-pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u32, height: u32) {
+pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u32, height: u32) fails com::HResult {
     if (self.closed) {
-        return;
+        return err(com::HResult.new(com::E_FAIL));
     }
     let vp = d3d::D3D12_VIEWPORT {
         TopLeftX: 0.0,
@@ -393,6 +430,7 @@ pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u
         self.list.get().RSSetViewports(1, &raw vp);
         self.list.get().RSSetScissorRects(1, &raw sc);
     }
+    return ok();
 }
 
 @target::os("windows")
@@ -422,9 +460,9 @@ pub fn SafeCommandList.set_root_constants(
     self: &mut SafeCommandList,
     root_index: u32,
     values: Slice<f32>,
-) {
+) fails com::HResult {
     if (self.closed) {
-        return;
+        return err(com::HResult.new(com::E_FAIL));
     }
     // SAFETY: `values` is a live contiguous slice of f32 (32-bit values) copied by D3D12 into the command list.
     unsafe {
@@ -435,14 +473,16 @@ pub fn SafeCommandList.set_root_constants(
             0,
         );
     }
+    return ok();
 }
 
 @target::os("windows")
-pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) {
+pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) fails com::HResult {
     if (self.closed) {
-        return;
+        return err(com::HResult.new(com::E_FAIL));
     }
     self.list.get().DrawInstanced(vertex_count, 1, 0, 0);
+    return ok();
 }
 
 @target::os("windows")

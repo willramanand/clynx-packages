@@ -282,8 +282,7 @@ fn create_root_sig(
     let rp_ty = d3d::D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     let rp_vis = d3d::D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL;
     let root_param = d3d12_cmd::RootParamConstants {
-        param_type: rp_ty.raw(),
-        pad0: 0,
+        param_type_padded: (rp_ty.raw() as u32) as u64,
         constants: d3d::D3D12_ROOT_CONSTANTS {
             ShaderRegister: 0,
             RegisterSpace: 0,
@@ -577,7 +576,7 @@ fn record_golden_triangles(
 ) fails com::HResult {
     let clear: f32[4] = [0.2, 0.4, 0.6, 1.0];
     try cmd.set_render_target(rtv, clear, true);
-    cmd.set_viewport_scissor(width, height);
+    try cmd.set_viewport_scissor(width, height);
     try cmd.set_pipeline(root_sig, pso);
 
     // Front CW triangle: pixel corners (8,8), (40,8), (8,48) in 64x64 -> NDC y-up.
@@ -587,8 +586,8 @@ fn record_golden_triangles(
         0.25, 0.75,
         -0.75, -0.5,
     ];
-    cmd.set_root_constants(0, (&front_push)[0..10]);
-    cmd.draw(3);
+    try cmd.set_root_constants(0, (&front_push)[0..10]);
+    try cmd.draw(3);
 
     // Back-facing CCW twin: pixel corners (56,56), (56,16), (24,56) -> must be culled!
     let back_push: f32[10] = [
@@ -597,8 +596,8 @@ fn record_golden_triangles(
         0.75, 0.5,
         -0.25, -0.75,
     ];
-    cmd.set_root_constants(0, (&back_push)[0..10]);
-    cmd.draw(3);
+    try cmd.set_root_constants(0, (&back_push)[0..10]);
+    try cmd.draw(3);
     return ok();
 }
 
@@ -828,6 +827,7 @@ fn run_window_hr(
         },
         err(e) => {
             discard drain_res;
+            ctx.cmd.abandon_after_drain();
             return err(e);
         },
     }
