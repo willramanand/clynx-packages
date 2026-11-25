@@ -1,0 +1,12 @@
+format_version = 2
+root = 'p_3fefec8e8e2aa03d541c4a5ad533de54'
+
+[[packages]]
+declaration = '59d40c96a2daa3b28fd9be13218a541d'
+id = 'p_3fefec8e8e2aa03d541c4a5ad533de54'
+name = 'rhift'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]

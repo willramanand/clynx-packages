@@ -1,0 +1,51 @@
+param(
+    [switch]$Release,
+    [switch]$SkipLinux,
+    [string]$CruxBin = ""
+)
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $CruxBin) {
+    if ($env:CRUX_BIN) {
+        $CruxBin = $env:CRUX_BIN
+    } else {
+        $CruxBin = 'C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe'
+    }
+}
+if (-not (Test-Path -LiteralPath $CruxBin)) {
+    throw "crux binary not found: $CruxBin (set CRUX_BIN or pass -CruxBin)"
+}
+
+$manifest = Join-Path $repoRoot 'crux.toml'
+$extra = @()
+if ($Release) { $extra += '--release' }
+
+Write-Host "[check] crux version:" (& $CruxBin --version)
+
+Write-Host "[check] crux check --offline --locked"
+& $CruxBin check --offline --locked --manifest-path $manifest
+if ($LASTEXITCODE -ne 0) { throw "crux check failed ($LASTEXITCODE)" }
+
+Write-Host "[check] crux test --offline --locked $($extra -join ' ')"
+& $CruxBin test --offline --locked --manifest-path $manifest @extra
+if ($LASTEXITCODE -ne 0) { throw "crux test failed ($LASTEXITCODE)" }
+
+if (-not $SkipLinux) {
+    $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
+    if ($wsl) {
+        $linuxRoot = (& wsl.exe -- wslpath -a ($repoRoot -replace '\\', '/')).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $linuxRoot) {
+            throw "wslpath failed for $repoRoot"
+        }
+        $linuxArgs = @()
+        if ($Release) { $linuxArgs += '--release' }
+        Write-Host "[check] WSL Linux gate: $linuxRoot/tools/check-linux.sh"
+        & wsl.exe -- bash "$linuxRoot/tools/check-linux.sh" @linuxArgs
+        if ($LASTEXITCODE -ne 0) { throw "Linux gate failed ($LASTEXITCODE)" }
+    } else {
+        Write-Host "[check] SKIP Linux gate (wsl.exe not found)"
+    }
+}
+
+Write-Host "[check] ALL PASS"

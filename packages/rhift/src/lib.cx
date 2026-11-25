@@ -1,0 +1,13 @@
+module lib;
+
+pub const VERSION_MAJOR: u32 = 0;
+pub const VERSION_MINOR: u32 = 1;
+pub const VERSION_PATCH: u32 = 0;
+
+pub fn version_packed(): u32 {
+    return (VERSION_MAJOR << 16) | (VERSION_MINOR << 8) | VERSION_PATCH;
+}
+
+test "version_is_nonzero" {
+    assert(version_packed() == 0x00000100, "unexpected version");
+}

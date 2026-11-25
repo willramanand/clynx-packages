@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+crux_bin="${CRUX_LINUX_BIN:-/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/crux}"
+
+extra=()
+for arg in "$@"; do
+  case "$arg" in
+    --release) extra+=(--release) ;;
+    *) printf 'usage: check-linux.sh [--release]\n' >&2; exit 2 ;;
+  esac
+done
+
+if [[ ! -x "$crux_bin" ]]; then
+  printf '[check-linux] crux binary not found or not executable: %s\n' "$crux_bin" >&2
+  exit 1
+fi
+
+manifest="$repo_root/crux.toml"
+printf '[check-linux] crux version: %s\n' "$("$crux_bin" --version)"
+
+printf '[check-linux] crux check --offline --locked\n'
+"$crux_bin" check --offline --locked --manifest-path "$manifest"
+
+printf '[check-linux] crux test --offline --locked %s\n' "${extra[*]:-}"
+"$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
+
+printf '[check-linux] ALL PASS\n'
