@@ -106,10 +106,10 @@ pub fn DebugCountersBox.new(): DebugCountersBox fails VkError {
     unsafe {
         if let raw = memory::alloc(size, align) {
             let p = raw.cast<DebugCounters>();
-            *p = DebugCounters {
+            p.write(DebugCounters {
                 validation_messages: Atomic<u64>.new(0),
                 loader_messages: Atomic<u64>.new(0),
-            };
+            });
             return ok(DebugCountersBox { ptr: p });
         }
     }
@@ -159,13 +159,23 @@ export C fn rhift_vk_debug_callback(
         if let cd = callback_data {
             unsafe {
                 if let msg_ptr = (*cd).pMessage {
+                    // Sanitize untrusted C bytes to ASCII in a fixed stack buffer (zero alloc in C callback,
+                    // guaranteed well-formed UTF-8, never splits multi-byte codepoints at the 1024-byte cap).
+                    var ascii_buf: u8[1024] = [0; 1024];
                     var n: usize = 0;
-                    while (n < 1024 && msg_ptr.add(n).read() != 0) {
+                    while (n < 1024) {
+                        let b = msg_ptr.add(n).read() as u8;
+                        if (b == 0) {
+                            break;
+                        }
+                        if ((b >= 32 && b <= 126) || b == 9 || b == 10) {
+                            ascii_buf[n] = b;
+                        } else {
+                            ascii_buf[n] = 63; // '?'
+                        }
                         n += 1;
                     }
-                    let msg_u8 = msg_ptr.cast<u8>();
-                    let slice = Slice.from_raw_parts(msg_u8, n);
-                    discard io::eprintln(StringView.from_utf8_unchecked(slice));
+                    discard io::eprintln(StringView.from_utf8_unchecked((&ascii_buf)[0..n]));
                 }
             }
         }

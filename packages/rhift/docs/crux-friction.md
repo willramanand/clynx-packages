@@ -114,8 +114,7 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
 - **Wanted**: A zero-initializing helper for C FFI out-structs with padding (e.g. `memory::c_zeroed<T>()` or `Uninit<T>` out-param support in COM wrappers) so callers don't have to hand-initialize 10+ fields of Win32/DXGI/Vulkan out-structs.
 - **Did instead**: Constructed `DXGI_ADAPTER_DESC1` explicitly with zeroed field literals.
 
-### F-011 — `memory::transmute<F>` rejects generic type parameter `F` (`E0831`)
-- **Step**: G1.5
+## F-011 (G1.5) — `memory::transmute<F>` rejects generic type parameter `F` (`E0831`)
 - **Severity**: `minor`
 - **Repro** (6 lines):
   ```crux

@@ -172,7 +172,7 @@ fn has_device_extension(
 }
 
 struct VkInstanceBundle {
-    // Declared first so fields drop LAST (reverse declaration order): lib -> counters.
+    // Declared first so fields drop LAST (reverse declaration order: counters -> lib, after drop fn destroys instance).
     lib: Library;
     counters: DebugCountersBox;
     gipa: vk::PFN_vkGetInstanceProcAddr;
@@ -340,36 +340,52 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
             inst_opt = memory::transmute<vk::VkInstance>(inst_raw);
         }
         if let inst = inst_opt {
-            let vki = try VkInstanceFns.load(gipa, inst, enable_debug, need_surface);
-            var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
-            if (enable_debug) {
-                if let fn_create_dbg = vki.create_debug_messenger {
-                    var dbg_r = vk::VkResult.VK_SUCCESS;
-                    unsafe {
-                        dbg_r = fn_create_dbg(inst, &raw dbg_ci, null, &raw mut messenger);
-                    }
-                    if (dbg_r != vk::VkResult.VK_SUCCESS) {
-                        unsafe {
-                            (vki.destroy_instance)(inst, null);
+            match VkInstanceFns.load(gipa, inst, enable_debug, need_surface) {
+                ok(vki) => {
+                    var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
+                    if (enable_debug) {
+                        if let fn_create_dbg = vki.create_debug_messenger {
+                            var dbg_r = vk::VkResult.VK_SUCCESS;
+                            unsafe {
+                                dbg_r = fn_create_dbg(inst, &raw dbg_ci, null, &raw mut messenger);
+                            }
+                            if (dbg_r != vk::VkResult.VK_SUCCESS) {
+                                unsafe {
+                                    (vki.destroy_instance)(inst, null);
+                                }
+                                return err(VkError.vk_result { code: dbg_r.raw() });
+                            }
+                        } else {
+                            unsafe {
+                                (vki.destroy_instance)(inst, null);
+                            }
+                            return err(VkError.validation_unavailable);
                         }
-                        return err(VkError.vk_result { code: dbg_r.raw() });
                     }
-                } else {
-                    unsafe {
-                        (vki.destroy_instance)(inst, null);
+                    return ok(VkInstanceBundle {
+                        lib: move lib,
+                        counters: move counters,
+                        gipa: gipa,
+                        vki: vki,
+                        instance: inst,
+                        messenger: messenger,
+                        debug_enabled: enable_debug,
+                    });
+                },
+                err(e) => {
+                    // Best-effort destroy live VkInstance before counters drop and loader library unloads.
+                    match vulkan_loader::load_inst_raw(gipa, inst, c"vkDestroyInstance".ptr()) {
+                        ok(raw_dest) => {
+                            unsafe {
+                                let fn_dest = memory::transmute<vk::PFN_vkDestroyInstance>(raw_dest);
+                                fn_dest(inst, null);
+                            }
+                        },
+                        err(e2) => {},
                     }
-                    return err(VkError.validation_unavailable);
-                }
+                    return err(e);
+                },
             }
-            return ok(VkInstanceBundle {
-                lib: move lib,
-                counters: move counters,
-                gipa: gipa,
-                vki: vki,
-                instance: inst,
-                messenger: messenger,
-                debug_enabled: enable_debug,
-            });
         }
     }
     return err(VkError.vk_result { code: -3 });
@@ -480,8 +496,11 @@ fn pick_physical_device(
 
                 (*v13_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
                 (*v13_buf.as_ptr()).pNext = null;
+                (*v13_buf.as_ptr()).dynamicRendering = 0;
+                (*v13_buf.as_ptr()).synchronization2 = 0;
                 (*v11_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
                 (*v11_buf.as_ptr()).pNext = v13_buf.as_ptr().cast<void>();
+                (*v11_buf.as_ptr()).shaderDrawParameters = 0;
                 (*f2_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
                 (*f2_buf.as_ptr()).pNext = v11_buf.as_ptr().cast<void>();
                 (vki.get_physical_device_features2)(phys, f2_buf.as_ptr());
@@ -510,12 +529,16 @@ fn pick_physical_device(
             unsafe {
                 (vki.get_physical_device_queue_family_properties)(phys, &raw mut qf_count, qfs.as_ptr());
             }
+            var qf_n = qf_count as usize;
+            if (qf_n > qfs.len()) {
+                qf_n = qfs.len();
+            }
             var found_qf = false;
             var chosen_qf: u32 = 0;
-            for (var q: u32 = 0; q < qf_count; q += 1) {
+            for (var q: usize = 0; q < qf_n; q += 1) {
                 var flags: u32 = 0;
                 unsafe {
-                    flags = (*qfs.as_ptr().add(q as usize)).queueFlags;
+                    flags = (*qfs.as_ptr().add(q)).queueFlags;
                 }
                 if ((flags & (gfx_bit.raw() as u32)) == 0) {
                     continue;
@@ -524,7 +547,7 @@ fn pick_physical_device(
                     if let fn_sup = vki.get_surface_support {
                         var sup: vk::VkBool32 = 0;
                         unsafe {
-                            let sr = fn_sup(phys, q, surface, &raw mut sup);
+                            let sr = fn_sup(phys, q as u32, surface, &raw mut sup);
                             if (sr != vk::VkResult.VK_SUCCESS || sup == 0) {
                                 continue;
                             }
@@ -534,7 +557,7 @@ fn pick_physical_device(
                     }
                 }
                 found_qf = true;
-                chosen_qf = q;
+                chosen_qf = q as u32;
                 break;
             }
             if (found_qf) {
@@ -1175,6 +1198,7 @@ fn record_golden_triangles(
 
 struct OffscreenTarget {
     dev: vk::VkDevice;
+    fn_wait_idle: vk::PFN_vkDeviceWaitIdle;
     fn_destroy_view: vk::PFN_vkDestroyImageView;
     fn_destroy_image: vk::PFN_vkDestroyImage;
     fn_destroy_buf: vk::PFN_vkDestroyBuffer;
@@ -1188,6 +1212,8 @@ struct OffscreenTarget {
 
 drop fn OffscreenTarget(self: &mut OffscreenTarget) {
     unsafe {
+        // Ensure any in-flight GPU work referencing these resources finishes even on fence timeout/error.
+        discard (self.fn_wait_idle)(self.dev);
         if (self.image_view.repr() != 0) {
             (self.fn_destroy_view)(self.dev, self.image_view, null);
         }
@@ -1214,6 +1240,7 @@ fn create_offscreen_target(
 ): OffscreenTarget fails VkError {
     var tgt = OffscreenTarget {
         dev: db.device,
+        fn_wait_idle: db.vkd.device_wait_idle,
         fn_destroy_view: db.vkd.destroy_image_view,
         fn_destroy_image: db.vkd.destroy_image,
         fn_destroy_buf: db.vkd.destroy_buffer,
@@ -1577,6 +1604,9 @@ fn choose_surface_format(
             if (n > buf.len()) {
                 n = buf.len();
             }
+            if (n == 0) {
+                return err(VkError.surface_unsupported);
+            }
             for (var i: usize = 0; i < n; i += 1) {
                 let sf = buf.as_ptr().add(i).read();
                 if (sf.colorSpace == vk::VkColorSpaceKHR.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
@@ -1601,7 +1631,11 @@ fn pick_composite_alpha(supported: u32): vk::VkCompositeAlphaFlagBitsKHR {
     if ((supported & (inh.raw() as u32)) != 0) {
         return inh;
     }
-    return vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    let pre = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    if ((supported & (pre.raw() as u32)) != 0) {
+        return pre;
+    }
+    return vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
 }
 
 fn clamp_u32(v: u32, lo: u32, hi: u32): u32 {
@@ -1619,12 +1653,14 @@ struct SwapchainResources {
     fn_destroy_sc: vk::PFN_vkDestroySwapchainKHR;
     fn_destroy_view: vk::PFN_vkDestroyImageView;
     fn_destroy_sem: vk::PFN_vkDestroySemaphore;
+    fn_destroy_fence: vk::PFN_vkDestroyFence;
     fn_wait_idle: vk::PFN_vkDeviceWaitIdle;
     swapchain: vk::VkSwapchainKHR;
     extent: vk::VkExtent2D;
     images: ArrayList<vk::VkImage>;
     views: ArrayList<vk::VkImageView>;
     acquire_sem: vk::VkSemaphore;
+    acquire_fence: vk::VkFence;
     present_sems: ArrayList<vk::VkSemaphore>;
 }
 
@@ -1657,6 +1693,11 @@ drop fn SwapchainResources(self: &mut SwapchainResources) {
         discard (self.fn_wait_idle)(self.dev);
     }
     self.clear_swapchain_only();
+    if (self.acquire_fence.repr() != 0) {
+        unsafe {
+            (self.fn_destroy_fence)(self.dev, self.acquire_fence, null);
+        }
+    }
     if (self.acquire_sem.repr() != 0) {
         unsafe {
             (self.fn_destroy_sem)(self.dev, self.acquire_sem, null);
@@ -1693,7 +1734,11 @@ fn rebuild_swapchain(
     var comp_alpha = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     unsafe {
         let caps = caps_buf.as_ptr().read();
-        min_count = caps.minImageCount + 1;
+        if (caps.minImageCount < 0xFFFFFFFF) {
+            min_count = caps.minImageCount + 1;
+        } else {
+            min_count = caps.minImageCount;
+        }
         if (min_count < 2) {
             min_count = 2;
         }
@@ -1758,20 +1803,50 @@ fn rebuild_swapchain(
         }
         let img_buf = try RawBuf<vk::VkImage>.zeroed(img_count as usize);
         unsafe {
-            try check_vk(fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, img_buf.as_ptr()));
+            let gr = fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, img_buf.as_ptr());
+            if (gr != vk::VkResult.VK_SUCCESS && gr != vk::VkResult.VK_INCOMPLETE) {
+                return err(VkError.vk_result { code: gr.raw() });
+            }
         }
+        var n = img_count as usize;
+        if (n > img_buf.len()) {
+            n = img_buf.len();
+        }
+        if (n == 0) {
+            return err(VkError.surface_unsupported);
+        }
+        // Pre-reserve all 3 lists before creating Vulkan handles so OOM never leaks a newly created view/semaphore.
+        match sc_res.images.try_reserve(n) {
+            ok() => {},
+            err(e) => {
+                return err(VkError.out_of_memory);
+            },
+        }
+        match sc_res.views.try_reserve(n) {
+            ok() => {},
+            err(e) => {
+                return err(VkError.out_of_memory);
+            },
+        }
+        match sc_res.present_sems.try_reserve(n) {
+            ok() => {},
+            err(e) => {
+                return err(VkError.out_of_memory);
+            },
+        }
+
         let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
         let sem_ci = vk::VkSemaphoreCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
             pNext: null,
             flags: 0,
         };
-        for (var i: usize = 0; i < (img_count as usize); i += 1) {
+        for (var i: usize = 0; i < n; i += 1) {
             var img = vk::VkImage.from_repr(0);
             unsafe {
                 img = img_buf.as_ptr().add(i).read();
             }
-            sc_res.images.push(img);
+            sc_res.images.push_within_capacity(img);
 
             let iv_ci = vk::VkImageViewCreateInfo {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -1798,13 +1873,13 @@ fn rebuild_swapchain(
             unsafe {
                 try check_vk((db.vkd.create_image_view)(db.device, &raw iv_ci, null, &raw mut view));
             }
-            sc_res.views.push(view);
+            sc_res.views.push_within_capacity(view);
 
             var psem = vk::VkSemaphore.from_repr(0);
             unsafe {
                 try check_vk((db.vkd.create_semaphore)(db.device, &raw sem_ci, null, &raw mut psem));
             }
-            sc_res.present_sems.push(psem);
+            sc_res.present_sems.push_within_capacity(psem);
         }
     } else {
         return err(VkError.surface_unsupported);
@@ -1860,10 +1935,11 @@ fn run_window_inner(
                         pNext: null,
                         flags: 0,
                     };
-                    var acquire_sem = vk::VkSemaphore.from_repr(0);
-                    unsafe {
-                        try check_vk((db.vkd.create_semaphore)(db.device, &raw sem_ci, null, &raw mut acquire_sem));
-                    }
+                    let acq_fence_ci = vk::VkFenceCreateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+                        pNext: null,
+                        flags: 0,
+                    };
 
                     // Declared AFTER `db` and `surf_guard` so drop order is:
                     // sc_res (wait_idle -> views -> sems -> swapchain) -> db (wait_idle -> device) -> surf_guard -> ib -> win!
@@ -1872,14 +1948,20 @@ fn run_window_inner(
                         fn_destroy_sc: fn_destroy_sc,
                         fn_destroy_view: db.vkd.destroy_image_view,
                         fn_destroy_sem: db.vkd.destroy_semaphore,
+                        fn_destroy_fence: db.vkd.destroy_fence,
                         fn_wait_idle: db.vkd.device_wait_idle,
                         swapchain: vk::VkSwapchainKHR.from_repr(0),
                         extent: vk::VkExtent2D { width: 0, height: 0 },
                         images: ArrayList<vk::VkImage>.new(),
                         views: ArrayList<vk::VkImageView>.new(),
-                        acquire_sem: acquire_sem,
+                        acquire_sem: vk::VkSemaphore.from_repr(0),
+                        acquire_fence: vk::VkFence.from_repr(0),
                         present_sems: ArrayList<vk::VkSemaphore>.new(),
                     };
+                    unsafe {
+                        try check_vk((db.vkd.create_semaphore)(db.device, &raw sem_ci, null, &raw mut sc_res.acquire_sem));
+                        try check_vk((db.vkd.create_fence)(db.device, &raw acq_fence_ci, null, &raw mut sc_res.acquire_fence));
+                    }
 
                     var cur_w = win.width();
                     var cur_h = win.height();
@@ -1926,12 +2008,13 @@ fn run_window_inner(
                         var img_idx: u32 = 0;
                         var acq_r = vk::VkResult.VK_SUCCESS;
                         unsafe {
+                            try check_vk((db.vkd.reset_fences)(db.device, 1, &raw sc_res.acquire_fence));
                             acq_r = fn_acquire(
                                 db.device,
                                 sc_res.swapchain,
                                 WAIT_TIMEOUT_NS,
                                 sc_res.acquire_sem,
-                                vk::VkFence.from_repr(0),
+                                sc_res.acquire_fence,
                                 &raw mut img_idx,
                             );
                         }
@@ -1939,8 +2022,27 @@ fn run_window_inner(
                             try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
                             continue;
                         }
+                        if (acq_r == vk::VkResult.VK_TIMEOUT) {
+                            return err(VkError.timeout);
+                        }
                         if (acq_r != vk::VkResult.VK_SUCCESS && acq_r != vk::VkResult.VK_SUBOPTIMAL_KHR) {
                             return err(VkError.vk_result { code: acq_r.raw() });
+                        }
+                        let acq_suboptimal = acq_r == vk::VkResult.VK_SUBOPTIMAL_KHR;
+                        // Wait on acquire_fence to prove the presentation engine has released `img_idx`
+                        // (and finished waiting on `present_sems[img_idx]`) before we signal it again.
+                        unsafe {
+                            let awr = (db.vkd.wait_for_fences)(
+                                db.device,
+                                1,
+                                &raw sc_res.acquire_fence,
+                                vk::VK_TRUE,
+                                WAIT_TIMEOUT_NS,
+                            );
+                            if (awr == vk::VkResult.VK_TIMEOUT) {
+                                return err(VkError.timeout);
+                            }
+                            try check_vk(awr);
                         }
                         let idx = img_idx as usize;
                         if (idx >= sc_res.images.len() || idx >= sc_res.views.len() || idx >= sc_res.present_sems.len()) {
@@ -1986,6 +2088,8 @@ fn run_window_inner(
                             sc_res.extent.height,
                         );
 
+                        // dstStageMask matches sig_sem_info.stageMask (COLOR_ATTACHMENT_OUTPUT_BIT) so the
+                        // semaphore signal chains directly after this layout transition in sync2.
                         cmd_image_barrier(
                             &db.vkd,
                             db.cmd_buf,
@@ -1994,7 +2098,7 @@ fn run_window_inner(
                             vk::VkImageLayout.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                             vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
                             vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
-                            vk::VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT as u64,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
                             vk::VK_ACCESS_2_NONE as u64,
                         );
 
@@ -2058,7 +2162,10 @@ fn run_window_inner(
                         unsafe {
                             pr = fn_present(db.queue, &raw present_info);
                         }
-                        if (pr == vk::VkResult.VK_ERROR_OUT_OF_DATE_KHR || pr == vk::VkResult.VK_SUBOPTIMAL_KHR) {
+                        if (pr == vk::VkResult.VK_ERROR_OUT_OF_DATE_KHR
+                            || pr == vk::VkResult.VK_SUBOPTIMAL_KHR
+                            || acq_suboptimal)
+                        {
                             try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
                         } else if (pr != vk::VkResult.VK_SUCCESS) {
                             return err(VkError.vk_result { code: pr.raw() });
