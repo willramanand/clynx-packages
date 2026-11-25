@@ -256,3 +256,28 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   ```
 - **Wanted**: Explicit `from_le_bytes` / `to_le_bytes` / `from_be_bytes` / `to_be_bytes` on fixed-width integers (clearer and endian-safe compared to native-endian `memory::read_from<u32>`).
 - **Did instead**: Hand-shifted bytes into `u32` in `shaders/src/lib.cx` and `samples/triangle/src/vulkan_triangle.cx`.
+
+## F-026 (G1.5) — `crux bind-c` emits platform-varying `c_ulong`/`c_ulonglong` for 64-bit Vulkan constants instead of `u64`
+- **Severity**: `minor`
+- **Repro**:
+  In `bindings/vulkan/src/win32.cx:21316`, `VK_PIPELINE_STAGE_2_NONE` (and `VK_ACCESS_2_*`, `VK_WHOLE_SIZE`) is emitted as `pub const ...: c_ulonglong`, while in `bindings/vulkan/src/linux.cx:21096` it is `pub const ...: c_ulong`, whereas `VkImageMemoryBarrier2.srcStageMask` has type `VkPipelineStageFlags2` (`u64`).
+- **Wanted**: `bind-c` should emit fixed-width `u64` (matching `VkFlags64` / `uint64_t`) for 64-bit Vulkan macro constants so cross-platform code can pass them directly without `as u64` casts on every barrier.
+- **Did instead**: Appended `as u64` to every `VK_PIPELINE_STAGE_2_*`, `VK_ACCESS_2_*`, and `VK_WHOLE_SIZE` use in `samples/triangle/src/vulkan_triangle.cx`.
+
+## F-027 (G1.4) — Pointer-to-pointer `const` mismatch (`T**` vs `const T**`) requires alias + `transmute` at C/COM calls
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // ID3D12CommandQueue.ExecuteCommandLists expects `(const ID3D12CommandList**)?`:
+  let lists: (d3d::ID3D12CommandList*)[1] = [raw_list];
+  queue.get().ExecuteCommandLists(1, &raw lists[0]); // type mismatch: T** vs const T**
+  ```
+- **Wanted**: Ergonomic pointer-const cast (or `const T* const*` coercion / `cast` support for nested pointer constness) matching C's `ID3D12CommandList* const*` parameter convention.
+- **Did instead**: Declared `type CmdListConstPtrPtr = const d3d::ID3D12CommandList**;` and called `memory::transmute<CmdListConstPtrPtr>(&raw lists[0])` (`samples/triangle/src/d3d12_cmd.cx:97,556`).
+
+## F-028 (G1.2) — No `Atomic` function-pointer or `OnceCell` for runtime-loaded DLL symbols in C callbacks
+- **Severity**: `minor`
+- **Repro**:
+  A Win32 `export C fn sample_wnd_proc(...)` callback cannot capture `std::dylib::Library` symbols (`DefWindowProcW`, `GetWindowLongPtrW`, `SetWindowLongPtrW`), and `std::atomic::Atomic<T>` only supports integers — not `extern C fn(...)` pointers or a lazy `OnceCell`.
+- **Wanted**: `AtomicPtr` / `Atomic<extern C fn(...)?>` or `std::sync::OnceCell<T>` so C callbacks can read runtime-loaded DLL function tables without transmuting function pointers through `usize`.
+- **Did instead**: Stored raw function pointers in `static Atomic<usize>` and `memory::transmute`d to/from `usize` on every store and message dispatch (`samples/common/src/win32_window.cx:139-143,185,195,219,346-348`).
