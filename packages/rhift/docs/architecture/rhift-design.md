@@ -983,10 +983,13 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 
 ### L core ergonomics (`core-ergonomics.md`)
 - L-1 `@embed(.., align = N)` for SPIR-V / DXIL, large blobs — §4.7 — L4 — planned [P]; check: align honoured in
-  rodata, digest in cache key (shader rebuild → Crux rebuild).
+  rodata, digest in cache key (shader rebuild → Crux rebuild). **G1 (`F-007`, `ugly`, TEMP WORKAROUND)**: exporting
+  `@build::embed` as `pub const: Slice<u8>` or `pub fn(): Slice<u8>` fails `E0204`, forcing a `ShaderBlob` raw-pointer
+  wrapper in `shaders/src/lib.cx`; needs static-lifetime `Slice<u8>` (shared with H4-2).
 - L-2 Field defaults inside nested initializers and array literals of descs (`colors: &[ColorState { format }]`),
   defaults in `ref struct` descs — §4.7 — R4b b4 + L6 — check: nested `{ }` with defaults, `&[..]` temporary
-  slice lifetime to end of the full call expression.
+  slice lifetime to end of the full call expression. **G1 (`F-004`, `ugly`, TEMP WORKAROUND)**: struct field defaults
+  still fail `E0003`, forcing `WindowConfig.defaults()` + explicit fields in callers.
 - L-3 **Test skip with reason** (`test "x" { if (!gpu_present()) { skip("no adapter"); } }`) — GPU tests (skip ≠
   pass, C3 gate rule) — L3 — [G] D637-D640 have pass / fail / expected panic only; proposal: `std::test::skip(reason)`
   reported as skipped by the runner + json.
@@ -1005,7 +1008,10 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   materialises pointers at the FFI call — device / feature queries — H2.0 — [P]; check: pattern compiles without
   `unsafe` outside the call.
 - H2-2 (**G1 gate**) `Uninit<T>` out-params for `vkCreate*` / COM `**ppv` (`_COM_Outptr_`) — every create — H2.0 / H2.3 — [P];
-  want ergonomic `Uninit<T>.new()` → `&raw mut` → `assume_init` in one unsafe block.
+  want ergonomic `Uninit<T>.new()` → `&raw mut` → `assume_init` in one unsafe block. **G1 (`F-010`, `minor`)**:
+  `memory::zeroed<T>()` rejects C out-structs with tail padding (`E0832`, e.g. `DXGI_ADAPTER_DESC1`,
+  `VkPhysicalDeviceProperties`), forcing manual zero literals or heap-zeroed `RawBuf<T>`; add `memory::c_zeroed<T>()`
+  or `Uninit<T>` zero-fill for C FFI out-params.
 - H2-3 (**G1 gate**) `memory::read_from<T>` + `Plain` for pipeline-cache headers, DXBC / SPIR-V scans (C3 A1) — H2.3 — [P].
 - H2-4 (**G1 gate**) **Slice from raw parts** (`unsafe Slice.from_raw(ptr, len)` / `SliceMut`) for mapped GPU memory and
   driver-returned arrays — §4.5 — H2.2 — [G] spec §15 rule list has no raw-parts view constructor; proposal: add
@@ -1013,6 +1019,10 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - H2-5 (**G1 gate**) **Provenance of foreign pointers** (mapped memory, `vkGetInstanceProcAddr` results) — §4.5 — H2.0 — [G]
   clarify: a pointer returned by `extern C` carries foreign-allocation provenance (no `with_exposed_provenance`
   needed).
+- H2-6 **Generic `memory::transmute<F>` checked after monomorphization** (`F-011`, G1.5, `minor`) — dynamic Vulkan
+  `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr` loader wrappers — H2.3 / R4c — [G] `E0831` currently rejects
+  `memory::transmute<F>(p)` on an unconstrained type param `F`, forcing per-call-site transmutes at 70+ Vulkan entry
+  points (partially mitigated by H9-3 `Library.load_table` for DLL exports, still needed for `gipa`/`gdpa`).
 
 ### H3 layout control (`layout-control.md`, not written yet)
 - H3-1 (**G1 gate**) `@layout::gpu("std140" | "std430" | "scalar" | "hlsl_cbuffer")` on generated + hand-written structs; the
@@ -1025,18 +1035,29 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   tracing — H3.3 — [P].
 - H3-4 (**G1 gate**) `distinct` handles with exact C ABI (`VkBuffer` = u64 non-dispatchable, `RhiftBuffer`) — bindings + C ABI
   — H3.1 — [P] (spec §15 rule 5).
+- H3-5 **Imported `c enum` accepted in `c struct` fields across modules** (`F-009`, G1.4, `ugly`, TEMP WORKAROUND) —
+  helper C structs wrapping bound D3D12 / Vulkan enums — H3.1 — [G] `E0609` rejects an imported `pub c enum` as a
+  `c struct` field (`d3d::DXGI_FORMAT` in `d3d12_cmd.cx`), forcing raw `i32` fields + `.raw()` casts.
 
 ### H4 atomics + statics (`memory-model.md`, not written yet)
 - H4-1 `Atomic<u64>` (completed serials, retire epoch), `unsafe impl Share` / `Transfer` with invariant comments for
   `DeviceCore`, COM and Vulkan wrappers — §4.12 — H4.1 / H4.2 — [P]; ask: a negative case "Transfer but not
   Share" must be expressible for `CommandList` (holds a raw pointer → neither by default → `unsafe impl Transfer`
-  only).
+  only). **G1 input**: `Atomic<u64>` (`fetch_add_wrapping`/`load`) and `Atomic<usize>` worked cleanly in G1 for
+  Vulkan debug-utils callback counters and Win32 `WndProc` globals; G2 needs `unsafe impl Share`/`Transfer` so
+  `SafeCommandList` (`Transfer`, not `Share`) and device/queue wrappers (`Share`) are statically thread-checked.
 - H4-2 `static` constant tables of `extern C fn` pointers (`rhift_get_api` function table) — §4.13 — H4.3 — [P];
-  check: function addresses are constant initializers, table lands in rodata, `.CRT$XC*` empty.
+  check: function addresses are constant initializers, table lands in rodata, `.CRT$XC*` empty. **G1 input (`F-007`)**:
+  static rodata `Slice<u8>` (from `@build::embed` and constant byte tables) is blocked by `E0204`; H4.3 should define
+  static-lifetime read-only slices/views so `rhift_shaders` drops its `ShaderBlob` raw-pointer workaround.
 
 ### H5 build conditions (`build-config.md`, not written yet)
 - H5-1 `@build::feature("d3d12" | "vulkan" | "null")` + `@target::os("windows")` compile whole backends out; an
-  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it.
+  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it. **G1 (`F-005`, `ugly`)**:
+  `@target::os` is disallowed on `module` (`E0003`) and `crux test` compiles every `.cx` file under `src/` regardless
+  of gated imports, forcing per-item `@target::os` on every declaration in platform modules; also note release O2
+  whole-program lowering of the 48k-line `d3d12.cx` + 23k-line `win32.cx` takes ~60–90s, reinforcing whole-module
+  gating + compile-time budgets (S3) before G2.
 - H5-2 **Gated enum variants / fields** (`Picked.d3d12`, `capi::Gpu.d3d12` only with feature `d3d12`) — §4.2 —
   H5.3 — [G] spec §16 rule 5 keeps E0122; proposal (chosen by U9 / R-G28 flip): allow conditions on variants of
   closed enums, match arms of an inactive variant must be gated too (exhaustiveness per configuration). Fallback
@@ -1049,12 +1070,19 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 ### H7 SIMD + numerics (`simd.md`, not written yet)
 - H7-1 `f16` for half vertex formats, scRGB clear values, FP16 readback compares — §4.7 / §4.9 — H7.2 — [P].
 - H7-2 Math lib (`Mat4`, `Vec4` on `f32x4`) + its GPU-layout stance (H3-2) — samples, Vortex passes — H7.0 +
-  ROADMAP G "Math lib" — [P]; decision needed in H7.0: which math types are `@layout::gpu`-safe.
+  ROADMAP G "Math lib" — [P]; decision needed in H7.0: which math types are `@layout::gpu`-safe. **G1 input**:
+  G1 proved 40B push constants (`float4 color; float2 v0, v1, v2;` passed as `f32[10]`) match Slang DXIL + SPIR-V
+  byte-for-byte with 0 pixel diff across WARP, RTX 5090 (D3D12 + Vulkan), and Mesa lavapipe; H7.0 should define
+  `@layout::gpu`-safe `Vec2`/`Vec4`/`Mat4` so G2/G3 samples replace raw `f32[N]` arrays with typed GPU structs.
 
 ### H9 native interop (`native-interop.md`, not written yet)
 - H9-1 (**G1 gate**) COM mode from `d3d12.h` / `dxgi1_6.h` / `dcomp.h` **C declarations** (CINTERFACE), incl. struct-returning
   methods (`GetCPUDescriptorHandleForHeapStart`, `GetDesc`, `GetAdapterLuid`: C3 found these need the hidden
-  return pointer form) — G1 — H9.3 — [P]; ask: one test per struct-returning method shape.
+  return pointer form) — G1 — H9.3 — [P]; ask: one test per struct-returning method shape. **G1 (`F-008`, `ugly`,
+  TEMP WORKAROUND)**: `crux bind-c --com` succeeded on 215 COM interfaces and 745 clang-matched records, but skipped
+  C structs with anonymous unions (`D3D12_RESOURCE_BARRIER`, `D3D12_TEXTURE_COPY_LOCATION`, `D3D12_ROOT_PARAMETER`,
+  `D3D12_CLEAR_VALUE`) and widened their method params to `(const void*)?`; bind-c needs anonymous-union synthesis
+  before G2 drops the manual structs in `d3d12_cmd.cx`.
 - H9-2 (**G1 gate**) **SAL annotations → pointer contracts** (`_In_reads_(n)`, `_Out_writes_`, `_COM_Outptr_`, `_In_opt_`) so
   the binding tool emits nullability + length obligations — S6 — H9.0 / R6a header tool — [G] spec §14 import keeps
   non-null annotations as obligations but does not mention SAL; proposal: SAL + Vulkan `len` / `optional` (vk.xml)
@@ -1067,6 +1095,9 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - H9-4 Per-interface thread-safety in COM mode output (`ID3D12Device` Share, command lists Transfer) — §4.12 —
   H9.3 — [G] proposal: binding config lists Share / Transfer per interface, emitted as `unsafe impl` with the SDK
   doc citation as invariant comment.
+- H9-5 **Unify identical `extern C fn` declarations across modules (or `std::ffi` C `malloc`/`free`)** (`F-006`, G1.2,
+  `ugly`) — freeing C-library-allocated buffers such as `libxcb` replies — H9 / R6a — [G] declaring `extern C fn free`
+  fails `E0611` against `std::sys::posix`, forcing a `dylib` lookup for `free`.
 
 ### R5 allocation + collections
 - R5-1 (**G1 gate**) `Allocator` interface for all CPU-side metadata + fault-injecting allocator for sweeps — §4.5 / §4.11 —
@@ -1079,7 +1110,9 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 
 ### R6a OS layer + C interop
 - R6a-1 (**G1 gate**) `crux bind-c` on `vulkan_core.h` + `vulkan_win32.h` / `vulkan_xcb.h` / `vulkan_wayland.h`, xcb, Win32
-  subset; cached per SDK — G1 — R6a C header import tool — [P]; ask: overlay file for vk.xml facts (H9-2).
+  subset; cached per SDK — G1 — R6a C header import tool — [P]; ask: overlay file for vk.xml facts (H9-2). **G1
+  (`F-003`, `minor`)**: Linux CMake / `bind-c` should also probe versioned `libclang-23.so.23` when the unversioned
+  `-dev` symlink is absent.
 - R6a-2 (**G1 gate**) C callbacks with context (`VkDebugUtilsMessengerCallbackEXT` + `pUserData`, D3D12 InfoQueue1 callback,
   Win32 `WndProc` for samples) — G1 — R6a C interop M3 — [P] (spec §14 callback contracts).
 - R6a-3 (**G1 gate**) `os::WaitHandle` (Win32 HANDLE / fd) for the waitable swapchain + host loops — §4.9 — R6a — [G] no OS
@@ -1089,6 +1122,9 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 - R6a-5 **Panic reachability gate** for `export C` entries (`crux check --deny-panic-from rhift::capi`): lists
   P-codes reachable from each export — S9 — R6 "Embeddable libraries" — [G] proposal: call-graph query over
   checked-op sites; allowlist with reasons (C3 `never-abort-allow.txt` pattern).
+- R6a-6 **Package-CLI library ergonomics** (`F-001`, `F-002`, G1.0, `minor`) — allow `tests/*.cx` integration tests to
+  import the root package by package name (`import rhift;`), and make `crux build` succeed on library packages
+  (`entry = "src/lib.cx"`) without requiring `fn main()` — R6 package CLI — [G].
 
 ### R8 concurrency
 - R8-1 Scoped jobs borrowing `&DeviceCore` + per-job `CommandPool` — §4.3 — R8 — [P].
@@ -1122,8 +1158,8 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 G1 gate = needed before G1 starts (G1 = raw bindings + triangle, §9): R4-1, R4-3, R4-4, R4-7, R4-13, R4-14, all
 H2-*, H3-1, H3-2, H3-4, H9-1, H9-2, H9-3, R6a-1, R6a-2, R6a-3, R5-1, R5-3, R5-4 (23: 11 [G], 12 [P]). G2 gate (frame graph): R4-5.
 
-Counts: R4 14 (R4-6 dropped by U2: 13 live) · L 7 · H2 5 · H3 4 · H4 2 · H5 2 · H6 1 · H7 2 · H9 4 · R5 4 · R6a 5 ·
-R8 5 · R9 4 = **59** ids, **58** live (gaps [G]: 26 live, was 25 before U1 / U2; G1 gate 23, G2 gate 1).
+Counts: R4 14 (R4-6 dropped by U2: 13 live) · L 7 · H2 6 · H3 5 · H4 2 · H5 2 · H6 1 · H7 2 · H9 5 · R5 4 · R6a 6 ·
+R8 5 · R9 4 = **63** ids, **62** live (gaps [G]: 30 live, +4 added from G1 friction `F-001..F-011` in `docs/crux-friction.md`; G1 gate 23, G2 gate 1).
 
 ## 8. C3 choices kept / rejected + why
 
