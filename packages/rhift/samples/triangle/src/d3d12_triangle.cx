@@ -22,6 +22,8 @@ import sample_common::WindowConfig;
 @target::os("windows")
 import sample_common::WindowEvent;
 @target::os("windows")
+import std::collection;
+@target::os("windows")
 import std::collection::ArrayList;
 @target::os("windows")
 import std::dylib::Library;
@@ -645,14 +647,22 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
     }
     var pixels = ArrayList<u8>.new();
     let row_bytes: usize = (GOLDEN_W as usize) * 4;
+    let total_bytes: usize = (GOLDEN_H as usize) * row_bytes;
     if let base = mapped {
         let base_u8 = base.cast<u8>();
+        match pixels.try_reserve(total_bytes) {
+            ok() => {},
+            err(e) => {
+                readback.get().Unmap(0, &write_none);
+                return err(com::HResult.new(-2147024882)); // E_OUTOFMEMORY (0x8007000E)
+            },
+        }
         for (var y: usize = 0; y < (GOLDEN_H as usize); y += 1) {
             let row_off = y * (GOLDEN_PITCH as usize);
-            for (var x: usize = 0; x < row_bytes; x += 1) {
-                unsafe {
-                    pixels.push(base_u8.add(row_off + x).read());
-                }
+            unsafe {
+                let row_ptr = base_u8.add(row_off);
+                let row_slice = Slice.from_raw_parts(row_ptr, row_bytes);
+                collection::extend_from_slice(&mut pixels, row_slice);
             }
         }
         readback.get().Unmap(0, &write_none);

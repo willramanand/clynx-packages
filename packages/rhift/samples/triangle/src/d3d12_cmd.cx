@@ -98,6 +98,7 @@ type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
 type FnWaitForSingleObject = extern C fn(void*, u32): u32;
 @target::os("windows")
 type FnCloseHandle = extern C fn(void*): i32;
+// TEMP WORKAROUND (F-027): bind-c emits const ID3D12CommandList** instead of ID3D12CommandList* const*.
 @target::os("windows")
 type CmdListConstPtrPtr = const d3d::ID3D12CommandList**;
 

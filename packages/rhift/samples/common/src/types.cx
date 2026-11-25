@@ -1,7 +1,9 @@
 module types;
 
+import std::memory::AllocError;
 import std::string::StringView;
 
+// TEMP WORKAROUND (F-004): struct field defaults not yet supported; use WindowConfig.defaults().
 pub ref struct WindowConfig {
     pub title: StringView;
     pub width: u32;
@@ -32,6 +34,7 @@ pub enum WindowError {
     display_connect_failed,
     window_create_failed,
     out_of_memory,
+    alloc wraps AllocError,
 }
 
 @target::os("windows")

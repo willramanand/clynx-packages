@@ -3,6 +3,9 @@ module main;
 import sample_common::compare_pam_rgba;
 import std::env;
 import std::io;
+import std::slice;
+import std::string::StringView;
+import vulkan_loader::VkError;
 import vulkan_triangle;
 
 @target::os("windows")
@@ -24,6 +27,71 @@ fn default_backend(): Backend {
 }
 
 @target::os("windows")
+fn print_d3d12_error(prefix: StringView, e: &d3d12_triangle::D3d12Error) {
+    match *e {
+        .layout_mismatch => {
+            discard io::eprintln($"{prefix}: union ABI layout mismatch");
+        },
+        .window_failed => {
+            discard io::eprintln($"{prefix}: window creation failed");
+        },
+        .hresult { code } => {
+            discard io::eprintln($"{prefix}: HRESULT=0x{code as u32:X8} ({code})");
+        },
+        .debug_messages { count } => {
+            discard io::eprintln($"{prefix}: D3D12 debug layer reported {count} message(s)");
+        },
+    }
+}
+
+fn print_vk_error(prefix: StringView, e: &VkError) {
+    match *e {
+        .library_load_failed => {
+            discard io::eprintln($"{prefix}: Vulkan loader library not found");
+        },
+        .symbol_lookup_failed => {
+            discard io::eprintln($"{prefix}: Vulkan symbol lookup failed");
+        },
+        .loader_too_old => {
+            discard io::eprintln($"{prefix}: Vulkan loader < 1.3");
+        },
+        .validation_unavailable => {
+            discard io::eprintln($"{prefix}: VK_LAYER_KHRONOS_validation or sync validation unavailable");
+        },
+        .validation_messages { count } => {
+            discard io::eprintln($"{prefix}: Vulkan validation reported {count} message(s)");
+        },
+        .no_suitable_device => {
+            discard io::eprintln($"{prefix}: no suitable Vulkan 1.3 physical device");
+        },
+        .no_memory_type => {
+            discard io::eprintln($"{prefix}: no suitable Vulkan memory type");
+        },
+        .vk_result { code } => {
+            discard io::eprintln($"{prefix}: VkResult={code}");
+        },
+        .out_of_memory => {
+            discard io::eprintln($"{prefix}: out of host memory");
+        },
+        .alloc { cause } => {
+            discard io::eprintln($"{prefix}: allocator error");
+        },
+        .invalid_shader => {
+            discard io::eprintln($"{prefix}: invalid SPIR-V shader blob");
+        },
+        .window_failed => {
+            discard io::eprintln($"{prefix}: window creation failed");
+        },
+        .surface_unsupported => {
+            discard io::eprintln($"{prefix}: Vulkan surface/swapchain unsupported");
+        },
+        .timeout => {
+            discard io::eprintln($"{prefix}: GPU wait timed out");
+        },
+    }
+}
+
+@target::os("windows")
 fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
     var choice = d3d12_triangle::AdapterChoice.hardware;
     if (software) {
@@ -34,13 +102,13 @@ fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug:
         match d3d12_triangle::render_offscreen_golden(choice, debug) {
             ok(res) => {
                 if (res.debug_messages != 0) {
-                    discard io::eprintln("D3D12 debug layer reported messages");
+                    discard io::eprintln($"D3D12 debug layer reported {res.debug_messages} message(s)");
                     return 20;
                 }
                 match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
                     ok(diff) => {
                         if (diff.over_tol != 0) {
-                            discard io::eprintln("D3D12 golden pixel mismatch");
+                            discard io::eprintln($"D3D12 golden mismatch: over_tol={diff.over_tol}, max_delta={diff.max_delta} at ({diff.first_x},{diff.first_y})");
                             return 21;
                         }
                         discard io::println("D3D12 offscreen golden PASS (0 diffs, 0 debug messages)");
@@ -53,7 +121,7 @@ fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug:
                 }
             },
             err(e) => {
-                discard io::eprintln("D3D12 offscreen render failed");
+                print_d3d12_error("D3D12 offscreen render failed", &e);
                 return 23;
             },
         }
@@ -61,11 +129,11 @@ fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug:
 
     match d3d12_triangle::run_window_demo(choice, frames, visible, debug) {
         ok(n) => {
-            discard io::println("D3D12 window demo PASS");
+            discard io::println($"D3D12 window demo PASS ({n} frames)");
             return 0;
         },
         err(e) => {
-            discard io::eprintln("D3D12 window demo failed");
+            print_d3d12_error("D3D12 window demo failed", &e);
             return 24;
         },
     }
@@ -87,13 +155,13 @@ fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug
         match vulkan_triangle::render_offscreen_golden(choice, debug) {
             ok(res) => {
                 if (res.validation_messages != 0) {
-                    discard io::eprintln("Vulkan validation reported messages");
+                    discard io::eprintln($"Vulkan validation reported {res.validation_messages} message(s)");
                     return 30;
                 }
                 match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
                     ok(diff) => {
                         if (diff.over_tol != 0) {
-                            discard io::eprintln("Vulkan golden pixel mismatch");
+                            discard io::eprintln($"Vulkan golden mismatch: over_tol={diff.over_tol}, max_delta={diff.max_delta} at ({diff.first_x},{diff.first_y})");
                             return 31;
                         }
                         discard io::println("Vulkan offscreen golden PASS (0 diffs, 0 validation messages)");
@@ -106,7 +174,7 @@ fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug
                 }
             },
             err(e) => {
-                discard io::eprintln("Vulkan offscreen render failed");
+                print_vk_error("Vulkan offscreen render failed", &e);
                 return 33;
             },
         }
@@ -114,16 +182,17 @@ fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug
 
     match vulkan_triangle::run_window_demo(choice, frames, visible, debug) {
         ok(n) => {
-            discard io::println("Vulkan window demo PASS");
+            discard io::println($"Vulkan window demo PASS ({n} frames)");
             return 0;
         },
         err(e) => {
-            discard io::eprintln("Vulkan window demo failed");
+            print_vk_error("Vulkan window demo failed", &e);
             return 34;
         },
     }
 }
 
+// TEMP WORKAROUND (F-024): std lacks integer parsing (parse_u32).
 fn parse_u32(s: Slice<u8>): u32? {
     if (s.len() == 0) {
         return null;
@@ -143,18 +212,6 @@ fn parse_u32(s: Slice<u8>): u32? {
     return v;
 }
 
-fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    for (var i: usize = 0; i < a.len(); i += 1) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 fn main(): i32 {
     let args = env::args();
     var backend = default_backend();
@@ -168,15 +225,15 @@ fn main(): i32 {
     while (i < args.len()) {
         let a = args[i].to_string_lossy();
         let ab = a.view().bytes();
-        if (eq_bytes(ab, "--offscreen".bytes())) {
+        if (ab.eq("--offscreen".bytes())) {
             offscreen = true;
-        } else if (eq_bytes(ab, "--warp".bytes()) || eq_bytes(ab, "--software".bytes())) {
+        } else if (ab.eq("--warp".bytes()) || ab.eq("--software".bytes())) {
             software = true;
-        } else if (eq_bytes(ab, "--hidden".bytes())) {
+        } else if (ab.eq("--hidden".bytes())) {
             visible = false;
-        } else if (eq_bytes(ab, "--no-debug".bytes())) {
+        } else if (ab.eq("--no-debug".bytes())) {
             debug = false;
-        } else if (eq_bytes(ab, "--backend".bytes())) {
+        } else if (ab.eq("--backend".bytes())) {
             if (i + 1 >= args.len()) {
                 discard io::eprintln("--backend requires 'd3d12' or 'vulkan'");
                 return 2;
@@ -184,15 +241,15 @@ fn main(): i32 {
             i += 1;
             let next = args[i].to_string_lossy();
             let nb = next.view().bytes();
-            if (eq_bytes(nb, "d3d12".bytes())) {
+            if (nb.eq("d3d12".bytes())) {
                 backend = Backend.d3d12;
-            } else if (eq_bytes(nb, "vulkan".bytes())) {
+            } else if (nb.eq("vulkan".bytes())) {
                 backend = Backend.vulkan;
             } else {
-                discard io::eprintln("unknown --backend value (expected 'd3d12' or 'vulkan')");
+                discard io::eprintln($"unknown --backend value '{next.view()}' (expected 'd3d12' or 'vulkan')");
                 return 2;
             }
-        } else if (eq_bytes(ab, "--frames".bytes())) {
+        } else if (ab.eq("--frames".bytes())) {
             if (i + 1 >= args.len()) {
                 discard io::eprintln("--frames requires a non-negative integer argument");
                 return 2;
@@ -202,11 +259,11 @@ fn main(): i32 {
             if let n = parse_u32(next.view().bytes()) {
                 frames = n;
             } else {
-                discard io::eprintln("invalid --frames value");
+                discard io::eprintln($"invalid --frames value '{next.view()}'");
                 return 2;
             }
         } else {
-            discard io::eprintln("unknown argument");
+            discard io::eprintln($"unknown argument '{a.view()}'");
             return 2;
         }
         i += 1;

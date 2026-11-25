@@ -135,6 +135,7 @@ struct WinState {
     pending_close: bool;
 }
 
+// TEMP WORKAROUND (F-028): no Atomic fn-ptr / OnceCell for DLL symbols used inside C callbacks.
 @target::os("windows")
 static G_DEF_WND_PROC: Atomic<usize> = Atomic<usize>.new(0);
 @target::os("windows")
@@ -247,12 +248,7 @@ fn title_to_wide_nul(text: StringView): ArrayList<u16> fails WindowError {
 @target::os("windows")
 fn make_class_name(class_id: u64): ArrayList<u16> fails WindowError {
     var out = ArrayList<u16>.new();
-    match out.try_reserve(32) {
-        ok() => {},
-        err(e) => {
-            return err(WindowError.out_of_memory);
-        },
-    }
+    try out.try_reserve(32);
     let prefix = "RhiftWin_".bytes();
     for (var i: usize = 0; i < prefix.len(); i += 1) {
         out.push_within_capacity(prefix[i] as u16);
@@ -308,6 +304,7 @@ drop fn OsWindow(self: &mut OsWindow) {
     }
 }
 
+// TEMP WORKAROUND (F-022): Option.ok_or accepted (RF1).
 @target::os("windows")
 fn unwrap_ptr<T>(opt: T*?, err_kind: WindowError): T* fails WindowError {
     if let p = opt {

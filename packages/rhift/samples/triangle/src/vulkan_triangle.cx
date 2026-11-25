@@ -17,6 +17,7 @@ import rhift_shaders;
 import sample_common::Window;
 import sample_common::WindowConfig;
 import sample_common::WindowEvent;
+import std::collection;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::memory;
@@ -1518,22 +1519,13 @@ fn render_offscreen_inner(
         ));
     }
     var pixels = ArrayList<u8>.new();
-    match pixels.try_reserve(total_bytes) {
-        ok() => {},
-        err(e) => {
-            unsafe {
-                (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
-            }
-            return err(VkError.out_of_memory);
-        },
-    }
     if let base = mapped {
         let base_u8 = base.cast<u8>();
         unsafe {
-            for (var i: usize = 0; i < total_bytes; i += 1) {
-                pixels.push_within_capacity(base_u8.add(i).read());
-            }
+            let src = Slice.from_raw_parts(base_u8, total_bytes);
+            let copy_res = collection::try_extend_from_slice(&mut pixels, src);
             (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
+            try copy_res;
         }
     } else {
         unsafe {
@@ -1816,24 +1808,9 @@ fn rebuild_swapchain(
             return err(VkError.surface_unsupported);
         }
         // Pre-reserve all 3 lists before creating Vulkan handles so OOM never leaks a newly created view/semaphore.
-        match sc_res.images.try_reserve(n) {
-            ok() => {},
-            err(e) => {
-                return err(VkError.out_of_memory);
-            },
-        }
-        match sc_res.views.try_reserve(n) {
-            ok() => {},
-            err(e) => {
-                return err(VkError.out_of_memory);
-            },
-        }
-        match sc_res.present_sems.try_reserve(n) {
-            ok() => {},
-            err(e) => {
-                return err(VkError.out_of_memory);
-            },
-        }
+        try sc_res.images.try_reserve(n);
+        try sc_res.views.try_reserve(n);
+        try sc_res.present_sems.try_reserve(n);
 
         let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
         let sem_ci = vk::VkSemaphoreCreateInfo {

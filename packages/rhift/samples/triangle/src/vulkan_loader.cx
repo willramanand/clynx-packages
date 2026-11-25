@@ -13,6 +13,7 @@ import std::atomic::Atomic;
 import std::dylib::Library;
 import std::io;
 import std::memory;
+import std::memory::AllocError;
 import std::string::StringView;
 
 pub enum VkError {
@@ -25,6 +26,7 @@ pub enum VkError {
     no_memory_type,
     vk_result { pub code: i32 },
     out_of_memory,
+    alloc wraps AllocError,
     invalid_shader,
     window_failed,
     surface_unsupported,
@@ -33,8 +35,7 @@ pub enum VkError {
 
 const MAX_RAW_BUF_BYTES: usize = 64 * 1024 * 1024;
 
-// Heap-allocated zeroed C buffer with RAII free (avoids F-010 memory::zeroed tail-padding errors
-// and keeps large Vulkan query arrays off the stack).
+// TEMP WORKAROUND (F-010, F-020): heap-allocated zeroed C buffer with RAII free for padded C out-structs/arrays.
 pub struct RawBuf<T> {
     ptr: T*;
     count: usize;
@@ -57,9 +58,7 @@ pub fn RawBuf.zeroed(count: usize): RawBuf<T> fails VkError {
     let byte_size = count * elem_size;
     unsafe {
         if let raw = memory::alloc(byte_size, align) {
-            for (var i: usize = 0; i < byte_size; i += 1) {
-                raw.add(i).write(0);
-            }
+            memory::set_bytes(raw, 0, byte_size);
             return ok(RawBuf<T> {
                 ptr: raw.cast<T>(),
                 count: count,
@@ -79,7 +78,7 @@ pub fn RawBuf.len(self: &RawBuf<T>): usize {
     return self.count;
 }
 
-// Heap-pinned atomic validation counters passed as VkDebugUtilsMessengerCreateInfoEXT.pUserData.
+// TEMP WORKAROUND (F-020): heap-pinned atomic counters for C callback pUserData until fallible/pinned `own T` lands.
 // Must be declared BEFORE VkInstance/VkDebugUtilsMessengerEXT so reverse drop order frees it LAST.
 struct DebugCounters {
     validation_messages: Atomic<u64>;
@@ -194,6 +193,7 @@ pub fn check_vk(res: vk::VkResult) fails VkError {
     return ok();
 }
 
+// TEMP WORKAROUND (F-021): std::ffi::CStr lacks inbound from_ptr_bounded.
 pub fn cstr_eq_bounded(buf: const c_char*, max_len: usize, expected: Slice<u8>): bool {
     if (expected.len() >= max_len) {
         return false;
@@ -266,7 +266,7 @@ pub fn load_gipa(lib: &Library): vk::PFN_vkGetInstanceProcAddr fails VkError {
     }
 }
 
-// Note (F-011): memory::transmute<F> rejects unconstrained generic `F`, so return PFN_vkVoidFunction
+// TEMP WORKAROUND (F-011): memory::transmute<F> rejects unconstrained generic `F`, so return PFN_vkVoidFunction
 // and transmute at each concrete call site.
 pub fn load_inst_raw(
     gipa: vk::PFN_vkGetInstanceProcAddr,
