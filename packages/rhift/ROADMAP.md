@@ -10,7 +10,7 @@ Friction log: `docs/crux-friction.md`.
   - Check: `crux build` + `crux test` smoke suite green on Windows and Linux (WSL).
 - [x] **G1.1 Bindings**: `crux bind-c` → `bindings/vulkan` (+ Win32 / xcb surface headers, `vk.xml` overlay), COM mode (`--com` + overlay) → `bindings/d3d12` (bundles DXGI for shared nominal types); lock file + regen script; generated layout tests vs clang (`size_of` / `offset_of`).
   - Check: layout tests green on Windows + Linux; regen byte-identical; D3D12 command-list methods stay `unsafe` (D-C363).
-- [ ] **G1.2 Sample window helpers**: minimal Win32 (`WndProc`) and Linux xcb helpers in `samples/common/` (not Rhift core).
+- [x] **G1.2 Sample window helpers**: minimal Win32 (`WndProc`) and Linux xcb helpers in `samples/common/` (not Rhift core).
   - Check: window opens, receives resize/close events, closes cleanly on Windows and Linux (WSLg / Xvfb).
 - [ ] **G1.3 Shaders**: `shaders/triangle.slang` → DXIL + SPIR-V via pinned `slangc` / `dxc` / `spirv-val` (reusing C3 tool pins as data), hash lock + `@embed` in Crux.
   - Check: blobs hash-locked, `spirv-val` clean, regen deterministic, Crux test verifies embedded magic headers.
