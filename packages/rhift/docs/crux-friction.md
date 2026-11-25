@@ -72,3 +72,14 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   ```
 - **Wanted**: Identical `extern C fn` declarations across modules should unify (or `std::ffi` should expose C `malloc`/`free` for freeing C-owned buffers returned by system libraries like `libxcb`).
 - **Did instead**: Resolved `free` via `libxcb.symbol<FnFree>("free")` through `std::dylib`.
+
+## F-007 (G1.3) — Cannot export `@build::embed(...)` bytes as `Slice<u8>` from a library module (`E0204`)
+- **Severity**: `ugly`
+- **Repro**:
+  ```crux
+  // Either form fails E0204 despite @build::embed having static read-only storage:
+  pub const BLOB: Slice<u8> = @build::embed("../out/triangle_vs.dxil"); // E0204: borrowed references cannot be stored in globals
+  pub fn blob(): Slice<u8> { return @build::embed("../out/triangle_vs.dxil"); } // E0204: a returned borrow requires a borrowed input
+  ```
+- **Wanted**: Static-lifetime `Slice<u8>` (or `pub const` / `pub fn(): static Slice<u8>`) so shader and asset packages can export embedded blobs directly as safe `Slice<u8>` without raw pointers.
+- **Did instead**: `TEMP WORKAROUND` — wrapped `@build::embed` in `pub struct ShaderBlob { ptr: const u8*; byte_len: usize; }` with safe `as_ptr()`, `len()`, `byte_at(i)`, and `as_slice(&self)` accessors.

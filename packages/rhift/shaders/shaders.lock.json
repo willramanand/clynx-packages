@@ -1,0 +1,29 @@
+{
+  "files": {
+    "shaders/out/triangle_ps.dxil": {
+      "bytes": 3164,
+      "sha256": "03971a18f6e94e9cb3fcdb59cd02fe5591ea250ad52305bc7e73b851c2566889"
+    },
+    "shaders/out/triangle_ps.spv": {
+      "bytes": 636,
+      "sha256": "7a225873c04e68317195747f5d4214337a3fcef2e3326dae72d29859d9a408a2"
+    },
+    "shaders/out/triangle_vs.dxil": {
+      "bytes": 3608,
+      "sha256": "f953cbc09f644f2c24ed03c2497c130b311cb3ea1b5f7e561cf8d1889bd909d1"
+    },
+    "shaders/out/triangle_vs.spv": {
+      "bytes": 1324,
+      "sha256": "b20ac03a82b32f34ec6fa3a2f7217ea273d23136929369df898b441eecb3f869"
+    },
+    "shaders/triangle.slang": {
+      "bytes": 731,
+      "sha256": "b46bb5fab1673d55acb36fc2641c368d9bea0012e8256b7d386abe3bc5ba337b"
+    }
+  },
+  "schema": 1,
+  "targets": {
+    "dxil": "sm_6_0",
+    "spirv": "spirv_1_6/vulkan1.3"
+  }
+}

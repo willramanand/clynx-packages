@@ -27,6 +27,12 @@ Write-Host "[check] test bindings generator trust boundaries"
 & python -I (Join-Path $repoRoot 'tests\test_gen_bindings.py')
 if ($LASTEXITCODE -ne 0) { throw "test_gen_bindings.py failed ($LASTEXITCODE)" }
 
+Write-Host "[check] test shader compiler trust boundaries + lock + regen"
+& python -I (Join-Path $repoRoot 'tests\test_compile_shaders.py')
+if ($LASTEXITCODE -ne 0) { throw "test_compile_shaders.py failed ($LASTEXITCODE)" }
+& python -I (Join-Path $repoRoot 'tools\compile-shaders.py') --check
+if ($LASTEXITCODE -ne 0) { throw "compile-shaders.py --check failed ($LASTEXITCODE)" }
+
 Write-Host "[check] verify bindings lock + clang layout parity + D-C363"
 & python -I (Join-Path $repoRoot 'tools\gen-bindings.py') --verify-layout --crux $CruxBin --cruxc (Join-Path (Split-Path -Parent $CruxBin) 'cruxc.exe')
 if ($LASTEXITCODE -ne 0) { throw "bindings layout verification failed ($LASTEXITCODE)" }
@@ -45,6 +51,13 @@ Write-Host "[check] sample_common check + test $($extra -join ' ')"
 if ($LASTEXITCODE -ne 0) { throw "sample_common check failed ($LASTEXITCODE)" }
 & $CruxBin test --offline --locked --manifest-path $commonManifest @extra
 if ($LASTEXITCODE -ne 0) { throw "sample_common test failed ($LASTEXITCODE)" }
+
+$shadersManifest = Join-Path $repoRoot 'shaders\crux.toml'
+Write-Host "[check] rhift_shaders check + test $($extra -join ' ')"
+& $CruxBin check --offline --locked --manifest-path $shadersManifest
+if ($LASTEXITCODE -ne 0) { throw "rhift_shaders check failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $shadersManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "rhift_shaders test failed ($LASTEXITCODE)" }
 
 if (-not $SkipLinux) {
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue

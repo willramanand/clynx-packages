@@ -23,6 +23,10 @@ printf '[check-linux] crux version: %s\n' "$("$crux_bin" --version)"
 printf '[check-linux] test bindings generator trust boundaries\n'
 python3 -I "$repo_root/tests/test_gen_bindings.py"
 
+printf '[check-linux] test shader compiler trust boundaries + lock\n'
+python3 -I "$repo_root/tests/test_compile_shaders.py"
+python3 -I "$repo_root/tools/compile-shaders.py" --verify-lock
+
 printf '[check-linux] verify bindings lock + clang layout parity\n'
 python3 -I "$repo_root/tools/gen-bindings.py" --verify-layout --crux "$crux_bin" --cruxc "$(dirname "$crux_bin")/cruxc"
 
@@ -40,5 +44,10 @@ if command -v xvfb-run >/dev/null 2>&1; then
 else
   "$crux_bin" test --offline --locked --manifest-path "$common_manifest" "${extra[@]}"
 fi
+
+shaders_manifest="$repo_root/shaders/crux.toml"
+printf '[check-linux] rhift_shaders check + test %s\n' "${extra[*]:-}"
+"$crux_bin" check --offline --locked --manifest-path "$shaders_manifest"
+"$crux_bin" test --offline --locked --manifest-path "$shaders_manifest" "${extra[@]}"
 
 printf '[check-linux] ALL PASS\n'

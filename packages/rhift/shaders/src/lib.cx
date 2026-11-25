@@ -1,0 +1,96 @@
+module lib;
+
+// TEMP WORKAROUND (F-007): Crux E0204 forbids exporting `@build::embed(...)` directly as
+// `pub const: Slice<u8>` or `pub fn(): Slice<u8>`. `ShaderBlob` wraps the static read-only
+// embedded slice pointer and length with private fields so callers cannot forge one.
+pub struct ShaderBlob {
+    ptr: const u8*;
+    byte_len: usize;
+}
+
+pub fn ShaderBlob.as_ptr(self: &Self): const u8* {
+    return self.ptr;
+}
+
+pub fn ShaderBlob.len(self: &Self): usize {
+    return self.byte_len;
+}
+
+pub fn ShaderBlob.byte_at(self: &Self, index: usize): u8 {
+    assert(index < self.byte_len, "ShaderBlob.byte_at: index out of bounds");
+    unsafe {
+        return self.ptr.add(index).read();
+    }
+}
+
+pub fn ShaderBlob.as_slice(self: &Self): Slice<u8> {
+    // SAFETY: `self.ptr` points to `@build::embed` static read-only bytes of length `self.byte_len`,
+    // valid for the lifetime of the program (hence at least as long as `self`).
+    unsafe {
+        return Slice.from_raw_parts(self.ptr, self.byte_len);
+    }
+}
+
+fn wrap_embed(bytes: Slice<u8>): ShaderBlob {
+    return ShaderBlob {
+        ptr: bytes.as_ptr(),
+        byte_len: bytes.len(),
+    };
+}
+
+pub fn triangle_vs_dxil(): ShaderBlob {
+    return wrap_embed(@build::embed("../out/triangle_vs.dxil"));
+}
+
+pub fn triangle_ps_dxil(): ShaderBlob {
+    return wrap_embed(@build::embed("../out/triangle_ps.dxil"));
+}
+
+pub fn triangle_vs_spv(): ShaderBlob {
+    return wrap_embed(@build::embed("../out/triangle_vs.spv"));
+}
+
+pub fn triangle_ps_spv(): ShaderBlob {
+    return wrap_embed(@build::embed("../out/triangle_ps.spv"));
+}
+
+fn is_valid_dxil(bytes: Slice<u8>): bool {
+    if (bytes.len() < 32) {
+        return false;
+    }
+    if (bytes[0] != 0x44 || bytes[1] != 0x58 || bytes[2] != 0x42 || bytes[3] != 0x43) {
+        return false;
+    }
+    var nonzero = false;
+    for (var i: usize = 4; i < 20; i += 1) {
+        if (bytes[i] != 0) {
+            nonzero = true;
+        }
+    }
+    return nonzero;
+}
+
+fn is_valid_spv16(bytes: Slice<u8>): bool {
+    if (bytes.len() < 20 || (bytes.len() % 4) != 0) {
+        return false;
+    }
+    // Little-endian SPIR-V magic 0x07230203 and version 1.6 (0x00010600).
+    if (bytes[0] != 0x03 || bytes[1] != 0x02 || bytes[2] != 0x23 || bytes[3] != 0x07) {
+        return false;
+    }
+    if (bytes[4] != 0x00 || bytes[5] != 0x06 || bytes[6] != 0x01 || bytes[7] != 0x00) {
+        return false;
+    }
+    return true;
+}
+
+test "embedded_shader_blobs_valid" {
+    let vs_dxil = triangle_vs_dxil();
+    let ps_dxil = triangle_ps_dxil();
+    let vs_spv = triangle_vs_spv();
+    let ps_spv = triangle_ps_spv();
+    assert(is_valid_dxil(vs_dxil.as_slice()), "triangle_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(ps_dxil.as_slice()), "triangle_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(vs_spv.as_slice()), "triangle_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(ps_spv.as_slice()), "triangle_ps.spv invalid SPIR-V 1.6");
+}

@@ -1,0 +1,24 @@
+module embed_shaders;
+
+import lib;
+
+fn main(): i32 {
+    let vs_dxil = lib::triangle_vs_dxil();
+    let ps_dxil = lib::triangle_ps_dxil();
+    let vs_spv = lib::triangle_vs_spv();
+    let ps_spv = lib::triangle_ps_spv();
+
+    if (vs_dxil.len() < 32 || ps_dxil.len() < 32) {
+        return 1;
+    }
+    if (vs_spv.len() < 20 || ps_spv.len() < 20) {
+        return 2;
+    }
+    if (vs_dxil.byte_at(0) != 0x44 || ps_dxil.byte_at(0) != 0x44) {
+        return 3;
+    }
+    if (vs_spv.byte_at(0) != 0x03 || ps_spv.byte_at(0) != 0x03) {
+        return 4;
+    }
+    return 0;
+}
