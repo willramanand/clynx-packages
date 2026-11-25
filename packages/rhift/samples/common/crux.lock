@@ -1,0 +1,12 @@
+format_version = 2
+root = 'p_bd1cedb3afefd75482e8326e2f26ee91'
+
+[[packages]]
+declaration = '17481cd589902613225aebfc10cc1098'
+id = 'p_bd1cedb3afefd75482e8326e2f26ee91'
+name = 'sample_common'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]

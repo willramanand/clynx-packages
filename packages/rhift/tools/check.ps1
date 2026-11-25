@@ -39,6 +39,13 @@ Write-Host "[check] crux test --offline --locked $($extra -join ' ')"
 & $CruxBin test --offline --locked --manifest-path $manifest @extra
 if ($LASTEXITCODE -ne 0) { throw "crux test failed ($LASTEXITCODE)" }
 
+$commonManifest = Join-Path $repoRoot 'samples\common\crux.toml'
+Write-Host "[check] sample_common check + test $($extra -join ' ')"
+& $CruxBin check --offline --locked --manifest-path $commonManifest
+if ($LASTEXITCODE -ne 0) { throw "sample_common check failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $commonManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "sample_common test failed ($LASTEXITCODE)" }
+
 if (-not $SkipLinux) {
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($wsl) {

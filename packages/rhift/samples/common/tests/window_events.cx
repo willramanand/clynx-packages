@@ -1,0 +1,118 @@
+module window_events;
+
+import lib::Window;
+import lib::WindowConfig;
+import lib::WindowError;
+import lib::WindowEvent;
+import std::memory;
+import std::thread;
+import std::time::Duration;
+
+@target::os("windows")
+fn native_valid(win: &Window): bool {
+    let h = win.native();
+    unsafe {
+        return memory::transmute<usize>(h.hwnd) != 0 && memory::transmute<usize>(h.hinstance) != 0;
+    }
+}
+
+@target::os("linux")
+fn native_valid(win: &Window): bool {
+    let h = win.native();
+    unsafe {
+        return memory::transmute<usize>(h.connection) != 0 && h.window != 0;
+    }
+}
+
+fn run_checks(): i32 fails WindowError {
+    var win = try Window.open(WindowConfig {
+        title: "Rhift G1.2 Test",
+        width: 320,
+        height: 240,
+        visible: false,
+    });
+
+    if (win.width() != 320 || win.height() != 240) {
+        return ok(3);
+    }
+    if (!native_valid(&win)) {
+        return ok(4);
+    }
+
+    var drained: u32 = 0;
+    while (drained < 32) {
+        match win.poll_event() {
+            .none => {
+                break;
+            },
+            .resized { width, height } => {},
+            .close_requested => {
+                return ok(5);
+            },
+        }
+        drained += 1;
+    }
+
+    if (!win.request_resize(400, 300)) {
+        return ok(6);
+    }
+    var got_resize = false;
+    var tries: u32 = 0;
+    while (tries < 50 && !got_resize) {
+        match win.poll_event() {
+            .resized { width, height } => {
+                if (width == 400 && height == 300) {
+                    got_resize = true;
+                }
+            },
+            .close_requested => {
+                return ok(7);
+            },
+            .none => {
+                thread::sleep(Duration.from_millis(10));
+            },
+        }
+        tries += 1;
+    }
+    if (!got_resize || win.width() != 400 || win.height() != 300) {
+        return ok(8);
+    }
+
+    win.request_close();
+    var got_close = false;
+    tries = 0;
+    while (tries < 50 && !got_close) {
+        match win.poll_event() {
+            .close_requested => {
+                got_close = true;
+            },
+            .resized { width, height } => {},
+            .none => {
+                thread::sleep(Duration.from_millis(10));
+            },
+        }
+        tries += 1;
+    }
+    if (!got_close) {
+        return ok(9);
+    }
+
+    return ok(0);
+}
+
+fn main(): i32 {
+    match Window.open(WindowConfig { title: "Bad", width: 0, height: 64, visible: false }) {
+        ok(w) => {
+            return 1;
+        },
+        err(e) => {},
+    }
+    match run_checks() {
+        ok(code) => {
+            return code;
+        },
+        err(e) => {
+            return 2;
+        },
+    }
+}

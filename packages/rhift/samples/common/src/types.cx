@@ -1,0 +1,46 @@
+module types;
+
+import std::string::StringView;
+
+pub ref struct WindowConfig {
+    pub title: StringView;
+    pub width: u32;
+    pub height: u32;
+    pub visible: bool;
+}
+
+pub fn WindowConfig.defaults(): WindowConfig {
+    return WindowConfig {
+        title: "Rhift",
+        width: 640,
+        height: 480,
+        visible: true,
+    };
+}
+
+pub enum WindowEvent {
+    none,
+    resized { pub width: u32, pub height: u32 },
+    close_requested,
+}
+
+pub enum WindowError {
+    invalid_dimensions,
+    library_load_failed,
+    symbol_lookup_failed,
+    display_connect_failed,
+    window_create_failed,
+    out_of_memory,
+}
+
+@target::os("windows")
+pub struct NativeHandles {
+    pub hwnd: void*;
+    pub hinstance: void*;
+}
+
+@target::os("linux")
+pub struct NativeHandles {
+    pub connection: void*;
+    pub window: u32;
+}

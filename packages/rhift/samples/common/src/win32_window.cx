@@ -1,0 +1,492 @@
+module win32_window;
+
+@target::os("windows")
+import types::NativeHandles;
+@target::os("windows")
+import types::WindowError;
+@target::os("windows")
+import types::WindowEvent;
+@target::os("windows")
+import std::atomic::Atomic;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::string::StringView;
+
+@target::os("windows")
+const WM_SIZE: u32 = 0x0005;
+@target::os("windows")
+const WM_CLOSE: u32 = 0x0010;
+@target::os("windows")
+const WM_NCCREATE: u32 = 0x0081;
+@target::os("windows")
+const GWLP_USERDATA: i32 = -21;
+@target::os("windows")
+const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000;
+@target::os("windows")
+const WS_VISIBLE: u32 = 0x10000000;
+@target::os("windows")
+const PM_REMOVE: u32 = 0x0001;
+@target::os("windows")
+const SWP_NOMOVE: u32 = 0x0002;
+@target::os("windows")
+const SWP_NOZORDER: u32 = 0x0004;
+@target::os("windows")
+const SWP_NOACTIVATE: u32 = 0x0010;
+@target::os("windows")
+const CW_USEDEFAULT: i32 = -2147483648;
+
+@target::os("windows")
+type WndProcFn = extern C fn(void*?, u32, usize, isize): isize;
+@target::os("windows")
+type FnGetModuleHandleW = extern C fn((const u16*)?): void*?;
+@target::os("windows")
+type FnRegisterClassExW = extern C fn(const WndClassExW*): u16;
+@target::os("windows")
+type FnUnregisterClassW = extern C fn(const u16*, void*?): i32;
+@target::os("windows")
+type FnCreateWindowExW = extern C fn(
+    u32, const u16*, const u16*, u32, i32, i32, i32, i32,
+    void*?, void*?, void*?, void*?
+): void*?;
+@target::os("windows")
+type FnDestroyWindow = extern C fn(void*?): i32;
+@target::os("windows")
+type FnPeekMessageW = extern C fn(Msg*, void*?, u32, u32, u32): i32;
+@target::os("windows")
+type FnTranslateMessage = extern C fn(const Msg*): i32;
+@target::os("windows")
+type FnDispatchMessageW = extern C fn(const Msg*): isize;
+@target::os("windows")
+type FnDefWindowProcW = extern C fn(void*?, u32, usize, isize): isize;
+@target::os("windows")
+type FnSetWindowLongPtrW = extern C fn(void*?, i32, isize): isize;
+@target::os("windows")
+type FnGetWindowLongPtrW = extern C fn(void*?, i32): isize;
+@target::os("windows")
+type FnAdjustWindowRectEx = extern C fn(Rect*, u32, i32, u32): i32;
+@target::os("windows")
+type FnSetWindowPos = extern C fn(void*?, void*?, i32, i32, i32, i32, u32): i32;
+@target::os("windows")
+type FnPostMessageW = extern C fn(void*?, u32, usize, isize): i32;
+
+@target::os("windows")
+c struct Point {
+    x: i32;
+    y: i32;
+}
+
+@target::os("windows")
+c struct Rect {
+    left: i32;
+    top: i32;
+    right: i32;
+    bottom: i32;
+}
+
+@target::os("windows")
+c struct Msg {
+    hwnd: void*?;
+    message: u32;
+    w_param: usize;
+    l_param: isize;
+    time: u32;
+    pt: Point;
+}
+
+@target::os("windows")
+c struct WndClassExW {
+    cb_size: u32;
+    style: u32;
+    lpfn_wnd_proc: WndProcFn;
+    cb_cls_extra: i32;
+    cb_wnd_extra: i32;
+    h_instance: void*?;
+    h_icon: void*?;
+    h_cursor: void*?;
+    h_br_background: void*?;
+    lpsz_menu_name: (const u16*)?;
+    lpsz_class_name: (const u16*)?;
+    h_icon_sm: void*?;
+}
+
+@target::os("windows")
+c struct CreateStructW {
+    lp_create_params: void*?;
+}
+
+@target::os("windows")
+struct WinState {
+    width: u32;
+    height: u32;
+    pending_resize: bool;
+    pending_close: bool;
+}
+
+@target::os("windows")
+static G_DEF_WND_PROC: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_GET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_SET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
+
+@target::os("windows")
+fn open_dll(name: StringView): Library fails WindowError {
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(e) => {
+                return err(WindowError.library_load_failed);
+            },
+        }
+    }
+}
+
+@target::os("windows")
+fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(e) => {
+                return err(WindowError.symbol_lookup_failed);
+            },
+        }
+    }
+}
+
+@target::os("windows")
+export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isize): isize {
+    unsafe {
+        if (msg == WM_NCCREATE) {
+            let cs_addr = l_param as usize;
+            if (cs_addr != 0) {
+                let cs = memory::with_exposed_provenance<CreateStructW>(cs_addr);
+                if let state_ptr = (*cs).lp_create_params {
+                    let set_addr = G_SET_LONG_PTR.load();
+                    if (set_addr != 0) {
+                        let set_fn = memory::transmute<FnSetWindowLongPtrW>(set_addr);
+                        let state_addr = memory::transmute<usize>(state_ptr);
+                        discard set_fn(hwnd, GWLP_USERDATA, state_addr as isize);
+                    }
+                }
+            }
+        }
+
+        let get_addr = G_GET_LONG_PTR.load();
+        if (get_addr != 0) {
+            let get_fn = memory::transmute<FnGetWindowLongPtrW>(get_addr);
+            let raw_state = get_fn(hwnd, GWLP_USERDATA) as usize;
+            if (raw_state != 0) {
+                let st = memory::with_exposed_provenance<WinState>(raw_state);
+                if (msg == WM_SIZE) {
+                    let lp = l_param as usize;
+                    let w = (lp & 0xFFFF) as u32;
+                    let h = ((lp >> 16) & 0xFFFF) as u32;
+                    if (w != (*st).width || h != (*st).height) {
+                        (*st).width = w;
+                        (*st).height = h;
+                        (*st).pending_resize = true;
+                    }
+                    return 0;
+                }
+                if (msg == WM_CLOSE) {
+                    (*st).pending_close = true;
+                    return 0;
+                }
+            }
+        }
+
+        let def_addr = G_DEF_WND_PROC.load();
+        if (def_addr != 0) {
+            let def_fn = memory::transmute<FnDefWindowProcW>(def_addr);
+            return def_fn(hwnd, msg, w_param, l_param);
+        }
+        return 0;
+    }
+}
+
+@target::os("windows")
+fn push_utf16_nul(text: StringView, out: &mut ArrayList<u16>) {
+    let bytes = text.bytes();
+    for (var i: usize = 0; i < bytes.len(); i += 1) {
+        let b = bytes[i];
+        if (b == 0) {
+            break;
+        }
+        var unit: u16 = 63;
+        if (b < 128) {
+            unit = b as u16;
+        }
+        discard out.push(unit);
+    }
+    discard out.push(0);
+}
+
+@target::os("windows")
+fn push_u64_utf16(value: u64, out: &mut ArrayList<u16>) {
+    var v = value;
+    var digits: u16[20] = [0; 20];
+    var count: usize = 0;
+    if (v == 0) {
+        discard out.push(48);
+        return;
+    }
+    while (v > 0 && count < 20) {
+        digits[count] = (48 + (v % 10)) as u16;
+        v = v / 10;
+        count += 1;
+    }
+    while (count > 0) {
+        count -= 1;
+        discard out.push(digits[count]);
+    }
+}
+
+@target::os("windows")
+pub struct OsWindow {
+    user32: Library;
+    kernel32: Library;
+    hwnd: void*;
+    hinstance: void*;
+    style: u32;
+    state: WinState*;
+    class_name: ArrayList<u16>;
+    fn_destroy: FnDestroyWindow;
+    fn_unregister: FnUnregisterClassW;
+    fn_peek: FnPeekMessageW;
+    fn_translate: FnTranslateMessage;
+    fn_dispatch: FnDispatchMessageW;
+    fn_adjust_rect: FnAdjustWindowRectEx;
+    fn_set_pos: FnSetWindowPos;
+    fn_post_msg: FnPostMessageW;
+    fn_set_long: FnSetWindowLongPtrW;
+}
+
+@target::os("windows")
+drop fn OsWindow(self: &mut OsWindow) {
+    unsafe {
+        // Clear GWLP_USERDATA before DestroyWindow so teardown messages never touch freed WinState.
+        discard (self.fn_set_long)(self.hwnd, GWLP_USERDATA, 0);
+        discard (self.fn_destroy)(self.hwnd);
+        discard (self.fn_unregister)(self.class_name.as_slice().as_ptr(), self.hinstance);
+        memory::free(self.state.cast<u8>(), memory::size_of<WinState>(), memory::align_of<WinState>());
+    }
+}
+
+@target::os("windows")
+fn unwrap_ptr<T>(opt: T*?, err_kind: WindowError): T* fails WindowError {
+    if let p = opt {
+        return ok(p);
+    }
+    return err(err_kind);
+}
+
+@target::os("windows")
+pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
+    let user32 = try open_dll("user32.dll");
+    let kernel32 = try open_dll("kernel32.dll");
+
+    let get_mod = try load_sym<FnGetModuleHandleW>(&kernel32, "GetModuleHandleW");
+    let reg_cls = try load_sym<FnRegisterClassExW>(&user32, "RegisterClassExW");
+    let unreg_cls = try load_sym<FnUnregisterClassW>(&user32, "UnregisterClassW");
+    let create_win = try load_sym<FnCreateWindowExW>(&user32, "CreateWindowExW");
+    let destroy_win = try load_sym<FnDestroyWindow>(&user32, "DestroyWindow");
+    let peek_msg = try load_sym<FnPeekMessageW>(&user32, "PeekMessageW");
+    let translate_msg = try load_sym<FnTranslateMessage>(&user32, "TranslateMessage");
+    let dispatch_msg = try load_sym<FnDispatchMessageW>(&user32, "DispatchMessageW");
+    let def_proc = try load_sym<FnDefWindowProcW>(&user32, "DefWindowProcW");
+    let set_long = try load_sym<FnSetWindowLongPtrW>(&user32, "SetWindowLongPtrW");
+    let get_long = try load_sym<FnGetWindowLongPtrW>(&user32, "GetWindowLongPtrW");
+    let adjust_rect = try load_sym<FnAdjustWindowRectEx>(&user32, "AdjustWindowRectEx");
+    let set_pos = try load_sym<FnSetWindowPos>(&user32, "SetWindowPos");
+    let post_msg = try load_sym<FnPostMessageW>(&user32, "PostMessageW");
+
+    unsafe {
+        G_DEF_WND_PROC.store(memory::transmute<usize>(def_proc));
+        G_GET_LONG_PTR.store(memory::transmute<usize>(get_long));
+        G_SET_LONG_PTR.store(memory::transmute<usize>(set_long));
+
+        let hinstance = try unwrap_ptr<void>(get_mod(null), WindowError.window_create_failed);
+
+        let state_size = memory::size_of<WinState>();
+        let state_align = memory::align_of<WinState>();
+        let raw_mem = try unwrap_ptr<u8>(memory::alloc(state_size, state_align), WindowError.out_of_memory);
+        let state_ptr = raw_mem.cast<WinState>();
+        *state_ptr = WinState {
+            width: width,
+            height: height,
+            pending_resize: false,
+            pending_close: false,
+        };
+
+        var class_name = ArrayList<u16>.new();
+        push_utf16_nul("RhiftWin_", &mut class_name);
+        discard class_name.pop();
+        let class_id = G_NEXT_CLASS_ID.fetch_add_wrapping(1);
+        push_u64_utf16(class_id, &mut class_name);
+        discard class_name.push(0);
+
+        var title_w = ArrayList<u16>.new();
+        push_utf16_nul(title, &mut title_w);
+
+        let cls = WndClassExW {
+            cb_size: memory::size_of<WndClassExW>() as u32,
+            style: 0,
+            lpfn_wnd_proc: sample_wnd_proc,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance: hinstance,
+            h_icon: null,
+            h_cursor: null,
+            h_br_background: null,
+            lpsz_menu_name: null,
+            lpsz_class_name: class_name.as_slice().as_ptr(),
+            h_icon_sm: null,
+        };
+        if (reg_cls(&raw cls) == 0) {
+            memory::free(state_ptr.cast<u8>(), state_size, state_align);
+            return err(WindowError.window_create_failed);
+        }
+
+        var style: u32 = WS_OVERLAPPEDWINDOW;
+        if (visible) {
+            style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+        }
+        var rc = Rect { left: 0, top: 0, right: width as i32, bottom: height as i32 };
+        discard adjust_rect(&raw mut rc, style, 0, 0);
+        let outer_w = rc.right - rc.left;
+        let outer_h = rc.bottom - rc.top;
+
+        let hwnd_opt = create_win(
+            0,
+            class_name.as_slice().as_ptr(),
+            title_w.as_slice().as_ptr(),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            outer_w,
+            outer_h,
+            null,
+            null,
+            hinstance,
+            state_ptr.cast<void>(),
+        );
+        if (hwnd_opt == null) {
+            discard unreg_cls(class_name.as_slice().as_ptr(), hinstance);
+            memory::free(state_ptr.cast<u8>(), state_size, state_align);
+            return err(WindowError.window_create_failed);
+        }
+        let hwnd = try unwrap_ptr<void>(hwnd_opt, WindowError.window_create_failed);
+
+        (*state_ptr).pending_resize = false;
+
+        return ok(OsWindow {
+            user32: move user32,
+            kernel32: move kernel32,
+            hwnd: hwnd,
+            hinstance: hinstance,
+            style: style,
+            state: state_ptr,
+            class_name: move class_name,
+            fn_destroy: destroy_win,
+            fn_unregister: unreg_cls,
+            fn_peek: peek_msg,
+            fn_translate: translate_msg,
+            fn_dispatch: dispatch_msg,
+            fn_adjust_rect: adjust_rect,
+            fn_set_pos: set_pos,
+            fn_post_msg: post_msg,
+            fn_set_long: set_long,
+        });
+    }
+}
+
+@target::os("windows")
+pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
+    unsafe {
+        var msg = Msg {
+            hwnd: null,
+            message: 0,
+            w_param: 0,
+            l_param: 0,
+            time: 0,
+            pt: Point { x: 0, y: 0 },
+        };
+        while ((self.fn_peek)(&raw mut msg, self.hwnd, 0, 0, PM_REMOVE) != 0) {
+            discard (self.fn_translate)(&raw msg);
+            discard (self.fn_dispatch)(&raw msg);
+        }
+        if ((*self.state).pending_close) {
+            (*self.state).pending_close = false;
+            return WindowEvent.close_requested;
+        }
+        if ((*self.state).pending_resize) {
+            (*self.state).pending_resize = false;
+            return WindowEvent.resized {
+                width: (*self.state).width,
+                height: (*self.state).height,
+            };
+        }
+    }
+    return WindowEvent.none;
+}
+
+@target::os("windows")
+pub fn OsWindow.width(self: &OsWindow): u32 {
+    unsafe {
+        return (*self.state).width;
+    }
+}
+
+@target::os("windows")
+pub fn OsWindow.height(self: &OsWindow): u32 {
+    unsafe {
+        return (*self.state).height;
+    }
+}
+
+@target::os("windows")
+pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bool {
+    unsafe {
+        var rc = Rect { left: 0, top: 0, right: width as i32, bottom: height as i32 };
+        if ((self.fn_adjust_rect)(&raw mut rc, self.style, 0, 0) == 0) {
+            return false;
+        }
+        let outer_w = rc.right - rc.left;
+        let outer_h = rc.bottom - rc.top;
+        return (self.fn_set_pos)(
+            self.hwnd,
+            null,
+            0,
+            0,
+            outer_w,
+            outer_h,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0;
+    }
+}
+
+@target::os("windows")
+pub fn OsWindow.request_close(self: &mut OsWindow) {
+    unsafe {
+        discard (self.fn_post_msg)(self.hwnd, WM_CLOSE, 0, 0);
+    }
+}
+
+@target::os("windows")
+pub fn OsWindow.native(self: &OsWindow): NativeHandles {
+    return NativeHandles {
+        hwnd: self.hwnd,
+        hinstance: self.hinstance,
+    };
+}

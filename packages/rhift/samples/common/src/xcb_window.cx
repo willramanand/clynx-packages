@@ -1,0 +1,486 @@
+module xcb_window;
+
+@target::os("linux")
+import types::NativeHandles;
+@target::os("linux")
+import types::WindowError;
+@target::os("linux")
+import types::WindowEvent;
+@target::os("linux")
+import std::dylib::Library;
+@target::os("linux")
+import std::memory;
+@target::os("linux")
+import std::string::StringView;
+
+@target::os("linux")
+const XCB_COPY_FROM_PARENT: u32 = 0;
+@target::os("linux")
+const XCB_WINDOW_CLASS_INPUT_OUTPUT: u16 = 1;
+@target::os("linux")
+const XCB_CW_EVENT_MASK: u32 = 2048;
+@target::os("linux")
+const XCB_EVENT_MASK_STRUCTURE_NOTIFY: u32 = 131072;
+@target::os("linux")
+const XCB_PROP_MODE_REPLACE: u8 = 0;
+@target::os("linux")
+const XCB_ATOM_ATOM: u32 = 4;
+@target::os("linux")
+const XCB_ATOM_STRING: u32 = 31;
+@target::os("linux")
+const XCB_ATOM_WM_NAME: u32 = 39;
+@target::os("linux")
+const XCB_CONFIG_WINDOW_WIDTH: u16 = 4;
+@target::os("linux")
+const XCB_CONFIG_WINDOW_HEIGHT: u16 = 8;
+@target::os("linux")
+const XCB_CONFIGURE_NOTIFY: u8 = 22;
+@target::os("linux")
+const XCB_CLIENT_MESSAGE: u8 = 33;
+
+@target::os("linux")
+c struct XcbVoidCookie {
+    sequence: u32;
+}
+
+@target::os("linux")
+c struct XcbScreen {
+    root: u32;
+    default_colormap: u32;
+    white_pixel: u32;
+    black_pixel: u32;
+    current_input_masks: u32;
+    width_in_pixels: u16;
+    height_in_pixels: u16;
+    width_in_millimeters: u16;
+    height_in_millimeters: u16;
+    min_installed_maps: u16;
+    max_installed_maps: u16;
+    root_visual: u32;
+    backing_stores: u8;
+    save_unders: u8;
+    root_depth: u8;
+    allowed_depths_len: u8;
+}
+
+@target::os("linux")
+c struct XcbScreenIterator {
+    data: XcbScreen*?;
+    rem: i32;
+    index: i32;
+}
+
+@target::os("linux")
+c struct XcbInternAtomReply {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    length: u32;
+    atom: u32;
+}
+
+@target::os("linux")
+c struct XcbGenericEvent {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    pad: u32[7];
+    full_sequence: u32;
+}
+
+@target::os("linux")
+c struct XcbConfigureNotifyEvent {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    event: u32;
+    window: u32;
+    above_sibling: u32;
+    x: i16;
+    y: i16;
+    width: u16;
+    height: u16;
+    border_width: u16;
+    override_redirect: u8;
+    pad1: u8;
+}
+
+@target::os("linux")
+c struct XcbClientMessageEvent {
+    response_type: u8;
+    format: u8;
+    sequence: u16;
+    window: u32;
+    msg_type: u32;
+    data32: u32[5];
+}
+
+@target::os("linux")
+type FnCFree = extern C fn(void*?);
+@target::os("linux")
+type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
+@target::os("linux")
+type FnXcbConnectionHasError = extern C fn(void*): i32;
+@target::os("linux")
+type FnXcbDisconnect = extern C fn(void*);
+@target::os("linux")
+type FnXcbGetSetup = extern C fn(void*): (const void*)?;
+@target::os("linux")
+type FnXcbSetupRootsIterator = extern C fn(const void*): XcbScreenIterator;
+@target::os("linux")
+type FnXcbGenerateId = extern C fn(void*): u32;
+@target::os("linux")
+type FnXcbCreateWindow = extern C fn(
+    void*, u8, u32, u32, i16, i16, u16, u16, u16, u16, u32, u32, (const void*)?
+): XcbVoidCookie;
+@target::os("linux")
+type FnXcbMapWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbDestroyWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbConfigureWindow = extern C fn(void*, u32, u16, const void*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbInternAtom = extern C fn(void*, u8, u16, const u8*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbInternAtomReply = extern C fn(void*, XcbVoidCookie, void**?): XcbInternAtomReply*?;
+@target::os("linux")
+type FnXcbChangeProperty = extern C fn(
+    void*, u8, u32, u32, u32, u8, u32, const void*
+): XcbVoidCookie;
+@target::os("linux")
+type FnXcbSendEvent = extern C fn(void*, u8, u32, u32, const u8*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbFlush = extern C fn(void*): i32;
+@target::os("linux")
+type FnXcbPollForEvent = extern C fn(void*): XcbGenericEvent*?;
+@target::os("linux")
+type FnXcbGetInputFocus = extern C fn(void*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbGetInputFocusReply = extern C fn(void*, XcbVoidCookie, void**?): void*?;
+
+@target::os("linux")
+fn open_so(name: StringView): Library fails WindowError {
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(e) => {
+                return err(WindowError.library_load_failed);
+            },
+        }
+    }
+}
+
+@target::os("linux")
+fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(e) => {
+                return err(WindowError.symbol_lookup_failed);
+            },
+        }
+    }
+}
+
+@target::os("linux")
+fn intern_atom(
+    conn: void*,
+    fn_intern: FnXcbInternAtom,
+    fn_reply: FnXcbInternAtomReply,
+    fn_free: FnCFree,
+    name: Slice<u8>,
+): u32 {
+    unsafe {
+        let cookie = fn_intern(conn, 0, name.len() as u16, name.as_ptr());
+        if let rep = fn_reply(conn, cookie, null) {
+            let atom = (*rep).atom;
+            fn_free(rep.cast<void>());
+            return atom;
+        }
+        return 0;
+    }
+}
+
+@target::os("linux")
+pub struct OsWindow {
+    libxcb: Library;
+    conn: void*;
+    window: u32;
+    wm_protocols: u32;
+    wm_delete_window: u32;
+    cur_width: u32;
+    cur_height: u32;
+    fn_free: FnCFree;
+    fn_destroy: FnXcbDestroyWindow;
+    fn_flush: FnXcbFlush;
+    fn_disconnect: FnXcbDisconnect;
+    fn_poll: FnXcbPollForEvent;
+    fn_configure: FnXcbConfigureWindow;
+    fn_send_event: FnXcbSendEvent;
+    fn_get_focus: FnXcbGetInputFocus;
+    fn_get_focus_reply: FnXcbGetInputFocusReply;
+}
+
+@target::os("linux")
+drop fn OsWindow(self: &mut OsWindow) {
+    unsafe {
+        discard (self.fn_destroy)(self.conn, self.window);
+        discard (self.fn_flush)(self.conn);
+        (self.fn_disconnect)(self.conn);
+    }
+}
+
+@target::os("linux")
+fn sync_roundtrip(
+    conn: void*,
+    fn_flush: FnXcbFlush,
+    fn_get_focus: FnXcbGetInputFocus,
+    fn_get_focus_reply: FnXcbGetInputFocusReply,
+    fn_free: FnCFree,
+) {
+    unsafe {
+        discard fn_flush(conn);
+        let cookie = fn_get_focus(conn);
+        if let rep = fn_get_focus_reply(conn, cookie, null) {
+            fn_free(rep);
+        }
+    }
+}
+
+@target::os("linux")
+fn unwrap_conn(opt: void*?): void* fails WindowError {
+    if let p = opt {
+        return ok(p);
+    }
+    return err(WindowError.display_connect_failed);
+}
+
+@target::os("linux")
+fn unwrap_ptr<T>(opt: T*?): T* fails WindowError {
+    if let p = opt {
+        return ok(p);
+    }
+    return err(WindowError.window_create_failed);
+}
+
+@target::os("linux")
+fn unwrap_const_ptr<T>(opt: (const T*)?): const T* fails WindowError {
+    if let p = opt {
+        return ok(p);
+    }
+    return err(WindowError.window_create_failed);
+}
+
+@target::os("linux")
+pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
+    let libxcb = try open_so("libxcb.so.1");
+    let fn_free = try load_sym<FnCFree>(&libxcb, "free");
+    let fn_connect = try load_sym<FnXcbConnect>(&libxcb, "xcb_connect");
+    let fn_has_error = try load_sym<FnXcbConnectionHasError>(&libxcb, "xcb_connection_has_error");
+    let fn_disconnect = try load_sym<FnXcbDisconnect>(&libxcb, "xcb_disconnect");
+    let fn_get_setup = try load_sym<FnXcbGetSetup>(&libxcb, "xcb_get_setup");
+    let fn_roots_iter = try load_sym<FnXcbSetupRootsIterator>(&libxcb, "xcb_setup_roots_iterator");
+    let fn_gen_id = try load_sym<FnXcbGenerateId>(&libxcb, "xcb_generate_id");
+    let fn_create = try load_sym<FnXcbCreateWindow>(&libxcb, "xcb_create_window");
+    let fn_map = try load_sym<FnXcbMapWindow>(&libxcb, "xcb_map_window");
+    let fn_destroy = try load_sym<FnXcbDestroyWindow>(&libxcb, "xcb_destroy_window");
+    let fn_configure = try load_sym<FnXcbConfigureWindow>(&libxcb, "xcb_configure_window");
+    let fn_intern = try load_sym<FnXcbInternAtom>(&libxcb, "xcb_intern_atom");
+    let fn_intern_reply = try load_sym<FnXcbInternAtomReply>(&libxcb, "xcb_intern_atom_reply");
+    let fn_change_prop = try load_sym<FnXcbChangeProperty>(&libxcb, "xcb_change_property");
+    let fn_send_event = try load_sym<FnXcbSendEvent>(&libxcb, "xcb_send_event");
+    let fn_flush = try load_sym<FnXcbFlush>(&libxcb, "xcb_flush");
+    let fn_poll = try load_sym<FnXcbPollForEvent>(&libxcb, "xcb_poll_for_event");
+    let fn_get_focus = try load_sym<FnXcbGetInputFocus>(&libxcb, "xcb_get_input_focus");
+    let fn_get_focus_reply = try load_sym<FnXcbGetInputFocusReply>(&libxcb, "xcb_get_input_focus_reply");
+
+    unsafe {
+        let conn = try unwrap_conn(fn_connect(null, null));
+        if (fn_has_error(conn) != 0) {
+            fn_disconnect(conn);
+            return err(WindowError.display_connect_failed);
+        }
+
+        let setup_opt = fn_get_setup(conn);
+        if (setup_opt == null) {
+            fn_disconnect(conn);
+            return err(WindowError.window_create_failed);
+        }
+        let setup = try unwrap_const_ptr<void>(setup_opt);
+        let iter = fn_roots_iter(setup);
+        if (iter.data == null) {
+            fn_disconnect(conn);
+            return err(WindowError.window_create_failed);
+        }
+        let screen = try unwrap_ptr<XcbScreen>(iter.data);
+
+        let win = fn_gen_id(conn);
+        let ev_mask: u32 = XCB_EVENT_MASK_STRUCTURE_NOTIFY;
+        discard fn_create(
+            conn,
+            XCB_COPY_FROM_PARENT as u8,
+            win,
+            (*screen).root,
+            0,
+            0,
+            width as u16,
+            height as u16,
+            0,
+            XCB_WINDOW_CLASS_INPUT_OUTPUT,
+            (*screen).root_visual,
+            XCB_CW_EVENT_MASK,
+            (&raw ev_mask).cast<void>(),
+        );
+
+        let title_bytes = title.bytes();
+        if (title_bytes.len() > 0) {
+            discard fn_change_prop(
+                conn,
+                XCB_PROP_MODE_REPLACE,
+                win,
+                XCB_ATOM_WM_NAME,
+                XCB_ATOM_STRING,
+                8,
+                title_bytes.len() as u32,
+                title_bytes.as_ptr().cast<void>(),
+            );
+        }
+
+        let wm_protocols = intern_atom(conn, fn_intern, fn_intern_reply, fn_free, "WM_PROTOCOLS".bytes());
+        let wm_delete = intern_atom(conn, fn_intern, fn_intern_reply, fn_free, "WM_DELETE_WINDOW".bytes());
+        if (wm_protocols != 0 && wm_delete != 0) {
+            discard fn_change_prop(
+                conn,
+                XCB_PROP_MODE_REPLACE,
+                win,
+                wm_protocols,
+                XCB_ATOM_ATOM,
+                32,
+                1,
+                (&raw wm_delete).cast<void>(),
+            );
+        }
+
+        if (visible) {
+            discard fn_map(conn, win);
+        }
+        sync_roundtrip(conn, fn_flush, fn_get_focus, fn_get_focus_reply, fn_free);
+
+        return ok(OsWindow {
+            libxcb: move libxcb,
+            conn: conn,
+            window: win,
+            wm_protocols: wm_protocols,
+            wm_delete_window: wm_delete,
+            cur_width: width,
+            cur_height: height,
+            fn_free: fn_free,
+            fn_destroy: fn_destroy,
+            fn_flush: fn_flush,
+            fn_disconnect: fn_disconnect,
+            fn_poll: fn_poll,
+            fn_configure: fn_configure,
+            fn_send_event: fn_send_event,
+            fn_get_focus: fn_get_focus,
+            fn_get_focus_reply: fn_get_focus_reply,
+        });
+    }
+}
+
+@target::os("linux")
+pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
+    unsafe {
+        while (true) {
+            if let ev = (self.fn_poll)(self.conn) {
+                let kind = (*ev).response_type & 0x7F;
+                if (kind == XCB_CONFIGURE_NOTIFY) {
+                    let cfg = ev.cast<XcbConfigureNotifyEvent>();
+                    let w = (*cfg).width as u32;
+                    let h = (*cfg).height as u32;
+                    (self.fn_free)(ev.cast<void>());
+                    if (w != self.cur_width || h != self.cur_height) {
+                        self.cur_width = w;
+                        self.cur_height = h;
+                        return WindowEvent.resized { width: w, height: h };
+                    }
+                    continue;
+                }
+                if (kind == XCB_CLIENT_MESSAGE) {
+                    let cm = ev.cast<XcbClientMessageEvent>();
+                    let is_delete = self.wm_delete_window != 0 && (*cm).data32[0] == self.wm_delete_window;
+                    (self.fn_free)(ev.cast<void>());
+                    if (is_delete) {
+                        return WindowEvent.close_requested;
+                    }
+                    continue;
+                }
+                (self.fn_free)(ev.cast<void>());
+            } else {
+                return WindowEvent.none;
+            }
+        }
+    }
+    return WindowEvent.none;
+}
+
+@target::os("linux")
+pub fn OsWindow.width(self: &OsWindow): u32 {
+    return self.cur_width;
+}
+
+@target::os("linux")
+pub fn OsWindow.height(self: &OsWindow): u32 {
+    return self.cur_height;
+}
+
+@target::os("linux")
+pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bool {
+    unsafe {
+        let vals: u32[2] = [width, height];
+        discard (self.fn_configure)(
+            self.conn,
+            self.window,
+            XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+            (&raw vals[0]).cast<void>(),
+        );
+        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply, self.fn_free);
+        return true;
+    }
+}
+
+@target::os("linux")
+pub fn OsWindow.request_close(self: &mut OsWindow) {
+    if (self.wm_protocols == 0 || self.wm_delete_window == 0) {
+        return;
+    }
+    unsafe {
+        let ev = XcbClientMessageEvent {
+            response_type: XCB_CLIENT_MESSAGE,
+            format: 32,
+            sequence: 0,
+            window: self.window,
+            msg_type: self.wm_protocols,
+            data32: [self.wm_delete_window, 0, 0, 0, 0],
+        };
+        discard (self.fn_send_event)(
+            self.conn,
+            0,
+            self.window,
+            0,
+            (&raw ev).cast<u8>(),
+        );
+        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply, self.fn_free);
+    }
+}
+
+@target::os("linux")
+pub fn OsWindow.native(self: &OsWindow): NativeHandles {
+    return NativeHandles {
+        connection: self.conn,
+        window: self.window,
+    };
+}
