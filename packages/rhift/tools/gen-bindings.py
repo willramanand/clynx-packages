@@ -499,11 +499,14 @@ def gen_vulkan_linux(crux: Path, work: Path, out_cx: Path) -> None:
 
 
 def validate_com_overlay(overlay_path: Path) -> None:
-    data = overlay_path.read_bytes()
+    if not overlay_path.is_file() or overlay_path.is_symlink():
+        raise Refused(f"com-overlay.toml missing or symlink: {overlay_path}")
+    with overlay_path.open("rb") as f:
+        data = f.read(LOCK_MAX_BYTES + 1)
     if len(data) > LOCK_MAX_BYTES:
         raise Refused("com-overlay.toml exceeds 1 MiB")
     doc = tomllib.loads(data.decode("utf-8"))
-    if doc.get("schema") != 1:
+    if type(doc.get("schema")) is not int or doc.get("schema") != 1:
         raise Refused(f"com-overlay.toml schema must be 1, got {doc.get('schema')!r}")
 
     addr_types = {row.get("type") for row in doc.get("address", [])}
@@ -784,7 +787,7 @@ def verify_lock_hashes(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
         lock = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as err:
         raise Refused(f"invalid lock JSON: {err}") from err
-    if not isinstance(lock, dict) or lock.get("schema") != 1:
+    if not isinstance(lock, dict) or type(lock.get("schema")) is not int or lock.get("schema") != 1:
         raise Refused(f"lock schema must be 1, got {lock.get('schema') if isinstance(lock, dict) else None!r}")
     files = lock.get("files")
     if not isinstance(files, dict):
@@ -798,13 +801,18 @@ def verify_lock_hashes(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
         )
     for rel in TRACKED_LOCK_FILES:
         meta = files[rel]
-        if not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) or not isinstance(meta.get("sha256"), str):
+        if not isinstance(meta, dict) or type(meta.get("bytes")) is not int or not isinstance(meta.get("sha256"), str):
             raise Refused(f"malformed lock entry for {rel}")
         p = repo / rel
-        if not p.is_file():
-            raise Refused(f"lock entry missing on disk: {rel}")
-        got_size = p.stat().st_size
-        got_hash = sha256_file(p)
+        if not p.is_file() or p.is_symlink():
+            raise Refused(f"lock entry missing or symlink on disk: {rel}")
+        h = hashlib.sha256()
+        got_size = 0
+        with p.open("rb") as f:
+            while chunk := f.read(1 << 20):
+                got_size += len(chunk)
+                h.update(chunk)
+        got_hash = h.hexdigest()
         if got_size != meta["bytes"] or got_hash != meta["sha256"]:
             raise Refused(
                 f"lock mismatch for {rel}: got ({got_size}, {got_hash}), expected ({meta['bytes']}, {meta['sha256']})"

@@ -18,7 +18,7 @@ Friction log: `docs/crux-friction.md`.
   - Check: golden PAM matches `reference/c3/` triangle golden (tolerance 0) on both WARP and real GPU; D3D12 debug layer clean; window demo builds and runs.
 - [x] **G1.5 Vulkan triangle (Win + Linux)**: instance (dylib loader), device, dynamic rendering, sync2, swapchain (Win32 / xcb), offscreen render + readback golden.
   - Check: same golden as G1.4 (tolerance 0) on Windows real GPU + software/WARP (where available) and Linux WSL lavapipe; Vulkan validation + sync validation clean.
-- [ ] **G1.6 G1 review**: fold `docs/crux-friction.md` into `docs/architecture/rhift-design.md` §7 + H4 / H7 inputs; trust-boundary security review (shader blobs, bindings/overlay parsing, image readback); full Win + Linux gate green.
+- [x] **G1.6 G1 review**: fold `docs/crux-friction.md` into `docs/architecture/rhift-design.md` §7 + H4 / H7 inputs; trust-boundary security review (shader blobs, bindings/overlay parsing, image readback); full Win + Linux gate green.
   - Check: fresh reviewer PASS; full gate green; ready for user play-test (window + triangle on D3D12 + Vulkan, Windows + Linux).
 
 ## Later milestones (see `docs/architecture/rhift-design.md` §9)

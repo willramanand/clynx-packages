@@ -1155,8 +1155,8 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   check: task frame allocated once, steady-state frame loop allocation-free, async entry / executor startup rule
   (spec §2: async entry points = later extension).
 
-G1 gate = needed before G1 starts (G1 = raw bindings + triangle, §9): R4-1, R4-3, R4-4, R4-7, R4-13, R4-14, all
-H2-*, H3-1, H3-2, H3-4, H9-1, H9-2, H9-3, R6a-1, R6a-2, R6a-3, R5-1, R5-3, R5-4 (23: 11 [G], 12 [P]). G2 gate (frame graph): R4-5.
+G1 gate = needed before G1 starts (G1 = raw bindings + triangle, §9): R4-1, R4-3, R4-4, R4-7, R4-13, R4-14,
+H2-1..H2-5, H3-1, H3-2, H3-4, H9-1, H9-2, H9-3, R6a-1, R6a-2, R6a-3, R5-1, R5-3, R5-4 (23: 11 [G], 12 [P]). G2 gate (frame graph): R4-5.
 
 Counts: R4 14 (R4-6 dropped by U2: 13 live) · L 7 · H2 6 · H3 5 · H4 2 · H5 2 · H6 1 · H7 2 · H9 5 · R5 4 · R6a 6 ·
 R8 5 · R9 4 = **63** ids, **62** live (gaps [G]: 30 live, +4 added from G1 friction `F-001..F-011` in `docs/crux-friction.md`; G1 gate 23, G2 gate 1).

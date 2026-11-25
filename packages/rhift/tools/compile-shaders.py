@@ -129,8 +129,8 @@ def verify_and_snapshot_tools(
     ]
     snap_dirs: dict[str, Path] = {}
     for name, src_dir, pinned_map in specs:
-        if not src_dir.is_dir():
-            raise Refused(f"pinned tool directory missing: {src_dir}")
+        if not src_dir.is_dir() or src_dir.is_symlink():
+            raise Refused(f"pinned tool directory missing or symlink: {src_dir}")
         allowed = set(pinned_map.keys()) | ALLOWED_TOOL_DIR_EXTRAS
         for entry in src_dir.iterdir():
             if entry.name not in allowed:
@@ -315,8 +315,8 @@ def verify_lock(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
         ):
             raise Refused(f"malformed lock entry for {rel}")
         p = repo / rel
-        if not p.is_file():
-            raise Refused(f"locked file missing on disk: {rel}")
+        if not p.is_file() or p.is_symlink():
+            raise Refused(f"locked file missing or symlink on disk: {rel}")
         data = read_capped(p, MAX_BLOB_BYTES, rel)
         if len(data) != meta["bytes"] or sha256_bytes(data) != meta["sha256"]:
             raise Refused(f"hash/size mismatch for {rel}")
