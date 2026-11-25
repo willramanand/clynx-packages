@@ -5,7 +5,7 @@ target = "linux-x64"
 triple = "x86_64-unknown-linux-gnu"
 module = "linux"
 clang = "Ubuntu clang version 23.1.6 (++20261115084006+551bf48cf74f-1~exp1~20261115204016.97)"
-key = "ffecb4ca76909caa0d5417a157b7f76da790d5bf35bfec5da8b110427e9bb2b5"
+key = "7f73576be1b52f5ae59eac9cf419d350b05e424bf354246a1bcabb1871b64e3c"
 output = "bf17079629d343c4ec82a85f19fd956e4d4154a4b25ac1800f77df476e44c3f9"
 
 [[input]]
@@ -9362,7 +9362,7 @@ origin = "vk_inc/vulkan/vulkan_core.h"
 linkage = "external"
 conv = "c"
 ownership = "unknown"
-params = [{ name = "device", nullability = "unspecified" }, { name = "pCreateInfo", nullability = "unspecified" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchain", nullability = "unspecified", contract = "nonnull" }]
+params = [{ name = "device", nullability = "unspecified" }, { name = "pCreateInfo", nullability = "unspecified", contract = "nonnull" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchain", nullability = "unspecified", contract = "nonnull" }]
 
 [[item]]
 kind = "function"
@@ -9689,7 +9689,7 @@ origin = "vk_inc/vulkan/vulkan_core.h"
 linkage = "external"
 conv = "c"
 ownership = "unknown"
-params = [{ name = "device", nullability = "unspecified" }, { name = "swapchainCount" }, { name = "pCreateInfos", nullability = "unspecified" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchains", nullability = "unspecified", contract = "writes", len = "swapchainCount" }]
+params = [{ name = "device", nullability = "unspecified" }, { name = "swapchainCount" }, { name = "pCreateInfos", nullability = "unspecified", contract = "reads", len = "swapchainCount" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchains", nullability = "unspecified", contract = "writes", len = "swapchainCount" }]
 
 [[item]]
 kind = "handle"

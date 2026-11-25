@@ -5,7 +5,7 @@ target = "windows-x64"
 triple = "x86_64-pc-windows-msvc"
 module = "win32"
 clang = "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)"
-key = "ef759d4e67aed6773b629c25113f6f954355b9a049ab14c12a3e2842d7b1211f"
+key = "c886dab72572ccee5d3cd8e25846b0a571ceefb53b0b6ef1807389ecd62b9de9"
 output = "c705bbfd4ca9465c43f4c98284203894a03aa2bfbdb30aa5c77f0257e92ffdad"
 
 [[input]]
@@ -9637,7 +9637,7 @@ origin = "vulkan/vulkan_core.h"
 linkage = "external"
 conv = "c"
 ownership = "unknown"
-params = [{ name = "device", nullability = "unspecified" }, { name = "pCreateInfo", nullability = "unspecified" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchain", nullability = "unspecified", contract = "nonnull" }]
+params = [{ name = "device", nullability = "unspecified" }, { name = "pCreateInfo", nullability = "unspecified", contract = "nonnull" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchain", nullability = "unspecified", contract = "nonnull" }]
 
 [[item]]
 kind = "function"
@@ -9964,7 +9964,7 @@ origin = "vulkan/vulkan_core.h"
 linkage = "external"
 conv = "c"
 ownership = "unknown"
-params = [{ name = "device", nullability = "unspecified" }, { name = "swapchainCount" }, { name = "pCreateInfos", nullability = "unspecified" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchains", nullability = "unspecified", contract = "writes", len = "swapchainCount" }]
+params = [{ name = "device", nullability = "unspecified" }, { name = "swapchainCount" }, { name = "pCreateInfos", nullability = "unspecified", contract = "reads", len = "swapchainCount" }, { name = "pAllocator", nullability = "unspecified", contract = "optional" }, { name = "pSwapchains", nullability = "unspecified", contract = "writes", len = "swapchainCount" }]
 
 [[item]]
 kind = "handle"

@@ -2,17 +2,18 @@
 
 Targets:
   - D3D12 + DXGI (COM, windows-x64): bindings/d3d12/src/d3d12.cx (+ .bind-c.toml)
+    DXGI is bound in the same COM module so DXGI_FORMAT / LUID / IUnknown share
+    nominal type identity with D3D12 interfaces.
   - Vulkan Windows (windows-x64, Win32 surface): bindings/vulkan/src/win32.cx (+ .bind-c.toml)
   - Vulkan Linux (linux-x64, xcb surface): bindings/vulkan/src/linux.cx (+ .bind-c.toml)
 
 Modes:
-  --generate       Generate bindings for the current OS (or both when --wsl is passed on Windows)
-                   and update bindings/bindings.lock.json.
-  --check          Regenerate into scratch dir, assert byte-identical match to checked-in files,
-                   verify lockfile hashes, layout parity vs clang, and D-C363 COM safety rules.
-  --verify-layout  Fast gate check: verify checked-in hashes against bindings.lock.json,
-                   check 100% struct/union layout parity via `cruxc check --emit-layout`,
-                   and check D-C363 COM safety rules.
+  --generate       Generate bindings for the current OS and update bindings/bindings.lock.json.
+  --check          Regenerate into an isolated scratch dir, assert byte-identical .cx outputs
+                   and manifest items/inputs, verify lockfile hashes, clang layout parity, and
+                   D-C360/D-C362/D-C363 COM safety invariants.
+  --verify-layout  Fast gate check: verify all lockfile hashes, check 100% struct/union layout
+                   parity via `cruxc check --emit-layout`, and verify COM safety invariants.
 """
 import argparse
 import hashlib
@@ -25,8 +26,8 @@ import sys
 import tempfile
 import time
 import tomllib
-import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.parsers import expat
 
 REPO = Path(__file__).resolve().parent.parent
 BINDINGS = REPO / "bindings"
@@ -40,9 +41,22 @@ DEFAULT_LINUX_CRUX = Path("/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-l
 DEFAULT_LINUX_CRUXC = Path("/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/cruxc")
 
 WIN_SDK_VERSION = "10.0.26100.0"
+VULKAN_SDK_VERSION = "1.4.341.1"
 WIN_SDK_ROOT = Path("C:/Program Files (x86)/Windows Kits/10")
-VULKAN_SDK_ROOT_WIN = Path(os.environ.get("VULKAN_SDK", "C:/VulkanSDK/1.4.341.1"))
-VULKAN_SDK_ROOT_LINUX = Path(os.environ.get("RHIFT_VULKAN_SDK_LINUX", "/mnt/c/VulkanSDK/1.4.341.1"))
+VULKAN_SDK_ROOT_WIN = Path(os.environ.get("VULKAN_SDK", f"C:/VulkanSDK/{VULKAN_SDK_VERSION}"))
+VULKAN_SDK_ROOT_LINUX = Path(
+    os.environ.get("RHIFT_VULKAN_SDK_LINUX", f"/mnt/c/VulkanSDK/{VULKAN_SDK_VERSION}")
+)
+
+TRACKED_LOCK_FILES = (
+    "bindings/com-overlay.toml",
+    "bindings/d3d12/src/d3d12.cx",
+    "bindings/d3d12/src/d3d12.bind-c.toml",
+    "bindings/vulkan/src/win32.cx",
+    "bindings/vulkan/src/win32.bind-c.toml",
+    "bindings/vulkan/src/linux.cx",
+    "bindings/vulkan/src/linux.bind-c.toml",
+)
 
 D3D12_BOUND_HEADERS = (
     "unknwnbase.h",
@@ -86,11 +100,27 @@ VK_LINUX_UMBRELLA = """#define VK_USE_PLATFORM_XCB_KHR
 #include <vulkan/vulkan.h>
 """
 
-# Bounded vk.xml limits (untrusted input bounds, matching Crux H9.3a).
+# Untrusted input bounds (matching Crux H9.3a).
 VK_XML_MAX_BYTES = 64 * 1024 * 1024
 VK_XML_MAX_DEPTH = 64
 VK_XML_MAX_ELEMENTS = 4 * 1024 * 1024
+LOCK_MAX_BYTES = 1 * 1024 * 1024
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+REQUIRED_ADDRESS_TYPES = {
+    "D3D12_CPU_DESCRIPTOR_HANDLE",
+    "D3D12_GPU_DESCRIPTOR_HANDLE",
+    "D3D12_GPU_VIRTUAL_ADDRESS",
+}
+REQUIRED_UNSAFE_COM = {
+    ("IClassFactory", "CreateInstance"),
+    ("ICallFactory", "CreateCall"),
+    ("IPSFactoryBuffer", "CreateProxy"),
+}
+
+
+class Refused(Exception):
+    pass
 
 
 def sha256_file(path: Path) -> str:
@@ -130,6 +160,13 @@ def clang_builtin_include() -> Path:
     raise SystemExit("cannot locate clang resource include directory")
 
 
+def _version_key(path: Path) -> tuple[int, ...]:
+    parts = []
+    for seg in path.name.split("."):
+        parts.append(int(seg) if seg.isdigit() else -1)
+    return tuple(parts)
+
+
 def windows_sdk_roots() -> tuple[list[Path], list[Path]]:
     inc_root = WIN_SDK_ROOT / "Include" / WIN_SDK_VERSION
     um = inc_root / "um"
@@ -144,7 +181,7 @@ def windows_sdk_roots() -> tuple[list[Path], list[Path]]:
     )
     if not vswhere.is_file():
         raise SystemExit(f"vswhere.exe not found: {vswhere}")
-    vs_root = subprocess.run(
+    vs_res = subprocess.run(
         [
             str(vswhere),
             "-latest",
@@ -158,11 +195,11 @@ def windows_sdk_roots() -> tuple[list[Path], list[Path]]:
         capture_output=True,
         text=True,
         timeout=30,
-    ).stdout.strip()
-    if not vs_root:
-        raise SystemExit("Visual Studio C++ x64 tools not found")
-    msvc_base = Path(vs_root) / "VC" / "Tools" / "MSVC"
-    msvc_versions = sorted([p for p in msvc_base.iterdir() if p.is_dir()], reverse=True)
+    )
+    if vs_res.returncode != 0 or not vs_res.stdout.strip():
+        raise SystemExit(f"Visual Studio C++ x64 tools not found (rc={vs_res.returncode})")
+    msvc_base = Path(vs_res.stdout.strip()) / "VC" / "Tools" / "MSVC"
+    msvc_versions = sorted([p for p in msvc_base.iterdir() if p.is_dir()], key=_version_key, reverse=True)
     if not msvc_versions:
         raise SystemExit(f"No MSVC version under {msvc_base}")
     msvc_inc = msvc_versions[0] / "include"
@@ -171,73 +208,157 @@ def windows_sdk_roots() -> tuple[list[Path], list[Path]]:
     return [um, shared], [ucrt, msvc_inc]
 
 
-def generate_vk_overlay(vk_xml: Path, out_toml: Path) -> None:
-    if vk_xml.stat().st_size > VK_XML_MAX_BYTES:
-        raise SystemExit(f"vk.xml exceeds {VK_XML_MAX_BYTES} bytes")
-    data = vk_xml.read_bytes()
-    if len(data) > VK_XML_MAX_BYTES:
-        raise SystemExit(f"vk.xml exceeds {VK_XML_MAX_BYTES} bytes")
-    if re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.IGNORECASE):
-        raise SystemExit("vk.xml contains forbidden DOCTYPE/ENTITY declaration")
+def _api_includes_vulkan(api_attr: str | None) -> bool:
+    return api_attr is None or "vulkan" in [a.strip() for a in api_attr.split(",")]
 
-    parser = ET.XMLPullParser(events=("start", "end"))
+
+def parse_vk_xml_contracts(vk_xml: Path) -> list[dict[str, str]]:
+    """Bounded, encoding-safe Expat parser for vk.xml pointer contracts."""
+    with vk_xml.open("rb") as f:
+        data = f.read(VK_XML_MAX_BYTES + 1)
+    if len(data) > VK_XML_MAX_BYTES:
+        raise Refused(f"vk.xml exceeds {VK_XML_MAX_BYTES} bytes")
+
+    parser = expat.ParserCreate()
     depth = 0
     elements = 0
-    root = None
-    for start in range(0, len(data), 1 << 20):
-        parser.feed(data[start : start + (1 << 20)])
-        for event, elem in parser.read_events():
-            if event == "start":
-                depth += 1
-                elements += 1
-                if root is None:
-                    root = elem
-                if depth > VK_XML_MAX_DEPTH:
-                    raise SystemExit(f"vk.xml exceeds depth {VK_XML_MAX_DEPTH}")
-                if elements > VK_XML_MAX_ELEMENTS:
-                    raise SystemExit(f"vk.xml exceeds {VK_XML_MAX_ELEMENTS} elements")
-            else:
-                depth -= 1
-    parser.close()
-    if root is None or root.tag != "registry":
-        raise SystemExit("vk.xml root element is not <registry>")
+    root_tag: str | None = None
 
-    rows = []
-    seen = set()
-    for command in root.iter("command"):
-        proto = command.find("proto")
-        if proto is None or proto.find("name") is None:
-            continue
-        function = (proto.find("name").text or "").strip()
-        if not IDENT_RE.match(function) or function in seen:
-            continue
-        seen.add(function)
-        params = [p for p in command.findall("param") if p.get("api") in (None, "vulkan")]
-        names = [
-            (p.find("name").text or "").strip() if p.find("name") is not None else "" for p in params
-        ]
-        for param, name in zip(params, names):
-            decl = "".join(param.itertext())
-            if "*" not in decl or not IDENT_RE.match(name):
-                continue
-            is_const = decl.lstrip().startswith("const")
-            length = param.get("len")
-            optional = (param.get("optional") or "").split(",")[0] == "true"
-            row = {"function": function, "param": name}
-            if length:
-                first = length.split(",")[0]
-                parts = first.split("->")
-                if first == "null-terminated":
-                    row["contract"] = "cstring"
-                elif parts[0] in names and all(IDENT_RE.match(part) for part in parts):
-                    row["contract"] = "reads" if is_const else "writes"
-                    row["len"] = first
-                else:
-                    row["contract"] = "unknown"
-            else:
-                row["contract"] = "optional" if optional else "nonnull"
-            rows.append(row)
+    # State machine for <command><proto><name>...</name></proto><param>...</param></command>
+    in_command = False
+    command_api_ok = False
+    command_depth = 0
+    in_proto = False
+    in_proto_name = False
+    proto_name_chunks: list[str] = []
+    in_param = False
+    param_api_ok = False
+    param_attrs: dict[str, str] = {}
+    param_text_chunks: list[str] = []
+    in_param_name = False
+    param_name_chunks: list[str] = []
+    current_params: list[tuple[str, str, dict[str, str]]] = []
 
+    seen: set[str] = set()
+    rows: list[dict[str, str]] = []
+
+    def forbid_dtd(*_args):
+        raise Refused("vk.xml contains forbidden DOCTYPE / ENTITY declaration")
+
+    def forbid_ext_entity(*_args):
+        raise Refused("vk.xml contains forbidden external entity reference")
+
+    def on_start(tag: str, attrs: dict[str, str]):
+        nonlocal depth, elements, root_tag
+        nonlocal in_command, command_api_ok, command_depth
+        nonlocal in_proto, in_proto_name, proto_name_chunks
+        nonlocal in_param, param_api_ok, param_attrs, param_text_chunks, in_param_name, param_name_chunks
+        nonlocal current_params
+
+        depth += 1
+        elements += 1
+        if root_tag is None:
+            root_tag = tag
+            if root_tag != "registry":
+                raise Refused(f"vk.xml root element is <{root_tag}>, expected <registry>")
+        if depth > VK_XML_MAX_DEPTH:
+            raise Refused(f"vk.xml exceeds max depth {VK_XML_MAX_DEPTH}")
+        if elements > VK_XML_MAX_ELEMENTS:
+            raise Refused(f"vk.xml exceeds max elements {VK_XML_MAX_ELEMENTS}")
+
+        if tag == "command" and not in_command:
+            in_command = True
+            command_depth = depth
+            command_api_ok = _api_includes_vulkan(attrs.get("api"))
+            proto_name_chunks = []
+            current_params = []
+        elif in_command and command_api_ok:
+            if depth == command_depth + 1 and tag == "proto":
+                in_proto = True
+            elif in_proto and tag == "name":
+                in_proto_name = True
+            elif depth == command_depth + 1 and tag == "param":
+                in_param = True
+                param_api_ok = _api_includes_vulkan(attrs.get("api"))
+                param_attrs = dict(attrs)
+                param_text_chunks = []
+                param_name_chunks = []
+            elif in_param and param_api_ok and tag == "name":
+                in_param_name = True
+
+    def on_char(text: str):
+        if in_proto_name:
+            proto_name_chunks.append(text)
+        if in_param and param_api_ok:
+            param_text_chunks.append(text)
+            if in_param_name:
+                param_name_chunks.append(text)
+
+    def on_end(tag: str):
+        nonlocal depth, in_command, in_proto, in_proto_name, in_param, in_param_name
+        if in_param and tag == "name":
+            in_param_name = False
+        elif in_param and tag == "param" and depth == command_depth + 1:
+            if param_api_ok:
+                current_params.append(
+                    ("".join(param_name_chunks).strip(), "".join(param_text_chunks), param_attrs)
+                )
+            in_param = False
+        elif in_proto and tag == "name":
+            in_proto_name = False
+        elif in_proto and tag == "proto" and depth == command_depth + 1:
+            in_proto = False
+        elif in_command and tag == "command" and depth == command_depth:
+            if command_api_ok:
+                function = "".join(proto_name_chunks).strip()
+                if function and IDENT_RE.match(function) and function not in seen:
+                    seen.add(function)
+                    names = [n for n, _decl, _attrs in current_params]
+                    for name, decl, attrs in current_params:
+                        if "*" not in decl or not IDENT_RE.match(name):
+                            continue
+                        is_const = decl.lstrip().startswith("const")
+                        length = attrs.get("len")
+                        optional = (attrs.get("optional") or "").split(",")[0] == "true"
+                        row: dict[str, str] = {"function": function, "param": name}
+                        if length:
+                            first = length.split(",")[0]
+                            parts = first.split("->")
+                            if first == "null-terminated":
+                                row["contract"] = "cstring"
+                            elif parts[0] in names and all(IDENT_RE.match(part) for part in parts):
+                                row["contract"] = "reads" if is_const else "writes"
+                                row["len"] = first
+                            else:
+                                row["contract"] = "unknown"
+                        else:
+                            row["contract"] = "optional" if optional else "nonnull"
+                        rows.append(row)
+            in_command = False
+        depth -= 1
+
+    parser.StartDoctypeDeclHandler = forbid_dtd
+    parser.EntityDeclHandler = forbid_dtd
+    parser.UnparsedEntityDeclHandler = forbid_dtd
+    parser.ExternalEntityRefHandler = forbid_ext_entity
+    parser.StartElementHandler = on_start
+    parser.CharacterDataHandler = on_char
+    parser.EndElementHandler = on_end
+
+    try:
+        parser.Parse(data, True)
+    except expat.ExpatError as err:
+        raise Refused(f"vk.xml is not well-formed XML: {err}") from err
+    if root_tag != "registry":
+        raise Refused("vk.xml is empty or missing <registry> root")
+    return rows
+
+
+def generate_vk_overlay(vk_xml: Path, out_toml: Path) -> None:
+    try:
+        rows = parse_vk_xml_contracts(vk_xml)
+    except Refused as err:
+        raise SystemExit(f"refused vk.xml: {err}") from err
     lines = ["# Generated from vk.xml by tools/gen-bindings.py. Do not edit.", "schema = 1"]
     for row in rows:
         lines.append("")
@@ -310,10 +431,13 @@ def gen_d3d12(crux: Path, work: Path, out_cx: Path) -> None:
     for root in bound_roots + sys_roots:
         args += ["--system-include", str(root)]
     stderr = run_bind_c(crux, umbrella, "d3d12", "windows-x64", out_cx, args)
-    # Report any unused overlay warnings cleanly so we never carry stale overlay rows.
-    for line in stderr.splitlines():
-        if "overlay" in line.lower() or "addref" in line.lower() or "address" in line.lower():
-            print(f"[bind-c note] {line}")
+    stale = [
+        line
+        for line in stderr.splitlines()
+        if any(k in line.lower() for k in ("unused", "no wrapper", "unbound", "addref entry", "address entry"))
+    ]
+    if stale:
+        raise SystemExit("stale/unused COM overlay entries reported by bind-c:\n" + "\n".join(stale[:20]))
 
 
 def gen_vulkan_win32(crux: Path, work: Path, out_cx: Path) -> None:
@@ -349,7 +473,7 @@ def gen_vulkan_linux(crux: Path, work: Path, out_cx: Path) -> None:
         raise SystemExit(f"Vulkan SDK header missing (Linux): {vk_inc_src / 'vulkan' / 'vulkan.h'}")
     if not vk_xml.is_file():
         raise SystemExit(f"Vulkan registry missing (Linux): {vk_xml}")
-    # Stage Vulkan headers on native Linux fs (avoids 50x WSL DrvFS stat latency under libclang).
+    # Stage Vulkan headers on native Linux fs (avoids WSL DrvFS stat latency under libclang).
     vk_inc = work / "vk_inc"
     if vk_inc.exists():
         shutil.rmtree(vk_inc)
@@ -374,10 +498,125 @@ def gen_vulkan_linux(crux: Path, work: Path, out_cx: Path) -> None:
     run_bind_c(crux, umbrella, "linux", "linux-x64", out_cx, args)
 
 
-def check_d3d12_safety_invariants(d3d12_cx: Path) -> None:
+def validate_com_overlay(overlay_path: Path) -> None:
+    data = overlay_path.read_bytes()
+    if len(data) > LOCK_MAX_BYTES:
+        raise Refused("com-overlay.toml exceeds 1 MiB")
+    doc = tomllib.loads(data.decode("utf-8"))
+    if doc.get("schema") != 1:
+        raise Refused(f"com-overlay.toml schema must be 1, got {doc.get('schema')!r}")
+
+    addr_types = {row.get("type") for row in doc.get("address", [])}
+    missing_addr = REQUIRED_ADDRESS_TYPES - addr_types
+    if missing_addr:
+        raise Refused(f"com-overlay.toml missing required [[address]] entries: {sorted(missing_addr)}")
+
+    unsafe_pairs = {(row.get("interface"), row.get("method")) for row in doc.get("unsafe", [])}
+    missing_unsafe = REQUIRED_UNSAFE_COM - unsafe_pairs
+    if missing_unsafe:
+        raise Refused(f"com-overlay.toml missing required [[unsafe]] entries: {sorted(missing_unsafe)}")
+
+    for row in doc.get("addref", []):
+        iface = row.get("interface", "")
+        if iface.startswith("ID3D12"):
+            raise Refused(f"D-C363 violated in com-overlay.toml: {iface}.{row.get('method')} listed in [[addref]]")
+
+
+def _extract_fn_headers(text: str) -> list[tuple[bool, str, str]]:
+    """Return (is_unsafe, fn_name, params_str) for every `pub [unsafe] fn` across newlines."""
+    results: list[tuple[bool, str, str]] = []
+    pat = re.compile(r"\bpub\s+(?:(unsafe)\s+)?fn\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s*<[^>]*>)?\s*\(")
+    pos = 0
+    while m := pat.search(text, pos):
+        is_unsafe = m.group(1) is not None
+        name = m.group(2)
+        i = m.end()
+        depth = 1
+        while i < len(text) and depth > 0:
+            ch = text[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            i += 1
+        params = text[m.end() : i - 1]
+        results.append((is_unsafe, name, params))
+        pos = i
+    return results
+
+
+def _split_top_level_commas(s: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    depth = 0
+    for ch in s:
+        if ch in "(<[":
+            depth += 1
+        elif ch in ")>]":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _compute_transitive_address_types(text: str) -> set[str]:
+    """Compute all struct/union/type names that transitively contain D-C360 address types."""
+    # Parse `pub [c] struct/union Name { ... }` bodies and `pub type Alias = Target;`
+    record_deps: dict[str, set[str]] = {}
+    rec_pat = re.compile(r"\bpub\s+(?:c\s+)?(?:struct|union)\s+([A-Za-z_][A-Za-z0-9_]*)[^{;]*\{")
+    pos = 0
+    while m := rec_pat.search(text, pos):
+        name = m.group(1)
+        i = m.end()
+        depth = 1
+        while i < len(text) and depth > 0:
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+            i += 1
+        body = text[m.end() : i - 1]
+        tokens = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", body))
+        record_deps.setdefault(name, set()).update(tokens)
+        pos = i
+
+    for m in re.finditer(r"\bpub\s+type\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]+);", text):
+        alias, rhs = m.group(1), m.group(2)
+        record_deps.setdefault(alias, set()).update(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", rhs))
+
+    addr = set(REQUIRED_ADDRESS_TYPES)
+    for name in list(record_deps.keys()):
+        upper = name.upper()
+        if "DESCRIPTOR_HANDLE" in upper or "GPU_VIRTUAL_ADDRESS" in upper:
+            addr.add(name)
+
+    changed = True
+    while changed:
+        changed = False
+        for name, deps in record_deps.items():
+            if name not in addr and (deps & addr):
+                addr.add(name)
+                changed = True
+    return addr
+
+
+def check_d3d12_safety_invariants(d3d12_cx: Path, overlay_path: Path = COM_OVERLAY) -> None:
+    try:
+        validate_com_overlay(overlay_path)
+    except Refused as err:
+        raise SystemExit(str(err)) from err
+
     text = d3d12_cx.read_text(encoding="utf-8")
-    # Sealed COM interfaces
-    for iface in (
+    com_ifaces = set(
+        re.findall(r"\bpub\s+struct\s+([A-Za-z_][A-Za-z0-9_]*)\s+impl\s+unsafe\s+com::Interface\s*\{", text)
+    )
+    required_ifaces = (
         "ID3D12Device",
         "ID3D12CommandQueue",
         "ID3D12CommandAllocator",
@@ -392,32 +631,56 @@ def check_d3d12_safety_invariants(d3d12_cx: Path) -> None:
         "IDXGIFactory4",
         "IDXGIAdapter1",
         "IDXGISwapChain3",
-    ):
-        needle = f"pub struct {iface} impl unsafe com::Interface {{"
-        if needle not in text:
-            raise SystemExit(f"D3D12 invariant failed: missing sealed COM struct for {iface}")
+    )
+    missing = [i for i in required_ifaces if i not in com_ifaces]
+    if missing:
+        raise SystemExit(f"D3D12 invariant failed: missing sealed COM structs: {missing}")
 
-    # D-C363: no D3D12 command list / command queue method borrows an ID3D12* interface in safe code.
-    bad_cmd = [
-        line
-        for line in text.splitlines()
-        if re.match(r"pub fn ID3D12(GraphicsCommandList\d*|CommandQueue)\.", line)
-        and re.search(r", \w+: \(?&ID3D12", line)
-    ]
-    if bad_cmd:
-        raise SystemExit(f"D-C363 violated: safe D3D12 command-list/queue borrow:\n" + "\n".join(bad_cmd[:10]))
+    addr_types = _compute_transitive_address_types(text)
+    fn_headers = _extract_fn_headers(text)
 
-    # D-C360: no safe wrapper takes an address-like D3D12 descriptor handle or GPU virtual address.
-    addr_re = re.compile(r", \w+: [^,):]*(DESCRIPTOR_HANDLE|GPU_VIRTUAL_ADDRESS)")
-    bad_addr = [
-        line for line in text.splitlines() if line.startswith("pub fn ") and addr_re.search(line)
-    ]
+    bad_d3d_iface: list[str] = []
+    bad_addr: list[str] = []
+    safe_n = 0
+    unsafe_n = 0
+
+    for is_unsafe, fn_name, params_str in fn_headers:
+        params = _split_top_level_commas(params_str)
+        is_method = bool(params) and re.match(r"self\s*:\s*&", params[0]) is not None
+        if is_method:
+            if is_unsafe:
+                unsafe_n += 1
+            else:
+                safe_n += 1
+        if is_unsafe:
+            continue
+
+        non_self_params = params[1:] if is_method else params
+        for p in non_self_params:
+            if ":" not in p:
+                continue
+            ptype = p.split(":", 1)[1]
+            type_idents = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", ptype))
+            # D-C363: no safe ID3D12* method may borrow/take any COM interface parameter.
+            if fn_name.startswith("ID3D12") and (type_idents & com_ifaces):
+                bad_d3d_iface.append(f"{fn_name}({p})")
+            # D-C360: no safe wrapper may take any transitive address-bearing type.
+            if type_idents & addr_types:
+                bad_addr.append(f"{fn_name}({p})")
+
+    if bad_d3d_iface:
+        raise SystemExit(
+            "D-C363 violated: safe ID3D12* method takes COM interface param:\n"
+            + "\n".join(bad_d3d_iface[:20])
+        )
     if bad_addr:
-        raise SystemExit(f"D-C360 violated: safe wrapper takes address-like param:\n" + "\n".join(bad_addr[:10]))
-
-    safe_n = sum(1 for l in text.splitlines() if l.startswith("pub fn ") and "(self: &" in l)
-    unsafe_n = sum(1 for l in text.splitlines() if l.startswith("pub unsafe fn ") and "(self: &" in l)
-    print(f"[safety] d3d12 COM invariants ok (safe wrappers={safe_n}, unsafe wrappers={unsafe_n})")
+        raise SystemExit(
+            "D-C360 violated: safe wrapper takes address-bearing param:\n" + "\n".join(bad_addr[:20])
+        )
+    print(
+        f"[safety] d3d12 COM invariants ok (ifaces={len(com_ifaces)}, "
+        f"addr_types={len(addr_types)}, safe={safe_n}, unsafe={unsafe_n})"
+    )
 
 
 def verify_layout_parity(cruxc: Path, cx_path: Path, module: str, target: str, work: Path) -> int:
@@ -463,6 +726,8 @@ def verify_layout_parity(cruxc: Path, cx_path: Path, module: str, target: str, w
     }
     manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
     records = [i for i in manifest.get("item", []) if i["kind"] in ("struct", "union")]
+    if not records:
+        raise SystemExit(f"layout parity FAILED for {module} ({target}): manifest has 0 records")
     diffs = []
     for item in records:
         mine = crux_records.get(item["name"])
@@ -489,46 +754,67 @@ def verify_layout_parity(cruxc: Path, cx_path: Path, module: str, target: str, w
     return len(records)
 
 
-def collect_lock_entries() -> dict:
+def collect_lock_entries(repo: Path = REPO) -> dict:
     files = {}
-    tracked = [
-        BINDINGS / "com-overlay.toml",
-        BINDINGS / "d3d12" / "src" / "d3d12.cx",
-        BINDINGS / "d3d12" / "src" / "d3d12.bind-c.toml",
-        BINDINGS / "vulkan" / "src" / "win32.cx",
-        BINDINGS / "vulkan" / "src" / "win32.bind-c.toml",
-        BINDINGS / "vulkan" / "src" / "linux.cx",
-        BINDINGS / "vulkan" / "src" / "linux.bind-c.toml",
-    ]
-    for p in tracked:
-        if p.is_file():
-            rel = p.relative_to(REPO).as_posix()
-            files[rel] = {"sha256": sha256_file(p), "bytes": p.stat().st_size}
+    missing = []
+    for rel in TRACKED_LOCK_FILES:
+        p = repo / rel
+        if not p.is_file():
+            missing.append(rel)
+            continue
+        files[rel] = {"sha256": sha256_file(p), "bytes": p.stat().st_size}
+    if missing:
+        raise SystemExit(f"cannot write lockfile, missing tracked binding files: {missing}")
     return {
         "schema": 1,
         "windows_sdk_version": WIN_SDK_VERSION,
-        "vulkan_sdk_version": "1.4.341.1",
+        "vulkan_sdk_version": VULKAN_SDK_VERSION,
         "files": files,
     }
 
 
-def verify_lock_hashes(target_filter: str | None) -> None:
-    if not LOCK_FILE.is_file():
-        raise SystemExit(f"missing lock file: {LOCK_FILE}")
-    lock = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
-    for rel, meta in lock.get("files", {}).items():
-        if target_filter == "linux" and ("d3d12" in rel or "win32" in rel):
-            continue
-        p = REPO / rel
+def verify_lock_hashes(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
+    if not lock_path.is_file():
+        raise Refused(f"missing lock file: {lock_path}")
+    with lock_path.open("rb") as f:
+        raw = f.read(LOCK_MAX_BYTES + 1)
+    if len(raw) > LOCK_MAX_BYTES:
+        raise Refused(f"lock file exceeds {LOCK_MAX_BYTES} bytes")
+    try:
+        lock = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise Refused(f"invalid lock JSON: {err}") from err
+    if not isinstance(lock, dict) or lock.get("schema") != 1:
+        raise Refused(f"lock schema must be 1, got {lock.get('schema') if isinstance(lock, dict) else None!r}")
+    files = lock.get("files")
+    if not isinstance(files, dict):
+        raise Refused("lock 'files' must be a JSON object")
+    got_keys = set(files.keys())
+    want_keys = set(TRACKED_LOCK_FILES)
+    if got_keys != want_keys:
+        raise Refused(
+            f"lock file entry set mismatch: missing={sorted(want_keys - got_keys)}, "
+            f"extra={sorted(got_keys - want_keys)}"
+        )
+    for rel in TRACKED_LOCK_FILES:
+        meta = files[rel]
+        if not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) or not isinstance(meta.get("sha256"), str):
+            raise Refused(f"malformed lock entry for {rel}")
+        p = repo / rel
         if not p.is_file():
-            raise SystemExit(f"lock entry missing on disk: {rel}")
+            raise Refused(f"lock entry missing on disk: {rel}")
         got_size = p.stat().st_size
         got_hash = sha256_file(p)
         if got_size != meta["bytes"] or got_hash != meta["sha256"]:
-            raise SystemExit(
+            raise Refused(
                 f"lock mismatch for {rel}: got ({got_size}, {got_hash}), expected ({meta['bytes']}, {meta['sha256']})"
             )
-    print(f"[lock] {LOCK_FILE.name} hashes verified")
+    print(f"[lock] {lock_path.name} verified ({len(TRACKED_LOCK_FILES)}/7 entries)")
+
+
+def _strip_manifest_key_line(raw: bytes) -> bytes:
+    """Strip only the ephemeral temp-path `key = \"...\"` line from a .bind-c.toml manifest."""
+    return re.sub(rb'(?m)^key = "[0-9a-f]{64}"\r?\n', b"", raw)
 
 
 def main() -> int:
@@ -545,14 +831,12 @@ def main() -> int:
     crux, cruxc = resolve_tools(args.crux, args.cruxc)
     if args.work_dir:
         work = Path(args.work_dir)
-        shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)
         cleanup = False
     else:
         base = Path("C:/repos/tmp/rhift") if WINDOWS else Path.home() / "tmp" / "rhift"
-        work = base / "bind-stage"
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True, exist_ok=True)
+        base.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="rhift-bind-", dir=str(base)))
         cleanup = True
 
     try:
@@ -576,7 +860,10 @@ def main() -> int:
             return 0
 
         if args.verify_layout:
-            verify_lock_hashes("windows" if WINDOWS else "linux")
+            try:
+                verify_lock_hashes()
+            except Refused as err:
+                raise SystemExit(f"lock verification failed: {err}") from err
             if WINDOWS:
                 check_d3d12_safety_invariants(d3d12_cx)
                 verify_layout_parity(cruxc, d3d12_cx, "d3d12", "windows-x64", work)
@@ -586,35 +873,41 @@ def main() -> int:
             return 0
 
         if args.check:
-            verify_lock_hashes("windows" if WINDOWS else "linux")
+            try:
+                verify_lock_hashes()
+            except Refused as err:
+                raise SystemExit(f"lock verification failed: {err}") from err
             regen = work / "regen"
             if WINDOWS:
                 r_d3d = regen / "d3d12.cx"
                 r_vk = regen / "win32.cx"
                 gen_d3d12(crux, work, r_d3d)
                 gen_vulkan_win32(crux, work, r_vk)
-                for label, checked_in, fresh in (
-                    ("d3d12.cx", d3d12_cx, r_d3d),
-                    ("d3d12.bind-c.toml", d3d12_cx.with_suffix(".bind-c.toml"), r_d3d.with_suffix(".bind-c.toml")),
-                    ("win32.cx", vk_win_cx, r_vk),
-                    ("win32.bind-c.toml", vk_win_cx.with_suffix(".bind-c.toml"), r_vk.with_suffix(".bind-c.toml")),
-                ):
+                for label, checked_in, fresh in (("d3d12.cx", d3d12_cx, r_d3d), ("win32.cx", vk_win_cx, r_vk)):
                     if checked_in.read_bytes() != fresh.read_bytes():
                         raise SystemExit(f"regen NOT byte-identical for {label}")
                     print(f"[regen] {label} byte-identical")
+                for label, checked_in, fresh in (
+                    ("d3d12.bind-c.toml", d3d12_cx.with_suffix(".bind-c.toml"), r_d3d.with_suffix(".bind-c.toml")),
+                    ("win32.bind-c.toml", vk_win_cx.with_suffix(".bind-c.toml"), r_vk.with_suffix(".bind-c.toml")),
+                ):
+                    if _strip_manifest_key_line(checked_in.read_bytes()) != _strip_manifest_key_line(fresh.read_bytes()):
+                        raise SystemExit(f"regen manifest mismatch for {label}")
+                    print(f"[regen] {label} manifest identical")
                 check_d3d12_safety_invariants(d3d12_cx)
                 verify_layout_parity(cruxc, d3d12_cx, "d3d12", "windows-x64", work)
                 verify_layout_parity(cruxc, vk_win_cx, "win32", "windows-x64", work)
             else:
                 r_vk = regen / "linux.cx"
                 gen_vulkan_linux(crux, work, r_vk)
-                for label, checked_in, fresh in (
-                    ("linux.cx", vk_lin_cx, r_vk),
-                    ("linux.bind-c.toml", vk_lin_cx.with_suffix(".bind-c.toml"), r_vk.with_suffix(".bind-c.toml")),
+                if vk_lin_cx.read_bytes() != r_vk.read_bytes():
+                    raise SystemExit("regen NOT byte-identical for linux.cx")
+                print("[regen] linux.cx byte-identical")
+                if _strip_manifest_key_line(vk_lin_cx.with_suffix(".bind-c.toml").read_bytes()) != _strip_manifest_key_line(
+                    r_vk.with_suffix(".bind-c.toml").read_bytes()
                 ):
-                    if checked_in.read_bytes() != fresh.read_bytes():
-                        raise SystemExit(f"regen NOT byte-identical for {label}")
-                    print(f"[regen] {label} byte-identical")
+                    raise SystemExit("regen manifest mismatch for linux.bind-c.toml")
+                print("[regen] linux.bind-c.toml manifest identical")
                 verify_layout_parity(cruxc, vk_lin_cx, "linux", "linux-x64", work)
             return 0
     finally:

@@ -23,6 +23,10 @@ if ($Release) { $extra += '--release' }
 
 Write-Host "[check] crux version:" (& $CruxBin --version)
 
+Write-Host "[check] test bindings generator trust boundaries"
+& python -I (Join-Path $repoRoot 'tests\test_gen_bindings.py')
+if ($LASTEXITCODE -ne 0) { throw "test_gen_bindings.py failed ($LASTEXITCODE)" }
+
 Write-Host "[check] verify bindings lock + clang layout parity + D-C363"
 & python -I (Join-Path $repoRoot 'tools\gen-bindings.py') --verify-layout --crux $CruxBin --cruxc (Join-Path (Split-Path -Parent $CruxBin) 'cruxc.exe')
 if ($LASTEXITCODE -ne 0) { throw "bindings layout verification failed ($LASTEXITCODE)" }

@@ -1,3 +1,5 @@
+// D3D12 + DXGI COM bindings package (DXGI is bound in the same module so DXGI_FORMAT,
+// LUID, and IUnknown share nominal identity with D3D12 interfaces).
 module lib;
 
 pub const BINDING_SCHEMA: u32 = 1;

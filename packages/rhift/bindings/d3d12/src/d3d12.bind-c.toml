@@ -5,7 +5,7 @@ target = "windows-x64"
 triple = "x86_64-pc-windows-msvc"
 module = "d3d12"
 clang = "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)"
-key = "fe7777517b564fe9f0f60e740d8cf4eb1a619e96070f319d07bdfa04f1053307"
+key = "98aebe147c17206b2c422dd89c4a90e8d5059ab47f067757e21825652b452f2c"
 output = "bdf550df00ad61063f5082ed61575811dab77c2eb60400326887813052ec6ba2"
 
 [[input]]
