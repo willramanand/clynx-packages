@@ -37,6 +37,10 @@ const XCB_CONFIG_WINDOW_HEIGHT: u16 = 8;
 const XCB_CONFIGURE_NOTIFY: u8 = 22;
 @target::os("linux")
 const XCB_CLIENT_MESSAGE: u8 = 33;
+@target::os("linux")
+const XCB_BAD_ID: u32 = 0xFFFFFFFF;
+@target::os("linux")
+const MAX_TITLE_BYTES: usize = 4096;
 
 @target::os("linux")
 c struct XcbVoidCookie {
@@ -215,6 +219,7 @@ pub struct OsWindow {
     cur_width: u32;
     cur_height: u32;
     fn_free: FnCFree;
+    fn_has_error: FnXcbConnectionHasError;
     fn_destroy: FnXcbDestroyWindow;
     fn_flush: FnXcbFlush;
     fn_disconnect: FnXcbDisconnect;
@@ -312,13 +317,17 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
         }
         let setup = try unwrap_const_ptr<void>(setup_opt);
         let iter = fn_roots_iter(setup);
-        if (iter.data == null) {
+        if (iter.rem <= 0 || iter.data == null) {
             fn_disconnect(conn);
             return err(WindowError.window_create_failed);
         }
         let screen = try unwrap_ptr<XcbScreen>(iter.data);
 
         let win = fn_gen_id(conn);
+        if (win == XCB_BAD_ID) {
+            fn_disconnect(conn);
+            return err(WindowError.window_create_failed);
+        }
         let ev_mask: u32 = XCB_EVENT_MASK_STRUCTURE_NOTIFY;
         discard fn_create(
             conn,
@@ -337,7 +346,11 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
         );
 
         let title_bytes = title.bytes();
-        if (title_bytes.len() > 0) {
+        var title_len = title_bytes.len();
+        if (title_len > MAX_TITLE_BYTES) {
+            title_len = MAX_TITLE_BYTES;
+        }
+        if (title_len > 0) {
             discard fn_change_prop(
                 conn,
                 XCB_PROP_MODE_REPLACE,
@@ -345,7 +358,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
                 XCB_ATOM_WM_NAME,
                 XCB_ATOM_STRING,
                 8,
-                title_bytes.len() as u32,
+                title_len as u32,
                 title_bytes.as_ptr().cast<void>(),
             );
         }
@@ -369,6 +382,12 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             discard fn_map(conn, win);
         }
         sync_roundtrip(conn, fn_flush, fn_get_focus, fn_get_focus_reply, fn_free);
+        if (fn_has_error(conn) != 0) {
+            discard fn_destroy(conn, win);
+            discard fn_flush(conn);
+            fn_disconnect(conn);
+            return err(WindowError.window_create_failed);
+        }
 
         return ok(OsWindow {
             libxcb: move libxcb,
@@ -379,6 +398,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             cur_width: width,
             cur_height: height,
             fn_free: fn_free,
+            fn_has_error: fn_has_error,
             fn_destroy: fn_destroy,
             fn_flush: fn_flush,
             fn_disconnect: fn_disconnect,
@@ -399,10 +419,11 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
                 let kind = (*ev).response_type & 0x7F;
                 if (kind == XCB_CONFIGURE_NOTIFY) {
                     let cfg = ev.cast<XcbConfigureNotifyEvent>();
+                    let same_win = (*cfg).window == self.window;
                     let w = (*cfg).width as u32;
                     let h = (*cfg).height as u32;
                     (self.fn_free)(ev.cast<void>());
-                    if (w != self.cur_width || h != self.cur_height) {
+                    if (same_win && (w != self.cur_width || h != self.cur_height)) {
                         self.cur_width = w;
                         self.cur_height = h;
                         return WindowEvent.resized { width: w, height: h };
@@ -411,7 +432,12 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
                 }
                 if (kind == XCB_CLIENT_MESSAGE) {
                     let cm = ev.cast<XcbClientMessageEvent>();
-                    let is_delete = self.wm_delete_window != 0 && (*cm).data32[0] == self.wm_delete_window;
+                    let is_delete = (*cm).window == self.window
+                        && (*cm).format == 32
+                        && self.wm_protocols != 0
+                        && (*cm).msg_type == self.wm_protocols
+                        && self.wm_delete_window != 0
+                        && (*cm).data32[0] == self.wm_delete_window;
                     (self.fn_free)(ev.cast<void>());
                     if (is_delete) {
                         return WindowEvent.close_requested;
@@ -448,7 +474,7 @@ pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bo
             (&raw vals[0]).cast<void>(),
         );
         sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply, self.fn_free);
-        return true;
+        return (self.fn_has_error)(self.conn) == 0;
     }
 }
 

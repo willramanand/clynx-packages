@@ -20,6 +20,7 @@ pub fn WindowConfig.defaults(): WindowConfig {
 
 pub enum WindowEvent {
     none,
+    // Client-area resize; width/height may be 0x0 when minimized on Win32 (pause swapchain recreate).
     resized { pub width: u32, pub height: u32 },
     close_requested,
 }

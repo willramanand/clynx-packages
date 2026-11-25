@@ -16,6 +16,8 @@ import std::dylib::Library;
 import std::memory;
 @target::os("windows")
 import std::string::StringView;
+@target::os("windows")
+import std::string::utf16;
 
 @target::os("windows")
 const WM_SIZE: u32 = 0x0005;
@@ -39,6 +41,10 @@ const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 @target::os("windows")
 const CW_USEDEFAULT: i32 = -2147483648;
+@target::os("windows")
+const IDC_ARROW: usize = 32512;
+@target::os("windows")
+const MAX_TITLE_BYTES: usize = 4096;
 
 @target::os("windows")
 type WndProcFn = extern C fn(void*?, u32, usize, isize): isize;
@@ -73,6 +79,8 @@ type FnAdjustWindowRectEx = extern C fn(Rect*, u32, i32, u32): i32;
 type FnSetWindowPos = extern C fn(void*?, void*?, i32, i32, i32, i32, u32): i32;
 @target::os("windows")
 type FnPostMessageW = extern C fn(void*?, u32, usize, isize): i32;
+@target::os("windows")
+type FnLoadCursorW = extern C fn(void*?, (const u16*)?): void*?;
 
 @target::os("windows")
 c struct Point {
@@ -216,40 +224,57 @@ export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isi
 }
 
 @target::os("windows")
-fn push_utf16_nul(text: StringView, out: &mut ArrayList<u16>) {
+fn title_to_wide_nul(text: StringView): ArrayList<u16> fails WindowError {
     let bytes = text.bytes();
-    for (var i: usize = 0; i < bytes.len(); i += 1) {
-        let b = bytes[i];
-        if (b == 0) {
-            break;
-        }
-        var unit: u16 = 63;
-        if (b < 128) {
-            unit = b as u16;
-        }
-        discard out.push(unit);
+    var limit = bytes.len();
+    if (limit > MAX_TITLE_BYTES) {
+        limit = MAX_TITLE_BYTES;
     }
-    discard out.push(0);
+    var end: usize = 0;
+    while (end < limit && bytes[end] != 0) {
+        end += 1;
+    }
+    match utf16::to_wide_nul(bytes[0..end], memory::AllocRef.heap()) {
+        ok(wide) => {
+            return ok(move wide);
+        },
+        err(e) => {
+            return err(WindowError.out_of_memory);
+        },
+    }
 }
 
 @target::os("windows")
-fn push_u64_utf16(value: u64, out: &mut ArrayList<u16>) {
-    var v = value;
+fn make_class_name(class_id: u64): ArrayList<u16> fails WindowError {
+    var out = ArrayList<u16>.new();
+    match out.try_reserve(32) {
+        ok() => {},
+        err(e) => {
+            return err(WindowError.out_of_memory);
+        },
+    }
+    let prefix = "RhiftWin_".bytes();
+    for (var i: usize = 0; i < prefix.len(); i += 1) {
+        out.push_within_capacity(prefix[i] as u16);
+    }
+    var v = class_id;
     var digits: u16[20] = [0; 20];
     var count: usize = 0;
     if (v == 0) {
-        discard out.push(48);
-        return;
+        out.push_within_capacity(48);
+    } else {
+        while (v > 0 && count < 20) {
+            digits[count] = (48 + (v % 10)) as u16;
+            v = v / 10;
+            count += 1;
+        }
+        while (count > 0) {
+            count -= 1;
+            out.push_within_capacity(digits[count]);
+        }
     }
-    while (v > 0 && count < 20) {
-        digits[count] = (48 + (v % 10)) as u16;
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        discard out.push(digits[count]);
-    }
+    out.push_within_capacity(0);
+    return ok(move out);
 }
 
 @target::os("windows")
@@ -310,6 +335,12 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
     let adjust_rect = try load_sym<FnAdjustWindowRectEx>(&user32, "AdjustWindowRectEx");
     let set_pos = try load_sym<FnSetWindowPos>(&user32, "SetWindowPos");
     let post_msg = try load_sym<FnPostMessageW>(&user32, "PostMessageW");
+    let load_cursor = try load_sym<FnLoadCursorW>(&user32, "LoadCursorW");
+
+    // Allocate UTF-16 strings before WinState so any OOM exits cleanly without leaking WinState.
+    let class_id = G_NEXT_CLASS_ID.fetch_add_wrapping(1);
+    let class_name = try make_class_name(class_id);
+    let title_w = try title_to_wide_nul(title);
 
     unsafe {
         G_DEF_WND_PROC.store(memory::transmute<usize>(def_proc));
@@ -329,16 +360,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             pending_close: false,
         };
 
-        var class_name = ArrayList<u16>.new();
-        push_utf16_nul("RhiftWin_", &mut class_name);
-        discard class_name.pop();
-        let class_id = G_NEXT_CLASS_ID.fetch_add_wrapping(1);
-        push_u64_utf16(class_id, &mut class_name);
-        discard class_name.push(0);
-
-        var title_w = ArrayList<u16>.new();
-        push_utf16_nul(title, &mut title_w);
-
+        let arrow_cursor = load_cursor(null, memory::without_provenance<u16>(IDC_ARROW));
         let cls = WndClassExW {
             cb_size: memory::size_of<WndClassExW>() as u32,
             style: 0,
@@ -347,7 +369,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             cb_wnd_extra: 0,
             h_instance: hinstance,
             h_icon: null,
-            h_cursor: null,
+            h_cursor: arrow_cursor,
             h_br_background: null,
             lpsz_menu_name: null,
             lpsz_class_name: class_name.as_slice().as_ptr(),
@@ -381,33 +403,30 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             hinstance,
             state_ptr.cast<void>(),
         );
-        if (hwnd_opt == null) {
-            discard unreg_cls(class_name.as_slice().as_ptr(), hinstance);
-            memory::free(state_ptr.cast<u8>(), state_size, state_align);
-            return err(WindowError.window_create_failed);
+        if let hwnd = hwnd_opt {
+            (*state_ptr).pending_resize = false;
+            return ok(OsWindow {
+                user32: move user32,
+                kernel32: move kernel32,
+                hwnd: hwnd,
+                hinstance: hinstance,
+                style: style,
+                state: state_ptr,
+                class_name: move class_name,
+                fn_destroy: destroy_win,
+                fn_unregister: unreg_cls,
+                fn_peek: peek_msg,
+                fn_translate: translate_msg,
+                fn_dispatch: dispatch_msg,
+                fn_adjust_rect: adjust_rect,
+                fn_set_pos: set_pos,
+                fn_post_msg: post_msg,
+                fn_set_long: set_long,
+            });
         }
-        let hwnd = try unwrap_ptr<void>(hwnd_opt, WindowError.window_create_failed);
-
-        (*state_ptr).pending_resize = false;
-
-        return ok(OsWindow {
-            user32: move user32,
-            kernel32: move kernel32,
-            hwnd: hwnd,
-            hinstance: hinstance,
-            style: style,
-            state: state_ptr,
-            class_name: move class_name,
-            fn_destroy: destroy_win,
-            fn_unregister: unreg_cls,
-            fn_peek: peek_msg,
-            fn_translate: translate_msg,
-            fn_dispatch: dispatch_msg,
-            fn_adjust_rect: adjust_rect,
-            fn_set_pos: set_pos,
-            fn_post_msg: post_msg,
-            fn_set_long: set_long,
-        });
+        discard unreg_cls(class_name.as_slice().as_ptr(), hinstance);
+        memory::free(state_ptr.cast<u8>(), state_size, state_align);
+        return err(WindowError.window_create_failed);
     }
 }
 

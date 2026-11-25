@@ -25,8 +25,13 @@ fn native_valid(win: &Window): bool {
 }
 
 fn run_checks(): i32 fails WindowError {
+    let def_cfg = WindowConfig.defaults();
+    if (def_cfg.width != 640 || def_cfg.height != 480 || !def_cfg.visible) {
+        return ok(10);
+    }
+
     var win = try Window.open(WindowConfig {
-        title: "Rhift G1.2 Test",
+        title: "Rhift G1.2 — Δ",
         width: 320,
         height: 240,
         visible: false,
@@ -95,6 +100,17 @@ fn run_checks(): i32 fails WindowError {
     }
     if (!got_close) {
         return ok(9);
+    }
+
+    // Open a second window concurrently to confirm unique class registration + clean teardown.
+    var win2 = try Window.open(WindowConfig {
+        title: "Rhift Second",
+        width: 128,
+        height: 128,
+        visible: false,
+    });
+    if (win2.width() != 128 || win2.height() != 128 || !native_valid(&win2)) {
+        return ok(11);
     }
 
     return ok(0);

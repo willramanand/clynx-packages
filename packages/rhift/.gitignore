@@ -1,7 +1,7 @@
 /build/
 /.local/
 /.wt/
-/.crux/
+.crux/
 *.obj
 *.pdb
 *.ilk
