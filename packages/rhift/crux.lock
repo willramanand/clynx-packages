@@ -2,10 +2,32 @@ format_version = 2
 root = 'p_3fefec8e8e2aa03d541c4a5ad533de54'
 
 [[packages]]
-declaration = '59d40c96a2daa3b28fd9be13218a541d'
+declaration = 'ddf8207a2a91a95d8d5383fc5a16296'
+id = 'p_2d65b47eb2cf42dd394cf7cfbcfd0e66'
+name = 'rhift_d3d12'
+path = 'bindings/d3d12'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]
+
+[[packages]]
+declaration = '7c3c024eef72f3e3d658f5f415178c34'
 id = 'p_3fefec8e8e2aa03d541c4a5ad533de54'
 name = 'rhift'
 path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]
+    rhift_d3d12 = 'p_2d65b47eb2cf42dd394cf7cfbcfd0e66'
+    rhift_vulkan = 'p_b2e384a03e43bf254e86f6bb141855c6'
+
+[[packages]]
+declaration = '1516cba58d05e06e7e9422f47ffafcb3'
+id = 'p_b2e384a03e43bf254e86f6bb141855c6'
+name = 'rhift_vulkan'
+path = 'bindings/vulkan'
 source = 'path'
 version = '0.1.0'
 

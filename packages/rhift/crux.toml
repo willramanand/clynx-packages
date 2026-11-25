@@ -2,3 +2,7 @@
 name = "rhift"
 version = "0.1.0"
 entry = "src/lib.cx"
+
+[dependencies]
+rhift_d3d12 = { path = "bindings/d3d12", version = "0.1.0" }
+rhift_vulkan = { path = "bindings/vulkan", version = "0.1.0" }

@@ -1,0 +1,3 @@
+module lib;
+
+pub const BINDING_SCHEMA: u32 = 1;

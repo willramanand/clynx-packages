@@ -20,6 +20,9 @@ fi
 manifest="$repo_root/crux.toml"
 printf '[check-linux] crux version: %s\n' "$("$crux_bin" --version)"
 
+printf '[check-linux] verify bindings lock + clang layout parity\n'
+python3 -I "$repo_root/tools/gen-bindings.py" --verify-layout --crux "$crux_bin" --cruxc "$(dirname "$crux_bin")/cruxc"
+
 printf '[check-linux] crux check --offline --locked\n'
 "$crux_bin" check --offline --locked --manifest-path "$manifest"
 

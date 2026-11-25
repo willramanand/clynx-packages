@@ -1,0 +1,92 @@
+# COM binding overlay for Rhift D3D12 + DXGI bindings (`crux bind-c --com`).
+# Mirrors Crux H9.3e rules (D-C360, D-C362, D-C363).
+schema = 1
+
+# D-C360: descriptor handles and GPU virtual addresses hold raw CPU/GPU addresses;
+# any wrapper taking one (by value, pointer, or in a record) stays `unsafe fn`.
+[[address]]
+type = "D3D12_CPU_DESCRIPTOR_HANDLE"
+
+[[address]]
+type = "D3D12_GPU_DESCRIPTOR_HANDLE"
+
+[[address]]
+type = "D3D12_GPU_VIRTUAL_ADDRESS"
+
+# D-C362: COM aggregation outers are retained without AddRef.
+[[unsafe]]
+interface = "IClassFactory"
+method = "CreateInstance"
+
+[[unsafe]]
+interface = "ICallFactory"
+method = "CreateCall"
+
+[[unsafe]]
+interface = "IPSFactoryBuffer"
+method = "CreateProxy"
+
+# D-C363: NEVER list ID3D12GraphicsCommandList*, ID3D12CommandList, ID3D12CommandQueue,
+# or ID3D12Device.CreateCommandList in [[addref]] — D3D12 records interface pointers
+# WITHOUT AddRef. Rhift wraps D3D12 command lists in a small safe layer that owns lifetimes.
+
+# DXGI swap chains store pDevice (command queue) / pRestrictToOutput / pWindow as counted refs.
+[[addref]]
+interface = "IDXGIFactory2"
+method = "CreateSwapChainForComposition"
+reason = "dxgi1_2.h: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory2"
+method = "CreateSwapChainForCoreWindow"
+reason = "dxgi1_2.h: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory3"
+method = "CreateSwapChainForComposition"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory3"
+method = "CreateSwapChainForCoreWindow"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory4"
+method = "CreateSwapChainForComposition"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory4"
+method = "CreateSwapChainForCoreWindow"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory5"
+method = "CreateSwapChainForComposition"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory5"
+method = "CreateSwapChainForCoreWindow"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory6"
+method = "CreateSwapChainForComposition"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory6"
+method = "CreateSwapChainForCoreWindow"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory7"
+method = "CreateSwapChainForComposition"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictToOutput as counted references"
+
+[[addref]]
+interface = "IDXGIFactory7"
+method = "CreateSwapChainForCoreWindow"
+reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"

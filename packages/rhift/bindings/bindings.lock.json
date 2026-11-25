@@ -1,0 +1,35 @@
+{
+  "files": {
+    "bindings/com-overlay.toml": {
+      "bytes": 3380,
+      "sha256": "7789f3d1abbd2298db015cefa69542fe7b54dd9a18d4da2d515bdd1efe33b794"
+    },
+    "bindings/d3d12/src/d3d12.bind-c.toml": {
+      "bytes": 733338,
+      "sha256": "b92f5d6ee476db7810f96f30923e632f727014be32721cd0cbb6f9c5c8d82d96"
+    },
+    "bindings/d3d12/src/d3d12.cx": {
+      "bytes": 2791662,
+      "sha256": "53d089e6e7713e2d8b02398a0a1b46f6ddc20a32ba0e2522fc11a182a98b63ba"
+    },
+    "bindings/vulkan/src/linux.bind-c.toml": {
+      "bytes": 1491874,
+      "sha256": "feba115a0a2b44bf61294ab9724308d16119f02847faf39ea67748eac26a6fc1"
+    },
+    "bindings/vulkan/src/linux.cx": {
+      "bytes": 1030719,
+      "sha256": "ee64dd8ba6c75f9f7266959f7edc3155bc3e9f29376a739b074dd0859c2cf12e"
+    },
+    "bindings/vulkan/src/win32.bind-c.toml": {
+      "bytes": 1491217,
+      "sha256": "c986703ede4cef6caa48da5465edf0306dc565c0517c4c01cac5dc3070dcbf42"
+    },
+    "bindings/vulkan/src/win32.cx": {
+      "bytes": 1040822,
+      "sha256": "d0566928cf73ffb394285c65198afc228e613c393cbc915de3bc3b30cfd7d3be"
+    }
+  },
+  "schema": 1,
+  "vulkan_sdk_version": "1.4.341.1",
+  "windows_sdk_version": "10.0.26100.0"
+}

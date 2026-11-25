@@ -28,3 +28,10 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   Running `crux build` fails: `E0107: executable requires fn main() or fn main(): i32`.
 - **Wanted**: `crux build` on a library package should compile/verify the library cleanly (or build configured targets) without requiring `fn main()`.
 - **Did instead**: Gate runs `crux check` + `crux test` on the library package (and `crux build` on binary samples once added).
+
+## F-003 (G1.1) — Linux CMake misses versioned `libclang-23.so.23` when `-dev` symlink is absent
+- **Severity**: `minor`
+- **Repro**:
+  On Ubuntu 24.04 WSL with `clang-23` + `libclang-23.so.23` installed (no unversioned `libclang-23.so` symlink), building Crux leaves `CRUX_LIBCLANG_LIBRARY=""` so `crux bind-c` fails with `libclang is not configured` unless `CRUX_LIBCLANG` is set.
+- **Wanted**: `CMakeLists.txt` (or `crux bind-c` runtime fallback) should also check `libclang-23.so.23` / `libclang-23.so.1` under `/usr/lib/llvm-23/lib`.
+- **Did instead**: `tools/gen-bindings.py` probes `/usr/lib/llvm-23/lib/libclang-23.so.23` and sets `CRUX_LIBCLANG` when unset.

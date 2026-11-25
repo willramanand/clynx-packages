@@ -1,0 +1,91 @@
+module bindings_layout;
+
+import std::memory;
+
+@target::os("windows")
+import rhift_d3d12::d3d12 as d3d;
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+
+fn check_vulkan(): i32 {
+    if (memory::size_of<vk::VkExtent2D>() != 8) {
+        return 1;
+    }
+    if (memory::size_of<vk::VkExtent3D>() != 12) {
+        return 2;
+    }
+    if (memory::size_of<vk::VkViewport>() != 24) {
+        return 3;
+    }
+    if (memory::size_of<vk::VkRect2D>() != 16) {
+        return 4;
+    }
+    if (memory::size_of<vk::VkClearColorValue>() != 16) {
+        return 5;
+    }
+    if (memory::size_of<vk::VkApplicationInfo>() != 48) {
+        return 6;
+    }
+    if (memory::offset_of<vk::VkApplicationInfo>(.apiVersion) != 44) {
+        return 7;
+    }
+    if (memory::size_of<vk::VkInstanceCreateInfo>() != 64) {
+        return 8;
+    }
+    if (memory::size_of<vk::VkRenderingInfo>() != 72) {
+        return 9;
+    }
+    if (memory::offset_of<vk::VkRenderingInfo>(.pColorAttachments) != 48) {
+        return 11;
+    }
+    if (vk::VK_API_VERSION_1_3 == 0) {
+        return 10;
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn check_platform(): i32 {
+    if (memory::size_of<d3d::D3D12_RESOURCE_DESC>() != 56) {
+        return 20;
+    }
+    if (memory::size_of<d3d::D3D12_HEAP_PROPERTIES>() != 20) {
+        return 21;
+    }
+    if (memory::size_of<d3d::D3D12_COMMAND_QUEUE_DESC>() != 16) {
+        return 22;
+    }
+    if (memory::size_of<d3d::D3D12_VIEWPORT>() != 24) {
+        return 23;
+    }
+    if (memory::size_of<d3d::DXGI_SWAP_CHAIN_DESC1>() != 48) {
+        return 24;
+    }
+    if (memory::size_of<vk::VkWin32SurfaceCreateInfoKHR>() != 40) {
+        return 25;
+    }
+    let dev_iid = d3d::ID3D12Device.iid();
+    if (dev_iid.data1 != 0x189819f1) {
+        return 26;
+    }
+    return 0;
+}
+
+@target::os("linux")
+fn check_platform(): i32 {
+    if (memory::size_of<vk::VkXcbSurfaceCreateInfoKHR>() != 40) {
+        return 30;
+    }
+    return 0;
+}
+
+fn main(): i32 {
+    let v = check_vulkan();
+    if (v != 0) {
+        return v;
+    }
+    return check_platform();
+}
