@@ -8,11 +8,11 @@
 - Bindings (`d3d12`, `win32`, `linux`) and shaders (`DXIL`, `SPIR-V`) hash-locked, 100% clang layout parity, byte-identical regen verified.
 
 ## NEXT
-- User play-test of G1 (`samples/triangle` on D3D12 + Vulkan, Windows + Linux) and review of `docs/crux-friction.md` (`F-001..F-011`) + `docs/architecture/rhift-design.md` §7 H4/H7 inputs.
-- **G2** (Rhift core in Crux): wait for Crux H4 + H7 (and high-leverage G1 friction fixes `F-004`, `F-005`, `F-007`, `F-008`, `F-009`), then start `hal::Backend`, `hal::Null`, `Instance`/`Device`/tokens.
+- User play-test of G1 (`samples/triangle` on D3D12 + Vulkan, Windows + Linux) and review of `docs/crux-friction.md` (`F-001..F-019`) + `docs/architecture/rhift-design.md` §7 H4/H7 inputs.
+- **G2** (Rhift core in Crux): wait for Crux H4 + H7 (and high-leverage G1 friction fixes `F-004`, `F-005`, `F-007`, `F-008`, `F-009`, `F-012`), then start `hal::Backend`, `hal::Null`, `Instance`/`Device`/tokens.
 
 ## User review
-- `docs/crux-friction.md` (`F-001..F-011`, folded into `docs/architecture/rhift-design.md` §7): 6 `ugly` items (`F-004..F-009`, 4 with `TEMP WORKAROUND`), 5 `minor` items (`F-001..F-003`, `F-010`, `F-011`), plus H4/H7 empirical inputs and release O2 compile-time note (~60–90s on whole-program binding lowering).
+- `docs/crux-friction.md` (`F-001..F-019`, folded into `docs/architecture/rhift-design.md` §7): 7 `ugly` items (`F-004..F-009`, `F-012`; 4 with `TEMP WORKAROUND`), 12 `minor` items (`F-001..F-003`, `F-010`, `F-011`, `F-013..F-019`), plus H4/H7 empirical inputs.
 
 ## Friction
-- Count: 11 (`docs/crux-friction.md`: F-001..F-003, F-010, F-011 `minor`; F-004..F-009 `ugly`).
+- Count: 19 (`docs/crux-friction.md`: 7 `ugly`, 12 `minor`).

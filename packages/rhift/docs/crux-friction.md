@@ -125,3 +125,83 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   ```
 - **Wanted**: Generic `load_inst_fn<F>` / `load_dev_fn<F>` wrappers that transmute `PFN_vkVoidFunction` to `F` once monomorphized (size equality checked per instantiation).
 - **Did instead**: Returned `vk::PFN_vkVoidFunction` from `load_inst_raw` / `load_dev_raw` and performed `memory::transmute<vk::PFN_vk...>` at each concrete loader call site (`samples/triangle/src/vulkan_loader.cx`).
+
+## F-012 (G1.4/G1.5) — `--release` (`O2`) compile time (~60–90 s) on packages importing large `bind-c` modules
+- **Severity**: `ugly`
+- **Repro**:
+  `samples/triangle` imports `rhift_d3d12` (`d3d12.cx`, ~48k lines) and `rhift_vulkan` (`win32.cx`, ~23k lines) while calling < 100 declarations. `crux build` (dev `O0`) takes ~2 s; `crux build --release` (`O2`) takes ~60–90 s.
+- **Wanted**: Dead-item pruning before LLVM IR lowering and/or separate per-package compilation units so importing large generated SDK bindings does not blow up release compile times (Rhift S3 budget).
+- **Did instead**: Kept full release builds in `tools/check.ps1 -Release` and flagged this as a G2 S3 compile-time budget risk in `rhift-design.md` §7 (`H5-1`).
+
+## F-013 (G1.4/G1.5) — Qualified `c enum` variant cannot chain `.raw()` directly (and C flag bitmasks need manual casts)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // Fails when chained directly on a module-qualified enum variant:
+  let f: u32 = vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT.raw() as u32;
+  // Required workaround:
+  let gfx = vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT;
+  let f: u32 = gfx.raw() as u32;
+  ```
+- **Wanted**: Allow chaining `.raw()` (and bitwise `|` on C flag enums / `L-6` native flag sets) directly on qualified enum variants without introducing a temporary local per flag bit.
+- **Did instead**: Bound a local variable for every `c enum` variant before calling `.raw()` across `d3d12_cmd.cx`, `d3d12_triangle.cx`, `vulkan_loader.cx`, and `vulkan_triangle.cx`.
+
+## F-014 (G1.5) — `ptr.cast<T>()` rejects `c opaque` pointee types (`E0607`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // vk::VkInstance_T and vk::xcb_connection_t are `pub c opaque`.
+  let inst = raw_void_ptr.cast<vk::VkInstance_T>(); // E0607: c opaque type has no size or value
+  ```
+- **Wanted**: `ptr.cast<T>()` should accept `c opaque` pointee types since it only forms `T*` without requiring `size_of<T>()`.
+- **Did instead**: Used `memory::transmute<vk::VkInstance>(raw)` and `memory::transmute<vk::xcb_connection_t*>(conn)` (`samples/triangle/src/vulkan_loader.cx`, `vulkan_triangle.cx`).
+
+## F-015 (G1.2–G1.5) — Control-flow & `unsafe` expression nitpicks (`err(_)`, block-arm `match`, statement-only `unsafe`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  match res { ok() => {}, err(_) => {} }          // rejected: requires named binder `err(e)`
+  let x = match flag { true => { 1 }, false => { 2 } }; // E0901: block-arm match not an expression
+  let p = unsafe { memory::transmute<Fn>(raw) };  // unsafe is statement-only; must pre-declare `var p`
+  ```
+- **Wanted**: Support `_` wildcard inside `err(_)` patterns, expression-position block-arm `match`, and (if compatible with Crux's unsafe readability rules) concise single-expression `unsafe` initialization.
+- **Did instead**: Used unused named binders (`err(e)` / `err(e2)`), `var` + statement `match`, and `var` + statement `unsafe` blocks throughout `samples/`.
+
+## F-016 (G1.5) — `Slice.from_raw_parts` rejects explicit `<T>` and inline pointer expression (`E0901` / `E0902`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  let s = Slice<u8>.from_raw_parts(msg_ptr.cast<u8>(), n);
+  // 1) E0901: explicit type arguments are parsed but not checked yet (on `Slice<u8>.from_raw_parts`)
+  // 2) E0902: a view without an anchor borrows its pointer; bind the pointer to a local first (D574)
+  ```
+- **Wanted**: Either accept explicit type arguments on `Slice<T>.from_raw_parts` (consistent with `ArrayList<T>.new()`) or emit a single clear fix-it; allow binding a view from a pointer cast without a mandatory extra local statement.
+- **Did instead**: Bound `let msg_u8 = msg_ptr.cast<u8>();` and called `Slice.from_raw_parts(msg_u8, n)` (later replaced with a fixed stack ASCII buffer in `vulkan_loader.cx`).
+
+## F-017 (G1.5) — Method call through raw-pointer dereference fails liveness check (`E0902`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // self.ptr: DebugCounters*, field `validation_messages: Atomic<u64>`:
+  unsafe { return (*self.ptr).validation_messages.load(); } // E0902: reference liveness could not be established
+  ```
+- **Wanted**: Dereferencing a raw pointer field on `self` inside `unsafe` should behave identically to copying `self.ptr` into a local first.
+- **Did instead**: Copied `let p = self.ptr;` before `unsafe { return (*p).validation_messages.load(); }` (`samples/triangle/src/vulkan_loader.cx`).
+
+## F-018 (G1.5) — C out-params of type `Handle*` (`VkDevice*?`, `void**?`) cannot use a nullable local directly
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // bind-c emits `PFN_vkCreateDevice(..., pDevice: VkDevice*?)` where `VkDevice = VkDevice_T*` (non-null).
+  var dev: vk::VkDevice? = null;
+  fn_create(phys, &raw ci, null, &raw mut dev); // E0102: expected VkDevice_T**, found (VkDevice_T*?)*
+  ```
+- **Wanted**: Ergonomic `Uninit<T>` out-param support (`H2-2`) or `out_slot` helper in std so callers don't declare `var slot: void*? = null; (&raw mut slot).cast<vk::VkDevice>()` and transmute back at every Vulkan/C creation call.
+- **Did instead**: Used `var slot: void*? = null;` + `(&raw mut slot).cast<vk::Vk...>()` + `memory::transmute` (`samples/triangle/src/vulkan_triangle.cx`).
+
+## F-019 (G1.1) — `crux bind-c` `.bind-c.toml` manifest embeds ephemeral temp-directory `key` hash
+- **Severity**: `minor`
+- **Repro**:
+  Running `crux bind-c` against identical SDK headers via two different temp umbrella paths emits byte-identical `.cx` files, but `.bind-c.toml`'s `key = "<sha256>"` differs because the umbrella header path is hashed into `key`.
+- **Wanted**: Manifest `key` should either hash header contents (independent of temporary staging path) or separate content digest from local cache key so regeneration `--check` diffs work cleanly out of the box.
+- **Did instead**: `tools/gen-bindings.py` verifies `.cx` byte-for-byte and strips only the `key = "..."` line when diffing `.bind-c.toml`.

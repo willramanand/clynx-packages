@@ -1008,10 +1008,11 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
   materialises pointers at the FFI call — device / feature queries — H2.0 — [P]; check: pattern compiles without
   `unsafe` outside the call.
 - H2-2 (**G1 gate**) `Uninit<T>` out-params for `vkCreate*` / COM `**ppv` (`_COM_Outptr_`) — every create — H2.0 / H2.3 — [P];
-  want ergonomic `Uninit<T>.new()` → `&raw mut` → `assume_init` in one unsafe block. **G1 (`F-010`, `minor`)**:
+  want ergonomic `Uninit<T>.new()` → `&raw mut` → `assume_init` in one unsafe block. **G1 (`F-010`, `F-018`, `minor`)**:
   `memory::zeroed<T>()` rejects C out-structs with tail padding (`E0832`, e.g. `DXGI_ADAPTER_DESC1`,
-  `VkPhysicalDeviceProperties`), forcing manual zero literals or heap-zeroed `RawBuf<T>`; add `memory::c_zeroed<T>()`
-  or `Uninit<T>` zero-fill for C FFI out-params.
+  `VkPhysicalDeviceProperties`), forcing manual zero literals or heap-zeroed `RawBuf<T>`; and non-null C out-pointer
+  params (`VkDevice*?` = pointer to non-null `VkDevice_T*`) cannot take `&raw mut opt`, forcing `void*?` slot casts
+  and transmutes (`F-018`). Add `memory::c_zeroed<T>()` and ergonomic `Uninit<T>` out-param support.
 - H2-3 (**G1 gate**) `memory::read_from<T>` + `Plain` for pipeline-cache headers, DXBC / SPIR-V scans (C3 A1) — H2.3 — [P].
 - H2-4 (**G1 gate**) **Slice from raw parts** (`unsafe Slice.from_raw(ptr, len)` / `SliceMut`) for mapped GPU memory and
   driver-returned arrays — §4.5 — H2.2 — [G] spec §15 rule list has no raw-parts view constructor; proposal: add
@@ -1053,11 +1054,11 @@ Format: **need** — why Rhift needs it — pickup step — gap / proposal (prop
 
 ### H5 build conditions (`build-config.md`, not written yet)
 - H5-1 `@build::feature("d3d12" | "vulkan" | "null")` + `@target::os("windows")` compile whole backends out; an
-  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it. **G1 (`F-005`, `ugly`)**:
+  inactive backend's bindings never parsed — G-4 — H5.3 / H5.4 — [P]; G2 depends on it. **G1 (`F-005`, `F-012`, `ugly`)**:
   `@target::os` is disallowed on `module` (`E0003`) and `crux test` compiles every `.cx` file under `src/` regardless
-  of gated imports, forcing per-item `@target::os` on every declaration in platform modules; also note release O2
-  whole-program lowering of the 48k-line `d3d12.cx` + 23k-line `win32.cx` takes ~60–90s, reinforcing whole-module
-  gating + compile-time budgets (S3) before G2.
+  of gated imports, forcing per-item `@target::os` on every declaration in platform modules; also release O2
+  whole-program lowering of the 48k-line `d3d12.cx` + 23k-line `win32.cx` takes ~60–90s (`F-012`), reinforcing
+  whole-module gating + dead-item pruning / compile-time budgets (S3) before G2.
 - H5-2 **Gated enum variants / fields** (`Picked.d3d12`, `capi::Gpu.d3d12` only with feature `d3d12`) — §4.2 —
   H5.3 — [G] spec §16 rule 5 keeps E0122; proposal (chosen by U9 / R-G28 flip): allow conditions on variants of
   closed enums, match arms of an inactive variant must be gated too (exhaustiveness per configuration). Fallback
@@ -1159,7 +1160,7 @@ G1 gate = needed before G1 starts (G1 = raw bindings + triangle, §9): R4-1, R4-
 H2-1..H2-5, H3-1, H3-2, H3-4, H9-1, H9-2, H9-3, R6a-1, R6a-2, R6a-3, R5-1, R5-3, R5-4 (23: 11 [G], 12 [P]). G2 gate (frame graph): R4-5.
 
 Counts: R4 14 (R4-6 dropped by U2: 13 live) · L 7 · H2 6 · H3 5 · H4 2 · H5 2 · H6 1 · H7 2 · H9 5 · R5 4 · R6a 6 ·
-R8 5 · R9 4 = **63** ids, **62** live (gaps [G]: 30 live, +4 added from G1 friction `F-001..F-011` in `docs/crux-friction.md`; G1 gate 23, G2 gate 1).
+R8 5 · R9 4 = **63** ids, **62** live (gaps [G]: 30 live, +4 added from G1 friction `F-001..F-019` in `docs/crux-friction.md`; G1 gate 23, G2 gate 1).
 
 ## 8. C3 choices kept / rejected + why
 
