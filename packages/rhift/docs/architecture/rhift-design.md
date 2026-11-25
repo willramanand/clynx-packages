@@ -70,6 +70,12 @@ core, implicit keep-alive, Rhift-owned threads). A frame graph exists, but as an
     present pacing) has an async form returning a future (`let data = await buf.read_back(q)`) that needs no
     executor of Rhift's own and is safe to drop (cancel = stop waiting, GPU work unaffected). The blocking form
     stays as the fallback for hosts without an executor and for R8-only builds. Async lands with R9 (§7 R9 group).
+12. **Design bar.** Every API must be (1) performant — G-3 / Principle 3 / Principle 10, raw-twin microbench for hot
+    paths; (2) easy to use — the common case (device, swapchain, triangle) is short and obvious, defaults for
+    everything optional, misuse = compile error (G-2), docs show the simple path first; (3) never restricting —
+    Principle 7 mechanism-not-policy, every abstraction has an escape hatch (`native()` handles, ADOPT, dynamic API
+    under typed API), no hidden policy. If a choice trades one of these for another, write the trade-off in the
+    design doc and flag it to the user; don't decide silently.
 
 ## 3. Architecture
 
