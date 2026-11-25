@@ -1,9 +1,9 @@
 """Compile and verify G1 Slang shaders to DXIL (sm_6_0) + SPIR-V (spirv_1_6 / vulkan1.3).
 
 Reuses the hash-pinned Slang, DXC, and SPIRV-Tools binaries from reference/c3/dependencies.json
-as data (R-G8). Every tool binary is SHA-256 verified before execution, executed with argv only
-and minimal environment, outputs are size-capped and header-validated, and SPIR-V is validated
-with spirv-val --target-env vulkan1.3.
+as data (R-G8). Every tool binary is read with a size cap, SHA-256 verified against the pin,
+checked against an exact allowed file list per tool dir (blocking side-loaded DLLs), and copied
+into an isolated per-run snapshot directory before execution (closing verify-to-exec TOCTOU).
 
 Modes:
   --build        Verify pinned tools, compile shaders/triangle.slang -> shaders/out/*.{dxil,spv},
@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -33,7 +34,10 @@ DEPS_JSON = REPO / "reference" / "c3" / "dependencies.json"
 WINDOWS = os.name == "nt"
 MAX_BLOB_BYTES = 16 * 1024 * 1024
 MAX_LOCK_BYTES = 1 * 1024 * 1024
+MAX_TOOL_FILE_BYTES = 256 * 1024 * 1024
 TOOL_TIMEOUT = 120
+VERSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
+ALLOWED_TOOL_DIR_EXTRAS = {"pins.json", "licenses"}
 
 ENTRIES = (
     ("triangle_vs", "triangle.slang", "vs_main", "vertex"),
@@ -58,8 +62,11 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def read_capped(path: Path, limit: int, label: str) -> bytes:
-    with path.open("rb") as f:
-        data = f.read(limit + 1)
+    try:
+        with path.open("rb") as f:
+            data = f.read(limit + 1)
+    except OSError as err:
+        raise Refused(f"cannot read {label}: {err}") from err
     if len(data) > limit:
         raise Refused(f"{label} exceeds {limit} bytes")
     return data
@@ -80,29 +87,68 @@ def find_toolchain_root() -> Path:
     )
 
 
-def verify_pinned_tools(tc_root: Path, deps_path: Path = DEPS_JSON) -> tuple[Path, Path, Path]:
-    deps = json.loads(read_capped(deps_path, MAX_LOCK_BYTES, "dependencies.json").decode("utf-8"))
-    slang_dir = tc_root / f"slang-{deps['slang']['version']}"
-    dxc_dir = tc_root / f"dxc-{deps['dxc']['version']}"
-    spv_dir = tc_root / f"spirv_tools-{deps['spirv_tools']['version']}"
+def _validated_tool_spec(deps: object, key: str) -> tuple[str, dict[str, str]]:
+    if not isinstance(deps, dict) or key not in deps or not isinstance(deps[key], dict):
+        raise Refused(f"dependencies.json missing tool object '{key}'")
+    obj = deps[key]
+    version = obj.get("version")
+    if not isinstance(version, str) or not VERSION_RE.match(version):
+        raise Refused(f"dependencies.json invalid version for '{key}': {version!r}")
+    files = obj.get("files")
+    if not isinstance(files, dict) or not files:
+        raise Refused(f"dependencies.json missing 'files' map for '{key}'")
+    clean: dict[str, str] = {}
+    for rel_key, want_sha in files.items():
+        if not isinstance(rel_key, str) or not isinstance(want_sha, str):
+            raise Refused(f"dependencies.json malformed file pin under '{key}'")
+        fname = Path(rel_key).name
+        if not fname or fname in (".", ".."):
+            raise Refused(f"dependencies.json invalid filename '{rel_key}' under '{key}'")
+        clean[fname] = want_sha
+    return version, clean
 
-    checks = [
-        (slang_dir, deps["slang"]["files"]),
-        (dxc_dir, deps["dxc"]["files"]),
-        (spv_dir, deps["spirv_tools"]["files"]),
+
+def verify_and_snapshot_tools(
+    tc_root: Path, snapshot_root: Path, deps_path: Path = DEPS_JSON
+) -> tuple[Path, Path, Path]:
+    """Verify exact files + SHA-256 of pinned tools and copy verified bytes into snapshot_root."""
+    raw = read_capped(deps_path, MAX_LOCK_BYTES, "dependencies.json")
+    try:
+        deps = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise Refused(f"invalid dependencies.json: {err}") from err
+
+    slang_ver, slang_files = _validated_tool_spec(deps, "slang")
+    dxc_ver, dxc_files = _validated_tool_spec(deps, "dxc")
+    spv_ver, spv_files = _validated_tool_spec(deps, "spirv_tools")
+
+    specs = [
+        ("slang", tc_root / f"slang-{slang_ver}", slang_files),
+        ("dxc", tc_root / f"dxc-{dxc_ver}", dxc_files),
+        ("spirv_tools", tc_root / f"spirv_tools-{spv_ver}", spv_files),
     ]
-    for base, file_map in checks:
-        for rel_key, want_sha in file_map.items():
-            # Toolchain layout flattens bin/ / bin/x64/ / install/bin/ to basename.
-            fname = Path(rel_key).name
-            fpath = base / fname
-            if not fpath.is_file():
-                raise Refused(f"pinned tool file missing: {fpath}")
-            got = sha256_bytes(fpath.read_bytes())
+    snap_dirs: dict[str, Path] = {}
+    for name, src_dir, pinned_map in specs:
+        if not src_dir.is_dir():
+            raise Refused(f"pinned tool directory missing: {src_dir}")
+        allowed = set(pinned_map.keys()) | ALLOWED_TOOL_DIR_EXTRAS
+        for entry in src_dir.iterdir():
+            if entry.name not in allowed:
+                raise Refused(f"unexpected file in pinned tool dir {src_dir.name}: {entry.name}")
+        dst_dir = snapshot_root / name
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for fname, want_sha in pinned_map.items():
+            fpath = src_dir / fname
+            if not fpath.is_file() or fpath.is_symlink():
+                raise Refused(f"pinned tool file missing or symlink: {fpath}")
+            data = read_capped(fpath, MAX_TOOL_FILE_BYTES, fname)
+            got = sha256_bytes(data)
             if got != want_sha:
                 raise Refused(f"pinned tool SHA-256 mismatch for {fpath}: {got} != {want_sha}")
+            (dst_dir / fname).write_bytes(data)
+        snap_dirs[name] = dst_dir
 
-    return slang_dir / "slangc.exe", dxc_dir, spv_dir / "spirv-val.exe"
+    return snap_dirs["slang"] / "slangc.exe", snap_dirs["dxc"], snap_dirs["spirv_tools"] / "spirv-val.exe"
 
 
 def validate_dxil_blob(blob: bytes, label: str) -> None:
@@ -136,7 +182,10 @@ def minimal_env(tool_dir: Path) -> dict[str, str]:
 
 def compile_all(work: Path) -> dict[str, bytes]:
     tc_root = find_toolchain_root()
-    slangc, dxc_dir, spirv_val = verify_pinned_tools(tc_root)
+    snap_root = work / "tools_snap"
+    slangc, dxc_dir, spirv_val = verify_and_snapshot_tools(tc_root, snap_root)
+    run_cwd = work / "cwd"
+    run_cwd.mkdir(parents=True, exist_ok=True)
     built: dict[str, bytes] = {}
     for name, src_rel, entry, stage in ENTRIES:
         src = (SHADERS_DIR / src_rel).resolve()
@@ -165,7 +214,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
         ]
         res = subprocess.run(
             dxil_cmd,
-            cwd=str(work),
+            cwd=str(run_cwd),
             env=minimal_env(slangc.parent),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -199,7 +248,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
         ]
         res = subprocess.run(
             spv_cmd,
-            cwd=str(work),
+            cwd=str(run_cwd),
             env=minimal_env(slangc.parent),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -213,7 +262,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
 
         val_res = subprocess.run(
             [str(spirv_val), "--target-env", "vulkan1.3", str(spv_out)],
-            cwd=str(work),
+            cwd=str(run_cwd),
             env=minimal_env(spirv_val.parent),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -247,8 +296,8 @@ def verify_lock(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
         lock = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as err:
         raise Refused(f"invalid shaders.lock.json: {err}") from err
-    if not isinstance(lock, dict) or lock.get("schema") != 1:
-        raise Refused("shaders.lock.json schema must be 1")
+    if not isinstance(lock, dict) or type(lock.get("schema")) is not int or lock.get("schema") != 1:
+        raise Refused("shaders.lock.json schema must be integer 1")
     files = lock.get("files")
     if not isinstance(files, dict):
         raise Refused("shaders.lock.json 'files' must be an object")
@@ -259,7 +308,11 @@ def verify_lock(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
         )
     for rel in TRACKED_LOCK_FILES:
         meta = files[rel]
-        if not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) or not isinstance(meta.get("sha256"), str):
+        if (
+            not isinstance(meta, dict)
+            or type(meta.get("bytes")) is not int
+            or not isinstance(meta.get("sha256"), str)
+        ):
             raise Refused(f"malformed lock entry for {rel}")
         p = repo / rel
         if not p.is_file():
@@ -271,7 +324,7 @@ def verify_lock(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
             validate_dxil_blob(data, rel)
         elif rel.endswith(".spv"):
             validate_spv_blob(data, rel)
-    print(f"[shaders] lock verified ({len(TRACKED_LOCK_FILES)}/5 files, headers valid)")
+    print(f"[shaders] lock verified ({len(TRACKED_LOCK_FILES)}/{len(TRACKED_LOCK_FILES)} files, headers valid)")
 
 
 def main() -> int:
@@ -300,7 +353,7 @@ def main() -> int:
                     (REPO / rel).write_bytes(data)
                     print(f"[shaders] wrote {rel} ({len(data)} B, sha256={sha256_bytes(data)[:12]}..)")
                 lock = collect_lock()
-                LOCK_FILE.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                LOCK_FILE.write_bytes((json.dumps(lock, indent=2, sort_keys=True) + "\n").encode("utf-8"))
                 print(f"[shaders] wrote {LOCK_FILE.relative_to(REPO).as_posix()}")
             finally:
                 shutil.rmtree(work, ignore_errors=True)
@@ -315,7 +368,7 @@ def main() -> int:
                 try:
                     fresh = compile_all(work)
                     for rel, data in fresh.items():
-                        checked_in = (REPO / rel).read_bytes()
+                        checked_in = read_capped(REPO / rel, MAX_BLOB_BYTES, rel)
                         if checked_in != data:
                             raise Refused(f"shader regen NOT byte-identical for {rel}")
                         print(f"[shaders] {rel} regen byte-identical ({len(data)} B)")

@@ -17,10 +17,7 @@ pub fn ShaderBlob.len(self: &Self): usize {
 }
 
 pub fn ShaderBlob.byte_at(self: &Self, index: usize): u8 {
-    assert(index < self.byte_len, "ShaderBlob.byte_at: index out of bounds");
-    unsafe {
-        return self.ptr.add(index).read();
-    }
+    return self.as_slice()[index];
 }
 
 pub fn ShaderBlob.as_slice(self: &Self): Slice<u8> {
