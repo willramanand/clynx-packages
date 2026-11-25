@@ -83,3 +83,33 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   ```
 - **Wanted**: Static-lifetime `Slice<u8>` (or `pub const` / `pub fn(): static Slice<u8>`) so shader and asset packages can export embedded blobs directly as safe `Slice<u8>` without raw pointers.
 - **Did instead**: `TEMP WORKAROUND` — wrapped `@build::embed` in `pub struct ShaderBlob { ptr: const u8*; byte_len: usize; }` with safe `as_ptr()`, `len()`, `byte_at(i)`, and `as_slice(&self)` accessors.
+
+## F-008 (G1.4) — `crux bind-c` skips C structs with anonymous unions (core D3D12 structs omitted)
+- **Severity**: `ugly`
+- **Repro**:
+  Running `crux bind-c --com` on Windows SDK `d3d12.h` omits `D3D12_RESOURCE_BARRIER`, `D3D12_TEXTURE_COPY_LOCATION`, `D3D12_ROOT_PARAMETER`, and `D3D12_CLEAR_VALUE` (and widens method parameters like `ResourceBarrier(pBarriers)` and `CopyTextureRegion(pDst, pSrc)` to `(const void*)?`) because each contains an anonymous `union { ... };`.
+- **Wanted**: `crux bind-c` should synthesize a named inner `c union` for anonymous C unions so all core D3D12 structs are bound directly with full type safety and clang layout checks.
+- **Did instead**: `TEMP WORKAROUND` — defined concrete variant `c struct`s (`TransitionBarrier`, `CopyLocationPlaced`, `CopyLocationSubresource`, `RootParamConstants`, `ClearColorValue`) in `samples/triangle/src/d3d12_cmd.cx` with `static_assert` size/offset checks verified against clang `d3d12.h`.
+
+## F-009 (G1.4) — `c enum` imported from another module rejected as a `c struct` field (`E0609`)
+- **Severity**: `ugly`
+- **Repro**:
+  ```crux
+  // rhift_d3d12::d3d12 defines `pub c enum DXGI_FORMAT: c_int { ... }`.
+  pub c struct ClearColorValue {
+      pub format: d3d::DXGI_FORMAT; // E0609: has no C layout
+      pub color: f32[4];
+  }
+  ```
+- **Wanted**: Any `c enum` (which has an explicit C integer repr) should be accepted in a `c struct` across module boundaries, matching `c struct`s inside the binding module itself.
+- **Did instead**: `TEMP WORKAROUND` — used `i32` (`c_int`) for the enum fields in `d3d12_cmd.cx` helper structs and converted via `.raw()`.
+
+## F-010 (G1.4) — `memory::zeroed` rejects C out-structs with tail padding (`E0832`)
+- **Severity**: `minor`
+- **Repro**:
+  ```crux
+  // DXGI_ADAPTER_DESC1 has 4 bytes of trailing padding at offset 308:
+  var desc = memory::zeroed<d3d::DXGI_ADAPTER_DESC1>(); // E0832: not Plain (padding at offset 308)
+  ```
+- **Wanted**: A zero-initializing helper for C FFI out-structs with padding (e.g. `memory::c_zeroed<T>()` or `Uninit<T>` out-param support in COM wrappers) so callers don't have to hand-initialize 10+ fields of Win32/DXGI/Vulkan out-structs.
+- **Did instead**: Constructed `DXGI_ADAPTER_DESC1` explicitly with zeroed field literals.

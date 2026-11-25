@@ -59,6 +59,13 @@ if ($LASTEXITCODE -ne 0) { throw "rhift_shaders check failed ($LASTEXITCODE)" }
 & $CruxBin test --offline --locked --manifest-path $shadersManifest @extra
 if ($LASTEXITCODE -ne 0) { throw "rhift_shaders test failed ($LASTEXITCODE)" }
 
+$triManifest = Join-Path $repoRoot 'samples\triangle\crux.toml'
+Write-Host "[check] rhift_triangle build + test $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $triManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "rhift_triangle build failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $triManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "rhift_triangle test failed ($LASTEXITCODE)" }
+
 if (-not $SkipLinux) {
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($wsl) {

@@ -3,6 +3,10 @@
 // with an escape hatch (`native()`) for swapchain / surface creation.
 module lib;
 
+pub import golden::GoldenDiff;
+pub import golden::GoldenError;
+pub import golden::canonical_header;
+pub import golden::compare_pam_rgba;
 pub import types::NativeHandles;
 pub import types::WindowConfig;
 pub import types::WindowError;

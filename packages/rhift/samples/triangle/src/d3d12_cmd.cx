@@ -1,0 +1,328 @@
+// Small safe D3D12 command-list lifetime layer (D-C363).
+// D3D12 command lists record raw interface pointers without AddRef; dropping any
+// referenced root signature, pipeline state, or resource before GPU completion causes
+// D3D12 debug layer msg 921 / UB. SafeCommandList retains a counted Com<IUnknown>
+// reference to every recorded object until the GPU fence completes.
+module d3d12_cmd;
+
+@target::os("windows")
+import rhift_d3d12::d3d12 as d3d;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::win::com::Com;
+@target::os("windows")
+import std::win::com;
+
+// TEMP WORKAROUND (F-008): concrete layouts for D3D12 anonymous-union structs skipped by bind-c.
+// Sizes and offsets verified against Windows SDK 10.0.26100.0 d3d12.h via clang.
+@target::os("windows")
+pub c struct TransitionBarrier {
+    pub barrier_type: i32;
+    pub flags: i32;
+    pub transition: d3d::D3D12_RESOURCE_TRANSITION_BARRIER;
+}
+
+@target::os("windows")
+pub c struct CopyLocationPlaced {
+    pub p_resource: d3d::ID3D12Resource*?;
+    pub copy_type: i32;
+    pub pad0: u32;
+    pub placed: d3d::D3D12_PLACED_SUBRESOURCE_FOOTPRINT;
+}
+
+@target::os("windows")
+pub c struct CopyLocationSubresource {
+    pub p_resource: d3d::ID3D12Resource*?;
+    pub copy_type: i32;
+    pub pad0: u32;
+    pub subresource_index: u32;
+    pub pad1: u32[7];
+}
+
+@target::os("windows")
+pub c struct RootParamConstants {
+    pub param_type: i32;
+    pub pad0: u32;
+    pub constants: d3d::D3D12_ROOT_CONSTANTS;
+    pub pad1: u32;
+    pub visibility: i32;
+    pub pad2: u32;
+}
+
+@target::os("windows")
+pub c struct ClearColorValue {
+    pub format: i32;
+    pub color: f32[4];
+}
+
+@target::os("windows")
+pub const SUBRESOURCE_ALL: u32 = 0xFFFFFFFF;
+
+@target::os("windows")
+pub fn verify_union_layouts(): bool {
+    return memory::size_of<TransitionBarrier>() == 32
+        && memory::offset_of<TransitionBarrier>(.transition) == 8
+        && memory::size_of<CopyLocationPlaced>() == 48
+        && memory::offset_of<CopyLocationPlaced>(.placed) == 16
+        && memory::size_of<CopyLocationSubresource>() == 48
+        && memory::offset_of<CopyLocationSubresource>(.subresource_index) == 16
+        && memory::size_of<RootParamConstants>() == 32
+        && memory::offset_of<RootParamConstants>(.constants) == 8
+        && memory::offset_of<RootParamConstants>(.visibility) == 24
+        && memory::size_of<ClearColorValue>() == 20
+        && memory::offset_of<ClearColorValue>(.color) == 4;
+}
+
+@target::os("windows")
+pub type FnWaitForSingleObject = extern C fn(void*, u32): u32;
+
+@target::os("windows")
+pub struct SafeCommandList {
+    allocator: Com<d3d::ID3D12CommandAllocator>;
+    list: Com<d3d::ID3D12GraphicsCommandList>;
+    retained: ArrayList<Com<d3d::IUnknown>>;
+    closed: bool;
+}
+
+@target::os("windows")
+pub fn SafeCommandList.create(device: &Com<d3d::ID3D12Device>): SafeCommandList fails com::HResult {
+    let allocator = try device.get().CreateCommandAllocator<d3d::ID3D12CommandAllocator>(
+        d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+    );
+    // SAFETY: `allocator` is owned by the returned SafeCommandList and outlives `list`.
+    unsafe {
+        let list = try device.get().CreateCommandList<d3d::ID3D12GraphicsCommandList>(
+            0,
+            d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+            allocator.get(),
+            null,
+        );
+        return ok(SafeCommandList {
+            allocator: move allocator,
+            list: move list,
+            retained: ArrayList<Com<d3d::IUnknown>>.new(),
+            closed: false,
+        });
+    }
+}
+
+// Escape hatch (Principle 12): raw COM command list access.
+@target::os("windows")
+pub fn SafeCommandList.native(self: &SafeCommandList): &Com<d3d::ID3D12GraphicsCommandList> {
+    return &self.list;
+}
+
+@target::os("windows")
+fn retain_obj<T: com::Interface>(
+    retained: &mut ArrayList<Com<d3d::IUnknown>>,
+    obj: &Com<T>,
+) fails com::HResult {
+    let unk = try obj.cast<d3d::IUnknown>();
+    retained.push(move unk);
+    return ok();
+}
+
+@target::os("windows")
+pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
+    // Caller must only reset after GPU completion; retained refs from the prior run are safe to drop.
+    self.retained.clear();
+    try self.allocator.get().Reset();
+    // SAFETY: `self.allocator` is owned by `self` and stays alive past GPU completion.
+    unsafe {
+        try self.list.get().Reset(self.allocator.get(), null);
+    }
+    self.closed = false;
+    return ok();
+}
+
+@target::os("windows")
+pub fn SafeCommandList.transition(
+    self: &mut SafeCommandList,
+    resource: &Com<d3d::ID3D12Resource>,
+    before: d3d::D3D12_RESOURCE_STATES,
+    after: d3d::D3D12_RESOURCE_STATES,
+) fails com::HResult {
+    try retain_obj<d3d::ID3D12Resource>(&mut self.retained, resource);
+    let b_type = d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    let b_flags = d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE;
+    let barrier = TransitionBarrier {
+        barrier_type: b_type.raw(),
+        flags: b_flags.raw(),
+        transition: d3d::D3D12_RESOURCE_TRANSITION_BARRIER {
+            pResource: resource.as_raw(),
+            Subresource: SUBRESOURCE_ALL,
+            StateBefore: before,
+            StateAfter: after,
+        },
+    };
+    // SAFETY: `resource` is AddRef'd into `self.retained` until GPU fence completion; `barrier` is valid 32B layout.
+    unsafe {
+        self.list.get().ResourceBarrier(1, (&raw barrier).cast<void>());
+    }
+    return ok();
+}
+
+@target::os("windows")
+pub fn SafeCommandList.set_render_target(
+    self: &mut SafeCommandList,
+    rtv: d3d::D3D12_CPU_DESCRIPTOR_HANDLE,
+    clear_rgba: f32[4],
+    do_clear: bool,
+) {
+    var color = clear_rgba;
+    // SAFETY: `rtv` points to a single valid RTV descriptor in the caller's live RTV heap.
+    unsafe {
+        self.list.get().OMSetRenderTargets(1, &raw rtv, 0, null);
+        if (do_clear) {
+            self.list.get().ClearRenderTargetView(rtv, &raw mut color[0], 0, null);
+        }
+    }
+}
+
+@target::os("windows")
+pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u32, height: u32) {
+    let vp = d3d::D3D12_VIEWPORT {
+        TopLeftX: 0.0,
+        TopLeftY: 0.0,
+        Width: width as f32,
+        Height: height as f32,
+        MinDepth: 0.0,
+        MaxDepth: 1.0,
+    };
+    let sc = d3d::D3D12_RECT {
+        left: 0,
+        top: 0,
+        right: width as i32,
+        bottom: height as i32,
+    };
+    // SAFETY: single valid viewport and scissor rect passed by pointer.
+    unsafe {
+        self.list.get().RSSetViewports(1, &raw vp);
+        self.list.get().RSSetScissorRects(1, &raw sc);
+    }
+}
+
+@target::os("windows")
+pub fn SafeCommandList.set_pipeline(
+    self: &mut SafeCommandList,
+    root_sig: &Com<d3d::ID3D12RootSignature>,
+    pso: &Com<d3d::ID3D12PipelineState>,
+) fails com::HResult {
+    try retain_obj<d3d::ID3D12RootSignature>(&mut self.retained, root_sig);
+    try retain_obj<d3d::ID3D12PipelineState>(&mut self.retained, pso);
+    // SAFETY: both `root_sig` and `pso` are AddRef'd into `self.retained` until GPU fence completion.
+    unsafe {
+        self.list.get().SetGraphicsRootSignature(root_sig.get());
+        self.list.get().SetPipelineState(pso.get());
+    }
+    self.list.get().IASetPrimitiveTopology(
+        d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+    );
+    return ok();
+}
+
+@target::os("windows")
+pub fn SafeCommandList.set_root_constants(
+    self: &mut SafeCommandList,
+    root_index: u32,
+    values: Slice<f32>,
+) {
+    // SAFETY: `values` is a live contiguous slice of f32 (32-bit values) copied by D3D12 into the command list.
+    unsafe {
+        self.list.get().SetGraphicsRoot32BitConstants(
+            root_index,
+            values.len() as u32,
+            values.as_ptr().cast<void>(),
+            0,
+        );
+    }
+}
+
+@target::os("windows")
+pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) {
+    self.list.get().DrawInstanced(vertex_count, 1, 0, 0);
+}
+
+@target::os("windows")
+pub fn SafeCommandList.copy_texture_to_readback(
+    self: &mut SafeCommandList,
+    dst_buf: &Com<d3d::ID3D12Resource>,
+    src_tex: &Com<d3d::ID3D12Resource>,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    format: d3d::DXGI_FORMAT,
+) fails com::HResult {
+    try retain_obj<d3d::ID3D12Resource>(&mut self.retained, dst_buf);
+    try retain_obj<d3d::ID3D12Resource>(&mut self.retained, src_tex);
+
+    let placed_ty = d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    let subres_ty = d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    let dst = CopyLocationPlaced {
+        p_resource: dst_buf.as_raw(),
+        copy_type: placed_ty.raw(),
+        pad0: 0,
+        placed: d3d::D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+            Offset: 0,
+            Footprint: d3d::D3D12_SUBRESOURCE_FOOTPRINT {
+                Format: format,
+                Width: width,
+                Height: height,
+                Depth: 1,
+                RowPitch: row_pitch,
+            },
+        },
+    };
+    let src = CopyLocationSubresource {
+        p_resource: src_tex.as_raw(),
+        copy_type: subres_ty.raw(),
+        pad0: 0,
+        subresource_index: 0,
+        pad1: [0; 7],
+    };
+    // SAFETY: `dst_buf` and `src_tex` are AddRef'd in `self.retained`; copy locations match clang 48B layout.
+    unsafe {
+        self.list.get().CopyTextureRegion((&raw dst).cast<void>(), 0, 0, 0, (&raw src).cast<void>(), null);
+    }
+    return ok();
+}
+
+@target::os("windows")
+type CmdListConstPtrPtr = const d3d::ID3D12CommandList**;
+
+@target::os("windows")
+pub fn SafeCommandList.execute_and_wait(
+    self: &mut SafeCommandList,
+    queue: &Com<d3d::ID3D12CommandQueue>,
+    fence: &Com<d3d::ID3D12Fence>,
+    fence_event: void*,
+    wait_fn: FnWaitForSingleObject,
+    fence_value: &mut u64,
+) fails com::HResult {
+    if (!self.closed) {
+        try self.list.get().Close();
+        self.closed = true;
+    }
+    let cmd_base = try self.list.cast<d3d::ID3D12CommandList>();
+    let raw_list: d3d::ID3D12CommandList* = cmd_base.as_raw();
+    let lists: (d3d::ID3D12CommandList*)[1] = [raw_list];
+    *fence_value = *fence_value + 1;
+    let target = *fence_value;
+    // SAFETY: `lists[0]` is closed and kept alive by `cmd_base`; all referenced objects stay alive
+    // in `self.retained` until `fence` reaches `target` below.
+    unsafe {
+        let pp = memory::transmute<CmdListConstPtrPtr>(&raw lists[0]);
+        queue.get().ExecuteCommandLists(1, pp);
+        try queue.get().Signal(fence.as_raw(), target);
+        if (fence.get().GetCompletedValue() < target) {
+            try fence.get().SetEventOnCompletion(target, fence_event);
+            discard wait_fn(fence_event, 0xFFFFFFFF);
+        }
+    }
+    // GPU has finished executing every command in this list; retained refs can now drop safely.
+    self.retained.clear();
+    return ok();
+}

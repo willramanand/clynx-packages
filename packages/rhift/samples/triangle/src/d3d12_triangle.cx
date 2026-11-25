@@ -1,0 +1,901 @@
+// Direct D3D12 triangle in Crux (G1.4): offscreen golden readback + HWND flip swapchain.
+// Uses generated COM bindings (bindings/d3d12), dynamic DLL loading via std::dylib (System32),
+// embedded Slang DXIL blobs (shaders), and SafeCommandList (D-C363 lifetime wrapper).
+module d3d12_triangle;
+
+@target::os("windows")
+import d3d12_cmd;
+@target::os("windows")
+import d3d12_cmd::SafeCommandList;
+@target::os("windows")
+import rhift_d3d12::d3d12 as d3d;
+@target::os("windows")
+import rhift_shaders;
+@target::os("windows")
+import sample_common::Window;
+@target::os("windows")
+import sample_common::WindowConfig;
+@target::os("windows")
+import sample_common::WindowEvent;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::string::StringView;
+@target::os("windows")
+import std::win::com::Com;
+@target::os("windows")
+import std::win::com;
+
+@target::os("windows")
+pub enum AdapterChoice {
+    warp,
+    hardware,
+}
+
+@target::os("windows")
+pub enum D3d12Error {
+    layout_mismatch,
+    library_load_failed,
+    symbol_lookup_failed,
+    adapter_not_found,
+    window_failed,
+    hresult { pub code: i32 },
+    debug_messages { pub count: u64 },
+}
+
+@target::os("windows")
+pub struct D3d12GoldenResult {
+    pub pixels: ArrayList<u8>;
+    pub debug_messages: u64;
+}
+
+@target::os("windows")
+const DXGI_CREATE_FACTORY_DEBUG: u32 = 1;
+@target::os("windows")
+const DXGI_USAGE_RENDER_TARGET_OUTPUT: u32 = 0x20;
+@target::os("windows")
+const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
+
+@target::os("windows")
+const GOLDEN_W: u32 = 64;
+@target::os("windows")
+const GOLDEN_H: u32 = 64;
+@target::os("windows")
+const GOLDEN_PITCH: u32 = 256;
+
+@target::os("windows")
+type FnCreateDXGIFactory2 = extern C fn(u32, const com::Guid*, void**?): i32;
+@target::os("windows")
+type FnD3D12GetDebugInterface = extern C fn(const com::Guid*, void**?): i32;
+@target::os("windows")
+type FnD3D12CreateDevice = extern C fn(
+    d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
+): i32;
+@target::os("windows")
+type FnD3D12SerializeRootSignature = extern C fn(
+    const d3d::D3D12_ROOT_SIGNATURE_DESC*,
+    d3d::D3D_ROOT_SIGNATURE_VERSION,
+    void**?,
+    void**?,
+): i32;
+@target::os("windows")
+type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
+@target::os("windows")
+type FnCloseHandle = extern C fn(void*): i32;
+
+@target::os("windows")
+struct WinEvent {
+    handle: void*;
+    fn_close: FnCloseHandle;
+}
+
+@target::os("windows")
+drop fn WinEvent(self: &mut WinEvent) {
+    unsafe {
+        discard (self.fn_close)(self.handle);
+    }
+}
+
+@target::os("windows")
+fn open_dll(name: StringView): Library fails com::HResult {
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(e) => {
+                return err(com::HResult.new(com::E_FAIL));
+            },
+        }
+    }
+}
+
+@target::os("windows")
+fn load_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(e) => {
+                return err(com::HResult.new(com::E_FAIL));
+            },
+        }
+    }
+}
+
+@target::os("windows")
+fn adopt_com<T: com::Interface>(hr: i32, out: void*?): Com<T> fails com::HResult {
+    unsafe {
+        return Com<T>.adopt_out(hr, out);
+    }
+}
+
+@target::os("windows")
+struct D3d12Context {
+    // Keep DLLs loaded until after all COM interfaces drop (fields drop in reverse order).
+    d3d12_dll: Library;
+    dxgi_dll: Library;
+    kernel32_dll: Library;
+    fn_wait: d3d12_cmd::FnWaitForSingleObject;
+    factory: Com<d3d::IDXGIFactory4>;
+    device: Com<d3d::ID3D12Device>;
+    queue: Com<d3d::ID3D12CommandQueue>;
+    fence: Com<d3d::ID3D12Fence>;
+    fence_event: WinEvent;
+    fence_value: u64;
+    root_sig: Com<d3d::ID3D12RootSignature>;
+    pso: Com<d3d::ID3D12PipelineState>;
+    cmd: SafeCommandList;
+    debug_enabled: bool;
+}
+
+@target::os("windows")
+fn make_default_blend(): d3d::D3D12_BLEND_DESC {
+    let rt = d3d::D3D12_RENDER_TARGET_BLEND_DESC {
+        BlendEnable: 0,
+        LogicOpEnable: 0,
+        SrcBlend: d3d::D3D12_BLEND.D3D12_BLEND_ONE,
+        DestBlend: d3d::D3D12_BLEND.D3D12_BLEND_ZERO,
+        BlendOp: d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+        SrcBlendAlpha: d3d::D3D12_BLEND.D3D12_BLEND_ONE,
+        DestBlendAlpha: d3d::D3D12_BLEND.D3D12_BLEND_ZERO,
+        BlendOpAlpha: d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+        LogicOp: d3d::D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP,
+        RenderTargetWriteMask: 0x0F,
+    };
+    return d3d::D3D12_BLEND_DESC {
+        AlphaToCoverageEnable: 0,
+        IndependentBlendEnable: 0,
+        RenderTarget: [rt, rt, rt, rt, rt, rt, rt, rt],
+    };
+}
+
+@target::os("windows")
+fn make_default_depth_stencil(): d3d::D3D12_DEPTH_STENCIL_DESC {
+    let op = d3d::D3D12_DEPTH_STENCILOP_DESC {
+        StencilFailOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+        StencilDepthFailOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+        StencilPassOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+        StencilFunc: d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
+    };
+    return d3d::D3D12_DEPTH_STENCIL_DESC {
+        DepthEnable: 0,
+        DepthWriteMask: d3d::D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ZERO,
+        DepthFunc: d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
+        StencilEnable: 0,
+        StencilReadMask: 0xFF,
+        StencilWriteMask: 0xFF,
+        FrontFace: op,
+        BackFace: op,
+    };
+}
+
+@target::os("windows")
+fn empty_adapter_desc1(): d3d::DXGI_ADAPTER_DESC1 {
+    return d3d::DXGI_ADAPTER_DESC1 {
+        Description: [0; 128],
+        VendorId: 0,
+        DeviceId: 0,
+        SubSysId: 0,
+        Revision: 0,
+        DedicatedVideoMemory: 0,
+        DedicatedSystemMemory: 0,
+        SharedSystemMemory: 0,
+        AdapterLuid: d3d::_LUID { LowPart: 0, HighPart: 0 },
+        Flags: 0,
+    };
+}
+
+@target::os("windows")
+fn pick_hardware_adapter(factory: &Com<d3d::IDXGIFactory4>): Com<d3d::IDXGIAdapter1> fails com::HResult {
+    var idx: u32 = 0;
+    while (idx < 32) {
+        match factory.get().EnumAdapters1(idx) {
+            ok(adapter) => {
+                var desc = empty_adapter_desc1();
+                match adapter.get().GetDesc1(&mut desc) {
+                    ok() => {
+                        if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
+                            return ok(move adapter);
+                        }
+                    },
+                    err(e) => {},
+                }
+            },
+            err(e) => {
+                break;
+            },
+        }
+        idx += 1;
+    }
+    return err(com::HResult.new(com::E_FAIL));
+}
+
+@target::os("windows")
+fn create_device_for_adapter(
+    factory: &Com<d3d::IDXGIFactory4>,
+    adapter_choice: AdapterChoice,
+    fn_create_dev: FnD3D12CreateDevice,
+): Com<d3d::ID3D12Device> fails com::HResult {
+    var dev_out: void*? = null;
+    let dev_iid = d3d::ID3D12Device.iid();
+    match adapter_choice {
+        .warp => {
+            let warp = try factory.get().EnumWarpAdapter<d3d::IDXGIAdapter>();
+            let unk = try warp.cast<d3d::IUnknown>();
+            unsafe {
+                let hr = fn_create_dev(
+                    unk.as_raw(),
+                    d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                    &raw dev_iid,
+                    com::void_slot(&mut dev_out),
+                );
+                return adopt_com<d3d::ID3D12Device>(hr, dev_out);
+            }
+        },
+        .hardware => {
+            let hw = try pick_hardware_adapter(factory);
+            let unk = try hw.cast<d3d::IUnknown>();
+            unsafe {
+                let hr = fn_create_dev(
+                    unk.as_raw(),
+                    d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                    &raw dev_iid,
+                    com::void_slot(&mut dev_out),
+                );
+                return adopt_com<d3d::ID3D12Device>(hr, dev_out);
+            }
+        },
+    }
+}
+
+@target::os("windows")
+fn create_root_sig(
+    device: &Com<d3d::ID3D12Device>,
+    fn_ser_rs: FnD3D12SerializeRootSignature,
+): Com<d3d::ID3D12RootSignature> fails com::HResult {
+    let rp_ty = d3d::D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    let rp_vis = d3d::D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL;
+    let root_param = d3d12_cmd::RootParamConstants {
+        param_type: rp_ty.raw(),
+        pad0: 0,
+        constants: d3d::D3D12_ROOT_CONSTANTS {
+            ShaderRegister: 0,
+            RegisterSpace: 0,
+            Num32BitValues: 10,
+        },
+        pad1: 0,
+        visibility: rp_vis.raw(),
+        pad2: 0,
+    };
+    let rs_desc = d3d::D3D12_ROOT_SIGNATURE_DESC {
+        NumParameters: 1,
+        pParameters: (&raw root_param).cast<void>(),
+        NumStaticSamplers: 0,
+        pStaticSamplers: null,
+        Flags: d3d::D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_NONE,
+    };
+    var rs_blob_out: void*? = null;
+    var rs_err_out: void*? = null;
+    var rs_hr: i32 = 0;
+    unsafe {
+        rs_hr = fn_ser_rs(
+            &raw rs_desc,
+            d3d::D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_0,
+            com::void_slot(&mut rs_blob_out),
+            com::void_slot(&mut rs_err_out),
+        );
+        if (rs_err_out != null) {
+            discard Com<d3d::ID3D10Blob>.adopt_out(0, rs_err_out);
+        }
+    }
+    let rs_blob = try adopt_com<d3d::ID3D10Blob>(rs_hr, rs_blob_out);
+    if let ptr = rs_blob.get().GetBufferPointer() {
+        let cptr: const void* = ptr;
+        unsafe {
+            return device.get().CreateRootSignature<d3d::ID3D12RootSignature>(
+                0,
+                cptr,
+                rs_blob.get().GetBufferSize(),
+            );
+        }
+    }
+    return err(com::HResult.new(com::E_FAIL));
+}
+
+@target::os("windows")
+fn create_pso(
+    device: &Com<d3d::ID3D12Device>,
+    root_sig: &Com<d3d::ID3D12RootSignature>,
+): Com<d3d::ID3D12PipelineState> fails com::HResult {
+    let vs_blob = rhift_shaders::triangle_vs_dxil();
+    let ps_blob = rhift_shaders::triangle_ps_dxil();
+    let empty_bc = d3d::D3D12_SHADER_BYTECODE { pShaderBytecode: null, BytecodeLength: 0 };
+    let unknown_fmt = d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+    let pso_desc = d3d::D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+        pRootSignature: root_sig.as_raw(),
+        VS: d3d::D3D12_SHADER_BYTECODE {
+            pShaderBytecode: vs_blob.as_ptr().cast<void>(),
+            BytecodeLength: vs_blob.len() as u64,
+        },
+        PS: d3d::D3D12_SHADER_BYTECODE {
+            pShaderBytecode: ps_blob.as_ptr().cast<void>(),
+            BytecodeLength: ps_blob.len() as u64,
+        },
+        DS: empty_bc,
+        HS: empty_bc,
+        GS: empty_bc,
+        StreamOutput: d3d::D3D12_STREAM_OUTPUT_DESC {
+            pSODeclaration: null,
+            NumEntries: 0,
+            pBufferStrides: null,
+            NumStrides: 0,
+            RasterizedStream: 0,
+        },
+        BlendState: make_default_blend(),
+        SampleMask: 0xFFFFFFFF,
+        RasterizerState: d3d::D3D12_RASTERIZER_DESC {
+            FillMode: d3d::D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID,
+            CullMode: d3d::D3D12_CULL_MODE.D3D12_CULL_MODE_BACK,
+            FrontCounterClockwise: 0,
+            DepthBias: 0,
+            DepthBiasClamp: 0.0,
+            SlopeScaledDepthBias: 0.0,
+            DepthClipEnable: 1,
+            MultisampleEnable: 0,
+            AntialiasedLineEnable: 0,
+            ForcedSampleCount: 0,
+            ConservativeRaster: d3d::D3D12_CONSERVATIVE_RASTERIZATION_MODE.D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
+        },
+        DepthStencilState: make_default_depth_stencil(),
+        InputLayout: d3d::D3D12_INPUT_LAYOUT_DESC { pInputElementDescs: null, NumElements: 0 },
+        IBStripCutValue: d3d::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE.D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+        PrimitiveTopologyType: d3d::D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+        NumRenderTargets: 1,
+        RTVFormats: [
+            d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+            unknown_fmt, unknown_fmt, unknown_fmt, unknown_fmt, unknown_fmt, unknown_fmt, unknown_fmt,
+        ],
+        DSVFormat: unknown_fmt,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        NodeMask: 0,
+        CachedPSO: d3d::D3D12_CACHED_PIPELINE_STATE { pCachedBlob: null, CachedBlobSizeInBytes: 0 },
+        Flags: d3d::D3D12_PIPELINE_STATE_FLAGS.D3D12_PIPELINE_STATE_FLAG_NONE,
+    };
+    unsafe {
+        return device.get().CreateGraphicsPipelineState<d3d::ID3D12PipelineState>(&raw pso_desc);
+    }
+}
+
+@target::os("windows")
+fn create_committed_rt(
+    device: &Com<d3d::ID3D12Device>,
+    width: u32,
+    height: u32,
+): Com<d3d::ID3D12Resource> fails com::HResult {
+    let rt_heap = d3d::D3D12_HEAP_PROPERTIES {
+        Type: d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+        CPUPageProperty: d3d::D3D12_CPU_PAGE_PROPERTY.D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+        MemoryPoolPreference: d3d::D3D12_MEMORY_POOL.D3D12_MEMORY_POOL_UNKNOWN,
+        CreationNodeMask: 0,
+        VisibleNodeMask: 0,
+    };
+    let rt_desc = d3d::D3D12_RESOURCE_DESC {
+        Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+        Alignment: 0,
+        Width: width as u64,
+        Height: height,
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        Format: d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN,
+        Flags: d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+    };
+    let rt_fmt = d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+    let opt_clear = d3d12_cmd::ClearColorValue {
+        format: rt_fmt.raw(),
+        color: [0.2, 0.4, 0.6, 1.0],
+    };
+    unsafe {
+        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+            &rt_heap,
+            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+            &rt_desc,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+            (&raw opt_clear).cast<void>(),
+        );
+    }
+}
+
+@target::os("windows")
+fn create_readback_buf(
+    device: &Com<d3d::ID3D12Device>,
+    byte_size: u64,
+): Com<d3d::ID3D12Resource> fails com::HResult {
+    let rb_heap = d3d::D3D12_HEAP_PROPERTIES {
+        Type: d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
+        CPUPageProperty: d3d::D3D12_CPU_PAGE_PROPERTY.D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+        MemoryPoolPreference: d3d::D3D12_MEMORY_POOL.D3D12_MEMORY_POOL_UNKNOWN,
+        CreationNodeMask: 0,
+        VisibleNodeMask: 0,
+    };
+    let rb_desc = d3d::D3D12_RESOURCE_DESC {
+        Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,
+        Alignment: 0,
+        Width: byte_size,
+        Height: 1,
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        Format: d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+        Flags: d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE,
+    };
+    unsafe {
+        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+            &rb_heap,
+            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+            &rb_desc,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+            null,
+        );
+    }
+}
+
+@target::os("windows")
+fn create_swapchain_hwnd(
+    factory: &Com<d3d::IDXGIFactory4>,
+    queue: &Com<d3d::ID3D12CommandQueue>,
+    hwnd_raw: void*,
+    width: u32,
+    height: u32,
+): Com<d3d::IDXGISwapChain3> fails com::HResult {
+    let sc_desc = d3d::DXGI_SWAP_CHAIN_DESC1 {
+        Width: width,
+        Height: height,
+        Format: d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        Stereo: 0,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        BufferCount: 2,
+        Scaling: d3d::DXGI_SCALING.DXGI_SCALING_STRETCH,
+        SwapEffect: d3d::DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD,
+        AlphaMode: d3d::DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_IGNORE,
+        Flags: 0,
+    };
+    let queue_unk = try queue.cast<d3d::IUnknown>();
+    unsafe {
+        let hwnd = memory::transmute<d3d::HWND__*>(hwnd_raw);
+        let sc1 = try factory.get().CreateSwapChainForHwnd(queue_unk.get(), hwnd, &sc_desc, null, null);
+        return sc1.cast<d3d::IDXGISwapChain3>();
+    }
+}
+
+@target::os("windows")
+fn unwrap_event(opt: void*?): void* fails com::HResult {
+    if let h = opt {
+        return ok(h);
+    }
+    return err(com::HResult.new(com::E_FAIL));
+}
+
+@target::os("windows")
+fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Context fails com::HResult {
+    let d3d12_dll = try open_dll("d3d12.dll");
+    let dxgi_dll = try open_dll("dxgi.dll");
+    let kernel32_dll = try open_dll("kernel32.dll");
+
+    let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
+    let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
+    let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
+    let fn_ser_rs = try load_sym<FnD3D12SerializeRootSignature>(&d3d12_dll, "D3D12SerializeRootSignature");
+    let fn_create_ev = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
+    let fn_wait = try load_sym<d3d12_cmd::FnWaitForSingleObject>(&kernel32_dll, "WaitForSingleObject");
+    let fn_close = try load_sym<FnCloseHandle>(&kernel32_dll, "CloseHandle");
+
+    var factory_flags: u32 = 0;
+    if (enable_debug) {
+        var dbg_out: void*? = null;
+        let dbg_iid = d3d::ID3D12Debug.iid();
+        unsafe {
+            let hr = fn_debug(&raw dbg_iid, com::void_slot(&mut dbg_out));
+            if (hr >= 0) {
+                let dbg = try adopt_com<d3d::ID3D12Debug>(hr, dbg_out);
+                dbg.get().EnableDebugLayer();
+                factory_flags = DXGI_CREATE_FACTORY_DEBUG;
+            }
+        }
+    }
+
+    var fac_out: void*? = null;
+    let fac_iid = d3d::IDXGIFactory4.iid();
+    var fac_hr: i32 = 0;
+    unsafe {
+        fac_hr = fn_factory(factory_flags, &raw fac_iid, com::void_slot(&mut fac_out));
+    }
+    let factory = try adopt_com<d3d::IDXGIFactory4>(fac_hr, fac_out);
+    let device = try create_device_for_adapter(&factory, adapter_choice, fn_create_dev);
+
+    let q_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+        Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+        Priority: 0,
+        Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+        NodeMask: 0,
+    };
+    let queue = try device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&q_desc);
+    let fence = try device.get().CreateFence<d3d::ID3D12Fence>(0, d3d::D3D12_FENCE_FLAGS.D3D12_FENCE_FLAG_NONE);
+
+    var ev_opt: void*? = null;
+    unsafe {
+        ev_opt = fn_create_ev(null, 0, 0, null);
+    }
+    let ev_handle = try unwrap_event(ev_opt);
+    let fence_event = WinEvent { handle: ev_handle, fn_close: fn_close };
+
+    let root_sig = try create_root_sig(&device, fn_ser_rs);
+    let pso = try create_pso(&device, &root_sig);
+    let cmd = try SafeCommandList.create(&device);
+
+    return ok(D3d12Context {
+        d3d12_dll: move d3d12_dll,
+        dxgi_dll: move dxgi_dll,
+        kernel32_dll: move kernel32_dll,
+        fn_wait: fn_wait,
+        factory: move factory,
+        device: move device,
+        queue: move queue,
+        fence: move fence,
+        fence_event: move fence_event,
+        fence_value: 0,
+        root_sig: move root_sig,
+        pso: move pso,
+        cmd: move cmd,
+        debug_enabled: enable_debug,
+    });
+}
+
+@target::os("windows")
+fn query_debug_message_count(device: &Com<d3d::ID3D12Device>, debug_enabled: bool): u64 {
+    if (!debug_enabled) {
+        return 0;
+    }
+    match device.cast<d3d::ID3D12InfoQueue>() {
+        ok(iq) => {
+            return iq.get().GetNumStoredMessages();
+        },
+        err(e) => {
+            return 0;
+        },
+    }
+}
+
+@target::os("windows")
+fn record_golden_triangles(
+    cmd: &mut SafeCommandList,
+    root_sig: &Com<d3d::ID3D12RootSignature>,
+    pso: &Com<d3d::ID3D12PipelineState>,
+    rtv: d3d::D3D12_CPU_DESCRIPTOR_HANDLE,
+    width: u32,
+    height: u32,
+) fails com::HResult {
+    let clear: f32[4] = [0.2, 0.4, 0.6, 1.0];
+    cmd.set_render_target(rtv, clear, true);
+    cmd.set_viewport_scissor(width, height);
+    try cmd.set_pipeline(root_sig, pso);
+
+    // Front CW triangle: pixel corners (8,8), (40,8), (8,48) in 64x64 -> NDC y-up.
+    let front_push: f32[10] = [
+        1.0, 0.8, 0.0, 1.0,
+        -0.75, 0.75,
+        0.25, 0.75,
+        -0.75, -0.5,
+    ];
+    cmd.set_root_constants(0, (&front_push)[0..10]);
+    cmd.draw(3);
+
+    // Back-facing CCW twin: pixel corners (56,56), (56,16), (24,56) -> must be culled!
+    let back_push: f32[10] = [
+        1.0, 0.0, 1.0, 1.0,
+        0.75, -0.75,
+        0.75, 0.5,
+        -0.25, -0.75,
+    ];
+    cmd.set_root_constants(0, (&back_push)[0..10]);
+    cmd.draw(3);
+    return ok();
+}
+
+@target::os("windows")
+fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenResult fails com::HResult {
+    var ctx = try create_context_hr(adapter, enable_debug);
+
+    let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+        Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+        NumDescriptors: 1,
+        Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+        NodeMask: 0,
+    };
+    let rtv_heap = try ctx.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc);
+    let rtv_handle = rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
+
+    let rt = try create_committed_rt(&ctx.device, GOLDEN_W, GOLDEN_H);
+    unsafe {
+        ctx.device.get().CreateRenderTargetView(rt.get(), null, rtv_handle);
+    }
+
+    let readback = try create_readback_buf(&ctx.device, (GOLDEN_H * GOLDEN_PITCH) as u64);
+
+    try ctx.cmd.transition(
+        &rt,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+    );
+    try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, rtv_handle, GOLDEN_W, GOLDEN_H);
+    try ctx.cmd.transition(
+        &rt,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE,
+    );
+    try ctx.cmd.copy_texture_to_readback(
+        &readback,
+        &rt,
+        GOLDEN_W,
+        GOLDEN_H,
+        GOLDEN_PITCH,
+        d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+    );
+    try ctx.cmd.execute_and_wait(
+        &ctx.queue,
+        &ctx.fence,
+        ctx.fence_event.handle,
+        ctx.fn_wait,
+        &mut ctx.fence_value,
+    );
+
+    let read_range = d3d::D3D12_RANGE { Begin: 0, End: (GOLDEN_H * GOLDEN_PITCH) as u64 };
+    let write_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
+    var mapped: void*? = null;
+    unsafe {
+        try readback.get().Map(0, &read_range, com::void_slot(&mut mapped));
+    }
+    var pixels = ArrayList<u8>.new();
+    let row_bytes: usize = (GOLDEN_W as usize) * 4;
+    if let base = mapped {
+        let base_u8 = base.cast<u8>();
+        for (var y: usize = 0; y < (GOLDEN_H as usize); y += 1) {
+            let row_off = y * (GOLDEN_PITCH as usize);
+            for (var x: usize = 0; x < row_bytes; x += 1) {
+                unsafe {
+                    pixels.push(base_u8.add(row_off + x).read());
+                }
+            }
+        }
+    }
+    readback.get().Unmap(0, &write_none);
+
+    let msg_count = query_debug_message_count(&ctx.device, ctx.debug_enabled);
+    return ok(D3d12GoldenResult {
+        pixels: move pixels,
+        debug_messages: msg_count,
+    });
+}
+
+@target::os("windows")
+pub fn render_offscreen_golden(
+    adapter: AdapterChoice,
+    enable_debug: bool,
+): D3d12GoldenResult fails D3d12Error {
+    if (!d3d12_cmd::verify_union_layouts()) {
+        return err(D3d12Error.layout_mismatch);
+    }
+    match render_offscreen_hr(adapter, enable_debug) {
+        ok(res) => {
+            return ok(move res);
+        },
+        err(e) => {
+            return err(D3d12Error.hresult { code: e.code() });
+        },
+    }
+}
+
+@target::os("windows")
+fn open_demo_window(visible: bool): Window fails D3d12Error {
+    match Window.open(WindowConfig {
+        title: "Rhift G1.4 — D3D12 Triangle",
+        width: 640,
+        height: 480,
+        visible: visible,
+    }) {
+        ok(w) => {
+            return ok(move w);
+        },
+        err(e) => {
+            return err(D3d12Error.window_failed);
+        },
+    }
+}
+
+@target::os("windows")
+fn drain_queue(
+    queue: &Com<d3d::ID3D12CommandQueue>,
+    fence: &Com<d3d::ID3D12Fence>,
+    fence_event: void*,
+    wait_fn: d3d12_cmd::FnWaitForSingleObject,
+    fence_value: &mut u64,
+) fails com::HResult {
+    *fence_value = *fence_value + 1;
+    let target = *fence_value;
+    unsafe {
+        try queue.get().Signal(fence.as_raw(), target);
+        if (fence.get().GetCompletedValue() < target) {
+            try fence.get().SetEventOnCompletion(target, fence_event);
+            discard wait_fn(fence_event, 0xFFFFFFFF);
+        }
+    }
+    return ok();
+}
+
+@target::os("windows")
+fn run_window_hr(
+    win: &mut Window,
+    adapter: AdapterChoice,
+    max_frames: u32,
+    visible: bool,
+    enable_debug: bool,
+): u32 fails com::HResult {
+    var ctx = try create_context_hr(adapter, enable_debug);
+
+    let native = win.native();
+    let swapchain = try create_swapchain_hwnd(&ctx.factory, &ctx.queue, native.hwnd, win.width(), win.height());
+
+    let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+        Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+        NumDescriptors: 2,
+        Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+        NodeMask: 0,
+    };
+    let rtv_heap = try ctx.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc);
+    let rtv_step = ctx.device.get().GetDescriptorHandleIncrementSize(
+        d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+    ) as u64;
+    let rtv_base = rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
+
+    var frames: u32 = 0;
+    var cur_w = win.width();
+    var cur_h = win.height();
+    var first_frame = true;
+    var running = true;
+
+    while (running) {
+        if (max_frames > 0 && frames >= max_frames) {
+            break;
+        }
+        var pending_resize = false;
+        while (true) {
+            match win.poll_event() {
+                .none => {
+                    break;
+                },
+                .close_requested => {
+                    running = false;
+                    break;
+                },
+                .resized { width, height } => {
+                    cur_w = width;
+                    cur_h = height;
+                    pending_resize = true;
+                },
+            }
+        }
+        if (!running) {
+            break;
+        }
+        if (cur_w == 0 || cur_h == 0) {
+            continue;
+        }
+        if (pending_resize) {
+            try drain_queue(&ctx.queue, &ctx.fence, ctx.fence_event.handle, ctx.fn_wait, &mut ctx.fence_value);
+            try swapchain.get().ResizeBuffers(
+                2,
+                cur_w,
+                cur_h,
+                d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+                0,
+            );
+        }
+
+        if (!first_frame) {
+            try ctx.cmd.reset();
+        }
+        first_frame = false;
+
+        let bb_idx = swapchain.get().GetCurrentBackBufferIndex();
+        let back_buf = try swapchain.get().GetBuffer<d3d::ID3D12Resource>(bb_idx);
+        let rtv = d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: rtv_base.ptr + (bb_idx as u64) * rtv_step };
+        unsafe {
+            ctx.device.get().CreateRenderTargetView(back_buf.get(), null, rtv);
+        }
+
+        try ctx.cmd.transition(
+            &back_buf,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        );
+        try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, rtv, cur_w, cur_h);
+        try ctx.cmd.transition(
+            &back_buf,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+        );
+        try ctx.cmd.execute_and_wait(
+            &ctx.queue,
+            &ctx.fence,
+            ctx.fence_event.handle,
+            ctx.fn_wait,
+            &mut ctx.fence_value,
+        );
+
+        var sync_interval: u32 = 0;
+        if (visible) {
+            sync_interval = 1;
+        }
+        try swapchain.get().Present(sync_interval, 0);
+        frames += 1;
+    }
+
+    // Drain any in-flight Present work on the queue before dropping swapchain and device.
+    try drain_queue(&ctx.queue, &ctx.fence, ctx.fence_event.handle, ctx.fn_wait, &mut ctx.fence_value);
+
+    let msgs = query_debug_message_count(&ctx.device, ctx.debug_enabled);
+    if (msgs != 0) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
+    return ok(frames);
+}
+
+@target::os("windows")
+pub fn run_window_demo(
+    adapter: AdapterChoice,
+    max_frames: u32,
+    visible: bool,
+    enable_debug: bool,
+): u32 fails D3d12Error {
+    if (!d3d12_cmd::verify_union_layouts()) {
+        return err(D3d12Error.layout_mismatch);
+    }
+    var win = try open_demo_window(visible);
+    match run_window_hr(&mut win, adapter, max_frames, visible, enable_debug) {
+        ok(n) => {
+            return ok(n);
+        },
+        err(e) => {
+            return err(D3d12Error.hresult { code: e.code() });
+        },
+    }
+}

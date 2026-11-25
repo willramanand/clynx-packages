@@ -1,0 +1,122 @@
+module main;
+
+import sample_common::compare_pam_rgba;
+import std::env;
+import std::io;
+
+@target::os("windows")
+import d3d12_triangle;
+
+@target::os("windows")
+fn run_d3d12(offscreen: bool, warp: bool, frames: u32, visible: bool, debug: bool): i32 {
+    var choice = d3d12_triangle::AdapterChoice.hardware;
+    if (warp) {
+        choice = d3d12_triangle::AdapterChoice.warp;
+    }
+    if (offscreen) {
+        let golden = @build::embed("../golden/triangle.pam");
+        match d3d12_triangle::render_offscreen_golden(choice, debug) {
+            ok(res) => {
+                if (res.debug_messages != 0) {
+                    discard io::eprintln("D3D12 debug layer reported messages");
+                    return 20;
+                }
+                match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
+                    ok(diff) => {
+                        if (diff.over_tol != 0) {
+                            discard io::eprintln("D3D12 golden pixel mismatch");
+                            return 21;
+                        }
+                        discard io::println("D3D12 offscreen golden PASS (0 diffs, 0 debug messages)");
+                        return 0;
+                    },
+                    err(e) => {
+                        discard io::eprintln("D3D12 golden PAM format error");
+                        return 22;
+                    },
+                }
+            },
+            err(e) => {
+                discard io::eprintln("D3D12 offscreen render failed");
+                return 23;
+            },
+        }
+    }
+
+    match d3d12_triangle::run_window_demo(choice, frames, visible, debug) {
+        ok(n) => {
+            discard io::println("D3D12 window demo PASS");
+            return 0;
+        },
+        err(e) => {
+            discard io::eprintln("D3D12 window demo failed");
+            return 24;
+        },
+    }
+}
+
+@target::os("linux")
+fn run_d3d12(offscreen: bool, warp: bool, frames: u32, visible: bool, debug: bool): i32 {
+    discard io::eprintln("D3D12 is Windows-only (Vulkan lands in G1.5)");
+    return 1;
+}
+
+fn parse_u32(s: Slice<u8>): u32? {
+    if (s.len() == 0) {
+        return null;
+    }
+    var v: u32 = 0;
+    for (var i: usize = 0; i < s.len(); i += 1) {
+        let b = s[i];
+        if (b < 48 || b > 57) {
+            return null;
+        }
+        v = v * 10 + ((b - 48) as u32);
+    }
+    return v;
+}
+
+fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < a.len(); i += 1) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn main(): i32 {
+    let args = env::args();
+    var offscreen = false;
+    var warp = false;
+    var visible = true;
+    var debug = true;
+    var frames: u32 = 0;
+
+    var i: usize = 1;
+    while (i < args.len()) {
+        let a = args[i].to_string_lossy();
+        let ab = a.view().bytes();
+        if (eq_bytes(ab, "--offscreen".bytes())) {
+            offscreen = true;
+        } else if (eq_bytes(ab, "--warp".bytes())) {
+            warp = true;
+        } else if (eq_bytes(ab, "--hidden".bytes())) {
+            visible = false;
+        } else if (eq_bytes(ab, "--no-debug".bytes())) {
+            debug = false;
+        } else if (eq_bytes(ab, "--frames".bytes()) && i + 1 < args.len()) {
+            i += 1;
+            let next = args[i].to_string_lossy();
+            if let n = parse_u32(next.view().bytes()) {
+                frames = n;
+            }
+        }
+        i += 1;
+    }
+
+    return run_d3d12(offscreen, warp, frames, visible, debug);
+}

@@ -1,0 +1,184 @@
+// Strict binary PAM (P7 RGBA8) parser and pixel comparator for GPU golden tests.
+// Matches reference/c3/tests/c/gpu/golden_pam.h canonical header and tolerance rules.
+module golden;
+
+import std::collection::ArrayList;
+
+pub const MAX_DIM: u32 = 1024;
+
+pub enum GoldenError {
+    invalid_dimensions,
+    malformed_header,
+    size_mismatch,
+}
+
+pub struct GoldenDiff {
+    pub over_tol: u32;
+    pub nonzero: u32;
+    pub max_delta: u32;
+    pub first_x: u32;
+    pub first_y: u32;
+}
+
+fn push_ascii(out: &mut ArrayList<u8>, text: Slice<u8>) {
+    for (var i: usize = 0; i < text.len(); i += 1) {
+        out.push(text[i]);
+    }
+}
+
+fn push_u32_dec(out: &mut ArrayList<u8>, value: u32) {
+    var v = value;
+    var digits: u8[10] = [0; 10];
+    var count: usize = 0;
+    if (v == 0) {
+        out.push(48);
+        return;
+    }
+    while (v > 0 && count < 10) {
+        digits[count] = (48 + (v % 10)) as u8;
+        v = v / 10;
+        count += 1;
+    }
+    while (count > 0) {
+        count -= 1;
+        out.push(digits[count]);
+    }
+}
+
+pub fn canonical_header(width: u32, height: u32): ArrayList<u8> fails GoldenError {
+    if (width == 0 || height == 0 || width > MAX_DIM || height > MAX_DIM) {
+        return err(GoldenError.invalid_dimensions);
+    }
+    var out = ArrayList<u8>.new();
+    push_ascii(&mut out, "P7\nWIDTH ".bytes());
+    push_u32_dec(&mut out, width);
+    push_ascii(&mut out, "\nHEIGHT ".bytes());
+    push_u32_dec(&mut out, height);
+    push_ascii(&mut out, "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".bytes());
+    return ok(move out);
+}
+
+// Validates that `pam` has the exact canonical P7 RGBA8 header for `width x height` and exact
+// payload size, then compares pixel-by-pixel against tight RGBA8 `got_rgba`.
+pub fn compare_pam_rgba(
+    pam: Slice<u8>,
+    got_rgba: Slice<u8>,
+    width: u32,
+    height: u32,
+    tol: u32,
+): GoldenDiff fails GoldenError {
+    let hdr = try canonical_header(width, height);
+    let hdr_slice = hdr.as_slice();
+    let px_bytes: usize = (width as usize) * (height as usize) * 4;
+    if (got_rgba.len() != px_bytes) {
+        return err(GoldenError.size_mismatch);
+    }
+    if (pam.len() != hdr_slice.len() + px_bytes) {
+        return err(GoldenError.size_mismatch);
+    }
+    for (var i: usize = 0; i < hdr_slice.len(); i += 1) {
+        if (pam[i] != hdr_slice[i]) {
+            return err(GoldenError.malformed_header);
+        }
+    }
+
+    var diff = GoldenDiff {
+        over_tol: 0,
+        nonzero: 0,
+        max_delta: 0,
+        first_x: 0,
+        first_y: 0,
+    };
+    let base = hdr_slice.len();
+    for (var y: u32 = 0; y < height; y += 1) {
+        for (var x: u32 = 0; x < width; x += 1) {
+            let off: usize = ((y as usize) * (width as usize) + (x as usize)) * 4;
+            var m: u32 = 0;
+            for (var c: usize = 0; c < 4; c += 1) {
+                let a = pam[base + off + c] as u32;
+                let b = got_rgba[off + c] as u32;
+                var d: u32 = 0;
+                if (a > b) {
+                    d = a - b;
+                } else {
+                    d = b - a;
+                }
+                if (d > m) {
+                    m = d;
+                }
+            }
+            if (m > diff.max_delta) {
+                diff.max_delta = m;
+            }
+            if (m > 0) {
+                diff.nonzero += 1;
+            }
+            if (m > tol) {
+                if (diff.over_tol == 0) {
+                    diff.first_x = x;
+                    diff.first_y = y;
+                }
+                diff.over_tol += 1;
+            }
+        }
+    }
+    return ok(diff);
+}
+
+test "golden_pam_exact_and_refusals" {
+    var pam = ArrayList<u8>.new();
+    match canonical_header(2, 1) {
+        ok(hdr) => {
+            let hs = hdr.as_slice();
+            for (var i: usize = 0; i < hs.len(); i += 1) {
+                pam.push(hs[i]);
+            }
+        },
+        err(e) => {
+            assert(false, "canonical_header failed");
+            return;
+        },
+    }
+    let px: u8[8] = [10, 20, 30, 255, 40, 50, 60, 255];
+    for (var i: usize = 0; i < 8; i += 1) {
+        pam.push(px[i]);
+    }
+
+    // Exact match -> 0 diffs.
+    match compare_pam_rgba(pam.as_slice(), (&px)[0..8], 2, 1, 0) {
+        ok(d) => {
+            assert(d.over_tol == 0 && d.nonzero == 0 && d.max_delta == 0, "exact match failed");
+        },
+        err(e) => {
+            assert(false, "compare_pam_rgba errored on exact match");
+        },
+    }
+
+    // 1-channel delta of 2 at (1, 0) fails tol 0, passes tol 2.
+    let px2: u8[8] = [10, 20, 30, 255, 40, 52, 60, 255];
+    match compare_pam_rgba(pam.as_slice(), (&px2)[0..8], 2, 1, 0) {
+        ok(d) => {
+            assert(d.over_tol == 1 && d.max_delta == 2 && d.first_x == 1 && d.first_y == 0, "delta check failed");
+        },
+        err(e) => {
+            assert(false, "compare_pam_rgba errored on delta");
+        },
+    }
+
+    // Truncated PAM refused.
+    let ps = pam.as_slice();
+    match compare_pam_rgba(ps[0..ps.len() - 1], (&px)[0..8], 2, 1, 0) {
+        ok(d) => {
+            assert(false, "truncated PAM should fail");
+        },
+        err(e) => {},
+    }
+
+    // Oversized dimension refused.
+    match canonical_header(2048, 64) {
+        ok(h) => {
+            assert(false, "oversized dim should fail");
+        },
+        err(e) => {},
+    }
+}

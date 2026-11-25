@@ -1,0 +1,78 @@
+module d3d12_golden;
+
+@target::os("windows")
+import d3d12_triangle;
+@target::os("windows")
+import sample_common::compare_pam_rgba;
+
+@target::os("windows")
+fn run_test(): i32 {
+    let golden = @build::embed("../golden/triangle.pam");
+
+    // 1. D3D12 WARP offscreen golden (debug layer ON, tolerance 0, 0 debug messages).
+    match d3d12_triangle::render_offscreen_golden(.warp, true) {
+        ok(res) => {
+            if (res.debug_messages != 0) {
+                return 10;
+            }
+            match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
+                ok(diff) => {
+                    if (diff.over_tol != 0 || diff.nonzero != 0) {
+                        return 11;
+                    }
+                },
+                err(e) => {
+                    return 12;
+                },
+            }
+        },
+        err(e) => {
+            return 13;
+        },
+    }
+
+    // 2. D3D12 hardware GPU offscreen golden (debug layer ON, tolerance 0, 0 debug messages).
+    match d3d12_triangle::render_offscreen_golden(.hardware, true) {
+        ok(res) => {
+            if (res.debug_messages != 0) {
+                return 20;
+            }
+            match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
+                ok(diff) => {
+                    if (diff.over_tol != 0 || diff.nonzero != 0) {
+                        return 21;
+                    }
+                },
+                err(e) => {
+                    return 22;
+                },
+            }
+        },
+        err(e) => {
+            return 23;
+        },
+    }
+
+    // 3. D3D12 HWND flip-discard swapchain smoke (3 frames on hidden window, debug layer ON).
+    match d3d12_triangle::run_window_demo(.hardware, 3, false, true) {
+        ok(n) => {
+            if (n != 3) {
+                return 30;
+            }
+        },
+        err(e) => {
+            return 31;
+        },
+    }
+
+    return 0;
+}
+
+@target::os("linux")
+fn run_test(): i32 {
+    return 0;
+}
+
+fn main(): i32 {
+    return run_test();
+}
