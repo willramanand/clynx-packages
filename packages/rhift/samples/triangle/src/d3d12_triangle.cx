@@ -1,12 +1,16 @@
 // Direct D3D12 triangle in Crux (G1.4): offscreen golden readback + HWND flip swapchain.
 // Uses generated COM bindings (bindings/d3d12), dynamic DLL loading via std::dylib (System32),
-// embedded Slang DXIL blobs (shaders), and SafeCommandList (D-C363 lifetime wrapper).
+// embedded Slang DXIL blobs (shaders), and SafeCommandList/RenderTargetView/SafeFence (D-C363).
 module d3d12_triangle;
 
 @target::os("windows")
 import d3d12_cmd;
 @target::os("windows")
+import d3d12_cmd::RenderTargetView;
+@target::os("windows")
 import d3d12_cmd::SafeCommandList;
+@target::os("windows")
+import d3d12_cmd::SafeFence;
 @target::os("windows")
 import rhift_d3d12::d3d12 as d3d;
 @target::os("windows")
@@ -26,6 +30,10 @@ import std::memory;
 @target::os("windows")
 import std::string::StringView;
 @target::os("windows")
+import std::thread;
+@target::os("windows")
+import std::time::Duration;
+@target::os("windows")
 import std::win::com::Com;
 @target::os("windows")
 import std::win::com;
@@ -39,9 +47,6 @@ pub enum AdapterChoice {
 @target::os("windows")
 pub enum D3d12Error {
     layout_mismatch,
-    library_load_failed,
-    symbol_lookup_failed,
-    adapter_not_found,
     window_failed,
     hresult { pub code: i32 },
     debug_messages { pub count: u64 },
@@ -82,23 +87,6 @@ type FnD3D12SerializeRootSignature = extern C fn(
     void**?,
     void**?,
 ): i32;
-@target::os("windows")
-type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
-@target::os("windows")
-type FnCloseHandle = extern C fn(void*): i32;
-
-@target::os("windows")
-struct WinEvent {
-    handle: void*;
-    fn_close: FnCloseHandle;
-}
-
-@target::os("windows")
-drop fn WinEvent(self: &mut WinEvent) {
-    unsafe {
-        discard (self.fn_close)(self.handle);
-    }
-}
 
 @target::os("windows")
 fn open_dll(name: StringView): Library fails com::HResult {
@@ -140,14 +128,10 @@ struct D3d12Context {
     // Keep DLLs loaded until after all COM interfaces drop (fields drop in reverse order).
     d3d12_dll: Library;
     dxgi_dll: Library;
-    kernel32_dll: Library;
-    fn_wait: d3d12_cmd::FnWaitForSingleObject;
     factory: Com<d3d::IDXGIFactory4>;
     device: Com<d3d::ID3D12Device>;
     queue: Com<d3d::ID3D12CommandQueue>;
-    fence: Com<d3d::ID3D12Fence>;
-    fence_event: WinEvent;
-    fence_value: u64;
+    fence: SafeFence;
     root_sig: Com<d3d::ID3D12RootSignature>;
     pso: Com<d3d::ID3D12PipelineState>;
     cmd: SafeCommandList;
@@ -212,7 +196,11 @@ fn empty_adapter_desc1(): d3d::DXGI_ADAPTER_DESC1 {
 }
 
 @target::os("windows")
-fn pick_hardware_adapter(factory: &Com<d3d::IDXGIFactory4>): Com<d3d::IDXGIAdapter1> fails com::HResult {
+fn pick_hardware_adapter(
+    factory: &Com<d3d::IDXGIFactory4>,
+    fn_create_dev: FnD3D12CreateDevice,
+): Com<d3d::IDXGIAdapter1> fails com::HResult {
+    let dev_iid = d3d::ID3D12Device.iid();
     var idx: u32 = 0;
     while (idx < 32) {
         match factory.get().EnumAdapters1(idx) {
@@ -221,7 +209,19 @@ fn pick_hardware_adapter(factory: &Com<d3d::IDXGIFactory4>): Com<d3d::IDXGIAdapt
                 match adapter.get().GetDesc1(&mut desc) {
                     ok() => {
                         if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
-                            return ok(move adapter);
+                            let unk = try adapter.cast<d3d::IUnknown>();
+                            // Probe D3D12 FL 11_0 support (ppDevice = null checks capability without creating).
+                            unsafe {
+                                let probe = fn_create_dev(
+                                    unk.as_raw(),
+                                    d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                                    &raw dev_iid,
+                                    null,
+                                );
+                                if (probe >= 0) {
+                                    return ok(move adapter);
+                                }
+                            }
                         }
                     },
                     err(e) => {},
@@ -259,7 +259,7 @@ fn create_device_for_adapter(
             }
         },
         .hardware => {
-            let hw = try pick_hardware_adapter(factory);
+            let hw = try pick_hardware_adapter(factory, fn_create_dev);
             let unk = try hw.cast<d3d::IUnknown>();
             unsafe {
                 let hr = fn_create_dev(
@@ -498,39 +498,27 @@ fn create_swapchain_hwnd(
 }
 
 @target::os("windows")
-fn unwrap_event(opt: void*?): void* fails com::HResult {
-    if let h = opt {
-        return ok(h);
-    }
-    return err(com::HResult.new(com::E_FAIL));
-}
-
-@target::os("windows")
 fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Context fails com::HResult {
     let d3d12_dll = try open_dll("d3d12.dll");
     let dxgi_dll = try open_dll("dxgi.dll");
-    let kernel32_dll = try open_dll("kernel32.dll");
 
     let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
     let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
     let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
     let fn_ser_rs = try load_sym<FnD3D12SerializeRootSignature>(&d3d12_dll, "D3D12SerializeRootSignature");
-    let fn_create_ev = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
-    let fn_wait = try load_sym<d3d12_cmd::FnWaitForSingleObject>(&kernel32_dll, "WaitForSingleObject");
-    let fn_close = try load_sym<FnCloseHandle>(&kernel32_dll, "CloseHandle");
 
     var factory_flags: u32 = 0;
     if (enable_debug) {
         var dbg_out: void*? = null;
         let dbg_iid = d3d::ID3D12Debug.iid();
+        var dbg_hr: i32 = 0;
         unsafe {
-            let hr = fn_debug(&raw dbg_iid, com::void_slot(&mut dbg_out));
-            if (hr >= 0) {
-                let dbg = try adopt_com<d3d::ID3D12Debug>(hr, dbg_out);
-                dbg.get().EnableDebugLayer();
-                factory_flags = DXGI_CREATE_FACTORY_DEBUG;
-            }
+            dbg_hr = fn_debug(&raw dbg_iid, com::void_slot(&mut dbg_out));
         }
+        // Fail loudly if debug layer was requested but unavailable (never silently pass).
+        let dbg = try adopt_com<d3d::ID3D12Debug>(dbg_hr, dbg_out);
+        dbg.get().EnableDebugLayer();
+        factory_flags = DXGI_CREATE_FACTORY_DEBUG;
     }
 
     var fac_out: void*? = null;
@@ -549,15 +537,7 @@ fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Co
         NodeMask: 0,
     };
     let queue = try device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&q_desc);
-    let fence = try device.get().CreateFence<d3d::ID3D12Fence>(0, d3d::D3D12_FENCE_FLAGS.D3D12_FENCE_FLAG_NONE);
-
-    var ev_opt: void*? = null;
-    unsafe {
-        ev_opt = fn_create_ev(null, 0, 0, null);
-    }
-    let ev_handle = try unwrap_event(ev_opt);
-    let fence_event = WinEvent { handle: ev_handle, fn_close: fn_close };
-
+    let fence = try SafeFence.create(&device);
     let root_sig = try create_root_sig(&device, fn_ser_rs);
     let pso = try create_pso(&device, &root_sig);
     let cmd = try SafeCommandList.create(&device);
@@ -565,14 +545,10 @@ fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Co
     return ok(D3d12Context {
         d3d12_dll: move d3d12_dll,
         dxgi_dll: move dxgi_dll,
-        kernel32_dll: move kernel32_dll,
-        fn_wait: fn_wait,
         factory: move factory,
         device: move device,
         queue: move queue,
         fence: move fence,
-        fence_event: move fence_event,
-        fence_value: 0,
         root_sig: move root_sig,
         pso: move pso,
         cmd: move cmd,
@@ -581,18 +557,13 @@ fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Co
 }
 
 @target::os("windows")
-fn query_debug_message_count(device: &Com<d3d::ID3D12Device>, debug_enabled: bool): u64 {
+fn query_debug_message_count(device: &Com<d3d::ID3D12Device>, debug_enabled: bool): u64 fails com::HResult {
     if (!debug_enabled) {
-        return 0;
+        return ok(0);
     }
-    match device.cast<d3d::ID3D12InfoQueue>() {
-        ok(iq) => {
-            return iq.get().GetNumStoredMessages();
-        },
-        err(e) => {
-            return 0;
-        },
-    }
+    // Fail loudly if ID3D12InfoQueue is missing when debug validation was requested.
+    let iq = try device.cast<d3d::ID3D12InfoQueue>();
+    return ok(iq.get().GetNumStoredMessages());
 }
 
 @target::os("windows")
@@ -600,12 +571,12 @@ fn record_golden_triangles(
     cmd: &mut SafeCommandList,
     root_sig: &Com<d3d::ID3D12RootSignature>,
     pso: &Com<d3d::ID3D12PipelineState>,
-    rtv: d3d::D3D12_CPU_DESCRIPTOR_HANDLE,
+    rtv: &RenderTargetView,
     width: u32,
     height: u32,
 ) fails com::HResult {
     let clear: f32[4] = [0.2, 0.4, 0.6, 1.0];
-    cmd.set_render_target(rtv, clear, true);
+    try cmd.set_render_target(rtv, clear, true);
     cmd.set_viewport_scissor(width, height);
     try cmd.set_pipeline(root_sig, pso);
 
@@ -642,13 +613,8 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
         NodeMask: 0,
     };
     let rtv_heap = try ctx.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc);
-    let rtv_handle = rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
-
     let rt = try create_committed_rt(&ctx.device, GOLDEN_W, GOLDEN_H);
-    unsafe {
-        ctx.device.get().CreateRenderTargetView(rt.get(), null, rtv_handle);
-    }
-
+    let rtv = try RenderTargetView.create(&ctx.device, &rtv_heap, 0, &rt);
     let readback = try create_readback_buf(&ctx.device, (GOLDEN_H * GOLDEN_PITCH) as u64);
 
     try ctx.cmd.transition(
@@ -656,7 +622,7 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
         d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
         d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
     );
-    try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, rtv_handle, GOLDEN_W, GOLDEN_H);
+    try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, &rtv, GOLDEN_W, GOLDEN_H);
     try ctx.cmd.transition(
         &rt,
         d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -670,13 +636,7 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
         GOLDEN_PITCH,
         d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
     );
-    try ctx.cmd.execute_and_wait(
-        &ctx.queue,
-        &ctx.fence,
-        ctx.fence_event.handle,
-        ctx.fn_wait,
-        &mut ctx.fence_value,
-    );
+    try ctx.cmd.execute_and_wait(&ctx.queue, &mut ctx.fence);
 
     let read_range = d3d::D3D12_RANGE { Begin: 0, End: (GOLDEN_H * GOLDEN_PITCH) as u64 };
     let write_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
@@ -696,10 +656,13 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
                 }
             }
         }
+        readback.get().Unmap(0, &write_none);
+    } else {
+        readback.get().Unmap(0, &write_none);
+        return err(com::HResult.new(com::E_POINTER));
     }
-    readback.get().Unmap(0, &write_none);
 
-    let msg_count = query_debug_message_count(&ctx.device, ctx.debug_enabled);
+    let msg_count = try query_debug_message_count(&ctx.device, ctx.debug_enabled);
     return ok(D3d12GoldenResult {
         pixels: move pixels,
         debug_messages: msg_count,
@@ -742,50 +705,14 @@ fn open_demo_window(visible: bool): Window fails D3d12Error {
 }
 
 @target::os("windows")
-fn drain_queue(
-    queue: &Com<d3d::ID3D12CommandQueue>,
-    fence: &Com<d3d::ID3D12Fence>,
-    fence_event: void*,
-    wait_fn: d3d12_cmd::FnWaitForSingleObject,
-    fence_value: &mut u64,
-) fails com::HResult {
-    *fence_value = *fence_value + 1;
-    let target = *fence_value;
-    unsafe {
-        try queue.get().Signal(fence.as_raw(), target);
-        if (fence.get().GetCompletedValue() < target) {
-            try fence.get().SetEventOnCompletion(target, fence_event);
-            discard wait_fn(fence_event, 0xFFFFFFFF);
-        }
-    }
-    return ok();
-}
-
-@target::os("windows")
-fn run_window_hr(
+fn run_swapchain_loop(
     win: &mut Window,
-    adapter: AdapterChoice,
+    ctx: &mut D3d12Context,
+    swapchain: &Com<d3d::IDXGISwapChain3>,
+    rtv_heap: &Com<d3d::ID3D12DescriptorHeap>,
     max_frames: u32,
     visible: bool,
-    enable_debug: bool,
 ): u32 fails com::HResult {
-    var ctx = try create_context_hr(adapter, enable_debug);
-
-    let native = win.native();
-    let swapchain = try create_swapchain_hwnd(&ctx.factory, &ctx.queue, native.hwnd, win.width(), win.height());
-
-    let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
-        Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-        NumDescriptors: 2,
-        Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-        NodeMask: 0,
-    };
-    let rtv_heap = try ctx.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc);
-    let rtv_step = ctx.device.get().GetDescriptorHandleIncrementSize(
-        d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-    ) as u64;
-    let rtv_base = rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
-
     var frames: u32 = 0;
     var cur_w = win.width();
     var cur_h = win.height();
@@ -817,10 +744,11 @@ fn run_window_hr(
             break;
         }
         if (cur_w == 0 || cur_h == 0) {
+            thread::sleep(Duration.from_millis(10));
             continue;
         }
         if (pending_resize) {
-            try drain_queue(&ctx.queue, &ctx.fence, ctx.fence_event.handle, ctx.fn_wait, &mut ctx.fence_value);
+            try ctx.fence.signal_and_wait(&ctx.queue);
             try swapchain.get().ResizeBuffers(
                 2,
                 cur_w,
@@ -837,29 +765,20 @@ fn run_window_hr(
 
         let bb_idx = swapchain.get().GetCurrentBackBufferIndex();
         let back_buf = try swapchain.get().GetBuffer<d3d::ID3D12Resource>(bb_idx);
-        let rtv = d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: rtv_base.ptr + (bb_idx as u64) * rtv_step };
-        unsafe {
-            ctx.device.get().CreateRenderTargetView(back_buf.get(), null, rtv);
-        }
+        let rtv = try RenderTargetView.create(&ctx.device, rtv_heap, bb_idx, &back_buf);
 
         try ctx.cmd.transition(
             &back_buf,
             d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
         );
-        try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, rtv, cur_w, cur_h);
+        try record_golden_triangles(&mut ctx.cmd, &ctx.root_sig, &ctx.pso, &rtv, cur_w, cur_h);
         try ctx.cmd.transition(
             &back_buf,
             d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
             d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
         );
-        try ctx.cmd.execute_and_wait(
-            &ctx.queue,
-            &ctx.fence,
-            ctx.fence_event.handle,
-            ctx.fn_wait,
-            &mut ctx.fence_value,
-        );
+        try ctx.cmd.execute_and_wait(&ctx.queue, &mut ctx.fence);
 
         var sync_interval: u32 = 0;
         if (visible) {
@@ -869,14 +788,49 @@ fn run_window_hr(
         frames += 1;
     }
 
-    // Drain any in-flight Present work on the queue before dropping swapchain and device.
-    try drain_queue(&ctx.queue, &ctx.fence, ctx.fence_event.handle, ctx.fn_wait, &mut ctx.fence_value);
-
-    let msgs = query_debug_message_count(&ctx.device, ctx.debug_enabled);
-    if (msgs != 0) {
-        return err(com::HResult.new(com::E_FAIL));
-    }
     return ok(frames);
+}
+
+@target::os("windows")
+struct WindowRunOut {
+    frames: u32;
+    debug_messages: u64;
+}
+
+@target::os("windows")
+fn run_window_hr(
+    win: &mut Window,
+    adapter: AdapterChoice,
+    max_frames: u32,
+    visible: bool,
+    enable_debug: bool,
+): WindowRunOut fails com::HResult {
+    var ctx = try create_context_hr(adapter, enable_debug);
+    let native = win.native();
+    let swapchain = try create_swapchain_hwnd(&ctx.factory, &ctx.queue, native.hwnd, win.width(), win.height());
+
+    let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+        Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+        NumDescriptors: 2,
+        Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+        NodeMask: 0,
+    };
+    let rtv_heap = try ctx.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc);
+
+    let loop_res = run_swapchain_loop(win, &mut ctx, &swapchain, &rtv_heap, max_frames, visible);
+    // Always drain in-flight Present work before swapchain / device drop, even on error exit.
+    let drain_res = ctx.fence.signal_and_wait(&ctx.queue);
+    match loop_res {
+        ok(frames) => {
+            try drain_res;
+            let msgs = try query_debug_message_count(&ctx.device, ctx.debug_enabled);
+            return ok(WindowRunOut { frames: frames, debug_messages: msgs });
+        },
+        err(e) => {
+            discard drain_res;
+            return err(e);
+        },
+    }
 }
 
 @target::os("windows")
@@ -891,8 +845,11 @@ pub fn run_window_demo(
     }
     var win = try open_demo_window(visible);
     match run_window_hr(&mut win, adapter, max_frames, visible, enable_debug) {
-        ok(n) => {
-            return ok(n);
+        ok(out) => {
+            if (out.debug_messages != 0) {
+                return err(D3d12Error.debug_messages { count: out.debug_messages });
+            }
+            return ok(out.frames);
         },
         err(e) => {
             return err(D3d12Error.hresult { code: e.code() });

@@ -71,7 +71,11 @@ fn parse_u32(s: Slice<u8>): u32? {
         if (b < 48 || b > 57) {
             return null;
         }
-        v = v * 10 + ((b - 48) as u32);
+        let digit = (b - 48) as u32;
+        if (v > (0xFFFFFFFF - digit) / 10) {
+            return null;
+        }
+        v = v * 10 + digit;
     }
     return v;
 }
@@ -108,11 +112,18 @@ fn main(): i32 {
             visible = false;
         } else if (eq_bytes(ab, "--no-debug".bytes())) {
             debug = false;
-        } else if (eq_bytes(ab, "--frames".bytes()) && i + 1 < args.len()) {
+        } else if (eq_bytes(ab, "--frames".bytes())) {
+            if (i + 1 >= args.len()) {
+                discard io::eprintln("--frames requires a non-negative integer argument");
+                return 2;
+            }
             i += 1;
             let next = args[i].to_string_lossy();
             if let n = parse_u32(next.view().bytes()) {
                 frames = n;
+            } else {
+                discard io::eprintln("invalid --frames value");
+                return 2;
             }
         }
         i += 1;

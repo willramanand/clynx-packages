@@ -1,8 +1,9 @@
 // Small safe D3D12 command-list lifetime layer (D-C363).
 // D3D12 command lists record raw interface pointers without AddRef; dropping any
-// referenced root signature, pipeline state, or resource before GPU completion causes
-// D3D12 debug layer msg 921 / UB. SafeCommandList retains a counted Com<IUnknown>
-// reference to every recorded object until the GPU fence completes.
+// referenced descriptor heap, root signature, pipeline state, or resource before GPU
+// completion causes D3D12 debug layer msg 921 / UAF.
+// SafeCommandList, RenderTargetView, and SafeFence seal raw handles behind private fields
+// and retain counted Com<IUnknown> references until the GPU fence completes.
 module d3d12_cmd;
 
 @target::os("windows")
@@ -10,7 +11,11 @@ import rhift_d3d12::d3d12 as d3d;
 @target::os("windows")
 import std::collection::ArrayList;
 @target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
 import std::memory;
+@target::os("windows")
+import std::string::StringView;
 @target::os("windows")
 import std::win::com::Com;
 @target::os("windows")
@@ -60,6 +65,12 @@ pub c struct ClearColorValue {
 
 @target::os("windows")
 pub const SUBRESOURCE_ALL: u32 = 0xFFFFFFFF;
+@target::os("windows")
+const WAIT_OBJECT_0: u32 = 0;
+@target::os("windows")
+const FENCE_DEVICE_REMOVED: u64 = 0xFFFFFFFFFFFFFFFF;
+@target::os("windows")
+const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
 
 @target::os("windows")
 pub fn verify_union_layouts(): bool {
@@ -77,14 +88,175 @@ pub fn verify_union_layouts(): bool {
 }
 
 @target::os("windows")
-pub type FnWaitForSingleObject = extern C fn(void*, u32): u32;
+type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
+@target::os("windows")
+type FnWaitForSingleObject = extern C fn(void*, u32): u32;
+@target::os("windows")
+type FnCloseHandle = extern C fn(void*): i32;
+@target::os("windows")
+type CmdListConstPtrPtr = const d3d::ID3D12CommandList**;
 
 @target::os("windows")
+struct WinEvent {
+    handle: void*;
+    fn_close: FnCloseHandle;
+}
+
+@target::os("windows")
+drop fn WinEvent(self: &mut WinEvent) {
+    unsafe {
+        discard (self.fn_close)(self.handle);
+    }
+}
+
+// Safe monotonic GPU fence owning its Win32 wait event.
+// Field drop order (reverse): `fence` releases before `event` closes before `kernel32` unloads.
+@target::os("windows")
+pub struct SafeFence {
+    kernel32: Library;
+    event: WinEvent;
+    fence: Com<d3d::ID3D12Fence>;
+    fn_wait: FnWaitForSingleObject;
+    value: u64;
+}
+
+@target::os("windows")
+fn open_k32(): Library fails com::HResult {
+    unsafe {
+        match Library.open("kernel32.dll") {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(e) => {
+                return err(com::HResult.new(com::E_FAIL));
+            },
+        }
+    }
+}
+
+@target::os("windows")
+fn load_k32_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(e) => {
+                return err(com::HResult.new(com::E_FAIL));
+            },
+        }
+    }
+}
+
+@target::os("windows")
+pub fn SafeFence.create(device: &Com<d3d::ID3D12Device>): SafeFence fails com::HResult {
+    let kernel32 = try open_k32();
+    let fn_create_ev = try load_k32_sym<FnCreateEventW>(&kernel32, "CreateEventW");
+    let fn_wait = try load_k32_sym<FnWaitForSingleObject>(&kernel32, "WaitForSingleObject");
+    let fn_close = try load_k32_sym<FnCloseHandle>(&kernel32, "CloseHandle");
+    let fence = try device.get().CreateFence<d3d::ID3D12Fence>(
+        0,
+        d3d::D3D12_FENCE_FLAGS.D3D12_FENCE_FLAG_NONE,
+    );
+    unsafe {
+        let ev_opt = fn_create_ev(null, 0, 0, null);
+        if let handle = ev_opt {
+            return ok(SafeFence {
+                kernel32: move kernel32,
+                event: WinEvent { handle: handle, fn_close: fn_close },
+                fence: move fence,
+                fn_wait: fn_wait,
+                value: 0,
+            });
+        }
+    }
+    return err(com::HResult.new(com::E_FAIL));
+}
+
+@target::os("windows")
+pub fn SafeFence.signal_and_wait(
+    self: &mut SafeFence,
+    queue: &Com<d3d::ID3D12CommandQueue>,
+) fails com::HResult {
+    if (self.value >= FENCE_DEVICE_REMOVED - 1) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
+    self.value += 1;
+    let target = self.value;
+    // SAFETY: `self.fence` and `self.event` are owned by `self` and stay valid for the entire wait.
+    unsafe {
+        try queue.get().Signal(self.fence.as_raw(), target);
+        let completed = self.fence.get().GetCompletedValue();
+        if (completed == FENCE_DEVICE_REMOVED) {
+            return err(com::HResult.new(DXGI_ERROR_DEVICE_REMOVED));
+        }
+        if (completed < target) {
+            try self.fence.get().SetEventOnCompletion(target, self.event.handle);
+            let wait_rc = (self.fn_wait)(self.event.handle, 0xFFFFFFFF);
+            if (wait_rc != WAIT_OBJECT_0) {
+                return err(com::HResult.new(com::E_FAIL));
+            }
+            let after = self.fence.get().GetCompletedValue();
+            if (after == FENCE_DEVICE_REMOVED) {
+                return err(com::HResult.new(DXGI_ERROR_DEVICE_REMOVED));
+            }
+            if (after < target) {
+                return err(com::HResult.new(com::E_FAIL));
+            }
+        }
+    }
+    return ok();
+}
+
+// Safe RTV descriptor handle that owns counted refs to both its RTV descriptor heap and target
+// resource so safe callers cannot forge a descriptor address or drop the heap/target early.
+@target::os("windows")
+pub struct RenderTargetView {
+    heap: Com<d3d::ID3D12DescriptorHeap>;
+    resource: Com<d3d::ID3D12Resource>;
+    handle: d3d::D3D12_CPU_DESCRIPTOR_HANDLE;
+}
+
+@target::os("windows")
+pub fn RenderTargetView.create(
+    device: &Com<d3d::ID3D12Device>,
+    heap: &Com<d3d::ID3D12DescriptorHeap>,
+    slot_index: u32,
+    resource: &Com<d3d::ID3D12Resource>,
+): RenderTargetView fails com::HResult {
+    let desc = heap.get().GetDesc();
+    let rtv_kind = d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    if (desc.Type != rtv_kind || slot_index >= desc.NumDescriptors) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
+    let step = device.get().GetDescriptorHandleIncrementSize(rtv_kind) as u64;
+    let base = heap.get().GetCPUDescriptorHandleForHeapStart();
+    let handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
+        ptr: base.ptr + (slot_index as u64) * step,
+    };
+    let heap_ref = try heap.cast<d3d::ID3D12DescriptorHeap>();
+    let res_ref = try resource.cast<d3d::ID3D12Resource>();
+    // SAFETY: `slot_index < desc.NumDescriptors` on a live RTV heap, `resource` is a live ID3D12Resource.
+    unsafe {
+        device.get().CreateRenderTargetView(res_ref.get(), null, handle);
+    }
+    return ok(RenderTargetView {
+        heap: move heap_ref,
+        resource: move res_ref,
+        handle: handle,
+    });
+}
+
+// Safe D3D12 command-list wrapper.
+// Field drop order (reverse): `list` -> `allocator` -> `retained`, so retained COM objects always
+// outlive the command list and allocator even on error-exit paths.
+@target::os("windows")
 pub struct SafeCommandList {
+    retained: ArrayList<Com<d3d::IUnknown>>;
     allocator: Com<d3d::ID3D12CommandAllocator>;
     list: Com<d3d::ID3D12GraphicsCommandList>;
-    retained: ArrayList<Com<d3d::IUnknown>>;
     closed: bool;
+    in_flight: bool;
 }
 
 @target::os("windows")
@@ -101,10 +273,11 @@ pub fn SafeCommandList.create(device: &Com<d3d::ID3D12Device>): SafeCommandList 
             null,
         );
         return ok(SafeCommandList {
+            retained: ArrayList<Com<d3d::IUnknown>>.new(),
             allocator: move allocator,
             list: move list,
-            retained: ArrayList<Com<d3d::IUnknown>>.new(),
             closed: false,
+            in_flight: false,
         });
     }
 }
@@ -127,13 +300,16 @@ fn retain_obj<T: com::Interface>(
 
 @target::os("windows")
 pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
-    // Caller must only reset after GPU completion; retained refs from the prior run are safe to drop.
-    self.retained.clear();
+    if (self.in_flight) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
     try self.allocator.get().Reset();
-    // SAFETY: `self.allocator` is owned by `self` and stays alive past GPU completion.
+    // SAFETY: `self.allocator` is owned by `self` and idle (`!self.in_flight`).
     unsafe {
         try self.list.get().Reset(self.allocator.get(), null);
     }
+    // Only drop prior retained refs after both allocator and command list reset succeeded.
+    self.retained.clear();
     self.closed = false;
     return ok();
 }
@@ -145,6 +321,9 @@ pub fn SafeCommandList.transition(
     before: d3d::D3D12_RESOURCE_STATES,
     after: d3d::D3D12_RESOURCE_STATES,
 ) fails com::HResult {
+    if (self.closed) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
     try retain_obj<d3d::ID3D12Resource>(&mut self.retained, resource);
     let b_type = d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     let b_flags = d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE;
@@ -158,7 +337,7 @@ pub fn SafeCommandList.transition(
             StateAfter: after,
         },
     };
-    // SAFETY: `resource` is AddRef'd into `self.retained` until GPU fence completion; `barrier` is valid 32B layout.
+    // SAFETY: `resource` is AddRef'd into `self.retained` until GPU completion; `barrier` matches clang 32B layout.
     unsafe {
         self.list.get().ResourceBarrier(1, (&raw barrier).cast<void>());
     }
@@ -168,22 +347,33 @@ pub fn SafeCommandList.transition(
 @target::os("windows")
 pub fn SafeCommandList.set_render_target(
     self: &mut SafeCommandList,
-    rtv: d3d::D3D12_CPU_DESCRIPTOR_HANDLE,
+    rtv: &RenderTargetView,
     clear_rgba: f32[4],
     do_clear: bool,
-) {
+) fails com::HResult {
+    if (self.closed) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
+    // Retain both the RTV descriptor heap and target resource for the GPU lifetime of this list.
+    try retain_obj<d3d::ID3D12DescriptorHeap>(&mut self.retained, &rtv.heap);
+    try retain_obj<d3d::ID3D12Resource>(&mut self.retained, &rtv.resource);
+    let handle = rtv.handle;
     var color = clear_rgba;
-    // SAFETY: `rtv` points to a single valid RTV descriptor in the caller's live RTV heap.
+    // SAFETY: `handle` came from a bounds-checked RenderTargetView whose heap and resource are retained above.
     unsafe {
-        self.list.get().OMSetRenderTargets(1, &raw rtv, 0, null);
+        self.list.get().OMSetRenderTargets(1, &raw handle, 0, null);
         if (do_clear) {
-            self.list.get().ClearRenderTargetView(rtv, &raw mut color[0], 0, null);
+            self.list.get().ClearRenderTargetView(handle, &raw mut color[0], 0, null);
         }
     }
+    return ok();
 }
 
 @target::os("windows")
 pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u32, height: u32) {
+    if (self.closed) {
+        return;
+    }
     let vp = d3d::D3D12_VIEWPORT {
         TopLeftX: 0.0,
         TopLeftY: 0.0,
@@ -211,6 +401,9 @@ pub fn SafeCommandList.set_pipeline(
     root_sig: &Com<d3d::ID3D12RootSignature>,
     pso: &Com<d3d::ID3D12PipelineState>,
 ) fails com::HResult {
+    if (self.closed) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
     try retain_obj<d3d::ID3D12RootSignature>(&mut self.retained, root_sig);
     try retain_obj<d3d::ID3D12PipelineState>(&mut self.retained, pso);
     // SAFETY: both `root_sig` and `pso` are AddRef'd into `self.retained` until GPU fence completion.
@@ -230,6 +423,9 @@ pub fn SafeCommandList.set_root_constants(
     root_index: u32,
     values: Slice<f32>,
 ) {
+    if (self.closed) {
+        return;
+    }
     // SAFETY: `values` is a live contiguous slice of f32 (32-bit values) copied by D3D12 into the command list.
     unsafe {
         self.list.get().SetGraphicsRoot32BitConstants(
@@ -243,6 +439,9 @@ pub fn SafeCommandList.set_root_constants(
 
 @target::os("windows")
 pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) {
+    if (self.closed) {
+        return;
+    }
     self.list.get().DrawInstanced(vertex_count, 1, 0, 0);
 }
 
@@ -256,6 +455,9 @@ pub fn SafeCommandList.copy_texture_to_readback(
     row_pitch: u32,
     format: d3d::DXGI_FORMAT,
 ) fails com::HResult {
+    if (self.closed) {
+        return err(com::HResult.new(com::E_FAIL));
+    }
     try retain_obj<d3d::ID3D12Resource>(&mut self.retained, dst_buf);
     try retain_obj<d3d::ID3D12Resource>(&mut self.retained, src_tex);
 
@@ -291,38 +493,31 @@ pub fn SafeCommandList.copy_texture_to_readback(
 }
 
 @target::os("windows")
-type CmdListConstPtrPtr = const d3d::ID3D12CommandList**;
-
-@target::os("windows")
 pub fn SafeCommandList.execute_and_wait(
     self: &mut SafeCommandList,
     queue: &Com<d3d::ID3D12CommandQueue>,
-    fence: &Com<d3d::ID3D12Fence>,
-    fence_event: void*,
-    wait_fn: FnWaitForSingleObject,
-    fence_value: &mut u64,
+    fence: &mut SafeFence,
 ) fails com::HResult {
-    if (!self.closed) {
-        try self.list.get().Close();
-        self.closed = true;
+    // Reject double-submission: a submitted list must be reset() before recording and submitting again.
+    if (self.closed || self.in_flight) {
+        return err(com::HResult.new(com::E_FAIL));
     }
+    try self.list.get().Close();
+    self.closed = true;
+
     let cmd_base = try self.list.cast<d3d::ID3D12CommandList>();
     let raw_list: d3d::ID3D12CommandList* = cmd_base.as_raw();
     let lists: (d3d::ID3D12CommandList*)[1] = [raw_list];
-    *fence_value = *fence_value + 1;
-    let target = *fence_value;
-    // SAFETY: `lists[0]` is closed and kept alive by `cmd_base`; all referenced objects stay alive
-    // in `self.retained` until `fence` reaches `target` below.
+
+    self.in_flight = true;
+    // SAFETY: `lists[0]` is closed and kept alive by `cmd_base`; all recorded objects remain
+    // AddRef'd in `self.retained` until `fence.signal_and_wait` succeeds below.
     unsafe {
         let pp = memory::transmute<CmdListConstPtrPtr>(&raw lists[0]);
         queue.get().ExecuteCommandLists(1, pp);
-        try queue.get().Signal(fence.as_raw(), target);
-        if (fence.get().GetCompletedValue() < target) {
-            try fence.get().SetEventOnCompletion(target, fence_event);
-            discard wait_fn(fence_event, 0xFFFFFFFF);
-        }
     }
-    // GPU has finished executing every command in this list; retained refs can now drop safely.
+    try fence.signal_and_wait(queue);
+    self.in_flight = false;
     self.retained.clear();
     return ok();
 }

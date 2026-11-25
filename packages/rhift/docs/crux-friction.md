@@ -89,7 +89,7 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
 - **Repro**:
   Running `crux bind-c --com` on Windows SDK `d3d12.h` omits `D3D12_RESOURCE_BARRIER`, `D3D12_TEXTURE_COPY_LOCATION`, `D3D12_ROOT_PARAMETER`, and `D3D12_CLEAR_VALUE` (and widens method parameters like `ResourceBarrier(pBarriers)` and `CopyTextureRegion(pDst, pSrc)` to `(const void*)?`) because each contains an anonymous `union { ... };`.
 - **Wanted**: `crux bind-c` should synthesize a named inner `c union` for anonymous C unions so all core D3D12 structs are bound directly with full type safety and clang layout checks.
-- **Did instead**: `TEMP WORKAROUND` — defined concrete variant `c struct`s (`TransitionBarrier`, `CopyLocationPlaced`, `CopyLocationSubresource`, `RootParamConstants`, `ClearColorValue`) in `samples/triangle/src/d3d12_cmd.cx` with `static_assert` size/offset checks verified against clang `d3d12.h`.
+- **Did instead**: `TEMP WORKAROUND` — defined concrete variant `c struct`s (`TransitionBarrier`, `CopyLocationPlaced`, `CopyLocationSubresource`, `RootParamConstants`, `ClearColorValue`) in `samples/triangle/src/d3d12_cmd.cx` with `memory::size_of`/`offset_of` checks verified against clang `d3d12.h`.
 
 ## F-009 (G1.4) — `c enum` imported from another module rejected as a `c struct` field (`E0609`)
 - **Severity**: `ugly`

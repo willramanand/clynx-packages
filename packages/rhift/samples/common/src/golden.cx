@@ -164,9 +164,30 @@ test "golden_pam_exact_and_refusals" {
             assert(false, "compare_pam_rgba errored on delta");
         },
     }
+    match compare_pam_rgba(pam.as_slice(), (&px2)[0..8], 2, 1, 2) {
+        ok(d) => {
+            assert(d.over_tol == 0 && d.nonzero == 1 && d.max_delta == 2, "tol 2 check failed");
+        },
+        err(e) => {
+            assert(false, "compare_pam_rgba errored on tol 2");
+        },
+    }
+
+    // Malformed header refused.
+    var bad_hdr = ArrayList<u8>.new();
+    let ps = pam.as_slice();
+    for (var i: usize = 0; i < ps.len(); i += 1) {
+        bad_hdr.push(ps[i]);
+    }
+    bad_hdr.as_mut_slice()[0] = 0x58; // 'X' instead of 'P'
+    match compare_pam_rgba(bad_hdr.as_slice(), (&px)[0..8], 2, 1, 0) {
+        ok(d) => {
+            assert(false, "malformed header should fail");
+        },
+        err(e) => {},
+    }
 
     // Truncated PAM refused.
-    let ps = pam.as_slice();
     match compare_pam_rgba(ps[0..ps.len() - 1], (&px)[0..8], 2, 1, 0) {
         ok(d) => {
             assert(false, "truncated PAM should fail");
