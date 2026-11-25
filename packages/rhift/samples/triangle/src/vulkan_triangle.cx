@@ -1,0 +1,2096 @@
+// Rhift G1.5: Direct Vulkan 1.3 triangle from Crux (Windows + Linux).
+// Features:
+//   - Dynamic loader (vulkan-1.dll / libvulkan.so.1 via std::dylib, zero import lib)
+//   - VK_LAYER_KHRONOS_validation + synchronization validation (VK_EXT_layer_settings or VK_EXT_validation_features)
+//   - Vulkan 1.3 dynamic rendering + synchronization2 + shaderDrawParameters
+//   - Negative-height viewport matching D3D12 y-up NDC and CW front-face winding
+//   - Offscreen 64x64 RGBA8 readback matching samples/triangle/golden/triangle.pam (tolerance 0)
+//   - Win32 HWND / Linux xcb swapchain presentation with resize and out-of-date handling
+module vulkan_triangle;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+
+import rhift_shaders;
+import sample_common::Window;
+import sample_common::WindowConfig;
+import sample_common::WindowEvent;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::memory;
+import std::thread;
+import std::time::Duration;
+import vulkan_loader;
+import vulkan_loader::DebugCountersBox;
+import vulkan_loader::RawBuf;
+import vulkan_loader::VkDeviceFns;
+import vulkan_loader::VkError;
+import vulkan_loader::VkGlobalFns;
+import vulkan_loader::VkInstanceFns;
+import vulkan_loader::check_vk;
+import vulkan_loader::cstr_eq_bounded;
+import vulkan_loader::cstr_eq_cstr_bounded;
+
+pub enum AdapterChoice {
+    hardware,
+    software,
+    any,
+}
+
+pub struct VkGoldenResult {
+    pub pixels: ArrayList<u8>;
+    pub validation_messages: u64;
+}
+
+const GOLDEN_W: u32 = 64;
+const GOLDEN_H: u32 = 64;
+const WAIT_TIMEOUT_NS: u64 = 10000000000; // 10 s bounded wait
+const EXTENT_SPECIAL: u32 = 0xFFFFFFFF;
+
+fn has_instance_layer(vkg: &VkGlobalFns, name: Slice<u8>): bool fails VkError {
+    var count: u32 = 0;
+    unsafe {
+        try check_vk((vkg.enumerate_instance_layer_properties)(&raw mut count, null));
+    }
+    if (count == 0) {
+        return ok(false);
+    }
+    let buf = try RawBuf<vk::VkLayerProperties>.zeroed(count as usize);
+    unsafe {
+        let r = (vkg.enumerate_instance_layer_properties)(&raw mut count, buf.as_ptr());
+        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+            return err(VkError.vk_result { code: r.raw() });
+        }
+        var n = count as usize;
+        if (n > buf.len()) {
+            n = buf.len();
+        }
+        for (var i: usize = 0; i < n; i += 1) {
+            let item = buf.as_ptr().add(i);
+            if (cstr_eq_bounded(&raw (*item).layerName[0], 256, name)) {
+                return ok(true);
+            }
+        }
+    }
+    return ok(false);
+}
+
+fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: Slice<u8>): bool fails VkError {
+    var count: u32 = 0;
+    unsafe {
+        let r0 = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, null);
+        if (r0 != vk::VkResult.VK_SUCCESS) {
+            return ok(false);
+        }
+    }
+    if (count == 0) {
+        return ok(false);
+    }
+    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    unsafe {
+        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_ptr());
+        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+            return err(VkError.vk_result { code: r.raw() });
+        }
+        var n = count as usize;
+        if (n > buf.len()) {
+            n = buf.len();
+        }
+        for (var i: usize = 0; i < n; i += 1) {
+            let item = buf.as_ptr().add(i);
+            if (cstr_eq_bounded(&raw (*item).extensionName[0], 256, name)) {
+                return ok(true);
+            }
+        }
+    }
+    return ok(false);
+}
+
+fn has_instance_extension_cstr(vkg: &VkGlobalFns, layer: (const c_char*)?, name: const c_char*): bool fails VkError {
+    var count: u32 = 0;
+    unsafe {
+        let r0 = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, null);
+        if (r0 != vk::VkResult.VK_SUCCESS) {
+            return ok(false);
+        }
+    }
+    if (count == 0) {
+        return ok(false);
+    }
+    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    unsafe {
+        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_ptr());
+        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+            return err(VkError.vk_result { code: r.raw() });
+        }
+        var n = count as usize;
+        if (n > buf.len()) {
+            n = buf.len();
+        }
+        for (var i: usize = 0; i < n; i += 1) {
+            let item = buf.as_ptr().add(i);
+            if (cstr_eq_cstr_bounded(&raw (*item).extensionName[0], 256, name)) {
+                return ok(true);
+            }
+        }
+    }
+    return ok(false);
+}
+
+fn has_device_extension(
+    vki: &VkInstanceFns,
+    phys: vk::VkPhysicalDevice,
+    name: Slice<u8>,
+): bool fails VkError {
+    var count: u32 = 0;
+    unsafe {
+        try check_vk((vki.enumerate_device_extension_properties)(phys, null, &raw mut count, null));
+    }
+    if (count == 0) {
+        return ok(false);
+    }
+    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    unsafe {
+        let r = (vki.enumerate_device_extension_properties)(phys, null, &raw mut count, buf.as_ptr());
+        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+            return err(VkError.vk_result { code: r.raw() });
+        }
+        var n = count as usize;
+        if (n > buf.len()) {
+            n = buf.len();
+        }
+        for (var i: usize = 0; i < n; i += 1) {
+            let item = buf.as_ptr().add(i);
+            if (cstr_eq_bounded(&raw (*item).extensionName[0], 256, name)) {
+                return ok(true);
+            }
+        }
+    }
+    return ok(false);
+}
+
+struct VkInstanceBundle {
+    // Declared first so fields drop LAST (reverse declaration order): lib -> counters.
+    lib: Library;
+    counters: DebugCountersBox;
+    gipa: vk::PFN_vkGetInstanceProcAddr;
+    vki: VkInstanceFns;
+    instance: vk::VkInstance;
+    messenger: vk::VkDebugUtilsMessengerEXT;
+    debug_enabled: bool;
+}
+
+drop fn VkInstanceBundle(self: &mut VkInstanceBundle) {
+    unsafe {
+        if (self.messenger.repr() != 0) {
+            if let fn_destroy_dbg = self.vki.destroy_debug_messenger {
+                fn_destroy_dbg(self.instance, self.messenger, null);
+            }
+        }
+        (self.vki.destroy_instance)(self.instance, null);
+    }
+}
+
+fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBundle fails VkError {
+    let lib = try vulkan_loader::open_vulkan_lib();
+    let gipa = try vulkan_loader::load_gipa(&lib);
+    let vkg = try VkGlobalFns.load(gipa);
+
+    var loader_ver: u32 = 0;
+    unsafe {
+        try check_vk((vkg.enumerate_instance_version)(&raw mut loader_ver));
+    }
+    if (loader_ver < (vk::VK_API_VERSION_1_3 as u32)) {
+        return err(VkError.loader_too_old);
+    }
+
+    let counters = try DebugCountersBox.new();
+
+    var layer_ptrs: (const c_char*)[2] = [c"".ptr(); 2];
+    var layer_count: u32 = 0;
+    var ext_ptrs: (const c_char*)[8] = [c"".ptr(); 8];
+    var ext_count: u32 = 0;
+
+    let val_layer_c = c"VK_LAYER_KHRONOS_validation".ptr();
+    let val_layer_b = "VK_LAYER_KHRONOS_validation".bytes();
+
+    let sev_w = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT;
+    let sev_e = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    let ty_g = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
+    let ty_v = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+    let ty_p = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+
+    let dbg_ci = vk::VkDebugUtilsMessengerCreateInfoEXT {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+        pNext: null,
+        flags: 0,
+        messageSeverity: ((sev_w.raw() as u32) | (sev_e.raw() as u32)),
+        messageType: ((ty_g.raw() as u32) | (ty_v.raw() as u32) | (ty_p.raw() as u32)),
+        pfnUserCallback: vulkan_loader::debug_callback_fn(),
+        pUserData: counters.as_user_data(),
+    };
+
+    let sync_on: vk::VkBool32 = vk::VK_TRUE;
+    let layer_setting = vk::VkLayerSettingEXT {
+        pLayerName: val_layer_c,
+        pSettingName: c"validate_sync".ptr(),
+        type_: vk::VkLayerSettingTypeEXT.VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+        valueCount: 1,
+        pValues: (&raw sync_on).cast<void>(),
+    };
+    let layer_settings_ci = vk::VkLayerSettingsCreateInfoEXT {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
+        pNext: (&raw dbg_ci).cast<void>(),
+        settingCount: 1,
+        pSettings: &raw layer_setting,
+    };
+
+    let sync_enable: vk::VkValidationFeatureEnableEXT[1] = [
+        vk::VkValidationFeatureEnableEXT.VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT,
+    ];
+    let val_features_ci = vk::VkValidationFeaturesEXT {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
+        pNext: (&raw dbg_ci).cast<void>(),
+        enabledValidationFeatureCount: 1,
+        pEnabledValidationFeatures: &raw sync_enable[0],
+        disabledValidationFeatureCount: 0,
+        pDisabledValidationFeatures: null,
+    };
+
+    var inst_pnext: (const void*)? = null;
+    if (enable_debug) {
+        if (!(try has_instance_layer(&vkg, val_layer_b))) {
+            return err(VkError.validation_unavailable);
+        }
+        let has_dbg_u = (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_debug_utils".bytes()))
+            || (try has_instance_extension(&vkg, null, "VK_EXT_debug_utils".bytes()));
+        if (!has_dbg_u) {
+            return err(VkError.validation_unavailable);
+        }
+        layer_ptrs[layer_count as usize] = val_layer_c;
+        layer_count += 1;
+        ext_ptrs[ext_count as usize] = c"VK_EXT_debug_utils".ptr();
+        ext_count += 1;
+
+        if (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_layer_settings".bytes())) {
+            ext_ptrs[ext_count as usize] = c"VK_EXT_layer_settings".ptr();
+            ext_count += 1;
+            inst_pnext = (&raw layer_settings_ci).cast<void>();
+        } else if (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_validation_features".bytes())) {
+            ext_ptrs[ext_count as usize] = c"VK_EXT_validation_features".ptr();
+            ext_count += 1;
+            inst_pnext = (&raw val_features_ci).cast<void>();
+        } else {
+            return err(VkError.validation_unavailable);
+        }
+    }
+
+    if (need_surface) {
+        if (!(try has_instance_extension(&vkg, null, "VK_KHR_surface".bytes()))) {
+            return err(VkError.surface_unsupported);
+        }
+        if (!(try has_instance_extension_cstr(&vkg, null, vulkan_loader::platform_surface_ext_cstr()))) {
+            return err(VkError.surface_unsupported);
+        }
+        ext_ptrs[ext_count as usize] = c"VK_KHR_surface".ptr();
+        ext_count += 1;
+        ext_ptrs[ext_count as usize] = vulkan_loader::platform_surface_ext_cstr();
+        ext_count += 1;
+    }
+
+    let app_info = vk::VkApplicationInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        pNext: null,
+        pApplicationName: c"rhift_triangle".ptr(),
+        applicationVersion: 1,
+        pEngineName: c"rhift".ptr(),
+        engineVersion: 1,
+        apiVersion: vk::VK_API_VERSION_1_3 as u32,
+    };
+
+    var pp_layers: (const (const c_char*)*)? = null;
+    if (layer_count > 0) {
+        pp_layers = &raw layer_ptrs[0];
+    }
+    var pp_exts: (const (const c_char*)*)? = null;
+    if (ext_count > 0) {
+        pp_exts = &raw ext_ptrs[0];
+    }
+
+    let inst_ci = vk::VkInstanceCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        pNext: inst_pnext,
+        flags: 0,
+        pApplicationInfo: &raw app_info,
+        enabledLayerCount: layer_count,
+        ppEnabledLayerNames: pp_layers,
+        enabledExtensionCount: ext_count,
+        ppEnabledExtensionNames: pp_exts,
+    };
+
+    var inst_slot: void*? = null;
+    unsafe {
+        try check_vk((vkg.create_instance)(&raw inst_ci, null, (&raw mut inst_slot).cast<vk::VkInstance>()));
+    }
+    if let inst_raw = inst_slot {
+        var inst_opt: vk::VkInstance? = null;
+        unsafe {
+            inst_opt = memory::transmute<vk::VkInstance>(inst_raw);
+        }
+        if let inst = inst_opt {
+            let vki = try VkInstanceFns.load(gipa, inst, enable_debug, need_surface);
+            var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
+            if (enable_debug) {
+                if let fn_create_dbg = vki.create_debug_messenger {
+                    var dbg_r = vk::VkResult.VK_SUCCESS;
+                    unsafe {
+                        dbg_r = fn_create_dbg(inst, &raw dbg_ci, null, &raw mut messenger);
+                    }
+                    if (dbg_r != vk::VkResult.VK_SUCCESS) {
+                        unsafe {
+                            (vki.destroy_instance)(inst, null);
+                        }
+                        return err(VkError.vk_result { code: dbg_r.raw() });
+                    }
+                } else {
+                    unsafe {
+                        (vki.destroy_instance)(inst, null);
+                    }
+                    return err(VkError.validation_unavailable);
+                }
+            }
+            return ok(VkInstanceBundle {
+                lib: move lib,
+                counters: move counters,
+                gipa: gipa,
+                vki: vki,
+                instance: inst,
+                messenger: messenger,
+                debug_enabled: enable_debug,
+            });
+        }
+    }
+    return err(VkError.vk_result { code: -3 });
+}
+
+struct SelectedDevice {
+    physical: vk::VkPhysicalDevice;
+    queue_family: u32;
+}
+
+fn device_rank(dev_type: vk::VkPhysicalDeviceType, adapter: AdapterChoice): i32 {
+    let is_cpu = dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_CPU;
+    match adapter {
+        .software => {
+            if (is_cpu) {
+                return 100;
+            }
+            return -1;
+        },
+        .hardware => {
+            if (is_cpu) {
+                return -1;
+            }
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                return 100;
+            }
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+                return 80;
+            }
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) {
+                return 60;
+            }
+            return 40;
+        },
+        .any => {
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                return 100;
+            }
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+                return 80;
+            }
+            if (dev_type == vk::VkPhysicalDeviceType.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) {
+                return 60;
+            }
+            if (is_cpu) {
+                return 20;
+            }
+            return 40;
+        },
+    }
+}
+
+fn pick_physical_device(
+    vki: &VkInstanceFns,
+    inst: vk::VkInstance,
+    adapter: AdapterChoice,
+    surface: vk::VkSurfaceKHR,
+): SelectedDevice fails VkError {
+    var count: u32 = 0;
+    unsafe {
+        try check_vk((vki.enumerate_physical_devices)(inst, &raw mut count, null));
+    }
+    if (count == 0) {
+        return err(VkError.no_suitable_device);
+    }
+    let devs = try RawBuf<vk::VkPhysicalDevice>.zeroed(count as usize);
+    unsafe {
+        let r = (vki.enumerate_physical_devices)(inst, &raw mut count, devs.as_ptr());
+        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+            return err(VkError.vk_result { code: r.raw() });
+        }
+    }
+
+    let props_buf = try RawBuf<vk::VkPhysicalDeviceProperties>.zeroed(1);
+    let f2_buf = try RawBuf<vk::VkPhysicalDeviceFeatures2>.zeroed(1);
+    let v11_buf = try RawBuf<vk::VkPhysicalDeviceVulkan11Features>.zeroed(1);
+    let v13_buf = try RawBuf<vk::VkPhysicalDeviceVulkan13Features>.zeroed(1);
+
+    let need_surface = surface.repr() != 0;
+    var best_rank: i32 = -1;
+    var best_phys: vk::VkPhysicalDevice? = null;
+    var best_qf: u32 = 0;
+
+    var n = count as usize;
+    if (n > devs.len()) {
+        n = devs.len();
+    }
+    let gfx_bit = vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT;
+    for (var i: usize = 0; i < n; i += 1) {
+        var phys_opt: vk::VkPhysicalDevice? = null;
+        unsafe {
+            let slot_ptr = devs.as_ptr().add(i).cast<void*?>();
+            if let raw_p = slot_ptr.read() {
+                phys_opt = memory::transmute<vk::VkPhysicalDevice>(raw_p);
+            }
+        }
+        if let phys = phys_opt {
+            unsafe {
+                (vki.get_physical_device_properties)(phys, props_buf.as_ptr());
+                let api_ver = (*props_buf.as_ptr()).apiVersion;
+                if (api_ver < (vk::VK_API_VERSION_1_3 as u32)) {
+                    continue;
+                }
+                let rank = device_rank((*props_buf.as_ptr()).deviceType, adapter);
+                if (rank < 0 || rank <= best_rank) {
+                    continue;
+                }
+
+                (*v13_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+                (*v13_buf.as_ptr()).pNext = null;
+                (*v11_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+                (*v11_buf.as_ptr()).pNext = v13_buf.as_ptr().cast<void>();
+                (*f2_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+                (*f2_buf.as_ptr()).pNext = v11_buf.as_ptr().cast<void>();
+                (vki.get_physical_device_features2)(phys, f2_buf.as_ptr());
+                if ((*v13_buf.as_ptr()).dynamicRendering == 0
+                    || (*v13_buf.as_ptr()).synchronization2 == 0
+                    || (*v11_buf.as_ptr()).shaderDrawParameters == 0)
+                {
+                    continue;
+                }
+            }
+
+            if (need_surface) {
+                if (!(try has_device_extension(vki, phys, "VK_KHR_swapchain".bytes()))) {
+                    continue;
+                }
+            }
+
+            var qf_count: u32 = 0;
+            unsafe {
+                (vki.get_physical_device_queue_family_properties)(phys, &raw mut qf_count, null);
+            }
+            if (qf_count == 0) {
+                continue;
+            }
+            let qfs = try RawBuf<vk::VkQueueFamilyProperties>.zeroed(qf_count as usize);
+            unsafe {
+                (vki.get_physical_device_queue_family_properties)(phys, &raw mut qf_count, qfs.as_ptr());
+            }
+            var found_qf = false;
+            var chosen_qf: u32 = 0;
+            for (var q: u32 = 0; q < qf_count; q += 1) {
+                var flags: u32 = 0;
+                unsafe {
+                    flags = (*qfs.as_ptr().add(q as usize)).queueFlags;
+                }
+                if ((flags & (gfx_bit.raw() as u32)) == 0) {
+                    continue;
+                }
+                if (need_surface) {
+                    if let fn_sup = vki.get_surface_support {
+                        var sup: vk::VkBool32 = 0;
+                        unsafe {
+                            let sr = fn_sup(phys, q, surface, &raw mut sup);
+                            if (sr != vk::VkResult.VK_SUCCESS || sup == 0) {
+                                continue;
+                            }
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                found_qf = true;
+                chosen_qf = q;
+                break;
+            }
+            if (found_qf) {
+                unsafe {
+                    best_rank = device_rank((*props_buf.as_ptr()).deviceType, adapter);
+                }
+                best_phys = phys;
+                best_qf = chosen_qf;
+            }
+        }
+    }
+
+    if let p = best_phys {
+        return ok(SelectedDevice {
+            physical: p,
+            queue_family: best_qf,
+        });
+    }
+    return err(VkError.no_suitable_device);
+}
+
+struct VkDeviceBundle {
+    vkd: VkDeviceFns;
+    physical: vk::VkPhysicalDevice;
+    queue_family: u32;
+    device: vk::VkDevice;
+    queue: vk::VkQueue;
+    cmd_pool: vk::VkCommandPool;
+    cmd_buf: vk::VkCommandBuffer?;
+    fence: vk::VkFence;
+    pipeline_layout: vk::VkPipelineLayout;
+    pipeline: vk::VkPipeline;
+}
+
+drop fn VkDeviceBundle(self: &mut VkDeviceBundle) {
+    unsafe {
+        discard (self.vkd.device_wait_idle)(self.device);
+        if (self.pipeline.repr() != 0) {
+            (self.vkd.destroy_pipeline)(self.device, self.pipeline, null);
+        }
+        if (self.pipeline_layout.repr() != 0) {
+            (self.vkd.destroy_pipeline_layout)(self.device, self.pipeline_layout, null);
+        }
+        if (self.fence.repr() != 0) {
+            (self.vkd.destroy_fence)(self.device, self.fence, null);
+        }
+        if (self.cmd_pool.repr() != 0) {
+            (self.vkd.destroy_command_pool)(self.device, self.cmd_pool, null);
+        }
+        (self.vkd.destroy_device)(self.device, null);
+    }
+}
+
+fn create_shader_module(
+    vkd: &VkDeviceFns,
+    dev: vk::VkDevice,
+    bytes: Slice<u8>,
+): vk::VkShaderModule fails VkError {
+    if (bytes.len() == 0 || (bytes.len() % 4) != 0) {
+        return err(VkError.invalid_shader);
+    }
+    let word_count = bytes.len() / 4;
+    let words = try RawBuf<u32>.zeroed(word_count);
+    unsafe {
+        for (var i: usize = 0; i < word_count; i += 1) {
+            let b0 = bytes[i * 4] as u32;
+            let b1 = bytes[i * 4 + 1] as u32;
+            let b2 = bytes[i * 4 + 2] as u32;
+            let b3 = bytes[i * 4 + 3] as u32;
+            words.as_ptr().add(i).write(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
+        }
+    }
+    let ci = vk::VkShaderModuleCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        codeSize: bytes.len(),
+        pCode: words.as_ptr(),
+    };
+    var mod_out = vk::VkShaderModule.from_repr(0);
+    unsafe {
+        try check_vk((vkd.create_shader_module)(dev, &raw ci, null, &raw mut mod_out));
+    }
+    return ok(mod_out);
+}
+
+struct ShaderModuleGuard {
+    dev: vk::VkDevice;
+    fn_destroy: vk::PFN_vkDestroyShaderModule;
+    handle: vk::VkShaderModule;
+}
+
+drop fn ShaderModuleGuard(self: &mut ShaderModuleGuard) {
+    if (self.handle.repr() != 0) {
+        unsafe {
+            (self.fn_destroy)(self.dev, self.handle, null);
+        }
+    }
+}
+
+fn create_triangle_pipeline(
+    vkd: &VkDeviceFns,
+    dev: vk::VkDevice,
+    layout: vk::VkPipelineLayout,
+    color_format: vk::VkFormat,
+): vk::VkPipeline fails VkError {
+    let vs_blob = rhift_shaders::triangle_vs_spv();
+    let ps_blob = rhift_shaders::triangle_ps_spv();
+    let vs_mod = ShaderModuleGuard {
+        dev: dev,
+        fn_destroy: vkd.destroy_shader_module,
+        handle: try create_shader_module(vkd, dev, vs_blob.as_slice()),
+    };
+    let ps_mod = ShaderModuleGuard {
+        dev: dev,
+        fn_destroy: vkd.destroy_shader_module,
+        handle: try create_shader_module(vkd, dev, ps_blob.as_slice()),
+    };
+
+    let stages: vk::VkPipelineShaderStageCreateInfo[2] = [
+        vk::VkPipelineShaderStageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT,
+            module_: vs_mod.handle,
+            pName: c"vs_main".ptr(),
+            pSpecializationInfo: null,
+        },
+        vk::VkPipelineShaderStageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT,
+            module_: ps_mod.handle,
+            pName: c"ps_main".ptr(),
+            pSpecializationInfo: null,
+        },
+    ];
+
+    let vertex_input = vk::VkPipelineVertexInputStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        vertexBindingDescriptionCount: 0,
+        pVertexBindingDescriptions: null,
+        vertexAttributeDescriptionCount: 0,
+        pVertexAttributeDescriptions: null,
+    };
+    let input_asm = vk::VkPipelineInputAssemblyStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        topology: vk::VkPrimitiveTopology.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        primitiveRestartEnable: vk::VK_FALSE,
+    };
+    let viewport_state = vk::VkPipelineViewportStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        viewportCount: 1,
+        pViewports: null,
+        scissorCount: 1,
+        pScissors: null,
+    };
+    let cull_back = vk::VkCullModeFlagBits.VK_CULL_MODE_BACK_BIT;
+    let raster = vk::VkPipelineRasterizationStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        depthClampEnable: vk::VK_FALSE,
+        rasterizerDiscardEnable: vk::VK_FALSE,
+        polygonMode: vk::VkPolygonMode.VK_POLYGON_MODE_FILL,
+        cullMode: cull_back.raw() as u32,
+        frontFace: vk::VkFrontFace.VK_FRONT_FACE_CLOCKWISE,
+        depthBiasEnable: vk::VK_FALSE,
+        depthBiasConstantFactor: 0.0,
+        depthBiasClamp: 0.0,
+        depthBiasSlopeFactor: 0.0,
+        lineWidth: 1.0,
+    };
+    let msaa = vk::VkPipelineMultisampleStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        rasterizationSamples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+        sampleShadingEnable: vk::VK_FALSE,
+        minSampleShading: 1.0,
+        pSampleMask: null,
+        alphaToCoverageEnable: vk::VK_FALSE,
+        alphaToOneEnable: vk::VK_FALSE,
+    };
+    let c_r = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_R_BIT;
+    let c_g = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_G_BIT;
+    let c_b = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_B_BIT;
+    let c_a = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_A_BIT;
+    let rgba_mask: u32 = (c_r.raw() as u32) | (c_g.raw() as u32) | (c_b.raw() as u32) | (c_a.raw() as u32);
+    let blend_att = vk::VkPipelineColorBlendAttachmentState {
+        blendEnable: vk::VK_FALSE,
+        srcColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+        dstColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+        colorBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+        srcAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+        dstAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+        alphaBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+        colorWriteMask: rgba_mask,
+    };
+    let color_blend = vk::VkPipelineColorBlendStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        logicOpEnable: vk::VK_FALSE,
+        logicOp: vk::VkLogicOp.VK_LOGIC_OP_COPY,
+        attachmentCount: 1,
+        pAttachments: &raw blend_att,
+        blendConstants: [0.0; 4],
+    };
+    let dyn_states: vk::VkDynamicState[2] = [
+        vk::VkDynamicState.VK_DYNAMIC_STATE_VIEWPORT,
+        vk::VkDynamicState.VK_DYNAMIC_STATE_SCISSOR,
+    ];
+    let dynamic_state = vk::VkPipelineDynamicStateCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        dynamicStateCount: 2,
+        pDynamicStates: &raw dyn_states[0],
+    };
+    let fmt_arr: vk::VkFormat[1] = [color_format];
+    let rendering_ci = vk::VkPipelineRenderingCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        pNext: null,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachmentFormats: &raw fmt_arr[0],
+        depthAttachmentFormat: vk::VkFormat.VK_FORMAT_UNDEFINED,
+        stencilAttachmentFormat: vk::VkFormat.VK_FORMAT_UNDEFINED,
+    };
+
+    let gp_ci = vk::VkGraphicsPipelineCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        pNext: (&raw rendering_ci).cast<void>(),
+        flags: 0,
+        stageCount: 2,
+        pStages: &raw stages[0],
+        pVertexInputState: &raw vertex_input,
+        pInputAssemblyState: &raw input_asm,
+        pTessellationState: null,
+        pViewportState: &raw viewport_state,
+        pRasterizationState: &raw raster,
+        pMultisampleState: &raw msaa,
+        pDepthStencilState: null,
+        pColorBlendState: &raw color_blend,
+        pDynamicState: &raw dynamic_state,
+        layout: layout,
+        renderPass: vk::VkRenderPass.from_repr(0),
+        subpass: 0,
+        basePipelineHandle: vk::VkPipeline.from_repr(0),
+        basePipelineIndex: -1,
+    };
+
+    var pso = vk::VkPipeline.from_repr(0);
+    unsafe {
+        try check_vk((vkd.create_graphics_pipelines)(
+            dev,
+            vk::VkPipelineCache.from_repr(0),
+            1,
+            &raw gp_ci,
+            null,
+            &raw mut pso,
+        ));
+    }
+    return ok(pso);
+}
+
+fn create_device_bundle(
+    ib: &VkInstanceBundle,
+    sel: SelectedDevice,
+    need_swapchain: bool,
+    pipeline_format: vk::VkFormat,
+): VkDeviceBundle fails VkError {
+    let prio: f32 = 1.0;
+    let q_ci = vk::VkDeviceQueueCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        queueFamilyIndex: sel.queue_family,
+        queueCount: 1,
+        pQueuePriorities: &raw prio,
+    };
+
+    let v13_buf = try RawBuf<vk::VkPhysicalDeviceVulkan13Features>.zeroed(1);
+    let v11_buf = try RawBuf<vk::VkPhysicalDeviceVulkan11Features>.zeroed(1);
+    unsafe {
+        (*v13_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        (*v13_buf.as_ptr()).pNext = null;
+        (*v13_buf.as_ptr()).synchronization2 = vk::VK_TRUE;
+        (*v13_buf.as_ptr()).dynamicRendering = vk::VK_TRUE;
+
+        (*v11_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+        (*v11_buf.as_ptr()).pNext = v13_buf.as_ptr().cast<void>();
+        (*v11_buf.as_ptr()).shaderDrawParameters = vk::VK_TRUE;
+    }
+
+    var dev_exts: (const c_char*)[1] = [c"VK_KHR_swapchain".ptr()];
+    var dev_ext_count: u32 = 0;
+    var pp_dev_exts: (const (const c_char*)*)? = null;
+    if (need_swapchain) {
+        dev_ext_count = 1;
+        pp_dev_exts = &raw dev_exts[0];
+    }
+
+    let dev_ci = vk::VkDeviceCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        pNext: v11_buf.as_ptr().cast<void>(),
+        flags: 0,
+        queueCreateInfoCount: 1,
+        pQueueCreateInfos: &raw q_ci,
+        enabledLayerCount: 0,
+        ppEnabledLayerNames: null,
+        enabledExtensionCount: dev_ext_count,
+        ppEnabledExtensionNames: pp_dev_exts,
+        pEnabledFeatures: null,
+    };
+
+    var dev_slot: void*? = null;
+    unsafe {
+        try check_vk((ib.vki.create_device)(sel.physical, &raw dev_ci, null, (&raw mut dev_slot).cast<vk::VkDevice>()));
+    }
+    if let dev_raw = dev_slot {
+        var dev_opt: vk::VkDevice? = null;
+        unsafe {
+            dev_opt = memory::transmute<vk::VkDevice>(dev_raw);
+        }
+        if let dev = dev_opt {
+            let vkd_res = VkDeviceFns.load(ib.vki.get_device_proc_addr, dev, need_swapchain);
+            match vkd_res {
+                ok(vkd) => {
+                    var queue_slot: void*? = null;
+                    unsafe {
+                        (vkd.get_device_queue)(dev, sel.queue_family, 0, (&raw mut queue_slot).cast<vk::VkQueue>());
+                    }
+                    if let queue_raw = queue_slot {
+                        var queue_opt: vk::VkQueue? = null;
+                        unsafe {
+                            queue_opt = memory::transmute<vk::VkQueue>(queue_raw);
+                        }
+                        if let queue = queue_opt {
+                            // Build RAII bundle early so any subsequent failure destroys partial handles cleanly!
+                            var bundle = VkDeviceBundle {
+                                vkd: vkd,
+                                physical: sel.physical,
+                                queue_family: sel.queue_family,
+                                device: dev,
+                                queue: queue,
+                                cmd_pool: vk::VkCommandPool.from_repr(0),
+                                cmd_buf: null,
+                                fence: vk::VkFence.from_repr(0),
+                                pipeline_layout: vk::VkPipelineLayout.from_repr(0),
+                                pipeline: vk::VkPipeline.from_repr(0),
+                            };
+
+                            let pool_flag = vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+                            let pool_ci = vk::VkCommandPoolCreateInfo {
+                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                                pNext: null,
+                                flags: pool_flag.raw() as u32,
+                                queueFamilyIndex: sel.queue_family,
+                            };
+                            unsafe {
+                                try check_vk((bundle.vkd.create_command_pool)(
+                                    bundle.device,
+                                    &raw pool_ci,
+                                    null,
+                                    &raw mut bundle.cmd_pool,
+                                ));
+                            }
+
+                            let cb_ai = vk::VkCommandBufferAllocateInfo {
+                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                                pNext: null,
+                                commandPool: bundle.cmd_pool,
+                                level: vk::VkCommandBufferLevel.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                                commandBufferCount: 1,
+                            };
+                            var cb_slot: void*? = null;
+                            unsafe {
+                                try check_vk((bundle.vkd.allocate_command_buffers)(
+                                    bundle.device,
+                                    &raw cb_ai,
+                                    (&raw mut cb_slot).cast<vk::VkCommandBuffer>(),
+                                ));
+                            }
+                            if let cb_raw = cb_slot {
+                                unsafe {
+                                    bundle.cmd_buf = memory::transmute<vk::VkCommandBuffer>(cb_raw);
+                                }
+                            } else {
+                                return err(VkError.vk_result { code: -3 });
+                            }
+
+                            let fence_ci = vk::VkFenceCreateInfo {
+                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+                                pNext: null,
+                                flags: 0,
+                            };
+                            unsafe {
+                                try check_vk((bundle.vkd.create_fence)(
+                                    bundle.device,
+                                    &raw fence_ci,
+                                    null,
+                                    &raw mut bundle.fence,
+                                ));
+                            }
+
+                            let st_v = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT;
+                            let st_f = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT;
+                            let push_range = vk::VkPushConstantRange {
+                                stageFlags: ((st_v.raw() as u32) | (st_f.raw() as u32)),
+                                offset: 0,
+                                size: 40,
+                            };
+                            let pl_ci = vk::VkPipelineLayoutCreateInfo {
+                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                pNext: null,
+                                flags: 0,
+                                setLayoutCount: 0,
+                                pSetLayouts: null,
+                                pushConstantRangeCount: 1,
+                                pPushConstantRanges: &raw push_range,
+                            };
+                            unsafe {
+                                try check_vk((bundle.vkd.create_pipeline_layout)(
+                                    bundle.device,
+                                    &raw pl_ci,
+                                    null,
+                                    &raw mut bundle.pipeline_layout,
+                                ));
+                            }
+
+                            bundle.pipeline = try create_triangle_pipeline(
+                                &bundle.vkd,
+                                bundle.device,
+                                bundle.pipeline_layout,
+                                pipeline_format,
+                            );
+                            return ok(move bundle);
+                        }
+                    }
+                    unsafe {
+                        (vkd.destroy_device)(dev, null);
+                    }
+                    return err(VkError.vk_result { code: -3 });
+                },
+                err(e) => {
+                    // Best-effort destroy device if device fn table load failed.
+                    match vulkan_loader::load_dev_raw(
+                        ib.vki.get_device_proc_addr,
+                        dev,
+                        c"vkDestroyDevice".ptr(),
+                    ) {
+                        ok(raw_dest) => {
+                            unsafe {
+                                let fn_dest = memory::transmute<vk::PFN_vkDestroyDevice>(raw_dest);
+                                fn_dest(dev, null);
+                            }
+                        },
+                        err(e2) => {},
+                    }
+                    return err(e);
+                },
+            }
+        }
+    }
+    return err(VkError.vk_result { code: -3 });
+}
+
+fn find_memory_type(
+    vki: &VkInstanceFns,
+    phys: vk::VkPhysicalDevice,
+    type_bits: u32,
+    required_flags: u32,
+): u32 fails VkError {
+    let mem_props = try RawBuf<vk::VkPhysicalDeviceMemoryProperties>.zeroed(1);
+    unsafe {
+        (vki.get_physical_device_memory_properties)(phys, mem_props.as_ptr());
+        let count = (*mem_props.as_ptr()).memoryTypeCount;
+        var limit = count;
+        if (limit > 32) {
+            limit = 32;
+        }
+        for (var i: u32 = 0; i < limit; i += 1) {
+            let bit: u32 = 1 << i;
+            let flags = (*mem_props.as_ptr()).memoryTypes[i as usize].propertyFlags;
+            if ((type_bits & bit) != 0 && (flags & required_flags) == required_flags) {
+                return ok(i);
+            }
+        }
+    }
+    return err(VkError.no_memory_type);
+}
+
+fn cmd_image_barrier(
+    vkd: &VkDeviceFns,
+    cb: vk::VkCommandBuffer?,
+    image: vk::VkImage,
+    old_layout: vk::VkImageLayout,
+    new_layout: vk::VkImageLayout,
+    src_stage: u64,
+    src_access: u64,
+    dst_stage: u64,
+    dst_access: u64,
+) {
+    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
+    let barrier = vk::VkImageMemoryBarrier2 {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        pNext: null,
+        srcStageMask: src_stage,
+        srcAccessMask: src_access,
+        dstStageMask: dst_stage,
+        dstAccessMask: dst_access,
+        oldLayout: old_layout,
+        newLayout: new_layout,
+        srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+        dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+        image: image,
+        subresourceRange: vk::VkImageSubresourceRange {
+            aspectMask: color_bit.raw() as u32,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+    };
+    let dep = vk::VkDependencyInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: null,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0,
+        pMemoryBarriers: null,
+        bufferMemoryBarrierCount: 0,
+        pBufferMemoryBarriers: null,
+        imageMemoryBarrierCount: 1,
+        pImageMemoryBarriers: &raw barrier,
+    };
+    unsafe {
+        (vkd.cmd_pipeline_barrier2)(cb, &raw dep);
+    }
+}
+
+fn record_golden_triangles(
+    vkd: &VkDeviceFns,
+    cb: vk::VkCommandBuffer?,
+    pipeline_layout: vk::VkPipelineLayout,
+    pipeline: vk::VkPipeline,
+    color_view: vk::VkImageView,
+    width: u32,
+    height: u32,
+) {
+    let clear_val = vk::VkClearValue {
+        color: vk::VkClearColorValue {
+            float32: [0.2, 0.4, 0.6, 1.0],
+        },
+    };
+    let color_att = vk::VkRenderingAttachmentInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        pNext: null,
+        imageView: color_view,
+        imageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        resolveMode: vk::VkResolveModeFlagBits.VK_RESOLVE_MODE_NONE,
+        resolveImageView: vk::VkImageView.from_repr(0),
+        resolveImageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        loadOp: vk::VkAttachmentLoadOp.VK_ATTACHMENT_LOAD_OP_CLEAR,
+        storeOp: vk::VkAttachmentStoreOp.VK_ATTACHMENT_STORE_OP_STORE,
+        clearValue: clear_val,
+    };
+    let render_info = vk::VkRenderingInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_RENDERING_INFO,
+        pNext: null,
+        flags: 0,
+        renderArea: vk::VkRect2D {
+            offset: vk::VkOffset2D { x: 0, y: 0 },
+            extent: vk::VkExtent2D { width: width, height: height },
+        },
+        layerCount: 1,
+        viewMask: 0,
+        colorAttachmentCount: 1,
+        pColorAttachments: &raw color_att,
+        pDepthAttachment: null,
+        pStencilAttachment: null,
+    };
+
+    // Negative-height viewport (core since Vulkan 1.1) matches D3D12 y-up NDC and CW front-face winding.
+    let vp = vk::VkViewport {
+        x: 0.0,
+        y: height as f32,
+        width: width as f32,
+        height: -(height as f32),
+        minDepth: 0.0,
+        maxDepth: 1.0,
+    };
+    let sc = vk::VkRect2D {
+        offset: vk::VkOffset2D { x: 0, y: 0 },
+        extent: vk::VkExtent2D { width: width, height: height },
+    };
+
+    let st_v = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT;
+    let st_f = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT;
+    let push_stages: u32 = (st_v.raw() as u32) | (st_f.raw() as u32);
+
+    // Front CW triangle: pixel corners (8,8), (40,8), (8,48) in 64x64 -> NDC y-up.
+    let front_push: f32[10] = [
+        1.0, 0.8, 0.0, 1.0,
+        -0.75, 0.75,
+        0.25, 0.75,
+        -0.75, -0.5,
+    ];
+    // Back-facing CCW twin: pixel corners (56,56), (56,16), (24,56) -> must be culled!
+    let back_push: f32[10] = [
+        1.0, 0.0, 1.0, 1.0,
+        0.75, -0.75,
+        0.75, 0.5,
+        -0.25, -0.75,
+    ];
+
+    unsafe {
+        (vkd.cmd_begin_rendering)(cb, &raw render_info);
+        (vkd.cmd_bind_pipeline)(cb, vk::VkPipelineBindPoint.VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        (vkd.cmd_set_viewport)(cb, 0, 1, &raw vp);
+        (vkd.cmd_set_scissor)(cb, 0, 1, &raw sc);
+        (vkd.cmd_push_constants)(cb, pipeline_layout, push_stages, 0, 40, (&raw front_push[0]).cast<void>());
+        (vkd.cmd_draw)(cb, 3, 1, 0, 0);
+        (vkd.cmd_push_constants)(cb, pipeline_layout, push_stages, 0, 40, (&raw back_push[0]).cast<void>());
+        (vkd.cmd_draw)(cb, 3, 1, 0, 0);
+        (vkd.cmd_end_rendering)(cb);
+    }
+}
+
+struct OffscreenTarget {
+    dev: vk::VkDevice;
+    fn_destroy_view: vk::PFN_vkDestroyImageView;
+    fn_destroy_image: vk::PFN_vkDestroyImage;
+    fn_destroy_buf: vk::PFN_vkDestroyBuffer;
+    fn_free_mem: vk::PFN_vkFreeMemory;
+    image: vk::VkImage;
+    image_mem: vk::VkDeviceMemory;
+    image_view: vk::VkImageView;
+    readback_buf: vk::VkBuffer;
+    readback_mem: vk::VkDeviceMemory;
+}
+
+drop fn OffscreenTarget(self: &mut OffscreenTarget) {
+    unsafe {
+        if (self.image_view.repr() != 0) {
+            (self.fn_destroy_view)(self.dev, self.image_view, null);
+        }
+        if (self.image.repr() != 0) {
+            (self.fn_destroy_image)(self.dev, self.image, null);
+        }
+        if (self.image_mem.repr() != 0) {
+            (self.fn_free_mem)(self.dev, self.image_mem, null);
+        }
+        if (self.readback_buf.repr() != 0) {
+            (self.fn_destroy_buf)(self.dev, self.readback_buf, null);
+        }
+        if (self.readback_mem.repr() != 0) {
+            (self.fn_free_mem)(self.dev, self.readback_mem, null);
+        }
+    }
+}
+
+fn create_offscreen_target(
+    ib: &VkInstanceBundle,
+    db: &VkDeviceBundle,
+    width: u32,
+    height: u32,
+): OffscreenTarget fails VkError {
+    var tgt = OffscreenTarget {
+        dev: db.device,
+        fn_destroy_view: db.vkd.destroy_image_view,
+        fn_destroy_image: db.vkd.destroy_image,
+        fn_destroy_buf: db.vkd.destroy_buffer,
+        fn_free_mem: db.vkd.free_memory,
+        image: vk::VkImage.from_repr(0),
+        image_mem: vk::VkDeviceMemory.from_repr(0),
+        image_view: vk::VkImageView.from_repr(0),
+        readback_buf: vk::VkBuffer.from_repr(0),
+        readback_mem: vk::VkDeviceMemory.from_repr(0),
+    };
+
+    let u_color = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    let u_src = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    let img_ci = vk::VkImageCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        imageType: vk::VkImageType.VK_IMAGE_TYPE_2D,
+        format: vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM,
+        extent: vk::VkExtent3D { width: width, height: height, depth: 1 },
+        mipLevels: 1,
+        arrayLayers: 1,
+        samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+        tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+        usage: ((u_color.raw() as u32) | (u_src.raw() as u32)),
+        sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: null,
+        initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    unsafe {
+        try check_vk((db.vkd.create_image)(db.device, &raw img_ci, null, &raw mut tgt.image));
+    }
+
+    let img_req = try RawBuf<vk::VkMemoryRequirements>.zeroed(1);
+    unsafe {
+        (db.vkd.get_image_memory_requirements)(db.device, tgt.image, img_req.as_ptr());
+    }
+    let dev_local = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    var img_mem_size: u64 = 0;
+    var img_type_bits: u32 = 0;
+    unsafe {
+        img_mem_size = (*img_req.as_ptr()).size;
+        img_type_bits = (*img_req.as_ptr()).memoryTypeBits;
+    }
+    let img_mem_idx = try find_memory_type(&ib.vki, db.physical, img_type_bits, dev_local.raw() as u32);
+    let img_ai = vk::VkMemoryAllocateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        pNext: null,
+        allocationSize: img_mem_size,
+        memoryTypeIndex: img_mem_idx,
+    };
+    unsafe {
+        try check_vk((db.vkd.allocate_memory)(db.device, &raw img_ai, null, &raw mut tgt.image_mem));
+        try check_vk((db.vkd.bind_image_memory)(db.device, tgt.image, tgt.image_mem, 0));
+    }
+
+    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
+    let iv_ci = vk::VkImageViewCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        image: tgt.image,
+        viewType: vk::VkImageViewType.VK_IMAGE_VIEW_TYPE_2D,
+        format: vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM,
+        components: vk::VkComponentMapping {
+            r: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+            g: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+            b: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+            a: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+        },
+        subresourceRange: vk::VkImageSubresourceRange {
+            aspectMask: color_bit.raw() as u32,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+    };
+    unsafe {
+        try check_vk((db.vkd.create_image_view)(db.device, &raw iv_ci, null, &raw mut tgt.image_view));
+    }
+
+    let buf_bytes: u64 = (width as u64) * (height as u64) * 4;
+    let u_dst = vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    let buf_ci = vk::VkBufferCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        size: buf_bytes,
+        usage: u_dst.raw() as u32,
+        sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: null,
+    };
+    unsafe {
+        try check_vk((db.vkd.create_buffer)(db.device, &raw buf_ci, null, &raw mut tgt.readback_buf));
+    }
+
+    let buf_req = try RawBuf<vk::VkMemoryRequirements>.zeroed(1);
+    unsafe {
+        (db.vkd.get_buffer_memory_requirements)(db.device, tgt.readback_buf, buf_req.as_ptr());
+    }
+    let host_vis = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    let host_coh = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    var buf_mem_size: u64 = 0;
+    var buf_type_bits: u32 = 0;
+    unsafe {
+        buf_mem_size = (*buf_req.as_ptr()).size;
+        buf_type_bits = (*buf_req.as_ptr()).memoryTypeBits;
+    }
+    let buf_mem_idx = try find_memory_type(
+        &ib.vki,
+        db.physical,
+        buf_type_bits,
+        (host_vis.raw() as u32) | (host_coh.raw() as u32),
+    );
+    let buf_ai = vk::VkMemoryAllocateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        pNext: null,
+        allocationSize: buf_mem_size,
+        memoryTypeIndex: buf_mem_idx,
+    };
+    unsafe {
+        try check_vk((db.vkd.allocate_memory)(db.device, &raw buf_ai, null, &raw mut tgt.readback_mem));
+        try check_vk((db.vkd.bind_buffer_memory)(db.device, tgt.readback_buf, tgt.readback_mem, 0));
+    }
+
+    return ok(move tgt);
+}
+
+fn render_offscreen_inner(
+    ib: &VkInstanceBundle,
+    adapter: AdapterChoice,
+): ArrayList<u8> fails VkError {
+    let sel = try pick_physical_device(&ib.vki, ib.instance, adapter, vk::VkSurfaceKHR.from_repr(0));
+    let db = try create_device_bundle(ib, sel, false, vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM);
+    let tgt = try create_offscreen_target(ib, &db, GOLDEN_W, GOLDEN_H);
+
+    let one_time = vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    let begin_info = vk::VkCommandBufferBeginInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        pNext: null,
+        flags: one_time.raw() as u32,
+        pInheritanceInfo: null,
+    };
+    unsafe {
+        try check_vk((db.vkd.begin_command_buffer)(db.cmd_buf, &raw begin_info));
+    }
+
+    cmd_image_barrier(
+        &db.vkd,
+        db.cmd_buf,
+        tgt.image,
+        vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        vk::VK_PIPELINE_STAGE_2_NONE as u64,
+        vk::VK_ACCESS_2_NONE as u64,
+        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+    );
+
+    record_golden_triangles(
+        &db.vkd,
+        db.cmd_buf,
+        db.pipeline_layout,
+        db.pipeline,
+        tgt.image_view,
+        GOLDEN_W,
+        GOLDEN_H,
+    );
+
+    cmd_image_barrier(
+        &db.vkd,
+        db.cmd_buf,
+        tgt.image,
+        vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+        vk::VK_PIPELINE_STAGE_2_COPY_BIT as u64,
+        vk::VK_ACCESS_2_TRANSFER_READ_BIT as u64,
+    );
+
+    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
+    let region = vk::VkBufferImageCopy {
+        bufferOffset: 0,
+        bufferRowLength: 0,
+        bufferImageHeight: 0,
+        imageSubresource: vk::VkImageSubresourceLayers {
+            aspectMask: color_bit.raw() as u32,
+            mipLevel: 0,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+        imageOffset: vk::VkOffset3D { x: 0, y: 0, z: 0 },
+        imageExtent: vk::VkExtent3D { width: GOLDEN_W, height: GOLDEN_H, depth: 1 },
+    };
+    unsafe {
+        (db.vkd.cmd_copy_image_to_buffer)(
+            db.cmd_buf,
+            tgt.image,
+            vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            tgt.readback_buf,
+            1,
+            &raw region,
+        );
+    }
+
+    let buf_barrier = vk::VkBufferMemoryBarrier2 {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+        pNext: null,
+        srcStageMask: vk::VK_PIPELINE_STAGE_2_COPY_BIT as u64,
+        srcAccessMask: vk::VK_ACCESS_2_TRANSFER_WRITE_BIT as u64,
+        dstStageMask: vk::VK_PIPELINE_STAGE_2_HOST_BIT as u64,
+        dstAccessMask: vk::VK_ACCESS_2_HOST_READ_BIT as u64,
+        srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+        dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+        buffer: tgt.readback_buf,
+        offset: 0,
+        size: vk::VK_WHOLE_SIZE as u64,
+    };
+    let buf_dep = vk::VkDependencyInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        pNext: null,
+        dependencyFlags: 0,
+        memoryBarrierCount: 0,
+        pMemoryBarriers: null,
+        bufferMemoryBarrierCount: 1,
+        pBufferMemoryBarriers: &raw buf_barrier,
+        imageMemoryBarrierCount: 0,
+        pImageMemoryBarriers: null,
+    };
+    unsafe {
+        (db.vkd.cmd_pipeline_barrier2)(db.cmd_buf, &raw buf_dep);
+        try check_vk((db.vkd.end_command_buffer)(db.cmd_buf));
+    }
+
+    let cb_sub = vk::VkCommandBufferSubmitInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        pNext: null,
+        commandBuffer: db.cmd_buf,
+        deviceMask: 0,
+    };
+    let sub_info = vk::VkSubmitInfo2 {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        pNext: null,
+        flags: 0,
+        waitSemaphoreInfoCount: 0,
+        pWaitSemaphoreInfos: null,
+        commandBufferInfoCount: 1,
+        pCommandBufferInfos: &raw cb_sub,
+        signalSemaphoreInfoCount: 0,
+        pSignalSemaphoreInfos: null,
+    };
+    unsafe {
+        try check_vk((db.vkd.queue_submit2)(db.queue, 1, &raw sub_info, db.fence));
+        let wr = (db.vkd.wait_for_fences)(db.device, 1, &raw db.fence, vk::VK_TRUE, WAIT_TIMEOUT_NS);
+        if (wr == vk::VkResult.VK_TIMEOUT) {
+            return err(VkError.timeout);
+        }
+        try check_vk(wr);
+    }
+
+    let total_bytes: usize = (GOLDEN_W as usize) * (GOLDEN_H as usize) * 4;
+    var mapped: void*? = null;
+    unsafe {
+        try check_vk((db.vkd.map_memory)(
+            db.device,
+            tgt.readback_mem,
+            0,
+            total_bytes as u64,
+            0,
+            (&raw mut mapped).cast<void*>(),
+        ));
+    }
+    var pixels = ArrayList<u8>.new();
+    match pixels.try_reserve(total_bytes) {
+        ok() => {},
+        err(e) => {
+            unsafe {
+                (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
+            }
+            return err(VkError.out_of_memory);
+        },
+    }
+    if let base = mapped {
+        let base_u8 = base.cast<u8>();
+        unsafe {
+            for (var i: usize = 0; i < total_bytes; i += 1) {
+                pixels.push_within_capacity(base_u8.add(i).read());
+            }
+            (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
+        }
+    } else {
+        unsafe {
+            (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
+        }
+        return err(VkError.vk_result { code: -5 });
+    }
+
+    // `tgt` and `db` drop here (in reverse order: tgt -> db) so any destroy-time validation errors
+    // are captured before `render_offscreen_golden` reads `ib.counters.validation_count()`.
+    return ok(move pixels);
+}
+
+pub fn render_offscreen_golden(
+    adapter: AdapterChoice,
+    enable_debug: bool,
+): VkGoldenResult fails VkError {
+    let ib = try create_instance_bundle(enable_debug, false);
+    let pixels = try render_offscreen_inner(&ib, adapter);
+    let msgs = ib.counters.validation_count();
+    if (msgs != 0) {
+        return err(VkError.validation_messages { count: msgs });
+    }
+    return ok(VkGoldenResult {
+        pixels: move pixels,
+        validation_messages: msgs,
+    });
+}
+
+// =========================================================================
+// Swapchain + Window Demo (Win32 HWND / Linux xcb)
+// =========================================================================
+
+struct SurfaceGuard {
+    inst: vk::VkInstance;
+    fn_destroy: vk::PFN_vkDestroySurfaceKHR;
+    surface: vk::VkSurfaceKHR;
+}
+
+drop fn SurfaceGuard(self: &mut SurfaceGuard) {
+    if (self.surface.repr() != 0) {
+        unsafe {
+            (self.fn_destroy)(self.inst, self.surface, null);
+        }
+    }
+}
+
+fn choose_surface_format(
+    vki: &VkInstanceFns,
+    phys: vk::VkPhysicalDevice,
+    surface: vk::VkSurfaceKHR,
+): vk::VkSurfaceFormatKHR fails VkError {
+    if let fn_fmts = vki.get_surface_formats {
+        var count: u32 = 0;
+        unsafe {
+            try check_vk(fn_fmts(phys, surface, &raw mut count, null));
+        }
+        if (count == 0) {
+            return err(VkError.surface_unsupported);
+        }
+        let buf = try RawBuf<vk::VkSurfaceFormatKHR>.zeroed(count as usize);
+        unsafe {
+            let r = fn_fmts(phys, surface, &raw mut count, buf.as_ptr());
+            if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
+                return err(VkError.vk_result { code: r.raw() });
+            }
+            var n = count as usize;
+            if (n > buf.len()) {
+                n = buf.len();
+            }
+            for (var i: usize = 0; i < n; i += 1) {
+                let sf = buf.as_ptr().add(i).read();
+                if (sf.colorSpace == vk::VkColorSpaceKHR.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+                    && (sf.format == vk::VkFormat.VK_FORMAT_B8G8R8A8_UNORM
+                        || sf.format == vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM))
+                {
+                    return ok(sf);
+                }
+            }
+            return ok(buf.as_ptr().read());
+        }
+    }
+    return err(VkError.surface_unsupported);
+}
+
+fn pick_composite_alpha(supported: u32): vk::VkCompositeAlphaFlagBitsKHR {
+    let op = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if ((supported & (op.raw() as u32)) != 0) {
+        return op;
+    }
+    let inh = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    if ((supported & (inh.raw() as u32)) != 0) {
+        return inh;
+    }
+    return vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+}
+
+fn clamp_u32(v: u32, lo: u32, hi: u32): u32 {
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+struct SwapchainResources {
+    dev: vk::VkDevice;
+    fn_destroy_sc: vk::PFN_vkDestroySwapchainKHR;
+    fn_destroy_view: vk::PFN_vkDestroyImageView;
+    fn_destroy_sem: vk::PFN_vkDestroySemaphore;
+    fn_wait_idle: vk::PFN_vkDeviceWaitIdle;
+    swapchain: vk::VkSwapchainKHR;
+    extent: vk::VkExtent2D;
+    images: ArrayList<vk::VkImage>;
+    views: ArrayList<vk::VkImageView>;
+    acquire_sem: vk::VkSemaphore;
+    present_sems: ArrayList<vk::VkSemaphore>;
+}
+
+fn SwapchainResources.clear_swapchain_only(self: &mut SwapchainResources) {
+    unsafe {
+        for (var i: usize = 0; i < self.views.len(); i += 1) {
+            let v = self.views[i];
+            if (v.repr() != 0) {
+                (self.fn_destroy_view)(self.dev, v, null);
+            }
+        }
+        self.views.clear();
+        self.images.clear();
+        for (var i: usize = 0; i < self.present_sems.len(); i += 1) {
+            let s = self.present_sems[i];
+            if (s.repr() != 0) {
+                (self.fn_destroy_sem)(self.dev, s, null);
+            }
+        }
+        self.present_sems.clear();
+        if (self.swapchain.repr() != 0) {
+            (self.fn_destroy_sc)(self.dev, self.swapchain, null);
+            self.swapchain = vk::VkSwapchainKHR.from_repr(0);
+        }
+    }
+}
+
+drop fn SwapchainResources(self: &mut SwapchainResources) {
+    unsafe {
+        discard (self.fn_wait_idle)(self.dev);
+    }
+    self.clear_swapchain_only();
+    if (self.acquire_sem.repr() != 0) {
+        unsafe {
+            (self.fn_destroy_sem)(self.dev, self.acquire_sem, null);
+        }
+    }
+}
+
+fn rebuild_swapchain(
+    sc_res: &mut SwapchainResources,
+    ib: &VkInstanceBundle,
+    db: &VkDeviceBundle,
+    surface: vk::VkSurfaceKHR,
+    sf: vk::VkSurfaceFormatKHR,
+    req_w: u32,
+    req_h: u32,
+) fails VkError {
+    unsafe {
+        try check_vk((db.vkd.device_wait_idle)(db.device));
+    }
+    sc_res.clear_swapchain_only();
+
+    let caps_buf = try RawBuf<vk::VkSurfaceCapabilitiesKHR>.zeroed(1);
+    if let fn_caps = ib.vki.get_surface_capabilities {
+        unsafe {
+            try check_vk(fn_caps(db.physical, surface, caps_buf.as_ptr()));
+        }
+    } else {
+        return err(VkError.surface_unsupported);
+    }
+
+    var min_count: u32 = 2;
+    var extent = vk::VkExtent2D { width: req_w, height: req_h };
+    var pre_transform = vk::VkSurfaceTransformFlagBitsKHR.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    var comp_alpha = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    unsafe {
+        let caps = caps_buf.as_ptr().read();
+        min_count = caps.minImageCount + 1;
+        if (min_count < 2) {
+            min_count = 2;
+        }
+        if (caps.maxImageCount > 0 && min_count > caps.maxImageCount) {
+            min_count = caps.maxImageCount;
+        }
+        if (caps.currentExtent.width != EXTENT_SPECIAL && caps.currentExtent.height != EXTENT_SPECIAL) {
+            extent = caps.currentExtent;
+        } else {
+            extent = vk::VkExtent2D {
+                width: clamp_u32(req_w, caps.minImageExtent.width, caps.maxImageExtent.width),
+                height: clamp_u32(req_h, caps.minImageExtent.height, caps.maxImageExtent.height),
+            };
+        }
+        pre_transform = caps.currentTransform;
+        comp_alpha = pick_composite_alpha(caps.supportedCompositeAlpha);
+    }
+
+    if (extent.width == 0 || extent.height == 0) {
+        sc_res.extent = extent;
+        return ok();
+    }
+
+    let u_color = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    let sc_ci = vk::VkSwapchainCreateInfoKHR {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+        pNext: null,
+        flags: 0,
+        surface: surface,
+        minImageCount: min_count,
+        imageFormat: sf.format,
+        imageColorSpace: sf.colorSpace,
+        imageExtent: extent,
+        imageArrayLayers: 1,
+        imageUsage: u_color.raw() as u32,
+        imageSharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+        queueFamilyIndexCount: 0,
+        pQueueFamilyIndices: null,
+        preTransform: pre_transform,
+        compositeAlpha: comp_alpha,
+        presentMode: vk::VkPresentModeKHR.VK_PRESENT_MODE_FIFO_KHR,
+        clipped: vk::VK_TRUE,
+        oldSwapchain: vk::VkSwapchainKHR.from_repr(0),
+    };
+
+    if let fn_create_sc = db.vkd.create_swapchain {
+        unsafe {
+            try check_vk(fn_create_sc(db.device, &raw sc_ci, null, &raw mut sc_res.swapchain));
+        }
+    } else {
+        return err(VkError.surface_unsupported);
+    }
+    sc_res.extent = extent;
+
+    var img_count: u32 = 0;
+    if let fn_get_imgs = db.vkd.get_swapchain_images {
+        unsafe {
+            try check_vk(fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, null));
+        }
+        if (img_count == 0) {
+            return err(VkError.surface_unsupported);
+        }
+        let img_buf = try RawBuf<vk::VkImage>.zeroed(img_count as usize);
+        unsafe {
+            try check_vk(fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, img_buf.as_ptr()));
+        }
+        let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
+        let sem_ci = vk::VkSemaphoreCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+        };
+        for (var i: usize = 0; i < (img_count as usize); i += 1) {
+            var img = vk::VkImage.from_repr(0);
+            unsafe {
+                img = img_buf.as_ptr().add(i).read();
+            }
+            sc_res.images.push(img);
+
+            let iv_ci = vk::VkImageViewCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                image: img,
+                viewType: vk::VkImageViewType.VK_IMAGE_VIEW_TYPE_2D,
+                format: sf.format,
+                components: vk::VkComponentMapping {
+                    r: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                    g: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                    b: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                    a: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                },
+                subresourceRange: vk::VkImageSubresourceRange {
+                    aspectMask: color_bit.raw() as u32,
+                    baseMipLevel: 0,
+                    levelCount: 1,
+                    baseArrayLayer: 0,
+                    layerCount: 1,
+                },
+            };
+            var view = vk::VkImageView.from_repr(0);
+            unsafe {
+                try check_vk((db.vkd.create_image_view)(db.device, &raw iv_ci, null, &raw mut view));
+            }
+            sc_res.views.push(view);
+
+            var psem = vk::VkSemaphore.from_repr(0);
+            unsafe {
+                try check_vk((db.vkd.create_semaphore)(db.device, &raw sem_ci, null, &raw mut psem));
+            }
+            sc_res.present_sems.push(psem);
+        }
+    } else {
+        return err(VkError.surface_unsupported);
+    }
+
+    return ok();
+}
+
+fn open_demo_window(visible: bool): Window fails VkError {
+    match Window.open(WindowConfig {
+        title: "Rhift G1.5 - Vulkan Triangle",
+        width: 640,
+        height: 480,
+        visible: visible,
+    }) {
+        ok(w) => {
+            return ok(move w);
+        },
+        err(e) => {
+            return err(VkError.window_failed);
+        },
+    }
+}
+
+fn run_window_inner(
+    win: &mut Window,
+    ib: &VkInstanceBundle,
+    adapter: AdapterChoice,
+    max_frames: u32,
+): u32 fails VkError {
+    let native = win.native();
+    let raw_surface = try vulkan_loader::create_platform_surface(ib.gipa, ib.instance, &native);
+    var fn_destroy_surf_opt = ib.vki.destroy_surface;
+    if let fn_destroy_surf = fn_destroy_surf_opt {
+        let surf_guard = SurfaceGuard {
+            inst: ib.instance,
+            fn_destroy: fn_destroy_surf,
+            surface: raw_surface,
+        };
+
+        let sel = try pick_physical_device(&ib.vki, ib.instance, adapter, surf_guard.surface);
+        let sf = try choose_surface_format(&ib.vki, sel.physical, surf_guard.surface);
+        let db = try create_device_bundle(ib, sel, true, sf.format);
+
+        var fn_destroy_sc_opt = db.vkd.destroy_swapchain;
+        var fn_acquire_opt = db.vkd.acquire_next_image;
+        var fn_present_opt = db.vkd.queue_present;
+        if let fn_destroy_sc = fn_destroy_sc_opt {
+            if let fn_acquire = fn_acquire_opt {
+                if let fn_present = fn_present_opt {
+                    let sem_ci = vk::VkSemaphoreCreateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+                        pNext: null,
+                        flags: 0,
+                    };
+                    var acquire_sem = vk::VkSemaphore.from_repr(0);
+                    unsafe {
+                        try check_vk((db.vkd.create_semaphore)(db.device, &raw sem_ci, null, &raw mut acquire_sem));
+                    }
+
+                    // Declared AFTER `db` and `surf_guard` so drop order is:
+                    // sc_res (wait_idle -> views -> sems -> swapchain) -> db (wait_idle -> device) -> surf_guard -> ib -> win!
+                    var sc_res = SwapchainResources {
+                        dev: db.device,
+                        fn_destroy_sc: fn_destroy_sc,
+                        fn_destroy_view: db.vkd.destroy_image_view,
+                        fn_destroy_sem: db.vkd.destroy_semaphore,
+                        fn_wait_idle: db.vkd.device_wait_idle,
+                        swapchain: vk::VkSwapchainKHR.from_repr(0),
+                        extent: vk::VkExtent2D { width: 0, height: 0 },
+                        images: ArrayList<vk::VkImage>.new(),
+                        views: ArrayList<vk::VkImageView>.new(),
+                        acquire_sem: acquire_sem,
+                        present_sems: ArrayList<vk::VkSemaphore>.new(),
+                    };
+
+                    var cur_w = win.width();
+                    var cur_h = win.height();
+                    try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
+
+                    var frames: u32 = 0;
+                    var running = true;
+                    while (running) {
+                        if (max_frames > 0 && frames >= max_frames) {
+                            break;
+                        }
+                        var pending_resize = false;
+                        while (true) {
+                            match win.poll_event() {
+                                .none => {
+                                    break;
+                                },
+                                .close_requested => {
+                                    running = false;
+                                    break;
+                                },
+                                .resized { width, height } => {
+                                    cur_w = width;
+                                    cur_h = height;
+                                    pending_resize = true;
+                                },
+                            }
+                        }
+                        if (!running) {
+                            break;
+                        }
+                        if (cur_w == 0 || cur_h == 0) {
+                            thread::sleep(Duration.from_millis(10));
+                            continue;
+                        }
+                        if (pending_resize || sc_res.swapchain.repr() == 0) {
+                            try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
+                            if (sc_res.swapchain.repr() == 0) {
+                                thread::sleep(Duration.from_millis(10));
+                                continue;
+                            }
+                        }
+
+                        var img_idx: u32 = 0;
+                        var acq_r = vk::VkResult.VK_SUCCESS;
+                        unsafe {
+                            acq_r = fn_acquire(
+                                db.device,
+                                sc_res.swapchain,
+                                WAIT_TIMEOUT_NS,
+                                sc_res.acquire_sem,
+                                vk::VkFence.from_repr(0),
+                                &raw mut img_idx,
+                            );
+                        }
+                        if (acq_r == vk::VkResult.VK_ERROR_OUT_OF_DATE_KHR) {
+                            try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
+                            continue;
+                        }
+                        if (acq_r != vk::VkResult.VK_SUCCESS && acq_r != vk::VkResult.VK_SUBOPTIMAL_KHR) {
+                            return err(VkError.vk_result { code: acq_r.raw() });
+                        }
+                        let idx = img_idx as usize;
+                        if (idx >= sc_res.images.len() || idx >= sc_res.views.len() || idx >= sc_res.present_sems.len()) {
+                            return err(VkError.surface_unsupported);
+                        }
+
+                        let one_time = vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+                        let begin_info = vk::VkCommandBufferBeginInfo {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                            pNext: null,
+                            flags: one_time.raw() as u32,
+                            pInheritanceInfo: null,
+                        };
+                        unsafe {
+                            try check_vk((db.vkd.reset_fences)(db.device, 1, &raw db.fence));
+                            try check_vk((db.vkd.reset_command_buffer)(db.cmd_buf, 0));
+                            try check_vk((db.vkd.begin_command_buffer)(db.cmd_buf, &raw begin_info));
+                        }
+
+                        let target_img = sc_res.images[idx];
+                        let target_view = sc_res.views[idx];
+                        let present_sem = sc_res.present_sems[idx];
+
+                        cmd_image_barrier(
+                            &db.vkd,
+                            db.cmd_buf,
+                            target_img,
+                            vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+                            vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            vk::VK_ACCESS_2_NONE as u64,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+                        );
+
+                        record_golden_triangles(
+                            &db.vkd,
+                            db.cmd_buf,
+                            db.pipeline_layout,
+                            db.pipeline,
+                            target_view,
+                            sc_res.extent.width,
+                            sc_res.extent.height,
+                        );
+
+                        cmd_image_barrier(
+                            &db.vkd,
+                            db.cmd_buf,
+                            target_img,
+                            vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            vk::VkImageLayout.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+                            vk::VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT as u64,
+                            vk::VK_ACCESS_2_NONE as u64,
+                        );
+
+                        unsafe {
+                            try check_vk((db.vkd.end_command_buffer)(db.cmd_buf));
+                        }
+
+                        let wait_sem_info = vk::VkSemaphoreSubmitInfo {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                            pNext: null,
+                            semaphore: sc_res.acquire_sem,
+                            value: 0,
+                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            deviceIndex: 0,
+                        };
+                        let sig_sem_info = vk::VkSemaphoreSubmitInfo {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                            pNext: null,
+                            semaphore: present_sem,
+                            value: 0,
+                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            deviceIndex: 0,
+                        };
+                        let cb_sub = vk::VkCommandBufferSubmitInfo {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+                            pNext: null,
+                            commandBuffer: db.cmd_buf,
+                            deviceMask: 0,
+                        };
+                        let sub_info = vk::VkSubmitInfo2 {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+                            pNext: null,
+                            flags: 0,
+                            waitSemaphoreInfoCount: 1,
+                            pWaitSemaphoreInfos: &raw wait_sem_info,
+                            commandBufferInfoCount: 1,
+                            pCommandBufferInfos: &raw cb_sub,
+                            signalSemaphoreInfoCount: 1,
+                            pSignalSemaphoreInfos: &raw sig_sem_info,
+                        };
+                        unsafe {
+                            try check_vk((db.vkd.queue_submit2)(db.queue, 1, &raw sub_info, db.fence));
+                            let wr = (db.vkd.wait_for_fences)(db.device, 1, &raw db.fence, vk::VK_TRUE, WAIT_TIMEOUT_NS);
+                            if (wr == vk::VkResult.VK_TIMEOUT) {
+                                return err(VkError.timeout);
+                            }
+                            try check_vk(wr);
+                        }
+
+                        let present_info = vk::VkPresentInfoKHR {
+                            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+                            pNext: null,
+                            waitSemaphoreCount: 1,
+                            pWaitSemaphores: &raw present_sem,
+                            swapchainCount: 1,
+                            pSwapchains: &raw sc_res.swapchain,
+                            pImageIndices: &raw img_idx,
+                            pResults: null,
+                        };
+                        var pr = vk::VkResult.VK_SUCCESS;
+                        unsafe {
+                            pr = fn_present(db.queue, &raw present_info);
+                        }
+                        if (pr == vk::VkResult.VK_ERROR_OUT_OF_DATE_KHR || pr == vk::VkResult.VK_SUBOPTIMAL_KHR) {
+                            try rebuild_swapchain(&mut sc_res, ib, &db, surf_guard.surface, sf, cur_w, cur_h);
+                        } else if (pr != vk::VkResult.VK_SUCCESS) {
+                            return err(VkError.vk_result { code: pr.raw() });
+                        }
+                        frames += 1;
+                    }
+
+                    // Drain queue explicitly before RAII teardown begins.
+                    unsafe {
+                        try check_vk((db.vkd.device_wait_idle)(db.device));
+                    }
+                    return ok(frames);
+                }
+            }
+        }
+    }
+    return err(VkError.surface_unsupported);
+}
+
+pub fn run_window_demo(
+    adapter: AdapterChoice,
+    max_frames: u32,
+    visible: bool,
+    enable_debug: bool,
+): u32 fails VkError {
+    // Open window FIRST so `ib` (instance + surface) drops BEFORE `win` (HWND / xcb_connection_t).
+    var win = try open_demo_window(visible);
+    let ib = try create_instance_bundle(enable_debug, true);
+    let frames = try run_window_inner(&mut win, &ib, adapter, max_frames);
+    let msgs = ib.counters.validation_count();
+    if (msgs != 0) {
+        return err(VkError.validation_messages { count: msgs });
+    }
+    return ok(frames);
+}

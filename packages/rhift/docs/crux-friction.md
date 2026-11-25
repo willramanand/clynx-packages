@@ -113,3 +113,16 @@ Format per entry: ID, step, severity (`blocker` | `ugly` | `minor`), repro snipp
   ```
 - **Wanted**: A zero-initializing helper for C FFI out-structs with padding (e.g. `memory::c_zeroed<T>()` or `Uninit<T>` out-param support in COM wrappers) so callers don't have to hand-initialize 10+ fields of Win32/DXGI/Vulkan out-structs.
 - **Did instead**: Constructed `DXGI_ADAPTER_DESC1` explicitly with zeroed field literals.
+
+### F-011 — `memory::transmute<F>` rejects generic type parameter `F` (`E0831`)
+- **Step**: G1.5
+- **Severity**: `minor`
+- **Repro** (6 lines):
+  ```crux
+  import std::memory;
+  fn load<F>(p: extern C fn()): F {
+      unsafe { return memory::transmute<F>(p); } // E0831: `F` is not sized here
+  }
+  ```
+- **Wanted**: Generic `load_inst_fn<F>` / `load_dev_fn<F>` wrappers that transmute `PFN_vkVoidFunction` to `F` once monomorphized (size equality checked per instantiation).
+- **Did instead**: Returned `vk::PFN_vkVoidFunction` from `load_inst_raw` / `load_dev_raw` and performed `memory::transmute<vk::PFN_vk...>` at each concrete loader call site (`samples/triangle/src/vulkan_loader.cx`).

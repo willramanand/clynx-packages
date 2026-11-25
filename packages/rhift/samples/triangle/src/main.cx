@@ -3,14 +3,30 @@ module main;
 import sample_common::compare_pam_rgba;
 import std::env;
 import std::io;
+import vulkan_triangle;
 
 @target::os("windows")
 import d3d12_triangle;
 
+enum Backend {
+    d3d12,
+    vulkan,
+}
+
 @target::os("windows")
-fn run_d3d12(offscreen: bool, warp: bool, frames: u32, visible: bool, debug: bool): i32 {
+fn default_backend(): Backend {
+    return Backend.d3d12;
+}
+
+@target::os("linux")
+fn default_backend(): Backend {
+    return Backend.vulkan;
+}
+
+@target::os("windows")
+fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
     var choice = d3d12_triangle::AdapterChoice.hardware;
-    if (warp) {
+    if (software) {
         choice = d3d12_triangle::AdapterChoice.warp;
     }
     if (offscreen) {
@@ -56,9 +72,56 @@ fn run_d3d12(offscreen: bool, warp: bool, frames: u32, visible: bool, debug: boo
 }
 
 @target::os("linux")
-fn run_d3d12(offscreen: bool, warp: bool, frames: u32, visible: bool, debug: bool): i32 {
-    discard io::eprintln("D3D12 is Windows-only (Vulkan lands in G1.5)");
+fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
+    discard io::eprintln("D3D12 backend is Windows-only; use --backend vulkan");
     return 1;
+}
+
+fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
+    var choice = vulkan_triangle::AdapterChoice.any;
+    if (software) {
+        choice = vulkan_triangle::AdapterChoice.software;
+    }
+    if (offscreen) {
+        let golden = @build::embed("../golden/triangle.pam");
+        match vulkan_triangle::render_offscreen_golden(choice, debug) {
+            ok(res) => {
+                if (res.validation_messages != 0) {
+                    discard io::eprintln("Vulkan validation reported messages");
+                    return 30;
+                }
+                match compare_pam_rgba(golden, res.pixels.as_slice(), 64, 64, 0) {
+                    ok(diff) => {
+                        if (diff.over_tol != 0) {
+                            discard io::eprintln("Vulkan golden pixel mismatch");
+                            return 31;
+                        }
+                        discard io::println("Vulkan offscreen golden PASS (0 diffs, 0 validation messages)");
+                        return 0;
+                    },
+                    err(e) => {
+                        discard io::eprintln("Vulkan golden PAM format error");
+                        return 32;
+                    },
+                }
+            },
+            err(e) => {
+                discard io::eprintln("Vulkan offscreen render failed");
+                return 33;
+            },
+        }
+    }
+
+    match vulkan_triangle::run_window_demo(choice, frames, visible, debug) {
+        ok(n) => {
+            discard io::println("Vulkan window demo PASS");
+            return 0;
+        },
+        err(e) => {
+            discard io::eprintln("Vulkan window demo failed");
+            return 34;
+        },
+    }
 }
 
 fn parse_u32(s: Slice<u8>): u32? {
@@ -94,8 +157,9 @@ fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
 
 fn main(): i32 {
     let args = env::args();
+    var backend = default_backend();
     var offscreen = false;
-    var warp = false;
+    var software = false;
     var visible = true;
     var debug = true;
     var frames: u32 = 0;
@@ -106,12 +170,28 @@ fn main(): i32 {
         let ab = a.view().bytes();
         if (eq_bytes(ab, "--offscreen".bytes())) {
             offscreen = true;
-        } else if (eq_bytes(ab, "--warp".bytes())) {
-            warp = true;
+        } else if (eq_bytes(ab, "--warp".bytes()) || eq_bytes(ab, "--software".bytes())) {
+            software = true;
         } else if (eq_bytes(ab, "--hidden".bytes())) {
             visible = false;
         } else if (eq_bytes(ab, "--no-debug".bytes())) {
             debug = false;
+        } else if (eq_bytes(ab, "--backend".bytes())) {
+            if (i + 1 >= args.len()) {
+                discard io::eprintln("--backend requires 'd3d12' or 'vulkan'");
+                return 2;
+            }
+            i += 1;
+            let next = args[i].to_string_lossy();
+            let nb = next.view().bytes();
+            if (eq_bytes(nb, "d3d12".bytes())) {
+                backend = Backend.d3d12;
+            } else if (eq_bytes(nb, "vulkan".bytes())) {
+                backend = Backend.vulkan;
+            } else {
+                discard io::eprintln("unknown --backend value (expected 'd3d12' or 'vulkan')");
+                return 2;
+            }
         } else if (eq_bytes(ab, "--frames".bytes())) {
             if (i + 1 >= args.len()) {
                 discard io::eprintln("--frames requires a non-negative integer argument");
@@ -132,5 +212,12 @@ fn main(): i32 {
         i += 1;
     }
 
-    return run_d3d12(offscreen, warp, frames, visible, debug);
+    match backend {
+        .d3d12 => {
+            return run_d3d12(offscreen, software, frames, visible, debug);
+        },
+        .vulkan => {
+            return run_vulkan(offscreen, software, frames, visible, debug);
+        },
+    }
 }

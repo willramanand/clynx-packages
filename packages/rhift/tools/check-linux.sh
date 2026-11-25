@@ -53,6 +53,10 @@ printf '[check-linux] rhift_shaders check + test %s\n' "${extra[*]:-}"
 tri_manifest="$repo_root/samples/triangle/crux.toml"
 printf '[check-linux] rhift_triangle build + test %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$tri_manifest" "${extra[@]}"
-"$crux_bin" test --offline --locked --manifest-path "$tri_manifest" "${extra[@]}"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a "$crux_bin" test --offline --locked --manifest-path "$tri_manifest" "${extra[@]}"
+else
+  "$crux_bin" test --offline --locked --manifest-path "$tri_manifest" "${extra[@]}"
+fi
 
 printf '[check-linux] ALL PASS\n'
