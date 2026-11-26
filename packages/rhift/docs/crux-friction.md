@@ -131,7 +131,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-011 (G1.5) — `memory::transmute<F>` rejects generic type parameter `F` (`E0831`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.d`; `load_inst_raw`/`load_dev_raw` + concrete transmutes replaced with generic `load_inst_fn<F>`/`load_dev_fn<F>`)
 - **Repro** (6 lines):
   ```crux
   import std::memory;

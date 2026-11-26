@@ -266,29 +266,27 @@ pub fn load_gipa(lib: &Library): vk::PFN_vkGetInstanceProcAddr fails VkError {
     }
 }
 
-// TEMP WORKAROUND (F-011): memory::transmute<F> rejects unconstrained generic `F`, so return PFN_vkVoidFunction
-// and transmute at each concrete call site.
-pub fn load_inst_raw(
+pub fn load_inst_fn<F>(
     gipa: vk::PFN_vkGetInstanceProcAddr,
     inst: vk::VkInstance?,
     name: const c_char*,
-): vk::PFN_vkVoidFunction fails VkError {
+): F fails VkError {
     unsafe {
         if let p = gipa(inst, name) {
-            return ok(p);
+            return ok(memory::transmute<F>(p));
         }
     }
     return err(VkError.symbol_lookup_failed);
 }
 
-pub fn load_dev_raw(
+pub fn load_dev_fn<F>(
     gdpa: vk::PFN_vkGetDeviceProcAddr,
     dev: vk::VkDevice,
     name: const c_char*,
-): vk::PFN_vkVoidFunction fails VkError {
+): F fails VkError {
     unsafe {
         if let p = gdpa(dev, name) {
-            return ok(p);
+            return ok(memory::transmute<F>(p));
         }
     }
     return err(VkError.symbol_lookup_failed);
@@ -302,18 +300,12 @@ pub struct VkGlobalFns {
 }
 
 pub fn VkGlobalFns.load(gipa: vk::PFN_vkGetInstanceProcAddr): VkGlobalFns fails VkError {
-    let f0 = try load_inst_raw(gipa, null, c"vkEnumerateInstanceVersion".ptr());
-    let f1 = try load_inst_raw(gipa, null, c"vkEnumerateInstanceLayerProperties".ptr());
-    let f2 = try load_inst_raw(gipa, null, c"vkEnumerateInstanceExtensionProperties".ptr());
-    let f3 = try load_inst_raw(gipa, null, c"vkCreateInstance".ptr());
-    unsafe {
-        return ok(VkGlobalFns {
-            enumerate_instance_version: memory::transmute<vk::PFN_vkEnumerateInstanceVersion>(f0),
-            enumerate_instance_layer_properties: memory::transmute<vk::PFN_vkEnumerateInstanceLayerProperties>(f1),
-            enumerate_instance_extension_properties: memory::transmute<vk::PFN_vkEnumerateInstanceExtensionProperties>(f2),
-            create_instance: memory::transmute<vk::PFN_vkCreateInstance>(f3),
-        });
-    }
+    return ok(VkGlobalFns {
+        enumerate_instance_version: try load_inst_fn<vk::PFN_vkEnumerateInstanceVersion>(gipa, null, c"vkEnumerateInstanceVersion".ptr()),
+        enumerate_instance_layer_properties: try load_inst_fn<vk::PFN_vkEnumerateInstanceLayerProperties>(gipa, null, c"vkEnumerateInstanceLayerProperties".ptr()),
+        enumerate_instance_extension_properties: try load_inst_fn<vk::PFN_vkEnumerateInstanceExtensionProperties>(gipa, null, c"vkEnumerateInstanceExtensionProperties".ptr()),
+        create_instance: try load_inst_fn<vk::PFN_vkCreateInstance>(gipa, null, c"vkCreateInstance".ptr()),
+    });
 }
 
 pub struct VkInstanceFns {
@@ -344,12 +336,8 @@ pub fn VkInstanceFns.load(
     var create_dbg: vk::PFN_vkCreateDebugUtilsMessengerEXT? = null;
     var destroy_dbg: vk::PFN_vkDestroyDebugUtilsMessengerEXT? = null;
     if (has_debug) {
-        let cd = try load_inst_raw(gipa, inst, c"vkCreateDebugUtilsMessengerEXT".ptr());
-        let dd = try load_inst_raw(gipa, inst, c"vkDestroyDebugUtilsMessengerEXT".ptr());
-        unsafe {
-            create_dbg = memory::transmute<vk::PFN_vkCreateDebugUtilsMessengerEXT>(cd);
-            destroy_dbg = memory::transmute<vk::PFN_vkDestroyDebugUtilsMessengerEXT>(dd);
-        }
+        create_dbg = try load_inst_fn<vk::PFN_vkCreateDebugUtilsMessengerEXT>(gipa, inst, c"vkCreateDebugUtilsMessengerEXT".ptr());
+        destroy_dbg = try load_inst_fn<vk::PFN_vkDestroyDebugUtilsMessengerEXT>(gipa, inst, c"vkDestroyDebugUtilsMessengerEXT".ptr());
     }
 
     var destroy_surf: vk::PFN_vkDestroySurfaceKHR? = null;
@@ -358,50 +346,31 @@ pub fn VkInstanceFns.load(
     var get_surf_fmt: vk::PFN_vkGetPhysicalDeviceSurfaceFormatsKHR? = null;
     var get_surf_pm: vk::PFN_vkGetPhysicalDeviceSurfacePresentModesKHR? = null;
     if (has_surface) {
-        let ds = try load_inst_raw(gipa, inst, c"vkDestroySurfaceKHR".ptr());
-        let gss = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceSurfaceSupportKHR".ptr());
-        let gsc = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR".ptr());
-        let gsf = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceSurfaceFormatsKHR".ptr());
-        let gsp = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceSurfacePresentModesKHR".ptr());
-        unsafe {
-            destroy_surf = memory::transmute<vk::PFN_vkDestroySurfaceKHR>(ds);
-            get_surf_sup = memory::transmute<vk::PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(gss);
-            get_surf_cap = memory::transmute<vk::PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(gsc);
-            get_surf_fmt = memory::transmute<vk::PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(gsf);
-            get_surf_pm = memory::transmute<vk::PFN_vkGetPhysicalDeviceSurfacePresentModesKHR>(gsp);
-        }
+        destroy_surf = try load_inst_fn<vk::PFN_vkDestroySurfaceKHR>(gipa, inst, c"vkDestroySurfaceKHR".ptr());
+        get_surf_sup = try load_inst_fn<vk::PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(gipa, inst, c"vkGetPhysicalDeviceSurfaceSupportKHR".ptr());
+        get_surf_cap = try load_inst_fn<vk::PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(gipa, inst, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR".ptr());
+        get_surf_fmt = try load_inst_fn<vk::PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(gipa, inst, c"vkGetPhysicalDeviceSurfaceFormatsKHR".ptr());
+        get_surf_pm = try load_inst_fn<vk::PFN_vkGetPhysicalDeviceSurfacePresentModesKHR>(gipa, inst, c"vkGetPhysicalDeviceSurfacePresentModesKHR".ptr());
     }
 
-    let r0 = try load_inst_raw(gipa, inst, c"vkDestroyInstance".ptr());
-    let r1 = try load_inst_raw(gipa, inst, c"vkEnumeratePhysicalDevices".ptr());
-    let r2 = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceProperties".ptr());
-    let r3 = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceFeatures2".ptr());
-    let r4 = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceMemoryProperties".ptr());
-    let r5 = try load_inst_raw(gipa, inst, c"vkGetPhysicalDeviceQueueFamilyProperties".ptr());
-    let r6 = try load_inst_raw(gipa, inst, c"vkEnumerateDeviceExtensionProperties".ptr());
-    let r7 = try load_inst_raw(gipa, inst, c"vkCreateDevice".ptr());
-    let r8 = try load_inst_raw(gipa, inst, c"vkGetDeviceProcAddr".ptr());
-
-    unsafe {
-        return ok(VkInstanceFns {
-            destroy_instance: memory::transmute<vk::PFN_vkDestroyInstance>(r0),
-            enumerate_physical_devices: memory::transmute<vk::PFN_vkEnumeratePhysicalDevices>(r1),
-            get_physical_device_properties: memory::transmute<vk::PFN_vkGetPhysicalDeviceProperties>(r2),
-            get_physical_device_features2: memory::transmute<vk::PFN_vkGetPhysicalDeviceFeatures2>(r3),
-            get_physical_device_memory_properties: memory::transmute<vk::PFN_vkGetPhysicalDeviceMemoryProperties>(r4),
-            get_physical_device_queue_family_properties: memory::transmute<vk::PFN_vkGetPhysicalDeviceQueueFamilyProperties>(r5),
-            enumerate_device_extension_properties: memory::transmute<vk::PFN_vkEnumerateDeviceExtensionProperties>(r6),
-            create_device: memory::transmute<vk::PFN_vkCreateDevice>(r7),
-            get_device_proc_addr: memory::transmute<vk::PFN_vkGetDeviceProcAddr>(r8),
-            create_debug_messenger: create_dbg,
-            destroy_debug_messenger: destroy_dbg,
-            destroy_surface: destroy_surf,
-            get_surface_support: get_surf_sup,
-            get_surface_capabilities: get_surf_cap,
-            get_surface_formats: get_surf_fmt,
-            get_surface_present_modes: get_surf_pm,
-        });
-    }
+    return ok(VkInstanceFns {
+        destroy_instance: try load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance".ptr()),
+        enumerate_physical_devices: try load_inst_fn<vk::PFN_vkEnumeratePhysicalDevices>(gipa, inst, c"vkEnumeratePhysicalDevices".ptr()),
+        get_physical_device_properties: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceProperties>(gipa, inst, c"vkGetPhysicalDeviceProperties".ptr()),
+        get_physical_device_features2: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceFeatures2>(gipa, inst, c"vkGetPhysicalDeviceFeatures2".ptr()),
+        get_physical_device_memory_properties: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceMemoryProperties>(gipa, inst, c"vkGetPhysicalDeviceMemoryProperties".ptr()),
+        get_physical_device_queue_family_properties: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceQueueFamilyProperties>(gipa, inst, c"vkGetPhysicalDeviceQueueFamilyProperties".ptr()),
+        enumerate_device_extension_properties: try load_inst_fn<vk::PFN_vkEnumerateDeviceExtensionProperties>(gipa, inst, c"vkEnumerateDeviceExtensionProperties".ptr()),
+        create_device: try load_inst_fn<vk::PFN_vkCreateDevice>(gipa, inst, c"vkCreateDevice".ptr()),
+        get_device_proc_addr: try load_inst_fn<vk::PFN_vkGetDeviceProcAddr>(gipa, inst, c"vkGetDeviceProcAddr".ptr()),
+        create_debug_messenger: create_dbg,
+        destroy_debug_messenger: destroy_dbg,
+        destroy_surface: destroy_surf,
+        get_surface_support: get_surf_sup,
+        get_surface_capabilities: get_surf_cap,
+        get_surface_formats: get_surf_fmt,
+        get_surface_present_modes: get_surf_pm,
+    });
 }
 
 pub struct VkDeviceFns {
@@ -468,120 +437,65 @@ pub fn VkDeviceFns.load(
     var acquire_img: vk::PFN_vkAcquireNextImageKHR? = null;
     var present: vk::PFN_vkQueuePresentKHR? = null;
     if (has_swapchain) {
-        let s0 = try load_dev_raw(gdpa, dev, c"vkCreateSwapchainKHR".ptr());
-        let s1 = try load_dev_raw(gdpa, dev, c"vkDestroySwapchainKHR".ptr());
-        let s2 = try load_dev_raw(gdpa, dev, c"vkGetSwapchainImagesKHR".ptr());
-        let s3 = try load_dev_raw(gdpa, dev, c"vkAcquireNextImageKHR".ptr());
-        let s4 = try load_dev_raw(gdpa, dev, c"vkQueuePresentKHR".ptr());
-        unsafe {
-            create_sc = memory::transmute<vk::PFN_vkCreateSwapchainKHR>(s0);
-            destroy_sc = memory::transmute<vk::PFN_vkDestroySwapchainKHR>(s1);
-            get_sc_imgs = memory::transmute<vk::PFN_vkGetSwapchainImagesKHR>(s2);
-            acquire_img = memory::transmute<vk::PFN_vkAcquireNextImageKHR>(s3);
-            present = memory::transmute<vk::PFN_vkQueuePresentKHR>(s4);
-        }
+        create_sc = try load_dev_fn<vk::PFN_vkCreateSwapchainKHR>(gdpa, dev, c"vkCreateSwapchainKHR".ptr());
+        destroy_sc = try load_dev_fn<vk::PFN_vkDestroySwapchainKHR>(gdpa, dev, c"vkDestroySwapchainKHR".ptr());
+        get_sc_imgs = try load_dev_fn<vk::PFN_vkGetSwapchainImagesKHR>(gdpa, dev, c"vkGetSwapchainImagesKHR".ptr());
+        acquire_img = try load_dev_fn<vk::PFN_vkAcquireNextImageKHR>(gdpa, dev, c"vkAcquireNextImageKHR".ptr());
+        present = try load_dev_fn<vk::PFN_vkQueuePresentKHR>(gdpa, dev, c"vkQueuePresentKHR".ptr());
     }
 
-    let d00 = try load_dev_raw(gdpa, dev, c"vkDestroyDevice".ptr());
-    let d01 = try load_dev_raw(gdpa, dev, c"vkGetDeviceQueue".ptr());
-    let d02 = try load_dev_raw(gdpa, dev, c"vkDeviceWaitIdle".ptr());
-    let d03 = try load_dev_raw(gdpa, dev, c"vkCreateImage".ptr());
-    let d04 = try load_dev_raw(gdpa, dev, c"vkDestroyImage".ptr());
-    let d05 = try load_dev_raw(gdpa, dev, c"vkGetImageMemoryRequirements".ptr());
-    let d06 = try load_dev_raw(gdpa, dev, c"vkBindImageMemory".ptr());
-    let d07 = try load_dev_raw(gdpa, dev, c"vkCreateImageView".ptr());
-    let d08 = try load_dev_raw(gdpa, dev, c"vkDestroyImageView".ptr());
-    let d09 = try load_dev_raw(gdpa, dev, c"vkCreateBuffer".ptr());
-    let d10 = try load_dev_raw(gdpa, dev, c"vkDestroyBuffer".ptr());
-    let d11 = try load_dev_raw(gdpa, dev, c"vkGetBufferMemoryRequirements".ptr());
-    let d12 = try load_dev_raw(gdpa, dev, c"vkBindBufferMemory".ptr());
-    let d13 = try load_dev_raw(gdpa, dev, c"vkAllocateMemory".ptr());
-    let d14 = try load_dev_raw(gdpa, dev, c"vkFreeMemory".ptr());
-    let d15 = try load_dev_raw(gdpa, dev, c"vkMapMemory".ptr());
-    let d16 = try load_dev_raw(gdpa, dev, c"vkUnmapMemory".ptr());
-    let d17 = try load_dev_raw(gdpa, dev, c"vkCreateShaderModule".ptr());
-    let d18 = try load_dev_raw(gdpa, dev, c"vkDestroyShaderModule".ptr());
-    let d19 = try load_dev_raw(gdpa, dev, c"vkCreatePipelineLayout".ptr());
-    let d20 = try load_dev_raw(gdpa, dev, c"vkDestroyPipelineLayout".ptr());
-    let d21 = try load_dev_raw(gdpa, dev, c"vkCreateGraphicsPipelines".ptr());
-    let d22 = try load_dev_raw(gdpa, dev, c"vkDestroyPipeline".ptr());
-    let d23 = try load_dev_raw(gdpa, dev, c"vkCreateCommandPool".ptr());
-    let d24 = try load_dev_raw(gdpa, dev, c"vkDestroyCommandPool".ptr());
-    let d25 = try load_dev_raw(gdpa, dev, c"vkAllocateCommandBuffers".ptr());
-    let d26 = try load_dev_raw(gdpa, dev, c"vkResetCommandBuffer".ptr());
-    let d27 = try load_dev_raw(gdpa, dev, c"vkBeginCommandBuffer".ptr());
-    let d28 = try load_dev_raw(gdpa, dev, c"vkEndCommandBuffer".ptr());
-    let d29 = try load_dev_raw(gdpa, dev, c"vkCmdPipelineBarrier2".ptr());
-    let d30 = try load_dev_raw(gdpa, dev, c"vkCmdBeginRendering".ptr());
-    let d31 = try load_dev_raw(gdpa, dev, c"vkCmdEndRendering".ptr());
-    let d32 = try load_dev_raw(gdpa, dev, c"vkCmdBindPipeline".ptr());
-    let d33 = try load_dev_raw(gdpa, dev, c"vkCmdSetViewport".ptr());
-    let d34 = try load_dev_raw(gdpa, dev, c"vkCmdSetScissor".ptr());
-    let d35 = try load_dev_raw(gdpa, dev, c"vkCmdPushConstants".ptr());
-    let d36 = try load_dev_raw(gdpa, dev, c"vkCmdDraw".ptr());
-    let d37 = try load_dev_raw(gdpa, dev, c"vkCmdCopyImageToBuffer".ptr());
-    let d38 = try load_dev_raw(gdpa, dev, c"vkCreateFence".ptr());
-    let d39 = try load_dev_raw(gdpa, dev, c"vkDestroyFence".ptr());
-    let d40 = try load_dev_raw(gdpa, dev, c"vkResetFences".ptr());
-    let d41 = try load_dev_raw(gdpa, dev, c"vkWaitForFences".ptr());
-    let d42 = try load_dev_raw(gdpa, dev, c"vkCreateSemaphore".ptr());
-    let d43 = try load_dev_raw(gdpa, dev, c"vkDestroySemaphore".ptr());
-    let d44 = try load_dev_raw(gdpa, dev, c"vkQueueSubmit2".ptr());
-
-    unsafe {
-        return ok(VkDeviceFns {
-            destroy_device: memory::transmute<vk::PFN_vkDestroyDevice>(d00),
-            get_device_queue: memory::transmute<vk::PFN_vkGetDeviceQueue>(d01),
-            device_wait_idle: memory::transmute<vk::PFN_vkDeviceWaitIdle>(d02),
-            create_image: memory::transmute<vk::PFN_vkCreateImage>(d03),
-            destroy_image: memory::transmute<vk::PFN_vkDestroyImage>(d04),
-            get_image_memory_requirements: memory::transmute<vk::PFN_vkGetImageMemoryRequirements>(d05),
-            bind_image_memory: memory::transmute<vk::PFN_vkBindImageMemory>(d06),
-            create_image_view: memory::transmute<vk::PFN_vkCreateImageView>(d07),
-            destroy_image_view: memory::transmute<vk::PFN_vkDestroyImageView>(d08),
-            create_buffer: memory::transmute<vk::PFN_vkCreateBuffer>(d09),
-            destroy_buffer: memory::transmute<vk::PFN_vkDestroyBuffer>(d10),
-            get_buffer_memory_requirements: memory::transmute<vk::PFN_vkGetBufferMemoryRequirements>(d11),
-            bind_buffer_memory: memory::transmute<vk::PFN_vkBindBufferMemory>(d12),
-            allocate_memory: memory::transmute<vk::PFN_vkAllocateMemory>(d13),
-            free_memory: memory::transmute<vk::PFN_vkFreeMemory>(d14),
-            map_memory: memory::transmute<vk::PFN_vkMapMemory>(d15),
-            unmap_memory: memory::transmute<vk::PFN_vkUnmapMemory>(d16),
-            create_shader_module: memory::transmute<vk::PFN_vkCreateShaderModule>(d17),
-            destroy_shader_module: memory::transmute<vk::PFN_vkDestroyShaderModule>(d18),
-            create_pipeline_layout: memory::transmute<vk::PFN_vkCreatePipelineLayout>(d19),
-            destroy_pipeline_layout: memory::transmute<vk::PFN_vkDestroyPipelineLayout>(d20),
-            create_graphics_pipelines: memory::transmute<vk::PFN_vkCreateGraphicsPipelines>(d21),
-            destroy_pipeline: memory::transmute<vk::PFN_vkDestroyPipeline>(d22),
-            create_command_pool: memory::transmute<vk::PFN_vkCreateCommandPool>(d23),
-            destroy_command_pool: memory::transmute<vk::PFN_vkDestroyCommandPool>(d24),
-            allocate_command_buffers: memory::transmute<vk::PFN_vkAllocateCommandBuffers>(d25),
-            reset_command_buffer: memory::transmute<vk::PFN_vkResetCommandBuffer>(d26),
-            begin_command_buffer: memory::transmute<vk::PFN_vkBeginCommandBuffer>(d27),
-            end_command_buffer: memory::transmute<vk::PFN_vkEndCommandBuffer>(d28),
-            cmd_pipeline_barrier2: memory::transmute<vk::PFN_vkCmdPipelineBarrier2>(d29),
-            cmd_begin_rendering: memory::transmute<vk::PFN_vkCmdBeginRendering>(d30),
-            cmd_end_rendering: memory::transmute<vk::PFN_vkCmdEndRendering>(d31),
-            cmd_bind_pipeline: memory::transmute<vk::PFN_vkCmdBindPipeline>(d32),
-            cmd_set_viewport: memory::transmute<vk::PFN_vkCmdSetViewport>(d33),
-            cmd_set_scissor: memory::transmute<vk::PFN_vkCmdSetScissor>(d34),
-            cmd_push_constants: memory::transmute<vk::PFN_vkCmdPushConstants>(d35),
-            cmd_draw: memory::transmute<vk::PFN_vkCmdDraw>(d36),
-            cmd_copy_image_to_buffer: memory::transmute<vk::PFN_vkCmdCopyImageToBuffer>(d37),
-            create_fence: memory::transmute<vk::PFN_vkCreateFence>(d38),
-            destroy_fence: memory::transmute<vk::PFN_vkDestroyFence>(d39),
-            reset_fences: memory::transmute<vk::PFN_vkResetFences>(d40),
-            wait_for_fences: memory::transmute<vk::PFN_vkWaitForFences>(d41),
-            create_semaphore: memory::transmute<vk::PFN_vkCreateSemaphore>(d42),
-            destroy_semaphore: memory::transmute<vk::PFN_vkDestroySemaphore>(d43),
-            queue_submit2: memory::transmute<vk::PFN_vkQueueSubmit2>(d44),
-            create_swapchain: create_sc,
-            destroy_swapchain: destroy_sc,
-            get_swapchain_images: get_sc_imgs,
-            acquire_next_image: acquire_img,
-            queue_present: present,
-        });
-    }
+    return ok(VkDeviceFns {
+        destroy_device: try load_dev_fn<vk::PFN_vkDestroyDevice>(gdpa, dev, c"vkDestroyDevice".ptr()),
+        get_device_queue: try load_dev_fn<vk::PFN_vkGetDeviceQueue>(gdpa, dev, c"vkGetDeviceQueue".ptr()),
+        device_wait_idle: try load_dev_fn<vk::PFN_vkDeviceWaitIdle>(gdpa, dev, c"vkDeviceWaitIdle".ptr()),
+        create_image: try load_dev_fn<vk::PFN_vkCreateImage>(gdpa, dev, c"vkCreateImage".ptr()),
+        destroy_image: try load_dev_fn<vk::PFN_vkDestroyImage>(gdpa, dev, c"vkDestroyImage".ptr()),
+        get_image_memory_requirements: try load_dev_fn<vk::PFN_vkGetImageMemoryRequirements>(gdpa, dev, c"vkGetImageMemoryRequirements".ptr()),
+        bind_image_memory: try load_dev_fn<vk::PFN_vkBindImageMemory>(gdpa, dev, c"vkBindImageMemory".ptr()),
+        create_image_view: try load_dev_fn<vk::PFN_vkCreateImageView>(gdpa, dev, c"vkCreateImageView".ptr()),
+        destroy_image_view: try load_dev_fn<vk::PFN_vkDestroyImageView>(gdpa, dev, c"vkDestroyImageView".ptr()),
+        create_buffer: try load_dev_fn<vk::PFN_vkCreateBuffer>(gdpa, dev, c"vkCreateBuffer".ptr()),
+        destroy_buffer: try load_dev_fn<vk::PFN_vkDestroyBuffer>(gdpa, dev, c"vkDestroyBuffer".ptr()),
+        get_buffer_memory_requirements: try load_dev_fn<vk::PFN_vkGetBufferMemoryRequirements>(gdpa, dev, c"vkGetBufferMemoryRequirements".ptr()),
+        bind_buffer_memory: try load_dev_fn<vk::PFN_vkBindBufferMemory>(gdpa, dev, c"vkBindBufferMemory".ptr()),
+        allocate_memory: try load_dev_fn<vk::PFN_vkAllocateMemory>(gdpa, dev, c"vkAllocateMemory".ptr()),
+        free_memory: try load_dev_fn<vk::PFN_vkFreeMemory>(gdpa, dev, c"vkFreeMemory".ptr()),
+        map_memory: try load_dev_fn<vk::PFN_vkMapMemory>(gdpa, dev, c"vkMapMemory".ptr()),
+        unmap_memory: try load_dev_fn<vk::PFN_vkUnmapMemory>(gdpa, dev, c"vkUnmapMemory".ptr()),
+        create_shader_module: try load_dev_fn<vk::PFN_vkCreateShaderModule>(gdpa, dev, c"vkCreateShaderModule".ptr()),
+        destroy_shader_module: try load_dev_fn<vk::PFN_vkDestroyShaderModule>(gdpa, dev, c"vkDestroyShaderModule".ptr()),
+        create_pipeline_layout: try load_dev_fn<vk::PFN_vkCreatePipelineLayout>(gdpa, dev, c"vkCreatePipelineLayout".ptr()),
+        destroy_pipeline_layout: try load_dev_fn<vk::PFN_vkDestroyPipelineLayout>(gdpa, dev, c"vkDestroyPipelineLayout".ptr()),
+        create_graphics_pipelines: try load_dev_fn<vk::PFN_vkCreateGraphicsPipelines>(gdpa, dev, c"vkCreateGraphicsPipelines".ptr()),
+        destroy_pipeline: try load_dev_fn<vk::PFN_vkDestroyPipeline>(gdpa, dev, c"vkDestroyPipeline".ptr()),
+        create_command_pool: try load_dev_fn<vk::PFN_vkCreateCommandPool>(gdpa, dev, c"vkCreateCommandPool".ptr()),
+        destroy_command_pool: try load_dev_fn<vk::PFN_vkDestroyCommandPool>(gdpa, dev, c"vkDestroyCommandPool".ptr()),
+        allocate_command_buffers: try load_dev_fn<vk::PFN_vkAllocateCommandBuffers>(gdpa, dev, c"vkAllocateCommandBuffers".ptr()),
+        reset_command_buffer: try load_dev_fn<vk::PFN_vkResetCommandBuffer>(gdpa, dev, c"vkResetCommandBuffer".ptr()),
+        begin_command_buffer: try load_dev_fn<vk::PFN_vkBeginCommandBuffer>(gdpa, dev, c"vkBeginCommandBuffer".ptr()),
+        end_command_buffer: try load_dev_fn<vk::PFN_vkEndCommandBuffer>(gdpa, dev, c"vkEndCommandBuffer".ptr()),
+        cmd_pipeline_barrier2: try load_dev_fn<vk::PFN_vkCmdPipelineBarrier2>(gdpa, dev, c"vkCmdPipelineBarrier2".ptr()),
+        cmd_begin_rendering: try load_dev_fn<vk::PFN_vkCmdBeginRendering>(gdpa, dev, c"vkCmdBeginRendering".ptr()),
+        cmd_end_rendering: try load_dev_fn<vk::PFN_vkCmdEndRendering>(gdpa, dev, c"vkCmdEndRendering".ptr()),
+        cmd_bind_pipeline: try load_dev_fn<vk::PFN_vkCmdBindPipeline>(gdpa, dev, c"vkCmdBindPipeline".ptr()),
+        cmd_set_viewport: try load_dev_fn<vk::PFN_vkCmdSetViewport>(gdpa, dev, c"vkCmdSetViewport".ptr()),
+        cmd_set_scissor: try load_dev_fn<vk::PFN_vkCmdSetScissor>(gdpa, dev, c"vkCmdSetScissor".ptr()),
+        cmd_push_constants: try load_dev_fn<vk::PFN_vkCmdPushConstants>(gdpa, dev, c"vkCmdPushConstants".ptr()),
+        cmd_draw: try load_dev_fn<vk::PFN_vkCmdDraw>(gdpa, dev, c"vkCmdDraw".ptr()),
+        cmd_copy_image_to_buffer: try load_dev_fn<vk::PFN_vkCmdCopyImageToBuffer>(gdpa, dev, c"vkCmdCopyImageToBuffer".ptr()),
+        create_fence: try load_dev_fn<vk::PFN_vkCreateFence>(gdpa, dev, c"vkCreateFence".ptr()),
+        destroy_fence: try load_dev_fn<vk::PFN_vkDestroyFence>(gdpa, dev, c"vkDestroyFence".ptr()),
+        reset_fences: try load_dev_fn<vk::PFN_vkResetFences>(gdpa, dev, c"vkResetFences".ptr()),
+        wait_for_fences: try load_dev_fn<vk::PFN_vkWaitForFences>(gdpa, dev, c"vkWaitForFences".ptr()),
+        create_semaphore: try load_dev_fn<vk::PFN_vkCreateSemaphore>(gdpa, dev, c"vkCreateSemaphore".ptr()),
+        destroy_semaphore: try load_dev_fn<vk::PFN_vkDestroySemaphore>(gdpa, dev, c"vkDestroySemaphore".ptr()),
+        queue_submit2: try load_dev_fn<vk::PFN_vkQueueSubmit2>(gdpa, dev, c"vkQueueSubmit2".ptr()),
+        create_swapchain: create_sc,
+        destroy_swapchain: destroy_sc,
+        get_swapchain_images: get_sc_imgs,
+        acquire_next_image: acquire_img,
+        queue_present: present,
+    });
 }
 
 @target::os("windows")
@@ -600,7 +514,7 @@ pub fn create_platform_surface(
     inst: vk::VkInstance,
     native: &NativeHandles,
 ): vk::VkSurfaceKHR fails VkError {
-    let raw_fn = try load_inst_raw(gipa, inst, c"vkCreateWin32SurfaceKHR".ptr());
+    let fn_create = try load_inst_fn<vk::PFN_vkCreateWin32SurfaceKHR>(gipa, inst, c"vkCreateWin32SurfaceKHR".ptr());
     let ci = vk::VkWin32SurfaceCreateInfoKHR {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
         pNext: null,
@@ -610,7 +524,6 @@ pub fn create_platform_surface(
     };
     var surf = vk::VkSurfaceKHR.from_repr(0);
     unsafe {
-        let fn_create = memory::transmute<vk::PFN_vkCreateWin32SurfaceKHR>(raw_fn);
         try check_vk(fn_create(inst, &raw ci, null, &raw mut surf));
     }
     if (surf.repr() == 0) {
@@ -625,7 +538,7 @@ pub fn create_platform_surface(
     inst: vk::VkInstance,
     native: &NativeHandles,
 ): vk::VkSurfaceKHR fails VkError {
-    let raw_fn = try load_inst_raw(gipa, inst, c"vkCreateXcbSurfaceKHR".ptr());
+    let fn_create = try load_inst_fn<vk::PFN_vkCreateXcbSurfaceKHR>(gipa, inst, c"vkCreateXcbSurfaceKHR".ptr());
     var conn: vk::xcb_connection_t*? = null;
     unsafe {
         conn = memory::transmute<vk::xcb_connection_t*>(native.connection);
@@ -639,7 +552,6 @@ pub fn create_platform_surface(
     };
     var surf = vk::VkSurfaceKHR.from_repr(0);
     unsafe {
-        let fn_create = memory::transmute<vk::PFN_vkCreateXcbSurfaceKHR>(raw_fn);
         try check_vk(fn_create(inst, &raw ci, null, &raw mut surf));
     }
     if (surf.repr() == 0) {

@@ -375,10 +375,9 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
                 },
                 err(e) => {
                     // Best-effort destroy live VkInstance before counters drop and loader library unloads.
-                    match vulkan_loader::load_inst_raw(gipa, inst, c"vkDestroyInstance".ptr()) {
-                        ok(raw_dest) => {
+                    match vulkan_loader::load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance".ptr()) {
+                        ok(fn_dest) => {
                             unsafe {
-                                let fn_dest = memory::transmute<vk::PFN_vkDestroyInstance>(raw_dest);
                                 fn_dest(inst, null);
                             }
                         },
@@ -1011,14 +1010,13 @@ fn create_device_bundle(
                 },
                 err(e) => {
                     // Best-effort destroy device if device fn table load failed.
-                    match vulkan_loader::load_dev_raw(
+                    match vulkan_loader::load_dev_fn<vk::PFN_vkDestroyDevice>(
                         ib.vki.get_device_proc_addr,
                         dev,
                         c"vkDestroyDevice".ptr(),
                     ) {
-                        ok(raw_dest) => {
+                        ok(fn_dest) => {
                             unsafe {
-                                let fn_dest = memory::transmute<vk::PFN_vkDestroyDevice>(raw_dest);
                                 fn_dest(dev, null);
                             }
                         },
