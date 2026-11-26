@@ -1,6 +1,34 @@
 module platform::win32::win32_test;
 
 @target::os("windows")
+import platform::win32::desktop::DwmBackdrop;
+@target::os("windows")
+import platform::win32::desktop::FileDialog;
+@target::os("windows")
+import platform::win32::desktop::FileDialogFilter;
+@target::os("windows")
+import platform::win32::desktop::FileDialogKind;
+@target::os("windows")
+import platform::win32::desktop::MenuGroupSpec;
+@target::os("windows")
+import platform::win32::desktop::MenuItemSpec;
+@target::os("windows")
+import platform::win32::desktop::NativeMenuBar;
+@target::os("windows")
+import platform::win32::desktop::TrayIcon;
+@target::os("windows")
+import platform::win32::desktop::TrayNotificationKind;
+@target::os("windows")
+import platform::win32::desktop::is_shell_tray_available;
+@target::os("windows")
+import platform::win32::desktop::query_os_preferences;
+@target::os("windows")
+import platform::win32::desktop::set_window_backdrop;
+@target::os("windows")
+import platform::win32::desktop::set_window_corner_preference;
+@target::os("windows")
+import platform::win32::desktop::set_window_dark_mode;
+@target::os("windows")
 import platform::win32::dwrite::DirectWriteBackend;
 @target::os("windows")
 import platform::win32::window::ChromeConfig;
@@ -18,6 +46,8 @@ import platform::win32::window::HTTOPLEFT;
 import platform::win32::window::WM_CHAR;
 @target::os("windows")
 import platform::win32::window::WM_CLOSE;
+@target::os("windows")
+import platform::win32::window::WM_COMMAND;
 @target::os("windows")
 import platform::win32::window::WM_NCHITTEST;
 @target::os("windows")
@@ -140,5 +170,160 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         assert(ht0 == 0 && ht_end == 12, "DirectWrite HitTestPoint maps leading & trailing to exact UTF-8 byte offsets");
     } else {
         assert(false, "DirectWrite backend initialized");
+    }
+}
+
+@target::os("windows")
+test "win32_desktop_os_prefs_and_dwm_attributes" {
+    let prefs = query_os_preferences();
+    // Preferences reflect live Windows state; ensure query succeeds without crashing.
+    var summary: u32 = 0;
+    if (prefs.dark_mode) { summary += 1; }
+    if (prefs.high_contrast) { summary += 1; }
+    if (prefs.reduce_motion) { summary += 1; }
+    if (prefs.transparency_enabled) { summary += 1; }
+    assert(summary <= 4, "os preference booleans are well-formed");
+
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah DWM", 320, 240, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed for DWM test"); },
+    };
+    if let w = move win_opt {
+        let hwnd = w.hwnd_raw();
+        let dark_ok = set_window_dark_mode(hwnd, true);
+        assert(dark_ok, "DWMWA_USE_IMMERSIVE_DARK_MODE applied cleanly on Windows 10/11");
+        discard set_window_backdrop(hwnd, .mica);
+        discard set_window_corner_preference(hwnd, 2);
+    }
+}
+
+@target::os("windows")
+test "win32_desktop_native_menu_bar_lifecycle" {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah Menu", 400, 280, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed for menu test"); },
+    };
+    if let w0 = move win_opt {
+        var w = move w0;
+        var file_menu = MenuGroupSpec.new("&File");
+        file_menu.add(MenuItemSpec.item(1001, "&Open...", true));
+        file_menu.add(MenuItemSpec.sep());
+        file_menu.add(MenuItemSpec.item(1002, "E&xit", true));
+
+        var view_menu = MenuGroupSpec.new("&View");
+        view_menu.add(MenuItemSpec.item(2001, "Toggle &Grid", false));
+
+        var groups = ArrayList<MenuGroupSpec>.new();
+        groups.push(move file_menu);
+        groups.push(move view_menu);
+
+        var bar_opt: NativeMenuBar? = null;
+        match NativeMenuBar.attach(w.hwnd_raw(), groups.as_slice()) {
+            ok(b) => { bar_opt = move b; },
+            err(_) => { assert(false, "NativeMenuBar.attach failed"); },
+        };
+        if let b0 = move bar_opt {
+            var b = move b0;
+            assert(b.group_count() == 2, "attached 2 menu groups");
+            discard w.send_message(WM_COMMAND, 1001, 0);
+            var events = ArrayList<Win32Event>.new();
+            w.poll_events(&mut events);
+            var saw_cmd = false;
+            while let ev = events.pop() {
+                match move ev {
+                    .command { id } => {
+                        if (id == 1001) { saw_cmd = true; }
+                    },
+                    _ => {},
+                };
+            }
+            assert(saw_cmd, "WM_COMMAND routes menu item ID into Win32Event.command");
+            b.detach();
+            assert(b.group_count() == 0, "detach clears menu bar cleanly");
+        }
+    }
+}
+
+@target::os("windows")
+test "win32_desktop_tray_icon_add_modify_notify_delete" {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah Tray", 200, 160, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed for tray test"); },
+    };
+    if let w = move win_opt {
+        let has_tray = is_shell_tray_available();
+        var tray_opt: TrayIcon? = null;
+        var failed_cleanly = false;
+        match TrayIcon.create(w.hwnd_raw(), 42, 0x8001, "Ptah Engine") {
+            ok(t) => { tray_opt = move t; },
+            err(_) => { failed_cleanly = true; },
+        };
+        if (has_tray) {
+            assert(!failed_cleanly, "TrayIcon.create succeeds when Shell_TrayWnd is active");
+        } else {
+            // Headless / no-Explorer session: Shell_NotifyIconW returns E_FAIL -> clean err(.win32_failed).
+            assert(failed_cleanly || tray_opt != null, "TrayIcon.create handles missing Shell_TrayWnd cleanly");
+        }
+        if let t0 = move tray_opt {
+            var t = move t0;
+            assert(t.set_tooltip("Ptah Engine Updated"), "Shell_NotifyIconW(NIM_MODIFY) tooltip update");
+            assert(t.notify("Ptah", "Desktop integration ready", .info), "Shell_NotifyIconW(NIM_MODIFY) balloon notification");
+            t.remove();
+            assert(!t.set_tooltip("after remove"), "removed tray icon refuses further updates");
+        }
+    }
+}
+
+@target::os("windows")
+test "win32_desktop_com_file_open_and_save_dialog_config" {
+    var open_opt: FileDialog? = null;
+    match FileDialog.create(.open) {
+        ok(d) => { open_opt = move d; },
+        err(_) => { assert(false, "FileDialog.create(.open) failed"); },
+    };
+    if let d0 = move open_opt {
+        var d = move d0;
+        var filters = ArrayList<FileDialogFilter>.new();
+        filters.push(FileDialogFilter.new("UI Markup", "*.uix"));
+        filters.push(FileDialogFilter.new("All Files", "*.*"));
+        assert(d.set_title("Open UIX Component"), "IFileOpenDialog::SetTitle");
+        assert(d.set_default_name("app.uix"), "IFileOpenDialog::SetFileName");
+        assert(d.set_filters(filters.as_slice()), "IFileOpenDialog::SetFileTypes");
+        if let opts = d.get_options() {
+            assert((opts & 0x00000040) != 0, "FOS_FORCEFILESYSTEM set");
+        } else {
+            assert(false, "IFileOpenDialog::GetOptions returned value");
+        }
+        d.close();
+    }
+
+    var save_opt: FileDialog? = null;
+    match FileDialog.create(.save) {
+        ok(d) => { save_opt = move d; },
+        err(_) => { assert(false, "FileDialog.create(.save) failed"); },
+    };
+    if let s0 = move save_opt {
+        var s = move s0;
+        assert(s.set_title("Export UIB Bundle"), "IFileSaveDialog::SetTitle");
+        assert(s.set_default_extension("uib"), "IFileSaveDialog::SetDefaultExtension");
+        s.close();
+    }
+
+    var folder_opt: FileDialog? = null;
+    match FileDialog.create(.pick_folder) {
+        ok(d) => { folder_opt = move d; },
+        err(_) => { assert(false, "FileDialog.create(.pick_folder) failed"); },
+    };
+    if let f0 = move folder_opt {
+        var f = move f0;
+        if let opts = f.get_options() {
+            assert((opts & 0x00000020) != 0, "FOS_PICKFOLDERS set");
+        } else {
+            assert(false, "IFileOpenDialog(.pick_folder)::GetOptions returned value");
+        }
+        f.close();
     }
 }

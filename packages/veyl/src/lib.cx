@@ -75,6 +75,38 @@ pub import input::router::surface_hit;
 pub import layout::engine::AvailableSpace;
 pub import layout::engine::LayoutEngine;
 @target::os("windows")
+pub import platform::win32::desktop::DesktopError;
+@target::os("windows")
+pub import platform::win32::desktop::DwmBackdrop;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialog;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialogFilter;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialogKind;
+@target::os("windows")
+pub import platform::win32::desktop::MenuGroupSpec;
+@target::os("windows")
+pub import platform::win32::desktop::MenuItemSpec;
+@target::os("windows")
+pub import platform::win32::desktop::NativeMenuBar;
+@target::os("windows")
+pub import platform::win32::desktop::OsPreferences;
+@target::os("windows")
+pub import platform::win32::desktop::TrayIcon;
+@target::os("windows")
+pub import platform::win32::desktop::TrayNotificationKind;
+@target::os("windows")
+pub import platform::win32::desktop::is_shell_tray_available;
+@target::os("windows")
+pub import platform::win32::desktop::query_os_preferences;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_backdrop;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_corner_preference;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_dark_mode;
+@target::os("windows")
 pub import platform::win32::dwrite::DirectWriteBackend;
 @target::os("windows")
 pub import platform::win32::window::ChromeConfig;

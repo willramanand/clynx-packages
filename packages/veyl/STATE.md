@@ -6,10 +6,11 @@
 - **P2 COMPLETE (P2.1–P2.3):** C11 ABI (`include/ptah/*.h`, `ptah_get_api`, lock-free/panic-free), `tools/bindgen/` (`c`/`cpp`/`crux`), linked C11 / C++17 / Crux / Win32 `host_loop.c` Counter executables, 1M ABI fuzz.
 - **P3/P4 Windows Platform Core DONE (`src/platform/win32/`):** Real Win32 `HWND`, `WM_NCHITTEST` custom chrome + Snap Layouts, `IMM32` IME composition & caret positioning, Win32 clipboard, and DirectWrite COM `DirectWriteBackend` implementing `TextBackend`.
 - **P4.1 & P4.2 COMPLETE (`1ea13a6`, `5990529`):** `.uix` compiler (`src/uix/`), native `ptah` CLI (`src/cli/`, `tools/ptah-cli/`), F11 behaviors (`src/behavior/`).
-- **Gate:** `tools/check.ps1` + `-Release` **50/50 PASS**; `tests/tools` **16/16 OK**.
+- **P5.1 COMPLETE (`src/platform/win32/desktop.cx`):** OS prefs/dark mode/DWM attributes, native `HMENU` menu bar (`WM_COMMAND`), `TrayIcon` (`Shell_NotifyIconW`, no `Shell_TrayWnd` in headless CI), COM `IFileOpenDialog`/`IFileSaveDialog`/`FOS_PICKFOLDERS` (headless config tested; visual Mica/modal UI pending desktop+P3).
+- **Gate:** `tools/check.ps1` + `-Release` **54/54 PASS**; `tests/tools` **16/16 OK**.
 
 ## NEXT
-- **P5.1 Windows desktop integration + P5.2 UIA provider + P4.3 headless parity** (while Rhift G2 awaits go-ahead).
+- **P5.2 Pure-Crux Windows UIA provider + C++ `IUIAutomation` probe**, then **P4.3 headless workbench parity + baselines**.
 - **P3 GPU:** Rhift swapchain/shaders (blocked on Rhift G2).
 
 ## Toolchain & Friction

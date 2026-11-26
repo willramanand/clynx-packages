@@ -39,7 +39,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [ ] **P4.3 Workbench parity & perf gate**: port `reference/c3/` workbench scenarios + Lumen / Ember & Ash proof screens; record frame time, startup, idle wakes/CPU, private/WS/GPU memory, and binary size vs C3 baselines.
 
 ## P5 — Desktop Integration + Accessibility (Windows)
-- [ ] **P5.1 Desktop integration**: native file dialogs (COM), toast notifications, system tray, custom window chrome (Snap Layouts), dark mode & OS preferences, opt-in native menu bar.
+- [x] **P5.1 Desktop integration**: OS preferences & dark mode (`RegGetValueW`, `SystemParametersInfoW`), DWM dark titlebar & Mica/Acrylic backdrop attributes (`DwmSetWindowAttribute`), opt-in native menu bar (`HMENU` + `WM_COMMAND`), system tray + notifications (`Shell_NotifyIconW` + `is_shell_tray_available()`), COM native file dialogs (`IFileOpenDialog` / `IFileSaveDialog` / `FOS_PICKFOLDERS`). *Note: visual Mica/backdrop compositing awaits P3 Rhift swapchain, and live `Shell_TrayWnd` popup / interactive modal file picker UI require a desktop session (Explorer `Shell_TrayWnd` was absent in headless CI).*
 - [ ] **P5.2 Windows UIA accessibility**: UIA provider (pure Crux COM per D7 or fallback bridge), TextPattern + IME policy, automated `uia_slice.cpp` IUIAutomation probe, human AT qualification (Narrator, NVDA, Magnifier, Voice Access).
 
 ## P6 — Linux

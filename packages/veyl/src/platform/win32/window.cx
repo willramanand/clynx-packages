@@ -371,7 +371,7 @@ fn sign_extend_i16(v: usize): i32 {
 }
 
 @target::os("windows")
-fn utf16_units_to_string(units: Slice<u16>): String {
+pub fn utf16_units_to_string(units: Slice<u16>): String {
     var bytes = ArrayList<u8>.new();
     match utf16::to_wtf8(units, &mut bytes) {
         ok() => {},
