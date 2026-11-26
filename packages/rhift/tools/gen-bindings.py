@@ -385,17 +385,7 @@ def run_bind_c(crux: Path, header: Path, module: str, target: str, out_cx: Path,
         *extra_args,
     ]
     t0 = time.perf_counter()
-    env = dict(os.environ)
-    if not WINDOWS and "CRUX_LIBCLANG" not in env:
-        for cand in (
-            "/usr/lib/llvm-23/lib/libclang-23.so.23",
-            "/usr/lib/x86_64-linux-gnu/libclang-23.so.23",
-            "/usr/lib/llvm-23/lib/libclang-23.so.1",
-        ):
-            if Path(cand).is_file():
-                env["CRUX_LIBCLANG"] = cand
-                break
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     ms = int((time.perf_counter() - t0) * 1000)
     if res.returncode != 0:
         raise SystemExit(
@@ -820,11 +810,6 @@ def verify_lock_hashes(lock_path: Path = LOCK_FILE, repo: Path = REPO) -> None:
     print(f"[lock] {lock_path.name} verified ({len(TRACKED_LOCK_FILES)}/7 entries)")
 
 
-def _strip_manifest_key_line(raw: bytes) -> bytes:
-    """Strip only the ephemeral temp-path `key = \"...\"` line from a .bind-c.toml manifest."""
-    return re.sub(rb'(?m)^key = "[0-9a-f]{64}"\r?\n', b"", raw)
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -899,9 +884,9 @@ def main() -> int:
                     ("d3d12.bind-c.toml", d3d12_cx.with_suffix(".bind-c.toml"), r_d3d.with_suffix(".bind-c.toml")),
                     ("win32.bind-c.toml", vk_win_cx.with_suffix(".bind-c.toml"), r_vk.with_suffix(".bind-c.toml")),
                 ):
-                    if _strip_manifest_key_line(checked_in.read_bytes()) != _strip_manifest_key_line(fresh.read_bytes()):
+                    if checked_in.read_bytes() != fresh.read_bytes():
                         raise SystemExit(f"regen manifest mismatch for {label}")
-                    print(f"[regen] {label} manifest identical")
+                    print(f"[regen] {label} byte-identical")
                 check_d3d12_safety_invariants(d3d12_cx)
                 verify_layout_parity(cruxc, d3d12_cx, "d3d12", "windows-x64", work)
                 verify_layout_parity(cruxc, vk_win_cx, "win32", "windows-x64", work)
@@ -911,11 +896,9 @@ def main() -> int:
                 if vk_lin_cx.read_bytes() != r_vk.read_bytes():
                     raise SystemExit("regen NOT byte-identical for linux.cx")
                 print("[regen] linux.cx byte-identical")
-                if _strip_manifest_key_line(vk_lin_cx.with_suffix(".bind-c.toml").read_bytes()) != _strip_manifest_key_line(
-                    r_vk.with_suffix(".bind-c.toml").read_bytes()
-                ):
+                if vk_lin_cx.with_suffix(".bind-c.toml").read_bytes() != r_vk.with_suffix(".bind-c.toml").read_bytes():
                     raise SystemExit("regen manifest mismatch for linux.bind-c.toml")
-                print("[regen] linux.bind-c.toml manifest identical")
+                print("[regen] linux.bind-c.toml byte-identical")
                 verify_layout_parity(cruxc, vk_lin_cx, "linux", "linux-x64", work)
             return 0
     finally:

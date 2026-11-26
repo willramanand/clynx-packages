@@ -38,7 +38,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-003 (G1.1) — Linux CMake misses versioned `libclang-23.so.23` when `-dev` symlink is absent
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`CRUX_LIBCLANG` probe removed from `tools/gen-bindings.py`)
 - **Repro**:
   On Ubuntu 24.04 WSL with `clang-23` + `libclang-23.so.23` installed (no unversioned `libclang-23.so` symlink), building Crux leaves `CRUX_LIBCLANG_LIBRARY=""` so `crux bind-c` fails with `libclang is not configured` unless `CRUX_LIBCLANG` is set.
 - **Wanted**: `CMakeLists.txt` (or `crux bind-c` runtime fallback) should also check `libclang-23.so.23` / `libclang-23.so.1` under `/usr/lib/llvm-23/lib`.
@@ -224,7 +224,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-019 (G1.1) — `crux bind-c` `.bind-c.toml` manifest embeds ephemeral temp-directory `key` hash
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`_strip_manifest_key_line` removed; `.bind-c.toml` regen is now byte-identical)
 - **Repro**:
   Running `crux bind-c` against identical SDK headers via two different temp umbrella paths emits byte-identical `.cx` files, but `.bind-c.toml`'s `key = "<sha256>"` differs because the umbrella header path is hashed into `key`.
 - **Wanted**: Manifest `key` should either hash header contents (independent of temporary staging path) or separate content digest from local cache key so regeneration `--check` diffs work cleanly out of the box.
