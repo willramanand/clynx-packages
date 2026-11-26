@@ -144,7 +144,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-012 (G1.4/G1.5) — `--release` (`O2`) compile time (~60–90 s) on packages importing large `bind-c` modules
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1 — being profiled for dead-item pruning)
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; O2 now lowers only reached functions — full Windows + Linux `--release` gate including all 4 packages, Slang regen, clang layout parity, and GPU goldens dropped from >90 s per package to 32.8 s end-to-end)
 - **Repro**:
   `samples/triangle` imports `rhift_d3d12` (`d3d12.cx`, ~48k lines) and `rhift_vulkan` (`win32.cx`, ~23k lines) while calling < 100 declarations. `crux build` (dev `O0`) takes ~2 s; `crux build --release` (`O2`) takes ~60–90 s.
 - **Wanted**: Dead-item pruning before LLVM IR lowering and/or separate per-package compilation units so importing large generated SDK bindings does not blow up release compile times (Rhift S3 budget).
