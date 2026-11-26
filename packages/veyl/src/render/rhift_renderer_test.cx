@@ -19,6 +19,7 @@ import render::backend::QUAD_KIND_BORDER;
 import render::backend::QUAD_KIND_SOLID;
 import render::backend::QuadInstance;
 import render::backend::ShadowDesc;
+import render::image::DecodedImage;
 import render::image::ImageCache;
 import render::image::ImageId;
 import render::image::encode_qoi;
@@ -83,6 +84,12 @@ import uix::compiler::compile_uix;
 
 @target::os("windows")
 import platform::win32::dwrite::DirectWriteBackend;
+@target::os("windows")
+import platform::win32::wic::decode_image_wic;
+@target::os("windows")
+import platform::win32::wic::wic_test_sample_bmp_2x2;
+@target::os("windows")
+import platform::win32::wic::wic_test_sample_jpeg_8x8;
 @target::os("windows")
 import platform::win32::window::ChromeConfig;
 @target::os("windows")
@@ -2110,5 +2117,111 @@ test "rhift_m2_vulkan_linux_real_text_render" {
                 (move vr).close();
             }
         }
+    }
+}
+
+@target::os("windows")
+test "rhift_m4_wic_decode_upload_and_render" {
+    let bmp_bytes = wic_test_sample_bmp_2x2();
+    let jpg_bytes = wic_test_sample_jpeg_8x8();
+    var bmp_opt: DecodedImage? = null;
+    match decode_image_wic(bmp_bytes.as_slice()) { ok(img) => { bmp_opt = move img; }, err(_) => {}, };
+    assert(bmp_opt != null, "M4 decode BMP");
+    var jpg_opt: DecodedImage? = null;
+    match decode_image_wic(jpg_bytes.as_slice()) { ok(img) => { jpg_opt = move img; }, err(_) => {}, };
+    assert(jpg_opt != null, "M4 decode JPEG");
+
+    if let bmp_init = move bmp_opt {
+    if let jpg_init = move jpg_opt {
+        var bmp = move bmp_init;
+        var jpg = move jpg_init;
+        var cache = ImageCache.new(1024 * 1024);
+        var bmp_id_opt: ImageId? = null;
+        match cache.insert_rgba(bmp.width, bmp.height, move bmp.rgba) { ok(id) => { bmp_id_opt = id; }, err(_) => {}, };
+        assert(bmp_id_opt != null, "M4 cache insert BMP");
+        var jpg_id_opt: ImageId? = null;
+        match cache.insert_rgba(jpg.width, jpg.height, move jpg.rgba) { ok(id) => { jpg_id_opt = id; }, err(_) => {}, };
+        assert(jpg_id_opt != null, "M4 cache insert JPEG");
+
+        if let bmp_id = bmp_id_opt {
+        if let jpg_id = jpg_id_opt {
+            var list = PaintList.new();
+            list.push_image_quad(0.0, 0.0, 32.0, 32.0, 0.0, 0.0, 64.0, 32.0,
+                0, 0.0, 0.0, 1.0, 1.0, bmp_id.raw(), 0xFFFFFFFF, 1.0);
+            list.push_image_quad(40.0, 0.0, 24.0, 32.0, 0.0, 0.0, 64.0, 32.0,
+                0, 0.0, 0.0, 1.0, 1.0, jpg_id.raw(), 0xFFFFFFFF, 1.0);
+
+            let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+            var d3d_px = ArrayList<u8>.new();
+            var d_idesc = InstanceDesc.defaults();
+            d_idesc.debug = DebugLevel.validation;
+            d_idesc.allow_software = true;
+            var d_inst_opt: Instance<D3d12>? = null;
+            match Instance<D3d12>.create(d_idesc) { ok(i) => { d_inst_opt = move i; }, err(_) => { assert(false, "M4 D3D12 inst"); }, }
+            if let d_inst = move d_inst_opt {
+                var dr_opt: RhiftRenderer<D3d12>? = null;
+                match RhiftRenderer<D3d12>.new(&d_inst, 0, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "M4 D3D12 renderer"); }, }
+                if let dr_init = move dr_opt {
+                    var dr = move dr_init;
+                    if let e1 = cache.get(bmp_id) {
+                        var up1 = false;
+                        match dr.upload_image_rgba(bmp_id.raw(), e1.width, e1.height, e1.rgba.as_slice()) { ok() => { up1 = true; }, err(_) => {}, }
+                        assert(up1, "M4 D3D12 upload BMP");
+                    } else { assert(false, "M4 cache miss BMP"); }
+                    if let e2 = cache.get(jpg_id) {
+                        var up2 = false;
+                        match dr.upload_image_rgba(jpg_id.raw(), e2.width, e2.height, e2.rgba.as_slice()) { ok() => { up2 = true; }, err(_) => {}, }
+                        assert(up2, "M4 D3D12 upload JPEG");
+                    } else { assert(false, "M4 cache miss JPEG"); }
+                    var ok_d = false;
+                    match dr.render_offscreen_rgba(64, 32, &list, clear, &mut d3d_px) { ok(_) => { ok_d = true; }, err(_) => {}, }
+                    assert(ok_d, "M4 D3D12 render");
+                    assert(dr.debug_message_count() == 0, "M4 D3D12 0 debug msgs");
+                    (move dr).close();
+                }
+            }
+
+            // Verify rendered RGBA output at BMP red corner (2, 2), green corner (30, 2), yellow corner (30, 30), and JPEG solid center (52, 16)
+            let off_red: usize = (2 * 64 + 2) * 4;
+            let off_grn: usize = (2 * 64 + 30) * 4;
+            let off_yel: usize = (30 * 64 + 30) * 4;
+            let off_jpg: usize = (16 * 64 + 52) * 4;
+            assert(d3d_px[off_red] >= 220 && d3d_px[off_red + 1] <= 35 && d3d_px[off_red + 2] <= 35, "M4 BMP top-left red pixel");
+            assert(d3d_px[off_grn + 1] >= 220 && d3d_px[off_grn] <= 35 && d3d_px[off_grn + 2] <= 35, "M4 BMP top-right green pixel");
+            assert(d3d_px[off_yel] >= 220 && d3d_px[off_yel + 1] >= 220 && d3d_px[off_yel + 2] <= 35, "M4 BMP bottom-right yellow pixel");
+            assert(d3d_px[off_jpg] >= 200 && d3d_px[off_jpg + 1] <= 60 && d3d_px[off_jpg + 2] <= 40, "M4 JPEG center pixel");
+
+            var vk_px = ArrayList<u8>.new();
+            var v_idesc = InstanceDesc.defaults();
+            v_idesc.debug = DebugLevel.validation;
+            v_idesc.allow_software = true;
+            var v_inst_opt: Instance<Vulkan>? = null;
+            match Instance<Vulkan>.create(v_idesc) { ok(i) => { v_inst_opt = move i; }, err(_) => { assert(false, "M4 Vk inst"); }, }
+            if let v_inst = move v_inst_opt {
+                var vr_opt: RhiftRenderer<Vulkan>? = null;
+                match RhiftRenderer<Vulkan>.new(&v_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "M4 Vk renderer"); }, }
+                if let vr_init = move vr_opt {
+                    var vr = move vr_init;
+                    if let e1 = cache.get(bmp_id) {
+                        var up1 = false;
+                        match vr.upload_image_rgba(bmp_id.raw(), e1.width, e1.height, e1.rgba.as_slice()) { ok() => { up1 = true; }, err(_) => {}, }
+                        assert(up1, "M4 Vk upload BMP");
+                    }
+                    if let e2 = cache.get(jpg_id) {
+                        var up2 = false;
+                        match vr.upload_image_rgba(jpg_id.raw(), e2.width, e2.height, e2.rgba.as_slice()) { ok() => { up2 = true; }, err(_) => {}, }
+                        assert(up2, "M4 Vk upload JPEG");
+                    }
+                    var ok_v = false;
+                    match vr.render_offscreen_rgba(64, 32, &list, clear, &mut vk_px) { ok(_) => { ok_v = true; }, err(_) => {}, }
+                    assert(ok_v, "M4 Vk render");
+                    assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 4) == 0, "M4 D3D12 vs Vk WIC image parity");
+                    assert(vr.debug_message_count() == 0, "M4 Vk 0 debug msgs");
+                    (move vr).close();
+                }
+            }
+        }
+        }
+    }
     }
 }

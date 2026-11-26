@@ -154,6 +154,10 @@ pub import platform::win32::window::Win32Event;
 @target::os("windows")
 pub import platform::win32::window::Win32Window;
 @target::os("windows")
+pub import platform::win32::wic::WicDecoder;
+@target::os("windows")
+pub import platform::win32::wic::decode_image_wic;
+@target::os("windows")
 pub import platform::win32::win32_test::p3_win32_gate_marker;
 pub import layout::engine::LayoutStats;
 pub import layout::engine::LeafMeasurer;
