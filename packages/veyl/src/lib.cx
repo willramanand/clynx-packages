@@ -91,6 +91,9 @@ pub import tree::node_store::NodeStore;
 pub import tree::node_store::NodeStyle;
 pub import tree::node_store::TreeError;
 pub import tree::node_store::TreeLink;
+pub import uix::compiler::CompileOutput;
+pub import uix::compiler::compile_uix;
+pub import uix::uix_test::p4_uix_gate_marker;
 
 pub const VERSION_MAJOR: u32 = 0;
 pub const VERSION_MINOR: u32 = 1;

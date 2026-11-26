@@ -35,7 +35,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 
 ## P4 — Behavior Primitives, `.uix` Compiler & Workbench Parity
 - [ ] **P4.1 F11 behavior primitives + plugins**: `text-input` (real Windows IME composition), `scroll`, `virtual-list`, `popover`, `focus-scope`, `drag-source`/`drop-target`, `tooltip`, host plugin registration.
-- [ ] **P4.2 `.uix` compiler & dev loop**: Crux `ptah` CLI (`check`, `build`, `bindgen`, dev hot-reload server, error overlay, inspector, minimal LSP) sharing `ptah::bundle`.
+- [ ] **P4.2 `.uix` compiler & dev loop** *(P4.2a `.uix` compiler core `src/uix/` done; P4.2b `ptah` CLI next)*: Crux `ptah` CLI (`check`, `build`, `bindgen`, dev hot-reload server, error overlay, inspector, minimal LSP) sharing `ptah::bundle`.
 - [ ] **P4.3 Workbench parity & perf gate**: port `reference/c3/` workbench scenarios + Lumen / Ember & Ash proof screens; record frame time, startup, idle wakes/CPU, private/WS/GPU memory, and binary size vs C3 baselines.
 
 ## P5 — Desktop Integration + Accessibility (Windows)

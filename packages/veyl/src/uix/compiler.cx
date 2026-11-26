@@ -1,0 +1,1549 @@
+module uix::compiler;
+
+import bundle::format::A11ySiteRec;
+import bundle::format::AttrRec;
+import bundle::format::BIND_IF_COND;
+import bundle::format::BIND_TEXT;
+import bundle::format::BIND_TWO_WAY_VALUE;
+import bundle::format::BUILTIN_ABS_F;
+import bundle::format::BUILTIN_ABS_I;
+import bundle::format::BUILTIN_CEIL_F;
+import bundle::format::BUILTIN_CLAMP_F;
+import bundle::format::BUILTIN_CLAMP_I;
+import bundle::format::BUILTIN_CONTAINS_S;
+import bundle::format::BUILTIN_EMPTY_L;
+import bundle::format::BUILTIN_EMPTY_S;
+import bundle::format::BUILTIN_ENDS_WITH_S;
+import bundle::format::BUILTIN_FLOOR_F;
+import bundle::format::BUILTIN_LEN_L;
+import bundle::format::BUILTIN_LEN_S;
+import bundle::format::BUILTIN_MAX_F;
+import bundle::format::BUILTIN_MAX_I;
+import bundle::format::BUILTIN_MIN_F;
+import bundle::format::BUILTIN_MIN_I;
+import bundle::format::BUILTIN_ROUND_F;
+import bundle::format::BUILTIN_STARTS_WITH_S;
+import bundle::format::BUILTIN_TRIM_S;
+import bundle::format::BindRec;
+import bundle::format::Bundle;
+import bundle::format::CAP_CODE_INSTRS;
+import bundle::format::CAP_STACK;
+import bundle::format::CAP_THEM_MODES;
+import bundle::format::CODE_EXPR;
+import bundle::format::CODE_HANDLER;
+import bundle::format::CompRec;
+import bundle::format::ELEM_BOX;
+import bundle::format::ELEM_BUTTON;
+import bundle::format::ELEM_LIST_ITEM;
+import bundle::format::ELEM_TEXT;
+import bundle::format::ELEM_TEXT_INPUT;
+import bundle::format::ELEM_VIRTUAL_LIST;
+import bundle::format::EventArg;
+import bundle::format::EventRec;
+import bundle::format::NONE_U32;
+import bundle::format::OP_ADD_F;
+import bundle::format::OP_ADD_I;
+import bundle::format::OP_AND;
+import bundle::format::OP_CALL;
+import bundle::format::OP_CAT;
+import bundle::format::OP_COAL;
+import bundle::format::OP_DIV_F;
+import bundle::format::OP_DIV_I;
+import bundle::format::OP_END;
+import bundle::format::OP_EQ_B;
+import bundle::format::OP_EQ_F;
+import bundle::format::OP_EQ_I;
+import bundle::format::OP_EQ_O;
+import bundle::format::OP_EQ_S;
+import bundle::format::OP_F2I;
+import bundle::format::OP_HAS;
+import bundle::format::OP_I2F;
+import bundle::format::OP_JF;
+import bundle::format::OP_JMP;
+import bundle::format::OP_LE_F;
+import bundle::format::OP_LE_I;
+import bundle::format::OP_LT_F;
+import bundle::format::OP_LT_I;
+import bundle::format::OP_MOD_F;
+import bundle::format::OP_MOD_I;
+import bundle::format::OP_MUL_F;
+import bundle::format::OP_MUL_I;
+import bundle::format::OP_NEG_F;
+import bundle::format::OP_NEG_I;
+import bundle::format::OP_NOT;
+import bundle::format::OP_OR;
+import bundle::format::OP_PUSH_B;
+import bundle::format::OP_PUSH_F;
+import bundle::format::OP_PUSH_I;
+import bundle::format::OP_PUSH_NONE;
+import bundle::format::OP_PUSH_S;
+import bundle::format::OP_RET;
+import bundle::format::OP_SLOT;
+import bundle::format::OP_STORE;
+import bundle::format::OP_STR_B;
+import bundle::format::OP_STR_F;
+import bundle::format::OP_STR_I;
+import bundle::format::OP_SUB_F;
+import bundle::format::OP_SUB_I;
+import bundle::format::OP_WRAP;
+import bundle::format::OnevRec;
+import bundle::format::PROP_BG_COLOR;
+import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_DISPLAY;
+import bundle::format::PROP_FG_COLOR;
+import bundle::format::PROP_FLEX_DIR;
+import bundle::format::PROP_GAP;
+import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_OPACITY;
+import bundle::format::PROP_PADDING_ALL;
+import bundle::format::PROP_WIDTH;
+import bundle::format::SITE_BRANCH;
+import bundle::format::SITE_EACH;
+import bundle::format::SITE_ELEM;
+import bundle::format::SITE_IF;
+import bundle::format::SITE_TEXT;
+import bundle::format::SLOT_DERIVED;
+import bundle::format::SLOT_PROP;
+import bundle::format::SLOT_STATE;
+import bundle::format::SiteRec;
+import bundle::format::SlotRec;
+import bundle::format::StyleOp;
+import bundle::format::StyleProg;
+import bundle::format::TVAL_COLOR_RGBA;
+import bundle::format::TYPE_BOOL;
+import bundle::format::TYPE_F64;
+import bundle::format::TYPE_I64;
+import bundle::format::TYPE_LIST;
+import bundle::format::TYPE_MODEL;
+import bundle::format::TYPE_RECORD;
+import bundle::format::TYPE_STRING;
+import bundle::format::ThemeDef;
+import bundle::format::ThemeVal;
+import bundle::format::TokenDecl;
+import bundle::format::VKIND_LIT;
+import bundle::format::VKIND_TOKEN;
+import bundle::format::type_word;
+import bundle::writer::BundleWriter;
+import bundle::writer::CodeBuilder;
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import uix::ast::ATTR_BIND;
+import uix::ast::ATTR_CLASS_TOGGLE;
+import uix::ast::ATTR_EVENT;
+import uix::ast::ATTR_EXPR;
+import uix::ast::ATTR_STATIC;
+import uix::ast::ATTR_STYLE_BIND;
+import uix::ast::AttrNode;
+import uix::ast::BIN_ADD;
+import uix::ast::BIN_AND;
+import uix::ast::BIN_COAL;
+import uix::ast::BIN_DIV;
+import uix::ast::BIN_EQ;
+import uix::ast::BIN_GE;
+import uix::ast::BIN_GT;
+import uix::ast::BIN_LE;
+import uix::ast::BIN_LT;
+import uix::ast::BIN_MOD;
+import uix::ast::BIN_MUL;
+import uix::ast::BIN_NE;
+import uix::ast::BIN_OR;
+import uix::ast::BIN_SUB;
+import uix::ast::CssRule;
+import uix::ast::EXPR_BIN;
+import uix::ast::EXPR_BOOL;
+import uix::ast::EXPR_CALL;
+import uix::ast::EXPR_F64;
+import uix::ast::EXPR_FIELD;
+import uix::ast::EXPR_I64;
+import uix::ast::EXPR_IDENT;
+import uix::ast::EXPR_NEG;
+import uix::ast::EXPR_NONE;
+import uix::ast::EXPR_NOT;
+import uix::ast::EXPR_OPT_FIELD;
+import uix::ast::EXPR_STR;
+import uix::ast::EXPR_TERNARY;
+import uix::ast::STMT_ASSIGN;
+import uix::ast::STMT_EMIT;
+import uix::ast::STMT_IF;
+import uix::ast::TPL_EACH;
+import uix::ast::TPL_ELEM;
+import uix::ast::TPL_IF;
+import uix::ast::TPL_TEXT_INTERP;
+import uix::ast::TPL_TEXT_LIT;
+import uix::ast::UixFile;
+import uix::diag::DiagBag;
+import uix::diag::Span;
+import uix::diag::empty_span;
+import uix::diag::push_usize;
+import uix::diag::sv_eq;
+import uix::diag::sv_slice;
+import uix::parser::parse_f64_lit;
+import uix::parser::parse_uix;
+
+pub struct CompileOutput {
+    pub uib: ArrayList<u8>;
+    pub meta_json: String;
+    pub interface_hash: u64;
+    pub diags: DiagBag;
+    pub ok: bool;
+}
+
+const TY_ERR: u32 = 99;
+
+struct Ty {
+    base: u32;
+    ref_idx: u32;
+    optional: bool;
+}
+
+fn ty_plain(base: u32): Ty => Ty { base: base, ref_idx: 0, optional: false };
+fn ty_opt(base: u32): Ty => Ty { base: base, ref_idx: 0, optional: true };
+fn ty_err(): Ty => Ty { base: TY_ERR, ref_idx: 0, optional: false };
+fn Ty.is_err(self: &Ty): bool => self.base == TY_ERR;
+fn Ty.word(self: &Ty): u32 => type_word(self.base, self.ref_idx, self.optional);
+fn Ty.eq(self: &Ty, o: &Ty): bool => self.base == o.base && self.ref_idx == o.ref_idx && self.optional == o.optional;
+
+fn format_hex16(v: u64): String {
+    var s = String.from("0x");
+    let digits = "0123456789abcdef".bytes();
+    for (var sh: i32 = 60; sh >= 0; sh -= 4) {
+        let nib = ((v >> (sh as u64)) & 0xF) as usize;
+        let ch = digits[nib];
+        let b: u8[1] = [ch];
+        // push single ascii char
+        if (ch < 58) {
+            if (ch == 48) { s.push('0'); }
+            else if (ch == 49) { s.push('1'); }
+            else if (ch == 50) { s.push('2'); }
+            else if (ch == 51) { s.push('3'); }
+            else if (ch == 52) { s.push('4'); }
+            else if (ch == 53) { s.push('5'); }
+            else if (ch == 54) { s.push('6'); }
+            else if (ch == 55) { s.push('7'); }
+            else if (ch == 56) { s.push('8'); }
+            else { s.push('9'); }
+        } else {
+            if (ch == 97) { s.push('a'); }
+            else if (ch == 98) { s.push('b'); }
+            else if (ch == 99) { s.push('c'); }
+            else if (ch == 100) { s.push('d'); }
+            else if (ch == 101) { s.push('e'); }
+            else { s.push('f'); }
+        }
+        discard b;
+    }
+    return move s;
+}
+
+fn push_json_escaped(out: &mut String, s: StringView) {
+    out.push('"');
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let c = b[i];
+        if (c == 34) { out.push_str("\\\""); }
+        else if (c == 92) { out.push_str("\\\\"); }
+        else if (c == 10) { out.push_str("\\n"); }
+        else if (c == 13) { out.push_str("\\r"); }
+        else if (c == 9) { out.push_str("\\t"); }
+        else { out.push_str(sv_slice(s, i, i + 1)); }
+    }
+    out.push('"');
+}
+
+fn contains_substr(hay: StringView, needle: StringView): bool {
+    let hb = hay.bytes();
+    let nb = needle.bytes();
+    if (nb.is_empty()) { return true; }
+    if (nb.len() > hb.len()) { return false; }
+    for (var i: usize = 0; i <= hb.len() - nb.len(); i += 1) {
+        var matched = true;
+        for (var j: usize = 0; j < nb.len(); j += 1) {
+            if (hb[i + j] != nb[j]) { matched = false; break; }
+        }
+        if (matched) { return true; }
+    }
+    return false;
+}
+
+fn type_base_str(base: u32): StringView {
+    if (base == TYPE_BOOL) { return "bool"; }
+    if (base == TYPE_I64) { return "i64"; }
+    if (base == TYPE_F64) { return "f64"; }
+    return "string";
+}
+
+fn slot_kind_str(k: u8): StringView {
+    if (k == SLOT_STATE) { return "state"; }
+    if (k == SLOT_PROP) { return "prop"; }
+    return "derived";
+}
+
+struct Compiler {
+    f: UixFile;
+    diags: DiagBag;
+    w: BundleWriter;
+    slot_tys: ArrayList<Ty>;
+    slot_derived_reads: ArrayList<ArrayList<u32>>;
+    expr_tys: ArrayList<Ty>;
+    rule_valid: ArrayList<bool>;
+    rule_ops: ArrayList<ArrayList<StyleOp>>;
+    site_key_seq: u64;
+}
+
+fn Compiler.new(file: UixFile, diags: DiagBag): Compiler {
+    var etys = ArrayList<Ty>.new();
+    for (var i: usize = 0; i < file.exprs.len(); i += 1) {
+        etys.push(ty_err());
+    }
+    return {
+        f: move file,
+        diags: move diags,
+        w: BundleWriter.new(),
+        slot_tys: ArrayList<Ty>.new(),
+        slot_derived_reads: ArrayList<ArrayList<u32>>.new(),
+        expr_tys: move etys,
+        rule_valid: ArrayList<bool>.new(),
+        rule_ops: ArrayList<ArrayList<StyleOp>>.new(),
+        site_key_seq: 0x1000,
+    };
+}
+
+fn Compiler.parse_type_name(self: &Compiler, base_name: StringView, inner: StringView, opt: bool): Ty? {
+    discard inner;
+    if (sv_eq(base_name, "bool")) { return Ty { base: TYPE_BOOL, ref_idx: 0, optional: opt }; }
+    if (sv_eq(base_name, "i64")) { return Ty { base: TYPE_I64, ref_idx: 0, optional: opt }; }
+    if (sv_eq(base_name, "f64")) { return Ty { base: TYPE_F64, ref_idx: 0, optional: opt }; }
+    if (sv_eq(base_name, "string")) { return Ty { base: TYPE_STRING, ref_idx: 0, optional: opt }; }
+    if (sv_eq(base_name, "list")) { return Ty { base: TYPE_LIST, ref_idx: 0, optional: opt }; }
+    if (sv_eq(base_name, "model")) { return Ty { base: TYPE_MODEL, ref_idx: 0, optional: opt }; }
+    for (var i: usize = 0; i < self.f.records.len(); i += 1) {
+        if (self.f.records[i].name == base_name) {
+            return Ty { base: TYPE_RECORD, ref_idx: i as u32, optional: opt };
+        }
+    }
+    return null;
+}
+
+fn Compiler.find_slot(self: &Compiler, name: StringView): usize? {
+    for (var i: usize = 0; i < self.f.slots.len(); i += 1) {
+        if (self.f.slots[i].name == name) { return i; }
+    }
+    return null;
+}
+
+fn Compiler.find_event(self: &Compiler, name: StringView): usize? {
+    for (var i: usize = 0; i < self.f.events.len(); i += 1) {
+        if (self.f.events[i].name == name) { return i; }
+    }
+    return null;
+}
+
+// ---------- Expression typechecking ----------
+
+fn Compiler.check_expr(self: &mut Compiler, eid: u32, reads: &mut ArrayList<u32>): Ty {
+    if ((eid as usize) >= self.f.exprs.len()) { return ty_err(); }
+    let ekind = self.f.exprs[eid as usize].kind;
+    let eop = self.f.exprs[eid as usize].op;
+    let ea = self.f.exprs[eid as usize].a;
+    let eb = self.f.exprs[eid as usize].b;
+    let ec = self.f.exprs[eid as usize].c;
+    let espan = self.f.exprs[eid as usize].span;
+    var res = ty_err();
+
+    if (ekind == EXPR_BOOL) {
+        res = ty_plain(TYPE_BOOL);
+    } else if (ekind == EXPR_I64) {
+        res = ty_plain(TYPE_I64);
+    } else if (ekind == EXPR_F64) {
+        res = ty_plain(TYPE_F64);
+    } else if (ekind == EXPR_STR) {
+        res = ty_plain(TYPE_STRING);
+    } else if (ekind == EXPR_NONE) {
+        res = ty_opt(TYPE_I64);
+    } else if (ekind == EXPR_IDENT) {
+        let name_s = String.from(self.f.exprs[eid as usize].text.view());
+        if let si = self.find_slot(name_s.view()) {
+            res = self.slot_tys[si];
+            var found = false;
+            for (var ri: usize = 0; ri < reads.len(); ri += 1) {
+                if ((*reads)[ri] == (si as u32)) { found = true; break; }
+            }
+            if (!found) { reads.push(si as u32); }
+        } else {
+            self.diags.push_error("UI2102", espan, "unknown identifier in expression");
+        }
+    } else if (ekind == EXPR_NOT) {
+        let sub = self.check_expr(ea, reads);
+        if (!sub.is_err()) {
+            if (sub.optional) {
+                self.diags.push_error("UI2104", espan, "optional bool cannot be used with '!'");
+            } else if (sub.base != TYPE_BOOL) {
+                self.diags.push_error("UI2101", espan, "'!' expects bool operand");
+            } else {
+                res = ty_plain(TYPE_BOOL);
+            }
+        }
+    } else if (ekind == EXPR_NEG) {
+        let sub = self.check_expr(ea, reads);
+        if (!sub.is_err()) {
+            if (sub.optional) {
+                self.diags.push_error("UI2104", espan, "optional value cannot be negated");
+            } else if (sub.base != TYPE_I64 && sub.base != TYPE_F64) {
+                self.diags.push_error("UI2101", espan, "unary '-' expects numeric operand");
+            } else {
+                res = sub;
+            }
+        }
+    } else if (ekind == EXPR_BIN) {
+        var lt = self.check_expr(ea, reads);
+        var rt = self.check_expr(eb, reads);
+        if (!lt.is_err() && !rt.is_err()) {
+            if (eop == BIN_COAL) {
+                if (!lt.optional) {
+                    self.diags.push_error("UI2101", espan, "'??' requires optional left operand");
+                } else {
+                    res = rt;
+                }
+            } else if (eop == BIN_AND || eop == BIN_OR) {
+                if (lt.optional || rt.optional) {
+                    self.diags.push_error("UI2104", espan, "logical operator cannot take optional");
+                } else if (lt.base != TYPE_BOOL || rt.base != TYPE_BOOL) {
+                    self.diags.push_error("UI2101", espan, "logical operator expects bool operands");
+                } else {
+                    res = ty_plain(TYPE_BOOL);
+                }
+            } else if (eop == BIN_EQ || eop == BIN_NE) {
+                if (lt.eq(&rt)) {
+                    res = ty_plain(TYPE_BOOL);
+                } else {
+                    self.diags.push_error("UI2101", espan, "equality comparison requires matching types");
+                }
+            } else if (eop == BIN_LT || eop == BIN_LE || eop == BIN_GT || eop == BIN_GE) {
+                if (lt.optional || rt.optional) {
+                    self.diags.push_error("UI2104", espan, "ordering comparison cannot take optional");
+                } else if ((lt.base == TYPE_I64 || lt.base == TYPE_F64) && lt.base == rt.base) {
+                    res = ty_plain(TYPE_BOOL);
+                } else {
+                    self.diags.push_error("UI2101", espan, "ordering comparison expects matching numbers");
+                }
+            } else if (eop == BIN_ADD) {
+                if (lt.optional || rt.optional) {
+                    self.diags.push_error("UI2104", espan, "cannot apply '+' to optional");
+                } else if (lt.base == TYPE_STRING && rt.base == TYPE_STRING) {
+                    res = ty_plain(TYPE_STRING);
+                } else if ((lt.base == TYPE_I64 || lt.base == TYPE_F64) && lt.base == rt.base) {
+                    res = lt;
+                } else {
+                    self.diags.push_error("UI2101", espan, "type mismatch in '+' (use str() for numbers)");
+                }
+            } else {
+                // - * / %
+                if (lt.optional || rt.optional) {
+                    self.diags.push_error("UI2104", espan, "arithmetic operator cannot take optional");
+                } else if ((lt.base == TYPE_I64 || lt.base == TYPE_F64) && lt.base == rt.base) {
+                    res = lt;
+                } else {
+                    self.diags.push_error("UI2101", espan, "arithmetic operator expects matching numbers");
+                }
+            }
+        }
+    } else if (ekind == EXPR_TERNARY) {
+        let ct = self.check_expr(ea, reads);
+        let tt = self.check_expr(eb, reads);
+        let ft = self.check_expr(ec, reads);
+        if (!ct.is_err() && !tt.is_err() && !ft.is_err()) {
+            if (ct.optional || ct.base != TYPE_BOOL) {
+                self.diags.push_error("UI2101", espan, "ternary condition must be bool");
+            } else if (!tt.eq(&ft)) {
+                self.diags.push_error("UI2101", espan, "ternary branches must have same type");
+            } else {
+                res = tt;
+            }
+        }
+    } else if (ekind == EXPR_CALL) {
+        let argc = eb as usize;
+        var arg_tys = ArrayList<Ty>.new();
+        var any_err = false;
+        for (var ai: usize = 0; ai < argc; ai += 1) {
+            let arg_id = self.f.arg_exprs[(ea as usize) + ai];
+            let at = self.check_expr(arg_id, reads);
+            if (at.is_err()) { any_err = true; }
+            arg_tys.push(at);
+        }
+        if (!any_err) {
+            let fn_s = String.from(self.f.exprs[eid as usize].text.view());
+            let fn_name = fn_s.view();
+            if (sv_eq(fn_name, "str") && argc == 1 && !arg_tys[0].optional) {
+                let b = arg_tys[0].base;
+                if (b == TYPE_BOOL || b == TYPE_I64 || b == TYPE_F64 || b == TYPE_STRING) {
+                    res = ty_plain(TYPE_STRING);
+                } else {
+                    self.diags.push_error("UI2101", espan, "str() expects scalar argument");
+                }
+            } else if (sv_eq(fn_name, "f64") && argc == 1 && !arg_tys[0].optional && (arg_tys[0].base == TYPE_I64 || arg_tys[0].base == TYPE_F64)) {
+                res = ty_plain(TYPE_F64);
+            } else if (sv_eq(fn_name, "i64") && argc == 1 && !arg_tys[0].optional && (arg_tys[0].base == TYPE_F64 || arg_tys[0].base == TYPE_I64)) {
+                res = ty_plain(TYPE_I64);
+            } else if (sv_eq(fn_name, "has") && argc == 1 && arg_tys[0].optional) {
+                res = ty_plain(TYPE_BOOL);
+            } else if (sv_eq(fn_name, "abs") && argc == 1 && !arg_tys[0].optional && (arg_tys[0].base == TYPE_I64 || arg_tys[0].base == TYPE_F64)) {
+                res = arg_tys[0];
+            } else if ((sv_eq(fn_name, "min") || sv_eq(fn_name, "max")) && argc == 2 && !arg_tys[0].optional && arg_tys[0].eq(&arg_tys[1]) && (arg_tys[0].base == TYPE_I64 || arg_tys[0].base == TYPE_F64)) {
+                res = arg_tys[0];
+            } else if (sv_eq(fn_name, "clamp") && argc == 3 && !arg_tys[0].optional && arg_tys[0].eq(&arg_tys[1]) && arg_tys[0].eq(&arg_tys[2]) && (arg_tys[0].base == TYPE_I64 || arg_tys[0].base == TYPE_F64)) {
+                res = arg_tys[0];
+            } else if ((sv_eq(fn_name, "round") || sv_eq(fn_name, "floor") || sv_eq(fn_name, "ceil")) && argc == 1 && !arg_tys[0].optional && arg_tys[0].base == TYPE_F64) {
+                res = ty_plain(TYPE_F64);
+            } else if (sv_eq(fn_name, "len") && argc == 1 && !arg_tys[0].optional) {
+                if (arg_tys[0].base == TYPE_STRING || arg_tys[0].base == TYPE_LIST || arg_tys[0].base == TYPE_MODEL) {
+                    res = ty_plain(TYPE_I64);
+                } else {
+                    self.diags.push_error("UI2101", espan, "len() expects string, list, or model");
+                }
+            } else if (sv_eq(fn_name, "empty") && argc == 1 && !arg_tys[0].optional) {
+                if (arg_tys[0].base == TYPE_STRING || arg_tys[0].base == TYPE_LIST || arg_tys[0].base == TYPE_MODEL) {
+                    res = ty_plain(TYPE_BOOL);
+                } else {
+                    self.diags.push_error("UI2101", espan, "empty() expects string, list, or model");
+                }
+            } else if (sv_eq(fn_name, "trim") && argc == 1 && !arg_tys[0].optional && arg_tys[0].base == TYPE_STRING) {
+                res = ty_plain(TYPE_STRING);
+            } else if ((sv_eq(fn_name, "contains") || sv_eq(fn_name, "starts_with") || sv_eq(fn_name, "ends_with")) && argc == 2 && !arg_tys[0].optional && arg_tys[0].base == TYPE_STRING && arg_tys[1].base == TYPE_STRING && !arg_tys[1].optional) {
+                res = ty_plain(TYPE_BOOL);
+            } else {
+                self.diags.push_error("UI2101", espan, "unknown builtin call or argument type mismatch");
+            }
+        }
+    }
+
+    self.expr_tys[eid as usize] = res;
+    return res;
+}
+
+// ---------- Bytecode emitter for expressions ----------
+
+fn Compiler.emit_expr(self: &mut Compiler, eid: u32, cb: &mut CodeBuilder) {
+    let ekind = self.f.exprs[eid as usize].kind;
+    let eop = self.f.exprs[eid as usize].op;
+    let ea = self.f.exprs[eid as usize].a;
+    let eb = self.f.exprs[eid as usize].b;
+    let ec = self.f.exprs[eid as usize].c;
+    let ebool = self.f.exprs[eid as usize].bool_val;
+    let ei64 = self.f.exprs[eid as usize].i64_val;
+    let ef64 = self.f.exprs[eid as usize].f64_val;
+    let ty = self.expr_tys[eid as usize];
+
+    if (ekind == EXPR_BOOL) {
+        var b: u8 = 0;
+        if (ebool) { b = 1; }
+        cb.op_u8(OP_PUSH_B, b, 0, 1);
+    } else if (ekind == EXPR_I64) {
+        let k = self.w.add_i64(ei64);
+        cb.op_u16(OP_PUSH_I, k, 0, 1);
+    } else if (ekind == EXPR_F64) {
+        let k = self.w.add_f64(ef64);
+        cb.op_u16(OP_PUSH_F, k, 0, 1);
+    } else if (ekind == EXPR_STR) {
+        let sid = self.w.intern_str(self.f.exprs[eid as usize].text.view());
+        cb.op_u32(OP_PUSH_S, sid, 0, 1);
+    } else if (ekind == EXPR_NONE) {
+        cb.op_u32(OP_PUSH_NONE, ty.word(), 0, 1);
+    } else if (ekind == EXPR_IDENT) {
+        if let si = self.find_slot(self.f.exprs[eid as usize].text.view()) {
+            cb.op_u16(OP_SLOT, si as u16, 0, 1);
+        }
+    } else if (ekind == EXPR_NOT) {
+        self.emit_expr(ea, cb);
+        cb.op0(OP_NOT, 1, 1);
+    } else if (ekind == EXPR_NEG) {
+        self.emit_expr(ea, cb);
+        if (ty.base == TYPE_F64) { cb.op0(OP_NEG_F, 1, 1); }
+        else { cb.op0(OP_NEG_I, 1, 1); }
+    } else if (ekind == EXPR_BIN) {
+        let lt = self.expr_tys[ea as usize];
+        if (eop == BIN_AND) {
+            self.emit_expr(ea, cb);
+            let done_lbl = cb.label();
+            cb.jump(OP_AND, done_lbl, 0, 0);
+            self.emit_expr(eb, cb);
+            cb.bind(done_lbl);
+        } else if (eop == BIN_OR) {
+            self.emit_expr(ea, cb);
+            let done_lbl = cb.label();
+            cb.jump(OP_OR, done_lbl, 0, 0);
+            self.emit_expr(eb, cb);
+            cb.bind(done_lbl);
+        } else if (eop == BIN_COAL) {
+            self.emit_expr(ea, cb);
+            let done_lbl = cb.label();
+            cb.jump(OP_COAL, done_lbl, 0, 0);
+            self.emit_expr(eb, cb);
+            cb.bind(done_lbl);
+        } else if (eop == BIN_GT || eop == BIN_GE) {
+            self.emit_expr(eb, cb);
+            self.emit_expr(ea, cb);
+            if (lt.base == TYPE_F64) {
+                if (eop == BIN_GT) { cb.op0(OP_LT_F, 2, 1); }
+                else { cb.op0(OP_LE_F, 2, 1); }
+            } else {
+                if (eop == BIN_GT) { cb.op0(OP_LT_I, 2, 1); }
+                else { cb.op0(OP_LE_I, 2, 1); }
+            }
+        } else {
+            self.emit_expr(ea, cb);
+            self.emit_expr(eb, cb);
+            if (eop == BIN_ADD) {
+                if (lt.base == TYPE_STRING) { cb.op0(OP_CAT, 2, 1); }
+                else if (lt.base == TYPE_F64) { cb.op0(OP_ADD_F, 2, 1); }
+                else { cb.op0(OP_ADD_I, 2, 1); }
+            } else if (eop == BIN_SUB) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_SUB_F, 2, 1); } else { cb.op0(OP_SUB_I, 2, 1); }
+            } else if (eop == BIN_MUL) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_MUL_F, 2, 1); } else { cb.op0(OP_MUL_I, 2, 1); }
+            } else if (eop == BIN_DIV) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_DIV_F, 2, 1); } else { cb.op0(OP_DIV_I, 2, 1); }
+            } else if (eop == BIN_MOD) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_MOD_F, 2, 1); } else { cb.op0(OP_MOD_I, 2, 1); }
+            } else if (eop == BIN_LT) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_LT_F, 2, 1); } else { cb.op0(OP_LT_I, 2, 1); }
+            } else if (eop == BIN_LE) {
+                if (lt.base == TYPE_F64) { cb.op0(OP_LE_F, 2, 1); } else { cb.op0(OP_LE_I, 2, 1); }
+            } else if (eop == BIN_EQ || eop == BIN_NE) {
+                if (lt.optional) { cb.op0(OP_EQ_O, 2, 1); }
+                else if (lt.base == TYPE_BOOL) { cb.op0(OP_EQ_B, 2, 1); }
+                else if (lt.base == TYPE_F64) { cb.op0(OP_EQ_F, 2, 1); }
+                else if (lt.base == TYPE_STRING) { cb.op0(OP_EQ_S, 2, 1); }
+                else { cb.op0(OP_EQ_I, 2, 1); }
+                if (eop == BIN_NE) { cb.op0(OP_NOT, 1, 1); }
+            }
+        }
+    } else if (ekind == EXPR_TERNARY) {
+        self.emit_expr(ea, cb);
+        let else_lbl = cb.label();
+        let end_lbl = cb.label();
+        cb.jump(OP_JF, else_lbl, 1, 0);
+        self.emit_expr(eb, cb);
+        cb.jump(OP_JMP, end_lbl, 0, 0);
+        cb.bind(else_lbl);
+        self.emit_expr(ec, cb);
+        cb.bind(end_lbl);
+    } else if (ekind == EXPR_CALL) {
+        let argc = eb as usize;
+        for (var ai: usize = 0; ai < argc; ai += 1) {
+            let arg_id = self.f.arg_exprs[(ea as usize) + ai];
+            self.emit_expr(arg_id, cb);
+        }
+        let fn_name = self.f.exprs[eid as usize].text.view();
+        if (sv_eq(fn_name, "str")) {
+            let at = self.expr_tys[self.f.arg_exprs[ea as usize] as usize];
+            if (at.base == TYPE_BOOL) { cb.op0(OP_STR_B, 1, 1); }
+            else if (at.base == TYPE_I64) { cb.op0(OP_STR_I, 1, 1); }
+            else if (at.base == TYPE_F64) { cb.op0(OP_STR_F, 1, 1); }
+        } else if (sv_eq(fn_name, "f64")) {
+            let at = self.expr_tys[self.f.arg_exprs[ea as usize] as usize];
+            if (at.base == TYPE_I64) { cb.op0(OP_I2F, 1, 1); }
+        } else if (sv_eq(fn_name, "i64")) {
+            let at = self.expr_tys[self.f.arg_exprs[ea as usize] as usize];
+            if (at.base == TYPE_F64) { cb.op0(OP_F2I, 1, 1); }
+        } else if (sv_eq(fn_name, "has")) {
+            cb.op0(OP_HAS, 1, 1);
+        } else {
+            let at = self.expr_tys[self.f.arg_exprs[ea as usize] as usize];
+            var bid = BUILTIN_ABS_I;
+            if (sv_eq(fn_name, "min")) { if (at.base == TYPE_F64) { bid = BUILTIN_MIN_F; } else { bid = BUILTIN_MIN_I; } }
+            else if (sv_eq(fn_name, "max")) { if (at.base == TYPE_F64) { bid = BUILTIN_MAX_F; } else { bid = BUILTIN_MAX_I; } }
+            else if (sv_eq(fn_name, "clamp")) { if (at.base == TYPE_F64) { bid = BUILTIN_CLAMP_F; } else { bid = BUILTIN_CLAMP_I; } }
+            else if (sv_eq(fn_name, "abs")) { if (at.base == TYPE_F64) { bid = BUILTIN_ABS_F; } else { bid = BUILTIN_ABS_I; } }
+            else if (sv_eq(fn_name, "round")) { bid = BUILTIN_ROUND_F; }
+            else if (sv_eq(fn_name, "floor")) { bid = BUILTIN_FLOOR_F; }
+            else if (sv_eq(fn_name, "ceil")) { bid = BUILTIN_CEIL_F; }
+            else if (sv_eq(fn_name, "len")) { if (at.base == TYPE_STRING) { bid = BUILTIN_LEN_S; } else { bid = BUILTIN_LEN_L; } }
+            else if (sv_eq(fn_name, "empty")) { if (at.base == TYPE_STRING) { bid = BUILTIN_EMPTY_S; } else { bid = BUILTIN_EMPTY_L; } }
+            else if (sv_eq(fn_name, "trim")) { bid = BUILTIN_TRIM_S; }
+            else if (sv_eq(fn_name, "contains")) { bid = BUILTIN_CONTAINS_S; }
+            else if (sv_eq(fn_name, "starts_with")) { bid = BUILTIN_STARTS_WITH_S; }
+            else if (sv_eq(fn_name, "ends_with")) { bid = BUILTIN_ENDS_WITH_S; }
+            cb.op_u8(OP_CALL, bid, argc as u8, 1);
+        }
+    }
+}
+
+fn Compiler.emit_expr_as_str(self: &mut Compiler, eid: u32, cb: &mut CodeBuilder) {
+    self.emit_expr(eid, cb);
+    let ty = self.expr_tys[eid as usize];
+    if (ty.base == TYPE_BOOL) { cb.op0(OP_STR_B, 1, 1); }
+    else if (ty.base == TYPE_I64) { cb.op0(OP_STR_I, 1, 1); }
+    else if (ty.base == TYPE_F64) { cb.op0(OP_STR_F, 1, 1); }
+}
+
+// ---------- CSS validation & compilation ----------
+
+fn parse_css_px(raw: StringView): f32? {
+    let b = raw.bytes();
+    if (b.len() > 2 && b[b.len() - 2] == 112 && b[b.len() - 1] == 120) {
+        if let v = parse_f64_lit(sv_slice(raw, 0, b.len() - 2)) {
+            return v as f32;
+        }
+    }
+    if let v = parse_f64_lit(raw) {
+        return v as f32;
+    }
+    return null;
+}
+
+fn parse_hex_color(raw: StringView): u32? {
+    let b = raw.bytes();
+    if (b.is_empty() || b[0] != 35) { return null; }
+    var acc: u32 = 0;
+    for (var i: usize = 1; i < b.len(); i += 1) {
+        let c = b[i];
+        var d: u32 = 0;
+        if (c >= 48 && c <= 57) { d = (c - 48) as u32; }
+        else if (c >= 97 && c <= 102) { d = (c - 97 + 10) as u32; }
+        else if (c >= 65 && c <= 70) { d = (c - 65 + 10) as u32; }
+        else { return null; }
+        acc = (acc << 4) | d;
+    }
+    if (b.len() == 7) { return (acc << 8) | 0xFF; }
+    if (b.len() == 9) { return acc; }
+    return null;
+}
+
+fn Compiler.check_styles(self: &mut Compiler) {
+    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+        let rule = &self.f.rules[ri];
+        let sel = rule.selector.view();
+        var ops = ArrayList<StyleOp>.new();
+        var ok_rule = true;
+
+        if (contains_substr(sel, "#") || contains_substr(sel, "*") || contains_substr(sel, ":not") || contains_substr(sel, "::")) {
+            self.diags.push_error("UI4102", rule.span, "unsupported CSS selector");
+            ok_rule = false;
+        }
+
+        for (var di: usize = 0; di < rule.decls.len(); di += 1) {
+            let d = &rule.decls[di];
+            if (d.important) {
+                self.diags.push_error("UI4102", d.span, "'!important' is forbidden in .uix styles");
+                ok_rule = false;
+                continue;
+            }
+            let pn = d.prop.view();
+            let pv = d.val.view();
+            if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "padding") || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")) {
+                var pid = PROP_WIDTH;
+                if (sv_eq(pn, "height")) { pid = PROP_HEIGHT; }
+                else if (sv_eq(pn, "padding")) { pid = PROP_PADDING_ALL; }
+                else if (sv_eq(pn, "gap")) { pid = PROP_GAP; }
+                else if (sv_eq(pn, "border-radius")) { pid = PROP_BORDER_RADIUS; }
+                else if (sv_eq(pn, "opacity")) { pid = PROP_OPACITY; }
+                if let fv = parse_css_px(pv) {
+                    ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
+                } else {
+                    self.diags.push_error("UI4101", d.span, "invalid numeric length/value in style");
+                }
+            } else if (sv_eq(pn, "background-color") || sv_eq(pn, "color")) {
+                var pid = PROP_BG_COLOR;
+                if (sv_eq(pn, "color")) { pid = PROP_FG_COLOR; }
+                if let cv = parse_hex_color(pv) {
+                    ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: cv });
+                } else {
+                    self.diags.push_error("UI4101", d.span, "invalid hex color value in style");
+                }
+            } else if (sv_eq(pn, "display")) {
+                var dv: u32 = 0;
+                if (sv_eq(pv, "none")) { dv = 3; }
+                else if (sv_eq(pv, "grid")) { dv = 2; }
+                else if (sv_eq(pv, "block")) { dv = 1; }
+                ops.push(StyleOp { prop: PROP_DISPLAY, vkind: VKIND_LIT, unit: 0, value: dv });
+            } else if (sv_eq(pn, "flex-direction")) {
+                var fd: u32 = 0;
+                if (sv_eq(pv, "column")) { fd = 1; }
+                ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: fd });
+            } else {
+                self.diags.push_error("UI4101", d.span, "unsupported CSS property");
+                ok_rule = false;
+            }
+        }
+        self.rule_valid.push(ok_rule);
+        self.rule_ops.push(move ops);
+    }
+}
+
+// ---------- Handler check & lowering ----------
+
+fn Compiler.check_stmt_list(self: &mut Compiler, first: u32, count: u32) {
+    var dum = ArrayList<u32>.new();
+    for (var i: u32 = 0; i < count; i += 1) {
+        let sid = self.f.stmt_lists[(first + i) as usize];
+        let skind = self.f.stmts[sid as usize].kind;
+        let sexpr = self.f.stmts[sid as usize].expr_id;
+        let sa = self.f.stmts[sid as usize].a;
+        let sb = self.f.stmts[sid as usize].b;
+        let sc = self.f.stmts[sid as usize].c;
+        let sd = self.f.stmts[sid as usize].d;
+        let sspan = self.f.stmts[sid as usize].span;
+        let stgt = String.from(self.f.stmts[sid as usize].target.view());
+        if (skind == STMT_ASSIGN) {
+            let rhs = self.check_expr(sexpr, &mut dum);
+            if let slot_i = self.find_slot(stgt.view()) {
+                let sk = self.f.slots[slot_i].kind;
+                if (sk != SLOT_STATE) {
+                    self.diags.push_error("UI2201", sspan, "handlers can only assign to @state slots");
+                } else if (!rhs.is_err() && !rhs.eq(&self.slot_tys[slot_i])) {
+                    self.diags.push_error("UI2101", sspan, "assignment type mismatch");
+                }
+            } else {
+                self.diags.push_error("UI2102", sspan, "unknown target slot in handler");
+            }
+        } else if (skind == STMT_EMIT) {
+            if let ev_i = self.find_event(stgt.view()) {
+                let want_n = self.f.events[ev_i].arg_types.len();
+                if ((sb as usize) != want_n) {
+                    self.diags.push_error("UI2101", sspan, "event argument count mismatch");
+                } else {
+                    for (var ai: usize = 0; ai < want_n; ai += 1) {
+                        let arg_id = self.f.arg_exprs[(sa as usize) + ai];
+                        let at = self.check_expr(arg_id, &mut dum);
+                        if let wt = self.parse_type_name(self.f.events[ev_i].arg_types[ai].view(), "", false) {
+                            if (!at.is_err() && !at.eq(&wt)) {
+                                self.diags.push_error("UI2101", sspan, "event argument type mismatch");
+                            }
+                        }
+                    }
+                }
+            } else {
+                self.diags.push_error("UI2102", sspan, "unknown event name in emit");
+            }
+        } else if (skind == STMT_IF) {
+            let ct = self.check_expr(sexpr, &mut dum);
+            if (!ct.is_err() && (ct.optional || ct.base != TYPE_BOOL)) {
+                self.diags.push_error("UI2101", sspan, "handler 'if' condition must be bool");
+            }
+            self.check_stmt_list(sa, sb);
+            self.check_stmt_list(sc, sd);
+        }
+    }
+}
+
+fn Compiler.emit_stmt_list(self: &mut Compiler, first: u32, count: u32, cb: &mut CodeBuilder) {
+    for (var i: u32 = 0; i < count; i += 1) {
+        let sid = self.f.stmt_lists[(first + i) as usize];
+        let skind = self.f.stmts[sid as usize].kind;
+        let sexpr = self.f.stmts[sid as usize].expr_id;
+        let sa = self.f.stmts[sid as usize].a;
+        let sb = self.f.stmts[sid as usize].b;
+        let sc = self.f.stmts[sid as usize].c;
+        let sd = self.f.stmts[sid as usize].d;
+        let stgt = String.from(self.f.stmts[sid as usize].target.view());
+        if (skind == STMT_ASSIGN) {
+            if let slot_i = self.find_slot(stgt.view()) {
+                self.emit_expr(sexpr, cb);
+                cb.op_u16(OP_STORE, slot_i as u16, 1, 0);
+            }
+        } else if (skind == STMT_EMIT) {
+            if let ev_i = self.find_event(stgt.view()) {
+                for (var ai: usize = 0; ai < (sb as usize); ai += 1) {
+                    let arg_id = self.f.arg_exprs[(sa as usize) + ai];
+                    self.emit_expr(arg_id, cb);
+                }
+                cb.op_emit(ev_i as u16, sb as u8);
+            }
+        } else if (skind == STMT_IF) {
+            self.emit_expr(sexpr, cb);
+            let else_lbl = cb.label();
+            let end_lbl = cb.label();
+            cb.jump(OP_JF, else_lbl, 1, 0);
+            self.emit_stmt_list(sa, sb, cb);
+            cb.jump(OP_JMP, end_lbl, 0, 0);
+            cb.bind(else_lbl);
+            self.emit_stmt_list(sc, sd, cb);
+            cb.bind(end_lbl);
+        }
+    }
+}
+
+// ---------- Derived cycle detection (DFS 0=unvisited, 1=visiting, 2=done) ----------
+
+fn Compiler.dfs_cycle(self: &mut Compiler, idx: usize, color: &mut ArrayList<u8>): bool {
+    (*color)[idx] = 1;
+    for (var i: usize = 0; i < self.slot_derived_reads[idx].len(); i += 1) {
+        let dep = self.slot_derived_reads[idx][i] as usize;
+        if (dep < self.f.slots.len() && self.f.slots[dep].kind == SLOT_DERIVED) {
+            if ((*color)[dep] == 1) {
+                self.diags.push_error("UI2401", self.f.slots[idx].span, "cycle detected in @derived slot graph");
+                return true;
+            }
+            if ((*color)[dep] == 0) {
+                if (self.dfs_cycle(dep, color)) { return true; }
+            }
+        }
+    }
+    (*color)[idx] = 2;
+    return false;
+}
+
+// ---------- Template lowering + A11y checks ----------
+
+fn elem_code_for_tag(tag: StringView): u16 {
+    if (sv_eq(tag, "text")) { return ELEM_TEXT; }
+    if (sv_eq(tag, "button")) { return ELEM_BUTTON; }
+    if (sv_eq(tag, "text-input")) { return ELEM_TEXT_INPUT; }
+    if (sv_eq(tag, "virtual-list")) { return ELEM_VIRTUAL_LIST; }
+    if (sv_eq(tag, "list-item")) { return ELEM_LIST_ITEM; }
+    return ELEM_BOX;
+}
+
+fn has_token(hay: StringView, tok: StringView): bool {
+    let hb = hay.bytes();
+    var pos: usize = 0;
+    while (pos < hb.len()) {
+        while (pos < hb.len() && hb[pos] == 32) { pos += 1; }
+        let start = pos;
+        while (pos < hb.len() && hb[pos] != 32) { pos += 1; }
+        if (pos > start && sv_eq(sv_slice(hay, start, pos), tok)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn Compiler.apply_styles_for_elem(self: &mut Compiler, tag: StringView, class_str: StringView, ops: &mut ArrayList<StyleOp>) {
+    if (sv_eq(tag, "row")) {
+        ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
+    } else if (sv_eq(tag, "column")) {
+        ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 1 });
+    }
+    // Simple utility classes (`gap-N`, `p-N`, `hidden`, `row`, `col`)
+    let cb = class_str.bytes();
+    var pos: usize = 0;
+    while (pos < cb.len()) {
+        while (pos < cb.len() && cb[pos] == 32) { pos += 1; }
+        let start = pos;
+        while (pos < cb.len() && cb[pos] != 32) { pos += 1; }
+        if (pos > start) {
+            let cls = sv_slice(class_str, start, pos);
+            if (sv_eq(cls, "hidden")) {
+                ops.push(StyleOp { prop: PROP_DISPLAY, vkind: VKIND_LIT, unit: 0, value: 3 });
+            } else if (sv_eq(cls, "row")) {
+                ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
+            } else if (sv_eq(cls, "col")) {
+                ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 1 });
+            } else if (cls.bytes().len() > 4 && sv_eq(sv_slice(cls, 0, 4), "gap-")) {
+                if let n = parse_f64_lit(sv_slice(cls, 4, cls.bytes().len())) {
+                    ops.push(StyleOp { prop: PROP_GAP, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>((n * 4.0) as f32) });
+                }
+            } else if (cls.bytes().len() > 2 && sv_eq(sv_slice(cls, 0, 2), "p-")) {
+                if let n = parse_f64_lit(sv_slice(cls, 2, cls.bytes().len())) {
+                    ops.push(StyleOp { prop: PROP_PADDING_ALL, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>((n * 4.0) as f32) });
+                }
+            }
+            // Match `<style>` `.class` selectors
+            for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+                let sel = self.f.rules[ri].selector.view();
+                let sb = sel.bytes();
+                if (sb.len() > 1 && sb[0] == 46 && sv_eq(sv_slice(sel, 1, sb.len()), cls)) {
+                    for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
+                        ops.push(self.rule_ops[ri][oi]);
+                    }
+                }
+            }
+        }
+    }
+    // Match `<style>` element tag rules
+    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+        if (self.f.rules[ri].selector == tag) {
+            for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
+                ops.push(self.rule_ops[ri][oi]);
+            }
+        }
+    }
+}
+
+fn Compiler.elem_has_text_descendant(self: &Compiler, child_first: u32, child_count: u32): bool {
+    for (var i: u32 = 0; i < child_count; i += 1) {
+        let cid = self.f.child_lists[(child_first + i) as usize];
+        let cn = &self.f.nodes[cid as usize];
+        if (cn.kind == TPL_TEXT_LIT && !cn.text.is_empty()) { return true; }
+        if (cn.kind == TPL_TEXT_INTERP) { return true; }
+        if (cn.kind == TPL_ELEM && cn.tag == "text") {
+            if (self.elem_has_text_descendant(cn.child_first, cn.child_count)) { return true; }
+        }
+    }
+    return false;
+}
+
+fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
+    let nkind = self.f.nodes[nid as usize].kind;
+    let nexpr = self.f.nodes[nid as usize].expr_id;
+    let nchild_first = self.f.nodes[nid as usize].child_first;
+    let nchild_count = self.f.nodes[nid as usize].child_count;
+    let nelse_first = self.f.nodes[nid as usize].else_first;
+    let nelse_count = self.f.nodes[nid as usize].else_count;
+    let nattr_first = self.f.nodes[nid as usize].attr_first;
+    let nattr_count = self.f.nodes[nid as usize].attr_count;
+    let nspan = self.f.nodes[nid as usize].span;
+    if (nkind == TPL_TEXT_LIT || nkind == TPL_TEXT_INTERP) {
+        self.site_key_seq += 1;
+        let site_idx = self.w.sites.len() as u32;
+        var static_sid: u32 = 0;
+        if (nkind == TPL_TEXT_LIT) {
+            static_sid = self.w.intern_str(self.f.nodes[nid as usize].text.view());
+        } else {
+            var dum = ArrayList<u32>.new();
+            discard self.check_expr(nexpr, &mut dum);
+        }
+        self.w.sites.push(SiteRec {
+            kind: SITE_TEXT,
+            flags: 0,
+            elem: ELEM_TEXT,
+            parent: parent_site,
+            end: site_idx + 1,
+            ref_idx: 0,
+            aux: 0,
+            style: NONE_U32,
+            a11y: NONE_U32,
+            text: static_sid,
+            site_key: self.site_key_seq,
+        });
+        if (nkind == TPL_TEXT_INTERP) {
+            var cb = CodeBuilder.new();
+            self.emit_expr_as_str(nexpr, &mut cb);
+            cb.op0(OP_RET, 1, 0);
+            let code_id = self.w.add_code(0, CODE_EXPR, 0, type_word(TYPE_STRING, 0, false), NONE_U32, &mut cb);
+            self.w.binds.push(BindRec {
+                target_kind: 1, // BIND_TEXT
+                scope: 0,
+                prop: 0,
+                site: site_idx,
+                code: code_id,
+                extra: 0,
+            });
+        }
+        return;
+    }
+
+    if (nkind == TPL_IF) {
+        var dum = ArrayList<u32>.new();
+        let ct = self.check_expr(nexpr, &mut dum);
+        if (!ct.is_err() && (ct.optional || ct.base != TYPE_BOOL)) {
+            self.diags.push_error("UI2101", nspan, "@if condition must be bool");
+        }
+        self.site_key_seq += 1;
+        let if_site = self.w.sites.len() as u32;
+        self.w.sites.push(SiteRec {
+            kind: SITE_IF, flags: 0, elem: 0, parent: parent_site, end: if_site + 1,
+            ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
+        });
+        self.site_key_seq += 1;
+        let br_site = self.w.sites.len() as u32;
+        self.w.sites.push(SiteRec {
+            kind: SITE_BRANCH, flags: 0, elem: 0, parent: if_site, end: br_site + 1,
+            ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
+        });
+        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+            let cid = self.f.child_lists[(nchild_first + ci) as usize];
+            self.lower_node(cid, if_site);
+        }
+        let end_after = self.w.sites.len() as u32;
+        self.w.sites[br_site as usize].end = end_after;
+        self.w.sites[if_site as usize].end = end_after;
+
+        var cb = CodeBuilder.new();
+        self.emit_expr(nexpr, &mut cb);
+        cb.op0(OP_RET, 1, 0);
+        let cond_cid = self.w.add_code(0, CODE_EXPR, 0, type_word(TYPE_BOOL, 0, false), NONE_U32, &mut cb);
+        self.w.binds.push(BindRec {
+            target_kind: BIND_IF_COND, scope: 0, prop: 0, site: if_site, code: cond_cid, extra: 0,
+        });
+
+        if (nelse_count > 0) {
+            self.site_key_seq += 1;
+            let e_if = self.w.sites.len() as u32;
+            self.w.sites.push(SiteRec {
+                kind: SITE_IF, flags: 0, elem: 0, parent: parent_site, end: e_if + 1,
+                ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
+            });
+            self.site_key_seq += 1;
+            let e_br = self.w.sites.len() as u32;
+            self.w.sites.push(SiteRec {
+                kind: SITE_BRANCH, flags: 0, elem: 0, parent: e_if, end: e_br + 1,
+                ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
+            });
+            for (var ei: u32 = 0; ei < nelse_count; ei += 1) {
+                let cid = self.f.child_lists[(nelse_first + ei) as usize];
+                self.lower_node(cid, e_if);
+            }
+            let e_end = self.w.sites.len() as u32;
+            self.w.sites[e_br as usize].end = e_end;
+            self.w.sites[e_if as usize].end = e_end;
+
+            var ecb = CodeBuilder.new();
+            self.emit_expr(nexpr, &mut ecb);
+            ecb.op0(OP_NOT, 1, 1);
+            ecb.op0(OP_RET, 1, 0);
+            let e_cid = self.w.add_code(0, CODE_EXPR, 0, type_word(TYPE_BOOL, 0, false), NONE_U32, &mut ecb);
+            self.w.binds.push(BindRec {
+                target_kind: BIND_IF_COND, scope: 0, prop: 0, site: e_if, code: e_cid, extra: 0,
+            });
+        }
+        return;
+    }
+
+    if (nkind == TPL_EACH) {
+        if (self.f.nodes[nid as usize].key_field.is_empty()) {
+            self.diags.push_error("UI3101", nspan, "@foreach requires scalar key path");
+        }
+        self.site_key_seq += 1;
+        let esite = self.w.sites.len() as u32;
+        self.w.sites.push(SiteRec {
+            kind: SITE_EACH, flags: 0, elem: 0, parent: parent_site, end: esite + 1,
+            ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
+        });
+        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+            let cid = self.f.child_lists[(nchild_first + ci) as usize];
+            self.lower_node(cid, esite);
+        }
+        self.w.sites[esite as usize].end = self.w.sites.len() as u32;
+        return;
+    }
+
+    // TPL_ELEM
+    let tag_s = String.from(self.f.nodes[nid as usize].tag.view());
+    let tag = tag_s.view();
+    let elem = elem_code_for_tag(tag);
+    self.site_key_seq += 1;
+    let site_idx = self.w.sites.len() as u32;
+
+    var has_aria_label = false;
+    var has_aria_hidden = false;
+    var class_str = String.new();
+    var static_text_sid: u32 = 0;
+
+    for (var ai: u32 = 0; ai < nattr_count; ai += 1) {
+        let a = &self.f.attrs[(nattr_first + ai) as usize];
+        if (a.name == "aria-label" || a.name == "aria-labelledby") { has_aria_label = true; }
+        if (a.name == "aria-hidden") { has_aria_hidden = true; }
+        if (a.kind == ATTR_STATIC && a.name == "class") { class_str = String.from(a.str_val.view()); }
+    }
+
+    // F16 compile-time a11y checks
+    let has_text_kid = self.elem_has_text_descendant(nchild_first, nchild_count);
+    if (sv_eq(tag, "button") || sv_eq(tag, "text-input")) {
+        if (!has_aria_label && !(sv_eq(tag, "button") && has_text_kid)) {
+            self.diags.push_error("UI3301", nspan, "interactive element missing accessible name (text child or aria-label)");
+        }
+    } else if (sv_eq(tag, "image") || sv_eq(tag, "icon")) {
+        if (!has_aria_label && !has_aria_hidden) {
+            self.diags.push_error("UI3303", nspan, "image/icon missing aria-label or aria-hidden");
+        }
+    }
+
+    // Build StyleProg from utilities + matched <style> rules
+    var style_ops = ArrayList<StyleOp>.new();
+    self.apply_styles_for_elem(tag, class_str.view(), &mut style_ops);
+    var style_id = NONE_U32;
+    if (!style_ops.is_empty()) {
+        let op_first = self.w.style_ops.len() as u32;
+        for (var oi: usize = 0; oi < style_ops.len(); oi += 1) {
+            self.w.style_ops.push(style_ops[oi]);
+        }
+        style_id = self.w.style_progs.len() as u32;
+        self.w.style_progs.push(StyleProg {
+            base_op_first: op_first,
+            base_op_count: style_ops.len() as u16,
+            entry_count: 0,
+            entry_first: 0,
+            cond_first: 0,
+            cond_count: 0,
+            trans_count: 0,
+            trans_first: 0,
+        });
+    }
+
+    // Check if `<text>` element contains simple inline text / interpolation children -> flatten onto SITE_TEXT
+    var flatten_text = sv_eq(tag, "text");
+    for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+        let cn = &self.f.nodes[self.f.child_lists[(nchild_first + ci) as usize] as usize];
+        if (cn.kind != TPL_TEXT_LIT && cn.kind != TPL_TEXT_INTERP) {
+            flatten_text = false;
+            break;
+        }
+    }
+
+    var sk: u8 = SITE_ELEM;
+    if (flatten_text) {
+        sk = SITE_TEXT;
+        if (nchild_count == 1) {
+            let cn = &self.f.nodes[self.f.child_lists[nchild_first as usize] as usize];
+            if (cn.kind == TPL_TEXT_LIT) {
+                static_text_sid = self.w.intern_str(cn.text.view());
+            }
+        }
+    }
+
+    self.w.sites.push(SiteRec {
+        kind: sk,
+        flags: 0,
+        elem: elem,
+        parent: parent_site,
+        end: site_idx + 1,
+        ref_idx: 0,
+        aux: 0,
+        style: style_id,
+        a11y: NONE_U32,
+        text: static_text_sid,
+        site_key: self.site_key_seq,
+    });
+
+    // Check attributes & emit event handlers + @bind
+    var dum = ArrayList<u32>.new();
+    for (var ai: u32 = 0; ai < nattr_count; ai += 1) {
+        let aidx = (nattr_first + ai) as usize;
+        let akind = self.f.attrs[aidx].kind;
+        let astmt_first = self.f.attrs[aidx].stmt_first;
+        let astmt_count = self.f.attrs[aidx].stmt_count;
+        let aexpr = self.f.attrs[aidx].expr_id;
+        let aspan = self.f.attrs[aidx].span;
+        let aname_s = String.from(self.f.attrs[aidx].name.view());
+        let astr_s = String.from(self.f.attrs[aidx].str_val.view());
+        if (akind == ATTR_EVENT) {
+            self.check_stmt_list(astmt_first, astmt_count);
+            var hcb = CodeBuilder.new();
+            self.emit_stmt_list(astmt_first, astmt_count, &mut hcb);
+            hcb.op0(OP_END, 0, 0);
+            if ((hcb.instrs as usize) > CAP_CODE_INSTRS || (hcb.max_stack as usize) > CAP_STACK) {
+                self.diags.push_error("UI2501", aspan, "handler exceeds static VM cost limit");
+            }
+            let hcid = self.w.add_code(0, CODE_HANDLER, 0, 0, NONE_U32, &mut hcb);
+            let ev_id_u32 = self.w.intern_str(aname_s.view());
+            self.w.onevs.push(OnevRec { site: site_idx, event: ev_id_u32, code: hcid });
+        } else if (akind == ATTR_BIND) {
+            if let slot_i = self.find_slot(astr_s.view()) {
+                if (self.f.slots[slot_i].kind != SLOT_STATE) {
+                    self.diags.push_error("UI2301", aspan, "@bind target must be @state slot");
+                } else {
+                    var bcb = CodeBuilder.new();
+                    bcb.op_u16(OP_SLOT, slot_i as u16, 0, 1);
+                    bcb.op0(OP_RET, 1, 0);
+                    let bcid = self.w.add_code(0, CODE_EXPR, 0, self.slot_tys[slot_i].word(), NONE_U32, &mut bcb);
+                    self.w.binds.push(BindRec {
+                        target_kind: BIND_TWO_WAY_VALUE,
+                        scope: 0,
+                        prop: 0,
+                        site: site_idx,
+                        code: bcid,
+                        extra: slot_i as u32,
+                    });
+                }
+            } else {
+                self.diags.push_error("UI2301", aspan, "@bind refers to unknown slot");
+            }
+        } else if (akind == ATTR_EXPR || akind == ATTR_CLASS_TOGGLE || akind == ATTR_STYLE_BIND) {
+            discard self.check_expr(aexpr, &mut dum);
+        }
+    }
+
+    if (flatten_text) {
+        var has_dyn = false;
+        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+            let cid = self.f.child_lists[(nchild_first + ci) as usize];
+            let ckind = self.f.nodes[cid as usize].kind;
+            let cexpr = self.f.nodes[cid as usize].expr_id;
+            if (ckind == TPL_TEXT_INTERP) {
+                has_dyn = true;
+                discard self.check_expr(cexpr, &mut dum);
+            }
+        }
+        if (has_dyn) {
+            var tcb = CodeBuilder.new();
+            var pushed: u32 = 0;
+            for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+                let cid = self.f.child_lists[(nchild_first + ci) as usize];
+                let ckind = self.f.nodes[cid as usize].kind;
+                let cexpr = self.f.nodes[cid as usize].expr_id;
+                if (ckind == TPL_TEXT_LIT) {
+                    let sid = self.w.intern_str(self.f.nodes[cid as usize].text.view());
+                    tcb.op_u32(OP_PUSH_S, sid, 0, 1);
+                    pushed += 1;
+                } else if (ckind == TPL_TEXT_INTERP) {
+                    self.emit_expr_as_str(cexpr, &mut tcb);
+                    pushed += 1;
+                }
+                if (pushed == 2) {
+                    tcb.op0(OP_CAT, 2, 1);
+                    pushed = 1;
+                }
+            }
+            if (pushed == 0) {
+                let sid = self.w.intern_str("");
+                tcb.op_u32(OP_PUSH_S, sid, 0, 1);
+            }
+            tcb.op0(OP_RET, 1, 0);
+            if ((tcb.instrs as usize) > CAP_CODE_INSTRS || (tcb.max_stack as usize) > CAP_STACK) {
+                self.diags.push_error("UI2501", nspan, "text binding exceeds static VM cost limit");
+            }
+            let tcid = self.w.add_code(0, CODE_EXPR, 0, type_word(TYPE_STRING, 0, false), NONE_U32, &mut tcb);
+            self.w.binds.push(BindRec {
+                target_kind: BIND_TEXT,
+                scope: 0,
+                prop: 0,
+                site: site_idx,
+                code: tcid,
+                extra: 0,
+            });
+        }
+    } else {
+        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+            let cid = self.f.child_lists[(nchild_first + ci) as usize];
+            self.lower_node(cid, site_idx);
+        }
+    }
+
+    self.w.sites[site_idx as usize].end = self.w.sites.len() as u32;
+}
+
+// ---------- Main entry point ----------
+
+pub fn compile_uix(src: StringView): CompileOutput {
+    let parsed = parse_uix(src);
+    var c = Compiler.new(move parsed.file, move parsed.diags);
+
+    if (c.f.component.is_empty()) {
+        c.diags.push_error("UI1002", c.f.component_span, "missing '@component' declaration");
+    }
+
+    let qname_id = c.w.intern_str(c.f.component.view());
+
+    // Pass 1: register slots & resolve slot types
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) {
+        // Check duplicate name
+        for (var j: usize = 0; j < i; j += 1) {
+            if (c.f.slots[j].name == c.f.slots[i].name) {
+                c.diags.push_error("UI2001", c.f.slots[i].span, "duplicate slot name");
+                break;
+            }
+        }
+        var ty = ty_err();
+        if let parsed_ty = c.parse_type_name(c.f.slots[i].type_name.view(), c.f.slots[i].inner_type.view(), c.f.slots[i].optional) {
+            ty = parsed_ty;
+        } else {
+            c.diags.push_error("UI2103", c.f.slots[i].span, "unknown type in slot declaration");
+        }
+        c.slot_tys.push(ty);
+        c.slot_derived_reads.push(ArrayList<u32>.new());
+    }
+
+    // Pass 2: typecheck derived expressions + check default values + detect derived cycles
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) {
+        let s_kind = c.f.slots[i].kind;
+        let s_def = c.f.slots[i].default_expr;
+        let s_span = c.f.slots[i].span;
+        var reads = ArrayList<u32>.new();
+        if (s_kind == SLOT_DERIVED && s_def != NONE_U32) {
+            let dt = c.check_expr(s_def, &mut reads);
+            let want = c.slot_tys[i];
+            if (!dt.is_err() && !want.is_err() && !dt.eq(&want)) {
+                c.diags.push_error("UI2101", s_span, "@derived expression type does not match declared type");
+            }
+        } else if (s_def != NONE_U32) {
+            var dum = ArrayList<u32>.new();
+            let dt = c.check_expr(s_def, &mut dum);
+            let want = c.slot_tys[i];
+            if (!dt.is_err() && !want.is_err() && !dt.eq(&want)) {
+                c.diags.push_error("UI2101", s_span, "default initializer type does not match declared slot type");
+            }
+        }
+        c.slot_derived_reads[i] = move reads;
+    }
+
+    var color = ArrayList<u8>.new();
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) { color.push(0); }
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) {
+        if (c.f.slots[i].kind == SLOT_DERIVED && color[i] == 0) {
+            discard c.dfs_cycle(i, &mut color);
+        }
+    }
+
+    // Check events & emit EventRecs
+    for (var ei: usize = 0; ei < c.f.events.len(); ei += 1) {
+        for (var j: usize = 0; j < ei; j += 1) {
+            if (c.f.events[j].name == c.f.events[ei].name) {
+                c.diags.push_error("UI2001", c.f.events[ei].span, "duplicate event name");
+                break;
+            }
+        }
+        let ev_name_id = c.w.intern_str(c.f.events[ei].name.view());
+        let arg_first = c.w.event_args.len() as u32;
+        let arg_cnt = c.f.events[ei].arg_names.len() as u32;
+        for (var ai: usize = 0; ai < (arg_cnt as usize); ai += 1) {
+            let an_id = c.w.intern_str(c.f.events[ei].arg_names[ai].view());
+            var atw: u32 = type_word(TYPE_I64, 0, false);
+            if let pt = c.parse_type_name(c.f.events[ei].arg_types[ai].view(), "", false) {
+                atw = pt.word();
+            } else {
+                c.diags.push_error("UI2103", c.f.events[ei].span, "unknown type in event argument");
+            }
+            c.w.event_args.push(EventArg { name: an_id, type_word: atw });
+        }
+        c.w.events.push(EventRec { name: ev_name_id, arg_first: arg_first, arg_count: arg_cnt });
+    }
+
+    // Check CSS rules before lowering template elements
+    c.check_styles();
+
+    // Lower derived code + emit SlotRecs
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) {
+        let skind = c.f.slots[i].kind;
+        let sbind_pol = c.f.slots[i].bind_policy;
+        let sdef_expr = c.f.slots[i].default_expr;
+        let sspan = c.f.slots[i].span;
+        let name_id = c.w.intern_str(c.f.slots[i].name.view());
+        let tw = c.slot_tys[i].word();
+        var def_ref: u32 = 0;
+        var der_code: u32 = NONE_U32;
+        if (skind == SLOT_DERIVED && !c.diags.has_errors && sdef_expr != NONE_U32) {
+            var dcb = CodeBuilder.new();
+            c.emit_expr(sdef_expr, &mut dcb);
+            dcb.op0(OP_RET, 1, 0);
+            if ((dcb.instrs as usize) > CAP_CODE_INSTRS || (dcb.max_stack as usize) > CAP_STACK) {
+                c.diags.push_error("UI2501", sspan, "derived expression exceeds static VM cost limit");
+            }
+            der_code = c.w.add_code(0, CODE_EXPR, 0, tw, NONE_U32, &mut dcb);
+        } else if (sdef_expr != NONE_U32 && !c.diags.has_errors) {
+            let de = &c.f.exprs[sdef_expr as usize];
+            if (de.kind == EXPR_BOOL) {
+                if (de.bool_val) { def_ref = 1; } else { def_ref = 0; }
+            } else if (de.kind == EXPR_I64) {
+                def_ref = c.w.add_i64(de.i64_val) as u32;
+            } else if (de.kind == EXPR_F64) {
+                def_ref = c.w.add_f64(de.f64_val) as u32;
+            } else if (de.kind == EXPR_STR) {
+                def_ref = c.w.intern_str(de.text.view());
+            } else if (de.kind == EXPR_NONE) {
+                def_ref = NONE_U32;
+            }
+        } else {
+            if (c.slot_tys[i].optional) { def_ref = NONE_U32; }
+            else if (c.slot_tys[i].base == TYPE_I64) { def_ref = c.w.add_i64(0) as u32; }
+            else if (c.slot_tys[i].base == TYPE_F64) { def_ref = c.w.add_f64(0.0) as u32; }
+        }
+        c.w.slots.push(SlotRec {
+            name: name_id,
+            kind: skind,
+            bind_policy: sbind_pol,
+            mode: 0,
+            pad: 0,
+            type_word: tw,
+            default_ref: def_ref,
+            key_field: 0,
+            derived_code: der_code,
+        });
+    }
+
+    // Lower root template nodes
+    if (!c.diags.has_errors) {
+        if (c.f.root_children.len() > 1) {
+            // Wrap multi-root template in synthetic column container
+            c.site_key_seq += 1;
+            let root_s = c.w.sites.len() as u32;
+            c.w.sites.push(SiteRec {
+                kind: SITE_ELEM, flags: 0, elem: ELEM_BOX, parent: NONE_U32, end: root_s + 1,
+                ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: c.site_key_seq,
+            });
+            for (var ri: usize = 0; ri < c.f.root_children.len(); ri += 1) {
+                let rcid = c.f.root_children[ri];
+                c.lower_node(rcid, root_s);
+            }
+            c.w.sites[root_s as usize].end = c.w.sites.len() as u32;
+        } else if (c.f.root_children.len() == 1) {
+            let rcid = c.f.root_children[0];
+            c.lower_node(rcid, NONE_U32);
+        }
+    }
+
+    if (c.diags.has_errors) {
+        return {
+            uib: ArrayList<u8>.new(),
+            meta_json: String.new(),
+            interface_hash: 0,
+            diags: move c.diags,
+            ok: false,
+        };
+    }
+
+    c.w.comps.push(CompRec {
+        qname: qname_id,
+        lang_major: 1,
+        lang_minor: 0,
+        interface_hash: 0,
+        slot_first: 0,
+        slot_count: c.f.slots.len() as u32,
+        event_first: 0,
+        event_count: c.f.events.len() as u32,
+        cslt_first: 0,
+        cslt_count: 0,
+        site_first: 0,
+        site_count: c.w.sites.len() as u32,
+        code_first: 0,
+        code_count: c.w.code_descs.len() as u32,
+        toggle_n: 0,
+        flags: 0,
+    });
+
+    let uib_bytes = c.w.build();
+    let iface_hash = c.w.comps[0].interface_hash;
+
+    // Emit format=1 .meta.json matching tools/bindgen/component.schema.json
+    var meta = String.from("{\n  \"format\": 1,\n  \"component\": ");
+    push_json_escaped(&mut meta, c.f.component.view());
+    let h_str = format_hex16(iface_hash);
+    meta.push_str(",\n  \"interface_hash\": \"");
+    meta.push_str(h_str.view());
+    meta.push_str("\",\n  \"slots\": [\n");
+    for (var i: usize = 0; i < c.f.slots.len(); i += 1) {
+        let s = &c.f.slots[i];
+        let sk = slot_kind_str(s.kind);
+        let st = type_base_str(c.slot_tys[i].base);
+        meta.push_str("    {\"id\": ");
+        push_usize(&mut meta, i);
+        meta.push_str(", \"name\": ");
+        push_json_escaped(&mut meta, s.name.view());
+        meta.push_str(", \"kind\": \"");
+        meta.push_str(sk);
+        meta.push_str("\", \"type\": \"");
+        meta.push_str(st);
+        if (i + 1 < c.f.slots.len()) { meta.push_str("\"},\n"); }
+        else { meta.push_str("\"}\n"); }
+    }
+    meta.push_str("  ],\n  \"events\": [\n");
+    for (var i: usize = 0; i < c.f.events.len(); i += 1) {
+        let ev = &c.f.events[i];
+        meta.push_str("    {\"id\": ");
+        push_usize(&mut meta, i);
+        meta.push_str(", \"name\": ");
+        push_json_escaped(&mut meta, ev.name.view());
+        meta.push_str(", \"args\": [");
+        for (var ai: usize = 0; ai < ev.arg_names.len(); ai += 1) {
+            if (ai > 0) { meta.push_str(", "); }
+            meta.push_str("{\"name\": ");
+            push_json_escaped(&mut meta, ev.arg_names[ai].view());
+            meta.push_str(", \"type\": ");
+            push_json_escaped(&mut meta, ev.arg_types[ai].view());
+            meta.push_str("}");
+        }
+        if (i + 1 < c.f.events.len()) { meta.push_str("]},\n"); }
+        else { meta.push_str("]}\n"); }
+    }
+    meta.push_str("  ]\n}\n");
+
+    return {
+        uib: move uib_bytes,
+        meta_json: move meta,
+        interface_hash: iface_hash,
+        diags: move c.diags,
+        ok: true,
+    };
+}

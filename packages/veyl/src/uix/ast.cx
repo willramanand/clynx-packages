@@ -1,0 +1,199 @@
+module uix::ast;
+
+import bundle::format::NONE_U32;
+import std::collection::ArrayList;
+import std::string::String;
+import uix::diag::Span;
+import uix::diag::empty_span;
+
+pub const EXPR_BOOL: u8 = 1;
+pub const EXPR_I64: u8 = 2;
+pub const EXPR_F64: u8 = 3;
+pub const EXPR_STR: u8 = 4;
+pub const EXPR_NONE: u8 = 5;
+pub const EXPR_IDENT: u8 = 6;
+pub const EXPR_FIELD: u8 = 7;
+pub const EXPR_OPT_FIELD: u8 = 8;
+pub const EXPR_NOT: u8 = 9;
+pub const EXPR_NEG: u8 = 10;
+pub const EXPR_BIN: u8 = 11;
+pub const EXPR_TERNARY: u8 = 12;
+pub const EXPR_CALL: u8 = 13;
+
+pub const BIN_ADD: u8 = 1;
+pub const BIN_SUB: u8 = 2;
+pub const BIN_MUL: u8 = 3;
+pub const BIN_DIV: u8 = 4;
+pub const BIN_MOD: u8 = 5;
+pub const BIN_EQ: u8 = 6;
+pub const BIN_NE: u8 = 7;
+pub const BIN_LT: u8 = 8;
+pub const BIN_LE: u8 = 9;
+pub const BIN_GT: u8 = 10;
+pub const BIN_GE: u8 = 11;
+pub const BIN_AND: u8 = 12;
+pub const BIN_OR: u8 = 13;
+pub const BIN_COAL: u8 = 14;
+
+pub struct ExprNode {
+    pub kind: u8;
+    pub op: u8;
+    pub bool_val: bool;
+    pub i64_val: i64;
+    pub f64_val: f64;
+    pub text: String;
+    pub a: u32;
+    pub b: u32;
+    pub c: u32;
+    pub span: Span;
+}
+
+pub fn make_expr(kind: u8, span: Span): ExprNode {
+    return {
+        kind: kind,
+        op: 0,
+        bool_val: false,
+        i64_val: 0,
+        f64_val: 0.0,
+        text: String.new(),
+        a: NONE_U32,
+        b: NONE_U32,
+        c: NONE_U32,
+        span: span,
+    };
+}
+
+pub const STMT_ASSIGN: u8 = 1;
+pub const STMT_EMIT: u8 = 2;
+pub const STMT_IF: u8 = 3;
+
+pub struct StmtNode {
+    pub kind: u8;
+    pub target: String;
+    pub expr_id: u32;
+    pub a: u32;
+    pub b: u32;
+    pub c: u32;
+    pub d: u32;
+    pub span: Span;
+}
+
+pub struct SlotDecl {
+    pub kind: u8;
+    pub type_name: String;
+    pub inner_type: String;
+    pub optional: bool;
+    pub name: String;
+    pub default_expr: u32;
+    pub bind_policy: u8;
+    pub span: Span;
+}
+
+pub struct EventDecl {
+    pub name: String;
+    pub arg_names: ArrayList<String>;
+    pub arg_types: ArrayList<String>;
+    pub span: Span;
+}
+
+pub struct RecordField {
+    pub name: String;
+    pub type_name: String;
+}
+
+pub struct RecordDecl {
+    pub name: String;
+    pub fields: ArrayList<RecordField>;
+    pub span: Span;
+}
+
+pub const ATTR_STATIC: u8 = 0;
+pub const ATTR_EXPR: u8 = 1;
+pub const ATTR_CLASS_TOGGLE: u8 = 2;
+pub const ATTR_STYLE_BIND: u8 = 3;
+pub const ATTR_EVENT: u8 = 4;
+pub const ATTR_BIND: u8 = 5;
+
+pub struct AttrNode {
+    pub kind: u8;
+    pub name: String;
+    pub str_val: String;
+    pub expr_id: u32;
+    pub stmt_first: u32;
+    pub stmt_count: u32;
+    pub span: Span;
+}
+
+pub const TPL_ELEM: u8 = 1;
+pub const TPL_TEXT_LIT: u8 = 2;
+pub const TPL_TEXT_INTERP: u8 = 3;
+pub const TPL_IF: u8 = 4;
+pub const TPL_EACH: u8 = 5;
+
+pub struct TemplateNode {
+    pub kind: u8;
+    pub tag: String;
+    pub text: String;
+    pub expr_id: u32;
+    pub item_var: String;
+    pub coll_slot: String;
+    pub key_field: String;
+    pub attr_first: u32;
+    pub attr_count: u32;
+    pub child_first: u32;
+    pub child_count: u32;
+    pub else_first: u32;
+    pub else_count: u32;
+    pub span: Span;
+}
+
+pub struct CssDecl {
+    pub prop: String;
+    pub val: String;
+    pub important: bool;
+    pub span: Span;
+}
+
+pub struct CssRule {
+    pub selector: String;
+    pub decls: ArrayList<CssDecl>;
+    pub span: Span;
+}
+
+pub struct UixFile {
+    pub version: u32;
+    pub component: String;
+    pub component_span: Span;
+    pub records: ArrayList<RecordDecl>;
+    pub slots: ArrayList<SlotDecl>;
+    pub events: ArrayList<EventDecl>;
+    pub exprs: ArrayList<ExprNode>;
+    pub arg_exprs: ArrayList<u32>;
+    pub stmts: ArrayList<StmtNode>;
+    pub stmt_lists: ArrayList<u32>;
+    pub attrs: ArrayList<AttrNode>;
+    pub nodes: ArrayList<TemplateNode>;
+    pub child_lists: ArrayList<u32>;
+    pub root_children: ArrayList<u32>;
+    pub rules: ArrayList<CssRule>;
+}
+
+pub fn UixFile.new(): UixFile {
+    return {
+        version: 0,
+        component: String.new(),
+        component_span: empty_span(),
+        records: ArrayList<RecordDecl>.new(),
+        slots: ArrayList<SlotDecl>.new(),
+        events: ArrayList<EventDecl>.new(),
+        exprs: ArrayList<ExprNode>.new(),
+        arg_exprs: ArrayList<u32>.new(),
+        stmts: ArrayList<StmtNode>.new(),
+        stmt_lists: ArrayList<u32>.new(),
+        attrs: ArrayList<AttrNode>.new(),
+        nodes: ArrayList<TemplateNode>.new(),
+        child_lists: ArrayList<u32>.new(),
+        root_children: ArrayList<u32>.new(),
+        rules: ArrayList<CssRule>.new(),
+    };
+}

@@ -1,0 +1,90 @@
+module uix::uix_test;
+
+import a11y::tree::A11yRegistry;
+import bundle::format::Bundle;
+import framework::store::ComponentInstance;
+import tree::node_store::NodeStore;
+import uix::compiler::compile_uix;
+import uix::diag::sv_eq;
+
+pub fn p4_uix_gate_marker(): u32 => 1;
+
+test "uix_compile_counter_to_uib_load_mount_and_react" {
+    let src = "@ui 1\n@component demo.Counter\n@state i64 count = 0\n@derived string label = \"Count: \" + str(count)\n@prop bool enabled = true\n@event increment()\n\n<column class=\"gap-2 p-4\">\n  <text class=\"title\">@label</text>\n  <button on:click=\"count = count + 1; emit increment()\">Add</button>\n</column>\n<style>\n.title { width: 320px; height: 48px; }\n</style>\n";
+    let res = compile_uix(src);
+    assert(res.ok && !res.diags.has_errors, "Counter.uix compiled cleanly");
+    assert(res.interface_hash != 0, "interface hash computed");
+
+    // Validate resulting .uib binary via Bundle.load
+    var nodes = NodeStore.new(4096);
+    var a11y = A11yRegistry.new(4096);
+    var ran = false;
+    match Bundle.load(res.uib.as_slice()) {
+        ok(bun) => {
+            match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+                ok(inst_v) => {
+                    var inst = move inst_v;
+                    assert(sv_eq(inst.slot_values[1].as_str_view(), "Count: 0"), "initial derived label matches");
+                    var txn = inst.begin_txn();
+                    txn.set_value(&inst.bundle, 0, .i64_val { v: 42 });
+                    assert(match inst.commit_txn(move txn, &mut nodes, &mut a11y, 1) { ok() => true, err(_) => false, }, "commit count=42");
+                    assert(sv_eq(inst.slot_values[1].as_str_view(), "Count: 42"), "derived label updated reactively");
+                    // Ensure <text> site received updated text!
+                    assert(inst.site_texts[1] == "Count: 42", "text site text updated to Count: 42");
+                    ran = true;
+                },
+                err(_) => { assert(false, "mount failed"); },
+            };
+        },
+        err(_) => { assert(false, "Bundle.load failed on .uix compiler output"); },
+    };
+    assert(ran, "counter lifecycle executed");
+}
+
+test "uix_reactive_derived_dag_and_cycle_rejection" {
+    let dag_src = "@ui 1\n@component test.Dag\n@state i64 a = 2\n@derived i64 b = a * 3\n@derived i64 c = b + 4\n<box><text>@str(c)</text></box>\n";
+    let ok_res = compile_uix(dag_src);
+    assert(ok_res.ok, "acyclic derived DAG compiles");
+    var nodes = NodeStore.new(1024);
+    var a11y = A11yRegistry.new(1024);
+    var dag_ran = false;
+    match Bundle.load(ok_res.uib.as_slice()) {
+        ok(bun) => {
+            match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+                ok(inst) => {
+                    assert(inst.slot_values[2].as_i64() == 10, "2 * 3 + 4 == 10");
+                    dag_ran = true;
+                },
+                err(_) => { assert(false, "dag mount"); },
+            };
+        },
+        err(_) => { assert(false, "dag bundle valid"); },
+    };
+    assert(dag_ran, "dag test executed");
+
+    let cyc_src = "@ui 1\n@component test.Cycle\n@derived i64 a = b + 1\n@derived i64 b = a + 1\n<box><text>@str(a)</text></box>\n";
+    let cyc_res = compile_uix(cyc_src);
+    assert(!cyc_res.ok && cyc_res.diags.has_code("UI2401"), "derived cycle rejected with UI2401");
+}
+
+test "uix_diagnostics_types_readonly_bind_a11y_and_css" {
+    // UI2101 string + i64
+    let r_type = compile_uix("@ui 1\n@component a.B\n@state i64 n = 0\n@derived string s = \"x\" + n\n<box/>");
+    assert(!r_type.ok && r_type.diags.has_code("UI2101"), "string + i64 diagnosed as UI2101");
+
+    // UI2201 write to derived in handler
+    let r_ro = compile_uix("@ui 1\n@component a.B\n@state i64 n = 0\n@derived i64 d = n + 1\n<button on:click=\"d = 5\">Go</button>");
+    assert(!r_ro.ok && r_ro.diags.has_code("UI2201"), "handler writing derived diagnosed as UI2201");
+
+    // UI2301 @bind to @prop
+    let r_bind = compile_uix("@ui 1\n@component a.B\n@prop string s = \"a\"\n<text-input @bind:value=\"s\" aria-label=\"x\"/>");
+    assert(!r_bind.ok && r_bind.diags.has_code("UI2301"), "@bind targeting @prop diagnosed as UI2301");
+
+    // UI3301 unnamed button
+    let r_a11y = compile_uix("@ui 1\n@component a.B\n<button/>");
+    assert(!r_a11y.ok && r_a11y.diags.has_code("UI3301"), "unnamed button diagnosed as UI3301");
+
+    // UI4102 selector/important + UI4101 unsupported CSS prop
+    let r_css = compile_uix("@ui 1\n@component a.B\n<box/>\n<style>\n#bad { float: left; width: 10px !important; }\n</style>");
+    assert(!r_css.ok && r_css.diags.has_code("UI4102") && r_css.diags.has_code("UI4101"), "bad selector/important/prop diagnosed");
+}
