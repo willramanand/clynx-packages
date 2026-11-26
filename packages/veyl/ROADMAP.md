@@ -25,7 +25,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 
 ## P2 — C ABI + Generated Veneers
 - [x] **P2.1 C ABI core**: `ptah_get_api` (ENGINE + FRAMEWORK + DEBUG), generational handle table, thread/reentrancy guards, `PtahDiag` ring, `ptah_post` + `app_wait_source` (`os-shell.md R-3`), `include/ptah/{ptah.h,ptah_framework.h}` + `*.abi.json`, `_Static_assert` facts.
-- [ ] **P2.2 Generated veneers**: metadata-driven generator emitting **C11**, **C++17** (header-only RAII), and **Crux** (ABI-proving external veneer).
+- [x] **P2.2 Generated veneers**: metadata-driven generator emitting **C11**, **C++17** (header-only RAII), and **Crux** (ABI-proving external veneer).
 - [ ] **P2.3 Multi-host & DLL gate** (activates full DLL link once Cairn `RF2.a`/`RF2.b` lands): Counter vertical slice driven from C, C++17, and Crux hosts; `host_loop.c` wait-source test; 1e6 forged-handle & ABI fuzzing; never-abort reachability gate.
 
 ## P3 — Rhift Renderer (after Rhift G2 lands)

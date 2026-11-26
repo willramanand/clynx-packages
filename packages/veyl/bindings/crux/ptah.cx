@@ -1,0 +1,421 @@
+/// External Crux C-ABI veneer over ptah_get_api.
+/// Imports ONLY std::* and C ABI structs matching include/ptah/{ptah.h,ptah_framework.h}.
+/// Zero imports from Ptah engine internals (`src/`).
+module ptah;
+
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+
+pub const PTAH_API_ENGINE: u32 = 1;
+pub const PTAH_API_FRAMEWORK: u32 = 2;
+pub const PTAH_API_DEBUG: u32 = 3;
+
+pub const PTAH_ENGINE_ABI_MAJOR: u32 = 1;
+pub const PTAH_FRAMEWORK_ABI_MAJOR: u32 = 1;
+
+pub const PTAH_OK: i32 = 0;
+pub const PTAH_QUEUED: i32 = 1;
+pub const PTAH_INVALID_ARGUMENT: i32 = -1;
+pub const PTAH_STALE_HANDLE: i32 = -2;
+pub const PTAH_WRONG_THREAD: i32 = -3;
+pub const PTAH_VERSION_UNSUPPORTED: i32 = -4;
+pub const PTAH_SCHEMA_MISMATCH: i32 = -5;
+pub const PTAH_TYPE_MISMATCH: i32 = -6;
+pub const PTAH_READ_ONLY: i32 = -7;
+pub const PTAH_MISSING_IMPORT: i32 = -8;
+pub const PTAH_UNSUPPORTED: i32 = -9;
+pub const PTAH_BUDGET_EXHAUSTED: i32 = -10;
+pub const PTAH_CALLBACK_FAILED: i32 = -11;
+pub const PTAH_VM_FAILED: i32 = -12;
+pub const PTAH_REENTRANT: i32 = -13;
+pub const PTAH_BUFFER_TOO_SMALL: i32 = -14;
+pub const PTAH_NOT_FOUND: i32 = -15;
+pub const PTAH_BUSY: i32 = -16;
+pub const PTAH_INVALID_UTF8: i32 = -20;
+pub const PTAH_NON_FINITE: i32 = -21;
+pub const PTAH_BUNDLE_INVALID: i32 = -22;
+pub const PTAH_APP_CLOSED: i32 = -23;
+pub const PTAH_OUT_OF_MEMORY: i32 = -24;
+pub const PTAH_INTERNAL: i32 = -25;
+
+pub type PtahHandle = u64;
+pub type PtahStatus = i32;
+
+pub c struct PtahApiHeader {
+    pub struct_size: u32;
+    pub major: u32;
+    pub minor: u32;
+    pub reserved: u32;
+    pub caps: u64;
+}
+
+pub c struct PtahStr {
+    pub ptr: (const c_char*)?;
+    pub len: usize;
+}
+
+pub c struct PtahBytes {
+    pub ptr: (const u8*)?;
+    pub len: usize;
+}
+
+pub c struct PtahDiag {
+    pub struct_size: u32;
+    pub status: PtahStatus;
+    pub code: u32;
+    pub source_index: u32;
+    pub serial: u64;
+    pub line: u32;
+    pub col: u32;
+}
+
+pub c struct PtahAppDesc {
+    pub struct_size: u32;
+    pub backend: u32;
+    pub flags: u32;
+    pub max_nodes_per_window: u32;
+    pub max_windows: u32;
+    pub max_timers: u32;
+}
+
+pub c struct PtahWindowDesc {
+    pub struct_size: u32;
+    pub width: u32;
+    pub height: u32;
+    pub scale_num: u32;
+    pub scale_den: u32;
+    pub flags: u32;
+    pub role: u32;
+    pub reserved: u32;
+    pub title: PtahStr;
+}
+
+pub c struct PtahWaitSource {
+    pub struct_size: u32;
+    pub kind: u32;
+    pub value: u64;
+    pub deadline_ms: u32;
+    pub flags: u32;
+}
+
+pub c struct PtahMountDesc {
+    pub struct_size: u32;
+    pub theme_index: u32;
+    pub mode_bits: u8;
+    pub pad0: u8;
+    pub pad1: u16;
+    pub reserved: u32;
+}
+
+pub c struct PtahReloadReport {
+    pub struct_size: u32;
+    pub preserved_slots: u32;
+    pub reset_slots: u32;
+    pub dropped_slots: u32;
+    pub new_interface_hash: u64;
+}
+
+pub type PtahCallbackFn = (extern C fn(void*?, void*?, (const void*)?): PtahStatus)?;
+pub type PtahDropFn = (extern C fn(void*?, void*?))?;
+pub type PtahPostFn = (extern C fn(void*?, void*?))?;
+
+pub c struct PtahCallback {
+    pub struct_size: u32;
+    pub reserved: u32;
+    pub fn_ptr: PtahCallbackFn;
+    pub ud1: void*?;
+    pub ud2: void*?;
+    pub drop_ptr: PtahDropFn;
+}
+
+pub c struct PtahEngineApi {
+    pub header: PtahApiHeader;
+    pub status_name: extern C fn(PtahStatus): const c_char*;
+    pub handle_release: extern C fn(PtahHandle): PtahStatus;
+    pub handle_clone: extern C fn(PtahHandle, (PtahHandle*)?): PtahStatus;
+    pub diag_get: extern C fn(u64, (PtahDiag*)?, c_char*?, usize, (usize*)?): PtahStatus;
+    pub app_create: extern C fn((const PtahAppDesc*)?, (PtahHandle*)?): PtahStatus;
+    pub app_pump: extern C fn(PtahHandle, u32, (u32*)?): PtahStatus;
+    pub app_quit: extern C fn(PtahHandle): PtahStatus;
+    pub app_wait_source: extern C fn(PtahHandle, (PtahWaitSource*)?): PtahStatus;
+    pub window_create: extern C fn(PtahHandle, (const PtahWindowDesc*)?, (PtahHandle*)?): PtahStatus;
+    pub window_close: extern C fn(PtahHandle): PtahStatus;
+    pub poster_create: extern C fn(PtahHandle, (PtahHandle*)?): PtahStatus;
+    pub post: extern C fn(PtahHandle, PtahPostFn, void*?, void*?, PtahDropFn): PtahStatus;
+    pub poster_release: extern C fn(PtahHandle): PtahStatus;
+    pub debug_a11y_dump: extern C fn(PtahHandle, u32, c_char*?, usize, (usize*)?): PtahStatus;
+}
+
+pub c struct PtahFrameworkApi {
+    pub header: PtahApiHeader;
+    pub bundle_load: extern C fn(PtahHandle, PtahBytes, (PtahHandle*)?): PtahStatus;
+    pub bundle_reload: extern C fn(PtahHandle, PtahHandle, PtahBytes, u32, (PtahReloadReport*)?): PtahStatus;
+    pub component_find: extern C fn(PtahHandle, PtahStr, u64, (PtahHandle*)?): PtahStatus;
+    pub mount: extern C fn(PtahHandle, PtahHandle, (const PtahMountDesc*)?, (PtahHandle*)?): PtahStatus;
+    pub unmount: extern C fn(PtahHandle): PtahStatus;
+    pub batch_begin: extern C fn(PtahHandle): PtahStatus;
+    pub batch_commit: extern C fn(PtahHandle): PtahStatus;
+    pub batch_abort: extern C fn(PtahHandle): PtahStatus;
+    pub set_bool: extern C fn(PtahHandle, u32, u8, (u64*)?): PtahStatus;
+    pub get_bool: extern C fn(PtahHandle, u32, (u8*)?, (u64*)?): PtahStatus;
+    pub set_i64: extern C fn(PtahHandle, u32, i64, (u64*)?): PtahStatus;
+    pub get_i64: extern C fn(PtahHandle, u32, (i64*)?, (u64*)?): PtahStatus;
+    pub set_f64: extern C fn(PtahHandle, u32, f64, (u64*)?): PtahStatus;
+    pub get_f64: extern C fn(PtahHandle, u32, (f64*)?, (u64*)?): PtahStatus;
+    pub set_string: extern C fn(PtahHandle, u32, PtahStr, (u64*)?): PtahStatus;
+    pub get_string: extern C fn(PtahHandle, u32, c_char*?, usize, (usize*)?, (u64*)?): PtahStatus;
+    pub on: extern C fn(PtahHandle, u32, (const PtahCallback*)?, (PtahHandle*)?): PtahStatus;
+    pub on_change: extern C fn(PtahHandle, u32, (const PtahCallback*)?, (PtahHandle*)?): PtahStatus;
+    pub off: extern C fn(PtahHandle): PtahStatus;
+    pub set_theme: extern C fn(PtahHandle, u32, u8): PtahStatus;
+}
+
+static_assert(memory::size_of<PtahApiHeader>() == 24, "PtahApiHeader == 24");
+static_assert(memory::size_of<PtahEngineApi>() == 136, "PtahEngineApi == 136");
+static_assert(memory::size_of<PtahFrameworkApi>() == 184, "PtahFrameworkApi == 184");
+
+pub struct PtahError {
+    pub status: PtahStatus;
+}
+
+pub type GetApiFn = extern C fn(u32, u32, u32, (((const void*)?)*)?): PtahStatus;
+
+pub struct Api {
+    eng: const PtahEngineApi*;
+    fw: const PtahFrameworkApi*;
+}
+
+pub struct App { pub handle: PtahHandle; }
+pub struct Window { pub handle: PtahHandle; }
+pub struct Bundle { pub handle: PtahHandle; }
+pub struct Component { pub handle: PtahHandle; }
+pub struct Instance { pub handle: PtahHandle; }
+pub struct Subscription { pub handle: PtahHandle; }
+
+pub fn Api.discover(get_api: GetApiFn): Api fails PtahError {
+    unsafe {
+        var raw_eng: (const void*)? = null;
+        let st1 = get_api(PTAH_API_ENGINE, PTAH_ENGINE_ABI_MAJOR, memory::size_of<PtahEngineApi>() as u32, &raw mut raw_eng);
+        if (st1 != PTAH_OK) { return err(PtahError { status: st1 }); }
+        var eng: const PtahEngineApi* = memory::without_provenance<PtahEngineApi>(1);
+        if let p = raw_eng { eng = p.cast<PtahEngineApi>(); }
+        else { return err(PtahError { status: PTAH_INTERNAL }); }
+
+        var raw_fw: (const void*)? = null;
+        let st2 = get_api(PTAH_API_FRAMEWORK, PTAH_FRAMEWORK_ABI_MAJOR, memory::size_of<PtahFrameworkApi>() as u32, &raw mut raw_fw);
+        if (st2 != PTAH_OK) { return err(PtahError { status: st2 }); }
+        var fw: const PtahFrameworkApi* = memory::without_provenance<PtahFrameworkApi>(1);
+        if let p = raw_fw { fw = p.cast<PtahFrameworkApi>(); }
+        else { return err(PtahError { status: PTAH_INTERNAL }); }
+
+        return ok(Api { eng: eng, fw: fw });
+    }
+}
+
+pub fn Api.app_create(self: &Self, desc: (const PtahAppDesc*)?): App fails PtahError {
+    unsafe {
+        var h: PtahHandle = 0;
+        let st = ((*self.eng).app_create)(desc, &raw mut h);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(App { handle: h });
+    }
+}
+
+pub fn Api.window_create(self: &Self, app: &App, desc: (const PtahWindowDesc*)?): Window fails PtahError {
+    unsafe {
+        var h: PtahHandle = 0;
+        let st = ((*self.eng).window_create)(app.handle, desc, &raw mut h);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(Window { handle: h });
+    }
+}
+
+pub fn Api.bundle_load(self: &Self, app: &App, bytes: Slice<u8>): Bundle fails PtahError {
+    unsafe {
+        var h: PtahHandle = 0;
+        let pb = PtahBytes { ptr: bytes.as_ptr(), len: bytes.len() };
+        let st = ((*self.fw).bundle_load)(app.handle, pb, &raw mut h);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(Bundle { handle: h });
+    }
+}
+
+pub fn Api.component_find(self: &Self, bundle: &Bundle, qname: StringView, interface_hash: u64): Component fails PtahError {
+    unsafe {
+        var h: PtahHandle = 0;
+        let qb = qname.bytes();
+        let ps = PtahStr { ptr: qb.as_ptr().cast<c_char>(), len: qb.len() };
+        let st = ((*self.fw).component_find)(bundle.handle, ps, interface_hash, &raw mut h);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(Component { handle: h });
+    }
+}
+
+pub fn Api.mount(self: &Self, win: &Window, comp: &Component, desc: (const PtahMountDesc*)?): Instance fails PtahError {
+    unsafe {
+        var h: PtahHandle = 0;
+        let st = ((*self.fw).mount)(win.handle, comp.handle, desc, &raw mut h);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(Instance { handle: h });
+    }
+}
+
+pub fn App.pump(self: &Self, api: &Api, timeout_ms: u32): u32 fails PtahError {
+    unsafe {
+        var flags: u32 = 0;
+        let st = ((*api.eng).app_pump)(self.handle, timeout_ms, &raw mut flags);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(flags);
+    }
+}
+
+pub fn App.release(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.eng).handle_release)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Window.release(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.eng).handle_release)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Bundle.release(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.eng).handle_release)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Component.release(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.eng).handle_release)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Subscription.off(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.fw).off)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.release(self: Self, api: &Api) fails PtahError {
+    unsafe {
+        let st = ((*api.eng).handle_release)(self.handle);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.set_bool(self: &Self, api: &Api, slot: u32, v: bool) fails PtahError {
+    unsafe {
+        var b: u8 = 0;
+        if (v) { b = 1; }
+        let st = ((*api.fw).set_bool)(self.handle, slot, b, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_bool(self: &Self, api: &Api, slot: u32): bool fails PtahError {
+    unsafe {
+        var b: u8 = 0;
+        let st = ((*api.fw).get_bool)(self.handle, slot, &raw mut b, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(b != 0);
+    }
+}
+
+pub fn Instance.set_i64(self: &Self, api: &Api, slot: u32, v: i64) fails PtahError {
+    unsafe {
+        let st = ((*api.fw).set_i64)(self.handle, slot, v, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_i64(self: &Self, api: &Api, slot: u32): i64 fails PtahError {
+    unsafe {
+        var v: i64 = 0;
+        let st = ((*api.fw).get_i64)(self.handle, slot, &raw mut v, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(v);
+    }
+}
+
+pub fn Instance.set_f64(self: &Self, api: &Api, slot: u32, v: f64) fails PtahError {
+    unsafe {
+        let st = ((*api.fw).set_f64)(self.handle, slot, v, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_f64(self: &Self, api: &Api, slot: u32): f64 fails PtahError {
+    unsafe {
+        var v: f64 = 0.0;
+        let st = ((*api.fw).get_f64)(self.handle, slot, &raw mut v, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok(v);
+    }
+}
+
+pub fn Instance.set_string(self: &Self, api: &Api, slot: u32, v: StringView) fails PtahError {
+    unsafe {
+        let vb = v.bytes();
+        let ps = PtahStr { ptr: vb.as_ptr().cast<c_char>(), len: vb.len() };
+        let st = ((*api.fw).set_string)(self.handle, slot, ps, null);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_string(self: &Self, api: &Api, slot: u32): String fails PtahError {
+    unsafe {
+        var needed: usize = 0;
+        let st1 = ((*api.fw).get_string)(self.handle, slot, null, 0, &raw mut needed, null);
+        if (st1 == PTAH_OK && needed == 0) {
+            return ok(String.new());
+        }
+        if (st1 != PTAH_BUFFER_TOO_SMALL && st1 != PTAH_OK) {
+            return err(PtahError { status: st1 });
+        }
+        var buf = ArrayList<u8>.new();
+        for (var i: usize = 0; i < needed; i += 1) {
+            buf.push(0);
+        }
+        if (needed > 0) {
+            let st2 = ((*api.fw).get_string)(self.handle, slot, (&raw mut buf[0]).cast<c_char>(), needed, &raw mut needed, null);
+            if (st2 != PTAH_OK) {
+                return err(PtahError { status: st2 });
+            }
+        }
+        if (!utf8::validate(buf.as_slice())) {
+            return err(PtahError { status: PTAH_INVALID_UTF8 });
+        }
+        let vr = utf8::view(buf.as_slice());
+        let sv = match vr { ok(view) => view, err(_) => "", };
+        return ok(String.from(sv));
+    }
+}
+
+pub fn Instance.set_theme(self: &Self, api: &Api, theme_index: u32, mode_bits: u8) fails PtahError {
+    unsafe {
+        let st = ((*api.fw).set_theme)(self.handle, theme_index, mode_bits);
+        if (st != PTAH_OK) { return err(PtahError { status: st }); }
+        return ok();
+    }
+}
