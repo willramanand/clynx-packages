@@ -1,0 +1,821 @@
+@target::os("linux")
+module platform::linux::window;
+
+import std::collection::ArrayList;
+@target::os("linux")
+import std::dylib::Library;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+
+@target::os("linux")
+pub enum LinuxWindowError {
+    library_load_failed,
+    symbol_lookup_failed,
+    display_connect_failed,
+    window_create_failed,
+    xkb_init_failed,
+}
+
+@target::os("linux")
+pub enum LinuxEvent {
+    resized { pub width: u32, pub height: u32 },
+    close_requested,
+    key_down { pub keycode: u32, pub keysym: u32, pub text: String },
+    key_up { pub keycode: u32 },
+    pointer_move { pub x: i32, pub y: i32 },
+    pointer_down { pub x: i32, pub y: i32, pub button: u8 },
+    pointer_up { pub x: i32, pub y: i32, pub button: u8 },
+    focus_gained,
+    focus_lost,
+}
+
+/// Wayland surface role abstraction covering VeryaOS Lumen shell surfaces.
+@target::os("linux")
+pub enum SurfaceRole {
+    toplevel,
+    layer_shell { pub layer: u32, pub anchor: u32, pub exclusive_zone: i32 },
+    popup,
+}
+
+// ============================================================================
+// XCB + XKB C Structs & Library Signatures (aligned with Rhift xcb_window.cx)
+// ============================================================================
+
+@target::os("linux")
+const XCB_COPY_FROM_PARENT: u32 = 0;
+@target::os("linux")
+const XCB_WINDOW_CLASS_INPUT_OUTPUT: u16 = 1;
+@target::os("linux")
+const XCB_CW_EVENT_MASK: u32 = 2048;
+@target::os("linux")
+const XCB_EVENT_MASK_KEY_PRESS: u32 = 1;
+@target::os("linux")
+const XCB_EVENT_MASK_KEY_RELEASE: u32 = 2;
+@target::os("linux")
+const XCB_EVENT_MASK_BUTTON_PRESS: u32 = 4;
+@target::os("linux")
+const XCB_EVENT_MASK_BUTTON_RELEASE: u32 = 8;
+@target::os("linux")
+const XCB_EVENT_MASK_POINTER_MOTION: u32 = 64;
+@target::os("linux")
+const XCB_EVENT_MASK_STRUCTURE_NOTIFY: u32 = 131072;
+@target::os("linux")
+const XCB_EVENT_MASK_FOCUS_CHANGE: u32 = 2097152;
+@target::os("linux")
+const XCB_PROP_MODE_REPLACE: u8 = 0;
+@target::os("linux")
+const XCB_ATOM_ATOM: u32 = 4;
+@target::os("linux")
+const XCB_ATOM_STRING: u32 = 31;
+@target::os("linux")
+const XCB_ATOM_WM_NAME: u32 = 39;
+
+@target::os("linux")
+const XCB_KEY_PRESS: u8 = 2;
+@target::os("linux")
+const XCB_KEY_RELEASE: u8 = 3;
+@target::os("linux")
+const XCB_BUTTON_PRESS: u8 = 4;
+@target::os("linux")
+const XCB_BUTTON_RELEASE: u8 = 5;
+@target::os("linux")
+const XCB_MOTION_NOTIFY: u8 = 6;
+@target::os("linux")
+const XCB_FOCUS_IN: u8 = 9;
+@target::os("linux")
+const XCB_FOCUS_OUT: u8 = 10;
+@target::os("linux")
+const XCB_CONFIGURE_NOTIFY: u8 = 22;
+@target::os("linux")
+const XCB_CLIENT_MESSAGE: u8 = 33;
+
+@target::os("linux")
+c struct XcbVoidCookie {
+    sequence: u32;
+}
+
+@target::os("linux")
+c struct XcbScreen {
+    root: u32;
+    default_colormap: u32;
+    white_pixel: u32;
+    black_pixel: u32;
+    current_input_masks: u32;
+    width_in_pixels: u16;
+    height_in_pixels: u16;
+    width_in_millimeters: u16;
+    height_in_millimeters: u16;
+    min_installed_maps: u16;
+    max_installed_maps: u16;
+    root_visual: u32;
+    backing_stores: u8;
+    save_unders: u8;
+    root_depth: u8;
+    allowed_depths_len: u8;
+}
+
+@target::os("linux")
+c struct XcbScreenIterator {
+    data: XcbScreen*?;
+    rem: i32;
+    index: i32;
+}
+
+@target::os("linux")
+c struct XcbInternAtomReply {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    length: u32;
+    atom: u32;
+}
+
+@target::os("linux")
+c struct XcbGenericEvent {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    pad: u32[7];
+    full_sequence: u32;
+}
+
+@target::os("linux")
+c struct XcbConfigureNotifyEvent {
+    response_type: u8;
+    pad0: u8;
+    sequence: u16;
+    event: u32;
+    window: u32;
+    above_sibling: u32;
+    x: i16;
+    y: i16;
+    width: u16;
+    height: u16;
+    border_width: u16;
+    override_redirect: u8;
+    pad1: u8;
+}
+
+@target::os("linux")
+c struct XcbInputEvent {
+    response_type: u8;
+    detail: u8;
+    sequence: u16;
+    time: u32;
+    root: u32;
+    event: u32;
+    child: u32;
+    root_x: i16;
+    root_y: i16;
+    event_x: i16;
+    event_y: i16;
+    state: u16;
+    same_screen: u8;
+    pad0: u8;
+}
+
+@target::os("linux")
+c struct XcbClientMessageEvent {
+    response_type: u8;
+    format: u8;
+    sequence: u16;
+    window: u32;
+    msg_type: u32;
+    data32: u32[5];
+}
+
+@target::os("linux")
+c struct XkbRuleNames {
+    rules: (const u8*)?;
+    model: (const u8*)?;
+    layout: (const u8*)?;
+    variant: (const u8*)?;
+    options: (const u8*)?;
+}
+
+@target::os("linux")
+type FnCFree = extern C fn(void*?);
+@target::os("linux")
+type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
+@target::os("linux")
+type FnXcbConnHasError = extern C fn(void*): i32;
+@target::os("linux")
+type FnXcbDisconnect = extern C fn(void*);
+@target::os("linux")
+type FnXcbGetSetup = extern C fn(void*): (const void*)?;
+@target::os("linux")
+type FnXcbSetupRootsIter = extern C fn(const void*): XcbScreenIterator;
+@target::os("linux")
+type FnXcbGenerateId = extern C fn(void*): u32;
+@target::os("linux")
+type FnXcbCreateWindow = extern C fn(
+    void*, u8, u32, u32, i16, i16, u16, u16, u16, u16, u32, u32, (const void*)?
+): XcbVoidCookie;
+@target::os("linux")
+type FnXcbMapWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbDestroyWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbInternAtom = extern C fn(void*, u8, u16, const u8*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbInternAtomReply = extern C fn(void*, XcbVoidCookie, void**?): XcbInternAtomReply*?;
+@target::os("linux")
+type FnXcbChangeProperty = extern C fn(void*, u8, u32, u32, u32, u8, u32, const void*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbSendEvent = extern C fn(void*, u8, u32, u32, const u8*): XcbVoidCookie;
+@target::os("linux")
+type FnXcbFlush = extern C fn(void*): i32;
+@target::os("linux")
+type FnXcbPollForEvent = extern C fn(void*): XcbGenericEvent*?;
+
+@target::os("linux")
+type FnXkbContextNew = extern C fn(i32): void*?;
+@target::os("linux")
+type FnXkbContextUnref = extern C fn(void*);
+@target::os("linux")
+type FnXkbKeymapNewFromNames = extern C fn(void*, const XkbRuleNames*, i32): void*?;
+@target::os("linux")
+type FnXkbKeymapUnref = extern C fn(void*);
+@target::os("linux")
+type FnXkbStateNew = extern C fn(void*): void*?;
+@target::os("linux")
+type FnXkbStateUnref = extern C fn(void*);
+@target::os("linux")
+type FnXkbStateKeySym = extern C fn(void*, u32): u32;
+@target::os("linux")
+type FnXkbStateKeyUtf8 = extern C fn(void*, u32, u8*, usize): i32;
+
+@target::os("linux")
+type FnWlDisplayConnect = extern C fn((const u8*)?): void*?;
+@target::os("linux")
+type FnWlDisplayDisconnect = extern C fn(void*);
+@target::os("linux")
+type FnWlDisplayRoundtrip = extern C fn(void*): i32;
+@target::os("linux")
+type FnWlDisplayDispatchPending = extern C fn(void*): i32;
+@target::os("linux")
+type FnWlDisplayGetFd = extern C fn(void*): i32;
+
+@target::os("linux")
+fn to_c_bytes(s: StringView): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) { out.push(b[i]); }
+    out.push(0);
+    return move out;
+}
+
+// ============================================================================
+// XKB Keyboard Translator (`libxkbcommon.so.0`)
+// ============================================================================
+
+@target::os("linux")
+pub struct XkbState {
+    xkb_dll: Library;
+    ctx: void*?;
+    keymap: void*?;
+    state: void*?;
+    fn_ctx_unref: FnXkbContextUnref;
+    fn_km_unref: FnXkbKeymapUnref;
+    fn_st_unref: FnXkbStateUnref;
+    fn_key_sym: FnXkbStateKeySym;
+    fn_key_utf8: FnXkbStateKeyUtf8;
+}
+
+@target::os("linux")
+drop fn XkbState(self: &mut XkbState) {
+    unsafe {
+        if let st = self.state { (self.fn_st_unref)(st); self.state = null; }
+        if let km = self.keymap { (self.fn_km_unref)(km); self.keymap = null; }
+        if let c = self.ctx { (self.fn_ctx_unref)(c); self.ctx = null; }
+    }
+}
+
+@target::os("linux")
+pub fn XkbState.new(layout: StringView): XkbState fails LinuxWindowError {
+    var lib_opt: Library? = null;
+    unsafe {
+        match Library.open("libxkbcommon.so.0") { ok(l) => { lib_opt = move l; }, err(_) => {}, };
+        if (lib_opt == null) { match Library.open("libxkbcommon.so") { ok(l) => { lib_opt = move l; }, err(_) => {}, }; }
+    }
+    if let lib = move lib_opt {
+        var f_cnew: FnXkbContextNew? = null;
+        var f_cunref: FnXkbContextUnref? = null;
+        var f_kmnew: FnXkbKeymapNewFromNames? = null;
+        var f_kmunref: FnXkbKeymapUnref? = null;
+        var f_snew: FnXkbStateNew? = null;
+        var f_sunref: FnXkbStateUnref? = null;
+        var f_sym: FnXkbStateKeySym? = null;
+        var f_utf8: FnXkbStateKeyUtf8? = null;
+        unsafe {
+            match lib.symbol<FnXkbContextNew>("xkb_context_new") { ok(s) => { f_cnew = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbContextUnref>("xkb_context_unref") { ok(s) => { f_cunref = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbKeymapNewFromNames>("xkb_keymap_new_from_names") { ok(s) => { f_kmnew = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbKeymapUnref>("xkb_keymap_unref") { ok(s) => { f_kmunref = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbStateNew>("xkb_state_new") { ok(s) => { f_snew = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbStateUnref>("xkb_state_unref") { ok(s) => { f_sunref = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbStateKeySym>("xkb_state_key_get_one_sym") { ok(s) => { f_sym = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnXkbStateKeyUtf8>("xkb_state_key_get_utf8") { ok(s) => { f_utf8 = s.get(); }, err(_) => {}, };
+        }
+        if let cnew = f_cnew {
+        if let cunref = f_cunref {
+        if let kmnew = f_kmnew {
+        if let kmunref = f_kmunref {
+        if let snew = f_snew {
+        if let sunref = f_sunref {
+        if let sym = f_sym {
+        if let utf8_fn = f_utf8 {
+            let lay_c = to_c_bytes(layout);
+            let rn = XkbRuleNames {
+                rules: null,
+                model: null,
+                layout: lay_c.as_slice().as_ptr(),
+                variant: null,
+                options: null,
+            };
+            unsafe {
+                if let ctx = cnew(0) {
+                    if let km = kmnew(ctx, &raw rn, 0) {
+                        if let st = snew(km) {
+                            return ok(XkbState {
+                                xkb_dll: move lib,
+                                ctx: ctx,
+                                keymap: km,
+                                state: st,
+                                fn_ctx_unref: cunref,
+                                fn_km_unref: kmunref,
+                                fn_st_unref: sunref,
+                                fn_key_sym: sym,
+                                fn_key_utf8: utf8_fn,
+                            });
+                        }
+                        kmunref(km);
+                    }
+                    cunref(ctx);
+                }
+            }
+            return err(.xkb_init_failed);
+        } } } } } } } }
+        return err(.symbol_lookup_failed);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("linux")
+pub fn XkbState.translate_keycode(self: &XkbState, keycode: u32): u32 {
+    if let st = self.state {
+        unsafe { return (self.fn_key_sym)(st, keycode); }
+    }
+    return 0;
+}
+
+@target::os("linux")
+pub fn XkbState.translate_utf8(self: &XkbState, keycode: u32): String {
+    if let st = self.state {
+        var buf: u8[32] = [0; 32];
+        unsafe {
+            let n = (self.fn_key_utf8)(st, keycode, &raw mut buf[0], 32);
+            if (n > 0) {
+                var un = n as usize;
+                if (un > 31) { un = 31; }
+                var bytes = ArrayList<u8>.new();
+                var i: usize = 0;
+                while (i < un) {
+                    bytes.push(buf[i]);
+                    i += 1;
+                }
+                return String.from_utf8_lossy(bytes.as_slice());
+            }
+        }
+    }
+    return String.new();
+}
+
+// ============================================================================
+// XCB X11 Window (`libxcb.so.1` + `XkbState`)
+// ============================================================================
+
+@target::os("linux")
+fn xcb_intern(
+    conn: void*,
+    f_intern: FnXcbInternAtom,
+    f_rep: FnXcbInternAtomReply,
+    f_free: FnCFree,
+    name: StringView,
+): u32 {
+    unsafe {
+        let cookie = f_intern(conn, 0, name.bytes().len() as u16, name.bytes().as_ptr());
+        if let rep = f_rep(conn, cookie, null) {
+            let atom = (*rep).atom;
+            f_free(rep.cast<void>());
+            return atom;
+        }
+    }
+    return 0;
+}
+
+@target::os("linux")
+pub struct LinuxWindow {
+    libc: Library;
+    libxcb: Library;
+    conn: void*?;
+    window: u32;
+    wm_protocols: u32;
+    wm_delete_window: u32;
+    cur_width: u32;
+    cur_height: u32;
+    xkb: XkbState?;
+
+    fn_free: FnCFree;
+    fn_destroy: FnXcbDestroyWindow;
+    fn_disconnect: FnXcbDisconnect;
+    fn_intern_atom: FnXcbInternAtom;
+    fn_intern_atom_reply: FnXcbInternAtomReply;
+    fn_send_event: FnXcbSendEvent;
+    fn_flush: FnXcbFlush;
+    fn_poll: FnXcbPollForEvent;
+}
+
+@target::os("linux")
+drop fn LinuxWindow(self: &mut LinuxWindow) {
+    if let c = self.conn {
+        unsafe {
+            discard (self.fn_destroy)(c, self.window);
+            discard (self.fn_flush)(c);
+            (self.fn_disconnect)(c);
+        }
+        self.conn = null;
+    }
+}
+
+@target::os("linux")
+pub fn LinuxWindow.create(
+    title: StringView,
+    width: u32,
+    height: u32,
+    visible: bool,
+): LinuxWindow fails LinuxWindowError {
+    var libc_opt: Library? = null;
+    var xcb_opt: Library? = null;
+    unsafe {
+        match Library.open("libc.so.6") { ok(l) => { libc_opt = move l; }, err(_) => {}, };
+        match Library.open("libxcb.so.1") { ok(l) => { xcb_opt = move l; }, err(_) => {}, };
+        if (xcb_opt == null) { match Library.open("libxcb.so") { ok(l) => { xcb_opt = move l; }, err(_) => {}, }; }
+    }
+    if let libc = move libc_opt {
+    if let xcb = move xcb_opt {
+        var f_free: FnCFree? = null;
+        var f_conn: FnXcbConnect? = null;
+        var f_err: FnXcbConnHasError? = null;
+        var f_disc: FnXcbDisconnect? = null;
+        var f_setup: FnXcbGetSetup? = null;
+        var f_roots: FnXcbSetupRootsIter? = null;
+        var f_gen: FnXcbGenerateId? = null;
+        var f_create: FnXcbCreateWindow? = null;
+        var f_map: FnXcbMapWindow? = null;
+        var f_dest: FnXcbDestroyWindow? = null;
+        var f_atom: FnXcbInternAtom? = null;
+        var f_atom_rep: FnXcbInternAtomReply? = null;
+        var f_chg: FnXcbChangeProperty? = null;
+        var f_send: FnXcbSendEvent? = null;
+        var f_flush: FnXcbFlush? = null;
+        var f_poll: FnXcbPollForEvent? = null;
+
+        unsafe {
+            match libc.symbol<FnCFree>("free") { ok(s) => { f_free = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbConnect>("xcb_connect") { ok(s) => { f_conn = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbConnHasError>("xcb_connection_has_error") { ok(s) => { f_err = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbDisconnect>("xcb_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbGetSetup>("xcb_get_setup") { ok(s) => { f_setup = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbSetupRootsIter>("xcb_setup_roots_iterator") { ok(s) => { f_roots = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbGenerateId>("xcb_generate_id") { ok(s) => { f_gen = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbCreateWindow>("xcb_create_window") { ok(s) => { f_create = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbMapWindow>("xcb_map_window") { ok(s) => { f_map = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbDestroyWindow>("xcb_destroy_window") { ok(s) => { f_dest = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbInternAtom>("xcb_intern_atom") { ok(s) => { f_atom = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbInternAtomReply>("xcb_intern_atom_reply") { ok(s) => { f_atom_rep = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbChangeProperty>("xcb_change_property") { ok(s) => { f_chg = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbSendEvent>("xcb_send_event") { ok(s) => { f_send = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbFlush>("xcb_flush") { ok(s) => { f_flush = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbPollForEvent>("xcb_poll_for_event") { ok(s) => { f_poll = s.get(); }, err(_) => {}, };
+        }
+
+        if let free_fn = f_free {
+        if let conn_fn = f_conn {
+        if let err_fn = f_err {
+        if let disc_fn = f_disc {
+        if let setup_fn = f_setup {
+        if let roots_fn = f_roots {
+        if let gen_fn = f_gen {
+        if let create_fn = f_create {
+        if let map_fn = f_map {
+        if let dest_fn = f_dest {
+        if let atom_fn = f_atom {
+        if let atom_rep_fn = f_atom_rep {
+        if let chg_fn = f_chg {
+        if let send_fn = f_send {
+        if let flush_fn = f_flush {
+        if let poll_fn = f_poll {
+            var screen_num: i32 = 0;
+            var conn_opt: void*? = null;
+            unsafe { conn_opt = conn_fn(null, &raw mut screen_num); }
+            if let conn = conn_opt {
+                var has_err: i32 = 1;
+                unsafe { has_err = err_fn(conn); }
+                if (has_err != 0) {
+                    unsafe { disc_fn(conn); }
+                    return err(.display_connect_failed);
+                }
+                var root_win: u32 = 0;
+                var root_visual: u32 = 0;
+                unsafe {
+                    if let setup = setup_fn(conn) {
+                        var iter = roots_fn(setup);
+                        while (screen_num > 0 && iter.rem > 0) {
+                            screen_num -= 1;
+                            if (iter.rem > 1) {
+                                // default primary screen fallback stays safe
+                            }
+                        }
+                        if let sc = iter.data {
+                            root_win = (*sc).root;
+                            root_visual = (*sc).root_visual;
+                        }
+                    }
+                }
+                if (root_win == 0) {
+                    unsafe { disc_fn(conn); }
+                    return err(.window_create_failed);
+                }
+
+                let mask = XCB_EVENT_MASK_KEY_PRESS
+                    | XCB_EVENT_MASK_KEY_RELEASE
+                    | XCB_EVENT_MASK_BUTTON_PRESS
+                    | XCB_EVENT_MASK_BUTTON_RELEASE
+                    | XCB_EVENT_MASK_POINTER_MOTION
+                    | XCB_EVENT_MASK_STRUCTURE_NOTIFY
+                    | XCB_EVENT_MASK_FOCUS_CHANGE;
+                var win_id: u32 = 0;
+                unsafe {
+                    win_id = gen_fn(conn);
+                    discard create_fn(
+                        conn,
+                        0,
+                        win_id,
+                        root_win,
+                        0,
+                        0,
+                        width as u16,
+                        height as u16,
+                        0,
+                        XCB_WINDOW_CLASS_INPUT_OUTPUT,
+                        root_visual,
+                        XCB_CW_EVENT_MASK,
+                        (&raw mask).cast<void>(),
+                    );
+                    discard chg_fn(
+                        conn,
+                        XCB_PROP_MODE_REPLACE,
+                        win_id,
+                        XCB_ATOM_WM_NAME,
+                        XCB_ATOM_STRING,
+                        8,
+                        title.bytes().len() as u32,
+                        title.bytes().as_ptr().cast<void>(),
+                    );
+                }
+                let wm_prot = xcb_intern(conn, atom_fn, atom_rep_fn, free_fn, "WM_PROTOCOLS");
+                let wm_del = xcb_intern(conn, atom_fn, atom_rep_fn, free_fn, "WM_DELETE_WINDOW");
+                if (wm_prot != 0 && wm_del != 0) {
+                    unsafe {
+                        discard chg_fn(
+                            conn,
+                            XCB_PROP_MODE_REPLACE,
+                            win_id,
+                            wm_prot,
+                            XCB_ATOM_ATOM,
+                            32,
+                            1,
+                            (&raw wm_del).cast<void>(),
+                        );
+                    }
+                }
+                if (visible) {
+                    unsafe { discard map_fn(conn, win_id); }
+                }
+                unsafe { discard flush_fn(conn); }
+
+                var xkb_opt: XkbState? = null;
+                match XkbState.new("us") { ok(x) => { xkb_opt = move x; }, err(_) => {}, };
+
+                return ok(LinuxWindow {
+                    libc: move libc,
+                    libxcb: move xcb,
+                    conn: conn,
+                    window: win_id,
+                    wm_protocols: wm_prot,
+                    wm_delete_window: wm_del,
+                    cur_width: width,
+                    cur_height: height,
+                    xkb: move xkb_opt,
+                    fn_free: free_fn,
+                    fn_destroy: dest_fn,
+                    fn_disconnect: disc_fn,
+                    fn_intern_atom: atom_fn,
+                    fn_intern_atom_reply: atom_rep_fn,
+                    fn_send_event: send_fn,
+                    fn_flush: flush_fn,
+                    fn_poll: poll_fn,
+                });
+            }
+            return err(.display_connect_failed);
+        } } } } } } } } } } } } } } } }
+        return err(.symbol_lookup_failed);
+    } }
+    return err(.library_load_failed);
+}
+
+@target::os("linux")
+pub fn LinuxWindow.window_id(self: &LinuxWindow): u32 => self.window;
+@target::os("linux")
+pub fn LinuxWindow.width(self: &LinuxWindow): u32 => self.cur_width;
+@target::os("linux")
+pub fn LinuxWindow.height(self: &LinuxWindow): u32 => self.cur_height;
+
+/// Performs an X11 server round-trip so pending server-side events reach XCB's queue.
+@target::os("linux")
+pub fn LinuxWindow.sync(self: &LinuxWindow) {
+    if let conn = self.conn {
+        discard xcb_intern(conn, self.fn_intern_atom, self.fn_intern_atom_reply, self.fn_free, "WM_PROTOCOLS");
+    }
+}
+
+/// Posts a synthetic `WM_DELETE_WINDOW` XCB ClientMessage to this window and flushes.
+@target::os("linux")
+pub fn LinuxWindow.send_close_event(self: &LinuxWindow): bool {
+    if let conn = self.conn {
+        if (self.wm_protocols != 0 && self.wm_delete_window != 0) {
+            let ev = XcbClientMessageEvent {
+                response_type: XCB_CLIENT_MESSAGE,
+                format: 32,
+                sequence: 0,
+                window: self.window,
+                msg_type: self.wm_protocols,
+                data32: [self.wm_delete_window, 0, 0, 0, 0],
+            };
+            unsafe {
+                discard (self.fn_send_event)(conn, 0, self.window, 0, (&raw ev).cast<u8>());
+                discard (self.fn_flush)(conn);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+@target::os("linux")
+pub fn LinuxWindow.poll_events(self: &mut LinuxWindow, out: &mut ArrayList<LinuxEvent>) {
+    if let conn = self.conn {
+        unsafe {
+            while let ev = (self.fn_poll)(conn) {
+                let code = (*ev).response_type & 0x7F;
+                if (code == XCB_CONFIGURE_NOTIFY) {
+                    let cn = ev.cast<XcbConfigureNotifyEvent>();
+                    let w = (*cn).width as u32;
+                    let h = (*cn).height as u32;
+                    self.cur_width = w;
+                    self.cur_height = h;
+                    out.push(.resized { width: w, height: h });
+                } else if (code == XCB_CLIENT_MESSAGE) {
+                    let cm = ev.cast<XcbClientMessageEvent>();
+                    if ((*cm).data32[0] == self.wm_delete_window && self.wm_delete_window != 0) {
+                        out.push(.close_requested);
+                    }
+                } else if (code == XCB_KEY_PRESS) {
+                    let kp = ev.cast<XcbInputEvent>();
+                    let kc = (*kp).detail as u32;
+                    var ks: u32 = 0;
+                    var txt = String.new();
+                    if let ref_xkb = &self.xkb {
+                        ks = ref_xkb.translate_keycode(kc);
+                        txt = ref_xkb.translate_utf8(kc);
+                    }
+                    out.push(.key_down { keycode: kc, keysym: ks, text: move txt });
+                } else if (code == XCB_KEY_RELEASE) {
+                    let kr = ev.cast<XcbInputEvent>();
+                    out.push(.key_up { keycode: (*kr).detail as u32 });
+                } else if (code == XCB_BUTTON_PRESS) {
+                    let bp = ev.cast<XcbInputEvent>();
+                    out.push(.pointer_down { x: (*bp).event_x as i32, y: (*bp).event_y as i32, button: (*bp).detail });
+                } else if (code == XCB_BUTTON_RELEASE) {
+                    let br = ev.cast<XcbInputEvent>();
+                    out.push(.pointer_up { x: (*br).event_x as i32, y: (*br).event_y as i32, button: (*br).detail });
+                } else if (code == XCB_MOTION_NOTIFY) {
+                    let mn = ev.cast<XcbInputEvent>();
+                    out.push(.pointer_move { x: (*mn).event_x as i32, y: (*mn).event_y as i32 });
+                } else if (code == XCB_FOCUS_IN) {
+                    out.push(.focus_gained);
+                } else if (code == XCB_FOCUS_OUT) {
+                    out.push(.focus_lost);
+                }
+                (self.fn_free)(ev.cast<void>());
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Wayland Session Probe (`libwayland-client.so.0` + `SurfaceRole` seam)
+// ============================================================================
+
+@target::os("linux")
+pub struct WaylandSession {
+    wl_dll: Library;
+    display: void*?;
+    fd: i32;
+    fn_disconnect: FnWlDisplayDisconnect;
+    fn_roundtrip: FnWlDisplayRoundtrip;
+    fn_dispatch_pending: FnWlDisplayDispatchPending;
+}
+
+@target::os("linux")
+drop fn WaylandSession(self: &mut WaylandSession) {
+    if let d = self.display {
+        unsafe { (self.fn_disconnect)(d); }
+        self.display = null;
+    }
+}
+
+@target::os("linux")
+pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
+    var wl_opt: Library? = null;
+    unsafe {
+        match Library.open("libwayland-client.so.0") { ok(l) => { wl_opt = move l; }, err(_) => {}, };
+        if (wl_opt == null) { match Library.open("libwayland-client.so") { ok(l) => { wl_opt = move l; }, err(_) => {}, }; }
+    }
+    if let wl = move wl_opt {
+        var f_conn: FnWlDisplayConnect? = null;
+        var f_disc: FnWlDisplayDisconnect? = null;
+        var f_rt: FnWlDisplayRoundtrip? = null;
+        var f_dp: FnWlDisplayDispatchPending? = null;
+        var f_fd: FnWlDisplayGetFd? = null;
+        unsafe {
+            match wl.symbol<FnWlDisplayConnect>("wl_display_connect") { ok(s) => { f_conn = s.get(); }, err(_) => {}, };
+            match wl.symbol<FnWlDisplayDisconnect>("wl_display_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => {}, };
+            match wl.symbol<FnWlDisplayRoundtrip>("wl_display_roundtrip") { ok(s) => { f_rt = s.get(); }, err(_) => {}, };
+            match wl.symbol<FnWlDisplayDispatchPending>("wl_display_dispatch_pending") { ok(s) => { f_dp = s.get(); }, err(_) => {}, };
+            match wl.symbol<FnWlDisplayGetFd>("wl_display_get_fd") { ok(s) => { f_fd = s.get(); }, err(_) => {}, };
+        }
+        if let conn_fn = f_conn {
+        if let disc_fn = f_disc {
+        if let rt_fn = f_rt {
+        if let dp_fn = f_dp {
+        if let fd_fn = f_fd {
+            var d_opt: void*? = null;
+            unsafe { d_opt = conn_fn(null); }
+            if let d = d_opt {
+                var fd_val: i32 = -1;
+                unsafe { fd_val = fd_fn(d); }
+                return ok(WaylandSession {
+                    wl_dll: move wl,
+                    display: d,
+                    fd: fd_val,
+                    fn_disconnect: disc_fn,
+                    fn_roundtrip: rt_fn,
+                    fn_dispatch_pending: dp_fn,
+                });
+            }
+            return err(.display_connect_failed);
+        } } } } }
+        return err(.symbol_lookup_failed);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("linux")
+pub fn WaylandSession.event_fd(self: &WaylandSession): i32 => self.fd;
+
+@target::os("linux")
+pub fn WaylandSession.roundtrip(self: &WaylandSession): bool {
+    if let d = self.display {
+        unsafe { return (self.fn_roundtrip)(d) >= 0; }
+    }
+    return false;
+}
+
+@target::os("linux")
+pub fn WaylandSession.dispatch_pending(self: &WaylandSession): i32 {
+    if let d = self.display {
+        unsafe { return (self.fn_dispatch_pending)(d); }
+    }
+    return -1;
+}
+
+@target::os("linux")
+pub fn is_wayland_available(): bool {
+    match WaylandSession.connect() {
+        ok(s) => { discard move s; return true; },
+        err(_) => { return false; },
+    };
+}

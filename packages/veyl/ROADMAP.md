@@ -44,7 +44,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 
 ## P6 — Linux
 - [x] **P6.1 Portable F15 text stack**: `PortableTextBackend` (`src/platform/linux/text_f15.cx`) via Fontconfig + HarfBuzz + ICU4C bidi (`ubidi_*`) & UAX #14 line breaking (`ubrk_*`) + FreeType A8 rasterization -> `GlyphAtlas`, verified Debug & Release on WSL Ubuntu (`tools/ptah-linux-tests`). *Cross-OS pixel-level GPU glyph raster parity awaits P3 Rhift.*
-- [ ] **P6.2 Wayland + Rhift Vulkan + AT-SPI**: `xdg-shell`, `wlr-layer-shell`, fractional scale, `text-input-v3`, `ext-background-effect-v1`, dmabuf/syncobj, AT-SPI adapter, VeryaOS Lumen shell proofs.
+- [ ] **P6.2 Wayland + Rhift Vulkan + AT-SPI**: WSL-verified subset (`tools/check-linux.sh` Debug+Release under `xvfb-run` + `dbus-run-session`): XCB windowing + `xkbcommon` key/UTF-8 + `WaylandSession`/`SurfaceRole` seam (`src/platform/linux/window.cx`), D-Bus AT-SPI2 adapter + F16 A10 IME guard (`src/platform/linux/atspi.cx`) verified by cross-process C `tests/linux/atspi_probe.c` <-> `tools/ptah-atspi-probe/main.cx`, and VeryaOS Lumen shell proof. *Remaining (blocked/unexecuted): Rhift Vulkan (`dmabuf`/`syncobj`), live Wayland compositor protocols (`xdg-shell`, `wlr-layer-shell`, fractional scale, `text-input-v3`, `ext-background-effect-v1`), and human Orca AT verification.*
 
 ## P7 — macOS
 - [ ] **P7.1 macOS platform**: AppKit windowing, CoreText rasterizer, Rhift Metal/MoltenVK rendering, NSAccessibility adapter, cross-OS goldens.

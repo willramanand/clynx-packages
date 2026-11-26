@@ -1,0 +1,765 @@
+@target::os("linux")
+module platform::linux::atspi;
+
+import a11y::tree::A11Y_CHECKED;
+import a11y::tree::A11Y_DISABLED;
+import a11y::tree::A11Y_FOCUSABLE;
+import a11y::tree::A11Y_READ_ONLY;
+import a11y::tree::A11ySnapshot;
+import a11y::tree::ROLE_ALERT;
+import a11y::tree::ROLE_BUTTON;
+import a11y::tree::ROLE_CHECK_BOX;
+import a11y::tree::ROLE_DIALOG;
+import a11y::tree::ROLE_GROUP;
+import a11y::tree::ROLE_IMAGE;
+import a11y::tree::ROLE_LABEL;
+import a11y::tree::ROLE_LIST;
+import a11y::tree::ROLE_LIST_ITEM;
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+import a11y::tree::ROLE_SCROLL_VIEW;
+import a11y::tree::ROLE_STATUS;
+import a11y::tree::ROLE_SWITCH;
+import a11y::tree::ROLE_TEXT_INPUT;
+import a11y::tree::ROLE_TOOLTIP;
+import a11y::tree::ROLE_WINDOW;
+import std::collection::ArrayList;
+import std::collection::Map;
+@target::os("linux")
+import std::dylib::Library;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import uix::diag::sv_eq;
+
+@target::os("linux")
+pub enum AtspiError {
+    library_load_failed,
+    symbol_lookup_failed,
+    dbus_connect_failed,
+    bus_name_failed,
+    register_failed,
+}
+
+@target::os("linux")
+pub enum AtspiAction {
+    do_action { pub target_id: u64, pub action_index: i32 },
+    set_text_contents { pub target_id: u64, pub text: String },
+    grab_focus { pub target_id: u64 },
+}
+
+@target::os("linux")
+pub struct AtspiTextState {
+    pub text: String;
+    pub ime_composing: bool = false;
+}
+
+// AT-SPI2 Role constants (spi_role / atspi-constants.h)
+@target::os("linux")
+pub const ATSPI_ROLE_CHECK_BOX: u32 = 7;
+@target::os("linux")
+pub const ATSPI_ROLE_DIALOG: u32 = 16;
+@target::os("linux")
+pub const ATSPI_ROLE_FRAME: u32 = 23;
+@target::os("linux")
+pub const ATSPI_ROLE_IMAGE: u32 = 27;
+@target::os("linux")
+pub const ATSPI_ROLE_LABEL: u32 = 29;
+@target::os("linux")
+pub const ATSPI_ROLE_LIST: u32 = 31;
+@target::os("linux")
+pub const ATSPI_ROLE_LIST_ITEM: u32 = 32;
+@target::os("linux")
+pub const ATSPI_ROLE_PANEL: u32 = 38;
+@target::os("linux")
+pub const ATSPI_ROLE_PUSH_BUTTON: u32 = 43;
+@target::os("linux")
+pub const ATSPI_ROLE_SCROLL_PANE: u32 = 47;
+@target::os("linux")
+pub const ATSPI_ROLE_TEXT: u32 = 60;
+@target::os("linux")
+pub const ATSPI_ROLE_TOOL_TIP: u32 = 63;
+@target::os("linux")
+pub const ATSPI_ROLE_STATUS_BAR: u32 = 55;
+@target::os("linux")
+pub const ATSPI_ROLE_ALERT: u32 = 2;
+
+@target::os("linux")
+const DBUS_BUS_SESSION: i32 = 0;
+@target::os("linux")
+const DBUS_HANDLER_RESULT_HANDLED: i32 = 0;
+@target::os("linux")
+const DBUS_HANDLER_RESULT_NOT_YET_HANDLED: i32 = 1;
+@target::os("linux")
+const DBUS_NAME_FLAG_REPLACE_EXISTING: u32 = 2;
+@target::os("linux")
+const DBUS_TYPE_BOOLEAN: i32 = 98;
+@target::os("linux")
+const DBUS_TYPE_INT32: i32 = 105;
+@target::os("linux")
+const DBUS_TYPE_UINT32: i32 = 117;
+@target::os("linux")
+const DBUS_TYPE_STRING: i32 = 115;
+
+@target::os("linux")
+const MAX_ATSPI_TEXT_BYTES: usize = 65536;
+
+@target::os("linux")
+c struct DBusErrorBuf {
+    words: u64[8];
+}
+
+@target::os("linux")
+c struct DBusIterBuf {
+    words: u64[16];
+}
+
+@target::os("linux")
+type FnDbusMessageCallback = extern C fn(void*, void*, void*?): i32;
+
+@target::os("linux")
+c struct DBusObjectPathVTable {
+    unregister_function: void*?;
+    message_function: FnDbusMessageCallback?;
+    pad1: void*?;
+    pad2: void*?;
+    pad3: void*?;
+    pad4: void*?;
+}
+
+@target::os("linux")
+type FnDbusErrorInit = extern C fn(DBusErrorBuf*);
+@target::os("linux")
+type FnDbusErrorFree = extern C fn(DBusErrorBuf*);
+@target::os("linux")
+type FnDbusBusGet = extern C fn(i32, DBusErrorBuf*): void*?;
+@target::os("linux")
+type FnDbusBusReqName = extern C fn(void*, const u8*, u32, DBusErrorBuf*): i32;
+@target::os("linux")
+type FnDbusBusUniqueName = extern C fn(void*): (const u8*)?;
+@target::os("linux")
+type FnDbusConnUnref = extern C fn(void*);
+@target::os("linux")
+type FnDbusRegisterFallback = extern C fn(void*, const u8*, const DBusObjectPathVTable*, void*?): i32;
+@target::os("linux")
+type FnDbusUnregisterPath = extern C fn(void*, const u8*): i32;
+@target::os("linux")
+type FnDbusDispatch = extern C fn(void*, i32): i32;
+@target::os("linux")
+type FnDbusConnSend = extern C fn(void*, void*, u32*?): i32;
+@target::os("linux")
+type FnDbusConnFlush = extern C fn(void*);
+@target::os("linux")
+type FnDbusMsgStr = extern C fn(void*): (const u8*)?;
+@target::os("linux")
+type FnDbusMsgIsMethodCall = extern C fn(void*, const u8*, const u8*): i32;
+@target::os("linux")
+type FnDbusMsgNewReturn = extern C fn(void*): void*?;
+@target::os("linux")
+type FnDbusMsgNewError = extern C fn(void*, const u8*, const u8*): void*?;
+@target::os("linux")
+type FnDbusMsgUnref = extern C fn(void*);
+@target::os("linux")
+type FnDbusIterInit = extern C fn(void*, DBusIterBuf*): i32;
+@target::os("linux")
+type FnDbusIterInitAppend = extern C fn(void*, DBusIterBuf*);
+@target::os("linux")
+type FnDbusIterGetType = extern C fn(DBusIterBuf*): i32;
+@target::os("linux")
+type FnDbusIterGetBasic = extern C fn(DBusIterBuf*, void*);
+@target::os("linux")
+type FnDbusIterAppendBasic = extern C fn(DBusIterBuf*, i32, const void*): i32;
+
+@target::os("linux")
+struct AtspiNodeData {
+    a11y_id: u64;
+    role: u16;
+    states: u16;
+    actions: u16;
+    name: String;
+    value: String;
+    author_id: String;
+    children: ArrayList<usize>;
+    parent: usize;
+}
+
+@target::os("linux")
+struct AtspiTreeState {
+    conn: void*;
+    detached: bool;
+    shutdown_requested: bool;
+    nodes: ArrayList<AtspiNodeData>;
+    text_states: Map<u64, AtspiTextState>;
+    actions: ArrayList<AtspiAction>;
+
+    fn_send: FnDbusConnSend;
+    fn_flush: FnDbusConnFlush;
+    fn_msg_path: FnDbusMsgStr;
+    fn_is_call: FnDbusMsgIsMethodCall;
+    fn_new_ret: FnDbusMsgNewReturn;
+    fn_new_err: FnDbusMsgNewError;
+    fn_msg_unref: FnDbusMsgUnref;
+    fn_iter_init: FnDbusIterInit;
+    fn_iter_append_init: FnDbusIterInitAppend;
+    fn_iter_type: FnDbusIterGetType;
+    fn_iter_get: FnDbusIterGetBasic;
+    fn_iter_put: FnDbusIterAppendBasic;
+}
+
+@target::os("linux")
+pub fn role_to_atspi(role: u16): u32 {
+    if (role == ROLE_WINDOW) { return ATSPI_ROLE_FRAME; }
+    if (role == ROLE_BUTTON) { return ATSPI_ROLE_PUSH_BUTTON; }
+    if (role == ROLE_LABEL) { return ATSPI_ROLE_LABEL; }
+    if (role == ROLE_TEXT_INPUT || role == ROLE_MULTILINE_TEXT_INPUT) { return ATSPI_ROLE_TEXT; }
+    if (role == ROLE_SCROLL_VIEW) { return ATSPI_ROLE_SCROLL_PANE; }
+    if (role == ROLE_LIST) { return ATSPI_ROLE_LIST; }
+    if (role == ROLE_LIST_ITEM) { return ATSPI_ROLE_LIST_ITEM; }
+    if (role == ROLE_DIALOG) { return ATSPI_ROLE_DIALOG; }
+    if (role == ROLE_TOOLTIP) { return ATSPI_ROLE_TOOL_TIP; }
+    if (role == ROLE_IMAGE) { return ATSPI_ROLE_IMAGE; }
+    if (role == ROLE_CHECK_BOX || role == ROLE_SWITCH) { return ATSPI_ROLE_CHECK_BOX; }
+    if (role == ROLE_STATUS) { return ATSPI_ROLE_STATUS_BAR; }
+    if (role == ROLE_ALERT) { return ATSPI_ROLE_ALERT; }
+    if (role == ROLE_GROUP) { return ATSPI_ROLE_PANEL; }
+    return ATSPI_ROLE_PANEL;
+}
+
+@target::os("linux")
+fn role_display_name(role: u16): StringView {
+    if (role == ROLE_WINDOW) { return "frame"; }
+    if (role == ROLE_BUTTON) { return "push button"; }
+    if (role == ROLE_LABEL) { return "label"; }
+    if (role == ROLE_TEXT_INPUT || role == ROLE_MULTILINE_TEXT_INPUT) { return "text"; }
+    if (role == ROLE_LIST) { return "list"; }
+    if (role == ROLE_LIST_ITEM) { return "list item"; }
+    if (role == ROLE_CHECK_BOX || role == ROLE_SWITCH) { return "check box"; }
+    return "panel";
+}
+
+@target::os("linux")
+fn to_c_str(s: StringView): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) { out.push(b[i]); }
+    out.push(0);
+    return move out;
+}
+
+@target::os("linux")
+unsafe fn cstr_to_string(ptr: (const u8*)?, max_bytes: usize): String {
+    if let p = ptr {
+        var bytes = ArrayList<u8>.new();
+        var i: usize = 0;
+        unsafe {
+            while (i < max_bytes && *(p.add(i)) != 0) {
+                bytes.push(*(p.add(i)));
+                i += 1;
+            }
+        }
+        return String.from_utf8_lossy(bytes.as_slice());
+    }
+    return String.new();
+}
+
+@target::os("linux")
+fn push_usize_dec(out: &mut String, v: usize) {
+    if (v == 0) { out.push('0'); return; }
+    var d: u8[24] = [0; 24];
+    var n: usize = 0;
+    var x = v;
+    while (x > 0) { d[n] = (48 + (x % 10)) as u8; x = x / 10; n += 1; }
+    while (n > 0) {
+        n -= 1;
+        if let ch = char.from_u32(d[n] as u32) { out.push(ch); }
+    }
+}
+
+@target::os("linux")
+fn parse_node_path_idx(path: StringView, count: usize): usize? {
+    if (count == 0) { return null; }
+    if (sv_eq(path, "/org/a11y/atspi/accessible/root")) { return 0; }
+    let prefix = "/org/a11y/atspi/accessible/n";
+    let pb = path.bytes();
+    let pre = prefix.bytes();
+    if (pb.len() <= pre.len()) { return null; }
+    for (var i: usize = 0; i < pre.len(); i += 1) {
+        if (pb[i] != pre[i]) { return null; }
+    }
+    var idx: usize = 0;
+    for (var i = pre.len(); i < pb.len(); i += 1) {
+        let ch = pb[i];
+        if (ch < 48 || ch > 57) { return null; }
+        idx = (idx * 10) + ((ch - 48) as usize);
+    }
+    if (idx < count) { return idx; }
+    return null;
+}
+
+@target::os("linux")
+unsafe fn send_reply_str(st: AtspiTreeState*, call: void*, val: StringView) {
+    unsafe {
+        if let rep = ((*st).fn_new_ret)(call) {
+            var it = DBusIterBuf { words: [0; 16] };
+            ((*st).fn_iter_append_init)(rep, &raw mut it);
+            let cstr = to_c_str(val);
+            let p_addr = memory::transmute<usize>(cstr.as_slice().as_ptr());
+            discard ((*st).fn_iter_put)(&raw mut it, DBUS_TYPE_STRING, (&raw p_addr).cast<void>());
+            discard ((*st).fn_send)((*st).conn, rep, null);
+            ((*st).fn_flush)((*st).conn);
+            ((*st).fn_msg_unref)(rep);
+        }
+    }
+}
+
+@target::os("linux")
+unsafe fn send_reply_u32(st: AtspiTreeState*, call: void*, val: u32) {
+    unsafe {
+        if let rep = ((*st).fn_new_ret)(call) {
+            var it = DBusIterBuf { words: [0; 16] };
+            ((*st).fn_iter_append_init)(rep, &raw mut it);
+            discard ((*st).fn_iter_put)(&raw mut it, DBUS_TYPE_UINT32, (&raw val).cast<void>());
+            discard ((*st).fn_send)((*st).conn, rep, null);
+            ((*st).fn_flush)((*st).conn);
+            ((*st).fn_msg_unref)(rep);
+        }
+    }
+}
+
+@target::os("linux")
+unsafe fn send_reply_i32(st: AtspiTreeState*, call: void*, val: i32) {
+    unsafe {
+        if let rep = ((*st).fn_new_ret)(call) {
+            var it = DBusIterBuf { words: [0; 16] };
+            ((*st).fn_iter_append_init)(rep, &raw mut it);
+            discard ((*st).fn_iter_put)(&raw mut it, DBUS_TYPE_INT32, (&raw val).cast<void>());
+            discard ((*st).fn_send)((*st).conn, rep, null);
+            ((*st).fn_flush)((*st).conn);
+            ((*st).fn_msg_unref)(rep);
+        }
+    }
+}
+
+@target::os("linux")
+unsafe fn send_reply_bool(st: AtspiTreeState*, call: void*, b: bool) {
+    var bv: u32 = 0;
+    if (b) { bv = 1; }
+    unsafe {
+        if let rep = ((*st).fn_new_ret)(call) {
+            var it = DBusIterBuf { words: [0; 16] };
+            ((*st).fn_iter_append_init)(rep, &raw mut it);
+            discard ((*st).fn_iter_put)(&raw mut it, DBUS_TYPE_BOOLEAN, (&raw bv).cast<void>());
+            discard ((*st).fn_send)((*st).conn, rep, null);
+            ((*st).fn_flush)((*st).conn);
+            ((*st).fn_msg_unref)(rep);
+        }
+    }
+}
+
+@target::os("linux")
+unsafe fn send_reply_error(st: AtspiTreeState*, call: void*, name: StringView, msg: StringView) {
+    unsafe {
+        let cn = to_c_str(name);
+        let cm = to_c_str(msg);
+        if let rep = ((*st).fn_new_err)(call, cn.as_slice().as_ptr(), cm.as_slice().as_ptr()) {
+            discard ((*st).fn_send)((*st).conn, rep, null);
+            ((*st).fn_flush)((*st).conn);
+            ((*st).fn_msg_unref)(rep);
+        }
+    }
+}
+
+@target::os("linux")
+unsafe fn is_call(st: AtspiTreeState*, msg: void*, iface: StringView, member: StringView): bool {
+    let ci = to_c_str(iface);
+    let cm = to_c_str(member);
+    unsafe {
+        return ((*st).fn_is_call)(msg, ci.as_slice().as_ptr(), cm.as_slice().as_ptr()) != 0;
+    }
+}
+
+@target::os("linux")
+extern C fn atspi_dbus_handler(conn: void*, msg: void*, user_data: void*?): i32 {
+    discard conn;
+    if let ctx = user_data {
+        unsafe {
+            let st = ctx.cast<AtspiTreeState>();
+            if ((*st).detached) { return DBUS_HANDLER_RESULT_NOT_YET_HANDLED; }
+
+            if (is_call(st, msg, "org.ptah.Probe", "Shutdown")) {
+                (*st).shutdown_requested = true;
+                send_reply_bool(st, msg, true);
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
+            let path_s = cstr_to_string(((*st).fn_msg_path)(msg), 1024);
+            let idx_opt = parse_node_path_idx(path_s.view(), (*st).nodes.len());
+            if let idx = idx_opt {
+                let n = &(*st).nodes[idx];
+
+                // org.a11y.atspi.Accessible
+                if (is_call(st, msg, "org.a11y.atspi.Accessible", "GetName")) {
+                    send_reply_str(st, msg, n.name.view());
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+                if (is_call(st, msg, "org.a11y.atspi.Accessible", "GetRole")) {
+                    send_reply_u32(st, msg, role_to_atspi(n.role));
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+                if (is_call(st, msg, "org.a11y.atspi.Accessible", "GetRoleName")) {
+                    send_reply_str(st, msg, role_display_name(n.role));
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+                if (is_call(st, msg, "org.a11y.atspi.Accessible", "GetChildCount")) {
+                    send_reply_i32(st, msg, n.children.len() as i32);
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+                if (is_call(st, msg, "org.a11y.atspi.Accessible", "GetChildAtIndex")) {
+                    var it = DBusIterBuf { words: [0; 16] };
+                    if (((*st).fn_iter_init)(msg, &raw mut it) != 0 && ((*st).fn_iter_type)(&raw mut it) == DBUS_TYPE_INT32) {
+                        var ci: i32 = -1;
+                        ((*st).fn_iter_get)(&raw mut it, (&raw mut ci).cast<void>());
+                        if (ci >= 0 && (ci as usize) < n.children.len()) {
+                            var cpath = String.from("/org/a11y/atspi/accessible/n");
+                            push_usize_dec(&mut cpath, n.children[ci as usize]);
+                            send_reply_str(st, msg, cpath.view());
+                            return DBUS_HANDLER_RESULT_HANDLED;
+                        }
+                    }
+                    send_reply_str(st, msg, "");
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+
+                // org.a11y.atspi.Action
+                if (is_call(st, msg, "org.a11y.atspi.Action", "DoAction")) {
+                    if ((n.states & A11Y_DISABLED) != 0) {
+                        send_reply_bool(st, msg, false);
+                        return DBUS_HANDLER_RESULT_HANDLED;
+                    }
+                    var act_idx: i32 = 0;
+                    var it = DBusIterBuf { words: [0; 16] };
+                    if (((*st).fn_iter_init)(msg, &raw mut it) != 0 && ((*st).fn_iter_type)(&raw mut it) == DBUS_TYPE_INT32) {
+                        ((*st).fn_iter_get)(&raw mut it, (&raw mut act_idx).cast<void>());
+                    }
+                    (*st).actions.push(.do_action { target_id: n.a11y_id, action_index: act_idx });
+                    send_reply_bool(st, msg, true);
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+
+                // org.a11y.atspi.Text / EditableText
+                if (is_call(st, msg, "org.a11y.atspi.Text", "GetText")) {
+                    if let ts = (*st).text_states.get(&n.a11y_id) {
+                        send_reply_str(st, msg, ts.text.view());
+                    } else {
+                        send_reply_str(st, msg, n.value.view());
+                    }
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+                if (is_call(st, msg, "org.a11y.atspi.EditableText", "SetTextContents")) {
+                    if ((n.states & A11Y_DISABLED) != 0 || (n.states & A11Y_READ_ONLY) != 0) {
+                        send_reply_error(st, msg, "org.freedesktop.DBus.Error.AccessDenied", "node is read-only or disabled");
+                        return DBUS_HANDLER_RESULT_HANDLED;
+                    }
+                    if let ts = (*st).text_states.get(&n.a11y_id) {
+                        if (ts.ime_composing) {
+                            send_reply_error(st, msg, "org.freedesktop.DBus.Error.Failed", "IME composition active (F16 A10)");
+                            return DBUS_HANDLER_RESULT_HANDLED;
+                        }
+                    }
+                    var it = DBusIterBuf { words: [0; 16] };
+                    if (((*st).fn_iter_init)(msg, &raw mut it) != 0 && ((*st).fn_iter_type)(&raw mut it) == DBUS_TYPE_STRING) {
+                        var s_addr: usize = 0;
+                        ((*st).fn_iter_get)(&raw mut it, (&raw mut s_addr).cast<void>());
+                        var new_s = String.new();
+                        if (s_addr != 0) {
+                            new_s = cstr_to_string(memory::with_exposed_provenance<u8>(s_addr), MAX_ATSPI_TEXT_BYTES);
+                        }
+                        (*st).actions.push(.set_text_contents { target_id: n.a11y_id, text: move new_s });
+                        send_reply_bool(st, msg, true);
+                        return DBUS_HANDLER_RESULT_HANDLED;
+                    }
+                    send_reply_bool(st, msg, false);
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+
+                // org.a11y.atspi.Component
+                if (is_call(st, msg, "org.a11y.atspi.Component", "GrabFocus")) {
+                    if ((n.states & A11Y_DISABLED) != 0 || (n.states & A11Y_FOCUSABLE) == 0) {
+                        send_reply_bool(st, msg, false);
+                        return DBUS_HANDLER_RESULT_HANDLED;
+                    }
+                    (*st).actions.push(.grab_focus { target_id: n.a11y_id });
+                    send_reply_bool(st, msg, true);
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+            }
+        }
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
+/// Live Linux D-Bus AT-SPI2 adapter exporting the Ptah accessibility tree.
+@target::os("linux")
+pub struct AtspiAdapter {
+    dbus_dll: Library;
+    tree: AtspiTreeState*;
+    unique_name: String;
+    fn_unref: FnDbusConnUnref;
+    fn_unregister: FnDbusUnregisterPath;
+    fn_dispatch: FnDbusDispatch;
+    detached_flag: bool;
+}
+
+@target::os("linux")
+drop fn AtspiAdapter(self: &mut AtspiAdapter) {
+    self.disconnect();
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.connect(bus_name: StringView): AtspiAdapter fails AtspiError {
+    var lib_opt: Library? = null;
+    unsafe {
+        match Library.open("libdbus-1.so.3") { ok(l) => { lib_opt = move l; }, err(_) => {}, };
+        if (lib_opt == null) { match Library.open("libdbus-1.so") { ok(l) => { lib_opt = move l; }, err(_) => {}, }; }
+    }
+    if let lib = move lib_opt {
+        var f_einit: FnDbusErrorInit? = null;
+        var f_efree: FnDbusErrorFree? = null;
+        var f_get: FnDbusBusGet? = null;
+        var f_req: FnDbusBusReqName? = null;
+        var f_uniq: FnDbusBusUniqueName? = null;
+        var f_unref: FnDbusConnUnref? = null;
+        var f_reg: FnDbusRegisterFallback? = null;
+        var f_unreg: FnDbusUnregisterPath? = null;
+        var f_disp: FnDbusDispatch? = null;
+        var f_send: FnDbusConnSend? = null;
+        var f_flush: FnDbusConnFlush? = null;
+        var f_mpath: FnDbusMsgStr? = null;
+        var f_iscall: FnDbusMsgIsMethodCall? = null;
+        var f_ret: FnDbusMsgNewReturn? = null;
+        var f_err: FnDbusMsgNewError? = null;
+        var f_munref: FnDbusMsgUnref? = null;
+        var f_iinit: FnDbusIterInit? = null;
+        var f_iapp: FnDbusIterInitAppend? = null;
+        var f_itype: FnDbusIterGetType? = null;
+        var f_iget: FnDbusIterGetBasic? = null;
+        var f_iput: FnDbusIterAppendBasic? = null;
+
+        unsafe {
+            match lib.symbol<FnDbusErrorInit>("dbus_error_init") { ok(s) => { f_einit = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusErrorFree>("dbus_error_free") { ok(s) => { f_efree = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusBusGet>("dbus_bus_get") { ok(s) => { f_get = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusBusReqName>("dbus_bus_request_name") { ok(s) => { f_req = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusBusUniqueName>("dbus_bus_get_unique_name") { ok(s) => { f_uniq = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusConnUnref>("dbus_connection_unref") { ok(s) => { f_unref = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusRegisterFallback>("dbus_connection_register_fallback") { ok(s) => { f_reg = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusUnregisterPath>("dbus_connection_unregister_object_path") { ok(s) => { f_unreg = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusDispatch>("dbus_connection_read_write_dispatch") { ok(s) => { f_disp = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusConnSend>("dbus_connection_send") { ok(s) => { f_send = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusConnFlush>("dbus_connection_flush") { ok(s) => { f_flush = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusMsgStr>("dbus_message_get_path") { ok(s) => { f_mpath = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusMsgIsMethodCall>("dbus_message_is_method_call") { ok(s) => { f_iscall = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusMsgNewReturn>("dbus_message_new_method_return") { ok(s) => { f_ret = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusMsgNewError>("dbus_message_new_error") { ok(s) => { f_err = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusMsgUnref>("dbus_message_unref") { ok(s) => { f_munref = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusIterInit>("dbus_message_iter_init") { ok(s) => { f_iinit = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusIterInitAppend>("dbus_message_iter_init_append") { ok(s) => { f_iapp = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusIterGetType>("dbus_message_iter_get_arg_type") { ok(s) => { f_itype = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusIterGetBasic>("dbus_message_iter_get_basic") { ok(s) => { f_iget = s.get(); }, err(_) => {}, };
+            match lib.symbol<FnDbusIterAppendBasic>("dbus_message_iter_append_basic") { ok(s) => { f_iput = s.get(); }, err(_) => {}, };
+        }
+
+        if let einit = f_einit {
+        if let efree = f_efree {
+        if let bget = f_get {
+        if let breq = f_req {
+        if let buniq = f_uniq {
+        if let cunref = f_unref {
+        if let reg_fb = f_reg {
+        if let unreg = f_unreg {
+        if let disp = f_disp {
+        if let msend = f_send {
+        if let mflush = f_flush {
+        if let mpath = f_mpath {
+        if let iscall = f_iscall {
+        if let mret = f_ret {
+        if let merr = f_err {
+        if let munref = f_munref {
+        if let iinit = f_iinit {
+        if let iapp = f_iapp {
+        if let itype = f_itype {
+        if let iget = f_iget {
+        if let iput = f_iput {
+            var derr = DBusErrorBuf { words: [0; 8] };
+            var conn_opt: void*? = null;
+            unsafe {
+                einit(&raw mut derr);
+                conn_opt = bget(DBUS_BUS_SESSION, &raw mut derr);
+                efree(&raw mut derr);
+            }
+            if let conn = conn_opt {
+                if (bus_name.bytes().len() > 0) {
+                    let bname_c = to_c_str(bus_name);
+                    var rres: i32 = -1;
+                    unsafe {
+                        einit(&raw mut derr);
+                        rres = breq(conn, bname_c.as_slice().as_ptr(), DBUS_NAME_FLAG_REPLACE_EXISTING, &raw mut derr);
+                        efree(&raw mut derr);
+                    }
+                    if (rres < 0) {
+                        unsafe { cunref(conn); }
+                        return err(.bus_name_failed);
+                    }
+                }
+
+                var uname = String.new();
+                unsafe {
+                    uname = cstr_to_string(buniq(conn), 256);
+                }
+
+                unsafe {
+                    if let raw = memory::alloc(memory::size_of<AtspiTreeState>(), 8) {
+                        let st = raw.cast<AtspiTreeState>();
+                        st.write(AtspiTreeState {
+                            conn: conn,
+                            detached: false,
+                            shutdown_requested: false,
+                            nodes: ArrayList<AtspiNodeData>.new(),
+                            text_states: Map<u64, AtspiTextState>.new(),
+                            actions: ArrayList<AtspiAction>.new(),
+                            fn_send: msend,
+                            fn_flush: mflush,
+                            fn_msg_path: mpath,
+                            fn_is_call: iscall,
+                            fn_new_ret: mret,
+                            fn_new_err: merr,
+                            fn_msg_unref: munref,
+                            fn_iter_init: iinit,
+                            fn_iter_append_init: iapp,
+                            fn_iter_type: itype,
+                            fn_iter_get: iget,
+                            fn_iter_put: iput,
+                        });
+                        let vt = DBusObjectPathVTable {
+                            unregister_function: null,
+                            message_function: atspi_dbus_handler,
+                            pad1: null,
+                            pad2: null,
+                            pad3: null,
+                            pad4: null,
+                        };
+                        let root_prefix = to_c_str("/org/a11y/atspi/accessible");
+                        if (reg_fb(conn, root_prefix.as_slice().as_ptr(), &raw vt, st.cast<void>()) == 0) {
+                            let _owned = st.read();
+                            memory::free(raw, memory::size_of<AtspiTreeState>(), 8);
+                            cunref(conn);
+                            return err(.register_failed);
+                        }
+                        mflush(conn);
+                        return ok(AtspiAdapter {
+                            dbus_dll: move lib,
+                            tree: st,
+                            unique_name: move uname,
+                            fn_unref: cunref,
+                            fn_unregister: unreg,
+                            fn_dispatch: disp,
+                            detached_flag: false,
+                        });
+                    }
+                }
+                unsafe { cunref(conn); }
+                return err(.register_failed);
+            }
+            return err(.dbus_connect_failed);
+        } } } } } } } } } } } } } } } } } } } } }
+        return err(.symbol_lookup_failed);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.disconnect(self: &mut AtspiAdapter) {
+    if (!self.detached_flag) {
+        unsafe {
+            let st = self.tree;
+            (*st).detached = true;
+            let p = to_c_str("/org/a11y/atspi/accessible");
+            discard (self.fn_unregister)((*st).conn, p.as_slice().as_ptr());
+            (self.fn_unref)((*st).conn);
+            {
+                let _owned = st.read();
+            }
+            memory::free(st.cast<u8>(), memory::size_of<AtspiTreeState>(), 8);
+        }
+        self.detached_flag = true;
+    }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.bus_unique_name(self: &AtspiAdapter): StringView => self.unique_name.view();
+
+@target::os("linux")
+pub fn AtspiAdapter.shutdown_requested(self: &AtspiAdapter): bool {
+    if (self.detached_flag) { return true; }
+    unsafe { return (*self.tree).shutdown_requested; }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.node_count(self: &AtspiAdapter): usize {
+    if (self.detached_flag) { return 0; }
+    unsafe { return (*self.tree).nodes.len(); }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.publish(self: &mut AtspiAdapter, snap: &A11ySnapshot) {
+    if (self.detached_flag) { return; }
+    unsafe {
+        let st = self.tree;
+        (*st).nodes.clear();
+        var stack = ArrayList<usize>.new();
+        for (var i: usize = 0; i < snap.nodes.len(); i += 1) {
+            let src = &snap.nodes[i];
+            let d = src.depth as usize;
+            while (stack.len() > d) { discard stack.pop(); }
+            var parent_idx: usize = 0xFFFF_FFFF_FFFF_FFFF;
+            if (stack.len() > 0) { parent_idx = stack[stack.len() - 1]; }
+            (*st).nodes.push(AtspiNodeData {
+                a11y_id: src.a11y_id,
+                role: src.role,
+                states: src.states,
+                actions: src.actions,
+                name: String.from(src.name.view()),
+                value: String.from(src.value.view()),
+                author_id: String.from(src.author_id.view()),
+                children: ArrayList<usize>.new(),
+                parent: parent_idx,
+            });
+            if (parent_idx < (*st).nodes.len()) {
+                (*st).nodes[parent_idx].children.push(i);
+            }
+            stack.push(i);
+        }
+    }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.set_text_state(self: &mut AtspiAdapter, a11y_id: u64, state: AtspiTextState) {
+    if (self.detached_flag) { return; }
+    unsafe { discard (*self.tree).text_states.insert(a11y_id, move state); }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.dispatch_once(self: &AtspiAdapter, timeout_ms: i32): bool {
+    if (self.detached_flag) { return false; }
+    unsafe { return (self.fn_dispatch)((*self.tree).conn, timeout_ms) != 0; }
+}
+
+@target::os("linux")
+pub fn AtspiAdapter.drain_actions(self: &mut AtspiAdapter, out: &mut ArrayList<AtspiAction>) {
+    if (self.detached_flag) { return; }
+    unsafe {
+        (*self.tree).actions.as_mut_slice().reverse();
+        while let act = (*self.tree).actions.pop() {
+            out.push(move act);
+        }
+    }
+}
