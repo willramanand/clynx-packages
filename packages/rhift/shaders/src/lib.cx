@@ -1,54 +1,24 @@
 module lib;
 
-// TEMP WORKAROUND (F-007): Crux E0204 forbids exporting `@build::embed(...)` directly as
-// `pub const: Slice<u8>` or `pub fn(): Slice<u8>`. `ShaderBlob` wraps the static read-only
-// embedded slice pointer and length with private fields so callers cannot forge one.
-pub struct ShaderBlob {
-    ptr: const u8*;
-    byte_len: usize;
+pub const TRIANGLE_VS_DXIL: Slice<u8> = @build::embed("../out/triangle_vs.dxil");
+pub const TRIANGLE_PS_DXIL: Slice<u8> = @build::embed("../out/triangle_ps.dxil");
+pub const TRIANGLE_VS_SPV: Slice<u8> = @build::embed("../out/triangle_vs.spv");
+pub const TRIANGLE_PS_SPV: Slice<u8> = @build::embed("../out/triangle_ps.spv");
+
+pub fn triangle_vs_dxil(): Slice<u8> {
+    return TRIANGLE_VS_DXIL;
 }
 
-pub fn ShaderBlob.as_ptr(self: &Self): const u8* {
-    return self.ptr;
+pub fn triangle_ps_dxil(): Slice<u8> {
+    return TRIANGLE_PS_DXIL;
 }
 
-pub fn ShaderBlob.len(self: &Self): usize {
-    return self.byte_len;
+pub fn triangle_vs_spv(): Slice<u8> {
+    return TRIANGLE_VS_SPV;
 }
 
-pub fn ShaderBlob.byte_at(self: &Self, index: usize): u8 {
-    return self.as_slice()[index];
-}
-
-pub fn ShaderBlob.as_slice(self: &Self): Slice<u8> {
-    // SAFETY: `self.ptr` points to `@build::embed` static read-only bytes of length `self.byte_len`,
-    // valid for the lifetime of the program (hence at least as long as `self`).
-    unsafe {
-        return Slice.from_raw_parts(self.ptr, self.byte_len);
-    }
-}
-
-fn wrap_embed(bytes: Slice<u8>): ShaderBlob {
-    return ShaderBlob {
-        ptr: bytes.as_ptr(),
-        byte_len: bytes.len(),
-    };
-}
-
-pub fn triangle_vs_dxil(): ShaderBlob {
-    return wrap_embed(@build::embed("../out/triangle_vs.dxil"));
-}
-
-pub fn triangle_ps_dxil(): ShaderBlob {
-    return wrap_embed(@build::embed("../out/triangle_ps.dxil"));
-}
-
-pub fn triangle_vs_spv(): ShaderBlob {
-    return wrap_embed(@build::embed("../out/triangle_vs.spv"));
-}
-
-pub fn triangle_ps_spv(): ShaderBlob {
-    return wrap_embed(@build::embed("../out/triangle_ps.spv"));
+pub fn triangle_ps_spv(): Slice<u8> {
+    return TRIANGLE_PS_SPV;
 }
 
 fn is_valid_dxil(bytes: Slice<u8>): bool {
@@ -86,8 +56,8 @@ test "embedded_shader_blobs_valid" {
     let ps_dxil = triangle_ps_dxil();
     let vs_spv = triangle_vs_spv();
     let ps_spv = triangle_ps_spv();
-    assert(is_valid_dxil(vs_dxil.as_slice()), "triangle_vs.dxil invalid DXBC");
-    assert(is_valid_dxil(ps_dxil.as_slice()), "triangle_ps.dxil invalid DXBC");
-    assert(is_valid_spv16(vs_spv.as_slice()), "triangle_vs.spv invalid SPIR-V 1.6");
-    assert(is_valid_spv16(ps_spv.as_slice()), "triangle_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(vs_dxil), "triangle_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(ps_dxil), "triangle_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(vs_spv), "triangle_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(ps_spv), "triangle_ps.spv invalid SPIR-V 1.6");
 }

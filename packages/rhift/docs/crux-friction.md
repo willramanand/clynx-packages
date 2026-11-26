@@ -86,7 +86,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-007 (G1.3) — Cannot export `@build::embed(...)` bytes as `Slice<u8>` from a library module (`E0204`)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.c`; `ShaderBlob` removed, `shaders/src/lib.cx` exports `pub const ...: Slice<u8>` and `pub fn(): Slice<u8>` directly)
 - **Repro**:
   ```crux
   // Either form fails E0204 despite @build::embed having static read-only storage:

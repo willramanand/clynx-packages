@@ -670,12 +670,12 @@ fn create_triangle_pipeline(
     let vs_mod = ShaderModuleGuard {
         dev: dev,
         fn_destroy: vkd.destroy_shader_module,
-        handle: try create_shader_module(vkd, dev, vs_blob.as_slice()),
+        handle: try create_shader_module(vkd, dev, vs_blob),
     };
     let ps_mod = ShaderModuleGuard {
         dev: dev,
         fn_destroy: vkd.destroy_shader_module,
-        handle: try create_shader_module(vkd, dev, ps_blob.as_slice()),
+        handle: try create_shader_module(vkd, dev, ps_blob),
     };
 
     let stages: vk::VkPipelineShaderStageCreateInfo[2] = [
