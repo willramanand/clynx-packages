@@ -384,10 +384,10 @@ fn main() {
 - **Workaround** (`TEMP WORKAROUND (F-033)` in `src/hal/d3d12.cx`): Batch `D3D12_RESOURCE_BARRIER` into a fixed stack array (`var batch: d3d::D3D12_RESOURCE_BARRIER[16]`) and write fields in place rather than passing `D3D12_RESOURCE_BARRIER` by value into `ArrayList`.
 - **What Crux should do**: Have `contains_array()` / `Passing` classification inspect `c union` IR representations (or lower `[N x i8]` leaves) so structs containing `c union` can be passed by value and stored in `ArrayList<T>`.
 
-## F-034 (G2.3): Cross-package `Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF` (-1)
+## F-034 (G2.3): `Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF` (-1)
 - **Status**: open
-- **Severity**: blocker (silent memory corruption / SIGSEGV in match jump table)
-- **Symptom**: When a library package defines a struct with an enum field default (e.g., `pub struct TextureViewDesc { pub format: Format = Format.unknown; pub base_mip: u32 = 0; pub mip_count: u32 = 1; }`), instantiating `TextureViewDesc { .. }` from another package (such as an integration test under `tests/`) compiles without error, but emits `movl $0xffffffff` (`-1`) for the enum field instead of the variant discriminant (`0`), while integer defaults (`0`, `1`) are initialized correctly. Matching on the corrupted enum value then jumps off the end of the switch table and SIGSEGVs / ACCESS_VIOLATIONs on both Windows and Linux.
+- **Severity**: blocker (silent memory corruption / SIGSEGV in match jump table, also fails under `--release`)
+- **Symptom**: When a struct defines an enum field default (either `.variant` or `Enum.variant`, e.g., `pub struct TextureViewDesc { pub format: Format = Format.unknown; pub base_mip: u32 = 0; pub mip_count: u32 = 1; }` or `pub struct InstanceDesc { pub debug: DebugLevel = DebugLevel.off; ... }`), instantiating `Struct { .. }` emits `movl $0xffffffff` (`-1`) for the defaulted enum field instead of the variant discriminant (`0`), while integer/bool defaults initialize correctly. This occurs both across packages (`tests/`) and in the same module (caught under `--release` in `types::flags_and_defaults_work`). Matching on the corrupted enum value jumps off the end of the switch table and SIGSEGVs / ACCESS_VIOLATIONs on both Windows and Linux.
 - **Minimal repro** (<= 15 lines):
 ```crux
 // In library package `mylib`:

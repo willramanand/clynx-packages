@@ -232,13 +232,14 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
         }
     }
 
-    // 1c. Dead-pass culling + non-overlapping transient aliasing + R-G27 retirement!
+    // 1c. True 3-transient disjoint aliasing (t1 [0..1], t2 [1..2], t3 [2..3]) + dead-pass culling + R-G27!
     {
         var arena = Arena.new(AllocRef.heap());
         var g = FrameGraph.begin(&arena);
         var out_id = rhift::GraphTexId.from_repr(0);
         var t1_id = rhift::GraphTexId.from_repr(0);
         var t2_id = rhift::GraphTexId.from_repr(0);
+        var t3_id = rhift::GraphTexId.from_repr(0);
         var dead_id = rhift::GraphTexId.from_repr(0);
         match g.import_texture(&out_tex, &out_view, ResourceState.undefined, ResourceState.shader_read) {
             ok(id) => { out_id = id; },
@@ -247,13 +248,27 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
         let tr_desc = TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. };
         match g.transient_texture(tr_desc) { ok(id) => { t1_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(9); } }
         match g.transient_texture(tr_desc) { ok(id) => { t2_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(10); } }
+        match g.transient_texture(tr_desc) { ok(id) => { t3_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(10); } }
         match g.transient_texture(tr_desc) { ok(id) => { dead_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(11); } }
 
         let ran_live = Atomic<u32>.new(0);
         let ran_dead = Atomic<u32>.new(0);
         let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
 
-        // Pass A: writes transient t1
+        // Confirm `invalid_resource_id` and `conflicting_access` are rejected (M5).
+        let bad_id_uses: TexUse[1] = [TexUse.read(rhift::GraphTexId.from_repr(999))];
+        let dummy_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+        match g.add_render_pass("bad_id", 64, 64, (&bad_id_uses)[0..1], (&dummy_b)[0..0], &*dummy_cb) {
+            ok() => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(40); },
+            err(e) => { match e { .invalid_resource_id => {}, _ => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(41); } } },
+        }
+        let conflict_uses: TexUse[2] = [TexUse.color_clear(t1_id, [0.0, 0.0, 0.0, 1.0]), TexUse.read(t1_id)];
+        match g.add_render_pass("conflict", 64, 64, (&conflict_uses)[0..2], (&dummy_b)[0..0], &*dummy_cb) {
+            ok() => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(42); },
+            err(e) => { match e { .conflicting_access => {}, _ => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(43); } } },
+        }
+
+        // Pass A (step 0): writes transient t1
         let a_uses: TexUse[1] = [TexUse.color_clear(t1_id, [0.1, 0.2, 0.3, 1.0])];
         let a_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
             discard move p;
@@ -261,15 +276,15 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
         });
         match g.add_render_pass("pass_a", 256, 256, (&a_uses)[0..1], (&dummy_b)[0..0], &*a_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(12); } }
 
-        // Dead Pass: writes unused transient dead_id -> MUST BE CULLED and never run!
-        let d_uses: TexUse[1] = [TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
+        // Dead Pass: reads out_id (WAR!) and writes unused transient dead_id -> MUST STILL BE CULLED (M1)!
+        let d_uses: TexUse[2] = [TexUse.read(out_id), TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
         let d_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
             discard move p; discard r;
             discard ran_dead.fetch_add_wrapping(1);
         });
-        match g.add_render_pass("dead_pass", 256, 256, (&d_uses)[0..1], (&dummy_b)[0..0], &*d_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(13); } }
+        match g.add_render_pass("dead_pass", 256, 256, (&d_uses)[0..2], (&dummy_b)[0..0], &*d_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(13); } }
 
-        // Pass B: reads t1, writes t2
+        // Pass B (step 1): reads t1, writes t2
         let b_uses: TexUse[2] = [TexUse.read(t1_id), TexUse.color_clear(t2_id, [0.0, 0.0, 0.0, 1.0])];
         let b_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
             discard move p; discard r;
@@ -277,13 +292,21 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
         });
         match g.add_render_pass("pass_b", 256, 256, (&b_uses)[0..2], (&dummy_b)[0..0], &*b_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(14); } }
 
-        // Pass C: reads t2, writes imported out_id
-        let c_uses: TexUse[2] = [TexUse.read(t2_id), TexUse.color_clear(out_id, [0.0, 0.0, 0.0, 1.0])];
+        // Pass C (step 2): reads t2, writes t3 (t1 is already dead after step 1 -> t3 aliases t1's slot!)
+        let c_uses: TexUse[2] = [TexUse.read(t2_id), TexUse.color_clear(t3_id, [0.0, 0.0, 0.0, 1.0])];
         let c_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
             discard move p; discard r;
             discard ran_live.fetch_add_wrapping(1);
         });
         match g.add_render_pass("pass_c", 256, 256, (&c_uses)[0..2], (&dummy_b)[0..0], &*c_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(15); } }
+
+        // Pass D (step 3): reads t3, writes imported out_id
+        let d2_uses: TexUse[2] = [TexUse.read(t3_id), TexUse.color_clear(out_id, [0.0, 0.0, 0.0, 1.0])];
+        let d2_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard move p; discard r;
+            discard ran_live.fetch_add_wrapping(1);
+        });
+        match g.add_render_pass("pass_d", 256, 256, (&d2_uses)[0..2], (&dummy_b)[0..0], &*d2_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(15); } }
 
         var cl = try pool.begin(&dev.core);
         var stats = rhift::GraphStats {
@@ -305,13 +328,16 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
                 return ok(16);
             },
         }
-        if (stats.pass_count != 4
-            || stats.executed_passes != 3
+        let one_tex_bytes: u64 = 256 * 256 * 4; // 256 KiB (multiple of 64 KiB)
+        if (stats.pass_count != 5
+            || stats.executed_passes != 4
             || stats.culled_passes != 1
-            || stats.transient_textures_created != 2
-            || ran_live.load() != 3
+            || stats.transient_textures_created != 3
+            || stats.transient_peak_bytes != 3 * one_tex_bytes
+            || stats.aliased_peak_bytes != 2 * one_tex_bytes
+            || ran_live.load() != 4
             || ran_dead.load() != 0
-            || stats.barriers_emitted < 5)
+            || stats.barriers_emitted < 7)
         {
             (move out_view).abandon();
             (move out_tex).abandon();
@@ -383,12 +409,21 @@ fn test_graph_golden_triangle<B: Backend>(
     let front_push = build_front_push();
     let back_push = build_back_push();
 
+    // Render into a REAL GPU TRANSIENT texture managed by FrameGraph (M5 + L5),
+    // then copy it out to `readback` via `copy_graph_texture_to_buffer`, and retire cleanly!
     var cl = try pool.begin(&dev.core);
     var arena = Arena.new(AllocRef.heap());
     var g = FrameGraph.begin(&arena);
     var rt_id = rhift::GraphTexId.from_repr(0);
     var rb_id = rhift::GraphBufId.from_repr(0);
-    match g.import_texture(&rt, &rtv, ResourceState.undefined, ResourceState.copy_src) {
+    match g.transient_texture(TextureDesc {
+        width: GOLDEN_W,
+        height: GOLDEN_H,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        clear_color: [0.2, 0.4, 0.6, 1.0],
+        ..
+    }) {
         ok(id) => { rt_id = id; },
         err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(20); },
     }
@@ -415,12 +450,11 @@ fn test_graph_golden_triangle<B: Backend>(
         err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(22); },
     }
 
-    // Pass 2: CommandPass copying RT -> readback (FrameGraph auto-inserts RT render_target -> copy_src barrier!).
+    // Pass 2: CommandPass copying transient RT -> readback (FrameGraph auto-inserts RT render_target -> copy_src barrier!).
     let p2_tex: TexUse[1] = [TexUse.copy_src(rt_id)];
     let p2_buf: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
     let copy_cb = arena.create(fn(cmd: &mut GraphPass, r: &Resolved) {
-        discard r;
-        cmd.copy_texture_to_buffer(&rt, &readback, GOLDEN_W, GOLDEN_H, GOLDEN_PITCH, 0);
+        cmd.copy_graph_texture_to_buffer(rt_id, r, &readback, GOLDEN_W, GOLDEN_H, GOLDEN_PITCH, 0);
     });
     match g.add_command_pass("copy_readback", true, (&p2_tex)[0..1], (&p2_buf)[0..1], &*copy_cb) {
         ok() => {},
@@ -562,6 +596,8 @@ fn test_jobs_parallel_recording<B: Backend>(
         let h2 = s.start(fn(): u32 {
             // Confirm `core_ref` is safely callable from worker threads concurrently (`Share`).
             discard core_ref.current_epoch();
+            // H4: explicit render_target -> render_target barrier between separate render passes in batch.
+            cl_b.texture_barrier(rt_ref, ResourceState.render_target, ResourceState.render_target);
             {
                 let rp_desc = RenderPassDesc {
                     color: ColorAttachment {

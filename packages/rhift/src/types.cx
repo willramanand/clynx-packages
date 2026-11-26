@@ -193,12 +193,19 @@ pub fn copy_ascii_name(src: Slice<u8>, dst: &mut u8[128]): u32 {
     return n as u32;
 }
 
-// TEMP WORKAROUND (F-034): qualify enum defaults (`Enum.variant`) instead of `.variant`
-// shorthand because cross-package `Struct { .. }` instantiation lowers shorthand defaults to -1.
 pub struct InstanceDesc {
     pub debug: DebugLevel = DebugLevel.off;
     pub gpu_crash_info: bool = false;
     pub allow_software: bool = true;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn InstanceDesc.defaults(): InstanceDesc {
+    return InstanceDesc {
+        debug: DebugLevel.off,
+        gpu_crash_info: false,
+        allow_software: true,
+    };
 }
 
 pub struct QueueRequest {
@@ -386,6 +393,18 @@ pub struct SwapchainDesc {
     pub buffer_count: u32 = 2;
     pub present_mode: PresentMode = PresentMode.fifo;
     pub alpha_mode: AlphaMode = AlphaMode.opaque;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn SwapchainDesc.defaults(): SwapchainDesc {
+    return SwapchainDesc {
+        width: 640,
+        height: 480,
+        format: Format.rgba8_unorm,
+        buffer_count: 2,
+        present_mode: PresentMode.fifo,
+        alpha_mode: AlphaMode.opaque,
+    };
 }
 
 pub struct ResourceKey impl ops::Eq {
@@ -722,6 +741,7 @@ pub struct DepthAttachment {
     pub load: LoadOp = LoadOp.clear;
     pub store: StoreOp = StoreOp.store;
     pub clear_depth: f32 = 1.0;
+    pub read_only: bool = false;
 }
 
 pub struct RenderPassDesc {
@@ -794,7 +814,7 @@ test "flags_and_defaults_work" {
     assert(f.contains(.dynamic_rendering), "t0 must include dynamic_rendering");
     assert(!f.contains(.bindless), "t0 must not include bindless");
 
-    let inst_desc = InstanceDesc { .. };
+    let inst_desc = InstanceDesc.defaults();
     assert(inst_desc.debug == DebugLevel.off, "default debug off");
     assert(inst_desc.allow_software, "default allow_software true");
 

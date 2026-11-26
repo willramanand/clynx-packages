@@ -381,7 +381,7 @@ fn test_null_swapchain(): i32 fails GpuError {
         if let cap2 = cap2_opt {
             // 1. Reject invalid descs and mismatched caps / queues.
             unsafe {
-                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { width: 0, height: 100, .. }) {
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { width: 0, height: 100, format: Format.rgba8_unorm, buffer_count: 2, present_mode: PresentMode.fifo, alpha_mode: rhift::AlphaMode.opaque }) {
                     ok(_) => { return ok(11); },
                     err(e) => {
                         if let .invalid { what } = e {
@@ -389,7 +389,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                         } else { return ok(13); }
                     },
                 }
-                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { buffer_count: 1, .. }) {
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { width: 640, height: 480, format: Format.rgba8_unorm, buffer_count: 1, present_mode: PresentMode.fifo, alpha_mode: rhift::AlphaMode.opaque }) {
                     ok(_) => { return ok(14); },
                     err(e) => {
                         if let .invalid { what } = e {
@@ -397,7 +397,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                         } else { return ok(16); }
                     },
                 }
-                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { format: Format.d32_float, .. }) {
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { width: 640, height: 480, format: Format.d32_float, buffer_count: 2, present_mode: PresentMode.fifo, alpha_mode: rhift::AlphaMode.opaque }) {
                     ok(_) => { return ok(55); },
                     err(e) => {
                         if let .invalid { what } = e {
@@ -405,7 +405,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                         } else { return ok(57); }
                     },
                 }
-                match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { .. }) {
+                match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc.defaults()) {
                     ok(_) => { return ok(17); },
                     err(e) => {
                         if let .invalid { what } = e {
@@ -414,7 +414,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                     },
                 }
                 if let cq = &mut dev.compute {
-                    match dev.core.create_swapchain(cap, cq, NativeWindow.headless, SwapchainDesc { .. }) {
+                    match dev.core.create_swapchain(cap, cq, NativeWindow.headless, SwapchainDesc.defaults()) {
                         ok(_) => { return ok(20); },
                         err(e) => {
                             if let .invalid { what } = e {
@@ -434,7 +434,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                     format: Format.rgba8_srgb,
                     buffer_count: 3,
                     present_mode: PresentMode.mailbox,
-                    ..
+                    alpha_mode: rhift::AlphaMode.opaque,
                 });
             }
             if let sc = &mut sc_opt {
@@ -580,7 +580,7 @@ fn exercise_gpu_swapchain<B: Backend>(
                 format: Format.rgba8_unorm,
                 buffer_count: 2,
                 present_mode: PresentMode.fifo,
-                ..
+                alpha_mode: rhift::AlphaMode.opaque,
             });
         }
         if let sc = &mut sc_opt {

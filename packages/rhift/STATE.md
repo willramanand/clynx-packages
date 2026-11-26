@@ -1,13 +1,14 @@
 # Rhift status
 
 ## NOW
-- **G2.1 COMPLETE**: Core `rhift` static-dispatch HAL (`Backend`, `Instance<B>`, `Device<B>`, `DeviceCore<B>: Share`, `Queue<B>: Transfer`, timeline `Serial`/`Submission`, capability tokens, serial+pin+kind `RetireQueue`).
-- **G2.2 COMPLETE**: `Swapchain<B>`, linear `FrameImage<B>`, linear ref enum `Acquired<B>`, `Queue.present`/`skip`, `FrameImage.abandon`, resize / `0x0` / `occluded` / `out_of_date` / `suboptimal`, drop-order safety verified across Null, D3D12 (WARP + HW), Vulkan 1.3 (Win32 + Linux Xvfb xcb) with 0 debug messages.
-- **G2.3 COMPLETE**: `OffsetAllocator` (coalescing, alignment, ABA & split OOM guards), linear `Buffer`/`Texture`/`TextureView` (R-G27 parent pinning)/`Sampler`/`GraphicsPipeline`/`ComputePipeline`, refcounted safe `CommandPool<B>`/`CommandList<B>`/`CommandBatch<B>`/`RenderPass<B>`/`ComputePass<B>`, D-C363 COM retention, Vulkan persistent mapping + sync2 + dynamic rendering + negative-height viewport, generic `render_golden_triangle<B>` matching `triangle.pam` (tolerance=0, 0 debug messages) across Null, D3D12 (WARP + HW), and Vulkan 1.3 (Win32 + Linux llvmpipe).
+- **G2 COMPLETE** (`G2.1`–`G2.4` merged on `master`, Windows + WSL Linux dev & `--release` gates green with 0 debug/validation messages):
+  - **G2.1–G2.3**: Static-dispatch `hal::Backend` (`Null`, `D3D12`, `Vulkan 1.3`), `Instance<B>`/`Device<B>`/`DeviceCore<B>: Share`/`Queue<B>: Transfer`, timelines, `Swapchain<B>` + linear `FrameImage<B>`, `OffsetAllocator`, linear resources (`Buffer`, `Texture`, `TextureView` with R-G27 parent pinning, `Sampler`, `GraphicsPipeline`, `ComputePipeline`), refcounted safe `CommandPool<B>`/`CommandList<B>`/`RenderPass<B>`/`ComputePass<B>`, golden triangle (tolerance=0).
+  - **G2.4**: `rhift::graph::FrameGraph` (`std::memory::Arena` + `ArenaList` borrowing pass closures, validation, RAW dead-pass culling, `OffsetAllocator` transient aliasing, real-GPU transient golden triangle, same-state write barriers) + R8 `std::jobs::scope` parallel recording.
+  - **S3 `--release` metrics**: 7 root test binaries built & ran in 12.98 s; Windows `--release` sizes: `smoke.exe` 115 KB, `golden_triangle.exe` 370 KB (raw twin `rhift_triangle.exe` 305 KB), `graph_and_jobs.exe` 461 KB.
 
 ## NEXT
-- **G2.4**: `rhift::graph` render graph (`std::memory::Arena` / `ArenaList`), R8 `std::jobs::scope` parallel command-list recording, <= 5% CPU overhead benchmark vs raw twin + S3 compile-time/size budget.
-- **G3** -> **G4** (C11 ABI `include/rhift.h` via RF2 `[lib]` + C++20 RAII wrapper `include/rhift.hpp`).
+- **G3**: C3 parity scenarios & goldens (`tests/parity_suite.cx`), `--release` CPU overhead benchmark (<= 5% vs raw twin), T1 Vortex-shaped multi-pass sample (`samples/vortex_demo/`).
+- **G4**: C11 ABI (`include/rhift.h` via RF2 `[lib]`) + modern C++20 RAII wrapper (`include/rhift.hpp`), C11/C++20/C++23 host tests, fuzz/hardening & close-out.
 
 ## Friction
-- Open Crux friction entries: `F-029` (COM anon-union taint), `F-030` (assoc types on generic struct fields/methods), `F-031` (Flags static methods/literals via type alias), `F-032` (`bind-c --com` swallows positive HRESULT status codes), `F-033` (ICE passing struct containing `c union` by value), `F-034` (cross-package `Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF`).
+- Open Crux friction (`docs/crux-friction.md`): `F-029` (COM anon-union taint), `F-030` (assoc types on generic structs), `F-031` (Flags static methods/literals via alias), `F-032` (`bind-c --com` swallows positive HRESULT), `F-033` (ICE passing struct w/ `c union` by value), `F-034` (`Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF`), `F-035` (generic fn ptr types unimplemented), `F-036` (`ArenaList` mangling collision across distinct `&Fn` types).

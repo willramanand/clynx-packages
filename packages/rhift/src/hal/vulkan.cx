@@ -4499,11 +4499,15 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &Render
                         .store => vk::VkAttachmentStoreOp.VK_ATTACHMENT_STORE_OP_STORE,
                         .dont_care => vk::VkAttachmentStoreOp.VK_ATTACHMENT_STORE_OP_DONT_CARE,
                     };
+                    var depth_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+                    if (da.read_only) {
+                        depth_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+                    }
                     depth_att = vk::VkRenderingAttachmentInfo {
                         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                         pNext: null,
                         imageView: st.views[s].view,
-                        imageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        imageLayout: depth_layout,
                         resolveMode: vk::VkResolveModeFlagBits.VK_RESOLVE_MODE_NONE,
                         resolveImageView: vk::VkImageView.from_repr(0),
                         resolveImageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
