@@ -248,7 +248,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-022 (G1.2–G1.5) — No `Option`/`Result` error-mapping combinators (`ok_or`, `map_err`)
 - **Severity**: `ugly`
-- **Status**: rejected (Crux team 2026-11-25) for `Result.map_err`: `fails E` + `try` with a `wraps` variant is the single mapping mechanism (spec §8 — adopted `alloc wraps AllocError` in `WindowError` and `VkError`!). `Option.ok_or` is **accepted** (RF1; keep `unwrap_ptr` as `TEMP WORKAROUND (F-022)` until it lands).
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `Option.ok_or` landed and replaced `unwrap_ptr`/`unwrap_conn`/`unwrap_const_ptr` in `win32_window.cx` and `xcb_window.cx`; `Result.map_err` remains rejected in favor of `wraps`)
 - **Repro**:
   ```crux
   // `Result` mapping now uses `wraps`:

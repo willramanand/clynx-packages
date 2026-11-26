@@ -6,6 +6,7 @@ import types::WindowError;
 import types::WindowEvent;
 import std::dylib::Library;
 import std::memory;
+import std::option;
 import std::string::StringView;
 
 const XCB_COPY_FROM_PARENT: u32 = 0;
@@ -202,27 +203,6 @@ fn sync_roundtrip(
     }
 }
 
-fn unwrap_conn(opt: void*?): void* fails WindowError {
-    if let p = opt {
-        return ok(p);
-    }
-    return err(WindowError.display_connect_failed);
-}
-
-fn unwrap_ptr<T>(opt: T*?): T* fails WindowError {
-    if let p = opt {
-        return ok(p);
-    }
-    return err(WindowError.window_create_failed);
-}
-
-fn unwrap_const_ptr<T>(opt: (const T*)?): const T* fails WindowError {
-    if let p = opt {
-        return ok(p);
-    }
-    return err(WindowError.window_create_failed);
-}
-
 pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
     let libxcb = try open_so("libxcb.so.1");
     let fn_connect = try load_sym<FnXcbConnect>(&libxcb, "xcb_connect");
@@ -245,7 +225,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
     let fn_get_focus_reply = try load_sym<FnXcbGetInputFocusReply>(&libxcb, "xcb_get_input_focus_reply");
 
     unsafe {
-        let conn = try unwrap_conn(fn_connect(null, null));
+        let conn = try fn_connect(null, null).ok_or(WindowError.display_connect_failed);
         if (fn_has_error(conn) != 0) {
             fn_disconnect(conn);
             return err(WindowError.display_connect_failed);
@@ -256,13 +236,13 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             fn_disconnect(conn);
             return err(WindowError.window_create_failed);
         }
-        let setup = try unwrap_const_ptr<void>(setup_opt);
+        let setup = try setup_opt.ok_or(WindowError.window_create_failed);
         let iter = fn_roots_iter(setup);
         if (iter.rem <= 0 || iter.data == null) {
             fn_disconnect(conn);
             return err(WindowError.window_create_failed);
         }
-        let screen = try unwrap_ptr<XcbScreen>(iter.data);
+        let screen = try iter.data.ok_or(WindowError.window_create_failed);
 
         let win = fn_gen_id(conn);
         if (win == XCB_BAD_ID) {

@@ -8,6 +8,7 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::memory;
+import std::option;
 import std::string::StringView;
 import std::string::utf16;
 
@@ -250,14 +251,6 @@ drop fn OsWindow(self: &mut OsWindow) {
     }
 }
 
-// TEMP WORKAROUND (F-022): Option.ok_or accepted (RF1).
-fn unwrap_ptr<T>(opt: T*?, err_kind: WindowError): T* fails WindowError {
-    if let p = opt {
-        return ok(p);
-    }
-    return err(err_kind);
-}
-
 pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
     let user32 = try open_dll("user32.dll");
     let kernel32 = try open_dll("kernel32.dll");
@@ -288,7 +281,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
         G_GET_LONG_PTR.store(memory::transmute<usize>(get_long));
         G_SET_LONG_PTR.store(memory::transmute<usize>(set_long));
 
-        let hinstance = try unwrap_ptr<void>(get_mod(null), WindowError.window_create_failed);
+        let hinstance = try get_mod(null).ok_or(WindowError.window_create_failed);
 
         var state = try new WinState {
             width: width,
