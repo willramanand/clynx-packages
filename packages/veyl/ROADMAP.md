@@ -26,7 +26,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 ## P2 — C ABI + Generated Veneers
 - [x] **P2.1 C ABI core**: `ptah_get_api` (ENGINE + FRAMEWORK + DEBUG), generational handle table, thread/reentrancy guards, `PtahDiag` ring, `ptah_post` + `app_wait_source` (`os-shell.md R-3`), `include/ptah/{ptah.h,ptah_framework.h}` + `*.abi.json`, `_Static_assert` facts.
 - [x] **P2.2 Generated veneers**: metadata-driven generator emitting **C11**, **C++17** (header-only RAII), and **Crux** (ABI-proving external veneer).
-- [ ] **P2.3 Multi-host & DLL gate** (activates full DLL link once Cairn `RF2.a`/`RF2.b` lands): Counter vertical slice driven from C, C++17, and Crux hosts; `host_loop.c` wait-source test; 1e6 forged-handle & ABI fuzzing; never-abort reachability gate.
+- [x] **P2.3 Multi-host & DLL gate** (object-linked C11, C++17, external Crux, `host_loop.c`, 1M fuzz, and `--deny-panic-from` gate pass; full DLL link activates once Cairn `RF2.a`/`RF2.b` lands): Counter vertical slice driven from C, C++, and Crux hosts; `host_loop.c` wait-source test; 1e6 forged-handle & ABI fuzzing; never-abort reachability gate.
 
 ## P3 — Rhift Renderer (after Rhift G2 lands)
 - [ ] **P3.1 Win32 windowing + `RhiftRenderer<B>` core**: HWND + DirectComposition swapchain, DXGI waitable frame pacing, `DisplayList` / 64 B `QuadInstance` + offline Slang DXIL/SPIR-V shaders (`@build::embed`), damage tracking.

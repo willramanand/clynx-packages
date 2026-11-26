@@ -1786,16 +1786,15 @@ extern C fn c_debug_diag_count(out_count: (u64*)?): PtahStatus {
 
 // ---------- Lazy Immutable API Tables + Single Negotiating Export ----------
 
-unsafe fn get_engine_api(): const PtahEngineApi* {
+static_assert(memory::align_of<PtahEngineApi>() == 8, "PtahEngineApi align == 8");
+static_assert(memory::align_of<PtahFrameworkApi>() == 8, "PtahFrameworkApi align == 8");
+static_assert(memory::align_of<PtahDebugApi>() == 8, "PtahDebugApi align == 8");
+
+unsafe fn get_engine_api(): (const PtahEngineApi*)? {
     unsafe {
         let cur = ENGINE_API_PTR.load();
         if (cur != 0) {
             return memory::with_exposed_provenance<PtahEngineApi>(cur);
-        }
-        let _g = ABI_LOCK.lock();
-        let again = ENGINE_API_PTR.load();
-        if (again != 0) {
-            return memory::with_exposed_provenance<PtahEngineApi>(again);
         }
         var tbl = PtahEngineApi {
             header: PtahApiHeader {
@@ -1820,28 +1819,30 @@ unsafe fn get_engine_api(): const PtahEngineApi* {
             poster_release: c_poster_release,
             debug_a11y_dump: c_debug_a11y_dump,
         };
-        let bytes = memory::size_of<PtahEngineApi>();
-        let align = memory::align_of<PtahEngineApi>();
-        var raw: u8* = memory::without_provenance<u8>(1);
-        if let p = memory::alloc(bytes, align) { raw = p; }
-        else { assert(false, "OOM allocating ENGINE_API"); }
-        let dst = raw.cast<PtahEngineApi>();
-        memory::copy_nonoverlapping(&raw tbl, dst, 1);
-        ENGINE_API_PTR.store(dst.expose_provenance());
-        return dst;
+        let bytes = ENGINE_API_SIZE as usize;
+        if let raw = memory::alloc(bytes, 8) {
+            let dst = raw.cast<PtahEngineApi>();
+            memory::copy_nonoverlapping(&raw tbl, dst, 1);
+            let addr = dst.expose_provenance();
+            var final_addr = addr;
+            match ENGINE_API_PTR.compare_exchange_explicit(0, addr, .acq_rel, .acquire) {
+                ok(_) => {},
+                err(existing) => {
+                    memory::free(raw, bytes, 8);
+                    final_addr = existing;
+                },
+            }
+            return memory::with_exposed_provenance<PtahEngineApi>(final_addr);
+        }
+        return null;
     }
 }
 
-unsafe fn get_framework_api(): const PtahFrameworkApi* {
+unsafe fn get_framework_api(): (const PtahFrameworkApi*)? {
     unsafe {
         let cur = FRAMEWORK_API_PTR.load();
         if (cur != 0) {
             return memory::with_exposed_provenance<PtahFrameworkApi>(cur);
-        }
-        let _g = ABI_LOCK.lock();
-        let again = FRAMEWORK_API_PTR.load();
-        if (again != 0) {
-            return memory::with_exposed_provenance<PtahFrameworkApi>(again);
         }
         var tbl = PtahFrameworkApi {
             header: PtahApiHeader {
@@ -1872,28 +1873,30 @@ unsafe fn get_framework_api(): const PtahFrameworkApi* {
             off: c_off,
             set_theme: c_set_theme,
         };
-        let bytes = memory::size_of<PtahFrameworkApi>();
-        let align = memory::align_of<PtahFrameworkApi>();
-        var raw: u8* = memory::without_provenance<u8>(1);
-        if let p = memory::alloc(bytes, align) { raw = p; }
-        else { assert(false, "OOM allocating FRAMEWORK_API"); }
-        let dst = raw.cast<PtahFrameworkApi>();
-        memory::copy_nonoverlapping(&raw tbl, dst, 1);
-        FRAMEWORK_API_PTR.store(dst.expose_provenance());
-        return dst;
+        let bytes = FRAMEWORK_API_SIZE as usize;
+        if let raw = memory::alloc(bytes, 8) {
+            let dst = raw.cast<PtahFrameworkApi>();
+            memory::copy_nonoverlapping(&raw tbl, dst, 1);
+            let addr = dst.expose_provenance();
+            var final_addr = addr;
+            match FRAMEWORK_API_PTR.compare_exchange_explicit(0, addr, .acq_rel, .acquire) {
+                ok(_) => {},
+                err(existing) => {
+                    memory::free(raw, bytes, 8);
+                    final_addr = existing;
+                },
+            }
+            return memory::with_exposed_provenance<PtahFrameworkApi>(final_addr);
+        }
+        return null;
     }
 }
 
-unsafe fn get_debug_api(): const PtahDebugApi* {
+unsafe fn get_debug_api(): (const PtahDebugApi*)? {
     unsafe {
         let cur = DEBUG_API_PTR.load();
         if (cur != 0) {
             return memory::with_exposed_provenance<PtahDebugApi>(cur);
-        }
-        let _g = ABI_LOCK.lock();
-        let again = DEBUG_API_PTR.load();
-        if (again != 0) {
-            return memory::with_exposed_provenance<PtahDebugApi>(again);
         }
         var tbl = PtahDebugApi {
             header: PtahApiHeader {
@@ -1906,49 +1909,65 @@ unsafe fn get_debug_api(): const PtahDebugApi* {
             live_handle_count: c_debug_live_handle_count,
             diag_count: c_debug_diag_count,
         };
-        let bytes = memory::size_of<PtahDebugApi>();
-        let align = memory::align_of<PtahDebugApi>();
-        var raw: u8* = memory::without_provenance<u8>(1);
-        if let p = memory::alloc(bytes, align) { raw = p; }
-        else { assert(false, "OOM allocating DEBUG_API"); }
-        let dst = raw.cast<PtahDebugApi>();
-        memory::copy_nonoverlapping(&raw tbl, dst, 1);
-        DEBUG_API_PTR.store(dst.expose_provenance());
-        return dst;
+        let bytes = DEBUG_API_SIZE as usize;
+        if let raw = memory::alloc(bytes, 8) {
+            let dst = raw.cast<PtahDebugApi>();
+            memory::copy_nonoverlapping(&raw tbl, dst, 1);
+            let addr = dst.expose_provenance();
+            var final_addr = addr;
+            match DEBUG_API_PTR.compare_exchange_explicit(0, addr, .acq_rel, .acquire) {
+                ok(_) => {},
+                err(existing) => {
+                    memory::free(raw, bytes, 8);
+                    final_addr = existing;
+                },
+            }
+            return memory::with_exposed_provenance<PtahDebugApi>(final_addr);
+        }
+        return null;
     }
 }
 
 /// Single versioned C ABI discovery export (`framework-abi.md` / `engine-abi.md`).
 pub export C fn ptah_get_api(api: u32, major: u32, caller_size: u32, out: (((const void*)?)*)?): PtahStatus {
     unsafe {
-        var op: ((const void*)?)* = memory::without_provenance<(const void*)?>(1);
-        if let p = out { op = p; }
-        else { return PTAH_INVALID_ARGUMENT; }
-        *op = null;
-        if (caller_size < (memory::size_of<PtahApiHeader>() as u32)) {
-            return PTAH_INVALID_ARGUMENT;
-        }
-        if (api == PTAH_API_ENGINE) {
-            if (major != PTAH_ENGINE_ABI_MAJOR || caller_size > ENGINE_API_SIZE) {
-                return PTAH_VERSION_UNSUPPORTED;
+        if let op = out {
+            *op = null;
+            if (caller_size < (memory::size_of<PtahApiHeader>() as u32)) {
+                return PTAH_INVALID_ARGUMENT;
             }
-            *op = get_engine_api().cast<void>();
-            return PTAH_OK;
-        }
-        if (api == PTAH_API_FRAMEWORK) {
-            if (major != PTAH_FRAMEWORK_ABI_MAJOR || caller_size > FRAMEWORK_API_SIZE) {
-                return PTAH_VERSION_UNSUPPORTED;
+            if (api == PTAH_API_ENGINE) {
+                if (major != PTAH_ENGINE_ABI_MAJOR || caller_size > ENGINE_API_SIZE) {
+                    return PTAH_VERSION_UNSUPPORTED;
+                }
+                if let p = get_engine_api() {
+                    *op = p.cast<void>();
+                    return PTAH_OK;
+                }
+                return PTAH_OUT_OF_MEMORY;
             }
-            *op = get_framework_api().cast<void>();
-            return PTAH_OK;
-        }
-        if (api == PTAH_API_DEBUG) {
-            if (major != 1 || caller_size > DEBUG_API_SIZE) {
-                return PTAH_VERSION_UNSUPPORTED;
+            if (api == PTAH_API_FRAMEWORK) {
+                if (major != PTAH_FRAMEWORK_ABI_MAJOR || caller_size > FRAMEWORK_API_SIZE) {
+                    return PTAH_VERSION_UNSUPPORTED;
+                }
+                if let p = get_framework_api() {
+                    *op = p.cast<void>();
+                    return PTAH_OK;
+                }
+                return PTAH_OUT_OF_MEMORY;
             }
-            *op = get_debug_api().cast<void>();
-            return PTAH_OK;
+            if (api == PTAH_API_DEBUG) {
+                if (major != 1 || caller_size > DEBUG_API_SIZE) {
+                    return PTAH_VERSION_UNSUPPORTED;
+                }
+                if let p = get_debug_api() {
+                    *op = p.cast<void>();
+                    return PTAH_OK;
+                }
+                return PTAH_OUT_OF_MEMORY;
+            }
+            return PTAH_NOT_FOUND;
         }
-        return PTAH_NOT_FOUND;
+        return PTAH_INVALID_ARGUMENT;
     }
 }

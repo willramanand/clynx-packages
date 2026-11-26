@@ -3,12 +3,11 @@
 ## NOW
 - **P0 DONE (pushed `e6bd530`):** C3 archived to `reference/c3/`; G0 [docs/architecture/ptah-design.md](docs/architecture/ptah-design.md) approved (D1–D10; C3 veneer dropped).
 - **P1 COMPLETE (P1.0–P1.6):** Full headless Crux engine + reactive framework runtime (`core`, `tree::node_store`, `layout::engine`, `text::{backend, atlas, edit}`, `input::router`, `a11y::tree`, `render::backend`, `bundle::{format, writer}`, `framework::{vm, store, slice_test}`).
-- **P2.1 DONE (`448b4f8`):** C11 ABI headers (`include/ptah/*.h`, `*.abi.json`), `ptah_get_api`, `HandleTable`, `DiagRing`, poster MPSC, `PtahEngineApi`/`PtahFrameworkApi`/`PtahDebugApi`, `ptah_facts.c`.
-- **P2.2 DONE:** Metadata-driven generator (`tools/bindgen/`), C++17 RAII header (`bindings/cpp/ptah.hpp`), external Crux C-ABI veneer (`bindings/crux/ptah.cx`), zero C3 veneer, smoke & schema tests.
-- **Gate:** `tests/tools` **6/6 OK** (C11, C++17 compile+run, Crux `cruxc check`); `tools/check.ps1` + `-Release` **33/33 PASS**.
+- **P2 COMPLETE (P2.1–P2.3):** C11 ABI (`include/ptah/*.h`, `ptah_get_api`, `HandleTable`, `DiagRing`, poster MPSC), `tools/bindgen/` (`c`, `cpp`, `crux`, no C3 veneer), `bindings/{cpp/ptah.hpp, crux/ptah.cx}`, panic-free `ptah_get_api` (`--deny-panic-from=ptah_get_api`), 1M ABI fuzz, and real linked C11 / C++17 / external Crux / Win32 `host_loop.c` Counter executables (full DLL link activates once Cairn `RF2.a`/`RF2.b` lands).
+- **Gate:** `tests/tools` **11/11 OK**; `tools/check.ps1` + `-Release` **34/34 PASS**.
 
 ## NEXT
-- **P2.3:** Multi-host & DLL gate (activates full DLL link once Cairn `RF2.a`/`RF2.b` lands; prepare host-loop wait-source, forged-handle fuzz & no-abort gate tests).
+- **P4 headless track (while P3 awaits Rhift G2):** `.uix` compiler (`P4.2`) / F11 headless behavior primitives (`P4.1`) in Crux.
 - **P3:** Rhift renderer (blocked on Rhift G2 landing).
 
 ## Toolchain & Friction
