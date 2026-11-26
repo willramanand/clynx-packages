@@ -5,12 +5,12 @@
 - **P1 COMPLETE (P1.0–P1.6):** Headless Crux engine + reactive runtime (`core`, `tree`, `layout`, `text`, `input`, `a11y`, `render`, `bundle`, `framework`).
 - **P2 COMPLETE (P2.1–P2.3):** C11 ABI (`include/ptah/*.h`, `ptah_get_api`, lock-free/panic-free), `tools/bindgen/` (`c`/`cpp`/`crux`), linked C11 / C++17 / Crux / Win32 `host_loop.c` Counter executables, 1M ABI fuzz.
 - **P3/P4 Windows Platform Core DONE (`src/platform/win32/`):** Real Win32 `HWND`, `WM_NCHITTEST` custom chrome + Snap Layouts, `IMM32` IME composition & caret positioning, Win32 clipboard, and DirectWrite COM `DirectWriteBackend` implementing `TextBackend`.
-- **P4.1 & P4.2 COMPLETE (`1ea13a6`, `5990529`):** `.uix` compiler (`src/uix/`), native `ptah` CLI (`src/cli/`, `tools/ptah-cli/`), F11 behaviors (`src/behavior/`).
-- **P5.1 & P5.2 COMPLETE (`src/platform/win32/`):** Desktop integration (`desktop.cx`: OS prefs/DWM, menu bar, tray, COM file dialogs) + pure-Crux COM UIA provider (`uia.cx` per D7a: `Invoke`/`Toggle`/`Value`/`Text`/`TextRange`, F16 A10 IME guard) verified by live cross-process C++ `IUIAutomation` `uia_slice.cpp` probe (human AT Narrator/NVDA/Magnifier/Voice Access pending).
-- **Gate:** `tools/check.ps1` + `-Release` **56/56 PASS**; `tests/tools` **17/17 OK**.
+- **P4.1–P4.3 COMPLETE (`1ea13a6`, `5990529`):** `.uix` compiler (`src/uix/`), native `ptah` CLI (`src/cli/`, `tools/ptah-cli/`), F11 behaviors (`src/behavior/`), headless workbench / Lumen / Ember proof screens (`examples/workbench/`, `src/framework/workbench_test.cx`), and Release baselines vs C3 (`docs/perf-baselines-p4.json`: 374 us startup, 3 us workbench CPU tick, 261 us / 6 us 10k full/incremental layout, 13.6 MB WS vs C3 218 MB, 8.9 MB private vs C3 430 MB, ~573–612 KB binaries).
+- **P5.1 & P5.2 COMPLETE (`a07c621`, `ee03ab5`):** Win32 desktop integration (`desktop.cx`) + pure-Crux COM UIA (`uia.cx` per D7a) verified by live cross-process C++ `IUIAutomation` `uia_slice.cpp` probe (human AT Narrator/NVDA/Magnifier/Voice Access pending; live `Shell_TrayWnd` tray & modal picker need desktop session).
+- **Gate:** `tools/check.ps1` + `-Release` **59/59 PASS**; `tests/tools` **19/19 OK**.
 
 ## NEXT
-- **P4.3 Headless workbench parity + perf/memory/size baselines vs C3** (last non-GPU milestone before Rhift G2 blocker).
+- **BLOCKED ON RHIFT G2:** All non-GPU Windows engine/framework/Veneer/UIA/workbench milestones are complete. P3 GPU rendering (`RhiftRenderer<B>`, DirectComposition swapchain, Slug paths, shaders, WARP/GPU goldens, GPU frame/VRAM baselines) awaits `C:/repos/rhift` G2.
 - **P3 GPU:** Rhift swapchain/shaders (blocked on Rhift G2).
 
 ## Toolchain & Friction

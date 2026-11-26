@@ -1,0 +1,40 @@
+@ui 1
+@component vortex.EmberAshHud
+@state i64 hp = 100
+@state i64 stamina = 80
+@state bool debug_open = false
+@state i64 active_slot = 1
+@derived string vitals = "HP: " + str(hp) + " | ST: " + str(stamina)
+@derived string slot_label = "Slot " + str(active_slot)
+@prop bool low_latency = true
+@event trigger_ability(i64 slot)
+@event toggle_debug(bool open)
+
+<column class="hud-root p-4 gap-3">
+  <row class="hud-top gap-2">
+    <text class="hud-vitals">@vitals</text>
+    <button on:click="hp = hp - 10; stamina = stamina - 15">Cast Spell</button>
+    <button on:click="debug_open = !debug_open; emit toggle_debug(debug_open)">Telemetry</button>
+  </row>
+  <row class="hud-hotbar gap-2">
+    <button on:click="active_slot = 1; emit trigger_ability(1)">Sword</button>
+    <button on:click="active_slot = 2; emit trigger_ability(2)">Ember</button>
+    <button on:click="active_slot = 3; emit trigger_ability(3)">Ash Ward</button>
+  </row>
+  <text class="hud-slot">@slot_label</text>
+  @if (debug_open) {
+    <column class="hud-debug p-2 gap-1">
+      <text>Vortex Frame Graph: Active</text>
+      <text>CPU Budget: 120 us</text>
+    </column>
+  }
+</column>
+
+<style>
+.hud-root { width: 1280px; height: 720px; background-color: #101014ff; }
+.hud-top { width: 600px; height: 44px; background-color: #241918ff; }
+.hud-vitals { width: 260px; height: 24px; }
+.hud-hotbar { width: 420px; height: 48px; background-color: #261c1aff; }
+.hud-slot { width: 180px; height: 24px; }
+.hud-debug { width: 320px; height: 80px; background-color: #1c2026ff; }
+</style>

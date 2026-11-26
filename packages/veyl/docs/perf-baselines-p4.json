@@ -1,0 +1,46 @@
+{
+  "milestone": "P4.3",
+  "gpu_status": "UNEXECUTED - blocked on Rhift G2 (headless NullRenderer + Win32 HWND idle loop measured)",
+  "binaries_release_bytes": {
+    "ptah_bench_exe": 587264,
+    "ptah_cli_exe": 627200
+  },
+  "ptah_crux_measured": {
+    "process_wall_total_ms": 760.32,
+    "startup_compile_mount_frame_us": 374,
+    "frame_cpu_workbench_us": 3,
+    "layout_10k_full_us": 261,
+    "layout_10k_incremental_us": 6,
+    "idle_polls_500ms": 20,
+    "idle_events": 0,
+    "peak_working_set_bytes": 14225408,
+    "working_set_bytes": 14188544,
+    "private_bytes": 9355264,
+    "hot_per_node_bytes": {
+      "TreeLink": 24,
+      "LayoutBox": 48,
+      "QuadInstance": 64
+    }
+  },
+  "c3_reference_baseline": {
+    "source": "reference/c3/docs/prototype-idle-baseline.json",
+    "peak_working_set_bytes": 228462592,
+    "private_bytes": 451338240,
+    "idle_polls": 28,
+    "idle_rapid_polls_under_5ms": 0,
+    "components_bytes": {
+      "session": 83312,
+      "app": 64344,
+      "tree_state": 2721464,
+      "scene": 5514640,
+      "text_atlas": 3399184,
+      "image_atlas": 1051184,
+      "renderer_state": 1048880,
+      "input_batch": 380192
+    }
+  },
+  "comparison": {
+    "working_set_reduction_ratio": 16.06,
+    "private_bytes_reduction_ratio": 48.24
+  }
+}

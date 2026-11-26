@@ -1,0 +1,47 @@
+@ui 1
+@component ptah.Workbench
+@state string filter = ""
+@state i64 exec_count = 0
+@state bool inspector_open = true
+@derived string header_text = "Workbench - Runs: " + str(exec_count)
+@derived bool has_filter = filter != ""
+@derived string status_msg = exec_count == 0 ? "Ready" : "Executed"
+@prop bool dark_mode = true
+@event executed(i64 total)
+@event toggled_inspector(bool open)
+
+<column class="wb-root p-4 gap-3">
+  <row class="wb-header gap-2">
+    <text class="wb-title">@header_text</text>
+    <button on:click="inspector_open = !inspector_open; emit toggled_inspector(inspector_open)">Toggle Inspector</button>
+    <button on:click="exec_count = exec_count + 1; emit executed(exec_count)">Execute</button>
+  </row>
+  <row class="wb-body gap-3">
+    <column class="wb-sidebar gap-2 p-2">
+      <text-input @bind:value="filter" aria-label="Filter items"/>
+      @if (has_filter) {
+        <text class="wb-badge">Filtered</text>
+      }
+      <list-item aria-label="Workbench item 1"><text>Layout Engine</text></list-item>
+      <list-item aria-label="Workbench item 2"><text>DirectWrite Text</text></list-item>
+      <list-item aria-label="Workbench item 3"><text>UIA Provider</text></list-item>
+    </column>
+    @if (inspector_open) {
+      <column class="wb-inspector gap-2 p-2">
+        <text class="wb-sub">Inspector</text>
+        <text>@status_msg</text>
+      </column>
+    }
+  </row>
+</column>
+
+<style>
+.wb-root { width: 1024px; height: 640px; background-color: #1e1e2eff; }
+.wb-header { width: 992px; height: 48px; background-color: #28283cff; }
+.wb-title { width: 420px; height: 28px; }
+.wb-body { width: 992px; height: 540px; }
+.wb-sidebar { width: 300px; height: 540px; background-color: #232336ff; }
+.wb-inspector { width: 676px; height: 540px; background-color: #25253aff; }
+.wb-badge { width: 140px; height: 24px; background-color: #3b82f6ff; }
+.wb-sub { width: 200px; height: 24px; }
+</style>

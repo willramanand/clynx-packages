@@ -1,0 +1,44 @@
+@ui 1
+@component veryaos.LumenShell
+@state string query = ""
+@state bool dnd_mode = false
+@state i64 notif_count = 3
+@state i64 active_app_id = 2
+@derived string badge_label = "Notifications: " + str(notif_count)
+@derived bool has_query = query != ""
+@derived string active_app = active_app_id == 0 ? "Files" : (active_app_id == 1 ? "Editor" : "Terminal")
+@prop bool dock_visible = true
+@event launch_app(string name)
+@event clear_notifs()
+
+<column class="lumen-root p-4 gap-3">
+  <row class="lumen-topbar gap-2">
+    <text class="lumen-brand">VeryaOS Lumen</text>
+    <text class="lumen-status">@badge_label</text>
+    <button on:click="notif_count = 0; emit clear_notifs()">Clear</button>
+    <button on:click="dnd_mode = !dnd_mode">Focus Mode</button>
+  </row>
+  <row class="lumen-launcher gap-2">
+    <text-input @bind:value="query" aria-label="Search applications"/>
+    @if (has_query) {
+      <text class="lumen-hint">Searching...</text>
+    }
+  </row>
+  <row class="lumen-dock gap-2">
+    <button on:click="active_app_id = 0; emit launch_app(active_app)">Files</button>
+    <button on:click="active_app_id = 1; emit launch_app(active_app)">Editor</button>
+    <button on:click="active_app_id = 2; emit launch_app(active_app)">Terminal</button>
+  </row>
+  <text class="lumen-active">@active_app</text>
+</column>
+
+<style>
+.lumen-root { width: 1280px; height: 720px; background-color: #12151fff; }
+.lumen-topbar { width: 1248px; height: 40px; background-color: #1c2233ff; }
+.lumen-brand { width: 200px; height: 24px; }
+.lumen-status { width: 220px; height: 24px; }
+.lumen-launcher { width: 640px; height: 44px; background-color: #1f273bff; }
+.lumen-hint { width: 120px; height: 24px; }
+.lumen-dock { width: 640px; height: 56px; background-color: #20283eff; }
+.lumen-active { width: 320px; height: 28px; }
+</style>

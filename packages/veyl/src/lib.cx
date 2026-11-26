@@ -47,6 +47,7 @@ pub import framework::vm::HandlerEffect;
 pub import framework::vm::RecordRow;
 pub import framework::vm::Value;
 pub import framework::vm::VmError;
+pub import framework::workbench_test::p4_workbench_gate_marker;
 pub import core::app::App;
 pub import core::app::AppDesc;
 pub import core::app::AppError;
