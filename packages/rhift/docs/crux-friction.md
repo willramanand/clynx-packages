@@ -201,7 +201,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-017 (G1.5) — Method call through raw-pointer dereference fails liveness check (`E0902`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.j`; `(*self.ptr).validation_messages.load()` compiles directly without copying `self.ptr` to a local)
 - **Repro**:
   ```crux
   // self.ptr: DebugCounters*, field `validation_messages: Atomic<u64>`:

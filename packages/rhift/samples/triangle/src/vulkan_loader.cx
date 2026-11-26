@@ -120,9 +120,8 @@ pub fn DebugCountersBox.as_user_data(self: &DebugCountersBox): void* {
 }
 
 pub fn DebugCountersBox.validation_count(self: &DebugCountersBox): u64 {
-    let p = self.ptr;
     unsafe {
-        return (*p).validation_messages.load();
+        return (*self.ptr).validation_messages.load();
     }
 }
 
