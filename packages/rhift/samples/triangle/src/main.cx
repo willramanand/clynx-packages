@@ -114,7 +114,7 @@ fn run_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug:
                         discard io::println("D3D12 offscreen golden PASS (0 diffs, 0 debug messages)");
                         return 0;
                     },
-                    err(e) => {
+                    err(_) => {
                         discard io::eprintln("D3D12 golden PAM format error");
                         return 22;
                     },
@@ -167,7 +167,7 @@ fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug
                         discard io::println("Vulkan offscreen golden PASS (0 diffs, 0 validation messages)");
                         return 0;
                     },
-                    err(e) => {
+                    err(_) => {
                         discard io::eprintln("Vulkan golden PAM format error");
                         return 32;
                     },

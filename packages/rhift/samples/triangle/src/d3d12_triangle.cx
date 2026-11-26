@@ -66,7 +66,7 @@ fn open_dll(name: StringView): Library fails com::HResult {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(com::HResult.new(com::E_FAIL));
             },
         }
@@ -79,7 +79,7 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
             ok(s) => {
                 return ok(s.get());
             },
-            err(e) => {
+            err(_) => {
                 return err(com::HResult.new(com::E_FAIL));
             },
         }
@@ -173,10 +173,10 @@ fn pick_hardware_adapter(
                             }
                         }
                     },
-                    err(e) => {},
+                    err(_) => {},
                 }
             },
-            err(e) => {
+            err(_) => {
                 break;
             },
         }
@@ -584,7 +584,7 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
         let base_u8 = base.cast<u8>();
         match pixels.try_reserve(total_bytes) {
             ok() => {},
-            err(e) => {
+            err(_) => {
                 readback.get().Unmap(0, &write_none);
                 return err(com::HResult.new(-2147024882)); // E_OUTOFMEMORY (0x8007000E)
             },
@@ -633,7 +633,7 @@ fn open_demo_window(visible: bool): Window fails D3d12Error {
         ok(w) => {
             return ok(move w);
         },
-        err(e) => {
+        err(_) => {
             return err(D3d12Error.window_failed);
         },
     }

@@ -231,7 +231,7 @@ pub fn open_vulkan_lib(): Library fails VkError {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(VkError.library_load_failed);
             },
         }
@@ -245,7 +245,7 @@ pub fn open_vulkan_lib(): Library fails VkError {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(VkError.library_load_failed);
             },
         }
@@ -258,7 +258,7 @@ pub fn load_gipa(lib: &Library): vk::PFN_vkGetInstanceProcAddr fails VkError {
             ok(sym) => {
                 return ok(sym.get());
             },
-            err(e) => {
+            err(_) => {
                 return err(VkError.symbol_lookup_failed);
             },
         }

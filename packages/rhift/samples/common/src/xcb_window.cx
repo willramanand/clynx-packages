@@ -123,7 +123,7 @@ fn open_so(name: StringView): Library fails WindowError {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(WindowError.library_load_failed);
             },
         }
@@ -136,7 +136,7 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
             ok(s) => {
                 return ok(s.get());
             },
-            err(e) => {
+            err(_) => {
                 return err(WindowError.symbol_lookup_failed);
             },
         }

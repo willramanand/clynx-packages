@@ -51,7 +51,7 @@ fn open_k32(): Library fails com::HResult {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(com::HResult.new(com::E_FAIL));
             },
         }
@@ -64,7 +64,7 @@ fn load_k32_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
             ok(s) => {
                 return ok(s.get());
             },
-            err(e) => {
+            err(_) => {
                 return err(com::HResult.new(com::E_FAIL));
             },
         }
@@ -247,7 +247,7 @@ pub fn SafeCommandList.abandon_after_drain(self: &mut SafeCommandList) {
                     ok() => {
                         reset_ok = true;
                     },
-                    err(e) => {},
+                    err(_) => {},
                 }
             }
             if (reset_ok) {
@@ -255,7 +255,7 @@ pub fn SafeCommandList.abandon_after_drain(self: &mut SafeCommandList) {
                 self.retained.clear();
             }
         },
-        err(e) => {},
+        err(_) => {},
     }
 }
 

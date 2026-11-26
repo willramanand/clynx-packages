@@ -177,7 +177,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-015 (G1.2–G1.5) — Control-flow & `unsafe` expression nitpicks (`err(_)`, block-arm `match`, statement-only `unsafe`)
 - **Severity**: `minor`
-- **Status**: rejected (Crux team 2026-11-25) for block-arm `match` as a value and expression `unsafe { .. }` initializers: implicit tail values go against Crux's explicit-`return` rule (use expression arms `let x = match f { true => 1, false => 2 };` and `var x` + an `unsafe` statement block). The `err(_)` wildcard part is **accepted** (RF1; keep `err(e)` as `TEMP WORKAROUND (F-015)` until it lands).
+- **Status**: partially resolved in cairn `e5176310` (`RF1.j`; `err(_)` wildcard landed and adopted across `samples/`); block-arm `match` as a value and expression `unsafe { .. }` remain rejected (Crux team 2026-11-25: implicit tail values go against Crux's explicit-`return` rule).
 - **Repro**:
   ```crux
   match res { ok() => {}, err(_) => {} }          // accepted (RF1): currently requires named binder `err(e)`

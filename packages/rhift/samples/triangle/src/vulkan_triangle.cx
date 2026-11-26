@@ -374,7 +374,7 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
                             fn_dest(inst, null);
                         }
                     },
-                    err(e2) => {},
+                    err(_) => {},
                 }
                 return err(e);
             },
@@ -996,7 +996,7 @@ fn create_device_bundle(
                             fn_dest(dev, null);
                         }
                     },
-                    err(e2) => {},
+                    err(_) => {},
                 }
                 return err(e);
             },
@@ -1819,7 +1819,7 @@ fn open_demo_window(visible: bool): Window fails VkError {
         ok(w) => {
             return ok(move w);
         },
-        err(e) => {
+        err(_) => {
             return err(VkError.window_failed);
         },
     }

@@ -104,7 +104,7 @@ fn open_dll(name: StringView): Library fails WindowError {
             ok(lib) => {
                 return ok(move lib);
             },
-            err(e) => {
+            err(_) => {
                 return err(WindowError.library_load_failed);
             },
         }
@@ -117,7 +117,7 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
             ok(s) => {
                 return ok(s.get());
             },
-            err(e) => {
+            err(_) => {
                 return err(WindowError.symbol_lookup_failed);
             },
         }
@@ -188,7 +188,7 @@ fn title_to_wide_nul(text: StringView): ArrayList<u16> fails WindowError {
         ok(wide) => {
             return ok(move wide);
         },
-        err(e) => {
+        err(_) => {
             return err(WindowError.out_of_memory);
         },
     }
