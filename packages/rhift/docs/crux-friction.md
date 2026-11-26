@@ -262,7 +262,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-023 (G1.4/G1.5) — Bulk slice/list copy and fill helpers (`copy_from`, `fill`, `extend_from_slice`, `try_extend_from_slice`)
 - **Severity**: `minor`
-- **Status**: resolved (exists, Crux team 2026-11-25) for free functions `std::slice::copy_from`, `std::slice::fill`, `std::collection::extend_from_slice`, and `std::collection::try_extend_from_slice` (workarounds dropped in `golden.cx`, `vulkan_loader.cx`, `vulkan_triangle.cx`, `d3d12_triangle.cx`!). Method forms + `try_resize_zeroed` remain **accepted** (RF1).
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; method forms `ArrayList.extend_from_slice`, `ArrayList.try_extend_from_slice`, `ArrayList.try_resize_zeroed`, and `SliceMut.copy_from`/`fill` landed and adopted across `golden.cx`, `d3d12_triangle.cx`, and `vulkan_triangle.cx`)
 - **Repro**:
   Free functions already existed in `std::slice` and `std::collection` (listed in `docs/std-index.md`); method forms on `ArrayList` / `SliceMut` and `try_resize_zeroed` are coming in RF1.
 - **Wanted**: Method forms on `ArrayList` / `SliceMut` and `try_resize_zeroed`.

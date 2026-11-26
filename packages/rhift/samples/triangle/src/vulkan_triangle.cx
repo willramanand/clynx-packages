@@ -17,7 +17,6 @@ import rhift_shaders;
 import sample_common::Window;
 import sample_common::WindowConfig;
 import sample_common::WindowEvent;
-import std::collection;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::ffi::cstr::CStr;
@@ -1451,7 +1450,7 @@ fn render_offscreen_inner(
     if let base = mapped {
         unsafe {
             let src = Slice<u8>.from_raw_parts(base.cast<u8>(), total_bytes);
-            let copy_res = collection::try_extend_from_slice(&mut pixels, src);
+            let copy_res = pixels.try_extend_from_slice(src);
             (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
             try copy_res;
         }
