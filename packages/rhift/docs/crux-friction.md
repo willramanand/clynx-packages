@@ -404,3 +404,36 @@ fn main(): i32 {
 ```
 - **Workaround** (`TEMP WORKAROUND (F-034)` in `src/types.cx` & tests): Provide same-package `.defaults()` constructors (`TextureViewDesc.defaults()`, `SamplerDesc.defaults()`, `BlendState.defaults()`, `DepthStencilState.defaults()`) and pass enum fields explicitly from downstream packages instead of relying on cross-package `..` for enum fields.
 - **What Crux should do**: Serialize/resolve enum variant discriminants properly in cross-package struct field default metadata (and never silently lower an unresolved default to `-1`).
+
+## F-035 (G2.4): `E0901: function pointer types over generic parameters are not implemented`
+- **Status**: open
+- **Severity**: ugly (worked around via non-generic callback adapter)
+- **Symptom**: Declaring a generic closure/fn-type alias or `ArenaList` element type whose parameter mentions a generic type parameter `B` (such as `pub type RenderPassFn<B> = &Fn(&mut RenderPass<B>, &Resolved);` for a generic `FrameGraph<B>`) fails with `E0901: function pointer types over generic parameters are not implemented`.
+- **Minimal repro** (<= 15 lines):
+```crux
+struct Boxed<T> { x: T; }
+type Callback<T> = &Fn(&mut Boxed<T>); // E0901: function pointer types over generic parameters are not implemented
+```
+- **Workaround** (`TEMP WORKAROUND (F-035)` in `src/graph.cx`): Make `FrameGraph` non-generic with concrete `GraphRenderPass` / `GraphCmdList` handles (backed by stack-bound function-pointer thunks monomorphized once inside `FrameGraph.execute<B>`) so pass closures store directly in `ArenaList<&Fn(&mut GraphRenderPass, &Resolved)>`.
+- **What Crux should do**: Support generic type parameters inside `fn(...)` and `&Fn(...)` / `&mut FnMut(...)` types and generic type aliases (including bounds on alias parameters).
+
+## F-036 (G2.4): Generic mangling hash collision between two distinct `ArenaList<&Fn(...)>` instantiations
+- **Status**: open
+- **Severity**: blocker (ICE E9000 when a module instantiates `ArenaList` with two different `&Fn(...)` signatures)
+- **Symptom**: Instantiating `ArenaList<&Fn(&mut A)>` and `ArenaList<&Fn(&mut B)>` in the same module crashes `cruxc` with `E9000: internal error: IR type mismatch: call @crux_fn_std.memory.arena$ArenaList.new$g<same-hash> sret: expected ArenaList<&Fn(&mut A)>, got ArenaList<&Fn(&mut B)>`. Both `&Fn(...)` parameter types hash to the exact same generic specialization symbol hash.
+- **Minimal repro** (<= 15 lines):
+```crux
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+struct A { x: u32; }
+struct B { y: u32; }
+fn main(): i32 {
+    let arena = Arena.new(AllocRef.heap());
+    var la = ArenaList<&Fn(&mut A)>.new(&arena);
+    var lb = ArenaList<&Fn(&mut B)>.new(&arena); // ICE E9000: same mangled hash as la!
+    return (la.len() + lb.len()) as i32;
+}
+```
+- **Workaround** (`TEMP WORKAROUND (F-036)` in `src/graph.cx`): Unify render and command pass callbacks into a single `GraphPassFn = &Fn(&mut GraphPass, &Resolved)` so `FrameGraph` instantiates only one `ArenaList<&Fn(...)>` specialization.
+- **What Crux should do**: Include the full parameter and return types of `Fn`/`FnMut`/`FnOnce` trait-object types in generic specialization mangling hashes.

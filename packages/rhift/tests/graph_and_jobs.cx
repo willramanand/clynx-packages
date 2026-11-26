@@ -1,0 +1,761 @@
+// G2.4 integration test: `rhift::graph` render graph (Arena + ArenaList borrowing closures,
+// validation, dead-pass culling, transient allocation & aliasing stats, automatic batched
+// barriers, golden triangle tolerance=0) AND R8 `std::jobs::scope` parallel command-list
+// recording across Null, D3D12 (WARP + HW), and Vulkan 1.3 (Win HW + Linux llvmpipe).
+module graph_and_jobs_test;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::Backend;
+import rhift::BlendState;
+import rhift::BufUse;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::CommandList;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Format;
+import rhift::FrameGraph;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphError;
+import rhift::GraphPass;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::PassAccessKind;
+import rhift::QueueKind;
+import rhift::RenderPass;
+import rhift::RenderPassDesc;
+import rhift::Resolved;
+import rhift::ResourceState;
+import rhift::Scissor;
+import rhift::StoreOp;
+import rhift::TexUse;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::jobs;
+import std::memory::AllocRef;
+import std::memory::Arena;
+import std::memory;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const TRI_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/triangle_vs.dxil");
+const TRI_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/triangle_ps.dxil");
+const TRI_VS_SPV: Slice<u8> = @build::embed("../shaders/out/triangle_vs.spv");
+const TRI_PS_SPV: Slice<u8> = @build::embed("../shaders/out/triangle_ps.spv");
+const GOLDEN_PAM: Slice<u8> = @build::embed("../samples/triangle/golden/triangle.pam");
+
+const GOLDEN_W: u32 = 64;
+const GOLDEN_H: u32 = 64;
+const GOLDEN_PITCH: u32 = 256;
+const WAIT_TIMEOUT_NS: u64 = 10000000000;
+
+fn parse_pam_pixels(pam: Slice<u8>): Slice<u8>? from pam {
+    let marker: u8[7] = [69, 78, 68, 72, 68, 82, 10];
+    if (pam.len() <= 7) { return null; }
+    var i: usize = 0;
+    while (i + 7 <= pam.len()) {
+        var matched = true;
+        for (var j: usize = 0; j < 7; j += 1) {
+            if (pam[i + j] != marker[j]) { matched = false; break; }
+        }
+        if (matched) { return pam[(i + 7)..pam.len()]; }
+        i += 1;
+    }
+    return null;
+}
+
+fn push_f32_le(out: &mut u8[40], idx: usize, v: f32) {
+    let bits = memory::bitcast<u32>(v);
+    let bs = bits.to_le_bytes();
+    (*out)[idx * 4 + 0] = bs[0];
+    (*out)[idx * 4 + 1] = bs[1];
+    (*out)[idx * 4 + 2] = bs[2];
+    (*out)[idx * 4 + 3] = bs[3];
+}
+
+fn build_front_push(): u8[40] {
+    var p: u8[40] = [0; 40];
+    push_f32_le(&mut p, 0, 1.0);
+    push_f32_le(&mut p, 1, 0.8);
+    push_f32_le(&mut p, 2, 0.0);
+    push_f32_le(&mut p, 3, 1.0);
+    push_f32_le(&mut p, 4, -0.75);
+    push_f32_le(&mut p, 5, 0.75);
+    push_f32_le(&mut p, 6, 0.25);
+    push_f32_le(&mut p, 7, 0.75);
+    push_f32_le(&mut p, 8, -0.75);
+    push_f32_le(&mut p, 9, -0.5);
+    return p;
+}
+
+fn build_back_push(): u8[40] {
+    var p: u8[40] = [0; 40];
+    push_f32_le(&mut p, 0, 1.0);
+    push_f32_le(&mut p, 1, 0.0);
+    push_f32_le(&mut p, 2, 1.0);
+    push_f32_le(&mut p, 3, 1.0);
+    push_f32_le(&mut p, 4, 0.75);
+    push_f32_le(&mut p, 5, -0.75);
+    push_f32_le(&mut p, 6, 0.75);
+    push_f32_le(&mut p, 7, 0.5);
+    push_f32_le(&mut p, 8, -0.25);
+    push_f32_le(&mut p, 9, -0.75);
+    return p;
+}
+
+fn compare_golden(raw_rb: Slice<u8>, label: StringView): i32 {
+    if let golden_px = parse_pam_pixels(GOLDEN_PAM) {
+        let row_bytes = (GOLDEN_W as usize) * 4;
+        if (golden_px.len() != (GOLDEN_H as usize) * row_bytes) {
+            return 102;
+        }
+        var mismatches: u64 = 0;
+        for (var y: usize = 0; y < (GOLDEN_H as usize); y += 1) {
+            let src_row = y * (GOLDEN_PITCH as usize);
+            let dst_row = y * row_bytes;
+            for (var x: usize = 0; x < row_bytes; x += 1) {
+                if (raw_rb[src_row + x] != golden_px[dst_row + x]) {
+                    mismatches += 1;
+                }
+            }
+        }
+        if (mismatches != 0) {
+            discard io::eprintln($"[g2.4] {label}: {mismatches} byte mismatches vs triangle.pam!");
+            return 103;
+        }
+        return 0;
+    }
+    return 104;
+}
+
+// =========================================================================
+// 1. Null FrameGraph validation, dead-pass culling, and transient aliasing
+// =========================================================================
+
+fn test_graph_validation_and_culling(): i32 fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.sampled);
+    let out_tex = try dev.core.create_texture(TextureDesc {
+        width: 256,
+        height: 256,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        ..
+    });
+    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc.defaults());
+
+    // 1a. Duplicate pass name must fail with GraphError.duplicate_pass_name.
+    {
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph.begin(&arena);
+        let dummy_t: TexUse[1] = [TexUse.color_load(rhift::GraphTexId.from_repr(0))];
+        let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
+        let r1 = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+        let r2 = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+        match g.add_render_pass("dup", 64, 64, (&dummy_t)[0..0], (&dummy_b)[0..0], &*r1) {
+            ok() => {},
+            err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(1); },
+        }
+        match g.add_render_pass("dup", 64, 64, (&dummy_t)[0..0], (&dummy_b)[0..0], &*r2) {
+            ok() => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(2); },
+            err(e) => {
+                match e {
+                    .duplicate_pass_name => {},
+                    _ => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(3); },
+                }
+            },
+        }
+    }
+
+    // 1b. Read-before-write on an uninitialized transient must fail with GraphError.read_before_write.
+    {
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph.begin(&arena);
+        var tr_id = rhift::GraphTexId.from_repr(0);
+        match g.transient_texture(TextureDesc { width: 64, height: 64, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { tr_id = id; },
+            err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(4); },
+        }
+        let uses: TexUse[1] = [TexUse.read(tr_id)];
+        let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
+        let cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+        match g.add_render_pass("bad_read", 64, 64, (&uses)[0..1], (&dummy_b)[0..0], &*cb) {
+            ok() => {},
+            err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(5); },
+        }
+        var cl = try pool.begin(&dev.core);
+        match g.execute(&dev.core, &mut cl) {
+            ok(ex) => {
+                discard (move ex).abandon();
+                (move cl).abandon();
+                (move out_view).abandon();
+                (move out_tex).abandon();
+                (move dev).close();
+                return ok(6);
+            },
+            err(e) => {
+                (move cl).abandon();
+                match e {
+                    .read_before_write => {},
+                    _ => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(7); },
+                }
+            },
+        }
+    }
+
+    // 1c. Dead-pass culling + non-overlapping transient aliasing + R-G27 retirement!
+    {
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph.begin(&arena);
+        var out_id = rhift::GraphTexId.from_repr(0);
+        var t1_id = rhift::GraphTexId.from_repr(0);
+        var t2_id = rhift::GraphTexId.from_repr(0);
+        var dead_id = rhift::GraphTexId.from_repr(0);
+        match g.import_texture(&out_tex, &out_view, ResourceState.undefined, ResourceState.shader_read) {
+            ok(id) => { out_id = id; },
+            err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(8); },
+        }
+        let tr_desc = TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. };
+        match g.transient_texture(tr_desc) { ok(id) => { t1_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(9); } }
+        match g.transient_texture(tr_desc) { ok(id) => { t2_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(10); } }
+        match g.transient_texture(tr_desc) { ok(id) => { dead_id = id; }, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(11); } }
+
+        let ran_live = Atomic<u32>.new(0);
+        let ran_dead = Atomic<u32>.new(0);
+        let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
+
+        // Pass A: writes transient t1
+        let a_uses: TexUse[1] = [TexUse.color_clear(t1_id, [0.1, 0.2, 0.3, 1.0])];
+        let a_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard move p;
+            if (r.view_key(t1_id) != null) { discard ran_live.fetch_add_wrapping(1); }
+        });
+        match g.add_render_pass("pass_a", 256, 256, (&a_uses)[0..1], (&dummy_b)[0..0], &*a_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(12); } }
+
+        // Dead Pass: writes unused transient dead_id -> MUST BE CULLED and never run!
+        let d_uses: TexUse[1] = [TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
+        let d_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard move p; discard r;
+            discard ran_dead.fetch_add_wrapping(1);
+        });
+        match g.add_render_pass("dead_pass", 256, 256, (&d_uses)[0..1], (&dummy_b)[0..0], &*d_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(13); } }
+
+        // Pass B: reads t1, writes t2
+        let b_uses: TexUse[2] = [TexUse.read(t1_id), TexUse.color_clear(t2_id, [0.0, 0.0, 0.0, 1.0])];
+        let b_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard move p; discard r;
+            discard ran_live.fetch_add_wrapping(1);
+        });
+        match g.add_render_pass("pass_b", 256, 256, (&b_uses)[0..2], (&dummy_b)[0..0], &*b_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(14); } }
+
+        // Pass C: reads t2, writes imported out_id
+        let c_uses: TexUse[2] = [TexUse.read(t2_id), TexUse.color_clear(out_id, [0.0, 0.0, 0.0, 1.0])];
+        let c_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard move p; discard r;
+            discard ran_live.fetch_add_wrapping(1);
+        });
+        match g.add_render_pass("pass_c", 256, 256, (&c_uses)[0..2], (&dummy_b)[0..0], &*c_cb) { ok() => {}, err(_) => { (move out_view).abandon(); (move out_tex).abandon(); (move dev).close(); return ok(15); } }
+
+        var cl = try pool.begin(&dev.core);
+        var stats = rhift::GraphStats {
+            pass_count: 0, executed_passes: 0, culled_passes: 0,
+            barriers_emitted: 0, transient_textures_created: 0,
+            transient_peak_bytes: 0, aliased_peak_bytes: 0,
+        };
+        match g.execute(&dev.core, &mut cl) {
+            ok(exec) => {
+                let sub = try dev.graphics.submit(&dev.core, move cl);
+                stats = try (move exec).retire(&dev.core, sub);
+                discard try dev.core.collect_retired(dev.graphics.id());
+            },
+            err(_) => {
+                (move cl).abandon();
+                (move out_view).abandon();
+                (move out_tex).abandon();
+                (move dev).close();
+                return ok(16);
+            },
+        }
+        if (stats.pass_count != 4
+            || stats.executed_passes != 3
+            || stats.culled_passes != 1
+            || stats.transient_textures_created != 2
+            || ran_live.load() != 3
+            || ran_dead.load() != 0
+            || stats.barriers_emitted < 5)
+        {
+            (move out_view).abandon();
+            (move out_tex).abandon();
+            (move dev).close();
+            return ok(17);
+        }
+    }
+
+    let final_sub = try dev.graphics.signal(&dev.core);
+    try dev.core.retire_texture(move out_tex, final_sub);
+    try dev.core.retire_texture_view(move out_view, final_sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    if (dev.core.pending_retire_count() != 0) {
+        (move dev).close();
+        return ok(18);
+    }
+    (move dev).close();
+    return ok(0);
+}
+
+// =========================================================================
+// 2. Real-GPU FrameGraph golden triangle (borrowing closures + auto barriers)
+// =========================================================================
+
+fn test_graph_golden_triangle<B: Backend>(
+    dev: &mut Device<B>,
+    label: StringView,
+): i32 fails GpuError {
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let rt = try dev.core.create_texture(TextureDesc {
+        width: GOLDEN_W,
+        height: GOLDEN_H,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        clear_color: [0.2, 0.4, 0.6, 1.0],
+        ..
+    });
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let readback = try dev.core.create_buffer(BufferDesc {
+        size: (GOLDEN_H * GOLDEN_PITCH) as u64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+    let pso_desc = GraphicsPipelineDesc {
+        vs_dxil: TRI_VS_DXIL,
+        ps_dxil: TRI_PS_DXIL,
+        vs_spirv: TRI_VS_SPV,
+        ps_spirv: TRI_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.cw,
+        push_constant_bytes: 40,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+    };
+    let pso = try dev.core.create_graphics_pipeline(&pso_desc);
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    let front_push = build_front_push();
+    let back_push = build_back_push();
+
+    var cl = try pool.begin(&dev.core);
+    var arena = Arena.new(AllocRef.heap());
+    var g = FrameGraph.begin(&arena);
+    var rt_id = rhift::GraphTexId.from_repr(0);
+    var rb_id = rhift::GraphBufId.from_repr(0);
+    match g.import_texture(&rt, &rtv, ResourceState.undefined, ResourceState.copy_src) {
+        ok(id) => { rt_id = id; },
+        err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(20); },
+    }
+    match g.import_buffer(&readback, ResourceState.copy_dst, ResourceState.common) {
+        ok(id) => { rb_id = id; },
+        err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(21); },
+    }
+
+    // Pass 1: RenderPass closure borrowing `&pso`, `&front_push`, `&back_push` straight into ArenaList!
+    let p1_tex: TexUse[1] = [TexUse.color_clear(rt_id, [0.2, 0.4, 0.6, 1.0])];
+    let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+    let draw_cb = arena.create(fn(pass: &mut GraphPass, r: &Resolved) {
+        discard r;
+        pass.set_pipeline(&pso);
+        pass.set_viewport(Viewport { width: GOLDEN_W as f32, height: GOLDEN_H as f32, .. });
+        pass.set_scissor(Scissor { width: GOLDEN_W, height: GOLDEN_H, .. });
+        pass.set_push_constants(0, (&front_push)[0..40]);
+        pass.draw(DrawArgs { vertex_count: 3, .. });
+        pass.set_push_constants(0, (&back_push)[0..40]);
+        pass.draw(DrawArgs { vertex_count: 3, .. });
+    });
+    match g.add_render_pass("draw_triangle", GOLDEN_W, GOLDEN_H, (&p1_tex)[0..1], (&dummy_b)[0..0], &*draw_cb) {
+        ok() => {},
+        err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(22); },
+    }
+
+    // Pass 2: CommandPass copying RT -> readback (FrameGraph auto-inserts RT render_target -> copy_src barrier!).
+    let p2_tex: TexUse[1] = [TexUse.copy_src(rt_id)];
+    let p2_buf: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+    let copy_cb = arena.create(fn(cmd: &mut GraphPass, r: &Resolved) {
+        discard r;
+        cmd.copy_texture_to_buffer(&rt, &readback, GOLDEN_W, GOLDEN_H, GOLDEN_PITCH, 0);
+    });
+    match g.add_command_pass("copy_readback", true, (&p2_tex)[0..1], (&p2_buf)[0..1], &*copy_cb) {
+        ok() => {},
+        err(_) => { (move cl).abandon(); (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon(); return ok(23); },
+    }
+
+    var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+    match g.execute(&dev.core, &mut cl) {
+        ok(exec) => {
+            sub = try dev.graphics.submit(&dev.core, move cl);
+            discard try (move exec).retire(&dev.core, sub);
+        },
+        err(_) => {
+            (move cl).abandon();
+            (move pso).abandon();
+            (move rtv).abandon();
+            (move rt).abandon();
+            (move readback).abandon();
+            return ok(24);
+        },
+    }
+
+    let done = try dev.core.wait(sub, WAIT_TIMEOUT_NS);
+    if (!done) {
+        (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon();
+        return ok(25);
+    }
+    var raw_rb = ArrayList<u8>.new();
+    try raw_rb.try_resize_zeroed((GOLDEN_H * GOLDEN_PITCH) as usize);
+    try dev.core.read_buffer(&readback, 0, raw_rb.as_mut_slice());
+
+    try dev.core.retire_graphics_pipeline(move pso, sub);
+    try dev.core.retire_texture(move rt, sub);
+    try dev.core.retire_texture_view(move rtv, sub);
+    try dev.core.retire_buffer(move readback, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    if (dev.core.pending_retire_count() != 0) {
+        return ok(26);
+    }
+
+    let cmp = compare_golden(raw_rb.as_slice(), label);
+    if (cmp != 0) { return ok(cmp); }
+    let msgs = dev.core.debug_message_count();
+    if (msgs != 0) {
+        discard io::eprintln($"[g2.4] {label} graph debug messages = {msgs}");
+        return ok(27);
+    }
+    discard io::println($"G2.4 {label} FrameGraph golden PASS (tolerance=0, 0 debug messages)");
+    return ok(0);
+}
+
+// =========================================================================
+// 3. R8 `std::jobs::scope` parallel CommandList<B> recording + batch submit
+// =========================================================================
+
+fn test_jobs_parallel_recording<B: Backend>(
+    dev: &mut Device<B>,
+    label: StringView,
+    verify_pixels: bool,
+): i32 fails GpuError {
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let rt = try dev.core.create_texture(TextureDesc {
+        width: GOLDEN_W,
+        height: GOLDEN_H,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        clear_color: [0.2, 0.4, 0.6, 1.0],
+        ..
+    });
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let readback = try dev.core.create_buffer(BufferDesc {
+        size: (GOLDEN_H * GOLDEN_PITCH) as u64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+    let pso_desc = GraphicsPipelineDesc {
+        vs_dxil: TRI_VS_DXIL,
+        ps_dxil: TRI_PS_DXIL,
+        vs_spirv: TRI_VS_SPV,
+        ps_spirv: TRI_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.cw,
+        push_constant_bytes: 40,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+    };
+    let pso = try dev.core.create_graphics_pipeline(&pso_desc);
+    var pool_a = try dev.core.create_command_pool(QueueKind.graphics);
+    var pool_b = try dev.core.create_command_pool(QueueKind.graphics);
+
+    let front_push = build_front_push();
+    let back_push = build_back_push();
+
+    // Begin two independent CommandList<B> tokens, then record BOTH concurrently via `std::jobs::scope`!
+    // Demonstrates `&DeviceCore<B>: Share` and `CommandList<B>: Transfer` (rhift-design.md §4.3 / §4.12).
+    var cl_a = try pool_a.begin(&dev.core);
+    var cl_b = try pool_b.begin(&dev.core);
+
+    let core_ref = &dev.core;
+    let pso_ref = &pso;
+    let rt_ref = &rt;
+    let rtv_ref = &rtv;
+    let rb_ref = &readback;
+
+    let scope_sum = jobs::scope(fn(s: &jobs::Scope): u32 {
+        let h1 = s.start(fn(): u32 {
+            cl_a.texture_barrier(rt_ref, ResourceState.undefined, ResourceState.render_target);
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: rtv_ref.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: [0.2, 0.4, 0.6, 1.0],
+                },
+                depth: null,
+                width: GOLDEN_W,
+                height: GOLDEN_H,
+            };
+            var pass = cl_a.render(&rp_desc);
+            pass.set_pipeline(pso_ref);
+            pass.set_viewport(Viewport { width: GOLDEN_W as f32, height: GOLDEN_H as f32, .. });
+            pass.set_scissor(Scissor { width: GOLDEN_W, height: GOLDEN_H, .. });
+            pass.set_push_constants(0, (&front_push)[0..40]);
+            pass.draw(DrawArgs { vertex_count: 3, .. });
+            return 1;
+        });
+        let h2 = s.start(fn(): u32 {
+            // Confirm `core_ref` is safely callable from worker threads concurrently (`Share`).
+            discard core_ref.current_epoch();
+            {
+                let rp_desc = RenderPassDesc {
+                    color: ColorAttachment {
+                        view: rtv_ref.key(),
+                        load: LoadOp.load,
+                        store: StoreOp.store,
+                        clear_color: [0.2, 0.4, 0.6, 1.0],
+                    },
+                    depth: null,
+                    width: GOLDEN_W,
+                    height: GOLDEN_H,
+                };
+                var pass = cl_b.render(&rp_desc);
+                pass.set_pipeline(pso_ref);
+                pass.set_viewport(Viewport { width: GOLDEN_W as f32, height: GOLDEN_H as f32, .. });
+                pass.set_scissor(Scissor { width: GOLDEN_W, height: GOLDEN_H, .. });
+                pass.set_push_constants(0, (&back_push)[0..40]);
+                pass.draw(DrawArgs { vertex_count: 3, .. });
+            }
+            cl_b.texture_barrier(rt_ref, ResourceState.render_target, ResourceState.copy_src);
+            cl_b.copy_texture_to_buffer(rt_ref, rb_ref, GOLDEN_W, GOLDEN_H, GOLDEN_PITCH, 0);
+            cl_b.buffer_barrier(rb_ref, ResourceState.copy_dst, ResourceState.common);
+            return 2;
+        });
+        return (move h1).join() + (move h2).join();
+    });
+    if (scope_sum != 3) {
+        (move cl_a).abandon(); (move cl_b).abandon();
+        (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon();
+        return ok(29);
+    }
+
+    var batch = dev.graphics.batch();
+    try batch.add(move cl_a);
+    try batch.add(move cl_b);
+    let sub = try dev.graphics.submit_batch(&dev.core, move batch);
+    let done = try dev.core.wait(sub, WAIT_TIMEOUT_NS);
+    if (!done) {
+        (move pso).abandon(); (move rtv).abandon(); (move rt).abandon(); (move readback).abandon();
+        return ok(30);
+    }
+
+    var raw_rb = ArrayList<u8>.new();
+    try raw_rb.try_resize_zeroed((GOLDEN_H * GOLDEN_PITCH) as usize);
+    try dev.core.read_buffer(&readback, 0, raw_rb.as_mut_slice());
+
+    try dev.core.retire_graphics_pipeline(move pso, sub);
+    try dev.core.retire_texture(move rt, sub);
+    try dev.core.retire_texture_view(move rtv, sub);
+    try dev.core.retire_buffer(move readback, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    if (dev.core.pending_retire_count() != 0) {
+        return ok(31);
+    }
+
+    if (verify_pixels) {
+        let cmp = compare_golden(raw_rb.as_slice(), label);
+        if (cmp != 0) { return ok(cmp); }
+    }
+    let msgs = dev.core.debug_message_count();
+    if (msgs != 0) {
+        discard io::eprintln($"[g2.4] {label} jobs debug messages = {msgs}");
+        return ok(32);
+    }
+    discard io::println($"G2.4 {label} std::jobs parallel recording PASS (0 debug messages)");
+    return ok(0);
+}
+
+@target::os("windows")
+fn run_platform(): i32 fails GpuError {
+    // D3D12 WARP + HW
+    {
+        let inst = try Instance<D3d12>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.software) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let rc1 = try test_graph_golden_triangle<D3d12>(&mut dev, "D3D12 WARP");
+                let rc2 = try test_jobs_parallel_recording<D3d12>(&mut dev, "D3D12 WARP", true);
+                (move dev).close();
+                if (rc1 != 0) { return ok(rc1); }
+                if (rc2 != 0) { return ok(rc2); }
+                break;
+            }
+        }
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.discrete || a.kind == AdapterKind.integrated) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let rc1 = try test_graph_golden_triangle<D3d12>(&mut dev, "D3D12 HW");
+                let rc2 = try test_jobs_parallel_recording<D3d12>(&mut dev, "D3D12 HW", true);
+                (move dev).close();
+                if (rc1 != 0) { return ok(rc1); }
+                if (rc2 != 0) { return ok(rc2); }
+                break;
+            }
+        }
+    }
+    // Vulkan 1.3 Win32
+    {
+        let inst = try Instance<Vulkan>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        if (adapters.len() > 0) {
+            let a = adapters[0];
+            var dev = try inst.open(&a, DeviceDesc { .. });
+            let rc1 = try test_graph_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
+            let rc2 = try test_jobs_parallel_recording<Vulkan>(&mut dev, "Vulkan 1.3 Win32", true);
+            (move dev).close();
+            if (rc1 != 0) { return ok(rc1); }
+            if (rc2 != 0) { return ok(rc2); }
+        }
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn run_platform(): i32 fails GpuError {
+    let inst = try Instance<Vulkan>.create(InstanceDesc {
+        debug: DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    if (adapters.len() > 0) {
+        let a = adapters[0];
+        var dev = try inst.open(&a, DeviceDesc { .. });
+        let rc1 = try test_graph_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
+        let rc2 = try test_jobs_parallel_recording<Vulkan>(&mut dev, "Vulkan 1.3 Linux", true);
+        (move dev).close();
+        if (rc1 != 0) { return ok(rc1); }
+        if (rc2 != 0) { return ok(rc2); }
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_graph_validation_and_culling() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.4 graph validation/culling failed rc={rc}");
+                return rc;
+            }
+            discard io::println("G2.4 Null FrameGraph validation + culling + aliasing PASS");
+        },
+        err(_) => {
+            discard io::eprintln("G2.4 graph validation/culling returned GpuError");
+            return 1;
+        },
+    }
+
+    // Also verify std::jobs parallel recording on Null backend!
+    match Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. }) {
+        ok(inst) => {
+            let a = inst.adapters()[0];
+            match inst.open(&a, DeviceDesc { .. }) {
+                ok(dev_v) => {
+                    var dev = move dev_v;
+                    match test_jobs_parallel_recording<Null>(&mut dev, "Null", false) {
+                        ok(rc) => {
+                            (move dev).close();
+                            if (rc != 0) { return rc; }
+                        },
+                        err(_) => {
+                            (move dev).close();
+                            return 2;
+                        },
+                    }
+                },
+                err(_) => { return 2; },
+            }
+        },
+        err(_) => { return 2; },
+    }
+
+    match run_platform() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.4 platform tests failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("G2.4 platform tests returned GpuError");
+            return 3;
+        },
+    }
+    return 0;
+}

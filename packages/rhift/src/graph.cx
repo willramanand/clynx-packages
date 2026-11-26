@@ -1,0 +1,1285 @@
+// Optional render graph (`rhift::graph`, rhift-design.md §4.10, G2.4).
+// Uses Crux R4-5 `std::memory::arena::Arena` + `ArenaList` to store borrowing pass closures
+// without heap-allocating per pass, validates pass dependencies & resource lifetimes, culls
+// dead passes, simulates transient aliasing via `OffsetAllocator`, derives batched barriers,
+// and executes live passes in topological order.
+module graph;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import core::Buffer;
+import core::CommandList;
+import core::DeviceCore;
+import core::GraphicsPipeline;
+import core::Texture;
+import core::TextureView;
+import core::TransientTexPair;
+import core::cmd_handle_for_graph;
+import error::GpuError;
+import error::InvalidKind;
+import hal::backend::Backend;
+import hal::backend::RawCommandList;
+import std::collection::ArrayList;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+import std::ops;
+import std::string::StringView;
+import types::BufferBarrier;
+import types::ColorAttachment;
+import types::DepthAttachment;
+import types::DeviceId;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Format;
+import types::IndexFormat;
+import types::LoadOp;
+import types::QueueId;
+import types::RenderPassDesc;
+import types::ResourceKey;
+import types::ResourceState;
+import types::Scissor;
+import types::Serial;
+import types::StoreOp;
+import types::Submission;
+import types::TextureBarrier;
+import types::TextureDesc;
+import types::Viewport;
+
+pub const MAX_GRAPH_PASSES: usize = 64;
+
+pub distinct GraphTexId: u32;
+pub distinct GraphBufId: u32;
+
+pub enum PassAccessKind impl ops::Eq {
+    color_write,
+    depth_write,
+    depth_read,
+    shader_read,
+    unordered_access,
+    copy_src,
+    copy_dst,
+}
+
+pub fn PassAccessKind.eq(self: &PassAccessKind, other: &PassAccessKind): bool {
+    let a: u32 = match *self {
+        .color_write => 0,
+        .depth_write => 1,
+        .depth_read => 2,
+        .shader_read => 3,
+        .unordered_access => 4,
+        .copy_src => 5,
+        .copy_dst => 6,
+    };
+    let b: u32 = match *other {
+        .color_write => 0,
+        .depth_write => 1,
+        .depth_read => 2,
+        .shader_read => 3,
+        .unordered_access => 4,
+        .copy_src => 5,
+        .copy_dst => 6,
+    };
+    return a == b;
+}
+
+pub fn PassAccessKind.is_write(self: &PassAccessKind): bool {
+    return match *self {
+        .color_write => true,
+        .depth_write => true,
+        .unordered_access => true,
+        .copy_dst => true,
+        _ => false,
+    };
+}
+
+pub fn PassAccessKind.to_state(self: &PassAccessKind): ResourceState {
+    return match *self {
+        .color_write => ResourceState.render_target,
+        .depth_write => ResourceState.depth_write,
+        .depth_read => ResourceState.depth_read,
+        .shader_read => ResourceState.shader_read,
+        .unordered_access => ResourceState.unordered_access,
+        .copy_src => ResourceState.copy_src,
+        .copy_dst => ResourceState.copy_dst,
+    };
+}
+
+pub struct TexUse {
+    pub id: GraphTexId;
+    pub access: PassAccessKind;
+    pub load: LoadOp;
+    pub store: StoreOp;
+    pub clear_color: f32[4];
+    pub clear_depth: f32;
+}
+
+pub fn TexUse.color_clear(id: GraphTexId, clear_color: f32[4]): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.color_write,
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_color: clear_color,
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.color_load(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.color_write,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.depth_clear(id: GraphTexId, clear_depth: f32): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.depth_write,
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: clear_depth,
+    };
+}
+
+pub fn TexUse.read(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.shader_read,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.copy_src(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.copy_src,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.copy_dst(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.copy_dst,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub struct BufUse {
+    pub id: GraphBufId;
+    pub access: PassAccessKind;
+}
+
+pub fn BufUse.new(id: GraphBufId, access: PassAccessKind): BufUse {
+    return BufUse { id: id, access: access };
+}
+
+pub enum GraphError {
+    gpu wraps GpuError,
+    duplicate_pass_name,
+    invalid_resource_id,
+    read_before_write,
+    conflicting_access,
+    cycle_detected,
+    pass_limit_exceeded,
+}
+
+pub struct GraphStats {
+    pub pass_count: u32;
+    pub executed_passes: u32;
+    pub culled_passes: u32;
+    pub barriers_emitted: u32;
+    pub transient_textures_created: u32;
+    pub transient_peak_bytes: u64;
+    pub aliased_peak_bytes: u64;
+}
+
+// Linear owner for any transient textures/views created during `FrameGraph.execute`.
+// Caller MUST call `retire(&dev.core, submission)` after submitting the command list (or `abandon()` on error).
+pub linear struct GraphTransients {
+    pairs: ArrayList<TransientTexPair>;
+}
+
+pub fn GraphTransients.count(self: &GraphTransients): usize {
+    return self.pairs.len();
+}
+
+pub fn GraphTransients.retire<B: Backend>(
+    self: GraphTransients,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    let GraphTransients { pairs } = move self;
+    var first_err: GpuError? = null;
+    for (var i: usize = 0; i < pairs.len(); i += 1) {
+        match core.retire_graph_transient(pairs[i], after) {
+            ok() => {},
+            err(e) => {
+                if (first_err == null) { first_err = e; }
+            },
+        }
+    }
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn GraphTransients.abandon(self: GraphTransients) {
+    let GraphTransients { pairs } = move self;
+    discard move pairs;
+}
+
+pub linear struct GraphExecution {
+    pub stats: GraphStats;
+    pub transients: GraphTransients;
+}
+
+pub fn GraphExecution.retire<B: Backend>(
+    self: GraphExecution,
+    core: &DeviceCore<B>,
+    after: Submission,
+): GraphStats fails GpuError {
+    let GraphExecution { stats, transients } = move self;
+    try (move transients).retire(core, after);
+    return ok(stats);
+}
+
+pub fn GraphExecution.abandon(self: GraphExecution): GraphStats {
+    let GraphExecution { stats, transients } = move self;
+    (move transients).abandon();
+    return stats;
+}
+
+struct ResolvedTexEntry {
+    tex_key: ResourceKey;
+    view_key: ResourceKey;
+    extent: Extent2D;
+    format: Format;
+    valid: bool;
+}
+
+struct ResolvedBufEntry {
+    buf_key: ResourceKey;
+    valid: bool;
+}
+
+// Passed to pass closures during execution so passes can resolve transient & imported handles.
+pub struct Resolved {
+    textures: ArrayList<ResolvedTexEntry>;
+    buffers: ArrayList<ResolvedBufEntry>;
+}
+
+pub fn Resolved.texture_key(self: &Resolved, id: GraphTexId): ResourceKey? {
+    let idx = id.repr() as usize;
+    if (idx < self.textures.len() && self.textures[idx].valid) {
+        return self.textures[idx].tex_key;
+    }
+    return null;
+}
+
+pub fn Resolved.view_key(self: &Resolved, id: GraphTexId): ResourceKey? {
+    let idx = id.repr() as usize;
+    if (idx < self.textures.len() && self.textures[idx].valid) {
+        return self.textures[idx].view_key;
+    }
+    return null;
+}
+
+pub fn Resolved.texture_extent(self: &Resolved, id: GraphTexId): Extent2D? {
+    let idx = id.repr() as usize;
+    if (idx < self.textures.len() && self.textures[idx].valid) {
+        return self.textures[idx].extent;
+    }
+    return null;
+}
+
+pub fn Resolved.buffer_key(self: &Resolved, id: GraphBufId): ResourceKey? {
+    let idx = id.repr() as usize;
+    if (idx < self.buffers.len() && self.buffers[idx].valid) {
+        return self.buffers[idx].buf_key;
+    }
+    return null;
+}
+
+// =========================================================================
+// TEMP WORKAROUND (F-035, F-036): single non-generic `GraphPass` handle so
+// `FrameGraph` instantiates only ONE `ArenaList<&Fn(&mut GraphPass, &Resolved)>`
+// (avoiding E0901 generic fn types and E9000 ArenaList<&Fn> mangling collisions).
+// =========================================================================
+
+struct PassOps {
+    set_pipeline: fn(RawCommandList, DeviceId, &GraphicsPipeline);
+    set_viewport: fn(RawCommandList, Viewport);
+    set_scissor: fn(RawCommandList, Scissor);
+    set_push_constants: fn(RawCommandList, u32, Slice<u8>);
+    set_vertex_buffer: fn(RawCommandList, DeviceId, u32, &Buffer, u64, u32);
+    set_index_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, IndexFormat);
+    draw: fn(RawCommandList, DrawArgs);
+    draw_indexed: fn(RawCommandList, DrawIndexedArgs);
+    copy_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, &Buffer, u64, u64);
+    copy_texture_to_buffer: fn(RawCommandList, DeviceId, &Texture, &Buffer, u32, u32, u32, u64);
+    fault: fn(RawCommandList, GpuError);
+}
+
+pub struct GraphPass {
+    raw: RawCommandList;
+    dev_id: DeviceId;
+    is_render: bool;
+    ops: PassOps;
+}
+
+pub fn GraphPass.set_pipeline(self: &mut GraphPass, pipe: &GraphicsPipeline) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_pipeline)(self.raw, self.dev_id, pipe);
+}
+
+pub fn GraphPass.set_viewport(self: &mut GraphPass, vp: Viewport) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_viewport)(self.raw, vp);
+}
+
+pub fn GraphPass.set_scissor(self: &mut GraphPass, sc: Scissor) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_scissor)(self.raw, sc);
+}
+
+pub fn GraphPass.set_push_constants(self: &mut GraphPass, offset: u32, data: Slice<u8>) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_push_constants)(self.raw, offset, data);
+}
+
+pub fn GraphPass.set_vertex_buffer(
+    self: &mut GraphPass,
+    binding: u32,
+    buf: &Buffer,
+    offset: u64,
+    stride: u32,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_vertex_buffer)(self.raw, self.dev_id, binding, buf, offset, stride);
+}
+
+pub fn GraphPass.set_index_buffer(
+    self: &mut GraphPass,
+    buf: &Buffer,
+    offset: u64,
+    format: IndexFormat,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_index_buffer)(self.raw, self.dev_id, buf, offset, format);
+}
+
+pub fn GraphPass.draw(self: &mut GraphPass, args: DrawArgs) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.draw)(self.raw, args);
+}
+
+pub fn GraphPass.draw_indexed(self: &mut GraphPass, args: DrawIndexedArgs) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.draw_indexed)(self.raw, args);
+}
+
+pub fn GraphPass.copy_buffer(
+    self: &mut GraphPass,
+    src: &Buffer,
+    src_offset: u64,
+    dst: &Buffer,
+    dst_offset: u64,
+    size: u64,
+) {
+    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.copy_buffer)(self.raw, self.dev_id, src, src_offset, dst, dst_offset, size);
+}
+
+pub fn GraphPass.copy_texture_to_buffer(
+    self: &mut GraphPass,
+    tex: &Texture,
+    dst: &Buffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.copy_texture_to_buffer)(self.raw, self.dev_id, tex, dst, width, height, row_pitch, buffer_offset);
+}
+
+fn cl_fault<B: Backend>(raw: RawCommandList, err: GpuError) {
+    unsafe { B.cmd_fault(raw, err); }
+}
+
+fn rp_set_pipeline<B: Backend>(raw: RawCommandList, dev_id: DeviceId, pipe: &GraphicsPipeline) {
+    let k = pipe.key();
+    if (k.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    unsafe { B.cmd_set_graphics_pipeline(raw, k.slot, k.generation); }
+}
+fn rp_set_viewport<B: Backend>(raw: RawCommandList, vp: Viewport) {
+    unsafe { B.cmd_set_viewport(raw, vp); }
+}
+fn rp_set_scissor<B: Backend>(raw: RawCommandList, sc: Scissor) {
+    unsafe { B.cmd_set_scissor(raw, sc); }
+}
+fn rp_set_push<B: Backend>(raw: RawCommandList, offset: u32, data: Slice<u8>) {
+    unsafe { B.cmd_set_push_constants(raw, offset, data); }
+}
+fn rp_set_vb<B: Backend>(raw: RawCommandList, dev_id: DeviceId, binding: u32, buf: &Buffer, offset: u64, stride: u32) {
+    let k = buf.key();
+    if (k.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (offset > buf.size()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_set_vertex_buffer(raw, binding, k.slot, k.generation, offset, stride); }
+}
+fn rp_set_ib<B: Backend>(raw: RawCommandList, dev_id: DeviceId, buf: &Buffer, offset: u64, format: IndexFormat) {
+    let k = buf.key();
+    if (k.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (offset > buf.size()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_set_index_buffer(raw, k.slot, k.generation, offset, format); }
+}
+fn rp_draw<B: Backend>(raw: RawCommandList, args: DrawArgs) {
+    unsafe { B.cmd_draw(raw, args); }
+}
+fn rp_draw_indexed<B: Backend>(raw: RawCommandList, args: DrawIndexedArgs) {
+    unsafe { B.cmd_draw_indexed(raw, args); }
+}
+fn cl_copy_buf<B: Backend>(raw: RawCommandList, dev_id: DeviceId, src: &Buffer, so: u64, dst: &Buffer, doff: u64, sz: u64) {
+    let sk = src.key();
+    let dk = dst.key();
+    if (sk.device_id.repr() != dev_id.repr() || dk.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (so > src.size() || sz > src.size() - so || doff > dst.size() || sz > dst.size() - doff) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_copy_buffer(raw, sk.slot, sk.generation, so, dk.slot, dk.generation, doff, sz); }
+}
+fn cl_copy_tex<B: Backend>(raw: RawCommandList, dev_id: DeviceId, tex: &Texture, dst: &Buffer, w: u32, h: u32, rp: u32, bo: u64) {
+    let tk = tex.key();
+    let dk = dst.key();
+    if (tk.device_id.repr() != dev_id.repr() || dk.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    let bpp = tex.format().byte_size();
+    if (w == 0 || h == 0 || w > tex.width() || h > tex.height() || bpp == 0) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let min_row = (w as u64) * (bpp as u64);
+    if ((rp as u64) < min_row || (rp % bpp) != 0) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    let total = (h as u64) * (rp as u64);
+    if (bo > dst.size() || total > dst.size() - bo) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_copy_texture_to_buffer(raw, tk.slot, tk.generation, dk.slot, dk.generation, w, h, rp, bo); }
+}
+
+enum PassKind impl ops::Eq {
+    render,
+    command,
+}
+
+fn PassKind.eq(self: &PassKind, other: &PassKind): bool {
+    let a: u32 = match *self { .render => 0, .command => 1, };
+    let b: u32 = match *other { .render => 0, .command => 1, };
+    return a == b;
+}
+
+struct GraphTexNode {
+    imported: bool;
+    tex_key: ResourceKey;
+    view_key: ResourceKey;
+    desc: TextureDesc;
+    initial_state: ResourceState;
+    final_state: ResourceState;
+    current_state: ResourceState;
+    estimated_bytes: u64;
+    first_pass: i32;
+    last_pass: i32;
+}
+
+struct GraphBufNode {
+    buf_key: ResourceKey;
+    initial_state: ResourceState;
+    final_state: ResourceState;
+    current_state: ResourceState;
+}
+
+struct PassMeta {
+    name_buf: u8[64];
+    name_len: usize;
+    kind: PassKind;
+    cb_index: usize;
+    width: u32;
+    height: u32;
+    side_effect: bool;
+    tex_start: usize;
+    tex_count: usize;
+    buf_start: usize;
+    buf_count: usize;
+}
+
+fn pass_names_equal(a: &PassMeta, b: StringView): bool {
+    let bs = b.bytes();
+    if (a.name_len != bs.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < a.name_len; i += 1) {
+        if (a.name_buf[i] != bs[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn estimate_texture_bytes(desc: &TextureDesc): u64 {
+    var bpp = desc.format.byte_size() as u64;
+    if (bpp == 0) { bpp = 4; }
+    var sz = (desc.width as u64) * (desc.height as u64) * bpp;
+    let align: u64 = 65536;
+    if (sz == 0) { return align; }
+    return (sz + (align - 1)) & (~(align - 1));
+}
+
+pub type GraphPassFn = &Fn(&mut GraphPass, &Resolved);
+
+pub ref struct FrameGraph {
+    cbs: ArenaList<GraphPassFn>;
+    textures: ArrayList<GraphTexNode>;
+    buffers: ArrayList<GraphBufNode>;
+    passes: ArrayList<PassMeta>;
+    tex_uses: ArrayList<TexUse>;
+    buf_uses: ArrayList<BufUse>;
+}
+
+pub fn FrameGraph.begin(arena: &Arena): FrameGraph from arena {
+    return FrameGraph {
+        cbs: ArenaList<GraphPassFn>.new(arena),
+        textures: ArrayList<GraphTexNode>.new(),
+        buffers: ArrayList<GraphBufNode>.new(),
+        passes: ArrayList<PassMeta>.new(),
+        tex_uses: ArrayList<TexUse>.new(),
+        buf_uses: ArrayList<BufUse>.new(),
+    };
+}
+
+pub fn FrameGraph.import_texture(
+    self: &mut FrameGraph,
+    tex: &Texture,
+    view: &TextureView,
+    initial: ResourceState,
+    final_state: ResourceState,
+): GraphTexId fails GraphError {
+    let id = self.textures.len() as u32;
+    let dummy_desc = TextureDesc {
+        width: tex.width(),
+        height: tex.height(),
+        depth: 1,
+        mip_levels: tex.mip_levels(),
+        format: tex.format(),
+        usage: tex.usage(),
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+    match self.textures.try_push(GraphTexNode {
+        imported: true,
+        tex_key: tex.key(),
+        view_key: view.key(),
+        desc: dummy_desc,
+        initial_state: initial,
+        final_state: final_state,
+        current_state: initial,
+        estimated_bytes: 0,
+        first_pass: -1,
+        last_pass: -1,
+    }) {
+        ok() => {},
+        err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+    }
+    return ok(GraphTexId.from_repr(id));
+}
+
+pub fn FrameGraph.transient_texture(
+    self: &mut FrameGraph,
+    desc: TextureDesc,
+): GraphTexId fails GraphError {
+    let id = self.textures.len() as u32;
+    let zero_key = ResourceKey { device_id: DeviceId.from_repr(0), slot: 0, generation: 0 };
+    let est = estimate_texture_bytes(&desc);
+    match self.textures.try_push(GraphTexNode {
+        imported: false,
+        tex_key: zero_key,
+        view_key: zero_key,
+        desc: desc,
+        initial_state: ResourceState.undefined,
+        final_state: ResourceState.undefined,
+        current_state: ResourceState.undefined,
+        estimated_bytes: est,
+        first_pass: -1,
+        last_pass: -1,
+    }) {
+        ok() => {},
+        err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+    }
+    return ok(GraphTexId.from_repr(id));
+}
+
+pub fn FrameGraph.import_buffer(
+    self: &mut FrameGraph,
+    buf: &Buffer,
+    initial: ResourceState,
+    final_state: ResourceState,
+): GraphBufId fails GraphError {
+    let id = self.buffers.len() as u32;
+    match self.buffers.try_push(GraphBufNode {
+        buf_key: buf.key(),
+        initial_state: initial,
+        final_state: final_state,
+        current_state: initial,
+    }) {
+        ok() => {},
+        err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+    }
+    return ok(GraphBufId.from_repr(id));
+}
+
+fn FrameGraph.validate_and_push_meta(
+    self: &mut FrameGraph,
+    name: StringView,
+    kind: PassKind,
+    cb_index: usize,
+    width: u32,
+    height: u32,
+    side_effect: bool,
+    tex_uses: Slice<TexUse>,
+    buf_uses: Slice<BufUse>,
+) fails GraphError {
+    if (self.passes.len() >= MAX_GRAPH_PASSES) {
+        return err(GraphError.pass_limit_exceeded);
+    }
+    for (var i: usize = 0; i < self.passes.len(); i += 1) {
+        if (pass_names_equal(&self.passes[i], name)) {
+            return err(GraphError.duplicate_pass_name);
+        }
+    }
+    for (var i: usize = 0; i < tex_uses.len(); i += 1) {
+        let u = tex_uses[i];
+        if ((u.id.repr() as usize) >= self.textures.len()) {
+            return err(GraphError.invalid_resource_id);
+        }
+        for (var j: usize = i + 1; j < tex_uses.len(); j += 1) {
+            if (tex_uses[j].id.repr() == u.id.repr()) {
+                if (u.access.is_write() || tex_uses[j].access.is_write() || u.access != tex_uses[j].access) {
+                    return err(GraphError.conflicting_access);
+                }
+            }
+        }
+    }
+    for (var i: usize = 0; i < buf_uses.len(); i += 1) {
+        let u = buf_uses[i];
+        if ((u.id.repr() as usize) >= self.buffers.len()) {
+            return err(GraphError.invalid_resource_id);
+        }
+        for (var j: usize = i + 1; j < buf_uses.len(); j += 1) {
+            if (buf_uses[j].id.repr() == u.id.repr()) {
+                if (u.access.is_write() || buf_uses[j].access.is_write() || u.access != buf_uses[j].access) {
+                    return err(GraphError.conflicting_access);
+                }
+            }
+        }
+    }
+
+    let tex_start = self.tex_uses.len();
+    for (var i: usize = 0; i < tex_uses.len(); i += 1) {
+        match self.tex_uses.try_push(tex_uses[i]) {
+            ok() => {},
+            err(e) => {
+                self.tex_uses.truncate(tex_start);
+                return err(GraphError.gpu { cause: GpuError.alloc { cause: e } });
+            },
+        }
+    }
+    let buf_start = self.buf_uses.len();
+    for (var i: usize = 0; i < buf_uses.len(); i += 1) {
+        match self.buf_uses.try_push(buf_uses[i]) {
+            ok() => {},
+            err(e) => {
+                self.tex_uses.truncate(tex_start);
+                self.buf_uses.truncate(buf_start);
+                return err(GraphError.gpu { cause: GpuError.alloc { cause: e } });
+            },
+        }
+    }
+
+    var name_buf: u8[64] = [0; 64];
+    let bs = name.bytes();
+    var nlen = bs.len();
+    if (nlen > 64) { nlen = 64; }
+    for (var i: usize = 0; i < nlen; i += 1) {
+        name_buf[i] = bs[i];
+    }
+    match self.passes.try_push(PassMeta {
+        name_buf: name_buf,
+        name_len: nlen,
+        kind: kind,
+        cb_index: cb_index,
+        width: width,
+        height: height,
+        side_effect: side_effect,
+        tex_start: tex_start,
+        tex_count: tex_uses.len(),
+        buf_start: buf_start,
+        buf_count: buf_uses.len(),
+    }) {
+        ok() => {},
+        err(e) => {
+            self.tex_uses.truncate(tex_start);
+            self.buf_uses.truncate(buf_start);
+            return err(GraphError.gpu { cause: GpuError.alloc { cause: e } });
+        },
+    }
+    return ok();
+}
+
+pub fn FrameGraph.add_render_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+    self: &mut FrameGraph,
+    name: StringView,
+    width: u32,
+    height: u32,
+    tex_uses: Slice<TexUse>,
+    buf_uses: Slice<BufUse>,
+    run: &F,
+) fails GraphError {
+    let cb_idx = self.cbs.len();
+    try self.validate_and_push_meta(
+        name,
+        PassKind.render,
+        cb_idx,
+        width,
+        height,
+        false,
+        tex_uses,
+        buf_uses,
+    );
+    self.cbs.push(run);
+    return ok();
+}
+
+pub fn FrameGraph.add_command_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+    self: &mut FrameGraph,
+    name: StringView,
+    side_effect: bool,
+    tex_uses: Slice<TexUse>,
+    buf_uses: Slice<BufUse>,
+    run: &F,
+) fails GraphError {
+    let cb_idx = self.cbs.len();
+    try self.validate_and_push_meta(
+        name,
+        PassKind.command,
+        cb_idx,
+        0,
+        0,
+        side_effect,
+        tex_uses,
+        buf_uses,
+    );
+    self.cbs.push(run);
+    return ok();
+}
+
+// Compiles dependencies, culls dead passes, allocates transients, emits batched barriers,
+// and executes every live pass closure stored in the frame arena.
+pub fn FrameGraph.execute<B: Backend>(
+    self: &mut FrameGraph,
+    core: &DeviceCore<B>,
+    cl: &mut CommandList<B>,
+): GraphExecution fails GraphError {
+    let n = self.passes.len();
+    var adj: u64[64] = [0; 64];
+    var in_deg: u32[64] = [0; 64];
+
+    // 1. Validate read-before-write on uninitialized transient textures and build dependency DAG.
+    var last_tex_writer: i32[64] = [-1; 64];
+    var tex_written: bool[64] = [false; 64];
+    var last_buf_writer: i32[64] = [-1; 64];
+
+    for (var t: usize = 0; t < self.textures.len() && t < 64; t += 1) {
+        if (self.textures[t].imported) {
+            tex_written[t] = true;
+        }
+    }
+
+    for (var p: usize = 0; p < n; p += 1) {
+        let pm = self.passes[p];
+        for (var k: usize = 0; k < pm.tex_count; k += 1) {
+            let u = self.tex_uses[pm.tex_start + k];
+            let tid = u.id.repr() as usize;
+            if (tid < 64) {
+                if (!u.access.is_write() && !tex_written[tid]) {
+                    return err(GraphError.read_before_write);
+                }
+                let prev_w = last_tex_writer[tid];
+                if (prev_w >= 0 && (prev_w as usize) != p) {
+                    let bit: u64 = (1 as u64) << (p as u64);
+                    if ((adj[prev_w as usize] & bit) == 0) {
+                        adj[prev_w as usize] |= bit;
+                        in_deg[p] += 1;
+                    }
+                }
+                if (u.access.is_write()) {
+                    for (var prev: usize = 0; prev < p; prev += 1) {
+                        let prev_m = self.passes[prev];
+                        for (var r: usize = 0; r < prev_m.tex_count; r += 1) {
+                            if (self.tex_uses[prev_m.tex_start + r].id.repr() == u.id.repr()) {
+                                let bit: u64 = (1 as u64) << (p as u64);
+                                if ((adj[prev] & bit) == 0) {
+                                    adj[prev] |= bit;
+                                    in_deg[p] += 1;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    last_tex_writer[tid] = p as i32;
+                    tex_written[tid] = true;
+                }
+            }
+        }
+        for (var k: usize = 0; k < pm.buf_count; k += 1) {
+            let u = self.buf_uses[pm.buf_start + k];
+            let bid = u.id.repr() as usize;
+            if (bid < 64) {
+                let prev_w = last_buf_writer[bid];
+                if (prev_w >= 0 && (prev_w as usize) != p) {
+                    let bit: u64 = (1 as u64) << (p as u64);
+                    if ((adj[prev_w as usize] & bit) == 0) {
+                        adj[prev_w as usize] |= bit;
+                        in_deg[p] += 1;
+                    }
+                }
+                if (u.access.is_write()) {
+                    for (var prev: usize = 0; prev < p; prev += 1) {
+                        let prev_m = self.passes[prev];
+                        for (var r: usize = 0; r < prev_m.buf_count; r += 1) {
+                            if (self.buf_uses[prev_m.buf_start + r].id.repr() == u.id.repr()) {
+                                let bit: u64 = (1 as u64) << (p as u64);
+                                if ((adj[prev] & bit) == 0) {
+                                    adj[prev] |= bit;
+                                    in_deg[p] += 1;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    last_buf_writer[bid] = p as i32;
+                }
+            }
+        }
+    }
+
+    // 2. Kahn's topological sort (preserves declaration order among independent passes).
+    var order: usize[64] = [0; 64];
+    var order_len: usize = 0;
+    var visited: bool[64] = [false; 64];
+    while (order_len < n) {
+        var picked: i32 = -1;
+        for (var p: usize = 0; p < n; p += 1) {
+            if (!visited[p] && in_deg[p] == 0) {
+                picked = p as i32;
+                break;
+            }
+        }
+        if (picked < 0) {
+            return err(GraphError.cycle_detected);
+        }
+        let u = picked as usize;
+        visited[u] = true;
+        order[order_len] = u;
+        order_len += 1;
+        for (var v: usize = 0; v < n; v += 1) {
+            let bit: u64 = (1 as u64) << (v as u64);
+            if ((adj[u] & bit) != 0) {
+                in_deg[v] -= 1;
+            }
+        }
+    }
+
+    // 3. Dead-pass culling: mark passes that write an imported resource or have side_effect,
+    // then propagate backwards along resource dependencies.
+    var live: bool[64] = [false; 64];
+    for (var p: usize = 0; p < n; p += 1) {
+        let pm = self.passes[p];
+        if (pm.side_effect) {
+            live[p] = true;
+            continue;
+        }
+        for (var k: usize = 0; k < pm.tex_count; k += 1) {
+            let u = self.tex_uses[pm.tex_start + k];
+            if (u.access.is_write() && self.textures[u.id.repr() as usize].imported) {
+                live[p] = true;
+                break;
+            }
+        }
+        if (!live[p]) {
+            for (var k: usize = 0; k < pm.buf_count; k += 1) {
+                let u = self.buf_uses[pm.buf_start + k];
+                if (u.access.is_write()) {
+                    live[p] = true;
+                    break;
+                }
+            }
+        }
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (var u: usize = 0; u < n; u += 1) {
+            if (live[u]) { continue; }
+            for (var v: usize = 0; v < n; v += 1) {
+                let bit: u64 = (1 as u64) << (v as u64);
+                if (live[v] && (adj[u] & bit) != 0) {
+                    live[u] = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // 4. Compute transient lifetimes [first_pass, last_pass] over live topological order.
+    var live_order: usize[64] = [0; 64];
+    var live_count: usize = 0;
+    for (var idx: usize = 0; idx < order_len; idx += 1) {
+        let p = order[idx];
+        if (live[p]) {
+            let step = live_count as i32;
+            live_order[live_count] = p;
+            live_count += 1;
+            let pm = self.passes[p];
+            for (var k: usize = 0; k < pm.tex_count; k += 1) {
+                let tid = self.tex_uses[pm.tex_start + k].id.repr() as usize;
+                if (self.textures[tid].first_pass < 0) {
+                    self.textures[tid].first_pass = step;
+                }
+                self.textures[tid].last_pass = step;
+            }
+        }
+    }
+
+    // 5. Simulate placed-heap transient aliasing with `OffsetAllocator` & allocate live transients.
+    var transient_peak_bytes: u64 = 0;
+    var transient_count: u32 = 0;
+    for (var t: usize = 0; t < self.textures.len(); t += 1) {
+        if (!self.textures[t].imported && self.textures[t].first_pass >= 0) {
+            transient_peak_bytes += self.textures[t].estimated_bytes;
+            transient_count += 1;
+        }
+    }
+    var aliased_peak_bytes: u64 = 0;
+    if (transient_peak_bytes > 0) {
+        match OffsetAllocator.new(transient_peak_bytes + 65536, 128) {
+            ok(oa_val) => {
+                var oa = move oa_val;
+                var handles: (AllocHandle?)[64] = [null; 64];
+                for (var step: usize = 0; step < live_count; step += 1) {
+                    for (var t: usize = 0; t < self.textures.len() && t < 64; t += 1) {
+                        if (!self.textures[t].imported && self.textures[t].first_pass == (step as i32)) {
+                            match oa.allocate(self.textures[t].estimated_bytes, 65536) {
+                                ok(h) => { handles[t] = h; },
+                                err(_) => {},
+                            }
+                        }
+                    }
+                    let used = oa.stats().used_bytes;
+                    if (used > aliased_peak_bytes) {
+                        aliased_peak_bytes = used;
+                    }
+                    for (var t: usize = 0; t < self.textures.len() && t < 64; t += 1) {
+                        if (!self.textures[t].imported && self.textures[t].last_pass == (step as i32)) {
+                            if let h = handles[t] {
+                                discard oa.free(h);
+                                handles[t] = null;
+                            }
+                        }
+                    }
+                }
+            },
+            err(_) => {},
+        }
+    }
+
+    var transient_pairs = ArrayList<TransientTexPair>.new();
+    var resolved = Resolved {
+        textures: ArrayList<ResolvedTexEntry>.new(),
+        buffers: ArrayList<ResolvedBufEntry>.new(),
+    };
+    let zero_key = ResourceKey { device_id: DeviceId.from_repr(0), slot: 0, generation: 0 };
+    for (var t: usize = 0; t < self.textures.len(); t += 1) {
+        if (self.textures[t].imported) {
+            match resolved.textures.try_push(ResolvedTexEntry {
+                tex_key: self.textures[t].tex_key,
+                view_key: self.textures[t].view_key,
+                extent: Extent2D { width: self.textures[t].desc.width, height: self.textures[t].desc.height },
+                format: self.textures[t].desc.format,
+                valid: true,
+            }) {
+                ok() => {},
+                err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+            }
+        } else if (self.textures[t].first_pass >= 0) {
+            let pair = try core.alloc_graph_transient(self.textures[t].desc);
+            self.textures[t].tex_key = pair.tex_key;
+            self.textures[t].view_key = pair.view_key;
+            match transient_pairs.try_push(pair) {
+                ok() => {},
+                err(e) => {
+                    discard core.retire_graph_transient(
+                        pair,
+                        Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) },
+                    );
+                    return err(GraphError.gpu { cause: GpuError.alloc { cause: e } });
+                },
+            }
+            match resolved.textures.try_push(ResolvedTexEntry {
+                tex_key: pair.tex_key,
+                view_key: pair.view_key,
+                extent: Extent2D { width: pair.width, height: pair.height },
+                format: pair.format,
+                valid: true,
+            }) {
+                ok() => {},
+                err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+            }
+        } else {
+            match resolved.textures.try_push(ResolvedTexEntry {
+                tex_key: zero_key,
+                view_key: zero_key,
+                extent: Extent2D { width: 0, height: 0 },
+                format: Format.unknown,
+                valid: false,
+            }) {
+                ok() => {},
+                err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+            }
+        }
+    }
+    for (var b: usize = 0; b < self.buffers.len(); b += 1) {
+        match resolved.buffers.try_push(ResolvedBufEntry {
+            buf_key: self.buffers[b].buf_key,
+            valid: true,
+        }) {
+            ok() => {},
+            err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+        }
+    }
+
+    // 6. Execute live passes in topological order, deriving batched barriers before each pass.
+    let pass_ops = PassOps {
+        set_pipeline: rp_set_pipeline<B>,
+        set_viewport: rp_set_viewport<B>,
+        set_scissor: rp_set_scissor<B>,
+        set_push_constants: rp_set_push<B>,
+        set_vertex_buffer: rp_set_vb<B>,
+        set_index_buffer: rp_set_ib<B>,
+        draw: rp_draw<B>,
+        draw_indexed: rp_draw_indexed<B>,
+        copy_buffer: cl_copy_buf<B>,
+        copy_texture_to_buffer: cl_copy_tex<B>,
+        fault: cl_fault<B>,
+    };
+
+    var barriers_emitted: u32 = 0;
+    var tb_batch = ArrayList<TextureBarrier>.new();
+    var bb_batch = ArrayList<BufferBarrier>.new();
+
+    for (var step: usize = 0; step < live_count; step += 1) {
+        let p = live_order[step];
+        let pm = self.passes[p];
+        tb_batch.clear();
+        bb_batch.clear();
+
+        var color_att: ColorAttachment? = null;
+        var depth_att: DepthAttachment? = null;
+
+        for (var k: usize = 0; k < pm.tex_count; k += 1) {
+            let u = self.tex_uses[pm.tex_start + k];
+            let tid = u.id.repr() as usize;
+            let wanted = u.access.to_state();
+            let cur = self.textures[tid].current_state;
+            let need_uav = cur == ResourceState.unordered_access && wanted == ResourceState.unordered_access;
+            if (cur != wanted || need_uav) {
+                match tb_batch.try_push(TextureBarrier {
+                    texture: self.textures[tid].tex_key,
+                    before: cur,
+                    after: wanted,
+                }) {
+                    ok() => {},
+                    err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+                }
+                self.textures[tid].current_state = wanted;
+                barriers_emitted += 1;
+            }
+            if (u.access == PassAccessKind.color_write) {
+                color_att = ColorAttachment {
+                    view: self.textures[tid].view_key,
+                    load: u.load,
+                    store: u.store,
+                    clear_color: u.clear_color,
+                };
+            } else if (u.access == PassAccessKind.depth_write || u.access == PassAccessKind.depth_read) {
+                depth_att = DepthAttachment {
+                    view: self.textures[tid].view_key,
+                    load: u.load,
+                    store: u.store,
+                    clear_depth: u.clear_depth,
+                };
+            }
+        }
+
+        for (var k: usize = 0; k < pm.buf_count; k += 1) {
+            let u = self.buf_uses[pm.buf_start + k];
+            let bid = u.id.repr() as usize;
+            let wanted = u.access.to_state();
+            let cur = self.buffers[bid].current_state;
+            let need_uav = cur == ResourceState.unordered_access && wanted == ResourceState.unordered_access;
+            if (cur != wanted || need_uav) {
+                match bb_batch.try_push(BufferBarrier {
+                    buffer: self.buffers[bid].buf_key,
+                    before: cur,
+                    after: wanted,
+                }) {
+                    ok() => {},
+                    err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+                }
+                self.buffers[bid].current_state = wanted;
+                barriers_emitted += 1;
+            }
+        }
+
+        if (tb_batch.len() > 0 || bb_batch.len() > 0) {
+            cl.barriers(tb_batch.as_slice(), bb_batch.as_slice());
+        }
+
+        let cl_h = cmd_handle_for_graph<B>(&*cl);
+        if (pm.kind == PassKind.render) {
+            let rp_desc = RenderPassDesc {
+                color: color_att,
+                depth: depth_att,
+                width: pm.width,
+                height: pm.height,
+            };
+            var rp = cl.render(&rp_desc);
+            var gp = GraphPass {
+                raw: cl_h.raw,
+                dev_id: cl_h.dev_id,
+                is_render: true,
+                ops: pass_ops,
+            };
+            if let cb = self.cbs.get(pm.cb_index) {
+                (*cb)(&mut gp, &resolved);
+            }
+            discard move rp;
+        } else {
+            var gp = GraphPass {
+                raw: cl_h.raw,
+                dev_id: cl_h.dev_id,
+                is_render: false,
+                ops: pass_ops,
+            };
+            if let cb = self.cbs.get(pm.cb_index) {
+                (*cb)(&mut gp, &resolved);
+            }
+        }
+    }
+
+    // 7. Emit final-state transitions for all imported resources.
+    tb_batch.clear();
+    bb_batch.clear();
+    for (var t: usize = 0; t < self.textures.len(); t += 1) {
+        if (self.textures[t].imported) {
+            let cur = self.textures[t].current_state;
+            let fin = self.textures[t].final_state;
+            if (cur != fin && fin != ResourceState.undefined) {
+                match tb_batch.try_push(TextureBarrier {
+                    texture: self.textures[t].tex_key,
+                    before: cur,
+                    after: fin,
+                }) {
+                    ok() => {},
+                    err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+                }
+                self.textures[t].current_state = fin;
+                barriers_emitted += 1;
+            }
+        }
+    }
+    for (var b: usize = 0; b < self.buffers.len(); b += 1) {
+        let cur = self.buffers[b].current_state;
+        let fin = self.buffers[b].final_state;
+        if (cur != fin && fin != ResourceState.undefined) {
+            match bb_batch.try_push(BufferBarrier {
+                buffer: self.buffers[b].buf_key,
+                before: cur,
+                after: fin,
+            }) {
+                ok() => {},
+                err(e) => { return err(GraphError.gpu { cause: GpuError.alloc { cause: e } }); },
+            }
+            self.buffers[b].current_state = fin;
+            barriers_emitted += 1;
+        }
+    }
+    if (tb_batch.len() > 0 || bb_batch.len() > 0) {
+        cl.barriers(tb_batch.as_slice(), bb_batch.as_slice());
+    }
+
+    let stats = GraphStats {
+        pass_count: n as u32,
+        executed_passes: live_count as u32,
+        culled_passes: (n - live_count) as u32,
+        barriers_emitted: barriers_emitted,
+        transient_textures_created: transient_count,
+        transient_peak_bytes: transient_peak_bytes,
+        aliased_peak_bytes: aliased_peak_bytes,
+    };
+    return ok(GraphExecution {
+        stats: stats,
+        transients: GraphTransients { pairs: move transient_pairs },
+    });
+}

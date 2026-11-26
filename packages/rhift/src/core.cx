@@ -736,6 +736,80 @@ pub fn DeviceCore.create_compute_pipeline(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+// Internal helper for `rhift::graph` transient resource allocation/retirement (not re-exported in `lib.cx`).
+pub struct TransientTexPair {
+    pub tex_key: ResourceKey;
+    pub view_key: ResourceKey;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+}
+
+pub fn DeviceCore.alloc_graph_transient(
+    self: &DeviceCore<B>,
+    desc: TextureDesc,
+): TransientTexPair fails GpuError {
+    let tex = try self.create_texture(desc);
+    var view_opt: TextureView? = null;
+    match self.create_texture_view(&tex, TextureViewDesc.defaults()) {
+        ok(v) => { view_opt = move v; },
+        err(e) => {
+            let Texture { res_key, .. } = move tex;
+            discard self.enqueue_retire(
+                ResourceKind.texture,
+                res_key.slot,
+                res_key.generation,
+                QueueId.from_repr(0),
+                Serial.from_repr(0),
+            );
+            return err(e);
+        },
+    }
+    let Texture { res_key: tex_key, tex_width, tex_height, tex_format, .. } = move tex;
+    if let v = move view_opt {
+        let TextureView { res_key: view_key, .. } = move v;
+        return ok(TransientTexPair {
+            tex_key: tex_key,
+            view_key: view_key,
+            width: tex_width,
+            height: tex_height,
+            format: tex_format,
+        });
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.retire_graph_transient(
+    self: &DeviceCore<B>,
+    pair: TransientTexPair,
+    after: Submission,
+) fails GpuError {
+    if (pair.tex_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    // Retire child view with parent texture unpin (R-G27), then retire parent texture.
+    {
+        var g = self.retire_q.lock();
+        try g.get_mut().retire_with_parent(
+            ResourceKind.view,
+            pair.view_key.slot,
+            pair.view_key.generation,
+            after.queue,
+            after.serial,
+            ResourceKind.texture,
+            pair.tex_key.slot,
+            pair.tex_key.generation,
+        );
+    }
+    return self.enqueue_retire(
+        ResourceKind.texture,
+        pair.tex_key.slot,
+        pair.tex_key.generation,
+        after.queue,
+        after.serial,
+    );
+}
+
 pub fn DeviceCore.retire_buffer(self: &DeviceCore<B>, buf: Buffer, after: Submission) fails GpuError {
     let Buffer { res_key, .. } = move buf;
     if (res_key.device_id.repr() != self.dev_id.repr()) {
@@ -931,6 +1005,16 @@ pub linear struct CommandList<B: Backend> {
 
 pub fn CommandList.kind(self: &CommandList<B>): QueueKind {
     return self.cmd_kind;
+}
+
+// Package-internal accessor for `rhift::graph` (not re-exported in `lib.cx`).
+pub struct GraphCmdHandle {
+    pub raw: RawCommandList;
+    pub dev_id: DeviceId;
+}
+
+pub fn cmd_handle_for_graph<B: Backend>(cl: &CommandList<B>): GraphCmdHandle {
+    return GraphCmdHandle { raw: cl.raw, dev_id: cl.dev_id };
 }
 
 pub fn CommandList.abandon(self: CommandList<B>) {
