@@ -1,10 +1,19 @@
 module render::rhift_renderer_test;
 
 import render::backend::DamageRect;
+import render::backend::GradientStop;
 import render::backend::PaintList;
 import render::backend::QUAD_KIND_BORDER;
 import render::backend::QUAD_KIND_SOLID;
 import render::backend::QuadInstance;
+import render::backend::ShadowDesc;
+import render::image::ImageCache;
+import render::image::ImageId;
+import render::image::encode_qoi;
+import render::path::DEFAULT_TILE_SIZE;
+import render::path::PathBuilder;
+import render::path::PathMesh;
+import render::path::WINDING_NONZERO;
 import render::rhift_renderer::RenderFrameResult;
 import render::rhift_renderer::RendererConfig;
 import render::rhift_renderer::RhiftRenderer;
@@ -23,6 +32,9 @@ import rhift::Null;
 import rhift::Validated;
 import rhift::Vulkan;
 import std::collection::ArrayList;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
 
 @target::os("windows")
 import platform::win32::window::ChromeConfig;
@@ -505,6 +517,396 @@ test "rhift_renderer_vulkan_linux_quads_and_swapchain" {
             assert_m2_pixels(vk_px.as_slice(), 128);
             run_linux_xcb_swapchain(&mut vr, &list, clear);
             assert(vr.debug_message_count() == 0, "Linux Vulkan must emit 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+// =========================================================================
+// M3 (P3.2): Gradients, Levien shadow, dashed/per-side borders, Slug path,
+//            QOI ImageCache, GlyphAtlas A8, strict z-order & cross-backend parity
+// =========================================================================
+
+fn prepare_m3_assets<B: Backend>(r: &mut RhiftRenderer<B>): u32 {
+    // 1. Encode a 4x4 cyan QOI image, decode into ImageCache, upload to GPU, and test eviction.
+    var raw_img = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 16; i += 1) {
+        raw_img.push(0);
+        raw_img.push(210);
+        raw_img.push(210);
+        raw_img.push(255);
+    }
+    var qoi_ok = false;
+    var qoi_bytes = ArrayList<u8>.new();
+    match encode_qoi(4, 4, raw_img.as_slice()) {
+        ok(b) => { qoi_bytes = move b; qoi_ok = true; },
+        err(_) => {},
+    }
+    assert(qoi_ok, "M3 encode_qoi");
+
+    var ic = ImageCache.new(1024 * 64);
+    var img_id = ImageId.from_u32(0);
+    match ic.decode_and_insert(qoi_bytes.as_slice()) {
+        ok(id) => { img_id = id; },
+        err(_) => { assert(false, "M3 decode_and_insert"); },
+    }
+    var uploaded = false;
+    if let entry = ic.get(img_id) {
+        match r.upload_image_rgba(img_id.raw(), entry.width, entry.height, entry.rgba.as_slice()) {
+            ok() => { uploaded = true; },
+            err(_) => {},
+        }
+    }
+    assert(uploaded, "M3 GPU upload QOI image");
+
+    // Upload a dummy temp image and verify GPU cache eviction works cleanly.
+    let tmp_px: u8[16] = [255; 16];
+    var up_tmp = false;
+    match r.upload_image_rgba(999, 2, 2, (&tmp_px)[0..16]) {
+        ok() => { up_tmp = true; },
+        err(_) => {},
+    }
+    assert(up_tmp, "M3 upload temp image");
+    var ev_ok = false;
+    match r.evict_image(999) {
+        ok() => { ev_ok = true; },
+        err(_) => {},
+    }
+    assert(ev_ok, "M3 evict temp image");
+
+    // 2. Allocate a glyph in GlyphAtlas (32x32 page) and upload A8 bitmap.
+    var atlas = GlyphAtlas.new(32, 32, 2);
+    let gkey = GlyphKey { font_id: 1, glyph_id: 77, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    var a8 = ArrayList<u8>.new();
+    for (var p: usize = 0; p < 32 * 32; p += 1) {
+        a8.push(0);
+    }
+    if let rect = atlas.get_or_alloc(gkey, 12, 12) {
+        for (var gy: u16 = 0; gy < rect.h; gy += 1) {
+            for (var gx: u16 = 0; gx < rect.w; gx += 1) {
+                let idx = ((rect.y + gy) as usize) * 32 + ((rect.x + gx) as usize);
+                a8[idx] = 255;
+            }
+        }
+    } else {
+        assert(false, "M3 GlyphAtlas alloc");
+    }
+    var atlas_ok = false;
+    match r.upload_glyph_atlas_a8(32, 32, a8.as_slice()) {
+        ok() => { atlas_ok = true; },
+        err(_) => {},
+    }
+    assert(atlas_ok, "M3 upload_glyph_atlas_a8");
+
+    return img_id.raw();
+}
+
+fn make_m3_paint_list(img_id: u32): PaintList {
+    var list = PaintList.new();
+
+    // Cell 1: Linear gradient (16, 16) size (80, 32) red -> blue
+    let lin_stops: GradientStop[2] = [
+        GradientStop { offset: 0.0, color_rgba: 0xFF0000FF },
+        GradientStop { offset: 1.0, color_rgba: 0x0000FFFF },
+    ];
+    list.push_linear_gradient(16.0, 16.0, 80.0, 32.0, 0.0, 0.0, 256.0, 256.0, 0,
+        16.0, 32.0, 96.0, 32.0, (&lin_stops)[0..2], 1.0);
+
+    // Cell 2: Radial gradient (112, 16) size (48, 48) white -> green
+    let rad_stops: GradientStop[2] = [
+        GradientStop { offset: 0.0, color_rgba: 0xFFFFFFFF },
+        GradientStop { offset: 1.0, color_rgba: 0x00C000FF },
+    ];
+    list.push_radial_gradient(112.0, 16.0, 48.0, 48.0, 0.0, 0.0, 256.0, 256.0, 0,
+        136.0, 40.0, 4.0, 22.0, (&rad_stops)[0..2], 1.0);
+
+    // Cell 3: Per-side border (top=6 black, R/B/L=0, fill red) at (176, 16) size (64, 48)
+    list.quads.push(QuadInstance {
+        x: 176.0, y: 16.0, w: 64.0, h: 48.0,
+        clip_x: 0.0, clip_y: 0.0, clip_w: 256.0, clip_h: 256.0,
+        radii_packed: 0,
+        color_rgba: 0xD02020FF,
+        border_rgba: 0x101010FF,
+        border_w_packed: 6, // T=6, R=0, B=0, L=0
+        uv_x: 0.0, uv_y: 0.0,
+        flags: (QUAD_KIND_BORDER & 0xF) | (255 << 4),
+        payload_offset: 0,
+    });
+
+    // Cell 4: Dashed blue border at (16, 80) size (96, 40), dash=8, gap=8
+    list.push_dashed_border(16.0, 80.0, 96.0, 40.0, 0.0, 0.0, 256.0, 256.0,
+        0.0, 4.0, 8.0, 8.0, 0x2020E0FF, 1.0);
+
+    // Cell 5: Levien analytic shadow at (140, 84) size (64, 40), sigma=6
+    let sh = ShadowDesc {
+        x: 140.0, y: 84.0, w: 64.0, h: 40.0,
+        corner_radius: 4.0, blur_sigma: 6.0, spread: 0.0, offset_x: 0.0, offset_y: 0.0,
+        color_rgba: 0x000000D0,
+    };
+    list.push_box_shadow(&sh, 0.0, 0.0, 256.0, 256.0, 1.0);
+
+    // Cell 6: Slug SVG triangle (M 32 148 L 96 148 L 64 212 Z), purple
+    var pb_tri = PathBuilder.new();
+    var parse_ok = false;
+    match pb_tri.parse_svg_path("M 32 148 L 96 148 L 64 212 Z") {
+        ok() => { parse_ok = true; },
+        err(_) => {},
+    }
+    assert(parse_ok, "M3 parse SVG triangle");
+    match PathMesh.compile(&pb_tri, WINDING_NONZERO, DEFAULT_TILE_SIZE) {
+        ok(mesh) => {
+            mesh.emit_to_paint_list(&mut list, 0.0, 0.0, 0.0, 0.0, 256.0, 256.0, 0x6020A0FF, 1.0);
+        },
+        err(_) => { assert(false, "M3 compile SVG triangle"); },
+    }
+
+    // Cell 7: QOI Image quad at (128, 144) size (48, 48)
+    list.push_image_quad(128.0, 144.0, 48.0, 48.0, 0.0, 0.0, 256.0, 256.0,
+        0, 0.0, 0.0, 1.0, 1.0, img_id, 0xFFFFFFFF, 1.0);
+
+    // Cell 8: GlyphAtlas A8 tinted orange quad at (192, 144) size (48, 48)
+    // Rect (0,0,12,12) inside 32x32 atlas -> normalized [0, 12/32] = [0, 0.375]
+    list.push_glyph_quad(192.0, 144.0, 48.0, 48.0, 0.0, 0.0, 256.0, 256.0,
+        0.02, 0.02, 0.34, 0.34, 0xFF8000FF, false, 1.0);
+
+    // Cell 9: Strict z-order stack (green quad -> blue SVG path -> cyan image -> red quad)
+    list.quads.push(QuadInstance {
+        x: 20.0, y: 220.0, w: 80.0, h: 28.0,
+        clip_x: 0.0, clip_y: 0.0, clip_w: 256.0, clip_h: 256.0,
+        radii_packed: 0, color_rgba: 0x10A030FF, border_rgba: 0, border_w_packed: 0,
+        uv_x: 0.0, uv_y: 0.0, flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4), payload_offset: 0,
+    });
+    var pb_rect = PathBuilder.new();
+    match pb_rect.parse_svg_path("M 40 222 L 100 222 L 100 246 L 40 246 Z") {
+        ok() => {},
+        err(_) => { assert(false, "M3 parse SVG rect"); },
+    }
+    match PathMesh.compile(&pb_rect, WINDING_NONZERO, DEFAULT_TILE_SIZE) {
+        ok(rmesh) => {
+            rmesh.emit_to_paint_list(&mut list, 0.0, 0.0, 0.0, 0.0, 256.0, 256.0, 0x2040E0FF, 1.0);
+        },
+        err(_) => { assert(false, "M3 compile SVG rect"); },
+    }
+    list.push_image_quad(60.0, 224.0, 30.0, 20.0, 0.0, 0.0, 256.0, 256.0,
+        0, 0.0, 0.0, 1.0, 1.0, img_id, 0xFFFFFFFF, 1.0);
+    list.quads.push(QuadInstance {
+        x: 75.0, y: 226.0, w: 20.0, h: 16.0,
+        clip_x: 0.0, clip_y: 0.0, clip_w: 256.0, clip_h: 256.0,
+        radii_packed: 0, color_rgba: 0xD02020FF, border_rgba: 0, border_w_packed: 0,
+        uv_x: 0.0, uv_y: 0.0, flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4), payload_offset: 0,
+    });
+
+    list.damage.push(DamageRect { x: 0, y: 0, w: 256, h: 256 });
+    return move list;
+}
+
+fn assert_m3_pixels(pixels: Slice<u8>, w: u32) {
+    // Linear gradient left / mid / right
+    let lg_l = px_at(pixels, w, 18, 32);
+    let lg_m = px_at(pixels, w, 56, 32);
+    let lg_r = px_at(pixels, w, 94, 32);
+    assert(lg_l[0] > 220 && lg_l[2] < 40, "M3 linear grad left red");
+    assert(lg_m[0] >= 100 && lg_m[2] >= 100 && lg_m[1] < 20, "M3 linear grad mid purple");
+    assert(lg_r[2] > 220 && lg_r[0] < 40, "M3 linear grad right blue");
+
+    // Radial gradient center / rim
+    let rg_c = px_at(pixels, w, 136, 40);
+    let rg_o = px_at(pixels, w, 158, 40);
+    assert(rg_c[0] > 240 && rg_c[1] > 240 && rg_c[2] > 240, "M3 radial grad center white");
+    assert(rg_o[1] > 170 && rg_o[0] < 35 && rg_o[2] < 35, "M3 radial grad outer green");
+
+    // Per-side border: top=6 black, interior red, right=0 red
+    let pb_top = px_at(pixels, w, 208, 19);
+    let pb_in = px_at(pixels, w, 208, 40);
+    let pb_right = px_at(pixels, w, 238, 40);
+    assert(pb_top[0] < 30 && pb_top[1] < 30 && pb_top[2] < 30, "M3 per-side top border dark");
+    assert(pb_in[0] > 190 && pb_in[1] < 50 && pb_in[2] < 50, "M3 per-side fill red");
+    assert(pb_right[0] > 190 && pb_right[1] < 50 && pb_right[2] < 50, "M3 per-side right edge red");
+
+    // Dashed border along top edge y=82: observe both blue dash and grey gap
+    var saw_dash = false;
+    var saw_gap = false;
+    for (var x: u32 = 20; x <= 108; x += 2) {
+        let p = px_at(pixels, w, x, 82);
+        if (p[2] > 200 && p[0] < 60) { saw_dash = true; }
+        if (p[0] > 220 && p[1] > 220 && p[2] > 220) { saw_gap = true; }
+    }
+    assert(saw_dash && saw_gap, "M3 dashed border must show both dashes and gaps");
+
+    // Levien analytic shadow: far outside clear bg, edge soft falloff, core dark
+    let sh_far = px_at(pixels, w, 172, 60);
+    let sh_edge = px_at(pixels, w, 172, 81);
+    let sh_core = px_at(pixels, w, 172, 104);
+    assert(sh_far[0] >= 235 && sh_far[1] >= 235, "M3 shadow far outside clean");
+    assert(sh_edge[0] < 215 && sh_edge[0] > 60, "M3 shadow edge soft falloff");
+    assert(sh_core[0] < 100, "M3 shadow core darkened");
+
+    // Slug SVG path triangle: interior purple, exterior background
+    let tri_in = px_at(pixels, w, 64, 172);
+    let tri_out = px_at(pixels, w, 20, 156);
+    assert(abs_diff_u8(tri_in[0], 96) <= 6 && abs_diff_u8(tri_in[1], 32) <= 6 && abs_diff_u8(tri_in[2], 160) <= 6, "M3 SVG triangle fill");
+    assert(tri_out[0] >= 235 && tri_out[1] >= 235 && tri_out[2] >= 235, "M3 SVG triangle exterior clean");
+
+    // QOI Image quad: cyan (0, 210, 210)
+    let img_px = px_at(pixels, w, 152, 168);
+    assert(img_px[0] < 15 && abs_diff_u8(img_px[1], 210) <= 4 && abs_diff_u8(img_px[2], 210) <= 4, "M3 QOI image cyan");
+
+    // GlyphAtlas A8 tinted orange (255, 128, 0)
+    let gly_px = px_at(pixels, w, 216, 168);
+    assert(gly_px[0] > 245 && abs_diff_u8(gly_px[1], 128) <= 4 && gly_px[2] < 15, "M3 A8 glyph orange");
+
+    // Strict z-order interleaving along y=234
+    let z0 = px_at(pixels, w, 28, 234); // green quad
+    let z1 = px_at(pixels, w, 48, 234); // blue path
+    let z2 = px_at(pixels, w, 66, 234); // cyan image
+    let z3 = px_at(pixels, w, 85, 234); // red top quad
+    assert(z0[1] > 140 && z0[0] < 40, "M3 z0 green quad");
+    assert(z1[2] > 200 && z1[1] < 90, "M3 z1 blue SVG path over green");
+    assert(z2[1] > 190 && z2[2] > 190 && z2[0] < 20, "M3 z2 cyan image over path");
+    assert(z3[0] > 190 && z3[1] < 50 && z3[2] < 50, "M3 z3 red quad over image");
+}
+
+test "rhift_renderer_p3_2_paint_passes_validated_null" {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Validated<Null> instance"); },
+    }
+    var hazards: u64 = 999;
+    if let inst = move inst_opt {
+        var r_opt: RhiftRenderer<Validated<Null>>? = null;
+        match RhiftRenderer<Validated<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r_opt = move rr; },
+            err(_) => { assert(false, "Validated<Null> renderer"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            let img_id = prepare_m3_assets(&mut r);
+            let list = make_m3_paint_list(img_id);
+            let clear: f32[4] = [240.0 / 255.0, 240.0 / 255.0, 240.0 / 255.0, 1.0];
+            var px = ArrayList<u8>.new();
+            var res_ok = false;
+            match r.render_offscreen_rgba(256, 256, &list, clear, &mut px) {
+                ok(res) => { res_ok = res.quad_batches >= 5 && res.path_batches >= 2; },
+                err(_) => {},
+            }
+            assert(res_ok, "M3 Validated<Null> z-order batch counts");
+            unsafe {
+                if let raw = r.dev.core.raw_handle() {
+                    hazards = rhift::validated_hazard_count_raw(raw);
+                }
+            }
+            (move r).close();
+        }
+    }
+    assert(hazards == 0, "M3 Validated<Null> 0 hazards");
+}
+
+@target::os("windows")
+test "rhift_renderer_p3_2_d3d12_vs_vulkan_paint_parity" {
+    let clear: f32[4] = [240.0 / 255.0, 240.0 / 255.0, 240.0 / 255.0, 1.0];
+    var d3d_px = ArrayList<u8>.new();
+
+    var d3d_idesc = InstanceDesc.defaults();
+    d3d_idesc.debug = DebugLevel.validation;
+    d3d_idesc.allow_software = true;
+    var d3d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d3d_idesc) {
+        ok(i) => { d3d_inst_opt = move i; },
+        err(_) => { assert(false, "D3d12 instance"); },
+    }
+    if let d3d_inst = move d3d_inst_opt {
+        var warp_idx: usize = 0;
+        let ads = d3d_inst.adapters();
+        for (var i: usize = 0; i < ads.len(); i += 1) {
+            if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; }
+        }
+        var dr_opt: RhiftRenderer<D3d12>? = null;
+        match RhiftRenderer<D3d12>.new(&d3d_inst, warp_idx, RendererConfig.defaults()) {
+            ok(r) => { dr_opt = move r; },
+            err(_) => { assert(false, "D3d12 renderer"); },
+        }
+        if let dr_init = move dr_opt {
+            var dr = move dr_init;
+            let img_id = prepare_m3_assets(&mut dr);
+            let list = make_m3_paint_list(img_id);
+            var ok_render = false;
+            match dr.render_offscreen_rgba(256, 256, &list, clear, &mut d3d_px) {
+                ok(res) => { ok_render = res.quad_batches >= 5 && res.path_batches >= 2; },
+                err(_) => {},
+            }
+            assert(ok_render, "M3 D3D12 offscreen render");
+            assert_m3_pixels(d3d_px.as_slice(), 256);
+            assert(dr.debug_message_count() == 0, "M3 D3D12 0 debug messages");
+            (move dr).close();
+        }
+    }
+
+    var vk_px = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "Vulkan instance"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "Vulkan renderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            let img_id = prepare_m3_assets(&mut vr);
+            let list = make_m3_paint_list(img_id);
+            var ok_render = false;
+            match vr.render_offscreen_rgba(256, 256, &list, clear, &mut vk_px) {
+                ok(res) => { ok_render = res.quad_batches >= 5 && res.path_batches >= 2; },
+                err(_) => {},
+            }
+            assert(ok_render, "M3 Vulkan offscreen render");
+            assert_m3_pixels(vk_px.as_slice(), 256);
+            assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 3) == 0, "M3 D3D12 vs Vulkan pixel parity");
+            assert(vr.debug_message_count() == 0, "M3 Vulkan 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_renderer_p3_2_vulkan_linux_paint_passes" {
+    let clear: f32[4] = [240.0 / 255.0, 240.0 / 255.0, 240.0 / 255.0, 1.0];
+    var vk_px = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "Linux Vulkan instance"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "Linux Vulkan renderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            let img_id = prepare_m3_assets(&mut vr);
+            let list = make_m3_paint_list(img_id);
+            var ok_render = false;
+            match vr.render_offscreen_rgba(256, 256, &list, clear, &mut vk_px) {
+                ok(res) => { ok_render = res.quad_batches >= 5 && res.path_batches >= 2; },
+                err(_) => {},
+            }
+            assert(ok_render, "M3 Linux Vulkan offscreen render");
+            assert_m3_pixels(vk_px.as_slice(), 256);
+            assert(vr.debug_message_count() == 0, "M3 Linux Vulkan 0 debug messages");
             (move vr).close();
         }
     }

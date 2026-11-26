@@ -1246,6 +1246,7 @@ pub fn RhiftRenderer.render_offscreen_rgba(
                             match ctx.pool.begin(&self.dev.core) {
                                 ok(cl_val) => {
                                     var cl = move cl_val;
+                                    cl.buffer_barrier(&rb, ResourceState.common, ResourceState.copy_dst);
                                     cl.copy_texture_to_buffer(&rt, &rb, width, height, pitch, 0);
                                     cl.buffer_barrier(&rb, ResourceState.copy_dst, ResourceState.common);
                                     match self.dev.graphics.submit(&self.dev.core, move cl) {
