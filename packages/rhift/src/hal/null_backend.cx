@@ -27,6 +27,8 @@ import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
 import types::AlphaMode;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::ComputePipelineDesc;
@@ -103,6 +105,8 @@ struct NullResourceStore {
     textures: ArrayList<NullTextureSlot>;
     views: ArrayList<NullViewSlot>;
     samplers: ArrayList<NullSimpleSlot>;
+    layouts: ArrayList<NullSimpleSlot>;
+    groups: ArrayList<NullSimpleSlot>;
     gfx_pipelines: ArrayList<NullSimpleSlot>;
     compute_pipelines: ArrayList<NullSimpleSlot>;
 }
@@ -134,6 +138,8 @@ struct NullSharedState {
     live_textures: Atomic<u64>;
     live_views: Atomic<u64>;
     live_samplers: Atomic<u64>;
+    live_layouts: Atomic<u64>;
+    live_groups: Atomic<u64>;
     live_pipelines: Atomic<u64>;
     draw_count: Atomic<u64>;
     dispatch_count: Atomic<u64>;
@@ -375,6 +381,8 @@ pub unsafe fn Null.open_device(
             live_textures: Atomic<u64>.new(0),
             live_views: Atomic<u64>.new(0),
             live_samplers: Atomic<u64>.new(0),
+            live_layouts: Atomic<u64>.new(0),
+            live_groups: Atomic<u64>.new(0),
             live_pipelines: Atomic<u64>.new(0),
             draw_count: Atomic<u64>.new(0),
             dispatch_count: Atomic<u64>.new(0),
@@ -386,6 +394,8 @@ pub unsafe fn Null.open_device(
                 textures: ArrayList<NullTextureSlot>.new(),
                 views: ArrayList<NullViewSlot>.new(),
                 samplers: ArrayList<NullSimpleSlot>.new(),
+                layouts: ArrayList<NullSimpleSlot>.new(),
+                groups: ArrayList<NullSimpleSlot>.new(),
                 gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
                 compute_pipelines: ArrayList<NullSimpleSlot>.new(),
             }),
@@ -1109,6 +1119,50 @@ pub unsafe fn Null.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
     }
 }
 
+pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+    discard desc;
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        return alloc_simple_slot(&mut g.get_mut().layouts, &st.live_layouts);
+    }
+}
+
+pub unsafe fn Null.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        free_simple_slot(&mut g.get_mut().layouts, &st.live_layouts, slot, generation);
+    }
+}
+
+pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        let ls = desc.layout.slot as usize;
+        if (ls >= store.layouts.len() || !store.layouts[ls].alive || store.layouts[ls].generation != desc.layout.generation) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        return alloc_simple_slot(&mut store.groups, &st.live_groups);
+    }
+}
+
+pub unsafe fn Null.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        free_simple_slot(&mut g.get_mut().groups, &st.live_groups, slot, generation);
+    }
+}
+
 pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
     if (desc.push_constant_bytes > 128) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
@@ -1278,6 +1332,32 @@ pub unsafe fn Null.cmd_copy_buffer(
     }
 }
 
+pub unsafe fn Null.cmd_copy_buffer_to_texture(
+    cl: RawCommandList,
+    buf_slot: u32,
+    buf_gen: u32,
+    tex_slot: u32,
+    tex_gen: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    discard buf_slot;
+    discard buf_gen;
+    discard tex_slot;
+    discard tex_gen;
+    discard width;
+    discard height;
+    discard row_pitch;
+    discard buffer_offset;
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        (*c).copies += 1;
+    }
+}
+
 pub unsafe fn Null.cmd_copy_texture_to_buffer(
     cl: RawCommandList,
     tex_slot: u32,
@@ -1357,6 +1437,13 @@ pub unsafe fn Null.cmd_set_vertex_buffer(
     discard stride;
 }
 
+pub unsafe fn Null.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+    discard cl;
+    discard set;
+    discard slot;
+    discard generation;
+}
+
 pub unsafe fn Null.cmd_set_index_buffer(
     cl: RawCommandList,
     slot: u32,
@@ -1399,6 +1486,13 @@ pub unsafe fn Null.cmd_set_compute_push_constants(cl: RawCommandList, offset: u3
     discard cl;
     discard offset;
     discard data;
+}
+
+pub unsafe fn Null.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+    discard cl;
+    discard set;
+    discard slot;
+    discard generation;
 }
 
 pub unsafe fn Null.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {

@@ -653,6 +653,94 @@ pub struct VertexBinding {
     pub per_instance: bool = false;
 }
 
+pub enum BindingKind impl ops::Eq {
+    uniform_buffer,
+    storage_buffer,
+    sampled_texture,
+    sampler,
+}
+
+pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
+    let a: u32 = match *self {
+        .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+    };
+    let b: u32 = match *other {
+        .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+    };
+    return a == b;
+}
+
+pub enum ShaderStage {
+    vertex,
+    fragment,
+    compute,
+}
+
+pub type ShaderStageFlags = Flags<ShaderStage>;
+
+pub struct BindGroupLayoutEntry {
+    pub binding: u32;
+    pub kind: BindingKind;
+    pub stages: ShaderStageFlags;
+}
+
+pub ref struct BindGroupLayoutDesc {
+    pub entries: Slice<BindGroupLayoutEntry>;
+}
+
+pub enum BindResource {
+    buffer { pub key: ResourceKey, pub offset: u64, pub size: u64 },
+    texture_view { pub key: ResourceKey },
+    sampler { pub key: ResourceKey },
+}
+
+pub struct BindGroupEntry {
+    pub binding: u32;
+    pub resource: BindResource;
+}
+
+pub ref struct BindGroupDesc {
+    pub layout: ResourceKey;
+    pub entries: Slice<BindGroupEntry>;
+}
+
+pub struct PipelineBindGroups {
+    pub count: u32 = 0;
+    pub dev_ids: u64[4] = [0; 4];
+    pub slots: u32[4] = [0; 4];
+    pub gens: u32[4] = [0; 4];
+}
+
+pub fn PipelineBindGroups.none(): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 0,
+        dev_ids: [0, 0, 0, 0],
+        slots: [0, 0, 0, 0],
+        gens: [0, 0, 0, 0],
+    };
+}
+
+pub fn PipelineBindGroups.one(l0: ResourceKey): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 1,
+        dev_ids: [l0.device_id.repr(), 0, 0, 0],
+        slots: [l0.slot, 0, 0, 0],
+        gens: [l0.generation, 0, 0, 0],
+    };
+}
+
+pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): bool {
+    if (self.count >= 4) {
+        return false;
+    }
+    let idx = self.count as usize;
+    self.dev_ids[idx] = k.device_id.repr();
+    self.slots[idx] = k.slot;
+    self.gens[idx] = k.generation;
+    self.count += 1;
+    return true;
+}
+
 pub ref struct GraphicsPipelineDesc {
     pub vs_dxil: Slice<u8>;
     pub ps_dxil: Slice<u8>;
@@ -667,12 +755,14 @@ pub ref struct GraphicsPipelineDesc {
     pub push_constant_bytes: u32 = 0;
     pub vertex_bindings: Slice<VertexBinding>;
     pub vertex_attributes: Slice<VertexAttribute>;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
 }
 
 pub ref struct ComputePipelineDesc {
     pub cs_dxil: Slice<u8>;
     pub cs_spirv: Slice<u8>;
     pub push_constant_bytes: u32 = 0;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
 }
 
 pub enum ResourceState impl ops::Eq {

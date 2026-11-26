@@ -10,6 +10,12 @@ pub const MESH_VS_DXIL: Slice<u8> = @build::embed("../out/mesh_vs.dxil");
 pub const MESH_PS_DXIL: Slice<u8> = @build::embed("../out/mesh_ps.dxil");
 pub const MESH_VS_SPV: Slice<u8> = @build::embed("../out/mesh_vs.spv");
 pub const MESH_PS_SPV: Slice<u8> = @build::embed("../out/mesh_ps.spv");
+pub const TEXTURED_QUAD_VS_DXIL: Slice<u8> = @build::embed("../out/textured_quad_vs.dxil");
+pub const TEXTURED_QUAD_PS_DXIL: Slice<u8> = @build::embed("../out/textured_quad_ps.dxil");
+pub const TEXTURED_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/textured_quad_vs.spv");
+pub const TEXTURED_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/textured_quad_ps.spv");
+pub const COMPUTE_FILL_CS_DXIL: Slice<u8> = @build::embed("../out/compute_fill_cs.dxil");
+pub const COMPUTE_FILL_CS_SPV: Slice<u8> = @build::embed("../out/compute_fill_cs.spv");
 
 pub fn triangle_vs_dxil(): Slice<u8> {
     return TRIANGLE_VS_DXIL;
@@ -42,6 +48,13 @@ pub fn mesh_vs_spv(): Slice<u8> {
 pub fn mesh_ps_spv(): Slice<u8> {
     return MESH_PS_SPV;
 }
+
+pub fn textured_quad_vs_dxil(): Slice<u8> { return TEXTURED_QUAD_VS_DXIL; }
+pub fn textured_quad_ps_dxil(): Slice<u8> { return TEXTURED_QUAD_PS_DXIL; }
+pub fn textured_quad_vs_spv(): Slice<u8> { return TEXTURED_QUAD_VS_SPV; }
+pub fn textured_quad_ps_spv(): Slice<u8> { return TEXTURED_QUAD_PS_SPV; }
+pub fn compute_fill_cs_dxil(): Slice<u8> { return COMPUTE_FILL_CS_DXIL; }
+pub fn compute_fill_cs_spv(): Slice<u8> { return COMPUTE_FILL_CS_SPV; }
 
 fn is_valid_dxil(bytes: Slice<u8>): bool {
     if (bytes.len() < 32) {
@@ -109,4 +122,10 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_dxil(mesh_ps_dxil()), "mesh_ps.dxil invalid DXBC");
     assert(is_valid_spv16(mesh_vs_spv()), "mesh_vs.spv invalid SPIR-V 1.6");
     assert(is_valid_spv16(mesh_ps_spv()), "mesh_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(textured_quad_vs_dxil()), "textured_quad_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(textured_quad_ps_dxil()), "textured_quad_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(textured_quad_vs_spv()), "textured_quad_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(textured_quad_ps_spv()), "textured_quad_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(compute_fill_cs_dxil()), "compute_fill_cs.dxil invalid DXBC");
+    assert(is_valid_spv16(compute_fill_cs_spv()), "compute_fill_cs.spv invalid SPIR-V 1.6");
 }

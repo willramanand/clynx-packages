@@ -44,11 +44,16 @@ ENTRIES = (
     ("triangle_ps", "triangle.slang", "ps_main", "fragment"),
     ("mesh_vs", "mesh.slang", "vs_main", "vertex"),
     ("mesh_ps", "mesh.slang", "ps_main", "fragment"),
+    ("textured_quad_vs", "textured_quad.slang", "vs_main", "vertex"),
+    ("textured_quad_ps", "textured_quad.slang", "ps_main", "fragment"),
+    ("compute_fill_cs", "compute_fill.slang", "cs_main", "compute"),
 )
 
 TRACKED_LOCK_FILES = (
     "shaders/triangle.slang",
     "shaders/mesh.slang",
+    "shaders/textured_quad.slang",
+    "shaders/compute_fill.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -57,6 +62,12 @@ TRACKED_LOCK_FILES = (
     "shaders/out/mesh_ps.dxil",
     "shaders/out/mesh_vs.spv",
     "shaders/out/mesh_ps.spv",
+    "shaders/out/textured_quad_vs.dxil",
+    "shaders/out/textured_quad_ps.dxil",
+    "shaders/out/textured_quad_vs.spv",
+    "shaders/out/textured_quad_ps.spv",
+    "shaders/out/compute_fill_cs.dxil",
+    "shaders/out/compute_fill_cs.spv",
 )
 
 

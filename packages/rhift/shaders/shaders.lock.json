@@ -1,8 +1,20 @@
 {
   "files": {
+    "shaders/compute_fill.slang": {
+      "bytes": 878,
+      "sha256": "7b2143d9a7c4034139c0c99cc88c0a2976f82e32a52649b1d4c835b5e9182c5c"
+    },
     "shaders/mesh.slang": {
       "bytes": 995,
       "sha256": "f96a558cf91a23a013f08bda86db3fa24749ea0ef144b63f1e2e9f5863e0aa4e"
+    },
+    "shaders/out/compute_fill_cs.dxil": {
+      "bytes": 3628,
+      "sha256": "fd7d4ef41d31c78255e908a27dbb95d6ceac68953a36ec9469a355db460fa155"
+    },
+    "shaders/out/compute_fill_cs.spv": {
+      "bytes": 1584,
+      "sha256": "c97bab1ab550803a42d14df6e677d14f328fb198b3b5954d826d981cf9ce562a"
     },
     "shaders/out/mesh_ps.dxil": {
       "bytes": 2956,
@@ -20,6 +32,22 @@
       "bytes": 1240,
       "sha256": "b4ebd17279485dc09284732027e9bc37a4e18b8cd0df822b188a5dab9618ba67"
     },
+    "shaders/out/textured_quad_ps.dxil": {
+      "bytes": 4228,
+      "sha256": "372a57e10bfae34fb4371598b8a6115ba3e9a835de4160a124d400ce3326034d"
+    },
+    "shaders/out/textured_quad_ps.spv": {
+      "bytes": 980,
+      "sha256": "a923136878722407f4d160679763b17f60154768beeded312c7830691c91240f"
+    },
+    "shaders/out/textured_quad_vs.dxil": {
+      "bytes": 3332,
+      "sha256": "3f1e129d43f97ff0c05e467ee310837f52aacacc080121b7308eb371958ec468"
+    },
+    "shaders/out/textured_quad_vs.spv": {
+      "bytes": 1192,
+      "sha256": "a9606c2dd90558244de4ad9f5fdc4aa009e439458e3985602f7109b68db5d3ef"
+    },
     "shaders/out/triangle_ps.dxil": {
       "bytes": 3164,
       "sha256": "03971a18f6e94e9cb3fcdb59cd02fe5591ea250ad52305bc7e73b851c2566889"
@@ -35,6 +63,10 @@
     "shaders/out/triangle_vs.spv": {
       "bytes": 1324,
       "sha256": "b20ac03a82b32f34ec6fa3a2f7217ea273d23136929369df898b441eecb3f869"
+    },
+    "shaders/textured_quad.slang": {
+      "bytes": 1215,
+      "sha256": "e779c6f3c51e5a221ac40da1dbb64919e00d14d47398d4df89fa5e379b5ef81d"
     },
     "shaders/triangle.slang": {
       "bytes": 731,

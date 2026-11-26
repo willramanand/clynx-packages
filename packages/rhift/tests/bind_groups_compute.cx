@@ -1,0 +1,770 @@
+// Step 2 integration test: BindGroupLayout, BindGroup, sampled texture upload + quad render,
+// compute shader storage buffer dispatch with UBO + push constants, and R-G27 bind-group pinning
+// across Null, D3D12 (WARP + HW), and Vulkan 1.3 (Win32 + Linux llvmpipe) with 0 debug messages.
+module bind_groups_compute_test;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::AddressMode;
+import rhift::Backend;
+import rhift::BindGroupDesc;
+import rhift::BindGroupEntry;
+import rhift::BindGroupLayoutDesc;
+import rhift::BindGroupLayoutEntry;
+import rhift::BindResource;
+import rhift::BindingKind;
+import rhift::BlendState;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::ComputePipelineDesc;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::FilterMode;
+import rhift::Format;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::PipelineBindGroups;
+import rhift::QueueKind;
+import rhift::RenderPassDesc;
+import rhift::ResourceState;
+import rhift::SamplerDesc;
+import rhift::Scissor;
+import rhift::ShaderStage;
+import rhift::StoreOp;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const TEX_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/textured_quad_vs.dxil");
+const TEX_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/textured_quad_ps.dxil");
+const TEX_VS_SPV: Slice<u8> = @build::embed("../shaders/out/textured_quad_vs.spv");
+const TEX_PS_SPV: Slice<u8> = @build::embed("../shaders/out/textured_quad_ps.spv");
+const COMP_CS_DXIL: Slice<u8> = @build::embed("../shaders/out/compute_fill_cs.dxil");
+const COMP_CS_SPV: Slice<u8> = @build::embed("../shaders/out/compute_fill_cs.spv");
+
+const RT_W: u32 = 64;
+const RT_H: u32 = 64;
+const RT_PITCH: u32 = 256;
+const SRC_W: u32 = 4;
+const SRC_H: u32 = 4;
+const SRC_PITCH: u32 = 256; // D3D12 texture copy row pitch alignment
+const COMP_COUNT: u32 = 256;
+const WAIT_TIMEOUT_NS: u64 = 10000000000;
+
+fn write_f32_le(dst: &mut u8[256], word_idx: usize, v: f32) {
+    let bits = memory::bitcast<u32>(v);
+    let bs = bits.to_le_bytes();
+    (*dst)[word_idx * 4 + 0] = bs[0];
+    (*dst)[word_idx * 4 + 1] = bs[1];
+    (*dst)[word_idx * 4 + 2] = bs[2];
+    (*dst)[word_idx * 4 + 3] = bs[3];
+}
+
+fn write_u32_le_slice(dst: SliceMut<u8>, byte_off: usize, v: u32) {
+    let bs = v.to_le_bytes();
+    dst[byte_off + 0] = bs[0];
+    dst[byte_off + 1] = bs[1];
+    dst[byte_off + 2] = bs[2];
+    dst[byte_off + 3] = bs[3];
+}
+
+// =========================================================================
+// 1. Null backend R-G27 bind-group parent pinning & cascade retirement test
+// =========================================================================
+
+fn test_null_bind_group_pinning(): i32 fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    rhift::null_set_auto_complete(&dev.core, false);
+
+    var ubo_usage = Flags<BufferUsage>.empty();
+    ubo_usage.insert(.uniform);
+    let ubo = try dev.core.create_buffer(BufferDesc { size: 256, usage: ubo_usage, memory: MemoryUsage.upload });
+
+    var tex_usage = Flags<TextureUsage>.empty();
+    tex_usage.insert(.sampled);
+    tex_usage.insert(.copy_dst);
+    let tex = try dev.core.create_texture(TextureDesc {
+        width: 4,
+        height: 4,
+        format: Format.rgba8_unorm,
+        usage: tex_usage,
+        ..
+    });
+    let view = try dev.core.create_texture_view(&tex, TextureViewDesc.defaults());
+    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+
+    var frag_stage = Flags<ShaderStage>.empty();
+    frag_stage.insert(.fragment);
+    let lentries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: frag_stage },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: frag_stage },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: frag_stage },
+    ];
+    let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..3] };
+    let layout = try dev.core.create_bind_group_layout(&ldesc);
+
+    let gentries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: 256 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let gdesc = BindGroupDesc { layout: layout.key(), entries: (&gentries)[0..3] };
+    let group = try dev.core.create_bind_group(&gdesc);
+
+    let sub = try dev.graphics.signal(&dev.core);
+    rhift::null_advance_completed(&dev.core, dev.graphics.id(), sub.serial);
+
+    // Retire layout, ubo, tex, view, and sampler BEFORE retiring group.
+    // R-G27 pinning MUST keep ALL 5 alive until `group` is retired!
+    try dev.core.retire_bind_group_layout(move layout, sub);
+    try dev.core.retire_buffer(move ubo, sub);
+    try dev.core.retire_texture(move tex, sub);
+    try dev.core.retire_texture_view(move view, sub);
+    try dev.core.retire_sampler(move samp, sub);
+
+    let freed_pinned = try dev.core.collect_retired(dev.graphics.id());
+    if (freed_pinned != 0) {
+        (move group).abandon();
+        (move dev).close();
+        return ok(10);
+    }
+
+    // Now retire group: collect_retired must cascade-unpin and free all 6 resources!
+    try dev.core.retire_bind_group(move group, sub);
+    let freed_all = try dev.core.collect_retired(dev.graphics.id());
+    if (freed_all != 6 || dev.core.pending_retire_count() != 0) {
+        (move dev).close();
+        return ok(11);
+    }
+
+    (move dev).close();
+    return ok(0);
+}
+
+// =========================================================================
+// 2. Real-GPU textured quad + compute dispatch verification
+// =========================================================================
+
+fn verify_textured_quad<B: Backend>(dev: &mut Device<B>, label: StringView): i32 fails GpuError {
+    // Upload 4x4 RGBA checkerboard -> copy_buffer_to_texture -> BindGroup(UBO + Tex + Sampler) -> render 64x64 -> readback.
+    var up_usage = Flags<BufferUsage>.empty();
+    up_usage.insert(.copy_src);
+    var src_upload = try dev.core.create_buffer(BufferDesc {
+        size: (SRC_H * SRC_PITCH) as u64,
+        usage: up_usage,
+        memory: MemoryUsage.upload,
+    });
+
+    var tex_pixels = ArrayList<u8>.new();
+    try tex_pixels.try_resize_zeroed((SRC_H * SRC_PITCH) as usize);
+    for (var cy: u32 = 0; cy < SRC_H; cy += 1) {
+        for (var cx: u32 = 0; cx < SRC_W; cx += 1) {
+            let off = (cy * SRC_PITCH + cx * 4) as usize;
+            if (((cx + cy) % 2) == 0) {
+                tex_pixels[off + 0] = 200;
+                tex_pixels[off + 1] = 100;
+                tex_pixels[off + 2] = 50;
+                tex_pixels[off + 3] = 255;
+            } else {
+                tex_pixels[off + 0] = 40;
+                tex_pixels[off + 1] = 200;
+                tex_pixels[off + 2] = 160;
+                tex_pixels[off + 3] = 255;
+            }
+        }
+    }
+    try dev.core.write_buffer(&mut src_upload, 0, tex_pixels.as_slice());
+
+    var ubo_usage = Flags<BufferUsage>.empty();
+    ubo_usage.insert(.uniform);
+    var tint_ubo = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: ubo_usage,
+        memory: MemoryUsage.upload,
+    });
+    var tint_bytes: u8[256] = [0; 256];
+    write_f32_le(&mut tint_bytes, 0, 0.5);
+    write_f32_le(&mut tint_bytes, 1, 1.0);
+    write_f32_le(&mut tint_bytes, 2, 0.5);
+    write_f32_le(&mut tint_bytes, 3, 1.0);
+    try dev.core.write_buffer(&mut tint_ubo, 0, (&tint_bytes)[0..256]);
+
+    var sampled_usage = Flags<TextureUsage>.empty();
+    sampled_usage.insert(.sampled);
+    sampled_usage.insert(.copy_dst);
+    let src_tex = try dev.core.create_texture(TextureDesc {
+        width: SRC_W,
+        height: SRC_H,
+        format: Format.rgba8_unorm,
+        usage: sampled_usage,
+        ..
+    });
+    let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc.defaults());
+
+    let samp = try dev.core.create_sampler(SamplerDesc {
+        min_filter: FilterMode.nearest,
+        mag_filter: FilterMode.nearest,
+        address_u: AddressMode.clamp_to_edge,
+        address_v: AddressMode.clamp_to_edge,
+    });
+
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let rt = try dev.core.create_texture(TextureDesc {
+        width: RT_W,
+        height: RT_H,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        ..
+    });
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let readback = try dev.core.create_buffer(BufferDesc {
+        size: (RT_H * RT_PITCH) as u64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    var frag_stage = Flags<ShaderStage>.empty();
+    frag_stage.insert(.fragment);
+    let lentries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: frag_stage },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: frag_stage },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: frag_stage },
+    ];
+    let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..3] };
+    let bgl = try dev.core.create_bind_group_layout(&ldesc);
+
+    let gentries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: tint_ubo.key(), offset: 0, size: 256 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: src_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let gdesc = BindGroupDesc { layout: bgl.key(), entries: (&gentries)[0..3] };
+    let bg = try dev.core.create_bind_group(&gdesc);
+
+    let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+    let pso_desc = GraphicsPipelineDesc {
+        vs_dxil: TEX_VS_DXIL,
+        ps_dxil: TEX_PS_DXIL,
+        vs_spirv: TEX_VS_SPV,
+        ps_spirv: TEX_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.none,
+        front_face: FrontFace.cw,
+        push_constant_bytes: 0,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+        bind_groups: PipelineBindGroups.one(bgl.key()),
+    };
+    let pso = try dev.core.create_graphics_pipeline(&pso_desc);
+
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var cl = try pool.begin(&dev.core);
+    cl.texture_barrier(&src_tex, ResourceState.undefined, ResourceState.copy_dst);
+    cl.copy_buffer_to_texture(&src_upload, &src_tex, SRC_W, SRC_H, SRC_PITCH, 0);
+    cl.texture_barrier(&src_tex, ResourceState.copy_dst, ResourceState.shader_read);
+    cl.texture_barrier(&rt, ResourceState.undefined, ResourceState.render_target);
+    {
+        let rp_desc = RenderPassDesc {
+            color: ColorAttachment {
+                view: rtv.key(),
+                load: LoadOp.clear,
+                store: StoreOp.store,
+                clear_color: [0.0, 0.0, 0.0, 1.0],
+            },
+            depth: null,
+            width: RT_W,
+            height: RT_H,
+        };
+        var pass = cl.render(&rp_desc);
+        pass.set_pipeline(&pso);
+        pass.set_viewport(Viewport { width: RT_W as f32, height: RT_H as f32, .. });
+        pass.set_scissor(Scissor { width: RT_W, height: RT_H, .. });
+        pass.set_bind_group(0, &bg);
+        pass.draw(DrawArgs { vertex_count: 6, .. });
+    }
+    cl.texture_barrier(&rt, ResourceState.render_target, ResourceState.copy_src);
+    cl.copy_texture_to_buffer(&rt, &readback, RT_W, RT_H, RT_PITCH, 0);
+    cl.buffer_barrier(&readback, ResourceState.copy_dst, ResourceState.common);
+
+    let sub = try dev.graphics.submit(&dev.core, move cl);
+    let done = try dev.core.wait(sub, WAIT_TIMEOUT_NS);
+    if (!done) {
+        (move pso).abandon();
+        (move bg).abandon();
+        (move bgl).abandon();
+        (move samp).abandon();
+        (move src_view).abandon();
+        (move src_tex).abandon();
+        (move tint_ubo).abandon();
+        (move src_upload).abandon();
+        (move rtv).abandon();
+        (move rt).abandon();
+        (move readback).abandon();
+        return ok(101);
+    }
+
+    var rb_bytes = ArrayList<u8>.new();
+    try rb_bytes.try_resize_zeroed((RT_H * RT_PITCH) as usize);
+    try dev.core.read_buffer(&readback, 0, rb_bytes.as_mut_slice());
+
+    try dev.core.retire_graphics_pipeline(move pso, sub);
+    try dev.core.retire_bind_group(move bg, sub);
+    try dev.core.retire_bind_group_layout(move bgl, sub);
+    try dev.core.retire_sampler(move samp, sub);
+    try dev.core.retire_texture_view(move src_view, sub);
+    try dev.core.retire_texture(move src_tex, sub);
+    try dev.core.retire_buffer(move tint_ubo, sub);
+    try dev.core.retire_buffer(move src_upload, sub);
+    try dev.core.retire_texture_view(move rtv, sub);
+    try dev.core.retire_texture(move rt, sub);
+    try dev.core.retire_buffer(move readback, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    if (dev.core.pending_retire_count() != 0) {
+        discard io::eprintln($"[textured_quad] {label}: pending_retire_count != 0");
+        return ok(102);
+    }
+
+    var mismatches: u64 = 0;
+    for (var py: u32 = 0; py < RT_H; py += 1) {
+        let cy = py / 16;
+        for (var px: u32 = 0; px < RT_W; px += 1) {
+            let cx = px / 16;
+            var exp_r: u8 = 20;
+            var exp_g: u8 = 200;
+            var exp_b: u8 = 80;
+            if (((cx + cy) % 2) == 0) {
+                exp_r = 100;
+                exp_g = 100;
+                exp_b = 25;
+            }
+            let off = (py * RT_PITCH + px * 4) as usize;
+            if (rb_bytes[off + 0] != exp_r
+                || rb_bytes[off + 1] != exp_g
+                || rb_bytes[off + 2] != exp_b
+                || rb_bytes[off + 3] != 255)
+            {
+                if (mismatches < 4) {
+                    discard io::eprintln($"[textured_quad] {label} ({px},{py}): got=({rb_bytes[off]},{rb_bytes[off+1]},{rb_bytes[off+2]},{rb_bytes[off+3]}) exp=({exp_r},{exp_g},{exp_b},255)");
+                }
+                mismatches += 1;
+            }
+        }
+    }
+    if (mismatches != 0) {
+        discard io::eprintln($"[textured_quad] {label}: {mismatches} pixel mismatches!");
+        return ok(103);
+    }
+
+    let msgs = dev.core.debug_message_count();
+    if (msgs != 0) {
+        discard io::eprintln($"[textured_quad] {label}: debug messages = {msgs}");
+        return ok(104);
+    }
+    discard io::println($"Step2 {label} textured quad PASS (4096/4096 pixels exact, 0 debug messages)");
+    return ok(0);
+}
+
+fn verify_compute_fill<B: Backend>(dev: &mut Device<B>, label: StringView): i32 fails GpuError {
+    if let cap = dev.features.compute {
+        let data_bytes: u64 = (COMP_COUNT as u64) * 4;
+        var up_usage = Flags<BufferUsage>.empty();
+        up_usage.insert(.copy_src);
+        var upload = try dev.core.create_buffer(BufferDesc { size: data_bytes, usage: up_usage, memory: MemoryUsage.upload });
+
+        var init_data = ArrayList<u8>.new();
+        try init_data.try_resize_zeroed(data_bytes as usize);
+        for (var i: u32 = 0; i < COMP_COUNT; i += 1) {
+            write_u32_le_slice(init_data.as_mut_slice(), (i * 4) as usize, i * 5 + 1);
+        }
+        try dev.core.write_buffer(&mut upload, 0, init_data.as_slice());
+
+        var st_usage = Flags<BufferUsage>.empty();
+        st_usage.insert(.storage);
+        st_usage.insert(.copy_src);
+        st_usage.insert(.copy_dst);
+        let storage = try dev.core.create_buffer(BufferDesc { size: data_bytes, usage: st_usage, memory: MemoryUsage.device });
+
+        var ubo_usage = Flags<BufferUsage>.empty();
+        ubo_usage.insert(.uniform);
+        var params_ubo = try dev.core.create_buffer(BufferDesc { size: 256, usage: ubo_usage, memory: MemoryUsage.upload });
+        var params_bytes: u8[256] = [0; 256];
+        write_u32_le_slice((&mut params_bytes)[0..256], 0, 3); // mul_val = 3
+        try dev.core.write_buffer(&mut params_ubo, 0, (&params_bytes)[0..256]);
+
+        var rb_usage = Flags<BufferUsage>.empty();
+        rb_usage.insert(.copy_dst);
+        let readback = try dev.core.create_buffer(BufferDesc { size: data_bytes, usage: rb_usage, memory: MemoryUsage.readback });
+
+        var comp_stage = Flags<ShaderStage>.empty();
+        comp_stage.insert(.compute);
+        let lentries: BindGroupLayoutEntry[2] = [
+            BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: comp_stage },
+            BindGroupLayoutEntry { binding: 1, kind: BindingKind.storage_buffer, stages: comp_stage },
+        ];
+        let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..2] };
+        let bgl = try dev.core.create_bind_group_layout(&ldesc);
+
+        let gentries: BindGroupEntry[2] = [
+            BindGroupEntry { binding: 0, resource: BindResource.buffer { key: params_ubo.key(), offset: 0, size: 256 } },
+            BindGroupEntry { binding: 1, resource: BindResource.buffer { key: storage.key(), offset: 0, size: data_bytes } },
+        ];
+        let gdesc = BindGroupDesc { layout: bgl.key(), entries: (&gentries)[0..2] };
+        let bg = try dev.core.create_bind_group(&gdesc);
+
+        let cp_desc = ComputePipelineDesc {
+            cs_dxil: COMP_CS_DXIL,
+            cs_spirv: COMP_CS_SPV,
+            push_constant_bytes: 8,
+            bind_groups: PipelineBindGroups.one(bgl.key()),
+        };
+        let cpipe = try dev.core.create_compute_pipeline(cap, &cp_desc);
+
+        var push_bytes: u8[8] = [0; 8];
+        write_u32_le_slice((&mut push_bytes)[0..8], 0, COMP_COUNT); // count = 256
+        write_u32_le_slice((&mut push_bytes)[0..8], 4, 7);          // add_val = 7
+
+        var pool = try dev.core.create_command_pool(QueueKind.graphics);
+        var cl = try pool.begin(&dev.core);
+        cl.buffer_barrier(&storage, ResourceState.common, ResourceState.copy_dst);
+        cl.copy_buffer(&upload, 0, &storage, 0, data_bytes);
+        cl.buffer_barrier(&storage, ResourceState.copy_dst, ResourceState.unordered_access);
+        {
+            var cpass = cl.compute(cap);
+            cpass.set_pipeline(&cpipe);
+            cpass.set_bind_group(0, &bg);
+            cpass.set_push_constants(0, (&push_bytes)[0..8]);
+            cpass.dispatch(COMP_COUNT / 64, 1, 1);
+        }
+        cl.buffer_barrier(&storage, ResourceState.unordered_access, ResourceState.copy_src);
+        cl.copy_buffer(&storage, 0, &readback, 0, data_bytes);
+        cl.buffer_barrier(&readback, ResourceState.copy_dst, ResourceState.common);
+
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        let done = try dev.core.wait(sub, WAIT_TIMEOUT_NS);
+        if (!done) {
+            (move cpipe).abandon();
+            (move bg).abandon();
+            (move bgl).abandon();
+            (move params_ubo).abandon();
+            (move storage).abandon();
+            (move upload).abandon();
+            (move readback).abandon();
+            return ok(201);
+        }
+
+        var out_bytes = ArrayList<u8>.new();
+        try out_bytes.try_resize_zeroed(data_bytes as usize);
+        try dev.core.read_buffer(&readback, 0, out_bytes.as_mut_slice());
+
+        try dev.core.retire_compute_pipeline(move cpipe, sub);
+        try dev.core.retire_bind_group(move bg, sub);
+        try dev.core.retire_bind_group_layout(move bgl, sub);
+        try dev.core.retire_buffer(move params_ubo, sub);
+        try dev.core.retire_buffer(move storage, sub);
+        try dev.core.retire_buffer(move upload, sub);
+        try dev.core.retire_buffer(move readback, sub);
+        discard try dev.core.collect_retired(dev.graphics.id());
+        if (dev.core.pending_retire_count() != 0) {
+            discard io::eprintln($"[compute_fill] {label}: pending_retire_count != 0");
+            return ok(202);
+        }
+
+        for (var i: u32 = 0; i < COMP_COUNT; i += 1) {
+            let off = (i * 4) as usize;
+            let got = u32.from_le_bytes([out_bytes[off], out_bytes[off + 1], out_bytes[off + 2], out_bytes[off + 3]]);
+            let exp = (i * 5 + 1) * 3 + 7;
+            if (got != exp) {
+                discard io::eprintln($"[compute_fill] {label} idx={i}: got={got} exp={exp}");
+                return ok(203);
+            }
+        }
+
+        let msgs = dev.core.debug_message_count();
+        if (msgs != 0) {
+            discard io::eprintln($"[compute_fill] {label}: debug messages = {msgs}");
+            return ok(204);
+        }
+        discard io::println($"Step2 {label} compute dispatch PASS (256/256 u32 exact, 0 debug messages)");
+        return ok(0);
+    }
+    return ok(200);
+}
+
+fn verify_negative_validation<B: Backend>(dev: &mut Device<B>, label: StringView): i32 fails GpuError {
+    // 1. Empty stage mask in BindGroupLayout rejected.
+    let bad_stages_ent: BindGroupLayoutEntry[1] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: Flags<ShaderStage>.empty() },
+    ];
+    let bad_stages_desc = BindGroupLayoutDesc { entries: (&bad_stages_ent)[0..1] };
+    match dev.core.create_bind_group_layout(&bad_stages_desc) {
+        ok(l) => { (move l).abandon(); return ok(301); },
+        err(_) => {},
+    }
+
+    // 2. Duplicate bindings in BindGroup rejected.
+    var comp_stage = Flags<ShaderStage>.empty();
+    comp_stage.insert(.compute);
+    let two_ents: BindGroupLayoutEntry[2] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: comp_stage },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.storage_buffer, stages: comp_stage },
+    ];
+    let two_ldesc = BindGroupLayoutDesc { entries: (&two_ents)[0..2] };
+    let bgl_two = try dev.core.create_bind_group_layout(&two_ldesc);
+
+    var ubo_usage = Flags<BufferUsage>.empty();
+    ubo_usage.insert(.uniform);
+    let ubo = try dev.core.create_buffer(BufferDesc { size: 256, usage: ubo_usage, memory: MemoryUsage.upload });
+    let dup_ents: BindGroupEntry[2] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: 256 } },
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: 256 } },
+    ];
+    let dup_gdesc = BindGroupDesc { layout: bgl_two.key(), entries: (&dup_ents)[0..2] };
+    match dev.core.create_bind_group(&dup_gdesc) {
+        ok(g) => { (move g).abandon(); (move ubo).abandon(); (move bgl_two).abandon(); return ok(302); },
+        err(_) => {},
+    }
+
+    // 3. Layout mismatch & OOB set index on bind fault cleanly before GPU execution.
+    let one_ents: BindGroupLayoutEntry[1] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: comp_stage },
+    ];
+    let one_ldesc = BindGroupLayoutDesc { entries: (&one_ents)[0..1] };
+    let bgl_one = try dev.core.create_bind_group_layout(&one_ldesc);
+    let one_gents: BindGroupEntry[1] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: 256 } },
+    ];
+    let one_gdesc = BindGroupDesc { layout: bgl_one.key(), entries: (&one_gents)[0..1] };
+    let bg_one = try dev.core.create_bind_group(&one_gdesc);
+
+    var sampled_usage = Flags<TextureUsage>.empty();
+    sampled_usage.insert(.sampled);
+    let sampled_only_tex = try dev.core.create_texture(TextureDesc {
+        width: 4,
+        height: 4,
+        format: Format.rgba8_unorm,
+        usage: sampled_usage,
+        ..
+    });
+    let sampled_only_view = try dev.core.create_texture_view(&sampled_only_tex, TextureViewDesc.defaults());
+
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    // 3a. Sampled-only view passed to RenderPass must fault on submit.
+    {
+        var cl = try pool.begin(&dev.core);
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: sampled_only_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: [0.0, 0.0, 0.0, 1.0],
+                },
+                depth: null,
+                width: 4,
+                height: 4,
+            };
+            discard cl.render(&rp_desc);
+        }
+        match dev.graphics.submit(&dev.core, move cl) {
+            ok(_) => {
+                (move sampled_only_view).abandon();
+                (move sampled_only_tex).abandon();
+                (move bg_one).abandon();
+                (move bgl_one).abandon();
+                (move ubo).abandon();
+                (move bgl_two).abandon();
+                return ok(303);
+            },
+            err(_) => {},
+        }
+    }
+
+    // 3b. Layout mismatch on compute bind_group must fault on submit (0 debug messages!).
+    if let cap = dev.features.compute {
+        let cp_desc = ComputePipelineDesc {
+            cs_dxil: COMP_CS_DXIL,
+            cs_spirv: COMP_CS_SPV,
+            push_constant_bytes: 8,
+            bind_groups: PipelineBindGroups.one(bgl_two.key()),
+        };
+        let cpipe = try dev.core.create_compute_pipeline(cap, &cp_desc);
+        {
+            var cl = try pool.begin(&dev.core);
+            {
+                var cpass = cl.compute(cap);
+                cpass.set_pipeline(&cpipe);
+                cpass.set_bind_group(0, &bg_one); // wrong layout!
+            }
+            match dev.graphics.submit(&dev.core, move cl) {
+                ok(_) => {
+                    (move cpipe).abandon();
+                    (move sampled_only_view).abandon();
+                    (move sampled_only_tex).abandon();
+                    (move bg_one).abandon();
+                    (move bgl_one).abandon();
+                    (move ubo).abandon();
+                    (move bgl_two).abandon();
+                    return ok(304);
+                },
+                err(_) => {},
+            }
+        }
+        let sub_done = try dev.graphics.signal(&dev.core);
+        discard try dev.core.wait(sub_done, WAIT_TIMEOUT_NS);
+        try dev.core.retire_compute_pipeline(move cpipe, sub_done);
+        try dev.core.retire_texture_view(move sampled_only_view, sub_done);
+        try dev.core.retire_texture(move sampled_only_tex, sub_done);
+        try dev.core.retire_bind_group(move bg_one, sub_done);
+        try dev.core.retire_bind_group_layout(move bgl_one, sub_done);
+        try dev.core.retire_buffer(move ubo, sub_done);
+        try dev.core.retire_bind_group_layout(move bgl_two, sub_done);
+        discard try dev.core.collect_retired(dev.graphics.id());
+    } else {
+        (move sampled_only_view).abandon();
+        (move sampled_only_tex).abandon();
+        (move bg_one).abandon();
+        (move bgl_one).abandon();
+        (move ubo).abandon();
+        (move bgl_two).abandon();
+    }
+
+    if (dev.core.debug_message_count() != 0) {
+        discard io::eprintln($"[neg_val] {label}: debug messages != 0");
+        return ok(305);
+    }
+    discard io::println($"Step2 {label} negative validation PASS (0 debug messages)");
+    return ok(0);
+}
+
+@target::os("windows")
+fn test_platform_bind_groups(): i32 fails GpuError {
+    {
+        let inst = try Instance<D3d12>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true, .. });
+        let adapters = inst.adapters();
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.software) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let r1 = try verify_textured_quad<D3d12>(&mut dev, "D3D12 WARP");
+                if (r1 != 0) { (move dev).close(); return ok(r1); }
+                let r2 = try verify_compute_fill<D3d12>(&mut dev, "D3D12 WARP");
+                if (r2 != 0) { (move dev).close(); return ok(r2); }
+                let r3 = try verify_negative_validation<D3d12>(&mut dev, "D3D12 WARP");
+                (move dev).close();
+                if (r3 != 0) { return ok(r3); }
+                break;
+            }
+        }
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.discrete || a.kind == AdapterKind.integrated) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let r1 = try verify_textured_quad<D3d12>(&mut dev, "D3D12 HW");
+                if (r1 != 0) { (move dev).close(); return ok(r1); }
+                let r2 = try verify_compute_fill<D3d12>(&mut dev, "D3D12 HW");
+                (move dev).close();
+                if (r2 != 0) { return ok(r2); }
+                break;
+            }
+        }
+    }
+    {
+        let inst = try Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true, .. });
+        let adapters = inst.adapters();
+        if (adapters.len() > 0) {
+            let a = adapters[0];
+            var dev = try inst.open(&a, DeviceDesc { .. });
+            let r1 = try verify_textured_quad<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
+            if (r1 != 0) { (move dev).close(); return ok(r1); }
+            let r2 = try verify_compute_fill<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
+            if (r2 != 0) { (move dev).close(); return ok(r2); }
+            let r3 = try verify_negative_validation<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
+            (move dev).close();
+            if (r3 != 0) { return ok(r3); }
+        }
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn test_platform_bind_groups(): i32 fails GpuError {
+    let inst = try Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true, .. });
+    let adapters = inst.adapters();
+    if (adapters.len() > 0) {
+        let a = adapters[0];
+        var dev = try inst.open(&a, DeviceDesc { .. });
+        let r1 = try verify_textured_quad<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
+        if (r1 != 0) { (move dev).close(); return ok(r1); }
+        let r2 = try verify_compute_fill<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
+        if (r2 != 0) { (move dev).close(); return ok(r2); }
+        let r3 = try verify_negative_validation<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
+        (move dev).close();
+        if (r3 != 0) { return ok(r3); }
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_null_bind_group_pinning() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"Step2 Null bind-group pinning failed rc={rc}");
+                return rc;
+            }
+            discard io::println("Step2 Null bind-group R-G27 pinning PASS");
+        },
+        err(_) => {
+            discard io::eprintln("Step2 Null bind-group pinning returned GpuError");
+            return 1;
+        },
+    }
+
+    match test_platform_bind_groups() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"Step2 platform bind-groups/compute failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("Step2 platform bind-groups/compute returned GpuError");
+            return 2;
+        },
+    }
+    return 0;
+}

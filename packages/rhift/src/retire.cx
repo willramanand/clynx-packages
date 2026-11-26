@@ -40,6 +40,14 @@ pub fn ResourceKind.eq(self: &ResourceKind, other: &ResourceKind): bool {
     return self.to_u32() == other.to_u32();
 }
 
+pub const MAX_RETIRE_PARENTS: usize = 17;
+
+pub struct ParentPin {
+    pub kind: ResourceKind;
+    pub slot: u32;
+    pub generation: u32;
+}
+
 pub struct RetireEntry {
     pub kind: ResourceKind;
     pub slot: u32;
@@ -52,6 +60,13 @@ pub struct RetireEntry {
     pub parent_kind: ResourceKind;
     pub parent_slot: u32;
     pub parent_gen: u32;
+    pub extra_parent_count: u8;
+    pub extra_parents: ParentPin[17];
+}
+
+fn empty_parent_pins(): ParentPin[17] {
+    let p = ParentPin { kind: ResourceKind.buffer, slot: 0, generation: 0 };
+    return [p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p];
 }
 
 pub struct RetireQueue {
@@ -104,6 +119,8 @@ pub fn RetireQueue.track(
         parent_kind: ResourceKind.buffer,
         parent_slot: 0,
         parent_gen: 0,
+        extra_parent_count: 0,
+        extra_parents: empty_parent_pins(),
     });
     return ok();
 }
@@ -184,6 +201,8 @@ pub fn RetireQueue.retire(
         parent_kind: ResourceKind.buffer,
         parent_slot: 0,
         parent_gen: 0,
+        extra_parent_count: 0,
+        extra_parents: empty_parent_pins(),
     });
     return ok();
 }
@@ -231,6 +250,60 @@ pub fn RetireQueue.retire_with_parent(
         parent_kind: parent_kind,
         parent_slot: parent_slot,
         parent_gen: parent_gen,
+        extra_parent_count: 0,
+        extra_parents: empty_parent_pins(),
+    });
+    return ok();
+}
+
+// Marks a multi-parent child resource (e.g., BindGroup referencing a layout + N bound resources)
+// as retired at `(queue, serial)` so every referenced parent is unpinned once GPU completion fires.
+pub fn RetireQueue.retire_with_parents(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    queue: QueueId,
+    serial: Serial,
+    parents: Slice<ParentPin>,
+) fails GpuError {
+    if (parents.len() > MAX_RETIRE_PARENTS) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    var arr = empty_parent_pins();
+    for (var k: usize = 0; k < parents.len(); k += 1) {
+        arr[k] = parents[k];
+    }
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
+            if (self.entries[i].retired) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            self.entries[i].retired = true;
+            self.entries[i].queue = queue;
+            self.entries[i].serial = serial;
+            self.entries[i].extra_parent_count = parents.len() as u8;
+            self.entries[i].extra_parents = arr;
+            return ok();
+        }
+    }
+    try self.entries.try_push(RetireEntry {
+        kind: kind,
+        slot: slot,
+        generation: generation,
+        queue: queue,
+        serial: serial,
+        pins: 0,
+        retired: true,
+        has_parent: false,
+        parent_kind: ResourceKind.buffer,
+        parent_slot: 0,
+        parent_gen: 0,
+        extra_parent_count: parents.len() as u8,
+        extra_parents: arr,
     });
     return ok();
 }

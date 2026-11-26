@@ -15,7 +15,9 @@ import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
+import hal::backend::RawSlot;
 import hal::backend::RawSwapchain;
+import retire::ParentPin;
 import retire::ResourceKind;
 import retire::RetireEntry;
 import retire::RetireQueue;
@@ -24,6 +26,9 @@ import std::collection::ArrayList;
 import std::sync::Mutex;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindResource;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::BufferUsageFlags;
@@ -508,6 +513,28 @@ pub fn ComputePipeline.abandon(self: ComputePipeline) {
     discard res_key;
 }
 
+pub linear struct BindGroupLayout {
+    res_key: ResourceKey;
+}
+
+pub fn BindGroupLayout.key(self: &BindGroupLayout): ResourceKey { return self.res_key; }
+pub fn BindGroupLayout.abandon(self: BindGroupLayout) {
+    let BindGroupLayout { res_key } = move self;
+    discard res_key;
+}
+
+pub linear struct BindGroup {
+    res_key: ResourceKey;
+    parent_count: u8;
+    parents: ParentPin[17];
+}
+
+pub fn BindGroup.key(self: &BindGroup): ResourceKey { return self.res_key; }
+pub fn BindGroup.abandon(self: BindGroup) {
+    let BindGroup { res_key, .. } = move self;
+    discard res_key;
+}
+
 // TEMP WORKAROUND (F-037): `ArrayList<T>` and `std::memory::replace<T>` do not yet admit
 // `<linear T>`, so `rhift_capi` handle tables store plain non-linear `Raw*Parts` and
 // reconstruct the linear owner tokens when invoking core or retiring them.
@@ -784,6 +811,154 @@ pub fn DeviceCore.create_sampler(self: &DeviceCore<B>, desc: SamplerDesc): Sampl
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+pub fn DeviceCore.create_bind_group_layout(
+    self: &DeviceCore<B>,
+    desc: &BindGroupLayoutDesc,
+): BindGroupLayout fails GpuError {
+    if (desc.entries.len() > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    // Reject empty stage masks, out-of-range bindings, and duplicate binding numbers within a layout.
+    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+        if (desc.entries[i].binding >= 16) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if (desc.entries[i].stages.raw() == 0) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        for (var j: usize = i + 1; j < desc.entries.len(); j += 1) {
+            if (desc.entries[i].binding == desc.entries[j].binding) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        }
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_bind_group_layout(dev, desc);
+            match self.track_resource(ResourceKind.layout, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_bind_group_layout(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(BindGroupLayout {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_bind_group(
+    self: &DeviceCore<B>,
+    desc: &BindGroupDesc,
+): BindGroup fails GpuError {
+    if (desc.layout.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (desc.entries.len() > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+        if (desc.entries[i].binding >= 16) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        for (var j: usize = i + 1; j < desc.entries.len(); j += 1) {
+            if (desc.entries[i].binding == desc.entries[j].binding) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        }
+    }
+    let zero_pin = ParentPin { kind: ResourceKind.buffer, slot: 0, generation: 0 };
+    var parents: ParentPin[17] = [
+        zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin,
+        zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin,
+        zero_pin,
+    ];
+    parents[0] = ParentPin {
+        kind: ResourceKind.layout,
+        slot: desc.layout.slot,
+        generation: desc.layout.generation,
+    };
+    var pcnt: usize = 1;
+    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+        let ent = desc.entries[i];
+        match ent.resource {
+            .buffer { key, offset: _, size: _ } => {
+                if (key.device_id.repr() != self.dev_id.repr()) {
+                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+                }
+                parents[pcnt] = ParentPin { kind: ResourceKind.buffer, slot: key.slot, generation: key.generation };
+                pcnt += 1;
+            },
+            .texture_view { key } => {
+                if (key.device_id.repr() != self.dev_id.repr()) {
+                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+                }
+                parents[pcnt] = ParentPin { kind: ResourceKind.view, slot: key.slot, generation: key.generation };
+                pcnt += 1;
+            },
+            .sampler { key } => {
+                if (key.device_id.repr() != self.dev_id.repr()) {
+                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+                }
+                parents[pcnt] = ParentPin { kind: ResourceKind.sampler, slot: key.slot, generation: key.generation };
+                pcnt += 1;
+            },
+        }
+    }
+
+    if let dev = self.raw {
+        // Pin layout + all referenced resources before creating the backend descriptor set (R-G27).
+        var pinned: usize = 0;
+        {
+            var g = self.retire_q.lock();
+            for (var i: usize = 0; i < pcnt; i += 1) {
+                if (!g.get_mut().pin(parents[i].kind, parents[i].slot, parents[i].generation)) {
+                    for (var u: usize = 0; u < pinned; u += 1) {
+                        discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
+                    }
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                pinned += 1;
+            }
+        }
+        unsafe {
+            var rs_opt: RawSlot? = null;
+            match B.create_bind_group(dev, desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    var g = self.retire_q.lock();
+                    for (var u: usize = 0; u < pinned; u += 1) {
+                        discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
+                    }
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_resource(ResourceKind.group, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.destroy_bind_group(dev, rs.slot, rs.generation);
+                        var g = self.retire_q.lock();
+                        for (var u: usize = 0; u < pinned; u += 1) {
+                            discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
+                        }
+                        return err(e);
+                    },
+                }
+                return ok(BindGroup {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                    parent_count: pcnt as u8,
+                    parents: parents,
+                });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 pub fn DeviceCore.create_graphics_pipeline(
     self: &DeviceCore<B>,
     desc: &GraphicsPipelineDesc,
@@ -791,20 +966,59 @@ pub fn DeviceCore.create_graphics_pipeline(
     if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
         return err(GpuError.invalid { what: InvalidKind.alignment });
     }
+    if (desc.bind_groups.count > 4) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
+        if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
+            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+        }
+    }
     if let dev = self.raw {
-        unsafe {
-            let rs = try B.create_graphics_pipeline(dev, desc);
-            match self.track_resource(ResourceKind.pipeline, rs.slot, rs.generation) {
-                ok() => {},
-                err(e) => {
-                    B.destroy_graphics_pipeline(dev, rs.slot, rs.generation);
-                    return err(e);
-                },
+        // Pin referenced bind-group layouts for the duration of pipeline creation so a concurrent
+        // retire+collect cannot destroy a VkDescriptorSetLayout mid-call (Step 2 review #2).
+        var pinned: u32 = 0;
+        if (desc.bind_groups.count > 0) {
+            var g = self.retire_q.lock();
+            for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
+                if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
+                    for (var u: u32 = 0; u < pinned; u += 1) {
+                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
+                    }
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                pinned += 1;
             }
-            return ok(GraphicsPipeline {
-                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                push_bytes: desc.push_constant_bytes,
-            });
+        }
+        unsafe {
+            var rs_opt: RawSlot? = null;
+            var create_err: GpuError? = null;
+            match B.create_graphics_pipeline(dev, desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => { create_err = e; },
+            }
+            if (pinned > 0) {
+                var g = self.retire_q.lock();
+                for (var u: u32 = 0; u < pinned; u += 1) {
+                    discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
+                }
+            }
+            if let e = create_err {
+                return err(e);
+            }
+            if let rs = rs_opt {
+                match self.track_resource(ResourceKind.pipeline, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.destroy_graphics_pipeline(dev, rs.slot, rs.generation);
+                        return err(e);
+                    },
+                }
+                return ok(GraphicsPipeline {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                    push_bytes: desc.push_constant_bytes,
+                });
+            }
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -821,20 +1035,57 @@ pub fn DeviceCore.create_compute_pipeline(
     if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
         return err(GpuError.invalid { what: InvalidKind.alignment });
     }
+    if (desc.bind_groups.count > 4) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
+        if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
+            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+        }
+    }
     if let dev = self.raw {
-        unsafe {
-            let rs = try B.create_compute_pipeline(dev, desc);
-            match self.track_resource(ResourceKind.compute_pipeline, rs.slot, rs.generation) {
-                ok() => {},
-                err(e) => {
-                    B.destroy_compute_pipeline(dev, rs.slot, rs.generation);
-                    return err(e);
-                },
+        var pinned: u32 = 0;
+        if (desc.bind_groups.count > 0) {
+            var g = self.retire_q.lock();
+            for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
+                if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
+                    for (var u: u32 = 0; u < pinned; u += 1) {
+                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
+                    }
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                pinned += 1;
             }
-            return ok(ComputePipeline {
-                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                push_bytes: desc.push_constant_bytes,
-            });
+        }
+        unsafe {
+            var rs_opt: RawSlot? = null;
+            var create_err: GpuError? = null;
+            match B.create_compute_pipeline(dev, desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => { create_err = e; },
+            }
+            if (pinned > 0) {
+                var g = self.retire_q.lock();
+                for (var u: u32 = 0; u < pinned; u += 1) {
+                    discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
+                }
+            }
+            if let e = create_err {
+                return err(e);
+            }
+            if let rs = rs_opt {
+                match self.track_resource(ResourceKind.compute_pipeline, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.destroy_compute_pipeline(dev, rs.slot, rs.generation);
+                        return err(e);
+                    },
+                }
+                return ok(ComputePipeline {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                    push_bytes: desc.push_constant_bytes,
+                });
+            }
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -988,6 +1239,38 @@ pub fn DeviceCore.retire_compute_pipeline(
     return self.enqueue_retire(ResourceKind.compute_pipeline, res_key.slot, res_key.generation, after.queue, after.serial);
 }
 
+pub fn DeviceCore.retire_bind_group_layout(
+    self: &DeviceCore<B>,
+    layout: BindGroupLayout,
+    after: Submission,
+) fails GpuError {
+    let BindGroupLayout { res_key } = move layout;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.layout, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+pub fn DeviceCore.retire_bind_group(
+    self: &DeviceCore<B>,
+    group: BindGroup,
+    after: Submission,
+) fails GpuError {
+    let BindGroup { res_key, parent_count, parents } = move group;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    return g.get_mut().retire_with_parents(
+        ResourceKind.group,
+        res_key.slot,
+        res_key.generation,
+        after.queue,
+        after.serial,
+        (&parents)[0..(parent_count as usize)],
+    );
+}
+
 fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
     unsafe {
         match e.kind {
@@ -995,6 +1278,8 @@ fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
             .texture => { B.destroy_texture(dev, e.slot, e.generation); },
             .view => { B.destroy_texture_view(dev, e.slot, e.generation); },
             .sampler => { B.destroy_sampler(dev, e.slot, e.generation); },
+            .layout => { B.destroy_bind_group_layout(dev, e.slot, e.generation); },
+            .group => { B.destroy_bind_group(dev, e.slot, e.generation); },
             .pipeline => { B.destroy_graphics_pipeline(dev, e.slot, e.generation); },
             .compute_pipeline => { B.destroy_compute_pipeline(dev, e.slot, e.generation); },
             _ => {},
@@ -1003,7 +1288,7 @@ fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
 }
 
 // Reaps completed in-flight command lists and destroys all retired, unpinned resources whose
-// GPU serial on `queue` has completed (cascade-unpinning parent textures when child views free).
+// GPU serial on `queue` has completed (cascade-unpinning parent textures/layouts/resources).
 pub fn DeviceCore.collect_retired(self: &DeviceCore<B>, queue: QueueId): usize fails GpuError {
     if let dev = self.raw {
         unsafe {
@@ -1030,6 +1315,16 @@ pub fn DeviceCore.collect_retired(self: &DeviceCore<B>, queue: QueueId): usize f
                     var g = self.retire_q.lock();
                     if (g.get_mut().unpin(e.parent_kind, e.parent_slot, e.parent_gen)) {
                         unpinned_any = true;
+                    }
+                }
+                if (e.extra_parent_count > 0) {
+                    var g = self.retire_q.lock();
+                    let n = e.extra_parent_count as usize;
+                    for (var p: usize = 0; p < n; p += 1) {
+                        let pp = e.extra_parents[p];
+                        if (g.get_mut().unpin(pp.kind, pp.slot, pp.generation)) {
+                            unpinned_any = true;
+                        }
                     }
                 }
             }
@@ -1243,6 +1538,60 @@ pub fn CommandList.copy_buffer(
     }
 }
 
+pub fn CommandList.copy_buffer_to_texture(
+    self: &mut CommandList<B>,
+    src: &Buffer,
+    dst: &Texture,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    if (src.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (!src.buf_usage.contains(.copy_src) || !dst.tex_usage.contains(.copy_dst)) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    let bpp = dst.tex_format.byte_size();
+    if (width == 0 || height == 0 || width > dst.tex_width || height > dst.tex_height || bpp == 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let min_row = (width as u64) * (bpp as u64);
+    if ((row_pitch as u64) < min_row
+        || (row_pitch % bpp) != 0
+        || (row_pitch % 256) != 0
+        || (buffer_offset % 512) != 0
+        || (buffer_offset % (bpp as u64)) != 0)
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    let total_bytes = (height as u64) * (row_pitch as u64);
+    if (buffer_offset > src.buf_size || total_bytes > src.buf_size - buffer_offset) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_copy_buffer_to_texture(
+            self.raw,
+            src.res_key.slot,
+            src.res_key.generation,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            width,
+            height,
+            row_pitch,
+            buffer_offset,
+        );
+    }
+}
+
 pub fn CommandList.copy_texture_to_buffer(
     self: &mut CommandList<B>,
     tex: &Texture,
@@ -1354,6 +1703,20 @@ pub fn RenderPass.set_push_constants(self: &mut RenderPass<B>, offset: u32, data
     }
 }
 
+pub fn RenderPass.set_bind_group(self: &mut RenderPass<B>, set: u32, group: &BindGroup) {
+    if (set >= 4) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (group.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    unsafe {
+        B.cmd_set_graphics_bind_group(self.cl.raw, set, group.res_key.slot, group.res_key.generation);
+    }
+}
+
 pub fn RenderPass.set_vertex_buffer(
     self: &mut RenderPass<B>,
     binding: u32,
@@ -1448,6 +1811,20 @@ pub fn ComputePass.set_pipeline(self: &mut ComputePass<B>, pipe: &ComputePipelin
 pub fn ComputePass.set_push_constants(self: &mut ComputePass<B>, offset: u32, data: Slice<u8>) {
     unsafe {
         B.cmd_set_compute_push_constants(self.cl.raw, offset, data);
+    }
+}
+
+pub fn ComputePass.set_bind_group(self: &mut ComputePass<B>, set: u32, group: &BindGroup) {
+    if (set >= 4) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (group.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    unsafe {
+        B.cmd_set_compute_bind_group(self.cl.raw, set, group.res_key.slot, group.res_key.generation);
     }
 }
 
@@ -1980,14 +2357,19 @@ fn teardown_device<B: Backend>(dev: &mut Device<B>) {
                 discard g.get_mut().drain_all(&mut drained);
             }
             B.device_reap_completed(raw_dev);
-            // Destroy views before textures so parent/child teardown order is always clean.
+            // Destroy groups -> views -> remaining resources so child/parent teardown order is clean.
+            for (var i: usize = 0; i < drained.len(); i += 1) {
+                if (drained[i].kind == ResourceKind.group) {
+                    destroy_retired_entry<B>(raw_dev, drained[i]);
+                }
+            }
             for (var i: usize = 0; i < drained.len(); i += 1) {
                 if (drained[i].kind == ResourceKind.view) {
                     destroy_retired_entry<B>(raw_dev, drained[i]);
                 }
             }
             for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind != ResourceKind.view) {
+                if (drained[i].kind != ResourceKind.group && drained[i].kind != ResourceKind.view) {
                     destroy_retired_entry<B>(raw_dev, drained[i]);
                 }
             }

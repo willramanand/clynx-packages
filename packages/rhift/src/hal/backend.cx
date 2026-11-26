@@ -13,6 +13,8 @@ import error::MemoryKind;
 import std::memory;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::ComputePipelineDesc;
@@ -253,6 +255,12 @@ pub interface Backend {
     unsafe fn create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError;
     unsafe fn destroy_sampler(dev: RawDevice, slot: u32, generation: u32);
 
+    unsafe fn create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError;
+    unsafe fn destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32);
+
+    unsafe fn create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError;
+    unsafe fn destroy_bind_group(dev: RawDevice, slot: u32, generation: u32);
+
     unsafe fn create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError;
     unsafe fn destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32);
 
@@ -282,6 +290,17 @@ pub interface Backend {
         dst_offset: u64,
         size: u64,
     );
+    unsafe fn cmd_copy_buffer_to_texture(
+        cl: RawCommandList,
+        buf_slot: u32,
+        buf_gen: u32,
+        tex_slot: u32,
+        tex_gen: u32,
+        width: u32,
+        height: u32,
+        row_pitch: u32,
+        buffer_offset: u64,
+    );
     unsafe fn cmd_copy_texture_to_buffer(
         cl: RawCommandList,
         tex_slot: u32,
@@ -300,6 +319,7 @@ pub interface Backend {
     unsafe fn cmd_set_viewport(cl: RawCommandList, vp: Viewport);
     unsafe fn cmd_set_scissor(cl: RawCommandList, sc: Scissor);
     unsafe fn cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_set_vertex_buffer(
         cl: RawCommandList,
         binding: u32,
@@ -320,6 +340,7 @@ pub interface Backend {
 
     unsafe fn cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32);
     unsafe fn cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32);
 
     unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;

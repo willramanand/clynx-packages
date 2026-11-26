@@ -76,20 +76,14 @@ class TestShaderTrustBoundaries(unittest.TestCase):
             # Build valid fake tree + lock, then tamper one byte of a blob.
             dxil = _make_valid_dxil(0x11)
             spv = struct.pack("<5I", 0x07230203, 0x00010600, 0, 0, 0)
-            contents = {
-                "shaders/triangle.slang": b"// src\n",
-                "shaders/mesh.slang": b"// mesh\n",
-                "shaders/out/triangle_vs.dxil": dxil,
-                "shaders/out/triangle_ps.dxil": dxil,
-                "shaders/out/triangle_vs.spv": spv,
-                "shaders/out/triangle_ps.spv": spv,
-                "shaders/out/mesh_vs.dxil": dxil,
-                "shaders/out/mesh_ps.dxil": dxil,
-                "shaders/out/mesh_vs.spv": spv,
-                "shaders/out/mesh_ps.spv": spv,
-            }
             lock_files = {}
-            for rel, data in contents.items():
+            for rel in CS.TRACKED_LOCK_FILES:
+                if rel.endswith(".dxil"):
+                    data = dxil
+                elif rel.endswith(".spv"):
+                    data = spv
+                else:
+                    data = f"// {rel}\n".encode("utf-8")
                 fp = root / rel
                 fp.parent.mkdir(parents=True, exist_ok=True)
                 fp.write_bytes(data)
