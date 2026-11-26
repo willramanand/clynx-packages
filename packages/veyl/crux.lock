@@ -1,0 +1,12 @@
+format_version = 2
+root = 'p_e988ad1320d58b959944392c39a0836a'
+
+[[packages]]
+declaration = '29c3eb254639b08c8691c26fd0a5d4b1'
+id = 'p_e988ad1320d58b959944392c39a0836a'
+name = 'ptah'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]

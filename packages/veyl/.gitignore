@@ -1,9 +1,14 @@
 /.local/
 /build/
-/native/layout/target/
-/native/path/target/
+/.crux/
+/.wt/
+/NVIDIA Corporation/
 *.obj
 *.pdb
 *.ilk
+*.exe
+*.lib
+*.dll
+*.exp
 __pycache__/
 *.pyc

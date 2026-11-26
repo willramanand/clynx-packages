@@ -15,8 +15,8 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [x] **P0.1 G0 design doc**: `docs/architecture/ptah-design.md` (decisions D1–D10) walked through and approved by user before any Crux code (approved 2026-11-25).
 
 ## P1 — Headless Engine (Windows, in-process)
-- [ ] **P1.0 Package skeleton**: `crux.toml`, `src/` layout, gate script, `crux test` smoke green on `ptah-cc`.
-- [ ] **P1.1 App, loop, timers, retained `NodeStore`**: `App`, `Window`, `FakeClock`, `TimerHeap`, `HeadlessPlatform`, generational SoA `NodeStore` (~180 B/node hot + cold pools), 4-level dirty bits, `Counting`/`Failing` allocator tests.
+- [x] **P1.0 Package skeleton**: `crux.toml`, `src/` layout, gate script, `crux test` smoke green on `ptah-cc`.
+- [x] **P1.1 App, loop, timers, retained `NodeStore`**: `App`, `Window`, `FakeClock`, `TimerHeap`, `HeadlessPlatform`, generational SoA `NodeStore` (~268 B/node hot + cold handles), 4-level dirty bits with layout-boundary containment, dev + release tests green.
 - [ ] **P1.2 Crux-native Flex + Grid layout (`ptah::layout`)**: Flexbox + Grid + Block + Absolute, 2-slot layout cache, real baselines, dirty subtree pruning, CSS/Taffy conformance corpus.
 - [ ] **P1.3 Text & editing (`ptah::text`)**: `TextBackend` seam, `MockTextBackend`, grapheme/word tables, F17 `EditController` (selection, undo grouping, IME composition, F12 `@bind` queue/reject/echo suppression), `DirectWriteBackend` via `bind-c --com`, growable `GlyphAtlas`.
 - [ ] **P1.4 Input, a11y hooks & `NullRenderer`**: hit-testing, pointer capture, focus scopes, keymaps/contexts/actions, `A11yNode`/`A11ySnapshot`/`a11y-dump/1` + semantic actions in shared input queue, `NullRenderer` draw/clip/damage validation.

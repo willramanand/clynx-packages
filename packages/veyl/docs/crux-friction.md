@@ -76,3 +76,17 @@ workaround, and what Crux should offer.
 - **Workaround**: In P1, pass `null` owner (copied font buffer) or minimal C shim if needed; evaluate D7 fallback in P5
   if `H9.3d` is not ready (`// TEMP WORKAROUND P-006`).
 - **What Crux should offer**: `std::os::windows::com::Object<T>` with safe vtable dispatch and atomic refcounting.
+
+## P-007 (P1.1) — Struct field defaults reject fixed-array literals (`E0901`)
+- **Severity**: `minor`
+- **Status**: open (hit in `cruxc 0.4.1-prototype`)
+- **Tried / Needed**:
+  ```crux
+  pub struct NodeStyle {
+      pub pad: f32[4] = [0.0; 4];
+  }
+  ```
+- **Error / Gap**: `E0901: constant requires a scalar constant expression; composite constants are not implemented`.
+- **Workaround**: Omit defaults on `f32[4]` fields and initialize via `NodeStyle.defaults()` (`// TEMP WORKAROUND P-007`).
+- **What Crux should offer**: Allow constant fixed-array / struct literals (`[0.0; 4]`, `Scale.identity()`) in struct
+  field default initializers.

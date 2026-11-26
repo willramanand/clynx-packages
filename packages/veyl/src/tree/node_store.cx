@@ -1,0 +1,752 @@
+module tree::node_store;
+
+import std::collection::ArrayList;
+import std::memory;
+import std::memory::AllocError;
+
+/// Generational node handle (gen:32 | index:32; 0 = invalid).
+/// Index 0 with gen 0 is invalid; live slots start at gen = 1 and retire at u32::MAX.
+pub distinct NodeId: u64;
+
+pub fn NodeId.invalid(): NodeId {
+    return NodeId.from_repr(0);
+}
+
+pub fn NodeId.from_parts(index: u32, gen: u32): NodeId {
+    return NodeId.from_repr(((gen as u64) << 32) | (index as u64));
+}
+
+pub fn NodeId.is_valid(self: NodeId): bool {
+    return self.repr() != 0;
+}
+
+pub fn NodeId.index(self: NodeId): u32 {
+    return (self.repr() & 0xFFFF_FFFF) as u32;
+}
+
+pub fn NodeId.generation(self: NodeId): u32 {
+    return (self.repr() >> 32) as u32;
+}
+
+pub fn NodeId.eq(self: NodeId, other: NodeId): bool {
+    return self.repr() == other.repr();
+}
+
+/// Unified identity shared by framework keyed patches, inspector, and F16 accessibility.
+pub struct NodeKey {
+    pub instance_id: u32 = 0;
+    pub site: u32 = 0;
+    pub row_key_hash: u64 = 0;
+}
+
+/// Internal sentinel for missing link indices inside a single NodeStore.
+pub const NONE_SLOT: u32 = 0xFFFF_FFFF;
+
+/// Hot node flags (u16).
+pub const FLAG_VISIBLE: u16 = 1 << 0;
+pub const FLAG_FOCUSABLE: u16 = 1 << 1;
+pub const FLAG_INTERACTIVE: u16 = 1 << 2;
+pub const FLAG_CLIP: u16 = 1 << 3;
+pub const FLAG_LAYOUT_BOUNDARY: u16 = 1 << 4;
+pub const FLAG_DISABLED: u16 = 1 << 5;
+pub const FLAG_HIDDEN: u16 = 1 << 6;
+
+/// Four-level dirty flags (own + subtree summary bits).
+pub const DIRTY_OWN_STYLE: u16 = 1 << 0;
+pub const DIRTY_SUBTREE_STYLE: u16 = 1 << 1;
+pub const DIRTY_OWN_LAYOUT: u16 = 1 << 2;
+pub const DIRTY_SUBTREE_LAYOUT: u16 = 1 << 3;
+pub const DIRTY_OWN_PAINT: u16 = 1 << 4;
+pub const DIRTY_SUBTREE_PAINT: u16 = 1 << 5;
+pub const DIRTY_OWN_A11Y: u16 = 1 << 6;
+pub const DIRTY_SUBTREE_A11Y: u16 = 1 << 7;
+
+pub const DIRTY_ALL_OWN: u16 = DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y;
+pub const DIRTY_ALL_SUBTREE: u16 = DIRTY_SUBTREE_STYLE | DIRTY_SUBTREE_LAYOUT | DIRTY_SUBTREE_PAINT | DIRTY_SUBTREE_A11Y;
+
+/// Hot topology record: exactly 24 bytes per node.
+pub struct TreeLink {
+    pub parent: u32 = NONE_SLOT;
+    pub first_child: u32 = NONE_SLOT;
+    pub last_child: u32 = NONE_SLOT;
+    pub next_sibling: u32 = NONE_SLOT;
+    pub prev_sibling: u32 = NONE_SLOT;
+    pub flags: u16 = FLAG_VISIBLE;
+    pub dirty: u16 = DIRTY_ALL_OWN;
+}
+
+static_assert(memory::size_of<TreeLink>() == 24, "TreeLink must stay 24 bytes");
+
+/// Hot computed geometry record: exactly 48 bytes per node.
+pub struct LayoutBox {
+    pub x: f32 = 0.0;
+    pub y: f32 = 0.0;
+    pub w: f32 = 0.0;
+    pub h: f32 = 0.0;
+    pub content_w: f32 = 0.0;
+    pub content_h: f32 = 0.0;
+    pub scroll_x: f32 = 0.0;
+    pub scroll_y: f32 = 0.0;
+    pub baseline: f32 = -1.0;
+    pub clip_id: u32 = 0;
+    pub paint_order: u32 = 0;
+    pub box_flags: u32 = 0;
+}
+
+static_assert(memory::size_of<LayoutBox>() == 48, "LayoutBox must stay 48 bytes");
+
+/// Sparse cold side-table handles (0 = absent, 1-based index into side pools): 32 bytes.
+pub struct ExtHandles {
+    pub grid: u32 = 0;
+    pub text: u32 = 0;
+    pub paint_ext: u32 = 0;
+    pub a11y: u32 = 0;
+    pub input: u32 = 0;
+    pub transition: u32 = 0;
+    pub plugin: u32 = 0;
+    pub style_ext: u32 = 0;
+}
+
+static_assert(memory::size_of<ExtHandles>() == 32, "ExtHandles must stay 32 bytes");
+
+/// Dimension unit tags (2 bits per dimension in NodeStyle.dim_units / inset_units).
+pub const UNIT_AUTO: u32 = 0;
+pub const UNIT_PX: u32 = 1;
+pub const UNIT_PCT: u32 = 2;
+pub const UNIT_REM: u32 = 3;
+
+/// Display modes.
+pub const DISPLAY_FLEX: u8 = 0;
+pub const DISPLAY_BLOCK: u8 = 1;
+pub const DISPLAY_GRID: u8 = 2;
+pub const DISPLAY_NONE: u8 = 3;
+
+/// Flex direction.
+pub const FLEX_ROW: u8 = 0;
+pub const FLEX_COL: u8 = 1;
+pub const FLEX_ROW_REVERSE: u8 = 2;
+pub const FLEX_COL_REVERSE: u8 = 3;
+
+/// Flex wrap.
+pub const WRAP_NONE: u8 = 0;
+pub const WRAP_WRAP: u8 = 1;
+pub const WRAP_REVERSE: u8 = 2;
+
+/// Justify content.
+pub const JUSTIFY_START: u8 = 0;
+pub const JUSTIFY_CENTER: u8 = 1;
+pub const JUSTIFY_END: u8 = 2;
+pub const JUSTIFY_SPACE_BETWEEN: u8 = 3;
+pub const JUSTIFY_SPACE_AROUND: u8 = 4;
+pub const JUSTIFY_SPACE_EVENLY: u8 = 5;
+
+/// Align items / self / content.
+pub const ALIGN_AUTO: u8 = 0;
+pub const ALIGN_START: u8 = 1;
+pub const ALIGN_CENTER: u8 = 2;
+pub const ALIGN_END: u8 = 3;
+pub const ALIGN_STRETCH: u8 = 4;
+pub const ALIGN_BASELINE: u8 = 5;
+
+/// Position mode.
+pub const POS_RELATIVE: u8 = 0;
+pub const POS_ABSOLUTE: u8 = 1;
+
+/// Overflow mode.
+pub const OVERFLOW_VISIBLE: u8 = 0;
+pub const OVERFLOW_HIDDEN: u8 = 1;
+pub const OVERFLOW_CLIP: u8 = 2;
+pub const OVERFLOW_SCROLL: u8 = 3;
+
+/// Compact hot layout + basic visual style: 160 bytes per node.
+/// Cold features (grid tracks, multi-stop gradients, shadows, materials, blend layers,
+/// transitions, text runs) live in cold pools via ExtHandles (0 bytes when unused).
+pub struct NodeStyle {
+    pub display: u8 = DISPLAY_FLEX;
+    pub flex_dir: u8 = FLEX_COL;
+    pub flex_wrap: u8 = WRAP_NONE;
+    pub justify: u8 = JUSTIFY_START;
+    pub align_items: u8 = ALIGN_STRETCH;
+    pub align_self: u8 = ALIGN_AUTO;
+    pub align_content: u8 = ALIGN_STRETCH;
+    pub position: u8 = POS_RELATIVE;
+    pub overflow_x: u8 = OVERFLOW_VISIBLE;
+    pub overflow_y: u8 = OVERFLOW_VISIBLE;
+    pub cursor: u8 = 0;
+    pub margin_auto: u8 = 0;            // bit 0..3 = top, right, bottom, left auto
+
+    pub bg_rgba: u32 = 0;               // 0xRRGGBBAA
+    pub border_rgba: u32 = 0;
+    pub opacity: f32 = 1.0;
+
+    pub flex_grow: f32 = 0.0;
+    pub flex_shrink: f32 = 1.0;
+    pub aspect_ratio: f32 = 0.0;        // <= 0 = none
+
+    pub gap_x: f32 = 0.0;
+    pub gap_y: f32 = 0.0;
+
+    // TEMP WORKAROUND P-007: array field defaults reject composite constants (`[0.0; 4]`).
+    pub pad: f32[4];         // top, right, bottom, left (px)
+    pub margin: f32[4];      // top, right, bottom, left (px)
+    pub border_w: f32[4];    // top, right, bottom, left (px)
+    pub radii: f32[4];       // tl, tr, br, bl (px)
+
+    pub width: f32 = 0.0;
+    pub height: f32 = 0.0;
+    pub min_w: f32 = 0.0;
+    pub min_h: f32 = 0.0;
+    pub max_w: f32 = 0.0;
+    pub max_h: f32 = 0.0;
+    pub flex_basis: f32 = 0.0;
+
+    // TEMP WORKAROUND P-007
+    pub inset: f32[4];       // top, right, bottom, left
+
+    // Packed 2-bit units:
+    // dim_units:   [w:0..1, h:2..3, min_w:4..5, min_h:6..7, max_w:8..9, max_h:10..11, basis:12..13]
+    // inset_units: [top:0..1, right:2..3, bottom:4..5, left:6..7]
+    pub dim_units: u32 = 0;
+    pub inset_units: u16 = 0;
+    pub style_flags: u16 = 0;
+}
+
+static_assert(memory::size_of<NodeStyle>() <= 168, "NodeStyle hot budget exceeded");
+
+// TEMP WORKAROUND P-007: factory initializes array fields alongside defaulted scalars.
+pub fn NodeStyle.defaults(): NodeStyle {
+    return {
+        pad: [0.0; 4],
+        margin: [0.0; 4],
+        border_w: [0.0; 4],
+        radii: [0.0; 4],
+        inset: [0.0; 4],
+    };
+}
+
+pub fn pack_unit(bits: u32, slot: u32, unit: u32): u32 {
+    let shift = slot * 2;
+    let mask = 3 << shift;
+    return (bits & ~mask) | ((unit & 3) << shift);
+}
+
+pub fn unpack_unit(bits: u32, slot: u32): u32 {
+    return (bits >> (slot * 2)) & 3;
+}
+
+pub fn NodeStyle.set_width_px(self: &mut NodeStyle, px: f32) {
+    self.width = px;
+    self.dim_units = pack_unit(self.dim_units, 0, UNIT_PX);
+}
+
+pub fn NodeStyle.set_height_px(self: &mut NodeStyle, px: f32) {
+    self.height = px;
+    self.dim_units = pack_unit(self.dim_units, 1, UNIT_PX);
+}
+
+pub fn NodeStyle.set_width_pct(self: &mut NodeStyle, pct: f32) {
+    self.width = pct;
+    self.dim_units = pack_unit(self.dim_units, 0, UNIT_PCT);
+}
+
+pub fn NodeStyle.set_height_pct(self: &mut NodeStyle, pct: f32) {
+    self.height = pct;
+    self.dim_units = pack_unit(self.dim_units, 1, UNIT_PCT);
+}
+
+pub fn NodeStyle.width_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 0);
+pub fn NodeStyle.height_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 1);
+pub fn NodeStyle.min_w_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 2);
+pub fn NodeStyle.min_h_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 3);
+pub fn NodeStyle.max_w_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 4);
+pub fn NodeStyle.max_h_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 5);
+pub fn NodeStyle.flex_basis_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 6);
+
+pub enum TreeError {
+    stale_node,
+    capacity_exceeded,
+    invalid_hierarchy,      // cycle, self-parent, or cross-parent insert_before
+    alloc wraps AllocError,
+}
+
+/// Retained Structure-of-Arrays (SoA) UI node store (Decision D5).
+/// Zero GC, generational safety, hot/cold separation, 4-level dirty propagation.
+pub struct NodeStore {
+    generations: ArrayList<u32>;
+    alive: ArrayList<u8>;           // 1 = live, 0 = free/retired
+    links: ArrayList<TreeLink>;
+    boxes: ArrayList<LayoutBox>;
+    styles: ArrayList<NodeStyle>;
+    exts: ArrayList<ExtHandles>;
+    keys: ArrayList<NodeKey>;
+    free_list: ArrayList<u32>;
+    max_nodes: u32;
+    live_nodes: u32;
+}
+
+pub fn NodeStore.new(max_nodes: u32): NodeStore {
+    return {
+        generations: ArrayList<u32>.new(),
+        alive: ArrayList<u8>.new(),
+        links: ArrayList<TreeLink>.new(),
+        boxes: ArrayList<LayoutBox>.new(),
+        styles: ArrayList<NodeStyle>.new(),
+        exts: ArrayList<ExtHandles>.new(),
+        keys: ArrayList<NodeKey>.new(),
+        free_list: ArrayList<u32>.new(),
+        max_nodes: max_nodes,
+        live_nodes: 0,
+    };
+}
+
+pub fn NodeStore.live_count(self: &NodeStore): u32 => self.live_nodes;
+pub fn NodeStore.limit(self: &NodeStore): u32 => self.max_nodes;
+pub fn NodeStore.slot_count(self: &NodeStore): usize => self.generations.len();
+
+pub fn NodeStore.is_alive(self: &NodeStore, id: NodeId): bool {
+    if (!id.is_valid()) {
+        return false;
+    }
+    let idx = id.index() as usize;
+    if (idx >= self.generations.len()) {
+        return false;
+    }
+    return self.alive[idx] != 0 && self.generations[idx] == id.generation();
+}
+
+fn NodeStore.resolve(self: &NodeStore, id: NodeId): usize fails TreeError {
+    if (!self.is_alive(id)) {
+        return err(.stale_node);
+    }
+    return ok(id.index() as usize);
+}
+
+fn NodeStore.id_at(self: &NodeStore, slot: u32): NodeId {
+    if (slot == NONE_SLOT) {
+        return NodeId.invalid();
+    }
+    let idx = slot as usize;
+    return NodeId.from_parts(slot, self.generations[idx]);
+}
+
+pub fn NodeStore.create(self: &mut NodeStore): NodeId fails TreeError {
+    return self.create_with_key(NodeKey {});
+}
+
+pub fn NodeStore.create_with_key(self: &mut NodeStore, key: NodeKey): NodeId fails TreeError {
+    if (self.live_nodes >= self.max_nodes) {
+        return err(.capacity_exceeded);
+    }
+
+    if let slot = self.free_list.pop() {
+        let idx = slot as usize;
+        self.alive[idx] = 1;
+        self.links[idx] = TreeLink {};
+        self.boxes[idx] = LayoutBox {};
+        self.styles[idx] = NodeStyle.defaults();
+        self.exts[idx] = ExtHandles {};
+        self.keys[idx] = key;
+        self.live_nodes += 1;
+        return ok(NodeId.from_parts(slot, self.generations[idx]));
+    }
+
+    // Reserve every parallel SoA array before mutating any of them (atomic on OOM).
+    try self.generations.try_reserve(1);
+    try self.alive.try_reserve(1);
+    try self.links.try_reserve(1);
+    try self.boxes.try_reserve(1);
+    try self.styles.try_reserve(1);
+    try self.exts.try_reserve(1);
+    try self.keys.try_reserve(1);
+
+    let slot = self.generations.len() as u32;
+    let gen: u32 = 1;
+    self.generations.push_within_capacity(gen);
+    self.alive.push_within_capacity(1);
+    self.links.push_within_capacity(TreeLink {});
+    self.boxes.push_within_capacity(LayoutBox {});
+    self.styles.push_within_capacity(NodeStyle.defaults());
+    self.exts.push_within_capacity(ExtHandles {});
+    self.keys.push_within_capacity(key);
+    self.live_nodes += 1;
+
+    return ok(NodeId.from_parts(slot, gen));
+}
+
+pub fn NodeStore.parent(self: &NodeStore, id: NodeId): NodeId fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.id_at(self.links[idx].parent));
+}
+
+pub fn NodeStore.first_child(self: &NodeStore, id: NodeId): NodeId fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.id_at(self.links[idx].first_child));
+}
+
+pub fn NodeStore.last_child(self: &NodeStore, id: NodeId): NodeId fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.id_at(self.links[idx].last_child));
+}
+
+pub fn NodeStore.next_sibling(self: &NodeStore, id: NodeId): NodeId fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.id_at(self.links[idx].next_sibling));
+}
+
+pub fn NodeStore.prev_sibling(self: &NodeStore, id: NodeId): NodeId fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.id_at(self.links[idx].prev_sibling));
+}
+
+pub fn NodeStore.style(self: &NodeStore, id: NodeId): &NodeStyle fails TreeError from self {
+    let idx = try self.resolve(id);
+    return ok(&self.styles[idx]);
+}
+
+pub fn NodeStore.style_mut(self: &mut NodeStore, id: NodeId): &mut NodeStyle fails TreeError from self {
+    let idx = try self.resolve(id);
+    return ok(&mut self.styles[idx]);
+}
+
+pub fn NodeStore.layout_box(self: &NodeStore, id: NodeId): &LayoutBox fails TreeError from self {
+    let idx = try self.resolve(id);
+    return ok(&self.boxes[idx]);
+}
+
+pub fn NodeStore.layout_box_mut(self: &mut NodeStore, id: NodeId): &mut LayoutBox fails TreeError from self {
+    let idx = try self.resolve(id);
+    return ok(&mut self.boxes[idx]);
+}
+
+pub fn NodeStore.key(self: &NodeStore, id: NodeId): NodeKey fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.keys[idx]);
+}
+
+pub fn NodeStore.flags(self: &NodeStore, id: NodeId): u16 fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.links[idx].flags);
+}
+
+pub fn NodeStore.set_flags(self: &mut NodeStore, id: NodeId, flags: u16) fails TreeError {
+    let idx = try self.resolve(id);
+    self.links[idx].flags = flags;
+    return ok();
+}
+
+pub fn NodeStore.dirty_bits(self: &NodeStore, id: NodeId): u16 fails TreeError {
+    let idx = try self.resolve(id);
+    return ok(self.links[idx].dirty);
+}
+
+/// Checks if `candidate_ancestor` is equal to or an ancestor of `node`.
+fn NodeStore.is_ancestor_slot(self: &NodeStore, candidate_ancestor: u32, node: u32): bool {
+    var cur = node;
+    while (cur != NONE_SLOT) {
+        if (cur == candidate_ancestor) {
+            return true;
+        }
+        cur = self.links[cur as usize].parent;
+    }
+    return false;
+}
+
+/// Detaches `child_slot` from its current parent without destroying it.
+fn NodeStore.unlink_slot(self: &mut NodeStore, child_slot: u32) {
+    let c = child_slot as usize;
+    let p_slot = self.links[c].parent;
+    if (p_slot == NONE_SLOT) {
+        return;
+    }
+    let p = p_slot as usize;
+    let prev = self.links[c].prev_sibling;
+    let next = self.links[c].next_sibling;
+
+    if (prev != NONE_SLOT) {
+        self.links[prev as usize].next_sibling = next;
+    } else {
+        self.links[p].first_child = next;
+    }
+
+    if (next != NONE_SLOT) {
+        self.links[next as usize].prev_sibling = prev;
+    } else {
+        self.links[p].last_child = prev;
+    }
+
+    self.links[c].parent = NONE_SLOT;
+    self.links[c].prev_sibling = NONE_SLOT;
+    self.links[c].next_sibling = NONE_SLOT;
+
+    self.mark_dirty_slot(p_slot, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+}
+
+pub fn NodeStore.remove_from_parent(self: &mut NodeStore, child: NodeId) fails TreeError {
+    let idx = try self.resolve(child);
+    self.unlink_slot(idx as u32);
+    return ok();
+}
+
+pub fn NodeStore.append_child(self: &mut NodeStore, parent: NodeId, child: NodeId) fails TreeError {
+    let p_idx = try self.resolve(parent);
+    let c_idx = try self.resolve(child);
+    let p_slot = p_idx as u32;
+    let c_slot = c_idx as u32;
+
+    if (self.is_ancestor_slot(c_slot, p_slot)) {
+        return err(.invalid_hierarchy);
+    }
+
+    self.unlink_slot(c_slot);
+
+    let last = self.links[p_idx].last_child;
+    self.links[c_idx].parent = p_slot;
+    self.links[c_idx].prev_sibling = last;
+    self.links[c_idx].next_sibling = NONE_SLOT;
+    if (last != NONE_SLOT) {
+        self.links[last as usize].next_sibling = c_slot;
+    } else {
+        self.links[p_idx].first_child = c_slot;
+    }
+    self.links[p_idx].last_child = c_slot;
+
+    self.mark_dirty_slot(c_slot, DIRTY_ALL_OWN);
+    self.mark_dirty_slot(p_slot, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+    return ok();
+}
+
+/// Inserts or moves `child` directly before `before` under `parent` in O(1),
+/// preserving `child`'s NodeId, focus, and local state (keyed list reorder).
+pub fn NodeStore.insert_before(self: &mut NodeStore, parent: NodeId, child: NodeId, before: NodeId) fails TreeError {
+    if (!before.is_valid()) {
+        return self.append_child(parent, child);
+    }
+    let p_idx = try self.resolve(parent);
+    let c_idx = try self.resolve(child);
+    let b_idx = try self.resolve(before);
+    let p_slot = p_idx as u32;
+    let c_slot = c_idx as u32;
+    let b_slot = b_idx as u32;
+
+    if (self.links[b_idx].parent != p_slot) {
+        return err(.invalid_hierarchy);
+    }
+    if (c_slot == b_slot) {
+        return ok();
+    }
+    if (self.is_ancestor_slot(c_slot, p_slot)) {
+        return err(.invalid_hierarchy);
+    }
+
+    self.unlink_slot(c_slot);
+
+    let prev = self.links[b_idx].prev_sibling;
+    self.links[c_idx].parent = p_slot;
+    self.links[c_idx].prev_sibling = prev;
+    self.links[c_idx].next_sibling = b_slot;
+    self.links[b_idx].prev_sibling = c_slot;
+    if (prev != NONE_SLOT) {
+        self.links[prev as usize].next_sibling = c_slot;
+    } else {
+        self.links[p_idx].first_child = c_slot;
+    }
+
+    self.mark_dirty_slot(c_slot, DIRTY_ALL_OWN);
+    self.mark_dirty_slot(p_slot, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+    return ok();
+}
+
+/// Destroys `root` and every descendant iteratively (never recurses on the call stack).
+pub fn NodeStore.destroy_subtree(self: &mut NodeStore, root: NodeId): u32 fails TreeError {
+    let r_idx = try self.resolve(root);
+    let r_slot = r_idx as u32;
+    self.unlink_slot(r_slot);
+
+    var stack = ArrayList<u32>.new();
+    try stack.try_push(r_slot);
+    var destroyed: u32 = 0;
+
+    while (true) {
+        if let slot = stack.pop() {
+            let idx = slot as usize;
+            var child = self.links[idx].first_child;
+            while (child != NONE_SLOT) {
+                let next = self.links[child as usize].next_sibling;
+                try stack.try_push(child);
+                child = next;
+            }
+            self.alive[idx] = 0;
+            self.links[idx] = TreeLink {};
+            self.live_nodes -= 1;
+            destroyed += 1;
+
+            if (self.generations[idx] < 0xFFFF_FFFF) {
+                self.generations[idx] += 1;
+                try self.free_list.try_push(slot);
+            }
+        } else {
+            break;
+        }
+    }
+
+    return ok(destroyed);
+}
+
+/// Marks `id` with `own_bits` and propagates corresponding `SUBTREE_*` bits up ancestors.
+/// Stops early once an ancestor already has all propagating bits set (amortized O(1)),
+/// and stops `SUBTREE_LAYOUT` propagation across `FLAG_LAYOUT_BOUNDARY` nodes.
+pub fn NodeStore.mark_dirty(self: &mut NodeStore, id: NodeId, own_bits: u16) fails TreeError {
+    let idx = try self.resolve(id);
+    self.mark_dirty_slot(idx as u32, own_bits);
+    return ok();
+}
+
+fn NodeStore.mark_dirty_slot(self: &mut NodeStore, slot: u32, own_bits: u16) {
+    let idx = slot as usize;
+    self.links[idx].dirty = self.links[idx].dirty | own_bits;
+
+    var prop: u16 = 0;
+    if ((own_bits & DIRTY_OWN_STYLE) != 0) { prop = prop | DIRTY_SUBTREE_STYLE; }
+    if ((own_bits & DIRTY_OWN_LAYOUT) != 0) { prop = prop | DIRTY_SUBTREE_LAYOUT; }
+    if ((own_bits & DIRTY_OWN_PAINT) != 0) { prop = prop | DIRTY_SUBTREE_PAINT; }
+    if ((own_bits & DIRTY_OWN_A11Y) != 0) { prop = prop | DIRTY_SUBTREE_A11Y; }
+
+    if ((self.links[idx].flags & FLAG_LAYOUT_BOUNDARY) != 0) {
+        prop = prop & ~DIRTY_SUBTREE_LAYOUT;
+    }
+
+    var cur = self.links[idx].parent;
+    while (cur != NONE_SLOT && prop != 0) {
+        let c = cur as usize;
+        let existing = self.links[c].dirty;
+        let missing = prop & ~existing;
+        if (missing == 0) {
+            break;
+        }
+        self.links[c].dirty = existing | missing;
+
+        // If this ancestor is a layout containment boundary, do not bubble layout above it.
+        if ((self.links[c].flags & FLAG_LAYOUT_BOUNDARY) != 0) {
+            prop = prop & ~DIRTY_SUBTREE_LAYOUT;
+        }
+        cur = self.links[c].parent;
+    }
+}
+
+pub fn NodeStore.clear_dirty(self: &mut NodeStore, id: NodeId, bits: u16) fails TreeError {
+    let idx = try self.resolve(id);
+    self.links[idx].dirty = self.links[idx].dirty & ~bits;
+    return ok();
+}
+
+test "node_store_generations_and_reuse" {
+    var store = NodeStore.new(8);
+    let a = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(a.is_valid() && store.is_alive(a), "a alive");
+    assert(store.live_count() == 1, "1 live");
+
+    let count = match store.destroy_subtree(a) { ok(n) => n, err(_) => 0, };
+    assert(count == 1, "destroyed 1");
+    assert(!store.is_alive(a), "a stale after destroy");
+    assert(store.live_count() == 0, "0 live");
+
+    let b = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(b.index() == a.index(), "reused slot 0");
+    assert(b.generation() == a.generation() + 1, "generation bumped");
+    assert(!store.is_alive(a), "old handle stays stale");
+    assert(store.is_alive(b), "new handle alive");
+}
+
+test "node_store_topology_keyed_move_and_cycle_reject" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let c1 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 101 }) {
+        ok(id) => id, err(_) => NodeId.invalid(),
+    };
+    let c2 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 202 }) {
+        ok(id) => id, err(_) => NodeId.invalid(),
+    };
+    let c3 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 303 }) {
+        ok(id) => id, err(_) => NodeId.invalid(),
+    };
+
+    discard store.append_child(root, c1);
+    discard store.append_child(root, c2);
+    discard store.append_child(root, c3);
+
+    // Move c3 before c1 -> order becomes [c3, c1, c2], preserving NodeId & NodeKey.
+    discard store.insert_before(root, c3, c1);
+    let f = match store.first_child(root) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let s = match store.next_sibling(f) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let t = match store.next_sibling(s) { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(f.eq(c3) && s.eq(c1) && t.eq(c2), "reorder preserves identity");
+
+    // Cycle check: appending root under its own child c1 must fail invalid_hierarchy.
+    let cyc = match store.append_child(c1, root) {
+        ok() => false,
+        err(e) => match e { .invalid_hierarchy => true, _ => false, },
+    };
+    assert(cyc, "cycle rejected");
+
+    // Destroying root destroys all 4 nodes.
+    let gone = match store.destroy_subtree(root) { ok(n) => n, err(_) => 0, };
+    assert(gone == 4 && store.live_count() == 0, "subtree destroy frees all");
+    assert(!store.is_alive(c3), "descendant stale");
+}
+
+test "node_store_dirty_propagation_and_layout_boundary" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let panel = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let leaf = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, panel);
+    discard store.append_child(panel, leaf);
+
+    // Clear all initial dirty bits.
+    discard store.clear_dirty(root, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
+    discard store.clear_dirty(panel, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
+    discard store.clear_dirty(leaf, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
+
+    // Mark panel as a layout containment boundary (e.g. fixed-size virtual-list viewport).
+    discard store.set_flags(panel, FLAG_VISIBLE | FLAG_LAYOUT_BOUNDARY);
+
+    // Dirtying leaf layout+paint propagates both to panel, but stops layout above panel!
+    discard store.mark_dirty(leaf, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+
+    let d_panel = match store.dirty_bits(panel) { ok(b) => b, err(_) => 0, };
+    let d_root = match store.dirty_bits(root) { ok(b) => b, err(_) => 0, };
+    assert((d_panel & DIRTY_SUBTREE_LAYOUT) != 0, "panel sees subtree layout");
+    assert((d_panel & DIRTY_SUBTREE_PAINT) != 0, "panel sees subtree paint");
+    assert((d_root & DIRTY_SUBTREE_LAYOUT) == 0, "root shielded from layout behind boundary");
+    assert((d_root & DIRTY_SUBTREE_PAINT) != 0, "root still sees subtree paint");
+}
+
+test "node_store_capacity_cap" {
+    var store = NodeStore.new(2);
+    let a = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let b = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(a.is_valid() && b.is_valid(), "2 nodes created");
+
+    let hit_cap = match store.create() {
+        ok(_) => false,
+        err(e) => match e { .capacity_exceeded => true, _ => false, },
+    };
+    assert(hit_cap && store.live_count() == 2, "3rd node hits capacity atomically");
+}
+
+test "node_store_10k_nodes_build_and_destroy_smoke" {
+    var store = NodeStore.new(20_000);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(root.is_valid(), "root created");
+    for (var i: u32 = 0; i < 10_000; i += 1) {
+        let child = match store.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: i as u64 }) {
+            ok(id) => id,
+            err(_) => NodeId.invalid(),
+        };
+        assert(child.is_valid(), "child created");
+        discard store.append_child(root, child);
+    }
+    assert(store.live_count() == 10_001, "10,001 live nodes");
+    let gone = match store.destroy_subtree(root) { ok(n) => n, err(_) => 0, };
+    assert(gone == 10_001 && store.live_count() == 0, "all 10,001 destroyed iteratively");
+}

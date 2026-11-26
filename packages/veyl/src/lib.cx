@@ -1,0 +1,37 @@
+module lib;
+
+pub import core::app::App;
+pub import core::app::AppDesc;
+pub import core::app::AppError;
+pub import core::app::Window;
+pub import core::app::WindowDesc;
+pub import core::app::WindowId;
+pub import core::clock::Clock;
+pub import core::clock::DurationNs;
+pub import core::clock::FakeClock;
+pub import core::clock::Instant;
+pub import core::scale::Scale;
+pub import core::timers::FiredTimer;
+pub import core::timers::TimerError;
+pub import core::timers::TimerHeap;
+pub import core::timers::TimerId;
+pub import tree::node_store::ExtHandles;
+pub import tree::node_store::LayoutBox;
+pub import tree::node_store::NodeId;
+pub import tree::node_store::NodeKey;
+pub import tree::node_store::NodeStore;
+pub import tree::node_store::NodeStyle;
+pub import tree::node_store::TreeError;
+pub import tree::node_store::TreeLink;
+
+pub const VERSION_MAJOR: u32 = 0;
+pub const VERSION_MINOR: u32 = 1;
+pub const VERSION_PATCH: u32 = 0;
+
+pub fn version_packed(): u32 {
+    return (VERSION_MAJOR << 16) | (VERSION_MINOR << 8) | VERSION_PATCH;
+}
+
+test "ptah_version_packed" {
+    assert(version_packed() == 0x0000_0100, "unexpected packed version");
+}

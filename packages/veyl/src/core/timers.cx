@@ -1,0 +1,335 @@
+module core::timers;
+
+import core::clock::DurationNs;
+import core::clock::Instant;
+import std::collection::ArrayList;
+import std::memory::AllocError;
+import std::memory::AllocRef;
+
+/// Generational timer handle (index:32 | gen:32; 0 = invalid).
+pub distinct TimerId: u64;
+
+pub fn TimerId.invalid(): TimerId {
+    return TimerId.from_repr(0);
+}
+
+pub fn TimerId.from_parts(index: u32, gen: u32): TimerId {
+    return TimerId.from_repr(((gen as u64) << 32) | (index as u64));
+}
+
+pub fn TimerId.is_valid(self: TimerId): bool {
+    return self.repr() != 0;
+}
+
+pub fn TimerId.index(self: TimerId): u32 {
+    return (self.repr() & 0xFFFF_FFFF) as u32;
+}
+
+pub fn TimerId.generation(self: TimerId): u32 {
+    return (self.repr() >> 32) as u32;
+}
+
+pub enum TimerError {
+    capacity_exceeded,
+    alloc wraps AllocError,
+}
+
+pub struct FiredTimer {
+    pub id: TimerId;
+    pub tag: u64;
+    pub deadline_ns: u64;
+}
+
+struct TimerSlot {
+    deadline_ns: u64;
+    interval_ns: u64;   // 0 = one-shot, >0 = repeating
+    tag: u64;
+    gen: u32;
+    heap_pos: u32;      // index inside TimerHeap.heap, or NONE_POS when inactive
+    active: bool;
+}
+
+const NONE_POS: u32 = 0xFFFF_FFFF;
+
+/// Binary min-heap timer scheduler with O(log N) schedule/cancel/poll and zero idle wakes.
+pub struct TimerHeap {
+    slots: ArrayList<TimerSlot>;
+    free_list: ArrayList<u32>;
+    heap: ArrayList<u32>;           // slot indices ordered by slots[idx].deadline_ns
+    max_timers: u32;
+    active_count: u32;
+}
+
+pub fn TimerHeap.new(max_timers: u32): TimerHeap {
+    return TimerHeap.using(AllocRef.heap(), max_timers);
+}
+
+pub fn TimerHeap.using(alloc: AllocRef, max_timers: u32): TimerHeap {
+    // Note: AllocRef is non-Copy; create sub-containers on heap or same alloc if shared.
+    // For now, keep slots/free_list/heap sharing heap when alloc.is_heap().
+    return {
+        slots: ArrayList<TimerSlot>.using(move alloc),
+        free_list: ArrayList<u32>.new(),
+        heap: ArrayList<u32>.new(),
+        max_timers: max_timers,
+        active_count: 0,
+    };
+}
+
+pub fn TimerHeap.active_len(self: &TimerHeap): u32 {
+    return self.active_count;
+}
+
+pub fn TimerHeap.is_empty(self: &TimerHeap): bool {
+    return self.active_count == 0;
+}
+
+/// Returns the earliest deadline, or null when no timers are armed (allowing INFINITE idle wait).
+pub fn TimerHeap.next_deadline(self: &TimerHeap): Instant? {
+    if (self.heap.is_empty()) {
+        return null;
+    }
+    let slot_idx = self.heap[0] as usize;
+    return Instant.from_ns(self.slots[slot_idx].deadline_ns);
+}
+
+pub fn TimerHeap.schedule_once(self: &mut TimerHeap, deadline: Instant, tag: u64): TimerId fails TimerError {
+    return self.schedule_internal(deadline.as_ns(), 0, tag);
+}
+
+pub fn TimerHeap.schedule_repeating(self: &mut TimerHeap, first_deadline: Instant, interval: DurationNs, tag: u64): TimerId fails TimerError {
+    var safe_iv = interval.as_ns();
+    if (safe_iv == 0) {
+        safe_iv = 1;
+    }
+    return self.schedule_internal(first_deadline.as_ns(), safe_iv, tag);
+}
+
+fn TimerHeap.schedule_internal(self: &mut TimerHeap, deadline_ns: u64, interval_ns: u64, tag: u64): TimerId fails TimerError {
+    if (self.active_count >= self.max_timers) {
+        return err(.capacity_exceeded);
+    }
+
+    var slot_idx: u32 = 0;
+    var gen: u32 = 1;
+    if let reused = self.free_list.pop() {
+        slot_idx = reused;
+        let idx_u = slot_idx as usize;
+        gen = self.slots[idx_u].gen;
+        self.slots[idx_u].deadline_ns = deadline_ns;
+        self.slots[idx_u].interval_ns = interval_ns;
+        self.slots[idx_u].tag = tag;
+        self.slots[idx_u].active = true;
+    } else {
+        try self.slots.try_reserve(1);
+        try self.heap.try_reserve(1);
+        slot_idx = self.slots.len() as u32;
+        gen = 1;
+        self.slots.push_within_capacity(TimerSlot {
+            deadline_ns: deadline_ns,
+            interval_ns: interval_ns,
+            tag: tag,
+            gen: gen,
+            heap_pos: NONE_POS,
+            active: true,
+        });
+    }
+
+    try self.heap.try_reserve(1);
+    let pos = self.heap.len() as u32;
+    self.heap.push_within_capacity(slot_idx);
+    self.slots[slot_idx as usize].heap_pos = pos;
+    self.sift_up(pos as usize);
+    self.active_count += 1;
+
+    return ok(TimerId.from_parts(slot_idx, gen));
+}
+
+pub fn TimerHeap.cancel(self: &mut TimerHeap, id: TimerId): bool {
+    if (!id.is_valid()) {
+        return false;
+    }
+    let idx = id.index() as usize;
+    if (idx >= self.slots.len()) {
+        return false;
+    }
+    if (!self.slots[idx].active || self.slots[idx].gen != id.generation()) {
+        return false;
+    }
+    let pos = self.slots[idx].heap_pos as usize;
+    self.remove_at_heap_pos(pos);
+    self.retire_slot(idx);
+    return true;
+}
+
+/// Drains all timers with deadline <= now into `out` in deadline order.
+/// Repeating timers are rescheduled relative to `now` (preventing spiral-of-death bursts).
+pub fn TimerHeap.poll_expired(self: &mut TimerHeap, now: Instant, out: &mut ArrayList<FiredTimer>): u32 {
+    let now_ns = now.as_ns();
+    var fired: u32 = 0;
+
+    while (!self.heap.is_empty()) {
+        let slot_idx = self.heap[0] as usize;
+        let deadline_ns = self.slots[slot_idx].deadline_ns;
+        if (deadline_ns > now_ns) {
+            break;
+        }
+        let id = TimerId.from_parts(slot_idx as u32, self.slots[slot_idx].gen);
+        let tag = self.slots[slot_idx].tag;
+        let iv = self.slots[slot_idx].interval_ns;
+
+        out.push(FiredTimer {
+            id: id,
+            tag: tag,
+            deadline_ns: deadline_ns,
+        });
+        fired += 1;
+
+        if (iv > 0) {
+            let next_ns = Instant.from_ns(now_ns).add(DurationNs.from_ns(iv)).as_ns();
+            self.slots[slot_idx].deadline_ns = next_ns;
+            self.sift_down(0);
+        } else {
+            self.remove_at_heap_pos(0);
+            self.retire_slot(slot_idx);
+        }
+    }
+
+    return fired;
+}
+
+fn TimerHeap.retire_slot(self: &mut TimerHeap, idx: usize) {
+    self.slots[idx].active = false;
+    self.slots[idx].heap_pos = NONE_POS;
+    self.active_count -= 1;
+    if (self.slots[idx].gen < 0xFFFF_FFFF) {
+        self.slots[idx].gen += 1;
+        self.free_list.push(idx as u32);
+    }
+    // If gen == u32.MAX, slot stays retired forever so stale IDs never resurrect.
+}
+
+fn TimerHeap.remove_at_heap_pos(self: &mut TimerHeap, pos: usize) {
+    let last_pos = self.heap.len() - 1;
+    if (pos == last_pos) {
+        discard self.heap.pop();
+        return;
+    }
+    let moved_slot = self.heap[last_pos];
+    discard self.heap.pop();
+    self.heap[pos] = moved_slot;
+    self.slots[moved_slot as usize].heap_pos = pos as u32;
+
+    if (pos > 0) {
+        let parent_pos = (pos - 1) / 2;
+        if (self.slot_less(self.heap[pos], self.heap[parent_pos])) {
+            self.sift_up(pos);
+            return;
+        }
+    }
+    self.sift_down(pos);
+}
+
+fn TimerHeap.slot_less(self: &TimerHeap, a_slot: u32, b_slot: u32): bool {
+    let da = self.slots[a_slot as usize].deadline_ns;
+    let db = self.slots[b_slot as usize].deadline_ns;
+    if (da != db) {
+        return da < db;
+    }
+    return a_slot < b_slot;
+}
+
+fn TimerHeap.sift_up(self: &mut TimerHeap, start: usize) {
+    var pos = start;
+    while (pos > 0) {
+        let parent = (pos - 1) / 2;
+        if (!self.slot_less(self.heap[pos], self.heap[parent])) {
+            break;
+        }
+        self.swap_heap(pos, parent);
+        pos = parent;
+    }
+}
+
+fn TimerHeap.sift_down(self: &mut TimerHeap, start: usize) {
+    var pos = start;
+    let n = self.heap.len();
+    while (true) {
+        let left = pos * 2 + 1;
+        if (left >= n) {
+            break;
+        }
+        var best = left;
+        let right = left + 1;
+        if (right < n && self.slot_less(self.heap[right], self.heap[left])) {
+            best = right;
+        }
+        if (!self.slot_less(self.heap[best], self.heap[pos])) {
+            break;
+        }
+        self.swap_heap(pos, best);
+        pos = best;
+    }
+}
+
+fn TimerHeap.swap_heap(self: &mut TimerHeap, i: usize, j: usize) {
+    let si = self.heap[i];
+    let sj = self.heap[j];
+    self.heap[i] = sj;
+    self.heap[j] = si;
+    self.slots[si as usize].heap_pos = j as u32;
+    self.slots[sj as usize].heap_pos = i as u32;
+}
+
+test "timer_heap_order_cancel_and_repeating" {
+    var timers = TimerHeap.new(16);
+    assert(timers.is_empty(), "starts empty");
+    assert(timers.next_deadline() == null, "no deadline when empty");
+
+    let t30 = match timers.schedule_once(Instant.from_ns(30), 300) {
+        ok(id) => id,
+        err(_) => TimerId.invalid(),
+    };
+    let t10 = match timers.schedule_once(Instant.from_ns(10), 100) {
+        ok(id) => id,
+        err(_) => TimerId.invalid(),
+    };
+    let t20 = match timers.schedule_once(Instant.from_ns(20), 200) {
+        ok(id) => id,
+        err(_) => TimerId.invalid(),
+    };
+    let rep = match timers.schedule_repeating(Instant.from_ns(15), DurationNs.from_ns(10), 999) {
+        ok(id) => id,
+        err(_) => TimerId.invalid(),
+    };
+    assert(t30.is_valid() && t10.is_valid() && t20.is_valid() && rep.is_valid(), "all valid");
+    assert(timers.active_len() == 4, "4 active");
+
+    // Cancel t20 and verify double-cancel returns false.
+    assert(timers.cancel(t20), "cancel t20");
+    assert(!timers.cancel(t20), "stale cancel rejected");
+    assert(timers.active_len() == 3, "3 active after cancel");
+
+    var fired = ArrayList<FiredTimer>.new();
+    let n1 = timers.poll_expired(Instant.from_ns(15), &mut fired);
+    assert(n1 == 2, "t10 and rep fire at 15");
+    assert(fired[0].tag == 100, "t10 fires first");
+    assert(fired[1].tag == 999, "rep fires second");
+
+    // Repeating timer rescheduled at 15 + 10 = 25.
+    if let next = timers.next_deadline() {
+        assert(next.as_ns() == 25, "next deadline is 25");
+    } else {
+        assert(false, "expected next deadline");
+    }
+
+    fired.clear();
+    let n2 = timers.poll_expired(Instant.from_ns(30), &mut fired);
+    assert(n2 == 2, "rep(25) and t30 fire at 30");
+    assert(fired[0].tag == 999, "rep fires at 25");
+    assert(fired[1].tag == 300, "t30 fires at 30");
+
+    assert(timers.cancel(rep), "cancel repeating");
+    assert(timers.is_empty(), "empty after cancelling repeating");
+    assert(timers.next_deadline() == null, "idle wait returns null");
+}
