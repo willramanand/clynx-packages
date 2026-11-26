@@ -917,55 +917,65 @@ fn emit_crux(doc: &MetaDoc): String {
     out.push_str(comp);
     out.push_str(". Do not edit.\nmodule ");
     out.push_str(mod_name.view());
-    out.push_str(";\n\nimport ptah::Api;\nimport ptah::Bundle;\nimport ptah::Component;\nimport ptah::Instance;\nimport ptah::PtahError;\nimport ptah::PtahMountDesc;\nimport ptah::Window;\nimport std::string::String;\nimport std::string::StringView;\n\npub const COMPONENT_NAME: StringView = \"");
+    out.push_str(";\n\nimport ptah::Bundle;\nimport ptah::Component;\nimport ptah::Instance;\nimport ptah::ModeFlags;\nimport ptah::PtahError;\nimport ptah::Window;\nimport std::string::String;\nimport std::string::StringView;\n\npub const COMPONENT_NAME: StringView = \"");
     out.push_str(comp);
     out.push_str("\";\npub const INTERFACE_HASH: u64 = ");
     out.push_str(hash_hex.view());
     out.push_str(";\n\n");
 
-    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
-        let su = to_upper(doc.slots[i].name.view());
-        out.push_str("pub const SLOT_");
-        out.push_str(su.view());
-        out.push_str(": u32 = ");
-        push_usize(&mut out, doc.slots[i].id as usize);
-        out.push_str(";\n");
-    }
-    for (var i: usize = 0; i < doc.events.len(); i += 1) {
-        let eu = to_upper(doc.events[i].name.view());
-        out.push_str("pub const EVENT_");
-        out.push_str(eu.view());
-        out.push_str(": u32 = ");
-        push_usize(&mut out, doc.events[i].id as usize);
-        out.push_str(";\n");
+    if (!doc.slots.is_empty()) {
+        out.push_str("pub c enum Slot: u32 {\n");
+        for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+            out.push_str("    ");
+            out.push_str(doc.slots[i].name.view());
+            out.push_str(" = ");
+            push_usize(&mut out, doc.slots[i].id as usize);
+            out.push_str(",\n");
+        }
+        out.push_str("}\n\n");
     }
 
-    out.push_str("\npub struct ");
+    if (!doc.events.is_empty()) {
+        out.push_str("pub c enum Event: u32 {\n");
+        for (var i: usize = 0; i < doc.events.len(); i += 1) {
+            out.push_str("    ");
+            out.push_str(doc.events[i].name.view());
+            out.push_str(" = ");
+            push_usize(&mut out, doc.events[i].id as usize);
+            out.push_str(",\n");
+        }
+        out.push_str("}\n\n");
+    }
+
+    out.push_str("pub struct ");
     out.push_str(cls_name);
     out.push_str(" {\n    pub inst: Instance;\n}\n\npub fn ");
     out.push_str(cls_name);
-    out.push_str(".find(api: &Api, bundle: &Bundle): Component fails PtahError {\n    return api.component_find(bundle, COMPONENT_NAME, INTERFACE_HASH);\n}\n\npub fn ");
+    out.push_str(".find(bundle: &Bundle): Component fails PtahError {\n    return bundle.component_find(COMPONENT_NAME, INTERFACE_HASH);\n}\n\npub fn ");
     out.push_str(cls_name);
-    out.push_str(".mount(api: &Api, window: &Window, comp: &Component): ");
+    out.push_str(".mount(window: &Window, comp: &Component): ");
     out.push_str(cls_name);
-    out.push_str(" fails PtahError {\n    let inst = try api.mount(window, comp, null);\n    return ok(");
+    out.push_str(" fails PtahError {\n    let inst = try window.mount(comp, null);\n    return ok(");
     out.push_str(cls_name);
-    out.push_str(" { inst: inst });\n}\n\npub fn ");
+    out.push_str(" { inst: move inst });\n}\n\npub fn ");
     out.push_str(cls_name);
-    out.push_str(".mount_from(api: &Api, window: &Window, bundle: &Bundle): ");
+    out.push_str(".mount_from(window: &Window, bundle: &Bundle): ");
     out.push_str(cls_name);
     out.push_str(" fails PtahError {\n    let comp = try ");
     out.push_str(cls_name);
-    out.push_str(".find(api, bundle);\n    let inst_res = api.mount(window, &comp, null);\n    discard (move comp).release(api);\n    let inst = try inst_res;\n    return ok(");
+    out.push_str(".find(bundle);\n    return ");
     out.push_str(cls_name);
-    out.push_str(" { inst: inst });\n}\n\npub fn ");
+    out.push_str(".mount(window, &comp);\n}\n\npub fn ");
     out.push_str(cls_name);
-    out.push_str(".release(self: Self, api: &Api) fails PtahError {\n    return self.inst.release(api);\n}\n\n");
+    out.push_str(".release(self: Self) fails PtahError {\n    let ");
+    out.push_str(cls_name);
+    out.push_str(" { inst } = move self;\n    return (move inst).release();\n}\n\npub fn ");
+    out.push_str(cls_name);
+    out.push_str(".set_theme(self: &Self, theme_index: u32, modes: ModeFlags) fails PtahError {\n    return self.inst.set_theme(theme_index, modes);\n}\n\n");
 
     for (var i: usize = 0; i < doc.slots.len(); i += 1) {
         let s = &doc.slots[i];
         if (sv_eq(s.kind.view(), "list")) { continue; }
-        let su = to_upper(s.name.view());
         let sty = s.ty.view();
         var ret_t: StringView = "i64";
         var fn_g: StringView = "get_i64";
@@ -979,26 +989,26 @@ fn emit_crux(doc: &MetaDoc): String {
         out.push_str(cls_name);
         out.push_str(".get_");
         out.push_str(s.name.view());
-        out.push_str("(self: &Self, api: &Api): ");
+        out.push_str("(self: &Self): ");
         out.push_str(ret_t);
         out.push_str(" fails PtahError {\n    return self.inst.");
         out.push_str(fn_g);
-        out.push_str("(api, SLOT_");
-        out.push_str(su.view());
-        out.push_str(");\n}\n\n");
+        out.push_str("(Slot.");
+        out.push_str(s.name.view());
+        out.push_str(".raw());\n}\n\n");
 
         if (writable_kind(s.kind.view())) {
             out.push_str("pub fn ");
             out.push_str(cls_name);
             out.push_str(".set_");
             out.push_str(s.name.view());
-            out.push_str("(self: &Self, api: &Api, value: ");
+            out.push_str("(self: &Self, value: ");
             out.push_str(arg_t);
             out.push_str(") fails PtahError {\n    return self.inst.");
             out.push_str(fn_s);
-            out.push_str("(api, SLOT_");
-            out.push_str(su.view());
-            out.push_str(", value);\n}\n\n");
+            out.push_str("(Slot.");
+            out.push_str(s.name.view());
+            out.push_str(".raw(), value);\n}\n\n");
         }
     }
 
