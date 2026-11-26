@@ -152,7 +152,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-013 (G1.4/G1.5) — Qualified `c enum` variant cannot chain `.raw()` directly (and C flag bitmasks need manual casts)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.j`; temporary flag locals dropped across `vulkan_loader.cx` and `vulkan_triangle.cx`, using direct `vk::E.V.raw()` and `(vk::E.A | vk::E.B).raw()`)
 - **Repro**:
   ```crux
   // Fails when chained directly on a module-qualified enum variant:

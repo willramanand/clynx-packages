@@ -132,16 +132,15 @@ export C fn rhift_vk_debug_callback(
     callback_data: (const vk::VkDebugUtilsMessengerCallbackDataEXT*)?,
     user_data: void*?,
 ): vk::VkBool32 {
-    let sev = severity.raw() as u32;
-    let warn_bit = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT;
-    let err_bit = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-    let is_warn_or_err = (sev & ((warn_bit.raw() as u32) | (err_bit.raw() as u32))) != 0;
+    let warn_or_err = (vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+        | vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT).raw() as u32;
+    let is_warn_or_err = ((severity.raw() as u32) & warn_or_err) != 0;
     if (!is_warn_or_err) {
         return vk::VK_FALSE;
     }
 
-    let val_bit = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
-    let is_validation = (msg_types & (val_bit.raw() as u32)) != 0;
+    let is_validation = (msg_types
+        & (vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT.raw() as u32)) != 0;
 
     if let ud = user_data {
         let counters = ud.cast<DebugCounters>();

@@ -217,18 +217,15 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
     let val_layer_c = c"VK_LAYER_KHRONOS_validation".ptr();
     let val_layer_b = "VK_LAYER_KHRONOS_validation".bytes();
 
-    let sev_w = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT;
-    let sev_e = vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-    let ty_g = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
-    let ty_v = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
-    let ty_p = vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-
     let dbg_ci = vk::VkDebugUtilsMessengerCreateInfoEXT {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
         pNext: null,
         flags: 0,
-        messageSeverity: ((sev_w.raw() as u32) | (sev_e.raw() as u32)),
-        messageType: ((ty_g.raw() as u32) | (ty_v.raw() as u32) | (ty_p.raw() as u32)),
+        messageSeverity: (vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+            | vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT).raw() as u32,
+        messageType: (vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
+            | vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+            | vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT).raw() as u32,
         pfnUserCallback: vulkan_loader::debug_callback_fn(),
         pUserData: counters.as_user_data(),
     };
@@ -473,7 +470,6 @@ fn pick_physical_device(
     if (n > devs.len()) {
         n = devs.len();
     }
-    let gfx_bit = vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT;
     for (var i: usize = 0; i < n; i += 1) {
         var phys_opt: vk::VkPhysicalDevice? = null;
         unsafe {
@@ -540,7 +536,7 @@ fn pick_physical_device(
                 unsafe {
                     flags = (*qfs.as_ptr().add(q)).queueFlags;
                 }
-                if ((flags & (gfx_bit.raw() as u32)) == 0) {
+                if ((flags & (vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT.raw() as u32)) == 0) {
                     continue;
                 }
                 if (need_surface) {
@@ -721,7 +717,6 @@ fn create_triangle_pipeline(
         scissorCount: 1,
         pScissors: null,
     };
-    let cull_back = vk::VkCullModeFlagBits.VK_CULL_MODE_BACK_BIT;
     let raster = vk::VkPipelineRasterizationStateCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
         pNext: null,
@@ -729,7 +724,7 @@ fn create_triangle_pipeline(
         depthClampEnable: vk::VK_FALSE,
         rasterizerDiscardEnable: vk::VK_FALSE,
         polygonMode: vk::VkPolygonMode.VK_POLYGON_MODE_FILL,
-        cullMode: cull_back.raw() as u32,
+        cullMode: vk::VkCullModeFlagBits.VK_CULL_MODE_BACK_BIT.raw() as u32,
         frontFace: vk::VkFrontFace.VK_FRONT_FACE_CLOCKWISE,
         depthBiasEnable: vk::VK_FALSE,
         depthBiasConstantFactor: 0.0,
@@ -748,11 +743,10 @@ fn create_triangle_pipeline(
         alphaToCoverageEnable: vk::VK_FALSE,
         alphaToOneEnable: vk::VK_FALSE,
     };
-    let c_r = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_R_BIT;
-    let c_g = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_G_BIT;
-    let c_b = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_B_BIT;
-    let c_a = vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_A_BIT;
-    let rgba_mask: u32 = (c_r.raw() as u32) | (c_g.raw() as u32) | (c_b.raw() as u32) | (c_a.raw() as u32);
+    let rgba_mask: u32 = (vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_R_BIT
+        | vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_G_BIT
+        | vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_B_BIT
+        | vk::VkColorComponentFlagBits.VK_COLOR_COMPONENT_A_BIT).raw() as u32;
     let blend_att = vk::VkPipelineColorBlendAttachmentState {
         blendEnable: vk::VK_FALSE,
         srcColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
@@ -916,11 +910,10 @@ fn create_device_bundle(
                                 pipeline: vk::VkPipeline.from_repr(0),
                             };
 
-                            let pool_flag = vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
                             let pool_ci = vk::VkCommandPoolCreateInfo {
                                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                 pNext: null,
-                                flags: pool_flag.raw() as u32,
+                                flags: vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT.raw() as u32,
                                 queueFamilyIndex: sel.queue_family,
                             };
                             unsafe {
@@ -969,10 +962,9 @@ fn create_device_bundle(
                                 ));
                             }
 
-                            let st_v = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT;
-                            let st_f = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT;
                             let push_range = vk::VkPushConstantRange {
-                                stageFlags: ((st_v.raw() as u32) | (st_f.raw() as u32)),
+                                stageFlags: (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT
+                                    | vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT).raw() as u32,
                                 offset: 0,
                                 size: 40,
                             };
@@ -1065,7 +1057,6 @@ fn cmd_image_barrier(
     dst_stage: u64,
     dst_access: u64,
 ) {
-    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
     let barrier = vk::VkImageMemoryBarrier2 {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         pNext: null,
@@ -1079,7 +1070,7 @@ fn cmd_image_barrier(
         dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
         image: image,
         subresourceRange: vk::VkImageSubresourceRange {
-            aspectMask: color_bit.raw() as u32,
+            aspectMask: vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32,
             baseMipLevel: 0,
             levelCount: 1,
             baseArrayLayer: 0,
@@ -1158,9 +1149,8 @@ fn record_golden_triangles(
         extent: vk::VkExtent2D { width: width, height: height },
     };
 
-    let st_v = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT;
-    let st_f = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT;
-    let push_stages: u32 = (st_v.raw() as u32) | (st_f.raw() as u32);
+    let push_stages: u32 = (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT
+        | vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT).raw() as u32;
 
     // Front CW triangle: pixel corners (8,8), (40,8), (8,48) in 64x64 -> NDC y-up.
     let front_push: f32[10] = [
@@ -1246,8 +1236,6 @@ fn create_offscreen_target(
         readback_mem: vk::VkDeviceMemory.from_repr(0),
     };
 
-    let u_color = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    let u_src = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     let img_ci = vk::VkImageCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         pNext: null,
@@ -1259,7 +1247,8 @@ fn create_offscreen_target(
         arrayLayers: 1,
         samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
         tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
-        usage: ((u_color.raw() as u32) | (u_src.raw() as u32)),
+        usage: (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+            | vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT).raw() as u32,
         sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
         queueFamilyIndexCount: 0,
         pQueueFamilyIndices: null,
@@ -1273,8 +1262,12 @@ fn create_offscreen_target(
     unsafe {
         (db.vkd.get_image_memory_requirements)(db.device, tgt.image, &raw mut img_req);
     }
-    let dev_local = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    let img_mem_idx = try find_memory_type(&ib.vki, db.physical, img_req.memoryTypeBits, dev_local.raw() as u32);
+    let img_mem_idx = try find_memory_type(
+        &ib.vki,
+        db.physical,
+        img_req.memoryTypeBits,
+        vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.raw() as u32,
+    );
     let img_ai = vk::VkMemoryAllocateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         pNext: null,
@@ -1286,7 +1279,6 @@ fn create_offscreen_target(
         try check_vk((db.vkd.bind_image_memory)(db.device, tgt.image, tgt.image_mem, 0));
     }
 
-    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
     let iv_ci = vk::VkImageViewCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         pNext: null,
@@ -1301,7 +1293,7 @@ fn create_offscreen_target(
             a: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
         },
         subresourceRange: vk::VkImageSubresourceRange {
-            aspectMask: color_bit.raw() as u32,
+            aspectMask: vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32,
             baseMipLevel: 0,
             levelCount: 1,
             baseArrayLayer: 0,
@@ -1313,13 +1305,12 @@ fn create_offscreen_target(
     }
 
     let buf_bytes: u64 = (width as u64) * (height as u64) * 4;
-    let u_dst = vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     let buf_ci = vk::VkBufferCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         pNext: null,
         flags: 0,
         size: buf_bytes,
-        usage: u_dst.raw() as u32,
+        usage: vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32,
         sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
         queueFamilyIndexCount: 0,
         pQueueFamilyIndices: null,
@@ -1332,13 +1323,12 @@ fn create_offscreen_target(
     unsafe {
         (db.vkd.get_buffer_memory_requirements)(db.device, tgt.readback_buf, &raw mut buf_req);
     }
-    let host_vis = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-    let host_coh = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     let buf_mem_idx = try find_memory_type(
         &ib.vki,
         db.physical,
         buf_req.memoryTypeBits,
-        (host_vis.raw() as u32) | (host_coh.raw() as u32),
+        (vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            | vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).raw() as u32,
     );
     let buf_ai = vk::VkMemoryAllocateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -1362,11 +1352,10 @@ fn render_offscreen_inner(
     let db = try create_device_bundle(ib, sel, false, vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM);
     let tgt = try create_offscreen_target(ib, &db, GOLDEN_W, GOLDEN_H);
 
-    let one_time = vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     let begin_info = vk::VkCommandBufferBeginInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         pNext: null,
-        flags: one_time.raw() as u32,
+        flags: vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.raw() as u32,
         pInheritanceInfo: null,
     };
     unsafe {
@@ -1407,13 +1396,12 @@ fn render_offscreen_inner(
         vk::VK_ACCESS_2_TRANSFER_READ_BIT as u64,
     );
 
-    let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
     let region = vk::VkBufferImageCopy {
         bufferOffset: 0,
         bufferRowLength: 0,
         bufferImageHeight: 0,
         imageSubresource: vk::VkImageSubresourceLayers {
-            aspectMask: color_bit.raw() as u32,
+            aspectMask: vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32,
             mipLevel: 0,
             baseArrayLayer: 0,
             layerCount: 1,
@@ -1730,7 +1718,6 @@ fn rebuild_swapchain(
         return ok();
     }
 
-    let u_color = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     let sc_ci = vk::VkSwapchainCreateInfoKHR {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         pNext: null,
@@ -1741,7 +1728,7 @@ fn rebuild_swapchain(
         imageColorSpace: sf.colorSpace,
         imageExtent: extent,
         imageArrayLayers: 1,
-        imageUsage: u_color.raw() as u32,
+        imageUsage: vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32,
         imageSharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
         queueFamilyIndexCount: 0,
         pQueueFamilyIndices: null,
@@ -1788,7 +1775,6 @@ fn rebuild_swapchain(
         try sc_res.views.try_reserve(n);
         try sc_res.present_sems.try_reserve(n);
 
-        let color_bit = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT;
         let sem_ci = vk::VkSemaphoreCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
             pNext: null,
@@ -1815,7 +1801,7 @@ fn rebuild_swapchain(
                     a: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
                 },
                 subresourceRange: vk::VkImageSubresourceRange {
-                    aspectMask: color_bit.raw() as u32,
+                    aspectMask: vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32,
                     baseMipLevel: 0,
                     levelCount: 1,
                     baseArrayLayer: 0,
@@ -2001,11 +1987,10 @@ fn run_window_inner(
                             return err(VkError.surface_unsupported);
                         }
 
-                        let one_time = vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
                         let begin_info = vk::VkCommandBufferBeginInfo {
                             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                             pNext: null,
-                            flags: one_time.raw() as u32,
+                            flags: vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.raw() as u32,
                             pInheritanceInfo: null,
                         };
                         unsafe {
