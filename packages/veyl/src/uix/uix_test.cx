@@ -1,10 +1,16 @@
 module uix::uix_test;
 
 import a11y::tree::A11yRegistry;
+import behavior::plugin::BehaviorPluginRegistry;
+import behavior::plugin::CBehaviorPluginDesc;
+import behavior::plugin::PLUGIN_ABI_VERSION;
+import behavior::plugin::PluginEvent;
+import behavior::plugin::PluginOutcome;
 import bundle::format::Bundle;
 import bundle::format::empty_bundle;
 import framework::store::ComponentInstance;
 import framework::vm::Value;
+import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io;
 import std::string::String;
@@ -193,4 +199,82 @@ test "uix_composition_diagnostics_imports_cycles_and_props" {
     s_prop.push(UixSource { path: String.from("bad.uix"), src: String.from(bad_caller) });
     let r_prop = compile_uix_project(s_prop.as_slice());
     assert(!r_prop.ok && r_prop.diags.has_code("UI3202") && r_prop.diags.has_code("UI3201"), "missing/unknown @prop & @event diagnosed");
+}
+
+static UX_PLUG_ATTACHES: Atomic<u64> = Atomic.new(0);
+static UX_PLUG_EVENTS: Atomic<u64> = Atomic.new(0);
+static UX_PLUG_DETACHES: Atomic<u64> = Atomic.new(0);
+
+extern C fn ux_plug_attach(ud: void*?, node_raw: u64) {
+    discard ud;
+    discard node_raw;
+    discard UX_PLUG_ATTACHES.fetch_add_wrapping(1);
+}
+
+extern C fn ux_plug_event(ud: void*?, ev: const PluginEvent*): PluginOutcome {
+    discard ud;
+    discard UX_PLUG_EVENTS.fetch_add_wrapping(1);
+    var delta: i64 = 0;
+    unsafe {
+        delta = (*ev).a;
+    }
+    return PluginOutcome { handled: 1, pad0: 0, pad1: 0, emit_slot: 0, emit_i64: delta };
+}
+
+extern C fn ux_plug_detach(ud: void*?, node_raw: u64) {
+    discard ud;
+    discard node_raw;
+    discard UX_PLUG_DETACHES.fetch_add_wrapping(1);
+}
+
+test "uix_behavior_plugin_site_end_to_end" {
+    let p_src = "@ui 1\n@component app.StepperDemo\n@import plugin ui.stepper 0x1\n@state i64 val = 0\n<column><text>@str(val)</text><ui.stepper/></column>\n";
+    let compiled = compile_uix(p_src);
+    assert(compiled.ok && !compiled.diags.has_errors, "StepperDemo compiles cleanly");
+
+    var reg = BehaviorPluginRegistry.new();
+    let pdesc = CBehaviorPluginDesc {
+        abi_version: PLUGIN_ABI_VERSION,
+        reserved: 0,
+        user_data: null,
+        on_attach: ux_plug_attach,
+        on_event: ux_plug_event,
+        on_detach: ux_plug_detach,
+    };
+    let pid_res = reg.register_c_plugin("ui.stepper", pdesc);
+    assert(match &pid_res { ok(_) => true, err(_) => false, }, "register ui.stepper plugin");
+
+    var nodes = NodeStore.new(1024);
+    var a11y = A11yRegistry.new(1024);
+    let bres = Bundle.load(compiled.uib.as_slice());
+    assert(match &bres { ok(_) => true, err(_) => false, }, "plugin .uib valid");
+    var bun = match move bres { ok(b) => move b, err(_) => empty_bundle(), };
+
+    var inst = ComponentInstance.empty();
+    match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+        ok(i) => { inst = move i; },
+        err(_) => { assert(false, "mount StepperDemo"); },
+    };
+
+    let att0 = UX_PLUG_ATTACHES.load();
+    let ev0 = UX_PLUG_EVENTS.load();
+    let det0 = UX_PLUG_DETACHES.load();
+    assert(match inst.attach_plugins(&mut reg) { ok() => true, err(_) => false, }, "attach_plugins succeeds");
+    assert(UX_PLUG_ATTACHES.load() == att0 + 1, "plugin on_attach invoked once");
+
+    // Local site 2 is <ui.stepper/> (0=<column>, 1=<text>, 2=<ui.stepper/>)
+    let pev = PluginEvent { kind: 1, pad0: 0, node_raw: 0, a: 99, b: 0, f0: 0.0, f1: 0.0 };
+    match inst.dispatch_plugin_event(&mut reg, 2, pev, &mut nodes, &mut a11y, 10) {
+        ok(out) => {
+            assert(out.handled == 1 && out.emit_i64 == 99, "plugin handled event and returned emit_i64=99");
+        },
+        err(_) => { assert(false, "dispatch_plugin_event"); },
+    };
+    assert(UX_PLUG_EVENTS.load() == ev0 + 1, "plugin on_event invoked once");
+    assert(inst.slot_values[0].as_i64() == 99, "plugin emit updated @state val=99");
+    assert(inst.site_texts[1] == "99", "bound <text> updated reactively to 99");
+
+    inst.detach_plugins(&mut reg);
+    assert(UX_PLUG_DETACHES.load() == det0 + 1, "plugin on_detach invoked once");
+    inst.unmount(&mut nodes, &mut a11y);
 }

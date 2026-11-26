@@ -1,5 +1,10 @@
 module abi::types;
 
+import behavior::plugin::PluginAttachFn;
+import behavior::plugin::PluginDetachFn;
+import behavior::plugin::PluginEvent;
+import behavior::plugin::PluginEventFn;
+import behavior::plugin::PluginOutcome;
 import std::memory;
 import std::string::StringView;
 
@@ -10,7 +15,8 @@ pub const PTAH_API_DEBUG: u32 = 3;
 pub const PTAH_ENGINE_ABI_MAJOR: u32 = 1;
 pub const PTAH_ENGINE_ABI_MINOR: u32 = 0;
 pub const PTAH_FRAMEWORK_ABI_MAJOR: u32 = 1;
-pub const PTAH_FRAMEWORK_ABI_MINOR: u32 = 0;
+pub const PTAH_FRAMEWORK_ABI_MINOR: u32 = 1;
+pub const PTAH_PLUGIN_ABI_VERSION: u32 = 1;
 pub const PTAH_CAP_PREVIEW: u64 = 1 << 0;
 
 pub const PTAH_APP_FLAG_HOST_DRIVEN: u32 = 1 << 0;
@@ -201,6 +207,22 @@ pub c struct PtahReloadReport {
 }
 static_assert(memory::size_of<PtahReloadReport>() == 24, "PtahReloadReport == 24");
 
+pub type PtahPluginEvent = PluginEvent;
+pub type PtahPluginOutcome = PluginOutcome;
+pub type PtahPluginAttachFn = PluginAttachFn;
+pub type PtahPluginEventFn = PluginEventFn;
+pub type PtahPluginDetachFn = PluginDetachFn;
+
+pub c struct PtahPluginDesc {
+    pub struct_size: u32;
+    pub abi_version: u32;
+    pub user_data: void*?;
+    pub on_attach: PtahPluginAttachFn;
+    pub on_event: PtahPluginEventFn;
+    pub on_detach: PtahPluginDetachFn;
+}
+static_assert(memory::size_of<PtahPluginDesc>() == 40, "PtahPluginDesc == 40");
+
 pub c struct PtahEngineApi {
     pub header: PtahApiHeader;
     pub status_name: extern C fn(PtahStatus): const c_char*;
@@ -241,6 +263,7 @@ pub c struct PtahFrameworkApi {
     pub on_change: extern C fn(PtahHandle, u32, (const PtahCallback*)?, (PtahHandle*)?): PtahStatus;
     pub off: extern C fn(PtahHandle): PtahStatus;
     pub set_theme: extern C fn(PtahHandle, u32, u8): PtahStatus;
+    pub plugin_register: extern C fn(PtahHandle, PtahStr, (const PtahPluginDesc*)?, (PtahHandle*)?): PtahStatus;
 }
 
 pub c struct PtahDebugApi {
@@ -249,7 +272,7 @@ pub c struct PtahDebugApi {
     pub diag_count: extern C fn((u64*)?): PtahStatus;
 }
 static_assert(memory::size_of<PtahEngineApi>() == 136, "PtahEngineApi == 136");
-static_assert(memory::size_of<PtahFrameworkApi>() == 184, "PtahFrameworkApi == 184");
+static_assert(memory::size_of<PtahFrameworkApi>() == 192, "PtahFrameworkApi == 192");
 static_assert(memory::size_of<PtahDebugApi>() == 40, "PtahDebugApi == 40");
 
 pub const MAX_STRUCT_SIZE: u32 = 4096;

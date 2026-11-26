@@ -213,6 +213,45 @@ private:
     PtahSub handle_ = 0;
 };
 
+class Plugin final {
+public:
+    Plugin() noexcept = default;
+    Plugin(Api api, PtahPlugin h) noexcept : api_(api), handle_(h) {}
+    ~Plugin() { reset(); }
+
+    Plugin(const Plugin&) = delete;
+    Plugin& operator=(const Plugin&) = delete;
+
+    Plugin(Plugin&& other) noexcept : api_(other.api_), handle_(other.handle_) {
+        other.handle_ = 0;
+    }
+
+    Plugin& operator=(Plugin&& other) noexcept {
+        if (this != &other) {
+            reset();
+            api_ = other.api_;
+            handle_ = other.handle_;
+            other.handle_ = 0;
+        }
+        return *this;
+    }
+
+    void reset() noexcept {
+        if (handle_ != 0 && api_.eng != nullptr && api_.eng->handle_release != nullptr) {
+            (void)api_.eng->handle_release(handle_);
+        }
+        handle_ = 0;
+    }
+
+    const Api& api() const noexcept { return api_; }
+    PtahPlugin handle() const noexcept { return handle_; }
+    explicit operator bool() const noexcept { return handle_ != 0; }
+
+private:
+    Api api_{};
+    PtahPlugin handle_ = 0;
+};
+
 class Poster final {
 public:
     Poster() noexcept = default;
@@ -383,6 +422,18 @@ public:
             return Result<Poster>::err(st);
         }
         return Result<Poster>::ok(Poster(api_, p));
+    }
+
+    Result<Plugin> register_plugin(std::string_view qname, const PtahPluginDesc& desc) const noexcept {
+        if (!api_.valid() || api_.fw->header.struct_size < sizeof(PtahFrameworkApi) || api_.fw->plugin_register == nullptr) {
+            return Result<Plugin>::err(PTAH_VERSION_UNSUPPORTED);
+        }
+        PtahPlugin p = 0;
+        const PtahStatus st = api_.fw->plugin_register(handle_, detail::to_ptah_str(qname), &desc, &p);
+        if (st != PTAH_OK) {
+            return Result<Plugin>::err(st);
+        }
+        return Result<Plugin>::ok(Plugin(api_, p));
     }
 
     Result<Batch> begin_batch() const noexcept {

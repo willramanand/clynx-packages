@@ -8,7 +8,9 @@ extern "C" {
 #endif
 
 #define PTAH_FRAMEWORK_ABI_MAJOR 1u
-#define PTAH_FRAMEWORK_ABI_MINOR 0u
+#define PTAH_FRAMEWORK_ABI_MINOR 1u
+
+#define PTAH_PLUGIN_ABI_VERSION 1u
 
 #define PTAH_RELOAD_FLAG_NONE 0u
 #define PTAH_RELOAD_ALLOW_INTERFACE_CHANGE (1u << 0)
@@ -66,6 +68,37 @@ typedef struct PtahReloadReport {
     uint64_t new_interface_hash;
 } PtahReloadReport;
 
+typedef struct PtahPluginEvent {
+    uint32_t kind;
+    uint32_t pad0;
+    uint64_t node_raw;
+    int64_t a;
+    int64_t b;
+    float f0;
+    float f1;
+} PtahPluginEvent;
+
+typedef struct PtahPluginOutcome {
+    uint8_t handled;
+    uint8_t pad0;
+    uint16_t pad1;
+    int32_t emit_slot;
+    int64_t emit_i64;
+} PtahPluginOutcome;
+
+typedef void (*PtahPluginAttachFn)(void* user_data, uint64_t node_raw);
+typedef PtahPluginOutcome (*PtahPluginEventFn)(void* user_data, const PtahPluginEvent* ev);
+typedef void (*PtahPluginDetachFn)(void* user_data, uint64_t node_raw);
+
+typedef struct PtahPluginDesc {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    void* user_data;
+    PtahPluginAttachFn on_attach;
+    PtahPluginEventFn on_event;
+    PtahPluginDetachFn on_detach;
+} PtahPluginDesc;
+
 typedef struct PtahFrameworkApi {
     PtahApiHeader header;
     PtahStatus (*bundle_load)(PtahApp app, PtahBytes bytes, PtahBundle* out_bundle);
@@ -88,6 +121,7 @@ typedef struct PtahFrameworkApi {
     PtahStatus (*on_change)(PtahInstance inst, uint32_t slot, const PtahCallback* cb, PtahSub* out_sub);
     PtahStatus (*off)(PtahSub sub);
     PtahStatus (*set_theme)(PtahInstance inst, uint32_t theme_index, uint8_t mode_bits);
+    PtahStatus (*plugin_register)(PtahApp app, PtahStr qualified_name, const PtahPluginDesc* desc, PtahPlugin* out_plugin);
 } PtahFrameworkApi;
 
 #ifdef __cplusplus

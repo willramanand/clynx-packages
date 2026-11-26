@@ -190,6 +190,10 @@ PtahStatus mock_off(PtahSub) {
 }
 
 PtahStatus mock_set_theme(PtahInstance, uint32_t, uint8_t) { return PTAH_OK; }
+PtahStatus mock_plugin_register(PtahApp, PtahStr, const PtahPluginDesc*, PtahPlugin* out_p) {
+    if (out_p) { *out_p = ++g_mock.next_h; g_mock.live_handles += 1; }
+    return PTAH_OK;
+}
 
 const PtahEngineApi kMockEng{
     { sizeof(PtahEngineApi), PTAH_ENGINE_ABI_MAJOR, PTAH_ENGINE_ABI_MINOR, 0, PTAH_CAP_PREVIEW },
@@ -230,7 +234,8 @@ const PtahFrameworkApi kMockFw{
     mock_on,
     mock_on_change,
     mock_off,
-    mock_set_theme
+    mock_set_theme,
+    mock_plugin_register
 };
 
 PtahStatus mock_ptah_get_api(uint32_t api, uint32_t major, uint32_t caller_size, const void** out) {

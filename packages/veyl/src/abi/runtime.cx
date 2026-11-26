@@ -2,6 +2,8 @@ module abi::runtime;
 
 import a11y::tree::A11yRegistry;
 import a11y::tree::dump_text;
+import behavior::plugin::BehaviorPluginRegistry;
+import behavior::plugin::CBehaviorPluginDesc;
 import abi::diag::DiagRing;
 import abi::handles::HandleTable;
 import abi::handles::handle_gen;
@@ -32,9 +34,11 @@ import abi::types::PTAH_KIND_APP;
 import abi::types::PTAH_KIND_BUNDLE;
 import abi::types::PTAH_KIND_COMPONENT;
 import abi::types::PTAH_KIND_INSTANCE;
+import abi::types::PTAH_KIND_PLUGIN;
 import abi::types::PTAH_KIND_POSTER;
 import abi::types::PTAH_KIND_SUB;
 import abi::types::PTAH_KIND_WINDOW;
+import abi::types::PTAH_PLUGIN_ABI_VERSION;
 import abi::types::PTAH_MISSING_IMPORT;
 import abi::types::PTAH_MODEL_INCONSISTENT;
 import abi::types::PTAH_NON_FINITE;
@@ -70,6 +74,7 @@ import abi::types::PtahEvent;
 import abi::types::PtahFrameworkApi;
 import abi::types::PtahHandle;
 import abi::types::PtahMountDesc;
+import abi::types::PtahPluginDesc;
 import abi::types::PtahPostFn;
 import abi::types::PtahReloadReport;
 import abi::types::PtahStatus;
@@ -111,10 +116,10 @@ import tree::node_store::NodeId;
 
 const POST_QUEUE_CAP: usize = 4096;
 const ENGINE_API_SIZE: u32 = 136;
-const FRAMEWORK_API_SIZE: u32 = 184;
+const FRAMEWORK_API_SIZE: u32 = 192;
 const DEBUG_API_SIZE: u32 = 40;
 static_assert(memory::size_of<PtahEngineApi>() == 136, "ENGINE_API_SIZE == 136");
-static_assert(memory::size_of<PtahFrameworkApi>() == 184, "FRAMEWORK_API_SIZE == 184");
+static_assert(memory::size_of<PtahFrameworkApi>() == 192, "FRAMEWORK_API_SIZE == 192");
 static_assert(memory::size_of<PtahDebugApi>() == 40, "DEBUG_API_SIZE == 40");
 
 struct QueuedPost {
@@ -201,6 +206,12 @@ struct BatchWriteItem {
     value: Value;
 }
 
+struct PluginHandleEntry {
+    alive: bool;
+    plugin_id: u32;
+    ref_count: u32;
+}
+
 struct AbiState {
     initialized: bool;
     app_alive: bool;
@@ -217,6 +228,8 @@ struct AbiState {
     instances: ArrayList<InstanceEntry>;
     subs: ArrayList<SubEntry>;
     pending_events: ArrayList<PendingEvent>;
+    plugins: BehaviorPluginRegistry;
+    plugin_handles: ArrayList<PluginHandleEntry>;
     in_dispatch: u32;
     batch_active: bool;
     batch_poisoned_status: i32;
@@ -259,6 +272,8 @@ unsafe fn alloc_zero_state(): AbiState* {
             instances: ArrayList<InstanceEntry>.new(),
             subs: ArrayList<SubEntry>.new(),
             pending_events: ArrayList<PendingEvent>.new(),
+            plugins: BehaviorPluginRegistry.new(),
+            plugin_handles: ArrayList<PluginHandleEntry>.new(),
             in_dispatch: 0,
             batch_active: false,
             batch_poisoned_status: PTAH_OK,
@@ -455,6 +470,7 @@ unsafe fn close_app_cleanup(st: AbiState*, drops: &mut ArrayList<DropTask>) {
         }
         for (var ii: usize = 0; ii < (*st).instances.len(); ii += 1) {
             if ((*st).instances[ii].alive) {
+                (*st).instances[ii].inst.detach_plugins(&mut (*st).plugins);
                 let win_id = (*st).instances[ii].win_obj as usize;
                 if (win_id < (*st).windows.len() && (*st).windows[win_id].alive) {
                     let wid = (*st).windows[win_id].wid;
@@ -473,6 +489,8 @@ unsafe fn close_app_cleanup(st: AbiState*, drops: &mut ArrayList<DropTask>) {
         (*st).comps.clear();
         (*st).instances.clear();
         (*st).subs.clear();
+        (*st).plugin_handles.clear();
+        (*st).plugins = BehaviorPluginRegistry.new();
         (*st).handles.clear_all();
 
         // Drain any queued posts on main at close (calling drop without calling fn)
@@ -563,6 +581,12 @@ extern C fn c_handle_release(h: PtahHandle): PtahStatus {
                     if ((*st).comps[oid].ref_count == 0) { (*st).comps[oid].alive = false; }
                 } else if (ent_kind == PTAH_KIND_INSTANCE && oid < (*st).instances.len()) {
                     if ((*st).instances[oid].ref_count > 0) { (*st).instances[oid].ref_count -= 1; }
+                } else if (ent_kind == PTAH_KIND_PLUGIN && oid < (*st).plugin_handles.len()) {
+                    if ((*st).plugin_handles[oid].ref_count > 0) { (*st).plugin_handles[oid].ref_count -= 1; }
+                    if ((*st).plugin_handles[oid].ref_count == 0 && (*st).plugin_handles[oid].alive) {
+                        (*st).plugin_handles[oid].alive = false;
+                        discard (*st).plugins.unregister((*st).plugin_handles[oid].plugin_id);
+                    }
                 }
             }
         }
@@ -614,6 +638,7 @@ extern C fn c_handle_clone(h: PtahHandle, out_clone: (PtahHandle*)?): PtahStatus
         else if (ent_kind == PTAH_KIND_COMPONENT && oid < (*st).comps.len()) { (*st).comps[oid].ref_count += 1; }
         else if (ent_kind == PTAH_KIND_INSTANCE && oid < (*st).instances.len()) { (*st).instances[oid].ref_count += 1; }
         else if (ent_kind == PTAH_KIND_SUB && oid < (*st).subs.len()) { (*st).subs[oid].ref_count += 1; }
+        else if (ent_kind == PTAH_KIND_PLUGIN && oid < (*st).plugin_handles.len()) { (*st).plugin_handles[oid].ref_count += 1; }
         if let op = out_clone { *op = nh; }
     }
     return PTAH_OK;
@@ -792,6 +817,7 @@ extern C fn c_app_pump(app: PtahHandle, timeout_ms: u32, out_flags: (u32*)?): Pt
             for (var ii: usize = 0; ii < (*st).instances.len(); ii += 1) {
                 if ((*st).instances[ii].alive && (*st).instances[ii].pending_unmount) {
                     (*st).instances[ii].pending_unmount = false;
+                    (*st).instances[ii].inst.detach_plugins(&mut (*st).plugins);
                     let widx = (*st).instances[ii].win_obj as usize;
                     if (widx < (*st).windows.len() && (*st).windows[widx].alive) {
                         let wid = (*st).windows[widx].wid;
@@ -1292,28 +1318,33 @@ extern C fn c_mount(
                     m_res_status = PTAH_VM_FAILED;
                 } else {
                     var inst = match move mres { ok(x) => move x, err(_) => ComponentInstance.empty(), };
-                    if (theme_idx != 0 || mode_bits != 0) {
-                        inst.set_theme(theme_idx, mode_bits, &mut win.nodes);
-                    }
-                    if (win.root.is_valid() && inst.root_node.is_valid()) {
-                        discard win.nodes.append_child(win.root, inst.root_node);
-                    }
-                    var revs = ArrayList<u64>.new();
-                    for (var i: usize = 0; i < inst.slot_values.len(); i += 1) { revs.push(1); }
-
-                    let ioid = (*st).instances.len() as u32;
-                    (*st).instances.push(InstanceEntry {
-                        alive: true,
-                        win_obj: woid as u32,
-                        inst: move inst,
-                        slot_revs: move revs,
-                        pending_unmount: false,
-                        ref_count: 1,
-                    });
-                    if let h = (*st).handles.alloc(PTAH_KIND_INSTANCE, ioid) {
-                        ih = h;
+                    if (match inst.attach_plugins(&mut (*st).plugins) { ok() => false, err(_) => true, }) {
+                        inst.unmount(&mut win.nodes, &mut (*st).windows[woid].a11y);
+                        m_res_status = PTAH_MISSING_IMPORT;
                     } else {
-                        m_res_status = PTAH_BUDGET_EXHAUSTED;
+                        if (theme_idx != 0 || mode_bits != 0) {
+                            inst.set_theme(theme_idx, mode_bits, &mut win.nodes);
+                        }
+                        if (win.root.is_valid() && inst.root_node.is_valid()) {
+                            discard win.nodes.append_child(win.root, inst.root_node);
+                        }
+                        var revs = ArrayList<u64>.new();
+                        for (var i: usize = 0; i < inst.slot_values.len(); i += 1) { revs.push(1); }
+
+                        let ioid = (*st).instances.len() as u32;
+                        (*st).instances.push(InstanceEntry {
+                            alive: true,
+                            win_obj: woid as u32,
+                            inst: move inst,
+                            slot_revs: move revs,
+                            pending_unmount: false,
+                            ref_count: 1,
+                        });
+                        if let h = (*st).handles.alloc(PTAH_KIND_INSTANCE, ioid) {
+                            ih = h;
+                        } else {
+                            m_res_status = PTAH_BUDGET_EXHAUSTED;
+                        }
                     }
                 }
             },
@@ -1346,6 +1377,7 @@ extern C fn c_unmount(inst_h: PtahHandle): PtahStatus {
                 (*st).instances[ioid].pending_unmount = true;
                 return PTAH_QUEUED;
             }
+            (*st).instances[ioid].inst.detach_plugins(&mut (*st).plugins);
             let woid = (*st).instances[ioid].win_obj as usize;
             if (woid < (*st).windows.len() && (*st).windows[woid].alive) {
                 let wid = (*st).windows[woid].wid;
@@ -1756,6 +1788,74 @@ extern C fn c_set_theme(inst_h: PtahHandle, theme_index: u32, mode_bits: u8): Pt
     return PTAH_OK;
 }
 
+extern C fn c_plugin_register(
+    app_h: PtahHandle,
+    qname: PtahStr,
+    desc: (const PtahPluginDesc*)?,
+    out_plugin: (PtahHandle*)?,
+): PtahStatus {
+    unsafe {
+        if let op = out_plugin { *op = 0; }
+        else { return PTAH_INVALID_ARGUMENT; }
+        var dp: const PtahPluginDesc* = memory::without_provenance<PtahPluginDesc>(1);
+        if let p = desc { dp = p; }
+        else { return PTAH_INVALID_ARGUMENT; }
+        let vst = validate_in_struct(dp.cast<u8>(), (*dp).struct_size, memory::size_of<PtahPluginDesc>() as u32);
+        if (vst != PTAH_OK) { return vst; }
+        if ((*dp).abi_version != PTAH_PLUGIN_ABI_VERSION) {
+            return PTAH_VERSION_UNSUPPORTED;
+        }
+        let cres = copy_c_str(qname.ptr, qname.len, CAP_ONE_STRING);
+        if (match &cres { ok(_) => false, err(_) => true, }) {
+            return match &cres { ok(_) => PTAH_OK, err(s) => *s, };
+        }
+        let raw = match move cres { ok(b) => move b, err(_) => ArrayList<u8>.new(), };
+        if (!utf8::validate(raw.as_slice())) { return PTAH_INVALID_UTF8; }
+        let qv = match utf8::view(raw.as_slice()) { ok(v) => v, err(_) => "", };
+        if (qv.bytes().is_empty()) { return PTAH_INVALID_ARGUMENT; }
+
+        let _g = ABI_LOCK.lock();
+        let st = get_abi_state();
+        let tchk = check_main_thread(st);
+        if (tchk != PTAH_OK) { return tchk; }
+        if ((*st).handles.resolve_kind(app_h, PTAH_KIND_APP) == null) { return PTAH_STALE_HANDLE; }
+
+        let cdesc = CBehaviorPluginDesc {
+            abi_version: (*dp).abi_version,
+            reserved: 0,
+            user_data: (*dp).user_data,
+            on_attach: (*dp).on_attach,
+            on_event: (*dp).on_event,
+            on_detach: (*dp).on_detach,
+        };
+        var pid: u32 = 0;
+        var reg_status = PTAH_OK;
+        match (*st).plugins.register_c_plugin(qv, cdesc) {
+            ok(id) => { pid = id; },
+            err(e) => {
+                reg_status = match e {
+                    .invalid_abi => PTAH_VERSION_UNSUPPORTED,
+                    .invalid_name => PTAH_INVALID_ARGUMENT,
+                    .duplicate_name => PTAH_DUPLICATE_KEY,
+                    .capacity_exceeded => PTAH_BUDGET_EXHAUSTED,
+                    _ => PTAH_INTERNAL,
+                };
+            },
+        };
+        if (reg_status != PTAH_OK) { return reg_status; }
+
+        let oid = (*st).plugin_handles.len() as u32;
+        (*st).plugin_handles.push(PluginHandleEntry { alive: true, plugin_id: pid, ref_count: 1 });
+        if let ph = (*st).handles.alloc(PTAH_KIND_PLUGIN, oid) {
+            if let op = out_plugin { *op = ph; }
+        } else {
+            discard (*st).plugins.unregister(pid);
+            return PTAH_BUDGET_EXHAUSTED;
+        }
+    }
+    return PTAH_OK;
+}
+
 // ---------- Debug API entry points ----------
 
 extern C fn c_debug_live_handle_count(out_count: (u64*)?): PtahStatus {
@@ -1872,6 +1972,7 @@ unsafe fn get_framework_api(): (const PtahFrameworkApi*)? {
             on_change: c_on_change,
             off: c_off,
             set_theme: c_set_theme,
+            plugin_register: c_plugin_register,
         };
         let bytes = FRAMEWORK_API_SIZE as usize;
         if let raw = memory::alloc(bytes, 8) {

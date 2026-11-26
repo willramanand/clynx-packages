@@ -48,3 +48,9 @@ _Static_assert(offsetof(PtahMountDesc, mode_bits) == 8, "mount.mode_bits");
 
 _Static_assert(sizeof(PtahReloadReport) == 24, "PtahReloadReport == 24");
 _Static_assert(offsetof(PtahReloadReport, new_interface_hash) == 16, "reload.hash");
+
+_Static_assert(sizeof(PtahPluginEvent) == 40, "PtahPluginEvent == 40");
+_Static_assert(sizeof(PtahPluginOutcome) == 16, "PtahPluginOutcome == 16");
+_Static_assert(sizeof(PtahPluginDesc) == 40, "PtahPluginDesc == 40");
+_Static_assert(offsetof(PtahPluginDesc, on_detach) == 32, "plugin_desc.on_detach");
+_Static_assert(sizeof(PtahFrameworkApi) == 192, "PtahFrameworkApi == 192");

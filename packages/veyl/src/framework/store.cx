@@ -10,6 +10,9 @@ import a11y::tree::ROLE_LIST;
 import a11y::tree::ROLE_LIST_ITEM;
 import a11y::tree::ROLE_TEXT_INPUT;
 import a11y::tree::ROLE_WINDOW;
+import behavior::plugin::BehaviorPluginRegistry;
+import behavior::plugin::PluginEvent;
+import behavior::plugin::PluginOutcome;
 import bundle::format::BIND_A11Y;
 import bundle::format::BIND_CHILD_PROP;
 import bundle::format::BIND_DERIVED;
@@ -52,6 +55,7 @@ import bundle::format::SITE_EACH;
 import bundle::format::SITE_ELEM;
 import bundle::format::SITE_FILL;
 import bundle::format::SITE_IF;
+import bundle::format::SITE_PLUGIN;
 import bundle::format::SITE_SLOT;
 import bundle::format::SITE_TEXT;
 import bundle::format::SLOT_DERIVED;
@@ -116,6 +120,7 @@ pub enum StoreError {
     vm_failed,
     tree_error,
     reload_rejected,
+    missing_plugin,
 }
 
 /// Keyed collection of reactive list items preserving NodeId + focus across moves/updates.
@@ -548,6 +553,7 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         bind_eval_counts: ArrayList<u64>.new(),
         last_bind_values: ArrayList<Value>.new(),
         children: ArrayList<ChildInstance>.new(),
+        plugin_bindings: ArrayList<PluginSiteBinding>.new(),
         theme_idx: 0,
         mode_bits: 0,
         edit_ctrl: EditController.new(),
@@ -576,6 +582,14 @@ pub struct ChildInstance {
     pub slot_filled: ArrayList<bool>;
 }
 
+/// Tracks an attached F11 behavior plugin bound to a `SITE_PLUGIN` node.
+pub struct PluginSiteBinding {
+    pub owner_child_idx: i32;
+    pub local_site: u32;
+    pub plugin_id: u32;
+    pub node: NodeId;
+}
+
 /// Reactive runtime component instance binding a validated `Bundle` into `NodeStore` + `A11yRegistry`.
 pub struct ComponentInstance {
     pub bundle: Bundle;
@@ -590,6 +604,7 @@ pub struct ComponentInstance {
     pub bind_eval_counts: ArrayList<u64>;
     pub last_bind_values: ArrayList<Value>;
     pub children: ArrayList<ChildInstance>;
+    pub plugin_bindings: ArrayList<PluginSiteBinding>;
     pub theme_idx: usize;
     pub mode_bits: u8;
     pub edit_ctrl: EditController;
@@ -998,6 +1013,7 @@ pub fn ComponentInstance.mount(
         bind_eval_counts: move bind_eval_counts,
         last_bind_values: move last_bind_values,
         children: ArrayList<ChildInstance>.new(),
+        plugin_bindings: ArrayList<PluginSiteBinding>.new(),
         theme_idx: 0,
         mode_bits: 0,
         edit_ctrl: move edit_ctrl,
@@ -1513,6 +1529,100 @@ pub fn ComponentInstance.reload_bundle(
     for (var si: usize = 0; si < self.slot_values.len(); si += 1) { all_dirty.push(true); }
     discard self.propagate_dirty(&mut all_dirty, store, a11y, 0);
     return ok();
+}
+
+fn ComponentInstance.attach_plugins_for(
+    self: &mut ComponentInstance,
+    owner: i32,
+    reg: &mut BehaviorPluginRegistry,
+) fails StoreError {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    for (var local_s: u32 = 0; local_s < comp.site_count; local_s += 1) {
+        let sr = self.bundle.sites[(comp.site_first + local_s) as usize];
+        if (sr.kind != SITE_PLUGIN) { continue; }
+        let pname = self.bundle.str_at(sr.ref_idx);
+        var pid: u32 = 0;
+        if let found = reg.find_by_name(pname) {
+            pid = found;
+        } else {
+            self.detach_plugins(reg);
+            return err(.missing_plugin);
+        }
+        let nid = self.owner_site_node(owner, local_s);
+        if (nid.is_valid()) {
+            match reg.attach(pid, nid) {
+                ok() => {},
+                err(_) => {
+                    self.detach_plugins(reg);
+                    return err(.missing_plugin);
+                },
+            };
+            self.plugin_bindings.push(PluginSiteBinding {
+                owner_child_idx: owner,
+                local_site: local_s,
+                plugin_id: pid,
+                node: nid,
+            });
+        }
+    }
+    return ok();
+}
+
+/// Attaches registered F11 behavior plugins for every `SITE_PLUGIN` node in root & child components.
+pub fn ComponentInstance.attach_plugins(
+    self: &mut ComponentInstance,
+    reg: &mut BehaviorPluginRegistry,
+) fails StoreError {
+    try self.attach_plugins_for(-1, reg);
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        try self.attach_plugins_for(ci as i32, reg);
+    }
+    return ok();
+}
+
+/// Dispatches an event to the plugin attached at root `local_site` and commits any emitted `@state` write.
+pub fn ComponentInstance.dispatch_plugin_event(
+    self: &mut ComponentInstance,
+    reg: &mut BehaviorPluginRegistry,
+    local_site: u32,
+    ev: PluginEvent,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): PluginOutcome fails StoreError {
+    var empty_out = PluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
+    var pid: u32 = 0;
+    var found = false;
+    for (var i: usize = 0; i < self.plugin_bindings.len(); i += 1) {
+        let b = &self.plugin_bindings[i];
+        if (b.owner_child_idx == -1 && b.local_site == local_site) {
+            pid = b.plugin_id;
+            found = true;
+            break;
+        }
+    }
+    if (!found) { return ok(empty_out); }
+    var out = empty_out;
+    match reg.dispatch(pid, ev) {
+        ok(o) => { out = o; },
+        err(_) => { return err(.vm_failed); },
+    };
+    if (out.emit_slot >= 0) {
+        var txn = self.begin_txn();
+        txn.set_value(&self.bundle, out.emit_slot as u16, .i64_val { v: out.emit_i64 });
+        try self.commit_txn(move txn, store, a11y, now_ms);
+    }
+    return ok(out);
+}
+
+/// Detaches all active F11 behavior plugin bindings recorded on this instance.
+pub fn ComponentInstance.detach_plugins(self: &mut ComponentInstance, reg: &mut BehaviorPluginRegistry) {
+    for (var i: usize = 0; i < self.plugin_bindings.len(); i += 1) {
+        let b = self.plugin_bindings[i];
+        discard reg.detach(b.plugin_id, b.node);
+    }
+    self.plugin_bindings.clear();
 }
 
 pub fn ComponentInstance.unmount(self: &mut ComponentInstance, store: &mut NodeStore, a11y: &mut A11yRegistry) {
