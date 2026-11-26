@@ -113,6 +113,26 @@ class WorkbenchParityTest(unittest.TestCase):
         self.assertEqual(m["idle_events"], 0)
         self.assertGreater(data["comparison"]["working_set_reduction_ratio"], 1.0)
 
+    def test_perf_gate_evaluator_detects_regressions(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import check_perf_gate
+
+        baseline = json.loads((REPO_ROOT / "docs" / "perf-baselines-p4.json").read_text(encoding="utf-8"))
+        ok_failures = check_perf_gate.evaluate_perf_gate(
+            baseline["ptah_crux_measured"],
+            baseline["binaries_release_bytes"],
+            baseline,
+        )
+        self.assertEqual(ok_failures, [])
+
+        bad_measured = dict(baseline["ptah_crux_measured"])
+        bad_measured["peak_working_set_bytes"] = baseline["ptah_crux_measured"]["peak_working_set_bytes"] * 3
+        bad_sizes = dict(baseline["binaries_release_bytes"])
+        bad_sizes["ptah_cli_exe"] = baseline["binaries_release_bytes"]["ptah_cli_exe"] * 2
+        bad_failures = check_perf_gate.evaluate_perf_gate(bad_measured, bad_sizes, baseline)
+        self.assertTrue(any("peak_working_set_bytes" in f for f in bad_failures))
+        self.assertTrue(any("ptah_cli_exe" in f for f in bad_failures))
+
 
 if __name__ == "__main__":
     unittest.main()

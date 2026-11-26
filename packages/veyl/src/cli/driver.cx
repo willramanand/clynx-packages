@@ -316,7 +316,7 @@ fn print_usage() {
         + "  ptah build <file.uix> -o <out.uib> [--meta <out.meta.json>]\n"
         + "  ptah inspect <file.uib> [--a11y] [--json]\n"
         + "  ptah watch <file.uix> -o <out.uib> [--meta <out.meta.json>] [--interval-ms <N>] [--max-ticks <N>]\n"
-        + "  ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux> --out <path>\n"
+        + "  ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>\n"
         + "  ptah lsp\n"
     );
 }
@@ -591,7 +591,7 @@ fn cmd_bindgen(args: &ArrayList<String>): i32 {
         i += 1;
     }
     if (meta_path.is_empty() || lang.is_empty() || out_path.is_empty()) {
-        discard io::eprintln("error: usage: ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux> --out <path>");
+        discard io::eprintln("error: usage: ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>");
         return 2;
     }
     var meta_src = String.new();

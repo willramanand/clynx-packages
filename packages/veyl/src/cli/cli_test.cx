@@ -53,6 +53,16 @@ test "cli_bindgen_emits_c_cpp_crux_and_rejects_c3_and_bad_meta" {
         err(_) => { assert(false, "crux veneer generated"); },
     };
 
+    match generate_veneer(mj, "csharp") {
+        ok(cs) => {
+            assert(contains_str(&cs, "namespace Ptah.Generated"), "C# namespace");
+            assert(contains_str(&cs, "Set_count("), "C# has Set_count");
+            assert(contains_str(&cs, "Get_label("), "C# has Get_label");
+            assert(!contains_str(&cs, "Set_label"), "C# veneer has no setter for @derived");
+        },
+        err(_) => { assert(false, "csharp veneer generated"); },
+    };
+
     assert(match generate_veneer(mj, "c3") { ok(_) => false, err(_) => true, }, "c3 target rejected per D3");
     assert(match generate_veneer("{\"format\":2}", "cpp") { ok(_) => false, err(_) => true, }, "bad format rejected");
 }

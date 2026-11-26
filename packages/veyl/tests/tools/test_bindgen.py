@@ -122,7 +122,7 @@ class BindgenTest(unittest.TestCase):
     def test_determinism_lf_and_no_derived_setters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            for lang, ext in (("c", "ptah.h"), ("cpp", "ptah.hpp"), ("crux", "ptah.cx")):
+            for lang, ext in (("c", "ptah.h"), ("cpp", "ptah.hpp"), ("crux", "ptah.cx"), ("csharp", "cs")):
                 out1 = tdir / f"first.{ext}"
                 out2 = tdir / f"second.{ext}"
                 r1 = self._run_gen(META_SAMPLE, lang, out1)
@@ -135,6 +135,7 @@ class BindgenTest(unittest.TestCase):
                 self.assertNotIn(b"\r\n", b1, f"CRLF detected in {lang}")
                 text = b1.decode("utf-8")
                 self.assertNotIn("set_label", text, f"derived slot setter leaked in {lang}")
+                self.assertNotIn("Set_label", text, f"derived slot setter leaked in {lang}")
 
     def test_c11_header_and_generated_compiles_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,6 +270,49 @@ class BindgenTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(chk.returncode, 0, f"cruxc check failed:\n{chk.stdout}\n{chk.stderr}")
+
+    def test_csharp_veneer_compiles_with_dotnet_build(self) -> None:
+        runtime_cs = REPO_ROOT / "bindings" / "csharp" / "Ptah.cs"
+        self.assertTrue(runtime_cs.is_file(), "bindings/csharp/Ptah.cs must exist")
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = pathlib.Path(tmp)
+            (tdir / "Ptah.cs").write_text(runtime_cs.read_text(encoding="utf-8"), encoding="utf-8")
+            r = self._run_gen(META_SAMPLE, "csharp", tdir / "DemoCounter.cs")
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            (tdir / "HostSmoke.cs").write_text(
+                "using Ptah.Generated;\n"
+                "using Ptah.Runtime;\n"
+                "public static class HostSmoke\n"
+                "{\n"
+                "    public static void Use(IPtahHost host, PtahBundle bun, PtahWindow win)\n"
+                "    {\n"
+                "        var comp = Counter.Find(host, bun);\n"
+                "        using var counter = Counter.Mount(host, win, comp);\n"
+                "        counter.Set_count(42);\n"
+                "        _ = counter.Get_label();\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (tdir / "Smoke.csproj").write_text(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+                "  <PropertyGroup>\n"
+                "    <TargetFramework>net10.0</TargetFramework>\n"
+                "    <OutputType>Library</OutputType>\n"
+                "    <Nullable>enable</Nullable>\n"
+                "    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n"
+                "  </PropertyGroup>\n"
+                "</Project>\n",
+                encoding="utf-8",
+            )
+            bld = subprocess.run(
+                ["dotnet", "build", str(tdir / "Smoke.csproj"), "--nologo", "-v", "q"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bld.returncode, 0, f"dotnet build failed:\n{bld.stdout}\n{bld.stderr}")
 
 
 if __name__ == "__main__":
