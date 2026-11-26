@@ -1,0 +1,1003 @@
+module cli::bindgen;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import uix::diag::push_usize;
+import uix::diag::sv_eq;
+import uix::diag::sv_slice;
+
+struct MetaSlot {
+    id: u32;
+    name: String;
+    kind: String;
+    ty: String;
+}
+
+struct MetaArg {
+    name: String;
+    ty: String;
+}
+
+struct MetaEvent {
+    id: u32;
+    name: String;
+    args: ArrayList<MetaArg>;
+}
+
+struct MetaTheme {
+    id: u32;
+    name: String;
+}
+
+struct MetaDoc {
+    component: String;
+    segments: ArrayList<String>;
+    interface_hash: u64;
+    slots: ArrayList<MetaSlot>;
+    events: ArrayList<MetaEvent>;
+    themes: ArrayList<MetaTheme>;
+}
+
+fn is_ws(c: u8): bool => c == 32 || c == 9 || c == 10 || c == 13;
+fn is_digit(c: u8): bool => c >= 48 && c <= 57;
+fn is_ident_start(c: u8): bool => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+fn is_ident_cont(c: u8): bool => is_ident_start(c) || is_digit(c);
+
+fn push_ascii_byte(out: &mut String, ch: u8) {
+    let hex = "0123456789abcdef".bytes();
+    var arr: u8[1] = [ch];
+    if (ch < 128) {
+        let res = String.from_utf8_lossy(&arr);
+        out.push_str(res.view());
+    } else {
+        discard hex;
+    }
+}
+
+fn is_valid_ident(s: StringView): bool {
+    let b = s.bytes();
+    if (b.is_empty() || !is_ident_start(b[0])) { return false; }
+    for (var i: usize = 1; i < b.len(); i += 1) {
+        if (!is_ident_cont(b[i])) { return false; }
+    }
+    return true;
+}
+
+fn is_reserved_word(s: StringView): bool {
+    var wrapped = String.from("|");
+    wrapped.push_str(s);
+    wrapped.push('|');
+    let table1 = "|alignas|alignof|and|and_eq|asm|auto|bitand|bitor|bool|break|case|catch|char|char16_t|char32_t|class|compl|const|constexpr|const_cast|continue|decltype|default|delete|do|double|dynamic_cast|else|enum|explicit|export|extern|false|float|for|friend|goto|if|inline|int|long|mutable|namespace|new|noexcept|not|not_eq|nullptr|operator|or|or_eq|private|protected|public|register|reinterpret_cast|restrict|return|short|signed|sizeof|static|static_assert|static_cast|struct|switch|template|this|thread_local|throw|true|try|typedef|typeid|typename|union|unsigned|using|virtual|void|volatile|wchar_t|while|xor|xor_eq|_Alignas|_Alignof|_Atomic|_Bool|_Complex|_Generic|_Imaginary|_Noreturn|_Static_assert|_Thread_local|as|assert|c|discard|err|fails|fn|from|impl|import|in|let|linear|match|module|move|null|ok|own|pub|ref|self|Self|test|type|unsafe|var|find|mount|raw|take|release|set_theme|";
+    if let _idx = table1.find(wrapped.view()) {
+        discard _idx;
+        return true;
+    }
+    return false;
+}
+
+fn validate_ident(s: StringView, ctx: StringView): String fails String {
+    if (!is_valid_ident(s)) {
+        var msg = String.from(ctx);
+        msg.push_str(": invalid identifier '");
+        msg.push_str(s);
+        msg.push('\'');
+        return err(move msg);
+    }
+    if (is_reserved_word(s)) {
+        var msg = String.from(ctx);
+        msg.push_str(": reserved identifier '");
+        msg.push_str(s);
+        msg.push('\'');
+        return err(move msg);
+    }
+    return ok(String.from(s));
+}
+
+fn valid_slot_kind(k: StringView): bool {
+    return sv_eq(k, "state") || sv_eq(k, "prop") || sv_eq(k, "derived") || sv_eq(k, "list");
+}
+
+fn valid_type_name(t: StringView): bool {
+    return sv_eq(t, "bool") || sv_eq(t, "i64") || sv_eq(t, "f64") || sv_eq(t, "string");
+}
+
+fn writable_kind(k: StringView): bool {
+    return sv_eq(k, "state") || sv_eq(k, "prop");
+}
+
+fn to_snake(name: StringView): String {
+    let b = name.bytes();
+    var out = String.new();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let ch = b[i];
+        if (ch == 46) {
+            out.push('_');
+        } else if (ch >= 65 && ch <= 90) {
+            if (i > 0 && ((b[i - 1] >= 97 && b[i - 1] <= 122) || is_digit(b[i - 1]))) {
+                out.push('_');
+            }
+            push_ascii_byte(&mut out, ch + 32);
+        } else {
+            push_ascii_byte(&mut out, ch);
+        }
+    }
+    return move out;
+}
+
+fn to_upper(s: StringView): String {
+    let b = s.bytes();
+    var out = String.new();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let ch = b[i];
+        if (ch >= 97 && ch <= 122) {
+            push_ascii_byte(&mut out, ch - 32);
+        } else {
+            push_ascii_byte(&mut out, ch);
+        }
+    }
+    return move out;
+}
+
+fn format_hex16_lower(v: u64): String {
+    var out = String.from("0x");
+    let digits = "0123456789abcdef".bytes();
+    for (var sh: i32 = 60; sh >= 0; sh -= 4) {
+        let nib = ((v >> (sh as u64)) & 0xF) as usize;
+        push_ascii_byte(&mut out, digits[nib]);
+    }
+    return move out;
+}
+
+fn parse_u64_hex_str(s: StringView): u64 fails String {
+    let b = s.bytes();
+    if (b.len() < 3 || b.len() > 18 || b[0] != 48 || (b[1] != 120 && b[1] != 88)) {
+        return err(String.from("interface_hash hex must be 0x followed by 1..16 hex digits"));
+    }
+    var acc: u64 = 0;
+    for (var i: usize = 2; i < b.len(); i += 1) {
+        let c = b[i];
+        var d: u64 = 0;
+        if (c >= 48 && c <= 57) { d = (c - 48) as u64; }
+        else if (c >= 97 && c <= 102) { d = (c - 97 + 10) as u64; }
+        else if (c >= 65 && c <= 70) { d = (c - 65 + 10) as u64; }
+        else { return err(String.from("invalid hex digit in interface_hash")); }
+        acc = (acc << 4) | d;
+    }
+    return ok(acc);
+}
+
+// ---------- Minimal JSON reader ----------
+
+struct JsonReader {
+    src: String;
+    pos: usize;
+}
+
+fn JsonReader.new(src: StringView): JsonReader {
+    return { src: String.from(src), pos: 0 };
+}
+
+fn JsonReader.skip_ws(self: &mut JsonReader) {
+    let b = self.src.view().bytes();
+    while (self.pos < b.len() && is_ws(b[self.pos])) {
+        self.pos += 1;
+    }
+}
+
+fn JsonReader.peek(self: &mut JsonReader): u8 {
+    self.skip_ws();
+    let b = self.src.view().bytes();
+    if (self.pos >= b.len()) { return 0; }
+    return b[self.pos];
+}
+
+fn JsonReader.expect(self: &mut JsonReader, ch: u8, msg: StringView) fails String {
+    self.skip_ws();
+    let b = self.src.view().bytes();
+    if (self.pos >= b.len() || b[self.pos] != ch) {
+        return err(String.from(msg));
+    }
+    self.pos += 1;
+    return ok();
+}
+
+fn JsonReader.read_str(self: &mut JsonReader): String fails String {
+    self.skip_ws();
+    let b = self.src.view().bytes();
+    if (self.pos >= b.len() || b[self.pos] != 34) {
+        return err(String.from("expected JSON string"));
+    }
+    self.pos += 1;
+    var out = String.new();
+    while (self.pos < b.len()) {
+        let c = b[self.pos];
+        if (c == 34) {
+            self.pos += 1;
+            return ok(move out);
+        }
+        if (c == 92) {
+            self.pos += 1;
+            if (self.pos >= b.len()) { return err(String.from("unterminated JSON escape")); }
+            let esc = b[self.pos];
+            self.pos += 1;
+            if (esc == 34) { out.push('"'); }
+            else if (esc == 92) { out.push('\\'); }
+            else if (esc == 47) { out.push('/'); }
+            else if (esc == 110) { out.push('\n'); }
+            else if (esc == 114) { out.push('\r'); }
+            else if (esc == 116) { out.push('\t'); }
+            else { push_ascii_byte(&mut out, esc); }
+        } else {
+            out.push_str(sv_slice(self.src.view(), self.pos, self.pos + 1));
+            self.pos += 1;
+        }
+    }
+    return err(String.from("unterminated JSON string"));
+}
+
+fn JsonReader.read_u64(self: &mut JsonReader): u64 fails String {
+    self.skip_ws();
+    let b = self.src.view().bytes();
+    if (self.pos >= b.len() || !is_digit(b[self.pos])) {
+        return err(String.from("expected unsigned integer"));
+    }
+    var v: u64 = 0;
+    while (self.pos < b.len() && is_digit(b[self.pos])) {
+        let d = (b[self.pos] - 48) as u64;
+        if (v > (0xFFFF_FFFF_FFFF_FFFF - d) / 10) {
+            return err(String.from("integer overflows u64"));
+        }
+        v = v * 10 + d;
+        self.pos += 1;
+    }
+    return ok(v);
+}
+
+fn JsonReader.skip_value(self: &mut JsonReader) fails String {
+    let ch = self.peek();
+    if (ch == 34) {
+        discard try self.read_str();
+        return ok();
+    }
+    if (ch == 123) {
+        self.pos += 1;
+        if (self.peek() == 125) { self.pos += 1; return ok(); }
+        while (true) {
+            discard try self.read_str();
+            try self.expect(58, "expected ':'");
+            try self.skip_value();
+            let nx = self.peek();
+            if (nx == 44) { self.pos += 1; }
+            else if (nx == 125) { self.pos += 1; break; }
+            else { return err(String.from("malformed JSON object")); }
+        }
+        return ok();
+    }
+    if (ch == 91) {
+        self.pos += 1;
+        if (self.peek() == 93) { self.pos += 1; return ok(); }
+        while (true) {
+            try self.skip_value();
+            let nx = self.peek();
+            if (nx == 44) { self.pos += 1; }
+            else if (nx == 93) { self.pos += 1; break; }
+            else { return err(String.from("malformed JSON array")); }
+        }
+        return ok();
+    }
+    let start = self.pos;
+    let b = self.src.view().bytes();
+    while (self.pos < b.len() && !is_ws(b[self.pos]) && b[self.pos] != 44 && b[self.pos] != 125 && b[self.pos] != 93) {
+        self.pos += 1;
+    }
+    if (self.pos == start) { return err(String.from("unexpected token in JSON")); }
+    return ok();
+}
+
+fn parse_u32_field(r: &mut JsonReader, ctx: StringView): u32 fails String {
+    let v = try r.read_u64();
+    if (v > 0xFFFF_FFFF) {
+        return err(String.from(ctx));
+    }
+    return ok(v as u32);
+}
+
+fn parse_slot_obj(r: &mut JsonReader): MetaSlot fails String {
+    try r.expect(123, "slot must be JSON object");
+    var has_id = false;
+    var has_name = false;
+    var has_kind = false;
+    var has_ty = false;
+    var sid: u32 = 0;
+    var sname = String.new();
+    var skind = String.new();
+    var sty = String.new();
+
+    if (r.peek() != 125) {
+        while (true) {
+            let key = try r.read_str();
+            try r.expect(58, "expected ':' after slot key");
+            let kv = key.view();
+            if (sv_eq(kv, "id")) {
+                sid = try parse_u32_field(r, "slot id out of u32 range");
+                has_id = true;
+            } else if (sv_eq(kv, "name")) {
+                let raw_n = try r.read_str();
+                sname = try validate_ident(raw_n.view(), "slot.name");
+                has_name = true;
+            } else if (sv_eq(kv, "kind")) {
+                skind = try r.read_str();
+                if (!valid_slot_kind(skind.view())) {
+                    return err(String.from("invalid slot kind"));
+                }
+                has_kind = true;
+            } else if (sv_eq(kv, "type")) {
+                sty = try r.read_str();
+                if (!valid_type_name(sty.view())) {
+                    return err(String.from("invalid slot type"));
+                }
+                has_ty = true;
+            } else {
+                var msg = String.from("unknown slot field: ");
+                msg.push_str(kv);
+                return err(move msg);
+            }
+            let nx = r.peek();
+            if (nx == 44) { r.pos += 1; }
+            else if (nx == 125) { break; }
+            else { return err(String.from("expected ',' or '}' in slot object")); }
+        }
+    }
+    try r.expect(125, "expected '}' closing slot");
+    if (!has_id || !has_name || !has_kind || !has_ty) {
+        return err(String.from("slot object missing required id/name/kind/type"));
+    }
+    return ok(MetaSlot { id: sid, name: move sname, kind: move skind, ty: move sty });
+}
+
+fn parse_arg_obj(r: &mut JsonReader): MetaArg fails String {
+    try r.expect(123, "event arg must be JSON object");
+    var aname = String.new();
+    var aty = String.new();
+    var has_name = false;
+    var has_ty = false;
+    if (r.peek() != 125) {
+        while (true) {
+            let key = try r.read_str();
+            try r.expect(58, "expected ':' after arg key");
+            let kv = key.view();
+            if (sv_eq(kv, "name")) {
+                let rn = try r.read_str();
+                aname = try validate_ident(rn.view(), "event.arg.name");
+                has_name = true;
+            } else if (sv_eq(kv, "type")) {
+                aty = try r.read_str();
+                if (!valid_type_name(aty.view())) {
+                    return err(String.from("invalid event arg type"));
+                }
+                has_ty = true;
+            } else {
+                try r.skip_value();
+            }
+            let nx = r.peek();
+            if (nx == 44) { r.pos += 1; }
+            else if (nx == 125) { break; }
+            else { return err(String.from("expected ',' or '}' in arg")); }
+        }
+    }
+    try r.expect(125, "expected '}' closing arg");
+    if (!has_name || !has_ty) {
+        return err(String.from("event arg missing name/type"));
+    }
+    return ok(MetaArg { name: move aname, ty: move aty });
+}
+
+fn parse_event_obj(r: &mut JsonReader): MetaEvent fails String {
+    try r.expect(123, "event must be JSON object");
+    var eid: u32 = 0;
+    var ename = String.new();
+    var args = ArrayList<MetaArg>.new();
+    var has_id = false;
+    var has_name = false;
+
+    if (r.peek() != 125) {
+        while (true) {
+            let key = try r.read_str();
+            try r.expect(58, "expected ':' after event key");
+            let kv = key.view();
+            if (sv_eq(kv, "id")) {
+                eid = try parse_u32_field(r, "event id out of u32 range");
+                has_id = true;
+            } else if (sv_eq(kv, "name")) {
+                let rn = try r.read_str();
+                ename = try validate_ident(rn.view(), "event.name");
+                has_name = true;
+            } else if (sv_eq(kv, "args")) {
+                try r.expect(91, "events[].args must be array");
+                if (r.peek() != 93) {
+                    while (true) {
+                        let a = try parse_arg_obj(r);
+                        for (var ai: usize = 0; ai < args.len(); ai += 1) {
+                            if (args[ai].name == a.name.view()) {
+                                return err(String.from("duplicate event arg name"));
+                            }
+                        }
+                        args.push(move a);
+                        let nx = r.peek();
+                        if (nx == 44) { r.pos += 1; }
+                        else if (nx == 93) { break; }
+                        else { return err(String.from("expected ',' or ']' in args")); }
+                    }
+                }
+                try r.expect(93, "expected ']' closing args");
+            } else {
+                var msg = String.from("unknown event field: ");
+                msg.push_str(kv);
+                return err(move msg);
+            }
+            let nx = r.peek();
+            if (nx == 44) { r.pos += 1; }
+            else if (nx == 125) { break; }
+            else { return err(String.from("expected ',' or '}' in event")); }
+        }
+    }
+    try r.expect(125, "expected '}' closing event");
+    if (!has_id || !has_name) {
+        return err(String.from("event object missing id/name"));
+    }
+    return ok(MetaEvent { id: eid, name: move ename, args: move args });
+}
+
+fn parse_theme_obj(r: &mut JsonReader): MetaTheme fails String {
+    try r.expect(123, "theme must be JSON object");
+    var tid: u32 = 0;
+    var tname = String.new();
+    var has_id = false;
+    var has_name = false;
+    if (r.peek() != 125) {
+        while (true) {
+            let key = try r.read_str();
+            try r.expect(58, "expected ':' after theme key");
+            let kv = key.view();
+            if (sv_eq(kv, "id")) {
+                tid = try parse_u32_field(r, "theme id out of u32 range");
+                has_id = true;
+            } else if (sv_eq(kv, "name")) {
+                let rn = try r.read_str();
+                tname = try validate_ident(rn.view(), "theme.name");
+                has_name = true;
+            } else {
+                try r.skip_value();
+            }
+            let nx = r.peek();
+            if (nx == 44) { r.pos += 1; }
+            else if (nx == 125) { break; }
+            else { return err(String.from("expected ',' or '}' in theme")); }
+        }
+    }
+    try r.expect(125, "expected '}' closing theme");
+    if (!has_id || !has_name) {
+        return err(String.from("theme object missing id/name"));
+    }
+    return ok(MetaTheme { id: tid, name: move tname });
+}
+
+fn parse_metadata(json_src: StringView): MetaDoc fails String {
+    var r = JsonReader.new(json_src);
+    try r.expect(123, "root must be a JSON object");
+
+    var fmt_ok = false;
+    var comp = String.new();
+    var has_hash = false;
+    var iface_hash: u64 = 0;
+    var has_slots = false;
+    var has_events = false;
+    var slots = ArrayList<MetaSlot>.new();
+    var events = ArrayList<MetaEvent>.new();
+    var themes = ArrayList<MetaTheme>.new();
+
+    if (r.peek() != 125) {
+        while (true) {
+            let key = try r.read_str();
+            try r.expect(58, "expected ':' after key");
+            let kv = key.view();
+            if (sv_eq(kv, "format")) {
+                let fv = try r.read_u64();
+                if (fv != 1) { return err(String.from("unsupported metadata format; expected 1")); }
+                fmt_ok = true;
+            } else if (sv_eq(kv, "component")) {
+                comp = try r.read_str();
+            } else if (sv_eq(kv, "interface_hash")) {
+                if (r.peek() == 34) {
+                    let hs = try r.read_str();
+                    iface_hash = try parse_u64_hex_str(hs.view());
+                } else {
+                    iface_hash = try r.read_u64();
+                }
+                has_hash = true;
+            } else if (sv_eq(kv, "slots")) {
+                try r.expect(91, "slots must be array");
+                if (r.peek() != 93) {
+                    while (true) {
+                        let s = try parse_slot_obj(&mut r);
+                        for (var si: usize = 0; si < slots.len(); si += 1) {
+                            if (slots[si].id == s.id) { return err(String.from("duplicate slot id")); }
+                            if (slots[si].name == s.name.view()) { return err(String.from("duplicate slot name")); }
+                        }
+                        slots.push(move s);
+                        let nx = r.peek();
+                        if (nx == 44) { r.pos += 1; }
+                        else if (nx == 93) { break; }
+                        else { return err(String.from("expected ',' or ']' in slots")); }
+                    }
+                }
+                try r.expect(93, "expected ']' closing slots");
+                has_slots = true;
+            } else if (sv_eq(kv, "events")) {
+                try r.expect(91, "events must be array");
+                if (r.peek() != 93) {
+                    while (true) {
+                        let ev = try parse_event_obj(&mut r);
+                        for (var ei: usize = 0; ei < events.len(); ei += 1) {
+                            if (events[ei].id == ev.id) { return err(String.from("duplicate event id")); }
+                            if (events[ei].name == ev.name.view()) { return err(String.from("duplicate event name")); }
+                        }
+                        events.push(move ev);
+                        let nx = r.peek();
+                        if (nx == 44) { r.pos += 1; }
+                        else if (nx == 93) { break; }
+                        else { return err(String.from("expected ',' or ']' in events")); }
+                    }
+                }
+                try r.expect(93, "expected ']' closing events");
+                has_events = true;
+            } else if (sv_eq(kv, "themes")) {
+                try r.expect(91, "themes must be array");
+                if (r.peek() != 93) {
+                    while (true) {
+                        let th = try parse_theme_obj(&mut r);
+                        for (var ti: usize = 0; ti < themes.len(); ti += 1) {
+                            if (themes[ti].id == th.id) { return err(String.from("duplicate theme id")); }
+                            if (themes[ti].name == th.name.view()) { return err(String.from("duplicate theme name")); }
+                        }
+                        themes.push(move th);
+                        let nx = r.peek();
+                        if (nx == 44) { r.pos += 1; }
+                        else if (nx == 93) { break; }
+                        else { return err(String.from("expected ',' or ']' in themes")); }
+                    }
+                }
+                try r.expect(93, "expected ']' closing themes");
+            } else {
+                var msg = String.from("unknown top-level field: ");
+                msg.push_str(kv);
+                return err(move msg);
+            }
+            let nx = r.peek();
+            if (nx == 44) { r.pos += 1; }
+            else if (nx == 125) { break; }
+            else { return err(String.from("expected ',' or '}' in metadata root")); }
+        }
+    }
+    try r.expect(125, "expected '}' closing root");
+    if (r.peek() != 0) {
+        return err(String.from("trailing tokens after metadata JSON"));
+    }
+
+    if (!fmt_ok || comp.is_empty() || !has_hash || !has_slots || !has_events) {
+        return err(String.from("metadata missing required format/component/interface_hash/slots/events"));
+    }
+
+    var segments = ArrayList<String>.new();
+    var seg_iter = comp.view().split(".");
+    while let seg = seg_iter.next() {
+        let valid_seg = try validate_ident(seg, "component segment");
+        segments.push(move valid_seg);
+    }
+    if (segments.is_empty()) {
+        return err(String.from("component must have at least one segment"));
+    }
+
+    // Insertion-sort slots, events, themes by ascending id (bitwise ArrayList swap)
+    for (var i: usize = 1; i < slots.len(); i += 1) {
+        var j = i;
+        while (j > 0 && slots[j - 1].id > slots[j].id) {
+            slots.as_mut_slice().swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    for (var i: usize = 1; i < events.len(); i += 1) {
+        var j = i;
+        while (j > 0 && events[j - 1].id > events[j].id) {
+            events.as_mut_slice().swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    for (var i: usize = 1; i < themes.len(); i += 1) {
+        var j = i;
+        while (j > 0 && themes[j - 1].id > themes[j].id) {
+            themes.as_mut_slice().swap(j - 1, j);
+            j -= 1;
+        }
+    }
+
+    return ok(MetaDoc {
+        component: move comp,
+        segments: move segments,
+        interface_hash: iface_hash,
+        slots: move slots,
+        events: move events,
+        themes: move themes,
+    });
+}
+
+fn snake_prefix(doc: &MetaDoc): String {
+    var out = String.new();
+    for (var i: usize = 0; i < doc.segments.len(); i += 1) {
+        if (i > 0) { out.push('_'); }
+        let sn = to_snake(doc.segments[i].view());
+        out.push_str(sn.view());
+    }
+    return move out;
+}
+
+fn emit_c(doc: &MetaDoc): String {
+    let prefix = snake_prefix(doc);
+    let upper = to_upper(prefix.view());
+    var guard = String.from("PTAH_GEN_");
+    guard.push_str(upper.view());
+    guard.push_str("_H");
+    var hash_hex = format_hex16_lower(doc.interface_hash);
+    hash_hex.push_str("ULL");
+    let comp = doc.component.view();
+
+    var out = String.from("/* Generated by ptah bindgen (format=1) for ");
+    out.push_str(comp);
+    out.push_str(". Do not edit. */\n#ifndef ");
+    out.push_str(guard.view());
+    out.push_str("\n#define ");
+    out.push_str(guard.view());
+    out.push_str("\n\n#include <stddef.h>\n#include <stdint.h>\n#include \"ptah/ptah_framework.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n#define PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_NAME \"");
+    out.push_str(comp);
+    out.push_str("\"\n#define PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_NAME_LEN ");
+    push_usize(&mut out, comp.bytes().len());
+    out.push_str("u\n#define PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_HASH ");
+    out.push_str(hash_hex.view());
+    out.push_str("\n\n");
+
+    if (!doc.slots.is_empty()) {
+        out.push_str("enum {\n");
+        for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+            let su = to_upper(doc.slots[i].name.view());
+            out.push_str("    PTAH_");
+            out.push_str(upper.view());
+            out.push_str("_SLOT_");
+            out.push_str(su.view());
+            out.push_str(" = ");
+            push_usize(&mut out, doc.slots[i].id as usize);
+            if (i + 1 < doc.slots.len()) { out.push_str("u,\n"); }
+            else { out.push_str("u\n"); }
+        }
+        out.push_str("};\n\n");
+    }
+
+    if (!doc.events.is_empty()) {
+        out.push_str("enum {\n");
+        for (var i: usize = 0; i < doc.events.len(); i += 1) {
+            let eu = to_upper(doc.events[i].name.view());
+            out.push_str("    PTAH_");
+            out.push_str(upper.view());
+            out.push_str("_EVENT_");
+            out.push_str(eu.view());
+            out.push_str(" = ");
+            push_usize(&mut out, doc.events[i].id as usize);
+            if (i + 1 < doc.events.len()) { out.push_str("u,\n"); }
+            else { out.push_str("u\n"); }
+        }
+        out.push_str("};\n\n");
+    }
+
+    out.push_str("static inline PtahStatus ptah_");
+    out.push_str(prefix.view());
+    out.push_str("_find(\n    const PtahFrameworkApi* fw,\n    PtahBundle bundle,\n    PtahComponent* out_comp\n) {\n    const PtahStr qname = { PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_NAME, (size_t)PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_NAME_LEN };\n    return fw->component_find(bundle, qname, (uint64_t)PTAH_COMP_");
+    out.push_str(upper.view());
+    out.push_str("_HASH, out_comp);\n}\n\nstatic inline PtahStatus ptah_");
+    out.push_str(prefix.view());
+    out.push_str("_mount(\n    const PtahFrameworkApi* fw,\n    PtahWindow win,\n    PtahComponent comp,\n    const PtahMountDesc* desc,\n    PtahInstance* out_inst\n) {\n    return fw->mount(win, comp, desc, out_inst);\n}\n\n");
+
+    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+        let s = &doc.slots[i];
+        if (sv_eq(s.kind.view(), "list")) { continue; }
+        let su = to_upper(s.name.view());
+        var sid_macro = String.from("PTAH_");
+        sid_macro.push_str(upper.view());
+        sid_macro.push_str("_SLOT_");
+        sid_macro.push_str(su.view());
+        let sty = s.ty.view();
+
+        if (sv_eq(sty, "string")) {
+            out.push_str("static inline PtahStatus ptah_");
+            out.push_str(prefix.view());
+            out.push_str("_get_");
+            out.push_str(s.name.view());
+            out.push_str("(\n    const PtahFrameworkApi* fw,\n    PtahInstance inst,\n    char* buf,\n    size_t cap,\n    size_t* out_len,\n    uint64_t* out_rev\n) {\n    return fw->get_string(inst, ");
+            out.push_str(sid_macro.view());
+            out.push_str(", buf, cap, out_len, out_rev);\n}\n\n");
+        } else {
+            var c_out: StringView = "int64_t*";
+            var fn_g: StringView = "get_i64";
+            if (sv_eq(sty, "bool")) { c_out = "uint8_t*"; fn_g = "get_bool"; }
+            else if (sv_eq(sty, "f64")) { c_out = "double*"; fn_g = "get_f64"; }
+            out.push_str("static inline PtahStatus ptah_");
+            out.push_str(prefix.view());
+            out.push_str("_get_");
+            out.push_str(s.name.view());
+            out.push_str("(\n    const PtahFrameworkApi* fw,\n    PtahInstance inst,\n    ");
+            out.push_str(c_out);
+            out.push_str(" out_val,\n    uint64_t* out_rev\n) {\n    return fw->");
+            out.push_str(fn_g);
+            out.push_str("(inst, ");
+            out.push_str(sid_macro.view());
+            out.push_str(", out_val, out_rev);\n}\n\n");
+        }
+
+        if (writable_kind(s.kind.view())) {
+            var c_in: StringView = "int64_t";
+            var fn_s: StringView = "set_i64";
+            if (sv_eq(sty, "bool")) { c_in = "uint8_t"; fn_s = "set_bool"; }
+            else if (sv_eq(sty, "f64")) { c_in = "double"; fn_s = "set_f64"; }
+            else if (sv_eq(sty, "string")) { c_in = "PtahStr"; fn_s = "set_string"; }
+            out.push_str("static inline PtahStatus ptah_");
+            out.push_str(prefix.view());
+            out.push_str("_set_");
+            out.push_str(s.name.view());
+            out.push_str("(\n    const PtahFrameworkApi* fw,\n    PtahInstance inst,\n    ");
+            out.push_str(c_in);
+            out.push_str(" value,\n    uint64_t* out_rev\n) {\n    return fw->");
+            out.push_str(fn_s);
+            out.push_str("(inst, ");
+            out.push_str(sid_macro.view());
+            out.push_str(", value, out_rev);\n}\n\n");
+        }
+    }
+
+    out.push_str("#ifdef __cplusplus\n}\n#endif\n\n#endif /* ");
+    out.push_str(guard.view());
+    out.push_str(" */\n");
+    return move out;
+}
+
+fn emit_cpp(doc: &MetaDoc): String {
+    let comp = doc.component.view();
+    let seg_count = doc.segments.len();
+    let cls_name = doc.segments[seg_count - 1].view();
+    var hash_hex = format_hex16_lower(doc.interface_hash);
+    hash_hex.push_str("ULL");
+
+    var out = String.from("// Generated by ptah bindgen (format=1) for ");
+    out.push_str(comp);
+    out.push_str(". Do not edit.\n#pragma once\n\n#include <cstdint>\n#include <functional>\n#include <string>\n#include <string_view>\n#include <utility>\n#include \"ptah.hpp\"\n\n");
+
+    for (var i: usize = 0; i + 1 < seg_count; i += 1) {
+        out.push_str("namespace ");
+        out.push_str(doc.segments[i].view());
+        out.push_str(" {\n");
+    }
+    if (seg_count > 1) { out.push('\n'); }
+
+    out.push_str("class ");
+    out.push_str(cls_name);
+    out.push_str(" final {\npublic:\n    static constexpr const char* kComponentName = \"");
+    out.push_str(comp);
+    out.push_str("\";\n    static constexpr uint64_t kInterfaceHash = ");
+    out.push_str(hash_hex.view());
+    out.push_str(";\n\n    enum class Slot : uint32_t {\n");
+    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+        out.push_str("        ");
+        out.push_str(doc.slots[i].name.view());
+        out.push_str(" = ");
+        push_usize(&mut out, doc.slots[i].id as usize);
+        out.push_str("u,\n");
+    }
+    out.push_str("    };\n\n    enum class Event : uint32_t {\n");
+    for (var i: usize = 0; i < doc.events.len(); i += 1) {
+        out.push_str("        ");
+        out.push_str(doc.events[i].name.view());
+        out.push_str(" = ");
+        push_usize(&mut out, doc.events[i].id as usize);
+        out.push_str("u,\n");
+    }
+    out.push_str("    };\n\n    explicit ");
+    out.push_str(cls_name);
+    out.push_str("(::ptah::Instance inst) noexcept : inst_(std::move(inst)) {}\n\n");
+    out.push_str("    static ::ptah::Result<::ptah::Component> find(const ::ptah::Bundle& bundle) noexcept {\n        return bundle.find_component(kComponentName, kInterfaceHash);\n    }\n\n");
+    out.push_str("    static ::ptah::Result<");
+    out.push_str(cls_name);
+    out.push_str("> mount(\n        const ::ptah::Window& window,\n        const ::ptah::Component& comp,\n        const PtahMountDesc* desc = nullptr\n    ) noexcept {\n        auto r = ::ptah::Instance::mount(window, comp, desc);\n        if (!r) { return ::ptah::Result<");
+    out.push_str(cls_name);
+    out.push_str(">::err(r.status()); }\n        return ::ptah::Result<");
+    out.push_str(cls_name);
+    out.push_str(">::ok(");
+    out.push_str(cls_name);
+    out.push_str("(std::move(r).take()));\n    }\n\n");
+    out.push_str("    const ::ptah::Instance& raw() const noexcept { return inst_; }\n    ::ptah::Instance& raw() noexcept { return inst_; }\n    ::ptah::Instance take() && noexcept { return std::move(inst_); }\n\n    ::ptah::Result<void> set_theme(uint32_t theme_index, uint8_t mode_bits = 0) noexcept {\n        return inst_.set_theme(theme_index, mode_bits);\n    }\n\n");
+
+    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+        let s = &doc.slots[i];
+        if (sv_eq(s.kind.view(), "list")) { continue; }
+        let sty = s.ty.view();
+        var ret_t: StringView = "int64_t";
+        var fn_g: StringView = "get_i64";
+        var fn_s: StringView = "set_i64";
+        var arg_t: StringView = "int64_t";
+        if (sv_eq(sty, "bool")) { ret_t = "bool"; fn_g = "get_bool"; fn_s = "set_bool"; arg_t = "bool"; }
+        else if (sv_eq(sty, "f64")) { ret_t = "double"; fn_g = "get_f64"; fn_s = "set_f64"; arg_t = "double"; }
+        else if (sv_eq(sty, "string")) { ret_t = "std::string"; fn_g = "get_string"; fn_s = "set_string"; arg_t = "std::string_view"; }
+
+        out.push_str("    ::ptah::Result<");
+        out.push_str(ret_t);
+        out.push_str("> get_");
+        out.push_str(s.name.view());
+        out.push_str("(uint64_t* out_rev = nullptr) const noexcept {\n        return inst_.");
+        out.push_str(fn_g);
+        out.push_str("(static_cast<uint32_t>(Slot::");
+        out.push_str(s.name.view());
+        out.push_str("), out_rev);\n    }\n");
+
+        if (writable_kind(s.kind.view())) {
+            out.push_str("    ::ptah::Result<void> set_");
+            out.push_str(s.name.view());
+            out.push_str("(");
+            out.push_str(arg_t);
+            out.push_str(" value, uint64_t* out_rev = nullptr) noexcept {\n        return inst_.");
+            out.push_str(fn_s);
+            out.push_str("(static_cast<uint32_t>(Slot::");
+            out.push_str(s.name.view());
+            out.push_str("), value, out_rev);\n    }\n");
+        }
+
+        out.push_str("    ::ptah::Result<::ptah::Subscription> on_");
+        out.push_str(s.name.view());
+        out.push_str("_change(std::function<void(const PtahEvent&)> cb) {\n        return inst_.on_change(static_cast<uint32_t>(Slot::");
+        out.push_str(s.name.view());
+        out.push_str("), std::move(cb));\n    }\n\n");
+    }
+
+    for (var i: usize = 0; i < doc.events.len(); i += 1) {
+        let ev = &doc.events[i];
+        out.push_str("    ::ptah::Result<::ptah::Subscription> on_");
+        out.push_str(ev.name.view());
+        out.push_str("(std::function<void(const PtahEvent&)> cb) {\n        return inst_.on(static_cast<uint32_t>(Event::");
+        out.push_str(ev.name.view());
+        out.push_str("), std::move(cb));\n    }\n\n");
+    }
+
+    out.push_str("private:\n    ::ptah::Instance inst_;\n};\n\n");
+    if (seg_count > 1) {
+        var idx = seg_count - 1;
+        while (idx > 0) {
+            idx -= 1;
+            out.push_str("} // namespace ");
+            out.push_str(doc.segments[idx].view());
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    return move out;
+}
+
+fn emit_crux(doc: &MetaDoc): String {
+    let comp = doc.component.view();
+    let mod_name = snake_prefix(doc);
+    let cls_name = doc.segments[doc.segments.len() - 1].view();
+    let cls_snake = to_snake(cls_name);
+    let hash_hex = format_hex16_lower(doc.interface_hash);
+
+    var out = String.from("// Generated by ptah bindgen (format=1) for ");
+    out.push_str(comp);
+    out.push_str(". Do not edit.\nmodule ");
+    out.push_str(mod_name.view());
+    out.push_str(";\n\nimport ptah::Api;\nimport ptah::Bundle;\nimport ptah::Component;\nimport ptah::Instance;\nimport ptah::PtahError;\nimport ptah::PtahMountDesc;\nimport ptah::Window;\nimport std::string::String;\nimport std::string::StringView;\n\npub const COMPONENT_NAME: StringView = \"");
+    out.push_str(comp);
+    out.push_str("\";\npub const INTERFACE_HASH: u64 = ");
+    out.push_str(hash_hex.view());
+    out.push_str(";\n\n");
+
+    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+        let su = to_upper(doc.slots[i].name.view());
+        out.push_str("pub const SLOT_");
+        out.push_str(su.view());
+        out.push_str(": u32 = ");
+        push_usize(&mut out, doc.slots[i].id as usize);
+        out.push_str(";\n");
+    }
+    for (var i: usize = 0; i < doc.events.len(); i += 1) {
+        let eu = to_upper(doc.events[i].name.view());
+        out.push_str("pub const EVENT_");
+        out.push_str(eu.view());
+        out.push_str(": u32 = ");
+        push_usize(&mut out, doc.events[i].id as usize);
+        out.push_str(";\n");
+    }
+
+    out.push_str("\npub struct ");
+    out.push_str(cls_name);
+    out.push_str(" {\n    pub inst: Instance;\n}\n\npub fn find_");
+    out.push_str(cls_snake.view());
+    out.push_str("(api: &Api, bundle: &Bundle): Component fails PtahError {\n    return api.component_find(bundle, COMPONENT_NAME, INTERFACE_HASH);\n}\n\npub fn mount_");
+    out.push_str(cls_snake.view());
+    out.push_str("(api: &Api, window: &Window, comp: &Component): ");
+    out.push_str(cls_name);
+    out.push_str(" fails PtahError {\n    let inst = try api.mount(window, comp, null);\n    return ok(");
+    out.push_str(cls_name);
+    out.push_str(" { inst: inst });\n}\n\npub fn ");
+    out.push_str(cls_name);
+    out.push_str(".release(self: Self, api: &Api) fails PtahError {\n    return self.inst.release(api);\n}\n\n");
+
+    for (var i: usize = 0; i < doc.slots.len(); i += 1) {
+        let s = &doc.slots[i];
+        if (sv_eq(s.kind.view(), "list")) { continue; }
+        let su = to_upper(s.name.view());
+        let sty = s.ty.view();
+        var ret_t: StringView = "i64";
+        var fn_g: StringView = "get_i64";
+        var fn_s: StringView = "set_i64";
+        var arg_t: StringView = "i64";
+        if (sv_eq(sty, "bool")) { ret_t = "bool"; fn_g = "get_bool"; fn_s = "set_bool"; arg_t = "bool"; }
+        else if (sv_eq(sty, "f64")) { ret_t = "f64"; fn_g = "get_f64"; fn_s = "set_f64"; arg_t = "f64"; }
+        else if (sv_eq(sty, "string")) { ret_t = "String"; fn_g = "get_string"; fn_s = "set_string"; arg_t = "StringView"; }
+
+        out.push_str("pub fn ");
+        out.push_str(cls_name);
+        out.push_str(".get_");
+        out.push_str(s.name.view());
+        out.push_str("(self: &Self, api: &Api): ");
+        out.push_str(ret_t);
+        out.push_str(" fails PtahError {\n    return self.inst.");
+        out.push_str(fn_g);
+        out.push_str("(api, SLOT_");
+        out.push_str(su.view());
+        out.push_str(");\n}\n\n");
+
+        if (writable_kind(s.kind.view())) {
+            out.push_str("pub fn ");
+            out.push_str(cls_name);
+            out.push_str(".set_");
+            out.push_str(s.name.view());
+            out.push_str("(self: &Self, api: &Api, value: ");
+            out.push_str(arg_t);
+            out.push_str(") fails PtahError {\n    return self.inst.");
+            out.push_str(fn_s);
+            out.push_str("(api, SLOT_");
+            out.push_str(su.view());
+            out.push_str(", value);\n}\n\n");
+        }
+    }
+
+    return move out;
+}
+
+/// Validates `.meta.json` (format=1) and emits deterministic LF source for `c`, `cpp`, or `crux`.
+pub fn generate_veneer(meta_json: StringView, lang: StringView): String fails String {
+    if (!sv_eq(lang, "c") && !sv_eq(lang, "cpp") && !sv_eq(lang, "crux")) {
+        var msg = String.from("unsupported bindgen target '");
+        msg.push_str(lang);
+        msg.push_str("' (expected c, cpp, or crux)");
+        return err(move msg);
+    }
+    let doc = try parse_metadata(meta_json);
+    if (sv_eq(lang, "c")) { return ok(emit_c(&doc)); }
+    if (sv_eq(lang, "cpp")) { return ok(emit_cpp(&doc)); }
+    return ok(emit_crux(&doc));
+}

@@ -1,0 +1,654 @@
+module cli::driver;
+
+import a11y::tree::A11yRegistry;
+import a11y::tree::dump_text;
+import bundle::format::Bundle;
+import bundle::format::SLOT_DERIVED;
+import bundle::format::SLOT_PROP;
+import bundle::format::SLOT_STATE;
+import bundle::format::TYPE_BOOL;
+import bundle::format::TYPE_F64;
+import bundle::format::TYPE_I64;
+import bundle::format::TYPE_STRING;
+import bundle::format::type_base;
+import cli::bindgen::generate_veneer;
+import cli::lsp::run_lsp_stdio;
+import framework::store::ComponentInstance;
+import std::collection::ArrayList;
+import std::env;
+import std::fs;
+import std::io;
+import std::memory::AllocRef;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+import std::thread;
+import std::time::Duration;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import uix::compiler::CompileOutput;
+import uix::compiler::compile_uix;
+import uix::diag::Severity;
+import uix::diag::push_usize;
+import uix::diag::sv_eq;
+import uix::diag::sv_slice;
+
+fn push_json_str(out: &mut String, s: StringView) {
+    out.push('"');
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let c = b[i];
+        if (c == 34) { out.push_str("\\\""); }
+        else if (c == 92) { out.push_str("\\\\"); }
+        else if (c == 10) { out.push_str("\\n"); }
+        else if (c == 13) { out.push_str("\\r"); }
+        else if (c == 9) { out.push_str("\\t"); }
+        else { out.push_str(sv_slice(s, i, i + 1)); }
+    }
+    out.push('"');
+}
+
+fn format_hex16(v: u64): String {
+    var out = String.from("0x");
+    let digits = "0123456789abcdef".bytes();
+    for (var sh: i32 = 60; sh >= 0; sh -= 4) {
+        let nib = ((v >> (sh as u64)) & 0xF) as usize;
+        out.push_str(sv_slice("0123456789abcdef", nib, nib + 1));
+    }
+    discard digits;
+    return move out;
+}
+
+fn read_text_file(path: StringView): String fails String {
+    let raw = fs::read_file(path, AllocRef.heap());
+    var bytes = ArrayList<u8>.new();
+    match move raw {
+        ok(b) => { bytes = move b; },
+        err(e) => {
+            var msg = String.from("failed to read file '");
+            msg.push_str(path);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            return err(move msg);
+        },
+    };
+    let sres = String.from_utf8(move bytes);
+    var out = String.new();
+    match move sres {
+        ok(s) => { out = move s; },
+        err(_) => { return err(String.from("file is not valid UTF-8")); },
+    };
+    return ok(move out);
+}
+
+fn write_text_atomic(path: StringView, body: StringView): bool {
+    match fs::write_atomic(path, body.bytes()) {
+        ok() => { return true; },
+        err(e) => {
+            var msg = String.from("error: failed to write '");
+            msg.push_str(path);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            discard io::eprintln(msg.view());
+            return false;
+        },
+    };
+    return false;
+}
+
+fn write_bytes_atomic(path: StringView, bytes: Slice<u8>): bool {
+    match fs::write_atomic(path, bytes) {
+        ok() => { return true; },
+        err(e) => {
+            var msg = String.from("error: failed to write '");
+            msg.push_str(path);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            discard io::eprintln(msg.view());
+            return false;
+        },
+    };
+    return false;
+}
+
+/// Formats `compile_uix` diagnostics as JSON (used by `ptah check --json` & `ptah watch` error overlay).
+pub fn format_diags_json(path: StringView, out: &CompileOutput): String {
+    var j = String.from("{\"ok\":");
+    if (out.ok) { j.push_str("true"); } else { j.push_str("false"); }
+    j.push_str(",\"path\":");
+    push_json_str(&mut j, path);
+    j.push_str(",\"interface_hash\":\"");
+    let hx = format_hex16(out.interface_hash);
+    j.push_str(hx.view());
+    j.push_str("\",\"diagnostics\":[");
+    for (var i: usize = 0; i < out.diags.items.len(); i += 1) {
+        if (i > 0) { j.push(','); }
+        let d = &out.diags.items[i];
+        let sev: StringView = match d.severity { .error => "error", .warning => "warning", };
+        j.push_str("{\"code\":");
+        push_json_str(&mut j, d.code.view());
+        j.push_str(",\"severity\":");
+        push_json_str(&mut j, sev);
+        j.push_str(",\"line\":");
+        push_usize(&mut j, d.span.line as usize);
+        j.push_str(",\"col\":");
+        push_usize(&mut j, d.span.col as usize);
+        j.push_str(",\"message\":");
+        push_json_str(&mut j, d.message.view());
+        j.push('}');
+    }
+    j.push_str("]}");
+    return move j;
+}
+
+fn format_diags_human(path: StringView, out: &CompileOutput): String {
+    var txt = String.new();
+    for (var i: usize = 0; i < out.diags.items.len(); i += 1) {
+        let d = &out.diags.items[i];
+        let sev: StringView = match d.severity { .error => "error", .warning => "warning", };
+        txt.push_str(path);
+        txt.push(':');
+        push_usize(&mut txt, d.span.line as usize);
+        txt.push(':');
+        push_usize(&mut txt, d.span.col as usize);
+        txt.push_str(": ");
+        txt.push_str(sev);
+        txt.push('[');
+        txt.push_str(d.code.view());
+        txt.push_str("]: ");
+        txt.push_str(d.message.view());
+        txt.push('\n');
+    }
+    return move txt;
+}
+
+fn slot_kind_label(k: u8): StringView {
+    if (k == SLOT_STATE) { return "state"; }
+    if (k == SLOT_PROP) { return "prop"; }
+    if (k == SLOT_DERIVED) { return "derived"; }
+    return "other";
+}
+
+fn type_label(tw: u32): StringView {
+    let b = type_base(tw);
+    if (b == TYPE_BOOL) { return "bool"; }
+    if (b == TYPE_I64) { return "i64"; }
+    if (b == TYPE_F64) { return "f64"; }
+    if (b == TYPE_STRING) { return "string"; }
+    return "other";
+}
+
+/// Formats loaded `.uib` inspection report + optional mounted `a11y-dump/1` snapshot.
+pub fn format_inspect_report(bun_bytes: Slice<u8>, with_a11y: bool, json_mode: bool): String fails String {
+    var bun_opt: Bundle? = null;
+    match Bundle.load(bun_bytes) {
+        ok(b) => { bun_opt = move b; },
+        err(d) => {
+            var msg = String.from("invalid bundle (");
+            push_usize(&mut msg, d.code as usize);
+            msg.push_str("): ");
+            msg.push_str(d.message.view());
+            return err(move msg);
+        },
+    };
+    var out = String.new();
+    if let bun_v = move bun_opt {
+        let bun = move bun_v;
+    if (json_mode) {
+        out.push_str("{\"format\":1,\"byte_len\":");
+        push_usize(&mut out, bun_bytes.len());
+        out.push_str(",\"components\":[");
+        for (var ci: usize = 0; ci < bun.comps.len(); ci += 1) {
+            if (ci > 0) { out.push(','); }
+            let comp = &bun.comps[ci];
+            let qn = bun.str_at(comp.qname);
+            let hx = format_hex16(comp.interface_hash);
+            out.push_str("{\"name\":");
+            push_json_str(&mut out, qn);
+            out.push_str(",\"interface_hash\":\"");
+            out.push_str(hx.view());
+            out.push_str("\",\"slots\":[");
+            for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+                if (si > 0) { out.push(','); }
+                let sl = &bun.slots[(comp.slot_first + si) as usize];
+                out.push_str("{\"id\":");
+                push_usize(&mut out, si as usize);
+                out.push_str(",\"name\":");
+                push_json_str(&mut out, bun.str_at(sl.name));
+                out.push_str(",\"kind\":");
+                push_json_str(&mut out, slot_kind_label(sl.kind));
+                out.push_str(",\"type\":");
+                push_json_str(&mut out, type_label(sl.type_word));
+                out.push('}');
+            }
+            out.push_str("],\"events\":[");
+            for (var ei: u32 = 0; ei < comp.event_count; ei += 1) {
+                if (ei > 0) { out.push(','); }
+                let ev = &bun.events[(comp.event_first + ei) as usize];
+                out.push_str("{\"id\":");
+                push_usize(&mut out, ei as usize);
+                out.push_str(",\"name\":");
+                push_json_str(&mut out, bun.str_at(ev.name));
+                out.push('}');
+            }
+            out.push_str("],\"site_count\":");
+            push_usize(&mut out, comp.site_count as usize);
+            out.push_str(",\"code_count\":");
+            push_usize(&mut out, comp.code_count as usize);
+            out.push('}');
+        }
+        out.push(']');
+    } else {
+        out.push_str("bundle bytes=");
+        push_usize(&mut out, bun_bytes.len());
+        out.push_str(" components=");
+        push_usize(&mut out, bun.comps.len());
+        out.push('\n');
+        for (var ci: usize = 0; ci < bun.comps.len(); ci += 1) {
+            let comp = &bun.comps[ci];
+            let qn = bun.str_at(comp.qname);
+            let hx = format_hex16(comp.interface_hash);
+            out.push_str("component ");
+            out.push_str(qn);
+            out.push_str(" hash=");
+            out.push_str(hx.view());
+            out.push_str(" sites=");
+            push_usize(&mut out, comp.site_count as usize);
+            out.push_str(" code=");
+            push_usize(&mut out, comp.code_count as usize);
+            out.push('\n');
+            for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+                let sl = &bun.slots[(comp.slot_first + si) as usize];
+                out.push_str("  slot[");
+                push_usize(&mut out, si as usize);
+                out.push_str("] ");
+                out.push_str(slot_kind_label(sl.kind));
+                out.push(' ');
+                out.push_str(type_label(sl.type_word));
+                out.push(' ');
+                out.push_str(bun.str_at(sl.name));
+                out.push('\n');
+            }
+            for (var ei: u32 = 0; ei < comp.event_count; ei += 1) {
+                let ev = &bun.events[(comp.event_first + ei) as usize];
+                out.push_str("  event[");
+                push_usize(&mut out, ei as usize);
+                out.push_str("] ");
+                out.push_str(bun.str_at(ev.name));
+                out.push('\n');
+            }
+        }
+    }
+
+    if (with_a11y) {
+        var ns = NodeStore.new(4096);
+        var a11y = A11yRegistry.new(4096);
+        var dump = String.new();
+        match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+            ok(inst) => {
+                discard a11y.publish(&ns, inst.root_node, NodeId.invalid());
+                dump = dump_text(&a11y.committed);
+                discard move inst;
+            },
+            err(_) => { return err(String.from("failed to mount component 0 for --a11y inspect")); },
+        };
+        if (json_mode) {
+            out.push_str(",\"a11y_dump\":");
+            push_json_str(&mut out, dump.view());
+            out.push('}');
+        } else {
+            out.push_str(dump.view());
+        }
+    } else if (json_mode) {
+        out.push('}');
+    }
+    }
+
+    return ok(move out);
+}
+
+fn print_usage() {
+    discard io::println(
+        "ptah — Crux .uix compiler, inspector, bindgen & LSP\n\n"
+        + "Usage:\n"
+        + "  ptah check <file.uix> [--json]\n"
+        + "  ptah build <file.uix> -o <out.uib> [--meta <out.meta.json>]\n"
+        + "  ptah inspect <file.uib> [--a11y] [--json]\n"
+        + "  ptah watch <file.uix> -o <out.uib> [--meta <out.meta.json>] [--interval-ms <N>] [--max-ticks <N>]\n"
+        + "  ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux> --out <path>\n"
+        + "  ptah lsp\n"
+    );
+}
+
+fn cmd_check(args: &ArrayList<String>): i32 {
+    var path = String.new();
+    var json_mode = false;
+    for (var i: usize = 2; i < args.len(); i += 1) {
+        let a = args[i].view();
+        if (sv_eq(a, "--json")) { json_mode = true; }
+        else if (path.is_empty()) { path = String.from(a); }
+        else {
+            discard io::eprintln("error: unexpected argument to 'check'");
+            return 2;
+        }
+    }
+    if (path.is_empty()) {
+        discard io::eprintln("error: expected <file.uix>");
+        return 2;
+    }
+    var src = String.new();
+    match read_text_file(path.view()) {
+        ok(s) => { src = move s; },
+        err(e) => { discard io::eprintln(e.view()); return 2; },
+    };
+    let out = compile_uix(src.view());
+    if (json_mode) {
+        let j = format_diags_json(path.view(), &out);
+        discard io::println(j.view());
+    } else if (!out.diags.items.is_empty()) {
+        let h = format_diags_human(path.view(), &out);
+        discard io::eprint(h.view());
+    }
+    if (out.ok && !out.diags.has_errors) { return 0; }
+    return 1;
+}
+
+fn build_once(src_path: StringView, out_uib: StringView, out_meta: StringView, json_events: bool): bool {
+    var src = String.new();
+    match read_text_file(src_path) {
+        ok(s) => { src = move s; },
+        err(e) => {
+            if (json_events) {
+                var ev = String.from("{\"event\":\"error\",\"message\":");
+                push_json_str(&mut ev, e.view());
+                ev.push('}');
+                discard io::println(ev.view());
+            } else {
+                discard io::eprintln(e.view());
+            }
+            return false;
+        },
+    };
+    let out = compile_uix(src.view());
+    if (!out.ok || out.diags.has_errors) {
+        if (json_events) {
+            let dj = format_diags_json(src_path, &out);
+            discard io::println(dj.view());
+        } else {
+            let h = format_diags_human(src_path, &out);
+            discard io::eprint(h.view());
+        }
+        return false;
+    }
+
+    // Sanity-verify via Bundle.load before atomic write
+    match Bundle.load(out.uib.as_slice()) {
+        ok(b) => { discard move b; },
+        err(d) => {
+            discard io::eprintln(d.message.view());
+            return false;
+        },
+    };
+
+    if (!write_bytes_atomic(out_uib, out.uib.as_slice())) {
+        return false;
+    }
+    if (!out_meta.bytes().is_empty()) {
+        if (!write_text_atomic(out_meta, out.meta_json.view())) {
+            return false;
+        }
+    }
+    if (json_events) {
+        var ev = String.from("{\"event\":\"reloaded\",\"interface_hash\":\"");
+        let hx = format_hex16(out.interface_hash);
+        ev.push_str(hx.view());
+        ev.push_str("\",\"bytes\":");
+        push_usize(&mut ev, out.uib.len());
+        ev.push('}');
+        discard io::println(ev.view());
+    }
+    return true;
+}
+
+fn cmd_build(args: &ArrayList<String>): i32 {
+    var src_path = String.new();
+    var out_uib = String.new();
+    var out_meta = String.new();
+    var i: usize = 2;
+    while (i < args.len()) {
+        let a = args[i].view();
+        if (sv_eq(a, "-o") || sv_eq(a, "--out")) {
+            i += 1;
+            if (i >= args.len()) { discard io::eprintln("error: missing value after -o"); return 2; }
+            out_uib = String.from(args[i].view());
+        } else if (sv_eq(a, "--meta")) {
+            i += 1;
+            if (i >= args.len()) { discard io::eprintln("error: missing value after --meta"); return 2; }
+            out_meta = String.from(args[i].view());
+        } else if (src_path.is_empty()) {
+            src_path = String.from(a);
+        } else {
+            discard io::eprintln("error: unexpected argument to 'build'");
+            return 2;
+        }
+        i += 1;
+    }
+    if (src_path.is_empty() || out_uib.is_empty()) {
+        discard io::eprintln("error: usage: ptah build <file.uix> -o <out.uib> [--meta <out.meta.json>]");
+        return 2;
+    }
+    if (build_once(src_path.view(), out_uib.view(), out_meta.view(), false)) {
+        return 0;
+    }
+    return 1;
+}
+
+fn cmd_inspect(args: &ArrayList<String>): i32 {
+    var uib_path = String.new();
+    var with_a11y = false;
+    var json_mode = false;
+    for (var i: usize = 2; i < args.len(); i += 1) {
+        let a = args[i].view();
+        if (sv_eq(a, "--a11y")) { with_a11y = true; }
+        else if (sv_eq(a, "--json")) { json_mode = true; }
+        else if (uib_path.is_empty()) { uib_path = String.from(a); }
+        else { discard io::eprintln("error: unexpected argument to 'inspect'"); return 2; }
+    }
+    if (uib_path.is_empty()) {
+        discard io::eprintln("error: expected <file.uib>");
+        return 2;
+    }
+    let rbytes = fs::read_file(uib_path.view(), AllocRef.heap());
+    var bytes = ArrayList<u8>.new();
+    match move rbytes {
+        ok(b) => { bytes = move b; },
+        err(e) => { discard io::eprintln(e.description()); return 2; },
+    };
+    match format_inspect_report(bytes.as_slice(), with_a11y, json_mode) {
+        ok(rep) => { discard io::println(rep.view()); return 0; },
+        err(msg) => { discard io::eprintln(msg.view()); return 1; },
+    };
+    return 1;
+}
+
+fn cmd_watch(args: &ArrayList<String>): i32 {
+    var src_path = String.new();
+    var out_uib = String.new();
+    var out_meta = String.new();
+    var interval_ms: u64 = 50;
+    var max_ticks: usize = 0; // 0 = forever
+    var i: usize = 2;
+    while (i < args.len()) {
+        let a = args[i].view();
+        if (sv_eq(a, "-o") || sv_eq(a, "--out")) {
+            i += 1;
+            if (i >= args.len()) { return 2; }
+            out_uib = String.from(args[i].view());
+        } else if (sv_eq(a, "--meta")) {
+            i += 1;
+            if (i >= args.len()) { return 2; }
+            out_meta = String.from(args[i].view());
+        } else if (sv_eq(a, "--interval-ms")) {
+            i += 1;
+            if (i >= args.len()) { return 2; }
+            match args[i].view().parse<u64>() {
+                ok(v) => { if (v > 0) { interval_ms = v; } },
+                err(_) => { discard io::eprintln("error: invalid --interval-ms"); return 2; },
+            };
+        } else if (sv_eq(a, "--max-ticks")) {
+            i += 1;
+            if (i >= args.len()) { return 2; }
+            match args[i].view().parse<usize>() {
+                ok(v) => { max_ticks = v; },
+                err(_) => { discard io::eprintln("error: invalid --max-ticks"); return 2; },
+            };
+        } else if (src_path.is_empty()) {
+            src_path = String.from(a);
+        } else {
+            return 2;
+        }
+        i += 1;
+    }
+    if (src_path.is_empty() || out_uib.is_empty()) {
+        discard io::eprintln("error: usage: ptah watch <file.uix> -o <out.uib> [...]");
+        return 2;
+    }
+
+    var last_sec: i64 = 0;
+    var last_nsec: u32 = 0;
+    var last_size: u64 = 0;
+    var last_content = String.new();
+    match fs::metadata(src_path.view()) {
+        ok(m) => { last_sec = m.modified_sec; last_nsec = m.modified_nsec; last_size = m.size; },
+        err(_) => {},
+    };
+    match read_text_file(src_path.view()) {
+        ok(s0) => { last_content = move s0; },
+        err(_) => {},
+    };
+    discard build_once(src_path.view(), out_uib.view(), out_meta.view(), true);
+
+    var ticks: usize = 0;
+    while (max_ticks == 0 || ticks < max_ticks) {
+        thread::sleep(Duration.from_millis(interval_ms));
+        ticks += 1;
+        var changed = false;
+        match fs::metadata(src_path.view()) {
+            ok(m) => {
+                if (m.modified_sec != last_sec || m.modified_nsec != last_nsec || m.size != last_size) {
+                    last_sec = m.modified_sec;
+                    last_nsec = m.modified_nsec;
+                    last_size = m.size;
+                    changed = true;
+                }
+            },
+            err(_) => {},
+        };
+        if (!changed) {
+            match read_text_file(src_path.view()) {
+                ok(cur) => {
+                    if (!(cur == last_content.view())) {
+                        last_content = move cur;
+                        changed = true;
+                    }
+                },
+                err(_) => {},
+            };
+        } else {
+            match read_text_file(src_path.view()) {
+                ok(cur) => { last_content = move cur; },
+                err(_) => {},
+            };
+        }
+        if (changed) {
+            discard build_once(src_path.view(), out_uib.view(), out_meta.view(), true);
+        }
+    }
+    return 0;
+}
+
+fn cmd_bindgen(args: &ArrayList<String>): i32 {
+    var meta_path = String.new();
+    var lang = String.new();
+    var out_path = String.new();
+    var i: usize = 2;
+    while (i < args.len()) {
+        let a = args[i].view();
+        if (sv_eq(a, "--meta")) {
+            i += 1; if (i >= args.len()) { return 2; }
+            meta_path = String.from(args[i].view());
+        } else if (sv_eq(a, "--lang")) {
+            i += 1; if (i >= args.len()) { return 2; }
+            lang = String.from(args[i].view());
+        } else if (sv_eq(a, "--out")) {
+            i += 1; if (i >= args.len()) { return 2; }
+            out_path = String.from(args[i].view());
+        } else {
+            discard io::eprintln("error: unexpected argument to 'bindgen'");
+            return 2;
+        }
+        i += 1;
+    }
+    if (meta_path.is_empty() || lang.is_empty() || out_path.is_empty()) {
+        discard io::eprintln("error: usage: ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux> --out <path>");
+        return 2;
+    }
+    var meta_src = String.new();
+    match read_text_file(meta_path.view()) {
+        ok(s) => { meta_src = move s; },
+        err(e) => { discard io::eprintln(e.view()); return 2; },
+    };
+    var generated = String.new();
+    match generate_veneer(meta_src.view(), lang.view()) {
+        ok(g) => { generated = move g; },
+        err(e) => {
+            var msg = String.from("error: ");
+            msg.push_str(e.view());
+            discard io::eprintln(msg.view());
+            return 2;
+        },
+    };
+    if (write_text_atomic(out_path.view(), generated.view())) {
+        return 0;
+    }
+    return 2;
+}
+
+/// Runs `ptah` CLI subcommands with explicit argument vector (`args[0]` = program name).
+pub fn run_cli(args: &ArrayList<String>): i32 {
+    if (args.len() < 2) {
+        print_usage();
+        return 2;
+    }
+    let sub = args[1].view();
+    if (sv_eq(sub, "-h") || sv_eq(sub, "--help") || sv_eq(sub, "help")) {
+        print_usage();
+        return 0;
+    }
+    if (sv_eq(sub, "check")) { return cmd_check(args); }
+    if (sv_eq(sub, "build")) { return cmd_build(args); }
+    if (sv_eq(sub, "inspect")) { return cmd_inspect(args); }
+    if (sv_eq(sub, "watch")) { return cmd_watch(args); }
+    if (sv_eq(sub, "bindgen")) { return cmd_bindgen(args); }
+    if (sv_eq(sub, "lsp")) { return run_lsp_stdio(); }
+
+    var msg = String.from("error: unknown subcommand '");
+    msg.push_str(sub);
+    msg.push('\'');
+    discard io::eprintln(msg.view());
+    return 2;
+}
+
+/// Entry helper collecting `std::env::args()` and delegating to `run_cli`.
+pub fn run_cli_process(): i32 {
+    let raw = env::args();
+    var argv = ArrayList<String>.new();
+    for (var i: usize = 0; i < raw.len(); i += 1) {
+        match raw[i].to_str() {
+            ok(sv) => { argv.push(String.from(sv)); },
+            err(_) => { argv.push(String.new()); },
+        };
+    }
+    return run_cli(&argv);
+}
