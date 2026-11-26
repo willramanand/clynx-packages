@@ -1,0 +1,790 @@
+// G2.2 integration test: Swapchain<B>, linear FrameImage<B>, linear ref enum Acquired<B>,
+// acquire/present/skip, resize / 0x0 minimized / occluded / suboptimal / out_of_date,
+// held-image error-exit backstop, and drop-order safety across Null, D3D12, and Vulkan 1.3.
+module swapchain_test;
+
+import rhift;
+import rhift::AcquireStatus;
+import rhift::Acquired;
+import rhift::Backend;
+import rhift::DebugLevel;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::Extent2D;
+import rhift::Feature;
+import rhift::Format;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::InvalidKind;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::PresentMode;
+import rhift::QueueRequest;
+import rhift::Swapchain;
+import rhift::SwapchainDesc;
+import rhift::Vulkan;
+import std::dylib::Library;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const WAIT_TIMEOUT_NS: u64 = 10000000000; // 10 s
+
+// =========================================================================
+// Minimal OS test window (Win32 hidden HWND / Linux xcb window)
+// =========================================================================
+
+@target::os("windows")
+type FnGetModuleHandleW = extern C fn((const u16*)?): void*?;
+@target::os("windows")
+type FnCreateWindowExW = extern C fn(
+    u32, const u16*, const u16*, u32, i32, i32, i32, i32, void*?, void*?, void*?, void*?
+): void*?;
+@target::os("windows")
+type FnDestroyWindow = extern C fn(void*): i32;
+
+@target::os("windows")
+struct TestWindow {
+    // Declared FIRST so DLLs unload LAST after `drop fn` destroys HWND.
+    kernel32: Library;
+    user32: Library;
+    fn_destroy: FnDestroyWindow;
+    hwnd: void*;
+    hinstance: void*?;
+}
+
+@target::os("windows")
+drop fn TestWindow(self: &mut TestWindow) {
+    unsafe {
+        discard (self.fn_destroy)(self.hwnd);
+    }
+}
+
+@target::os("windows")
+fn open_test_window(w: u32, h: u32): TestWindow? {
+    unsafe {
+        var k32_opt: Library? = null;
+        match Library.open("kernel32.dll") {
+            ok(l) => { k32_opt = move l; },
+            err(_) => { return null; },
+        }
+        var u32_opt: Library? = null;
+        match Library.open("user32.dll") {
+            ok(l) => { u32_opt = move l; },
+            err(_) => { return null; },
+        }
+        if let kernel32 = move k32_opt {
+            if let user32 = move u32_opt {
+                var fn_gmh_opt: FnGetModuleHandleW? = null;
+                match kernel32.symbol<FnGetModuleHandleW>("GetModuleHandleW") {
+                    ok(s) => { fn_gmh_opt = s.get(); },
+                    err(_) => { return null; },
+                }
+                var fn_cw_opt: FnCreateWindowExW? = null;
+                match user32.symbol<FnCreateWindowExW>("CreateWindowExW") {
+                    ok(s) => { fn_cw_opt = s.get(); },
+                    err(_) => { return null; },
+                }
+                var fn_dw_opt: FnDestroyWindow? = null;
+                match user32.symbol<FnDestroyWindow>("DestroyWindow") {
+                    ok(s) => { fn_dw_opt = s.get(); },
+                    err(_) => { return null; },
+                }
+                if let fn_gmh = fn_gmh_opt {
+                    if let fn_cw = fn_cw_opt {
+                        if let fn_dw = fn_dw_opt {
+                            // Built-in Win32 "STATIC" class needs no RegisterClassW.
+                            let cls: u16[7] = [83, 84, 65, 84, 73, 67, 0]; // "STATIC\0"
+                            let title: u16[6] = [82, 104, 105, 102, 116, 0]; // "Rhift\0"
+                            let hinst = fn_gmh(null);
+                            let ws_overlappedwindow: u32 = 0x00CF0000;
+                            if let hwnd = fn_cw(
+                                0,
+                                &raw cls[0],
+                                &raw title[0],
+                                ws_overlappedwindow,
+                                0,
+                                0,
+                                w as i32,
+                                h as i32,
+                                null,
+                                null,
+                                hinst,
+                                null,
+                            ) {
+                                return TestWindow {
+                                    kernel32: move kernel32,
+                                    user32: move user32,
+                                    fn_destroy: fn_dw,
+                                    hwnd: hwnd,
+                                    hinstance: hinst,
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn TestWindow.native(self: &TestWindow): NativeWindow {
+    var hinst_addr: usize = 0;
+    var hwnd_addr: usize = 0;
+    unsafe {
+        if let hi = self.hinstance {
+            hinst_addr = memory::transmute<usize>(hi);
+        }
+        hwnd_addr = memory::transmute<usize>(self.hwnd);
+    }
+    return NativeWindow.win32 {
+        hwnd: hwnd_addr,
+        hinstance: hinst_addr,
+    };
+}
+
+@target::os("linux")
+c struct XcbVoidCookie {
+    sequence: u32;
+}
+
+@target::os("linux")
+c struct XcbScreen {
+    root: u32;
+    default_colormap: u32;
+    white_pixel: u32;
+    black_pixel: u32;
+    current_input_masks: u32;
+    width_in_pixels: u16;
+    height_in_pixels: u16;
+    width_in_millimeters: u16;
+    height_in_millimeters: u16;
+    min_installed_maps: u16;
+    max_installed_maps: u16;
+    root_visual: u32;
+    backing_stores: u8;
+    save_unders: u8;
+    root_depth: u8;
+    allowed_depths_len: u8;
+}
+
+@target::os("linux")
+c struct XcbScreenIterator {
+    data: XcbScreen*?;
+    rem: i32;
+    index: i32;
+}
+
+@target::os("linux")
+type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
+@target::os("linux")
+type FnXcbConnectionHasError = extern C fn(void*): i32;
+@target::os("linux")
+type FnXcbDisconnect = extern C fn(void*);
+@target::os("linux")
+type FnXcbGetSetup = extern C fn(void*): (const void*)?;
+@target::os("linux")
+type FnXcbSetupRootsIterator = extern C fn(const void*): XcbScreenIterator;
+@target::os("linux")
+type FnXcbGenerateId = extern C fn(void*): u32;
+@target::os("linux")
+type FnXcbCreateWindow = extern C fn(
+    void*, u8, u32, u32, i16, i16, u16, u16, u16, u16, u32, u32, (const void*)?
+): XcbVoidCookie;
+@target::os("linux")
+type FnXcbMapWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbDestroyWindow = extern C fn(void*, u32): XcbVoidCookie;
+@target::os("linux")
+type FnXcbFlush = extern C fn(void*): i32;
+
+@target::os("linux")
+struct TestWindow {
+    lib: Library;
+    fn_destroy: FnXcbDestroyWindow;
+    fn_flush: FnXcbFlush;
+    fn_disconnect: FnXcbDisconnect;
+    conn: void*;
+    win_id: u32;
+}
+
+@target::os("linux")
+drop fn TestWindow(self: &mut TestWindow) {
+    unsafe {
+        discard (self.fn_destroy)(self.conn, self.win_id);
+        discard (self.fn_flush)(self.conn);
+        (self.fn_disconnect)(self.conn);
+    }
+}
+
+@target::os("linux")
+fn open_test_window(w: u32, h: u32): TestWindow? {
+    unsafe {
+        var lib_opt: Library? = null;
+        match Library.open("libxcb.so.1") {
+            ok(l) => { lib_opt = move l; },
+            err(_) => { return null; },
+        }
+        if let lib = move lib_opt {
+            var f_conn: FnXcbConnect? = null;
+            var f_err: FnXcbConnectionHasError? = null;
+            var f_disc: FnXcbDisconnect? = null;
+            var f_setup: FnXcbGetSetup? = null;
+            var f_iter: FnXcbSetupRootsIterator? = null;
+            var f_gen: FnXcbGenerateId? = null;
+            var f_cw: FnXcbCreateWindow? = null;
+            var f_map: FnXcbMapWindow? = null;
+            var f_dw: FnXcbDestroyWindow? = null;
+            var f_flush: FnXcbFlush? = null;
+            match lib.symbol<FnXcbConnect>("xcb_connect") { ok(s) => { f_conn = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbConnectionHasError>("xcb_connection_has_error") { ok(s) => { f_err = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbDisconnect>("xcb_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbGetSetup>("xcb_get_setup") { ok(s) => { f_setup = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbSetupRootsIterator>("xcb_setup_roots_iterator") { ok(s) => { f_iter = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbGenerateId>("xcb_generate_id") { ok(s) => { f_gen = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbCreateWindow>("xcb_create_window") { ok(s) => { f_cw = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbMapWindow>("xcb_map_window") { ok(s) => { f_map = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbDestroyWindow>("xcb_destroy_window") { ok(s) => { f_dw = s.get(); }, err(_) => { return null; } }
+            match lib.symbol<FnXcbFlush>("xcb_flush") { ok(s) => { f_flush = s.get(); }, err(_) => { return null; } }
+
+            if let connect = f_conn {
+                if let has_err = f_err {
+                    if let disconnect = f_disc {
+                        if let get_setup = f_setup {
+                            if let roots_iter = f_iter {
+                                if let gen_id = f_gen {
+                                    if let create_win = f_cw {
+                                        if let map_win = f_map {
+                                            if let destroy_win = f_dw {
+                                                if let flush = f_flush {
+                                                    var screen_num: i32 = 0;
+                                                    if let conn = connect(null, &raw mut screen_num) {
+                                                        if (has_err(conn) != 0) {
+                                                            disconnect(conn);
+                                                            return null;
+                                                        }
+                                                        if let setup = get_setup(conn) {
+                                                            let it = roots_iter(setup);
+                                                            if let scr = it.data {
+                                                                let wid = gen_id(conn);
+                                                                discard create_win(
+                                                                    conn,
+                                                                    0, // XCB_COPY_FROM_PARENT
+                                                                    wid,
+                                                                    (*scr).root,
+                                                                    0,
+                                                                    0,
+                                                                    w as u16,
+                                                                    h as u16,
+                                                                    0,
+                                                                    1, // XCB_WINDOW_CLASS_INPUT_OUTPUT
+                                                                    (*scr).root_visual,
+                                                                    0,
+                                                                    null,
+                                                                );
+                                                                discard map_win(conn, wid);
+                                                                discard flush(conn);
+                                                                return TestWindow {
+                                                                    lib: move lib,
+                                                                    fn_destroy: destroy_win,
+                                                                    fn_flush: flush,
+                                                                    fn_disconnect: disconnect,
+                                                                    conn: conn,
+                                                                    win_id: wid,
+                                                                };
+                                                            }
+                                                        }
+                                                        disconnect(conn);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("linux")
+fn TestWindow.native(self: &TestWindow): NativeWindow {
+    var conn_addr: usize = 0;
+    unsafe {
+        conn_addr = memory::transmute<usize>(self.conn);
+    }
+    return NativeWindow.xcb {
+        connection: conn_addr,
+        window: self.win_id,
+    };
+}
+
+// =========================================================================
+// Helper: exercise error-exit held-image backstop cleanly
+// =========================================================================
+
+fn acquire_and_abort_early(
+    dev: &mut Device<Null>,
+    swap: &mut Swapchain<Null>,
+) fails GpuError {
+    match try swap.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+        .ready { image } => {
+            // Simulate a fallible recording step failing while `image` is held.
+            // Wait: `FrameImage` is linear so to test the runtime backstop on error exit we
+            // trigger an error through `?`/try? No: in Crux, `try` on an error path drops live
+            // locals (including linear locals on unwinding-free error return), OR we verify
+            // `try` error return with a live linear `FrameImage`!
+            let _idx = image.index();
+            let fail_res: Result<void, GpuError> = err(GpuError.timeout);
+            try fail_res;
+            discard try dev.graphics.present(&dev.core, move image);
+            return ok();
+        },
+        .suboptimal { image } => {
+            try dev.graphics.skip(&dev.core, move image);
+            return ok();
+        },
+        .out_of_date => { return ok(); },
+        .occluded => { return ok(); },
+    }
+}
+
+// =========================================================================
+// 1. Exhaustive Null swapchain test
+// =========================================================================
+
+fn test_null_swapchain(): i32 fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+    var dev = try inst.open(&adapter, DeviceDesc {
+        request: req,
+        queues: QueueRequest { compute: true, copy: false },
+        frames_in_flight: 2,
+    });
+    var dev2 = try inst.open(&adapter, DeviceDesc {
+        request: req,
+        ..
+    });
+
+    var cap_opt = dev.features.swapchain;
+    var cap2_opt = dev2.features.swapchain;
+    if (cap_opt == null || cap2_opt == null) {
+        return ok(10);
+    }
+    if let cap = cap_opt {
+        if let cap2 = cap2_opt {
+            // 1. Reject invalid descs and mismatched caps / queues.
+            unsafe {
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { width: 0, height: 100, .. }) {
+                    ok(_) => { return ok(11); },
+                    err(e) => {
+                        if let .invalid { what } = e {
+                            match what { .zero_size => {}, _ => { return ok(12); } }
+                        } else { return ok(13); }
+                    },
+                }
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { buffer_count: 1, .. }) {
+                    ok(_) => { return ok(14); },
+                    err(e) => {
+                        if let .invalid { what } = e {
+                            match what { .out_of_bounds => {}, _ => { return ok(15); } }
+                        } else { return ok(16); }
+                    },
+                }
+                match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { .. }) {
+                    ok(_) => { return ok(17); },
+                    err(e) => {
+                        if let .invalid { what } = e {
+                            match what { .device_mismatch => {}, _ => { return ok(18); } }
+                        } else { return ok(19); }
+                    },
+                }
+                if let cq = &mut dev.compute {
+                    match dev.core.create_swapchain(cap, cq, NativeWindow.headless, SwapchainDesc { .. }) {
+                        ok(_) => { return ok(20); },
+                        err(e) => {
+                            if let .invalid { what } = e {
+                                match what { .queue_mismatch => {}, _ => { return ok(21); } }
+                            } else { return ok(22); }
+                        },
+                    }
+                }
+            }
+
+            // 2. Normal create, acquire, present cycling 0 -> 1 -> 2 -> 0.
+            var sc_opt: Swapchain<Null>? = null;
+            unsafe {
+                sc_opt = try dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc {
+                    width: 640,
+                    height: 480,
+                    format: Format.rgba8_srgb,
+                    buffer_count: 3,
+                    present_mode: PresentMode.mailbox,
+                    ..
+                });
+            }
+            if let sc = &mut sc_opt {
+                if (sc.extent() != Extent2D { width: 640, height: 480 }) { return ok(23); }
+                if (sc.format() != Format.rgba8_srgb) { return ok(24); }
+                if (sc.image_count() != 3) { return ok(25); }
+
+                var prev_serial: u64 = 0;
+                for (var frame: u32 = 0; frame < 4; frame += 1) {
+                    match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                        .ready { image } => {
+                            let idx = image.index();
+                            let ext = image.extent();
+                            let fmt = image.format();
+                            let sub = try dev.graphics.present(&dev.core, move image);
+                            if (idx != (frame % 3)) { return ok(26); }
+                            if (ext != Extent2D { width: 640, height: 480 }) { return ok(27); }
+                            if (fmt != Format.rgba8_srgb) { return ok(28); }
+                            if (sub.serial.repr() <= prev_serial) { return ok(29); }
+                            prev_serial = sub.serial.repr();
+                        },
+                        .suboptimal { image } => {
+                            try dev.graphics.skip(&dev.core, move image);
+                            return ok(30);
+                        },
+                        .out_of_date => { return ok(31); },
+                        .occluded => { return ok(32); },
+                    }
+                }
+
+                // 3. Suboptimal -> skip -> resize.
+                rhift::null_swapchain_inject_status(&*sc, AcquireStatus.suboptimal);
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .suboptimal { image } => {
+                        try dev.graphics.skip(&dev.core, move image);
+                    },
+                    .ready { image } => {
+                        try dev.graphics.skip(&dev.core, move image);
+                        return ok(33);
+                    },
+                    .out_of_date => { return ok(34); },
+                    .occluded => { return ok(35); },
+                }
+                try sc.resize(&dev.core, &mut dev.graphics, 800, 600);
+                if (sc.extent() != Extent2D { width: 800, height: 600 }) { return ok(36); }
+
+                // 4. Out-of-date -> resize -> ready.
+                rhift::null_swapchain_inject_status(&*sc, AcquireStatus.out_of_date);
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .out_of_date => {},
+                    .ready { image } => { try dev.graphics.skip(&dev.core, move image); return ok(37); },
+                    .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); return ok(38); },
+                    .occluded => { return ok(39); },
+                }
+
+                // 5. Minimized (0x0) -> occluded -> restore.
+                try sc.resize(&dev.core, &mut dev.graphics, 0, 0);
+                if (sc.extent() != Extent2D { width: 0, height: 0 }) { return ok(40); }
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .occluded => {},
+                    .ready { image } => { try dev.graphics.skip(&dev.core, move image); return ok(41); },
+                    .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); return ok(42); },
+                    .out_of_date => { return ok(43); },
+                }
+                try sc.resize(&dev.core, &mut dev.graphics, 320, 240);
+
+                // 6. Held-image error-exit backstop.
+                match acquire_and_abort_early(&mut dev, sc) {
+                    ok() => { return ok(44); },
+                    err(e) => {
+                        match e {
+                            .timeout => {},
+                            _ => { return ok(45); },
+                        }
+                    },
+                }
+                // Next acquire must automatically fire the backstop skip and succeed cleanly.
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .ready { image } => {
+                        discard try dev.graphics.present(&dev.core, move image);
+                    },
+                    .suboptimal { image } => {
+                        try dev.graphics.skip(&dev.core, move image);
+                        return ok(46);
+                    },
+                    .out_of_date => { return ok(47); },
+                    .occluded => { return ok(48); },
+                }
+
+                let stats = rhift::null_swapchain_stats(&*sc);
+                if (stats.present_count != 5) { return ok(49); }
+                if (stats.skip_count != 2) { return ok(50); } // 1 explicit skip + 1 core backstop skip
+                if (stats.resize_count != 3) { return ok(51); }
+
+                // 7. Surface lost propagation.
+                rhift::null_swapchain_inject_surface_lost(&*sc, true);
+                match sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    ok(acq) => {
+                        match move acq {
+                            .ready { image } => { try dev.graphics.skip(&dev.core, move image); },
+                            .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); },
+                            .out_of_date => {},
+                            .occluded => {},
+                        }
+                        return ok(52);
+                    },
+                    err(e) => {
+                        match e {
+                            .surface_lost => {},
+                            _ => { return ok(53); },
+                        }
+                    },
+                }
+            }
+
+            // 8. Drop-order safety: close Device BEFORE closing Swapchain.
+            (move dev).close();
+            if let sc = move sc_opt {
+                (move sc).close();
+            }
+            (move dev2).close();
+            return ok(0);
+        }
+    }
+    return ok(54);
+}
+
+// =========================================================================
+// 2. Generic real-GPU swapchain exercise (D3D12 WARP/HW + Vulkan Win/Linux)
+// =========================================================================
+
+fn exercise_gpu_swapchain<B: Backend>(
+    dev: &mut Device<B>,
+    window: NativeWindow,
+    label: StringView,
+): i32 fails GpuError {
+    if let cap = dev.features.swapchain {
+        var sc_opt: Swapchain<B>? = null;
+        unsafe {
+            sc_opt = try dev.core.create_swapchain(cap, &mut dev.graphics, window, SwapchainDesc {
+                width: 256,
+                height: 256,
+                format: Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: PresentMode.fifo,
+                ..
+            });
+        }
+        if let sc = &mut sc_opt {
+            if (sc.image_count() < 2) {
+                return ok(101);
+            }
+            // Present 3 frames.
+            var last_sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+            for (var i: u32 = 0; i < 3; i += 1) {
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .ready { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .suboptimal { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .out_of_date => {
+                        try sc.resize(&dev.core, &mut dev.graphics, 256, 256);
+                    },
+                    .occluded => {},
+                }
+            }
+            if (last_sub.serial.repr() > 0) {
+                if (!(try dev.core.wait(last_sub, WAIT_TIMEOUT_NS))) {
+                    return ok(102);
+                }
+            }
+
+            // Acquire -> skip -> resize to 320x200 -> present 2 frames.
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => { try dev.graphics.skip(&dev.core, move image); },
+                .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); },
+                .out_of_date => {},
+                .occluded => {},
+            }
+            try sc.resize(&dev.core, &mut dev.graphics, 320, 200);
+            for (var i: u32 = 0; i < 2; i += 1) {
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .ready { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .suboptimal { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .out_of_date => {
+                        try sc.resize(&dev.core, &mut dev.graphics, 320, 200);
+                    },
+                    .occluded => {},
+                }
+            }
+
+            // Minimized (0x0) -> occluded -> restore 128x128 -> present 1 frame.
+            try sc.resize(&dev.core, &mut dev.graphics, 0, 0);
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .occluded => {},
+                .ready { image } => { try dev.graphics.skip(&dev.core, move image); return ok(103); },
+                .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); return ok(104); },
+                .out_of_date => { return ok(105); },
+            }
+            try sc.resize(&dev.core, &mut dev.graphics, 128, 128);
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .suboptimal { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .out_of_date => {},
+                .occluded => {},
+            }
+        }
+        try dev.wait_idle();
+        if let sc = move sc_opt {
+            (move sc).close();
+        }
+        try dev.wait_idle();
+        let msgs = dev.core.debug_message_count();
+        if (msgs != 0) {
+            discard io::eprintln($"[swapchain] {label}: debug messages = {msgs}");
+            return ok(106);
+        }
+        discard io::println($"G2.2 {label} swapchain PASS (0 debug messages)");
+        return ok(0);
+    }
+    return ok(100);
+}
+
+@target::os("windows")
+fn test_platform_swapchains(): i32 fails GpuError {
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+
+    // D3D12 WARP + HW
+    {
+        let inst = try Instance<D3d12>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == rhift::AdapterKind.software) {
+                if let win = open_test_window(256, 256) {
+                    var dev = try inst.open(&a, DeviceDesc { request: req, .. });
+                    let rc = try exercise_gpu_swapchain<D3d12>(&mut dev, win.native(), "D3D12 WARP");
+                    (move dev).close();
+                    if (rc != 0) { return ok(rc); }
+                } else {
+                    return ok(120);
+                }
+                break;
+            }
+        }
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == rhift::AdapterKind.discrete || a.kind == rhift::AdapterKind.integrated) {
+                if let win = open_test_window(256, 256) {
+                    var dev = try inst.open(&a, DeviceDesc { request: req, .. });
+                    let rc = try exercise_gpu_swapchain<D3d12>(&mut dev, win.native(), "D3D12 HW");
+                    (move dev).close();
+                    if (rc != 0) { return ok(rc); }
+                } else {
+                    return ok(121);
+                }
+                break;
+            }
+        }
+    }
+
+    // Vulkan 1.3 HW
+    {
+        let inst = try Instance<Vulkan>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        if (adapters.len() > 0) {
+            let a = adapters[0];
+            if let win = open_test_window(256, 256) {
+                var dev = try inst.open(&a, DeviceDesc { request: req, .. });
+                let rc = try exercise_gpu_swapchain<Vulkan>(&mut dev, win.native(), "Vulkan 1.3 Win32");
+                (move dev).close();
+                if (rc != 0) { return ok(rc); }
+            } else {
+                return ok(122);
+            }
+        }
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn test_platform_swapchains(): i32 fails GpuError {
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+
+    if let win = open_test_window(256, 256) {
+        let inst = try Instance<Vulkan>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        if (adapters.len() > 0) {
+            let a = adapters[0];
+            var dev = try inst.open(&a, DeviceDesc { request: req, .. });
+            let rc = try exercise_gpu_swapchain<Vulkan>(&mut dev, win.native(), "Vulkan 1.3 xcb");
+            (move dev).close();
+            if (rc != 0) { return ok(rc); }
+        }
+    } else {
+        discard io::println("G2.2 Vulkan 1.3 xcb swapchain SKIPPED (no X11 DISPLAY)");
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_null_swapchain() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.2 Null swapchain failed rc={rc}");
+                return rc;
+            }
+            discard io::println("G2.2 Null swapchain test PASS");
+        },
+        err(_) => {
+            discard io::eprintln("G2.2 Null swapchain returned GpuError");
+            return 1;
+        },
+    }
+
+    match test_platform_swapchains() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.2 platform swapchain failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("G2.2 platform swapchain returned GpuError");
+            return 2;
+        },
+    }
+    return 0;
+}

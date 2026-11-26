@@ -7,28 +7,37 @@ import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
 import hal::backend::RawBoxGuard;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
+import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::flags::Flags;
 import std::sync::AtomicShared;
+import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
+import types::AlphaMode;
 import types::DeviceDesc;
+import types::Extent2D;
 import types::Feature;
 import types::FeatureSet;
+import types::Format;
 import types::InstanceDesc;
 import types::Limits;
+import types::NativeWindow;
 import types::Picked;
+import types::PresentMode;
 import types::QueueId;
 import types::QueueKind;
 import types::Serial;
 import types::Submission;
+import types::SwapchainDesc;
 import types::copy_ascii_name;
 import types::feature_set_t0;
 
@@ -64,6 +73,32 @@ struct NullQueue {
     kind: QueueKind;
     next_serial: u64;
     last_submitted: u64;
+}
+
+pub struct NullSwapchainStats {
+    pub present_count: u64;
+    pub skip_count: u64;
+    pub resize_count: u64;
+    pub backstop_skip_count: u64;
+}
+
+struct NullSwapchain {
+    shared: AtomicShared<NullSharedState>;
+    width: u32;
+    height: u32;
+    format: Format;
+    buffer_count: u32;
+    present_mode: PresentMode;
+    alpha_mode: AlphaMode;
+    next_image: u32;
+    held_image: u32?;
+    minimized: bool;
+    injected_status: Atomic<u32>; // 0=none, 1=suboptimal, 2=out_of_date, 3=occluded
+    injected_surface_lost: Atomic<u32>;
+    present_count: Atomic<u64>;
+    skip_count: Atomic<u64>;
+    resize_count: Atomic<u64>;
+    backstop_skip_count: Atomic<u64>;
 }
 
 fn lost_reason_from_code(code: u32): LostReason? {
@@ -398,6 +433,251 @@ pub unsafe fn Null.device_lost_reason(dev: RawDevice): LostReason? {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return lost_reason_from_code((*d).shared.get().lost_code.load());
+    }
+}
+
+pub unsafe fn Null.swapchain_inject_status_raw(sc: RawSwapchain, status: AcquireStatus?) {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        var code: u32 = 0;
+        if let st = status {
+            code = match st {
+                .ready => 0,
+                .suboptimal => 1,
+                .out_of_date => 2,
+                .occluded => 3,
+            };
+        }
+        (*s).injected_status.store(code);
+    }
+}
+
+pub unsafe fn Null.swapchain_inject_surface_lost_raw(sc: RawSwapchain, lost: bool) {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        if (lost) {
+            (*s).injected_surface_lost.store(1);
+        } else {
+            (*s).injected_surface_lost.store(0);
+        }
+    }
+}
+
+pub unsafe fn Null.swapchain_stats_raw(sc: RawSwapchain): NullSwapchainStats {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return NullSwapchainStats {
+            present_count: (*s).present_count.load(),
+            skip_count: (*s).skip_count.load(),
+            resize_count: (*s).resize_count.load(),
+            backstop_skip_count: (*s).backstop_skip_count.load(),
+        };
+    }
+}
+
+pub unsafe fn Null.create_swapchain(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    window: &NativeWindow,
+    desc: &SwapchainDesc,
+): RawSwapchain fails GpuError {
+    discard gfx_q;
+    discard window;
+    if (desc.width == 0 || desc.height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.buffer_count < 2 || desc.buffer_count > 8) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let sc = NullSwapchain {
+            shared: (*d).shared.clone(),
+            width: desc.width,
+            height: desc.height,
+            format: desc.format,
+            buffer_count: desc.buffer_count,
+            present_mode: desc.present_mode,
+            alpha_mode: desc.alpha_mode,
+            next_image: 0,
+            held_image: null,
+            minimized: false,
+            injected_status: Atomic<u32>.new(0),
+            injected_surface_lost: Atomic<u32>.new(0),
+            present_count: Atomic<u64>.new(0),
+            skip_count: Atomic<u64>.new(0),
+            resize_count: Atomic<u64>.new(0),
+            backstop_skip_count: Atomic<u64>.new(0),
+        };
+        let ptr = try box_raw<NullSwapchain>(move sc);
+        return ok(RawSwapchain { ptr: ptr });
+    }
+}
+
+pub unsafe fn Null.swapchain_extent(sc: RawSwapchain): Extent2D {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return Extent2D { width: (*s).width, height: (*s).height };
+    }
+}
+
+pub unsafe fn Null.swapchain_format(sc: RawSwapchain): Format {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return (*s).format;
+    }
+}
+
+pub unsafe fn Null.swapchain_image_count(sc: RawSwapchain): u32 {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return (*s).buffer_count;
+    }
+}
+
+pub unsafe fn Null.swapchain_resize(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    width: u32,
+    height: u32,
+) fails GpuError {
+    discard gfx_q;
+    if (width > 16384 || height > 16384) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = sc.ptr.cast<NullSwapchain>();
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        if ((*s).held_image != null) {
+            (*s).held_image = null;
+            discard (*s).backstop_skip_count.fetch_add_wrapping(1);
+        }
+        (*s).width = width;
+        (*s).height = height;
+        (*s).minimized = (width == 0 || height == 0);
+        (*s).next_image = 0;
+        (*s).injected_status.store(0);
+        discard (*s).resize_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub unsafe fn Null.swapchain_acquire(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    timeout_ns: u64,
+): RawAcquired fails GpuError {
+    discard gfx_q;
+    discard timeout_ns;
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = sc.ptr.cast<NullSwapchain>();
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        if ((*s).held_image != null) {
+            (*s).held_image = null;
+            discard (*s).backstop_skip_count.fetch_add_wrapping(1);
+        }
+        if ((*s).minimized || (*s).width == 0 || (*s).height == 0) {
+            return ok(RawAcquired {
+                status: AcquireStatus.occluded,
+                image_index: 0,
+                width: 0,
+                height: 0,
+            });
+        }
+        let inj = (*s).injected_status.swap(0);
+        if (inj == 2) {
+            return ok(RawAcquired {
+                status: AcquireStatus.out_of_date,
+                image_index: 0,
+                width: (*s).width,
+                height: (*s).height,
+            });
+        }
+        if (inj == 3) {
+            return ok(RawAcquired {
+                status: AcquireStatus.occluded,
+                image_index: 0,
+                width: (*s).width,
+                height: (*s).height,
+            });
+        }
+        let idx = (*s).next_image;
+        (*s).next_image = (idx + 1) % (*s).buffer_count;
+        (*s).held_image = idx;
+        var st = AcquireStatus.ready;
+        if (inj == 1) {
+            st = AcquireStatus.suboptimal;
+        }
+        return ok(RawAcquired {
+            status: st,
+            image_index: idx,
+            width: (*s).width,
+            height: (*s).height,
+        });
+    }
+}
+
+pub unsafe fn Null.swapchain_present(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        if (image_index >= (*s).buffer_count) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if ((*s).injected_surface_lost.load() != 0) {
+            (*s).held_image = null;
+            return err(GpuError.surface_lost);
+        }
+        let serial = try Null.queue_signal(dev, gfx_q);
+        (*s).held_image = null;
+        discard (*s).present_count.fetch_add_wrapping(1);
+        return ok(serial);
+    }
+}
+
+pub unsafe fn Null.swapchain_skip(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    image_index: u32,
+) fails GpuError {
+    discard dev;
+    discard gfx_q;
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        if (image_index >= (*s).buffer_count) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        (*s).held_image = null;
+        discard (*s).skip_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub unsafe fn Null.destroy_swapchain(sc: RawSwapchain) {
+    unsafe {
+        discard unbox_raw<NullSwapchain>(sc.ptr);
     }
 }
 

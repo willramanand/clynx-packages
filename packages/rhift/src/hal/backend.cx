@@ -11,15 +11,20 @@ import error::GpuError;
 import error::LostReason;
 import error::MemoryKind;
 import std::memory;
+import types::AcquireStatus;
 import types::AdapterInfo;
 import types::DeviceDesc;
+import types::Extent2D;
 import types::FeatureSet;
+import types::Format;
 import types::InstanceDesc;
+import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
 import types::Serial;
 import types::Submission;
+import types::SwapchainDesc;
 
 /// Opaque handle to a backend instance; backend implementations synchronize all shared access
 /// internally or via immutable adapter state, and ownership transfers only via `Instance<B>`.
@@ -37,6 +42,19 @@ pub struct RawDevice impl unsafe Share, unsafe Transfer {
 /// (matching Vulkan external-synchronization rules) so transferring ownership across threads is safe.
 pub struct RawQueue impl unsafe Transfer {
     pub ptr: void*;
+}
+
+/// Opaque handle to a backend swapchain; `Swapchain<B>` enforces single-owner / `&mut` access for
+/// acquire/resize/present and holds an internal reference-counted handle to its backend device.
+pub struct RawSwapchain impl unsafe Transfer {
+    pub ptr: void*;
+}
+
+pub struct RawAcquired {
+    pub status: AcquireStatus;
+    pub image_index: u32;
+    pub width: u32;
+    pub height: u32;
 }
 
 pub fn box_raw<T>(val: T): void* fails GpuError {
@@ -146,6 +164,43 @@ pub interface Backend {
     // Device-lost latch status.
     unsafe fn device_is_lost(dev: RawDevice): bool;
     unsafe fn device_lost_reason(dev: RawDevice): LostReason?;
+
+    // Swapchain & presentation (G2.2).
+    unsafe fn create_swapchain(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        window: &NativeWindow,
+        desc: &SwapchainDesc,
+    ): RawSwapchain fails GpuError;
+    unsafe fn swapchain_extent(sc: RawSwapchain): Extent2D;
+    unsafe fn swapchain_format(sc: RawSwapchain): Format;
+    unsafe fn swapchain_image_count(sc: RawSwapchain): u32;
+    unsafe fn swapchain_resize(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        sc: RawSwapchain,
+        width: u32,
+        height: u32,
+    ) fails GpuError;
+    unsafe fn swapchain_acquire(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        sc: RawSwapchain,
+        timeout_ns: u64,
+    ): RawAcquired fails GpuError;
+    unsafe fn swapchain_present(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        sc: RawSwapchain,
+        image_index: u32,
+    ): Serial fails GpuError;
+    unsafe fn swapchain_skip(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        sc: RawSwapchain,
+        image_index: u32,
+    ) fails GpuError;
+    unsafe fn destroy_swapchain(sc: RawSwapchain);
 
     unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
     unsafe fn destroy_device(dev: RawDevice);

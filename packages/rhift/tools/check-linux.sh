@@ -37,7 +37,11 @@ printf '[check-linux] crux build --offline --locked %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$manifest" "${extra[@]}"
 
 printf '[check-linux] crux test --offline --locked %s\n' "${extra[*]:-}"
-"$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a "$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
+else
+  "$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
+fi
 
 common_manifest="$repo_root/samples/common/crux.toml"
 printf '[check-linux] sample_common check + test %s\n' "${extra[*]:-}"

@@ -334,6 +334,38 @@ pub enum NativeWindow {
     headless,
 }
 
+pub struct Extent2D impl ops::Eq {
+    pub width: u32;
+    pub height: u32;
+}
+
+pub fn Extent2D.eq(self: &Extent2D, other: &Extent2D): bool {
+    return self.width == other.width && self.height == other.height;
+}
+
+pub enum AcquireStatus impl ops::Eq {
+    ready,
+    suboptimal,
+    out_of_date,
+    occluded,
+}
+
+pub fn AcquireStatus.eq(self: &AcquireStatus, other: &AcquireStatus): bool {
+    let a: u32 = match *self {
+        .ready => 0,
+        .suboptimal => 1,
+        .out_of_date => 2,
+        .occluded => 3,
+    };
+    let b: u32 = match *other {
+        .ready => 0,
+        .suboptimal => 1,
+        .out_of_date => 2,
+        .occluded => 3,
+    };
+    return a == b;
+}
+
 pub struct SwapchainDesc {
     pub width: u32 = 640;
     pub height: u32 = 480;

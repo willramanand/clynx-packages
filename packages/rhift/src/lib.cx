@@ -1,6 +1,7 @@
 // Rhift: Crux-native GPU abstraction layer (D3D12 + Vulkan 1.3 + Null).
 module lib;
 
+pub import core::Acquired;
 pub import core::BindlessCap;
 pub import core::ComputeCap;
 pub import core::DepthCap;
@@ -8,9 +9,11 @@ pub import core::Device;
 pub import core::DeviceCore;
 pub import core::DynamicRenderingCap;
 pub import core::Features;
+pub import core::FrameImage;
 pub import core::IndirectCountCap;
 pub import core::Instance;
 pub import core::Queue;
+pub import core::Swapchain;
 pub import core::SwapchainCap;
 pub import core::TimelineCap;
 pub import error::FeatureId;
@@ -21,10 +24,12 @@ pub import error::MemoryKind;
 pub import error::NativeError;
 pub import hal::backend::Backend;
 pub import hal::null_backend::Null;
+pub import hal::null_backend::NullSwapchainStats;
 pub import hal::vulkan::Vulkan;
 pub import retire::ResourceKind;
 pub import retire::RetireEntry;
 pub import retire::RetireQueue;
+pub import types::AcquireStatus;
 pub import types::AdapterInfo;
 pub import types::AdapterKind;
 pub import types::AlphaMode;
@@ -34,6 +39,7 @@ pub import types::DebugLevel;
 pub import types::DeviceDesc;
 pub import types::DeviceId;
 pub import types::Epoch;
+pub import types::Extent2D;
 pub import types::FEATURE_SET_T0_BITS;
 pub import types::Feature;
 pub import types::FeatureSet;
@@ -110,6 +116,36 @@ pub fn null_inject_device_lost(core: &DeviceCore<Null>, reason: LostReason) {
             Null.inject_device_lost_raw(raw, reason);
         }
     }
+}
+
+pub fn null_swapchain_inject_status(sc: &Swapchain<Null>, status: AcquireStatus?) {
+    unsafe {
+        if let raw = sc.raw_handle() {
+            Null.swapchain_inject_status_raw(raw, status);
+        }
+    }
+}
+
+pub fn null_swapchain_inject_surface_lost(sc: &Swapchain<Null>, lost: bool) {
+    unsafe {
+        if let raw = sc.raw_handle() {
+            Null.swapchain_inject_surface_lost_raw(raw, lost);
+        }
+    }
+}
+
+pub fn null_swapchain_stats(sc: &Swapchain<Null>): NullSwapchainStats {
+    unsafe {
+        if let raw = sc.raw_handle() {
+            return Null.swapchain_stats_raw(raw);
+        }
+    }
+    return NullSwapchainStats {
+        present_count: 0,
+        skip_count: 0,
+        resize_count: 0,
+        backstop_skip_count: 0,
+    };
 }
 
 test "version_is_nonzero" {

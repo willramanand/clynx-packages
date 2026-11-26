@@ -13,23 +13,29 @@ import hal::backend::OpenedDevice;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
+import hal::backend::RawSwapchain;
 import retire::ResourceKind;
 import retire::RetireEntry;
 import retire::RetireQueue;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::sync::Mutex;
+import types::AcquireStatus;
 import types::AdapterInfo;
 import types::DeviceDesc;
 import types::DeviceId;
+import types::Extent2D;
 import types::Feature;
 import types::FeatureSet;
+import types::Format;
 import types::InstanceDesc;
+import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
 import types::Serial;
 import types::Submission;
+import types::SwapchainDesc;
 
 // Process-unique monotonic device id (only used to tag tokens against cross-device misuse).
 static NEXT_DEVICE_ID: Atomic<u64> = Atomic<u64>.new(1);
@@ -389,6 +395,262 @@ pub fn DeviceCore.pending_retire_count(self: &DeviceCore<B>): usize {
     return g.get().pending_count();
 }
 
+// Creates a swapchain bound to an OS window/surface.
+// SAFETY: Caller guarantees the native window/surface represented by `window` remains valid
+// until the returned `Swapchain<B>` is closed or dropped.
+pub unsafe fn DeviceCore.create_swapchain(
+    self: &DeviceCore<B>,
+    cap: SwapchainCap,
+    q: &mut Queue<B>,
+    window: NativeWindow,
+    desc: SwapchainDesc,
+): Swapchain<B> fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.queue_kind != QueueKind.graphics) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (desc.width == 0 || desc.height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.buffer_count < 2 || desc.buffer_count > 8) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        if let raw_q = q.raw {
+            // SAFETY: Caller guarantees `window` outlives swapchain; `dev` and `raw_q` belong to `B`.
+            unsafe {
+                let sc = try B.create_swapchain(dev, raw_q, &window, &desc);
+                return ok(Swapchain<B> {
+                    raw: sc,
+                    dev_id: self.dev_id,
+                    gfx_queue_id: q.queue_id,
+                    alive: true,
+                    held_image: null,
+                });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// =========================================================================
+// Swapchain<B>, FrameImage<B>, Acquired<B> (rhift-design.md §4.9, G2.2)
+// =========================================================================
+
+pub struct Swapchain<B: Backend> {
+    raw: RawSwapchain;
+    dev_id: DeviceId;
+    gfx_queue_id: QueueId;
+    alive: bool;
+    held_image: u32?;
+}
+
+drop fn Swapchain(self: &mut Swapchain<B>) {
+    if (self.alive) {
+        self.alive = false;
+        self.held_image = null;
+        // SAFETY: `self.raw` was created by `B.create_swapchain` and holds its own refcounted
+        // device state so destroy is safe even if `Device<B>` was dropped earlier.
+        unsafe {
+            B.destroy_swapchain(self.raw);
+        }
+    }
+}
+
+pub fn Swapchain.close(self: Swapchain<B>) {
+    var sc = move self;
+    if (sc.alive) {
+        sc.alive = false;
+        sc.held_image = null;
+        unsafe {
+            B.destroy_swapchain(sc.raw);
+        }
+    }
+}
+
+pub fn Swapchain.device_id(self: &Swapchain<B>): DeviceId {
+    return self.dev_id;
+}
+
+pub fn Swapchain.extent(self: &Swapchain<B>): Extent2D {
+    if (!self.alive) {
+        return Extent2D { width: 0, height: 0 };
+    }
+    unsafe {
+        return B.swapchain_extent(self.raw);
+    }
+}
+
+pub fn Swapchain.format(self: &Swapchain<B>): Format {
+    if (!self.alive) {
+        return Format.unknown;
+    }
+    unsafe {
+        return B.swapchain_format(self.raw);
+    }
+}
+
+pub fn Swapchain.image_count(self: &Swapchain<B>): u32 {
+    if (!self.alive) {
+        return 0;
+    }
+    unsafe {
+        return B.swapchain_image_count(self.raw);
+    }
+}
+
+pub unsafe fn Swapchain.raw_handle(self: &Swapchain<B>): RawSwapchain? {
+    if (self.alive) {
+        return self.raw;
+    }
+    return null;
+}
+
+// Linear borrowed swapchain image: borrows `&mut Swapchain<B>` until consumed by `Queue.present`
+// or `Queue.skip`, making `swap.resize()` / double-acquire while an image is held a compile error (E0202).
+pub linear ref struct FrameImage<B: Backend> {
+    swap: &mut Swapchain<B>;
+    img_index: u32;
+    img_extent: Extent2D;
+    img_format: Format;
+}
+
+pub fn FrameImage.index(self: &FrameImage<B>): u32 {
+    return self.img_index;
+}
+
+pub fn FrameImage.extent(self: &FrameImage<B>): Extent2D {
+    return self.img_extent;
+}
+
+pub fn FrameImage.format(self: &FrameImage<B>): Format {
+    return self.img_format;
+}
+
+pub fn FrameImage.device_id(self: &FrameImage<B>): DeviceId {
+    return self.swap.dev_id;
+}
+
+// Explicit error-exit abandonment when a caller cannot present or skip (e.g. without `&mut Queue<B>`).
+// Consumes the linear token while keeping `held_image` latched so the next `acquire` or `resize`
+// automatically drains the acquire synchronization via the runtime backstop.
+pub fn FrameImage.abandon(self: FrameImage<B>) {
+    let FrameImage { swap, img_index, .. } = move self;
+    discard move swap;
+    discard img_index;
+}
+
+pub linear ref enum Acquired<B: Backend> {
+    ready { pub image: FrameImage<B> },
+    suboptimal { pub image: FrameImage<B> },
+    out_of_date,
+    occluded,
+}
+
+// Acquires the next presentable image. If an earlier error exit dropped a `FrameImage` without
+// calling `present`/`skip`, the held-image backstop automatically drains it first.
+pub fn Swapchain.acquire(
+    self: &mut Swapchain<B>,
+    core: &DeviceCore<B>,
+    q: &mut Queue<B>,
+    timeout_ns: u64,
+): Acquired<B> fails GpuError from self {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (core.dev_id.repr() != self.dev_id.repr() || q.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.queue_id.repr() != self.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if let dev = core.raw {
+        if let raw_q = q.raw {
+            // SAFETY: `dev`, `raw_q`, and `self.raw` belong to the same live device of backend `B`.
+            unsafe {
+                if let held = self.held_image {
+                    self.held_image = null;
+                    try B.swapchain_skip(dev, raw_q, self.raw, held);
+                }
+                let acq = try B.swapchain_acquire(dev, raw_q, self.raw, timeout_ns);
+                let fmt = B.swapchain_format(self.raw);
+                match acq.status {
+                    .ready => {
+                        self.held_image = acq.image_index;
+                        return ok(Acquired<B>.ready {
+                            image: FrameImage<B> {
+                                swap: move self,
+                                img_index: acq.image_index,
+                                img_extent: Extent2D { width: acq.width, height: acq.height },
+                                img_format: fmt,
+                            },
+                        });
+                    },
+                    .suboptimal => {
+                        self.held_image = acq.image_index;
+                        return ok(Acquired<B>.suboptimal {
+                            image: FrameImage<B> {
+                                swap: move self,
+                                img_index: acq.image_index,
+                                img_extent: Extent2D { width: acq.width, height: acq.height },
+                                img_format: fmt,
+                            },
+                        });
+                    },
+                    .out_of_date => {
+                        return ok(Acquired<B>.out_of_date);
+                    },
+                    .occluded => {
+                        return ok(Acquired<B>.occluded);
+                    },
+                }
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Resizes the swapchain after draining GPU work. Passing `0, 0` (minimized window) parks the
+// swapchain in the occluded state without error until a non-zero resize arrives.
+pub fn Swapchain.resize(
+    self: &mut Swapchain<B>,
+    core: &DeviceCore<B>,
+    q: &mut Queue<B>,
+    width: u32,
+    height: u32,
+) fails GpuError {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (core.dev_id.repr() != self.dev_id.repr() || q.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.queue_id.repr() != self.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (width > 16384 || height > 16384) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = core.raw {
+        if let raw_q = q.raw {
+            // SAFETY: `&mut self` proves no `FrameImage` is live; `&mut q` ensures exclusive queue sync.
+            unsafe {
+                if let held = self.held_image {
+                    self.held_image = null;
+                    try B.swapchain_skip(dev, raw_q, self.raw, held);
+                }
+                return B.swapchain_resize(dev, raw_q, self.raw, width, height);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 // =========================================================================
 // Queue<B> (exclusive `&mut Queue<B>` enforces single-thread submission)
 // =========================================================================
@@ -445,6 +707,66 @@ pub fn Queue.wait_for(self: &mut Queue<B>, core: &DeviceCore<B>, other: Submissi
             // SAFETY: `dev` and `q` match `device_id` and belong to backend `B`.
             unsafe {
                 return B.queue_wait_for(dev, q, other);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Presents an acquired swapchain image (consuming the linear `FrameImage<B>`) and returns the
+// timeline Submission serial for the present.
+pub fn Queue.present(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    image: FrameImage<B>,
+): Submission fails GpuError {
+    let FrameImage { swap, img_index, .. } = move image;
+    if (self.device_id.repr() != core.dev_id.repr() || swap.dev_id.repr() != self.device_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (self.queue_id.repr() != swap.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (!swap.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            // SAFETY: `dev`, `q`, and `swap.raw` belong to the same live device of backend `B`.
+            unsafe {
+                let s = try B.swapchain_present(dev, q, swap.raw, img_index);
+                swap.held_image = null;
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Skips presenting an acquired swapchain image (e.g. on `.suboptimal` before `resize`), consuming
+// the linear `FrameImage<B>` and draining its acquire synchronization cleanly.
+pub fn Queue.skip(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    image: FrameImage<B>,
+) fails GpuError {
+    let FrameImage { swap, img_index, .. } = move image;
+    if (self.device_id.repr() != core.dev_id.repr() || swap.dev_id.repr() != self.device_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (self.queue_id.repr() != swap.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (!swap.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            swap.held_image = null;
+            // SAFETY: `dev`, `q`, and `swap.raw` belong to the same live device of backend `B`.
+            unsafe {
+                return B.swapchain_skip(dev, q, swap.raw, img_index);
             }
         }
     }
