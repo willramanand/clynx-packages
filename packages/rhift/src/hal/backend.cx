@@ -1,0 +1,118 @@
+// Static-dispatch HAL backend contract (rhift-design.md §4.2, G2.1).
+// Backends implement `Backend` directly with receiver-less functions so `Instance<B>`,
+// `Device<B>`, and `Queue<B>` monomorphize with zero vtable overhead.
+//
+// TEMP WORKAROUND (F-030): Crux generic structs cannot yet spell `B.Instance` / `B.Device` /
+// `B.Queue` associated types in struct fields or methods (`E0003`). `RawInstance` / `RawDevice` /
+// `RawQueue` carry opaque pointers managed via `box_raw<T>` / `unbox_raw<T>` inside `hal::*`
+// while preserving 100% static dispatch and the exact `Instance<B>` / `Device<B>` / `Queue<B>` API.
+module hal::backend;
+
+import error::GpuError;
+import error::MemoryKind;
+import error::LostReason;
+import std::memory;
+import types::AdapterInfo;
+import types::DeviceDesc;
+import types::FeatureSet;
+import types::InstanceDesc;
+import types::Picked;
+import types::QueueId;
+import types::QueueKind;
+import types::Serial;
+import types::Submission;
+
+pub struct RawInstance {
+    pub ptr: void*;
+}
+
+pub struct RawDevice {
+    pub ptr: void*;
+}
+
+pub struct RawQueue {
+    pub ptr: void*;
+}
+
+pub fn box_raw<T>(val: T): void* fails GpuError {
+    let sz = memory::size_of<T>();
+    let al = memory::align_of<T>();
+    var alloc_sz = sz;
+    if (alloc_sz == 0) {
+        alloc_sz = 1;
+    }
+    unsafe {
+        if let raw = memory::alloc(alloc_sz, al) {
+            let typed = raw.cast<T>();
+            typed.write(move val);
+            return ok(raw.cast<void>());
+        }
+    }
+    return err(GpuError.out_of_memory { kind: MemoryKind.host });
+}
+
+pub unsafe fn unbox_raw<T>(ptr: void*): T {
+    let sz = memory::size_of<T>();
+    let al = memory::align_of<T>();
+    var alloc_sz = sz;
+    if (alloc_sz == 0) {
+        alloc_sz = 1;
+    }
+    unsafe {
+        let typed = ptr.cast<T>();
+        let val = typed.read();
+        memory::free(ptr.cast<u8>(), alloc_sz, al);
+        return move val;
+    }
+}
+
+pub struct OpenedDevice {
+    pub device: RawDevice;
+    pub graphics: RawQueue;
+    pub compute: RawQueue?;
+    pub copy: RawQueue?;
+    pub granted: FeatureSet;
+}
+
+pub interface Backend {
+    fn kind(): Picked;
+
+    fn create_instance(desc: &InstanceDesc): RawInstance fails GpuError;
+    fn adapters(inst: &RawInstance): Slice<AdapterInfo> from inst;
+
+    fn open_device(
+        inst: RawInstance,
+        adapter_index: u32,
+        desc: &DeviceDesc,
+    ): OpenedDevice fails GpuError;
+
+    fn queue_id(q: RawQueue): QueueId;
+    fn queue_kind(q: RawQueue): QueueKind;
+
+    // Signals the queue's timeline fence/semaphore with the next monotonic serial and returns it.
+    fn queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError;
+
+    // Records a GPU-side cross-queue timeline wait on `wait_on` before subsequent work on `q`.
+    fn queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError;
+
+    // Non-blocking query of the latest completed GPU serial on `q_id`.
+    fn queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial;
+
+    // Blocks until `sub.serial` completes on `sub.queue` or `timeout_ns` expires.
+    // Returns `true` if completed, `false` on timeout.
+    fn device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError;
+
+    // Drains all queues on the device.
+    fn device_wait_idle(dev: RawDevice) fails GpuError;
+
+    // Returns accumulated backend debug/validation warning+error message count (0 when off).
+    fn device_debug_messages(dev: RawDevice): u64;
+
+    // Device-lost latch status.
+    fn device_is_lost(dev: RawDevice): bool;
+    fn device_lost_reason(dev: RawDevice): LostReason?;
+
+    fn destroy_queue(dev: RawDevice, q: RawQueue);
+    fn destroy_device(dev: RawDevice);
+    fn destroy_instance(inst: RawInstance);
+}

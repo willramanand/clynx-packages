@@ -1,4 +1,62 @@
+// Rhift: Crux-native GPU abstraction layer (D3D12 + Vulkan 1.3 + Null).
 module lib;
+
+pub import core::BindlessCap;
+pub import core::ComputeCap;
+pub import core::DepthCap;
+pub import core::Device;
+pub import core::DeviceCore;
+pub import core::DynamicRenderingCap;
+pub import core::Features;
+pub import core::IndirectCountCap;
+pub import core::Instance;
+pub import core::Queue;
+pub import core::SwapchainCap;
+pub import core::TimelineCap;
+pub import error::FeatureId;
+pub import error::GpuError;
+pub import error::InvalidKind;
+pub import error::LostReason;
+pub import error::MemoryKind;
+pub import error::NativeError;
+pub import hal::backend::Backend;
+pub import hal::null_backend::Null;
+pub import hal::vulkan::Vulkan;
+pub import retire::ResourceKind;
+pub import retire::RetireEntry;
+pub import retire::RetireQueue;
+pub import types::AdapterInfo;
+pub import types::AdapterKind;
+pub import types::AlphaMode;
+pub import types::BufferUsage;
+pub import types::BufferUsageFlags;
+pub import types::DebugLevel;
+pub import types::DeviceDesc;
+pub import types::DeviceId;
+pub import types::Epoch;
+pub import types::Feature;
+pub import types::FeatureSet;
+pub import types::Format;
+pub import types::InstanceDesc;
+pub import types::Limits;
+pub import types::MemoryUsage;
+pub import types::NativeWindow;
+pub import types::Picked;
+pub import types::Preference;
+pub import types::PresentMode;
+pub import types::QueueId;
+pub import types::QueueKind;
+pub import types::QueueRequest;
+pub import types::ResourceKey;
+pub import types::Serial;
+pub import types::Submission;
+pub import types::SwapchainDesc;
+pub import types::TextureUsage;
+pub import types::TextureUsageFlags;
+pub import types::feature_set_t0;
+
+@target::os("windows")
+pub import hal::d3d12::D3d12;
 
 pub const VERSION_MAJOR: u32 = 0;
 pub const VERSION_MINOR: u32 = 1;
@@ -6,6 +64,26 @@ pub const VERSION_PATCH: u32 = 0;
 
 pub fn version_packed(): u32 {
     return (VERSION_MAJOR << 16) | (VERSION_MINOR << 8) | VERSION_PATCH;
+}
+
+@target::os("windows")
+pub fn pick(pref: Preference): Picked {
+    return match pref {
+        .auto => Picked.d3d12,
+        .d3d12 => Picked.d3d12,
+        .vulkan => Picked.vulkan,
+        .null_backend => Picked.null_backend,
+    };
+}
+
+@target::os("linux")
+pub fn pick(pref: Preference): Picked {
+    return match pref {
+        .auto => Picked.vulkan,
+        .d3d12 => Picked.vulkan,
+        .vulkan => Picked.vulkan,
+        .null_backend => Picked.null_backend,
+    };
 }
 
 test "version_is_nonzero" {

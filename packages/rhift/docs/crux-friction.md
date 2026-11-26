@@ -322,3 +322,35 @@ Rules (Crux team, 2026-11-25):
   Regenerating `bindings/d3d12/src/d3d12.cx` with `RF1.e` binds `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` (containing synthesized `c union D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0` with `InstanceDescs: D3D12_GPU_VIRTUAL_ADDRESS` and raw pointers `pGeometryDescs`) and `D3D12_SET_PROGRAM_DESC` (containing `D3D12_SET_PROGRAM_DESC_0` with `D3D12_GPU_VIRTUAL_ADDRESS_RANGE`). `bind-c --com` emits `ID3D12Device5..14.GetRaytracingAccelerationStructurePrebuildInfo` and `ID3D12GraphicsCommandList10.SetProgram` as safe `pub fn` instead of `pub unsafe fn`, violating D-C360.
 - **Wanted**: `bind-c --com` transitive D-C360 taint analysis should traverse `c union` members (including synthesized anonymous inner unions) just like `c struct` fields.
 - **Did instead**: `TEMP WORKAROUND (F-029)` — added `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` and `D3D12_SET_PROGRAM_DESC` to `[[address]]` in `bindings/com-overlay.toml`.
+
+## F-030 (G2.1) — Generic `struct` fields and methods cannot name associated types (`B.Device`) on the struct's type parameter (`E0003`)
+- **Severity**: `ugly`
+- **Status**: open (found on cairn `e5176310` when implementing `rhift::core` `DeviceCore<B: Backend>`)
+- **Repro**:
+  ```crux
+  interface Backend { type Device; }
+  struct DeviceCore<B: Backend> {
+      raw: B.Device; // E0003: module-qualified types use '::', not '.'
+  }
+  fn DeviceCore.get(self: &DeviceCore<B>): &B.Device from self {
+      return &self.raw; // E0003: module-qualified types use '::', not '.'
+  }
+  ```
+- **Wanted**: Generic struct declarations and their methods should have the struct's generic type parameters in scope for `B.AssocType` associated-type projections (matching generic functions `<B: Backend>`).
+- **Did instead**: `TEMP WORKAROUND (F-030)` — `hal::backend` uses typed 8-byte opaque wrapper structs (`RawInstance`, `RawDevice`, `RawQueue`) backed by `box_raw<T>` / `unbox_raw<T>` inside `hal::*`, preserving 100% static dispatch and the exact `Instance<B>` / `Device<B>` / `Queue<B>` public API.
+
+## F-031 (G2.1) — Static method call (`Alias.empty()`) and `|` flag literals fail on a `type` alias to `Flags<E>` (`E0110`/`E0102`)
+- **Severity**: `minor`
+- **Status**: open (found on cairn `e5176310` with `pub type FeatureSet = Flags<Feature>;`)
+- **Repro**:
+  ```crux
+  import std::flags::Flags;
+  enum Feature { depth, compute }
+  pub type FeatureSet = Flags<Feature>;
+  fn t0(): FeatureSet {
+      let a: FeatureSet = .depth | .compute; // E0102: contextual enum variant requires expected enum type
+      return FeatureSet.empty();             // E0110: unknown module alias 'FeatureSet'
+  }
+  ```
+- **Wanted**: Both `FeatureSet.empty()` and `let a: FeatureSet = .depth | .compute;` should work identically through a transparent `type FeatureSet = Flags<Feature>;` alias.
+- **Did instead**: `TEMP WORKAROUND (F-031)` — used `Flags<Feature>.empty()` and `.insert(.depth)` in `src/types.cx` and `src/hal/null_backend.cx`.

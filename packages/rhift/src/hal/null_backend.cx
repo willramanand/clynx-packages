@@ -1,0 +1,398 @@
+// Pure software/mock HAL backend (`hal::Null`) for headless, deterministic testing & fuzzing.
+// Zero GPU or OS window dependency; tracks monotonic timelines, cross-queue waits, and fault injection.
+module hal::null_backend;
+
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawDevice;
+import hal::backend::RawInstance;
+import hal::backend::RawQueue;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::sync::AtomicShared;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::DeviceDesc;
+import types::Feature;
+import types::FeatureSet;
+import types::InstanceDesc;
+import types::Limits;
+import types::Picked;
+import types::QueueId;
+import types::QueueKind;
+import types::Serial;
+import types::Submission;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+
+pub struct Null impl Backend {}
+
+struct NullInstance {
+    adapters_list: ArrayList<AdapterInfo>;
+    debug_enabled: bool;
+}
+
+struct NullSharedState {
+    completed_gfx: Atomic<u64>;
+    completed_compute: Atomic<u64>;
+    completed_copy: Atomic<u64>;
+    signal_count: Atomic<u64>;
+    wait_count: Atomic<u64>;
+    cross_wait_count: Atomic<u64>;
+    debug_messages: Atomic<u64>;
+    lost_code: Atomic<u32>; // 0 = alive, 1.. = LostReason + 1
+    auto_complete: Atomic<u32>; // 1 = signal completes immediately, 0 = manual advance
+}
+
+struct NullDevice {
+    shared: AtomicShared<NullSharedState>;
+    adapter_index: u32;
+    debug_enabled: bool;
+}
+
+struct NullQueue {
+    id: QueueId;
+    kind: QueueKind;
+    next_serial: u64;
+    last_submitted: u64;
+}
+
+fn lost_reason_from_code(code: u32): LostReason? {
+    return match code {
+        0 => null,
+        1 => LostReason.unknown,
+        2 => LostReason.hung,
+        3 => LostReason.reset,
+        4 => LostReason.oom,
+        5 => LostReason.driver_internal,
+        _ => LostReason.injected,
+    };
+}
+
+fn lost_reason_to_code(reason: LostReason): u32 {
+    return match reason {
+        .unknown => 1,
+        .hung => 2,
+        .reset => 3,
+        .oom => 4,
+        .driver_internal => 5,
+        .injected => 6,
+    };
+}
+
+fn completed_atomic_for(st: &NullSharedState, q_id: QueueId): &Atomic<u64> {
+    if (q_id.repr() == 1) {
+        return &st.completed_compute;
+    }
+    if (q_id.repr() == 2) {
+        return &st.completed_copy;
+    }
+    return &st.completed_gfx;
+}
+
+// Deterministic test hooks on Null backend handles.
+pub fn Null.set_auto_complete(dev: RawDevice, on: bool) {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        if (on) {
+            (*d).shared.get().auto_complete.store(1);
+        } else {
+            (*d).shared.get().auto_complete.store(0);
+        }
+    }
+}
+
+pub fn Null.advance_completed(dev: RawDevice, q_id: QueueId, serial: Serial) {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let slot = completed_atomic_for((*d).shared.get(), q_id);
+        if (serial.repr() > slot.load()) {
+            slot.store(serial.repr());
+        }
+    }
+}
+
+pub fn Null.inject_device_lost(dev: RawDevice, reason: LostReason) {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        (*d).shared.get().lost_code.store(lost_reason_to_code(reason));
+    }
+}
+
+pub fn Null.signal_count(dev: RawDevice): u64 {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        return (*d).shared.get().signal_count.load();
+    }
+}
+
+pub fn Null.cross_wait_count(dev: RawDevice): u64 {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        return (*d).shared.get().cross_wait_count.load();
+    }
+}
+
+pub fn Null.kind(): Picked {
+    return Picked.null_backend;
+}
+
+pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+    var adapters_list = ArrayList<AdapterInfo>.new();
+
+    var name0: u8[128] = [0; 128];
+    let len0 = copy_ascii_name("Rhift Null Discrete GPU".bytes(), &mut name0);
+    let full_features: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
+    try adapters_list.try_push(AdapterInfo {
+        index: 0,
+        vendor: 0x10DE,
+        device: 0x0001,
+        luid: 0x0000000100000001,
+        kind: AdapterKind.discrete,
+        name: name0,
+        name_len: len0,
+        dedicated_video_memory: 8 * 1024 * 1024 * 1024,
+        limits: Limits { .. },
+        supported: full_features,
+    });
+
+    if (desc.allow_software) {
+        var name1: u8[128] = [0; 128];
+        let len1 = copy_ascii_name("Rhift Null Software Adapter".bytes(), &mut name1);
+        var sw_features = Flags<Feature>.empty();
+        sw_features.insert(.depth);
+        sw_features.insert(.timeline);
+        sw_features.insert(.dynamic_rendering);
+        try adapters_list.try_push(AdapterInfo {
+            index: 1,
+            vendor: 0x1414,
+            device: 0x008C,
+            luid: 0x0000000100000002,
+            kind: AdapterKind.software,
+            name: name1,
+            name_len: len1,
+            dedicated_video_memory: 0,
+            limits: Limits { max_texture_2d: 4096, .. },
+            supported: sw_features,
+        });
+    }
+
+    let dbg = match desc.debug {
+        .off => false,
+        .validation => true,
+        .gpu_validation => true,
+    };
+
+    let raw = try box_raw<NullInstance>(NullInstance {
+        adapters_list: move adapters_list,
+        debug_enabled: dbg,
+    });
+    return ok(RawInstance { ptr: raw });
+}
+
+pub fn Null.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+    unsafe {
+        let p = inst.ptr.cast<NullInstance>();
+        let sl = (*p).adapters_list.as_slice();
+        return Slice<AdapterInfo>.from_raw_parts(inst, sl.as_ptr(), sl.len());
+    }
+}
+
+pub fn Null.open_device(
+    inst: RawInstance,
+    adapter_index: u32,
+    desc: &DeviceDesc,
+): OpenedDevice fails GpuError {
+    unsafe {
+        let ip = inst.ptr.cast<NullInstance>();
+        if ((adapter_index as usize) >= (*ip).adapters_list.len()) {
+            return err(GpuError.invalid { what: InvalidKind.adapter_index });
+        }
+        let info = (*ip).adapters_list[adapter_index as usize];
+        let granted = desc.request & info.supported;
+
+        let shared = AtomicShared<NullSharedState>.new(NullSharedState {
+            completed_gfx: Atomic<u64>.new(0),
+            completed_compute: Atomic<u64>.new(0),
+            completed_copy: Atomic<u64>.new(0),
+            signal_count: Atomic<u64>.new(0),
+            wait_count: Atomic<u64>.new(0),
+            cross_wait_count: Atomic<u64>.new(0),
+            debug_messages: Atomic<u64>.new(0),
+            lost_code: Atomic<u32>.new(0),
+            auto_complete: Atomic<u32>.new(1),
+        });
+
+        let dev_ptr = try box_raw<NullDevice>(NullDevice {
+            shared: move shared,
+            adapter_index: adapter_index,
+            debug_enabled: (*ip).debug_enabled,
+        });
+
+        let gfx_ptr = try box_raw<NullQueue>(NullQueue {
+            id: QueueId.from_repr(0),
+            kind: QueueKind.graphics,
+            next_serial: 1,
+            last_submitted: 0,
+        });
+
+        var comp_q: RawQueue? = null;
+        if (desc.queues.compute) {
+            let cp = try box_raw<NullQueue>(NullQueue {
+                id: QueueId.from_repr(1),
+                kind: QueueKind.compute,
+                next_serial: 1,
+                last_submitted: 0,
+            });
+            comp_q = RawQueue { ptr: cp };
+        }
+
+        var copy_q: RawQueue? = null;
+        if (desc.queues.copy) {
+            let xp = try box_raw<NullQueue>(NullQueue {
+                id: QueueId.from_repr(2),
+                kind: QueueKind.copy,
+                next_serial: 1,
+                last_submitted: 0,
+            });
+            copy_q = RawQueue { ptr: xp };
+        }
+
+        return ok(OpenedDevice {
+            device: RawDevice { ptr: dev_ptr },
+            graphics: RawQueue { ptr: gfx_ptr },
+            compute: comp_q,
+            copy: copy_q,
+            granted: granted,
+        });
+    }
+}
+
+pub fn Null.queue_id(q: RawQueue): QueueId {
+    unsafe {
+        return (*q.ptr.cast<NullQueue>()).id;
+    }
+}
+
+pub fn Null.queue_kind(q: RawQueue): QueueKind {
+    unsafe {
+        return (*q.ptr.cast<NullQueue>()).kind;
+    }
+}
+
+pub fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let qp = q.ptr.cast<NullQueue>();
+        let st = (*d).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = (*qp).next_serial;
+        (*qp).next_serial += 1;
+        (*qp).last_submitted = s;
+        discard st.signal_count.fetch_add_wrapping(1);
+        if (st.auto_complete.load() != 0) {
+            completed_atomic_for(st, (*qp).id).store(s);
+        }
+        return ok(Serial.from_repr(s));
+    }
+}
+
+pub fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let st = (*d).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        discard q.ptr;
+        discard wait_on.serial;
+        discard st.cross_wait_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub fn Null.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let v = completed_atomic_for((*d).shared.get(), q_id).load();
+        return Serial.from_repr(v);
+    }
+}
+
+pub fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let st = (*d).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        discard st.wait_count.fetch_add_wrapping(1);
+        let cur = completed_atomic_for(st, sub.queue).load();
+        if (cur >= sub.serial.repr()) {
+            return ok(true);
+        }
+        if (timeout_ns == 0) {
+            return ok(false);
+        }
+        return ok(false);
+    }
+}
+
+pub fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let st = (*d).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        return ok();
+    }
+}
+
+pub fn Null.device_debug_messages(dev: RawDevice): u64 {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        return (*d).shared.get().debug_messages.load();
+    }
+}
+
+pub fn Null.device_is_lost(dev: RawDevice): bool {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        return (*d).shared.get().lost_code.load() != 0;
+    }
+}
+
+pub fn Null.device_lost_reason(dev: RawDevice): LostReason? {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        return lost_reason_from_code((*d).shared.get().lost_code.load());
+    }
+}
+
+pub fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
+    discard dev;
+    unsafe {
+        discard unbox_raw<NullQueue>(q.ptr);
+    }
+}
+
+pub fn Null.destroy_device(dev: RawDevice) {
+    unsafe {
+        discard unbox_raw<NullDevice>(dev.ptr);
+    }
+}
+
+pub fn Null.destroy_instance(inst: RawInstance) {
+    unsafe {
+        discard unbox_raw<NullInstance>(inst.ptr);
+    }
+}

@@ -1,0 +1,306 @@
+// G2.1 integration test: Instance, Adapter, Device, Queue, Timeline Fences, Capability Tokens,
+// Retire Queue, and Device-Lost handling across Null, D3D12 (Windows), and Vulkan 1.3 (Win + Linux).
+module device_timeline;
+
+import rhift;
+import std::collection::ArrayList;
+import std::io;
+import std::string::StringView;
+
+fn test_null_backend(): i32 fails rhift::GpuError {
+    // 1. Instance with allow_software=true exposes 2 adapters; allow_software=false exposes 1.
+    let inst_no_sw = try rhift::Instance<rhift::Null>.create(rhift::InstanceDesc {
+        allow_software: false,
+        ..
+    });
+    if (inst_no_sw.adapters().len() != 1) {
+        return ok(11);
+    }
+
+    let inst = try rhift::Instance<rhift::Null>.create(rhift::InstanceDesc {
+        debug: rhift::DebugLevel.validation,
+        ..
+    });
+    let adapters = inst.adapters();
+    if (adapters.len() != 2) {
+        return ok(13);
+    }
+    let discrete = adapters[0];
+    let software = adapters[1];
+    if (discrete.kind != rhift::AdapterKind.discrete || software.kind != rhift::AdapterKind.software) {
+        return ok(14);
+    }
+
+    // 2. Reject invalid frames_in_flight (0 and 9).
+    match inst.open(&discrete, rhift::DeviceDesc { frames_in_flight: 0, .. }) {
+        ok(_) => { return ok(15); },
+        err(e) => {
+            if let .invalid { what } = e {
+                match what {
+                    .frames_in_flight => {},
+                    _ => { return ok(16); },
+                }
+            } else {
+                return ok(17);
+            }
+        },
+    }
+    match inst.open(&discrete, rhift::DeviceDesc { frames_in_flight: 9, .. }) {
+        ok(_) => { return ok(18); },
+        err(_) => {},
+    }
+
+    // 3. Requesting unsupported feature (.compute) on Null software adapter fails with .unsupported.
+    let req_compute: rhift::FeatureSet = .compute;
+    match inst.open(&software, rhift::DeviceDesc { request: req_compute, .. }) {
+        ok(_) => { return ok(19); },
+        err(e) => {
+            if let .unsupported { feature } = e {
+                match feature {
+                    .compute => {},
+                    _ => { return ok(20); },
+                }
+            } else {
+                return ok(21);
+            }
+        },
+    }
+
+    // 4. Open discrete device with graphics + compute + copy queues and T0 + bindless features.
+    let req_full: rhift::FeatureSet = rhift::feature_set_t0() | .bindless;
+    var dev = try inst.open(&discrete, rhift::DeviceDesc {
+        request: req_full,
+        queues: rhift::QueueRequest { compute: true, copy: true },
+        frames_in_flight: 3,
+    });
+
+    // Capability tokens minted only for requested & supported features.
+    if (dev.features.depth == null || dev.features.compute == null
+        || dev.features.timeline == null || dev.features.bindless == null)
+    {
+        return ok(23);
+    }
+    if (dev.features.indirect_count != null) {
+        return ok(24);
+    }
+    if (dev.core.frames_in_flight() != 3) {
+        return ok(25);
+    }
+
+    // 5. Monotonic timeline signals, cross-queue wait_for, and manual lag simulation.
+    if let raw_null = dev.core.raw_handle() {
+        rhift::Null.set_auto_complete(raw_null, false);
+    } else {
+        return ok(26);
+    }
+
+    let s1 = try dev.graphics.signal(&dev.core);
+    let s2 = try dev.graphics.signal(&dev.core);
+    if (s1.serial.repr() != 1 || s2.serial.repr() != 2) {
+        return ok(29);
+    }
+
+    // Cross-queue wait on compute & copy queues.
+    if let cq = &mut dev.compute {
+        try cq.wait_for(&dev.core, s2);
+        let cs = try cq.signal(&dev.core);
+        if (cs.serial.repr() != 1) { return ok(31); }
+    } else {
+        return ok(33);
+    }
+    if let xq = &mut dev.copy {
+        try xq.wait_for(&dev.core, s1);
+    } else {
+        return ok(35);
+    }
+
+    // Not completed yet -> wait returns false (timeout).
+    let done_early = try dev.core.wait(s2, 1000);
+    if (done_early) {
+        return ok(36);
+    }
+
+    // 6. Retire queue integration: pin + retire at serial 2 -> held while incomplete or pinned.
+    try dev.core.track_resource(rhift::ResourceKind.texture, 7, 1);
+    if (!dev.core.pin_resource(7, 1)) { return ok(39); }
+    try dev.core.enqueue_retire(rhift::ResourceKind.texture, 7, 1, dev.graphics.id(), s2.serial);
+    var ready = ArrayList<rhift::RetireEntry>.new();
+    if let raw_null = dev.core.raw_handle() {
+        rhift::Null.advance_completed(raw_null, dev.graphics.id(), s2.serial);
+    }
+    try dev.core.pump_retire(dev.graphics.id(), &mut ready);
+    if (ready.len() != 0) {
+        return ok(42); // Still pinned!
+    }
+    if (!dev.core.unpin_resource(7, 1)) { return ok(43); }
+    try dev.core.pump_retire(dev.graphics.id(), &mut ready);
+    if (ready.len() != 1 || ready[0].slot != 7) {
+        return ok(45);
+    }
+
+    // Wait now succeeds since s2 completed.
+    let done_after = try dev.core.wait(s2, 1000);
+    if (!done_after) {
+        return ok(46);
+    }
+
+    // 7. Cross-device mismatch check.
+    let dev2 = try inst.open(&discrete, rhift::DeviceDesc { .. });
+    match dev.graphics.signal(&dev2.core) {
+        ok(_) => { return ok(49); },
+        err(e) => {
+            if let .invalid { what } = e {
+                match what {
+                    .device_mismatch => {},
+                    _ => { return ok(50); },
+                }
+            } else {
+                return ok(51);
+            }
+        },
+    }
+    (move dev2).close();
+
+    // 8. Device-lost latch.
+    if let raw_null = dev.core.raw_handle() {
+        rhift::Null.inject_device_lost(raw_null, rhift::LostReason.hung);
+    }
+    if (!dev.core.is_lost()) { return ok(52); }
+    match dev.graphics.signal(&dev.core) {
+        ok(_) => { return ok(53); },
+        err(e) => {
+            if let .device_lost { reason } = e {
+                match reason {
+                    .hung => {},
+                    _ => { return ok(54); },
+                }
+            } else {
+                return ok(55);
+            }
+        },
+    }
+
+    (move dev).close();
+    discard io::println("G2.1 Null backend test PASS");
+    return ok(0);
+}
+
+fn run_real_backend<B: rhift::Backend>(label: StringView, prefer_software: bool): i32 fails rhift::GpuError {
+    let inst = try rhift::Instance<B>.create(rhift::InstanceDesc {
+        debug: rhift::DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+
+    let adapters = inst.adapters();
+    if (adapters.len() == 0) {
+        discard io::eprintln($"{label}: no adapters found");
+        return ok(101);
+    }
+
+    var chosen = adapters[0];
+    for (var i: usize = 0; i < adapters.len(); i += 1) {
+        let a = adapters[i];
+        if (prefer_software && a.kind == rhift::AdapterKind.software) {
+            chosen = a;
+            break;
+        }
+        if (!prefer_software && a.kind == rhift::AdapterKind.discrete) {
+            chosen = a;
+            break;
+        }
+    }
+
+    var dev = try inst.open(&chosen, rhift::DeviceDesc {
+        request: rhift::feature_set_t0(),
+        queues: rhift::QueueRequest { compute: true, copy: true },
+        frames_in_flight: 2,
+    });
+
+    if (dev.features.timeline == null || dev.features.dynamic_rendering == null) {
+        discard io::eprintln($"{label}: missing T0 capability tokens");
+        return ok(103);
+    }
+
+    // Signal 2 monotonic serials on graphics queue, chain onto compute/copy if available, and wait.
+    let s1 = try dev.graphics.signal(&dev.core);
+    let s2 = try dev.graphics.signal(&dev.core);
+    if (s1.serial.repr() != 1 || s2.serial.repr() != 2) {
+        return ok(106);
+    }
+
+    if let cq = &mut dev.compute {
+        try cq.wait_for(&dev.core, s2);
+        let cs = try cq.signal(&dev.core);
+        let ok_c = try dev.core.wait(cs, 5000000000);
+        if (!ok_c) { return ok(109); }
+        if (dev.core.completed(cq.id()).repr() < cs.serial.repr()) {
+            return ok(111);
+        }
+    }
+
+    if let xq = &mut dev.copy {
+        try xq.wait_for(&dev.core, s2);
+        let xs = try xq.signal(&dev.core);
+        let ok_x = try dev.core.wait(xs, 5000000000);
+        if (!ok_x) { return ok(114); }
+    }
+
+    let ok_g = try dev.core.wait(s2, 5000000000);
+    if (!ok_g) {
+        return ok(116);
+    }
+    if (dev.core.completed(dev.graphics.id()).repr() < 2) {
+        return ok(118);
+    }
+    try dev.core.wait_idle();
+    let dbg_msgs = dev.core.debug_message_count();
+    if (dbg_msgs != 0) {
+        discard io::eprintln($"{label}: {dbg_msgs} debug/validation message(s)");
+        return ok(120);
+    }
+
+    let adapter_name = chosen.name_view();
+    (move dev).close();
+    discard io::println($"G2.1 {label} PASS ({adapter_name}, 0 debug messages)");
+    return ok(0);
+}
+
+@target::os("windows")
+fn test_d3d12(): i32 fails rhift::GpuError {
+    let r_warp = try run_real_backend<rhift::D3d12>("D3D12 WARP", true);
+    if (r_warp != 0) {
+        return ok(r_warp);
+    }
+    return run_real_backend<rhift::D3d12>("D3D12 HW", false);
+}
+
+@target::os("linux")
+fn test_d3d12(): i32 fails rhift::GpuError {
+    return ok(0);
+}
+
+fn run_all(): i32 fails rhift::GpuError {
+    let r0 = try test_null_backend();
+    if (r0 != 0) { return ok(r0); }
+    let r1 = try test_d3d12();
+    if (r1 != 0) { return ok(r1); }
+    let r2 = try run_real_backend<rhift::Vulkan>("Vulkan 1.3", false);
+    if (r2 != 0) { return ok(r2); }
+    return ok(0);
+}
+
+fn main(): i32 {
+    match run_all() {
+        ok(code) => {
+            if (code != 0) {
+                discard io::eprintln($"device_timeline failed with code {code}");
+            }
+            return code;
+        },
+        err(_) => {
+            discard io::eprintln("device_timeline failed with GpuError");
+            return 200;
+        },
+    }
+}

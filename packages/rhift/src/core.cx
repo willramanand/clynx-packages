@@ -1,0 +1,469 @@
+// Generic Rhift core API: Instance<B>, Device<B>, DeviceCore<B>, Queue<B>, and Features tokens
+// (rhift-design.md §4.1–§4.4, G2.1).
+// Zero unsafe code in core; all FFI and OS/driver calls live inside `hal::*`.
+module core;
+
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawDevice;
+import hal::backend::RawInstance;
+import hal::backend::RawQueue;
+import retire::ResourceKind;
+import retire::RetireEntry;
+import retire::RetireQueue;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::sync::Mutex;
+import types::AdapterInfo;
+import types::DeviceDesc;
+import types::DeviceId;
+import types::Feature;
+import types::FeatureSet;
+import types::InstanceDesc;
+import types::Picked;
+import types::QueueId;
+import types::QueueKind;
+import types::Serial;
+import types::Submission;
+
+// Process-unique monotonic device id (only used to tag tokens against cross-device misuse).
+static NEXT_DEVICE_ID: Atomic<u64> = Atomic<u64>.new(1);
+
+// =========================================================================
+// Unforgeable capability tokens (R-G11): private `device` field means only
+// `rhift::core` can mint them during `Instance.open`.
+// =========================================================================
+
+pub struct DepthCap {
+    device: DeviceId;
+}
+
+pub struct ComputeCap {
+    device: DeviceId;
+}
+
+pub struct IndirectCountCap {
+    device: DeviceId;
+}
+
+pub struct BindlessCap {
+    device: DeviceId;
+}
+
+pub struct TimelineCap {
+    device: DeviceId;
+}
+
+pub struct DynamicRenderingCap {
+    device: DeviceId;
+}
+
+pub struct SwapchainCap {
+    device: DeviceId;
+}
+
+pub fn DepthCap.device_id(self: &DepthCap): DeviceId { return self.device; }
+pub fn ComputeCap.device_id(self: &ComputeCap): DeviceId { return self.device; }
+pub fn IndirectCountCap.device_id(self: &IndirectCountCap): DeviceId { return self.device; }
+pub fn BindlessCap.device_id(self: &BindlessCap): DeviceId { return self.device; }
+pub fn TimelineCap.device_id(self: &TimelineCap): DeviceId { return self.device; }
+pub fn DynamicRenderingCap.device_id(self: &DynamicRenderingCap): DeviceId { return self.device; }
+pub fn SwapchainCap.device_id(self: &SwapchainCap): DeviceId { return self.device; }
+
+pub struct Features {
+    pub depth: DepthCap?;
+    pub compute: ComputeCap?;
+    pub indirect_count: IndirectCountCap?;
+    pub bindless: BindlessCap?;
+    pub timeline: TimelineCap?;
+    pub dynamic_rendering: DynamicRenderingCap?;
+    pub swapchain: SwapchainCap?;
+}
+
+fn check_requested_features(req: FeatureSet, supported: FeatureSet) fails GpuError {
+    if (req.contains(.depth) && !supported.contains(.depth)) {
+        return err(GpuError.unsupported { feature: FeatureId.depth });
+    }
+    if (req.contains(.compute) && !supported.contains(.compute)) {
+        return err(GpuError.unsupported { feature: FeatureId.compute });
+    }
+    if (req.contains(.indirect_count) && !supported.contains(.indirect_count)) {
+        return err(GpuError.unsupported { feature: FeatureId.indirect_count });
+    }
+    if (req.contains(.bindless) && !supported.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
+    }
+    if (req.contains(.timeline) && !supported.contains(.timeline)) {
+        return err(GpuError.unsupported { feature: FeatureId.timeline });
+    }
+    if (req.contains(.dynamic_rendering) && !supported.contains(.dynamic_rendering)) {
+        return err(GpuError.unsupported { feature: FeatureId.dynamic_rendering });
+    }
+    if (req.contains(.swapchain) && !supported.contains(.swapchain)) {
+        return err(GpuError.unsupported { feature: FeatureId.swapchain });
+    }
+    return ok();
+}
+
+fn mint_features(dev_id: DeviceId, granted: FeatureSet): Features {
+    var depth: DepthCap? = null;
+    if (granted.contains(.depth)) { depth = DepthCap { device: dev_id }; }
+    var compute: ComputeCap? = null;
+    if (granted.contains(.compute)) { compute = ComputeCap { device: dev_id }; }
+    var indirect_count: IndirectCountCap? = null;
+    if (granted.contains(.indirect_count)) { indirect_count = IndirectCountCap { device: dev_id }; }
+    var bindless: BindlessCap? = null;
+    if (granted.contains(.bindless)) { bindless = BindlessCap { device: dev_id }; }
+    var timeline: TimelineCap? = null;
+    if (granted.contains(.timeline)) { timeline = TimelineCap { device: dev_id }; }
+    var dynamic_rendering: DynamicRenderingCap? = null;
+    if (granted.contains(.dynamic_rendering)) { dynamic_rendering = DynamicRenderingCap { device: dev_id }; }
+    var swapchain: SwapchainCap? = null;
+    if (granted.contains(.swapchain)) { swapchain = SwapchainCap { device: dev_id }; }
+    return Features {
+        depth: depth,
+        compute: compute,
+        indirect_count: indirect_count,
+        bindless: bindless,
+        timeline: timeline,
+        dynamic_rendering: dynamic_rendering,
+        swapchain: swapchain,
+    };
+}
+
+// =========================================================================
+// Instance<B>
+// =========================================================================
+
+pub struct Instance<B: Backend> {
+    raw: RawInstance;
+    alive: bool;
+}
+
+drop fn Instance(self: &mut Instance<B>) {
+    if (self.alive) {
+        self.alive = false;
+        B.destroy_instance(self.raw);
+    }
+}
+
+pub fn Instance.create(desc: InstanceDesc): Instance<B> fails GpuError {
+    let raw = try B.create_instance(&desc);
+    return ok(Instance<B> { raw: raw, alive: true });
+}
+
+pub fn Instance.backend_kind(self: &Instance<B>): Picked {
+    discard self;
+    return B.kind();
+}
+
+pub fn Instance.adapters(self: &Instance<B>): Slice<AdapterInfo> from self {
+    return B.adapters(&self.raw);
+}
+
+pub fn Instance.open(
+    self: &Instance<B>,
+    adapter: &AdapterInfo,
+    desc: DeviceDesc,
+): Device<B> fails GpuError {
+    if (desc.frames_in_flight == 0 || desc.frames_in_flight > 8) {
+        return err(GpuError.invalid { what: InvalidKind.frames_in_flight });
+    }
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let list = B.adapters(&self.raw);
+    if ((adapter.index as usize) >= list.len()) {
+        return err(GpuError.invalid { what: InvalidKind.adapter_index });
+    }
+    let actual = list[adapter.index as usize];
+    try check_requested_features(desc.request, actual.supported);
+
+    let opened = try B.open_device(self.raw, adapter.index, &desc);
+
+    let dev_id = DeviceId.from_repr(NEXT_DEVICE_ID.fetch_add_wrapping(1));
+    let gfx_id = B.queue_id(opened.graphics);
+    let gfx_kind = B.queue_kind(opened.graphics);
+
+    var compute_q: Queue<B>? = null;
+    if let cq = opened.compute {
+        compute_q = Queue<B> {
+            device_id: dev_id,
+            queue_id: B.queue_id(cq),
+            queue_kind: B.queue_kind(cq),
+            raw: cq,
+            last_serial: Serial.from_repr(0),
+        };
+    }
+
+    var copy_q: Queue<B>? = null;
+    if let xq = opened.copy {
+        copy_q = Queue<B> {
+            device_id: dev_id,
+            queue_id: B.queue_id(xq),
+            queue_kind: B.queue_kind(xq),
+            raw: xq,
+            last_serial: Serial.from_repr(0),
+        };
+    }
+
+    return ok(Device<B> {
+        core: DeviceCore<B> {
+            dev_id: dev_id,
+            adapter: actual,
+            max_frames: desc.frames_in_flight,
+            epoch: Atomic<u64>.new(1),
+            retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
+            raw: opened.device,
+        },
+        graphics: Queue<B> {
+            device_id: dev_id,
+            queue_id: gfx_id,
+            queue_kind: gfx_kind,
+            raw: opened.graphics,
+            last_serial: Serial.from_repr(0),
+        },
+        compute: move compute_q,
+        copy: move copy_q,
+        features: mint_features(dev_id, opened.granted),
+    });
+}
+
+// =========================================================================
+// DeviceCore<B> (shared part of Device<B>; usable across threads)
+// =========================================================================
+
+pub struct DeviceCore<B: Backend> {
+    dev_id: DeviceId;
+    adapter: AdapterInfo;
+    max_frames: u32;
+    epoch: Atomic<u64>;
+    retire_q: Mutex<RetireQueue>;
+    raw: RawDevice?;
+}
+
+pub fn DeviceCore.id(self: &DeviceCore<B>): DeviceId {
+    return self.dev_id;
+}
+
+pub fn DeviceCore.adapter_info(self: &DeviceCore<B>): &AdapterInfo from self {
+    return &self.adapter;
+}
+
+pub fn DeviceCore.frames_in_flight(self: &DeviceCore<B>): u32 {
+    return self.max_frames;
+}
+
+pub fn DeviceCore.current_epoch(self: &DeviceCore<B>): u64 {
+    return self.epoch.load();
+}
+
+pub fn DeviceCore.advance_epoch(self: &DeviceCore<B>): u64 {
+    return self.epoch.fetch_add_wrapping(1) + 1;
+}
+
+pub fn DeviceCore.completed(self: &DeviceCore<B>, q_id: QueueId): Serial {
+    if let dev = self.raw {
+        return B.queue_completed_serial(dev, q_id);
+    }
+    return Serial.from_repr(0);
+}
+
+pub fn DeviceCore.wait(self: &DeviceCore<B>, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    if let dev = self.raw {
+        return B.device_wait_serial(dev, sub, timeout_ns);
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.wait_idle(self: &DeviceCore<B>) fails GpuError {
+    if let dev = self.raw {
+        return B.device_wait_idle(dev);
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.debug_message_count(self: &DeviceCore<B>): u64 {
+    if let dev = self.raw {
+        return B.device_debug_messages(dev);
+    }
+    return 0;
+}
+
+pub fn DeviceCore.is_lost(self: &DeviceCore<B>): bool {
+    if let dev = self.raw {
+        return B.device_is_lost(dev);
+    }
+    return true;
+}
+
+pub fn DeviceCore.lost_reason(self: &DeviceCore<B>): LostReason? {
+    if let dev = self.raw {
+        return B.device_lost_reason(dev);
+    }
+    return LostReason.unknown;
+}
+
+pub fn DeviceCore.raw_handle(self: &DeviceCore<B>): RawDevice? {
+    return self.raw;
+}
+
+// Deferred retire tracking helpers (used by G2.3 resources & tested directly in G2.1).
+pub fn DeviceCore.track_resource(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+) fails GpuError {
+    var g = self.retire_q.lock();
+    return g.get_mut().track(kind, slot, generation);
+}
+
+pub fn DeviceCore.pin_resource(self: &DeviceCore<B>, slot: u32, generation: u32): bool {
+    var g = self.retire_q.lock();
+    return g.get_mut().pin(slot, generation);
+}
+
+pub fn DeviceCore.unpin_resource(self: &DeviceCore<B>, slot: u32, generation: u32): bool {
+    var g = self.retire_q.lock();
+    return g.get_mut().unpin(slot, generation);
+}
+
+pub fn DeviceCore.enqueue_retire(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    queue: QueueId,
+    serial: Serial,
+) fails GpuError {
+    var g = self.retire_q.lock();
+    return g.get_mut().retire(kind, slot, generation, queue, serial);
+}
+
+pub fn DeviceCore.pump_retire(
+    self: &DeviceCore<B>,
+    queue: QueueId,
+    ready_out: &mut ArrayList<RetireEntry>,
+) fails GpuError {
+    let done = self.completed(queue);
+    var g = self.retire_q.lock();
+    return g.get_mut().collect_ready(queue, done, ready_out);
+}
+
+pub fn DeviceCore.pending_retire_count(self: &DeviceCore<B>): usize {
+    let g = self.retire_q.lock();
+    return g.get().pending_count();
+}
+
+// =========================================================================
+// Queue<B> (exclusive `&mut Queue<B>` enforces single-thread submission)
+// =========================================================================
+
+pub struct Queue<B: Backend> {
+    device_id: DeviceId;
+    queue_id: QueueId;
+    queue_kind: QueueKind;
+    raw: RawQueue?;
+    last_serial: Serial;
+}
+
+pub fn Queue.id(self: &Queue<B>): QueueId {
+    return self.queue_id;
+}
+
+pub fn Queue.kind(self: &Queue<B>): QueueKind {
+    return self.queue_kind;
+}
+
+pub fn Queue.last_submitted(self: &Queue<B>): Serial {
+    return self.last_serial;
+}
+
+pub fn Queue.raw_handle(self: &Queue<B>): RawQueue? {
+    return self.raw;
+}
+
+// Signals the queue's GPU timeline fence/semaphore and returns the monotonic Submission token.
+pub fn Queue.signal(self: &mut Queue<B>, core: &DeviceCore<B>): Submission fails GpuError {
+    if (self.device_id.repr() != core.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            let s = try B.queue_signal(dev, q);
+            self.last_serial = s;
+            return ok(Submission { queue: self.queue_id, serial: s });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Enqueues a GPU-side cross-queue timeline wait before subsequent submissions on this queue.
+pub fn Queue.wait_for(self: &mut Queue<B>, core: &DeviceCore<B>, other: Submission) fails GpuError {
+    if (self.device_id.repr() != core.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            return B.queue_wait_for(dev, q, other);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// =========================================================================
+// Device<B> (disjoint public fields: core, graphics, compute, copy, features)
+// =========================================================================
+
+pub struct Device<B: Backend> {
+    pub core: DeviceCore<B>;
+    pub graphics: Queue<B>;
+    pub compute: Queue<B>?;
+    pub copy: Queue<B>?;
+    pub features: Features;
+}
+
+fn teardown_device<B: Backend>(dev: &mut Device<B>) {
+    if let raw_dev = dev.core.raw {
+        dev.core.raw = null;
+        discard B.device_wait_idle(raw_dev);
+        // Drain retire queue on close.
+        var drained = ArrayList<RetireEntry>.new();
+        {
+            var g = dev.core.retire_q.lock();
+            discard g.get_mut().drain_all(&mut drained);
+        }
+        if let cq = &mut dev.compute {
+            if let rcq = cq.raw {
+                cq.raw = null;
+                B.destroy_queue(raw_dev, rcq);
+            }
+        }
+        if let xq = &mut dev.copy {
+            if let rxq = xq.raw {
+                xq.raw = null;
+                B.destroy_queue(raw_dev, rxq);
+            }
+        }
+        if let rgq = dev.graphics.raw {
+            dev.graphics.raw = null;
+            B.destroy_queue(raw_dev, rgq);
+        }
+        B.destroy_device(raw_dev);
+    }
+}
+
+drop fn Device(self: &mut Device<B>) {
+    teardown_device<B>(self);
+}
+
+// Consumes the device explicitly, waiting for GPU idle and releasing every resource.
+pub fn Device.close(self: Device<B>) {
+    var d = move self;
+    teardown_device<B>(&mut d);
+}

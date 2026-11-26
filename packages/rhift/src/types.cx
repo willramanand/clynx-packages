@@ -1,0 +1,363 @@
+// Core value types, flags, descriptors, and limits for Rhift (rhift-design.md §4.1–§4.9).
+module types;
+
+import std::flags::Flags;
+import std::ops;
+import std::string::StringView;
+import std::string::utf8;
+
+pub enum DebugLevel impl ops::Eq {
+    off,
+    validation,
+    gpu_validation,
+}
+
+pub fn DebugLevel.eq(self: &DebugLevel, other: &DebugLevel): bool {
+    let a: u32 = match *self {
+        .off => 0,
+        .validation => 1,
+        .gpu_validation => 2,
+    };
+    let b: u32 = match *other {
+        .off => 0,
+        .validation => 1,
+        .gpu_validation => 2,
+    };
+    return a == b;
+}
+
+pub enum Preference {
+    auto,
+    d3d12,
+    vulkan,
+    null_backend,
+}
+
+pub enum Picked impl ops::Eq {
+    d3d12,
+    vulkan,
+    null_backend,
+}
+
+pub fn Picked.eq(self: &Picked, other: &Picked): bool {
+    let a: u32 = match *self {
+        .d3d12 => 0,
+        .vulkan => 1,
+        .null_backend => 2,
+    };
+    let b: u32 = match *other {
+        .d3d12 => 0,
+        .vulkan => 1,
+        .null_backend => 2,
+    };
+    return a == b;
+}
+
+pub enum AdapterKind impl ops::Eq {
+    discrete,
+    integrated,
+    virtual_gpu,
+    software,
+    other,
+}
+
+pub fn AdapterKind.eq(self: &AdapterKind, other: &AdapterKind): bool {
+    let a: u32 = match *self {
+        .discrete => 0,
+        .integrated => 1,
+        .virtual_gpu => 2,
+        .software => 3,
+        .other => 4,
+    };
+    let b: u32 = match *other {
+        .discrete => 0,
+        .integrated => 1,
+        .virtual_gpu => 2,
+        .software => 3,
+        .other => 4,
+    };
+    return a == b;
+}
+
+pub enum QueueKind impl ops::Eq {
+    graphics,
+    compute,
+    copy,
+}
+
+pub fn QueueKind.eq(self: &QueueKind, other: &QueueKind): bool {
+    let a: u32 = match *self {
+        .graphics => 0,
+        .compute => 1,
+        .copy => 2,
+    };
+    let b: u32 = match *other {
+        .graphics => 0,
+        .compute => 1,
+        .copy => 2,
+    };
+    return a == b;
+}
+
+pub distinct QueueId: u32;
+pub distinct Serial: u64;
+pub distinct DeviceId: u64;
+pub distinct Epoch: u64;
+
+pub struct Submission {
+    pub queue: QueueId;
+    pub serial: Serial;
+}
+
+pub enum Feature {
+    depth,
+    compute,
+    indirect_count,
+    bindless,
+    timeline,
+    dynamic_rendering,
+    swapchain,
+}
+
+pub type FeatureSet = Flags<Feature>;
+
+pub fn feature_set_t0(): FeatureSet {
+    var fs = Flags<Feature>.empty();
+    fs.insert(.depth);
+    fs.insert(.compute);
+    fs.insert(.timeline);
+    fs.insert(.dynamic_rendering);
+    return fs;
+}
+
+pub struct Limits {
+    pub max_texture_2d: u32 = 8192;
+    pub max_color_attachments: u32 = 8;
+    pub max_push_constant_bytes: u32 = 128;
+    pub max_uniform_buffer_range: u32 = 65536;
+    pub min_uniform_buffer_align: u32 = 256;
+    pub min_storage_buffer_align: u32 = 32;
+    pub max_compute_workgroup_size_x: u32 = 1024;
+    pub max_compute_workgroup_size_y: u32 = 1024;
+    pub max_compute_workgroup_size_z: u32 = 64;
+    pub max_bind_groups: u32 = 4;
+}
+
+pub struct AdapterInfo {
+    pub index: u32;
+    pub vendor: u32;
+    pub device: u32;
+    pub luid: u64?;
+    pub kind: AdapterKind;
+    pub name: u8[128];
+    pub name_len: u32;
+    pub dedicated_video_memory: u64;
+    pub limits: Limits;
+    pub supported: FeatureSet;
+}
+
+pub fn AdapterInfo.name_view(self: &AdapterInfo): StringView {
+    var n = self.name_len as usize;
+    if (n > 128) {
+        n = 128;
+    }
+    match utf8::view((&self.name)[0..n]) {
+        ok(v) => {
+            return v;
+        },
+        err(_) => {
+            return "<adapter>";
+        },
+    }
+}
+
+pub fn copy_ascii_name(src: Slice<u8>, dst: &mut u8[128]): u32 {
+    var n = src.len();
+    if (n > 128) {
+        n = 128;
+    }
+    for (var i: usize = 0; i < n; i += 1) {
+        let b = src[i];
+        if (b == 0) {
+            return i as u32;
+        }
+        if (b >= 32 && b <= 126) {
+            (*dst)[i] = b;
+        } else {
+            (*dst)[i] = 63; // '?'
+        }
+    }
+    return n as u32;
+}
+
+pub struct InstanceDesc {
+    pub debug: DebugLevel = .off;
+    pub gpu_crash_info: bool = false;
+    pub allow_software: bool = true;
+}
+
+pub struct QueueRequest {
+    pub compute: bool = false;
+    pub copy: bool = false;
+}
+
+pub struct DeviceDesc {
+    pub request: FeatureSet = FeatureSet { bits: 0 };
+    pub queues: QueueRequest = QueueRequest { compute: false, copy: false };
+    pub frames_in_flight: u32 = 2;
+}
+
+// Forward-shared core resource and swapchain types (G2.2 / G2.3).
+
+pub enum Format impl ops::Eq {
+    unknown,
+    rgba8_unorm,
+    rgba8_srgb,
+    bgra8_unorm,
+    bgra8_srgb,
+    rgba16_float,
+    r32_float,
+    rg32_float,
+    rgb32_float,
+    rgba32_float,
+    d32_float,
+    d24_unorm_s8_uint,
+}
+
+pub fn Format.eq(self: &Format, other: &Format): bool {
+    return self.to_u32() == other.to_u32();
+}
+
+pub fn Format.to_u32(self: &Format): u32 {
+    return match *self {
+        .unknown => 0,
+        .rgba8_unorm => 1,
+        .rgba8_srgb => 2,
+        .bgra8_unorm => 3,
+        .bgra8_srgb => 4,
+        .rgba16_float => 5,
+        .r32_float => 6,
+        .rg32_float => 7,
+        .rgb32_float => 8,
+        .rgba32_float => 9,
+        .d32_float => 10,
+        .d24_unorm_s8_uint => 11,
+    };
+}
+
+pub enum MemoryUsage impl ops::Eq {
+    device,
+    upload,
+    readback,
+}
+
+pub fn MemoryUsage.eq(self: &MemoryUsage, other: &MemoryUsage): bool {
+    let a: u32 = match *self {
+        .device => 0,
+        .upload => 1,
+        .readback => 2,
+    };
+    let b: u32 = match *other {
+        .device => 0,
+        .upload => 1,
+        .readback => 2,
+    };
+    return a == b;
+}
+
+pub enum BufferUsage {
+    vertex,
+    index,
+    uniform,
+    storage,
+    indirect,
+    copy_src,
+    copy_dst,
+}
+
+pub type BufferUsageFlags = Flags<BufferUsage>;
+
+pub enum TextureUsage {
+    sampled,
+    storage,
+    color_attachment,
+    depth_stencil,
+    copy_src,
+    copy_dst,
+}
+
+pub type TextureUsageFlags = Flags<TextureUsage>;
+
+pub enum PresentMode impl ops::Eq {
+    fifo,
+    mailbox,
+    immediate,
+}
+
+pub fn PresentMode.eq(self: &PresentMode, other: &PresentMode): bool {
+    let a: u32 = match *self {
+        .fifo => 0,
+        .mailbox => 1,
+        .immediate => 2,
+    };
+    let b: u32 = match *other {
+        .fifo => 0,
+        .mailbox => 1,
+        .immediate => 2,
+    };
+    return a == b;
+}
+
+pub enum AlphaMode impl ops::Eq {
+    opaque,
+    premultiplied,
+}
+
+pub fn AlphaMode.eq(self: &AlphaMode, other: &AlphaMode): bool {
+    let a: u32 = match *self {
+        .opaque => 0,
+        .premultiplied => 1,
+    };
+    let b: u32 = match *other {
+        .opaque => 0,
+        .premultiplied => 1,
+    };
+    return a == b;
+}
+
+pub enum NativeWindow {
+    win32 { pub hwnd: usize, pub hinstance: usize },
+    xcb { pub connection: usize, pub window: u32 },
+    headless,
+}
+
+pub struct SwapchainDesc {
+    pub width: u32 = 640;
+    pub height: u32 = 480;
+    pub format: Format = .rgba8_unorm;
+    pub buffer_count: u32 = 2;
+    pub present_mode: PresentMode = .fifo;
+    pub alpha_mode: AlphaMode = .opaque;
+}
+
+pub struct ResourceKey {
+    pub device_id: DeviceId;
+    pub slot: u32;
+    pub generation: u32;
+}
+
+test "flags_and_defaults_work" {
+    let f = feature_set_t0();
+    assert(f.contains(.depth), "t0 must include depth");
+    assert(f.contains(.compute), "t0 must include compute");
+    assert(f.contains(.timeline), "t0 must include timeline");
+    assert(f.contains(.dynamic_rendering), "t0 must include dynamic_rendering");
+    assert(!f.contains(.bindless), "t0 must not include bindless");
+
+    let inst_desc = InstanceDesc { .. };
+    assert(inst_desc.debug == DebugLevel.off, "default debug off");
+    assert(inst_desc.allow_software, "default allow_software true");
+
+    let dev_desc = DeviceDesc { .. };
+    assert(dev_desc.frames_in_flight == 2, "default frames_in_flight 2");
+}

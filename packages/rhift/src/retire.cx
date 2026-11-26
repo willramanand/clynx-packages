@@ -1,0 +1,191 @@
+// Serial-keyed and pin-counted deferred GPU retire queue (rhift-design.md §4.4, R-G3 & R-G27).
+// Resources stay alive until both (a) their retire serial has completed on the GPU and
+// (b) all derived child objects (views, bind groups) have unpinned them.
+module retire;
+
+import error::GpuError;
+import std::collection::ArrayList;
+import types::QueueId;
+import types::Serial;
+
+pub enum ResourceKind {
+    buffer,
+    texture,
+    view,
+    sampler,
+    layout,
+    pipeline,
+    group,
+    heap,
+}
+
+pub struct RetireEntry {
+    pub kind: ResourceKind;
+    pub slot: u32;
+    pub generation: u32;
+    pub queue: QueueId;
+    pub serial: Serial;
+    pub pins: u32;
+    pub retired: bool;
+}
+
+pub struct RetireQueue {
+    entries: ArrayList<RetireEntry>;
+}
+
+pub fn RetireQueue.new(): RetireQueue {
+    return RetireQueue {
+        entries: ArrayList<RetireEntry>.new(),
+    };
+}
+
+pub fn RetireQueue.pending_count(self: &RetireQueue): usize {
+    return self.entries.len();
+}
+
+// Registers a live resource entry that can be pinned by derived children before retirement.
+pub fn RetireQueue.track(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+) fails GpuError {
+    try self.entries.try_push(RetireEntry {
+        kind: kind,
+        slot: slot,
+        generation: generation,
+        queue: QueueId.from_repr(0),
+        serial: Serial.from_repr(0),
+        pins: 0,
+        retired: false,
+    });
+    return ok();
+}
+
+pub fn RetireQueue.pin(self: &mut RetireQueue, slot: u32, generation: u32): bool {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+            self.entries[i].pins += 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn RetireQueue.unpin(self: &mut RetireQueue, slot: u32, generation: u32): bool {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+            if (self.entries[i].pins > 0) {
+                self.entries[i].pins -= 1;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// Marks an existing tracked resource as retired at `(queue, serial)`, or enqueues an untracked one.
+pub fn RetireQueue.retire(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    queue: QueueId,
+    serial: Serial,
+) fails GpuError {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+            self.entries[i].retired = true;
+            self.entries[i].queue = queue;
+            self.entries[i].serial = serial;
+            return ok();
+        }
+    }
+    try self.entries.try_push(RetireEntry {
+        kind: kind,
+        slot: slot,
+        generation: generation,
+        queue: queue,
+        serial: serial,
+        pins: 0,
+        retired: true,
+    });
+    return ok();
+}
+
+// Moves every retired, unpinned entry whose retire serial <= completed_serial (for matching queue)
+// into `ready_out`.
+pub fn RetireQueue.collect_ready(
+    self: &mut RetireQueue,
+    queue: QueueId,
+    completed_serial: Serial,
+    ready_out: &mut ArrayList<RetireEntry>,
+) fails GpuError {
+    var i: usize = 0;
+    while (i < self.entries.len()) {
+        let e = self.entries[i];
+        if (e.retired
+            && e.pins == 0
+            && e.queue.repr() == queue.repr()
+            && e.serial.repr() <= completed_serial.repr())
+        {
+            try ready_out.try_push(e);
+            discard self.entries.swap_remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    return ok();
+}
+
+// Drains every entry unconditionally (used during device close after GPU idle).
+pub fn RetireQueue.drain_all(
+    self: &mut RetireQueue,
+    out: &mut ArrayList<RetireEntry>,
+) fails GpuError {
+    try out.try_reserve(self.entries.len());
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        out.push_within_capacity(self.entries[i]);
+    }
+    self.entries.clear();
+    return ok();
+}
+
+test "retire_queue_respects_serial_and_pins" {
+    var rq = RetireQueue.new();
+    let q0 = QueueId.from_repr(0);
+
+    match rq.track(ResourceKind.texture, 1, 1) {
+        ok() => {},
+        err(_) => { assert(false, "track failed"); },
+    }
+    assert(rq.pin(1, 1), "pin must find tracked texture");
+    match rq.retire(ResourceKind.texture, 1, 1, q0, Serial.from_repr(5)) {
+        ok() => {},
+        err(_) => { assert(false, "retire failed"); },
+    }
+
+    // Even when serial 10 completed, pin count == 1 keeps texture alive.
+    var ready = ArrayList<RetireEntry>.new();
+    match rq.collect_ready(q0, Serial.from_repr(10), &mut ready) {
+        ok() => {},
+        err(_) => { assert(false, "collect failed"); },
+    }
+    assert(ready.len() == 0, "pinned texture must stay alive");
+
+    // Unpin, but check serial 4 -> still not ready.
+    assert(rq.unpin(1, 1), "unpin must succeed");
+    match rq.collect_ready(q0, Serial.from_repr(4), &mut ready) {
+        ok() => {},
+        err(_) => { assert(false, "collect failed"); },
+    }
+    assert(ready.len() == 0, "incomplete serial must stay alive");
+
+    // Serial 5 completes -> collected!
+    match rq.collect_ready(q0, Serial.from_repr(5), &mut ready) {
+        ok() => {},
+        err(_) => { assert(false, "collect failed"); },
+    }
+    assert(ready.len() == 1 && ready[0].slot == 1, "unpinned completed texture must collect");
+    assert(rq.pending_count() == 0, "queue must be empty after collect");
+}

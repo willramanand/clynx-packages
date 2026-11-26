@@ -1,0 +1,78 @@
+// Unified error types for Rhift (rhift-design.md §4.11).
+module error;
+
+import std::memory::AllocError;
+
+pub enum LostReason {
+    unknown,
+    hung,
+    reset,
+    oom,
+    driver_internal,
+    injected,
+}
+
+pub enum MemoryKind {
+    host,
+    device,
+    descriptor,
+    pool,
+}
+
+pub enum FeatureId {
+    depth,
+    compute,
+    indirect_count,
+    bindless,
+    timeline,
+    dynamic_rendering,
+    swapchain,
+}
+
+pub enum InvalidKind {
+    adapter_index,
+    frames_in_flight,
+    queue_mismatch,
+    device_mismatch,
+    zero_size,
+    alignment,
+    out_of_bounds,
+    invalid_state,
+    invalid_shader,
+    null_handle,
+}
+
+pub struct NativeError {
+    pub backend: u8;
+    pub code: i32;
+    pub site: u32;
+}
+
+pub const BACKEND_NULL: u8 = 0;
+pub const BACKEND_D3D12: u8 = 1;
+pub const BACKEND_VULKAN: u8 = 2;
+
+pub enum GpuError {
+    device_lost { pub reason: LostReason },
+    out_of_memory { pub kind: MemoryKind },
+    unsupported { pub feature: FeatureId },
+    invalid { pub what: InvalidKind },
+    surface_lost,
+    timeout,
+    library_unavailable,
+    validation_unavailable,
+    validation_messages { pub count: u64 },
+    no_suitable_adapter,
+    alloc wraps AllocError,
+    native wraps NativeError,
+}
+
+pub fn native_err(backend: u8, code: i32, site: u32): GpuError {
+    return GpuError.native {
+        cause: NativeError {
+            backend: backend,
+            code: code,
+            site: site,
+        },
+    };
+}

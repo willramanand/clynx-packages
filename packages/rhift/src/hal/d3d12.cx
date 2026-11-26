@@ -1,0 +1,868 @@
+// Direct3D 12 HAL backend (Windows only, rhift-design.md §4.1–§4.3, G2.1).
+// Uses generated COM bindings (rhift_d3d12), dynamic DLL loading (System32),
+// ID3D12Fence timelines + std::os::WaitHandle, and ID3D12InfoQueue debug verification.
+@target::os("windows")
+module hal::d3d12;
+
+import error::BACKEND_D3D12;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawDevice;
+import hal::backend::RawInstance;
+import hal::backend::RawQueue;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import rhift_d3d12::d3d12 as d3d;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::memory;
+import std::os::WaitHandle;
+import std::os::WaitResult;
+import std::os::windows::com::Com;
+import std::os::windows::com;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::time::Duration;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::Feature;
+import types::FeatureSet;
+import types::InstanceDesc;
+import types::Limits;
+import types::Picked;
+import types::QueueId;
+import types::QueueKind;
+import types::Serial;
+import types::Submission;
+import types::feature_set_t0;
+
+const DXGI_CREATE_FACTORY_DEBUG: u32 = 1;
+const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
+const FENCE_DEVICE_REMOVED: u64 = 0xFFFFFFFFFFFFFFFF;
+const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
+const DXGI_ERROR_DEVICE_HUNG: i32 = -2005270522;    // 0x887A0006
+const DXGI_ERROR_DEVICE_RESET: i32 = -2005270521;   // 0x887A0007
+const DXGI_ERROR_DRIVER_INTERNAL: i32 = -2005270496;// 0x887A0020
+const E_OUTOFMEMORY: i32 = -2147024882;             // 0x8007000E
+
+type FnCreateDXGIFactory2 = extern C fn(u32, const com::Guid*, void**?): i32;
+type FnD3D12GetDebugInterface = extern C fn(const com::Guid*, void**?): i32;
+type FnD3D12CreateDevice = extern C fn(
+    d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
+): i32;
+type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
+
+pub struct D3d12 impl Backend {}
+
+struct D3d12Dlls {
+    d3d12_dll: Library;
+    dxgi_dll: Library;
+    kernel32_dll: Library;
+    fn_create_dev: FnD3D12CreateDevice;
+    fn_create_event: FnCreateEventW;
+}
+
+struct AdapterEntry {
+    info: AdapterInfo;
+    is_warp: bool;
+    dxgi_index: u32;
+}
+
+pub struct D3d12Instance {
+    dlls: AtomicShared<D3d12Dlls>;
+    factory: Com<d3d::IDXGIFactory4>;
+    entries: ArrayList<AdapterEntry>;
+    infos: ArrayList<AdapterInfo>;
+    debug_enabled: bool;
+}
+
+struct FenceSlot {
+    fence: Com<d3d::ID3D12Fence>;
+    wait_event: Mutex<WaitHandle>;
+    last_signaled: Atomic<u64>;
+}
+
+pub struct D3d12Device {
+    // Declared before COM interfaces so DLLs unload LAST (reverse drop order).
+    dlls: AtomicShared<D3d12Dlls>;
+    factory: Com<d3d::IDXGIFactory4>;
+    device: Com<d3d::ID3D12Device>;
+    gfx_fence: FenceSlot;
+    compute_fence: FenceSlot?;
+    copy_fence: FenceSlot?;
+    debug_enabled: bool;
+    lost_code: Atomic<u32>;
+}
+
+pub struct D3d12Queue {
+    id: QueueId;
+    kind: QueueKind;
+    queue: Com<d3d::ID3D12CommandQueue>;
+    next_serial: u64;
+}
+
+// Escape hatch accessors for G2.2/G2.3/G4 interop.
+pub fn D3d12Device.raw_device(self: &D3d12Device): &Com<d3d::ID3D12Device> from self {
+    return &self.device;
+}
+
+pub fn D3d12Device.raw_factory(self: &D3d12Device): &Com<d3d::IDXGIFactory4> from self {
+    return &self.factory;
+}
+
+pub fn D3d12Queue.raw_queue(self: &D3d12Queue): &Com<d3d::ID3D12CommandQueue> from self {
+    return &self.queue;
+}
+
+fn open_dll(name: StringView): Library fails GpuError {
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(_) => {
+                return err(GpuError.library_unavailable);
+            },
+        }
+    }
+}
+
+fn load_sym<F>(lib: &Library, name: StringView): F fails GpuError {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(_) => {
+                return err(GpuError.library_unavailable);
+            },
+        }
+    }
+}
+
+fn map_hr(hr: com::HResult, site: u32): GpuError {
+    let c = hr.code();
+    if (c == DXGI_ERROR_DEVICE_HUNG) {
+        return GpuError.device_lost { reason: LostReason.hung };
+    }
+    if (c == DXGI_ERROR_DEVICE_RESET) {
+        return GpuError.device_lost { reason: LostReason.reset };
+    }
+    if (c == DXGI_ERROR_DRIVER_INTERNAL) {
+        return GpuError.device_lost { reason: LostReason.driver_internal };
+    }
+    if (c == DXGI_ERROR_DEVICE_REMOVED) {
+        return GpuError.device_lost { reason: LostReason.unknown };
+    }
+    if (c == E_OUTOFMEMORY) {
+        return GpuError.out_of_memory { kind: MemoryKind.device };
+    }
+    return native_err(BACKEND_D3D12, c, site);
+}
+
+fn lost_reason_from_code(code: u32): LostReason? {
+    return match code {
+        0 => null,
+        1 => LostReason.unknown,
+        2 => LostReason.hung,
+        3 => LostReason.reset,
+        4 => LostReason.oom,
+        5 => LostReason.driver_internal,
+        _ => LostReason.unknown,
+    };
+}
+
+fn latch_lost_from_hr(dev: &D3d12Device, hr_code: i32) {
+    if (hr_code == DXGI_ERROR_DEVICE_HUNG) {
+        dev.lost_code.store(2);
+    } else if (hr_code == DXGI_ERROR_DEVICE_RESET) {
+        dev.lost_code.store(3);
+    } else if (hr_code == DXGI_ERROR_DRIVER_INTERNAL) {
+        dev.lost_code.store(5);
+    } else if (hr_code == DXGI_ERROR_DEVICE_REMOVED) {
+        dev.lost_code.store(1);
+    }
+}
+
+fn copy_wide_adapter_name(wide: &u16[128], dst: &mut u8[128]): u32 {
+    var len: u32 = 0;
+    for (var i: usize = 0; i < 128; i += 1) {
+        let u = (*wide)[i];
+        if (u == 0) {
+            break;
+        }
+        if (u >= 32 && u <= 126) {
+            (*dst)[i] = u as u8;
+        } else {
+            (*dst)[i] = 63; // '?'
+        }
+        len = (i + 1) as u32;
+    }
+    return len;
+}
+
+fn make_fence_slot(
+    device: &Com<d3d::ID3D12Device>,
+    fn_create_event: FnCreateEventW,
+): FenceSlot fails GpuError {
+    var fence_opt: Com<d3d::ID3D12Fence>? = null;
+    match device.get().CreateFence<d3d::ID3D12Fence>(
+        0,
+        d3d::D3D12_FENCE_FLAGS.D3D12_FENCE_FLAG_NONE,
+    ) {
+        ok(f) => {
+            fence_opt = move f;
+        },
+        err(hr) => {
+            return err(map_hr(hr, 10));
+        },
+    }
+    if let fence = move fence_opt {
+        unsafe {
+            if let ev = fn_create_event(null, 0, 0, null) {
+                let raw_handle = memory::transmute<usize>(ev);
+                return ok(FenceSlot {
+                    fence: move fence,
+                    wait_event: Mutex<WaitHandle>.new(WaitHandle.from_raw(raw_handle)),
+                    last_signaled: Atomic<u64>.new(0),
+                });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 11));
+}
+
+fn fence_slot_for(dev: &D3d12Device, q_id: QueueId): (&FenceSlot)? from dev {
+    if (q_id.repr() == 0) {
+        return &dev.gfx_fence;
+    }
+    if (q_id.repr() == 1) {
+        if let cf = &dev.compute_fence {
+            return cf;
+        }
+        return null;
+    }
+    if (q_id.repr() == 2) {
+        if let xf = &dev.copy_fence {
+            return xf;
+        }
+        return null;
+    }
+    return null;
+}
+
+fn wait_fence_slot(dev: &D3d12Device, slot: &FenceSlot, target: u64, timeout_ns: u64): bool fails GpuError {
+    let completed = slot.fence.get().GetCompletedValue();
+    if (completed == FENCE_DEVICE_REMOVED) {
+        dev.lost_code.store(1);
+        return err(GpuError.device_lost { reason: LostReason.unknown });
+    }
+    if (completed >= target) {
+        return ok(true);
+    }
+    if (timeout_ns == 0) {
+        return ok(false);
+    }
+    let guard = slot.wait_event.lock();
+    let raw_ev = guard.get().as_raw();
+    unsafe {
+        let ev_ptr = memory::with_exposed_provenance<void>(raw_ev);
+        match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
+            ok() => {},
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 20));
+            },
+        }
+    }
+    var wait_ok = false;
+    if (timeout_ns == 0xFFFFFFFFFFFFFFFF) {
+        match guard.get().wait_forever() {
+            ok() => {
+                wait_ok = true;
+            },
+            err(_) => {
+                return err(native_err(BACKEND_D3D12, com::E_FAIL, 21));
+            },
+        }
+    } else {
+        let secs = timeout_ns / 1000000000;
+        let sub_ns = (timeout_ns % 1000000000) as u32;
+        var span = Duration.from_nanos(timeout_ns);
+        if (secs > 0 && sub_ns == 0) {
+            span = Duration.from_secs(secs);
+        }
+        match guard.get().wait(span) {
+            ok(res) => {
+                wait_ok = res == WaitResult.signalled;
+            },
+            err(_) => {
+                return err(native_err(BACKEND_D3D12, com::E_FAIL, 22));
+            },
+        }
+    }
+    if (!wait_ok) {
+        return ok(false);
+    }
+    let after = slot.fence.get().GetCompletedValue();
+    if (after == FENCE_DEVICE_REMOVED) {
+        dev.lost_code.store(1);
+        return err(GpuError.device_lost { reason: LostReason.unknown });
+    }
+    return ok(after >= target);
+}
+
+pub fn D3d12.kind(): Picked {
+    return Picked.d3d12;
+}
+
+pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+    let d3d12_dll = try open_dll("d3d12.dll");
+    let dxgi_dll = try open_dll("dxgi.dll");
+    let kernel32_dll = try open_dll("kernel32.dll");
+
+    let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
+    let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
+    let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
+    let fn_create_event = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
+
+    let debug_enabled = match desc.debug {
+        .off => false,
+        .validation => true,
+        .gpu_validation => true,
+    };
+    let gpu_val = desc.debug == DebugLevel.gpu_validation;
+
+    var factory_flags: u32 = 0;
+    if (debug_enabled) {
+        var dbg_out: void*? = null;
+        let dbg_iid = d3d::ID3D12Debug.iid();
+        var dbg_hr: i32 = 0;
+        unsafe {
+            dbg_hr = fn_debug(&raw dbg_iid, com::void_slot(&mut dbg_out));
+        }
+        unsafe {
+            match Com<d3d::ID3D12Debug>.adopt_out(dbg_hr, dbg_out) {
+                ok(dbg) => {
+                    dbg.get().EnableDebugLayer();
+                    if (gpu_val) {
+                        match dbg.cast<d3d::ID3D12Debug1>() {
+                            ok(dbg1) => {
+                                dbg1.get().SetEnableGPUBasedValidation(1);
+                            },
+                            err(_) => {},
+                        }
+                    }
+                },
+                err(_) => {
+                    return err(GpuError.validation_unavailable);
+                },
+            }
+        }
+        factory_flags = DXGI_CREATE_FACTORY_DEBUG;
+    }
+
+    var fac_out: void*? = null;
+    let fac_iid = d3d::IDXGIFactory4.iid();
+    var fac_hr: i32 = 0;
+    unsafe {
+        fac_hr = fn_factory(factory_flags, &raw fac_iid, com::void_slot(&mut fac_out));
+    }
+    var factory_opt: Com<d3d::IDXGIFactory4>? = null;
+    unsafe {
+        match Com<d3d::IDXGIFactory4>.adopt_out(fac_hr, fac_out) {
+            ok(f) => {
+                factory_opt = move f;
+            },
+            err(hr) => {
+                return err(map_hr(hr, 1));
+            },
+        }
+    }
+    if let factory = move factory_opt {
+        var entries = ArrayList<AdapterEntry>.new();
+        var infos = ArrayList<AdapterInfo>.new();
+        let dev_iid = d3d::ID3D12Device.iid();
+        let supported_base: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
+
+        var dxgi_idx: u32 = 0;
+        while (dxgi_idx < 32) {
+            match factory.get().EnumAdapters1(dxgi_idx) {
+                ok(adapter) => {
+                    var adesc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
+                    match adapter.get().GetDesc1(&mut adesc) {
+                        ok() => {
+                            let is_sw = (adesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+                            if (!is_sw) {
+                                match adapter.cast<d3d::IUnknown>() {
+                                    ok(unk) => {
+                                        var probe: i32 = -1;
+                                        unsafe {
+                                            probe = fn_create_dev(
+                                                unk.as_raw(),
+                                                d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                                                &raw dev_iid,
+                                                null,
+                                            );
+                                        }
+                                        if (probe >= 0) {
+                                            var name_buf: u8[128] = [0; 128];
+                                            let name_len = copy_wide_adapter_name(&adesc.Description, &mut name_buf);
+                                            let luid_val: u64 = (adesc.AdapterLuid.LowPart as u64)
+                                                | ((adesc.AdapterLuid.HighPart as u32 as u64) << 32);
+                                            var akind = AdapterKind.discrete;
+                                            if (adesc.DedicatedVideoMemory < 512 * 1024 * 1024) {
+                                                akind = AdapterKind.integrated;
+                                            }
+                                            let info = AdapterInfo {
+                                                index: infos.len() as u32,
+                                                vendor: adesc.VendorId,
+                                                device: adesc.DeviceId,
+                                                luid: luid_val,
+                                                kind: akind,
+                                                name: name_buf,
+                                                name_len: name_len,
+                                                dedicated_video_memory: adesc.DedicatedVideoMemory,
+                                                limits: Limits {
+                                                    max_texture_2d: 16384,
+                                                    max_color_attachments: 8,
+                                                    max_push_constant_bytes: 128,
+                                                    max_uniform_buffer_range: 65536,
+                                                    min_uniform_buffer_align: 256,
+                                                    min_storage_buffer_align: 32,
+                                                    max_compute_workgroup_size_x: 1024,
+                                                    max_compute_workgroup_size_y: 1024,
+                                                    max_compute_workgroup_size_z: 64,
+                                                    max_bind_groups: 4,
+                                                },
+                                                supported: supported_base,
+                                            };
+                                            try infos.try_push(info);
+                                            try entries.try_push(AdapterEntry {
+                                                info: info,
+                                                is_warp: false,
+                                                dxgi_index: dxgi_idx,
+                                            });
+                                        }
+                                    },
+                                    err(_) => {},
+                                }
+                            }
+                        },
+                        err(_) => {},
+                    }
+                },
+                err(_) => {
+                    break;
+                },
+            }
+            dxgi_idx += 1;
+        }
+
+        if (desc.allow_software) {
+            match factory.get().EnumWarpAdapter<d3d::IDXGIAdapter1>() {
+                ok(warp) => {
+                    var adesc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
+                    var name_buf: u8[128] = [0; 128];
+                    var name_len: u32 = 0;
+                    var vendor: u32 = 0x1414;
+                    var dev_id: u32 = 0x008C;
+                    var luid_opt: u64? = null;
+                    match warp.get().GetDesc1(&mut adesc) {
+                        ok() => {
+                            name_len = copy_wide_adapter_name(&adesc.Description, &mut name_buf);
+                            vendor = adesc.VendorId;
+                            dev_id = adesc.DeviceId;
+                            luid_opt = (adesc.AdapterLuid.LowPart as u64)
+                                | ((adesc.AdapterLuid.HighPart as u32 as u64) << 32);
+                        },
+                        err(_) => {},
+                    }
+                    let info = AdapterInfo {
+                        index: infos.len() as u32,
+                        vendor: vendor,
+                        device: dev_id,
+                        luid: luid_opt,
+                        kind: AdapterKind.software,
+                        name: name_buf,
+                        name_len: name_len,
+                        dedicated_video_memory: 0,
+                        limits: Limits {
+                            max_texture_2d: 16384,
+                            ..
+                        },
+                        supported: supported_base,
+                    };
+                    try infos.try_push(info);
+                    try entries.try_push(AdapterEntry {
+                        info: info,
+                        is_warp: true,
+                        dxgi_index: 0,
+                    });
+                },
+                err(_) => {},
+            }
+        }
+
+        if (infos.len() == 0) {
+            return err(GpuError.no_suitable_adapter);
+        }
+
+        let dlls = AtomicShared<D3d12Dlls>.new(D3d12Dlls {
+            d3d12_dll: move d3d12_dll,
+            dxgi_dll: move dxgi_dll,
+            kernel32_dll: move kernel32_dll,
+            fn_create_dev: fn_create_dev,
+            fn_create_event: fn_create_event,
+        });
+
+        let raw = try box_raw<D3d12Instance>(D3d12Instance {
+            dlls: move dlls,
+            factory: move factory,
+            entries: move entries,
+            infos: move infos,
+            debug_enabled: debug_enabled,
+        });
+        return ok(RawInstance { ptr: raw });
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 2));
+}
+
+pub fn D3d12.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+    unsafe {
+        let ip = inst.ptr.cast<D3d12Instance>();
+        let sl = (*ip).infos.as_slice();
+        return Slice<AdapterInfo>.from_raw_parts(inst, sl.as_ptr(), sl.len());
+    }
+}
+
+pub fn D3d12.open_device(
+    inst_raw: RawInstance,
+    adapter_index: u32,
+    desc: &DeviceDesc,
+): OpenedDevice fails GpuError {
+    unsafe {
+        let inst = inst_raw.ptr.cast<D3d12Instance>();
+        if ((adapter_index as usize) >= (*inst).entries.len()) {
+            return err(GpuError.invalid { what: InvalidKind.adapter_index });
+        }
+        let entry = (*inst).entries[adapter_index as usize];
+        let dlls = (*inst).dlls.clone();
+        let fn_create_dev = dlls.get().fn_create_dev;
+        let fn_create_event = dlls.get().fn_create_event;
+
+        var adapter_unk_opt: Com<d3d::IUnknown>? = null;
+        if (entry.is_warp) {
+            match (*inst).factory.get().EnumWarpAdapter<d3d::IDXGIAdapter>() {
+                ok(warp) => {
+                    match warp.cast<d3d::IUnknown>() {
+                        ok(u) => { adapter_unk_opt = move u; },
+                        err(hr) => { return err(map_hr(hr, 3)); },
+                    }
+                },
+                err(hr) => { return err(map_hr(hr, 4)); },
+            }
+        } else {
+            match (*inst).factory.get().EnumAdapters1(entry.dxgi_index) {
+                ok(hw) => {
+                    match hw.cast<d3d::IUnknown>() {
+                        ok(u) => { adapter_unk_opt = move u; },
+                        err(hr) => { return err(map_hr(hr, 5)); },
+                    }
+                },
+                err(hr) => { return err(map_hr(hr, 6)); },
+            }
+        }
+
+        var dev_opt: Com<d3d::ID3D12Device>? = null;
+        if let adapter_unk = move adapter_unk_opt {
+            var dev_out: void*? = null;
+            let dev_iid = d3d::ID3D12Device.iid();
+            let hr = fn_create_dev(
+                adapter_unk.as_raw(),
+                d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                &raw dev_iid,
+                com::void_slot(&mut dev_out),
+            );
+            match Com<d3d::ID3D12Device>.adopt_out(hr, dev_out) {
+                ok(d) => { dev_opt = move d; },
+                err(hre) => { return err(map_hr(hre, 7)); },
+            }
+        }
+
+        if let device = move dev_opt {
+            let gfx_q_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+                Priority: 0,
+                Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                NodeMask: 0,
+            };
+            var gfx_com_opt: Com<d3d::ID3D12CommandQueue>? = null;
+            match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&gfx_q_desc) {
+                ok(q) => {
+                    gfx_com_opt = move q;
+                },
+                err(hr) => {
+                    return err(map_hr(hr, 8));
+                },
+            }
+            if let gfx_com = move gfx_com_opt {
+                let gfx_fence = try make_fence_slot(&device, fn_create_event);
+
+                var compute_q: RawQueue? = null;
+                var compute_fence: FenceSlot? = null;
+                if (desc.queues.compute) {
+                    let cq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                        Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE,
+                        Priority: 0,
+                        Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                        NodeMask: 0,
+                    };
+                    match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&cq_desc) {
+                        ok(q) => {
+                            compute_fence = try make_fence_slot(&device, fn_create_event);
+                            let cp = try box_raw<D3d12Queue>(D3d12Queue {
+                                id: QueueId.from_repr(1),
+                                kind: QueueKind.compute,
+                                queue: move q,
+                                next_serial: 1,
+                            });
+                            compute_q = RawQueue { ptr: cp };
+                        },
+                        err(hr) => { return err(map_hr(hr, 9)); },
+                    }
+                }
+
+                var copy_q: RawQueue? = null;
+                var copy_fence: FenceSlot? = null;
+                if (desc.queues.copy) {
+                    let xq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                        Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COPY,
+                        Priority: 0,
+                        Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                        NodeMask: 0,
+                    };
+                    match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&xq_desc) {
+                        ok(q) => {
+                            copy_fence = try make_fence_slot(&device, fn_create_event);
+                            let xp = try box_raw<D3d12Queue>(D3d12Queue {
+                                id: QueueId.from_repr(2),
+                                kind: QueueKind.copy,
+                                queue: move q,
+                                next_serial: 1,
+                            });
+                            copy_q = RawQueue { ptr: xp };
+                        },
+                        err(hr) => { return err(map_hr(hr, 12)); },
+                    }
+                }
+
+                let dev_ptr = try box_raw<D3d12Device>(D3d12Device {
+                    dlls: move dlls,
+                    factory: (*inst).factory.clone(),
+                    device: move device,
+                    gfx_fence: move gfx_fence,
+                    compute_fence: move compute_fence,
+                    copy_fence: move copy_fence,
+                    debug_enabled: (*inst).debug_enabled,
+                    lost_code: Atomic<u32>.new(0),
+                });
+                let gfx_ptr = try box_raw<D3d12Queue>(D3d12Queue {
+                    id: QueueId.from_repr(0),
+                    kind: QueueKind.graphics,
+                    queue: move gfx_com,
+                    next_serial: 1,
+                });
+                let granted = desc.request & entry.info.supported;
+                return ok(OpenedDevice {
+                    device: RawDevice { ptr: dev_ptr },
+                    graphics: RawQueue { ptr: gfx_ptr },
+                    compute: compute_q,
+                    copy: copy_q,
+                    granted: granted,
+                });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 13));
+}
+
+pub fn D3d12.queue_id(q: RawQueue): QueueId {
+    unsafe {
+        return (*q.ptr.cast<D3d12Queue>()).id;
+    }
+}
+
+pub fn D3d12.queue_kind(q: RawQueue): QueueKind {
+    unsafe {
+        return (*q.ptr.cast<D3d12Queue>()).kind;
+    }
+}
+
+pub fn D3d12.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        let q = q_raw.ptr.cast<D3d12Queue>();
+        if let reason = lost_reason_from_code((*dev).lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if ((*q).next_serial >= FENCE_DEVICE_REMOVED - 1) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if let slot = fence_slot_for(&*dev, (*q).id) {
+            let target = (*q).next_serial;
+            match (*q).queue.get().Signal(slot.fence.as_raw(), target) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(&*dev, hr.code());
+                    return err(map_hr(hr, 30));
+                },
+            }
+            (*q).next_serial += 1;
+            slot.last_signaled.store(target);
+            return ok(Serial.from_repr(target));
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub fn D3d12.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        let q = q_raw.ptr.cast<D3d12Queue>();
+        if let reason = lost_reason_from_code((*dev).lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if (wait_on.serial.repr() == 0) {
+            return ok();
+        }
+        if let src_slot = fence_slot_for(&*dev, wait_on.queue) {
+            match (*q).queue.get().Wait(src_slot.fence.as_raw(), wait_on.serial.repr()) {
+                ok() => {
+                    return ok();
+                },
+                err(hr) => {
+                    latch_lost_from_hr(&*dev, hr.code());
+                    return err(map_hr(hr, 31));
+                },
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub fn D3d12.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        if let slot = fence_slot_for(&*dev, q_id) {
+            let v = slot.fence.get().GetCompletedValue();
+            if (v == FENCE_DEVICE_REMOVED) {
+                (*dev).lost_code.store(1);
+                return Serial.from_repr(0);
+            }
+            return Serial.from_repr(v);
+        }
+    }
+    return Serial.from_repr(0);
+}
+
+pub fn D3d12.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        if let reason = lost_reason_from_code((*dev).lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if (sub.serial.repr() == 0) {
+            return ok(true);
+        }
+        if let slot = fence_slot_for(&*dev, sub.queue) {
+            return wait_fence_slot(&*dev, slot, sub.serial.repr(), timeout_ns);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub fn D3d12.device_wait_idle(dev_raw: RawDevice) fails GpuError {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        if let reason = lost_reason_from_code((*dev).lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let gfx_last = (*dev).gfx_fence.last_signaled.load();
+        if (gfx_last > 0) {
+            discard try wait_fence_slot(&*dev, &(*dev).gfx_fence, gfx_last, 0xFFFFFFFFFFFFFFFF);
+        }
+        if let cf = &(*dev).compute_fence {
+            let last = cf.last_signaled.load();
+            if (last > 0) {
+                discard try wait_fence_slot(&*dev, cf, last, 0xFFFFFFFFFFFFFFFF);
+            }
+        }
+        if let xf = &(*dev).copy_fence {
+            let last = xf.last_signaled.load();
+            if (last > 0) {
+                discard try wait_fence_slot(&*dev, xf, last, 0xFFFFFFFFFFFFFFFF);
+            }
+        }
+    }
+    return ok();
+}
+
+pub fn D3d12.device_debug_messages(dev_raw: RawDevice): u64 {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        if (!(*dev).debug_enabled) {
+            return 0;
+        }
+        match (*dev).device.cast<d3d::ID3D12InfoQueue>() {
+            ok(iq) => {
+                return iq.get().GetNumStoredMessages();
+            },
+            err(_) => {
+                return 0;
+            },
+        }
+    }
+}
+
+pub fn D3d12.device_is_lost(dev_raw: RawDevice): bool {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        return (*dev).lost_code.load() != 0;
+    }
+}
+
+pub fn D3d12.device_lost_reason(dev_raw: RawDevice): LostReason? {
+    unsafe {
+        let dev = dev_raw.ptr.cast<D3d12Device>();
+        return lost_reason_from_code((*dev).lost_code.load());
+    }
+}
+
+pub fn D3d12.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
+    discard dev_raw;
+    unsafe {
+        discard unbox_raw<D3d12Queue>(q_raw.ptr);
+    }
+}
+
+pub fn D3d12.destroy_device(dev_raw: RawDevice) {
+    unsafe {
+        discard unbox_raw<D3d12Device>(dev_raw.ptr);
+    }
+}
+
+pub fn D3d12.destroy_instance(inst_raw: RawInstance) {
+    unsafe {
+        discard unbox_raw<D3d12Instance>(inst_raw.ptr);
+    }
+}
