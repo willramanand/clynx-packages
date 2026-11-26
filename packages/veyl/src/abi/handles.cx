@@ -1,0 +1,123 @@
+module abi::handles;
+
+import abi::types::PTAH_BUDGET_EXHAUSTED;
+import abi::types::PTAH_OK;
+import abi::types::PTAH_STALE_HANDLE;
+import abi::types::PtahHandle;
+import abi::types::PtahStatus;
+import std::collection::ArrayList;
+
+pub const MAX_HANDLES: usize = 1_000_000;
+pub const MAX_GEN24: u32 = 0x00FF_FFFF;
+
+pub struct HandleEntry {
+    pub kind: u8;
+    pub alive: bool;
+    pub gen: u32;
+    pub obj_id: u32;
+}
+
+/// Generational C ABI handle table (`kind:8 | gen:24 | index:32`; 0 = invalid).
+/// Cloning allocates a distinct handle slot so double release ALWAYS returns STALE_HANDLE (EA4).
+pub struct HandleTable {
+    entries: ArrayList<HandleEntry>;
+    free_slots: ArrayList<u32>;
+    pub live_count: u64;
+}
+
+pub fn HandleTable.new(): HandleTable {
+    return {
+        entries: ArrayList<HandleEntry>.new(),
+        free_slots: ArrayList<u32>.new(),
+        live_count: 0,
+    };
+}
+
+pub fn pack_handle(kind: u8, gen: u32, index: u32): PtahHandle {
+    return ((kind as u64) << 56)
+        | (((gen & MAX_GEN24) as u64) << 32)
+        | (index as u64);
+}
+
+pub fn handle_kind(h: PtahHandle): u8 => ((h >> 56) & 0xFF) as u8;
+pub fn handle_gen(h: PtahHandle): u32 => ((h >> 32) & (MAX_GEN24 as u64)) as u32;
+pub fn handle_index(h: PtahHandle): u32 => (h & 0xFFFF_FFFF) as u32;
+
+pub fn HandleTable.alloc(self: &mut HandleTable, kind: u8, obj_id: u32): PtahHandle? {
+    if let idx = self.free_slots.pop() {
+        let i = idx as usize;
+        let g = self.entries[i].gen;
+        self.entries[i].kind = kind;
+        self.entries[i].alive = true;
+        self.entries[i].obj_id = obj_id;
+        self.live_count += 1;
+        return pack_handle(kind, g, idx);
+    }
+    if (self.entries.len() >= MAX_HANDLES) {
+        return null;
+    }
+    let idx = self.entries.len() as u32;
+    let g: u32 = 1;
+    self.entries.push(HandleEntry { kind: kind, alive: true, gen: g, obj_id: obj_id });
+    self.live_count += 1;
+    return pack_handle(kind, g, idx);
+}
+
+pub fn HandleTable.resolve_any(self: &HandleTable, h: PtahHandle): HandleEntry? {
+    if (h == 0) {
+        return null;
+    }
+    let idx = handle_index(h) as usize;
+    if (idx >= self.entries.len()) {
+        return null;
+    }
+    let e = self.entries[idx];
+    if (!e.alive || e.kind != handle_kind(h) || e.gen != handle_gen(h)) {
+        return null;
+    }
+    return e;
+}
+
+pub fn HandleTable.resolve_kind(self: &HandleTable, h: PtahHandle, expect_kind: u8): u32? {
+    if let e = self.resolve_any(h) {
+        if (e.kind == expect_kind) {
+            return e.obj_id;
+        }
+    }
+    return null;
+}
+
+pub fn HandleTable.release(self: &mut HandleTable, h: PtahHandle): HandleEntry? {
+    if (h == 0) {
+        return null;
+    }
+    let idx_u32 = handle_index(h);
+    let idx = idx_u32 as usize;
+    if (idx >= self.entries.len()) {
+        return null;
+    }
+    let e = self.entries[idx];
+    if (!e.alive || e.kind != handle_kind(h) || e.gen != handle_gen(h)) {
+        return null;
+    }
+    self.entries[idx].alive = false;
+    self.live_count -= 1;
+    if (e.gen < MAX_GEN24) {
+        self.entries[idx].gen = e.gen + 1;
+        self.free_slots.push(idx_u32);
+    }
+    return e;
+}
+
+pub fn HandleTable.clear_all(self: &mut HandleTable) {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].alive) {
+            self.entries[i].alive = false;
+            if (self.entries[i].gen < MAX_GEN24) {
+                self.entries[i].gen += 1;
+                self.free_slots.push(i as u32);
+            }
+        }
+    }
+    self.live_count = 0;
+}

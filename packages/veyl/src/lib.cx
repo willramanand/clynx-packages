@@ -1,6 +1,8 @@
 module lib;
 
 pub import a11y::tree::A11yRegistry;
+pub import abi::abi_test::p2_abi_gate_marker;
+pub import abi::runtime::ptah_get_api;
 pub import a11y::tree::A11ySnapshot;
 pub import a11y::tree::A11ySpec;
 pub import a11y::tree::dump_text;
