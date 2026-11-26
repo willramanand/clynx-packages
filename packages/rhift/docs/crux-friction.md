@@ -354,3 +354,15 @@ Rules (Crux team, 2026-11-25):
   ```
 - **Wanted**: Both `FeatureSet.empty()` and `let a: FeatureSet = .depth | .compute;` should work identically through a transparent `type FeatureSet = Flags<Feature>;` alias.
 - **Did instead**: `TEMP WORKAROUND (F-031)` — used `Flags<Feature>.empty()` and `.insert(.depth)` in `src/types.cx` and `src/hal/null_backend.cx`.
+
+## F-032: `bind-c --com` swallows positive non-error `HRESULT` status codes (G2.2)
+- **Status**: open
+- **Severity**: ugly
+- **Symptom**: Generated COM wrappers for `HRESULT`-returning methods like `IDXGISwapChain3.Present` call `com::require(hr)` and return `Result<void, HResult>`, discarding positive success status codes such as `DXGI_STATUS_OCCLUDED` (`0x087A0001`), `DXGI_STATUS_MODE_CHANGED` (`0x087A0007`), or `S_FALSE` (`1`). Because `lpVtbl` on the sealed COM interface struct is private, callers cannot distinguish `S_OK` from `DXGI_STATUS_OCCLUDED` through the generated wrapper.
+- **Minimal repro**:
+  ```crux
+  // `DXGI_STATUS_OCCLUDED` (0x087A0001 > 0) returns `ok()`, indistinguishable from S_OK:
+  try swapchain.get().Present(0, DXGI_PRESENT_TEST);
+  ```
+- **Workaround**: `TEMP WORKAROUND (F-032)` in `src/hal/d3d12.cx` (`dxgi_present_raw`): read the vtable pointer from `sc.as_raw().cast<const d3d::IDXGISwapChain3Vtbl*>()` and invoke `((*vtbl).Present)(raw_sc, sync_interval, flags)` directly to inspect the raw `i32` HRESULT.
+- **What Crux should do**: Either return `Result<com::HResult, com::HResult>` / `com::HResult` for methods annotated with positive status codes in the COM overlay (e.g. `status = true`), or provide a `Present_raw` / `com::status(hr)` option in `bind-c --com`.

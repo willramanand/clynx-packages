@@ -489,6 +489,9 @@ pub unsafe fn Null.create_swapchain(
     if (desc.width > 16384 || desc.height > 16384 || desc.buffer_count < 2 || desc.buffer_count > 8) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
+    if (!desc.format.is_swapchain_compatible()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
@@ -562,9 +565,15 @@ pub unsafe fn Null.swapchain_resize(
             (*s).held_image = null;
             discard (*s).backstop_skip_count.fetch_add_wrapping(1);
         }
-        (*s).width = width;
-        (*s).height = height;
-        (*s).minimized = (width == 0 || height == 0);
+        if (width == 0 || height == 0) {
+            (*s).width = 0;
+            (*s).height = 0;
+            (*s).minimized = true;
+        } else {
+            (*s).width = width;
+            (*s).height = height;
+            (*s).minimized = false;
+        }
         (*s).next_image = 0;
         (*s).injected_status.store(0);
         discard (*s).resize_count.fetch_add_wrapping(1);

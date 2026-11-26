@@ -248,6 +248,17 @@ pub fn Format.to_u32(self: &Format): u32 {
     };
 }
 
+pub fn Format.is_swapchain_compatible(self: &Format): bool {
+    return match *self {
+        .rgba8_unorm => true,
+        .rgba8_srgb => true,
+        .bgra8_unorm => true,
+        .bgra8_srgb => true,
+        .rgba16_float => true,
+        _ => false,
+    };
+}
+
 pub enum MemoryUsage impl ops::Eq {
     device,
     upload,

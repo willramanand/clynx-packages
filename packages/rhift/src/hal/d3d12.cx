@@ -1173,6 +1173,17 @@ pub unsafe fn D3d12.swapchain_image_count(sc_raw: RawSwapchain): u32 {
     }
 }
 
+// TEMP WORKAROUND (F-032): `bind-c --com` wraps `HRESULT` methods via `com::require`,
+// which treats all non-negative status codes (like `DXGI_STATUS_OCCLUDED = 0x087A0001`) as `ok()`.
+// Call `IDXGISwapChain3Vtbl.Present` directly so positive DXGI status codes are preserved.
+fn dxgi_present_raw(sc: &Com<d3d::IDXGISwapChain3>, sync_interval: u32, flags: u32): i32 {
+    unsafe {
+        let raw_sc = sc.as_raw();
+        let vtbl = *(raw_sc.cast<const d3d::IDXGISwapChain3Vtbl*>());
+        return ((*vtbl).Present)(raw_sc, sync_interval, flags) as i32;
+    }
+}
+
 pub unsafe fn D3d12.swapchain_resize(
     dev_raw: RawDevice,
     gfx_q_raw: RawQueue,
@@ -1202,7 +1213,11 @@ pub unsafe fn D3d12.swapchain_resize(
             return ok();
         }
         // Release ALL backbuffer COM references BEFORE ResizeBuffers (D3D12 hard requirement).
+        // Park at minimized 0x0 first so any failure below never leaves a torn non-zero swapchain.
         (*sc).buffers.clear();
+        (*sc).minimized = true;
+        (*sc).width = 0;
+        (*sc).height = 0;
         match (*sc).swapchain.get().ResizeBuffers((*sc).buffer_count, width, height, (*sc).dxgi_format, 0) {
             ok() => {},
             err(hr) => {
@@ -1210,7 +1225,7 @@ pub unsafe fn D3d12.swapchain_resize(
                 return err(map_hr(hr, 46));
             },
         }
-        try populate_swapchain_rtvs(
+        match populate_swapchain_rtvs(
             &dev.device,
             &(*sc).swapchain,
             &(*sc).rtv_heap,
@@ -1218,7 +1233,13 @@ pub unsafe fn D3d12.swapchain_resize(
             (*sc).rtv_format,
             (*sc).buffer_count,
             &mut (*sc).buffers,
-        );
+        ) {
+            ok() => {},
+            err(e) => {
+                (*sc).buffers.clear();
+                return err(e);
+            },
+        }
         (*sc).width = width;
         (*sc).height = height;
         (*sc).minimized = false;
@@ -1250,23 +1271,20 @@ pub unsafe fn D3d12.swapchain_acquire(
             });
         }
         if ((*sc).occluded) {
-            match (*sc).swapchain.get().Present(0, DXGI_PRESENT_TEST) {
-                ok() => {
-                    (*sc).occluded = false;
-                },
-                err(hr) => {
-                    if (hr.code() == DXGI_STATUS_OCCLUDED) {
-                        return ok(RawAcquired {
-                            status: AcquireStatus.occluded,
-                            image_index: 0,
-                            width: (*sc).width,
-                            height: (*sc).height,
-                        });
-                    }
-                    latch_lost_from_hr(dev, hr.code());
-                    return err(map_hr(hr, 47));
-                },
+            let hr = dxgi_present_raw(&(*sc).swapchain, 0, DXGI_PRESENT_TEST);
+            if (hr == DXGI_STATUS_OCCLUDED) {
+                return ok(RawAcquired {
+                    status: AcquireStatus.occluded,
+                    image_index: 0,
+                    width: (*sc).width,
+                    height: (*sc).height,
+                });
             }
+            if (hr < 0) {
+                latch_lost_from_hr(dev, hr);
+                return err(map_hr(com::HResult.new(hr), 47));
+            }
+            (*sc).occluded = false;
         }
         let idx = (*sc).swapchain.get().GetCurrentBackBufferIndex();
         (*sc).held_image = idx;
@@ -1301,18 +1319,14 @@ pub unsafe fn D3d12.swapchain_present(
             .mailbox => { sync_interval = 0; },
             .immediate => { sync_interval = 0; },
         }
-        match (*sc).swapchain.get().Present(sync_interval, 0) {
-            ok() => {
-                (*sc).occluded = false;
-            },
-            err(hr) => {
-                if (hr.code() == DXGI_STATUS_OCCLUDED) {
-                    (*sc).occluded = true;
-                } else {
-                    latch_lost_from_hr(dev, hr.code());
-                    return err(map_hr(hr, 48));
-                }
-            },
+        let hr = dxgi_present_raw(&(*sc).swapchain, sync_interval, 0);
+        if (hr == DXGI_STATUS_OCCLUDED) {
+            (*sc).occluded = true;
+        } else if (hr < 0) {
+            latch_lost_from_hr(dev, hr);
+            return err(map_hr(com::HResult.new(hr), 48));
+        } else {
+            (*sc).occluded = false;
         }
         return D3d12.queue_signal(dev_raw, gfx_q_raw);
     }

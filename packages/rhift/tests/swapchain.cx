@@ -137,15 +137,11 @@ fn open_test_window(w: u32, h: u32): TestWindow? {
 @target::os("windows")
 fn TestWindow.native(self: &TestWindow): NativeWindow {
     var hinst_addr: usize = 0;
-    var hwnd_addr: usize = 0;
-    unsafe {
-        if let hi = self.hinstance {
-            hinst_addr = memory::transmute<usize>(hi);
-        }
-        hwnd_addr = memory::transmute<usize>(self.hwnd);
+    if let hi = self.hinstance {
+        hinst_addr = hi.expose_provenance();
     }
     return NativeWindow.win32 {
-        hwnd: hwnd_addr,
+        hwnd: self.hwnd.expose_provenance(),
         hinstance: hinst_addr,
     };
 }
@@ -320,12 +316,8 @@ fn open_test_window(w: u32, h: u32): TestWindow? {
 
 @target::os("linux")
 fn TestWindow.native(self: &TestWindow): NativeWindow {
-    var conn_addr: usize = 0;
-    unsafe {
-        conn_addr = memory::transmute<usize>(self.conn);
-    }
     return NativeWindow.xcb {
-        connection: conn_addr,
+        connection: self.conn.expose_provenance(),
         window: self.win_id,
     };
 }
@@ -403,6 +395,14 @@ fn test_null_swapchain(): i32 fails GpuError {
                         if let .invalid { what } = e {
                             match what { .out_of_bounds => {}, _ => { return ok(15); } }
                         } else { return ok(16); }
+                    },
+                }
+                match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { format: Format.d32_float, .. }) {
+                    ok(_) => { return ok(55); },
+                    err(e) => {
+                        if let .invalid { what } = e {
+                            match what { .invalid_state => {}, _ => { return ok(56); } }
+                        } else { return ok(57); }
                     },
                 }
                 match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { .. }) {
@@ -607,6 +607,46 @@ fn exercise_gpu_swapchain<B: Backend>(
                 if (!(try dev.core.wait(last_sub, WAIT_TIMEOUT_NS))) {
                     return ok(102);
                 }
+            }
+
+            // Acquire -> skip -> IMMEDIATELY acquire & present WITHOUT resize (tests Vulkan WSI recreate!).
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => { try dev.graphics.skip(&dev.core, move image); },
+                .suboptimal { image } => { try dev.graphics.skip(&dev.core, move image); },
+                .out_of_date => {},
+                .occluded => {},
+            }
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .suboptimal { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .out_of_date => {
+                    try sc.resize(&dev.core, &mut dev.graphics, 256, 256);
+                },
+                .occluded => {},
+            }
+
+            // Acquire -> abandon() -> IMMEDIATELY acquire & present (tests runtime backstop on real GPU!).
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => { (move image).abandon(); },
+                .suboptimal { image } => { (move image).abandon(); },
+                .out_of_date => {},
+                .occluded => {},
+            }
+            match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                .ready { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .suboptimal { image } => {
+                    last_sub = try dev.graphics.present(&dev.core, move image);
+                },
+                .out_of_date => {
+                    try sc.resize(&dev.core, &mut dev.graphics, 256, 256);
+                },
+                .occluded => {},
             }
 
             // Acquire -> skip -> resize to 320x200 -> present 2 frames.

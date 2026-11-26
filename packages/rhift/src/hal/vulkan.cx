@@ -243,6 +243,7 @@ struct VkDevFns {
     destroy_device: vk::PFN_vkDestroyDevice;
     get_device_queue: vk::PFN_vkGetDeviceQueue;
     device_wait_idle: vk::PFN_vkDeviceWaitIdle;
+    queue_wait_idle: vk::PFN_vkQueueWaitIdle;
     create_semaphore: vk::PFN_vkCreateSemaphore;
     destroy_semaphore: vk::PFN_vkDestroySemaphore;
     get_semaphore_counter_value: vk::PFN_vkGetSemaphoreCounterValue;
@@ -374,9 +375,11 @@ struct VkSwapchain {
     acquire_cursor: usize;
     active_acquire_slot: usize;
     acquire_fence: vk::VkFence;
+    acquire_fence_pending: bool;
     cmd_pool: vk::VkCommandPool;
     cmd_buf: vk::VkCommandBuffer?;
     last_present_serial: u64;
+    needs_recreate: bool;
     minimized: bool;
     held_image: u32?;
 }
@@ -416,15 +419,30 @@ fn vk_swapchain_clear_images(sc: &mut VkSwapchain) {
             sc.swapchain = vk::VkSwapchainKHR.from_repr(0);
         }
         sc.held_image = null;
+        sc.needs_recreate = false;
     }
 }
 
 drop fn VkSwapchain(self: &mut VkSwapchain) {
     let dev_arc = self.dev.clone();
     let dev = dev_arc.get();
-    unsafe {
-        if (dev.lost_code.load() == 0) {
-            discard (dev.vkd.device_wait_idle)(dev.device);
+    // Wait strictly via thread-safe timeline semaphore + acquire fence rather than `vkDeviceWaitIdle`,
+    // which requires external synchronization across ALL queues (compute/copy/graphics).
+    if (dev.lost_code.load() == 0) {
+        var max_ser = self.last_present_serial;
+        for (var i: usize = 0; i < self.acquire_serials.len(); i += 1) {
+            if (self.acquire_serials[i] > max_ser) {
+                max_ser = self.acquire_serials[i];
+            }
+        }
+        if (max_ser > 0) {
+            discard vk_wait_timeline_value(dev, dev.gfx_timeline, max_ser, DEFAULT_FENCE_TIMEOUT_NS);
+        }
+        if (self.acquire_fence_pending && self.acquire_fence.repr() != 0) {
+            unsafe {
+                discard (dev.vkd.wait_for_fences)(dev.device, 1, &raw self.acquire_fence, vk::VK_TRUE, DEFAULT_FENCE_TIMEOUT_NS);
+            }
+            self.acquire_fence_pending = false;
         }
     }
     vk_swapchain_clear_images(self);
@@ -1164,6 +1182,7 @@ pub unsafe fn Vulkan.open_device(
                 destroy_device: fn_destroy_dev,
                 get_device_queue: try load_dev_fn<vk::PFN_vkGetDeviceQueue>(gdpa, dev, c"vkGetDeviceQueue"),
                 device_wait_idle: try load_dev_fn<vk::PFN_vkDeviceWaitIdle>(gdpa, dev, c"vkDeviceWaitIdle"),
+                queue_wait_idle: try load_dev_fn<vk::PFN_vkQueueWaitIdle>(gdpa, dev, c"vkQueueWaitIdle"),
                 create_semaphore: try load_dev_fn<vk::PFN_vkCreateSemaphore>(gdpa, dev, c"vkCreateSemaphore"),
                 destroy_semaphore: try load_dev_fn<vk::PFN_vkDestroySemaphore>(gdpa, dev, c"vkDestroySemaphore"),
                 get_semaphore_counter_value: try load_dev_fn<vk::PFN_vkGetSemaphoreCounterValue>(gdpa, dev, c"vkGetSemaphoreCounterValue"),
@@ -1696,19 +1715,23 @@ fn clamp_u32_vk(v: u32, lo: u32, hi: u32): u32 {
     return v;
 }
 
-fn vk_rebuild_swapchain(sc: &mut VkSwapchain, req_w: u32, req_h: u32) fails GpuError {
-    let dev_arc = sc.dev.clone();
-    let dev = dev_arc.get();
-    unsafe {
-        let wr = (dev.vkd.device_wait_idle)(dev.device);
-        if (wr == vk::VkResult.VK_ERROR_DEVICE_LOST) {
-            dev.lost_code.store(1);
-            return err(GpuError.device_lost { reason: LostReason.unknown });
-        }
-        try check_vk(wr, 145);
+fn check_vk_dev(dev: &VkDeviceShared, res: vk::VkResult, site: u32) fails GpuError {
+    if (res == vk::VkResult.VK_ERROR_DEVICE_LOST) {
+        dev.lost_code.store(1);
+        return err(GpuError.device_lost { reason: LostReason.unknown });
     }
-    vk_swapchain_clear_images(sc);
+    if (res != vk::VkResult.VK_SUCCESS) {
+        return err(map_vk(res, site));
+    }
+    return ok();
+}
 
+fn vk_rebuild_swapchain_inner(
+    sc: &mut VkSwapchain,
+    dev: &VkDeviceShared,
+    req_w: u32,
+    req_h: u32,
+) fails GpuError {
     if (req_w == 0 || req_h == 0) {
         sc.minimized = true;
         sc.extent = Extent2D { width: 0, height: 0 };
@@ -1718,7 +1741,7 @@ fn vk_rebuild_swapchain(sc: &mut VkSwapchain, req_w: u32, req_h: u32) fails GpuE
     var caps = memory::c_zeroed<vk::VkSurfaceCapabilitiesKHR>();
     if let fn_caps = dev.inst.get().vki.get_surface_capabilities {
         unsafe {
-            try check_vk(fn_caps(dev.physical, sc.surface, &raw mut caps), 146);
+            try check_vk_dev(dev, fn_caps(dev.physical, sc.surface, &raw mut caps), 146);
         }
     } else {
         return err(GpuError.unsupported { feature: FeatureId.swapchain });
@@ -1771,18 +1794,16 @@ fn vk_rebuild_swapchain(sc: &mut VkSwapchain, req_w: u32, req_h: u32) fails GpuE
 
     if let fn_create_sc = dev.vkd.create_swapchain {
         unsafe {
-            try check_vk(fn_create_sc(dev.device, &raw sc_ci, null, &raw mut sc.swapchain), 147);
+            try check_vk_dev(dev, fn_create_sc(dev.device, &raw sc_ci, null, &raw mut sc.swapchain), 147);
         }
     } else {
         return err(GpuError.unsupported { feature: FeatureId.swapchain });
     }
-    sc.extent = Extent2D { width: extent.width, height: extent.height };
-    sc.minimized = false;
 
     if let fn_get_imgs = dev.vkd.get_swapchain_images {
         var img_count: u32 = 0;
         unsafe {
-            try check_vk(fn_get_imgs(dev.device, sc.swapchain, &raw mut img_count, null), 148);
+            try check_vk_dev(dev, fn_get_imgs(dev.device, sc.swapchain, &raw mut img_count, null), 148);
         }
         if (img_count == 0) {
             return err(GpuError.surface_lost);
@@ -1795,7 +1816,7 @@ fn vk_rebuild_swapchain(sc: &mut VkSwapchain, req_w: u32, req_h: u32) fails GpuE
         unsafe {
             let gr = fn_get_imgs(dev.device, sc.swapchain, &raw mut img_count, img_buf.as_mut_slice().as_mut_ptr());
             if (gr != vk::VkResult.VK_SUCCESS && gr != vk::VkResult.VK_INCOMPLETE) {
-                return err(map_vk(gr, 149));
+                try check_vk_dev(dev, gr, 149);
             }
         }
         var n = img_count as usize;
@@ -1837,26 +1858,74 @@ fn vk_rebuild_swapchain(sc: &mut VkSwapchain, req_w: u32, req_h: u32) fails GpuE
             };
             var iv = vk::VkImageView.from_repr(0);
             unsafe {
-                try check_vk((dev.vkd.create_image_view)(dev.device, &raw iv_ci, null, &raw mut iv), 150);
+                try check_vk_dev(dev, (dev.vkd.create_image_view)(dev.device, &raw iv_ci, null, &raw mut iv), 150);
             }
             sc.views.push_within_capacity(iv);
 
             var psem = vk::VkSemaphore.from_repr(0);
             unsafe {
-                try check_vk((dev.vkd.create_semaphore)(dev.device, &raw sem_ci, null, &raw mut psem), 151);
+                try check_vk_dev(dev, (dev.vkd.create_semaphore)(dev.device, &raw sem_ci, null, &raw mut psem), 151);
             }
             sc.present_sems.push_within_capacity(psem);
 
             var asem = vk::VkSemaphore.from_repr(0);
             unsafe {
-                try check_vk((dev.vkd.create_semaphore)(dev.device, &raw sem_ci, null, &raw mut asem), 155);
+                try check_vk_dev(dev, (dev.vkd.create_semaphore)(dev.device, &raw sem_ci, null, &raw mut asem), 155);
             }
             sc.acquire_sems.push_within_capacity(asem);
             sc.acquire_serials.push_within_capacity(0);
         }
+        sc.extent = Extent2D { width: extent.width, height: extent.height };
+        sc.minimized = false;
+        sc.needs_recreate = false;
         return ok();
     }
     return err(GpuError.unsupported { feature: FeatureId.swapchain });
+}
+
+fn vk_rebuild_swapchain(
+    sc: &mut VkSwapchain,
+    wait_queue: vk::VkQueue?,
+    req_w: u32,
+    req_h: u32,
+) fails GpuError {
+    let dev_arc = sc.dev.clone();
+    let dev = dev_arc.get();
+    // Only wait on the exclusively-borrowed graphics queue (never `vkDeviceWaitIdle` which would
+    // race concurrent compute/copy queues) and only when tearing down an existing swapchain.
+    if (sc.swapchain.repr() != 0) {
+        if let wq = wait_queue {
+            unsafe {
+                try check_vk_dev(dev, (dev.vkd.queue_wait_idle)(wq), 145);
+            }
+        }
+        if (sc.acquire_fence_pending && sc.acquire_fence.repr() != 0) {
+            unsafe {
+                try check_vk_dev(
+                    dev,
+                    (dev.vkd.wait_for_fences)(dev.device, 1, &raw sc.acquire_fence, vk::VK_TRUE, DEFAULT_FENCE_TIMEOUT_NS),
+                    145,
+                );
+            }
+            sc.acquire_fence_pending = false;
+        }
+    }
+    vk_swapchain_clear_images(sc);
+    sc.extent = Extent2D { width: 0, height: 0 };
+    sc.minimized = true;
+
+    match vk_rebuild_swapchain_inner(sc, dev, req_w, req_h) {
+        ok() => {
+            return ok();
+        },
+        err(e) => {
+            // Roll back any partial swapchain/views/semaphores and leave cleanly parked at 0x0.
+            vk_swapchain_clear_images(sc);
+            sc.extent = Extent2D { width: 0, height: 0 };
+            sc.minimized = true;
+            return err(e);
+        },
+    }
 }
 
 fn vk_wait_timeline_value(dev: &VkDeviceShared, sem: vk::VkSemaphore, value: u64, timeout_ns: u64) fails GpuError {
@@ -1928,16 +1997,18 @@ pub unsafe fn Vulkan.create_swapchain(
             acquire_cursor: 0,
             active_acquire_slot: 0,
             acquire_fence: vk::VkFence.from_repr(0),
+            acquire_fence_pending: false,
             cmd_pool: vk::VkCommandPool.from_repr(0),
             cmd_buf: null,
             last_present_serial: 0,
+            needs_recreate: false,
             minimized: false,
             held_image: null,
         };
 
         var supported: vk::VkBool32 = vk::VK_FALSE;
         if let fn_sup = dev.inst.get().vki.get_surface_support {
-            try check_vk(fn_sup(dev.physical, dev.gfx_family, sc.surface, &raw mut supported), 153);
+            try check_vk_dev(dev, fn_sup(dev.physical, dev.gfx_family, sc.surface, &raw mut supported), 153);
         }
         if (supported != vk::VK_TRUE) {
             return err(GpuError.unsupported { feature: FeatureId.swapchain });
@@ -1945,15 +2016,12 @@ pub unsafe fn Vulkan.create_swapchain(
 
         var caps = memory::c_zeroed<vk::VkSurfaceCapabilitiesKHR>();
         if let fn_caps = dev.inst.get().vki.get_surface_capabilities {
-            try check_vk(fn_caps(dev.physical, sc.surface, &raw mut caps), 154);
+            try check_vk_dev(dev, fn_caps(dev.physical, sc.surface, &raw mut caps), 154);
         }
 
         let sf = try pick_vk_surface_format(dev, sc.surface, desc.format);
         sc.surface_format = sf;
-        let rf = rhift_format_from_vk(sf.format);
-        if (rf != Format.unknown) {
-            sc.rhift_format = rf;
-        }
+        sc.rhift_format = rhift_format_from_vk(sf.format);
         sc.present_mode = try pick_vk_present_mode(dev, sc.surface, desc.present_mode);
         sc.comp_alpha = pick_vk_composite_alpha(caps.supportedCompositeAlpha, desc.alpha_mode);
 
@@ -1962,7 +2030,7 @@ pub unsafe fn Vulkan.create_swapchain(
             pNext: null,
             flags: 0,
         };
-        try check_vk((dev.vkd.create_fence)(dev.device, &raw fence_ci, null, &raw mut sc.acquire_fence), 156);
+        try check_vk_dev(dev, (dev.vkd.create_fence)(dev.device, &raw fence_ci, null, &raw mut sc.acquire_fence), 156);
 
         let pool_ci = vk::VkCommandPoolCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -1970,7 +2038,7 @@ pub unsafe fn Vulkan.create_swapchain(
             flags: vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_TRANSIENT_BIT.raw() as u32,
             queueFamilyIndex: dev.gfx_family,
         };
-        try check_vk((dev.vkd.create_command_pool)(dev.device, &raw pool_ci, null, &raw mut sc.cmd_pool), 157);
+        try check_vk_dev(dev, (dev.vkd.create_command_pool)(dev.device, &raw pool_ci, null, &raw mut sc.cmd_pool), 157);
 
         let alloc_ci = vk::VkCommandBufferAllocateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -1980,10 +2048,10 @@ pub unsafe fn Vulkan.create_swapchain(
             commandBufferCount: 1,
         };
         var cb_slot = Uninit<vk::VkCommandBuffer>.new();
-        try check_vk((dev.vkd.allocate_command_buffers)(dev.device, &raw alloc_ci, cb_slot.as_mut_ptr()), 158);
+        try check_vk_dev(dev, (dev.vkd.allocate_command_buffers)(dev.device, &raw alloc_ci, cb_slot.as_mut_ptr()), 158);
         sc.cmd_buf = cb_slot.assume_init();
 
-        try vk_rebuild_swapchain(&mut sc, desc.width, desc.height);
+        try vk_rebuild_swapchain(&mut sc, null, desc.width, desc.height);
         let ptr = try box_raw<VkSwapchain>(move sc);
         return ok(RawSwapchain { ptr: ptr });
     }
@@ -2015,16 +2083,16 @@ pub unsafe fn Vulkan.swapchain_resize(
     height: u32,
 ) fails GpuError {
     discard dev_raw;
-    discard gfx_q_raw;
     if (width > 16384 || height > 16384) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
+        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
         let sc = sc_raw.ptr.cast<VkSwapchain>();
         if ((*sc).dev.get().lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
-        return vk_rebuild_swapchain(&mut *sc, width, height);
+        return vk_rebuild_swapchain(&mut *sc, (*q).queue, width, height);
     }
 }
 
@@ -2048,13 +2116,37 @@ pub unsafe fn Vulkan.swapchain_acquire(
                 height: 0,
             });
         }
-        // Backstop if caller somehow skipped without clearing held_image.
+        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
+        // Backstop if caller abandoned a held image without presenting/skipping.
         if let held = (*sc).held_image {
             try Vulkan.swapchain_skip(dev_raw, gfx_q_raw, sc_raw, held);
         }
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
+        // Base VK_KHR_swapchain has no release-image call; recreate after a skip so skipped slots
+        // never exhaust minImageCount on subsequent acquires without an explicit resize.
+        if ((*sc).needs_recreate) {
+            let cur_w = (*sc).extent.width;
+            let cur_h = (*sc).extent.height;
+            try vk_rebuild_swapchain(&mut *sc, (*q).queue, cur_w, cur_h);
+            if ((*sc).minimized || (*sc).swapchain.repr() == 0) {
+                return ok(RawAcquired {
+                    status: AcquireStatus.occluded,
+                    image_index: 0,
+                    width: 0,
+                    height: 0,
+                });
+            }
+        }
         if ((*sc).acquire_sems.len() == 0) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        // Ensure `acquire_fence` is not still pending from a prior timed-out wait before resetting it.
+        if ((*sc).acquire_fence_pending) {
+            try check_vk_dev(
+                dev,
+                (dev.vkd.wait_for_fences)(dev.device, 1, &raw (*sc).acquire_fence, vk::VK_TRUE, DEFAULT_FENCE_TIMEOUT_NS),
+                159,
+            );
+            (*sc).acquire_fence_pending = false;
         }
         let slot = (*sc).acquire_cursor % (*sc).acquire_sems.len();
         let wait_ser = (*sc).acquire_serials[slot];
@@ -2063,7 +2155,7 @@ pub unsafe fn Vulkan.swapchain_acquire(
             (*sc).acquire_serials[slot] = 0;
         }
         let acq_sem = (*sc).acquire_sems[slot];
-        try check_vk((dev.vkd.reset_fences)(dev.device, 1, &raw (*sc).acquire_fence), 159);
+        try check_vk_dev(dev, (dev.vkd.reset_fences)(dev.device, 1, &raw (*sc).acquire_fence), 159);
         var idx: u32 = 0;
         if let fn_acq = dev.vkd.acquire_next_image {
             let r = fn_acq(dev.device, (*sc).swapchain, timeout_ns, acq_sem, (*sc).acquire_fence, &raw mut idx);
@@ -2085,15 +2177,16 @@ pub unsafe fn Vulkan.swapchain_acquire(
             if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_SUBOPTIMAL_KHR) {
                 return err(map_vk(r, 160));
             }
-            let wr = (dev.vkd.wait_for_fences)(dev.device, 1, &raw (*sc).acquire_fence, vk::VK_TRUE, DEFAULT_FENCE_TIMEOUT_NS);
-            if (wr == vk::VkResult.VK_ERROR_DEVICE_LOST) {
-                dev.lost_code.store(1);
-                return err(GpuError.device_lost { reason: LostReason.unknown });
-            }
-            try check_vk(wr, 161);
+            // Latch acquired slot/fence immediately BEFORE waiting so a wait timeout never corrupts state.
             (*sc).active_acquire_slot = slot;
             (*sc).acquire_cursor = (slot + 1) % (*sc).acquire_sems.len();
             (*sc).held_image = idx;
+            (*sc).acquire_fence_pending = true;
+
+            let wr = (dev.vkd.wait_for_fences)(dev.device, 1, &raw (*sc).acquire_fence, vk::VK_TRUE, DEFAULT_FENCE_TIMEOUT_NS);
+            try check_vk_dev(dev, wr, 161);
+            (*sc).acquire_fence_pending = false;
+
             var st = AcquireStatus.ready;
             if (r == vk::VkResult.VK_SUBOPTIMAL_KHR) {
                 st = AcquireStatus.suboptimal;
@@ -2148,6 +2241,8 @@ pub unsafe fn Vulkan.swapchain_present(
             };
             try check_vk((dev.vkd.begin_command_buffer)(cb, &raw begin_ci), 163);
 
+            // TODO(G2.3): replace UNDEFINED -> PRESENT_SRC_KHR stub with CommandList-rendered
+            // layout transition once `submit_present` accepts recorded command lists.
             let barrier = vk::VkImageMemoryBarrier2 {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
                 pNext: null,
@@ -2341,12 +2436,10 @@ pub unsafe fn Vulkan.swapchain_skip(
         };
         let r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
         (*sc).held_image = null;
-        if (r == vk::VkResult.VK_ERROR_DEVICE_LOST) {
-            dev.lost_code.store(1);
-            return err(GpuError.device_lost { reason: LostReason.unknown });
-        }
-        try check_vk(r, 167);
+        try check_vk_dev(dev, r, 167);
         (*q).next_serial += 1;
+        (*sc).acquire_serials[acq_slot] = target;
+        (*sc).needs_recreate = true;
         try vk_wait_timeline_value(dev, (*q).timeline, target, DEFAULT_FENCE_TIMEOUT_NS);
         (*sc).acquire_serials[acq_slot] = 0;
         return ok();

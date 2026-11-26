@@ -420,6 +420,9 @@ pub unsafe fn DeviceCore.create_swapchain(
     if (desc.width > 16384 || desc.height > 16384 || desc.buffer_count < 2 || desc.buffer_count > 8) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
+    if (!desc.format.is_swapchain_compatible()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     if let dev = self.raw {
         if let raw_q = q.raw {
             // SAFETY: Caller guarantees `window` outlives swapchain; `dev` and `raw_q` belong to `B`.
@@ -732,10 +735,13 @@ pub fn Queue.present(
     }
     if let dev = core.raw {
         if let q = self.raw {
+            swap.held_image = null;
             // SAFETY: `dev`, `q`, and `swap.raw` belong to the same live device of backend `B`.
+            // Clearing `swap.held_image` here prevents double-skip if `swapchain_present` fails
+            // after consuming the backend's held state; Vulkan keeps its own internal `held_image`
+            // latched until `queue_submit2` actually consumes the acquire semaphore.
             unsafe {
                 let s = try B.swapchain_present(dev, q, swap.raw, img_index);
-                swap.held_image = null;
                 self.last_serial = s;
                 return ok(Submission { queue: self.queue_id, serial: s });
             }
