@@ -64,6 +64,22 @@
       "bytes": 1324,
       "sha256": "b20ac03a82b32f34ec6fa3a2f7217ea273d23136929369df898b441eecb3f869"
     },
+    "shaders/src/gen_compute_fill.cx": {
+      "bytes": 2321,
+      "sha256": "933cb3855b962b2aa520786ad3280e114f57b97d86e277675b4713acec31b2fe"
+    },
+    "shaders/src/gen_mesh.cx": {
+      "bytes": 1251,
+      "sha256": "04e1afd6727fceb395e858acc6f4e5bce98f13ef02edcc00a45edb583e1fb419"
+    },
+    "shaders/src/gen_textured_quad.cx": {
+      "bytes": 1059,
+      "sha256": "b64642896446afb29e6a9addb6a8c0244957860b9e56b366a80d13929df02aed"
+    },
+    "shaders/src/gen_triangle.cx": {
+      "bytes": 1133,
+      "sha256": "ca28eeafb62fa231bb8ce43e1b92b3a48ae252cec4db52cfe8fc3303e74b3c77"
+    },
     "shaders/textured_quad.slang": {
       "bytes": 1215,
       "sha256": "e779c6f3c51e5a221ac40da1dbb64919e00d14d47398d4df89fa5e379b5ef81d"

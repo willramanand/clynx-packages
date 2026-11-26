@@ -93,6 +93,7 @@ pub import types::AcquireStatus;
 pub import types::AdapterInfo;
 pub import types::AdapterKind;
 pub import types::AddressMode;
+pub import types::AdoptedDeviceDesc;
 pub import types::AllocRequirements;
 pub import types::AlphaMode;
 pub import types::BindGroupDesc;

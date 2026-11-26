@@ -35,6 +35,8 @@ import std::string::StringView;
 import std::sync::Mutex;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::AdapterKind;
+import types::AdoptedDeviceDesc;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -57,6 +59,7 @@ import types::GraphicsPipelineDesc;
 import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
+import types::Limits;
 import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
@@ -1176,6 +1179,91 @@ pub fn DeviceCore.read_buffer(
     if let dev = self.raw {
         unsafe {
             return B.read_buffer(dev, buf.res_key.slot, buf.res_key.generation, offset, dst);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.native_device_handle(self: &DeviceCore<B>): usize? {
+    if let dev = self.raw {
+        unsafe { return B.device_native_handle(dev); }
+    }
+    return null;
+}
+
+pub fn DeviceCore.native_instance_handle(self: &DeviceCore<B>): usize? {
+    if let dev = self.raw {
+        unsafe { return B.device_native_instance_handle(dev); }
+    }
+    return null;
+}
+
+pub fn DeviceCore.native_physical_handle(self: &DeviceCore<B>): usize? {
+    if let dev = self.raw {
+        unsafe { return B.device_native_physical_handle(dev); }
+    }
+    return null;
+}
+
+pub fn DeviceCore.native_texture_handle(self: &DeviceCore<B>, tex: &Texture): usize? {
+    if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
+        return null;
+    }
+    if let dev = self.raw {
+        unsafe { return B.texture_native_handle(dev, tex.res_key.slot, tex.res_key.generation); }
+    }
+    return null;
+}
+
+// Adopts a host-owned native texture (`ID3D12Resource*` / `VkImage`) without taking sole ownership:
+// on D3D12 Rhift AddRefs and releases only its own ref; on Vulkan Rhift never destroys the host VkImage.
+// SAFETY: Caller guarantees `native_handle` is a valid live texture on this device matching `desc`
+// and remains alive until after the adopted `Texture` is retired and collected.
+pub unsafe fn DeviceCore.adopt_texture(
+    self: &DeviceCore<B>,
+    native_handle: usize,
+    desc: TextureDesc,
+): Texture fails GpuError {
+    if (native_handle == 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.depth != 1 || desc.mip_levels > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if ((desc.sample_count != 1 && desc.sample_count != 4)
+        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
+    {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (desc.usage.raw() == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.adopt_texture(dev, native_handle, &desc);
+            match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_texture(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(Texture {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                tex_width: desc.width,
+                tex_height: desc.height,
+                tex_mip_levels: desc.mip_levels,
+                tex_sample_count: desc.sample_count,
+                tex_format: desc.format,
+                tex_usage: desc.usage,
+                has_heap: false,
+                heap_slot: 0,
+                heap_gen: 0,
+                heap_alloc: null,
+            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -3218,6 +3306,20 @@ pub unsafe fn Queue.raw_handle(self: &Queue<B>): RawQueue? {
     return self.raw;
 }
 
+pub fn Queue.native_queue_handle(self: &Queue<B>): usize? {
+    if let q = self.raw {
+        unsafe { return B.queue_native_handle(q); }
+    }
+    return null;
+}
+
+pub fn Queue.native_queue_family(self: &Queue<B>): u32 {
+    if let q = self.raw {
+        unsafe { return B.queue_native_family(q); }
+    }
+    return 0;
+}
+
 // Signals the queue's GPU timeline fence/semaphore and returns the monotonic Submission token.
 pub fn Queue.signal(self: &mut Queue<B>, core: &DeviceCore<B>): Submission fails GpuError {
     if (self.device_id.repr() != core.dev_id.repr()) {
@@ -3392,6 +3494,58 @@ pub struct Device<B: Backend> {
     pub compute: Queue<B>?;
     pub copy: Queue<B>?;
     pub features: Features;
+}
+
+// Adopts a host-owned native GPU device + graphics queue (`ID3D12Device*`+`ID3D12CommandQueue*`
+// or `VkInstance`+`VkPhysicalDevice`+`VkDevice`+`VkQueue`) without taking sole ownership.
+// SAFETY: Caller guarantees all native handles in `desc` are valid, live, and compatible with
+// backend `B` (Vulkan 1.3 timeline semaphores + dynamic rendering + sync2 enabled on Vulkan),
+// that the host does not concurrently submit to the adopted graphics queue without external
+// synchronization (Vulkan queue external-sync rule), and that all native handles remain alive
+// until after the returned `Device<B>` is closed or dropped.
+pub unsafe fn Device.adopt(desc: AdoptedDeviceDesc): Device<B> fails GpuError {
+    if (desc.frames_in_flight == 0 || desc.frames_in_flight > 8) {
+        return err(GpuError.invalid { what: InvalidKind.frames_in_flight });
+    }
+    unsafe {
+        let opened = try B.adopt_device(&desc);
+        let dev_id = DeviceId.from_repr(NEXT_DEVICE_ID.fetch_add_wrapping(1));
+        let gfx_id = B.queue_id(opened.graphics);
+        let gfx_kind = B.queue_kind(opened.graphics);
+        let adopted_adapter = AdapterInfo {
+            index: 0,
+            vendor: 0,
+            device: 0,
+            luid: null,
+            kind: AdapterKind.other,
+            name: [0; 128],
+            name_len: 0,
+            dedicated_video_memory: 0,
+            limits: Limits { max_texture_2d: 16384, .. },
+            supported: opened.granted,
+        };
+        return ok(Device<B> {
+            core: DeviceCore<B> {
+                dev_id: dev_id,
+                adapter: adopted_adapter,
+                max_frames: desc.frames_in_flight,
+                epoch: Atomic<u64>.new(1),
+                retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
+                heaps: Mutex<ArrayList<CoreHeapSlot>>.new(ArrayList<CoreHeapSlot>.new()),
+                raw: opened.device,
+            },
+            graphics: Queue<B> {
+                device_id: dev_id,
+                queue_id: gfx_id,
+                queue_kind: gfx_kind,
+                raw: opened.graphics,
+                last_serial: Serial.from_repr(0),
+            },
+            compute: null,
+            copy: null,
+            features: mint_features(dev_id, opened.granted),
+        });
+    }
 }
 
 // Drains all queues on the device. Taking `&mut Device<B>` statically guarantees no

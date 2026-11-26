@@ -15,6 +15,7 @@ import std::memory;
 import std::string::StringView;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::AdoptedDeviceDesc;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -403,6 +404,16 @@ pub interface Backend {
     unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;
     unsafe fn queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError;
     unsafe fn device_reap_completed(dev: RawDevice);
+
+    // Step 6: Native handle export and ADOPT interop.
+    unsafe fn adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError;
+    unsafe fn adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError;
+    unsafe fn device_native_handle(dev: RawDevice): usize?;
+    unsafe fn device_native_instance_handle(dev: RawDevice): usize?;
+    unsafe fn device_native_physical_handle(dev: RawDevice): usize?;
+    unsafe fn queue_native_handle(q: RawQueue): usize?;
+    unsafe fn queue_native_family(q: RawQueue): u32;
+    unsafe fn texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize?;
 
     unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
     unsafe fn destroy_device(dev: RawDevice);

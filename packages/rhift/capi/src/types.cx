@@ -612,6 +612,18 @@ pub fn next_gen(cur: u32): u32 {
     return n;
 }
 
+pub fn encode_res_index(dev_idx: u32, local_idx: u32): u32 {
+    return ((dev_idx & 0xFFFF) << 16) | (local_idx & 0xFFFF);
+}
+
+pub fn decode_res_dev_idx(index: u32): u32 {
+    return (index >> 16) & 0xFFFF;
+}
+
+pub fn decode_res_local_idx(index: u32): u32 {
+    return index & 0xFFFF;
+}
+
 fn map_invalid_kind(what: InvalidKind): RhiftStatus {
     return match what {
         .device_mismatch => RhiftStatus.device_mismatch,

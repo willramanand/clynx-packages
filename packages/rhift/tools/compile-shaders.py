@@ -49,6 +49,13 @@ ENTRIES = (
     ("compute_fill_cs", "compute_fill.slang", "cs_main", "compute"),
 )
 
+PROGRAMS = (
+    ("triangle", "triangle.slang", ("triangle_vs", "triangle_ps")),
+    ("mesh", "mesh.slang", ("mesh_vs", "mesh_ps")),
+    ("textured_quad", "textured_quad.slang", ("textured_quad_vs", "textured_quad_ps")),
+    ("compute_fill", "compute_fill.slang", ("compute_fill_cs",)),
+)
+
 TRACKED_LOCK_FILES = (
     "shaders/triangle.slang",
     "shaders/mesh.slang",
@@ -68,6 +75,10 @@ TRACKED_LOCK_FILES = (
     "shaders/out/textured_quad_ps.spv",
     "shaders/out/compute_fill_cs.dxil",
     "shaders/out/compute_fill_cs.spv",
+    "shaders/src/gen_triangle.cx",
+    "shaders/src/gen_mesh.cx",
+    "shaders/src/gen_textured_quad.cx",
+    "shaders/src/gen_compute_fill.cx",
 )
 
 
@@ -215,6 +226,237 @@ def minimal_env(tool_dir: Path) -> dict[str, str]:
     }
 
 
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
+
+SCALAR_TO_CRUX = {
+    "float32": ("f32", 4),
+    "float64": ("f64", 8),
+    "uint32": ("u32", 4),
+    "int32": ("i32", 4),
+    "uint64": ("u64", 8),
+    "int64": ("i64", 8),
+}
+
+
+def _to_upper_snake(name: str) -> str:
+    s1 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    return s1.upper()
+
+
+def _crux_field_type(type_obj: dict) -> tuple[str, int]:
+    if not isinstance(type_obj, dict):
+        raise Refused("malformed reflection field type")
+    kind = type_obj.get("kind")
+    if kind == "scalar":
+        st = type_obj.get("scalarType")
+        if st not in SCALAR_TO_CRUX:
+            raise Refused(f"unsupported reflected scalar type: {st!r}")
+        return SCALAR_TO_CRUX[st]
+    if kind == "vector":
+        elem = type_obj.get("elementType", {})
+        cnt = type_obj.get("elementCount")
+        if not isinstance(cnt, int) or cnt < 2 or cnt > 4:
+            raise Refused(f"unsupported reflected vector length: {cnt!r}")
+        base_ty, base_sz = _crux_field_type(elem)
+        return f"{base_ty}[{cnt}]", base_sz * cnt
+    raise Refused(f"unsupported reflected field kind: {kind!r}")
+
+
+def _extract_param_bindings(param: dict) -> list[dict]:
+    if "bindings" in param and isinstance(param["bindings"], list):
+        return [b for b in param["bindings"] if isinstance(b, dict)]
+    if "binding" in param and isinstance(param["binding"], dict):
+        return [param["binding"]]
+    return []
+
+
+def _classify_binding_kind(type_obj: dict) -> int:
+    kind = type_obj.get("kind")
+    if kind == "constantBuffer":
+        return 0  # BindingKind.uniform_buffer
+    if kind == "samplerState":
+        return 3  # BindingKind.sampler
+    if kind == "resource":
+        shape = type_obj.get("baseShape", "")
+        if not isinstance(shape, str):
+            raise Refused(f"invalid reflected resource baseShape: {shape!r}")
+        if shape in ("byteAddressBuffer", "structuredBuffer"):
+            return 1  # BindingKind.storage_buffer
+        if shape.startswith("texture"):
+            return 2  # BindingKind.sampled_texture
+    raise Refused(f"unsupported reflected resource binding type: {type_obj!r}")
+
+
+SRC_REL_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\.slang\Z")
+
+
+def _require_u32(val: object, label: str, min_val: int = 0) -> int:
+    if type(val) is not int or val < min_val or val > 0xFFFF_FFFF:
+        raise Refused(f"invalid u32 value for {label}: {val!r}")
+    return val
+
+
+def generate_crux_reflection(prog_name: str, src_rel: str, refl_docs: list[dict]) -> bytes:
+    """Deterministically generate a Crux reflection module from Slang reflection JSON documents."""
+    if not IDENT_RE.match(prog_name):
+        raise Refused(f"invalid shader program identifier: {prog_name!r}")
+    if not isinstance(src_rel, str) or not SRC_REL_RE.match(src_rel):
+        raise Refused(f"invalid shader source filename: {src_rel!r}")
+
+    push_bytes = 0
+    workgroup: tuple[int, int, int] | None = None
+    bindings: dict[str, tuple[int, int, int]] = {}  # name -> (set, slot, kind_id)
+    structs: dict[str, tuple[int, list[tuple[str, str, int, int]]]] = {}  # name -> (tight_size, [(fname, cty, off, sz)])
+
+    for doc in refl_docs:
+        if not isinstance(doc, dict) or not isinstance(doc.get("parameters"), list):
+            raise Refused(f"malformed reflection JSON for {prog_name}")
+        raw_eps = doc.get("entryPoints", [])
+        if not isinstance(raw_eps, list):
+            raise Refused(f"malformed entryPoints in reflection JSON for {prog_name}")
+        for ep in raw_eps:
+            if not isinstance(ep, dict):
+                raise Refused(f"malformed entryPoint entry in reflection JSON for {prog_name}")
+            tgs = ep.get("threadGroupSize")
+            if tgs is not None:
+                if not isinstance(tgs, list) or len(tgs) != 3:
+                    raise Refused(f"invalid threadGroupSize in reflection JSON for {prog_name}: {tgs!r}")
+                wg = (
+                    _require_u32(tgs[0], "threadGroupSize[0]", min_val=1),
+                    _require_u32(tgs[1], "threadGroupSize[1]", min_val=1),
+                    _require_u32(tgs[2], "threadGroupSize[2]", min_val=1),
+                )
+                if workgroup is not None and workgroup != wg:
+                    raise Refused(f"conflicting threadGroupSize across entry points for {prog_name}: {workgroup} vs {wg}")
+                workgroup = wg
+
+        for param in doc["parameters"]:
+            if not isinstance(param, dict):
+                raise Refused(f"malformed parameter entry in reflection JSON for {prog_name}")
+            pname = param.get("name")
+            if not isinstance(pname, str) or not IDENT_RE.match(pname):
+                raise Refused(f"invalid reflected parameter name: {pname!r}")
+            ptype = param.get("type")
+            if not isinstance(ptype, dict):
+                raise Refused(f"missing type for reflected parameter '{pname}'")
+            pbinds = _extract_param_bindings(param)
+            is_push = any(b.get("kind") == "pushConstantBuffer" for b in pbinds)
+
+            # Extract struct layout if constantBuffer with struct elementType.
+            if ptype.get("kind") == "constantBuffer":
+                elem = ptype.get("elementType", {})
+                if isinstance(elem, dict) and elem.get("kind") == "struct":
+                    sname = elem.get("name")
+                    if not isinstance(sname, str) or not IDENT_RE.match(sname):
+                        raise Refused(f"invalid reflected struct name: {sname!r}")
+                    raw_fields = elem.get("fields", [])
+                    if not isinstance(raw_fields, list) or not raw_fields:
+                        raise Refused(f"reflected struct '{sname}' has no fields")
+                    fields_out: list[tuple[str, str, int, int]] = []
+                    seen_fields: set[str] = set()
+                    tight_end = 0
+                    max_align = 4
+                    for fld in raw_fields:
+                        if not isinstance(fld, dict):
+                            raise Refused(f"malformed field entry in reflected struct '{sname}'")
+                        fname = fld.get("name")
+                        if not isinstance(fname, str) or not IDENT_RE.match(fname):
+                            raise Refused(f"invalid reflected field name in '{sname}': {fname!r}")
+                        if fname in seen_fields:
+                            raise Refused(f"duplicate reflected field '{fname}' in struct '{sname}'")
+                        seen_fields.add(fname)
+                        fb = fld.get("binding")
+                        if not isinstance(fb, dict):
+                            raise Refused(f"missing binding layout for '{sname}.{fname}'")
+                        off = _require_u32(fb.get("offset"), f"{sname}.{fname}.offset", min_val=0)
+                        fsz = _require_u32(fb.get("size"), f"{sname}.{fname}.size", min_val=1)
+                        if off < tight_end:
+                            raise Refused(
+                                f"out-of-order or overlapping field '{sname}.{fname}': offset={off} < prev_end={tight_end}"
+                            )
+                        ft = fld.get("type")
+                        if not isinstance(ft, dict):
+                            raise Refused(f"missing type for reflected field '{sname}.{fname}'")
+                        cty, csz = _crux_field_type(ft)
+                        if csz != fsz:
+                            raise Refused(
+                                f"reflected field size mismatch for '{sname}.{fname}': slang={fsz}, crux={csz}"
+                            )
+                        if cty in ("f64", "u64", "i64") or cty.startswith(("f64[", "u64[", "i64[")):
+                            max_align = 8
+                        fields_out.append((fname, cty, off, fsz))
+                        tight_end = off + fsz
+                    tight_size = (tight_end + (max_align - 1)) & ~(max_align - 1)
+                    if sname in structs and structs[sname] != (tight_size, fields_out):
+                        raise Refused(f"conflicting reflected struct layout for '{sname}' across stages")
+                    structs[sname] = (tight_size, fields_out)
+                    if is_push and tight_size > push_bytes:
+                        push_bytes = tight_size
+
+            if not is_push:
+                slot_bind = next((b for b in pbinds if b.get("kind") == "descriptorTableSlot"), None)
+                if slot_bind is not None:
+                    b_set = _require_u32(slot_bind.get("space", 0), f"{pname}.space", min_val=0)
+                    b_slot = _require_u32(slot_bind.get("index", 0), f"{pname}.index", min_val=0)
+                    b_kind = _classify_binding_kind(ptype)
+                    if pname in bindings and bindings[pname] != (b_set, b_slot, b_kind):
+                        raise Refused(f"conflicting reflected binding for '{pname}' across stages")
+                    bindings[pname] = (b_set, b_slot, b_kind)
+
+    lines: list[str] = [
+        f"// AUTO-GENERATED by tools/compile-shaders.py from shaders/{src_rel}. Do not edit.",
+        f"module gen_{prog_name};",
+        "",
+        "import std::memory;",
+        "",
+        f"pub const PUSH_CONSTANT_BYTES: u32 = {push_bytes};",
+        f"pub const BINDING_COUNT: u32 = {len(bindings)};",
+    ]
+    if workgroup is not None:
+        lines.append(f"pub const WORKGROUP_SIZE_X: u32 = {workgroup[0]};")
+        lines.append(f"pub const WORKGROUP_SIZE_Y: u32 = {workgroup[1]};")
+        lines.append(f"pub const WORKGROUP_SIZE_Z: u32 = {workgroup[2]};")
+
+    if bindings:
+        lines.append("")
+        for bname, (b_set, b_slot, b_kind) in sorted(bindings.items(), key=lambda kv: (kv[1][0], kv[1][1], kv[0])):
+            up = _to_upper_snake(bname)
+            lines.append(f"pub const BINDING_{up}_SET: u32 = {b_set};")
+            lines.append(f"pub const BINDING_{up}_SLOT: u32 = {b_slot};")
+            lines.append(f"pub const BINDING_{up}_KIND: u32 = {b_kind};")
+
+    for sname in sorted(structs.keys()):
+        tight_size, fields_out = structs[sname]
+        up_s = _to_upper_snake(sname)
+        lines.append("")
+        lines.append(f"pub const {up_s}_SIZE: usize = {tight_size};")
+        for fname, _cty, off, _fsz in fields_out:
+            lines.append(f"pub const {up_s}_{_to_upper_snake(fname)}_OFFSET: usize = {off};")
+        lines.append("")
+        lines.append(f"pub c struct {sname} {{")
+        for fname, cty, _off, _fsz in fields_out:
+            lines.append(f"    pub {fname}: {cty};")
+        lines.append("}")
+
+    lines.append("")
+    lines.append("pub fn verify_layout(): bool {")
+    for sname in sorted(structs.keys()):
+        tight_size, fields_out = structs[sname]
+        up_s = _to_upper_snake(sname)
+        lines.append(f"    if (memory::size_of<{sname}>() != {up_s}_SIZE) {{ return false; }}")
+        lines.append(f"    let sample_{sname} = memory::c_zeroed<{sname}>();")
+        lines.append(f"    let base_{sname} = (&raw sample_{sname}).expose_provenance();")
+        for fname, _cty, _off, _fsz in fields_out:
+            up_f = _to_upper_snake(fname)
+            lines.append(
+                f"    if (((&raw sample_{sname}.{fname}).expose_provenance() - base_{sname}) != {up_s}_{up_f}_OFFSET) {{ return false; }}"
+            )
+    lines.append("    return true;")
+    lines.append("}")
+    lines.append("")
+    return ("\n".join(lines)).encode("utf-8")
+
+
 def compile_all(work: Path) -> dict[str, bytes]:
     tc_root = find_toolchain_root()
     snap_root = work / "tools_snap"
@@ -222,6 +464,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
     run_cwd = work / "cwd"
     run_cwd.mkdir(parents=True, exist_ok=True)
     built: dict[str, bytes] = {}
+    refl_by_entry: dict[str, dict] = {}
     for name, src_rel, entry, stage in ENTRIES:
         src = (SHADERS_DIR / src_rel).resolve()
         if not src.is_file():
@@ -262,8 +505,9 @@ def compile_all(work: Path) -> dict[str, bytes]:
         validate_dxil_blob(dxil_bytes, f"{name}.dxil")
         built[f"shaders/out/{name}.dxil"] = dxil_bytes
 
-        # SPIR-V (spirv_1_6 / vulkan1.3)
+        # SPIR-V (spirv_1_6 / vulkan1.3) + reflection JSON
         spv_out = work / f"{name}.spv"
+        refl_out = work / f"{name}.refl.json"
         spv_cmd = [
             str(slangc),
             str(src),
@@ -278,6 +522,8 @@ def compile_all(work: Path) -> dict[str, bytes]:
             "-fvk-use-entrypoint-name",
             "-warnings-as-errors",
             "all",
+            "-reflection-json",
+            str(refl_out),
             "-o",
             str(spv_out),
         ]
@@ -294,6 +540,11 @@ def compile_all(work: Path) -> dict[str, bytes]:
             raise Refused(f"slangc spirv failed for {name} (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
         spv_bytes = read_capped(spv_out, MAX_BLOB_BYTES, f"{name}.spv")
         validate_spv_blob(spv_bytes, f"{name}.spv")
+        refl_raw = read_capped(refl_out, MAX_LOCK_BYTES, f"{name}.refl.json")
+        try:
+            refl_by_entry[name] = json.loads(refl_raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as err:
+            raise Refused(f"invalid reflection JSON for {name}: {err}") from err
 
         val_res = subprocess.run(
             [str(spirv_val), "--target-env", "vulkan1.3", str(spv_out)],
@@ -309,6 +560,11 @@ def compile_all(work: Path) -> dict[str, bytes]:
                 f"spirv-val failed for {name} (rc={val_res.returncode}):\n{val_res.stdout}\n{val_res.stderr}"
             )
         built[f"shaders/out/{name}.spv"] = spv_bytes
+
+    for prog_name, src_rel, entry_names in PROGRAMS:
+        docs = [refl_by_entry[e] for e in entry_names]
+        built[f"shaders/src/gen_{prog_name}.cx"] = generate_crux_reflection(prog_name, src_rel, docs)
+
     return built
 
 

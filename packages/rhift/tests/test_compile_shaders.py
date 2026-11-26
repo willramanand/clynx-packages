@@ -146,6 +146,134 @@ class TestShaderTrustBoundaries(unittest.TestCase):
             with self.assertRaises(CS.Refused):
                 CS.verify_and_snapshot_tools(tc, root / "snap3", deps_path)
 
+    def test_reflection_codegen_refuses_malformed_and_conflicting(self):
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection("bad-name!", "x.slang", [])
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection("ok", "x.slang", [{"parameters": "not-a-list"}])
+        # Conflicting binding slot across stages must be refused.
+        d1 = {
+            "parameters": [
+                {
+                    "name": "ubo",
+                    "binding": {"kind": "descriptorTableSlot", "index": 0},
+                    "type": {"kind": "constantBuffer"},
+                }
+            ]
+        }
+        d2 = {
+            "parameters": [
+                {
+                    "name": "ubo",
+                    "binding": {"kind": "descriptorTableSlot", "index": 2},
+                    "type": {"kind": "constantBuffer"},
+                }
+            ]
+        }
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection("conflict", "c.slang", [d1, d2])
+        # Valid minimal compute reflection generates deterministic Crux source.
+        good_doc = {
+            "parameters": [
+                {
+                    "name": "push",
+                    "binding": {"kind": "pushConstantBuffer", "index": 0},
+                    "type": {
+                        "kind": "constantBuffer",
+                        "elementType": {
+                            "kind": "struct",
+                            "name": "P",
+                            "fields": [
+                                {
+                                    "name": "x",
+                                    "type": {"kind": "scalar", "scalarType": "uint32"},
+                                    "binding": {"kind": "uniform", "offset": 0, "size": 4},
+                                }
+                            ],
+                        },
+                    },
+                }
+            ],
+            "entryPoints": [{"name": "cs_main", "stage": "compute", "threadGroupSize": [32, 1, 1]}],
+        }
+        out = CS.generate_crux_reflection("mini", "mini.slang", [good_doc]).decode("utf-8")
+        self.assertIn("module gen_mini;", out)
+        self.assertIn("pub const PUSH_CONSTANT_BYTES: u32 = 4;", out)
+        self.assertIn("pub const WORKGROUP_SIZE_X: u32 = 32;", out)
+        self.assertIn("pub c struct P {", out)
+
+        # Newline injection in src_rel must be refused.
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection("mini", "mini.slang\nexport C fn pwn() {}", [good_doc])
+        # Boolean in threadGroupSize must be refused (Python bool is subclass of int).
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [{"parameters": [], "entryPoints": [{"name": "cs", "stage": "compute", "threadGroupSize": [True, 1, 1]}]}],
+            )
+        # Conflicting threadGroupSize across entry points must be refused.
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [
+                    {
+                        "parameters": [],
+                        "entryPoints": [
+                            {"name": "cs1", "stage": "compute", "threadGroupSize": [8, 1, 1]},
+                            {"name": "cs2", "stage": "compute", "threadGroupSize": [16, 1, 1]},
+                        ],
+                    }
+                ],
+            )
+        # Negative binding index or bool space must be refused.
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [{"parameters": [{"name": "u", "binding": {"kind": "descriptorTableSlot", "index": -1}, "type": {"kind": "constantBuffer"}}]}],
+            )
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [{"parameters": [{"name": "u", "binding": {"kind": "descriptorTableSlot", "space": True, "index": 0}, "type": {"kind": "constantBuffer"}}]}],
+            )
+        # Non-dict field entry and overlapping/duplicate fields must be refused.
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [{"parameters": [{"name": "p", "binding": {"kind": "pushConstantBuffer"}, "type": {"kind": "constantBuffer", "elementType": {"kind": "struct", "name": "S", "fields": ["bad"]}}}]}],
+            )
+        with self.assertRaises(CS.Refused):
+            CS.generate_crux_reflection(
+                "mini",
+                "mini.slang",
+                [
+                    {
+                        "parameters": [
+                            {
+                                "name": "p",
+                                "binding": {"kind": "pushConstantBuffer"},
+                                "type": {
+                                    "kind": "constantBuffer",
+                                    "elementType": {
+                                        "kind": "struct",
+                                        "name": "S",
+                                        "fields": [
+                                            {"name": "a", "type": {"kind": "scalar", "scalarType": "uint32"}, "binding": {"offset": 0, "size": 4}},
+                                            {"name": "b", "type": {"kind": "scalar", "scalarType": "uint32"}, "binding": {"offset": 2, "size": 4}},
+                                        ],
+                                    },
+                                },
+                            }
+                        ]
+                    }
+                ],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

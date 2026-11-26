@@ -13,6 +13,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 #define CHECK(cond, msg)                                                                           \
     do {                                                                                           \
@@ -846,6 +852,168 @@ static void run_compute_and_swapchain_c11(
     CHECK(rhift_instance_destroy(inst) == RhiftStatus_ok, "cs inst destroy");
 }
 
+typedef struct {
+    RhiftDevice dev;
+    uint8_t tag;
+    int iterations;
+    int ok;
+} WorkerArgs;
+
+static void run_device_worker_body(WorkerArgs *w) {
+    RhiftCommandPool pool = {0};
+    if (rhift_command_pool_create(w->dev, RhiftQueueKind_graphics, &pool) != RhiftStatus_ok) {
+        w->ok = 0;
+        return;
+    }
+    for (int iter = 0; iter < w->iterations; ++iter) {
+        RhiftBufferDesc udesc;
+        memset(&udesc, 0, sizeof(udesc));
+        udesc.size_bytes = (uint32_t)sizeof(udesc);
+        udesc.usage_bits = (1u << 5); /* copy_src */
+        udesc.size = 256u;
+        udesc.memory = RhiftMemoryUsage_upload;
+        RhiftBuffer ub = {0};
+        if (rhift_buffer_create(w->dev, &udesc, &ub) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+
+        RhiftBufferDesc rdesc;
+        memset(&rdesc, 0, sizeof(rdesc));
+        rdesc.size_bytes = (uint32_t)sizeof(rdesc);
+        rdesc.usage_bits = (1u << 6); /* copy_dst */
+        rdesc.size = 256u;
+        rdesc.memory = RhiftMemoryUsage_readback;
+        RhiftBuffer rb = {0};
+        if (rhift_buffer_create(w->dev, &rdesc, &rb) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+
+        uint8_t src[256];
+        for (size_t i = 0; i < sizeof(src); ++i) {
+            src[i] = (uint8_t)((w->tag + (uint8_t)iter + (uint8_t)i) & 0xFFu);
+        }
+        if (rhift_buffer_write(w->dev, ub, 0u, src, sizeof(src)) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+
+        RhiftCommandList cl = {0};
+        if (rhift_command_list_begin(w->dev, pool, &cl) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+        if (rhift_cmd_copy_buffer(w->dev, cl, ub, 0u, rb, 0u, sizeof(src)) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+        RhiftSubmission sub = {0u, 0u, 0ull};
+        if (rhift_queue_submit(w->dev, cl, &sub) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+        if (rhift_queue_wait(w->dev, sub, 10000000000ull) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+
+        uint8_t dst[256];
+        memset(dst, 0, sizeof(dst));
+        if (rhift_buffer_read(w->dev, rb, 0u, dst, sizeof(dst)) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+        if (w->tag != 0u && memcmp(src, dst, sizeof(src)) != 0) {
+            w->ok = 0;
+            return;
+        }
+
+        if (rhift_buffer_retire(w->dev, ub, sub) != RhiftStatus_ok ||
+            rhift_buffer_retire(w->dev, rb, sub) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+        uint64_t freed = 0u;
+        if (rhift_device_collect_retired(w->dev, &freed) != RhiftStatus_ok) {
+            w->ok = 0;
+            return;
+        }
+    }
+    if (rhift_device_wait_idle(w->dev) != RhiftStatus_ok) {
+        w->ok = 0;
+        return;
+    }
+    if (rhift_command_pool_destroy(w->dev, pool) != RhiftStatus_ok) {
+        w->ok = 0;
+        return;
+    }
+    w->ok = 1;
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI device_worker_entry(LPVOID arg) {
+    run_device_worker_body((WorkerArgs *)arg);
+    return 0;
+}
+#else
+static void *device_worker_entry(void *arg) {
+    run_device_worker_body((WorkerArgs *)arg);
+    return NULL;
+}
+#endif
+
+static void test_per_device_concurrency(RhiftBackend backend, int verify_bytes) {
+    RhiftInstanceDesc idesc;
+    memset(&idesc, 0, sizeof(idesc));
+    idesc.size_bytes = (uint32_t)sizeof(idesc);
+    idesc.backend = backend;
+    idesc.debug = (backend == RhiftBackend_null_backend) ? RhiftDebugLevel_off : RhiftDebugLevel_validation;
+    idesc.allow_software = 1u;
+    RhiftInstance inst = {0};
+    CHECK(rhift_instance_create(&idesc, &inst) == RhiftStatus_ok, "mt inst create");
+
+    RhiftDeviceDesc ddesc;
+    memset(&ddesc, 0, sizeof(ddesc));
+    ddesc.size_bytes = (uint32_t)sizeof(ddesc);
+    ddesc.adapter_index = 0u;
+    ddesc.frames_in_flight = 2u;
+
+    RhiftDevice dev_a = {0};
+    RhiftDevice dev_b = {0};
+    CHECK(rhift_device_create(inst, &ddesc, &dev_a) == RhiftStatus_ok, "mt dev_a create");
+    CHECK(rhift_device_create(inst, &ddesc, &dev_b) == RhiftStatus_ok, "mt dev_b create");
+
+    WorkerArgs wa = {dev_a, verify_bytes ? 0x31u : 0u, 16, 0};
+    WorkerArgs wb = {dev_b, verify_bytes ? 0xA7u : 0u, 16, 0};
+
+#if defined(_WIN32)
+    HANDLE ta = CreateThread(NULL, 0, device_worker_entry, &wa, 0, NULL);
+    HANDLE tb = CreateThread(NULL, 0, device_worker_entry, &wb, 0, NULL);
+    CHECK(ta != NULL && tb != NULL, "CreateThread");
+    CHECK(WaitForSingleObject(ta, 30000u) == WAIT_OBJECT_0, "join ta");
+    CHECK(WaitForSingleObject(tb, 30000u) == WAIT_OBJECT_0, "join tb");
+    CloseHandle(ta);
+    CloseHandle(tb);
+#else
+    pthread_t ta, tb;
+    CHECK(pthread_create(&ta, NULL, device_worker_entry, &wa) == 0, "pthread_create a");
+    CHECK(pthread_create(&tb, NULL, device_worker_entry, &wb) == 0, "pthread_create b");
+    CHECK(pthread_join(ta, NULL) == 0, "pthread_join a");
+    CHECK(pthread_join(tb, NULL) == 0, "pthread_join b");
+#endif
+
+    CHECK(wa.ok == 1, "mt worker A succeeded");
+    CHECK(wb.ok == 1, "mt worker B succeeded");
+
+    uint64_t dbg_a = 99u, dbg_b = 99u;
+    CHECK(rhift_device_debug_message_count(dev_a, &dbg_a) == RhiftStatus_ok && dbg_a == 0ull, "mt dev_a 0 debug msgs");
+    CHECK(rhift_device_debug_message_count(dev_b, &dbg_b) == RhiftStatus_ok && dbg_b == 0ull, "mt dev_b 0 debug msgs");
+    CHECK(rhift_device_destroy(dev_a) == RhiftStatus_ok, "mt dev_a destroy");
+    CHECK(rhift_device_destroy(dev_b) == RhiftStatus_ok, "mt dev_b destroy");
+    CHECK(rhift_instance_destroy(inst) == RhiftStatus_ok, "mt inst destroy");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2, "usage: test_c11 <repo_root>");
     const char *root = argv[1];
@@ -877,14 +1045,17 @@ int main(int argc, char **argv) {
     run_golden_triangle(RhiftBackend_null_backend, 0, 0, vs_dxil, vs_dxil_len, ps_dxil, ps_dxil_len, vs_spv, vs_spv_len,
                         ps_spv, ps_spv_len, golden_rgba);
     run_compute_and_swapchain_c11(RhiftBackend_null_backend, 0, 0, cs_dxil, cs_dxil_len, cs_spv, cs_spv_len);
+    test_per_device_concurrency(RhiftBackend_null_backend, 0);
 #if defined(_WIN32)
     run_golden_triangle(RhiftBackend_d3d12, 1, 1, vs_dxil, vs_dxil_len, ps_dxil, ps_dxil_len, vs_spv, vs_spv_len,
                         ps_spv, ps_spv_len, golden_rgba);
     run_compute_and_swapchain_c11(RhiftBackend_d3d12, 1, 1, cs_dxil, cs_dxil_len, cs_spv, cs_spv_len);
+    test_per_device_concurrency(RhiftBackend_d3d12, 1);
 #endif
     run_golden_triangle(RhiftBackend_vulkan, 0, 1, vs_dxil, vs_dxil_len, ps_dxil, ps_dxil_len, vs_spv, vs_spv_len,
                         ps_spv, ps_spv_len, golden_rgba);
     run_compute_and_swapchain_c11(RhiftBackend_vulkan, 0, 1, cs_dxil, cs_dxil_len, cs_spv, cs_spv_len);
+    test_per_device_concurrency(RhiftBackend_vulkan, 1);
 
     free(pam);
     free(cs_spv);
@@ -893,6 +1064,6 @@ int main(int argc, char **argv) {
     free(vs_spv);
     free(ps_dxil);
     free(vs_dxil);
-    printf("G4 C11 host test PASS (boundaries + golden triangle + compute + swapchain, 0 debug messages)\n");
+    printf("G4 C11 host test PASS (boundaries + golden triangle + compute + swapchain + MT per-device locks, 0 debug messages)\n");
     return 0;
 }

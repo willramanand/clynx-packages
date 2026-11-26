@@ -220,6 +220,29 @@ pub struct DeviceDesc {
     pub frames_in_flight: u32 = 2;
 }
 
+pub struct AdoptedDeviceDesc {
+    pub native_instance: usize = 0;
+    pub native_physical_device: usize = 0;
+    pub native_device: usize = 0;
+    pub native_graphics_queue: usize = 0;
+    pub graphics_queue_family: u32 = 0;
+    pub debug: DebugLevel = DebugLevel.off;
+    pub frames_in_flight: u32 = 2;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn AdoptedDeviceDesc.defaults(): AdoptedDeviceDesc {
+    return AdoptedDeviceDesc {
+        native_instance: 0,
+        native_physical_device: 0,
+        native_device: 0,
+        native_graphics_queue: 0,
+        graphics_queue_family: 0,
+        debug: DebugLevel.off,
+        frames_in_flight: 2,
+    };
+}
+
 // Forward-shared core resource and swapchain types (G2.2 / G2.3).
 
 pub enum Format impl ops::Eq {

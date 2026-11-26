@@ -73,6 +73,8 @@ import rhift::Viewport;
 import std::collection::ArrayList;
 import std::flags::Flags;
 import std::memory;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
 import types;
 import types::KIND_BIND_GROUP;
 import types::KIND_BIND_GROUP_LAYOUT;
@@ -124,7 +126,8 @@ import types::RhiftTextureView;
 import types::RhiftTextureViewDesc;
 import types::RhiftViewport;
 
-const MAX_HANDLES: usize = 65536;
+const MAX_DEVICES: usize = 65535;
+const MAX_HANDLES: usize = 65535;
 const MAX_SHADER_BYTES: usize = 16 * 1024 * 1024;
 const MAX_VERTEX_BINDINGS: usize = 16;
 const MAX_VERTEX_ATTRS: usize = 32;
@@ -148,8 +151,8 @@ struct InstSlot<B: Backend> {
 
 struct DevSlot<B: Backend> {
     gen: u32;
-    last_submitted_serial: u64;
-    dev: Device<B>?;
+    state: u32; // 0 = free, 1 = live, 2 = busy (creating/destroying off-registry-lock)
+    table: AtomicShared<Mutex<DeviceTable<B>>>;
 }
 
 // TEMP WORKAROUND (F-037): flat per-backend slots store plain `Raw*Parts?` + `owner_dev: u64`
@@ -270,10 +273,12 @@ fn empty_render_pass_desc(): RenderPassDesc {
     };
 }
 
-pub struct BackendTable<B: Backend> {
+pub struct DeviceTable<B: Backend> {
     be_tag: u8;
-    insts: ArrayList<InstSlot<B>>;
-    devs: ArrayList<DevSlot<B>>;
+    dev_idx: u32;
+    dev_raw: u64;
+    last_submitted_serial: u64;
+    dev: Device<B>?;
     buffers: ArrayList<BufSlot>;
     textures: ArrayList<TexSlot>;
     views: ArrayList<ViewSlot>;
@@ -287,11 +292,16 @@ pub struct BackendTable<B: Backend> {
     cmds: ArrayList<CmdSlot<B>>;
 }
 
-pub fn BackendTable.new(be_tag: u8): BackendTable<B> {
-    return BackendTable<B> {
+/// Invariant: every `DeviceTable<B>` is accessed exclusively while holding its own per-device `Mutex<DeviceTable<B>>`.
+DeviceTable<B> impl unsafe Transfer;
+
+fn new_device_table<B: Backend>(be_tag: u8, dev_idx: u32): DeviceTable<B> {
+    return DeviceTable<B> {
         be_tag: be_tag,
-        insts: ArrayList<InstSlot<B>>.new(),
-        devs: ArrayList<DevSlot<B>>.new(),
+        dev_idx: dev_idx,
+        dev_raw: 0,
+        last_submitted_serial: 0,
+        dev: null,
         buffers: ArrayList<BufSlot>.new(),
         textures: ArrayList<TexSlot>.new(),
         views: ArrayList<ViewSlot>.new(),
@@ -306,6 +316,45 @@ pub fn BackendTable.new(be_tag: u8): BackendTable<B> {
     };
 }
 
+pub struct PendingCreateDev<B: Backend> {
+    pub status: RhiftStatus;
+    pub slot_idx: usize;
+    pub dev_h: RhiftDevice;
+    pub dev: Device<B>?;
+    pub table: AtomicShared<Mutex<DeviceTable<B>>>?;
+}
+
+pub struct PendingDestroyDev<B: Backend> {
+    pub status: RhiftStatus;
+    pub slot_idx: usize;
+    pub table: AtomicShared<Mutex<DeviceTable<B>>>?;
+}
+
+pub struct BackendTable<B: Backend> {
+    be_tag: u8;
+    insts: ArrayList<InstSlot<B>>;
+    devs: ArrayList<DevSlot<B>>;
+}
+
+pub fn BackendTable.new(be_tag: u8): BackendTable<B> {
+    return BackendTable<B> {
+        be_tag: be_tag,
+        insts: ArrayList<InstSlot<B>>.new(),
+        devs: ArrayList<DevSlot<B>>.new(),
+    };
+}
+
+pub fn BackendTable.lookup_device(self: &BackendTable<B>, h: RhiftDevice): AtomicShared<Mutex<DeviceTable<B>>>? {
+    if let dec = types::decode_handle(h.raw, KIND_DEVICE) {
+        if (dec.backend != self.be_tag) { return null; }
+        let idx = dec.index as usize;
+        if (idx < self.devs.len() && self.devs[idx].state == 1 && self.devs[idx].gen == dec.generation) {
+            return self.devs[idx].table.clone();
+        }
+    }
+    return null;
+}
+
 struct LookupIdx {
     idx: usize;
     status: RhiftStatus;
@@ -314,21 +363,22 @@ struct LookupIdx {
 fn ok_idx(i: usize): LookupIdx { return LookupIdx { idx: i, status: RhiftStatus.ok }; }
 fn err_idx(s: RhiftStatus): LookupIdx { return LookupIdx { idx: 0, status: s }; }
 
-fn BackendTable.resolve_dev(self: &BackendTable<B>, h: RhiftDevice): LookupIdx {
-    if let dec = types::decode_handle(h.raw, KIND_DEVICE) {
-        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.stale_handle); }
-        let idx = dec.index as usize;
-        if (idx < self.devs.len() && self.devs[idx].gen == dec.generation && self.devs[idx].dev != null) {
-            return ok_idx(idx);
-        }
+fn DeviceTable.check_dev(self: &DeviceTable<B>, h: RhiftDevice): RhiftStatus {
+    if (self.dev_raw != 0 && self.dev_raw == h.raw && self.dev != null) {
+        return RhiftStatus.ok;
     }
-    return err_idx(RhiftStatus.stale_handle);
+    return RhiftStatus.stale_handle;
 }
 
-fn BackendTable.resolve_buf(self: &BackendTable<B>, dev_raw: u64, h: RhiftBuffer): LookupIdx {
+fn DeviceTable.res_idx(self: &DeviceTable<B>, local_idx: u32): u32 {
+    return types::encode_res_index(self.dev_idx, local_idx);
+}
+
+fn DeviceTable.resolve_buf(self: &DeviceTable<B>, dev_raw: u64, h: RhiftBuffer): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_BUFFER) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.buffers.len() && self.buffers[idx].gen == dec.generation && self.buffers[idx].parts != null) {
             if (self.buffers[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -337,10 +387,11 @@ fn BackendTable.resolve_buf(self: &BackendTable<B>, dev_raw: u64, h: RhiftBuffer
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_tex(self: &BackendTable<B>, dev_raw: u64, h: RhiftTexture): LookupIdx {
+fn DeviceTable.resolve_tex(self: &DeviceTable<B>, dev_raw: u64, h: RhiftTexture): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_TEXTURE) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.textures.len() && self.textures[idx].gen == dec.generation && self.textures[idx].parts != null) {
             if (self.textures[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -349,10 +400,11 @@ fn BackendTable.resolve_tex(self: &BackendTable<B>, dev_raw: u64, h: RhiftTextur
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_view(self: &BackendTable<B>, dev_raw: u64, h: RhiftTextureView): LookupIdx {
+fn DeviceTable.resolve_view(self: &DeviceTable<B>, dev_raw: u64, h: RhiftTextureView): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_TEXTURE_VIEW) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.views.len() && self.views[idx].gen == dec.generation && self.views[idx].parts != null) {
             if (self.views[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -361,10 +413,11 @@ fn BackendTable.resolve_view(self: &BackendTable<B>, dev_raw: u64, h: RhiftTextu
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_samp(self: &BackendTable<B>, dev_raw: u64, h: RhiftSampler): LookupIdx {
+fn DeviceTable.resolve_samp(self: &DeviceTable<B>, dev_raw: u64, h: RhiftSampler): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_SAMPLER) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.samplers.len() && self.samplers[idx].gen == dec.generation && self.samplers[idx].parts != null) {
             if (self.samplers[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -373,10 +426,11 @@ fn BackendTable.resolve_samp(self: &BackendTable<B>, dev_raw: u64, h: RhiftSampl
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_pipe(self: &BackendTable<B>, dev_raw: u64, h: RhiftPipeline): LookupIdx {
+fn DeviceTable.resolve_pipe(self: &DeviceTable<B>, dev_raw: u64, h: RhiftPipeline): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_PIPELINE) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.pipelines.len() && self.pipelines[idx].gen == dec.generation && self.pipelines[idx].parts != null) {
             if (self.pipelines[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -385,10 +439,11 @@ fn BackendTable.resolve_pipe(self: &BackendTable<B>, dev_raw: u64, h: RhiftPipel
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_pool(self: &BackendTable<B>, dev_raw: u64, h: RhiftCommandPool): LookupIdx {
+fn DeviceTable.resolve_pool(self: &DeviceTable<B>, dev_raw: u64, h: RhiftCommandPool): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_COMMAND_POOL) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.pools.len() && self.pools[idx].gen == dec.generation && self.pools[idx].pool != null) {
             if (self.pools[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -397,10 +452,11 @@ fn BackendTable.resolve_pool(self: &BackendTable<B>, dev_raw: u64, h: RhiftComma
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_cmd(self: &BackendTable<B>, dev_raw: u64, h: RhiftCommandList): LookupIdx {
+fn DeviceTable.resolve_cmd(self: &DeviceTable<B>, dev_raw: u64, h: RhiftCommandList): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_COMMAND_LIST) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.cmds.len() && self.cmds[idx].gen == dec.generation && self.cmds[idx].parts != null) {
             if (self.cmds[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -409,10 +465,11 @@ fn BackendTable.resolve_cmd(self: &BackendTable<B>, dev_raw: u64, h: RhiftComman
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_swap(self: &BackendTable<B>, dev_raw: u64, h: RhiftSwapchain): LookupIdx {
+fn DeviceTable.resolve_swap(self: &DeviceTable<B>, dev_raw: u64, h: RhiftSwapchain): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_SWAPCHAIN) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.swapchains.len() && self.swapchains[idx].gen == dec.generation && self.swapchains[idx].swap != null) {
             if (self.swapchains[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -421,10 +478,11 @@ fn BackendTable.resolve_swap(self: &BackendTable<B>, dev_raw: u64, h: RhiftSwapc
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_layout(self: &BackendTable<B>, dev_raw: u64, h: RhiftBindGroupLayout): LookupIdx {
+fn DeviceTable.resolve_layout(self: &DeviceTable<B>, dev_raw: u64, h: RhiftBindGroupLayout): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_BIND_GROUP_LAYOUT) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.layouts.len() && self.layouts[idx].gen == dec.generation && self.layouts[idx].parts != null) {
             if (self.layouts[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -433,10 +491,11 @@ fn BackendTable.resolve_layout(self: &BackendTable<B>, dev_raw: u64, h: RhiftBin
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_group(self: &BackendTable<B>, dev_raw: u64, h: RhiftBindGroup): LookupIdx {
+fn DeviceTable.resolve_group(self: &DeviceTable<B>, dev_raw: u64, h: RhiftBindGroup): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_BIND_GROUP) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.groups.len() && self.groups[idx].gen == dec.generation && self.groups[idx].parts != null) {
             if (self.groups[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -445,10 +504,11 @@ fn BackendTable.resolve_group(self: &BackendTable<B>, dev_raw: u64, h: RhiftBind
     return err_idx(RhiftStatus.stale_handle);
 }
 
-fn BackendTable.resolve_compute_pipe(self: &BackendTable<B>, dev_raw: u64, h: RhiftComputePipeline): LookupIdx {
+fn DeviceTable.resolve_compute_pipe(self: &DeviceTable<B>, dev_raw: u64, h: RhiftComputePipeline): LookupIdx {
     if let dec = types::decode_handle(h.raw, KIND_COMPUTE_PIPELINE) {
         if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
-        let idx = dec.index as usize;
+        if (types::decode_res_dev_idx(dec.index) != self.dev_idx) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = types::decode_res_local_idx(dec.index) as usize;
         if (idx < self.compute_pipelines.len() && self.compute_pipelines[idx].gen == dec.generation && self.compute_pipelines[idx].parts != null) {
             if (self.compute_pipelines[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
             return ok_idx(idx);
@@ -568,20 +628,20 @@ pub fn BackendTable.adapter_info(
 }
 
 // =========================================================================
-// Device lifecycle & maintenance
+// Device lifecycle & maintenance (per-device lock split)
 // =========================================================================
 
-pub fn BackendTable.create_device(
+pub fn BackendTable.begin_create_device(
     self: &mut BackendTable<B>,
     inst_h: RhiftInstance,
     desc: &RhiftDeviceDesc,
-    out: &mut RhiftDevice,
-): RhiftStatus {
-    if (desc.frames_in_flight > 8) {
-        return RhiftStatus.invalid_arg;
-    }
+): PendingCreateDev<B> {
+    let fail_invalid = PendingCreateDev<B> {
+        status: RhiftStatus.invalid_arg, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null,
+    };
+    if (desc.frames_in_flight > 8) { return move fail_invalid; }
     let feat_opt = types::conv_features(desc.features_mask);
-    if (feat_opt == null) { return RhiftStatus.invalid_arg; }
+    if (feat_opt == null) { return move fail_invalid; }
     var req = rhift::feature_set_t0();
     if let f = feat_opt { req = f; }
     var fif = desc.frames_in_flight;
@@ -589,59 +649,113 @@ pub fn BackendTable.create_device(
 
     var opened_opt: Device<B>? = null;
     if let dec = types::decode_handle(inst_h.raw, KIND_INSTANCE) {
-        if (dec.backend != self.be_tag) { return RhiftStatus.stale_handle; }
+        if (dec.backend != self.be_tag) {
+            return PendingCreateDev<B> { status: RhiftStatus.stale_handle, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
+        }
         let idx = dec.index as usize;
         if (idx >= self.insts.len() || self.insts[idx].gen != dec.generation) {
-            return RhiftStatus.stale_handle;
+            return PendingCreateDev<B> { status: RhiftStatus.stale_handle, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
         }
         if let inst = &self.insts[idx].inst {
             let ads = inst.adapters();
             if ((desc.adapter_index as usize) >= ads.len()) {
-                return RhiftStatus.invalid_arg;
+                return move fail_invalid;
             }
             let a = ads[desc.adapter_index as usize];
             match inst.open(&a, DeviceDesc { request: req, frames_in_flight: fif }) {
                 ok(d) => { opened_opt = move d; },
-                err(e) => { return types::map_gpu_error(e); },
+                err(e) => {
+                    return PendingCreateDev<B> { status: types::map_gpu_error(e), slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
+                },
             }
         } else {
-            return RhiftStatus.stale_handle;
+            return PendingCreateDev<B> { status: RhiftStatus.stale_handle, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
         }
     } else {
-        return RhiftStatus.stale_handle;
+        return PendingCreateDev<B> { status: RhiftStatus.stale_handle, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
     }
 
     if let dev = move opened_opt {
         for (var i: usize = 0; i < self.devs.len(); i += 1) {
-            if (self.devs[i].dev == null) {
+            if (self.devs[i].state == 0) {
                 let g = types::next_gen(self.devs[i].gen);
                 self.devs[i].gen = g;
-                self.devs[i].last_submitted_serial = 0;
-                self.devs[i].dev = move dev;
-                *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, g, i as u32) };
-                return RhiftStatus.ok;
+                self.devs[i].state = 2;
+                let dev_h = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, g, i as u32) };
+                return PendingCreateDev<B> {
+                    status: RhiftStatus.ok,
+                    slot_idx: i,
+                    dev_h: dev_h,
+                    dev: move dev,
+                    table: self.devs[i].table.clone(),
+                };
             }
         }
-        if (self.devs.len() >= MAX_HANDLES) { return RhiftStatus.out_of_memory; }
-        let idx = self.devs.len() as u32;
-        match self.devs.try_push(DevSlot<B> { gen: 1, last_submitted_serial: 0, dev: move dev }) {
+        if (self.devs.len() >= MAX_DEVICES) {
+            return PendingCreateDev<B> { status: RhiftStatus.out_of_memory, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
+        }
+        let idx = self.devs.len();
+        let table = AtomicShared<Mutex<DeviceTable<B>>>.new(Mutex<DeviceTable<B>>.new(new_device_table<B>(self.be_tag, idx as u32)));
+        let table_ret = table.clone();
+        match self.devs.try_push(DevSlot<B> { gen: 1, state: 2, table: move table }) {
             ok() => {
-                *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, 1, idx) };
-                return RhiftStatus.ok;
+                let dev_h = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, 1, idx as u32) };
+                return PendingCreateDev<B> {
+                    status: RhiftStatus.ok,
+                    slot_idx: idx,
+                    dev_h: dev_h,
+                    dev: move dev,
+                    table: move table_ret,
+                };
             },
-            err(_) => { return RhiftStatus.out_of_memory; },
+            err(_) => {
+                return PendingCreateDev<B> { status: RhiftStatus.out_of_memory, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
+            },
         }
     }
-    return RhiftStatus.invalid_state;
+    return PendingCreateDev<B> { status: RhiftStatus.invalid_state, slot_idx: 0, dev_h: RhiftDevice { raw: 0 }, dev: null, table: null };
 }
 
-pub fn BackendTable.destroy_device(self: &mut BackendTable<B>, h: RhiftDevice): RhiftStatus {
-    let dl = self.resolve_dev(h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    let didx = dl.idx;
-    let owner = h.raw;
+pub fn BackendTable.finish_create_device(self: &mut BackendTable<B>, slot_idx: usize) {
+    if (slot_idx < self.devs.len() && self.devs[slot_idx].state == 2) {
+        self.devs[slot_idx].state = 1;
+    }
+}
 
-    if let dev = &mut self.devs[didx].dev {
+pub fn BackendTable.begin_destroy_device(self: &mut BackendTable<B>, h: RhiftDevice): PendingDestroyDev<B> {
+    if let dec = types::decode_handle(h.raw, KIND_DEVICE) {
+        if (dec.backend == self.be_tag) {
+            let idx = dec.index as usize;
+            if (idx < self.devs.len() && self.devs[idx].state == 1 && self.devs[idx].gen == dec.generation) {
+                self.devs[idx].state = 2;
+                self.devs[idx].gen = types::next_gen(self.devs[idx].gen);
+                return PendingDestroyDev<B> {
+                    status: RhiftStatus.ok,
+                    slot_idx: idx,
+                    table: self.devs[idx].table.clone(),
+                };
+            }
+        }
+    }
+    return PendingDestroyDev<B> { status: RhiftStatus.stale_handle, slot_idx: 0, table: null };
+}
+
+pub fn BackendTable.finish_destroy_device(self: &mut BackendTable<B>, slot_idx: usize) {
+    if (slot_idx < self.devs.len() && self.devs[slot_idx].state == 2) {
+        self.devs[slot_idx].state = 0;
+    }
+}
+
+pub fn DeviceTable.install_device(self: &mut DeviceTable<B>, h: RhiftDevice, dev: Device<B>) {
+    self.dev_raw = h.raw;
+    self.last_submitted_serial = 0;
+    self.dev = move dev;
+}
+
+pub fn DeviceTable.destroy_device_contents(self: &mut DeviceTable<B>, h: RhiftDevice) {
+    if (self.dev_raw != h.raw) { return; }
+    let owner = h.raw;
+    if let dev = &mut self.dev {
         discard dev.wait_idle();
         for (var i: usize = 0; i < self.swapchains.len(); i += 1) {
             if (self.swapchains[i].owner_dev == owner && self.swapchains[i].swap != null) {
@@ -773,15 +887,15 @@ pub fn BackendTable.destroy_device(self: &mut BackendTable<B>, h: RhiftDevice): 
             }
         }
     }
-    self.devs[didx].dev = null;
-    self.devs[didx].gen = types::next_gen(self.devs[didx].gen);
-    return RhiftStatus.ok;
+    self.dev = null;
+    self.dev_raw = 0;
+    self.last_submitted_serial = 0;
 }
 
-pub fn BackendTable.wait_idle(self: &mut BackendTable<B>, h: RhiftDevice): RhiftStatus {
-    let dl = self.resolve_dev(h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if let dev = &mut self.devs[dl.idx].dev {
+pub fn DeviceTable.wait_idle(self: &mut DeviceTable<B>, h: RhiftDevice): RhiftStatus {
+    let ds = self.check_dev(h);
+    if (ds.raw() != 0) { return ds; }
+    if let dev = &mut self.dev {
         return match dev.wait_idle() {
             ok() => RhiftStatus.ok,
             err(e) => types::map_gpu_error(e),
@@ -790,20 +904,20 @@ pub fn BackendTable.wait_idle(self: &mut BackendTable<B>, h: RhiftDevice): Rhift
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.debug_message_count(self: &mut BackendTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
-    let dl = self.resolve_dev(h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if let dev = &self.devs[dl.idx].dev {
+pub fn DeviceTable.debug_message_count(self: &mut DeviceTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    let ds = self.check_dev(h);
+    if (ds.raw() != 0) { return ds; }
+    if let dev = &self.dev {
         *out = dev.core.debug_message_count();
         return RhiftStatus.ok;
     }
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.collect_retired(self: &mut BackendTable<B>, h: RhiftDevice, out_freed: &mut u64): RhiftStatus {
-    let dl = self.resolve_dev(h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if let dev = &self.devs[dl.idx].dev {
+pub fn DeviceTable.collect_retired(self: &mut DeviceTable<B>, h: RhiftDevice, out_freed: &mut u64): RhiftStatus {
+    let ds = self.check_dev(h);
+    if (ds.raw() != 0) { return ds; }
+    if let dev = &self.dev {
         match dev.core.collect_retired(dev.graphics.id()) {
             ok(n) => { *out_freed = n as u64; return RhiftStatus.ok; },
             err(e) => { return types::map_gpu_error(e); },
@@ -812,10 +926,10 @@ pub fn BackendTable.collect_retired(self: &mut BackendTable<B>, h: RhiftDevice, 
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.pending_retire_count(self: &mut BackendTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
-    let dl = self.resolve_dev(h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if let dev = &self.devs[dl.idx].dev {
+pub fn DeviceTable.pending_retire_count(self: &mut DeviceTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    let ds = self.check_dev(h);
+    if (ds.raw() != 0) { return ds; }
+    if let dev = &self.dev {
         *out = dev.core.pending_retire_count() as u64;
         return RhiftStatus.ok;
     }
@@ -826,8 +940,8 @@ pub fn BackendTable.pending_retire_count(self: &mut BackendTable<B>, h: RhiftDev
 // Buffers
 // =========================================================================
 
-pub fn BackendTable.create_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.create_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftBufferDesc,
     out: &mut RhiftBuffer,
@@ -840,10 +954,10 @@ pub fn BackendTable.create_buffer(
     if let u = usage_opt { usage = u; }
     if let m = mem_opt { mem = m; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     var parts_opt: RawBufferParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         match dev.core.create_buffer(BufferDesc { size: desc.size, usage: usage, memory: mem }) {
             ok(buf) => { parts_opt = (move buf).into_raw_parts(); },
             err(e) => { return types::map_gpu_error(e); },
@@ -856,12 +970,12 @@ pub fn BackendTable.create_buffer(
                 self.buffers[i].gen = g;
                 self.buffers[i].owner_dev = dev_h.raw;
                 self.buffers[i].parts = parts;
-                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, g, i as u32) };
+                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.buffers.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let b = Buffer.from_raw_parts(parts);
                     discard dev.core.retire_buffer(move b, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -872,11 +986,11 @@ pub fn BackendTable.create_buffer(
         let idx = self.buffers.len() as u32;
         match self.buffers.try_push(BufSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, 1, idx) };
+                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let b = Buffer.from_raw_parts(parts);
                         discard dev.core.retire_buffer(move b, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -889,21 +1003,21 @@ pub fn BackendTable.create_buffer(
     return RhiftStatus.stale_handle;
 }
 
-pub unsafe fn BackendTable.write_buffer(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.write_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     buf_h: RhiftBuffer,
     offset: u64,
     data_opt: (const u8*)?,
     len: usize,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let bl = self.resolve_buf(dev_h.raw, buf_h);
     if (bl.status.raw() != 0) { return bl.status; }
     if (len > 0 && data_opt == null) { return RhiftStatus.invalid_arg; }
 
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         if let bp = self.buffers[bl.idx].parts {
             // Up-front atomic validation of memory kind and full byte range before touching GPU memory (M1).
             var buf_size: u64 = 0;
@@ -951,21 +1065,21 @@ pub unsafe fn BackendTable.write_buffer(
     return RhiftStatus.stale_handle;
 }
 
-pub unsafe fn BackendTable.read_buffer(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.read_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     buf_h: RhiftBuffer,
     offset: u64,
     out_opt: u8*?,
     len: usize,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let bl = self.resolve_buf(dev_h.raw, buf_h);
     if (bl.status.raw() != 0) { return bl.status; }
     if (len > 0 && out_opt == null) { return RhiftStatus.invalid_arg; }
 
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         if let bp = self.buffers[bl.idx].parts {
             // Up-front atomic validation of memory kind and full byte range before writing `out_opt` (M1).
             var buf_size: u64 = 0;
@@ -1013,18 +1127,18 @@ pub unsafe fn BackendTable.read_buffer(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     buf_h: RhiftBuffer,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let bl = self.resolve_buf(dev_h.raw, buf_h);
     if (bl.status.raw() != 0) { return bl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -1051,8 +1165,8 @@ pub fn BackendTable.retire_buffer(
 // Textures, Views, Samplers, Pipelines
 // =========================================================================
 
-pub fn BackendTable.create_texture(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.create_texture(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftTextureDesc,
     out: &mut RhiftTexture,
@@ -1079,10 +1193,10 @@ pub fn BackendTable.create_texture(
         return RhiftStatus.invalid_arg;
     }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     var parts_opt: RawTextureParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         let td = TextureDesc {
             width: desc.width, height: desc.height, depth: depth, mip_levels: mips,
             format: fmt, usage: usage, clear_color: desc.clear_color, clear_depth: desc.clear_depth,
@@ -1099,12 +1213,12 @@ pub fn BackendTable.create_texture(
                 self.textures[i].gen = g;
                 self.textures[i].owner_dev = dev_h.raw;
                 self.textures[i].parts = parts;
-                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, g, i as u32) };
+                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.textures.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let t = Texture.from_raw_parts(parts);
                     discard dev.core.retire_texture(move t, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1115,11 +1229,11 @@ pub fn BackendTable.create_texture(
         let idx = self.textures.len() as u32;
         match self.textures.try_push(TexSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, 1, idx) };
+                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let t = Texture.from_raw_parts(parts);
                         discard dev.core.retire_texture(move t, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1132,18 +1246,18 @@ pub fn BackendTable.create_texture(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_texture(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_texture(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     tex_h: RhiftTexture,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let tl = self.resolve_tex(dev_h.raw, tex_h);
     if (tl.status.raw() != 0) { return tl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -1166,8 +1280,8 @@ pub fn BackendTable.retire_texture(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.create_texture_view(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.create_texture_view(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     tex_h: RhiftTexture,
     desc: &RhiftTextureViewDesc,
@@ -1180,13 +1294,13 @@ pub fn BackendTable.create_texture_view(
     var mip_count = desc.mip_count;
     if (mip_count == 0) { mip_count = 1; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let tl = self.resolve_tex(dev_h.raw, tex_h);
     if (tl.status.raw() != 0) { return tl.status; }
 
     var vp_opt: RawTextureViewParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         if let tp = self.textures[tl.idx].parts {
             let vd = TextureViewDesc { format: fmt, base_mip: desc.base_mip, mip_count: mip_count };
             unsafe {
@@ -1211,12 +1325,12 @@ pub fn BackendTable.create_texture_view(
                 self.views[i].gen = g;
                 self.views[i].owner_dev = dev_h.raw;
                 self.views[i].parts = vp;
-                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, g, i as u32) };
+                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.views.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let v = TextureView.from_raw_parts(vp);
                     discard dev.core.retire_texture_view(move v, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1227,11 +1341,11 @@ pub fn BackendTable.create_texture_view(
         let idx = self.views.len() as u32;
         match self.views.try_push(ViewSlot { gen: 1, owner_dev: dev_h.raw, parts: vp }) {
             ok() => {
-                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, 1, idx) };
+                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let v = TextureView.from_raw_parts(vp);
                         discard dev.core.retire_texture_view(move v, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1244,18 +1358,18 @@ pub fn BackendTable.create_texture_view(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_texture_view(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_texture_view(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     view_h: RhiftTextureView,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let vl = self.resolve_view(dev_h.raw, view_h);
     if (vl.status.raw() != 0) { return vl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -1278,8 +1392,8 @@ pub fn BackendTable.retire_texture_view(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.create_sampler(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.create_sampler(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftSamplerDesc,
     out: &mut RhiftSampler,
@@ -1297,10 +1411,10 @@ pub fn BackendTable.create_sampler(
     if let v = au_o { sd.address_u = v; }
     if let v = av_o { sd.address_v = v; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     var parts_opt: RawSamplerParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         match dev.core.create_sampler(sd) {
             ok(samp) => { parts_opt = (move samp).into_raw_parts(); },
             err(e) => { return types::map_gpu_error(e); },
@@ -1313,12 +1427,12 @@ pub fn BackendTable.create_sampler(
                 self.samplers[i].gen = g;
                 self.samplers[i].owner_dev = dev_h.raw;
                 self.samplers[i].parts = parts;
-                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, g, i as u32) };
+                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.samplers.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let s = Sampler.from_raw_parts(parts);
                     discard dev.core.retire_sampler(move s, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1329,11 +1443,11 @@ pub fn BackendTable.create_sampler(
         let idx = self.samplers.len() as u32;
         match self.samplers.try_push(SampSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, 1, idx) };
+                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let s = Sampler.from_raw_parts(parts);
                         discard dev.core.retire_sampler(move s, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1346,18 +1460,18 @@ pub fn BackendTable.create_sampler(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_sampler(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_sampler(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     samp_h: RhiftSampler,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_samp(dev_h.raw, samp_h);
     if (sl.status.raw() != 0) { return sl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -1398,8 +1512,8 @@ unsafe fn copy_raw_blob(ptr_opt: (const u8*)?, len: usize, out: &mut ArrayList<u
     return RhiftStatus.invalid_arg;
 }
 
-pub unsafe fn BackendTable.create_graphics_pipeline(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.create_graphics_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftGraphicsPipelineDesc,
     out: &mut RhiftPipeline,
@@ -1417,8 +1531,8 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
         return RhiftStatus.invalid_arg;
     }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
 
     var bgs = PipelineBindGroups.none();
     for (var i: u32 = 0; i < desc.bind_group_layout_count; i += 1) {
@@ -1516,7 +1630,7 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
     if let v = ff_o { ff = v; }
 
     var parts_opt: RawGraphicsPipelineParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         let gp_desc = GraphicsPipelineDesc {
             vs_dxil: vs_dxil.as_slice(), ps_dxil: ps_dxil.as_slice(),
             vs_spirv: vs_spv.as_slice(), ps_spirv: ps_spv.as_slice(),
@@ -1537,12 +1651,12 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
                 self.pipelines[i].gen = g;
                 self.pipelines[i].owner_dev = dev_h.raw;
                 self.pipelines[i].parts = parts;
-                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, g, i as u32) };
+                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.pipelines.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let gp = GraphicsPipeline.from_raw_parts(parts);
                     discard dev.core.retire_graphics_pipeline(move gp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1553,11 +1667,11 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
         let idx = self.pipelines.len() as u32;
         match self.pipelines.try_push(PipeSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, 1, idx) };
+                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let gp = GraphicsPipeline.from_raw_parts(parts);
                         discard dev.core.retire_graphics_pipeline(move gp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -1570,18 +1684,18 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_graphics_pipeline(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_graphics_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     pipe_h: RhiftPipeline,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let pl = self.resolve_pipe(dev_h.raw, pipe_h);
     if (pl.status.raw() != 0) { return pl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -1608,8 +1722,8 @@ pub fn BackendTable.retire_graphics_pipeline(
 // Command Pools, Command Lists, Barriers, Copies, Render Passes, Submit/Wait
 // =========================================================================
 
-pub fn BackendTable.create_command_pool(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.create_command_pool(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     kind: RhiftQueueKind,
     out: &mut RhiftCommandPool,
@@ -1619,10 +1733,10 @@ pub fn BackendTable.create_command_pool(
     var qk = QueueKind.graphics;
     if let k = k_opt { qk = k; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     var pool_opt: CommandPool<B>? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         match dev.core.create_command_pool(qk) {
             ok(pool) => { pool_opt = move pool; },
             err(e) => { return types::map_gpu_error(e); },
@@ -1635,7 +1749,7 @@ pub fn BackendTable.create_command_pool(
                 self.pools[i].gen = g;
                 self.pools[i].owner_dev = dev_h.raw;
                 self.pools[i].pool = move pool;
-                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, g, i as u32) };
+                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
@@ -1643,7 +1757,7 @@ pub fn BackendTable.create_command_pool(
         let idx = self.pools.len() as u32;
         match self.pools.try_push(PoolSlot<B> { gen: 1, owner_dev: dev_h.raw, pool: move pool }) {
             ok() => {
-                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, 1, idx) };
+                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => { return RhiftStatus.out_of_memory; },
@@ -1652,13 +1766,13 @@ pub fn BackendTable.create_command_pool(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.destroy_command_pool(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.destroy_command_pool(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     pool_h: RhiftCommandPool,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let pl = self.resolve_pool(dev_h.raw, pool_h);
     if (pl.status.raw() != 0) { return pl.status; }
     self.pools[pl.idx].pool = null;
@@ -1667,19 +1781,19 @@ pub fn BackendTable.destroy_command_pool(
     return RhiftStatus.ok;
 }
 
-pub fn BackendTable.begin_command_list(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.begin_command_list(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     pool_h: RhiftCommandPool,
     out: &mut RhiftCommandList,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let pl = self.resolve_pool(dev_h.raw, pool_h);
     if (pl.status.raw() != 0) { return pl.status; }
 
     var clp_opt: RawCommandListParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         if let pool = &mut self.pools[pl.idx].pool {
             match pool.begin(&dev.core) {
                 ok(cl) => { clp_opt = (move cl).into_raw_parts(); },
@@ -1702,7 +1816,7 @@ pub fn BackendTable.begin_command_list(
                 self.cmds[i].depth_view_h = RhiftTextureView { raw: 0 };
                 self.cmds[i].pass_cmds.clear();
                 self.cmds[i].compute_cmds.clear();
-                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, g, i as u32) };
+                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
@@ -1729,7 +1843,7 @@ pub fn BackendTable.begin_command_list(
         };
         match self.cmds.try_push(move slot) {
             ok() => {
-                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, 1, idx) };
+                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => { return RhiftStatus.out_of_memory; },
@@ -1738,13 +1852,13 @@ pub fn BackendTable.begin_command_list(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.abandon_command_list(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.abandon_command_list(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if let clp = memory::replace(&mut self.cmds[cl_l.idx].parts, null) {
@@ -1763,8 +1877,8 @@ pub fn BackendTable.abandon_command_list(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_texture_barrier(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_texture_barrier(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     tex_h: RhiftTexture,
@@ -1779,8 +1893,8 @@ pub fn BackendTable.cmd_texture_barrier(
     if let v = b_o { bs = v; }
     if let v = a_o { as_s = v; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -1802,8 +1916,8 @@ pub fn BackendTable.cmd_texture_barrier(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_buffer_barrier(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_buffer_barrier(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     buf_h: RhiftBuffer,
@@ -1818,8 +1932,8 @@ pub fn BackendTable.cmd_buffer_barrier(
     if let v = b_o { bs = v; }
     if let v = a_o { as_s = v; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -1841,8 +1955,8 @@ pub fn BackendTable.cmd_buffer_barrier(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_copy_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_copy_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     src_h: RhiftBuffer,
@@ -1851,8 +1965,8 @@ pub fn BackendTable.cmd_copy_buffer(
     dst_off: u64,
     size: u64,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -1880,8 +1994,8 @@ pub fn BackendTable.cmd_copy_buffer(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_copy_texture_to_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_copy_texture_to_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     tex_h: RhiftTexture,
@@ -1894,8 +2008,8 @@ pub fn BackendTable.cmd_copy_texture_to_buffer(
     if (width == 0 || height == 0 || row_pitch == 0 || (row_pitch & 255) != 0 || (buf_offset & 511) != 0) {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -1923,8 +2037,8 @@ pub fn BackendTable.cmd_copy_texture_to_buffer(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_begin_render_pass(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_begin_render_pass(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     desc: &RhiftRenderPassDesc,
@@ -1934,8 +2048,8 @@ pub fn BackendTable.cmd_begin_render_pass(
     }
     if (desc.has_color == 0 && desc.has_depth == 0) { return RhiftStatus.invalid_arg; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -2000,13 +2114,13 @@ pub fn BackendTable.cmd_begin_render_pass(
     return RhiftStatus.ok;
 }
 
-pub fn BackendTable.cmd_end_render_pass(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_end_render_pass(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2135,14 +2249,14 @@ pub fn BackendTable.cmd_end_render_pass(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_set_pipeline(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     pipe_h: RhiftPipeline,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2155,8 +2269,8 @@ pub fn BackendTable.cmd_set_pipeline(
     };
 }
 
-pub fn BackendTable.cmd_set_viewport(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_viewport(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     vp: &RhiftViewport,
@@ -2168,8 +2282,8 @@ pub fn BackendTable.cmd_set_viewport(
     {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2181,8 +2295,8 @@ pub fn BackendTable.cmd_set_viewport(
     };
 }
 
-pub fn BackendTable.cmd_set_scissor(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_scissor(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     sc: &RhiftScissor,
@@ -2193,8 +2307,8 @@ pub fn BackendTable.cmd_set_scissor(
     {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2206,8 +2320,8 @@ pub fn BackendTable.cmd_set_scissor(
     };
 }
 
-pub unsafe fn BackendTable.cmd_set_push_constants(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.cmd_set_push_constants(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     offset: u32,
@@ -2217,8 +2331,8 @@ pub unsafe fn BackendTable.cmd_set_push_constants(
     if (len == 0 || len > 128 || (offset & 3) != 0 || (len & 3) != 0 || offset > 128 || len > 128 - offset) {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2235,8 +2349,8 @@ pub unsafe fn BackendTable.cmd_set_push_constants(
     };
 }
 
-pub fn BackendTable.cmd_set_vertex_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_vertex_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     binding: u32,
@@ -2245,8 +2359,8 @@ pub fn BackendTable.cmd_set_vertex_buffer(
     stride: u32,
 ): RhiftStatus {
     if ((binding as usize) >= MAX_VERTEX_BINDINGS) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2261,8 +2375,8 @@ pub fn BackendTable.cmd_set_vertex_buffer(
     };
 }
 
-pub fn BackendTable.cmd_set_index_buffer(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_index_buffer(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     buf_h: RhiftBuffer,
@@ -2274,8 +2388,8 @@ pub fn BackendTable.cmd_set_index_buffer(
     var ifmt = IndexFormat.u16;
     if let v = f_o { ifmt = v; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2288,14 +2402,14 @@ pub fn BackendTable.cmd_set_index_buffer(
     };
 }
 
-pub fn BackendTable.cmd_draw(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_draw(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     args: &RhiftDrawArgs,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2310,14 +2424,14 @@ pub fn BackendTable.cmd_draw(
     };
 }
 
-pub fn BackendTable.cmd_draw_indexed(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_draw_indexed(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     args: &RhiftDrawIndexedArgs,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -2332,14 +2446,14 @@ pub fn BackendTable.cmd_draw_indexed(
     };
 }
 
-pub fn BackendTable.queue_submit(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.queue_submit(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     out: &mut RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass || self.cmds[cl_l.idx].pass_fault) { return RhiftStatus.invalid_state; }
@@ -2352,7 +2466,7 @@ pub fn BackendTable.queue_submit(
         var submitted_serial: u64 = 0;
         var ok_submit = false;
         var err_status = RhiftStatus.ok;
-        if let dev = &mut self.devs[dl.idx].dev {
+        if let dev = &mut self.dev {
             unsafe {
                 let cl = CommandList<B>.from_raw_parts(clp);
                 match dev.graphics.submit(&dev.core, move cl) {
@@ -2370,8 +2484,8 @@ pub fn BackendTable.queue_submit(
             }
         }
         if (ok_submit) {
-            if (submitted_serial > self.devs[dl.idx].last_submitted_serial) {
-                self.devs[dl.idx].last_submitted_serial = submitted_serial;
+            if (submitted_serial > self.last_submitted_serial) {
+                self.last_submitted_serial = submitted_serial;
             }
             return RhiftStatus.ok;
         }
@@ -2380,18 +2494,18 @@ pub fn BackendTable.queue_submit(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.queue_wait(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.queue_wait(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sub: RhiftSubmission,
     timeout_ns: u64,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if (sub.serial > self.devs[dl.idx].last_submitted_serial) {
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
+    if (sub.serial > self.last_submitted_serial) {
         return RhiftStatus.invalid_arg;
     }
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         let s = Submission {
             queue: QueueId.from_repr(sub.queue_id),
             serial: Serial.from_repr(sub.serial),
@@ -2411,8 +2525,8 @@ pub fn BackendTable.queue_wait(
 // Swapchains
 // =========================================================================
 
-pub unsafe fn BackendTable.create_swapchain(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.create_swapchain(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftSwapchainDesc,
     out: &mut RhiftSwapchain,
@@ -2446,11 +2560,11 @@ pub unsafe fn BackendTable.create_swapchain(
     if let v = pm_o { pm = v; }
     if let v = am_o { am = v; }
 
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
 
     var sc_opt: Swapchain<B>? = null;
-    if let dev = &mut self.devs[dl.idx].dev {
+    if let dev = &mut self.dev {
         if let cap = dev.features.swapchain {
             let sd = SwapchainDesc {
                 width: desc.width,
@@ -2478,7 +2592,7 @@ pub unsafe fn BackendTable.create_swapchain(
                 self.swapchains[i].gen = g;
                 self.swapchains[i].owner_dev = dev_h.raw;
                 self.swapchains[i].swap = move sc;
-                *out = RhiftSwapchain { raw: types::encode_handle(KIND_SWAPCHAIN, self.be_tag, g, i as u32) };
+                *out = RhiftSwapchain { raw: types::encode_handle(KIND_SWAPCHAIN, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
@@ -2489,7 +2603,7 @@ pub unsafe fn BackendTable.create_swapchain(
         let idx = self.swapchains.len() as u32;
         match self.swapchains.try_push(SwapSlot<B> { gen: 1, owner_dev: dev_h.raw, swap: move sc }) {
             ok() => {
-                *out = RhiftSwapchain { raw: types::encode_handle(KIND_SWAPCHAIN, self.be_tag, 1, idx) };
+                *out = RhiftSwapchain { raw: types::encode_handle(KIND_SWAPCHAIN, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => { return RhiftStatus.out_of_memory; },
@@ -2498,13 +2612,13 @@ pub unsafe fn BackendTable.create_swapchain(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.destroy_swapchain(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.destroy_swapchain(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
     self.swapchains[sl.idx].swap = null;
@@ -2513,18 +2627,18 @@ pub fn BackendTable.destroy_swapchain(
     return RhiftStatus.ok;
 }
 
-pub fn BackendTable.resize_swapchain(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.resize_swapchain(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     w: u32,
     h: u32,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
-    if let dev = &mut self.devs[dl.idx].dev {
+    if let dev = &mut self.dev {
         if let sc = &mut self.swapchains[sl.idx].swap {
             return match sc.resize(&dev.core, &mut dev.graphics, w, h) {
                 ok() => RhiftStatus.ok,
@@ -2535,14 +2649,14 @@ pub fn BackendTable.resize_swapchain(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.swapchain_wait_for_frame(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.swapchain_wait_for_frame(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     timeout_ns: u64,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
     if let sc = &self.swapchains[sl.idx].swap {
@@ -2557,14 +2671,14 @@ pub fn BackendTable.swapchain_wait_for_frame(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.swapchain_wait_handle(
-    self: &BackendTable<B>,
+pub fn DeviceTable.swapchain_wait_handle(
+    self: &DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     out: &mut usize,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
     if let sc = &self.swapchains[sl.idx].swap {
@@ -2578,14 +2692,14 @@ pub fn BackendTable.swapchain_wait_handle(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.swapchain_native_handle(
-    self: &BackendTable<B>,
+pub fn DeviceTable.swapchain_native_handle(
+    self: &DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     out: &mut usize,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
     if let sc = &self.swapchains[sl.idx].swap {
@@ -2599,18 +2713,18 @@ pub fn BackendTable.swapchain_native_handle(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.swapchain_acquire(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.swapchain_acquire(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     timeout_ns: u64,
     out: &mut RhiftAcquiredImage,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
-    if let dev = &mut self.devs[dl.idx].dev {
+    if let dev = &mut self.dev {
         if let sc = &mut self.swapchains[sl.idx].swap {
             unsafe {
                 match sc.acquire_raw_index(&dev.core, &mut dev.graphics, timeout_ns) {
@@ -2633,21 +2747,21 @@ pub fn BackendTable.swapchain_acquire(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.swapchain_present(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.swapchain_present(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     image_index: u32,
     out: &mut RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
     var submitted_serial: u64 = 0;
     var ok_pres = false;
     var err_status = RhiftStatus.stale_handle;
-    if let dev = &mut self.devs[dl.idx].dev {
+    if let dev = &mut self.dev {
         if let sc = &mut self.swapchains[sl.idx].swap {
             unsafe {
                 match dev.graphics.present_raw_index(&dev.core, sc, image_index) {
@@ -2666,25 +2780,25 @@ pub fn BackendTable.swapchain_present(
         }
     }
     if (ok_pres) {
-        if (submitted_serial > self.devs[dl.idx].last_submitted_serial) {
-            self.devs[dl.idx].last_submitted_serial = submitted_serial;
+        if (submitted_serial > self.last_submitted_serial) {
+            self.last_submitted_serial = submitted_serial;
         }
         return RhiftStatus.ok;
     }
     return err_status;
 }
 
-pub fn BackendTable.swapchain_skip(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.swapchain_skip(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     sc_h: RhiftSwapchain,
     image_index: u32,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let sl = self.resolve_swap(dev_h.raw, sc_h);
     if (sl.status.raw() != 0) { return sl.status; }
-    if let dev = &mut self.devs[dl.idx].dev {
+    if let dev = &mut self.dev {
         if let sc = &mut self.swapchains[sl.idx].swap {
             unsafe {
                 return match dev.graphics.skip_raw_index(&dev.core, sc, image_index) {
@@ -2701,16 +2815,16 @@ pub fn BackendTable.swapchain_skip(
 // Bind Group Layouts, Bind Groups, Compute Pipelines, Texture Uploads, Compute Pass
 // =========================================================================
 
-pub unsafe fn BackendTable.create_bind_group_layout(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.create_bind_group_layout(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftBindGroupLayoutDesc,
     out: &mut RhiftBindGroupLayout,
 ): RhiftStatus {
     if (desc.entry_count > 16) { return RhiftStatus.invalid_arg; }
     if (desc.entry_count > 0 && desc.entries == null) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
 
     var entries = ArrayList<BindGroupLayoutEntry>.new();
     if (desc.entry_count > 0) {
@@ -2738,7 +2852,7 @@ pub unsafe fn BackendTable.create_bind_group_layout(
     }
 
     var parts_opt: RawBindGroupLayoutParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         let ld = BindGroupLayoutDesc { entries: entries.as_slice() };
         match dev.core.create_bind_group_layout(&ld) {
             ok(l) => { parts_opt = (move l).into_raw_parts(); },
@@ -2752,12 +2866,12 @@ pub unsafe fn BackendTable.create_bind_group_layout(
                 self.layouts[i].gen = g;
                 self.layouts[i].owner_dev = dev_h.raw;
                 self.layouts[i].parts = parts;
-                *out = RhiftBindGroupLayout { raw: types::encode_handle(KIND_BIND_GROUP_LAYOUT, self.be_tag, g, i as u32) };
+                *out = RhiftBindGroupLayout { raw: types::encode_handle(KIND_BIND_GROUP_LAYOUT, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.layouts.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let l = BindGroupLayout.from_raw_parts(parts);
                     discard dev.core.retire_bind_group_layout(move l, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -2768,11 +2882,11 @@ pub unsafe fn BackendTable.create_bind_group_layout(
         let idx = self.layouts.len() as u32;
         match self.layouts.try_push(LayoutSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftBindGroupLayout { raw: types::encode_handle(KIND_BIND_GROUP_LAYOUT, self.be_tag, 1, idx) };
+                *out = RhiftBindGroupLayout { raw: types::encode_handle(KIND_BIND_GROUP_LAYOUT, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let l = BindGroupLayout.from_raw_parts(parts);
                         discard dev.core.retire_bind_group_layout(move l, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -2785,18 +2899,18 @@ pub unsafe fn BackendTable.create_bind_group_layout(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_bind_group_layout(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_bind_group_layout(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     lay_h: RhiftBindGroupLayout,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let ll = self.resolve_layout(dev_h.raw, lay_h);
     if (ll.status.raw() != 0) { return ll.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -2819,16 +2933,16 @@ pub fn BackendTable.retire_bind_group_layout(
     return RhiftStatus.stale_handle;
 }
 
-pub unsafe fn BackendTable.create_bind_group(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.create_bind_group(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftBindGroupDesc,
     out: &mut RhiftBindGroup,
 ): RhiftStatus {
     if (desc.entry_count > 16) { return RhiftStatus.invalid_arg; }
     if (desc.entry_count > 0 && desc.entries == null) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let ll = self.resolve_layout(dev_h.raw, desc.layout);
     if (ll.status.raw() != 0) { return ll.status; }
 
@@ -2905,7 +3019,7 @@ pub unsafe fn BackendTable.create_bind_group(
     }
 
     var parts_opt: RawBindGroupParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         let gd = BindGroupDesc { layout: lay_key, entries: entries.as_slice() };
         match dev.core.create_bind_group(&gd) {
             ok(grp) => { parts_opt = (move grp).into_raw_parts(); },
@@ -2919,12 +3033,12 @@ pub unsafe fn BackendTable.create_bind_group(
                 self.groups[i].gen = g;
                 self.groups[i].owner_dev = dev_h.raw;
                 self.groups[i].parts = parts;
-                *out = RhiftBindGroup { raw: types::encode_handle(KIND_BIND_GROUP, self.be_tag, g, i as u32) };
+                *out = RhiftBindGroup { raw: types::encode_handle(KIND_BIND_GROUP, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.groups.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let grp = BindGroup.from_raw_parts(parts);
                     discard dev.core.retire_bind_group(move grp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -2935,11 +3049,11 @@ pub unsafe fn BackendTable.create_bind_group(
         let idx = self.groups.len() as u32;
         match self.groups.try_push(GroupSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftBindGroup { raw: types::encode_handle(KIND_BIND_GROUP, self.be_tag, 1, idx) };
+                *out = RhiftBindGroup { raw: types::encode_handle(KIND_BIND_GROUP, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let grp = BindGroup.from_raw_parts(parts);
                         discard dev.core.retire_bind_group(move grp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -2952,18 +3066,18 @@ pub unsafe fn BackendTable.create_bind_group(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_bind_group(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_bind_group(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     grp_h: RhiftBindGroup,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let gl = self.resolve_group(dev_h.raw, grp_h);
     if (gl.status.raw() != 0) { return gl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -2986,15 +3100,15 @@ pub fn BackendTable.retire_bind_group(
     return RhiftStatus.stale_handle;
 }
 
-pub unsafe fn BackendTable.create_compute_pipeline(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.create_compute_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     desc: &RhiftComputePipelineDesc,
     out: &mut RhiftComputePipeline,
 ): RhiftStatus {
     if (desc.bind_group_layout_count > 4) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
 
     var bgs = PipelineBindGroups.none();
     for (var i: u32 = 0; i < desc.bind_group_layout_count; i += 1) {
@@ -3022,7 +3136,7 @@ pub unsafe fn BackendTable.create_compute_pipeline(
     }
 
     var parts_opt: RawComputePipelineParts? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         if let cap = dev.features.compute {
             let cd = ComputePipelineDesc {
                 cs_dxil: cs_dxil.as_slice(),
@@ -3046,12 +3160,12 @@ pub unsafe fn BackendTable.create_compute_pipeline(
                 self.compute_pipelines[i].gen = g;
                 self.compute_pipelines[i].owner_dev = dev_h.raw;
                 self.compute_pipelines[i].parts = parts;
-                *out = RhiftComputePipeline { raw: types::encode_handle(KIND_COMPUTE_PIPELINE, self.be_tag, g, i as u32) };
+                *out = RhiftComputePipeline { raw: types::encode_handle(KIND_COMPUTE_PIPELINE, self.be_tag, g, self.res_idx(i as u32)) };
                 return RhiftStatus.ok;
             }
         }
         if (self.compute_pipelines.len() >= MAX_HANDLES) {
-            if let dev = &self.devs[dl.idx].dev {
+            if let dev = &self.dev {
                 unsafe {
                     let cp = ComputePipeline.from_raw_parts(parts);
                     discard dev.core.retire_compute_pipeline(move cp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -3062,11 +3176,11 @@ pub unsafe fn BackendTable.create_compute_pipeline(
         let idx = self.compute_pipelines.len() as u32;
         match self.compute_pipelines.try_push(ComputePipeSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
-                *out = RhiftComputePipeline { raw: types::encode_handle(KIND_COMPUTE_PIPELINE, self.be_tag, 1, idx) };
+                *out = RhiftComputePipeline { raw: types::encode_handle(KIND_COMPUTE_PIPELINE, self.be_tag, 1, self.res_idx(idx)) };
                 return RhiftStatus.ok;
             },
             err(_) => {
-                if let dev = &self.devs[dl.idx].dev {
+                if let dev = &self.dev {
                     unsafe {
                         let cp = ComputePipeline.from_raw_parts(parts);
                         discard dev.core.retire_compute_pipeline(move cp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
@@ -3079,18 +3193,18 @@ pub unsafe fn BackendTable.create_compute_pipeline(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.retire_compute_pipeline(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.retire_compute_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     pipe_h: RhiftComputePipeline,
     after: RhiftSubmission,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let pl = self.resolve_compute_pipe(dev_h.raw, pipe_h);
     if (pl.status.raw() != 0) { return pl.status; }
-    let last_serial = self.devs[dl.idx].last_submitted_serial;
-    if let dev = &self.devs[dl.idx].dev {
+    let last_serial = self.last_submitted_serial;
+    if let dev = &self.dev {
         var retire_serial = after.serial;
         if (after.queue_id == 0 && after.serial == 0) {
             retire_serial = last_serial;
@@ -3113,8 +3227,8 @@ pub fn BackendTable.retire_compute_pipeline(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_copy_buffer_to_texture(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_copy_buffer_to_texture(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     src_h: RhiftBuffer,
@@ -3127,8 +3241,8 @@ pub fn BackendTable.cmd_copy_buffer_to_texture(
     if (width == 0 || height == 0 || row_pitch == 0 || (row_pitch & 255) != 0 || (buf_offset & 511) != 0) {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -3156,16 +3270,16 @@ pub fn BackendTable.cmd_copy_buffer_to_texture(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_set_bind_group(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_bind_group(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     set: u32,
     grp_h: RhiftBindGroup,
 ): RhiftStatus {
     if (set >= 4) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
@@ -3178,14 +3292,14 @@ pub fn BackendTable.cmd_set_bind_group(
     };
 }
 
-pub fn BackendTable.cmd_begin_compute_pass(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_begin_compute_pass(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
-    if let dev = &self.devs[dl.idx].dev {
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
+    if let dev = &self.dev {
         if (dev.features.compute == null) { return RhiftStatus.unsupported; }
     } else {
         return RhiftStatus.stale_handle;
@@ -3198,19 +3312,19 @@ pub fn BackendTable.cmd_begin_compute_pass(
     return RhiftStatus.ok;
 }
 
-pub fn BackendTable.cmd_end_compute_pass(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_end_compute_pass(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
 
     var cap_opt: rhift::ComputeCap? = null;
-    if let dev = &self.devs[dl.idx].dev {
+    if let dev = &self.dev {
         cap_opt = dev.features.compute;
     }
     if (cap_opt == null) {
@@ -3286,14 +3400,14 @@ pub fn BackendTable.cmd_end_compute_pass(
     return RhiftStatus.stale_handle;
 }
 
-pub fn BackendTable.cmd_set_compute_pipeline(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_compute_pipeline(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     pipe_h: RhiftComputePipeline,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -3306,16 +3420,16 @@ pub fn BackendTable.cmd_set_compute_pipeline(
     };
 }
 
-pub fn BackendTable.cmd_set_compute_bind_group(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_set_compute_bind_group(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     set: u32,
     grp_h: RhiftBindGroup,
 ): RhiftStatus {
     if (set >= 4) { return RhiftStatus.invalid_arg; }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -3328,8 +3442,8 @@ pub fn BackendTable.cmd_set_compute_bind_group(
     };
 }
 
-pub unsafe fn BackendTable.cmd_set_compute_push_constants(
-    self: &mut BackendTable<B>,
+pub unsafe fn DeviceTable.cmd_set_compute_push_constants(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     offset: u32,
@@ -3339,8 +3453,8 @@ pub unsafe fn BackendTable.cmd_set_compute_push_constants(
     if (len == 0 || len > 128 || (offset & 3) != 0 || (len & 3) != 0 || offset > 128 || len > 128 - offset) {
         return RhiftStatus.invalid_arg;
     }
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }
@@ -3357,16 +3471,16 @@ pub unsafe fn BackendTable.cmd_set_compute_push_constants(
     };
 }
 
-pub fn BackendTable.cmd_dispatch(
-    self: &mut BackendTable<B>,
+pub fn DeviceTable.cmd_dispatch(
+    self: &mut DeviceTable<B>,
     dev_h: RhiftDevice,
     cl_h: RhiftCommandList,
     x: u32,
     y: u32,
     z: u32,
 ): RhiftStatus {
-    let dl = self.resolve_dev(dev_h);
-    if (dl.status.raw() != 0) { return dl.status; }
+    let ds = self.check_dev(dev_h);
+    if (ds.raw() != 0) { return ds; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
     if (!self.cmds[cl_l.idx].in_compute_pass) { return RhiftStatus.invalid_state; }

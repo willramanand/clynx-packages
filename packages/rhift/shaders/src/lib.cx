@@ -1,5 +1,9 @@
 module lib;
 
+import gen_compute_fill;
+import gen_mesh;
+import gen_textured_quad;
+import gen_triangle;
 import std::math;
 
 pub const TRIANGLE_VS_DXIL: Slice<u8> = @build::embed("../out/triangle_vs.dxil");
@@ -128,4 +132,28 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_spv16(textured_quad_ps_spv()), "textured_quad_ps.spv invalid SPIR-V 1.6");
     assert(is_valid_dxil(compute_fill_cs_dxil()), "compute_fill_cs.dxil invalid DXBC");
     assert(is_valid_spv16(compute_fill_cs_spv()), "compute_fill_cs.spv invalid SPIR-V 1.6");
+}
+
+test "reflected_shader_metadata_valid" {
+    assert(gen_triangle::PUSH_CONSTANT_BYTES == 40, "triangle push constant size");
+    assert(gen_triangle::BINDING_COUNT == 0, "triangle bindings");
+    assert(gen_triangle::verify_layout(), "triangle layout mismatch");
+
+    assert(gen_mesh::PUSH_CONSTANT_BYTES == 64, "mesh push constant size");
+    assert(gen_mesh::BINDING_COUNT == 0, "mesh bindings");
+    assert(gen_mesh::verify_layout(), "mesh layout mismatch");
+
+    assert(gen_textured_quad::PUSH_CONSTANT_BYTES == 0, "textured_quad push constant size");
+    assert(gen_textured_quad::BINDING_COUNT == 3, "textured_quad bindings");
+    assert(gen_textured_quad::BINDING_UBO_SLOT == 0 && gen_textured_quad::BINDING_UBO_KIND == 0, "textured_quad ubo");
+    assert(gen_textured_quad::BINDING_SRC_TEX_SLOT == 1 && gen_textured_quad::BINDING_SRC_TEX_KIND == 2, "textured_quad tex");
+    assert(gen_textured_quad::BINDING_SRC_SAMP_SLOT == 2 && gen_textured_quad::BINDING_SRC_SAMP_KIND == 3, "textured_quad samp");
+    assert(gen_textured_quad::verify_layout(), "textured_quad layout mismatch");
+
+    assert(gen_compute_fill::PUSH_CONSTANT_BYTES == 8, "compute_fill push constant size");
+    assert(gen_compute_fill::BINDING_COUNT == 2, "compute_fill bindings");
+    assert(gen_compute_fill::WORKGROUP_SIZE_X == 64 && gen_compute_fill::WORKGROUP_SIZE_Y == 1 && gen_compute_fill::WORKGROUP_SIZE_Z == 1, "compute_fill workgroup");
+    assert(gen_compute_fill::BINDING_PARAMS_SLOT == 0 && gen_compute_fill::BINDING_PARAMS_KIND == 0, "compute_fill params");
+    assert(gen_compute_fill::BINDING_DATA_BUF_SLOT == 1 && gen_compute_fill::BINDING_DATA_BUF_KIND == 1, "compute_fill data_buf");
+    assert(gen_compute_fill::verify_layout(), "compute_fill layout mismatch");
 }

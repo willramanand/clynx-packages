@@ -27,6 +27,7 @@ import std::sync::Mutex;
 import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
+import types::AdoptedDeviceDesc;
 import types::AllocRequirements;
 import types::AlphaMode;
 import types::BindGroupDesc;
@@ -35,6 +36,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ComputePipelineDesc;
+import types::DebugLevel;
 import types::DeviceDesc;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
@@ -2220,6 +2222,120 @@ pub unsafe fn Null.queue_submit_batch(
 
 pub unsafe fn Null.device_reap_completed(dev: RawDevice) {
     discard dev;
+}
+
+pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+    if (desc.native_device == 0 || desc.native_graphics_queue == 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    let shared = AtomicShared<NullSharedState>.new(NullSharedState {
+        completed_gfx: Atomic<u64>.new(0),
+        completed_compute: Atomic<u64>.new(0),
+        completed_copy: Atomic<u64>.new(0),
+        signal_count: Atomic<u64>.new(0),
+        wait_count: Atomic<u64>.new(0),
+        cross_wait_count: Atomic<u64>.new(0),
+        debug_messages: Atomic<u64>.new(0),
+        lost_code: Atomic<u32>.new(0),
+        auto_complete: Atomic<u32>.new(1),
+        live_heaps: Atomic<u64>.new(0),
+        live_buffers: Atomic<u64>.new(0),
+        live_textures: Atomic<u64>.new(0),
+        live_views: Atomic<u64>.new(0),
+        live_samplers: Atomic<u64>.new(0),
+        live_layouts: Atomic<u64>.new(0),
+        live_groups: Atomic<u64>.new(0),
+        live_pipelines: Atomic<u64>.new(0),
+        draw_count: Atomic<u64>.new(0),
+        dispatch_count: Atomic<u64>.new(0),
+        barrier_count: Atomic<u64>.new(0),
+        copy_count: Atomic<u64>.new(0),
+        submit_count: Atomic<u64>.new(0),
+        label_count: Atomic<u64>.new(0),
+        timestamp_counter: Atomic<u64>.new(1000),
+        store: Mutex<NullResourceStore>.new(NullResourceStore {
+            heaps: ArrayList<NullHeapSlot>.new(),
+            buffers: ArrayList<NullBufferSlot>.new(),
+            textures: ArrayList<NullTextureSlot>.new(),
+            views: ArrayList<NullViewSlot>.new(),
+            samplers: ArrayList<NullSimpleSlot>.new(),
+            layouts: ArrayList<NullSimpleSlot>.new(),
+            groups: ArrayList<NullSimpleSlot>.new(),
+            gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
+            compute_pipelines: ArrayList<NullSimpleSlot>.new(),
+            query_pools: ArrayList<NullQueryPoolSlot>.new(),
+            pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
+        }),
+    });
+    var dev_guard = try RawBoxGuard<NullDevice>.new(NullDevice {
+        shared: move shared,
+        adapter_index: 0,
+        debug_enabled: desc.debug != DebugLevel.off,
+    });
+    var gfx_guard = try RawBoxGuard<NullQueue>.new(NullQueue {
+        id: QueueId.from_repr(0),
+        kind: QueueKind.graphics,
+        next_serial: 1,
+        last_submitted: 0,
+    });
+    let granted: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
+    if let dp = dev_guard.take_ptr() {
+        if let gp = gfx_guard.take_ptr() {
+            return ok(OpenedDevice {
+                device: RawDevice { ptr: dp },
+                graphics: RawQueue { ptr: gp },
+                compute: null,
+                copy: null,
+                granted: granted,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn Null.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError {
+    if (native_handle == 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    unsafe {
+        return Null.create_texture(dev, desc);
+    }
+}
+
+pub unsafe fn Null.device_native_handle(dev: RawDevice): usize? {
+    return dev.ptr.expose_provenance();
+}
+
+pub unsafe fn Null.device_native_instance_handle(dev: RawDevice): usize? {
+    return dev.ptr.expose_provenance();
+}
+
+pub unsafe fn Null.device_native_physical_handle(dev: RawDevice): usize? {
+    return dev.ptr.expose_provenance();
+}
+
+pub unsafe fn Null.queue_native_handle(q: RawQueue): usize? {
+    return q.ptr.expose_provenance();
+}
+
+pub unsafe fn Null.queue_native_family(q: RawQueue): u32 {
+    discard q;
+    return 0;
+}
+
+pub unsafe fn Null.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((slot as usize) < store.textures.len()
+            && store.textures[slot as usize].alive
+            && store.textures[slot as usize].generation == generation)
+        {
+            return ((generation as usize) << 32) | ((slot as usize) + 1);
+        }
+    }
+    return null;
 }
 
 pub unsafe fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
