@@ -378,6 +378,8 @@ struct VkInstanceShared {
     messenger: vk::VkDebugUtilsMessengerEXT;
     debug_enabled: bool;
     has_surface: bool;
+    has_plat_surface: bool;
+    has_wayland_surface: bool;
 }
 
 drop fn VkInstanceShared(self: &mut VkInstanceShared) {
@@ -1129,15 +1131,23 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         }
     }
 
-    // Enable surface extensions opportunistically when present so swapchains work seamlessly in G2.2.
+    // Enable surface extensions opportunistically when present so swapchains work seamlessly.
     let plat_ext = platform_surface_ext();
-    let has_surface = (try has_instance_extension(&vkg, null, c"VK_KHR_surface"))
-        && (try has_instance_extension(&vkg, null, plat_ext));
+    let has_khr_surface = try has_instance_extension(&vkg, null, c"VK_KHR_surface");
+    let has_plat_surface = has_khr_surface && (try has_instance_extension(&vkg, null, plat_ext));
+    let has_wayland = has_khr_surface && (try probe_wayland_extension(&vkg));
+    let has_surface = has_plat_surface || has_wayland;
     if (has_surface) {
         ext_ptrs[ext_count as usize] = c"VK_KHR_surface".ptr();
         ext_count += 1;
-        ext_ptrs[ext_count as usize] = plat_ext.ptr();
-        ext_count += 1;
+        if (has_plat_surface) {
+            ext_ptrs[ext_count as usize] = plat_ext.ptr();
+            ext_count += 1;
+        }
+        if (has_wayland) {
+            ext_ptrs[ext_count as usize] = c"VK_KHR_wayland_surface".ptr();
+            ext_count += 1;
+        }
     }
 
     let app_info = vk::VkApplicationInfo {
@@ -1248,6 +1258,8 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             messenger: messenger,
             debug_enabled: debug_enabled,
             has_surface: has_surface,
+            has_plat_surface: has_plat_surface,
+            has_wayland_surface: has_wayland,
         });
 
         // Enumerate physical devices.
@@ -1992,11 +2004,23 @@ pub unsafe fn Vulkan.device_lost_reason(dev_raw: RawDevice): LostReason? {
 }
 
 @target::os("windows")
+fn probe_wayland_extension(vkg: &VkGlobalFns): bool fails GpuError {
+    discard vkg;
+    return ok(false);
+}
+
+@target::os("linux")
+fn probe_wayland_extension(vkg: &VkGlobalFns): bool fails GpuError {
+    return has_instance_extension(vkg, null, c"VK_KHR_wayland_surface");
+}
+
+@target::os("windows")
 fn create_vk_surface(
-    gipa: vk::PFN_vkGetInstanceProcAddr,
-    inst: vk::VkInstance,
+    inst_shared: &VkInstanceShared,
     window: &NativeWindow,
 ): vk::VkSurfaceKHR fails GpuError {
+    let gipa = inst_shared.gipa;
+    let inst = inst_shared.instance;
     var hwnd_addr: usize = 0;
     var hinst_addr: usize = 0;
     match *window {
@@ -2010,6 +2034,9 @@ fn create_vk_surface(
     }
     if (hwnd_addr == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    if (!inst_shared.has_plat_surface) {
+        return err(GpuError.unsupported { feature: FeatureId.swapchain });
     }
     let fn_create = try load_inst_fn<vk::PFN_vkCreateWin32SurfaceKHR>(gipa, inst, c"vkCreateWin32SurfaceKHR");
     var surf = vk::VkSurfaceKHR.from_repr(0);
@@ -2034,41 +2061,82 @@ fn create_vk_surface(
 }
 
 @target::os("linux")
+c struct VkWaylandSurfaceCreateInfoKHRManual {
+    sType: vk::VkStructureType;
+    pNext: (const void*)?;
+    flags: u32;
+    display: void*?;
+    surface: void*?;
+}
+
+@target::os("linux")
+type FnVkCreateWaylandSurfaceKHR = extern C fn(
+    vk::VkInstance?,
+    (const VkWaylandSurfaceCreateInfoKHRManual*)?,
+    (const vk::VkAllocationCallbacks*)?,
+    vk::VkSurfaceKHR*?,
+): vk::VkResult;
+
+@target::os("linux")
 fn create_vk_surface(
-    gipa: vk::PFN_vkGetInstanceProcAddr,
-    inst: vk::VkInstance,
+    inst_shared: &VkInstanceShared,
     window: &NativeWindow,
 ): vk::VkSurfaceKHR fails GpuError {
-    var conn_addr: usize = 0;
-    var win_id: u32 = 0;
+    let gipa = inst_shared.gipa;
+    let inst = inst_shared.instance;
     match *window {
-        .xcb { connection, window } => {
-            conn_addr = connection;
-            win_id = window;
+        .xcb { connection, window: win_id } => {
+            if (connection == 0 || win_id == 0) {
+                return err(GpuError.invalid { what: InvalidKind.null_handle });
+            }
+            if (!inst_shared.has_plat_surface) {
+                return err(GpuError.unsupported { feature: FeatureId.swapchain });
+            }
+            let fn_create = try load_inst_fn<vk::PFN_vkCreateXcbSurfaceKHR>(gipa, inst, c"vkCreateXcbSurfaceKHR");
+            var surf = vk::VkSurfaceKHR.from_repr(0);
+            unsafe {
+                let ci = vk::VkXcbSurfaceCreateInfoKHR {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
+                    pNext: null,
+                    flags: 0,
+                    connection: memory::with_exposed_provenance<void>(connection).cast<vk::xcb_connection_t>(),
+                    window: win_id,
+                };
+                try check_vk(fn_create(inst, &raw ci, null, &raw mut surf), 141);
+            }
+            if (surf.repr() == 0) {
+                return err(GpuError.surface_lost);
+            }
+            return ok(surf);
+        },
+        .wayland { display, surface } => {
+            if (display == 0 || surface == 0) {
+                return err(GpuError.invalid { what: InvalidKind.null_handle });
+            }
+            if (!inst_shared.has_wayland_surface) {
+                return err(GpuError.unsupported { feature: FeatureId.swapchain });
+            }
+            let fn_create = try load_inst_fn<FnVkCreateWaylandSurfaceKHR>(gipa, inst, c"vkCreateWaylandSurfaceKHR");
+            var surf = vk::VkSurfaceKHR.from_repr(0);
+            unsafe {
+                let ci = VkWaylandSurfaceCreateInfoKHRManual {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+                    pNext: null,
+                    flags: 0,
+                    display: memory::with_exposed_provenance<void>(display),
+                    surface: memory::with_exposed_provenance<void>(surface),
+                };
+                try check_vk(fn_create(inst, &raw ci, null, &raw mut surf), 141);
+            }
+            if (surf.repr() == 0) {
+                return err(GpuError.surface_lost);
+            }
+            return ok(surf);
         },
         _ => {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         },
     }
-    if (conn_addr == 0 || win_id == 0) {
-        return err(GpuError.invalid { what: InvalidKind.null_handle });
-    }
-    let fn_create = try load_inst_fn<vk::PFN_vkCreateXcbSurfaceKHR>(gipa, inst, c"vkCreateXcbSurfaceKHR");
-    var surf = vk::VkSurfaceKHR.from_repr(0);
-    unsafe {
-        let ci = vk::VkXcbSurfaceCreateInfoKHR {
-            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
-            pNext: null,
-            flags: 0,
-            connection: memory::with_exposed_provenance<void>(conn_addr).cast<vk::xcb_connection_t>(),
-            window: win_id,
-        };
-        try check_vk(fn_create(inst, &raw ci, null, &raw mut surf), 141);
-    }
-    if (surf.repr() == 0) {
-        return err(GpuError.surface_lost);
-    }
-    return ok(surf);
 }
 
 fn vk_format_from_rhift(fmt: Format): vk::VkFormat {
@@ -2469,7 +2537,7 @@ pub unsafe fn Vulkan.create_swapchain(
             return err(GpuError.unsupported { feature: FeatureId.swapchain });
         }
 
-        let surf = try create_vk_surface(dev.inst.get().gipa, dev.inst.get().instance, window);
+        let surf = try create_vk_surface(dev.inst.get(), window);
 
         // Immediately wrap in VkSwapchain so any subsequent error cleans up `surface` via Drop.
         var sc = VkSwapchain {
@@ -2565,6 +2633,25 @@ pub unsafe fn Vulkan.swapchain_format(sc_raw: RawSwapchain): Format {
 pub unsafe fn Vulkan.swapchain_image_count(sc_raw: RawSwapchain): u32 {
     unsafe {
         return (*sc_raw.ptr.cast<VkSwapchain>()).images.len() as u32;
+    }
+}
+
+pub unsafe fn Vulkan.swapchain_wait_for_frame(sc_raw: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+    discard sc_raw;
+    discard timeout_ns;
+    return ok(true);
+}
+
+pub unsafe fn Vulkan.swapchain_wait_handle(sc_raw: RawSwapchain): usize? {
+    discard sc_raw;
+    return null;
+}
+
+pub unsafe fn Vulkan.swapchain_native_handle(sc_raw: RawSwapchain): usize? {
+    unsafe {
+        let r = (*sc_raw.ptr.cast<VkSwapchain>()).swapchain.repr();
+        if (r == 0) { return null; }
+        return r as usize;
     }
 }
 

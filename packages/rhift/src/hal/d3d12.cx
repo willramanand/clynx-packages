@@ -45,6 +45,7 @@ import types::AdapterInfo;
 import types::AdapterKind;
 import types::AddressMode;
 import types::AllocRequirements;
+import types::AlphaMode;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BindGroupLayoutEntry;
@@ -376,6 +377,7 @@ pub struct D3d12Queue {
 struct D3d12Swapchain {
     // Declared FIRST so `dev` (holding ID3D12Device + DLLs) drops LAST after swapchain + buffers.
     dev: AtomicShared<D3d12DeviceShared>;
+    wait_handle: WaitHandle?;
     swapchain: Com<d3d::IDXGISwapChain3>;
     rtv_heap: Com<d3d::ID3D12DescriptorHeap>;
     buffers: ArrayList<Com<d3d::ID3D12Resource>>;
@@ -387,6 +389,8 @@ struct D3d12Swapchain {
     rtv_format: d3d::DXGI_FORMAT;
     buffer_count: u32;
     present_mode: PresentMode;
+    waitable: bool;
+    is_dcomp: bool;
     minimized: bool;
     occluded: bool;
     held_image: u32?;
@@ -1468,14 +1472,18 @@ pub unsafe fn D3d12.create_swapchain(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     var hwnd_addr: usize = 0;
+    var is_dcomp = false;
     match *window {
         .win32 { hwnd, hinstance } => {
             discard hinstance;
             hwnd_addr = hwnd;
         },
+        .dcomp => {
+            is_dcomp = true;
+        },
         _ => { return err(GpuError.invalid { what: InvalidKind.invalid_state }); },
     }
-    if (hwnd_addr == 0) {
+    if (!is_dcomp && hwnd_addr == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
 
@@ -1491,6 +1499,15 @@ pub unsafe fn D3d12.create_swapchain(
             return err(GpuError.device_lost { reason: reason });
         }
 
+        var alpha_mode = d3d::DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_IGNORE;
+        if (is_dcomp && desc.alpha_mode == AlphaMode.premultiplied) {
+            alpha_mode = d3d::DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_PREMULTIPLIED;
+        }
+        var sc_flags: u32 = 0;
+        if (desc.waitable) {
+            sc_flags = d3d::DXGI_SWAP_CHAIN_FLAG.DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.raw() as u32;
+        }
+
         let sc_desc = d3d::DXGI_SWAP_CHAIN_DESC1 {
             Width: desc.width,
             Height: desc.height,
@@ -1501,8 +1518,8 @@ pub unsafe fn D3d12.create_swapchain(
             BufferCount: desc.buffer_count,
             Scaling: d3d::DXGI_SCALING.DXGI_SCALING_STRETCH,
             SwapEffect: d3d::DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD,
-            AlphaMode: d3d::DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_IGNORE,
-            Flags: 0,
+            AlphaMode: alpha_mode,
+            Flags: sc_flags,
         };
 
         var q_unk_opt: Com<d3d::IUnknown>? = null;
@@ -1511,14 +1528,24 @@ pub unsafe fn D3d12.create_swapchain(
             err(hr) => { return err(map_hr(hr, 41)); },
         }
         if let q_unk = move q_unk_opt {
-            let hwnd_ptr = memory::with_exposed_provenance<void>(hwnd_addr).cast<d3d::HWND__>();
             var sc1_opt: Com<d3d::IDXGISwapChain1>? = null;
-            match dev.factory.get().CreateSwapChainForHwnd(q_unk.get(), hwnd_ptr, &sc_desc, null, null) {
-                ok(s1) => { sc1_opt = move s1; },
-                err(hr) => {
-                    latch_lost_from_hr(dev, hr.code());
-                    return err(map_hr(hr, 42));
-                },
+            if (is_dcomp) {
+                match dev.factory.get().CreateSwapChainForComposition(q_unk.get(), &sc_desc, null) {
+                    ok(s1) => { sc1_opt = move s1; },
+                    err(hr) => {
+                        latch_lost_from_hr(dev, hr.code());
+                        return err(map_hr(hr, 42));
+                    },
+                }
+            } else {
+                let hwnd_ptr = memory::with_exposed_provenance<void>(hwnd_addr).cast<d3d::HWND__>();
+                match dev.factory.get().CreateSwapChainForHwnd(q_unk.get(), hwnd_ptr, &sc_desc, null, null) {
+                    ok(s1) => { sc1_opt = move s1; },
+                    err(hr) => {
+                        latch_lost_from_hr(dev, hr.code());
+                        return err(map_hr(hr, 42));
+                    },
+                }
             }
             if let sc1 = move sc1_opt {
                 var sc3_opt: Com<d3d::IDXGISwapChain3>? = null;
@@ -1527,7 +1554,25 @@ pub unsafe fn D3d12.create_swapchain(
                     err(hr) => { return err(map_hr(hr, 43)); },
                 }
                 if let sc3 = move sc3_opt {
-                    discard dev.factory.get().MakeWindowAssociation(hwnd_ptr, DXGI_MWA_NO_ALT_ENTER);
+                    if (!is_dcomp) {
+                        let hwnd_ptr = memory::with_exposed_provenance<void>(hwnd_addr).cast<d3d::HWND__>();
+                        discard dev.factory.get().MakeWindowAssociation(hwnd_ptr, DXGI_MWA_NO_ALT_ENTER);
+                    }
+                    var wait_handle_opt: WaitHandle? = null;
+                    if (desc.waitable) {
+                        match sc3.get().SetMaximumFrameLatency(desc.buffer_count) {
+                            ok() => {},
+                            err(hr) => {
+                                latch_lost_from_hr(dev, hr.code());
+                                return err(map_hr(hr, 43));
+                            },
+                        }
+                        if let raw_wh = sc3.get().GetFrameLatencyWaitableObject() {
+                            wait_handle_opt = WaitHandle.from_raw(memory::transmute<usize>(raw_wh));
+                        } else {
+                            return err(native_err(BACKEND_D3D12, com::E_FAIL, 43));
+                        }
+                    }
 
                     let heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
                         Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
@@ -1556,6 +1601,7 @@ pub unsafe fn D3d12.create_swapchain(
                         );
                         let ptr = try box_raw<D3d12Swapchain>(D3d12Swapchain {
                             dev: (*dev_box).shared.clone(),
+                            wait_handle: move wait_handle_opt,
                             swapchain: move sc3,
                             rtv_heap: move rtv_heap,
                             buffers: move buffers,
@@ -1567,6 +1613,8 @@ pub unsafe fn D3d12.create_swapchain(
                             rtv_format: rtv_fmt,
                             buffer_count: desc.buffer_count,
                             present_mode: desc.present_mode,
+                            waitable: desc.waitable,
+                            is_dcomp: is_dcomp,
                             minimized: false,
                             occluded: false,
                             held_image: null,
@@ -1598,6 +1646,45 @@ pub unsafe fn D3d12.swapchain_image_count(sc_raw: RawSwapchain): u32 {
     unsafe {
         let sc = sc_raw.ptr.cast<D3d12Swapchain>();
         return (*sc).buffer_count;
+    }
+}
+
+pub unsafe fn D3d12.swapchain_wait_for_frame(sc_raw: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let sc = sc_raw.ptr.cast<D3d12Swapchain>();
+        if let reason = lost_reason_from_code((*sc).dev.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if let wh = &(*sc).wait_handle {
+            if (timeout_ns == 0xFFFFFFFFFFFFFFFF) {
+                match wh.wait_forever() {
+                    ok() => { return ok(true); },
+                    err(_) => { return err(native_err(BACKEND_D3D12, com::E_FAIL, 48)); },
+                }
+            }
+            match wh.wait(Duration.from_nanos(timeout_ns)) {
+                ok(res) => { return ok(res == WaitResult.signalled); },
+                err(_) => { return err(native_err(BACKEND_D3D12, com::E_FAIL, 48)); },
+            }
+        }
+        return ok(true);
+    }
+}
+
+pub unsafe fn D3d12.swapchain_wait_handle(sc_raw: RawSwapchain): usize? {
+    unsafe {
+        let sc = sc_raw.ptr.cast<D3d12Swapchain>();
+        if let wh = &(*sc).wait_handle {
+            return wh.as_raw();
+        }
+        return null;
+    }
+}
+
+pub unsafe fn D3d12.swapchain_native_handle(sc_raw: RawSwapchain): usize? {
+    unsafe {
+        let sc = sc_raw.ptr.cast<D3d12Swapchain>();
+        return memory::transmute<usize>((*sc).swapchain.as_raw());
     }
 }
 
@@ -1646,7 +1733,11 @@ pub unsafe fn D3d12.swapchain_resize(
         (*sc).minimized = true;
         (*sc).width = 0;
         (*sc).height = 0;
-        match (*sc).swapchain.get().ResizeBuffers((*sc).buffer_count, width, height, (*sc).dxgi_format, 0) {
+        var resize_flags: u32 = 0;
+        if ((*sc).waitable) {
+            resize_flags = d3d::DXGI_SWAP_CHAIN_FLAG.DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.raw() as u32;
+        }
+        match (*sc).swapchain.get().ResizeBuffers((*sc).buffer_count, width, height, (*sc).dxgi_format, resize_flags) {
             ok() => {},
             err(hr) => {
                 latch_lost_from_hr(dev, hr.code());

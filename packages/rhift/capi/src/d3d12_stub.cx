@@ -1,11 +1,18 @@
 // Linux stub for D3D12 table (returns `RhiftStatus.unsupported`).
 module d3d12_stub;
 
+import types::RhiftAcquiredImage;
 import types::RhiftAdapterInfo;
+import types::RhiftBindGroup;
+import types::RhiftBindGroupDesc;
+import types::RhiftBindGroupLayout;
+import types::RhiftBindGroupLayoutDesc;
 import types::RhiftBuffer;
 import types::RhiftBufferDesc;
 import types::RhiftCommandList;
 import types::RhiftCommandPool;
+import types::RhiftComputePipeline;
+import types::RhiftComputePipelineDesc;
 import types::RhiftDevice;
 import types::RhiftDeviceDesc;
 import types::RhiftDrawArgs;
@@ -23,6 +30,8 @@ import types::RhiftSamplerDesc;
 import types::RhiftScissor;
 import types::RhiftStatus;
 import types::RhiftSubmission;
+import types::RhiftSwapchain;
+import types::RhiftSwapchainDesc;
 import types::RhiftTexture;
 import types::RhiftTextureDesc;
 import types::RhiftTextureView;
@@ -77,3 +86,26 @@ pub fn D3d12Table.cmd_draw(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCo
 pub fn D3d12Table.cmd_draw_indexed(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _a: &RhiftDrawIndexedArgs): RhiftStatus { return RhiftStatus.unsupported; }
 pub fn D3d12Table.queue_submit(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _o: &mut RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
 pub fn D3d12Table.queue_wait(self: &mut D3d12Table, _dev: RhiftDevice, _s: RhiftSubmission, _t: u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.create_swapchain(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftSwapchainDesc, _o: &mut RhiftSwapchain): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.destroy_swapchain(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.resize_swapchain(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _w: u32, _h: u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_wait_for_frame(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _t: u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_wait_handle(self: &D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _o: &mut usize): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_native_handle(self: &D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _o: &mut usize): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_acquire(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _t: u64, _o: &mut RhiftAcquiredImage): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_present(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _idx: u32, _o: &mut RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.swapchain_skip(self: &mut D3d12Table, _dev: RhiftDevice, _sc: RhiftSwapchain, _idx: u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.create_bind_group_layout(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftBindGroupLayoutDesc, _o: &mut RhiftBindGroupLayout): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_bind_group_layout(self: &mut D3d12Table, _dev: RhiftDevice, _h: RhiftBindGroupLayout, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.create_bind_group(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftBindGroupDesc, _o: &mut RhiftBindGroup): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_bind_group(self: &mut D3d12Table, _dev: RhiftDevice, _h: RhiftBindGroup, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.create_compute_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftComputePipelineDesc, _o: &mut RhiftComputePipeline): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_compute_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _h: RhiftComputePipeline, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_copy_buffer_to_texture(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _s: RhiftBuffer, _t: RhiftTexture, _w: u32, _h: u32, _p: u32, _o: u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_bind_group(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _s: u32, _g: RhiftBindGroup): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_begin_compute_pass(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_end_compute_pass(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_compute_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _p: RhiftComputePipeline): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_compute_bind_group(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _s: u32, _g: RhiftBindGroup): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.cmd_set_compute_push_constants(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _o: u32, _d: const u8*, _l: u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_dispatch(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _x: u32, _y: u32, _z: u32): RhiftStatus { return RhiftStatus.unsupported; }

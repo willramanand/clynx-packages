@@ -694,6 +694,50 @@ pub unsafe fn GraphicsPipeline.from_raw_parts(p: RawGraphicsPipelineParts): Grap
     return GraphicsPipeline { res_key: p.res_key, push_bytes: p.push_bytes };
 }
 
+pub struct RawComputePipelineParts {
+    res_key: ResourceKey;
+    push_bytes: u32;
+}
+pub fn ComputePipeline.into_raw_parts(self: ComputePipeline): RawComputePipelineParts {
+    let ComputePipeline { res_key, push_bytes } = move self;
+    return RawComputePipelineParts { res_key: res_key, push_bytes: push_bytes };
+}
+pub unsafe fn ComputePipeline.from_raw_parts(p: RawComputePipelineParts): ComputePipeline {
+    return ComputePipeline { res_key: p.res_key, push_bytes: p.push_bytes };
+}
+
+pub struct RawBindGroupLayoutParts {
+    res_key: ResourceKey;
+}
+pub fn BindGroupLayout.into_raw_parts(self: BindGroupLayout): RawBindGroupLayoutParts {
+    let BindGroupLayout { res_key } = move self;
+    return RawBindGroupLayoutParts { res_key: res_key };
+}
+pub unsafe fn BindGroupLayout.from_raw_parts(p: RawBindGroupLayoutParts): BindGroupLayout {
+    return BindGroupLayout { res_key: p.res_key };
+}
+
+pub struct RawBindGroupParts {
+    res_key: ResourceKey;
+    parent_count: u8;
+    parents: ParentPin[17];
+}
+pub fn BindGroup.into_raw_parts(self: BindGroup): RawBindGroupParts {
+    let BindGroup { res_key, parent_count, parents } = move self;
+    return RawBindGroupParts { res_key: res_key, parent_count: parent_count, parents: parents };
+}
+pub unsafe fn BindGroup.from_raw_parts(p: RawBindGroupParts): BindGroup {
+    return BindGroup { res_key: p.res_key, parent_count: p.parent_count, parents: p.parents };
+}
+
+pub struct RawAcquired {
+    pub status: AcquireStatus;
+    pub image_index: u32;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+}
+
 pub struct RawCommandListParts {
     raw: RawCommandList;
     dev_id: DeviceId;
@@ -2863,11 +2907,147 @@ pub fn Swapchain.image_count(self: &Swapchain<B>): u32 {
     }
 }
 
+pub fn Swapchain.wait_for_frame(self: &Swapchain<B>, timeout_ns: u64): bool fails GpuError {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        return B.swapchain_wait_for_frame(self.raw, timeout_ns);
+    }
+}
+
+pub fn Swapchain.wait_handle(self: &Swapchain<B>): usize? {
+    if (!self.alive) {
+        return null;
+    }
+    unsafe {
+        return B.swapchain_wait_handle(self.raw);
+    }
+}
+
+pub fn Swapchain.native_handle(self: &Swapchain<B>): usize? {
+    if (!self.alive) {
+        return null;
+    }
+    unsafe {
+        return B.swapchain_native_handle(self.raw);
+    }
+}
+
 pub unsafe fn Swapchain.raw_handle(self: &Swapchain<B>): RawSwapchain? {
     if (self.alive) {
         return self.raw;
     }
     return null;
+}
+
+// Raw-index swapchain acquire/present/skip bridge for `rhift_capi` where `FrameImage<B>`'s
+// borrow cannot cross a C ABI boundary. Rejects double-acquire or forged indices explicitly.
+pub unsafe fn Swapchain.acquire_raw_index(
+    self: &mut Swapchain<B>,
+    core: &DeviceCore<B>,
+    q: &mut Queue<B>,
+    timeout_ns: u64,
+): RawAcquired fails GpuError {
+    if (!self.alive || self.held_image != null) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (core.dev_id.repr() != self.dev_id.repr() || q.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.queue_id.repr() != self.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if let dev = core.raw {
+        if let raw_q = q.raw {
+            unsafe {
+                let acq = try B.swapchain_acquire(dev, raw_q, self.raw, timeout_ns);
+                let fmt = B.swapchain_format(self.raw);
+                match acq.status {
+                    .ready => { self.held_image = acq.image_index; },
+                    .suboptimal => { self.held_image = acq.image_index; },
+                    .out_of_date => {},
+                    .occluded => {},
+                }
+                return ok(RawAcquired {
+                    status: acq.status,
+                    image_index: acq.image_index,
+                    width: acq.width,
+                    height: acq.height,
+                    format: fmt,
+                });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn Queue.present_raw_index(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    swap: &mut Swapchain<B>,
+    image_index: u32,
+): Submission fails GpuError {
+    if (self.device_id.repr() != core.dev_id.repr() || swap.dev_id.repr() != self.device_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (self.queue_id.repr() != swap.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (!swap.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let held = swap.held_image {
+        if (held != image_index) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+    } else {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            swap.held_image = null;
+            unsafe {
+                let s = try B.swapchain_present(dev, q, swap.raw, image_index);
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn Queue.skip_raw_index(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    swap: &mut Swapchain<B>,
+    image_index: u32,
+) fails GpuError {
+    if (self.device_id.repr() != core.dev_id.repr() || swap.dev_id.repr() != self.device_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (self.queue_id.repr() != swap.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (!swap.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let held = swap.held_image {
+        if (held != image_index) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+    } else {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            swap.held_image = null;
+            unsafe {
+                return B.swapchain_skip(dev, q, swap.raw, image_index);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 // Linear borrowed swapchain image: borrows `&mut Swapchain<B>` until consumed by `Queue.present`

@@ -288,6 +288,146 @@ static void test_cpp_edge_cases(
     CHECK(sampler.retire(good_sub.value()).has_value(), "cpp sampler retire");
 }
 
+static void run_cpp_compute_and_swapchain(
+    rhift::Backend backend,
+    bool want_software,
+    bool verify_compute,
+    std::span<const uint8_t> cs_dxil,
+    std::span<const uint8_t> cs_spv) {
+    auto inst = rhift::Instance::create({
+        .backend = backend,
+        .debug = rhift::DebugLevel::Validation,
+        .allow_software = true,
+    }).value();
+    auto ac = inst.adapter_count().value();
+    uint32_t chosen = 0u;
+    if (want_software) {
+        for (uint32_t i = 0u; i < ac; ++i) {
+            if (inst.adapter_info(i).value().kind == rhift::AdapterKind::Software) {
+                chosen = i;
+                break;
+            }
+        }
+    }
+    const uint32_t feat = static_cast<uint32_t>(
+        rhift::FeatureBits::Depth | rhift::FeatureBits::Compute | rhift::FeatureBits::Timeline |
+        rhift::FeatureBits::DynamicRendering | rhift::FeatureBits::Swapchain);
+    auto dev = inst.open_device({.adapter_index = chosen, .frames_in_flight = 2u, .features_mask = feat}).value();
+
+    auto ubuf = dev.create_buffer({
+        .size = 256u * 4u,
+        .usage = rhift::BufferUsage::CopySrc,
+        .memory = rhift::MemoryUsage::Upload,
+    }).value();
+    std::array<uint8_t, 256u * 4u> init_bytes{};
+    for (uint32_t i = 0u; i < 256u; ++i) {
+        const uint32_t v = i * 5u + 1u;
+        std::memcpy(init_bytes.data() + i * 4u, &v, 4u);
+    }
+    CHECK(ubuf.write(0u, init_bytes).has_value(), "cpp cs upload write");
+
+    auto pbuf = dev.create_buffer({
+        .size = 256u,
+        .usage = rhift::BufferUsage::Uniform,
+        .memory = rhift::MemoryUsage::Upload,
+    }).value();
+    std::array<uint8_t, 256u> pbytes{};
+    const uint32_t mul_val = 3u;
+    std::memcpy(pbytes.data(), &mul_val, 4u);
+    CHECK(pbuf.write(0u, pbytes).has_value(), "cpp cs params write");
+
+    auto sbuf = dev.create_buffer({
+        .size = 256u * 4u,
+        .usage = rhift::BufferUsage::Storage | rhift::BufferUsage::CopySrc | rhift::BufferUsage::CopyDst,
+        .memory = rhift::MemoryUsage::Device,
+    }).value();
+    auto rbuf = dev.create_buffer({
+        .size = 256u * 4u,
+        .usage = rhift::BufferUsage::CopyDst,
+        .memory = rhift::MemoryUsage::Readback,
+    }).value();
+
+    const std::array<rhift::BindGroupLayoutEntry, 2> lay_entries = {{
+        {.binding = 0u, .kind = rhift::BindingKind::UniformBuffer, .stages = rhift::ShaderStage::Compute},
+        {.binding = 1u, .kind = rhift::BindingKind::StorageBuffer, .stages = rhift::ShaderStage::Compute},
+    }};
+    auto bgl = dev.create_bind_group_layout(lay_entries).value();
+    const std::array<rhift::BindGroupEntry, 2> grp_entries = {{
+        {.binding = 0u, .kind = rhift::BindingKind::UniformBuffer, .buffer = pbuf.native(), .buffer_offset = 0u, .buffer_size = 256u},
+        {.binding = 1u, .kind = rhift::BindingKind::StorageBuffer, .buffer = sbuf.native(), .buffer_offset = 0u, .buffer_size = 256u * 4u},
+    }};
+    auto bg = dev.create_bind_group(bgl, grp_entries).value();
+    const std::array<RhiftBindGroupLayout, 1> layouts = {bgl.native()};
+    auto cpipe = dev.create_compute_pipeline({
+        .cs_dxil = cs_dxil,
+        .cs_spirv = cs_spv,
+        .push_constant_bytes = 8u,
+        .bind_group_layouts = layouts,
+    }).value();
+
+    auto pool = dev.create_command_pool(rhift::QueueKind::Graphics).value();
+    auto cl = pool.begin().value();
+    CHECK(cl.buffer_barrier(sbuf, rhift::ResourceState::Common, rhift::ResourceState::CopyDst).has_value(), "cpp cs copy_dst");
+    CHECK(cl.copy_buffer(ubuf, 0u, sbuf, 0u, 256u * 4u).has_value(), "cpp cs upload copy");
+    CHECK(cl.buffer_barrier(sbuf, rhift::ResourceState::CopyDst, rhift::ResourceState::UnorderedAccess).has_value(), "cpp cs uav");
+    {
+        auto cp = cl.begin_compute_pass().value();
+        CHECK(cp.set_pipeline(cpipe).has_value(), "cpp set cpipe");
+        CHECK(cp.set_bind_group(0u, bg).has_value(), "cpp set cbg");
+        std::array<uint8_t, 8> pc{};
+        const uint32_t vals[2] = {256u, 7u};
+        std::memcpy(pc.data(), vals, 8u);
+        CHECK(cp.set_push_constants(0u, pc).has_value(), "cpp set cpc");
+        CHECK(cp.dispatch(4u, 1u, 1u).has_value(), "cpp dispatch");
+    }
+    CHECK(cl.buffer_barrier(sbuf, rhift::ResourceState::UnorderedAccess, rhift::ResourceState::CopySrc).has_value(), "cpp cs copy_src");
+    CHECK(cl.copy_buffer(sbuf, 0u, rbuf, 0u, 256u * 4u).has_value(), "cpp cs copy");
+    auto sub = dev.submit(std::move(cl)).value();
+    CHECK(dev.wait(sub).has_value(), "cpp cs wait");
+
+    if (verify_compute) {
+        std::array<uint8_t, 256u * 4u> raw{};
+        CHECK(rbuf.read(0u, raw).has_value(), "cpp cs read");
+        for (uint32_t i = 0u; i < 256u; ++i) {
+            uint32_t got = 0u;
+            std::memcpy(&got, raw.data() + i * 4u, 4u);
+            CHECK(got == (i * 5u + 1u) * 3u + 7u, "cpp compute exact match");
+        }
+    }
+
+    if (backend == rhift::Backend::Null) {
+        auto sc = dev.create_swapchain({.window_kind = rhift::WindowKind::Headless, .width = 160u, .height = 120u, .waitable = true}).value();
+        CHECK(sc.wait_for_frame().has_value(), "cpp null sc wait");
+        auto acq = sc.acquire().value();
+        CHECK(acq.status == rhift::AcquireStatus::Ready, "cpp null sc acq");
+        CHECK(sc.present(acq.image_index).has_value(), "cpp null sc present");
+    } else if (backend == rhift::Backend::D3D12) {
+        auto sc = dev.create_swapchain({
+            .window_kind = rhift::WindowKind::DComp,
+            .width = 256u,
+            .height = 256u,
+            .alpha_mode = rhift::AlphaMode::Premultiplied,
+            .waitable = true,
+        }).value();
+        CHECK(sc.wait_handle().value() != 0u, "cpp dcomp wait_handle");
+        CHECK(sc.native_handle().value() != 0u, "cpp dcomp native_handle");
+        CHECK(sc.wait_for_frame().has_value(), "cpp dcomp wait_for_frame");
+        auto acq = sc.acquire().value();
+        CHECK(sc.present(acq.image_index).has_value(), "cpp dcomp present");
+        CHECK(dev.wait_idle().has_value(), "cpp dcomp wait_idle");
+    }
+
+    CHECK(cpipe.retire(sub).has_value(), "cpp cpipe retire");
+    CHECK(bg.retire(sub).has_value(), "cpp bg retire");
+    CHECK(bgl.retire(sub).has_value(), "cpp bgl retire");
+    CHECK(ubuf.retire(sub).has_value(), "cpp ubuf retire");
+    CHECK(pbuf.retire(sub).has_value(), "cpp pbuf retire");
+    CHECK(sbuf.retire(sub).has_value(), "cpp sbuf retire");
+    CHECK(rbuf.retire(sub).has_value(), "cpp rbuf retire");
+    CHECK(dev.collect_retired().value() >= 7u, "cpp cs collect");
+    CHECK(dev.debug_message_count().value() == 0u, "cpp cs 0 debug msgs");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2, "usage: test_cpp <repo_root>");
     CHECK(rhift::abi_version() == 1u, "abi_version");
@@ -303,6 +443,12 @@ int main(int argc, char **argv) {
     static_assert(!std::is_copy_constructible_v<rhift::Texture>);
     static_assert(!std::is_copy_constructible_v<rhift::CommandList>);
     static_assert(!std::is_copy_constructible_v<rhift::RenderPass>);
+    static_assert(!std::is_copy_constructible_v<rhift::ComputePass>);
+    static_assert(!std::is_copy_constructible_v<rhift::Swapchain>);
+    static_assert(!std::is_copy_constructible_v<rhift::BindGroupLayout>);
+    static_assert(!std::is_copy_constructible_v<rhift::BindGroup>);
+    static_assert(!std::is_copy_constructible_v<rhift::ComputePipeline>);
+    static_assert(!std::is_invocable_v<decltype(&rhift::CommandList::begin_compute_pass), rhift::CommandList &&>);
 
     const std::string_view root(argv[1]);
     auto join = [root](const char *rel) {
@@ -314,17 +460,22 @@ int main(int argc, char **argv) {
     const auto ps_dxil = join("shaders/out/triangle_ps.dxil");
     const auto vs_spv = join("shaders/out/triangle_vs.spv");
     const auto ps_spv = join("shaders/out/triangle_ps.spv");
+    const auto cs_dxil = join("shaders/out/compute_fill_cs.dxil");
+    const auto cs_spv = join("shaders/out/compute_fill_cs.spv");
     const auto pam = join("samples/triangle/golden/triangle.pam");
     const auto golden = pam_pixels(pam);
     CHECK(golden.size() == 64u * 64u * 4u, "valid golden PAM");
 
     test_cpp_edge_cases(vs_dxil, ps_dxil, vs_spv, ps_spv);
     run_cpp_golden(rhift::Backend::Null, false, false, vs_dxil, ps_dxil, vs_spv, ps_spv, golden);
+    run_cpp_compute_and_swapchain(rhift::Backend::Null, false, false, cs_dxil, cs_spv);
 #if defined(_WIN32)
     run_cpp_golden(rhift::Backend::D3D12, true, true, vs_dxil, ps_dxil, vs_spv, ps_spv, golden);
+    run_cpp_compute_and_swapchain(rhift::Backend::D3D12, true, true, cs_dxil, cs_spv);
 #endif
     run_cpp_golden(rhift::Backend::Vulkan, false, true, vs_dxil, ps_dxil, vs_spv, ps_spv, golden);
+    run_cpp_compute_and_swapchain(rhift::Backend::Vulkan, false, true, cs_dxil, cs_spv);
 
-    std::printf("G4 C++ RAII host test PASS (C++%ld, tolerance=0, 0 debug messages)\n", static_cast<long>(__cplusplus));
+    std::printf("G4 C++ RAII host test PASS (C++%ld, golden+compute+swapchain, 0 debug messages)\n", static_cast<long>(__cplusplus));
     return 0;
 }

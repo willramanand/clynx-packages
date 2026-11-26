@@ -704,6 +704,27 @@ pub unsafe fn Null.swapchain_image_count(sc: RawSwapchain): u32 {
     }
 }
 
+pub unsafe fn Null.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+    discard timeout_ns;
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        return ok(true);
+    }
+}
+
+pub unsafe fn Null.swapchain_wait_handle(sc: RawSwapchain): usize? {
+    discard sc;
+    return null;
+}
+
+pub unsafe fn Null.swapchain_native_handle(sc: RawSwapchain): usize? {
+    discard sc;
+    return null;
+}
+
 pub unsafe fn Null.swapchain_resize(
     dev: RawDevice,
     gfx_q: RawQueue,
@@ -791,7 +812,11 @@ pub unsafe fn Null.swapchain_acquire(
             });
         }
         let idx = (*s).next_image;
-        (*s).next_image = (idx + 1) % (*s).buffer_count;
+        var next_idx = idx +% 1;
+        if (next_idx >= (*s).buffer_count) {
+            next_idx = 0;
+        }
+        (*s).next_image = next_idx;
         (*s).held_image = idx;
         var st = AcquireStatus.ready;
         if (inj == 1) {

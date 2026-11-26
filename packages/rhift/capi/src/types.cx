@@ -3,8 +3,11 @@
 module types;
 
 import rhift;
+import rhift::AcquireStatus;
 import rhift::AdapterKind;
 import rhift::AddressMode;
+import rhift::AlphaMode;
+import rhift::BindingKind;
 import rhift::BlendFactor;
 import rhift::BlendOp;
 import rhift::BlendState;
@@ -24,8 +27,11 @@ import rhift::IndexFormat;
 import rhift::InvalidKind;
 import rhift::LoadOp;
 import rhift::MemoryUsage;
+import rhift::PresentMode;
 import rhift::QueueKind;
 import rhift::ResourceState;
+import rhift::ShaderStage;
+import rhift::ShaderStageFlags;
 import rhift::StoreOp;
 import rhift::TextureUsage;
 import rhift::TextureUsageFlags;
@@ -44,6 +50,10 @@ pub const KIND_SAMPLER: u8 = 6;
 pub const KIND_PIPELINE: u8 = 7;
 pub const KIND_COMMAND_POOL: u8 = 8;
 pub const KIND_COMMAND_LIST: u8 = 9;
+pub const KIND_SWAPCHAIN: u8 = 10;
+pub const KIND_BIND_GROUP_LAYOUT: u8 = 11;
+pub const KIND_BIND_GROUP: u8 = 12;
+pub const KIND_COMPUTE_PIPELINE: u8 = 13;
 
 // Backend tag constants (bits 56..59 of 64-bit handle).
 pub const BE_NULL: u8 = 0;
@@ -185,6 +195,45 @@ pub c enum RhiftResourceState : u32 {
     vertex_buffer = 10,
     index_buffer = 11,
     uniform_buffer = 12,
+    indirect_argument = 13,
+}
+
+/// Native window/surface kind for swapchain creation.
+pub c enum RhiftWindowKind : u32 {
+    headless = 0,
+    win32 = 1,
+    dcomp = 2,
+    xcb = 3,
+    wayland = 4,
+}
+
+/// Swapchain presentation pacing mode.
+pub c enum RhiftPresentMode : u32 {
+    fifo = 0,
+    mailbox = 1,
+    immediate = 2,
+}
+
+/// Swapchain alpha compositing mode.
+pub c enum RhiftAlphaMode : u32 {
+    opaque = 0,
+    premultiplied = 1,
+}
+
+/// Swapchain acquire status.
+pub c enum RhiftAcquireStatus : u32 {
+    ready = 0,
+    suboptimal = 1,
+    out_of_date = 2,
+    occluded = 3,
+}
+
+/// Bind group slot resource kind.
+pub c enum RhiftBindingKind : u32 {
+    uniform_buffer = 0,
+    storage_buffer = 1,
+    sampled_texture = 2,
+    sampler = 3,
 }
 
 /// Attachment load operation.
@@ -241,6 +290,14 @@ pub c struct RhiftPipeline { pub raw: u64; }
 pub c struct RhiftCommandPool { pub raw: u64; }
 /// Opaque generation-checked command list handle.
 pub c struct RhiftCommandList { pub raw: u64; }
+/// Opaque generation-checked swapchain handle.
+pub c struct RhiftSwapchain { pub raw: u64; }
+/// Opaque generation-checked bind group layout handle.
+pub c struct RhiftBindGroupLayout { pub raw: u64; }
+/// Opaque generation-checked bind group handle.
+pub c struct RhiftBindGroup { pub raw: u64; }
+/// Opaque generation-checked compute pipeline handle.
+pub c struct RhiftComputePipeline { pub raw: u64; }
 
 // =========================================================================
 // Size-first C11 ABI descriptors & value structs
@@ -379,6 +436,81 @@ pub c struct RhiftGraphicsPipelineDesc {
     pub vertex_binding_count: usize;
     pub vertex_attributes: (const RhiftVertexAttribute*)?;
     pub vertex_attribute_count: usize;
+    pub bind_group_layout_count: u32;
+    pub _pad0: u32;
+    pub bind_group_layouts: RhiftBindGroupLayout[4];
+}
+
+/// Swapchain creation descriptor (`size_bytes = sizeof(RhiftSwapchainDesc)`).
+pub c struct RhiftSwapchainDesc {
+    pub size_bytes: u32;
+    pub window_kind: RhiftWindowKind;
+    pub handle0: usize;
+    pub handle1: usize;
+    pub width: u32;
+    pub height: u32;
+    pub format: RhiftFormat;
+    pub buffer_count: u32;
+    pub present_mode: RhiftPresentMode;
+    pub alpha_mode: RhiftAlphaMode;
+    pub waitable: u32;
+    pub _pad0: u32;
+}
+
+/// Result of `rhift_swapchain_acquire`.
+pub c struct RhiftAcquiredImage {
+    pub status: RhiftAcquireStatus;
+    pub image_index: u32;
+    pub width: u32;
+    pub height: u32;
+    pub format: RhiftFormat;
+    pub _pad0: u32;
+}
+
+/// Bind group layout slot descriptor (`stage_bits`: bit 0=vertex, 1=fragment, 2=compute).
+pub c struct RhiftBindGroupLayoutEntry {
+    pub binding: u32;
+    pub kind: RhiftBindingKind;
+    pub stage_bits: u32;
+}
+
+/// Bind group layout creation descriptor (`size_bytes = sizeof(RhiftBindGroupLayoutDesc)`).
+pub c struct RhiftBindGroupLayoutDesc {
+    pub size_bytes: u32;
+    pub entry_count: u32;
+    pub entries: (const RhiftBindGroupLayoutEntry*)?;
+}
+
+/// Bind group slot binding descriptor.
+pub c struct RhiftBindGroupEntry {
+    pub binding: u32;
+    pub kind: RhiftBindingKind;
+    pub buffer: RhiftBuffer;
+    pub buffer_offset: u64;
+    pub buffer_size: u64;
+    pub texture_view: RhiftTextureView;
+    pub sampler: RhiftSampler;
+}
+
+/// Bind group creation descriptor (`size_bytes = sizeof(RhiftBindGroupDesc)`).
+pub c struct RhiftBindGroupDesc {
+    pub size_bytes: u32;
+    pub entry_count: u32;
+    pub layout: RhiftBindGroupLayout;
+    pub entries: (const RhiftBindGroupEntry*)?;
+}
+
+/// Compute pipeline creation descriptor (`size_bytes = sizeof(RhiftComputePipelineDesc)`).
+pub c struct RhiftComputePipelineDesc {
+    pub size_bytes: u32;
+    pub push_constant_bytes: u32;
+    pub cs_dxil: (const u8*)?;
+    pub cs_dxil_len: usize;
+    pub cs_spirv: (const u8*)?;
+    pub cs_spirv_len: usize;
+    pub bind_group_layout_count: u32;
+    pub _pad0: u32;
+    pub bind_group_layouts: RhiftBindGroupLayout[4];
 }
 
 /// Render pass begin descriptor.
@@ -710,7 +842,67 @@ pub fn conv_state(v: RhiftResourceState): ResourceState? {
     if (r == 10) { return ResourceState.vertex_buffer; }
     if (r == 11) { return ResourceState.index_buffer; }
     if (r == 12) { return ResourceState.uniform_buffer; }
+    if (r == 13) { return ResourceState.indirect_argument; }
     return null;
+}
+
+pub fn conv_present_mode(v: RhiftPresentMode): PresentMode? {
+    let r = v.raw();
+    if (r == 0) { return PresentMode.fifo; }
+    if (r == 1) { return PresentMode.mailbox; }
+    if (r == 2) { return PresentMode.immediate; }
+    return null;
+}
+
+pub fn conv_alpha_mode(v: RhiftAlphaMode): AlphaMode? {
+    let r = v.raw();
+    if (r == 0) { return AlphaMode.opaque; }
+    if (r == 1) { return AlphaMode.premultiplied; }
+    return null;
+}
+
+pub fn conv_binding_kind(v: RhiftBindingKind): BindingKind? {
+    let r = v.raw();
+    if (r == 0) { return BindingKind.uniform_buffer; }
+    if (r == 1) { return BindingKind.storage_buffer; }
+    if (r == 2) { return BindingKind.sampled_texture; }
+    if (r == 3) { return BindingKind.sampler; }
+    return null;
+}
+
+pub fn conv_shader_stages(bits: u32): ShaderStageFlags? {
+    if (bits == 0 || (bits & (~0x7 as u32)) != 0) { return null; }
+    var f = Flags<ShaderStage>.empty();
+    if ((bits & (1 << 0)) != 0) { f.insert(.vertex); }
+    if ((bits & (1 << 1)) != 0) { f.insert(.fragment); }
+    if ((bits & (1 << 2)) != 0) { f.insert(.compute); }
+    return f;
+}
+
+pub fn acquire_status_to_c(s: AcquireStatus): RhiftAcquireStatus {
+    return match s {
+        .ready => RhiftAcquireStatus.ready,
+        .suboptimal => RhiftAcquireStatus.suboptimal,
+        .out_of_date => RhiftAcquireStatus.out_of_date,
+        .occluded => RhiftAcquireStatus.occluded,
+    };
+}
+
+pub fn format_to_c(f: Format): RhiftFormat {
+    return match f {
+        .unknown => RhiftFormat.unknown,
+        .rgba8_unorm => RhiftFormat.rgba8_unorm,
+        .rgba8_srgb => RhiftFormat.rgba8_srgb,
+        .bgra8_unorm => RhiftFormat.bgra8_unorm,
+        .bgra8_srgb => RhiftFormat.bgra8_srgb,
+        .rgba16_float => RhiftFormat.rgba16_float,
+        .r32_float => RhiftFormat.r32_float,
+        .rg32_float => RhiftFormat.rg32_float,
+        .rgb32_float => RhiftFormat.rgb32_float,
+        .rgba32_float => RhiftFormat.rgba32_float,
+        .d32_float => RhiftFormat.d32_float,
+        .d24_unorm_s8_uint => RhiftFormat.d24_unorm_s8_uint,
+    };
 }
 
 pub fn conv_load(v: RhiftLoadOp): LoadOp? {

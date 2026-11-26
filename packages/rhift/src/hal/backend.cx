@@ -213,6 +213,9 @@ pub interface Backend {
     unsafe fn swapchain_extent(sc: RawSwapchain): Extent2D;
     unsafe fn swapchain_format(sc: RawSwapchain): Format;
     unsafe fn swapchain_image_count(sc: RawSwapchain): u32;
+    unsafe fn swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError;
+    unsafe fn swapchain_wait_handle(sc: RawSwapchain): usize?;
+    unsafe fn swapchain_native_handle(sc: RawSwapchain): usize?;
     unsafe fn swapchain_resize(
         dev: RawDevice,
         gfx_q: RawQueue,

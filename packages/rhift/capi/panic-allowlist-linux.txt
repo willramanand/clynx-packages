@@ -8,13 +8,19 @@ rhift_capi::generic_state::BackendTable.adapter_count: adapter list len fits u32
 rhift_capi::generic_state::BackendTable.adapter_info: adapter_index checked < adapters.len() before indexing
 rhift_capi::generic_state::BackendTable.begin_command_list: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
 rhift_capi::generic_state::BackendTable.cmd_end_render_pass: loop index bounded by MAX_PASS_CMDS (65536)
+rhift_capi::generic_state::BackendTable.cmd_end_compute_pass: loop index bounded by MAX_PASS_CMDS (65536)
 rhift_capi::generic_state::BackendTable.cmd_set_push_constants: loop index bounded by len <= 128
+rhift_capi::generic_state::BackendTable.cmd_set_compute_push_constants: loop index bounded by len <= 128
+rhift_capi::generic_state::BackendTable.create_bind_group: entry count <= 16, slot index bounded by MAX_HANDLES (65536)
+rhift_capi::generic_state::BackendTable.create_bind_group_layout: entry count <= 16, slot index bounded by MAX_HANDLES (65536)
 rhift_capi::generic_state::BackendTable.create_buffer: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
 rhift_capi::generic_state::BackendTable.create_command_pool: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_compute_pipeline: bind group layouts <= 4, slot index bounded by MAX_HANDLES (65536)
 rhift_capi::generic_state::BackendTable.create_device: adapter_index checked < adapters.len(); slot bounded by MAX_HANDLES (65536)
-rhift_capi::generic_state::BackendTable.create_graphics_pipeline: vertex bindings <= 16, attrs <= 32, pipeline slot bounded by MAX_HANDLES (65536)
+rhift_capi::generic_state::BackendTable.create_graphics_pipeline: vertex bindings <= 16, attrs <= 32, layouts <= 4, pipeline slot bounded by MAX_HANDLES (65536)
 rhift_capi::generic_state::BackendTable.create_instance: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
 rhift_capi::generic_state::BackendTable.create_sampler: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_swapchain: xcb window checked <= u32::MAX, slot index bounded by MAX_HANDLES (65536)
 rhift_capi::generic_state::BackendTable.create_texture: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
 rhift_capi::generic_state::BackendTable.create_texture_view: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
 rhift_capi::generic_state::BackendTable.destroy_device: loop indices bounded by MAX_HANDLES (65536)
@@ -24,19 +30,28 @@ rhift_capi::generic_state::BackendTable.write_buffer: chunk offset/len validated
 # Rhift core + HAL FFI boundaries (validated inputs + Vulkan C function-pointer dispatch)
 rhift::core::CommandList.buffer_barrier: passes validated single-element stack array slice to HAL
 rhift::core::CommandList.copy_buffer: src/dst bounds checked against buffer sizes before HAL dispatch
+rhift::core::CommandList.copy_buffer_to_texture: rect/pitch/offset checked before HAL dispatch
 rhift::core::CommandList.copy_texture_to_buffer: rect/pitch/offset checked before HAL dispatch
 rhift::core::CommandList.texture_barrier: passes validated single-element stack array slice to HAL
 rhift::core::DeviceCore.collect_retired: loop index bounded by retired entry count
+rhift::core::DeviceCore.retire_bind_group: parent_count bounded by 17-element parents array
 rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by live handle wrapper
 rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
+rhift::hal::vulkan::$drop.VkDeviceShared: calls Vulkan PFN_vkDestroyDevice C function pointer
 rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
+rhift::hal::vulkan::$drop.VkSwapchain: calls Vulkan PFN_vkDestroySwapchainKHR/vkDestroySurfaceKHR C function pointers
 rhift::hal::vulkan::Vulkan.cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
 rhift::hal::vulkan::Vulkan.cmd_pop_label: calls Vulkan PFN_vkCmdEndDebugUtilsLabelEXT C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_serial: fixed single-element semaphore wait array indexed at 0
 rhift::hal::vulkan::Vulkan.queue_submit: fixed single-element submit info array indexed at 0
+rhift::hal::vulkan::Vulkan.swapchain_acquire: calls Vulkan PFN_vkAcquireNextImageKHR C function pointer
+rhift::hal::vulkan::Vulkan.swapchain_present: calls Vulkan PFN_vkQueuePresentKHR C function pointer
+rhift::hal::vulkan::Vulkan.swapchain_skip: calls Vulkan PFN_vkQueueSubmit2/vkDeviceWaitIdle C function pointers
+rhift::hal::vulkan::vk_rebuild_swapchain: calls Vulkan PFN_vkCreateSwapchainKHR/vkGetSwapchainImagesKHR C function pointers
 rhift::retire::RetireQueue.retire: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parent: loop index bounded by entries.len()
+rhift::retire::RetireQueue.retire_with_parents: loop index bounded by entries.len()
 
 # Crux stdlib primitives (fallible try_push/try_reserve used throughout C ABI; bounded indexing)
 std::collection::array_list::$drop.ArrayList: drop loop bounded by self.len

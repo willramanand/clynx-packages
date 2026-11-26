@@ -60,6 +60,10 @@ typedef struct FuzzState {
     RhiftTextureView views[POOL_CAP];
     RhiftSampler samps[POOL_CAP];
     RhiftPipeline pipes[POOL_CAP];
+    RhiftBindGroupLayout layouts[POOL_CAP];
+    RhiftBindGroup groups[POOL_CAP];
+    RhiftComputePipeline cpipes[POOL_CAP];
+    RhiftSwapchain swaps[2];
     RhiftCommandPool pools[2];
     RhiftCommandList cls[POOL_CAP];
     RhiftSubmission last_sub[2];
@@ -84,6 +88,7 @@ int main(void) {
     ddesc.size_bytes = (uint32_t)sizeof(ddesc);
     ddesc.adapter_index = 0u;
     ddesc.frames_in_flight = 2u;
+    ddesc.features_mask = (1u << 0) | (1u << 1) | (1u << 4) | (1u << 5) | (1u << 6);
     CHECK(rhift_device_create(st.inst, &ddesc, &st.devs[0]) == RhiftStatus_ok, "fuzz dev0 create");
     CHECK(rhift_device_create(st.inst, &ddesc, &st.devs[1]) == RhiftStatus_ok, "fuzz dev1 create");
     CHECK(rhift_command_pool_create(st.devs[0], RhiftQueueKind_graphics, &st.pools[0]) == RhiftStatus_ok,
@@ -102,7 +107,7 @@ int main(void) {
     uint64_t err_ops = 0;
 
     for (uint32_t it = 0u; it < ITERATIONS; ++it) {
-        uint32_t op = rng_u32(30u);
+        uint32_t op = rng_u32(38u);
         uint32_t di = rng_u32(2u);
         uint32_t slot = rng_u32(POOL_CAP);
         RhiftDevice dev = (rng_u32(10u) == 0u) ? (RhiftDevice){mutate_handle(st.devs[di].raw)} : st.devs[di];
@@ -507,6 +512,142 @@ int main(void) {
             }
             break;
         }
+        case 30: { /* swapchain create / destroy / resize / wait / handles */
+            RhiftSwapchainDesc scd;
+            memset(&scd, 0, sizeof(scd));
+            scd.size_bytes = (rng_u32(5u) == 0u) ? rng_u32(128u) : (uint32_t)sizeof(scd);
+            scd.window_kind = (rng_u32(4u) == 0u) ? (RhiftWindowKind)rng_u32(8u) : RhiftWindowKind_headless;
+            scd.width = (rng_u32(5u) == 0u) ? rng_u32(50000u) : (16u + rng_u32(256u));
+            scd.height = (rng_u32(5u) == 0u) ? rng_u32(50000u) : (16u + rng_u32(256u));
+            scd.format = (rng_u32(5u) == 0u) ? (RhiftFormat)rng_u32(16u) : RhiftFormat_rgba8_unorm;
+            scd.buffer_count = rng_u32(6u);
+            scd.present_mode = (RhiftPresentMode)rng_u32(5u);
+            scd.alpha_mode = (RhiftAlphaMode)rng_u32(4u);
+            scd.waitable = rng_u32(2u);
+            RhiftSwapchain out = {0xBEEFull};
+            rc = rhift_swapchain_create(dev, (rng_u32(16u) == 0u) ? NULL : &scd, &out);
+            if (rc == RhiftStatus_ok) {
+                if (st.swaps[di].raw != 0ull) {
+                    (void)rhift_swapchain_destroy(st.devs[0], st.swaps[di]);
+                    (void)rhift_swapchain_destroy(st.devs[1], st.swaps[di]);
+                }
+                st.swaps[di] = out;
+            } else {
+                CHECK(out.raw == 0ull, "swapchain_create must zero out on error");
+            }
+            size_t h0 = 0xBEEFu, h1 = 0xBEEFu;
+            (void)rhift_swapchain_wait_handle(dev, (RhiftSwapchain){mutate_handle(st.swaps[di].raw)}, &h0);
+            (void)rhift_swapchain_native_handle(dev, (RhiftSwapchain){mutate_handle(st.swaps[di].raw)}, &h1);
+            (void)rhift_swapchain_wait_for_frame(dev, (RhiftSwapchain){mutate_handle(st.swaps[di].raw)}, 1000ull);
+            break;
+        }
+        case 31: { /* swapchain acquire / present / skip / resize */
+            RhiftSwapchain sc = (rng_u32(3u) == 0u) ? (RhiftSwapchain){mutate_handle(st.swaps[di].raw)} : st.swaps[di];
+            RhiftAcquiredImage acq;
+            rc = rhift_swapchain_acquire(dev, sc, 1000ull, (rng_u32(16u) == 0u) ? NULL : &acq);
+            if (rc == RhiftStatus_ok) {
+                if (rng_u32(2u) == 0u) {
+                    RhiftSubmission psub = {0u, 0u, 0ull};
+                    (void)rhift_swapchain_present(dev, sc, acq.image_index + (rng_u32(6u) == 0u ? 7u : 0u), &psub);
+                } else {
+                    (void)rhift_swapchain_skip(dev, sc, acq.image_index);
+                }
+            }
+            if (rng_u32(4u) == 0u) {
+                (void)rhift_swapchain_resize(dev, sc, rng_u32(256u), rng_u32(256u));
+            }
+            break;
+        }
+        case 32: { /* bind group layout create + retire */
+            RhiftBindGroupLayoutEntry le = {rng_u32(20u), (RhiftBindingKind)rng_u32(7u), rng_u32(16u)};
+            RhiftBindGroupLayoutDesc ld;
+            memset(&ld, 0, sizeof(ld));
+            ld.size_bytes = (rng_u32(5u) == 0u) ? rng_u32(64u) : (uint32_t)sizeof(ld);
+            ld.entry_count = rng_u32(2u);
+            ld.entries = (rng_u32(8u) == 0u) ? NULL : &le;
+            RhiftBindGroupLayout out = {0xBEEFull};
+            rc = rhift_bind_group_layout_create(dev, (rng_u32(16u) == 0u) ? NULL : &ld, &out);
+            if (rc == RhiftStatus_ok) {
+                if (st.layouts[slot].raw != 0ull) {
+                    (void)rhift_bind_group_layout_retire(st.devs[0], st.layouts[slot], st.last_sub[0]);
+                    (void)rhift_bind_group_layout_retire(st.devs[1], st.layouts[slot], st.last_sub[1]);
+                }
+                st.layouts[slot] = out;
+            } else {
+                CHECK(out.raw == 0ull, "bgl_create must zero out on error");
+            }
+            break;
+        }
+        case 33: { /* bind group create + retire */
+            RhiftBindGroupEntry ge;
+            memset(&ge, 0, sizeof(ge));
+            ge.binding = rng_u32(4u);
+            ge.kind = (RhiftBindingKind)rng_u32(7u);
+            ge.buffer = (RhiftBuffer){mutate_handle(st.bufs[rng_u32(POOL_CAP)].raw)};
+            ge.buffer_size = 64u;
+            ge.texture_view = (RhiftTextureView){mutate_handle(st.views[rng_u32(POOL_CAP)].raw)};
+            ge.sampler = (RhiftSampler){mutate_handle(st.samps[rng_u32(POOL_CAP)].raw)};
+            RhiftBindGroupDesc gd;
+            memset(&gd, 0, sizeof(gd));
+            gd.size_bytes = (rng_u32(5u) == 0u) ? rng_u32(64u) : (uint32_t)sizeof(gd);
+            gd.entry_count = rng_u32(2u);
+            gd.layout = (RhiftBindGroupLayout){mutate_handle(st.layouts[rng_u32(POOL_CAP)].raw)};
+            gd.entries = (rng_u32(8u) == 0u) ? NULL : &ge;
+            RhiftBindGroup out = {0xBEEFull};
+            rc = rhift_bind_group_create(dev, (rng_u32(16u) == 0u) ? NULL : &gd, &out);
+            if (rc == RhiftStatus_ok) {
+                if (st.groups[slot].raw != 0ull) {
+                    (void)rhift_bind_group_retire(st.devs[0], st.groups[slot], st.last_sub[0]);
+                    (void)rhift_bind_group_retire(st.devs[1], st.groups[slot], st.last_sub[1]);
+                }
+                st.groups[slot] = out;
+            } else {
+                CHECK(out.raw == 0ull, "bg_create must zero out on error");
+            }
+            break;
+        }
+        case 34: { /* compute pipeline create + retire */
+            RhiftComputePipelineDesc cpd;
+            memset(&cpd, 0, sizeof(cpd));
+            cpd.size_bytes = (rng_u32(5u) == 0u) ? rng_u32(64u) : (uint32_t)sizeof(cpd);
+            cpd.push_constant_bytes = rng_u32(140u);
+            cpd.cs_dxil = (rng_u32(4u) == 0u) ? NULL : fake_shader;
+            cpd.cs_dxil_len = rng_u32(64u);
+            cpd.cs_spirv = (rng_u32(4u) == 0u) ? NULL : fake_shader;
+            cpd.cs_spirv_len = rng_u32(64u);
+            cpd.bind_group_layout_count = rng_u32(6u);
+            cpd.bind_group_layouts[0] = (RhiftBindGroupLayout){mutate_handle(st.layouts[rng_u32(POOL_CAP)].raw)};
+            RhiftComputePipeline out = {0xBEEFull};
+            rc = rhift_compute_pipeline_create(dev, (rng_u32(16u) == 0u) ? NULL : &cpd, &out);
+            if (rc == RhiftStatus_ok) {
+                if (st.cpipes[slot].raw != 0ull) {
+                    (void)rhift_compute_pipeline_retire(st.devs[0], st.cpipes[slot], st.last_sub[0]);
+                    (void)rhift_compute_pipeline_retire(st.devs[1], st.cpipes[slot], st.last_sub[1]);
+                }
+                st.cpipes[slot] = out;
+            } else {
+                CHECK(out.raw == 0ull, "cpipe_create must zero out on error");
+            }
+            break;
+        }
+        case 35: { /* copy buffer to texture + set render bind group */
+            RhiftCommandList cl = st.cls[slot];
+            RhiftBuffer b = {mutate_handle(st.bufs[rng_u32(POOL_CAP)].raw)};
+            RhiftTexture t = {mutate_handle(st.texs[rng_u32(POOL_CAP)].raw)};
+            rc = rhift_cmd_copy_buffer_to_texture(dev, cl, b, t, rng_u32(64u), rng_u32(64u), 256u * (1u + rng_u32(2u)), 512ull * rng_u32(2u));
+            (void)rhift_cmd_set_bind_group(dev, cl, rng_u32(6u), (RhiftBindGroup){mutate_handle(st.groups[rng_u32(POOL_CAP)].raw)});
+            break;
+        }
+        case 36: { /* compute pass commands */
+            RhiftCommandList cl = st.cls[slot];
+            rc = rhift_cmd_begin_compute_pass(dev, cl);
+            (void)rhift_cmd_set_compute_pipeline(dev, cl, (RhiftComputePipeline){mutate_handle(st.cpipes[rng_u32(POOL_CAP)].raw)});
+            (void)rhift_cmd_set_compute_bind_group(dev, cl, rng_u32(6u), (RhiftBindGroup){mutate_handle(st.groups[rng_u32(POOL_CAP)].raw)});
+            (void)rhift_cmd_set_compute_push_constants(dev, cl, rng_u32(140u), (rng_u32(8u) == 0u) ? NULL : scratch, rng_u32(140u));
+            (void)rhift_cmd_dispatch(dev, cl, rng_u32(8u), rng_u32(4u), rng_u32(2u));
+            (void)rhift_cmd_end_compute_pass(dev, cl);
+            break;
+        }
         default: { /* device wait_idle */
             rc = rhift_device_wait_idle(dev);
             break;
@@ -532,7 +673,7 @@ int main(void) {
     CHECK(rhift_device_destroy(st.devs[1]) == RhiftStatus_ok, "fuzz dev1 destroy");
     CHECK(rhift_instance_destroy(st.inst) == RhiftStatus_ok, "fuzz inst destroy");
 
-    printf("G4 C ABI 1e6 fuzz PASS (%u iters, all 44 exports, ok=%llu, rejected=%llu, 0 crashes/panics)\n",
+    printf("G4 C ABI 1e6 fuzz PASS (%u iters, all 67 exports, ok=%llu, rejected=%llu, 0 crashes/panics)\n",
            ITERATIONS,
            (unsigned long long)ok_ops,
            (unsigned long long)err_ops);

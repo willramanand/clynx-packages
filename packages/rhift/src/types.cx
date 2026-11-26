@@ -351,7 +351,9 @@ pub fn AlphaMode.eq(self: &AlphaMode, other: &AlphaMode): bool {
 
 pub enum NativeWindow {
     win32 { pub hwnd: usize, pub hinstance: usize },
+    dcomp,
     xcb { pub connection: usize, pub window: u32 },
+    wayland { pub display: usize, pub surface: usize },
     headless,
 }
 
@@ -394,6 +396,7 @@ pub struct SwapchainDesc {
     pub buffer_count: u32 = 2;
     pub present_mode: PresentMode = PresentMode.fifo;
     pub alpha_mode: AlphaMode = AlphaMode.opaque;
+    pub waitable: bool = false;
 }
 
 // TEMP WORKAROUND (F-034)
@@ -405,6 +408,7 @@ pub fn SwapchainDesc.defaults(): SwapchainDesc {
         buffer_count: 2,
         present_mode: PresentMode.fifo,
         alpha_mode: AlphaMode.opaque,
+        waitable: false,
     };
 }
 

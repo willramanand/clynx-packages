@@ -182,7 +182,77 @@ enum class ResourceState : uint32_t {
     VertexBuffer = RhiftResourceState_vertex_buffer,
     IndexBuffer = RhiftResourceState_index_buffer,
     UniformBuffer = RhiftResourceState_uniform_buffer,
+    IndirectArgument = RhiftResourceState_indirect_argument,
 };
+
+enum class WindowKind : uint32_t {
+    Headless = RhiftWindowKind_headless,
+    Win32 = RhiftWindowKind_win32,
+    DComp = RhiftWindowKind_dcomp,
+    Xcb = RhiftWindowKind_xcb,
+    Wayland = RhiftWindowKind_wayland,
+};
+
+enum class PresentMode : uint32_t {
+    Fifo = RhiftPresentMode_fifo,
+    Mailbox = RhiftPresentMode_mailbox,
+    Immediate = RhiftPresentMode_immediate,
+};
+
+enum class AlphaMode : uint32_t {
+    Opaque = RhiftAlphaMode_opaque,
+    Premultiplied = RhiftAlphaMode_premultiplied,
+};
+
+enum class AcquireStatus : uint32_t {
+    Ready = RhiftAcquireStatus_ready,
+    Suboptimal = RhiftAcquireStatus_suboptimal,
+    OutOfDate = RhiftAcquireStatus_out_of_date,
+    Occluded = RhiftAcquireStatus_occluded,
+};
+
+enum class BindingKind : uint32_t {
+    UniformBuffer = RhiftBindingKind_uniform_buffer,
+    StorageBuffer = RhiftBindingKind_storage_buffer,
+    SampledTexture = RhiftBindingKind_sampled_texture,
+    Sampler = RhiftBindingKind_sampler,
+};
+
+enum class ShaderStage : uint32_t {
+    None = 0u,
+    Vertex = 1u << 0,
+    Fragment = 1u << 1,
+    Compute = 1u << 2,
+};
+
+constexpr ShaderStage operator|(ShaderStage a, ShaderStage b) noexcept {
+    return static_cast<ShaderStage>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
+}
+constexpr ShaderStage operator&(ShaderStage a, ShaderStage b) noexcept {
+    return static_cast<ShaderStage>(static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
+}
+
+enum class FeatureBits : uint32_t {
+    DefaultT0 = 0u,
+    Depth = 1u << 0,
+    Compute = 1u << 1,
+    IndirectCount = 1u << 2,
+    Bindless = 1u << 3,
+    Timeline = 1u << 4,
+    DynamicRendering = 1u << 5,
+    Swapchain = 1u << 6,
+};
+
+constexpr FeatureBits operator|(FeatureBits a, FeatureBits b) noexcept {
+    return static_cast<FeatureBits>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
+}
+constexpr FeatureBits operator&(FeatureBits a, FeatureBits b) noexcept {
+    return static_cast<FeatureBits>(static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
+}
+constexpr FeatureBits &operator|=(FeatureBits &a, FeatureBits b) noexcept {
+    a = a | b;
+    return a;
+}
 
 enum class LoadOp : uint32_t {
     Load = RhiftLoadOp_load,
@@ -401,6 +471,51 @@ struct GraphicsPipelineDesc {
     uint32_t push_constant_bytes = 0;
     std::span<const RhiftVertexBinding> vertex_bindings{};
     std::span<const RhiftVertexAttribute> vertex_attributes{};
+    std::span<const RhiftBindGroupLayout> bind_group_layouts{};
+};
+
+struct SwapchainDesc {
+    WindowKind window_kind = WindowKind::Headless;
+    size_t handle0 = 0;
+    size_t handle1 = 0;
+    uint32_t width = 640;
+    uint32_t height = 480;
+    Format format = Format::Rgba8Unorm;
+    uint32_t buffer_count = 2;
+    PresentMode present_mode = PresentMode::Fifo;
+    AlphaMode alpha_mode = AlphaMode::Opaque;
+    bool waitable = false;
+};
+
+struct AcquiredImage {
+    AcquireStatus status = AcquireStatus::Ready;
+    uint32_t image_index = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    Format format = Format::Unknown;
+};
+
+struct BindGroupLayoutEntry {
+    uint32_t binding = 0;
+    BindingKind kind = BindingKind::UniformBuffer;
+    ShaderStage stages = ShaderStage::Compute;
+};
+
+struct BindGroupEntry {
+    uint32_t binding = 0;
+    BindingKind kind = BindingKind::UniformBuffer;
+    RhiftBuffer buffer{0};
+    uint64_t buffer_offset = 0;
+    uint64_t buffer_size = 0;
+    RhiftTextureView texture_view{0};
+    RhiftSampler sampler{0};
+};
+
+struct ComputePipelineDesc {
+    std::span<const uint8_t> cs_dxil{};
+    std::span<const uint8_t> cs_spirv{};
+    uint32_t push_constant_bytes = 0;
+    std::span<const RhiftBindGroupLayout> bind_group_layouts{};
 };
 
 struct RenderPassDesc {
@@ -721,6 +836,227 @@ private:
     RhiftPipeline handle_{0};
 };
 
+class BindGroupLayout {
+public:
+    BindGroupLayout() noexcept = default;
+    BindGroupLayout(RhiftDevice dev, RhiftBindGroupLayout h) noexcept : dev_(dev), handle_(h) {}
+    BindGroupLayout(const BindGroupLayout &) = delete;
+    BindGroupLayout &operator=(const BindGroupLayout &) = delete;
+    BindGroupLayout(BindGroupLayout &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
+    BindGroupLayout &operator=(BindGroupLayout &&o) noexcept {
+        if (this != &o) {
+            reset();
+            dev_ = o.dev_;
+            handle_ = o.handle_;
+            o.dev_.raw = 0;
+            o.handle_.raw = 0;
+        }
+        return *this;
+    }
+    ~BindGroupLayout() noexcept { reset(); }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return handle_.raw != 0; }
+    [[nodiscard]] RhiftBindGroupLayout native() const noexcept { return handle_; }
+    [[nodiscard]] RhiftBindGroupLayout release() noexcept {
+        RhiftBindGroupLayout out = handle_;
+        handle_.raw = 0;
+        return out;
+    }
+
+    Expected<void> retire(Submission after = kImmediateSubmission) noexcept {
+        if (handle_.raw == 0) { return Status::StaleHandle; }
+        const auto st = to_status(rhift_bind_group_layout_retire(dev_, handle_, after));
+        if (st == Status::Ok) { (void)release(); }
+        return st;
+    }
+
+    void reset() noexcept {
+        if (handle_.raw != 0) {
+            (void)rhift_bind_group_layout_retire(dev_, release(), kImmediateSubmission);
+        }
+    }
+
+private:
+    RhiftDevice dev_{0};
+    RhiftBindGroupLayout handle_{0};
+};
+
+class BindGroup {
+public:
+    BindGroup() noexcept = default;
+    BindGroup(RhiftDevice dev, RhiftBindGroup h) noexcept : dev_(dev), handle_(h) {}
+    BindGroup(const BindGroup &) = delete;
+    BindGroup &operator=(const BindGroup &) = delete;
+    BindGroup(BindGroup &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
+    BindGroup &operator=(BindGroup &&o) noexcept {
+        if (this != &o) {
+            reset();
+            dev_ = o.dev_;
+            handle_ = o.handle_;
+            o.dev_.raw = 0;
+            o.handle_.raw = 0;
+        }
+        return *this;
+    }
+    ~BindGroup() noexcept { reset(); }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return handle_.raw != 0; }
+    [[nodiscard]] RhiftBindGroup native() const noexcept { return handle_; }
+    [[nodiscard]] RhiftBindGroup release() noexcept {
+        RhiftBindGroup out = handle_;
+        handle_.raw = 0;
+        return out;
+    }
+
+    Expected<void> retire(Submission after = kImmediateSubmission) noexcept {
+        if (handle_.raw == 0) { return Status::StaleHandle; }
+        const auto st = to_status(rhift_bind_group_retire(dev_, handle_, after));
+        if (st == Status::Ok) { (void)release(); }
+        return st;
+    }
+
+    void reset() noexcept {
+        if (handle_.raw != 0) {
+            (void)rhift_bind_group_retire(dev_, release(), kImmediateSubmission);
+        }
+    }
+
+private:
+    RhiftDevice dev_{0};
+    RhiftBindGroup handle_{0};
+};
+
+class ComputePipeline {
+public:
+    ComputePipeline() noexcept = default;
+    ComputePipeline(RhiftDevice dev, RhiftComputePipeline h) noexcept : dev_(dev), handle_(h) {}
+    ComputePipeline(const ComputePipeline &) = delete;
+    ComputePipeline &operator=(const ComputePipeline &) = delete;
+    ComputePipeline(ComputePipeline &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
+    ComputePipeline &operator=(ComputePipeline &&o) noexcept {
+        if (this != &o) {
+            reset();
+            dev_ = o.dev_;
+            handle_ = o.handle_;
+            o.dev_.raw = 0;
+            o.handle_.raw = 0;
+        }
+        return *this;
+    }
+    ~ComputePipeline() noexcept { reset(); }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return handle_.raw != 0; }
+    [[nodiscard]] RhiftComputePipeline native() const noexcept { return handle_; }
+    [[nodiscard]] RhiftComputePipeline release() noexcept {
+        RhiftComputePipeline out = handle_;
+        handle_.raw = 0;
+        return out;
+    }
+
+    Expected<void> retire(Submission after = kImmediateSubmission) noexcept {
+        if (handle_.raw == 0) { return Status::StaleHandle; }
+        const auto st = to_status(rhift_compute_pipeline_retire(dev_, handle_, after));
+        if (st == Status::Ok) { (void)release(); }
+        return st;
+    }
+
+    void reset() noexcept {
+        if (handle_.raw != 0) {
+            (void)rhift_compute_pipeline_retire(dev_, release(), kImmediateSubmission);
+        }
+    }
+
+private:
+    RhiftDevice dev_{0};
+    RhiftComputePipeline handle_{0};
+};
+
+class Swapchain {
+public:
+    Swapchain() noexcept = default;
+    Swapchain(RhiftDevice dev, RhiftSwapchain h) noexcept : dev_(dev), handle_(h) {}
+    Swapchain(const Swapchain &) = delete;
+    Swapchain &operator=(const Swapchain &) = delete;
+    Swapchain(Swapchain &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
+    Swapchain &operator=(Swapchain &&o) noexcept {
+        if (this != &o) {
+            reset();
+            dev_ = o.dev_;
+            handle_ = o.handle_;
+            o.dev_.raw = 0;
+            o.handle_.raw = 0;
+        }
+        return *this;
+    }
+    ~Swapchain() noexcept { reset(); }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return handle_.raw != 0; }
+    [[nodiscard]] RhiftSwapchain native() const noexcept { return handle_; }
+    [[nodiscard]] RhiftSwapchain release() noexcept {
+        RhiftSwapchain out = handle_;
+        handle_.raw = 0;
+        return out;
+    }
+
+    Expected<void> resize(uint32_t width, uint32_t height) noexcept {
+        return to_status(rhift_swapchain_resize(dev_, handle_, width, height));
+    }
+
+    Expected<void> wait_for_frame(uint64_t timeout_ns = kWaitInfiniteNs) noexcept {
+        return to_status(rhift_swapchain_wait_for_frame(dev_, handle_, timeout_ns));
+    }
+
+    [[nodiscard]] Expected<size_t> wait_handle() const noexcept {
+        size_t h = 0;
+        const auto st = to_status(rhift_swapchain_wait_handle(dev_, handle_, &h));
+        if (st != Status::Ok) { return st; }
+        return h;
+    }
+
+    [[nodiscard]] Expected<size_t> native_handle() const noexcept {
+        size_t h = 0;
+        const auto st = to_status(rhift_swapchain_native_handle(dev_, handle_, &h));
+        if (st != Status::Ok) { return st; }
+        return h;
+    }
+
+    [[nodiscard]] Expected<AcquiredImage> acquire(uint64_t timeout_ns = kWaitInfiniteNs) noexcept {
+        RhiftAcquiredImage raw{};
+        const auto st = to_status(rhift_swapchain_acquire(dev_, handle_, timeout_ns, &raw));
+        if (st != Status::Ok) { return st; }
+        return AcquiredImage{
+            static_cast<AcquireStatus>(raw.status),
+            raw.image_index,
+            raw.width,
+            raw.height,
+            static_cast<Format>(raw.format),
+        };
+    }
+
+    [[nodiscard]] Expected<Submission> present(uint32_t image_index) noexcept {
+        Submission sub{};
+        const auto st = to_status(rhift_swapchain_present(dev_, handle_, image_index, &sub));
+        if (st != Status::Ok) { return st; }
+        return sub;
+    }
+
+    Expected<void> skip(uint32_t image_index) noexcept {
+        return to_status(rhift_swapchain_skip(dev_, handle_, image_index));
+    }
+
+    void reset() noexcept {
+        if (handle_.raw != 0) {
+            RhiftSwapchain h = handle_;
+            handle_.raw = 0;
+            (void)rhift_swapchain_destroy(dev_, h);
+        }
+    }
+
+private:
+    RhiftDevice dev_{0};
+    RhiftSwapchain handle_{0};
+};
+
 class CommandList;
 
 class RenderPass {
@@ -752,6 +1088,11 @@ public:
     Expected<void> set_pipeline(const GraphicsPipeline &pipe) noexcept {
         if (!active_) { return Status::InvalidState; }
         return to_status(rhift_cmd_set_pipeline(dev_, cl_, pipe.native()));
+    }
+
+    Expected<void> set_bind_group(uint32_t set, const BindGroup &group) noexcept {
+        if (!active_) { return Status::InvalidState; }
+        return to_status(rhift_cmd_set_bind_group(dev_, cl_, set, group.native()));
     }
 
     Expected<void> set_viewport(const Viewport &vp) noexcept {
@@ -814,6 +1155,70 @@ private:
     bool active_ = false;
 };
 
+class ComputePass {
+    friend class CommandList;
+    ComputePass(RhiftDevice dev, RhiftCommandList cl) noexcept : dev_(dev), cl_(cl), active_(true) {}
+
+public:
+    ComputePass(const ComputePass &) = delete;
+    ComputePass &operator=(const ComputePass &) = delete;
+    ComputePass(ComputePass &&o) noexcept : dev_(o.dev_), cl_(o.cl_), active_(o.active_) {
+        o.active_ = false;
+        o.dev_.raw = 0;
+        o.cl_.raw = 0;
+    }
+    ComputePass &operator=(ComputePass &&o) noexcept {
+        if (this != &o) {
+            (void)end();
+            dev_ = o.dev_;
+            cl_ = o.cl_;
+            active_ = o.active_;
+            o.active_ = false;
+            o.dev_.raw = 0;
+            o.cl_.raw = 0;
+        }
+        return *this;
+    }
+    ~ComputePass() noexcept { (void)end(); }
+
+    Expected<void> set_pipeline(const ComputePipeline &pipe) noexcept {
+        if (!active_) { return Status::InvalidState; }
+        return to_status(rhift_cmd_set_compute_pipeline(dev_, cl_, pipe.native()));
+    }
+
+    Expected<void> set_bind_group(uint32_t set, const BindGroup &group) noexcept {
+        if (!active_) { return Status::InvalidState; }
+        return to_status(rhift_cmd_set_compute_bind_group(dev_, cl_, set, group.native()));
+    }
+
+    Expected<void> set_push_constants(uint32_t offset, std::span<const uint8_t> data) noexcept {
+        if (!active_) { return Status::InvalidState; }
+        if (data.size() > 128u) { return Status::InvalidArg; }
+        return to_status(rhift_cmd_set_compute_push_constants(
+            dev_, cl_, offset, data.data(), static_cast<uint32_t>(data.size())));
+    }
+
+    Expected<void> dispatch(uint32_t x, uint32_t y = 1u, uint32_t z = 1u) noexcept {
+        if (!active_) { return Status::InvalidState; }
+        return to_status(rhift_cmd_dispatch(dev_, cl_, x, y, z));
+    }
+
+    Expected<void> end() noexcept {
+        if (!active_) { return {}; }
+        active_ = false;
+        const auto d = dev_;
+        const auto c = cl_;
+        dev_.raw = 0;
+        cl_.raw = 0;
+        return to_status(rhift_cmd_end_compute_pass(d, c));
+    }
+
+private:
+    RhiftDevice dev_{0};
+    RhiftCommandList cl_{0};
+    bool active_ = false;
+};
+
 class CommandList {
 public:
     CommandList() noexcept = default;
@@ -865,6 +1270,23 @@ public:
         uint64_t buffer_offset = 0) noexcept {
         return to_status(rhift_cmd_copy_texture_to_buffer(
             dev_, handle_, tex.native(), dst.native(), width, height, row_pitch, buffer_offset));
+    }
+
+    Expected<void> copy_buffer_to_texture(
+        const Buffer &src,
+        const Texture &dst,
+        uint32_t width,
+        uint32_t height,
+        uint32_t row_pitch,
+        uint64_t buffer_offset = 0) noexcept {
+        return to_status(rhift_cmd_copy_buffer_to_texture(
+            dev_, handle_, src.native(), dst.native(), width, height, row_pitch, buffer_offset));
+    }
+
+    [[nodiscard]] Expected<ComputePass> begin_compute_pass() & noexcept {
+        const auto st = to_status(rhift_cmd_begin_compute_pass(dev_, handle_));
+        if (st != Status::Ok) { return st; }
+        return ComputePass(dev_, handle_);
     }
 
     [[nodiscard]] Expected<RenderPass> begin_render_pass(const RenderPassDesc &desc) & noexcept {
@@ -1074,6 +1496,11 @@ public:
         d.vertex_binding_count = desc.vertex_bindings.size();
         d.vertex_attributes = desc.vertex_attributes.data();
         d.vertex_attribute_count = desc.vertex_attributes.size();
+        if (desc.bind_group_layouts.size() > 4u) { return Status::InvalidArg; }
+        d.bind_group_layout_count = static_cast<uint32_t>(desc.bind_group_layouts.size());
+        for (size_t i = 0; i < desc.bind_group_layouts.size(); ++i) {
+            d.bind_group_layouts[i] = desc.bind_group_layouts[i];
+        }
 
         RhiftPipeline h{0};
         const auto st = to_status(rhift_graphics_pipeline_create(handle_, &d, &h));
@@ -1081,6 +1508,87 @@ public:
             return st;
         }
         return GraphicsPipeline(handle_, h);
+    }
+
+    [[nodiscard]] Expected<Swapchain> create_swapchain(const SwapchainDesc &desc) const noexcept {
+        RhiftSwapchainDesc d{};
+        d.size_bytes = static_cast<uint32_t>(sizeof(RhiftSwapchainDesc));
+        d.window_kind = static_cast<RhiftWindowKind>(desc.window_kind);
+        d.handle0 = desc.handle0;
+        d.handle1 = desc.handle1;
+        d.width = desc.width;
+        d.height = desc.height;
+        d.format = static_cast<RhiftFormat>(desc.format);
+        d.buffer_count = desc.buffer_count;
+        d.present_mode = static_cast<RhiftPresentMode>(desc.present_mode);
+        d.alpha_mode = static_cast<RhiftAlphaMode>(desc.alpha_mode);
+        d.waitable = desc.waitable ? 1u : 0u;
+        RhiftSwapchain h{0};
+        const auto st = to_status(rhift_swapchain_create(handle_, &d, &h));
+        if (st != Status::Ok) { return st; }
+        return Swapchain(handle_, h);
+    }
+
+    [[nodiscard]] Expected<BindGroupLayout> create_bind_group_layout(
+        std::span<const BindGroupLayoutEntry> entries) const noexcept {
+        if (entries.size() > 16u) { return Status::InvalidArg; }
+        std::array<RhiftBindGroupLayoutEntry, 16> raw{};
+        for (size_t i = 0; i < entries.size(); ++i) {
+            raw[i].binding = entries[i].binding;
+            raw[i].kind = static_cast<RhiftBindingKind>(entries[i].kind);
+            raw[i].stage_bits = static_cast<uint32_t>(entries[i].stages);
+        }
+        RhiftBindGroupLayoutDesc d{};
+        d.size_bytes = static_cast<uint32_t>(sizeof(RhiftBindGroupLayoutDesc));
+        d.entry_count = static_cast<uint32_t>(entries.size());
+        d.entries = entries.empty() ? nullptr : raw.data();
+        RhiftBindGroupLayout h{0};
+        const auto st = to_status(rhift_bind_group_layout_create(handle_, &d, &h));
+        if (st != Status::Ok) { return st; }
+        return BindGroupLayout(handle_, h);
+    }
+
+    [[nodiscard]] Expected<BindGroup> create_bind_group(
+        const BindGroupLayout &layout, std::span<const BindGroupEntry> entries) const noexcept {
+        if (entries.size() > 16u) { return Status::InvalidArg; }
+        std::array<RhiftBindGroupEntry, 16> raw{};
+        for (size_t i = 0; i < entries.size(); ++i) {
+            raw[i].binding = entries[i].binding;
+            raw[i].kind = static_cast<RhiftBindingKind>(entries[i].kind);
+            raw[i].buffer = entries[i].buffer;
+            raw[i].buffer_offset = entries[i].buffer_offset;
+            raw[i].buffer_size = entries[i].buffer_size;
+            raw[i].texture_view = entries[i].texture_view;
+            raw[i].sampler = entries[i].sampler;
+        }
+        RhiftBindGroupDesc d{};
+        d.size_bytes = static_cast<uint32_t>(sizeof(RhiftBindGroupDesc));
+        d.entry_count = static_cast<uint32_t>(entries.size());
+        d.layout = layout.native();
+        d.entries = entries.empty() ? nullptr : raw.data();
+        RhiftBindGroup h{0};
+        const auto st = to_status(rhift_bind_group_create(handle_, &d, &h));
+        if (st != Status::Ok) { return st; }
+        return BindGroup(handle_, h);
+    }
+
+    [[nodiscard]] Expected<ComputePipeline> create_compute_pipeline(const ComputePipelineDesc &desc) const noexcept {
+        if (desc.bind_group_layouts.size() > 4u) { return Status::InvalidArg; }
+        RhiftComputePipelineDesc d{};
+        d.size_bytes = static_cast<uint32_t>(sizeof(RhiftComputePipelineDesc));
+        d.push_constant_bytes = desc.push_constant_bytes;
+        d.cs_dxil = desc.cs_dxil.data();
+        d.cs_dxil_len = desc.cs_dxil.size();
+        d.cs_spirv = desc.cs_spirv.data();
+        d.cs_spirv_len = desc.cs_spirv.size();
+        d.bind_group_layout_count = static_cast<uint32_t>(desc.bind_group_layouts.size());
+        for (size_t i = 0; i < desc.bind_group_layouts.size(); ++i) {
+            d.bind_group_layouts[i] = desc.bind_group_layouts[i];
+        }
+        RhiftComputePipeline h{0};
+        const auto st = to_status(rhift_compute_pipeline_create(handle_, &d, &h));
+        if (st != Status::Ok) { return st; }
+        return ComputePipeline(handle_, h);
     }
 
     [[nodiscard]] Expected<CommandPool> create_command_pool(QueueKind kind = QueueKind::Graphics) const noexcept {
