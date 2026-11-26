@@ -39,15 +39,25 @@ import bundle::format::OP_PUSH_I;
 import bundle::format::OP_RET;
 import bundle::format::OP_SLOT;
 import bundle::format::OP_STR_I;
+import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BG_COLOR;
+import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_COLOR;
+import bundle::format::PROP_BORDER_DASHED;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
+import bundle::format::PROP_FONT_SIZE;
 import bundle::format::PROP_GAP;
+import bundle::format::PROP_GRADIENT_ANGLE;
+import bundle::format::PROP_GRADIENT_END_COLOR;
 import bundle::format::PROP_HEIGHT;
 import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_PADDING_ALL;
+import bundle::format::PROP_SHADOW_BLUR;
+import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_WIDTH;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
@@ -488,7 +498,9 @@ fn apply_style_op(
     var has_f32 = false;
 
     if (op.vkind == VKIND_LIT) {
-        if (op.prop == PROP_BG_COLOR || op.prop == PROP_FG_COLOR) {
+        if (op.prop == PROP_BG_COLOR || op.prop == PROP_FG_COLOR || op.prop == PROP_BORDER_COLOR
+            || op.prop == PROP_SHADOW_COLOR || op.prop == PROP_GRADIENT_END_COLOR)
+        {
             color_val = op.value;
             has_color = true;
         } else {
@@ -513,28 +525,97 @@ fn apply_style_op(
         }
     }
 
-    let st = store.style_mut_at(slot);
     if (op.prop == PROP_BG_COLOR && has_color) {
-        st.bg_rgba = color_val;
+        store.style_mut_at(slot).bg_rgba = color_val;
+    } else if (op.prop == PROP_FG_COLOR && has_color) {
+        discard store.set_node_fg_color(node, color_val);
+    } else if (op.prop == PROP_FONT_SIZE && has_f32) {
+        discard store.set_node_font_size(node, f32_val);
     } else if (op.prop == PROP_BORDER_RADIUS && has_f32) {
-        st.radii = [f32_val; 4];
+        store.style_mut_at(slot).radii = [f32_val; 4];
+    } else if (op.prop == PROP_BORDER_WIDTH && has_f32) {
+        store.style_mut_at(slot).border_w = [f32_val; 4];
+    } else if (op.prop == PROP_BORDER_COLOR && has_color) {
+        store.style_mut_at(slot).border_rgba = color_val;
     } else if (op.prop == PROP_WIDTH && has_f32) {
+        let st = store.style_mut_at(slot);
         st.width = f32_val;
         st.dim_units = pack_unit(st.dim_units, 0, UNIT_PX);
     } else if (op.prop == PROP_HEIGHT && has_f32) {
+        let st = store.style_mut_at(slot);
         st.height = f32_val;
         st.dim_units = pack_unit(st.dim_units, 1, UNIT_PX);
     } else if (op.prop == PROP_PADDING_ALL && has_f32) {
-        st.pad = [f32_val; 4];
+        store.style_mut_at(slot).pad = [f32_val; 4];
     } else if (op.prop == PROP_GAP && has_f32) {
+        let st = store.style_mut_at(slot);
         st.gap_x = f32_val;
         st.gap_y = f32_val;
     } else if (op.prop == PROP_OPACITY && has_f32) {
-        st.opacity = f32_val;
+        store.style_mut_at(slot).opacity = f32_val;
     } else if (op.prop == PROP_DISPLAY) {
-        st.display = (op.value & 0xFF) as u8;
+        store.style_mut_at(slot).display = (op.value & 0xFF) as u8;
     } else if (op.prop == PROP_FLEX_DIR) {
-        st.flex_dir = (op.value & 0xFF) as u8;
+        store.style_mut_at(slot).flex_dir = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_BORDER_DASHED) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.dashed_border = op.value != 0; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW_BLUR && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_shadow = f32_val > 0.0;
+                pe.shadow_blur = f32_val;
+                if (pe.shadow_rgba == 0) { pe.shadow_rgba = 0x0000_0080; }
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW_COLOR && has_color) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_shadow = true;
+                pe.shadow_rgba = color_val;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_BACKDROP_BLUR && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_backdrop_blur = f32_val > 0.0;
+                pe.backdrop_blur_radius = f32_val;
+                if (pe.backdrop_tint_rgba == 0) { pe.backdrop_tint_rgba = 0xFFFFFF20; }
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_BLEND_MODE) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_layer = op.value != 0;
+                pe.layer_blend_mode = op.value;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_GRADIENT_END_COLOR && has_color) {
+        let start_col = store.style_at(slot).bg_rgba;
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_gradient = true;
+                pe.gradient_stop_count = 2;
+                pe.gradient_stops_rgba[0] = start_col;
+                pe.gradient_stops_pos[0] = 0.0;
+                pe.gradient_stops_rgba[1] = color_val;
+                pe.gradient_stops_pos[1] = 1.0;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_GRADIENT_ANGLE && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.gradient_angle_deg = f32_val;
+            },
+            err(_) => {},
+        };
     }
     discard store.mark_dirty(node, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
@@ -746,6 +827,7 @@ fn ComponentInstance.mount_single_site(
     if (srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
         let tv = String.from(self.bundle.str_at(srec.text));
         spec.name = String.from(tv.view());
+        discard store.set_node_text(nid, tv.view());
         self.set_owner_site_text(owner, local_s, move tv);
     }
     // Override from explicit A11Y table if present
@@ -1076,6 +1158,9 @@ fn ComponentInstance.apply_binding_value_for(
         if (nid.is_valid()) {
             let sv = val.as_str_view();
             let elem_kind = self.bundle.sites[(c.site_first + local_s) as usize].elem;
+            if (br.target_kind == BIND_TEXT) {
+                discard store.set_node_text(nid, sv);
+            }
             self.set_owner_site_text(owner, local_s, String.from(sv));
             var spec = A11ySpec.new(role_for_elem(elem_kind));
             spec.name = String.from(sv);
@@ -1087,6 +1172,7 @@ fn ComponentInstance.apply_binding_value_for(
         discard self.edit_ctrl.host_set_value(val.as_str_view());
         let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
+            discard store.set_node_text(nid, self.edit_ctrl.value());
             var spec = A11ySpec.new(ROLE_TEXT_INPUT);
             spec.states = A11Y_FOCUSABLE;
             spec.value = String.from(self.edit_ctrl.value());

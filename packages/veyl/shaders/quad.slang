@@ -139,8 +139,8 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0u) {
         float4 dparams = g_paint_words.words[q.payload_offset].data;
         float period = max(dparams.x + dparams.y, 1.0);
-        float perim_coord = abs(p.x) + abs(p.y);
-        float phase = fmod(perim_coord, period);
+        float perim_coord = abs(p.x) + abs(p.y) + 0.125;
+        float phase = perim_coord - period * floor(perim_coord / period);
         border_cov *= step(phase, dparams.x);
     }
 

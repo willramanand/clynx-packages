@@ -140,6 +140,16 @@ pub const PROP_BORDER_RADIUS: u16 = 7;
 pub const PROP_OPACITY: u16 = 8;
 pub const PROP_DISPLAY: u16 = 9;
 pub const PROP_FLEX_DIR: u16 = 10;
+pub const PROP_BORDER_WIDTH: u16 = 11;
+pub const PROP_BORDER_COLOR: u16 = 12;
+pub const PROP_BORDER_DASHED: u16 = 13;
+pub const PROP_FONT_SIZE: u16 = 14;
+pub const PROP_SHADOW_BLUR: u16 = 15;
+pub const PROP_SHADOW_COLOR: u16 = 16;
+pub const PROP_BACKDROP_BLUR: u16 = 17;
+pub const PROP_BLEND_MODE: u16 = 18;
+pub const PROP_GRADIENT_END_COLOR: u16 = 19;
+pub const PROP_GRADIENT_ANGLE: u16 = 20;
 
 pub const VKIND_LIT: u8 = 0;
 pub const VKIND_TOKEN: u8 = 1;

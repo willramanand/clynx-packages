@@ -3,6 +3,8 @@ module tree::node_store;
 import std::collection::ArrayList;
 import std::memory;
 import std::memory::AllocError;
+import std::string::String;
+import std::string::StringView;
 
 /// Generational node handle (gen:32 | index:32; 0 = invalid).
 /// Index 0 with gen 0 is invalid; live slots start at gen = 1 and retire at u32::MAX.
@@ -356,6 +358,63 @@ pub fn GridStyle.defaults(): GridStyle {
     };
 }
 
+/// Sparse cold visual-effects record (stored in NodeStore.paint_exts; 0 bytes for plain nodes).
+pub struct PaintExt {
+    // TEMP WORKAROUND P-007: fixed-array fields initialized via PaintExt.defaults().
+    pub dashed_border: bool = false;
+    pub dash_len: f32 = 6.0;
+    pub gap_len: f32 = 4.0;
+    pub has_shadow: bool = false;
+    pub shadow_dx: f32 = 0.0;
+    pub shadow_dy: f32 = 2.0;
+    pub shadow_blur: f32 = 0.0;
+    pub shadow_spread: f32 = 0.0;
+    pub shadow_rgba: u32 = 0;
+    pub has_gradient: bool = false;
+    pub gradient_radial: bool = false;
+    pub gradient_angle_deg: f32 = 180.0;
+    pub gradient_stop_count: u8 = 0;
+    pub gradient_stops_rgba: u32[8];
+    pub gradient_stops_pos: f32[8];
+    pub image_id: u32 = 0;
+    pub image_tint_rgba: u32 = 0xFFFF_FFFF;
+    pub image_uv: f32[4];
+    pub has_backdrop_blur: bool = false;
+    pub backdrop_blur_radius: f32 = 0.0;
+    pub backdrop_saturate: f32 = 1.0;
+    pub backdrop_tint_rgba: u32 = 0;
+    pub has_layer: bool = false;
+    pub layer_blend_mode: u32 = 0;
+    pub layer_opacity: f32 = 1.0;
+    pub path_id: u32 = 0;
+    pub path_rgba: u32 = 0;
+}
+
+pub fn PaintExt.defaults(): PaintExt {
+    return {
+        gradient_stops_rgba: [0; 8],
+        gradient_stops_pos: [0.0; 8],
+        image_uv: [0.0, 0.0, 1.0, 1.0],
+    };
+}
+
+/// Sparse cold text record (stored in NodeStore.text_exts; 0 bytes for non-text nodes).
+pub struct TextExt {
+    pub text: String;
+    pub fg_rgba: u32 = 0xFFFF_FFFF;
+    pub font_size: f32 = 14.0;
+    pub font_id: u32 = 1;
+    pub line_height: f32 = 0.0;
+    pub nowrap: bool = false;
+    pub align: u8 = 0;
+}
+
+pub fn TextExt.defaults(): TextExt {
+    return {
+        text: String.new(),
+    };
+}
+
 pub enum TreeError {
     stale_node,
     capacity_exceeded,
@@ -374,6 +433,8 @@ pub struct NodeStore {
     exts: ArrayList<ExtHandles>;
     keys: ArrayList<NodeKey>;
     grids: ArrayList<GridStyle>;    // cold pool: 1-based handles in exts[slot].grid
+    paint_exts: ArrayList<PaintExt>; // cold pool: 1-based handles in exts[slot].paint_ext
+    text_exts: ArrayList<TextExt>;   // cold pool: 1-based handles in exts[slot].text
     free_list: ArrayList<u32>;
     max_nodes: u32;
     live_nodes: u32;
@@ -389,6 +450,8 @@ pub fn NodeStore.new(max_nodes: u32): NodeStore {
         exts: ArrayList<ExtHandles>.new(),
         keys: ArrayList<NodeKey>.new(),
         grids: ArrayList<GridStyle>.new(),
+        paint_exts: ArrayList<PaintExt>.new(),
+        text_exts: ArrayList<TextExt>.new(),
         free_list: ArrayList<u32>.new(),
         max_nodes: max_nodes,
         live_nodes: 0,
@@ -399,6 +462,8 @@ pub fn NodeStore.live_count(self: &NodeStore): u32 => self.live_nodes;
 pub fn NodeStore.limit(self: &NodeStore): u32 => self.max_nodes;
 pub fn NodeStore.slot_count(self: &NodeStore): usize => self.generations.len();
 pub fn NodeStore.grid_pool_len(self: &NodeStore): usize => self.grids.len();
+pub fn NodeStore.paint_ext_pool_len(self: &NodeStore): usize => self.paint_exts.len();
+pub fn NodeStore.text_ext_pool_len(self: &NodeStore): usize => self.text_exts.len();
 
 /// Fast internal slot accessors for layout/render passes (bounds-checked by ArrayList).
 pub fn NodeStore.link_at(self: &NodeStore, slot: u32): &TreeLink from self => &self.links[slot as usize];
@@ -414,6 +479,94 @@ pub fn NodeStore.grid_at(self: &NodeStore, slot: u32): &GridStyle? from self {
         return null;
     }
     return &self.grids[(h - 1) as usize];
+}
+
+pub fn NodeStore.paint_ext_at(self: &NodeStore, slot: u32): &PaintExt? from self {
+    let h = self.exts[slot as usize].paint_ext;
+    if (h == 0) {
+        return null;
+    }
+    return &self.paint_exts[(h - 1) as usize];
+}
+
+pub fn NodeStore.text_ext_at(self: &NodeStore, slot: u32): &TextExt? from self {
+    let h = self.exts[slot as usize].text;
+    if (h == 0) {
+        return null;
+    }
+    return &self.text_exts[(h - 1) as usize];
+}
+
+pub fn NodeStore.set_paint_ext(self: &mut NodeStore, id: NodeId, pe: PaintExt) fails TreeError {
+    let idx = try self.resolve(id);
+    let h = self.exts[idx].paint_ext;
+    if (h != 0) {
+        self.paint_exts[(h - 1) as usize] = pe;
+    } else {
+        try self.paint_exts.try_push(pe);
+        self.exts[idx].paint_ext = self.paint_exts.len() as u32;
+    }
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.ensure_paint_ext_mut(self: &mut NodeStore, id: NodeId): &mut PaintExt fails TreeError from self {
+    let idx = try self.resolve(id);
+    var h = self.exts[idx].paint_ext;
+    if (h == 0) {
+        try self.paint_exts.try_push(PaintExt.defaults());
+        h = self.paint_exts.len() as u32;
+        self.exts[idx].paint_ext = h;
+    }
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok(&mut self.paint_exts[(h - 1) as usize]);
+}
+
+pub fn NodeStore.set_text_ext(self: &mut NodeStore, id: NodeId, te: TextExt) fails TreeError {
+    let idx = try self.resolve(id);
+    let h = self.exts[idx].text;
+    if (h != 0) {
+        self.text_exts[(h - 1) as usize] = move te;
+    } else {
+        try self.text_exts.try_push(move te);
+        self.exts[idx].text = self.text_exts.len() as u32;
+    }
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.ensure_text_ext_slot(self: &mut NodeStore, idx: usize): usize fails TreeError {
+    var h = self.exts[idx].text;
+    if (h == 0) {
+        try self.text_exts.try_push(TextExt.defaults());
+        h = self.text_exts.len() as u32;
+        self.exts[idx].text = h;
+    }
+    return ok((h - 1) as usize);
+}
+
+pub fn NodeStore.set_node_text(self: &mut NodeStore, id: NodeId, text: StringView) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text = String.from(text);
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_fg_color(self: &mut NodeStore, id: NodeId, rgba: u32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].fg_rgba = rgba;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_font_size(self: &mut NodeStore, id: NodeId, px: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].font_size = px;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
 }
 
 pub fn NodeStore.set_grid_style(self: &mut NodeStore, id: NodeId, gs: GridStyle) fails TreeError {
@@ -880,4 +1033,36 @@ test "node_store_10k_nodes_build_and_destroy_smoke" {
     assert(store.live_count() == 10_001, "10,001 live nodes");
     let gone = match store.destroy_subtree(root) { ok(n) => n, err(_) => 0, };
     assert(gone == 10_001 && store.live_count() == 0, "all 10,001 destroyed iteratively");
+}
+
+test "node_store_cold_paint_ext_and_text_ext" {
+    var store = NodeStore.new(16);
+    let plain = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let styled = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let txt = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(store.paint_ext_pool_len() == 0 && store.text_ext_pool_len() == 0, "0 cold pool entries initially");
+    assert(store.paint_ext_at(plain.index()) == null && store.text_ext_at(plain.index()) == null, "plain node has null cold exts");
+
+    var pe = PaintExt.defaults();
+    pe.dashed_border = true;
+    pe.has_shadow = true;
+    pe.shadow_blur = 8.0;
+    pe.shadow_rgba = 0x00000080;
+    discard store.set_paint_ext(styled, pe);
+    assert(store.paint_ext_pool_len() == 1 && store.text_ext_pool_len() == 0, "1 PaintExt, 0 TextExt");
+    if let got_pe = store.paint_ext_at(styled.index()) {
+        assert(got_pe.dashed_border && got_pe.has_shadow && got_pe.shadow_blur == 8.0, "PaintExt persisted");
+    } else {
+        assert(false, "expected PaintExt");
+    }
+
+    discard store.set_node_text(txt, "Hello Ptah");
+    discard store.set_node_fg_color(txt, 0xFFEEDDAA);
+    discard store.set_node_font_size(txt, 18.0);
+    assert(store.text_ext_pool_len() == 1, "updating existing TextExt reuses cold slot");
+    if let got_te = store.text_ext_at(txt.index()) {
+        assert(got_te.text == "Hello Ptah" && got_te.fg_rgba == 0xFFEEDDAA && got_te.font_size == 18.0, "TextExt updated");
+    } else {
+        assert(false, "expected TextExt");
+    }
 }

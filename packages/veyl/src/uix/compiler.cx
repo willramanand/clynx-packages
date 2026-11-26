@@ -88,15 +88,25 @@ import bundle::format::OP_SUB_F;
 import bundle::format::OP_SUB_I;
 import bundle::format::OP_WRAP;
 import bundle::format::OnevRec;
+import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BG_COLOR;
+import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_COLOR;
+import bundle::format::PROP_BORDER_DASHED;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
+import bundle::format::PROP_FONT_SIZE;
 import bundle::format::PROP_GAP;
+import bundle::format::PROP_GRADIENT_ANGLE;
+import bundle::format::PROP_GRADIENT_END_COLOR;
 import bundle::format::PROP_HEIGHT;
 import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_PADDING_ALL;
+import bundle::format::PROP_SHADOW_BLUR;
+import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_WIDTH;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
@@ -787,26 +797,69 @@ fn Compiler.check_styles(self: &mut Compiler) {
             }
             let pn = d.prop.view();
             let pv = d.val.view();
-            if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "padding") || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")) {
+            if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "padding") || sv_eq(pn, "gap")
+                || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity") || sv_eq(pn, "border-width")
+                || sv_eq(pn, "font-size") || sv_eq(pn, "shadow-blur") || sv_eq(pn, "backdrop-blur")
+                || sv_eq(pn, "gradient-angle"))
+            {
                 var pid = PROP_WIDTH;
                 if (sv_eq(pn, "height")) { pid = PROP_HEIGHT; }
                 else if (sv_eq(pn, "padding")) { pid = PROP_PADDING_ALL; }
                 else if (sv_eq(pn, "gap")) { pid = PROP_GAP; }
                 else if (sv_eq(pn, "border-radius")) { pid = PROP_BORDER_RADIUS; }
                 else if (sv_eq(pn, "opacity")) { pid = PROP_OPACITY; }
+                else if (sv_eq(pn, "border-width")) { pid = PROP_BORDER_WIDTH; }
+                else if (sv_eq(pn, "font-size")) { pid = PROP_FONT_SIZE; }
+                else if (sv_eq(pn, "shadow-blur")) { pid = PROP_SHADOW_BLUR; }
+                else if (sv_eq(pn, "backdrop-blur")) { pid = PROP_BACKDROP_BLUR; }
+                else if (sv_eq(pn, "gradient-angle")) { pid = PROP_GRADIENT_ANGLE; }
                 if let fv = parse_css_px(pv) {
                     ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
                 } else {
                     self.diags.push_error("UI4101", d.span, "invalid numeric length/value in style");
                 }
-            } else if (sv_eq(pn, "background-color") || sv_eq(pn, "color")) {
+            } else if (sv_eq(pn, "background-color") || sv_eq(pn, "color") || sv_eq(pn, "border-color")
+                || sv_eq(pn, "shadow-color") || sv_eq(pn, "gradient-end-color"))
+            {
                 var pid = PROP_BG_COLOR;
                 if (sv_eq(pn, "color")) { pid = PROP_FG_COLOR; }
+                else if (sv_eq(pn, "border-color")) { pid = PROP_BORDER_COLOR; }
+                else if (sv_eq(pn, "shadow-color")) { pid = PROP_SHADOW_COLOR; }
+                else if (sv_eq(pn, "gradient-end-color")) { pid = PROP_GRADIENT_END_COLOR; }
                 if let cv = parse_hex_color(pv) {
                     ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: cv });
                 } else {
                     self.diags.push_error("UI4101", d.span, "invalid hex color value in style");
                 }
+            } else if (sv_eq(pn, "border-style")) {
+                var dashed: u32 = 0;
+                if (sv_eq(pv, "dashed")) { dashed = 1; }
+                ops.push(StyleOp { prop: PROP_BORDER_DASHED, vkind: VKIND_LIT, unit: 0, value: dashed });
+            } else if (sv_eq(pn, "backdrop-filter")) {
+                let b = pv.bytes();
+                if (b.len() > 6 && sv_eq(sv_slice(pv, 0, 5), "blur(") && b[b.len() - 1] == 41) {
+                    if let fv = parse_css_px(sv_slice(pv, 5, b.len() - 1)) {
+                        ops.push(StyleOp { prop: PROP_BACKDROP_BLUR, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
+                    } else {
+                        self.diags.push_error("UI4101", d.span, "invalid backdrop-filter blur radius");
+                    }
+                } else {
+                    self.diags.push_error("UI4101", d.span, "unsupported backdrop-filter (expected blur(Npx))");
+                }
+            } else if (sv_eq(pn, "mix-blend-mode")) {
+                var bm: u32 = 0;
+                if (sv_eq(pv, "multiply")) { bm = 1; }
+                else if (sv_eq(pv, "screen")) { bm = 2; }
+                else if (sv_eq(pv, "overlay")) { bm = 3; }
+                else if (sv_eq(pv, "darken")) { bm = 4; }
+                else if (sv_eq(pv, "lighten")) { bm = 5; }
+                else if (sv_eq(pv, "color-dodge")) { bm = 6; }
+                else if (sv_eq(pv, "color-burn")) { bm = 7; }
+                else if (sv_eq(pv, "hard-light")) { bm = 8; }
+                else if (sv_eq(pv, "soft-light")) { bm = 9; }
+                else if (sv_eq(pv, "difference")) { bm = 10; }
+                else if (sv_eq(pv, "exclusion")) { bm = 11; }
+                ops.push(StyleOp { prop: PROP_BLEND_MODE, vkind: VKIND_LIT, unit: 0, value: bm });
             } else if (sv_eq(pn, "display")) {
                 var dv: u32 = 0;
                 if (sv_eq(pv, "none")) { dv = 3; }

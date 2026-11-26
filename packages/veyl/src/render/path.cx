@@ -7,6 +7,7 @@ module render::path;
 
 import render::backend::PaintList;
 import render::backend::PaintWord;
+import render::backend::PathSource;
 import render::backend::QUAD_KIND_PATH_TILE;
 import render::backend::QuadInstance;
 import std::collection::ArrayList;
@@ -595,6 +596,40 @@ pub fn PathMesh.emit_to_paint_list(
             flags: flags,
             payload_offset: payload_offset,
         });
+    }
+}
+
+/// Collection of compiled `PathMesh` objects indexed by 1-based `PaintExt.path_id`.
+pub struct PathMeshTable impl PathSource {
+    pub meshes: ArrayList<PathMesh>;
+}
+
+pub fn PathMeshTable.new(): PathMeshTable {
+    return { meshes: ArrayList<PathMesh>.new() };
+}
+
+pub fn PathMeshTable.add(self: &mut PathMeshTable, mesh: PathMesh): u32 {
+    self.meshes.push(move mesh);
+    return self.meshes.len() as u32;
+}
+
+pub fn PathMeshTable.emit_path(
+    self: &PathMeshTable,
+    path_id: u32,
+    list: &mut PaintList,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    if (path_id == 0) { return; }
+    let idx = (path_id - 1) as usize;
+    if (idx < self.meshes.len()) {
+        self.meshes[idx].emit_to_paint_list(list, ox, oy, cx, cy, cw, ch, color_rgba, opacity);
     }
 }
 

@@ -1,11 +1,19 @@
 module render::rhift_renderer_test;
 
+import a11y::tree::A11yRegistry;
+import bundle::format::Bundle;
+import bundle::format::empty_bundle;
+import framework::store::ComponentInstance;
+import layout::engine::LayoutEngine;
+import layout::engine::NoopMeasurer;
 import render::backend::BLEND_DIFFERENCE;
 import render::backend::BLEND_MULTIPLY;
 import render::backend::BLEND_NORMAL;
 import render::backend::BLEND_SCREEN;
 import render::backend::DamageRect;
+import render::backend::DamageTracker;
 import render::backend::GradientStop;
+import render::backend::NoopPathSource;
 import render::backend::PaintList;
 import render::backend::QUAD_KIND_BORDER;
 import render::backend::QUAD_KIND_SOLID;
@@ -17,6 +25,7 @@ import render::image::encode_qoi;
 import render::path::DEFAULT_TILE_SIZE;
 import render::path::PathBuilder;
 import render::path::PathMesh;
+import render::path::PathMeshTable;
 import render::path::WINDING_NONZERO;
 import render::rhift_renderer::RenderFrameResult;
 import render::rhift_renderer::RendererConfig;
@@ -57,9 +66,16 @@ import std::collection::ArrayList;
 import std::flags::Flags;
 import std::memory::AllocRef;
 import std::memory::arena::Arena;
+import std::string::StringView;
 import text::atlas::ATLAS_FMT_A8;
 import text::atlas::GlyphAtlas;
 import text::atlas::GlyphKey;
+import tree::node_store::DIRTY_OWN_PAINT;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::PaintExt;
+import uix::compiler::compile_uix;
 
 @target::os("windows")
 import platform::win32::window::ChromeConfig;
@@ -1639,6 +1655,298 @@ test "rhift_renderer_p3_3_frame_graph_culling_and_readback" {
             var dev = move dev_init;
             run_frame_graph_multipass<Vulkan>(&mut dev, true);
             (move dev).close();
+        }
+    }
+}
+
+// =========================================================================
+// M1: Full NodeStore -> LayoutEngine -> PaintList Scene Painter & .uix Rendering
+// =========================================================================
+
+fn build_rich_node_store_scene<B: Backend>(r: &mut RhiftRenderer<B>, out_list: &mut PaintList, out_dt: &mut DamageTracker) {
+    let img_id = prepare_m3_assets(r);
+
+    var store = NodeStore.new(32);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let grad_card = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let img_card = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let vec_badge = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let glass = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, grad_card);
+    discard store.append_child(root, img_card);
+    discard store.append_child(root, vec_badge);
+    discard store.append_child(root, glass);
+
+    let sr = store.style_mut_at(root.index());
+    sr.set_width_px(256.0);
+    sr.set_height_px(256.0);
+    sr.bg_rgba = 0x181C24FF;
+    sr.pad = [12.0; 4];
+    sr.gap_x = 8.0;
+    sr.gap_y = 8.0;
+
+    // 1. Gradient + dashed border + shadow card via LayoutEngine flex positioning
+    let s1 = store.style_mut_at(grad_card.index());
+    s1.set_width_px(220.0);
+    s1.set_height_px(56.0);
+    s1.radii = [8.0; 4];
+    s1.border_w = [2.0; 4];
+    s1.border_rgba = 0xFFFFFFFF;
+    var pe1 = PaintExt.defaults();
+    pe1.has_shadow = true;
+    pe1.shadow_blur = 3.0;
+    pe1.shadow_dy = 2.0;
+    pe1.shadow_rgba = 0x00000090;
+    pe1.has_gradient = true;
+    pe1.gradient_angle_deg = 90.0;
+    pe1.gradient_stop_count = 2;
+    pe1.gradient_stops_rgba[0] = 0xE04040FF;
+    pe1.gradient_stops_pos[0] = 0.0;
+    pe1.gradient_stops_rgba[1] = 0x4060E0FF;
+    pe1.gradient_stops_pos[1] = 1.0;
+    pe1.dashed_border = true;
+    discard store.set_paint_ext(grad_card, pe1);
+
+    // 2. Textured image node
+    let s2 = store.style_mut_at(img_card.index());
+    s2.set_width_px(64.0);
+    s2.set_height_px(48.0);
+    var pe2 = PaintExt.defaults();
+    pe2.image_id = img_id;
+    discard store.set_paint_ext(img_card, pe2);
+
+    // 3. Compiled SVG PathMesh node
+    var pb = PathBuilder.new();
+    discard pb.parse_svg_path("M 0 0 H 48 V 36 H 0 Z");
+    var ptable = PathMeshTable.new();
+    var p_id: u32 = 0;
+    match PathMesh.compile(&pb, WINDING_NONZERO, DEFAULT_TILE_SIZE) {
+        ok(pm) => { p_id = ptable.add(move pm); },
+        err(_) => {},
+    }
+    let s3 = store.style_mut_at(vec_badge.index());
+    s3.set_width_px(48.0);
+    s3.set_height_px(36.0);
+    var pe3 = PaintExt.defaults();
+    pe3.path_id = p_id;
+    pe3.path_rgba = 0x30D080FF;
+    discard store.set_paint_ext(vec_badge, pe3);
+
+    // 4. Translucent frosted glass overlay
+    let s4 = store.style_mut_at(glass.index());
+    s4.set_width_px(180.0);
+    s4.set_height_px(44.0);
+    s4.radii = [6.0; 4];
+    var pe4 = PaintExt.defaults();
+    pe4.has_backdrop_blur = true;
+    pe4.backdrop_blur_radius = 6.0;
+    pe4.backdrop_tint_rgba = 0xFFFFFF30;
+    discard store.set_paint_ext(glass, pe4);
+
+    discard store.mark_dirty(grad_card, DIRTY_OWN_PAINT);
+
+    var eng = LayoutEngine.new();
+    var meas = NoopMeasurer {};
+    eng.compute(&mut store, root, 256.0, 256.0, &mut meas);
+
+    out_list.build_from_tree_ex<PathMeshTable>(&store, root, 256.0, 256.0, &ptable, out_dt, false);
+}
+
+fn compile_uix_to_paint_list(src: StringView, vw: f32, vh: f32): PaintList {
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "uix compiled cleanly");
+    var bun = empty_bundle();
+    match Bundle.load(co.uib.as_slice()) {
+        ok(b) => { bun = move b; },
+        err(_) => { assert(false, "bundle load failed"); },
+    }
+    var ns = NodeStore.new(512);
+    var a11y = A11yRegistry.new(512);
+    var inst = ComponentInstance.empty();
+    match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => { inst = move i; },
+        err(_) => { assert(false, "mount failed"); },
+    }
+    var eng = LayoutEngine.new();
+    var meas = NoopMeasurer {};
+    eng.compute(&mut ns, inst.root_node, vw, vh, &mut meas);
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(&ns, inst.root_node, vw, vh, &noop, &mut dt, false);
+    return move list;
+}
+
+const RICH_UIX_SCREEN: StringView = "@ui 1\n@component ptah.RichScene\n@state string title = \"Ptah Rich UI\"\n<column class=\"root p-4 gap-3\">\n  <row class=\"card gap-2\">\n    <text class=\"label\">@title</text>\n  </row>\n  <row class=\"glass\">\n    <text>Frosted</text>\n  </row>\n</column>\n<style>\n.root { width: 256px; height: 256px; background-color: #1e1e2eff; }\n.card { width: 224px; height: 64px; background-color: #ef4444ff; gradient-end-color: #3b82f6ff; gradient-angle: 90; border-width: 2px; border-color: #ffffffff; border-style: dashed; border-radius: 8px; shadow-blur: 4px; shadow-color: #00000080; }\n.label { color: #f8fafcff; font-size: 16px; }\n.glass { width: 224px; height: 48px; backdrop-filter: blur(8px); border-radius: 6px; }\n</style>\n";
+
+fn assert_rich_scene_pixels(px: Slice<u8>, w: u32) {
+    // Background (#181C24) at corner (4, 4)
+    let bg = px_at(px, w, 4, 4);
+    assert(abs_diff_u8(bg[0], 0x18) <= 2 && abs_diff_u8(bg[1], 0x1C) <= 2 && abs_diff_u8(bg[2], 0x24) <= 2,
+        "scene bg color");
+    // Gradient left (#E04040 -> red) vs right (#4060E0 -> blue) inside card (y ~ 36)
+    let gl = px_at(px, w, 28, 36);
+    let gr = px_at(px, w, 210, 36);
+    assert(gl[0] > gl[2] + 60, "gradient left edge red");
+    assert(gr[2] > gr[0] + 60, "gradient right edge blue");
+    // Image card placed right below grad_card (y ~ 76..124, x=12..76): cyan QOI pixel (0,210,210)
+    let im = px_at(px, w, 24, 96);
+    assert(im[0] < 20 && im[1] > 190 && im[2] > 190, "scene image quad rendered");
+    // SVG path badge below img_card (y ~ 132..168, x=12..60): #30D080 green
+    let vp = px_at(px, w, 30, 146);
+    assert(vp[1] > 180 && vp[0] < 80, "scene svg path rendered");
+}
+
+test "rhift_m1_node_store_scene_validated_null_and_uix" {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "M1 Validated<Null> inst"); },
+    }
+    var hazards: u64 = 999;
+    if let inst = move inst_opt {
+        var r_opt: RhiftRenderer<Validated<Null>>? = null;
+        match RhiftRenderer<Validated<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r_opt = move rr; },
+            err(_) => { assert(false, "M1 Validated renderer"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            var list = PaintList.new();
+            var dt = DamageTracker.new();
+            build_rich_node_store_scene(&mut r, &mut list, &mut dt);
+            assert(list.quads.len() >= 6 && list.backdrops.len() == 1 && dt.rects.len() >= 1,
+                "NodeStore scene produced rich quads, backdrop, and damage");
+            var px = ArrayList<u8>.new();
+            let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+            var ok_render = false;
+            match r.render_offscreen_rgba(256, 256, &list, clear, &mut px) {
+                ok(res) => { ok_render = res.backdrop_passes == 1; },
+                err(_) => {},
+            }
+            assert(ok_render, "M1 Validated<Null> NodeStore scene rendered");
+
+            let uix_list = compile_uix_to_paint_list(RICH_UIX_SCREEN, 256.0, 256.0);
+            assert(uix_list.quads.len() >= 3 && uix_list.backdrops.len() == 1,
+                "Rich .uix compiled to PaintExt gradient + dashed border + shadow + backdrop");
+            match r.render_offscreen_rgba(256, 256, &uix_list, clear, &mut px) {
+                ok(res) => { assert(res.backdrop_passes == 1, "M1 Rich .uix rendered on Validated<Null>"); },
+                err(_) => { assert(false, "M1 Rich .uix failed"); },
+            }
+
+            unsafe {
+                if let raw = r.dev.core.raw_handle() {
+                    hazards = rhift::validated_hazard_count_raw(raw);
+                }
+            }
+            (move r).close();
+        }
+    }
+    assert(hazards == 0, "M1 Validated<Null> 0 hazards");
+}
+
+@target::os("windows")
+test "rhift_m1_d3d12_and_vulkan_node_store_and_uix" {
+    let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    let uix_list = compile_uix_to_paint_list(RICH_UIX_SCREEN, 256.0, 256.0);
+
+    var d3d_px = ArrayList<u8>.new();
+    var d3d_uix = ArrayList<u8>.new();
+    var d3d_idesc = InstanceDesc.defaults();
+    d3d_idesc.debug = DebugLevel.validation;
+    d3d_idesc.allow_software = true;
+    var d3d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d3d_idesc) { ok(i) => { d3d_inst_opt = move i; }, err(_) => { assert(false, "M1 D3D12 inst"); }, }
+    if let d3d_inst = move d3d_inst_opt {
+        var warp_idx: usize = 0;
+        let ads = d3d_inst.adapters();
+        for (var i: usize = 0; i < ads.len(); i += 1) { if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; } }
+        var dr_opt: RhiftRenderer<D3d12>? = null;
+        match RhiftRenderer<D3d12>.new(&d3d_inst, warp_idx, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "M1 D3D12 renderer"); }, }
+        if let dr_init = move dr_opt {
+            var dr = move dr_init;
+            var list = PaintList.new();
+            var dt = DamageTracker.new();
+            build_rich_node_store_scene(&mut dr, &mut list, &mut dt);
+            var ok_d = false;
+            match dr.render_offscreen_rgba(256, 256, &list, clear, &mut d3d_px) { ok(_) => { ok_d = true; }, err(_) => {}, }
+            assert(ok_d, "M1 D3D12 NodeStore scene");
+            assert_rich_scene_pixels(d3d_px.as_slice(), 256);
+
+            var ok_u = false;
+            match dr.render_offscreen_rgba(256, 256, &uix_list, clear, &mut d3d_uix) { ok(_) => { ok_u = true; }, err(_) => {}, }
+            assert(ok_u, "M1 D3D12 rich .uix");
+            let u_root = px_at(d3d_uix.as_slice(), 256, 4, 4);
+            let u_gl = px_at(d3d_uix.as_slice(), 256, 30, 44);
+            let u_gr = px_at(d3d_uix.as_slice(), 256, 220, 44);
+            assert(abs_diff_u8(u_root[0], 0x1E) <= 2 && abs_diff_u8(u_root[2], 0x2E) <= 2, "M1 D3D12 uix root #1e1e2e");
+            assert(u_gl[0] > u_gl[2] + 60 && u_gr[2] > u_gr[0] + 60, "M1 D3D12 uix gradient");
+            assert(dr.debug_message_count() == 0, "M1 D3D12 0 debug messages");
+            (move dr).close();
+        }
+    }
+
+    var vk_px = ArrayList<u8>.new();
+    var vk_uix = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "M1 Vk inst"); }, }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "M1 Vk renderer"); }, }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var list = PaintList.new();
+            var dt = DamageTracker.new();
+            build_rich_node_store_scene(&mut vr, &mut list, &mut dt);
+            var ok_v = false;
+            match vr.render_offscreen_rgba(256, 256, &list, clear, &mut vk_px) { ok(_) => { ok_v = true; }, err(_) => {}, }
+            assert(ok_v, "M1 Vk NodeStore scene");
+            assert_rich_scene_pixels(vk_px.as_slice(), 256);
+
+            var ok_u = false;
+            match vr.render_offscreen_rgba(256, 256, &uix_list, clear, &mut vk_uix) { ok(_) => { ok_u = true; }, err(_) => {}, }
+            assert(ok_u, "M1 Vk rich .uix");
+            assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 4) == 0, "M1 D3D12 vs Vk scene parity");
+            assert(compare_pixels_tol(d3d_uix.as_slice(), vk_uix.as_slice(), 4) == 0, "M1 D3D12 vs Vk uix parity");
+            assert(vr.debug_message_count() == 0, "M1 Vk 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_m1_vulkan_linux_node_store_and_uix" {
+    let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    let uix_list = compile_uix_to_paint_list(RICH_UIX_SCREEN, 256.0, 256.0);
+    var vk_px = ArrayList<u8>.new();
+    var vk_uix = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "M1 Linux Vk inst"); }, }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "M1 Linux Vk renderer"); }, }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var list = PaintList.new();
+            var dt = DamageTracker.new();
+            build_rich_node_store_scene(&mut vr, &mut list, &mut dt);
+            var ok_v = false;
+            match vr.render_offscreen_rgba(256, 256, &list, clear, &mut vk_px) { ok(_) => { ok_v = true; }, err(_) => {}, }
+            assert(ok_v, "M1 Linux Vk NodeStore scene");
+            assert_rich_scene_pixels(vk_px.as_slice(), 256);
+            var ok_u = false;
+            match vr.render_offscreen_rgba(256, 256, &uix_list, clear, &mut vk_uix) { ok(_) => { ok_u = true; }, err(_) => {}, }
+            assert(ok_u, "M1 Linux Vk rich .uix");
+            assert(vr.debug_message_count() == 0, "M1 Linux Vk 0 debug messages");
+            (move vr).close();
         }
     }
 }

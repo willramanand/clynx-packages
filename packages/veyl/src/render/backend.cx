@@ -2,8 +2,11 @@ module render::backend;
 
 import core::scale::Scale;
 import std::collection::ArrayList;
+import std::math;
 import std::memory;
+import tree::node_store::DIRTY_OWN_LAYOUT;
 import tree::node_store::DIRTY_OWN_PAINT;
+import tree::node_store::DIRTY_OWN_STYLE;
 import tree::node_store::DIRTY_SUBTREE_PAINT;
 import tree::node_store::DISPLAY_NONE;
 import tree::node_store::FLAG_CLIP;
@@ -15,6 +18,7 @@ import tree::node_store::NodeStore;
 import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
+import tree::node_store::PaintExt;
 
 pub distinct SurfaceId: u32;
 pub fn SurfaceId.from_u32(v: u32): SurfaceId => SurfaceId.from_repr(v);
@@ -599,14 +603,139 @@ fn intersect_clip(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32,
     return [x0, y0, w, h];
 }
 
-/// Builds a flat display list from the committed NodeStore geometry & styles.
-pub fn PaintList.build_from_tree(self: &mut PaintList, store: &NodeStore, root: NodeId, viewport_w: f32, viewport_h: f32) {
-    self.clear();
-    if (!store.is_alive(root)) { return; }
-    self.emit_slot(store, root.index(), 0.0, 0.0, 0.0, 0.0, viewport_w, viewport_h, 1.0);
+/// Optional vector-path emitter seam implemented by `render::path::PathMeshTable` (avoids circular import).
+pub interface PathSource {
+    fn emit_path(
+        self: &Self,
+        path_id: u32,
+        list: &mut PaintList,
+        ox: f32,
+        oy: f32,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        color_rgba: u32,
+        opacity: f32,
+    );
 }
 
-fn PaintList.emit_slot(
+pub struct NoopPathSource impl PathSource {}
+
+pub fn NoopPathSource.emit_path(
+    self: &NoopPathSource,
+    path_id: u32,
+    list: &mut PaintList,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    discard self; discard path_id; discard move list;
+    discard ox; discard oy; discard cx; discard cy; discard cw; discard ch;
+    discard color_rgba; discard opacity;
+}
+
+/// Builds a flat display list from the committed NodeStore geometry & hot styles only.
+pub fn PaintList.build_from_tree(self: &mut PaintList, store: &NodeStore, root: NodeId, viewport_w: f32, viewport_h: f32) {
+    var unused = DamageTracker.new();
+    let noop = NoopPathSource {};
+    self.build_from_tree_impl<NoopPathSource>(store, root, viewport_w, viewport_h, &noop, false, &mut unused, false);
+}
+
+/// Builds a full display list (hot styles + cold `PaintExt` gradients, shadows, dashed borders,
+/// images, SVG paths, blend layers, backdrop blur) and populates coalesced `damage` rects.
+pub fn PaintList.build_from_tree_ex<P: PathSource>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    self.build_from_tree_impl<P>(store, root, viewport_w, viewport_h, path_src, true, damage, reduce_transparency);
+}
+
+fn PaintList.build_from_tree_impl<P: PathSource>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    collect_damage: bool,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    self.clear();
+    if (collect_damage) { damage.clear(); }
+    if (!store.is_alive(root)) { return; }
+    self.emit_slot<P>(
+        store,
+        root.index(),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        viewport_w,
+        viewport_h,
+        1.0,
+        viewport_w,
+        viewport_h,
+        path_src,
+        collect_damage,
+        damage,
+        reduce_transparency,
+    );
+    if (collect_damage) {
+        for (var i: usize = 0; i < damage.rects.len(); i += 1) {
+            self.damage.push(damage.rects[i]);
+        }
+    }
+}
+
+fn emit_linear_gradient_angle(
+    list: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    cx: f32, cy: f32, cw: f32, ch: f32,
+    radii: u32,
+    pe: &PaintExt,
+    eff_op: f32,
+) {
+    var cnt = pe.gradient_stop_count as usize;
+    if (cnt < 2) { return; }
+    if (cnt > 8) { cnt = 8; }
+    var stops: GradientStop[8] = [GradientStop { offset: 0.0, color_rgba: 0 }; 8];
+    for (var i: usize = 0; i < cnt; i += 1) {
+        stops[i] = GradientStop {
+            offset: pe.gradient_stops_pos[i],
+            color_rgba: pe.gradient_stops_rgba[i],
+        };
+    }
+    let stops_slice = (&stops)[0..cnt];
+    if (pe.gradient_radial) {
+        var r_outer = w;
+        if (h > r_outer) { r_outer = h; }
+        r_outer = r_outer * 0.5;
+        list.push_radial_gradient(x, y, w, h, cx, cy, cw, ch, radii, x + w * 0.5, y + h * 0.5, 0.0, r_outer, stops_slice, eff_op);
+        return;
+    }
+    // CSS linear-gradient angle: 0deg = bottom->top, 90deg = left->right, 180deg = top->bottom.
+    let rad = ((pe.gradient_angle_deg - 90.0) as f64) * 0.017453292519943295;
+    let dx = (rad.cos() as f32) * (w * 0.5);
+    let dy = (rad.sin() as f32) * (h * 0.5);
+    let mx = x + w * 0.5;
+    let my = y + h * 0.5;
+    list.push_linear_gradient(x, y, w, h, cx, cy, cw, ch, radii, mx - dx, my - dy, mx + dx, my + dy, stops_slice, eff_op);
+}
+
+fn PaintList.emit_slot<P: PathSource>(
     self: &mut PaintList,
     store: &NodeStore,
     slot: u32,
@@ -617,6 +746,12 @@ fn PaintList.emit_slot(
     cw: f32,
     ch: f32,
     parent_opacity: f32,
+    vw: f32,
+    vh: f32,
+    path_src: &P,
+    collect_damage: bool,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
 ) {
     let link = store.link_at(slot);
     let st = store.style_at(slot);
@@ -630,33 +765,159 @@ fn PaintList.emit_slot(
     let ax = ox + b.x;
     let ay = oy + b.y;
     let vis = intersect_clip(ax, ay, b.w, b.h, cx, cy, cw, ch);
+    let pe_opt = store.paint_ext_at(slot);
+
+    if (collect_damage && (link.dirty & (DIRTY_OWN_PAINT | DIRTY_OWN_LAYOUT | DIRTY_OWN_STYLE)) != 0) {
+        var pad_l: f32 = 0.0;
+        var pad_t: f32 = 0.0;
+        var pad_r: f32 = 0.0;
+        var pad_b: f32 = 0.0;
+        if let pe = pe_opt {
+            if (pe.has_shadow && (pe.shadow_rgba & 0xFF) != 0) {
+                let s_pad = pe.shadow_blur * 3.0 + pe.shadow_spread;
+                if (pe.shadow_dx < 0.0) { pad_l = -pe.shadow_dx + s_pad; } else { pad_r = pe.shadow_dx + s_pad; }
+                if (pe.shadow_dy < 0.0) { pad_t = -pe.shadow_dy + s_pad; } else { pad_b = pe.shadow_dy + s_pad; }
+                if (pad_l < s_pad) { pad_l = s_pad; }
+                if (pad_t < s_pad) { pad_t = s_pad; }
+                if (pad_r < s_pad) { pad_r = s_pad; }
+                if (pad_b < s_pad) { pad_b = s_pad; }
+            }
+        }
+        let x0 = floor_clamp_u32(ax - pad_l);
+        let y0 = floor_clamp_u32(ay - pad_t);
+        let x1 = ceil_clamp_u32(ax + b.w + pad_r, vw);
+        let y1 = ceil_clamp_u32(ay + b.h + pad_b, vh);
+        if (x1 > x0 && y1 > y0) {
+            damage.add_rect(DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+    }
+
+    var pushed_layer = false;
+    var layer_bm: u8 = BLEND_NORMAL;
+    var layer_op: f32 = 1.0;
+    if let pe = pe_opt {
+        if (pe.has_layer) {
+            layer_bm = (pe.layer_blend_mode & 0xFF) as u8;
+            layer_op = pe.layer_opacity * eff_op;
+            self.push_layer(layer_bm, layer_op);
+            pushed_layer = true;
+        }
+    }
+
+    let radii = pack4_u8(st.radii[0], st.radii[1], st.radii[2], st.radii[3]);
+    let has_bg = (st.bg_rgba & 0xFF) != 0;
+    let has_border = (st.border_rgba & 0xFF) != 0
+        && (st.border_w[0] > 0.0 || st.border_w[1] > 0.0 || st.border_w[2] > 0.0 || st.border_w[3] > 0.0);
+
+    // Shadows extend beyond the node box so allow visible check against shadow bounds if present.
+    if let pe = pe_opt {
+        if (pe.has_shadow && (pe.shadow_rgba & 0xFF) != 0) {
+            let sd = ShadowDesc {
+                x: ax, y: ay, w: b.w, h: b.h,
+                corner_radius: st.radii[0],
+                blur_sigma: pe.shadow_blur,
+                spread: pe.shadow_spread,
+                offset_x: pe.shadow_dx,
+                offset_y: pe.shadow_dy,
+                color_rgba: pe.shadow_rgba,
+            };
+            self.push_box_shadow(&sd, cx, cy, cw, ch, eff_op);
+        }
+    }
 
     if (vis[2] > 0.0 && vis[3] > 0.0) {
-        let has_bg = (st.bg_rgba & 0xFF) != 0;
-        let has_border = (st.border_rgba & 0xFF) != 0
-            && (st.border_w[0] > 0.0 || st.border_w[1] > 0.0 || st.border_w[2] > 0.0 || st.border_w[3] > 0.0);
-        if (has_bg || has_border) {
-            let op_byte = clamp_u8_f32(eff_op * 255.0);
+        var has_grad = false;
+        var dashed = false;
+        if let pe = pe_opt {
+            if (pe.has_backdrop_blur && pe.backdrop_blur_radius > 0.0) {
+                var fb_col = st.bg_rgba;
+                if ((fb_col & 0xFF) == 0) { fb_col = pe.backdrop_tint_rgba | 0xFF; }
+                self.push_backdrop(
+                    ax, ay, b.w, b.h, cx, cy, cw, ch, radii,
+                    pe.backdrop_blur_radius, pe.backdrop_saturate, pe.backdrop_tint_rgba,
+                    reduce_transparency, fb_col,
+                );
+            }
+            if (pe.has_gradient && pe.gradient_stop_count >= 2) {
+                has_grad = true;
+                emit_linear_gradient_angle(self, ax, ay, b.w, b.h, cx, cy, cw, ch, radii, pe, eff_op);
+            }
+            dashed = pe.dashed_border;
+        }
+
+        let op_byte = clamp_u8_f32(eff_op * 255.0);
+        if (has_grad) {
+            if (has_border) {
+                if (dashed) {
+                    if let pe = pe_opt {
+                        self.push_dashed_border(
+                            ax, ay, b.w, b.h, cx, cy, cw, ch,
+                            st.radii[0], st.border_w[0], pe.dash_len, pe.gap_len, st.border_rgba, eff_op,
+                        );
+                    }
+                } else {
+                    self.quads.push(QuadInstance {
+                        x: ax, y: ay, w: b.w, h: b.h,
+                        clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
+                        radii_packed: radii,
+                        color_rgba: 0,
+                        border_rgba: st.border_rgba,
+                        border_w_packed: pack4_u8(st.border_w[0], st.border_w[1], st.border_w[2], st.border_w[3]),
+                        uv_x: 0.0, uv_y: 0.0,
+                        flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                        payload_offset: 0,
+                    });
+                }
+            }
+        } else if (dashed) {
+            if (has_bg) {
+                self.quads.push(QuadInstance {
+                    x: ax, y: ay, w: b.w, h: b.h,
+                    clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
+                    radii_packed: radii,
+                    color_rgba: st.bg_rgba,
+                    border_rgba: 0,
+                    border_w_packed: 0,
+                    uv_x: 0.0, uv_y: 0.0,
+                    flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+                    payload_offset: 0,
+                });
+            }
+            if (has_border) {
+                if let pe = pe_opt {
+                    self.push_dashed_border(
+                        ax, ay, b.w, b.h, cx, cy, cw, ch,
+                        st.radii[0], st.border_w[0], pe.dash_len, pe.gap_len, st.border_rgba, eff_op,
+                    );
+                }
+            }
+        } else if (has_bg || has_border) {
             var kind = QUAD_KIND_SOLID;
             if (!has_bg && has_border) { kind = QUAD_KIND_BORDER; }
             self.quads.push(QuadInstance {
-                x: ax,
-                y: ay,
-                w: b.w,
-                h: b.h,
-                clip_x: cx,
-                clip_y: cy,
-                clip_w: cw,
-                clip_h: ch,
-                radii_packed: pack4_u8(st.radii[0], st.radii[1], st.radii[2], st.radii[3]),
+                x: ax, y: ay, w: b.w, h: b.h,
+                clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
+                radii_packed: radii,
                 color_rgba: st.bg_rgba,
                 border_rgba: st.border_rgba,
                 border_w_packed: pack4_u8(st.border_w[0], st.border_w[1], st.border_w[2], st.border_w[3]),
-                uv_x: 0.0,
-                uv_y: 0.0,
+                uv_x: 0.0, uv_y: 0.0,
                 flags: (kind & 0xF) | (op_byte << 4),
                 payload_offset: 0,
             });
+        }
+
+        if let pe = pe_opt {
+            if (pe.image_id != 0) {
+                self.push_image_quad(
+                    ax, ay, b.w, b.h, cx, cy, cw, ch, radii,
+                    pe.image_uv[0], pe.image_uv[1], pe.image_uv[2], pe.image_uv[3],
+                    pe.image_id, pe.image_tint_rgba, eff_op,
+                );
+            }
+            if (pe.path_id != 0 && (pe.path_rgba & 0xFF) != 0) {
+                path_src.emit_path(pe.path_id, self, ax, ay, cx, cy, cw, ch, pe.path_rgba, eff_op);
+            }
         }
     }
 
@@ -668,20 +929,30 @@ fn PaintList.emit_slot(
     var next_cy = cy;
     var next_cw = cw;
     var next_ch = ch;
+    var recurse = true;
     if (clips) {
         next_cx = vis[0];
         next_cy = vis[1];
         next_cw = vis[2];
         next_ch = vis[3];
-        if (next_cw <= 0.0 || next_ch <= 0.0) { return; }
+        if (next_cw <= 0.0 || next_ch <= 0.0) { recurse = false; }
     }
 
-    let child_ox = ax - b.scroll_x;
-    let child_oy = ay - b.scroll_y;
-    var child = link.first_child;
-    while (child != NONE_SLOT) {
-        self.emit_slot(store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch, eff_op);
-        child = store.link_at(child).next_sibling;
+    if (recurse) {
+        let child_ox = ax - b.scroll_x;
+        let child_oy = ay - b.scroll_y;
+        var child = link.first_child;
+        while (child != NONE_SLOT) {
+            self.emit_slot<P>(
+                store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch,
+                eff_op, vw, vh, path_src, collect_damage, damage, reduce_transparency,
+            );
+            child = store.link_at(child).next_sibling;
+        }
+    }
+
+    if (pushed_layer) {
+        self.pop_layer(layer_bm, layer_op);
     }
 }
 
@@ -901,4 +1172,68 @@ test "paint_list_gradients_shadows_layers_backdrop_and_damage" {
     dt.add_rect(DamageRect { x: 25, y: 15, w: 20, h: 20 }); // overlapping -> merged to [10,10,35,25]
     dt.add_rect(DamageRect { x: 100, y: 100, w: 10, h: 10 });
     assert(dt.rects.len() == 2 && dt.rects[0].w == 35 && dt.rects[0].h == 25, "damage rects merged");
+}
+
+test "paint_list_build_from_tree_ex_cold_paint_ext_and_damage" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let card = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let glass = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, card);
+    discard store.append_child(root, glass);
+
+    store.style_mut_at(root.index()).bg_rgba = 0x181824FF;
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    // Card with gradient, dashed border, shadow, blend layer, and image
+    let sc = store.style_mut_at(card.index());
+    sc.border_w = [2.0; 4];
+    sc.border_rgba = 0xFFFFFFFF;
+    sc.radii = [8.0; 4];
+    let bc = store.box_mut_at(card.index());
+    bc.x = 20.0; bc.y = 20.0; bc.w = 160.0; bc.h = 80.0;
+    var pe_c = PaintExt.defaults();
+    pe_c.has_layer = true;
+    pe_c.layer_blend_mode = BLEND_NORMAL as u32;
+    pe_c.layer_opacity = 0.9;
+    pe_c.has_shadow = true;
+    pe_c.shadow_blur = 4.0;
+    pe_c.shadow_rgba = 0x00000080;
+    pe_c.has_gradient = true;
+    pe_c.gradient_stop_count = 2;
+    pe_c.gradient_stops_rgba[0] = 0xFF4040FF;
+    pe_c.gradient_stops_pos[0] = 0.0;
+    pe_c.gradient_stops_rgba[1] = 0x4040FFFF;
+    pe_c.gradient_stops_pos[1] = 1.0;
+    pe_c.dashed_border = true;
+    pe_c.image_id = 3;
+    discard store.set_paint_ext(card, pe_c);
+
+    // Glass panel with backdrop blur
+    let bg = store.box_mut_at(glass.index());
+    bg.x = 40.0; bg.y = 140.0; bg.w = 200.0; bg.h = 80.0;
+    var pe_g = PaintExt.defaults();
+    pe_g.has_backdrop_blur = true;
+    pe_g.backdrop_blur_radius = 8.0;
+    pe_g.backdrop_tint_rgba = 0xFFFFFF30;
+    discard store.set_paint_ext(glass, pe_g);
+
+    discard store.mark_dirty(card, DIRTY_OWN_PAINT);
+
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(&store, root, 400.0, 300.0, &noop, &mut dt, false);
+
+    // Expect: root solid, card shadow + gradient + dashed border + image, glass backdrop
+    assert(list.layers.len() == 2, "push/pop layer for card");
+    assert(list.backdrops.len() == 1, "1 backdrop for glass");
+    assert(list.quads.len() == 6, "6 quads emitted in z-order");
+    assert((list.quads[1].flags & 0xF) == QUAD_KIND_SHADOW, "shadow before fill");
+    assert((list.quads[2].flags & 0xF) == QUAD_KIND_GRADIENT, "gradient fill");
+    assert((list.quads[3].flags & QUAD_FLAG_DASHED_BORDER) != 0, "dashed border over fill");
+    assert((list.quads[4].flags & 0xF) == QUAD_KIND_IMAGE, "image after fill");
+    assert((list.quads[5].flags & 0xF) == QUAD_KIND_BACKDROP, "backdrop quad");
+    assert(dt.rects.len() >= 1 && list.damage.len() == dt.rects.len(), "coalesced damage collected");
 }
