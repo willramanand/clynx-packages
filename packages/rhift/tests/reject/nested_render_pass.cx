@@ -1,0 +1,32 @@
+// expect-error: E0202
+// Reject fixture: nested `cl.render(&rp)` is rejected statically because the first `RenderPass` holds `&mut cl`.
+module main;
+
+import rhift::DeviceDesc;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::Null;
+import rhift::QueueKind;
+import rhift::RenderPassDesc;
+
+fn run() fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc.defaults());
+    let ads = inst.adapters();
+    let dev = try inst.open(&ads[0], DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var cl = try pool.begin(&dev.core);
+    let rp = RenderPassDesc { color: null, depth: null, width: 64, height: 64 };
+    var p1 = cl.render(&rp);
+    var p2 = cl.render(&rp);
+    discard move p2;
+    discard move p1;
+    (move cl).abandon();
+    (move dev).close();
+    return ok();
+}
+
+fn main(): i32 {
+    discard run();
+    return 0;
+}

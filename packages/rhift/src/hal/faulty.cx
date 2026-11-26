@@ -1,0 +1,926 @@
+// Fault-injection HAL wrapper `Faulty<B: Backend>` (rhift-design.md §4.2, §9 G2.8).
+// Injects deterministic OOM at the Nth HAL allocation/creation call and `device_lost` at serial S,
+// while tracking exact live HAL object counts so allocation-failure sweeps prove zero leaks.
+module hal::faulty;
+
+import error::GpuError;
+import error::LostReason;
+import error::MemoryKind;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawCommandList;
+import hal::backend::RawCommandPool;
+import hal::backend::RawDevice;
+import hal::backend::RawInstance;
+import hal::backend::RawQueue;
+import hal::backend::RawSlot;
+import hal::backend::RawSwapchain;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::string::StringView;
+import types::AdapterInfo;
+import types::AdoptedDeviceDesc;
+import types::AllocRequirements;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::CacheFingerprint;
+import types::ComputePipelineDesc;
+import types::DeviceDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Format;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::QueueId;
+import types::QueueKind;
+import types::RenderPassDesc;
+import types::SamplerDesc;
+import types::Scissor;
+import types::Serial;
+import types::Submission;
+import types::SwapchainDesc;
+import types::TextureBarrier;
+import types::TextureDesc;
+import types::TextureViewDesc;
+import types::Viewport;
+
+pub struct Faulty<B: Backend> impl Backend {}
+
+// Process-global fault-injection harness state for serialized single-test sweeps
+// (not intended for concurrent multi-device fault-injection tests in one process).
+static FAULT_OOM_AT: Atomic<u64> = Atomic<u64>.new(0);
+static FAULT_CALL_COUNT: Atomic<u64> = Atomic<u64>.new(0);
+static FAULT_LOST_AT_SERIAL: Atomic<u64> = Atomic<u64>.new(0);
+static FAULT_LIVE_OBJECTS: Atomic<i64> = Atomic<i64>.new(0);
+
+pub fn faulty_reset() {
+    FAULT_OOM_AT.store(0);
+    FAULT_CALL_COUNT.store(0);
+    FAULT_LOST_AT_SERIAL.store(0);
+    FAULT_LIVE_OBJECTS.store(0);
+}
+
+pub fn faulty_arm_oom_at(call_index: u64) {
+    FAULT_CALL_COUNT.store(0);
+    FAULT_OOM_AT.store(call_index);
+}
+
+pub fn faulty_arm_device_lost_at_serial(serial: u64) {
+    FAULT_LOST_AT_SERIAL.store(serial);
+}
+
+pub fn faulty_call_count(): u64 {
+    return FAULT_CALL_COUNT.load();
+}
+
+pub fn faulty_live_objects(): i64 {
+    return FAULT_LIVE_OBJECTS.load();
+}
+
+fn check_oom() fails GpuError {
+    let n = FAULT_CALL_COUNT.fetch_add_wrapping(1) +% 1;
+    let target = FAULT_OOM_AT.load();
+    if (target > 0 && n == target) {
+        return err(GpuError.out_of_memory { kind: MemoryKind.device });
+    }
+    return ok();
+}
+
+fn inc_live() {
+    discard FAULT_LIVE_OBJECTS.fetch_add_wrapping(1);
+}
+
+fn dec_live() {
+    discard FAULT_LIVE_OBJECTS.fetch_add_wrapping(-1);
+}
+
+struct FaultyDevice {
+    inner: RawDevice;
+    lost: Atomic<u32>;
+    submit_count: Atomic<u64>;
+}
+
+fn check_dev_lost(fd: &FaultyDevice) fails GpuError {
+    if (fd.lost.load() != 0) {
+        return err(GpuError.device_lost { reason: LostReason.injected });
+    }
+    return ok();
+}
+
+fn check_submit_lost(fd: &FaultyDevice) fails GpuError {
+    try check_dev_lost(fd);
+    let s = fd.submit_count.fetch_add_wrapping(1) +% 1;
+    let target = FAULT_LOST_AT_SERIAL.load();
+    if (target > 0 && s >= target) {
+        fd.lost.store(1);
+        return err(GpuError.device_lost { reason: LostReason.injected });
+    }
+    return ok();
+}
+
+pub fn Faulty.kind(): Picked {
+    return B.kind();
+}
+
+pub fn Faulty.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+    try check_oom();
+    let inst = try B.create_instance(desc);
+    inc_live();
+    return ok(inst);
+}
+
+pub unsafe fn Faulty.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+    unsafe { return B.adapters(inst); }
+}
+
+pub unsafe fn Faulty.open_device(
+    inst: RawInstance,
+    adapter_index: u32,
+    desc: &DeviceDesc,
+): OpenedDevice fails GpuError {
+    try check_oom();
+    unsafe {
+        let opened = try B.open_device(inst, adapter_index, desc);
+        match box_raw<FaultyDevice>(FaultyDevice {
+            inner: opened.device,
+            lost: Atomic<u32>.new(0),
+            submit_count: Atomic<u64>.new(0),
+        }) {
+            ok(ptr) => {
+                inc_live();
+                return ok(OpenedDevice {
+                    device: RawDevice { ptr: ptr },
+                    graphics: opened.graphics,
+                    compute: opened.compute,
+                    copy: opened.copy,
+                    granted: opened.granted,
+                });
+            },
+            err(e) => {
+                if let cq = opened.compute { B.destroy_queue(opened.device, cq); }
+                if let xq = opened.copy { B.destroy_queue(opened.device, xq); }
+                B.destroy_queue(opened.device, opened.graphics);
+                B.destroy_device(opened.device);
+                return err(e);
+            },
+        }
+    }
+}
+
+pub unsafe fn Faulty.queue_id(q: RawQueue): QueueId {
+    unsafe { return B.queue_id(q); }
+}
+
+pub unsafe fn Faulty.queue_kind(q: RawQueue): QueueKind {
+    unsafe { return B.queue_kind(q); }
+}
+
+pub unsafe fn Faulty.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_submit_lost(&*fd);
+        return B.queue_signal((*fd).inner, q);
+    }
+}
+
+pub unsafe fn Faulty.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.queue_wait_for((*fd).inner, q, wait_on);
+    }
+}
+
+pub unsafe fn Faulty.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+    unsafe { return B.queue_completed_serial((*dev.ptr.cast<FaultyDevice>()).inner, q_id); }
+}
+
+pub unsafe fn Faulty.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.device_wait_serial((*fd).inner, sub, timeout_ns);
+    }
+}
+
+pub unsafe fn Faulty.device_wait_idle(dev: RawDevice) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        if ((*fd).lost.load() != 0) {
+            // Always drain genuinely submitted inner GPU work before reporting injected device_lost,
+            // so `teardown_device` never destroys in-flight real GPU resources/queues.
+            discard B.device_wait_idle((*fd).inner);
+            return err(GpuError.device_lost { reason: LostReason.injected });
+        }
+        return B.device_wait_idle((*fd).inner);
+    }
+}
+
+pub unsafe fn Faulty.device_debug_messages(dev: RawDevice): u64 {
+    unsafe { return B.device_debug_messages((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.device_is_lost(dev: RawDevice): bool {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        return (*fd).lost.load() != 0 || B.device_is_lost((*fd).inner);
+    }
+}
+
+pub unsafe fn Faulty.device_lost_reason(dev: RawDevice): LostReason? {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        if ((*fd).lost.load() != 0) {
+            return LostReason.injected;
+        }
+        return B.device_lost_reason((*fd).inner);
+    }
+}
+
+pub unsafe fn Faulty.create_swapchain(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    window: &NativeWindow,
+    desc: &SwapchainDesc,
+): RawSwapchain fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let sc = try B.create_swapchain((*fd).inner, gfx_q, window, desc);
+        inc_live();
+        return ok(sc);
+    }
+}
+
+pub unsafe fn Faulty.swapchain_extent(sc: RawSwapchain): Extent2D {
+    unsafe { return B.swapchain_extent(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_format(sc: RawSwapchain): Format {
+    unsafe { return B.swapchain_format(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_image_count(sc: RawSwapchain): u32 {
+    unsafe { return B.swapchain_image_count(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+    unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); }
+}
+
+pub unsafe fn Faulty.swapchain_wait_handle(sc: RawSwapchain): usize? {
+    unsafe { return B.swapchain_wait_handle(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_native_handle(sc: RawSwapchain): usize? {
+    unsafe { return B.swapchain_native_handle(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_resize(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    width: u32,
+    height: u32,
+) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.swapchain_resize((*fd).inner, gfx_q, sc, width, height);
+    }
+}
+
+pub unsafe fn Faulty.swapchain_acquire(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    timeout_ns: u64,
+): RawAcquired fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.swapchain_acquire((*fd).inner, gfx_q, sc, timeout_ns);
+    }
+}
+
+pub unsafe fn Faulty.swapchain_present(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_submit_lost(&*fd);
+        return B.swapchain_present((*fd).inner, gfx_q, sc, image_index);
+    }
+}
+
+pub unsafe fn Faulty.swapchain_skip(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    image_index: u32,
+) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.swapchain_skip((*fd).inner, gfx_q, sc, image_index);
+    }
+}
+
+pub unsafe fn Faulty.destroy_swapchain(sc: RawSwapchain) {
+    unsafe { B.destroy_swapchain(sc); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_buffer((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_buffer((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.write_buffer((*fd).inner, slot, generation, offset, data);
+    }
+}
+
+pub unsafe fn Faulty.read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.read_buffer((*fd).inner, slot, generation, offset, dst);
+    }
+}
+
+pub unsafe fn Faulty.map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.map_buffer((*fd).inner, slot, generation);
+    }
+}
+
+pub unsafe fn Faulty.flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.flush_buffer((*fd).inner, slot, generation, offset, size);
+    }
+}
+
+pub unsafe fn Faulty.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_heap((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_heap((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+    unsafe { return B.buffer_alloc_requirements((*dev.ptr.cast<FaultyDevice>()).inner, desc); }
+}
+
+pub unsafe fn Faulty.texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+    unsafe { return B.texture_alloc_requirements((*dev.ptr.cast<FaultyDevice>()).inner, desc); }
+}
+
+pub unsafe fn Faulty.create_buffer_placed(
+    dev: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &BufferDesc,
+): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_buffer_placed((*fd).inner, heap_slot, heap_gen, offset, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.create_texture_placed(
+    dev: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &TextureDesc,
+): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_texture_placed((*fd).inner, heap_slot, heap_gen, offset, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_texture((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_texture((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_texture_view(
+    dev: RawDevice,
+    tex_slot: u32,
+    tex_gen: u32,
+    desc: &TextureViewDesc,
+): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_texture_view((*fd).inner, tex_slot, tex_gen, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_texture_view((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_sampler((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_sampler((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_bind_group_layout((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_bind_group_layout((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_bind_group((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_bind_group((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_graphics_pipeline((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_graphics_pipeline((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_compute_pipeline((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_compute_pipeline((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let p = try B.create_command_pool((*fd).inner, kind);
+        inc_live();
+        return ok(p);
+    }
+}
+
+pub unsafe fn Faulty.destroy_command_pool(pool: RawCommandPool) {
+    unsafe { B.destroy_command_pool(pool); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let cl = try B.cmd_begin((*fd).inner, pool);
+        inc_live();
+        return ok(cl);
+    }
+}
+
+pub unsafe fn Faulty.cmd_abandon(cl: RawCommandList) {
+    unsafe { B.cmd_abandon(cl); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.cmd_fault(cl: RawCommandList, err: GpuError) {
+    unsafe { B.cmd_fault(cl, err); }
+}
+
+pub unsafe fn Faulty.cmd_barriers(
+    cl: RawCommandList,
+    tex_barriers: Slice<TextureBarrier>,
+    buf_barriers: Slice<BufferBarrier>,
+) {
+    unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); }
+}
+
+pub unsafe fn Faulty.cmd_copy_buffer(
+    cl: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_offset: u64,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_offset: u64,
+    size: u64,
+) {
+    unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); }
+}
+
+pub unsafe fn Faulty.cmd_copy_buffer_to_texture(
+    cl: RawCommandList,
+    buf_slot: u32,
+    buf_gen: u32,
+    tex_slot: u32,
+    tex_gen: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, width, height, row_pitch, buffer_offset); }
+}
+
+pub unsafe fn Faulty.cmd_copy_texture_to_buffer(
+    cl: RawCommandList,
+    tex_slot: u32,
+    tex_gen: u32,
+    buf_slot: u32,
+    buf_gen: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, buf_slot, buf_gen, width, height, row_pitch, buffer_offset); }
+}
+
+pub unsafe fn Faulty.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {
+    unsafe { B.cmd_begin_render_pass(cl, desc); }
+}
+
+pub unsafe fn Faulty.cmd_end_render_pass(cl: RawCommandList) {
+    unsafe { B.cmd_end_render_pass(cl); }
+}
+
+pub unsafe fn Faulty.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
+    unsafe { B.cmd_set_viewport(cl, vp); }
+}
+
+pub unsafe fn Faulty.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
+    unsafe { B.cmd_set_scissor(cl, sc); }
+}
+
+pub unsafe fn Faulty.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+    unsafe { B.cmd_set_push_constants(cl, offset, data); }
+}
+
+pub unsafe fn Faulty.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_set_vertex_buffer(
+    cl: RawCommandList,
+    binding: u32,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    stride: u32,
+) {
+    unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); }
+}
+
+pub unsafe fn Faulty.cmd_set_index_buffer(
+    cl: RawCommandList,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    format: IndexFormat,
+) {
+    unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); }
+}
+
+pub unsafe fn Faulty.cmd_draw(cl: RawCommandList, args: DrawArgs) {
+    unsafe { B.cmd_draw(cl, args); }
+}
+
+pub unsafe fn Faulty.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) {
+    unsafe { B.cmd_draw_indexed(cl, args); }
+}
+
+pub unsafe fn Faulty.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+    unsafe { B.cmd_set_compute_push_constants(cl, offset, data); }
+}
+
+pub unsafe fn Faulty.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    unsafe { B.cmd_dispatch(cl, x, y, z); }
+}
+
+pub unsafe fn Faulty.device_timestamp_period_ns(dev: RawDevice): f64 {
+    unsafe { return B.device_timestamp_period_ns((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
+    unsafe { return B.device_cache_fingerprint((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_query_pool((*fd).inner, count);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_query_pool((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_pipeline_cache((*fd).inner, initial_data);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+    unsafe { return B.export_pipeline_cache((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Faulty.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_pipeline_cache((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.cmd_push_label(cl: RawCommandList, name: StringView) {
+    unsafe { B.cmd_push_label(cl, name); }
+}
+
+pub unsafe fn Faulty.cmd_pop_label(cl: RawCommandList) {
+    unsafe { B.cmd_pop_label(cl); }
+}
+
+pub unsafe fn Faulty.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+    unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); }
+}
+
+pub unsafe fn Faulty.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
+    unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); }
+}
+
+pub unsafe fn Faulty.cmd_resolve_queries(
+    cl: RawCommandList,
+    pool_slot: u32,
+    pool_gen: u32,
+    first: u32,
+    count: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_offset: u64,
+) {
+    unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); }
+}
+
+pub unsafe fn Faulty.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_draw_indirect(cl, buf_slot, buf_gen, offset); }
+}
+
+pub unsafe fn Faulty.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); }
+}
+
+pub unsafe fn Faulty.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); }
+}
+
+pub unsafe fn Faulty.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        dec_live();
+        match check_submit_lost(&*fd) {
+            ok() => { return B.queue_submit((*fd).inner, q, cl); },
+            err(e) => {
+                B.cmd_abandon(cl);
+                return err(e);
+            },
+        }
+    }
+}
+
+pub unsafe fn Faulty.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        for (var i: usize = 0; i < lists.len(); i += 1) { dec_live(); }
+        match check_submit_lost(&*fd) {
+            ok() => { return B.queue_submit_batch((*fd).inner, q, lists); },
+            err(e) => {
+                for (var i: usize = 0; i < lists.len(); i += 1) { B.cmd_abandon(lists[i]); }
+                return err(e);
+            },
+        }
+    }
+}
+
+pub unsafe fn Faulty.device_reap_completed(dev: RawDevice) {
+    unsafe { B.device_reap_completed((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+    try check_oom();
+    unsafe {
+        let opened = try B.adopt_device(desc);
+        match box_raw<FaultyDevice>(FaultyDevice {
+            inner: opened.device,
+            lost: Atomic<u32>.new(0),
+            submit_count: Atomic<u64>.new(0),
+        }) {
+            ok(ptr) => {
+                inc_live();
+                return ok(OpenedDevice {
+                    device: RawDevice { ptr: ptr },
+                    graphics: opened.graphics,
+                    compute: opened.compute,
+                    copy: opened.copy,
+                    granted: opened.granted,
+                });
+            },
+            err(e) => {
+                if let cq = opened.compute { B.destroy_queue(opened.device, cq); }
+                if let xq = opened.copy { B.destroy_queue(opened.device, xq); }
+                B.destroy_queue(opened.device, opened.graphics);
+                B.destroy_device(opened.device);
+                return err(e);
+            },
+        }
+    }
+}
+
+pub unsafe fn Faulty.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.adopt_texture((*fd).inner, native_handle, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.device_native_handle(dev: RawDevice): usize? {
+    unsafe { return B.device_native_handle((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.device_native_instance_handle(dev: RawDevice): usize? {
+    unsafe { return B.device_native_instance_handle((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.device_native_physical_handle(dev: RawDevice): usize? {
+    unsafe { return B.device_native_physical_handle((*dev.ptr.cast<FaultyDevice>()).inner); }
+}
+
+pub unsafe fn Faulty.queue_native_handle(q: RawQueue): usize? {
+    unsafe { return B.queue_native_handle(q); }
+}
+
+pub unsafe fn Faulty.queue_native_family(q: RawQueue): u32 {
+    unsafe { return B.queue_native_family(q); }
+}
+
+pub unsafe fn Faulty.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
+    unsafe { return B.texture_native_handle((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Faulty.destroy_queue(dev: RawDevice, q: RawQueue) {
+    unsafe { B.destroy_queue((*dev.ptr.cast<FaultyDevice>()).inner, q); }
+}
+
+pub unsafe fn Faulty.destroy_device(dev: RawDevice) {
+    unsafe {
+        let fd = unbox_raw<FaultyDevice>(dev.ptr);
+        B.destroy_device(fd.inner);
+    }
+    dec_live();
+}
+
+pub unsafe fn Faulty.destroy_instance(inst: RawInstance) {
+    unsafe { B.destroy_instance(inst); }
+    dec_live();
+}

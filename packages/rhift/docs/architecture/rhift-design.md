@@ -842,21 +842,24 @@ compiler-generated C11 header `capi/include/rhift.h` (with `_Static_assert` on `
 - **Size-first descriptors**: every descriptor `c struct` begins with `uint32_t size_bytes` validated against
   `sizeof(T)` at the boundary; every pointer, enum domain, alignment, and length bound is checked before touching
   core `rhift`. Never aborts or panics across the FFI boundary (`--deny-panic-from` verified in G4 hardening).
-- **Generic handle tables**: `BackendTable<B: Backend>` implements instance, device, buffer, texture, texture view,
-  sampler, graphics pipeline, command pool, command list, render-pass record/replay, and R-G27 cascade cleanup
-  once generically for `Null`, `Vulkan`, and `D3d12` (Windows). In C ABI v1, all handle-table operations serialize
-  under the global registry mutex, so hosts must not block in `rhift_queue_wait` / `rhift_device_wait_idle`
-  concurrently with another thread's `rhift_*` calls on the same process registry.
+- **Generic handle tables & per-device locking**: `DeviceTable<B: Backend>` implements per-device buffer,
+  texture, texture view, sampler, bind-group layout, bind group, graphics pipeline, compute pipeline, swapchain,
+  command pool, command list, render/compute pass record/replay, and R-G27 cascade cleanup once generically for
+  `Null`, `Vulkan`, and `D3d12` (Windows). A global `REGISTRY` mutex protects only short ~20 ns instance/device
+  slot lookups and 3-state (`free`/`live`/`busy`) lifecycle transitions, while each live device owns an
+  independent `AtomicShared<Mutex<DeviceTable<B>>>` with zero nested locks — concurrent threads operating on
+  distinct devices (including blocking `rhift_queue_wait` / `rhift_device_wait_idle`) never serialize on each
+  other (`test_per_device_concurrency` verified with native OS threads on Windows and Linux).
 - **Modern C++20 RAII wrapper (`capi/include/rhift.hpp`)**: header-only wrapper over generated `rhift.h`
   compiling cleanly in both C++20 and C++23 with `-fno-exceptions` (`/EHs-c-`) and `-Wall -Wextra -Werror`
   (`/W4 /WX`). Provides move-only RAII classes (`rhift::Instance`, `Device`, `Buffer`, `Texture`, `TextureView`,
-  `Sampler`, `GraphicsPipeline`, `CommandPool`, `CommandList`, scoped `RenderPass`), zero-exception
-  `[[nodiscard]] rhift::Expected<T>`, designated-initializer descriptors, strongly-typed bitflags, and
-  `std::span` / `std::string_view` parameters.
+  `Sampler`, `BindGroupLayout`, `BindGroup`, `GraphicsPipeline`, `ComputePipeline`, `Swapchain`, `CommandPool`,
+  `CommandList`, scoped `RenderPass` / `ComputePass`), zero-exception `[[nodiscard]] rhift::Expected<T>`,
+  designated-initializer descriptors, strongly-typed bitflags, and `std::span` / `std::string_view` parameters.
 - **Host gates & hardening**: `capi/tests/test_c11.c` (`-std=c11 -Wall -Wextra -Werror -pedantic`),
-  `capi/tests/fuzz_capi.c` (1,000,000-iteration deterministic C ABI fuzzer across all 44 `rhift_*` entrypoints),
+  `capi/tests/fuzz_capi.c` (1,000,000-iteration deterministic C ABI fuzzer across all 68 `rhift_*` entrypoints),
   `capi/tests/test_cpp.cpp` (both `-std=c++20` and `-std=c++23` with `-fno-exceptions -Wall -Wextra -Werror`),
-  and `tools/check-capi-panic.py` (`cruxc check --deny-panic-from` over all exported C symbols with audited
+  and `tools/check-capi-panic.py` (`cruxc check --deny-panic-from` over all 68 exported C symbols with audited
   platform allowlists `capi/panic-allowlist-{windows,linux}.txt` and `--unsafe-checks=off` matching `--release`
   library codegen, `F-040`) run in both `tools/check.ps1` and `tools/check-linux.sh` with tolerance 0 and 0 debug
   messages on Windows (D3D12 WARP + Vulkan) and Linux (Vulkan llvmpipe).
@@ -1363,3 +1366,38 @@ closures + owned text (exact list = §7 "G1 gate" tags); H4 + H7 before G2; R4-5
   `FrameRing.end` kept either way.
 - **U10 Batch 4:** R-G25, R-G26, R-G27, R-G29 defaults accepted; R-G31 default + optional closure-scoped label helper
   after R4d. All R-G1..R-G31 decided.
+
+## 12. Measured Benchmarks (G2/G4, `tools/bench.py`, Crux `e5176310`)
+
+Reproducible via `python -I tools/bench.py` (Windows) and `python3 -I tools/bench.py` (WSL Linux) in `--release`
+mode with Crux runtime checks enabled (design §4.14 / §6 S3 / §6 S10 / G-3 ≤ 5% bar).
+
+### 12.1 Hot-path CPU draw recording (`RenderPass.draw` vs raw `Backend.cmd_draw` twin)
+
+Median of 5 rounds (after 1 warmup round), `DebugLevel.off`, `--release` (checks on):
+
+| Platform | Backend | Draws / round | Rhift `RenderPass.draw` | Raw `Backend.cmd_draw` | Delta | Overhead |
+|---|---|---:|---:|---:|---:|---:|
+| Windows (RTX 5090) | `Null` | 500,000 | 0.03 ns/draw | 0.03 ns/draw | +0.00 ns | +0.00% |
+| Windows (RTX 5090) | `Vulkan` | 20,000 | 14.84 ns/draw | 15.34 ns/draw | -0.50 ns | -3.29% |
+| Windows (RTX 5090) | `D3d12` | 20,000 | 6.39 ns/draw | 6.20 ns/draw | +0.20 ns | +3.23% |
+| Linux WSL (lavapipe) | `Null` | 500,000 | 0.02 ns/draw | 0.02 ns/draw | +0.00 ns | +0.03% |
+| Linux WSL (lavapipe) | `Vulkan` | 20,000 | 12.68 ns/draw | 12.68 ns/draw | +0.00 ns | +0.02% |
+
+All backends clear the ≤ 5% G-3 overhead target with checks enabled.
+
+### 12.2 S3 monomorphization cost (multi-backend generic app vs 1-backend)
+
+Clean cold `--release --offline` builds of an identical generic `run_generic_renderer<B: Backend>()` using
+`Instance<B>`, `Device<B>`, `FrameGraph`, `CommandPool<B>`, `RenderPass<B>`, textures/buffers/pipelines, and
+readback:
+
+| Platform | Configuration | Cold `--release` compile | Binary size | Ratio vs 1 backend |
+|---|---|---:|---:|---|
+| Windows | 1 backend (`Vulkan`) | 1.93 s | 296.5 KiB (303,616 B) | 1.00× / 1.00× |
+| Windows | 3 backends (`Null` + `Vulkan` + `D3d12`) | 3.10 s | 445.5 KiB (456,192 B) | 1.61× compile / 1.50× size |
+| Linux WSL | 1 backend (`Vulkan`) | 5.70 s | 176.6 KiB (180,832 B) | 1.00× / 1.00× |
+| Linux WSL | 2 backends (`Null` + `Vulkan`) | 5.45 s | 232.1 KiB (237,624 B) | 0.96× compile / 1.31× size |
+
+Result: U2 static monomorphization adds ~1.5× binary size and ~1.6× cold compile time for 3 backends on Windows
+(~445 KiB total), well within budget — no runtime enum facade needed in core.

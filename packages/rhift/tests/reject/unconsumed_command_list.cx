@@ -1,0 +1,25 @@
+// expect-error: E0208
+// Reject fixture: linear `CommandList` must be submitted or abandoned before scope exit.
+module main;
+
+import rhift::DeviceDesc;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::Null;
+import rhift::QueueKind;
+
+fn run() fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc.defaults());
+    let ads = inst.adapters();
+    let dev = try inst.open(&ads[0], DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    let _leaked_cl = try pool.begin(&dev.core);
+    (move dev).close();
+    return ok();
+}
+
+fn main(): i32 {
+    discard run();
+    return 0;
+}

@@ -1,0 +1,61 @@
+// expect-error: E0208
+// Reject fixture: linear `FrameImage` must be consumed via `present` or `skip` before scope exit.
+module main;
+
+import rhift::AlphaMode;
+import rhift::DeviceDesc;
+import rhift::Format;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::PresentMode;
+import rhift::Swapchain;
+import rhift::SwapchainDesc;
+
+fn run() fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc.defaults());
+    let ads = inst.adapters();
+    var dev = try inst.open(&ads[0], DeviceDesc { .. });
+    if let cap = dev.features.swapchain {
+        var sc_opt: Swapchain<Null>? = null;
+        unsafe {
+            sc_opt = try dev.core.create_swapchain(
+                cap,
+                &mut dev.graphics,
+                NativeWindow.headless,
+                SwapchainDesc {
+                    width: 64,
+                    height: 64,
+                    format: Format.rgba8_unorm,
+                    buffer_count: 2,
+                    present_mode: PresentMode.fifo,
+                    alpha_mode: AlphaMode.opaque,
+                    waitable: false,
+                },
+            );
+        }
+        if let sc_val = move sc_opt {
+            var sc = move sc_val;
+            match try sc.acquire(&dev.core, &mut dev.graphics, 1000000000) {
+                .ready { image } => {
+                    // Deliberately fail to consume linear `image`!
+                    let _unused = move image;
+                },
+                .suboptimal { image } => {
+                    try dev.graphics.skip(&dev.core, move image);
+                },
+                .out_of_date => {},
+                .occluded => {},
+            }
+        }
+    }
+    (move dev).close();
+    return ok();
+}
+
+fn main(): i32 {
+    discard run();
+    return 0;
+}

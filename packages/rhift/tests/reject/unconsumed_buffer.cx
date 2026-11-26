@@ -1,0 +1,33 @@
+// expect-error: E0208
+// Reject fixture: linear `Buffer` must be consumed via `retire_buffer` or `abandon` before scope exit.
+module main;
+
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::DeviceDesc;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::MemoryUsage;
+import rhift::Null;
+import std::flags::Flags;
+
+fn run() fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc.defaults());
+    let ads = inst.adapters();
+    let dev = try inst.open(&ads[0], DeviceDesc { .. });
+    var usage = Flags<BufferUsage>.empty();
+    usage.insert(.copy_dst);
+    let _leaked_buf = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: usage,
+        memory: MemoryUsage.device,
+    });
+    (move dev).close();
+    return ok();
+}
+
+fn main(): i32 {
+    discard run();
+    return 0;
+}

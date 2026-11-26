@@ -43,6 +43,9 @@ else
   "$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
 fi
 
+printf '[check-linux] compile-fail reject fixtures (tests/reject/*.cx)\n'
+python3 -I "$repo_root/tools/check-reject.py" --cruxc "$(dirname "$crux_bin")/cruxc"
+
 common_manifest="$repo_root/samples/common/crux.toml"
 printf '[check-linux] sample_common check + test %s\n' "${extra[*]:-}"
 "$crux_bin" check --offline --locked --manifest-path "$common_manifest"
@@ -75,11 +78,16 @@ else
   "$crux_bin" test --offline --locked --manifest-path "$vortex_manifest" "${extra[@]}"
 fi
 
-capi_manifest="$repo_root/capi/crux.toml"
 profile_dir="dev"
 if [[ ${#extra[@]} -gt 0 ]]; then
   profile_dir="release"
 fi
+consumer_manifest="$repo_root/samples/consumer_smoke/crux.toml"
+printf '[check-linux] consumer_smoke build + run %s\n' "${extra[*]:-}"
+"$crux_bin" build --offline --locked --manifest-path "$consumer_manifest" "${extra[@]}"
+"$repo_root/samples/consumer_smoke/.crux/build/$profile_dir/consumer_smoke"
+
+capi_manifest="$repo_root/capi/crux.toml"
 printf '[check-linux] rhift_capi build (librhift.so + rhift.h) %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$capi_manifest" "${extra[@]}"
 if [[ ! -f "$repo_root/capi/include/rhift.h" ]]; then

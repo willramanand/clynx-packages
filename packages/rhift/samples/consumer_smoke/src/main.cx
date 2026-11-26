@@ -1,0 +1,209 @@
+// Step 7D: Fresh downstream consumer package smoke test.
+// Proves an independent Crux package depending solely on `rhift` + `rhift_shaders`
+// compiles cleanly offline/locked and renders + verifies exact GPU pixels on Null
+// and platform GPU backends (D3D12 WARP + Vulkan 1.3 on Win, Vulkan 1.3 on Linux)
+// using generated Slang reflection structs (`rhift_shaders::gen_triangle`).
+module main;
+
+import rhift;
+import rhift::Backend;
+import rhift::BlendState;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Format;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::OptionalResourceKey;
+import rhift::PipelineBindGroups;
+import rhift::QueueKind;
+import rhift::RenderPassDesc;
+import rhift::ResourceState;
+import rhift::Scissor;
+import rhift::StoreOp;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+@target::os("windows")
+import rhift::D3d12;
+import rhift_shaders;
+import rhift_shaders::gen_triangle;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::string::StringView;
+
+fn smoke_backend<B: Backend>(debug_lvl: DebugLevel, verify_pixels: bool) fails GpuError {
+    assert(gen_triangle::verify_layout());
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = debug_lvl;
+    idesc.allow_software = true;
+    let inst = try Instance<B>.create(idesc);
+    let ads = inst.adapters();
+    var dev = try inst.open(&ads[0], DeviceDesc { .. });
+
+    let w: u32 = 64;
+    let h: u32 = 64;
+    let row_pitch: u32 = 256;
+
+    var tuse = Flags<TextureUsage>.empty();
+    tuse.insert(.color_attachment);
+    tuse.insert(.copy_src);
+    let rt = try dev.core.create_texture(TextureDesc {
+        width: w,
+        height: h,
+        depth: 1,
+        mip_levels: 1,
+        sample_count: 1,
+        format: Format.rgba8_unorm,
+        usage: tuse,
+        clear_color: [0.0, 0.0, 1.0, 1.0],
+        clear_depth: 1.0,
+    });
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+
+    var rb_use = Flags<BufferUsage>.empty();
+    rb_use.insert(.copy_dst);
+    let rb = try dev.core.create_buffer(BufferDesc {
+        size: (row_pitch as u64) * (h as u64),
+        usage: rb_use,
+        memory: MemoryUsage.readback,
+    });
+
+    let empty_vb: VertexBinding[0] = [];
+    let empty_va: VertexAttribute[0] = [];
+    let pdesc = GraphicsPipelineDesc {
+        vs_dxil: rhift_shaders::triangle_vs_dxil(),
+        ps_dxil: rhift_shaders::triangle_ps_dxil(),
+        vs_spirv: rhift_shaders::triangle_vs_spv(),
+        ps_spirv: rhift_shaders::triangle_ps_spv(),
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.none,
+        front_face: FrontFace.cw,
+        sample_count: 1,
+        push_constant_bytes: gen_triangle::PUSH_CONSTANT_BYTES,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+        bind_groups: PipelineBindGroups.none(),
+        cache: OptionalResourceKey.none(),
+    };
+    let pipe = try dev.core.create_graphics_pipeline(&pdesc);
+
+    let push_struct = gen_triangle::Push {
+        color: [1.0, 0.0, 0.0, 1.0],
+        v0: [-0.75, 0.75],
+        v1: [0.75, 0.75],
+        v2: [0.0, -0.75],
+    };
+    var push_bytes: u8[40] = [0; 40];
+    unsafe {
+        let src_p = (&raw push_struct).cast<u8>();
+        for (var i: usize = 0; i < 40; i += 1) {
+            push_bytes[i] = *src_p.add(i);
+        }
+    }
+
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var cl = try pool.begin(&dev.core);
+    cl.texture_barrier(&rt, ResourceState.undefined, ResourceState.render_target);
+    {
+        let rp_desc = RenderPassDesc {
+            color: ColorAttachment {
+                view: rtv.key(),
+                load: LoadOp.clear,
+                store: StoreOp.store,
+                clear_color: [0.0, 0.0, 1.0, 1.0],
+                resolve_target: OptionalResourceKey.none(),
+            },
+            depth: null,
+            width: w,
+            height: h,
+        };
+        var rp = cl.render(&rp_desc);
+        rp.set_pipeline(&pipe);
+        rp.set_viewport(Viewport { width: w as f32, height: h as f32, .. });
+        rp.set_scissor(Scissor { width: w, height: h, .. });
+        rp.set_push_constants(0, (&push_bytes)[0..40]);
+        rp.draw(DrawArgs { vertex_count: 3, .. });
+    }
+    cl.texture_barrier(&rt, ResourceState.render_target, ResourceState.copy_src);
+    cl.copy_texture_to_buffer(&rt, &rb, w, h, row_pitch, 0);
+
+    let sub = try dev.graphics.submit(&dev.core, move cl);
+    assert(try dev.core.wait(sub, 10000000000));
+
+    if (verify_pixels) {
+        var bytes = ArrayList<u8>.new();
+        try bytes.try_resize_zeroed(((row_pitch as u64) * (h as u64)) as usize);
+        try dev.core.read_buffer(&rb, 0, bytes.as_mut_slice());
+        // Corner (0,0) must be blue clear (0,0,255,255); center (32,32) must be red triangle (255,0,0,255).
+        assert(bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 255 && bytes[3] == 255);
+        let mid = 32 * (row_pitch as usize) + 32 * 4;
+        assert(bytes[mid + 0] == 255 && bytes[mid + 1] == 0 && bytes[mid + 2] == 0 && bytes[mid + 3] == 255);
+    }
+
+    try dev.core.retire_graphics_pipeline(move pipe, sub);
+    try dev.core.retire_texture_view(move rtv, sub);
+    try dev.core.retire_texture(move rt, sub);
+    try dev.core.retire_buffer(move rb, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    assert(dev.core.debug_message_count() == 0);
+    (move dev).close();
+    return ok();
+}
+
+@target::os("windows")
+fn run_d3d12_smoke() fails GpuError {
+    return smoke_backend<D3d12>(DebugLevel.validation, true);
+}
+
+@target::os("linux")
+fn run_d3d12_smoke() fails GpuError {
+    return ok();
+}
+
+@target::os("windows")
+fn pass_banner(): StringView {
+    return "consumer_smoke: PASS (downstream package Null + D3D12 + Vulkan 1.3, 0 debug messages)";
+}
+
+@target::os("linux")
+fn pass_banner(): StringView {
+    return "consumer_smoke: PASS (downstream package Null + Vulkan 1.3, 0 debug messages)";
+}
+
+fn main(): i32 {
+    match smoke_backend<Null>(DebugLevel.off, false) {
+        ok() => {},
+        err(_) => { discard io::eprintln("consumer_smoke null failed"); return 1; },
+    }
+    match run_d3d12_smoke() {
+        ok() => {},
+        err(_) => { discard io::eprintln("consumer_smoke d3d12 failed"); return 1; },
+    }
+    match smoke_backend<Vulkan>(DebugLevel.validation, true) {
+        ok() => {},
+        err(_) => { discard io::eprintln("consumer_smoke vulkan failed"); return 1; },
+    }
+    discard io::println(pass_banner());
+    return 0;
+}

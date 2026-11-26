@@ -49,6 +49,10 @@ Write-Host "[check] crux test --offline --locked $($extra -join ' ')"
 & $CruxBin test --offline --locked --manifest-path $manifest @extra
 if ($LASTEXITCODE -ne 0) { throw "crux test failed ($LASTEXITCODE)" }
 
+Write-Host "[check] compile-fail reject fixtures (tests/reject/*.cx)"
+& python -I (Join-Path $repoRoot 'tools\check-reject.py') --cruxc (Join-Path (Split-Path -Parent $CruxBin) 'cruxc.exe')
+if ($LASTEXITCODE -ne 0) { throw "check-reject.py failed ($LASTEXITCODE)" }
+
 $commonManifest = Join-Path $repoRoot 'samples\common\crux.toml'
 Write-Host "[check] sample_common check + test $($extra -join ' ')"
 & $CruxBin check --offline --locked --manifest-path $commonManifest
@@ -77,8 +81,15 @@ if ($LASTEXITCODE -ne 0) { throw "vortex_demo build failed ($LASTEXITCODE)" }
 & $CruxBin test --offline --locked --manifest-path $vortexManifest @extra
 if ($LASTEXITCODE -ne 0) { throw "vortex_demo test failed ($LASTEXITCODE)" }
 
-$capiManifest = Join-Path $repoRoot 'capi\crux.toml'
 $profileDir = if ($Release) { 'release' } else { 'dev' }
+$consumerManifest = Join-Path $repoRoot 'samples\consumer_smoke\crux.toml'
+Write-Host "[check] consumer_smoke build + run $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $consumerManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "consumer_smoke build failed ($LASTEXITCODE)" }
+& (Join-Path $repoRoot "samples\consumer_smoke\.crux\build\$profileDir\consumer_smoke.exe")
+if ($LASTEXITCODE -ne 0) { throw "consumer_smoke run failed ($LASTEXITCODE)" }
+
+$capiManifest = Join-Path $repoRoot 'capi\crux.toml'
 Write-Host "[check] rhift_capi build (rhift.dll + rhift.h) $($extra -join ' ')"
 & $CruxBin build --offline --locked --manifest-path $capiManifest @extra
 if ($LASTEXITCODE -ne 0) { throw "rhift_capi build failed ($LASTEXITCODE)" }
