@@ -884,6 +884,8 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
     width: u32,
     height: u32,
     row_pitch: u32,
@@ -904,7 +906,7 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
                 st.textures[tidx].written = true;
             }
         }
-        B.cmd_copy_buffer_to_texture((*vcl).inner, buf_slot, buf_gen, tex_slot, tex_gen, width, height, row_pitch, buffer_offset);
+        B.cmd_copy_buffer_to_texture((*vcl).inner, buf_slot, buf_gen, tex_slot, tex_gen, dst_x, dst_y, width, height, row_pitch, buffer_offset);
     }
 }
 

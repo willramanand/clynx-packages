@@ -1,0 +1,1014 @@
+// Priority 2 integration test:
+//   1. Sub-rectangle texture uploads (`CommandList.copy_buffer_to_texture_region`)
+//   2. `Format.r8_unorm` 1 B/px single-channel sampled texture + row pitch handling
+//   3. `BindingKind.read_only_storage_buffer` in VS + PS (both `MemoryUsage.device` and `.upload`,
+//      plus `BindResource.structured_buffer` validation) with Slang `discard;` (Vulkan 1.3
+//      `shaderDemoteToHelperInvocation`)
+//   4. `GraphPass.set_bind_group`, `GraphPass.copy_graph_texture_to_texture`, and
+//      `CommandList.copy_texture_to_texture` inside a multi-pass `FrameGraph`
+// Verified across `Validated<Null>`, `Faulty<Null>` (full OOM sweep, 0 leaks),
+// Windows D3D12 (WARP + HW), Windows Vulkan 1.3, and WSL Linux Vulkan 1.3 with 0 debug messages.
+module ptah_p2_features_test;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::AddressMode;
+import rhift::Backend;
+import rhift::BindGroupDesc;
+import rhift::BindGroupEntry;
+import rhift::BindGroupLayoutDesc;
+import rhift::BindGroupLayoutEntry;
+import rhift::BindResource;
+import rhift::BindingKind;
+import rhift::BlendState;
+import rhift::BufUse;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Faulty;
+import rhift::FilterMode;
+import rhift::Format;
+import rhift::FrameGraph;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphPass;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::PassAccessKind;
+import rhift::PipelineBindGroups;
+import rhift::QueueKind;
+import rhift::Resolved;
+import rhift::ResourceState;
+import rhift::SamplerDesc;
+import rhift::Scissor;
+import rhift::ShaderStage;
+import rhift::TexUse;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::Validated;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::AllocRef;
+import std::memory::Arena;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const RO_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/ro_storage_quad_vs.dxil");
+const RO_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/ro_storage_quad_ps.dxil");
+const RO_VS_SPV: Slice<u8> = @build::embed("../shaders/out/ro_storage_quad_vs.spv");
+const RO_PS_SPV: Slice<u8> = @build::embed("../shaders/out/ro_storage_quad_ps.spv");
+
+const RT_W: u32 = 64;
+const RT_H: u32 = 64;
+const RT_PITCH: u32 = 256; // 64 * 4 = 256
+const ATLAS_W: u32 = 16;
+const ATLAS_H: u32 = 16;
+const ATLAS_PITCH: u32 = 256; // D3D12 D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
+const WAIT_NS: u64 = 10000000000;
+
+fn write_f32_le_buf(dst: SliceMut<u8>, idx: usize, v: f32) {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    dst[idx * 4 + 0] = bs[0];
+    dst[idx * 4 + 1] = bs[1];
+    dst[idx * 4 + 2] = bs[2];
+    dst[idx * 4 + 3] = bs[3];
+}
+
+fn near_u8(got: u8, want: u8, tol: u8): bool {
+    var diff: u8 = 0;
+    if (got >= want) { diff = got - want; } else { diff = want - got; }
+    return diff <= tol;
+}
+
+// =========================================================================
+// 1. Validated<Null>: format, sub-rect bounds, RO SSBO validation, FrameGraph
+// =========================================================================
+
+fn test_validated_null_p2(): i32 fails GpuError {
+    if (Format.r8_unorm.byte_size() != 1 || Format.r8_unorm.to_u32() != 12) {
+        return ok(1);
+    }
+
+    let inst = try Instance<Validated<Null>>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    var stg_u = Flags<BufferUsage>.empty();
+    stg_u.insert(.copy_src);
+    let stg = try dev.core.create_buffer(BufferDesc {
+        size: (ATLAS_PITCH as u64) * (ATLAS_H as u64),
+        usage: stg_u,
+        memory: MemoryUsage.upload,
+    });
+
+    var atlas_u = Flags<TextureUsage>.empty();
+    atlas_u.insert(.sampled);
+    atlas_u.insert(.copy_dst);
+    let atlas = try dev.core.create_texture(TextureDesc {
+        width: ATLAS_W,
+        height: ATLAS_H,
+        format: Format.r8_unorm,
+        usage: atlas_u,
+        ..
+    });
+    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc.defaults());
+    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+
+    var rc: i32 = 0;
+
+    // Negative check: out-of-bounds dst_x / dst_y in copy_buffer_to_texture_region must fail at submit.
+    {
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&atlas, ResourceState.undefined, ResourceState.copy_dst);
+        cl.copy_buffer_to_texture_region(&stg, &atlas, 13, 0, 4, 4, ATLAS_PITCH, 0);
+        match dev.graphics.submit(&dev.core, move cl) {
+            ok(_) => { rc = 2; },
+            err(_) => {},
+        }
+    }
+    {
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&atlas, ResourceState.undefined, ResourceState.copy_dst);
+        cl.copy_buffer_to_texture_region(&stg, &atlas, 0, 14, 4, 4, ATLAS_PITCH, 0);
+        match dev.graphics.submit(&dev.core, move cl) {
+            ok(_) => { rc = 3; },
+            err(_) => {},
+        }
+    }
+
+    // Valid sub-rect upload on Validated<Null>.
+    {
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&atlas, ResourceState.undefined, ResourceState.copy_dst);
+        cl.copy_buffer_to_texture_region(&stg, &atlas, 6, 6, 4, 4, ATLAS_PITCH, 0);
+        cl.texture_barrier(&atlas, ResourceState.copy_dst, ResourceState.shader_read);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        discard try dev.core.wait(sub, WAIT_NS);
+    }
+
+    // RO storage buffer: both raw `.buffer` and `.structured_buffer`, plus negative checks.
+    var ro_u = Flags<BufferUsage>.empty();
+    ro_u.insert(.storage);
+    let ro_buf = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: ro_u,
+        memory: MemoryUsage.upload,
+    });
+    var ubo_only_u = Flags<BufferUsage>.empty();
+    ubo_only_u.insert(.uniform);
+    let ubo_only = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: ubo_only_u,
+        memory: MemoryUsage.upload,
+    });
+
+    var vs_ps = Flags<ShaderStage>.empty();
+    vs_ps.insert(.vertex);
+    vs_ps.insert(.fragment);
+    var ps_only = Flags<ShaderStage>.empty();
+    ps_only.insert(.fragment);
+
+    let lentries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.read_only_storage_buffer, stages: vs_ps },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: ps_only },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: ps_only },
+    ];
+    let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..3] };
+    let bgl = try dev.core.create_bind_group_layout(&ldesc);
+
+    // Negative: buffer lacking BufferUsage.storage must be rejected.
+    let bad_entries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo_only.key(), offset: 0, size: 64 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: atlas_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let bad_gdesc = BindGroupDesc { layout: bgl.key(), entries: (&bad_entries)[0..3] };
+    match dev.core.create_bind_group(&bad_gdesc) {
+        ok(bg) => { (move bg).abandon(); rc = 4; },
+        err(_) => {},
+    }
+
+    // Negative: structured_buffer with stride == 0 must be rejected.
+    let bad_stride: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.structured_buffer { key: ro_buf.key(), offset: 0, size: 64, stride: 0 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: atlas_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let bad_sdesc = BindGroupDesc { layout: bgl.key(), entries: (&bad_stride)[0..3] };
+    match dev.core.create_bind_group(&bad_sdesc) {
+        ok(bg) => { (move bg).abandon(); rc = 5; },
+        err(_) => {},
+    }
+
+    // Positive: structured_buffer with valid stride succeeds.
+    let struct_entries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.structured_buffer { key: ro_buf.key(), offset: 0, size: 64, stride: 16 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: atlas_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let struct_gdesc = BindGroupDesc { layout: bgl.key(), entries: (&struct_entries)[0..3] };
+    let bg_struct = try dev.core.create_bind_group(&struct_gdesc);
+
+    // Positive: raw buffer succeeds and works inside FrameGraph.
+    let raw_entries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ro_buf.key(), offset: 0, size: 64 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: atlas_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let raw_gdesc = BindGroupDesc { layout: bgl.key(), entries: (&raw_entries)[0..3] };
+    let bg_raw = try dev.core.create_bind_group(&raw_gdesc);
+
+    let dummy_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let dummy_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+    let pipe_desc = GraphicsPipelineDesc {
+        vs_dxil: RO_VS_DXIL,
+        ps_dxil: RO_PS_DXIL,
+        vs_spirv: RO_VS_SPV,
+        ps_spirv: RO_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.none,
+        front_face: FrontFace.ccw,
+        push_constant_bytes: 0,
+        vertex_bindings: (&dummy_vb)[0..0],
+        vertex_attributes: (&dummy_va)[0..0],
+        bind_groups: PipelineBindGroups.one(bgl.key()),
+    };
+    let pipe = try dev.core.create_graphics_pipeline(&pipe_desc);
+
+    var rt_u = Flags<TextureUsage>.empty();
+    rt_u.insert(.color_attachment);
+    rt_u.insert(.copy_src);
+    rt_u.insert(.copy_dst);
+    let dst_tex = try dev.core.create_texture(TextureDesc {
+        width: RT_W,
+        height: RT_H,
+        format: Format.rgba8_unorm,
+        usage: rt_u,
+        ..
+    });
+    let dst_view = try dev.core.create_texture_view(&dst_tex, TextureViewDesc.defaults());
+
+    var sub_final = try dev.graphics.signal(&dev.core);
+    if (rc == 0) {
+        var arena = Arena.new(AllocRef.heap());
+        var fg = FrameGraph.begin(&arena);
+        var g_tmp = rhift::GraphTexId.from_repr(0);
+        var g_dst = rhift::GraphTexId.from_repr(0);
+        match fg.transient_texture(TextureDesc {
+            width: RT_W,
+            height: RT_H,
+            format: Format.rgba8_unorm,
+            usage: rt_u,
+            ..
+        }) { ok(id) => { g_tmp = id; }, err(_) => { rc = 6; } }
+        if (rc == 0) {
+            match fg.import_texture(&dst_tex, &dst_view, ResourceState.undefined, ResourceState.copy_src) {
+                ok(id) => { g_dst = id; },
+                err(_) => { rc = 7; },
+            }
+        }
+
+        let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
+        let p1_tex: TexUse[1] = [TexUse.color_clear(g_tmp, [0.2, 0.0, 0.8, 1.0])];
+        let p1_cb = arena.create(fn(gp: &mut GraphPass, _res: &Resolved) {
+            gp.set_pipeline(&pipe);
+            gp.set_viewport(Viewport { x: 0.0, y: 0.0, width: RT_W as f32, height: RT_H as f32, min_depth: 0.0, max_depth: 1.0 });
+            gp.set_scissor(Scissor { x: 0, y: 0, width: RT_W, height: RT_H });
+            gp.set_bind_group(0, &bg_raw);
+            gp.draw(DrawArgs { vertex_count: 6, instance_count: 1, first_vertex: 0, first_instance: 0 });
+        });
+        if (rc == 0) {
+            match fg.add_render_pass("render_ro", RT_W, RT_H, (&p1_tex)[0..1], (&dummy_b)[0..0], &*p1_cb) {
+                ok() => {},
+                err(_) => { rc = 8; },
+            }
+        }
+
+        let p2_tex: TexUse[2] = [TexUse.copy_src(g_tmp), TexUse.copy_dst(g_dst)];
+        let p2_cb = arena.create(fn(gp: &mut GraphPass, res: &Resolved) {
+            gp.copy_graph_texture_to_texture(g_tmp, g_dst, res, 0, 0, 0, 0, RT_W, RT_H);
+        });
+        if (rc == 0) {
+            match fg.add_command_pass("copy_to_dst", false, (&p2_tex)[0..2], (&dummy_b)[0..0], &*p2_cb) {
+                ok() => {},
+                err(_) => { rc = 9; },
+            }
+        }
+
+        if (rc == 0) {
+            var cl = try pool.begin(&dev.core);
+            match fg.execute(&dev.core, &mut cl) {
+                ok(exec) => {
+                    let sub = try dev.graphics.submit(&dev.core, move cl);
+                    discard try dev.core.wait(sub, WAIT_NS);
+                    let stats = try (move exec).retire(&dev.core, sub);
+                    sub_final = sub;
+                    if (stats.executed_passes != 2) { rc = 11; }
+                },
+                err(_) => {
+                    (move cl).abandon();
+                    rc = 10;
+                },
+            }
+        }
+    }
+
+    let hazards = dev.core.debug_message_count();
+    try dev.core.retire_graphics_pipeline(move pipe, sub_final);
+    try dev.core.retire_bind_group(move bg_raw, sub_final);
+    try dev.core.retire_bind_group(move bg_struct, sub_final);
+    try dev.core.retire_bind_group_layout(move bgl, sub_final);
+    try dev.core.retire_sampler(move samp, sub_final);
+    try dev.core.retire_texture_view(move dst_view, sub_final);
+    try dev.core.retire_texture(move dst_tex, sub_final);
+    try dev.core.retire_texture_view(move atlas_view, sub_final);
+    try dev.core.retire_texture(move atlas, sub_final);
+    try dev.core.retire_buffer(move ubo_only, sub_final);
+    try dev.core.retire_buffer(move ro_buf, sub_final);
+    try dev.core.retire_buffer(move stg, sub_final);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    (move dev).close();
+
+    if (rc != 0) { return ok(rc); }
+    if (hazards != 0) { return ok(12); }
+    return ok(0);
+}
+
+// =========================================================================
+// 2. Faulty<Null> full OOM sweep over P2 resources + copy_region (0 leaks)
+// =========================================================================
+
+fn run_p2_faulty_scenario(): i32 fails GpuError {
+    let inst = try Instance<Faulty<Null>>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    var ferr: GpuError? = null;
+    var pool_opt: rhift::CommandPool<Faulty<Null>>? = null;
+    var stg_opt: rhift::Buffer? = null;
+    var ro_opt: rhift::Buffer? = null;
+    var atlas_opt: rhift::Texture? = null;
+    var view_opt: rhift::TextureView? = null;
+    var samp_opt: rhift::Sampler? = null;
+    var bgl_opt: rhift::BindGroupLayout? = null;
+    var bg_opt: rhift::BindGroup? = null;
+    var sub_opt: rhift::Submission? = null;
+
+    match dev.core.create_command_pool(QueueKind.graphics) { ok(p) => { pool_opt = move p; }, err(e) => { ferr = e; } }
+    var stg_u = Flags<BufferUsage>.empty();
+    stg_u.insert(.copy_src);
+    if (ferr == null) {
+        match dev.core.create_buffer(BufferDesc {
+            size: (ATLAS_PITCH as u64) * (ATLAS_H as u64),
+            usage: stg_u,
+            memory: MemoryUsage.upload,
+        }) { ok(b) => { stg_opt = move b; }, err(e) => { ferr = e; } }
+    }
+    var ro_u = Flags<BufferUsage>.empty();
+    ro_u.insert(.storage);
+    if (ferr == null) {
+        match dev.core.create_buffer(BufferDesc {
+            size: 256,
+            usage: ro_u,
+            memory: MemoryUsage.upload,
+        }) { ok(b) => { ro_opt = move b; }, err(e) => { ferr = e; } }
+    }
+    var atlas_u = Flags<TextureUsage>.empty();
+    atlas_u.insert(.sampled);
+    atlas_u.insert(.copy_dst);
+    if (ferr == null) {
+        match dev.core.create_texture(TextureDesc {
+            width: ATLAS_W,
+            height: ATLAS_H,
+            format: Format.r8_unorm,
+            usage: atlas_u,
+            ..
+        }) { ok(t) => { atlas_opt = move t; }, err(e) => { ferr = e; } }
+    }
+    if (ferr == null) {
+        if let a = &atlas_opt {
+            match dev.core.create_texture_view(a, TextureViewDesc.defaults()) { ok(v) => { view_opt = move v; }, err(e) => { ferr = e; } }
+        }
+    }
+    if (ferr == null) {
+        match dev.core.create_sampler(SamplerDesc.defaults()) { ok(s) => { samp_opt = move s; }, err(e) => { ferr = e; } }
+    }
+    var vs_ps = Flags<ShaderStage>.empty();
+    vs_ps.insert(.vertex);
+    vs_ps.insert(.fragment);
+    var ps_only = Flags<ShaderStage>.empty();
+    ps_only.insert(.fragment);
+    let lentries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.read_only_storage_buffer, stages: vs_ps },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: ps_only },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: ps_only },
+    ];
+    let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..3] };
+    if (ferr == null) {
+        match dev.core.create_bind_group_layout(&ldesc) { ok(l) => { bgl_opt = move l; }, err(e) => { ferr = e; } }
+    }
+    if (ferr == null) {
+        if let bgl = &bgl_opt {
+            if let ro = &ro_opt {
+                if let av = &view_opt {
+                    if let sp = &samp_opt {
+                        let gentries: BindGroupEntry[3] = [
+                            BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ro.key(), offset: 0, size: 64 } },
+                            BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: av.key() } },
+                            BindGroupEntry { binding: 2, resource: BindResource.sampler { key: sp.key() } },
+                        ];
+                        let gdesc = BindGroupDesc { layout: bgl.key(), entries: (&gentries)[0..3] };
+                        match dev.core.create_bind_group(&gdesc) { ok(g) => { bg_opt = move g; }, err(e) => { ferr = e; } }
+                    }
+                }
+            }
+        }
+    }
+    if (ferr == null) {
+        if let pool = &mut pool_opt {
+            if let stg = &stg_opt {
+                if let atlas = &atlas_opt {
+                    match pool.begin(&dev.core) {
+                        ok(cl_v) => {
+                            var cl = move cl_v;
+                            cl.texture_barrier(atlas, ResourceState.undefined, ResourceState.copy_dst);
+                            cl.copy_buffer_to_texture_region(stg, atlas, 4, 4, 4, 4, ATLAS_PITCH, 0);
+                            cl.texture_barrier(atlas, ResourceState.copy_dst, ResourceState.shader_read);
+                            match dev.graphics.submit(&dev.core, move cl) {
+                                ok(sub) => {
+                                    sub_opt = sub;
+                                    match dev.core.wait(sub, WAIT_NS) { ok(_) => {}, err(e) => { ferr = e; } }
+                                },
+                                err(e) => { ferr = e; },
+                            }
+                        },
+                        err(e) => { ferr = e; },
+                    }
+                }
+            }
+        }
+    }
+
+    var idle_sub = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+    if let s = sub_opt { idle_sub = s; }
+    if let bg = move bg_opt { match dev.core.retire_bind_group(move bg, idle_sub) { ok() => {}, err(_) => {} } }
+    if let bgl = move bgl_opt { match dev.core.retire_bind_group_layout(move bgl, idle_sub) { ok() => {}, err(_) => {} } }
+    if let s = move samp_opt { match dev.core.retire_sampler(move s, idle_sub) { ok() => {}, err(_) => {} } }
+    if let v = move view_opt { match dev.core.retire_texture_view(move v, idle_sub) { ok() => {}, err(_) => {} } }
+    if let a = move atlas_opt { match dev.core.retire_texture(move a, idle_sub) { ok() => {}, err(_) => {} } }
+    if let r = move ro_opt { match dev.core.retire_buffer(move r, idle_sub) { ok() => {}, err(_) => {} } }
+    if let st = move stg_opt { match dev.core.retire_buffer(move st, idle_sub) { ok() => {}, err(_) => {} } }
+    discard move pool_opt;
+    match dev.core.collect_retired(dev.graphics.id()) { ok(_) => {}, err(_) => {} }
+    (move dev).close();
+    if let e = ferr { return err(e); }
+    return ok(0);
+}
+
+fn test_faulty_null_p2_oom(): i32 {
+    rhift::faulty_reset();
+    var base_rc: i32 = 99;
+    match run_p2_faulty_scenario() {
+        ok(c) => { base_rc = c; },
+        err(_) => {},
+    }
+    if (base_rc != 0) { return 20; }
+    let total_ops = rhift::faulty_call_count();
+    if (rhift::faulty_live_objects() != 0) { return 21; }
+
+    var fail_at: u64 = 1;
+    while (fail_at <= total_ops) {
+        rhift::faulty_reset();
+        rhift::faulty_arm_oom_at(fail_at);
+        match run_p2_faulty_scenario() {
+            ok(_) => {},
+            err(e) => {
+                match e {
+                    .out_of_memory { kind } => { discard kind; },
+                    _ => { return 22; },
+                }
+            },
+        }
+        if (rhift::faulty_live_objects() != 0) {
+            discard io::eprintln($"[p2] Faulty OOM leak at op {fail_at}: live={rhift::faulty_live_objects()}");
+            return 23;
+        }
+        fail_at += 1;
+    }
+    rhift::faulty_reset();
+    return 0;
+}
+
+// =========================================================================
+// 3. Real GPU generic test: R8_UNORM sub-rect atlas + RO SSBO in VS & PS
+//    (both upload + device memory) + discard; + FrameGraph set_bind_group
+//    + copy_graph_texture_to_texture + CommandList.copy_texture_to_texture
+// =========================================================================
+
+fn run_p2_gpu<B: Backend>(
+    dev: &mut Device<B>,
+    use_device_ro_buf: bool,
+    label: StringView,
+): i32 fails GpuError {
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    // 1. Create 16x16 Format.r8_unorm atlas texture.
+    var atlas_u = Flags<TextureUsage>.empty();
+    atlas_u.insert(.sampled);
+    atlas_u.insert(.copy_dst);
+    let atlas = try dev.core.create_texture(TextureDesc {
+        width: ATLAS_W,
+        height: ATLAS_H,
+        format: Format.r8_unorm,
+        usage: atlas_u,
+        ..
+    });
+    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc.defaults());
+    let samp = try dev.core.create_sampler(SamplerDesc {
+        min_filter: FilterMode.nearest,
+        mag_filter: FilterMode.nearest,
+        address_u: AddressMode.clamp_to_edge,
+        address_v: AddressMode.clamp_to_edge,
+    });
+
+    // 2. Staging buffers for full clear + two non-zero sub-rect uploads.
+    var stg_u = Flags<BufferUsage>.empty();
+    stg_u.insert(.copy_src);
+    var zero_stg = try dev.core.create_buffer(BufferDesc {
+        size: (ATLAS_PITCH as u64) * (ATLAS_H as u64),
+        usage: stg_u,
+        memory: MemoryUsage.upload,
+    });
+    var sub1_stg = try dev.core.create_buffer(BufferDesc {
+        size: (ATLAS_PITCH as u64) * 4,
+        usage: stg_u,
+        memory: MemoryUsage.upload,
+    });
+    var sub2_stg = try dev.core.create_buffer(BufferDesc {
+        size: (ATLAS_PITCH as u64) * 4,
+        usage: stg_u,
+        memory: MemoryUsage.upload,
+    });
+    {
+        var zbytes = ArrayList<u8>.new();
+        try zbytes.try_resize_zeroed((ATLAS_PITCH * ATLAS_H) as usize);
+        try dev.core.write_buffer(&mut zero_stg, 0, zbytes.as_slice());
+
+        var s1 = ArrayList<u8>.new();
+        try s1.try_resize_zeroed((ATLAS_PITCH * 4) as usize);
+        for (var y: usize = 0; y < 4; y += 1) {
+            for (var x: usize = 0; x < 4; x += 1) {
+                s1[y * (ATLAS_PITCH as usize) + x] = 255;
+            }
+        }
+        try dev.core.write_buffer(&mut sub1_stg, 0, s1.as_slice());
+
+        var s2 = ArrayList<u8>.new();
+        try s2.try_resize_zeroed((ATLAS_PITCH * 4) as usize);
+        for (var y: usize = 0; y < 4; y += 1) {
+            for (var x: usize = 0; x < 4; x += 1) {
+                s2[y * (ATLAS_PITCH as usize) + x] = 128;
+            }
+        }
+        try dev.core.write_buffer(&mut sub2_stg, 0, s2.as_slice());
+    }
+
+    // 3. Create read-only storage buffer containing:
+    //    bytes  0..15: rect_ndc = [-1.0, -1.0, 1.0, 1.0]  (read in VS)
+    //    bytes 16..31: color    = [0.0, 1.0, 0.5, 1.0]    (read in PS)
+    var ro_u = Flags<BufferUsage>.empty();
+    ro_u.insert(.storage);
+    var ro_mem = MemoryUsage.upload;
+    if (use_device_ro_buf) {
+        ro_u.insert(.copy_dst);
+        ro_mem = MemoryUsage.device;
+    }
+    var ro_buf = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: ro_u,
+        memory: ro_mem,
+    });
+    var ro_stg = try dev.core.create_buffer(BufferDesc {
+        size: 256,
+        usage: stg_u,
+        memory: MemoryUsage.upload,
+    });
+    {
+        var ro_data = ArrayList<u8>.new();
+        try ro_data.try_resize_zeroed(256);
+        let sl = ro_data.as_mut_slice();
+        write_f32_le_buf(sl, 0, -1.0);
+        write_f32_le_buf(sl, 1, -1.0);
+        write_f32_le_buf(sl, 2, 1.0);
+        write_f32_le_buf(sl, 3, 1.0);
+        write_f32_le_buf(sl, 4, 0.0);
+        write_f32_le_buf(sl, 5, 1.0);
+        write_f32_le_buf(sl, 6, 0.5);
+        write_f32_le_buf(sl, 7, 1.0);
+        if (use_device_ro_buf) {
+            try dev.core.write_buffer(&mut ro_stg, 0, ro_data.as_slice());
+        } else {
+            try dev.core.write_buffer(&mut ro_buf, 0, ro_data.as_slice());
+        }
+    }
+
+    // 4. BindGroupLayout + BindGroup + GraphicsPipeline.
+    var vs_ps = Flags<ShaderStage>.empty();
+    vs_ps.insert(.vertex);
+    vs_ps.insert(.fragment);
+    var ps_only = Flags<ShaderStage>.empty();
+    ps_only.insert(.fragment);
+    let lentries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.read_only_storage_buffer, stages: vs_ps },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: ps_only },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: ps_only },
+    ];
+    let ldesc = BindGroupLayoutDesc { entries: (&lentries)[0..3] };
+    let bgl = try dev.core.create_bind_group_layout(&ldesc);
+    let gentries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ro_buf.key(), offset: 0, size: 64 } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: atlas_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: samp.key() } },
+    ];
+    let gdesc = BindGroupDesc { layout: bgl.key(), entries: (&gentries)[0..3] };
+    let bg = try dev.core.create_bind_group(&gdesc);
+
+    let dummy_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let dummy_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+    let pipe_desc = GraphicsPipelineDesc {
+        vs_dxil: RO_VS_DXIL,
+        ps_dxil: RO_PS_DXIL,
+        vs_spirv: RO_VS_SPV,
+        ps_spirv: RO_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.none,
+        front_face: FrontFace.ccw,
+        push_constant_bytes: 0,
+        vertex_bindings: (&dummy_vb)[0..0],
+        vertex_attributes: (&dummy_va)[0..0],
+        bind_groups: PipelineBindGroups.one(bgl.key()),
+    };
+    let pipe = try dev.core.create_graphics_pipeline(&pipe_desc);
+
+    // 5. Render targets + readback buffers.
+    var rt_u = Flags<TextureUsage>.empty();
+    rt_u.insert(.color_attachment);
+    rt_u.insert(.copy_src);
+    rt_u.insert(.copy_dst);
+    let out_tex = try dev.core.create_texture(TextureDesc {
+        width: RT_W,
+        height: RT_H,
+        format: Format.rgba8_unorm,
+        usage: rt_u,
+        ..
+    });
+    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc.defaults());
+
+    let sub_dst_tex = try dev.core.create_texture(TextureDesc {
+        width: RT_W,
+        height: RT_H,
+        format: Format.rgba8_unorm,
+        usage: rt_u,
+        ..
+    });
+
+    var rb_u = Flags<BufferUsage>.empty();
+    rb_u.insert(.copy_dst);
+    let rb = try dev.core.create_buffer(BufferDesc {
+        size: (RT_PITCH as u64) * (RT_H as u64),
+        usage: rb_u,
+        memory: MemoryUsage.readback,
+    });
+    let rb_sub = try dev.core.create_buffer(BufferDesc {
+        size: (RT_PITCH as u64) * (RT_H as u64),
+        usage: rb_u,
+        memory: MemoryUsage.readback,
+    });
+
+    // 6. Upload atlas (full zero + two non-zero sub-rects at (6,6) and (12,6)) + optional device RO buf.
+    {
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&atlas, ResourceState.undefined, ResourceState.copy_dst);
+        cl.copy_buffer_to_texture(&zero_stg, &atlas, ATLAS_W, ATLAS_H, ATLAS_PITCH, 0);
+        // Order full-atlas clear before disjoint sub-rect uploads (Vulkan WAW sync validation).
+        cl.texture_barrier(&atlas, ResourceState.copy_dst, ResourceState.copy_dst);
+        // Sub-rect #1: 4x4 of 255 at (6, 6) -> UV [0.375..0.625, 0.375..0.625] -> pixel (32, 32)
+        cl.copy_buffer_to_texture_region(&sub1_stg, &atlas, 6, 6, 4, 4, ATLAS_PITCH, 0);
+        // Sub-rect #2: 4x4 of 128 at (12, 6) -> UV [0.75..1.0, 0.375..0.625] -> pixel (56, 32)
+        cl.copy_buffer_to_texture_region(&sub2_stg, &atlas, 12, 6, 4, 4, ATLAS_PITCH, 0);
+        cl.texture_barrier(&atlas, ResourceState.copy_dst, ResourceState.shader_read);
+
+        if (use_device_ro_buf) {
+            cl.buffer_barrier(&ro_buf, ResourceState.undefined, ResourceState.copy_dst);
+            cl.copy_buffer(&ro_stg, 0, &ro_buf, 0, 64);
+            cl.buffer_barrier(&ro_buf, ResourceState.copy_dst, ResourceState.shader_read);
+        }
+
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        discard try dev.core.wait(sub, WAIT_NS);
+    }
+
+    // 7. Execute 3-pass FrameGraph:
+    //    Pass 1: Render into transient texture using GraphPass.set_bind_group(0, &bg)
+    //    Pass 2: Copy transient -> out_tex using GraphPass.copy_graph_texture_to_texture
+    //    Pass 3: Copy out_tex -> rb using GraphPass.copy_graph_texture_to_buffer
+    var pixel_err: i32 = 0;
+    var sub_fg = try dev.graphics.signal(&dev.core);
+    {
+        var arena = Arena.new(AllocRef.heap());
+        var fg = FrameGraph.begin(&arena);
+        var g_tmp = rhift::GraphTexId.from_repr(0);
+        var g_out = rhift::GraphTexId.from_repr(0);
+        var g_rb = rhift::GraphBufId.from_repr(0);
+        match fg.transient_texture(TextureDesc {
+            width: RT_W,
+            height: RT_H,
+            format: Format.rgba8_unorm,
+            usage: rt_u,
+            ..
+        }) { ok(id) => { g_tmp = id; }, err(_) => { pixel_err = 30; } }
+        if (pixel_err == 0) {
+            match fg.import_texture(&out_tex, &out_view, ResourceState.undefined, ResourceState.copy_src) {
+                ok(id) => { g_out = id; },
+                err(_) => { pixel_err = 31; },
+            }
+        }
+        if (pixel_err == 0) {
+            match fg.import_buffer(&rb, ResourceState.common, ResourceState.common) {
+                ok(id) => { g_rb = id; },
+                err(_) => { pixel_err = 31; },
+            }
+        }
+
+        let dummy_b: BufUse[1] = [BufUse.new(g_rb, PassAccessKind.copy_dst)];
+        // Clear color: (0.2, 0.0, 0.8, 1.0) -> RGBA ~(51, 0, 204, 255)
+        let p1_tex: TexUse[1] = [TexUse.color_clear(g_tmp, [0.2, 0.0, 0.8, 1.0])];
+        let p1_cb = arena.create(fn(gp: &mut GraphPass, _res: &Resolved) {
+            gp.set_pipeline(&pipe);
+            gp.set_viewport(Viewport { x: 0.0, y: 0.0, width: RT_W as f32, height: RT_H as f32, min_depth: 0.0, max_depth: 1.0 });
+            gp.set_scissor(Scissor { x: 0, y: 0, width: RT_W, height: RT_H });
+            gp.set_bind_group(0, &bg);
+            gp.draw(DrawArgs { vertex_count: 6, instance_count: 1, first_vertex: 0, first_instance: 0 });
+        });
+        if (pixel_err == 0) {
+            match fg.add_render_pass("ui_ro_quad", RT_W, RT_H, (&p1_tex)[0..1], (&dummy_b)[0..0], &*p1_cb) {
+                ok() => {},
+                err(_) => { pixel_err = 32; },
+            }
+        }
+
+        let p2_tex: TexUse[2] = [TexUse.copy_src(g_tmp), TexUse.copy_dst(g_out)];
+        let p2_cb = arena.create(fn(gp: &mut GraphPass, res: &Resolved) {
+            gp.copy_graph_texture_to_texture(g_tmp, g_out, res, 0, 0, 0, 0, RT_W, RT_H);
+        });
+        if (pixel_err == 0) {
+            match fg.add_command_pass("copy_layer", false, (&p2_tex)[0..2], (&dummy_b)[0..0], &*p2_cb) {
+                ok() => {},
+                err(_) => { pixel_err = 33; },
+            }
+        }
+
+        let p3_tex: TexUse[1] = [TexUse.copy_src(g_out)];
+        let p3_cb = arena.create(fn(gp: &mut GraphPass, res: &Resolved) {
+            gp.copy_graph_texture_to_buffer(g_out, res, &rb, RT_W, RT_H, RT_PITCH, 0);
+        });
+        if (pixel_err == 0) {
+            match fg.add_command_pass("readback_layer", true, (&p3_tex)[0..1], (&dummy_b)[0..1], &*p3_cb) {
+                ok() => {},
+                err(_) => { pixel_err = 34; },
+            }
+        }
+
+        if (pixel_err == 0) {
+            var cl_fg = try pool.begin(&dev.core);
+            match fg.execute(&dev.core, &mut cl_fg) {
+                ok(exec) => {
+                    // Also exercise direct CommandList.copy_texture_to_texture with non-zero offsets:
+                    // copy 16x16 around center (24,24) -> (4,4) in sub_dst_tex, then read back.
+                    // Note: g_out ends FrameGraph in final_state = ResourceState.copy_src!
+                    cl_fg.texture_barrier(&sub_dst_tex, ResourceState.undefined, ResourceState.copy_dst);
+                    cl_fg.copy_texture_to_texture(&out_tex, 24, 24, &sub_dst_tex, 4, 4, 16, 16);
+                    cl_fg.texture_barrier(&sub_dst_tex, ResourceState.copy_dst, ResourceState.copy_src);
+                    cl_fg.copy_texture_to_buffer(&sub_dst_tex, &rb_sub, RT_W, RT_H, RT_PITCH, 0);
+                    cl_fg.buffer_barrier(&rb_sub, ResourceState.copy_dst, ResourceState.common);
+
+                    let sub = try dev.graphics.submit(&dev.core, move cl_fg);
+                    discard try dev.core.wait(sub, WAIT_NS);
+                    let stats = try (move exec).retire(&dev.core, sub);
+                    sub_fg = sub;
+                    if (stats.executed_passes != 3) { pixel_err = 36; }
+                },
+                err(_) => {
+                    (move cl_fg).abandon();
+                    pixel_err = 35;
+                },
+            }
+        }
+    }
+
+    // 8. Verify exact pixels in rb (from FrameGraph output) and rb_sub (from direct sub-rect copy_texture_to_texture).
+    if (pixel_err == 0) {
+        var rb_bytes = ArrayList<u8>.new();
+        try rb_bytes.try_resize_zeroed((RT_H * RT_PITCH) as usize);
+        try dev.core.read_buffer(&rb, 0, rb_bytes.as_mut_slice());
+        let px = rb_bytes.as_slice();
+        // Pixel (8, 32): texel (2, 8) = 0 -> discarded -> clear color ~(51, 0, 204, 255).
+        let off_bg = (32 as usize) * (RT_PITCH as usize) + (8 as usize) * 4;
+        if (!near_u8(px[off_bg + 0], 51, 2) || !near_u8(px[off_bg + 1], 0, 2) || !near_u8(px[off_bg + 2], 204, 2) || !near_u8(px[off_bg + 3], 255, 2)) {
+            discard io::eprintln($"[p2] {label}: bg(8,32) got=({px[off_bg]},{px[off_bg+1]},{px[off_bg+2]},{px[off_bg+3]}) want=(51,0,204,255)");
+            pixel_err = 40;
+        }
+        // Pixel (32, 32): sub-rect #1 (6..9, 6..9) = 255 -> full color (0, 255, 128, 255).
+        let off_c = (32 as usize) * (RT_PITCH as usize) + (32 as usize) * 4;
+        if (!near_u8(px[off_c + 0], 0, 2) || !near_u8(px[off_c + 1], 255, 2) || !near_u8(px[off_c + 2], 128, 2) || !near_u8(px[off_c + 3], 255, 2)) {
+            discard io::eprintln($"[p2] {label}: center(32,32) got=({px[off_c]},{px[off_c+1]},{px[off_c+2]},{px[off_c+3]}) want=(0,255,128,255)");
+            pixel_err = 41;
+        }
+        // Pixel (56, 32): sub-rect #2 (12..15, 6..9) = 128 -> half color (0, 128, 64, 255).
+        let off_r = (32 as usize) * (RT_PITCH as usize) + (56 as usize) * 4;
+        if (!near_u8(px[off_r + 0], 0, 2) || !near_u8(px[off_r + 1], 128, 2) || !near_u8(px[off_r + 2], 64, 2) || !near_u8(px[off_r + 3], 255, 2)) {
+            discard io::eprintln($"[p2] {label}: right(56,32) got=({px[off_r]},{px[off_r+1]},{px[off_r+2]},{px[off_r+3]}) want=(0,128,64,255)");
+            pixel_err = 42;
+        }
+    }
+    if (pixel_err == 0) {
+        var rb_bytes = ArrayList<u8>.new();
+        try rb_bytes.try_resize_zeroed((RT_H * RT_PITCH) as usize);
+        try dev.core.read_buffer(&rb_sub, 0, rb_bytes.as_mut_slice());
+        let px = rb_bytes.as_slice();
+        // Pixel (32, 32) copied from (24,24)->(4,4) lands at (4 + 8, 4 + 8) = (12, 12)!
+        let off_sub = (12 as usize) * (RT_PITCH as usize) + (12 as usize) * 4;
+        if (!near_u8(px[off_sub + 0], 0, 2) || !near_u8(px[off_sub + 1], 255, 2) || !near_u8(px[off_sub + 2], 128, 2) || !near_u8(px[off_sub + 3], 255, 2)) {
+            discard io::eprintln($"[p2] {label}: sub_copy(12,12) got=({px[off_sub]},{px[off_sub+1]},{px[off_sub+2]},{px[off_sub+3]}) want=(0,255,128,255)");
+            pixel_err = 43;
+        }
+    }
+
+    try dev.core.retire_graphics_pipeline(move pipe, sub_fg);
+    try dev.core.retire_bind_group(move bg, sub_fg);
+    try dev.core.retire_bind_group_layout(move bgl, sub_fg);
+    try dev.core.retire_sampler(move samp, sub_fg);
+    try dev.core.retire_texture_view(move out_view, sub_fg);
+    try dev.core.retire_texture(move out_tex, sub_fg);
+    try dev.core.retire_texture(move sub_dst_tex, sub_fg);
+    try dev.core.retire_texture_view(move atlas_view, sub_fg);
+    try dev.core.retire_texture(move atlas, sub_fg);
+    try dev.core.retire_buffer(move rb_sub, sub_fg);
+    try dev.core.retire_buffer(move rb, sub_fg);
+    try dev.core.retire_buffer(move ro_stg, sub_fg);
+    try dev.core.retire_buffer(move ro_buf, sub_fg);
+    try dev.core.retire_buffer(move sub2_stg, sub_fg);
+    try dev.core.retire_buffer(move sub1_stg, sub_fg);
+    try dev.core.retire_buffer(move zero_stg, sub_fg);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    return ok(pixel_err);
+}
+
+@target::os("windows")
+fn test_d3d12_p2(): i32 fails GpuError {
+    let inst = try Instance<D3d12>.create(InstanceDesc {
+        debug: DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    var warp_idx: usize? = null;
+    var hw_idx: usize? = null;
+    for (var i: usize = 0; i < adapters.len(); i += 1) {
+        if (adapters[i].kind == AdapterKind.software && warp_idx == null) { warp_idx = i; }
+        if (adapters[i].kind != AdapterKind.software && hw_idx == null) { hw_idx = i; }
+    }
+    if let wi = warp_idx {
+        var dev = try inst.open(&adapters[wi], DeviceDesc { .. });
+        let rc1 = try run_p2_gpu(&mut dev, false, "d3d12-warp-upload");
+        let rc2 = try run_p2_gpu(&mut dev, true, "d3d12-warp-device");
+        let msgs = dev.core.debug_message_count();
+        (move dev).close();
+        if (rc1 != 0) { return ok(rc1); }
+        if (rc2 != 0) { return ok(rc2); }
+        if (msgs != 0) {
+            discard io::eprintln($"[p2] d3d12-warp debug_message_count={msgs}");
+            return ok(50);
+        }
+        discard io::println("Ptah P2 D3D12 WARP PASS (r8_unorm sub-rect + RO SSBO VS/PS + FrameGraph set_bind_group/copy, 0 debug messages)");
+    } else {
+        return ok(51);
+    }
+    if let hi = hw_idx {
+        var dev = try inst.open(&adapters[hi], DeviceDesc { .. });
+        let rc1 = try run_p2_gpu(&mut dev, false, "d3d12-hw-upload");
+        let rc2 = try run_p2_gpu(&mut dev, true, "d3d12-hw-device");
+        let msgs = dev.core.debug_message_count();
+        (move dev).close();
+        if (rc1 != 0) { return ok(rc1); }
+        if (rc2 != 0) { return ok(rc2); }
+        if (msgs != 0) {
+            discard io::eprintln($"[p2] d3d12-hw debug_message_count={msgs}");
+            return ok(52);
+        }
+        discard io::println("Ptah P2 D3D12 HW PASS (r8_unorm sub-rect + RO SSBO VS/PS + FrameGraph set_bind_group/copy, 0 debug messages)");
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn test_d3d12_p2(): i32 fails GpuError {
+    return ok(0);
+}
+
+fn test_vulkan_p2(): i32 fails GpuError {
+    let inst = try Instance<Vulkan>.create(InstanceDesc {
+        debug: DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    if (adapters.len() == 0) { return ok(60); }
+    var dev = try inst.open(&adapters[0], DeviceDesc { .. });
+    let rc1 = try run_p2_gpu(&mut dev, false, "vulkan-upload");
+    let rc2 = try run_p2_gpu(&mut dev, true, "vulkan-device");
+    let msgs = dev.core.debug_message_count();
+    (move dev).close();
+    if (rc1 != 0) { return ok(rc1); }
+    if (rc2 != 0) { return ok(rc2); }
+    if (msgs != 0) {
+        discard io::eprintln($"[p2] vulkan debug_message_count={msgs}");
+        return ok(61);
+    }
+    discard io::println("Ptah P2 Vulkan 1.3 PASS (r8_unorm sub-rect + RO SSBO VS/PS + discard + FrameGraph set_bind_group/copy, 0 debug messages)");
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_validated_null_p2() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"Ptah P2 Validated<Null> failed rc={rc}");
+                return rc;
+            }
+            discard io::println("Ptah P2 Validated<Null> PASS (0 hazards)");
+        },
+        err(_) => {
+            discard io::eprintln("Ptah P2 Validated<Null> returned GpuError");
+            return 1;
+        },
+    }
+
+    let oom_rc = test_faulty_null_p2_oom();
+    if (oom_rc != 0) {
+        discard io::eprintln($"Ptah P2 Faulty<Null> OOM sweep failed rc={oom_rc}");
+        return oom_rc;
+    }
+    discard io::println("Ptah P2 Faulty<Null> OOM sweep PASS (0 leaks)");
+
+    match test_d3d12_p2() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"Ptah P2 D3D12 failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("Ptah P2 D3D12 returned GpuError");
+            return 2;
+        },
+    }
+
+    match test_vulkan_p2() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"Ptah P2 Vulkan 1.3 failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("Ptah P2 Vulkan 1.3 returned GpuError");
+            return 3;
+        },
+    }
+    return 0;
+}

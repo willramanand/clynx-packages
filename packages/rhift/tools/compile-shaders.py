@@ -47,6 +47,8 @@ ENTRIES = (
     ("textured_quad_vs", "textured_quad.slang", "vs_main", "vertex"),
     ("textured_quad_ps", "textured_quad.slang", "ps_main", "fragment"),
     ("compute_fill_cs", "compute_fill.slang", "cs_main", "compute"),
+    ("ro_storage_quad_vs", "ro_storage_quad.slang", "vs_main", "vertex"),
+    ("ro_storage_quad_ps", "ro_storage_quad.slang", "ps_main", "fragment"),
 )
 
 PROGRAMS = (
@@ -54,6 +56,7 @@ PROGRAMS = (
     ("mesh", "mesh.slang", ("mesh_vs", "mesh_ps")),
     ("textured_quad", "textured_quad.slang", ("textured_quad_vs", "textured_quad_ps")),
     ("compute_fill", "compute_fill.slang", ("compute_fill_cs",)),
+    ("ro_storage_quad", "ro_storage_quad.slang", ("ro_storage_quad_vs", "ro_storage_quad_ps")),
 )
 
 TRACKED_LOCK_FILES = (
@@ -61,6 +64,7 @@ TRACKED_LOCK_FILES = (
     "shaders/mesh.slang",
     "shaders/textured_quad.slang",
     "shaders/compute_fill.slang",
+    "shaders/ro_storage_quad.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -75,10 +79,15 @@ TRACKED_LOCK_FILES = (
     "shaders/out/textured_quad_ps.spv",
     "shaders/out/compute_fill_cs.dxil",
     "shaders/out/compute_fill_cs.spv",
+    "shaders/out/ro_storage_quad_vs.dxil",
+    "shaders/out/ro_storage_quad_ps.dxil",
+    "shaders/out/ro_storage_quad_vs.spv",
+    "shaders/out/ro_storage_quad_ps.spv",
     "shaders/src/gen_triangle.cx",
     "shaders/src/gen_mesh.cx",
     "shaders/src/gen_textured_quad.cx",
     "shaders/src/gen_compute_fill.cx",
+    "shaders/src/gen_ro_storage_quad.cx",
 )
 
 
@@ -281,7 +290,10 @@ def _classify_binding_kind(type_obj: dict) -> int:
         if not isinstance(shape, str):
             raise Refused(f"invalid reflected resource baseShape: {shape!r}")
         if shape in ("byteAddressBuffer", "structuredBuffer"):
-            return 1  # BindingKind.storage_buffer
+            access = type_obj.get("access", "read")
+            if access in ("readWrite", "write"):
+                return 1  # BindingKind.storage_buffer
+            return 4  # BindingKind.read_only_storage_buffer
         if shape.startswith("texture"):
             return 2  # BindingKind.sampled_texture
     raise Refused(f"unsupported reflected resource binding type: {type_obj!r}")

@@ -336,6 +336,8 @@ pub interface Backend {
         buf_gen: u32,
         tex_slot: u32,
         tex_gen: u32,
+        dst_x: u32,
+        dst_y: u32,
         width: u32,
         height: u32,
         row_pitch: u32,

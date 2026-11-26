@@ -32,6 +32,22 @@
       "bytes": 1240,
       "sha256": "b4ebd17279485dc09284732027e9bc37a4e18b8cd0df822b188a5dab9618ba67"
     },
+    "shaders/out/ro_storage_quad_ps.dxil": {
+      "bytes": 4272,
+      "sha256": "70e5af69ac683fa4bd859891200d9ea87e7e6621f36eb1aaa2ede3adeebbc690"
+    },
+    "shaders/out/ro_storage_quad_ps.spv": {
+      "bytes": 1384,
+      "sha256": "7d8d01aec8189b321c574a32ecfa7d2563b6ebd0b1bff91d033c79f4665ab601"
+    },
+    "shaders/out/ro_storage_quad_vs.dxil": {
+      "bytes": 3724,
+      "sha256": "301d27649e63fe2640a37e5c474bcd9deb76228a913d4502a69e4eb594e87534"
+    },
+    "shaders/out/ro_storage_quad_vs.spv": {
+      "bytes": 1504,
+      "sha256": "975fa5423b3312b61069a25d2a433f44a57a726535a0c73b2d0f3537a7a9faa9"
+    },
     "shaders/out/textured_quad_ps.dxil": {
       "bytes": 4228,
       "sha256": "372a57e10bfae34fb4371598b8a6115ba3e9a835de4160a124d400ce3326034d"
@@ -64,6 +80,10 @@
       "bytes": 1324,
       "sha256": "b20ac03a82b32f34ec6fa3a2f7217ea273d23136929369df898b441eecb3f869"
     },
+    "shaders/ro_storage_quad.slang": {
+      "bytes": 1586,
+      "sha256": "3021abb552b080d77653c6ecf506679f9ca46ad4783dd941dcf8ae555d773054"
+    },
     "shaders/src/gen_compute_fill.cx": {
       "bytes": 2321,
       "sha256": "933cb3855b962b2aa520786ad3280e114f57b97d86e277675b4713acec31b2fe"
@@ -71,6 +91,10 @@
     "shaders/src/gen_mesh.cx": {
       "bytes": 1251,
       "sha256": "04e1afd6727fceb395e858acc6f4e5bce98f13ef02edcc00a45edb583e1fb419"
+    },
+    "shaders/src/gen_ro_storage_quad.cx": {
+      "bytes": 652,
+      "sha256": "c666fa7e26ba6e8fea1478883e0fa6a58c8e5d3515291991167a67f8e1758e52"
     },
     "shaders/src/gen_textured_quad.cx": {
       "bytes": 1059,

@@ -1455,6 +1455,20 @@ pub fn DeviceCore.create_bind_group(
                 parents[pcnt] = ParentPin { kind: ResourceKind.buffer, slot: key.slot, generation: key.generation };
                 pcnt += 1;
             },
+            .structured_buffer { key, offset, size, stride } => {
+                if (key.device_id.repr() != self.dev_id.repr()) {
+                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+                }
+                if (stride == 0) {
+                    return err(GpuError.invalid { what: InvalidKind.zero_size });
+                }
+                let s64 = stride as u64;
+                if ((offset % s64) != 0 || (size % s64) != 0) {
+                    return err(GpuError.invalid { what: InvalidKind.alignment });
+                }
+                parents[pcnt] = ParentPin { kind: ResourceKind.buffer, slot: key.slot, generation: key.generation };
+                pcnt += 1;
+            },
             .texture_view { key } => {
                 if (key.device_id.repr() != self.dev_id.repr()) {
                     return err(GpuError.invalid { what: InvalidKind.device_mismatch });
@@ -2469,10 +2483,12 @@ pub fn CommandList.copy_buffer(
     }
 }
 
-pub fn CommandList.copy_buffer_to_texture(
+pub fn CommandList.copy_buffer_to_texture_region(
     self: &mut CommandList<B>,
     src: &Buffer,
     dst: &Texture,
+    dst_x: u32,
+    dst_y: u32,
     width: u32,
     height: u32,
     row_pitch: u32,
@@ -2489,7 +2505,11 @@ pub fn CommandList.copy_buffer_to_texture(
         return;
     }
     let bpp = dst.tex_format.byte_size();
-    if (width == 0 || height == 0 || width > dst.tex_width || height > dst.tex_height || bpp == 0) {
+    if (width == 0 || height == 0
+        || dst_x > dst.tex_width || width > dst.tex_width - dst_x
+        || dst_y > dst.tex_height || height > dst.tex_height - dst_y
+        || bpp == 0)
+    {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
@@ -2515,12 +2535,26 @@ pub fn CommandList.copy_buffer_to_texture(
             src.res_key.generation,
             dst.res_key.slot,
             dst.res_key.generation,
+            dst_x,
+            dst_y,
             width,
             height,
             row_pitch,
             buffer_offset,
         );
     }
+}
+
+pub fn CommandList.copy_buffer_to_texture(
+    self: &mut CommandList<B>,
+    src: &Buffer,
+    dst: &Texture,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    self.copy_buffer_to_texture_region(src, dst, 0, 0, width, height, row_pitch, buffer_offset);
 }
 
 pub fn CommandList.copy_texture_to_buffer(

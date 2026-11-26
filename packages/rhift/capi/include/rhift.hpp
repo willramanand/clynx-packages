@@ -71,6 +71,7 @@ enum class Format : uint32_t {
     Rgba32Float = RhiftFormat_rgba32_float,
     D32Float = RhiftFormat_d32_float,
     D24UnormS8Uint = RhiftFormat_d24_unorm_s8_uint,
+    R8Unorm = RhiftFormat_r8_unorm,
 };
 
 enum class MemoryUsage : uint32_t {
@@ -216,6 +217,7 @@ enum class BindingKind : uint32_t {
     StorageBuffer = RhiftBindingKind_storage_buffer,
     SampledTexture = RhiftBindingKind_sampled_texture,
     Sampler = RhiftBindingKind_sampler,
+    ReadOnlyStorageBuffer = RhiftBindingKind_read_only_storage_buffer,
 };
 
 enum class ShaderStage : uint32_t {

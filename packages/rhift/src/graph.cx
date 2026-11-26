@@ -7,6 +7,7 @@ module graph;
 
 import allocator::AllocHandle;
 import allocator::OffsetAllocator;
+import core::BindGroup;
 import core::Buffer;
 import core::CommandList;
 import core::DeviceCore;
@@ -359,12 +360,14 @@ struct PassOps {
     set_viewport: fn(RawCommandList, Viewport);
     set_scissor: fn(RawCommandList, Scissor);
     set_push_constants: fn(RawCommandList, u32, Slice<u8>);
+    set_bind_group: fn(RawCommandList, DeviceId, u32, &BindGroup);
     set_vertex_buffer: fn(RawCommandList, DeviceId, u32, &Buffer, u64, u32);
     set_index_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, IndexFormat);
     draw: fn(RawCommandList, DrawArgs);
     draw_indexed: fn(RawCommandList, DrawIndexedArgs);
     copy_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, &Buffer, u64, u64);
     copy_texture_to_buffer: fn(RawCommandList, DeviceId, ResourceKey, Format, Extent2D, &Buffer, u32, u32, u32, u64);
+    copy_texture_to_texture: fn(RawCommandList, DeviceId, ResourceKey, Format, Extent2D, u32, u32, ResourceKey, Format, Extent2D, u32, u32, u32, u32);
     fault: fn(RawCommandList, GpuError);
 }
 
@@ -398,6 +401,11 @@ pub fn GraphPass.set_scissor(self: &mut GraphPass, sc: Scissor) {
 pub fn GraphPass.set_push_constants(self: &mut GraphPass, offset: u32, data: Slice<u8>) {
     if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_push_constants)(self.raw, offset, data);
+}
+
+pub fn GraphPass.set_bind_group(self: &mut GraphPass, set: u32, group: &BindGroup) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_bind_group)(self.raw, self.dev_id, set, group);
 }
 
 pub fn GraphPass.set_vertex_buffer(
@@ -501,6 +509,61 @@ pub fn GraphPass.copy_graph_texture_to_buffer(
     (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+pub fn GraphPass.copy_texture_to_texture(
+    self: &mut GraphPass,
+    src: &Texture,
+    src_x: u32,
+    src_y: u32,
+    dst: &Texture,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.copy_texture_to_texture)(
+        self.raw, self.dev_id,
+        src.key(), src.format(), src.extent(), src_x, src_y,
+        dst.key(), dst.format(), dst.extent(), dst_x, dst_y,
+        width, height,
+    );
+}
+
+pub fn GraphPass.copy_graph_texture_to_texture(
+    self: &mut GraphPass,
+    src_id: GraphTexId,
+    dst_id: GraphTexId,
+    resolved: &Resolved,
+    src_x: u32,
+    src_y: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    if let sk = resolved.texture_key(src_id) {
+        if let sf = resolved.texture_format(src_id) {
+            if let se = resolved.texture_extent(src_id) {
+                if let dk = resolved.texture_key(dst_id) {
+                    if let df = resolved.texture_format(dst_id) {
+                        if let de = resolved.texture_extent(dst_id) {
+                            (self.ops.copy_texture_to_texture)(
+                                self.raw, self.dev_id,
+                                sk, sf, se, src_x, src_y,
+                                dk, df, de, dst_x, dst_y,
+                                width, height,
+                            );
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 fn cl_fault<B: Backend>(raw: RawCommandList, err: GpuError) {
     unsafe { B.cmd_fault(raw, err); }
 }
@@ -520,6 +583,18 @@ fn rp_set_scissor<B: Backend>(raw: RawCommandList, sc: Scissor) {
 }
 fn rp_set_push<B: Backend>(raw: RawCommandList, offset: u32, data: Slice<u8>) {
     unsafe { B.cmd_set_push_constants(raw, offset, data); }
+}
+fn rp_set_bind_group<B: Backend>(raw: RawCommandList, dev_id: DeviceId, set: u32, group: &BindGroup) {
+    let k = group.key();
+    if (k.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (set >= 4) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_set_graphics_bind_group(raw, set, k.slot, k.generation); }
 }
 fn rp_set_vb<B: Backend>(raw: RawCommandList, dev_id: DeviceId, binding: u32, buf: &Buffer, offset: u64, stride: u32) {
     let k = buf.key();
@@ -597,6 +672,41 @@ fn cl_copy_tex<B: Backend>(
         return;
     }
     unsafe { B.cmd_copy_texture_to_buffer(raw, tk.slot, tk.generation, dk.slot, dk.generation, w, h, rp, bo); }
+}
+fn cl_copy_tex_to_tex<B: Backend>(
+    raw: RawCommandList,
+    dev_id: DeviceId,
+    sk: ResourceKey,
+    sfmt: Format,
+    sext: Extent2D,
+    sx: u32,
+    sy: u32,
+    dk: ResourceKey,
+    dfmt: Format,
+    dext: Extent2D,
+    dx: u32,
+    dy: u32,
+    w: u32,
+    h: u32,
+) {
+    if (sk.device_id.repr() != dev_id.repr() || dk.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (sfmt != dfmt) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if (w == 0 || h == 0
+        || sx > sext.width || w > sext.width - sx
+        || sy > sext.height || h > sext.height - sy
+        || dx > dext.width || w > dext.width - dx
+        || dy > dext.height || h > dext.height - dy)
+    {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_copy_texture_to_texture(raw, sk.slot, sk.generation, sx, sy, dk.slot, dk.generation, dx, dy, w, h); }
 }
 
 enum PassKind impl ops::Eq {
@@ -1370,12 +1480,14 @@ pub fn FrameGraph.execute<B: Backend>(
         set_viewport: rp_set_viewport<B>,
         set_scissor: rp_set_scissor<B>,
         set_push_constants: rp_set_push<B>,
+        set_bind_group: rp_set_bind_group<B>,
         set_vertex_buffer: rp_set_vb<B>,
         set_index_buffer: rp_set_ib<B>,
         draw: rp_draw<B>,
         draw_indexed: rp_draw_indexed<B>,
         copy_buffer: cl_copy_buf<B>,
         copy_texture_to_buffer: cl_copy_tex<B>,
+        copy_texture_to_texture: cl_copy_tex_to_tex<B>,
         fault: cl_fault<B>,
     };
 

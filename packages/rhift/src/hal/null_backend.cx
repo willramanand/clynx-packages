@@ -32,8 +32,11 @@ import types::AllocRequirements;
 import types::AlphaMode;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
+import types::BindResource;
+import types::BindingKind;
 import types::BufferBarrier;
 import types::BufferDesc;
+import types::BufferUsageFlags;
 import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DebugLevel;
@@ -81,6 +84,7 @@ struct NullInstance {
 struct NullBufferSlot {
     data: ArrayList<u8>;
     size: u64;
+    usage: BufferUsageFlags;
     memory: MemoryUsage;
     generation: u32;
     alive: bool;
@@ -105,6 +109,14 @@ struct NullViewSlot {
 }
 
 struct NullSimpleSlot {
+    generation: u32;
+    alive: bool;
+}
+
+struct NullLayoutSlot {
+    count: u32;
+    bindings: u32[16];
+    kinds: BindingKind[16];
     generation: u32;
     alive: bool;
 }
@@ -136,7 +148,7 @@ struct NullResourceStore {
     textures: ArrayList<NullTextureSlot>;
     views: ArrayList<NullViewSlot>;
     samplers: ArrayList<NullSimpleSlot>;
-    layouts: ArrayList<NullSimpleSlot>;
+    layouts: ArrayList<NullLayoutSlot>;
     groups: ArrayList<NullSimpleSlot>;
     gfx_pipelines: ArrayList<NullSimpleSlot>;
     compute_pipelines: ArrayList<NullSimpleSlot>;
@@ -576,7 +588,7 @@ pub unsafe fn Null.open_device(
                 textures: ArrayList<NullTextureSlot>.new(),
                 views: ArrayList<NullViewSlot>.new(),
                 samplers: ArrayList<NullSimpleSlot>.new(),
-                layouts: ArrayList<NullSimpleSlot>.new(),
+                layouts: ArrayList<NullLayoutSlot>.new(),
                 groups: ArrayList<NullSimpleSlot>.new(),
                 gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
                 compute_pipelines: ArrayList<NullSimpleSlot>.new(),
@@ -1124,6 +1136,7 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
                 store.buffers[i] = NullBufferSlot {
                     data: move data,
                     size: desc.size,
+                    usage: desc.usage,
                     memory: desc.memory,
                     generation: gen,
                     alive: true,
@@ -1136,6 +1149,7 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
         try store.buffers.try_push(NullBufferSlot {
             data: move data,
             size: desc.size,
+            usage: desc.usage,
             memory: desc.memory,
             generation: 1,
             alive: true,
@@ -1612,14 +1626,47 @@ pub unsafe fn Null.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
 }
 
 pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
-    discard desc;
+    if (desc.entries.len() > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
+        var bindings: u32[16] = [0; 16];
+        var kinds: BindingKind[16] = [BindingKind.uniform_buffer; 16];
+        for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+            bindings[i] = desc.entries[i].binding;
+            kinds[i] = desc.entries[i].kind;
+        }
         var g = st.store.lock();
-        return alloc_simple_slot(&mut g.get_mut().layouts, &st.live_layouts);
+        let store = g.get_mut();
+        for (var i: usize = 0; i < store.layouts.len(); i += 1) {
+            if (!store.layouts[i].alive) {
+                var gen = store.layouts[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                store.layouts[i] = NullLayoutSlot {
+                    count: desc.entries.len() as u32,
+                    bindings: bindings,
+                    kinds: kinds,
+                    generation: gen,
+                    alive: true,
+                };
+                discard st.live_layouts.fetch_add_wrapping(1);
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = store.layouts.len() as u32;
+        try store.layouts.try_push(NullLayoutSlot {
+            count: desc.entries.len() as u32,
+            bindings: bindings,
+            kinds: kinds,
+            generation: 1,
+            alive: true,
+        });
+        discard st.live_layouts.fetch_add_wrapping(1);
+        return ok(RawSlot { slot: slot, generation: 1 });
     }
 }
 
@@ -1627,7 +1674,13 @@ pub unsafe fn Null.destroy_bind_group_layout(dev: RawDevice, slot: u32, generati
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         var g = st.store.lock();
-        free_simple_slot(&mut g.get_mut().layouts, &st.live_layouts, slot, generation);
+        let store = g.get_mut();
+        if ((slot as usize) < store.layouts.len()) {
+            if (store.layouts[slot as usize].alive && store.layouts[slot as usize].generation == generation) {
+                store.layouts[slot as usize].alive = false;
+                discard st.live_layouts.fetch_sub_wrapping(1);
+            }
+        }
     }
 }
 
@@ -1642,6 +1695,81 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
         let ls = desc.layout.slot as usize;
         if (ls >= store.layouts.len() || !store.layouts[ls].alive || store.layouts[ls].generation != desc.layout.generation) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let lay_count = store.layouts[ls].count as usize;
+        if (desc.entries.len() != lay_count) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+            let ent = desc.entries[i];
+            var found_kind: BindingKind? = null;
+            for (var k: usize = 0; k < lay_count; k += 1) {
+                if (store.layouts[ls].bindings[k] == ent.binding) {
+                    found_kind = store.layouts[ls].kinds[k];
+                    break;
+                }
+            }
+            if let expected = found_kind {
+                match ent.resource {
+                    .buffer { key, offset, size } => {
+                        let bi = key.slot as usize;
+                        if (bi >= store.buffers.len() || !store.buffers[bi].alive || store.buffers[bi].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let b = &store.buffers[bi];
+                        if (size == 0 || offset > b.size || size > b.size - offset) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        if (expected == BindingKind.uniform_buffer) {
+                            if (!b.usage.contains(.uniform)) { return err(GpuError.invalid { what: InvalidKind.invalid_state }); }
+                        } else if (expected == BindingKind.storage_buffer) {
+                            if (!b.usage.contains(.storage) || b.memory != MemoryUsage.device) { return err(GpuError.invalid { what: InvalidKind.invalid_state }); }
+                        } else if (expected == BindingKind.read_only_storage_buffer) {
+                            if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload)) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                        } else {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                    },
+                    .structured_buffer { key, offset, size, stride } => {
+                        if (expected != BindingKind.read_only_storage_buffer || stride == 0) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let bi = key.slot as usize;
+                        if (bi >= store.buffers.len() || !store.buffers[bi].alive || store.buffers[bi].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let b = &store.buffers[bi];
+                        if (size == 0 || offset > b.size || size > b.size - offset) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload)) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                    },
+                    .texture_view { key } => {
+                        if (expected != BindingKind.sampled_texture) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let vi = key.slot as usize;
+                        if (vi >= store.views.len() || !store.views[vi].alive || store.views[vi].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                    },
+                    .sampler { key } => {
+                        if (expected != BindingKind.sampler) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let si = key.slot as usize;
+                        if (si >= store.samplers.len() || !store.samplers[si].alive || store.samplers[si].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                    },
+                }
+            } else {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
         }
         return alloc_simple_slot(&mut store.groups, &st.live_groups);
     }
@@ -1855,6 +1983,8 @@ pub unsafe fn Null.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
     width: u32,
     height: u32,
     row_pitch: u32,
@@ -1864,6 +1994,8 @@ pub unsafe fn Null.cmd_copy_buffer_to_texture(
     discard buf_gen;
     discard tex_slot;
     discard tex_gen;
+    discard dst_x;
+    discard dst_y;
     discard width;
     discard height;
     discard row_pitch;
@@ -2492,7 +2624,7 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
             textures: ArrayList<NullTextureSlot>.new(),
             views: ArrayList<NullViewSlot>.new(),
             samplers: ArrayList<NullSimpleSlot>.new(),
-            layouts: ArrayList<NullSimpleSlot>.new(),
+            layouts: ArrayList<NullLayoutSlot>.new(),
             groups: ArrayList<NullSimpleSlot>.new(),
             gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
             compute_pipelines: ArrayList<NullSimpleSlot>.new(),

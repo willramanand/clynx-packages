@@ -124,6 +124,8 @@ pub import types::BufferBarrier;
 pub import types::BufferDesc;
 pub import types::BufferUsage;
 pub import types::BufferUsageFlags;
+pub import types::CLEAR_COLOR_UNSPECIFIED;
+pub import types::CLEAR_DEPTH_UNSPECIFIED;
 pub import types::CacheFingerprint;
 pub import types::ColorAttachment;
 pub import types::CompareOp;

@@ -405,6 +405,7 @@ struct VkAdapterEntry {
     compute_family: u32?;
     copy_family: u32?;
     has_swapchain: bool;
+    has_demote_to_helper: bool;
 }
 
 pub struct VkInstanceHandle {
@@ -1354,6 +1355,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
                     v13.pNext = null;
                     v13.dynamicRendering = 0;
                     v13.synchronization2 = 0;
+                    v13.shaderDemoteToHelperInvocation = 0;
                     v12.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
                     v12.pNext = (&raw mut v13).cast<void>();
                     v12.timelineSemaphore = 0;
@@ -1460,6 +1462,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
                             compute_family: comp_fam,
                             copy_family: copy_fam,
                             has_swapchain: has_sc,
+                            has_demote_to_helper: v13.shaderDemoteToHelperInvocation != 0,
                         });
                     }
                 }
@@ -1553,6 +1556,9 @@ pub unsafe fn Vulkan.open_device(
         v13.pNext = null;
         v13.synchronization2 = vk::VK_TRUE;
         v13.dynamicRendering = vk::VK_TRUE;
+        if (entry.has_demote_to_helper) {
+            v13.shaderDemoteToHelperInvocation = vk::VK_TRUE;
+        }
 
         var v12 = memory::c_zeroed<vk::VkPhysicalDeviceVulkan12Features>();
         v12.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -3422,6 +3428,7 @@ fn vk_format_all(fmt: Format): vk::VkFormat {
         .rgba32_float => vk::VkFormat.VK_FORMAT_R32G32B32A32_SFLOAT,
         .d32_float => vk::VkFormat.VK_FORMAT_D32_SFLOAT,
         .d24_unorm_s8_uint => vk::VkFormat.VK_FORMAT_D24_UNORM_S8_UINT,
+        .r8_unorm => vk::VkFormat.VK_FORMAT_R8_UNORM,
         .unknown => vk::VkFormat.VK_FORMAT_UNDEFINED,
     };
 }
@@ -3474,7 +3481,9 @@ fn vk_state_info(st: ResourceState, is_depth: bool, kind: QueueKind): VkStateInf
     if (is_depth) {
         sr_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     }
-    var shader_read_stage: u64 = vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    var shader_read_stage: u64 = vk::VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+        | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+        | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     var uav_stage: u64 = vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     var ubo_stage: u64 = vk::VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
         | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
@@ -5066,6 +5075,7 @@ fn vk_descriptor_type(k: BindingKind): vk::VkDescriptorType {
     return match k {
         .uniform_buffer => vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         .storage_buffer => vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .read_only_storage_buffer => vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         .sampled_texture => vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
         .sampler => vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_SAMPLER,
     };
@@ -5224,7 +5234,10 @@ pub unsafe fn Vulkan.create_bind_group(
                 write_bindings[i] = ent.binding;
                 match ent.resource {
                     .buffer { key, offset, size } => {
-                        if (kind != BindingKind.uniform_buffer && kind != BindingKind.storage_buffer) {
+                        if (kind != BindingKind.uniform_buffer
+                            && kind != BindingKind.storage_buffer
+                            && kind != BindingKind.read_only_storage_buffer)
+                        {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
                         let bs = key.slot as usize;
@@ -5252,6 +5265,16 @@ pub unsafe fn Vulkan.create_bind_group(
                             if (range > 65536) {
                                 return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                             }
+                        } else if (kind == BindingKind.read_only_storage_buffer) {
+                            if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage == MemoryUsage.readback) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            if ((offset % 4) != 0) {
+                                return err(GpuError.invalid { what: InvalidKind.alignment });
+                            }
+                            if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
+                                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                            }
                         } else {
                             if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage != MemoryUsage.device) {
                                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -5262,6 +5285,42 @@ pub unsafe fn Vulkan.create_bind_group(
                             if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
                                 return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                             }
+                        }
+                        buf_infos[i] = vk::VkDescriptorBufferInfo {
+                            buffer: st.buffers[bs].buffer,
+                            offset: offset,
+                            range: range,
+                        };
+                        write_is_buf[i] = true;
+                    },
+                    .structured_buffer { key, offset, size, stride } => {
+                        if (kind != BindingKind.read_only_storage_buffer) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let bs = key.slot as usize;
+                        if (bs >= st.buffers.len() || !st.buffers[bs].alive || st.buffers[bs].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage == MemoryUsage.readback) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (stride == 0 || (stride % 4) != 0) {
+                            return err(GpuError.invalid { what: InvalidKind.alignment });
+                        }
+                        let stride64 = stride as u64;
+                        if ((offset % stride64) != 0) {
+                            return err(GpuError.invalid { what: InvalidKind.alignment });
+                        }
+                        let bsz = st.buffers[bs].size;
+                        if (offset > bsz) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        var range = size;
+                        if (range == 0) {
+                            range = bsz - offset;
+                        }
+                        if (range < stride64 || (range % stride64) != 0 || range > bsz - offset) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
                         buf_infos[i] = vk::VkDescriptorBufferInfo {
                             buffer: st.buffers[bs].buffer,
@@ -6332,6 +6391,8 @@ pub unsafe fn Vulkan.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
     width: u32,
     height: u32,
     row_pitch: u32,
@@ -6380,7 +6441,7 @@ pub unsafe fn Vulkan.cmd_copy_buffer_to_texture(
                 baseArrayLayer: 0,
                 layerCount: 1,
             },
-            imageOffset: vk::VkOffset3D { x: 0, y: 0, z: 0 },
+            imageOffset: vk::VkOffset3D { x: dst_x as i32, y: dst_y as i32, z: 0 },
             imageExtent: vk::VkExtent3D { width: width, height: height, depth: 1 },
         };
         if let cb = (*cl).cb {

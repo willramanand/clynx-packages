@@ -119,6 +119,7 @@ pub c enum RhiftFormat : u32 {
     rgba32_float = 9,
     d32_float = 10,
     d24_unorm_s8_uint = 11,
+    r8_unorm = 12,
 }
 
 /// Buffer memory placement.
@@ -234,6 +235,7 @@ pub c enum RhiftBindingKind : u32 {
     storage_buffer = 1,
     sampled_texture = 2,
     sampler = 3,
+    read_only_storage_buffer = 4,
 }
 
 /// Attachment load operation.
@@ -680,6 +682,7 @@ pub fn conv_format(v: RhiftFormat): Format? {
     if (r == 9) { return Format.rgba32_float; }
     if (r == 10) { return Format.d32_float; }
     if (r == 11) { return Format.d24_unorm_s8_uint; }
+    if (r == 12) { return Format.r8_unorm; }
     return null;
 }
 
@@ -879,6 +882,7 @@ pub fn conv_binding_kind(v: RhiftBindingKind): BindingKind? {
     if (r == 1) { return BindingKind.storage_buffer; }
     if (r == 2) { return BindingKind.sampled_texture; }
     if (r == 3) { return BindingKind.sampler; }
+    if (r == 4) { return BindingKind.read_only_storage_buffer; }
     return null;
 }
 
@@ -914,6 +918,7 @@ pub fn format_to_c(f: Format): RhiftFormat {
         .rgba32_float => RhiftFormat.rgba32_float,
         .d32_float => RhiftFormat.d32_float,
         .d24_unorm_s8_uint => RhiftFormat.d24_unorm_s8_uint,
+        .r8_unorm => RhiftFormat.r8_unorm,
     };
 }
 

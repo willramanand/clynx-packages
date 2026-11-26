@@ -652,12 +652,14 @@ pub unsafe fn Faulty.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
     width: u32,
     height: u32,
     row_pitch: u32,
     buffer_offset: u64,
 ) {
-    unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, width, height, row_pitch, buffer_offset); }
+    unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_x, dst_y, width, height, row_pitch, buffer_offset); }
 }
 
 pub unsafe fn Faulty.cmd_copy_texture_to_buffer(

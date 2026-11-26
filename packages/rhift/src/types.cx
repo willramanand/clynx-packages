@@ -258,6 +258,7 @@ pub enum Format impl ops::Eq {
     rgba32_float,
     d32_float,
     d24_unorm_s8_uint,
+    r8_unorm,
 }
 
 pub fn Format.eq(self: &Format, other: &Format): bool {
@@ -278,6 +279,7 @@ pub fn Format.to_u32(self: &Format): u32 {
         .rgba32_float => 9,
         .d32_float => 10,
         .d24_unorm_s8_uint => 11,
+        .r8_unorm => 12,
     };
 }
 
@@ -468,6 +470,7 @@ pub fn Format.byte_size(self: &Format): u32 {
         .rgba32_float => 16,
         .d32_float => 4,
         .d24_unorm_s8_uint => 4,
+        .r8_unorm => 1,
         .unknown => 0,
     };
 }
@@ -514,6 +517,12 @@ pub struct AllocRequirements {
     pub alignment: u64;
 }
 
+// Sentinel clear values: negative alpha (`clear_color[3] < 0.0`) or negative depth
+// (`clear_depth < 0.0`) tells D3D12 to pass `pOptimizedClearValue = null`, avoiding
+// `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE` warnings on reusable render targets.
+pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];
+pub const CLEAR_DEPTH_UNSPECIFIED: f32 = -1.0;
+
 pub struct TextureDesc {
     pub width: u32;
     pub height: u32;
@@ -522,7 +531,7 @@ pub struct TextureDesc {
     pub sample_count: u32 = 1;
     pub format: Format = Format.rgba8_unorm;
     pub usage: TextureUsageFlags;
-    pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    pub clear_color: f32[4] = [-1.0, -1.0, -1.0, -1.0];
     pub clear_depth: f32 = 1.0;
 }
 
@@ -718,14 +727,17 @@ pub enum BindingKind impl ops::Eq {
     storage_buffer,
     sampled_texture,
     sampler,
+    read_only_storage_buffer,
 }
 
 pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
     let a: u32 = match *self {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+        .read_only_storage_buffer => 4,
     };
     let b: u32 = match *other {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+        .read_only_storage_buffer => 4,
     };
     return a == b;
 }
@@ -750,6 +762,7 @@ pub ref struct BindGroupLayoutDesc {
 
 pub enum BindResource {
     buffer { pub key: ResourceKey, pub offset: u64, pub size: u64 },
+    structured_buffer { pub key: ResourceKey, pub offset: u64, pub size: u64, pub stride: u32 },
     texture_view { pub key: ResourceKey },
     sampler { pub key: ResourceKey },
 }
