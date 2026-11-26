@@ -193,8 +193,10 @@ pub fn copy_ascii_name(src: Slice<u8>, dst: &mut u8[128]): u32 {
     return n as u32;
 }
 
+// TEMP WORKAROUND (F-034): qualify enum defaults (`Enum.variant`) instead of `.variant`
+// shorthand because cross-package `Struct { .. }` instantiation lowers shorthand defaults to -1.
 pub struct InstanceDesc {
-    pub debug: DebugLevel = .off;
+    pub debug: DebugLevel = DebugLevel.off;
     pub gpu_crash_info: bool = false;
     pub allow_software: bool = true;
 }
@@ -380,16 +382,406 @@ pub fn AcquireStatus.eq(self: &AcquireStatus, other: &AcquireStatus): bool {
 pub struct SwapchainDesc {
     pub width: u32 = 640;
     pub height: u32 = 480;
-    pub format: Format = .rgba8_unorm;
+    pub format: Format = Format.rgba8_unorm;
     pub buffer_count: u32 = 2;
-    pub present_mode: PresentMode = .fifo;
-    pub alpha_mode: AlphaMode = .opaque;
+    pub present_mode: PresentMode = PresentMode.fifo;
+    pub alpha_mode: AlphaMode = AlphaMode.opaque;
 }
 
-pub struct ResourceKey {
+pub struct ResourceKey impl ops::Eq {
     pub device_id: DeviceId;
     pub slot: u32;
     pub generation: u32;
+}
+
+pub fn ResourceKey.eq(self: &ResourceKey, other: &ResourceKey): bool {
+    return self.device_id.repr() == other.device_id.repr()
+        && self.slot == other.slot
+        && self.generation == other.generation;
+}
+
+pub fn Format.is_depth(self: &Format): bool {
+    return match *self {
+        .d32_float => true,
+        .d24_unorm_s8_uint => true,
+        _ => false,
+    };
+}
+
+pub fn Format.byte_size(self: &Format): u32 {
+    return match *self {
+        .rgba8_unorm => 4,
+        .rgba8_srgb => 4,
+        .bgra8_unorm => 4,
+        .bgra8_srgb => 4,
+        .rgba16_float => 8,
+        .r32_float => 4,
+        .rg32_float => 8,
+        .rgb32_float => 12,
+        .rgba32_float => 16,
+        .d32_float => 4,
+        .d24_unorm_s8_uint => 4,
+        .unknown => 0,
+    };
+}
+
+// =========================================================================
+// G2.3 Resource, Pipeline, Barrier, and Command Descriptors
+// =========================================================================
+
+pub struct BufferDesc {
+    pub size: u64;
+    pub usage: BufferUsageFlags;
+    pub memory: MemoryUsage = MemoryUsage.device;
+}
+
+pub struct TextureDesc {
+    pub width: u32;
+    pub height: u32;
+    pub depth: u32 = 1;
+    pub mip_levels: u32 = 1;
+    pub format: Format = Format.rgba8_unorm;
+    pub usage: TextureUsageFlags;
+    pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    pub clear_depth: f32 = 1.0;
+}
+
+pub struct TextureViewDesc {
+    pub format: Format = Format.unknown;
+    pub base_mip: u32 = 0;
+    pub mip_count: u32 = 1;
+}
+
+// TEMP WORKAROUND (F-034): same-package constructors for structs with enum field defaults,
+// since cross-package `Struct { .. }` lowers defaulted enum fields to 0xFFFFFFFF (-1).
+pub fn TextureViewDesc.defaults(): TextureViewDesc {
+    return TextureViewDesc {
+        format: Format.unknown,
+        base_mip: 0,
+        mip_count: 1,
+    };
+}
+
+pub enum FilterMode impl ops::Eq {
+    nearest,
+    linear,
+}
+
+pub fn FilterMode.eq(self: &FilterMode, other: &FilterMode): bool {
+    let a: u32 = match *self { .nearest => 0, .linear => 1, };
+    let b: u32 = match *other { .nearest => 0, .linear => 1, };
+    return a == b;
+}
+
+pub enum AddressMode impl ops::Eq {
+    repeat,
+    clamp_to_edge,
+    mirrored_repeat,
+}
+
+pub fn AddressMode.eq(self: &AddressMode, other: &AddressMode): bool {
+    let a: u32 = match *self { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, };
+    let b: u32 = match *other { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, };
+    return a == b;
+}
+
+pub struct SamplerDesc {
+    pub min_filter: FilterMode = FilterMode.linear;
+    pub mag_filter: FilterMode = FilterMode.linear;
+    pub address_u: AddressMode = AddressMode.clamp_to_edge;
+    pub address_v: AddressMode = AddressMode.clamp_to_edge;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn SamplerDesc.defaults(): SamplerDesc {
+    return SamplerDesc {
+        min_filter: FilterMode.linear,
+        mag_filter: FilterMode.linear,
+        address_u: AddressMode.clamp_to_edge,
+        address_v: AddressMode.clamp_to_edge,
+    };
+}
+
+pub enum Topology impl ops::Eq {
+    triangle_list,
+    triangle_strip,
+    line_list,
+    point_list,
+}
+
+pub fn Topology.eq(self: &Topology, other: &Topology): bool {
+    let a: u32 = match *self { .triangle_list => 0, .triangle_strip => 1, .line_list => 2, .point_list => 3, };
+    let b: u32 = match *other { .triangle_list => 0, .triangle_strip => 1, .line_list => 2, .point_list => 3, };
+    return a == b;
+}
+
+pub enum CullMode impl ops::Eq {
+    none,
+    front,
+    back,
+}
+
+pub fn CullMode.eq(self: &CullMode, other: &CullMode): bool {
+    let a: u32 = match *self { .none => 0, .front => 1, .back => 2, };
+    let b: u32 = match *other { .none => 0, .front => 1, .back => 2, };
+    return a == b;
+}
+
+pub enum FrontFace impl ops::Eq {
+    cw,
+    ccw,
+}
+
+pub fn FrontFace.eq(self: &FrontFace, other: &FrontFace): bool {
+    let a: u32 = match *self { .cw => 0, .ccw => 1, };
+    let b: u32 = match *other { .cw => 0, .ccw => 1, };
+    return a == b;
+}
+
+pub enum CompareOp impl ops::Eq {
+    never,
+    less,
+    equal,
+    less_equal,
+    greater,
+    not_equal,
+    greater_equal,
+    always,
+}
+
+pub fn CompareOp.eq(self: &CompareOp, other: &CompareOp): bool {
+    let a: u32 = match *self {
+        .never => 0, .less => 1, .equal => 2, .less_equal => 3,
+        .greater => 4, .not_equal => 5, .greater_equal => 6, .always => 7,
+    };
+    let b: u32 = match *other {
+        .never => 0, .less => 1, .equal => 2, .less_equal => 3,
+        .greater => 4, .not_equal => 5, .greater_equal => 6, .always => 7,
+    };
+    return a == b;
+}
+
+pub enum BlendFactor {
+    zero,
+    one,
+    src_alpha,
+    one_minus_src_alpha,
+    dst_alpha,
+    one_minus_dst_alpha,
+}
+
+pub enum BlendOp {
+    add,
+    subtract,
+    reverse_subtract,
+    min,
+    max,
+}
+
+pub struct BlendState {
+    pub enabled: bool = false;
+    pub src_color: BlendFactor = BlendFactor.one;
+    pub dst_color: BlendFactor = BlendFactor.zero;
+    pub color_op: BlendOp = BlendOp.add;
+    pub src_alpha: BlendFactor = BlendFactor.one;
+    pub dst_alpha: BlendFactor = BlendFactor.zero;
+    pub alpha_op: BlendOp = BlendOp.add;
+    pub write_mask: u8 = 0x0F;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn BlendState.defaults(): BlendState {
+    return BlendState {
+        enabled: false,
+        src_color: BlendFactor.one,
+        dst_color: BlendFactor.zero,
+        color_op: BlendOp.add,
+        src_alpha: BlendFactor.one,
+        dst_alpha: BlendFactor.zero,
+        alpha_op: BlendOp.add,
+        write_mask: 0x0F,
+    };
+}
+
+pub struct DepthStencilState {
+    pub format: Format = Format.unknown;
+    pub depth_test: bool = false;
+    pub depth_write: bool = false;
+    pub compare: CompareOp = CompareOp.less;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn DepthStencilState.defaults(): DepthStencilState {
+    return DepthStencilState {
+        format: Format.unknown,
+        depth_test: false,
+        depth_write: false,
+        compare: CompareOp.less,
+    };
+}
+
+pub struct VertexAttribute {
+    pub location: u32;
+    pub format: Format;
+    pub offset: u32;
+}
+
+pub struct VertexBinding {
+    pub binding: u32 = 0;
+    pub stride: u32;
+    pub per_instance: bool = false;
+}
+
+pub ref struct GraphicsPipelineDesc {
+    pub vs_dxil: Slice<u8>;
+    pub ps_dxil: Slice<u8>;
+    pub vs_spirv: Slice<u8>;
+    pub ps_spirv: Slice<u8>;
+    pub color_format: Format = Format.rgba8_unorm;
+    pub depth_stencil: DepthStencilState = DepthStencilState { .. };
+    pub blend: BlendState = BlendState { .. };
+    pub topology: Topology = Topology.triangle_list;
+    pub cull: CullMode = CullMode.back;
+    pub front_face: FrontFace = FrontFace.cw;
+    pub push_constant_bytes: u32 = 0;
+    pub vertex_bindings: Slice<VertexBinding>;
+    pub vertex_attributes: Slice<VertexAttribute>;
+}
+
+pub ref struct ComputePipelineDesc {
+    pub cs_dxil: Slice<u8>;
+    pub cs_spirv: Slice<u8>;
+    pub push_constant_bytes: u32 = 0;
+}
+
+pub enum ResourceState impl ops::Eq {
+    undefined,
+    common,
+    render_target,
+    depth_write,
+    depth_read,
+    shader_read,
+    unordered_access,
+    copy_src,
+    copy_dst,
+    present,
+    vertex_buffer,
+    index_buffer,
+    uniform_buffer,
+}
+
+pub fn ResourceState.eq(self: &ResourceState, other: &ResourceState): bool {
+    let a: u32 = match *self {
+        .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
+        .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
+        .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
+        .uniform_buffer => 12,
+    };
+    let b: u32 = match *other {
+        .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
+        .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
+        .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
+        .uniform_buffer => 12,
+    };
+    return a == b;
+}
+
+pub enum LoadOp impl ops::Eq {
+    load,
+    clear,
+    dont_care,
+}
+
+pub fn LoadOp.eq(self: &LoadOp, other: &LoadOp): bool {
+    let a: u32 = match *self { .load => 0, .clear => 1, .dont_care => 2, };
+    let b: u32 = match *other { .load => 0, .clear => 1, .dont_care => 2, };
+    return a == b;
+}
+
+pub enum StoreOp impl ops::Eq {
+    store,
+    dont_care,
+}
+
+pub fn StoreOp.eq(self: &StoreOp, other: &StoreOp): bool {
+    let a: u32 = match *self { .store => 0, .dont_care => 1, };
+    let b: u32 = match *other { .store => 0, .dont_care => 1, };
+    return a == b;
+}
+
+pub struct ColorAttachment {
+    pub view: ResourceKey;
+    pub load: LoadOp = LoadOp.clear;
+    pub store: StoreOp = StoreOp.store;
+    pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
+}
+
+pub struct DepthAttachment {
+    pub view: ResourceKey;
+    pub load: LoadOp = LoadOp.clear;
+    pub store: StoreOp = StoreOp.store;
+    pub clear_depth: f32 = 1.0;
+}
+
+pub struct RenderPassDesc {
+    pub color: ColorAttachment?;
+    pub depth: DepthAttachment?;
+    pub width: u32;
+    pub height: u32;
+}
+
+pub struct Viewport {
+    pub x: f32 = 0.0;
+    pub y: f32 = 0.0;
+    pub width: f32;
+    pub height: f32;
+    pub min_depth: f32 = 0.0;
+    pub max_depth: f32 = 1.0;
+}
+
+pub struct Scissor {
+    pub x: i32 = 0;
+    pub y: i32 = 0;
+    pub width: u32;
+    pub height: u32;
+}
+
+pub struct DrawArgs {
+    pub vertex_count: u32;
+    pub instance_count: u32 = 1;
+    pub first_vertex: u32 = 0;
+    pub first_instance: u32 = 0;
+}
+
+pub struct DrawIndexedArgs {
+    pub index_count: u32;
+    pub instance_count: u32 = 1;
+    pub first_index: u32 = 0;
+    pub vertex_offset: i32 = 0;
+    pub first_instance: u32 = 0;
+}
+
+pub enum IndexFormat impl ops::Eq {
+    u16,
+    u32,
+}
+
+pub fn IndexFormat.eq(self: &IndexFormat, other: &IndexFormat): bool {
+    let a: u32 = match *self { .u16 => 0, .u32 => 1, };
+    let b: u32 = match *other { .u16 => 0, .u32 => 1, };
+    return a == b;
+}
+
+pub struct TextureBarrier {
+    pub texture: ResourceKey;
+    pub before: ResourceState;
+    pub after: ResourceState;
+}
+
+pub struct BufferBarrier {
+    pub buffer: ResourceKey;
+    pub before: ResourceState;
+    pub after: ResourceState;
 }
 
 test "flags_and_defaults_work" {

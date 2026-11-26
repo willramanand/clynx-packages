@@ -14,9 +14,12 @@ import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
 import hal::backend::RawBoxGuard;
+import hal::backend::RawCommandList;
+import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
+import hal::backend::RawSlot;
 import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::unbox_raw;
@@ -36,22 +39,45 @@ import std::time::Duration;
 import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
 import types::DebugLevel;
 import types::DeviceDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
 import types::Extent2D;
 import types::Feature;
 import types::FeatureSet;
 import types::Format;
+import types::FrontFace;
+import types::GraphicsPipelineDesc;
+import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
+import types::LoadOp;
+import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
 import types::PresentMode;
 import types::QueueId;
 import types::QueueKind;
+import types::RenderPassDesc;
+import types::ResourceState;
+import types::SamplerDesc;
+import types::Scissor;
 import types::Serial;
 import types::Submission;
 import types::SwapchainDesc;
+import types::TextureBarrier;
+import types::TextureDesc;
+import types::TextureViewDesc;
+import types::Topology;
+import types::Viewport;
 import types::feature_set_t0;
 
 const DXGI_CREATE_FACTORY_DEBUG: u32 = 1;
@@ -60,6 +86,9 @@ const DXGI_USAGE_RENDER_TARGET_OUTPUT: u32 = 0x20;
 const DXGI_MWA_NO_ALT_ENTER: u32 = 0x2;
 const DXGI_PRESENT_TEST: u32 = 0x1;
 const DXGI_STATUS_OCCLUDED: i32 = 0x087A0001;
+const SUBRESOURCE_ALL: u32 = 0xFFFFFFFF;
+const RTV_HEAP_CAPACITY: usize = 256;
+const DSV_HEAP_CAPACITY: usize = 64;
 const FENCE_DEVICE_REMOVED: u64 = 0xFFFFFFFFFFFFFFFF;
 const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
 const DXGI_ERROR_DEVICE_HUNG: i32 = -2005270522;    // 0x887A0006
@@ -72,6 +101,12 @@ type FnD3D12GetDebugInterface = extern C fn(const com::Guid*, void**?): i32;
 type FnD3D12CreateDevice = extern C fn(
     d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
 ): i32;
+type FnD3D12SerializeRootSignature = extern C fn(
+    const d3d::D3D12_ROOT_SIGNATURE_DESC*,
+    d3d::D3D_ROOT_SIGNATURE_VERSION,
+    void**?,
+    void**?,
+): i32;
 type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
 type FnResetEvent = extern C fn(void*): i32;
 
@@ -82,6 +117,7 @@ struct D3d12Dlls {
     dxgi_dll: Library;
     kernel32_dll: Library;
     fn_create_dev: FnD3D12CreateDevice;
+    fn_serialize_rs: FnD3D12SerializeRootSignature;
     fn_create_event: FnCreateEventW;
     fn_reset_event: FnResetEvent;
 }
@@ -107,8 +143,87 @@ struct FenceSlot {
     last_signaled: Atomic<u64>;
 }
 
+struct D3d12BufferSlot {
+    res: Com<d3d::ID3D12Resource>?;
+    size: u64;
+    memory: MemoryUsage;
+    generation: u32;
+    alive: bool;
+}
+
+struct D3d12TextureSlot {
+    res: Com<d3d::ID3D12Resource>?;
+    width: u32;
+    height: u32;
+    format: Format;
+    dxgi_format: d3d::DXGI_FORMAT;
+    is_depth: bool;
+    generation: u32;
+    alive: bool;
+}
+
+struct D3d12ViewSlot {
+    res: Com<d3d::ID3D12Resource>?;
+    heap_slot: u32;
+    is_depth: bool;
+    handle: d3d::D3D12_CPU_DESCRIPTOR_HANDLE;
+    generation: u32;
+    alive: bool;
+}
+
+struct D3d12SamplerSlot {
+    generation: u32;
+    alive: bool;
+}
+
+struct D3d12PipelineSlot {
+    root_sig: Com<d3d::ID3D12RootSignature>?;
+    pso: Com<d3d::ID3D12PipelineState>?;
+    topology: d3d::D3D_PRIMITIVE_TOPOLOGY;
+    push_dwords: u32;
+    generation: u32;
+    alive: bool;
+}
+
+// D-C363: `retained` declared FIRST so reverse field drop releases `list -> allocator -> retained`.
+struct D3d12CommandList {
+    retained: ArrayList<Com<d3d::IUnknown>>;
+    allocator: Com<d3d::ID3D12CommandAllocator>;
+    list: Com<d3d::ID3D12GraphicsCommandList>;
+    kind: QueueKind;
+    closed: bool;
+    fault: GpuError?;
+}
+
+struct D3d12CommandPool {
+    kind: QueueKind;
+}
+
+struct D3d12InFlightCmd {
+    cmd: D3d12CommandList;
+    queue: QueueId;
+    serial: u64;
+}
+
+struct D3d12Store {
+    rtv_heap: Com<d3d::ID3D12DescriptorHeap>;
+    dsv_heap: Com<d3d::ID3D12DescriptorHeap>;
+    rtv_stride: u32;
+    dsv_stride: u32;
+    rtv_used: bool[256];
+    dsv_used: bool[64];
+    buffers: ArrayList<D3d12BufferSlot>;
+    textures: ArrayList<D3d12TextureSlot>;
+    views: ArrayList<D3d12ViewSlot>;
+    samplers: ArrayList<D3d12SamplerSlot>;
+    gfx_pipelines: ArrayList<D3d12PipelineSlot>;
+    compute_pipelines: ArrayList<D3d12PipelineSlot>;
+    in_flight: ArrayList<D3d12InFlightCmd>;
+}
+
 pub struct D3d12DeviceShared {
-    // Declared before COM interfaces so DLLs unload LAST (reverse drop order).
+    // Declared before COM interfaces so DLLs unload LAST (reverse drop order);
+    // `store` declared LAST so all resources & in-flight command lists drop BEFORE device/fences.
     dlls: AtomicShared<D3d12Dlls>;
     factory: Com<d3d::IDXGIFactory4>;
     device: Com<d3d::ID3D12Device>;
@@ -117,6 +232,7 @@ pub struct D3d12DeviceShared {
     copy_fence: FenceSlot?;
     debug_enabled: bool;
     lost_code: Atomic<u32>;
+    store: Mutex<D3d12Store>;
 }
 
 pub struct D3d12Device {
@@ -422,6 +538,7 @@ pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
     let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
     let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
+    let fn_serialize_rs = try load_sym<FnD3D12SerializeRootSignature>(&d3d12_dll, "D3D12SerializeRootSignature");
     let fn_create_event = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
     let fn_reset_event = try load_sym<FnResetEvent>(&kernel32_dll, "ResetEvent");
 
@@ -612,6 +729,7 @@ pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             dxgi_dll: move dxgi_dll,
             kernel32_dll: move kernel32_dll,
             fn_create_dev: fn_create_dev,
+            fn_serialize_rs: fn_serialize_rs,
             fn_create_event: fn_create_event,
             fn_reset_event: fn_reset_event,
         });
@@ -755,41 +873,88 @@ pub unsafe fn D3d12.open_device(
                     }
                 }
 
-                let dev_shared = AtomicShared<D3d12DeviceShared>.new(D3d12DeviceShared {
-                    dlls: move dlls,
-                    factory: (*inst).factory.clone(),
-                    device: move device,
-                    gfx_fence: move gfx_fence,
-                    compute_fence: move compute_fence,
-                    copy_fence: move copy_fence,
-                    debug_enabled: (*inst).debug_enabled,
-                    lost_code: Atomic<u32>.new(0),
-                });
-                var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
-                    shared: move dev_shared,
-                });
-                var gfx_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
-                    id: QueueId.from_repr(0),
-                    kind: QueueKind.graphics,
-                    queue: move gfx_com,
-                    next_serial: 1,
-                });
-
-                var compute_q: RawQueue? = null;
-                if let cp = comp_guard.take_ptr() { compute_q = RawQueue { ptr: cp }; }
-                var copy_q: RawQueue? = null;
-                if let xp = copy_guard.take_ptr() { copy_q = RawQueue { ptr: xp }; }
-
-                let granted = desc.request & entry.info.supported;
-                if let dev_ptr = dev_guard.take_ptr() {
-                    if let gfx_ptr = gfx_guard.take_ptr() {
-                        return ok(OpenedDevice {
-                            device: RawDevice { ptr: dev_ptr },
-                            graphics: RawQueue { ptr: gfx_ptr },
-                            compute: compute_q,
-                            copy: copy_q,
-                            granted: granted,
+                let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                    NumDescriptors: RTV_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                };
+                var rtv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc) {
+                    ok(h) => { rtv_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 14)); },
+                }
+                let dsv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                    NumDescriptors: DSV_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                };
+                var dsv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&dsv_heap_desc) {
+                    ok(h) => { dsv_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 15)); },
+                }
+                if let rtv_heap = move rtv_heap_opt {
+                    if let dsv_heap = move dsv_heap_opt {
+                        let rtv_stride = device.get().GetDescriptorHandleIncrementSize(
+                            d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                        );
+                        let dsv_stride = device.get().GetDescriptorHandleIncrementSize(
+                            d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                        );
+                        let dev_shared = AtomicShared<D3d12DeviceShared>.new(D3d12DeviceShared {
+                            dlls: move dlls,
+                            factory: (*inst).factory.clone(),
+                            device: move device,
+                            gfx_fence: move gfx_fence,
+                            compute_fence: move compute_fence,
+                            copy_fence: move copy_fence,
+                            debug_enabled: (*inst).debug_enabled,
+                            lost_code: Atomic<u32>.new(0),
+                            store: Mutex<D3d12Store>.new(D3d12Store {
+                                rtv_heap: move rtv_heap,
+                                dsv_heap: move dsv_heap,
+                                rtv_stride: rtv_stride,
+                                dsv_stride: dsv_stride,
+                                rtv_used: [false; 256],
+                                dsv_used: [false; 64],
+                                buffers: ArrayList<D3d12BufferSlot>.new(),
+                                textures: ArrayList<D3d12TextureSlot>.new(),
+                                views: ArrayList<D3d12ViewSlot>.new(),
+                                samplers: ArrayList<D3d12SamplerSlot>.new(),
+                                gfx_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                compute_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                in_flight: ArrayList<D3d12InFlightCmd>.new(),
+                            }),
                         });
+                        var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
+                            shared: move dev_shared,
+                        });
+                        var gfx_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
+                            id: QueueId.from_repr(0),
+                            kind: QueueKind.graphics,
+                            queue: move gfx_com,
+                            next_serial: 1,
+                        });
+
+                        var compute_q: RawQueue? = null;
+                        if let cp = comp_guard.take_ptr() { compute_q = RawQueue { ptr: cp }; }
+                        var copy_q: RawQueue? = null;
+                        if let xp = copy_guard.take_ptr() { copy_q = RawQueue { ptr: xp }; }
+
+                        let granted = desc.request & entry.info.supported;
+                        if let dev_ptr = dev_guard.take_ptr() {
+                            if let gfx_ptr = gfx_guard.take_ptr() {
+                                return ok(OpenedDevice {
+                                    device: RawDevice { ptr: dev_ptr },
+                                    graphics: RawQueue { ptr: gfx_ptr },
+                                    compute: compute_q,
+                                    copy: copy_q,
+                                    granted: granted,
+                                });
+                            }
+                        }
                     }
                 }
             }
@@ -1353,6 +1518,1648 @@ pub unsafe fn D3d12.swapchain_skip(
 pub unsafe fn D3d12.destroy_swapchain(sc_raw: RawSwapchain) {
     unsafe {
         discard unbox_raw<D3d12Swapchain>(sc_raw.ptr);
+    }
+}
+
+// =========================================================================
+// G2.3 D3D12 Resources, Views, Samplers, Pipelines, and D-C363 Command Lists
+// =========================================================================
+
+fn d3d12_format(fmt: Format): d3d::DXGI_FORMAT {
+    return match fmt {
+        .rgba8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        .rgba8_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        .bgra8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+        .bgra8_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+        .rgba16_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
+        .r32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT,
+        .rg32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT,
+        .rgb32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32B32_FLOAT,
+        .rgba32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT,
+        .d32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT,
+        .d24_unorm_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_D24_UNORM_S8_UINT,
+        .unknown => d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+    };
+}
+
+fn d3d12_state(st: ResourceState): d3d::D3D12_RESOURCE_STATES {
+    return match st {
+        .undefined => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        .common => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        .render_target => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        .depth_write => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+        .depth_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ,
+        .shader_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        .unordered_access => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        .copy_src => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE,
+        .copy_dst => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+        .present => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+        .vertex_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+        .index_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDEX_BUFFER,
+        .uniform_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+    };
+}
+
+fn d3d12_blend_factor(f: BlendFactor): d3d::D3D12_BLEND {
+    return match f {
+        .zero => d3d::D3D12_BLEND.D3D12_BLEND_ZERO,
+        .one => d3d::D3D12_BLEND.D3D12_BLEND_ONE,
+        .src_alpha => d3d::D3D12_BLEND.D3D12_BLEND_SRC_ALPHA,
+        .one_minus_src_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA,
+        .dst_alpha => d3d::D3D12_BLEND.D3D12_BLEND_DEST_ALPHA,
+        .one_minus_dst_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_DEST_ALPHA,
+    };
+}
+
+fn d3d12_blend_op(op: BlendOp): d3d::D3D12_BLEND_OP {
+    return match op {
+        .add => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+        .subtract => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_SUBTRACT,
+        .reverse_subtract => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_REV_SUBTRACT,
+        .min => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_MIN,
+        .max => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_MAX,
+    };
+}
+
+fn d3d12_compare_op(op: CompareOp): d3d::D3D12_COMPARISON_FUNC {
+    return match op {
+        .never => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NEVER,
+        .less => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS,
+        .equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_EQUAL,
+        .less_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS_EQUAL,
+        .greater => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_GREATER,
+        .not_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NOT_EQUAL,
+        .greater_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_GREATER_EQUAL,
+        .always => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
+    };
+}
+
+fn d3d12_cmd_list_type(kind: QueueKind): d3d::D3D12_COMMAND_LIST_TYPE {
+    return match kind {
+        .graphics => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+        .compute => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE,
+        .copy => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COPY,
+    };
+}
+
+fn d3d12_retain<T: com::Interface>(cl: &mut D3d12CommandList, obj: &Com<T>) {
+    match obj.cast<d3d::IUnknown>() {
+        ok(u) => {
+            match cl.retained.try_push(move u) {
+                ok() => {},
+                err(e) => {
+                    if (cl.fault == null) {
+                        cl.fault = GpuError.alloc { cause: e };
+                    }
+                },
+            }
+        },
+        err(hr) => {
+            if (cl.fault == null) {
+                cl.fault = map_hr(hr, 60);
+            }
+        },
+    }
+}
+
+fn d3d12_reap_store(dev: &D3d12DeviceShared) {
+    let gfx_done = dev.gfx_fence.fence.get().GetCompletedValue();
+    var comp_done: u64 = 0;
+    if let cf = &dev.compute_fence {
+        comp_done = cf.fence.get().GetCompletedValue();
+    }
+    var copy_done: u64 = 0;
+    if let xf = &dev.copy_fence {
+        copy_done = xf.fence.get().GetCompletedValue();
+    }
+    var g = dev.store.lock();
+    let st = g.get_mut();
+    var i: usize = 0;
+    while (i < st.in_flight.len()) {
+        let q_repr = st.in_flight[i].queue.repr();
+        var done = gfx_done;
+        if (q_repr == 1) { done = comp_done; }
+        if (q_repr == 2) { done = copy_done; }
+        if (done != FENCE_DEVICE_REMOVED && st.in_flight[i].serial <= done) {
+            discard st.in_flight.swap_remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+pub unsafe fn D3d12.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var heap_type = d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT;
+        var init_state = d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+        match desc.memory {
+            .device => {
+                heap_type = d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT;
+                init_state = d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+            },
+            .upload => {
+                heap_type = d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD;
+                init_state = d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
+            },
+            .readback => {
+                heap_type = d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
+                init_state = d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST;
+            },
+        }
+        let hp = d3d::D3D12_HEAP_PROPERTIES {
+            Type: heap_type,
+            CPUPageProperty: d3d::D3D12_CPU_PAGE_PROPERTY.D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+            MemoryPoolPreference: d3d::D3D12_MEMORY_POOL.D3D12_MEMORY_POOL_UNKNOWN,
+            CreationNodeMask: 1,
+            VisibleNodeMask: 1,
+        };
+        var res_flags = d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE;
+        if (desc.memory == MemoryUsage.device && desc.usage.contains(.storage)) {
+            res_flags = d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        }
+        var alloc_size = desc.size;
+        if (desc.usage.contains(.uniform)) {
+            // D3D12 CBVs require 256-byte aligned buffer size.
+            alloc_size = (alloc_size + 255) & (~255 as u64);
+        }
+        let rdesc = d3d::D3D12_RESOURCE_DESC {
+            Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,
+            Alignment: 0,
+            Width: alloc_size,
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+            SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            Flags: res_flags,
+        };
+        var res_opt: Com<d3d::ID3D12Resource>? = null;
+        match dev.device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+            &hp,
+            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+            &rdesc,
+            init_state,
+            null,
+        ) {
+            ok(r) => { res_opt = move r; },
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 61));
+            },
+        }
+        if let res = move res_opt {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            for (var i: usize = 0; i < st.buffers.len(); i += 1) {
+                if (!st.buffers[i].alive) {
+                    var gen = st.buffers[i].generation + 1;
+                    if (gen == 0) { gen = 1; }
+                    st.buffers[i] = D3d12BufferSlot {
+                        res: move res,
+                        size: desc.size,
+                        memory: desc.memory,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
+            let slot = st.buffers.len() as u32;
+            try st.buffers.try_push(D3d12BufferSlot {
+                res: move res,
+                size: desc.size,
+                memory: desc.memory,
+                generation: 1,
+                alive: true,
+            });
+            return ok(RawSlot { slot: slot, generation: 1 });
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 62));
+}
+
+pub unsafe fn D3d12.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.buffers.len()) {
+            if (st.buffers[slot as usize].alive && st.buffers[slot as usize].generation == generation) {
+                st.buffers[slot as usize].alive = false;
+                st.buffers[slot as usize].res = null;
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.write_buffer(
+    dev_raw: RawDevice,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    data: Slice<u8>,
+) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var res_opt: Com<d3d::ID3D12Resource>? = null;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((slot as usize) >= st.buffers.len()) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let b = &st.buffers[slot as usize];
+            if (!b.alive || b.generation != generation || b.memory == MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let len = data.len() as u64;
+            if (offset > b.size || len > b.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if let r = &b.res {
+                res_opt = r.clone();
+            }
+        }
+        if let res = move res_opt {
+            if (data.len() == 0) {
+                return ok();
+            }
+            let read_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
+            let write_range = d3d::D3D12_RANGE { Begin: offset, End: offset + (data.len() as u64) };
+            var mapped: void*? = null;
+            match res.get().Map(0, &read_none, com::void_slot(&mut mapped)) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 63));
+                },
+            }
+            if let base = mapped {
+                memory::copy_nonoverlapping<u8>(data.as_ptr(), base.cast<u8>().add(offset as usize), data.len());
+                res.get().Unmap(0, &write_range);
+                return ok();
+            }
+            res.get().Unmap(0, &read_none);
+            return err(native_err(BACKEND_D3D12, com::E_POINTER, 64));
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn D3d12.read_buffer(
+    dev_raw: RawDevice,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    dst: SliceMut<u8>,
+) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var res_opt: Com<d3d::ID3D12Resource>? = null;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((slot as usize) >= st.buffers.len()) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let b = &st.buffers[slot as usize];
+            if (!b.alive || b.generation != generation || b.memory == MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let len = dst.len() as u64;
+            if (offset > b.size || len > b.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if let r = &b.res {
+                res_opt = r.clone();
+            }
+        }
+        if let res = move res_opt {
+            if (dst.len() == 0) {
+                return ok();
+            }
+            let read_range = d3d::D3D12_RANGE { Begin: offset, End: offset + (dst.len() as u64) };
+            let write_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
+            var mapped: void*? = null;
+            match res.get().Map(0, &read_range, com::void_slot(&mut mapped)) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 65));
+                },
+            }
+            if let base = mapped {
+                memory::copy_nonoverlapping<u8>(base.cast<u8>().add(offset as usize), dst.as_mut_ptr(), dst.len());
+                res.get().Unmap(0, &write_none);
+                return ok();
+            }
+            res.get().Unmap(0, &write_none);
+            return err(native_err(BACKEND_D3D12, com::E_POINTER, 66));
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
+    let dxgi_fmt = d3d12_format(desc.format);
+    if (dxgi_fmt == d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let hp = d3d::D3D12_HEAP_PROPERTIES {
+            Type: d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+            CPUPageProperty: d3d::D3D12_CPU_PAGE_PROPERTY.D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+            MemoryPoolPreference: d3d::D3D12_MEMORY_POOL.D3D12_MEMORY_POOL_UNKNOWN,
+            CreationNodeMask: 1,
+            VisibleNodeMask: 1,
+        };
+        var flags_raw: u32 = 0;
+        let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+        if (desc.usage.contains(.color_attachment)) {
+            flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.raw() as u32;
+        }
+        if (is_depth) {
+            flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.raw() as u32;
+        }
+        if (desc.usage.contains(.storage)) {
+            flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.raw() as u32;
+        }
+        let rdesc = d3d::D3D12_RESOURCE_DESC {
+            Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Alignment: 0,
+            Width: desc.width as u64,
+            Height: desc.height,
+            DepthOrArraySize: desc.depth as u16,
+            MipLevels: desc.mip_levels as u16,
+            Format: dxgi_fmt,
+            SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN,
+            Flags: d3d::D3D12_RESOURCE_FLAGS.from_raw(flags_raw as i32),
+        };
+        var res_opt: Com<d3d::ID3D12Resource>? = null;
+        if (desc.usage.contains(.color_attachment)) {
+            let clear_val = d3d::D3D12_CLEAR_VALUE {
+                Format: dxgi_fmt,
+                anonymous: d3d::D3D12_CLEAR_VALUE_0 {
+                    Color: [desc.clear_color[0], desc.clear_color[1], desc.clear_color[2], desc.clear_color[3]],
+                },
+            };
+            match dev.device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+                &hp,
+                d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+                &rdesc,
+                d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                &clear_val,
+            ) {
+                ok(r) => { res_opt = move r; },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 67));
+                },
+            }
+        } else if (is_depth) {
+            let clear_val = d3d::D3D12_CLEAR_VALUE {
+                Format: dxgi_fmt,
+                anonymous: d3d::D3D12_CLEAR_VALUE_0 {
+                    DepthStencil: d3d::D3D12_DEPTH_STENCIL_VALUE { Depth: desc.clear_depth, Stencil: 0 },
+                },
+            };
+            match dev.device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+                &hp,
+                d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+                &rdesc,
+                d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                &clear_val,
+            ) {
+                ok(r) => { res_opt = move r; },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 67));
+                },
+            }
+        } else {
+            match dev.device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+                &hp,
+                d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+                &rdesc,
+                d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                null,
+            ) {
+                ok(r) => { res_opt = move r; },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 67));
+                },
+            }
+        }
+        if let res = move res_opt {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            for (var i: usize = 0; i < st.textures.len(); i += 1) {
+                if (!st.textures[i].alive) {
+                    var gen = st.textures[i].generation + 1;
+                    if (gen == 0) { gen = 1; }
+                    st.textures[i] = D3d12TextureSlot {
+                        res: move res,
+                        width: desc.width,
+                        height: desc.height,
+                        format: desc.format,
+                        dxgi_format: dxgi_fmt,
+                        is_depth: is_depth,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
+            let slot = st.textures.len() as u32;
+            try st.textures.try_push(D3d12TextureSlot {
+                res: move res,
+                width: desc.width,
+                height: desc.height,
+                format: desc.format,
+                dxgi_format: dxgi_fmt,
+                is_depth: is_depth,
+                generation: 1,
+                alive: true,
+            });
+            return ok(RawSlot { slot: slot, generation: 1 });
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 68));
+}
+
+pub unsafe fn D3d12.destroy_texture(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.textures.len()) {
+            if (st.textures[slot as usize].alive && st.textures[slot as usize].generation == generation) {
+                st.textures[slot as usize].alive = false;
+                st.textures[slot as usize].res = null;
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.create_texture_view(
+    dev_raw: RawDevice,
+    tex_slot: u32,
+    tex_gen: u32,
+    desc: &TextureViewDesc,
+): RawSlot fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((tex_slot as usize) >= st.textures.len()
+            || !st.textures[tex_slot as usize].alive
+            || st.textures[tex_slot as usize].generation != tex_gen)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let is_depth = st.textures[tex_slot as usize].is_depth;
+        var dxgi_fmt = st.textures[tex_slot as usize].dxgi_format;
+        if (desc.format != Format.unknown) {
+            dxgi_fmt = d3d12_format(desc.format);
+        }
+        var res_opt: Com<d3d::ID3D12Resource>? = null;
+        if let r = &st.textures[tex_slot as usize].res {
+            res_opt = r.clone();
+        }
+        if let res = move res_opt {
+            var heap_slot: u32 = 0xFFFFFFFF;
+            var handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0 };
+            if (is_depth) {
+                for (var s: usize = 0; s < DSV_HEAP_CAPACITY; s += 1) {
+                    if (!st.dsv_used[s]) {
+                        st.dsv_used[s] = true;
+                        heap_slot = s as u32;
+                        let base = st.dsv_heap.get().GetCPUDescriptorHandleForHeapStart();
+                        handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
+                            ptr: base.ptr + (s as u64) * (st.dsv_stride as u64),
+                        };
+                        let dsv_desc = d3d::D3D12_DEPTH_STENCIL_VIEW_DESC {
+                            Format: dxgi_fmt,
+                            ViewDimension: d3d::D3D12_DSV_DIMENSION.D3D12_DSV_DIMENSION_TEXTURE2D,
+                            Flags: d3d::D3D12_DSV_FLAGS.D3D12_DSV_FLAG_NONE,
+                            anonymous: d3d::D3D12_DEPTH_STENCIL_VIEW_DESC_0 {
+                                Texture2D: d3d::D3D12_TEX2D_DSV { MipSlice: desc.base_mip },
+                            },
+                        };
+                        dev.device.get().CreateDepthStencilView(res.get(), &dsv_desc, handle);
+                        break;
+                    }
+                }
+            } else {
+                for (var s: usize = 0; s < RTV_HEAP_CAPACITY; s += 1) {
+                    if (!st.rtv_used[s]) {
+                        st.rtv_used[s] = true;
+                        heap_slot = s as u32;
+                        let base = st.rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
+                        handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
+                            ptr: base.ptr + (s as u64) * (st.rtv_stride as u64),
+                        };
+                        let rtv_desc = d3d::D3D12_RENDER_TARGET_VIEW_DESC {
+                            Format: dxgi_fmt,
+                            ViewDimension: d3d::D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D,
+                            anonymous: d3d::D3D12_RENDER_TARGET_VIEW_DESC_0 {
+                                Texture2D: d3d::D3D12_TEX2D_RTV { MipSlice: desc.base_mip, PlaneSlice: 0 },
+                            },
+                        };
+                        dev.device.get().CreateRenderTargetView(res.get(), &rtv_desc, handle);
+                        break;
+                    }
+                }
+            }
+            if (heap_slot == 0xFFFFFFFF) {
+                return err(GpuError.out_of_memory { kind: MemoryKind.descriptor });
+            }
+            for (var i: usize = 0; i < st.views.len(); i += 1) {
+                if (!st.views[i].alive) {
+                    var gen = st.views[i].generation + 1;
+                    if (gen == 0) { gen = 1; }
+                    st.views[i] = D3d12ViewSlot {
+                        res: move res,
+                        heap_slot: heap_slot,
+                        is_depth: is_depth,
+                        handle: handle,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
+            let slot = st.views.len() as u32;
+            match st.views.try_push(D3d12ViewSlot {
+                res: move res,
+                heap_slot: heap_slot,
+                is_depth: is_depth,
+                handle: handle,
+                generation: 1,
+                alive: true,
+            }) {
+                ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+                err(e) => {
+                    if (is_depth) { st.dsv_used[heap_slot as usize] = false; }
+                    else { st.rtv_used[heap_slot as usize] = false; }
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn D3d12.destroy_texture_view(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.views.len()) {
+            if (st.views[slot as usize].alive && st.views[slot as usize].generation == generation) {
+                let hs = st.views[slot as usize].heap_slot as usize;
+                let is_d = st.views[slot as usize].is_depth;
+                st.views[slot as usize].alive = false;
+                st.views[slot as usize].res = null;
+                if (is_d && hs < DSV_HEAP_CAPACITY) { st.dsv_used[hs] = false; }
+                if (!is_d && hs < RTV_HEAP_CAPACITY) { st.rtv_used[hs] = false; }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.create_sampler(dev_raw: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
+    discard desc;
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        for (var i: usize = 0; i < st.samplers.len(); i += 1) {
+            if (!st.samplers[i].alive) {
+                var gen = st.samplers[i].generation + 1;
+                if (gen == 0) { gen = 1; }
+                st.samplers[i] = D3d12SamplerSlot { generation: gen, alive: true };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = st.samplers.len() as u32;
+        try st.samplers.try_push(D3d12SamplerSlot { generation: 1, alive: true });
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
+
+pub unsafe fn D3d12.destroy_sampler(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.samplers.len()) {
+            if (st.samplers[slot as usize].alive && st.samplers[slot as usize].generation == generation) {
+                st.samplers[slot as usize].alive = false;
+            }
+        }
+    }
+}
+
+fn create_d3d12_root_sig(
+    dev: &D3d12DeviceShared,
+    push_dwords: u32,
+    allow_ia: bool,
+): Com<d3d::ID3D12RootSignature> fails GpuError {
+    let root_param = d3d::D3D12_ROOT_PARAMETER {
+        ParameterType: d3d::D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+        anonymous: d3d::D3D12_ROOT_PARAMETER_0 {
+            Constants: d3d::D3D12_ROOT_CONSTANTS {
+                ShaderRegister: 0,
+                RegisterSpace: 0,
+                Num32BitValues: push_dwords,
+            },
+        },
+        ShaderVisibility: d3d::D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL,
+    };
+    var num_params: u32 = 0;
+    var p_params: (const d3d::D3D12_ROOT_PARAMETER*)? = null;
+    if (push_dwords > 0) {
+        num_params = 1;
+        p_params = &raw root_param;
+    }
+    var flags = d3d::D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_NONE;
+    if (allow_ia) {
+        flags = d3d::D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    }
+    let rs_desc = d3d::D3D12_ROOT_SIGNATURE_DESC {
+        NumParameters: num_params,
+        pParameters: p_params,
+        NumStaticSamplers: 0,
+        pStaticSamplers: null,
+        Flags: flags,
+    };
+    var blob_out: void*? = null;
+    var err_out: void*? = null;
+    var hr: i32 = 0;
+    let fn_ser = dev.dlls.get().fn_serialize_rs;
+    unsafe {
+        hr = fn_ser(
+            &raw rs_desc,
+            d3d::D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_0,
+            com::void_slot(&mut blob_out),
+            com::void_slot(&mut err_out),
+        );
+        if (err_out != null) {
+            discard Com<d3d::ID3D10Blob>.adopt_out(0, err_out);
+        }
+        var blob_opt: Com<d3d::ID3D10Blob>? = null;
+        match Com<d3d::ID3D10Blob>.adopt_out(hr, blob_out) {
+            ok(b) => { blob_opt = move b; },
+            err(h) => { return err(map_hr(h, 70)); },
+        }
+        if let blob = move blob_opt {
+            if let ptr = blob.get().GetBufferPointer() {
+                let cptr: const void* = ptr;
+                match dev.device.get().CreateRootSignature<d3d::ID3D12RootSignature>(
+                    0,
+                    cptr,
+                    blob.get().GetBufferSize(),
+                ) {
+                    ok(rs) => { return ok(move rs); },
+                    err(h) => { return err(map_hr(h, 71)); },
+                }
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 72));
+}
+
+pub unsafe fn D3d12.create_graphics_pipeline(
+    dev_raw: RawDevice,
+    desc: &GraphicsPipelineDesc,
+): RawSlot fails GpuError {
+    if (desc.vs_dxil.len() == 0 || desc.ps_dxil.len() == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let push_dwords = desc.push_constant_bytes / 4;
+        let root_sig = try create_d3d12_root_sig(dev, push_dwords, desc.vertex_attributes.len() > 0);
+
+        var blend_en: i32 = 0;
+        if (desc.blend.enabled) { blend_en = 1; }
+        let rt_blend = d3d::D3D12_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: blend_en,
+            LogicOpEnable: 0,
+            SrcBlend: d3d12_blend_factor(desc.blend.src_color),
+            DestBlend: d3d12_blend_factor(desc.blend.dst_color),
+            BlendOp: d3d12_blend_op(desc.blend.color_op),
+            SrcBlendAlpha: d3d12_blend_factor(desc.blend.src_alpha),
+            DestBlendAlpha: d3d12_blend_factor(desc.blend.dst_alpha),
+            BlendOpAlpha: d3d12_blend_op(desc.blend.alpha_op),
+            LogicOp: d3d::D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP,
+            RenderTargetWriteMask: desc.blend.write_mask,
+        };
+        let blend_desc = d3d::D3D12_BLEND_DESC {
+            AlphaToCoverageEnable: 0,
+            IndependentBlendEnable: 0,
+            RenderTarget: [rt_blend, rt_blend, rt_blend, rt_blend, rt_blend, rt_blend, rt_blend, rt_blend],
+        };
+
+        let cull = match desc.cull {
+            .none => d3d::D3D12_CULL_MODE.D3D12_CULL_MODE_NONE,
+            .front => d3d::D3D12_CULL_MODE.D3D12_CULL_MODE_FRONT,
+            .back => d3d::D3D12_CULL_MODE.D3D12_CULL_MODE_BACK,
+        };
+        var fccw: i32 = 0;
+        if (desc.front_face == FrontFace.ccw) { fccw = 1; }
+
+        let stencil_op = d3d::D3D12_DEPTH_STENCILOP_DESC {
+            StencilFailOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+            StencilDepthFailOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+            StencilPassOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+            StencilFunc: d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
+        };
+        var depth_en: i32 = 0;
+        if (desc.depth_stencil.depth_test) { depth_en = 1; }
+        var depth_mask = d3d::D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ZERO;
+        if (desc.depth_stencil.depth_write) { depth_mask = d3d::D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ALL; }
+        let ds_desc = d3d::D3D12_DEPTH_STENCIL_DESC {
+            DepthEnable: depth_en,
+            DepthWriteMask: depth_mask,
+            DepthFunc: d3d12_compare_op(desc.depth_stencil.compare),
+            StencilEnable: 0,
+            StencilReadMask: 0xFF,
+            StencilWriteMask: 0xFF,
+            FrontFace: stencil_op,
+            BackFace: stencil_op,
+        };
+
+        var input_elems = ArrayList<d3d::D3D12_INPUT_ELEMENT_DESC>.new();
+        if (desc.vertex_attributes.len() > 0) {
+            try input_elems.try_reserve(desc.vertex_attributes.len());
+            for (var i: usize = 0; i < desc.vertex_attributes.len(); i += 1) {
+                let a = desc.vertex_attributes[i];
+                input_elems.push_within_capacity(d3d::D3D12_INPUT_ELEMENT_DESC {
+                    SemanticName: c"TEXCOORD".ptr(),
+                    SemanticIndex: a.location,
+                    Format: d3d12_format(a.format),
+                    InputSlot: 0,
+                    AlignedByteOffset: a.offset,
+                    InputSlotClass: d3d::D3D12_INPUT_CLASSIFICATION.D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+                    InstanceDataStepRate: 0,
+                });
+            }
+        }
+        var p_elems: (const d3d::D3D12_INPUT_ELEMENT_DESC*)? = null;
+        if (input_elems.len() > 0) {
+            p_elems = input_elems.as_slice().as_ptr();
+        }
+
+        let topo_type = match desc.topology {
+            .triangle_list => d3d::D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+            .triangle_strip => d3d::D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+            .line_list => d3d::D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE,
+            .point_list => d3d::D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT,
+        };
+        let ia_topo = match desc.topology {
+            .triangle_list => d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+            .triangle_strip => d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            .line_list => d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_LINELIST,
+            .point_list => d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
+        };
+
+        let empty_bc = d3d::D3D12_SHADER_BYTECODE { pShaderBytecode: null, BytecodeLength: 0 };
+        let unk = d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+        let color_dxgi = d3d12_format(desc.color_format);
+        var num_rt: u32 = 1;
+        if (color_dxgi == unk) { num_rt = 0; }
+
+        let pso_desc = d3d::D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+            pRootSignature: root_sig.as_raw(),
+            VS: d3d::D3D12_SHADER_BYTECODE {
+                pShaderBytecode: desc.vs_dxil.as_ptr().cast<void>(),
+                BytecodeLength: desc.vs_dxil.len() as u64,
+            },
+            PS: d3d::D3D12_SHADER_BYTECODE {
+                pShaderBytecode: desc.ps_dxil.as_ptr().cast<void>(),
+                BytecodeLength: desc.ps_dxil.len() as u64,
+            },
+            DS: empty_bc,
+            HS: empty_bc,
+            GS: empty_bc,
+            StreamOutput: d3d::D3D12_STREAM_OUTPUT_DESC {
+                pSODeclaration: null,
+                NumEntries: 0,
+                pBufferStrides: null,
+                NumStrides: 0,
+                RasterizedStream: 0,
+            },
+            BlendState: blend_desc,
+            SampleMask: 0xFFFFFFFF,
+            RasterizerState: d3d::D3D12_RASTERIZER_DESC {
+                FillMode: d3d::D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID,
+                CullMode: cull,
+                FrontCounterClockwise: fccw,
+                DepthBias: 0,
+                DepthBiasClamp: 0.0,
+                SlopeScaledDepthBias: 0.0,
+                DepthClipEnable: 1,
+                MultisampleEnable: 0,
+                AntialiasedLineEnable: 0,
+                ForcedSampleCount: 0,
+                ConservativeRaster: d3d::D3D12_CONSERVATIVE_RASTERIZATION_MODE.D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
+            },
+            DepthStencilState: ds_desc,
+            InputLayout: d3d::D3D12_INPUT_LAYOUT_DESC {
+                pInputElementDescs: p_elems,
+                NumElements: input_elems.len() as u32,
+            },
+            IBStripCutValue: d3d::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE.D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+            PrimitiveTopologyType: topo_type,
+            NumRenderTargets: num_rt,
+            RTVFormats: [color_dxgi, unk, unk, unk, unk, unk, unk, unk],
+            DSVFormat: d3d12_format(desc.depth_stencil.format),
+            SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            NodeMask: 0,
+            CachedPSO: d3d::D3D12_CACHED_PIPELINE_STATE { pCachedBlob: null, CachedBlobSizeInBytes: 0 },
+            Flags: d3d::D3D12_PIPELINE_STATE_FLAGS.D3D12_PIPELINE_STATE_FLAG_NONE,
+        };
+
+        var pso_opt: Com<d3d::ID3D12PipelineState>? = null;
+        match dev.device.get().CreateGraphicsPipelineState<d3d::ID3D12PipelineState>(&raw pso_desc) {
+            ok(p) => { pso_opt = move p; },
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 73));
+            },
+        }
+        if let pso = move pso_opt {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            for (var i: usize = 0; i < st.gfx_pipelines.len(); i += 1) {
+                if (!st.gfx_pipelines[i].alive) {
+                    var gen = st.gfx_pipelines[i].generation + 1;
+                    if (gen == 0) { gen = 1; }
+                    st.gfx_pipelines[i] = D3d12PipelineSlot {
+                        root_sig: move root_sig,
+                        pso: move pso,
+                        topology: ia_topo,
+                        push_dwords: push_dwords,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
+            let slot = st.gfx_pipelines.len() as u32;
+            try st.gfx_pipelines.try_push(D3d12PipelineSlot {
+                root_sig: move root_sig,
+                pso: move pso,
+                topology: ia_topo,
+                push_dwords: push_dwords,
+                generation: 1,
+                alive: true,
+            });
+            return ok(RawSlot { slot: slot, generation: 1 });
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 74));
+}
+
+pub unsafe fn D3d12.destroy_graphics_pipeline(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.gfx_pipelines.len()) {
+            if (st.gfx_pipelines[slot as usize].alive && st.gfx_pipelines[slot as usize].generation == generation) {
+                st.gfx_pipelines[slot as usize].alive = false;
+                st.gfx_pipelines[slot as usize].pso = null;
+                st.gfx_pipelines[slot as usize].root_sig = null;
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.create_compute_pipeline(
+    dev_raw: RawDevice,
+    desc: &ComputePipelineDesc,
+): RawSlot fails GpuError {
+    if (desc.cs_dxil.len() == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let push_dwords = desc.push_constant_bytes / 4;
+        let root_sig = try create_d3d12_root_sig(dev, push_dwords, false);
+        let pso_desc = d3d::D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            pRootSignature: root_sig.as_raw(),
+            CS: d3d::D3D12_SHADER_BYTECODE {
+                pShaderBytecode: desc.cs_dxil.as_ptr().cast<void>(),
+                BytecodeLength: desc.cs_dxil.len() as u64,
+            },
+            NodeMask: 0,
+            CachedPSO: d3d::D3D12_CACHED_PIPELINE_STATE { pCachedBlob: null, CachedBlobSizeInBytes: 0 },
+            Flags: d3d::D3D12_PIPELINE_STATE_FLAGS.D3D12_PIPELINE_STATE_FLAG_NONE,
+        };
+        var pso_opt: Com<d3d::ID3D12PipelineState>? = null;
+        match dev.device.get().CreateComputePipelineState<d3d::ID3D12PipelineState>(&raw pso_desc) {
+            ok(p) => { pso_opt = move p; },
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 75));
+            },
+        }
+        if let pso = move pso_opt {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            let slot = st.compute_pipelines.len() as u32;
+            try st.compute_pipelines.try_push(D3d12PipelineSlot {
+                root_sig: move root_sig,
+                pso: move pso,
+                topology: d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                push_dwords: push_dwords,
+                generation: 1,
+                alive: true,
+            });
+            return ok(RawSlot { slot: slot, generation: 1 });
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 76));
+}
+
+pub unsafe fn D3d12.destroy_compute_pipeline(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.compute_pipelines.len()) {
+            if (st.compute_pipelines[slot as usize].alive && st.compute_pipelines[slot as usize].generation == generation) {
+                st.compute_pipelines[slot as usize].alive = false;
+                st.compute_pipelines[slot as usize].pso = null;
+                st.compute_pipelines[slot as usize].root_sig = null;
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.create_command_pool(dev_raw: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+    discard dev_raw;
+    let ptr = try box_raw<D3d12CommandPool>(D3d12CommandPool { kind: kind });
+    return ok(RawCommandPool { ptr: ptr });
+}
+
+pub unsafe fn D3d12.destroy_command_pool(pool: RawCommandPool) {
+    unsafe {
+        discard unbox_raw<D3d12CommandPool>(pool.ptr);
+    }
+}
+
+pub unsafe fn D3d12.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): RawCommandList fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let pool = pool_raw.ptr.cast<D3d12CommandPool>();
+        let cl_type = d3d12_cmd_list_type((*pool).kind);
+        var alloc_opt: Com<d3d::ID3D12CommandAllocator>? = null;
+        match dev.device.get().CreateCommandAllocator<d3d::ID3D12CommandAllocator>(cl_type) {
+            ok(a) => { alloc_opt = move a; },
+            err(hr) => { return err(map_hr(hr, 77)); },
+        }
+        if let alloc = move alloc_opt {
+            var list_opt: Com<d3d::ID3D12GraphicsCommandList>? = null;
+            match dev.device.get().CreateCommandList<d3d::ID3D12GraphicsCommandList>(0, cl_type, alloc.get(), null) {
+                ok(l) => { list_opt = move l; },
+                err(hr) => { return err(map_hr(hr, 78)); },
+            }
+            if let list = move list_opt {
+                let ptr = try box_raw<D3d12CommandList>(D3d12CommandList {
+                    retained: ArrayList<Com<d3d::IUnknown>>.new(),
+                    allocator: move alloc,
+                    list: move list,
+                    kind: (*pool).kind,
+                    closed: false,
+                    fault: null,
+                });
+                return ok(RawCommandList { ptr: ptr });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 79));
+}
+
+pub unsafe fn D3d12.cmd_abandon(cl_raw: RawCommandList) {
+    unsafe {
+        var cmd = unbox_raw<D3d12CommandList>(cl_raw.ptr);
+        if (!cmd.closed) {
+            discard cmd.list.get().Close();
+            cmd.closed = true;
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_barriers(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    tex_barriers: Slice<TextureBarrier>,
+    buf_barriers: Slice<BufferBarrier>,
+) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+
+        let total = tex_barriers.len() + buf_barriers.len();
+        if (total == 0) { return; }
+
+        // TEMP WORKAROUND (F-033): stack-batched barrier array avoids passing 32-byte union-bearing
+        // `D3D12_RESOURCE_BARRIER` by value into `ArrayList.push_within_capacity` (triggers E9000).
+        var batch: d3d::D3D12_RESOURCE_BARRIER[16] = [memory::c_zeroed<d3d::D3D12_RESOURCE_BARRIER>(); 16];
+        var batch_len: u32 = 0;
+
+        let g = dev.store.lock();
+        let st = g.get();
+        for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
+            let tb = tex_barriers[i];
+            let sb = d3d12_state(tb.before);
+            let sa = d3d12_state(tb.after);
+            if (sb == sa) { continue; }
+            let s = tb.texture.slot as usize;
+            if (s < st.textures.len() && st.textures[s].alive && st.textures[s].generation == tb.texture.generation) {
+                if let r = &st.textures[s].res {
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                    if (batch_len == 16 && (*cl).fault == null) {
+                        (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
+                        batch_len = 0;
+                    }
+                    batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
+                        Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                        Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                        anonymous: d3d::D3D12_RESOURCE_BARRIER_0 {
+                            Transition: d3d::D3D12_RESOURCE_TRANSITION_BARRIER {
+                                pResource: r.as_raw(),
+                                Subresource: SUBRESOURCE_ALL,
+                                StateBefore: sb,
+                                StateAfter: sa,
+                            },
+                        },
+                    };
+                    batch_len += 1;
+                }
+            }
+        }
+        for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
+            let bb = buf_barriers[i];
+            let sb = d3d12_state(bb.before);
+            let sa = d3d12_state(bb.after);
+            if (sb == sa) { continue; }
+            let s = bb.buffer.slot as usize;
+            if (s < st.buffers.len() && st.buffers[s].alive && st.buffers[s].generation == bb.buffer.generation) {
+                if (st.buffers[s].memory != MemoryUsage.device) { continue; }
+                if let r = &st.buffers[s].res {
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                    if (batch_len == 16 && (*cl).fault == null) {
+                        (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
+                        batch_len = 0;
+                    }
+                    batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
+                        Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                        Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                        anonymous: d3d::D3D12_RESOURCE_BARRIER_0 {
+                            Transition: d3d::D3D12_RESOURCE_TRANSITION_BARRIER {
+                                pResource: r.as_raw(),
+                                Subresource: SUBRESOURCE_ALL,
+                                StateBefore: sb,
+                                StateAfter: sa,
+                            },
+                        },
+                    };
+                    batch_len += 1;
+                }
+            }
+        }
+        if (batch_len > 0 && (*cl).fault == null) {
+            (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_copy_buffer(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_offset: u64,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_offset: u64,
+    size: u64,
+) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null || size == 0) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((src_slot as usize) >= st.buffers.len() || (dst_slot as usize) >= st.buffers.len()) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let sb = &st.buffers[src_slot as usize];
+        let db = &st.buffers[dst_slot as usize];
+        if (!sb.alive || sb.generation != src_gen || !db.alive || db.generation != dst_gen) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if let sr = &sb.res {
+            if let dr = &db.res {
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, sr);
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, dr);
+                if ((*cl).fault == null) {
+                    (*cl).list.get().CopyBufferRegion(dr.get(), dst_offset, sr.get(), src_offset, size);
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_copy_texture_to_buffer(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    tex_slot: u32,
+    tex_gen: u32,
+    buf_slot: u32,
+    buf_gen: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((tex_slot as usize) >= st.textures.len() || (buf_slot as usize) >= st.buffers.len()) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let ts = &st.textures[tex_slot as usize];
+        let bs = &st.buffers[buf_slot as usize];
+        if (!ts.alive || ts.generation != tex_gen || !bs.alive || bs.generation != buf_gen) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if let tr = &ts.res {
+            if let br = &bs.res {
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, tr);
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, br);
+                if ((*cl).fault == null) {
+                    let dst = d3d::D3D12_TEXTURE_COPY_LOCATION {
+                        pResource: br.as_raw(),
+                        Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                        anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 {
+                            PlacedFootprint: d3d::D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                                Offset: buffer_offset,
+                                Footprint: d3d::D3D12_SUBRESOURCE_FOOTPRINT {
+                                    Format: ts.dxgi_format,
+                                    Width: width,
+                                    Height: height,
+                                    Depth: 1,
+                                    RowPitch: row_pitch,
+                                },
+                            },
+                        },
+                    };
+                    let src = d3d::D3D12_TEXTURE_COPY_LOCATION {
+                        pResource: tr.as_raw(),
+                        Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                        anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    };
+                    (*cl).list.get().CopyTextureRegion(&raw dst, 0, 0, 0, &raw src, null);
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList, desc: &RenderPassDesc) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+
+        var has_color = false;
+        var rtv_handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0 };
+        var clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
+        var clear_c = false;
+        if let ca = desc.color {
+            let s = ca.view.slot as usize;
+            if (s < st.views.len() && st.views[s].alive && st.views[s].generation == ca.view.generation && !st.views[s].is_depth) {
+                d3d12_retain<d3d::ID3D12DescriptorHeap>(&mut *cl, &st.rtv_heap);
+                if let r = &st.views[s].res { d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r); }
+                rtv_handle = st.views[s].handle;
+                has_color = true;
+                clear_color = ca.clear_color;
+                clear_c = ca.load == LoadOp.clear;
+            }
+        }
+
+        var has_depth = false;
+        var dsv_handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0 };
+        var clear_depth: f32 = 1.0;
+        var clear_d = false;
+        if let da = desc.depth {
+            let s = da.view.slot as usize;
+            if (s < st.views.len() && st.views[s].alive && st.views[s].generation == da.view.generation && st.views[s].is_depth) {
+                d3d12_retain<d3d::ID3D12DescriptorHeap>(&mut *cl, &st.dsv_heap);
+                if let r = &st.views[s].res { d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r); }
+                dsv_handle = st.views[s].handle;
+                has_depth = true;
+                clear_depth = da.clear_depth;
+                clear_d = da.load == LoadOp.clear;
+            }
+        }
+
+        if ((*cl).fault != null) { return; }
+        var p_rtv: (const d3d::D3D12_CPU_DESCRIPTOR_HANDLE*)? = null;
+        var n_rtv: u32 = 0;
+        if (has_color) {
+            p_rtv = &raw rtv_handle;
+            n_rtv = 1;
+        }
+        var p_dsv: (const d3d::D3D12_CPU_DESCRIPTOR_HANDLE*)? = null;
+        if (has_depth) {
+            p_dsv = &raw dsv_handle;
+        }
+        (*cl).list.get().OMSetRenderTargets(n_rtv, p_rtv, 0, p_dsv);
+        if (has_color && clear_c) {
+            (*cl).list.get().ClearRenderTargetView(rtv_handle, &raw mut clear_color[0], 0, null);
+        }
+        if (has_depth && clear_d) {
+            (*cl).list.get().ClearDepthStencilView(
+                dsv_handle,
+                d3d::D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH,
+                clear_depth,
+                0,
+                0,
+                null,
+            );
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_end_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList) {
+    discard dev_raw;
+    discard cl_raw;
+}
+
+pub unsafe fn D3d12.cmd_set_graphics_pipeline(dev_raw: RawDevice, cl_raw: RawCommandList, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) < st.gfx_pipelines.len()
+            && st.gfx_pipelines[slot as usize].alive
+            && st.gfx_pipelines[slot as usize].generation == generation)
+        {
+            if let rs = &st.gfx_pipelines[slot as usize].root_sig {
+                if let pso = &st.gfx_pipelines[slot as usize].pso {
+                    d3d12_retain<d3d::ID3D12RootSignature>(&mut *cl, rs);
+                    d3d12_retain<d3d::ID3D12PipelineState>(&mut *cl, pso);
+                    if ((*cl).fault == null) {
+                        (*cl).list.get().SetGraphicsRootSignature(rs.get());
+                        (*cl).list.get().SetPipelineState(pso.get());
+                        (*cl).list.get().IASetPrimitiveTopology(st.gfx_pipelines[slot as usize].topology);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_viewport(dev_raw: RawDevice, cl_raw: RawCommandList, vp: Viewport) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dvp = d3d::D3D12_VIEWPORT {
+            TopLeftX: vp.x,
+            TopLeftY: vp.y,
+            Width: vp.width,
+            Height: vp.height,
+            MinDepth: vp.min_depth,
+            MaxDepth: vp.max_depth,
+        };
+        (*cl).list.get().RSSetViewports(1, &raw dvp);
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_scissor(dev_raw: RawDevice, cl_raw: RawCommandList, sc: Scissor) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let r = d3d::D3D12_RECT {
+            left: sc.x,
+            top: sc.y,
+            right: sc.x + (sc.width as i32),
+            bottom: sc.y + (sc.height as i32),
+        };
+        (*cl).list.get().RSSetScissorRects(1, &raw r);
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_push_constants(dev_raw: RawDevice, cl_raw: RawCommandList, offset: u32, data: Slice<u8>) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
+        if ((offset % 4) != 0 || (data.len() % 4) != 0) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        (*cl).list.get().SetGraphicsRoot32BitConstants(
+            0,
+            (data.len() / 4) as u32,
+            data.as_ptr().cast<void>(),
+            offset / 4,
+        );
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_vertex_buffer(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    binding: u32,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    stride: u32,
+) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) < st.buffers.len()
+            && st.buffers[slot as usize].alive
+            && st.buffers[slot as usize].generation == generation)
+        {
+            if let r = &st.buffers[slot as usize].res {
+                let sz = st.buffers[slot as usize].size;
+                if (offset <= sz) {
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                    let vbv = d3d::D3D12_VERTEX_BUFFER_VIEW {
+                        BufferLocation: r.get().GetGPUVirtualAddress() + offset,
+                        SizeInBytes: (sz - offset) as u32,
+                        StrideInBytes: stride,
+                    };
+                    if ((*cl).fault == null) {
+                        (*cl).list.get().IASetVertexBuffers(binding, 1, &raw vbv);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_index_buffer(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    format: IndexFormat,
+) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) < st.buffers.len()
+            && st.buffers[slot as usize].alive
+            && st.buffers[slot as usize].generation == generation)
+        {
+            if let r = &st.buffers[slot as usize].res {
+                let sz = st.buffers[slot as usize].size;
+                if (offset <= sz) {
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                    let fmt = match format {
+                        .u16 => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_UINT,
+                        .u32 => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
+                    };
+                    let ibv = d3d::D3D12_INDEX_BUFFER_VIEW {
+                        BufferLocation: r.get().GetGPUVirtualAddress() + offset,
+                        SizeInBytes: (sz - offset) as u32,
+                        Format: fmt,
+                    };
+                    if ((*cl).fault == null) {
+                        (*cl).list.get().IASetIndexBuffer(&raw ibv);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_draw(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawArgs) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        (*cl).list.get().DrawInstanced(args.vertex_count, args.instance_count, args.first_vertex, args.first_instance);
+    }
+}
+
+pub unsafe fn D3d12.cmd_draw_indexed(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawIndexedArgs) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        (*cl).list.get().DrawIndexedInstanced(
+            args.index_count,
+            args.instance_count,
+            args.first_index,
+            args.vertex_offset,
+            args.first_instance,
+        );
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_compute_pipeline(dev_raw: RawDevice, cl_raw: RawCommandList, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) < st.compute_pipelines.len()
+            && st.compute_pipelines[slot as usize].alive
+            && st.compute_pipelines[slot as usize].generation == generation)
+        {
+            if let rs = &st.compute_pipelines[slot as usize].root_sig {
+                if let pso = &st.compute_pipelines[slot as usize].pso {
+                    d3d12_retain<d3d::ID3D12RootSignature>(&mut *cl, rs);
+                    d3d12_retain<d3d::ID3D12PipelineState>(&mut *cl, pso);
+                    if ((*cl).fault == null) {
+                        (*cl).list.get().SetComputeRootSignature(rs.get());
+                        (*cl).list.get().SetPipelineState(pso.get());
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_set_compute_push_constants(
+    dev_raw: RawDevice,
+    cl_raw: RawCommandList,
+    offset: u32,
+    data: Slice<u8>,
+) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
+        if ((offset % 4) != 0 || (data.len() % 4) != 0) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        (*cl).list.get().SetComputeRoot32BitConstants(
+            0,
+            (data.len() / 4) as u32,
+            data.as_ptr().cast<void>(),
+            offset / 4,
+        );
+    }
+}
+
+pub unsafe fn D3d12.cmd_dispatch(dev_raw: RawDevice, cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
+    discard dev_raw;
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        (*cl).list.get().Dispatch(x, y, z);
+    }
+}
+
+pub unsafe fn D3d12.queue_submit(
+    dev_raw: RawDevice,
+    q_raw: RawQueue,
+    cl_raw: RawCommandList,
+): Serial fails GpuError {
+    let arr: RawCommandList[1] = [cl_raw];
+    unsafe {
+        return D3d12.queue_submit_batch(dev_raw, q_raw, (&arr)[0..1]);
+    }
+}
+
+pub unsafe fn D3d12.queue_submit_batch(
+    dev_raw: RawDevice,
+    q_raw: RawQueue,
+    lists: Slice<RawCommandList>,
+): Serial fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let q = q_raw.ptr.cast<D3d12Queue>();
+        var cmds = ArrayList<D3d12CommandList>.new();
+        try cmds.try_reserve(lists.len());
+        var first_fault: GpuError? = null;
+        for (var i: usize = 0; i < lists.len(); i += 1) {
+            var cmd = unbox_raw<D3d12CommandList>(lists[i].ptr);
+            if (first_fault == null) {
+                first_fault = cmd.fault;
+            }
+            if (!cmd.closed) {
+                match cmd.list.get().Close() {
+                    ok() => { cmd.closed = true; },
+                    err(hr) => {
+                        if (first_fault == null) { first_fault = map_hr(hr, 80); }
+                    },
+                }
+            }
+            cmds.push_within_capacity(move cmd);
+        }
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if let f = first_fault {
+            return err(f);
+        }
+        if (cmds.len() == 0) {
+            return D3d12.queue_signal(dev_raw, q_raw);
+        }
+
+        var base_refs = ArrayList<Com<d3d::ID3D12CommandList>>.new();
+        var raw_ptrs = ArrayList<d3d::ID3D12CommandList*>.new();
+        try base_refs.try_reserve(cmds.len());
+        try raw_ptrs.try_reserve(cmds.len());
+        for (var i: usize = 0; i < cmds.len(); i += 1) {
+            match cmds[i].list.cast<d3d::ID3D12CommandList>() {
+                ok(b) => {
+                    raw_ptrs.push_within_capacity(b.as_raw());
+                    base_refs.push_within_capacity(move b);
+                },
+                err(hr) => { return err(map_hr(hr, 81)); },
+            }
+        }
+
+        // Pre-reserve in_flight BEFORE ExecuteCommandLists so OOM can never drop live in-flight cmds.
+        {
+            var g = dev.store.lock();
+            try g.get_mut().in_flight.try_reserve(cmds.len());
+        }
+
+        (*q).queue.get().ExecuteCommandLists(raw_ptrs.len() as u32, raw_ptrs.as_slice().as_ptr());
+        let serial = try D3d12.queue_signal(dev_raw, q_raw);
+
+        // Retain all executed command lists (and their D-C363 retained COM refs) until `serial` completes.
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            while (cmds.len() > 0) {
+                if let c = cmds.pop() {
+                    st.in_flight.push_within_capacity(D3d12InFlightCmd {
+                        cmd: move c,
+                        queue: (*q).id,
+                        serial: serial.repr(),
+                    });
+                }
+            }
+        }
+        d3d12_reap_store(dev);
+        return ok(serial);
+    }
+}
+
+pub unsafe fn D3d12.device_reap_completed(dev_raw: RawDevice) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        d3d12_reap_store(dev);
     }
 }
 

@@ -366,3 +366,41 @@ Rules (Crux team, 2026-11-25):
   ```
 - **Workaround**: `TEMP WORKAROUND (F-032)` in `src/hal/d3d12.cx` (`dxgi_present_raw`): read the vtable pointer from `sc.as_raw().cast<const d3d::IDXGISwapChain3Vtbl*>()` and invoke `((*vtbl).Present)(raw_sc, sync_interval, flags)` directly to inspect the raw `i32` HRESULT.
 - **What Crux should do**: Either return `Result<com::HResult, com::HResult>` / `com::HResult` for methods annotated with positive status codes in the COM overlay (e.g. `status = true`), or provide a `Present_raw` / `com::status(hr)` option in `bind-c --com`.
+
+## F-033 (G2.3): Compiler ICE `no leaves for [16 x i8]` passing struct containing `c union` by value
+- **Status**: open
+- **Severity**: blocker (worked around by avoiding by-value pass)
+- **Symptom**: Passing a `<= 32`-byte C struct that contains a `c union` (such as `D3D12_RESOURCE_BARRIER` from `bind-c`) by value into a generic method like `ArrayList<D3D12_RESOURCE_BARRIER>.push_within_capacity(barrier)` crashes `cruxc` with `E9000: internal error: IR type mismatch: no leaves for [16 x i8]` (`lowering/abi.cpp:12` / `builder.cpp:561`). The ABI classifier appears to treat `c union` payload arrays (`[N x i8]`) as `Passing::Direct` instead of `Passing::Indirect`.
+- **Minimal repro** (<= 15 lines):
+```crux
+c union Inner { a: u64; b: u64; }
+c struct Outer { kind: u32; flags: u32; inner: Inner; }
+fn take(x: Outer) { discard x; }
+fn main() {
+    var x: Outer = std::memory::c_zeroed<Outer>();
+    take(x); // ICE: E9000: IR type mismatch: no leaves for [8 x i8]
+}
+```
+- **Workaround** (`TEMP WORKAROUND (F-033)` in `src/hal/d3d12.cx`): Batch `D3D12_RESOURCE_BARRIER` into a fixed stack array (`var batch: d3d::D3D12_RESOURCE_BARRIER[16]`) and write fields in place rather than passing `D3D12_RESOURCE_BARRIER` by value into `ArrayList`.
+- **What Crux should do**: Have `contains_array()` / `Passing` classification inspect `c union` IR representations (or lower `[N x i8]` leaves) so structs containing `c union` can be passed by value and stored in `ArrayList<T>`.
+
+## F-034 (G2.3): Cross-package `Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF` (-1)
+- **Status**: open
+- **Severity**: blocker (silent memory corruption / SIGSEGV in match jump table)
+- **Symptom**: When a library package defines a struct with an enum field default (e.g., `pub struct TextureViewDesc { pub format: Format = Format.unknown; pub base_mip: u32 = 0; pub mip_count: u32 = 1; }`), instantiating `TextureViewDesc { .. }` from another package (such as an integration test under `tests/`) compiles without error, but emits `movl $0xffffffff` (`-1`) for the enum field instead of the variant discriminant (`0`), while integer defaults (`0`, `1`) are initialized correctly. Matching on the corrupted enum value then jumps off the end of the switch table and SIGSEGVs / ACCESS_VIOLATIONs on both Windows and Linux.
+- **Minimal repro** (<= 15 lines):
+```crux
+// In library package `mylib`:
+pub enum Format { unknown, rgba8 }
+pub struct ViewDesc { pub format: Format = Format.unknown; pub mip: u32 = 1; }
+pub fn check(d: ViewDesc): u32 { return match d.format { .unknown => 0, .rgba8 => 1, }; }
+
+// In integration test (`tests/t.cx`):
+import mylib;
+fn main(): i32 {
+    let d = mylib::ViewDesc { .. }; // d.format == 0xFFFFFFFF (-1) -> SIGSEGV in check(d)!
+    return mylib::check(d) as i32;
+}
+```
+- **Workaround** (`TEMP WORKAROUND (F-034)` in `src/types.cx` & tests): Provide same-package `.defaults()` constructors (`TextureViewDesc.defaults()`, `SamplerDesc.defaults()`, `BlendState.defaults()`, `DepthStencilState.defaults()`) and pass enum fields explicitly from downstream packages instead of relying on cross-package `..` for enum fields.
+- **What Crux should do**: Serialize/resolve enum variant discriminants properly in cross-package struct field default metadata (and never silently lower an unresolved default to `-1`).

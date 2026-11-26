@@ -1,0 +1,508 @@
+// G2.3 integration test: root `rhift` resources, views, R-G27 parent pinning,
+// pipelines, safe CommandPool/CommandList/RenderPass/ComputePass, CommandBatch,
+// and generic `render_golden_triangle<B: Backend>` matching `triangle.pam` (tolerance 0)
+// across D3D12 (WARP + HW) and Vulkan 1.3 (Win HW + Linux llvmpipe) with 0 debug messages.
+module golden_triangle_test;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::Backend;
+import rhift::BlendState;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::ComputePipelineDesc;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Format;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::QueueKind;
+import rhift::RenderPassDesc;
+import rhift::ResourceState;
+import rhift::SamplerDesc;
+import rhift::Scissor;
+import rhift::StoreOp;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const TRI_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/triangle_vs.dxil");
+const TRI_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/triangle_ps.dxil");
+const TRI_VS_SPV: Slice<u8> = @build::embed("../shaders/out/triangle_vs.spv");
+const TRI_PS_SPV: Slice<u8> = @build::embed("../shaders/out/triangle_ps.spv");
+const GOLDEN_PAM: Slice<u8> = @build::embed("../samples/triangle/golden/triangle.pam");
+
+const GOLDEN_W: u32 = 64;
+const GOLDEN_H: u32 = 64;
+const GOLDEN_PITCH: u32 = 256;
+const WAIT_TIMEOUT_NS: u64 = 10000000000;
+
+fn parse_pam_pixels(pam: Slice<u8>): Slice<u8>? from pam {
+    // Canonical PAM header ends with "ENDHDR\n".
+    let marker: u8[7] = [69, 78, 68, 72, 68, 82, 10];
+    if (pam.len() <= 7) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i + 7 <= pam.len()) {
+        var matched = true;
+        for (var j: usize = 0; j < 7; j += 1) {
+            if (pam[i + j] != marker[j]) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) {
+            let start = i + 7;
+            return pam[start..pam.len()];
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn push_f32_le(out: &mut u8[40], idx: usize, v: f32) {
+    let bits = memory::bitcast<u32>(v);
+    let bs = bits.to_le_bytes();
+    (*out)[idx * 4 + 0] = bs[0];
+    (*out)[idx * 4 + 1] = bs[1];
+    (*out)[idx * 4 + 2] = bs[2];
+    (*out)[idx * 4 + 3] = bs[3];
+}
+
+// =========================================================================
+// 1. Null backend test: buffer I/O, R-G27 view pinning, passes, batches
+// =========================================================================
+
+fn test_null_resources_and_commands(): i32 fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    rhift::null_set_auto_complete(&dev.core, false);
+
+    // 1. Upload buffer write -> GPU copy -> Readback buffer read.
+    var up_usage = Flags<BufferUsage>.empty();
+    up_usage.insert(.copy_src);
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    var src_buf = try dev.core.create_buffer(BufferDesc { size: 64, usage: up_usage, memory: MemoryUsage.upload });
+    let dst_buf = try dev.core.create_buffer(BufferDesc { size: 64, usage: rb_usage, memory: MemoryUsage.readback });
+
+    let pattern: u8[8] = [0x11, 0x22, 0x33, 0x44, 0xAA, 0xBB, 0xCC, 0xDD];
+    try dev.core.write_buffer(&mut src_buf, 8, (&pattern)[0..8]);
+
+    // 2. Texture + TextureView R-G27 parent pinning test.
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let tex = try dev.core.create_texture(TextureDesc {
+        width: 64,
+        height: 64,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        ..
+    });
+    // TEMP WORKAROUND (F-034): use `.defaults()` constructors for structs with enum defaults.
+    let view = try dev.core.create_texture_view(&tex, TextureViewDesc.defaults());
+    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+
+    let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, format: Format.r32_float, offset: 0 }];
+    let gp_desc = GraphicsPipelineDesc {
+        vs_dxil: TRI_VS_DXIL,
+        ps_dxil: TRI_PS_DXIL,
+        vs_spirv: TRI_VS_SPV,
+        ps_spirv: TRI_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.cw,
+        push_constant_bytes: 40,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+    };
+    let gpipe = try dev.core.create_graphics_pipeline(&gp_desc);
+
+    var cpipe_opt: rhift::ComputePipeline? = null;
+    if let cap = dev.features.compute {
+        let cp_desc = ComputePipelineDesc { cs_dxil: TRI_VS_DXIL, cs_spirv: TRI_VS_SPV, push_constant_bytes: 16 };
+        cpipe_opt = try dev.core.create_compute_pipeline(cap, &cp_desc);
+    } else {
+        (move src_buf).abandon();
+        (move dst_buf).abandon();
+        (move view).abandon();
+        (move tex).abandon();
+        (move samp).abandon();
+        (move gpipe).abandon();
+        return ok(10);
+    }
+
+    // 3. Command recording: RenderPass + ComputePass + Copy + Batch submit.
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var cl1 = try pool.begin(&dev.core);
+    cl1.texture_barrier(&tex, ResourceState.undefined, ResourceState.render_target);
+    {
+        let rp_desc = RenderPassDesc {
+            color: ColorAttachment { view: view.key(), load: LoadOp.clear, store: StoreOp.store, clear_color: [0.2, 0.4, 0.6, 1.0] },
+            depth: null,
+            width: 64,
+            height: 64,
+        };
+        var pass = cl1.render(&rp_desc);
+        pass.set_pipeline(&gpipe);
+        pass.set_viewport(Viewport { width: 64.0, height: 64.0, .. });
+        pass.set_scissor(Scissor { width: 64, height: 64, .. });
+        pass.draw(DrawArgs { vertex_count: 3, .. });
+    }
+    cl1.copy_buffer(&src_buf, 8, &dst_buf, 16, 8);
+
+    var cl2 = try pool.begin(&dev.core);
+    if let cap = dev.features.compute {
+        if let cp = &cpipe_opt {
+            var cpass = cl2.compute(cap);
+            cpass.set_pipeline(cp);
+            cpass.dispatch(4, 2, 1);
+        }
+    }
+
+    var batch = dev.graphics.batch();
+    try batch.add(move cl1);
+    try batch.add(move cl2);
+    let sub = try dev.graphics.submit_batch(&dev.core, move batch);
+
+    var out_bytes: u8[8] = [0; 8];
+    try dev.core.read_buffer(&dst_buf, 16, (&mut out_bytes)[0..8]);
+    for (var i: usize = 0; i < 8; i += 1) {
+        if (out_bytes[i] != pattern[i]) {
+            (move src_buf).abandon();
+            (move dst_buf).abandon();
+            (move view).abandon();
+            (move tex).abandon();
+            (move samp).abandon();
+            (move gpipe).abandon();
+            if let cp = move cpipe_opt { (move cp).abandon(); }
+            return ok(11);
+        }
+    }
+
+    // 4. Retire texture BEFORE view -> texture MUST stay alive (pinned by view!) even after GPU completes!
+    try dev.core.retire_texture(move tex, sub);
+    rhift::null_advance_completed(&dev.core, dev.graphics.id(), sub.serial);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    let st_pinned = rhift::null_resource_stats(&dev.core);
+    if (st_pinned.live_textures != 1 || st_pinned.live_views != 1) {
+        (move src_buf).abandon();
+        (move dst_buf).abandon();
+        (move view).abandon();
+        (move samp).abandon();
+        (move gpipe).abandon();
+        if let cp = move cpipe_opt { (move cp).abandon(); }
+        return ok(12);
+    }
+
+    // Now retire view + rest -> collect_retired must destroy view, unpin texture, and destroy texture!
+    try dev.core.retire_texture_view(move view, sub);
+    try dev.core.retire_buffer(move src_buf, sub);
+    try dev.core.retire_buffer(move dst_buf, sub);
+    try dev.core.retire_sampler(move samp, sub);
+    try dev.core.retire_graphics_pipeline(move gpipe, sub);
+    if let cp = move cpipe_opt {
+        try dev.core.retire_compute_pipeline(move cp, sub);
+    }
+    let freed = try dev.core.collect_retired(dev.graphics.id());
+    let st_after = rhift::null_resource_stats(&dev.core);
+    if (freed != 7
+        || st_after.live_buffers != 0
+        || st_after.live_textures != 0
+        || st_after.live_views != 0
+        || st_after.live_samplers != 0
+        || st_after.live_pipelines != 0
+        || st_after.draw_count != 1
+        || st_after.dispatch_count != 1
+        || st_after.barrier_count != 1
+        || st_after.copy_count != 1
+        || st_after.submit_count != 1)
+    {
+        return ok(13);
+    }
+
+    (move dev).close();
+    return ok(0);
+}
+
+// =========================================================================
+// 2. Generic real-GPU golden triangle rendered purely through `rhift` API
+// =========================================================================
+
+fn render_golden_triangle<B: Backend>(
+    dev: &mut Device<B>,
+    label: StringView,
+): i32 fails GpuError {
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let rt = try dev.core.create_texture(TextureDesc {
+        width: GOLDEN_W,
+        height: GOLDEN_H,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        clear_color: [0.2, 0.4, 0.6, 1.0],
+        ..
+    });
+    // TEMP WORKAROUND (F-034): use `.defaults()` constructors for structs with enum defaults.
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let readback = try dev.core.create_buffer(BufferDesc {
+        size: (GOLDEN_H * GOLDEN_PITCH) as u64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, format: Format.r32_float, offset: 0 }];
+    let pso_desc = GraphicsPipelineDesc {
+        vs_dxil: TRI_VS_DXIL,
+        ps_dxil: TRI_PS_DXIL,
+        vs_spirv: TRI_VS_SPV,
+        ps_spirv: TRI_PS_SPV,
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState.defaults(),
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.cw,
+        push_constant_bytes: 40,
+        vertex_bindings: (&empty_vb)[0..0],
+        vertex_attributes: (&empty_va)[0..0],
+    };
+    let pso = try dev.core.create_graphics_pipeline(&pso_desc);
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    // Front CW triangle (gold) + back CCW triangle (magenta, must be culled).
+    var front_push: u8[40] = [0; 40];
+    push_f32_le(&mut front_push, 0, 1.0);
+    push_f32_le(&mut front_push, 1, 0.8);
+    push_f32_le(&mut front_push, 2, 0.0);
+    push_f32_le(&mut front_push, 3, 1.0);
+    push_f32_le(&mut front_push, 4, -0.75);
+    push_f32_le(&mut front_push, 5, 0.75);
+    push_f32_le(&mut front_push, 6, 0.25);
+    push_f32_le(&mut front_push, 7, 0.75);
+    push_f32_le(&mut front_push, 8, -0.75);
+    push_f32_le(&mut front_push, 9, -0.5);
+
+    var back_push: u8[40] = [0; 40];
+    push_f32_le(&mut back_push, 0, 1.0);
+    push_f32_le(&mut back_push, 1, 0.0);
+    push_f32_le(&mut back_push, 2, 1.0);
+    push_f32_le(&mut back_push, 3, 1.0);
+    push_f32_le(&mut back_push, 4, 0.75);
+    push_f32_le(&mut back_push, 5, -0.75);
+    push_f32_le(&mut back_push, 6, 0.75);
+    push_f32_le(&mut back_push, 7, 0.5);
+    push_f32_le(&mut back_push, 8, -0.25);
+    push_f32_le(&mut back_push, 9, -0.75);
+
+    var cl = try pool.begin(&dev.core);
+    cl.texture_barrier(&rt, ResourceState.undefined, ResourceState.render_target);
+    {
+        let rp_desc = RenderPassDesc {
+            color: ColorAttachment {
+                view: rtv.key(),
+                load: LoadOp.clear,
+                store: StoreOp.store,
+                clear_color: [0.2, 0.4, 0.6, 1.0],
+            },
+            depth: null,
+            width: GOLDEN_W,
+            height: GOLDEN_H,
+        };
+        var pass = cl.render(&rp_desc);
+        pass.set_pipeline(&pso);
+        pass.set_viewport(Viewport { width: GOLDEN_W as f32, height: GOLDEN_H as f32, .. });
+        pass.set_scissor(Scissor { width: GOLDEN_W, height: GOLDEN_H, .. });
+        pass.set_push_constants(0, (&front_push)[0..40]);
+        pass.draw(DrawArgs { vertex_count: 3, .. });
+        pass.set_push_constants(0, (&back_push)[0..40]);
+        pass.draw(DrawArgs { vertex_count: 3, .. });
+    }
+    cl.texture_barrier(&rt, ResourceState.render_target, ResourceState.copy_src);
+    cl.copy_texture_to_buffer(&rt, &readback, GOLDEN_W, GOLDEN_H, GOLDEN_PITCH, 0);
+    cl.buffer_barrier(&readback, ResourceState.copy_dst, ResourceState.common);
+
+    let sub = try dev.graphics.submit(&dev.core, move cl);
+    let done = try dev.core.wait(sub, WAIT_TIMEOUT_NS);
+
+    var raw_rb = ArrayList<u8>.new();
+    try raw_rb.try_resize_zeroed((GOLDEN_H * GOLDEN_PITCH) as usize);
+    try dev.core.read_buffer(&readback, 0, raw_rb.as_mut_slice());
+
+    // Retire everything cleanly and collect!
+    try dev.core.retire_graphics_pipeline(move pso, sub);
+    try dev.core.retire_texture(move rt, sub);
+    try dev.core.retire_texture_view(move rtv, sub);
+    try dev.core.retire_buffer(move readback, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+
+    if (!done) {
+        return ok(101);
+    }
+
+    // Compare packed 64x64 RGBA8 pixels against golden/triangle.pam with tolerance 0!
+    if let golden_px = parse_pam_pixels(GOLDEN_PAM) {
+        let row_bytes = (GOLDEN_W as usize) * 4;
+        if (golden_px.len() != (GOLDEN_H as usize) * row_bytes) {
+            return ok(102);
+        }
+        var mismatches: u64 = 0;
+        for (var y: usize = 0; y < (GOLDEN_H as usize); y += 1) {
+            let src_row = y * (GOLDEN_PITCH as usize);
+            let dst_row = y * row_bytes;
+            for (var x: usize = 0; x < row_bytes; x += 1) {
+                if (raw_rb[src_row + x] != golden_px[dst_row + x]) {
+                    mismatches += 1;
+                }
+            }
+        }
+        if (mismatches != 0) {
+            discard io::eprintln($"[golden] {label}: {mismatches} byte mismatches vs triangle.pam!");
+            return ok(103);
+        }
+    } else {
+        return ok(104);
+    }
+
+    let msgs = dev.core.debug_message_count();
+    if (msgs != 0) {
+        discard io::eprintln($"[golden] {label}: debug messages = {msgs}");
+        return ok(105);
+    }
+    discard io::println($"G2.3 {label} golden triangle PASS (tolerance=0, 0 debug messages)");
+    return ok(0);
+}
+
+@target::os("windows")
+fn test_platform_golden(): i32 fails GpuError {
+    // D3D12 WARP + HW
+    {
+        let inst = try Instance<D3d12>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.software) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let rc = try render_golden_triangle<D3d12>(&mut dev, "D3D12 WARP");
+                (move dev).close();
+                if (rc != 0) { return ok(rc); }
+                break;
+            }
+        }
+        for (var i: usize = 0; i < adapters.len(); i += 1) {
+            let a = adapters[i];
+            if (a.kind == AdapterKind.discrete || a.kind == AdapterKind.integrated) {
+                var dev = try inst.open(&a, DeviceDesc { .. });
+                let rc = try render_golden_triangle<D3d12>(&mut dev, "D3D12 HW");
+                (move dev).close();
+                if (rc != 0) { return ok(rc); }
+                break;
+            }
+        }
+    }
+    // Vulkan 1.3 HW
+    {
+        let inst = try Instance<Vulkan>.create(InstanceDesc {
+            debug: DebugLevel.validation,
+            allow_software: true,
+            ..
+        });
+        let adapters = inst.adapters();
+        if (adapters.len() > 0) {
+            let a = adapters[0];
+            var dev = try inst.open(&a, DeviceDesc { .. });
+            let rc = try render_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
+            (move dev).close();
+            if (rc != 0) { return ok(rc); }
+        }
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn test_platform_golden(): i32 fails GpuError {
+    let inst = try Instance<Vulkan>.create(InstanceDesc {
+        debug: DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    if (adapters.len() > 0) {
+        let a = adapters[0];
+        var dev = try inst.open(&a, DeviceDesc { .. });
+        let rc = try render_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
+        (move dev).close();
+        if (rc != 0) { return ok(rc); }
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_null_resources_and_commands() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.3 Null resources/commands failed rc={rc}");
+                return rc;
+            }
+            discard io::println("G2.3 Null resources/commands + R-G27 pinning PASS");
+        },
+        err(_) => {
+            discard io::eprintln("G2.3 Null resources/commands returned GpuError");
+            return 1;
+        },
+    }
+
+    match test_platform_golden() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.3 platform golden failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("G2.3 platform golden returned GpuError");
+            return 2;
+        },
+    }
+    return 0;
+}

@@ -10,6 +10,8 @@ import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
+import hal::backend::RawCommandList;
+import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
@@ -22,20 +24,39 @@ import std::collection::ArrayList;
 import std::sync::Mutex;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DeviceId;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
 import types::Extent2D;
 import types::Feature;
 import types::FeatureSet;
 import types::Format;
+import types::GraphicsPipelineDesc;
+import types::IndexFormat;
 import types::InstanceDesc;
+import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
+import types::RenderPassDesc;
+import types::ResourceKey;
+import types::ResourceState;
+import types::SamplerDesc;
+import types::Scissor;
 import types::Serial;
 import types::Submission;
 import types::SwapchainDesc;
+import types::TextureBarrier;
+import types::TextureDesc;
+import types::TextureUsageFlags;
+import types::TextureViewDesc;
+import types::Viewport;
 
 // Process-unique monotonic device id (only used to tag tokens against cross-device misuse).
 static NEXT_DEVICE_ID: Atomic<u64> = Atomic<u64>.new(1);
@@ -395,6 +416,810 @@ pub fn DeviceCore.pending_retire_count(self: &DeviceCore<B>): usize {
     return g.get().pending_count();
 }
 
+// =========================================================================
+// G2.3 Linear Resource Owner Tokens (rhift-design.md §4.4)
+// =========================================================================
+
+pub linear struct Buffer {
+    res_key: ResourceKey;
+    buf_size: u64;
+    buf_usage: BufferUsageFlags;
+    buf_memory: MemoryUsage;
+}
+
+pub fn Buffer.key(self: &Buffer): ResourceKey { return self.res_key; }
+pub fn Buffer.size(self: &Buffer): u64 { return self.buf_size; }
+pub fn Buffer.usage(self: &Buffer): BufferUsageFlags { return self.buf_usage; }
+pub fn Buffer.memory(self: &Buffer): MemoryUsage { return self.buf_memory; }
+pub fn Buffer.abandon(self: Buffer) {
+    let Buffer { res_key, .. } = move self;
+    discard res_key;
+}
+
+pub linear struct Texture {
+    res_key: ResourceKey;
+    tex_width: u32;
+    tex_height: u32;
+    tex_format: Format;
+    tex_usage: TextureUsageFlags;
+}
+
+pub fn Texture.key(self: &Texture): ResourceKey { return self.res_key; }
+pub fn Texture.width(self: &Texture): u32 { return self.tex_width; }
+pub fn Texture.height(self: &Texture): u32 { return self.tex_height; }
+pub fn Texture.extent(self: &Texture): Extent2D { return Extent2D { width: self.tex_width, height: self.tex_height }; }
+pub fn Texture.format(self: &Texture): Format { return self.tex_format; }
+pub fn Texture.usage(self: &Texture): TextureUsageFlags { return self.tex_usage; }
+pub fn Texture.abandon(self: Texture) {
+    let Texture { res_key, .. } = move self;
+    discard res_key;
+}
+
+pub linear struct TextureView {
+    res_key: ResourceKey;
+    view_format: Format;
+    view_width: u32;
+    view_height: u32;
+    parent_slot: u32;
+    parent_gen: u32;
+}
+
+pub fn TextureView.key(self: &TextureView): ResourceKey { return self.res_key; }
+pub fn TextureView.format(self: &TextureView): Format { return self.view_format; }
+pub fn TextureView.extent(self: &TextureView): Extent2D { return Extent2D { width: self.view_width, height: self.view_height }; }
+pub fn TextureView.abandon(self: TextureView) {
+    let TextureView { res_key, .. } = move self;
+    discard res_key;
+}
+
+pub linear struct Sampler {
+    res_key: ResourceKey;
+}
+
+pub fn Sampler.key(self: &Sampler): ResourceKey { return self.res_key; }
+pub fn Sampler.abandon(self: Sampler) {
+    let Sampler { res_key } = move self;
+    discard res_key;
+}
+
+pub linear struct GraphicsPipeline {
+    res_key: ResourceKey;
+    push_bytes: u32;
+}
+
+pub fn GraphicsPipeline.key(self: &GraphicsPipeline): ResourceKey { return self.res_key; }
+pub fn GraphicsPipeline.push_constant_bytes(self: &GraphicsPipeline): u32 { return self.push_bytes; }
+pub fn GraphicsPipeline.abandon(self: GraphicsPipeline) {
+    let GraphicsPipeline { res_key, .. } = move self;
+    discard res_key;
+}
+
+pub linear struct ComputePipeline {
+    res_key: ResourceKey;
+    push_bytes: u32;
+}
+
+pub fn ComputePipeline.key(self: &ComputePipeline): ResourceKey { return self.res_key; }
+pub fn ComputePipeline.push_constant_bytes(self: &ComputePipeline): u32 { return self.push_bytes; }
+pub fn ComputePipeline.abandon(self: ComputePipeline) {
+    let ComputePipeline { res_key, .. } = move self;
+    discard res_key;
+}
+
+// =========================================================================
+// DeviceCore<B> G2.3 Resource Creation, Mapped I/O, and Deferred Retirement
+// =========================================================================
+
+pub fn DeviceCore.create_buffer(self: &DeviceCore<B>, desc: BufferDesc): Buffer fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_buffer(dev, &desc);
+            match self.track_resource(ResourceKind.buffer, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_buffer(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(Buffer {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                buf_size: desc.size,
+                buf_usage: desc.usage,
+                buf_memory: desc.memory,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.write_buffer(
+    self: &DeviceCore<B>,
+    buf: &mut Buffer,
+    offset: u64,
+    data: Slice<u8>,
+) fails GpuError {
+    if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    let len = data.len() as u64;
+    if (offset > buf.buf_size || len > buf.buf_size - offset) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            return B.write_buffer(dev, buf.res_key.slot, buf.res_key.generation, offset, data);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.read_buffer(
+    self: &DeviceCore<B>,
+    buf: &Buffer,
+    offset: u64,
+    dst: SliceMut<u8>,
+) fails GpuError {
+    if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    let len = dst.len() as u64;
+    if (offset > buf.buf_size || len > buf.buf_size - offset) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            return B.read_buffer(dev, buf.res_key.slot, buf.res_key.generation, offset, dst);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_texture(self: &DeviceCore<B>, desc: TextureDesc): Texture fails GpuError {
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_texture(dev, &desc);
+            match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_texture(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(Texture {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                tex_width: desc.width,
+                tex_height: desc.height,
+                tex_format: desc.format,
+                tex_usage: desc.usage,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Creates a TextureView child token and pins its parent Texture in RetireQueue (R-G27).
+pub fn DeviceCore.create_texture_view(
+    self: &DeviceCore<B>,
+    tex: &Texture,
+    desc: TextureViewDesc,
+): TextureView fails GpuError {
+    if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var fmt = desc.format;
+    if (fmt == Format.unknown) {
+        fmt = tex.tex_format;
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_texture_view(dev, tex.res_key.slot, tex.res_key.generation, &desc);
+            match self.track_resource(ResourceKind.view, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_texture_view(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            discard self.pin_resource(ResourceKind.texture, tex.res_key.slot, tex.res_key.generation);
+            return ok(TextureView {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                view_format: fmt,
+                view_width: tex.tex_width,
+                view_height: tex.tex_height,
+                parent_slot: tex.res_key.slot,
+                parent_gen: tex.res_key.generation,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_sampler(self: &DeviceCore<B>, desc: SamplerDesc): Sampler fails GpuError {
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_sampler(dev, &desc);
+            match self.track_resource(ResourceKind.sampler, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_sampler(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(Sampler {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_graphics_pipeline(
+    self: &DeviceCore<B>,
+    desc: &GraphicsPipelineDesc,
+): GraphicsPipeline fails GpuError {
+    if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_graphics_pipeline(dev, desc);
+            match self.track_resource(ResourceKind.pipeline, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_graphics_pipeline(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(GraphicsPipeline {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                push_bytes: desc.push_constant_bytes,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_compute_pipeline(
+    self: &DeviceCore<B>,
+    cap: ComputeCap,
+    desc: &ComputePipelineDesc,
+): ComputePipeline fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.create_compute_pipeline(dev, desc);
+            match self.track_resource(ResourceKind.compute_pipeline, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_compute_pipeline(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(ComputePipeline {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                push_bytes: desc.push_constant_bytes,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.retire_buffer(self: &DeviceCore<B>, buf: Buffer, after: Submission) fails GpuError {
+    let Buffer { res_key, .. } = move buf;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.buffer, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+pub fn DeviceCore.retire_texture(self: &DeviceCore<B>, tex: Texture, after: Submission) fails GpuError {
+    let Texture { res_key, .. } = move tex;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.texture, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+pub fn DeviceCore.retire_texture_view(self: &DeviceCore<B>, view: TextureView, after: Submission) fails GpuError {
+    let TextureView { res_key, parent_slot, parent_gen, .. } = move view;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    return g.get_mut().retire_with_parent(
+        ResourceKind.view,
+        res_key.slot,
+        res_key.generation,
+        after.queue,
+        after.serial,
+        ResourceKind.texture,
+        parent_slot,
+        parent_gen,
+    );
+}
+
+pub fn DeviceCore.retire_sampler(self: &DeviceCore<B>, samp: Sampler, after: Submission) fails GpuError {
+    let Sampler { res_key } = move samp;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.sampler, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+pub fn DeviceCore.retire_graphics_pipeline(
+    self: &DeviceCore<B>,
+    pipe: GraphicsPipeline,
+    after: Submission,
+) fails GpuError {
+    let GraphicsPipeline { res_key, .. } = move pipe;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.pipeline, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+pub fn DeviceCore.retire_compute_pipeline(
+    self: &DeviceCore<B>,
+    pipe: ComputePipeline,
+    after: Submission,
+) fails GpuError {
+    let ComputePipeline { res_key, .. } = move pipe;
+    if (res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.compute_pipeline, res_key.slot, res_key.generation, after.queue, after.serial);
+}
+
+fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
+    unsafe {
+        match e.kind {
+            .buffer => { B.destroy_buffer(dev, e.slot, e.generation); },
+            .texture => { B.destroy_texture(dev, e.slot, e.generation); },
+            .view => { B.destroy_texture_view(dev, e.slot, e.generation); },
+            .sampler => { B.destroy_sampler(dev, e.slot, e.generation); },
+            .pipeline => { B.destroy_graphics_pipeline(dev, e.slot, e.generation); },
+            .compute_pipeline => { B.destroy_compute_pipeline(dev, e.slot, e.generation); },
+            _ => {},
+        }
+    }
+}
+
+// Reaps completed in-flight command lists and destroys all retired, unpinned resources whose
+// GPU serial on `queue` has completed (cascade-unpinning parent textures when child views free).
+pub fn DeviceCore.collect_retired(self: &DeviceCore<B>, queue: QueueId): usize fails GpuError {
+    if let dev = self.raw {
+        unsafe {
+            B.device_reap_completed(dev);
+        }
+        let done = self.completed(queue);
+        var total: usize = 0;
+        var batch = ArrayList<RetireEntry>.new();
+        while (true) {
+            batch.clear();
+            {
+                var g = self.retire_q.lock();
+                try g.get_mut().collect_ready(queue, done, &mut batch);
+            }
+            if (batch.len() == 0) {
+                break;
+            }
+            var unpinned_any = false;
+            for (var i: usize = 0; i < batch.len(); i += 1) {
+                let e = batch[i];
+                destroy_retired_entry<B>(dev, e);
+                total += 1;
+                if (e.has_parent) {
+                    var g = self.retire_q.lock();
+                    if (g.get_mut().unpin(e.parent_kind, e.parent_slot, e.parent_gen)) {
+                        unpinned_any = true;
+                    }
+                }
+            }
+            if (!unpinned_any) {
+                break;
+            }
+        }
+        return ok(total);
+    }
+    return ok(0);
+}
+
+// =========================================================================
+// G2.3 Safe Command Recording: CommandPool<B>, CommandList<B>, RenderPass<B>, ComputePass<B>
+// =========================================================================
+
+pub fn DeviceCore.create_command_pool(
+    self: &DeviceCore<B>,
+    kind: QueueKind,
+): CommandPool<B> fails GpuError {
+    if let dev = self.raw {
+        unsafe {
+            let raw_pool = try B.create_command_pool(dev, kind);
+            return ok(CommandPool<B> {
+                raw: raw_pool,
+                dev_id: self.dev_id,
+                pool_kind: kind,
+                alive: true,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub struct CommandPool<B: Backend> {
+    raw: RawCommandPool;
+    dev_id: DeviceId;
+    pool_kind: QueueKind;
+    alive: bool;
+}
+
+drop fn CommandPool(self: &mut CommandPool<B>) {
+    if (self.alive) {
+        self.alive = false;
+        unsafe {
+            B.destroy_command_pool(self.raw);
+        }
+    }
+}
+
+pub fn CommandPool.kind(self: &CommandPool<B>): QueueKind {
+    return self.pool_kind;
+}
+
+pub fn CommandPool.begin(
+    self: &mut CommandPool<B>,
+    core: &DeviceCore<B>,
+): CommandList<B> fails GpuError {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (core.dev_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if let dev = core.raw {
+        unsafe {
+            let raw_cl = try B.cmd_begin(dev, self.raw);
+            return ok(CommandList<B> {
+                raw: raw_cl,
+                dev_raw: dev,
+                dev_id: self.dev_id,
+                cmd_kind: self.pool_kind,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub linear struct CommandList<B: Backend> {
+    raw: RawCommandList;
+    dev_raw: RawDevice;
+    dev_id: DeviceId;
+    cmd_kind: QueueKind;
+}
+
+pub fn CommandList.kind(self: &CommandList<B>): QueueKind {
+    return self.cmd_kind;
+}
+
+pub fn CommandList.abandon(self: CommandList<B>) {
+    let CommandList { raw, .. } = move self;
+    unsafe {
+        B.cmd_abandon(raw);
+    }
+}
+
+pub fn CommandList.texture_barrier(
+    self: &mut CommandList<B>,
+    tex: &Texture,
+    before: ResourceState,
+    after: ResourceState,
+) {
+    if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
+        return;
+    }
+    let tb: TextureBarrier[1] = [TextureBarrier {
+        texture: tex.res_key,
+        before: before,
+        after: after,
+    }];
+    let empty_buf: BufferBarrier[1] = [BufferBarrier {
+        buffer: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
+        before: ResourceState.common,
+        after: ResourceState.common,
+    }];
+    unsafe {
+        B.cmd_barriers(self.dev_raw, self.raw, (&tb)[0..1], (&empty_buf)[0..0]);
+    }
+}
+
+pub fn CommandList.buffer_barrier(
+    self: &mut CommandList<B>,
+    buf: &Buffer,
+    before: ResourceState,
+    after: ResourceState,
+) {
+    if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
+        return;
+    }
+    let empty_tex: TextureBarrier[1] = [TextureBarrier {
+        texture: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
+        before: ResourceState.common,
+        after: ResourceState.common,
+    }];
+    let bb: BufferBarrier[1] = [BufferBarrier {
+        buffer: buf.res_key,
+        before: before,
+        after: after,
+    }];
+    unsafe {
+        B.cmd_barriers(self.dev_raw, self.raw, (&empty_tex)[0..0], (&bb)[0..1]);
+    }
+}
+
+pub fn CommandList.barriers(
+    self: &mut CommandList<B>,
+    tex_barriers: Slice<TextureBarrier>,
+    buf_barriers: Slice<BufferBarrier>,
+) {
+    unsafe {
+        B.cmd_barriers(self.dev_raw, self.raw, tex_barriers, buf_barriers);
+    }
+}
+
+pub fn CommandList.copy_buffer(
+    self: &mut CommandList<B>,
+    src: &Buffer,
+    src_offset: u64,
+    dst: &Buffer,
+    dst_offset: u64,
+    size: u64,
+) {
+    if (src.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        return;
+    }
+    unsafe {
+        B.cmd_copy_buffer(
+            self.dev_raw,
+            self.raw,
+            src.res_key.slot,
+            src.res_key.generation,
+            src_offset,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            dst_offset,
+            size,
+        );
+    }
+}
+
+pub fn CommandList.copy_texture_to_buffer(
+    self: &mut CommandList<B>,
+    tex: &Texture,
+    dst: &Buffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    if (tex.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        return;
+    }
+    unsafe {
+        B.cmd_copy_texture_to_buffer(
+            self.dev_raw,
+            self.raw,
+            tex.res_key.slot,
+            tex.res_key.generation,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            width,
+            height,
+            row_pitch,
+            buffer_offset,
+        );
+    }
+}
+
+// Scoped render pass borrowing `&mut CommandList<B>` exclusively until `drop fn RenderPass`
+// ends rendering (making nested passes or barriers inside a pass a compile-time E0202 error).
+pub ref struct RenderPass<B: Backend> {
+    cl: &mut CommandList<B>;
+}
+
+drop fn RenderPass(self: &mut RenderPass<B>) {
+    unsafe {
+        B.cmd_end_render_pass(self.cl.dev_raw, self.cl.raw);
+    }
+}
+
+pub fn CommandList.render(
+    self: &mut CommandList<B>,
+    desc: &RenderPassDesc,
+): RenderPass<B> from self {
+    unsafe {
+        B.cmd_begin_render_pass(self.dev_raw, self.raw, desc);
+    }
+    return RenderPass<B> { cl: move self };
+}
+
+pub fn RenderPass.set_pipeline(self: &mut RenderPass<B>, pipe: &GraphicsPipeline) {
+    if (pipe.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        return;
+    }
+    unsafe {
+        B.cmd_set_graphics_pipeline(self.cl.dev_raw, self.cl.raw, pipe.res_key.slot, pipe.res_key.generation);
+    }
+}
+
+pub fn RenderPass.set_viewport(self: &mut RenderPass<B>, vp: Viewport) {
+    unsafe {
+        B.cmd_set_viewport(self.cl.dev_raw, self.cl.raw, vp);
+    }
+}
+
+pub fn RenderPass.set_scissor(self: &mut RenderPass<B>, sc: Scissor) {
+    unsafe {
+        B.cmd_set_scissor(self.cl.dev_raw, self.cl.raw, sc);
+    }
+}
+
+pub fn RenderPass.set_push_constants(self: &mut RenderPass<B>, offset: u32, data: Slice<u8>) {
+    unsafe {
+        B.cmd_set_push_constants(self.cl.dev_raw, self.cl.raw, offset, data);
+    }
+}
+
+pub fn RenderPass.set_vertex_buffer(
+    self: &mut RenderPass<B>,
+    binding: u32,
+    buf: &Buffer,
+    offset: u64,
+    stride: u32,
+) {
+    if (buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        return;
+    }
+    unsafe {
+        B.cmd_set_vertex_buffer(
+            self.cl.dev_raw,
+            self.cl.raw,
+            binding,
+            buf.res_key.slot,
+            buf.res_key.generation,
+            offset,
+            stride,
+        );
+    }
+}
+
+pub fn RenderPass.set_index_buffer(
+    self: &mut RenderPass<B>,
+    buf: &Buffer,
+    offset: u64,
+    format: IndexFormat,
+) {
+    if (buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        return;
+    }
+    unsafe {
+        B.cmd_set_index_buffer(
+            self.cl.dev_raw,
+            self.cl.raw,
+            buf.res_key.slot,
+            buf.res_key.generation,
+            offset,
+            format,
+        );
+    }
+}
+
+pub fn RenderPass.draw(self: &mut RenderPass<B>, args: DrawArgs) {
+    unsafe {
+        B.cmd_draw(self.cl.dev_raw, self.cl.raw, args);
+    }
+}
+
+pub fn RenderPass.draw_indexed(self: &mut RenderPass<B>, args: DrawIndexedArgs) {
+    unsafe {
+        B.cmd_draw_indexed(self.cl.dev_raw, self.cl.raw, args);
+    }
+}
+
+// Scoped compute pass gated by `ComputeCap` capability token.
+pub ref struct ComputePass<B: Backend> {
+    cl: &mut CommandList<B>;
+}
+
+pub fn CommandList.compute(
+    self: &mut CommandList<B>,
+    cap: ComputeCap,
+): ComputePass<B> from self {
+    discard cap;
+    return ComputePass<B> { cl: move self };
+}
+
+pub fn ComputePass.set_pipeline(self: &mut ComputePass<B>, pipe: &ComputePipeline) {
+    if (pipe.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        return;
+    }
+    unsafe {
+        B.cmd_set_compute_pipeline(self.cl.dev_raw, self.cl.raw, pipe.res_key.slot, pipe.res_key.generation);
+    }
+}
+
+pub fn ComputePass.set_push_constants(self: &mut ComputePass<B>, offset: u32, data: Slice<u8>) {
+    unsafe {
+        B.cmd_set_compute_push_constants(self.cl.dev_raw, self.cl.raw, offset, data);
+    }
+}
+
+pub fn ComputePass.dispatch(self: &mut ComputePass<B>, x: u32, y: u32, z: u32) {
+    unsafe {
+        B.cmd_dispatch(self.cl.dev_raw, self.cl.raw, x, y, z);
+    }
+}
+
+// Batch container that consumes linear `CommandList<B>` tokens for multi-list submission.
+pub struct CommandBatch<B: Backend> {
+    dev_id: DeviceId;
+    batch_kind: QueueKind;
+    lists: ArrayList<RawCommandList>;
+}
+
+drop fn CommandBatch(self: &mut CommandBatch<B>) {
+    for (var i: usize = 0; i < self.lists.len(); i += 1) {
+        unsafe {
+            B.cmd_abandon(self.lists[i]);
+        }
+    }
+    self.lists.clear();
+}
+
+pub fn Queue.batch(self: &Queue<B>): CommandBatch<B> {
+    return CommandBatch<B> {
+        dev_id: self.device_id,
+        batch_kind: self.queue_kind,
+        lists: ArrayList<RawCommandList>.new(),
+    };
+}
+
+pub fn CommandBatch.add(self: &mut CommandBatch<B>, cl: CommandList<B>) fails GpuError {
+    let CommandList { raw, dev_id, cmd_kind, .. } = move cl;
+    if (dev_id.repr() != self.dev_id.repr()) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (cmd_kind != self.batch_kind) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    match self.lists.try_push(raw) {
+        ok() => { return ok(); },
+        err(e) => {
+            unsafe { B.cmd_abandon(raw); }
+            return err(GpuError.alloc { cause: e });
+        },
+    }
+}
+
 // Creates a swapchain bound to an OS window/surface.
 // SAFETY: Caller guarantees the native window/surface represented by `window` remains valid
 // until the returned `Swapchain<B>` is closed or dropped.
@@ -716,6 +1541,66 @@ pub fn Queue.wait_for(self: &mut Queue<B>, core: &DeviceCore<B>, other: Submissi
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+// Submits a single recorded `CommandList<B>` on this queue and returns its timeline Submission.
+pub fn Queue.submit(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    cl: CommandList<B>,
+): Submission fails GpuError {
+    let CommandList { raw, dev_id, cmd_kind, .. } = move cl;
+    if (self.device_id.repr() != core.dev_id.repr() || dev_id.repr() != self.device_id.repr()) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (cmd_kind != self.queue_kind) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            unsafe {
+                let s = try B.queue_submit(dev, q, raw);
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
+        }
+    }
+    unsafe { B.cmd_abandon(raw); }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Submits a batch of recorded `CommandList<B>`s in order and returns the timeline Submission.
+pub fn Queue.submit_batch(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    batch: CommandBatch<B>,
+): Submission fails GpuError {
+    var b = move batch;
+    if (self.device_id.repr() != core.dev_id.repr() || b.dev_id.repr() != self.device_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (b.batch_kind != self.queue_kind) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (b.lists.len() == 0) {
+        return self.signal(core);
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            let sl = b.lists.as_slice();
+            unsafe {
+                let res = B.queue_submit_batch(dev, q, sl);
+                // Ownership of every RawCommandList transferred to `queue_submit_batch` (even on error).
+                b.lists.clear();
+                let s = try res;
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 // Presents an acquired swapchain image (consuming the linear `FrameImage<B>`) and returns the
 // timeline Submission serial for the present.
 pub fn Queue.present(
@@ -813,6 +1698,18 @@ fn teardown_device<B: Backend>(dev: &mut Device<B>) {
             {
                 var g = dev.core.retire_q.lock();
                 discard g.get_mut().drain_all(&mut drained);
+            }
+            B.device_reap_completed(raw_dev);
+            // Destroy views before textures so parent/child teardown order is always clean.
+            for (var i: usize = 0; i < drained.len(); i += 1) {
+                if (drained[i].kind == ResourceKind.view) {
+                    destroy_retired_entry<B>(raw_dev, drained[i]);
+                }
+            }
+            for (var i: usize = 0; i < drained.len(); i += 1) {
+                if (drained[i].kind != ResourceKind.view) {
+                    destroy_retired_entry<B>(raw_dev, drained[i]);
+                }
             }
             if let cq = &mut dev.compute {
                 if let rcq = cq.raw {

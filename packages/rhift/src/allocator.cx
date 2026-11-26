@@ -1,0 +1,357 @@
+// Sub-allocator for GPU memory heaps (OffsetAllocator-style coalescing block allocator, rhift-design.md §4.5).
+// Pure safe Crux with checked arithmetic, power-of-two alignment guards, generation-checked handles,
+// and O(1) neighbor coalescing on free (Guards 1-5 from C3 M4).
+module allocator;
+
+import error::GpuError;
+import error::InvalidKind;
+import error::MemoryKind;
+import std::collection::ArrayList;
+
+const NO_NODE: u32 = 0xFFFFFFFF;
+
+pub struct AllocHandle {
+    pub offset: u64;
+    pub size: u64;
+    node: u32;
+    generation: u32;
+}
+
+pub struct AllocStats {
+    pub total_size: u64;
+    pub used_bytes: u64;
+    pub free_bytes: u64;
+    pub live_allocations: u32;
+    pub free_blocks: u32;
+}
+
+struct BlockNode {
+    offset: u64;
+    size: u64;
+    alloc_offset: u64;
+    alloc_size: u64;
+    prev: u32;
+    next: u32;
+    generation: u32;
+    in_use: bool;
+    alive: bool;
+}
+
+pub struct OffsetAllocator {
+    capacity: u64;
+    max_nodes: u32;
+    nodes: ArrayList<BlockNode>;
+    free_node_ids: ArrayList<u32>;
+    head: u32;
+    used_bytes: u64;
+    live_allocs: u32;
+    free_blocks: u32;
+}
+
+fn is_power_of_two(v: u64): bool {
+    return v != 0 && (v & (v - 1)) == 0;
+}
+
+fn align_up_checked(val: u64, align: u64): u64? {
+    let mask = align - 1;
+    if (val > 0xFFFFFFFFFFFFFFFF - mask) {
+        return null;
+    }
+    return (val + mask) & (~mask);
+}
+
+pub fn OffsetAllocator.new(capacity: u64, max_allocs: u32): OffsetAllocator fails GpuError {
+    if (capacity == 0 || max_allocs == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    // Cap node table to 2 * max_allocs + 1 (guarded against u32 overflow).
+    var max_nodes: u32 = max_allocs;
+    if (max_nodes > 0x3FFFFFFF) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    max_nodes = max_nodes * 2 + 1;
+
+    var nodes = ArrayList<BlockNode>.new();
+    try nodes.try_reserve(16);
+    try nodes.try_push(BlockNode {
+        offset: 0,
+        size: capacity,
+        alloc_offset: 0,
+        alloc_size: 0,
+        prev: NO_NODE,
+        next: NO_NODE,
+        generation: 1,
+        in_use: false,
+        alive: true,
+    });
+    return ok(OffsetAllocator {
+        capacity: capacity,
+        max_nodes: max_nodes,
+        nodes: move nodes,
+        free_node_ids: ArrayList<u32>.new(),
+        head: 0,
+        used_bytes: 0,
+        live_allocs: 0,
+        free_blocks: 1,
+    });
+}
+
+fn OffsetAllocator.alloc_node(self: &mut OffsetAllocator, node: BlockNode): u32 fails GpuError {
+    if (self.free_node_ids.len() > 0) {
+        if let id = self.free_node_ids.pop() {
+            var gen = self.nodes[id as usize].generation;
+            gen = gen + 1;
+            if (gen == 0) {
+                gen = 1;
+            }
+            var n = node;
+            n.generation = gen;
+            n.alive = true;
+            self.nodes[id as usize] = n;
+            return ok(id);
+        }
+    }
+    if ((self.nodes.len() as u32) >= self.max_nodes) {
+        return err(GpuError.out_of_memory { kind: MemoryKind.pool });
+    }
+    let id = self.nodes.len() as u32;
+    var n = node;
+    n.generation = 1;
+    n.alive = true;
+    try self.nodes.try_push(n);
+    return ok(id);
+}
+
+fn OffsetAllocator.release_node(self: &mut OffsetAllocator, id: u32) {
+    self.nodes[id as usize].alive = false;
+    self.nodes[id as usize].in_use = false;
+    self.nodes[id as usize].prev = NO_NODE;
+    self.nodes[id as usize].next = NO_NODE;
+    // Best-effort recycle; if push OOMs, slot stays unused until allocator drop.
+    discard self.free_node_ids.try_push(id);
+}
+
+pub fn OffsetAllocator.allocate(
+    self: &mut OffsetAllocator,
+    size: u64,
+    align: u64,
+): AllocHandle fails GpuError {
+    if (size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (!is_power_of_two(align)) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    if (size > self.capacity) {
+        return err(GpuError.out_of_memory { kind: MemoryKind.device });
+    }
+
+    // Best-fit search across free blocks (preserving alignment padding cleanly).
+    var best_id: u32 = NO_NODE;
+    var best_slack: u64 = 0xFFFFFFFFFFFFFFFF;
+    var best_aligned: u64 = 0;
+
+    var cur = self.head;
+    while (cur != NO_NODE) {
+        let blk = self.nodes[cur as usize];
+        if (!blk.in_use) {
+            if let aligned = align_up_checked(blk.offset, align) {
+                if (aligned >= blk.offset) {
+                    let pad = aligned - blk.offset;
+                    if (pad <= blk.size && size <= blk.size - pad) {
+                        let slack = (blk.size - pad) - size;
+                        if (slack < best_slack) {
+                            best_slack = slack;
+                            best_id = cur;
+                            best_aligned = aligned;
+                            if (slack == 0 && pad == 0) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        cur = blk.next;
+    }
+
+    if (best_id == NO_NODE) {
+        return err(GpuError.out_of_memory { kind: MemoryKind.device });
+    }
+
+    let blk = self.nodes[best_id as usize];
+    let pad = best_aligned - blk.offset;
+    let tail = (blk.size - pad) - size;
+
+    // Split leading alignment padding into its own free block if non-zero.
+    var alloc_node_id = best_id;
+    if (pad > 0) {
+        let new_id = try self.alloc_node(BlockNode {
+            offset: best_aligned,
+            size: blk.size - pad,
+            alloc_offset: best_aligned,
+            alloc_size: size,
+            prev: best_id,
+            next: blk.next,
+            generation: 1,
+            in_use: false,
+            alive: true,
+        });
+        let old_next = self.nodes[best_id as usize].next;
+        self.nodes[best_id as usize].size = pad;
+        self.nodes[best_id as usize].next = new_id;
+        if (old_next != NO_NODE) {
+            self.nodes[old_next as usize].prev = new_id;
+        }
+        self.free_blocks += 1;
+        alloc_node_id = new_id;
+    }
+
+    // Split trailing slack into its own free block if non-zero.
+    if (tail > 0) {
+        let cur_blk = self.nodes[alloc_node_id as usize];
+        let tail_id = try self.alloc_node(BlockNode {
+            offset: best_aligned + size,
+            size: tail,
+            alloc_offset: 0,
+            alloc_size: 0,
+            prev: alloc_node_id,
+            next: cur_blk.next,
+            generation: 1,
+            in_use: false,
+            alive: true,
+        });
+        let old_next = self.nodes[alloc_node_id as usize].next;
+        self.nodes[alloc_node_id as usize].size = size;
+        self.nodes[alloc_node_id as usize].next = tail_id;
+        if (old_next != NO_NODE) {
+            self.nodes[old_next as usize].prev = tail_id;
+        }
+        self.free_blocks += 1;
+    }
+
+    self.nodes[alloc_node_id as usize].in_use = true;
+    self.nodes[alloc_node_id as usize].alloc_offset = best_aligned;
+    self.nodes[alloc_node_id as usize].alloc_size = size;
+    self.free_blocks -= 1;
+    self.live_allocs += 1;
+    self.used_bytes += size;
+
+    let gen = self.nodes[alloc_node_id as usize].generation;
+    return ok(AllocHandle {
+        offset: best_aligned,
+        size: size,
+        node: alloc_node_id,
+        generation: gen,
+    });
+}
+
+// Frees a previously allocated handle and coalesces adjacent free neighbors in O(1).
+// Returns `false` if the handle is stale, out-of-range, or already freed (double-free guard).
+pub fn OffsetAllocator.free(self: &mut OffsetAllocator, handle: AllocHandle): bool {
+    if ((handle.node as usize) >= self.nodes.len()) {
+        return false;
+    }
+    let blk = self.nodes[handle.node as usize];
+    if (!blk.alive || !blk.in_use || blk.generation != handle.generation) {
+        return false;
+    }
+    if (blk.alloc_offset != handle.offset || blk.alloc_size != handle.size) {
+        return false;
+    }
+
+    var cur_id = handle.node;
+    self.nodes[cur_id as usize].in_use = false;
+    self.nodes[cur_id as usize].alloc_size = 0;
+    self.used_bytes -= handle.size;
+    self.live_allocs -= 1;
+    self.free_blocks += 1;
+
+    // Coalesce with right neighbor if free.
+    let next_id = self.nodes[cur_id as usize].next;
+    if (next_id != NO_NODE && !self.nodes[next_id as usize].in_use) {
+        let next_blk = self.nodes[next_id as usize];
+        self.nodes[cur_id as usize].size += next_blk.size;
+        self.nodes[cur_id as usize].next = next_blk.next;
+        if (next_blk.next != NO_NODE) {
+            self.nodes[next_blk.next as usize].prev = cur_id;
+        }
+        self.release_node(next_id);
+        self.free_blocks -= 1;
+    }
+
+    // Coalesce with left neighbor if free.
+    let prev_id = self.nodes[cur_id as usize].prev;
+    if (prev_id != NO_NODE && !self.nodes[prev_id as usize].in_use) {
+        let cur_blk = self.nodes[cur_id as usize];
+        self.nodes[prev_id as usize].size += cur_blk.size;
+        self.nodes[prev_id as usize].next = cur_blk.next;
+        if (cur_blk.next != NO_NODE) {
+            self.nodes[cur_blk.next as usize].prev = prev_id;
+        }
+        self.release_node(cur_id);
+        self.free_blocks -= 1;
+    }
+
+    return true;
+}
+
+pub fn OffsetAllocator.stats(self: &OffsetAllocator): AllocStats {
+    return AllocStats {
+        total_size: self.capacity,
+        used_bytes: self.used_bytes,
+        free_bytes: self.capacity - self.used_bytes,
+        live_allocations: self.live_allocs,
+        free_blocks: self.free_blocks,
+    };
+}
+
+test "offset_allocator_coalescing_alignment_and_guards" {
+    match OffsetAllocator.new(4096, 64) {
+        ok(alloc_val) => {
+            var a = move alloc_val;
+            // Reject zero size & non-power-of-two align.
+            match a.allocate(0, 16) {
+                ok(_) => { assert(false, "zero size must fail"); },
+                err(_) => {},
+            }
+            match a.allocate(64, 24) {
+                ok(_) => { assert(false, "non-pow2 align must fail"); },
+                err(_) => {},
+            }
+            // Allocate 3 blocks with alignment padding.
+            var h1 = AllocHandle { offset: 0, size: 0, node: NO_NODE, generation: 0 };
+            var h2 = AllocHandle { offset: 0, size: 0, node: NO_NODE, generation: 0 };
+            var h3 = AllocHandle { offset: 0, size: 0, node: NO_NODE, generation: 0 };
+            match a.allocate(100, 16) { ok(h) => { h1 = h; }, err(_) => { assert(false, "h1 failed"); } }
+            match a.allocate(256, 256) { ok(h) => { h2 = h; }, err(_) => { assert(false, "h2 failed"); } }
+            match a.allocate(512, 64) { ok(h) => { h3 = h; }, err(_) => { assert(false, "h3 failed"); } }
+            assert(h1.offset == 0, "h1 offset 0");
+            assert(h2.offset == 256, "h2 aligned to 256");
+            assert(h3.offset == 512, "h3 aligned to 64");
+            assert(a.stats().used_bytes == 868, "used bytes 868");
+
+            // Free middle, then edges -> must coalesce back to 1 full block!
+            assert(a.free(h2), "free h2");
+            assert(!a.free(h2), "double free h2 must be rejected");
+            assert(a.free(h1), "free h1");
+            assert(a.free(h3), "free h3");
+            let st = a.stats();
+            assert(st.used_bytes == 0, "all bytes freed");
+            assert(st.live_allocations == 0, "0 live allocs");
+            assert(st.free_blocks == 1, "coalesced back into 1 free block");
+
+            // Full-capacity allocation must now succeed!
+            match a.allocate(4096, 256) {
+                ok(full) => {
+                    assert(full.offset == 0 && full.size == 4096, "full alloc");
+                    assert(a.free(full), "free full");
+                },
+                err(_) => { assert(false, "full capacity alloc after coalesce failed"); },
+            }
+        },
+        err(_) => {
+            assert(false, "OffsetAllocator.new failed");
+        },
+    }
+}

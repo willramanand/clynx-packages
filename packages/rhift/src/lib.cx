@@ -1,20 +1,34 @@
 // Rhift: Crux-native GPU abstraction layer (D3D12 + Vulkan 1.3 + Null).
 module lib;
 
+pub import allocator::AllocHandle;
+pub import allocator::AllocStats;
+pub import allocator::OffsetAllocator;
 pub import core::Acquired;
 pub import core::BindlessCap;
+pub import core::Buffer;
+pub import core::CommandBatch;
+pub import core::CommandList;
+pub import core::CommandPool;
 pub import core::ComputeCap;
+pub import core::ComputePass;
+pub import core::ComputePipeline;
 pub import core::DepthCap;
 pub import core::Device;
 pub import core::DeviceCore;
 pub import core::DynamicRenderingCap;
 pub import core::Features;
 pub import core::FrameImage;
+pub import core::GraphicsPipeline;
 pub import core::IndirectCountCap;
 pub import core::Instance;
 pub import core::Queue;
+pub import core::RenderPass;
+pub import core::Sampler;
 pub import core::Swapchain;
 pub import core::SwapchainCap;
+pub import core::Texture;
+pub import core::TextureView;
 pub import core::TimelineCap;
 pub import error::FeatureId;
 pub import error::GpuError;
@@ -24,6 +38,7 @@ pub import error::MemoryKind;
 pub import error::NativeError;
 pub import hal::backend::Backend;
 pub import hal::null_backend::Null;
+pub import hal::null_backend::NullResourceStats;
 pub import hal::null_backend::NullSwapchainStats;
 pub import hal::vulkan::Vulkan;
 pub import retire::ResourceKind;
@@ -32,20 +47,39 @@ pub import retire::RetireQueue;
 pub import types::AcquireStatus;
 pub import types::AdapterInfo;
 pub import types::AdapterKind;
+pub import types::AddressMode;
 pub import types::AlphaMode;
+pub import types::BlendFactor;
+pub import types::BlendOp;
+pub import types::BlendState;
+pub import types::BufferBarrier;
+pub import types::BufferDesc;
 pub import types::BufferUsage;
 pub import types::BufferUsageFlags;
+pub import types::ColorAttachment;
+pub import types::CompareOp;
+pub import types::ComputePipelineDesc;
+pub import types::CullMode;
 pub import types::DebugLevel;
+pub import types::DepthAttachment;
+pub import types::DepthStencilState;
 pub import types::DeviceDesc;
 pub import types::DeviceId;
+pub import types::DrawArgs;
+pub import types::DrawIndexedArgs;
 pub import types::Epoch;
 pub import types::Extent2D;
 pub import types::FEATURE_SET_T0_BITS;
 pub import types::Feature;
 pub import types::FeatureSet;
+pub import types::FilterMode;
 pub import types::Format;
+pub import types::FrontFace;
+pub import types::GraphicsPipelineDesc;
+pub import types::IndexFormat;
 pub import types::InstanceDesc;
 pub import types::Limits;
+pub import types::LoadOp;
 pub import types::MemoryUsage;
 pub import types::NativeWindow;
 pub import types::Picked;
@@ -54,12 +88,24 @@ pub import types::PresentMode;
 pub import types::QueueId;
 pub import types::QueueKind;
 pub import types::QueueRequest;
+pub import types::RenderPassDesc;
 pub import types::ResourceKey;
+pub import types::ResourceState;
+pub import types::SamplerDesc;
+pub import types::Scissor;
 pub import types::Serial;
+pub import types::StoreOp;
 pub import types::Submission;
 pub import types::SwapchainDesc;
+pub import types::TextureBarrier;
+pub import types::TextureDesc;
 pub import types::TextureUsage;
 pub import types::TextureUsageFlags;
+pub import types::TextureViewDesc;
+pub import types::Topology;
+pub import types::VertexAttribute;
+pub import types::VertexBinding;
+pub import types::Viewport;
 pub import types::feature_set_t0;
 
 @target::os("windows")
@@ -145,6 +191,26 @@ pub fn null_swapchain_stats(sc: &Swapchain<Null>): NullSwapchainStats {
         skip_count: 0,
         resize_count: 0,
         backstop_skip_count: 0,
+    };
+}
+
+pub fn null_resource_stats(core: &DeviceCore<Null>): NullResourceStats {
+    unsafe {
+        if let raw = core.raw_handle() {
+            return Null.resource_stats_raw(raw);
+        }
+    }
+    return NullResourceStats {
+        live_buffers: 0,
+        live_textures: 0,
+        live_views: 0,
+        live_samplers: 0,
+        live_pipelines: 0,
+        draw_count: 0,
+        dispatch_count: 0,
+        barrier_count: 0,
+        copy_count: 0,
+        submit_count: 0,
     };
 }
 

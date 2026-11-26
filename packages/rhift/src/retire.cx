@@ -17,6 +17,7 @@ pub enum ResourceKind impl ops::Eq {
     sampler,
     layout,
     pipeline,
+    compute_pipeline,
     group,
     heap,
 }
@@ -29,8 +30,9 @@ pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
         .sampler => 3,
         .layout => 4,
         .pipeline => 5,
-        .group => 6,
-        .heap => 7,
+        .compute_pipeline => 6,
+        .group => 7,
+        .heap => 8,
     };
 }
 
@@ -46,6 +48,10 @@ pub struct RetireEntry {
     pub serial: Serial;
     pub pins: u32;
     pub retired: bool;
+    pub has_parent: bool;
+    pub parent_kind: ResourceKind;
+    pub parent_slot: u32;
+    pub parent_gen: u32;
 }
 
 pub struct RetireQueue {
@@ -85,6 +91,10 @@ pub fn RetireQueue.track(
         serial: Serial.from_repr(0),
         pins: 0,
         retired: false,
+        has_parent: false,
+        parent_kind: ResourceKind.buffer,
+        parent_slot: 0,
+        parent_gen: 0,
     });
     return ok();
 }
@@ -155,6 +165,54 @@ pub fn RetireQueue.retire(
         serial: serial,
         pins: 0,
         retired: true,
+        has_parent: false,
+        parent_kind: ResourceKind.buffer,
+        parent_slot: 0,
+        parent_gen: 0,
+    });
+    return ok();
+}
+
+// Marks a child resource as retired at `(queue, serial)` with a parent resource to unpin
+// once this child's GPU serial completes and the child is destroyed (R-G27).
+pub fn RetireQueue.retire_with_parent(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    queue: QueueId,
+    serial: Serial,
+    parent_kind: ResourceKind,
+    parent_slot: u32,
+    parent_gen: u32,
+) fails GpuError {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
+            self.entries[i].retired = true;
+            self.entries[i].queue = queue;
+            self.entries[i].serial = serial;
+            self.entries[i].has_parent = true;
+            self.entries[i].parent_kind = parent_kind;
+            self.entries[i].parent_slot = parent_slot;
+            self.entries[i].parent_gen = parent_gen;
+            return ok();
+        }
+    }
+    try self.entries.try_push(RetireEntry {
+        kind: kind,
+        slot: slot,
+        generation: generation,
+        queue: queue,
+        serial: serial,
+        pins: 0,
+        retired: true,
+        has_parent: true,
+        parent_kind: parent_kind,
+        parent_slot: parent_slot,
+        parent_gen: parent_gen,
     });
     return ok();
 }
