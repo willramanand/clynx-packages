@@ -33,96 +33,26 @@ pub enum VkError {
     timeout,
 }
 
-const MAX_RAW_BUF_BYTES: usize = 64 * 1024 * 1024;
-
-// TEMP WORKAROUND (F-010, F-020): heap-allocated zeroed C buffer with RAII free for padded C out-structs/arrays.
-pub struct RawBuf<T> {
-    ptr: T*;
-    count: usize;
-    byte_size: usize;
-    align: usize;
-}
-
-drop fn RawBuf(self: &mut RawBuf<T>) {
-    unsafe {
-        memory::free(self.ptr.cast<u8>(), self.byte_size, self.align);
-    }
-}
-
-pub fn RawBuf.zeroed(count: usize): RawBuf<T> fails VkError {
-    let elem_size = memory::size_of<T>();
-    let align = memory::align_of<T>();
-    if (count == 0 || elem_size == 0 || count > MAX_RAW_BUF_BYTES / elem_size) {
-        return err(VkError.out_of_memory);
-    }
-    let byte_size = count * elem_size;
-    unsafe {
-        if let raw = memory::alloc(byte_size, align) {
-            memory::set_bytes(raw, 0, byte_size);
-            return ok(RawBuf<T> {
-                ptr: raw.cast<T>(),
-                count: count,
-                byte_size: byte_size,
-                align: align,
-            });
-        }
-    }
-    return err(VkError.out_of_memory);
-}
-
-pub fn RawBuf.as_ptr(self: &RawBuf<T>): T* {
-    return self.ptr;
-}
-
-pub fn RawBuf.len(self: &RawBuf<T>): usize {
-    return self.count;
-}
-
-// TEMP WORKAROUND (F-020): heap-pinned atomic counters for C callback pUserData until fallible/pinned `own T` lands.
+// Heap-pinned atomic counters for Vulkan debug-utils C callback pUserData (`own T` + `try new`).
 // Must be declared BEFORE VkInstance/VkDebugUtilsMessengerEXT so reverse drop order frees it LAST.
-struct DebugCounters {
+pub struct DebugCounters {
     validation_messages: Atomic<u64>;
     loader_messages: Atomic<u64>;
 }
 
-pub struct DebugCountersBox {
-    ptr: DebugCounters*;
+pub fn DebugCounters.new_boxed(): own DebugCounters fails VkError {
+    return ok(try new DebugCounters {
+        validation_messages: Atomic<u64>.new(0),
+        loader_messages: Atomic<u64>.new(0),
+    });
 }
 
-drop fn DebugCountersBox(self: &mut DebugCountersBox) {
-    unsafe {
-        memory::free(
-            self.ptr.cast<u8>(),
-            memory::size_of<DebugCounters>(),
-            memory::align_of<DebugCounters>(),
-        );
-    }
+pub fn DebugCounters.as_user_data(self: &mut DebugCounters): void* {
+    return (&raw mut *self).cast<void>();
 }
 
-pub fn DebugCountersBox.new(): DebugCountersBox fails VkError {
-    let size = memory::size_of<DebugCounters>();
-    let align = memory::align_of<DebugCounters>();
-    unsafe {
-        if let raw = memory::alloc(size, align) {
-            let p = raw.cast<DebugCounters>();
-            p.write(DebugCounters {
-                validation_messages: Atomic<u64>.new(0),
-                loader_messages: Atomic<u64>.new(0),
-            });
-            return ok(DebugCountersBox { ptr: p });
-        }
-    }
-    return err(VkError.out_of_memory);
-}
-
-pub fn DebugCountersBox.as_user_data(self: &DebugCountersBox): void* {
-    return self.ptr.cast<void>();
-}
-
-pub fn DebugCountersBox.validation_count(self: &DebugCountersBox): u64 {
-    unsafe {
-        return (*self.ptr).validation_messages.load();
-    }
+pub fn DebugCounters.validation_count(self: &DebugCounters): u64 {
+    return self.validation_messages.load();
 }
 
 export C fn rhift_vk_debug_callback(

@@ -227,7 +227,7 @@ pub struct OsWindow {
     hwnd: void*;
     hinstance: void*;
     style: u32;
-    state: WinState*;
+    state: own WinState;
     class_name: ArrayList<u16>;
     fn_destroy: FnDestroyWindow;
     fn_unregister: FnUnregisterClassW;
@@ -243,10 +243,10 @@ pub struct OsWindow {
 drop fn OsWindow(self: &mut OsWindow) {
     unsafe {
         // Clear GWLP_USERDATA before DestroyWindow so teardown messages never touch freed WinState.
+        // `self.state` (`own WinState`) drops automatically after this drop fn finishes.
         discard (self.fn_set_long)(self.hwnd, GWLP_USERDATA, 0);
         discard (self.fn_destroy)(self.hwnd);
         discard (self.fn_unregister)(self.class_name.as_slice().as_ptr(), self.hinstance);
-        memory::free(self.state.cast<u8>(), memory::size_of<WinState>(), memory::align_of<WinState>());
     }
 }
 
@@ -290,16 +290,13 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
 
         let hinstance = try unwrap_ptr<void>(get_mod(null), WindowError.window_create_failed);
 
-        let state_size = memory::size_of<WinState>();
-        let state_align = memory::align_of<WinState>();
-        let raw_mem = try unwrap_ptr<u8>(memory::alloc(state_size, state_align), WindowError.out_of_memory);
-        let state_ptr = raw_mem.cast<WinState>();
-        *state_ptr = WinState {
+        var state = try new WinState {
             width: width,
             height: height,
             pending_resize: false,
             pending_close: false,
         };
+        let state_ptr: WinState* = &raw mut *state;
 
         let arrow_cursor = load_cursor(null, memory::without_provenance<u16>(IDC_ARROW));
         let cls = WndClassExW {
@@ -317,7 +314,6 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             h_icon_sm: null,
         };
         if (reg_cls(&raw cls) == 0) {
-            memory::free(state_ptr.cast<u8>(), state_size, state_align);
             return err(WindowError.window_create_failed);
         }
 
@@ -345,14 +341,14 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             state_ptr.cast<void>(),
         );
         if let hwnd = hwnd_opt {
-            (*state_ptr).pending_resize = false;
+            state.pending_resize = false;
             return ok(OsWindow {
                 user32: move user32,
                 kernel32: move kernel32,
                 hwnd: hwnd,
                 hinstance: hinstance,
                 style: style,
-                state: state_ptr,
+                state: move state,
                 class_name: move class_name,
                 fn_destroy: destroy_win,
                 fn_unregister: unreg_cls,
@@ -366,7 +362,6 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             });
         }
         discard unreg_cls(class_name.as_slice().as_ptr(), hinstance);
-        memory::free(state_ptr.cast<u8>(), state_size, state_align);
         return err(WindowError.window_create_failed);
     }
 }
@@ -385,31 +380,27 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
             discard (self.fn_translate)(&raw msg);
             discard (self.fn_dispatch)(&raw msg);
         }
-        if ((*self.state).pending_close) {
-            (*self.state).pending_close = false;
-            return WindowEvent.close_requested;
-        }
-        if ((*self.state).pending_resize) {
-            (*self.state).pending_resize = false;
-            return WindowEvent.resized {
-                width: (*self.state).width,
-                height: (*self.state).height,
-            };
-        }
+    }
+    if (self.state.pending_close) {
+        self.state.pending_close = false;
+        return WindowEvent.close_requested;
+    }
+    if (self.state.pending_resize) {
+        self.state.pending_resize = false;
+        return WindowEvent.resized {
+            width: self.state.width,
+            height: self.state.height,
+        };
     }
     return WindowEvent.none;
 }
 
 pub fn OsWindow.width(self: &OsWindow): u32 {
-    unsafe {
-        return (*self.state).width;
-    }
+    return self.state.width;
 }
 
 pub fn OsWindow.height(self: &OsWindow): u32 {
-    unsafe {
-        return (*self.state).height;
-    }
+    return self.state.height;
 }
 
 pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bool {

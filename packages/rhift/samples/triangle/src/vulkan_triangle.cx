@@ -25,8 +25,7 @@ import std::memory::Uninit;
 import std::thread;
 import std::time::Duration;
 import vulkan_loader;
-import vulkan_loader::DebugCountersBox;
-import vulkan_loader::RawBuf;
+import vulkan_loader::DebugCounters;
 import vulkan_loader::VkDeviceFns;
 import vulkan_loader::VkError;
 import vulkan_loader::VkGlobalFns;
@@ -59,9 +58,10 @@ fn has_instance_layer(vkg: &VkGlobalFns, name: Slice<u8>): bool fails VkError {
     if (count == 0) {
         return ok(false);
     }
-    let buf = try RawBuf<vk::VkLayerProperties>.zeroed(count as usize);
+    var buf = ArrayList<vk::VkLayerProperties>.new();
+    try buf.try_resize_zeroed(count as usize);
     unsafe {
-        let r = (vkg.enumerate_instance_layer_properties)(&raw mut count, buf.as_ptr());
+        let r = (vkg.enumerate_instance_layer_properties)(&raw mut count, buf.as_mut_slice().as_mut_ptr());
         if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
             return err(VkError.vk_result { code: r.raw() });
         }
@@ -70,8 +70,7 @@ fn has_instance_layer(vkg: &VkGlobalFns, name: Slice<u8>): bool fails VkError {
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            let item = buf.as_ptr().add(i);
-            if (cstr_eq_bounded(&raw (*item).layerName[0], 256, name)) {
+            if (cstr_eq_bounded(&raw buf[i].layerName[0], 256, name)) {
                 return ok(true);
             }
         }
@@ -90,9 +89,10 @@ fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: Slic
     if (count == 0) {
         return ok(false);
     }
-    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    var buf = ArrayList<vk::VkExtensionProperties>.new();
+    try buf.try_resize_zeroed(count as usize);
     unsafe {
-        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_ptr());
+        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_mut_slice().as_mut_ptr());
         if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
             return err(VkError.vk_result { code: r.raw() });
         }
@@ -101,8 +101,7 @@ fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: Slic
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            let item = buf.as_ptr().add(i);
-            if (cstr_eq_bounded(&raw (*item).extensionName[0], 256, name)) {
+            if (cstr_eq_bounded(&raw buf[i].extensionName[0], 256, name)) {
                 return ok(true);
             }
         }
@@ -121,9 +120,10 @@ fn has_instance_extension_cstr(vkg: &VkGlobalFns, layer: (const c_char*)?, name:
     if (count == 0) {
         return ok(false);
     }
-    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    var buf = ArrayList<vk::VkExtensionProperties>.new();
+    try buf.try_resize_zeroed(count as usize);
     unsafe {
-        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_ptr());
+        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_mut_slice().as_mut_ptr());
         if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
             return err(VkError.vk_result { code: r.raw() });
         }
@@ -132,8 +132,7 @@ fn has_instance_extension_cstr(vkg: &VkGlobalFns, layer: (const c_char*)?, name:
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            let item = buf.as_ptr().add(i);
-            if (cstr_eq_cstr_bounded(&raw (*item).extensionName[0], 256, name)) {
+            if (cstr_eq_cstr_bounded(&raw buf[i].extensionName[0], 256, name)) {
                 return ok(true);
             }
         }
@@ -153,9 +152,10 @@ fn has_device_extension(
     if (count == 0) {
         return ok(false);
     }
-    let buf = try RawBuf<vk::VkExtensionProperties>.zeroed(count as usize);
+    var buf = ArrayList<vk::VkExtensionProperties>.new();
+    try buf.try_resize_zeroed(count as usize);
     unsafe {
-        let r = (vki.enumerate_device_extension_properties)(phys, null, &raw mut count, buf.as_ptr());
+        let r = (vki.enumerate_device_extension_properties)(phys, null, &raw mut count, buf.as_mut_slice().as_mut_ptr());
         if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
             return err(VkError.vk_result { code: r.raw() });
         }
@@ -164,8 +164,7 @@ fn has_device_extension(
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            let item = buf.as_ptr().add(i);
-            if (cstr_eq_bounded(&raw (*item).extensionName[0], 256, name)) {
+            if (cstr_eq_bounded(&raw buf[i].extensionName[0], 256, name)) {
                 return ok(true);
             }
         }
@@ -176,7 +175,7 @@ fn has_device_extension(
 struct VkInstanceBundle {
     // Declared first so fields drop LAST (reverse declaration order: counters -> lib, after drop fn destroys instance).
     lib: Library;
-    counters: DebugCountersBox;
+    counters: own DebugCounters;
     gipa: vk::PFN_vkGetInstanceProcAddr;
     vki: VkInstanceFns;
     instance: vk::VkInstance;
@@ -208,7 +207,7 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
         return err(VkError.loader_too_old);
     }
 
-    let counters = try DebugCountersBox.new();
+    var counters = try DebugCounters.new_boxed();
 
     var layer_ptrs: (const c_char*)[2] = [c"".ptr(); 2];
     var layer_count: u32 = 0;
@@ -445,9 +444,17 @@ fn pick_physical_device(
     if (count == 0) {
         return err(VkError.no_suitable_device);
     }
-    let devs = try RawBuf<vk::VkPhysicalDevice>.zeroed(count as usize);
+    var devs = ArrayList<vk::VkPhysicalDevice?>.new();
+    try devs.try_reserve(count as usize);
+    for (var di: usize = 0; di < (count as usize); di += 1) {
+        devs.push_within_capacity(null);
+    }
     unsafe {
-        let r = (vki.enumerate_physical_devices)(inst, &raw mut count, devs.as_ptr());
+        let r = (vki.enumerate_physical_devices)(
+            inst,
+            &raw mut count,
+            devs.as_mut_slice().as_mut_ptr().cast<vk::VkPhysicalDevice>(),
+        );
         if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
             return err(VkError.vk_result { code: r.raw() });
         }
@@ -468,14 +475,7 @@ fn pick_physical_device(
         n = devs.len();
     }
     for (var i: usize = 0; i < n; i += 1) {
-        var phys_opt: vk::VkPhysicalDevice? = null;
-        unsafe {
-            let slot_ptr = devs.as_ptr().add(i).cast<void*?>();
-            if let raw_p = slot_ptr.read() {
-                phys_opt = raw_p.cast<vk::VkPhysicalDevice_T>();
-            }
-        }
-        if let phys = phys_opt {
+        if let phys = devs[i] {
             unsafe {
                 (vki.get_physical_device_properties)(phys, &raw mut props);
                 let api_ver = props.apiVersion;
@@ -518,9 +518,10 @@ fn pick_physical_device(
             if (qf_count == 0) {
                 continue;
             }
-            let qfs = try RawBuf<vk::VkQueueFamilyProperties>.zeroed(qf_count as usize);
+            var qfs = ArrayList<vk::VkQueueFamilyProperties>.new();
+            try qfs.try_resize_zeroed(qf_count as usize);
             unsafe {
-                (vki.get_physical_device_queue_family_properties)(phys, &raw mut qf_count, qfs.as_ptr());
+                (vki.get_physical_device_queue_family_properties)(phys, &raw mut qf_count, qfs.as_mut_slice().as_mut_ptr());
             }
             var qf_n = qf_count as usize;
             if (qf_n > qfs.len()) {
@@ -529,10 +530,7 @@ fn pick_physical_device(
             var found_qf = false;
             var chosen_qf: u32 = 0;
             for (var q: usize = 0; q < qf_n; q += 1) {
-                var flags: u32 = 0;
-                unsafe {
-                    flags = (*qfs.as_ptr().add(q)).queueFlags;
-                }
+                let flags = qfs[q].queueFlags;
                 if ((flags & (vk::VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT.raw() as u32)) == 0) {
                     continue;
                 }
@@ -611,22 +609,21 @@ fn create_shader_module(
         return err(VkError.invalid_shader);
     }
     let word_count = bytes.len() / 4;
-    let words = try RawBuf<u32>.zeroed(word_count);
-    unsafe {
-        for (var i: usize = 0; i < word_count; i += 1) {
-            let b0 = bytes[i * 4] as u32;
-            let b1 = bytes[i * 4 + 1] as u32;
-            let b2 = bytes[i * 4 + 2] as u32;
-            let b3 = bytes[i * 4 + 3] as u32;
-            words.as_ptr().add(i).write(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
-        }
+    var words = ArrayList<u32>.new();
+    try words.try_resize_zeroed(word_count);
+    for (var i: usize = 0; i < word_count; i += 1) {
+        let b0 = bytes[i * 4] as u32;
+        let b1 = bytes[i * 4 + 1] as u32;
+        let b2 = bytes[i * 4 + 2] as u32;
+        let b3 = bytes[i * 4 + 3] as u32;
+        words[i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
     }
     let ci = vk::VkShaderModuleCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         pNext: null,
         flags: 0,
         codeSize: bytes.len(),
-        pCode: words.as_ptr(),
+        pCode: words.as_slice().as_ptr(),
     };
     var mod_out = vk::VkShaderModule.from_repr(0);
     unsafe {
@@ -1542,30 +1539,34 @@ fn choose_surface_format(
         if (count == 0) {
             return err(VkError.surface_unsupported);
         }
-        let buf = try RawBuf<vk::VkSurfaceFormatKHR>.zeroed(count as usize);
+        var buf = ArrayList<vk::VkSurfaceFormatKHR>.new();
+        try buf.try_reserve(count as usize);
+        for (var fi: usize = 0; fi < (count as usize); fi += 1) {
+            buf.push_within_capacity(memory::c_zeroed<vk::VkSurfaceFormatKHR>());
+        }
         unsafe {
-            let r = fn_fmts(phys, surface, &raw mut count, buf.as_ptr());
+            let r = fn_fmts(phys, surface, &raw mut count, buf.as_mut_slice().as_mut_ptr());
             if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
                 return err(VkError.vk_result { code: r.raw() });
             }
-            var n = count as usize;
-            if (n > buf.len()) {
-                n = buf.len();
-            }
-            if (n == 0) {
-                return err(VkError.surface_unsupported);
-            }
-            for (var i: usize = 0; i < n; i += 1) {
-                let sf = buf.as_ptr().add(i).read();
-                if (sf.colorSpace == vk::VkColorSpaceKHR.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
-                    && (sf.format == vk::VkFormat.VK_FORMAT_B8G8R8A8_UNORM
-                        || sf.format == vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM))
-                {
-                    return ok(sf);
-                }
-            }
-            return ok(buf.as_ptr().read());
         }
+        var n = count as usize;
+        if (n > buf.len()) {
+            n = buf.len();
+        }
+        if (n == 0) {
+            return err(VkError.surface_unsupported);
+        }
+        for (var i: usize = 0; i < n; i += 1) {
+            let sf = buf[i];
+            if (sf.colorSpace == vk::VkColorSpaceKHR.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+                && (sf.format == vk::VkFormat.VK_FORMAT_B8G8R8A8_UNORM
+                    || sf.format == vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM))
+            {
+                return ok(sf);
+            }
+        }
+        return ok(buf[0]);
     }
     return err(VkError.surface_unsupported);
 }
@@ -1743,9 +1744,13 @@ fn rebuild_swapchain(
         if (img_count == 0) {
             return err(VkError.surface_unsupported);
         }
-        let img_buf = try RawBuf<vk::VkImage>.zeroed(img_count as usize);
+        var img_buf = ArrayList<vk::VkImage>.new();
+        try img_buf.try_reserve(img_count as usize);
+        for (var ii: usize = 0; ii < (img_count as usize); ii += 1) {
+            img_buf.push_within_capacity(vk::VkImage.from_repr(0));
+        }
         unsafe {
-            let gr = fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, img_buf.as_ptr());
+            let gr = fn_get_imgs(db.device, sc_res.swapchain, &raw mut img_count, img_buf.as_mut_slice().as_mut_ptr());
             if (gr != vk::VkResult.VK_SUCCESS && gr != vk::VkResult.VK_INCOMPLETE) {
                 return err(VkError.vk_result { code: gr.raw() });
             }
@@ -1768,10 +1773,7 @@ fn rebuild_swapchain(
             flags: 0,
         };
         for (var i: usize = 0; i < n; i += 1) {
-            var img = vk::VkImage.from_repr(0);
-            unsafe {
-                img = img_buf.as_ptr().add(i).read();
-            }
+            let img = img_buf[i];
             sc_res.images.push_within_capacity(img);
 
             let iv_ci = vk::VkImageViewCreateInfo {

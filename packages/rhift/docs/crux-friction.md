@@ -232,7 +232,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-020 (G1.2/G1.5) — No `Box<T>` (heap-pinned single value) or RAII zeroed C-buffer in `std`
 - **Severity**: `ugly`
-- **Status**: rejected (Crux team 2026-11-25) for a new `Box<T>` type: `own T` + `new` already is the box (`var s = new WinState { .. };`). Accepted gaps coming (RF1): fallible / allocator-taking `new`, stable raw address for C `pUserData`, and zeroed heap buffer for C out-arrays; keep `TEMP WORKAROUND (F-020)` raw alloc wrappers only where those are needed.
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `Box<T>` rejected in favor of `own T` + `try new` + `&raw mut *owner` and `ArrayList.try_resize_zeroed`; deleted `RawBuf<T>`, `DebugCountersBox`, and manual `WinState*` alloc/free)
 - **Repro**:
   C callbacks (`Win32 GWLP_USERDATA`, `VkDebugUtilsMessengerCreateInfoEXT.pUserData`) require a fallible heap-pinned struct with a stable raw address, and Vulkan/Win32 queries (`VkPhysicalDeviceProperties`, `VkExtensionProperties[N]`) require an RAII zeroed heap buffer.
 - **Wanted**: Fallible / allocator-taking `new` with stable raw address for C `pUserData`, plus a zeroed heap buffer for C out-arrays.
