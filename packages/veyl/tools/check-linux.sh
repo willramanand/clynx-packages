@@ -20,8 +20,8 @@ printf '[check-linux] cruxc: %s\n' "$("$cruxc_bin" --version 2>/dev/null || echo
 printf '[check-linux] crux check --offline --locked\n'
 "$crux_bin" check --offline --locked --manifest-path "$repo_root/crux.toml"
 
-printf '[check-linux] crux test --offline --locked (includes rhift::Vulkan)\n'
-"$crux_bin" test --offline --locked --manifest-path "$repo_root/crux.toml"
+printf '[check-linux] crux test --offline --locked (includes rhift::Vulkan + xvfb XCB DesktopHost)\n'
+xvfb-run -a dbus-run-session -- "$crux_bin" test --offline --locked --manifest-path "$repo_root/crux.toml"
 
 work_dir="$(mktemp -d /tmp/ptah_linux_check.XXXXXX)"
 trap 'rm -rf "$work_dir"' EXIT

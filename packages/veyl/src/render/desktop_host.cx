@@ -1,0 +1,565 @@
+// Cross-platform retained UI scene host (`SceneHost`) and text layout/paint bridge.
+module render::desktop_host;
+
+import a11y::tree::A11yRegistry;
+import bundle::format::Bundle;
+import bundle::format::empty_bundle;
+import framework::store::ComponentInstance;
+import framework::vm::Value;
+import input::router::ContextStack;
+import input::router::FocusManager;
+import input::router::KeyStroke;
+import input::router::Keymap;
+import input::router::MOD_SHIFT;
+import input::router::hit_test;
+import layout::engine::AVAIL_DEFINITE;
+import layout::engine::AvailableSpace;
+import layout::engine::LayoutEngine;
+import layout::engine::LeafMeasurer;
+import layout::engine::MeasuredSize;
+import render::backend::DamageRect;
+import render::backend::DamageTracker;
+import render::backend::PaintList;
+import render::image::ImageCache;
+import render::path::PathMeshTable;
+import render::rhift_renderer::RhiftRenderer;
+import rhift::Backend;
+import rhift::GpuError;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::GlyphAtlas;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+import text::backend::TextBackend;
+import text::edit::EditController;
+import tree::node_store::DIRTY_ALL_OWN;
+import tree::node_store::DIRTY_ALL_SUBTREE;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_CLIP;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+import uix::compiler::compile_uix;
+
+pub enum DesktopHostError {
+    window_failed,
+    text_failed,
+    a11y_failed,
+    gpu_failed wraps GpuError,
+    swapchain_failed,
+}
+
+/// Cross-platform retained UI scene state shared by `Win32DesktopHost` and `LinuxDesktopHost`.
+pub struct SceneHost {
+    pub store: NodeStore;
+    pub layout: LayoutEngine;
+    pub a11y: A11yRegistry;
+    pub focus: FocusManager;
+    pub keymap: Keymap;
+    pub ctx_stack: ContextStack;
+    pub edit: EditController;
+    pub paint: PaintList;
+    pub damage: DamageTracker;
+    pub atlas: GlyphAtlas;
+    pub images: ImageCache;
+    pub paths: PathMeshTable;
+    pub root: NodeId;
+    pub width: u32;
+    pub height: u32;
+    pub dpi_scale: f32;
+    pub needs_layout: bool;
+    pub needs_paint: bool;
+    pub close_requested: bool;
+    pub hovered_node: NodeId;
+    pub captured_node: NodeId;
+    pub frames_rendered: u64;
+    pub frames_skipped_idle: u64;
+    pub comp: ComponentInstance;
+    pub has_comp: bool;
+    pub timestamp_ms: u64;
+    pub last_click_clicks: u64;
+}
+
+pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
+    var safe_w = width;
+    var safe_h = height;
+    if (safe_w == 0) { safe_w = 1; }
+    if (safe_h == 0) { safe_h = 1; }
+    return {
+        store: NodeStore.new(max_nodes),
+        layout: LayoutEngine.new(),
+        a11y: A11yRegistry.new(max_nodes as usize),
+        focus: FocusManager.new(),
+        keymap: Keymap.new(),
+        ctx_stack: ContextStack.new(),
+        edit: EditController.new(),
+        paint: PaintList.new(),
+        damage: DamageTracker.new(),
+        atlas: GlyphAtlas.new(512, 512, 4),
+        images: ImageCache.new(16 * 1024 * 1024),
+        paths: PathMeshTable.new(),
+        root: NodeId.invalid(),
+        width: safe_w,
+        height: safe_h,
+        dpi_scale: 1.0,
+        needs_layout: true,
+        needs_paint: true,
+        close_requested: false,
+        hovered_node: NodeId.invalid(),
+        captured_node: NodeId.invalid(),
+        frames_rendered: 0,
+        frames_skipped_idle: 0,
+        comp: ComponentInstance.empty(),
+        has_comp: false,
+        timestamp_ms: 1,
+        last_click_clicks: 0,
+    };
+}
+
+pub fn SceneHost.set_root(self: &mut SceneHost, root: NodeId) {
+    self.root = root;
+    self.needs_layout = true;
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) {
+    self.root = comp.root_node;
+    self.comp = move comp;
+    self.has_comp = true;
+    self.needs_layout = true;
+    self.needs_paint = true;
+    discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+}
+
+pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): bool {
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        return false;
+    }
+    var bun_opt: Bundle? = null;
+    match Bundle.load(co.uib.as_slice()) {
+        ok(b) => { bun_opt = move b; },
+        err(_) => { return false; },
+    };
+    if let bun = move bun_opt {
+        var inst_opt: ComponentInstance? = null;
+        match ComponentInstance.mount(move bun, 0, &mut self.store, &mut self.a11y) {
+            ok(inst) => { inst_opt = move inst; },
+            err(_) => { return false; },
+        };
+        if let inst = move inst_opt {
+            self.mount_component(move inst);
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
+    if (width == self.width && height == self.height) { return; }
+    self.width = width;
+    self.height = height;
+    if (width > 0 && height > 0 && self.store.is_alive(self.root)) {
+        let st = self.store.style_mut_at(self.root.index());
+        st.set_width_px(width as f32);
+        st.set_height_px(height as f32);
+        discard self.store.mark_dirty(self.root, DIRTY_ALL_OWN);
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+/// Computes the screen-space center `(x, y)` of a laid-out node inside `SceneHost`.
+pub fn SceneHost.node_screen_center(self: &SceneHost, id: NodeId): f32[2]? {
+    if (!self.store.is_alive(id)) { return null; }
+    let target_b = self.store.box_at(id.index());
+    var ax = target_b.x + target_b.w * 0.5;
+    var ay = target_b.y + target_b.h * 0.5;
+    var cur = id;
+    while (cur.is_valid()) {
+        var p_nid = NodeId.invalid();
+        match self.store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) { break; }
+        let pb = self.store.box_at(p_nid.index());
+        ax += pb.x - pb.scroll_x;
+        ay += pb.y - pb.scroll_y;
+        cur = p_nid;
+    }
+    return [ax, ay];
+}
+
+pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
+    if (!self.store.is_alive(self.root)) { return; }
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (!hit.eq(self.hovered_node)) {
+        self.hovered_node = hit;
+    }
+}
+
+fn SceneHost.find_clickable_onev(self: &SceneHost, start: NodeId): usize? {
+    if (!self.has_comp) { return null; }
+    let comp_i = self.comp.comp_idx;
+    if (comp_i >= self.comp.bundle.comps.len()) { return null; }
+    let sf = self.comp.bundle.comps[comp_i].site_first;
+
+    var cur = start;
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+            let ov = &self.comp.bundle.onevs[oi];
+            if (ov.site >= sf) {
+                let local_s = ov.site - sf;
+                if ((local_s as usize) < self.comp.site_nodes.len() && self.comp.site_nodes[local_s as usize].eq(cur)) {
+                    return oi;
+                }
+            }
+        }
+        if (cur.eq(self.root)) { break; }
+        match self.store.parent(cur) {
+            ok(p) => { cur = p; },
+            err(_) => { break; },
+        };
+    }
+    return null;
+}
+
+pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, button: u8) {
+    if (!self.store.is_alive(self.root)) { return; }
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (hit.is_valid()) {
+        discard self.focus.capture_pointer(&self.store, hit);
+        self.captured_node = hit;
+        var cur = hit;
+        while (cur.is_valid() && self.store.is_alive(cur)) {
+            if (self.focus.focus(&self.store, cur, false)) {
+                discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+                break;
+            }
+            if (cur.eq(self.root)) { break; }
+            match self.store.parent(cur) {
+                ok(p) => { cur = p; },
+                err(_) => { break; },
+            };
+        }
+
+        if (button == 1 && self.has_comp) {
+            if let oi = self.find_clickable_onev(hit) {
+                let ov = self.comp.bundle.onevs[oi];
+                let sf = self.comp.bundle.comps[self.comp.comp_idx].site_first;
+                let local_s = ov.site - sf;
+                let empty_args = ArrayList<Value>.new();
+                self.timestamp_ms += 16;
+                discard self.comp.dispatch_event(local_s, ov.event, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+                self.last_click_clicks += 1;
+                self.needs_layout = true;
+                self.needs_paint = true;
+            }
+        }
+    }
+}
+
+pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, button: u8) {
+    discard x;
+    discard y;
+    discard button;
+    self.focus.release_pointer();
+    self.captured_node = NodeId.invalid();
+}
+
+fn SceneHost.sync_comp_edit_state(self: &mut SceneHost) {
+    var txn = self.comp.begin_txn();
+    txn.set_value(&self.comp.bundle, self.comp.two_way_slot, .str_val { v: String.from(self.comp.edit_ctrl.value()) });
+    discard self.comp.commit_txn(move txn, &mut self.store, &mut self.a11y, self.timestamp_ms);
+}
+
+pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
+    if (text.bytes().is_empty()) { return; }
+    if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) { return; }
+    self.timestamp_ms += 8;
+    if (self.has_comp && self.comp.has_two_way) {
+        discard self.comp.edit_ctrl.insert_text(text, self.timestamp_ms);
+        self.sync_comp_edit_state();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return;
+    }
+    discard self.edit.insert_text(text, self.timestamp_ms);
+    if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+        discard self.store.set_node_text(self.focus.focused, self.edit.value());
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.dispatch_char(self: &mut SceneHost, ch: u32) {
+    if (ch < 32 || ch == 127) { return; }
+    var buf: u8[4] = [0; 4];
+    var blen: usize = 1;
+    if (ch < 0x80) {
+        buf[0] = ch as u8;
+    } else if (ch < 0x800) {
+        buf[0] = (0xC0 | (ch >> 6)) as u8;
+        buf[1] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 2;
+    } else if (ch < 0x1_0000) {
+        buf[0] = (0xE0 | (ch >> 12)) as u8;
+        buf[1] = (0x80 | ((ch >> 6) & 0x3F)) as u8;
+        buf[2] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 3;
+    } else {
+        buf[0] = (0xF0 | (ch >> 18)) as u8;
+        buf[1] = (0x80 | ((ch >> 12) & 0x3F)) as u8;
+        buf[2] = (0x80 | ((ch >> 6) & 0x3F)) as u8;
+        buf[3] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 4;
+    }
+    let s = String.from_utf8_lossy((&buf)[0..blen]);
+    self.dispatch_text_str(s.view());
+}
+
+pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
+    if (key == 9 || key == 0xFF09) {
+        discard self.focus.tab_move(&self.store, self.root, (mods & MOD_SHIFT) != 0);
+        discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+        self.needs_paint = true;
+        return;
+    }
+    if (key == 8 || key == 0xFF08) {
+        self.timestamp_ms += 8;
+        if (self.has_comp && self.comp.has_two_way) {
+            discard self.comp.edit_ctrl.backspace(self.timestamp_ms);
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return;
+        }
+        discard self.edit.backspace(self.timestamp_ms);
+        if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+        return;
+    }
+    discard self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: mods });
+}
+
+fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
+    store.clear_dirty_slot(slot, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
+    var child = store.link_at(slot).first_child;
+    while (child != NONE_SLOT) {
+        clear_dirty_recursive(store, child);
+        child = store.link_at(child).next_sibling;
+    }
+}
+
+fn intersect_clip4(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32): f32[4] {
+    var x0 = ax;
+    if (bx > x0) { x0 = bx; }
+    var y0 = ay;
+    if (by > y0) { y0 = by; }
+    var x1 = ax + aw;
+    if (bx + bw < x1) { x1 = bx + bw; }
+    var y1 = ay + ah;
+    if (by + bh < y1) { y1 = by + bh; }
+    var w = x1 - x0;
+    if (w < 0.0) { w = 0.0; }
+    var h = y1 - y0;
+    if (h < 0.0) { h = 0.0; }
+    return [x0, y0, w, h];
+}
+
+pub interface TextSyncSink {
+    fn shape_and_pack(
+        self: &mut Self,
+        text: StringView,
+        font_id: FontId,
+        font_size: f32,
+        max_w: f32?,
+        nowrap: bool,
+        atlas: &mut GlyphAtlas,
+        out: &mut ShapedParagraph,
+    );
+}
+
+pub fn measure_text_with_backend<T: TextBackend>(
+    backend: &mut T,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+): MeasuredSize {
+    let slot = node.index();
+    if let te = store.text_ext_at(slot) {
+        if (!te.text.is_empty()) {
+            var mw: f32? = known_w;
+            if (mw == null && avail.w_kind == AVAIL_DEFINITE && avail.w_val > 0.0) {
+                mw = avail.w_val;
+            }
+            var para = ShapedParagraph.new();
+            let req = ParagraphReq {
+                text: te.text.view(),
+                font_id: FontId.from_repr(te.font_id),
+                font_size: te.font_size,
+                max_width: mw,
+                nowrap: te.nowrap,
+            };
+            backend.shape_paragraph(&req, &mut para);
+            var w = para.width + 4.0;
+            var h = para.height;
+            if (h < te.font_size * 1.2) { h = te.font_size * 1.2; }
+            if let kw = known_w { w = kw; }
+            if let kh = known_h { h = kh; }
+            return MeasuredSize { width: w, height: h, baseline: para.first_baseline };
+        }
+    }
+    return MeasuredSize { width: known_w ?? 0.0, height: known_h ?? 0.0, baseline: -1.0 };
+}
+
+fn emit_scene_text_slot<S: TextSyncSink>(
+    store: &NodeStore,
+    slot: u32,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    parent_op: f32,
+    paint: &mut PaintList,
+    atlas: &mut GlyphAtlas,
+    sink: &mut S,
+) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    let eff_op = parent_op * st.opacity;
+    if (eff_op <= 0.0) { return; }
+
+    let b = store.box_at(slot);
+    let ax = ox + b.x;
+    let ay = oy + b.y;
+    let vis = intersect_clip4(ax, ay, b.w, b.h, cx, cy, cw, ch);
+
+    if (vis[2] > 0.0 && vis[3] > 0.0) {
+        if let te = store.text_ext_at(slot) {
+            if (!te.text.is_empty() && (te.fg_rgba & 0xFF) != 0) {
+                var max_w: f32? = null;
+                if (!te.nowrap && b.w > 1.0) { max_w = b.w; }
+                var para = ShapedParagraph.new();
+                sink.shape_and_pack(
+                    te.text.view(),
+                    FontId.from_repr(te.font_id),
+                    te.font_size,
+                    max_w,
+                    te.nowrap,
+                    atlas,
+                    &mut para,
+                );
+                paint.push_shaped_paragraph(
+                    &para,
+                    ax,
+                    ay,
+                    cx,
+                    cy,
+                    cw,
+                    ch,
+                    te.font_size,
+                    te.fg_rgba,
+                    eff_op,
+                    &*atlas,
+                );
+            }
+        }
+    }
+
+    let clips = (link.flags & FLAG_CLIP) != 0
+        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL
+        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL;
+
+    var next_cx = cx;
+    var next_cy = cy;
+    var next_cw = cw;
+    var next_ch = ch;
+    if (clips) {
+        next_cx = vis[0];
+        next_cy = vis[1];
+        next_cw = vis[2];
+        next_ch = vis[3];
+        if (next_cw <= 0.0 || next_ch <= 0.0) { return; }
+    }
+
+    let child_ox = ax - b.scroll_x;
+    let child_oy = ay - b.scroll_y;
+    var child = link.first_child;
+    while (child != NONE_SLOT) {
+        emit_scene_text_slot<S>(
+            store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch,
+            eff_op, paint, atlas, sink,
+        );
+        child = store.link_at(child).next_sibling;
+    }
+}
+
+pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
+    scene: &mut SceneHost,
+    renderer: &mut RhiftRenderer<B>,
+    sink: &mut S,
+    meas: &mut M,
+) fails GpuError {
+    if (scene.width == 0 || scene.height == 0) { return ok(); }
+    if (!scene.needs_layout && !scene.needs_paint) {
+        return ok();
+    }
+    if (scene.needs_layout && scene.store.is_alive(scene.root)) {
+        scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        scene.needs_layout = false;
+    }
+    if (scene.store.is_alive(scene.root)) {
+        discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
+    }
+    if (scene.store.is_alive(scene.root)) {
+        scene.paint.build_from_tree_ex<PathMeshTable>(
+            &scene.store,
+            scene.root,
+            scene.width as f32,
+            scene.height as f32,
+            &scene.paths,
+            &mut scene.damage,
+            renderer.cfg.reduce_transparency,
+        );
+        emit_scene_text_slot<S>(
+            &scene.store,
+            scene.root.index(),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            scene.width as f32,
+            scene.height as f32,
+            1.0,
+            &mut scene.paint,
+            &mut scene.atlas,
+            sink,
+        );
+        if (scene.paint.damage.is_empty() && scene.needs_paint) {
+            let full = DamageRect { x: 0, y: 0, w: scene.width, h: scene.height };
+            scene.damage.add_rect(full);
+            scene.paint.damage.push(full);
+        }
+        clear_dirty_recursive(&mut scene.store, scene.root.index());
+    }
+    try renderer.sync_glyph_atlas(&mut scene.atlas);
+    return ok();
+}
+
+pub fn host_demo_uix(): StringView => "@ui 1\n@component ptah.HostDemo\n@state i64 clicks = 0\n@state string input_text = \"\"\n@derived string label_text = \"Clicks: \" + str(clicks)\n<column class=\"host-root p-4 gap-3\">\n  <row class=\"host-bar gap-2\">\n    <text class=\"host-title\">@label_text</text>\n    <button class=\"host-btn\" on:click=\"clicks = clicks + 1\">Increment</button>\n  </row>\n  <text-input class=\"host-input\" @bind:value=\"input_text\" aria-label=\"Host Input\"/>\n</column>\n<style>\n.host-root { width: 320px; height: 200px; background-color: #161822ff; }\n.host-bar { width: 288px; height: 48px; background-color: #202436ff; }\n.host-title { width: 140px; height: 28px; color: #f8fafcff; font-size: 16px; }\n.host-btn { width: 120px; height: 32px; background-color: #3b82f6ff; color: #ffffffff; font-size: 15px; }\n.host-input { width: 200px; height: 30px; background-color: #10121aff; color: #e2e8f0ff; }\n</style>\n";
