@@ -120,7 +120,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-010 (G1.4) — `memory::zeroed` rejects C out-structs with tail padding (`E0832`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.g`; `empty_adapter_desc1()` and single-struct `RawBuf<T>.zeroed(1)` calls replaced with `memory::c_zeroed<T>()`)
 - **Repro**:
   ```crux
   // DXGI_ADAPTER_DESC1 has 4 bytes of trailing padding at offset 308:

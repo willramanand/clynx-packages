@@ -145,21 +145,6 @@ fn make_default_depth_stencil(): d3d::D3D12_DEPTH_STENCIL_DESC {
     };
 }
 
-fn empty_adapter_desc1(): d3d::DXGI_ADAPTER_DESC1 {
-    return d3d::DXGI_ADAPTER_DESC1 {
-        Description: [0; 128],
-        VendorId: 0,
-        DeviceId: 0,
-        SubSysId: 0,
-        Revision: 0,
-        DedicatedVideoMemory: 0,
-        DedicatedSystemMemory: 0,
-        SharedSystemMemory: 0,
-        AdapterLuid: d3d::_LUID { LowPart: 0, HighPart: 0 },
-        Flags: 0,
-    };
-}
-
 fn pick_hardware_adapter(
     factory: &Com<d3d::IDXGIFactory4>,
     fn_create_dev: FnD3D12CreateDevice,
@@ -169,7 +154,7 @@ fn pick_hardware_adapter(
     while (idx < 32) {
         match factory.get().EnumAdapters1(idx) {
             ok(adapter) => {
-                var desc = empty_adapter_desc1();
+                var desc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
                 match adapter.get().GetDesc1(&mut desc) {
                     ok() => {
                         if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {

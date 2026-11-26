@@ -460,10 +460,10 @@ fn pick_physical_device(
         }
     }
 
-    let props_buf = try RawBuf<vk::VkPhysicalDeviceProperties>.zeroed(1);
-    let f2_buf = try RawBuf<vk::VkPhysicalDeviceFeatures2>.zeroed(1);
-    let v11_buf = try RawBuf<vk::VkPhysicalDeviceVulkan11Features>.zeroed(1);
-    let v13_buf = try RawBuf<vk::VkPhysicalDeviceVulkan13Features>.zeroed(1);
+    var props = memory::c_zeroed<vk::VkPhysicalDeviceProperties>();
+    var f2 = memory::c_zeroed<vk::VkPhysicalDeviceFeatures2>();
+    var v11 = memory::c_zeroed<vk::VkPhysicalDeviceVulkan11Features>();
+    var v13 = memory::c_zeroed<vk::VkPhysicalDeviceVulkan13Features>();
 
     let need_surface = surface.repr() != 0;
     var best_rank: i32 = -1;
@@ -485,29 +485,29 @@ fn pick_physical_device(
         }
         if let phys = phys_opt {
             unsafe {
-                (vki.get_physical_device_properties)(phys, props_buf.as_ptr());
-                let api_ver = (*props_buf.as_ptr()).apiVersion;
+                (vki.get_physical_device_properties)(phys, &raw mut props);
+                let api_ver = props.apiVersion;
                 if (api_ver < (vk::VK_API_VERSION_1_3 as u32)) {
                     continue;
                 }
-                let rank = device_rank((*props_buf.as_ptr()).deviceType, adapter);
+                let rank = device_rank(props.deviceType, adapter);
                 if (rank < 0 || rank <= best_rank) {
                     continue;
                 }
 
-                (*v13_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-                (*v13_buf.as_ptr()).pNext = null;
-                (*v13_buf.as_ptr()).dynamicRendering = 0;
-                (*v13_buf.as_ptr()).synchronization2 = 0;
-                (*v11_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-                (*v11_buf.as_ptr()).pNext = v13_buf.as_ptr().cast<void>();
-                (*v11_buf.as_ptr()).shaderDrawParameters = 0;
-                (*f2_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-                (*f2_buf.as_ptr()).pNext = v11_buf.as_ptr().cast<void>();
-                (vki.get_physical_device_features2)(phys, f2_buf.as_ptr());
-                if ((*v13_buf.as_ptr()).dynamicRendering == 0
-                    || (*v13_buf.as_ptr()).synchronization2 == 0
-                    || (*v11_buf.as_ptr()).shaderDrawParameters == 0)
+                v13.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+                v13.pNext = null;
+                v13.dynamicRendering = 0;
+                v13.synchronization2 = 0;
+                v11.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+                v11.pNext = (&raw mut v13).cast<void>();
+                v11.shaderDrawParameters = 0;
+                f2.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+                f2.pNext = (&raw mut v11).cast<void>();
+                (vki.get_physical_device_features2)(phys, &raw mut f2);
+                if (v13.dynamicRendering == 0
+                    || v13.synchronization2 == 0
+                    || v11.shaderDrawParameters == 0)
                 {
                     continue;
                 }
@@ -562,9 +562,7 @@ fn pick_physical_device(
                 break;
             }
             if (found_qf) {
-                unsafe {
-                    best_rank = device_rank((*props_buf.as_ptr()).deviceType, adapter);
-                }
+                best_rank = device_rank(props.deviceType, adapter);
                 best_phys = phys;
                 best_qf = chosen_qf;
             }
@@ -850,18 +848,16 @@ fn create_device_bundle(
         pQueuePriorities: &raw prio,
     };
 
-    let v13_buf = try RawBuf<vk::VkPhysicalDeviceVulkan13Features>.zeroed(1);
-    let v11_buf = try RawBuf<vk::VkPhysicalDeviceVulkan11Features>.zeroed(1);
-    unsafe {
-        (*v13_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-        (*v13_buf.as_ptr()).pNext = null;
-        (*v13_buf.as_ptr()).synchronization2 = vk::VK_TRUE;
-        (*v13_buf.as_ptr()).dynamicRendering = vk::VK_TRUE;
+    var v13 = memory::c_zeroed<vk::VkPhysicalDeviceVulkan13Features>();
+    var v11 = memory::c_zeroed<vk::VkPhysicalDeviceVulkan11Features>();
+    v13.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    v13.pNext = null;
+    v13.synchronization2 = vk::VK_TRUE;
+    v13.dynamicRendering = vk::VK_TRUE;
 
-        (*v11_buf.as_ptr()).sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-        (*v11_buf.as_ptr()).pNext = v13_buf.as_ptr().cast<void>();
-        (*v11_buf.as_ptr()).shaderDrawParameters = vk::VK_TRUE;
-    }
+    v11.sType = vk::VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+    v11.pNext = (&raw mut v13).cast<void>();
+    v11.shaderDrawParameters = vk::VK_TRUE;
 
     var dev_exts: (const c_char*)[1] = [c"VK_KHR_swapchain".ptr()];
     var dev_ext_count: u32 = 0;
@@ -873,7 +869,7 @@ fn create_device_bundle(
 
     let dev_ci = vk::VkDeviceCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        pNext: v11_buf.as_ptr().cast<void>(),
+        pNext: (&raw v11).cast<void>(),
         flags: 0,
         queueCreateInfoCount: 1,
         pQueueCreateInfos: &raw q_ci,
@@ -1042,20 +1038,19 @@ fn find_memory_type(
     type_bits: u32,
     required_flags: u32,
 ): u32 fails VkError {
-    let mem_props = try RawBuf<vk::VkPhysicalDeviceMemoryProperties>.zeroed(1);
+    var mem_props = memory::c_zeroed<vk::VkPhysicalDeviceMemoryProperties>();
     unsafe {
-        (vki.get_physical_device_memory_properties)(phys, mem_props.as_ptr());
-        let count = (*mem_props.as_ptr()).memoryTypeCount;
-        var limit = count;
-        if (limit > 32) {
-            limit = 32;
-        }
-        for (var i: u32 = 0; i < limit; i += 1) {
-            let bit: u32 = 1 << i;
-            let flags = (*mem_props.as_ptr()).memoryTypes[i as usize].propertyFlags;
-            if ((type_bits & bit) != 0 && (flags & required_flags) == required_flags) {
-                return ok(i);
-            }
+        (vki.get_physical_device_memory_properties)(phys, &raw mut mem_props);
+    }
+    var limit = mem_props.memoryTypeCount;
+    if (limit > 32) {
+        limit = 32;
+    }
+    for (var i: u32 = 0; i < limit; i += 1) {
+        let bit: u32 = 1 << i;
+        let flags = mem_props.memoryTypes[i as usize].propertyFlags;
+        if ((type_bits & bit) != 0 && (flags & required_flags) == required_flags) {
+            return ok(i);
         }
     }
     return err(VkError.no_memory_type);
@@ -1276,22 +1271,16 @@ fn create_offscreen_target(
         try check_vk((db.vkd.create_image)(db.device, &raw img_ci, null, &raw mut tgt.image));
     }
 
-    let img_req = try RawBuf<vk::VkMemoryRequirements>.zeroed(1);
+    var img_req = memory::c_zeroed<vk::VkMemoryRequirements>();
     unsafe {
-        (db.vkd.get_image_memory_requirements)(db.device, tgt.image, img_req.as_ptr());
+        (db.vkd.get_image_memory_requirements)(db.device, tgt.image, &raw mut img_req);
     }
     let dev_local = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    var img_mem_size: u64 = 0;
-    var img_type_bits: u32 = 0;
-    unsafe {
-        img_mem_size = (*img_req.as_ptr()).size;
-        img_type_bits = (*img_req.as_ptr()).memoryTypeBits;
-    }
-    let img_mem_idx = try find_memory_type(&ib.vki, db.physical, img_type_bits, dev_local.raw() as u32);
+    let img_mem_idx = try find_memory_type(&ib.vki, db.physical, img_req.memoryTypeBits, dev_local.raw() as u32);
     let img_ai = vk::VkMemoryAllocateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         pNext: null,
-        allocationSize: img_mem_size,
+        allocationSize: img_req.size,
         memoryTypeIndex: img_mem_idx,
     };
     unsafe {
@@ -1341,28 +1330,22 @@ fn create_offscreen_target(
         try check_vk((db.vkd.create_buffer)(db.device, &raw buf_ci, null, &raw mut tgt.readback_buf));
     }
 
-    let buf_req = try RawBuf<vk::VkMemoryRequirements>.zeroed(1);
+    var buf_req = memory::c_zeroed<vk::VkMemoryRequirements>();
     unsafe {
-        (db.vkd.get_buffer_memory_requirements)(db.device, tgt.readback_buf, buf_req.as_ptr());
+        (db.vkd.get_buffer_memory_requirements)(db.device, tgt.readback_buf, &raw mut buf_req);
     }
     let host_vis = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
     let host_coh = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    var buf_mem_size: u64 = 0;
-    var buf_type_bits: u32 = 0;
-    unsafe {
-        buf_mem_size = (*buf_req.as_ptr()).size;
-        buf_type_bits = (*buf_req.as_ptr()).memoryTypeBits;
-    }
     let buf_mem_idx = try find_memory_type(
         &ib.vki,
         db.physical,
-        buf_type_bits,
+        buf_req.memoryTypeBits,
         (host_vis.raw() as u32) | (host_coh.raw() as u32),
     );
     let buf_ai = vk::VkMemoryAllocateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         pNext: null,
-        allocationSize: buf_mem_size,
+        allocationSize: buf_req.size,
         memoryTypeIndex: buf_mem_idx,
     };
     unsafe {
@@ -1711,43 +1694,38 @@ fn rebuild_swapchain(
     }
     sc_res.clear_swapchain_only();
 
-    let caps_buf = try RawBuf<vk::VkSurfaceCapabilitiesKHR>.zeroed(1);
+    var caps = memory::c_zeroed<vk::VkSurfaceCapabilitiesKHR>();
     if let fn_caps = ib.vki.get_surface_capabilities {
         unsafe {
-            try check_vk(fn_caps(db.physical, surface, caps_buf.as_ptr()));
+            try check_vk(fn_caps(db.physical, surface, &raw mut caps));
         }
     } else {
         return err(VkError.surface_unsupported);
     }
 
     var min_count: u32 = 2;
-    var extent = vk::VkExtent2D { width: req_w, height: req_h };
-    var pre_transform = vk::VkSurfaceTransformFlagBitsKHR.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    var comp_alpha = vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    unsafe {
-        let caps = caps_buf.as_ptr().read();
-        if (caps.minImageCount < 0xFFFFFFFF) {
-            min_count = caps.minImageCount + 1;
-        } else {
-            min_count = caps.minImageCount;
-        }
-        if (min_count < 2) {
-            min_count = 2;
-        }
-        if (caps.maxImageCount > 0 && min_count > caps.maxImageCount) {
-            min_count = caps.maxImageCount;
-        }
-        if (caps.currentExtent.width != EXTENT_SPECIAL && caps.currentExtent.height != EXTENT_SPECIAL) {
-            extent = caps.currentExtent;
-        } else {
-            extent = vk::VkExtent2D {
-                width: clamp_u32(req_w, caps.minImageExtent.width, caps.maxImageExtent.width),
-                height: clamp_u32(req_h, caps.minImageExtent.height, caps.maxImageExtent.height),
-            };
-        }
-        pre_transform = caps.currentTransform;
-        comp_alpha = pick_composite_alpha(caps.supportedCompositeAlpha);
+    if (caps.minImageCount < 0xFFFFFFFF) {
+        min_count = caps.minImageCount + 1;
+    } else {
+        min_count = caps.minImageCount;
     }
+    if (min_count < 2) {
+        min_count = 2;
+    }
+    if (caps.maxImageCount > 0 && min_count > caps.maxImageCount) {
+        min_count = caps.maxImageCount;
+    }
+    var extent = vk::VkExtent2D { width: req_w, height: req_h };
+    if (caps.currentExtent.width != EXTENT_SPECIAL && caps.currentExtent.height != EXTENT_SPECIAL) {
+        extent = caps.currentExtent;
+    } else {
+        extent = vk::VkExtent2D {
+            width: clamp_u32(req_w, caps.minImageExtent.width, caps.maxImageExtent.width),
+            height: clamp_u32(req_h, caps.minImageExtent.height, caps.maxImageExtent.height),
+        };
+    }
+    let pre_transform = caps.currentTransform;
+    let comp_alpha = pick_composite_alpha(caps.supportedCompositeAlpha);
 
     if (extent.width == 0 || extent.height == 0) {
         sc_res.extent = extent;
