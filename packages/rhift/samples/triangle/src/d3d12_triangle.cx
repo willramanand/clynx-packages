@@ -692,9 +692,8 @@ pub fn render_offscreen_golden(
 fn open_demo_window(visible: bool): Window fails D3d12Error {
     match Window.open(WindowConfig {
         title: "Rhift G1.4 — D3D12 Triangle",
-        width: 640,
-        height: 480,
         visible: visible,
+        ..
     }) {
         ok(w) => {
             return ok(move w);

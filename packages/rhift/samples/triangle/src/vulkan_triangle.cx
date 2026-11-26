@@ -1868,9 +1868,8 @@ fn rebuild_swapchain(
 fn open_demo_window(visible: bool): Window fails VkError {
     match Window.open(WindowConfig {
         title: "Rhift G1.5 - Vulkan Triangle",
-        width: 640,
-        height: 480,
         visible: visible,
+        ..
     }) {
         ok(w) => {
             return ok(move w);

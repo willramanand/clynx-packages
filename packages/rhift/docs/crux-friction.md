@@ -46,7 +46,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-004 (G1.2) — Struct field defaults not yet supported (`E0003`)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.a`; `WindowConfig` now uses const field defaults and `..` literals)
 - **Repro**:
   ```crux
   pub struct WindowConfig {
