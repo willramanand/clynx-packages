@@ -1,94 +1,55 @@
+@target::os("windows")
 module win32_window;
 
-@target::os("windows")
 import types::NativeHandles;
-@target::os("windows")
 import types::WindowError;
-@target::os("windows")
 import types::WindowEvent;
-@target::os("windows")
 import std::atomic::Atomic;
-@target::os("windows")
 import std::collection::ArrayList;
-@target::os("windows")
 import std::dylib::Library;
-@target::os("windows")
 import std::memory;
-@target::os("windows")
 import std::string::StringView;
-@target::os("windows")
 import std::string::utf16;
 
-@target::os("windows")
 const WM_SIZE: u32 = 0x0005;
-@target::os("windows")
 const WM_CLOSE: u32 = 0x0010;
-@target::os("windows")
 const WM_NCCREATE: u32 = 0x0081;
-@target::os("windows")
 const GWLP_USERDATA: i32 = -21;
-@target::os("windows")
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000;
-@target::os("windows")
 const WS_VISIBLE: u32 = 0x10000000;
-@target::os("windows")
 const PM_REMOVE: u32 = 0x0001;
-@target::os("windows")
 const SWP_NOMOVE: u32 = 0x0002;
-@target::os("windows")
 const SWP_NOZORDER: u32 = 0x0004;
-@target::os("windows")
 const SWP_NOACTIVATE: u32 = 0x0010;
-@target::os("windows")
 const CW_USEDEFAULT: i32 = -2147483648;
-@target::os("windows")
 const IDC_ARROW: usize = 32512;
-@target::os("windows")
 const MAX_TITLE_BYTES: usize = 4096;
 
-@target::os("windows")
 type WndProcFn = extern C fn(void*?, u32, usize, isize): isize;
-@target::os("windows")
 type FnGetModuleHandleW = extern C fn((const u16*)?): void*?;
-@target::os("windows")
 type FnRegisterClassExW = extern C fn(const WndClassExW*): u16;
-@target::os("windows")
 type FnUnregisterClassW = extern C fn(const u16*, void*?): i32;
-@target::os("windows")
 type FnCreateWindowExW = extern C fn(
     u32, const u16*, const u16*, u32, i32, i32, i32, i32,
     void*?, void*?, void*?, void*?
 ): void*?;
-@target::os("windows")
 type FnDestroyWindow = extern C fn(void*?): i32;
-@target::os("windows")
 type FnPeekMessageW = extern C fn(Msg*, void*?, u32, u32, u32): i32;
-@target::os("windows")
 type FnTranslateMessage = extern C fn(const Msg*): i32;
-@target::os("windows")
 type FnDispatchMessageW = extern C fn(const Msg*): isize;
-@target::os("windows")
 type FnDefWindowProcW = extern C fn(void*?, u32, usize, isize): isize;
-@target::os("windows")
 type FnSetWindowLongPtrW = extern C fn(void*?, i32, isize): isize;
-@target::os("windows")
 type FnGetWindowLongPtrW = extern C fn(void*?, i32): isize;
-@target::os("windows")
 type FnAdjustWindowRectEx = extern C fn(Rect*, u32, i32, u32): i32;
-@target::os("windows")
 type FnSetWindowPos = extern C fn(void*?, void*?, i32, i32, i32, i32, u32): i32;
-@target::os("windows")
 type FnPostMessageW = extern C fn(void*?, u32, usize, isize): i32;
-@target::os("windows")
 type FnLoadCursorW = extern C fn(void*?, (const u16*)?): void*?;
 
-@target::os("windows")
 c struct Point {
     x: i32;
     y: i32;
 }
 
-@target::os("windows")
 c struct Rect {
     left: i32;
     top: i32;
@@ -96,7 +57,6 @@ c struct Rect {
     bottom: i32;
 }
 
-@target::os("windows")
 c struct Msg {
     hwnd: void*?;
     message: u32;
@@ -106,7 +66,6 @@ c struct Msg {
     pt: Point;
 }
 
-@target::os("windows")
 c struct WndClassExW {
     cb_size: u32;
     style: u32;
@@ -122,12 +81,10 @@ c struct WndClassExW {
     h_icon_sm: void*?;
 }
 
-@target::os("windows")
 c struct CreateStructW {
     lp_create_params: void*?;
 }
 
-@target::os("windows")
 struct WinState {
     width: u32;
     height: u32;
@@ -136,16 +93,11 @@ struct WinState {
 }
 
 // TEMP WORKAROUND (F-028): no Atomic fn-ptr / OnceCell for DLL symbols used inside C callbacks.
-@target::os("windows")
 static G_DEF_WND_PROC: Atomic<usize> = Atomic<usize>.new(0);
-@target::os("windows")
 static G_GET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
-@target::os("windows")
 static G_SET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
-@target::os("windows")
 static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
 
-@target::os("windows")
 fn open_dll(name: StringView): Library fails WindowError {
     unsafe {
         match Library.open(name) {
@@ -159,7 +111,6 @@ fn open_dll(name: StringView): Library fails WindowError {
     }
 }
 
-@target::os("windows")
 fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
     unsafe {
         match lib.symbol<F>(name) {
@@ -173,7 +124,6 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
     }
 }
 
-@target::os("windows")
 export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isize): isize {
     unsafe {
         if (msg == WM_NCCREATE) {
@@ -224,7 +174,6 @@ export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isi
     }
 }
 
-@target::os("windows")
 fn title_to_wide_nul(text: StringView): ArrayList<u16> fails WindowError {
     let bytes = text.bytes();
     var limit = bytes.len();
@@ -245,7 +194,6 @@ fn title_to_wide_nul(text: StringView): ArrayList<u16> fails WindowError {
     }
 }
 
-@target::os("windows")
 fn make_class_name(class_id: u64): ArrayList<u16> fails WindowError {
     var out = ArrayList<u16>.new();
     try out.try_reserve(32);
@@ -273,7 +221,6 @@ fn make_class_name(class_id: u64): ArrayList<u16> fails WindowError {
     return ok(move out);
 }
 
-@target::os("windows")
 pub struct OsWindow {
     user32: Library;
     kernel32: Library;
@@ -293,7 +240,6 @@ pub struct OsWindow {
     fn_set_long: FnSetWindowLongPtrW;
 }
 
-@target::os("windows")
 drop fn OsWindow(self: &mut OsWindow) {
     unsafe {
         // Clear GWLP_USERDATA before DestroyWindow so teardown messages never touch freed WinState.
@@ -305,7 +251,6 @@ drop fn OsWindow(self: &mut OsWindow) {
 }
 
 // TEMP WORKAROUND (F-022): Option.ok_or accepted (RF1).
-@target::os("windows")
 fn unwrap_ptr<T>(opt: T*?, err_kind: WindowError): T* fails WindowError {
     if let p = opt {
         return ok(p);
@@ -313,7 +258,6 @@ fn unwrap_ptr<T>(opt: T*?, err_kind: WindowError): T* fails WindowError {
     return err(err_kind);
 }
 
-@target::os("windows")
 pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
     let user32 = try open_dll("user32.dll");
     let kernel32 = try open_dll("kernel32.dll");
@@ -427,7 +371,6 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
     }
 }
 
-@target::os("windows")
 pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
     unsafe {
         var msg = Msg {
@@ -457,21 +400,18 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
     return WindowEvent.none;
 }
 
-@target::os("windows")
 pub fn OsWindow.width(self: &OsWindow): u32 {
     unsafe {
         return (*self.state).width;
     }
 }
 
-@target::os("windows")
 pub fn OsWindow.height(self: &OsWindow): u32 {
     unsafe {
         return (*self.state).height;
     }
 }
 
-@target::os("windows")
 pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bool {
     unsafe {
         var rc = Rect { left: 0, top: 0, right: width as i32, bottom: height as i32 };
@@ -492,14 +432,12 @@ pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bo
     }
 }
 
-@target::os("windows")
 pub fn OsWindow.request_close(self: &mut OsWindow) {
     unsafe {
         discard (self.fn_post_msg)(self.hwnd, WM_CLOSE, 0, 0);
     }
 }
 
-@target::os("windows")
 pub fn OsWindow.native(self: &OsWindow): NativeHandles {
     return NativeHandles {
         hwnd: self.hwnd,

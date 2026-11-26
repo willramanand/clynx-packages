@@ -58,7 +58,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-005 (G1.2) — `crux test` compiles all `.cx` files in `src/` regardless of `@target::os` on their import, and `@target::os` is disallowed on `module`
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.b`; `win32_window.cx`, `xcb_window.cx`, `d3d12_cmd.cx`, `d3d12_triangle.cx` now use a single module-level `@target::os(...)`)
 - **Repro**:
   ```crux
   // src/lib.cx:

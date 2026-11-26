@@ -1,52 +1,33 @@
 // Direct D3D12 triangle in Crux (G1.4): offscreen golden readback + HWND flip swapchain.
 // Uses generated COM bindings (bindings/d3d12), dynamic DLL loading via std::dylib (System32),
 // embedded Slang DXIL blobs (shaders), and SafeCommandList/RenderTargetView/SafeFence (D-C363).
+@target::os("windows")
 module d3d12_triangle;
 
-@target::os("windows")
 import d3d12_cmd;
-@target::os("windows")
 import d3d12_cmd::RenderTargetView;
-@target::os("windows")
 import d3d12_cmd::SafeCommandList;
-@target::os("windows")
 import d3d12_cmd::SafeFence;
-@target::os("windows")
 import rhift_d3d12::d3d12 as d3d;
-@target::os("windows")
 import rhift_shaders;
-@target::os("windows")
 import sample_common::Window;
-@target::os("windows")
 import sample_common::WindowConfig;
-@target::os("windows")
 import sample_common::WindowEvent;
-@target::os("windows")
 import std::collection;
-@target::os("windows")
 import std::collection::ArrayList;
-@target::os("windows")
 import std::dylib::Library;
-@target::os("windows")
 import std::memory;
-@target::os("windows")
 import std::string::StringView;
-@target::os("windows")
 import std::thread;
-@target::os("windows")
 import std::time::Duration;
-@target::os("windows")
 import std::os::windows::com::Com;
-@target::os("windows")
 import std::os::windows::com;
 
-@target::os("windows")
 pub enum AdapterChoice {
     warp,
     hardware,
 }
 
-@target::os("windows")
 pub enum D3d12Error {
     layout_mismatch,
     window_failed,
@@ -54,35 +35,24 @@ pub enum D3d12Error {
     debug_messages { pub count: u64 },
 }
 
-@target::os("windows")
 pub struct D3d12GoldenResult {
     pub pixels: ArrayList<u8>;
     pub debug_messages: u64;
 }
 
-@target::os("windows")
 const DXGI_CREATE_FACTORY_DEBUG: u32 = 1;
-@target::os("windows")
 const DXGI_USAGE_RENDER_TARGET_OUTPUT: u32 = 0x20;
-@target::os("windows")
 const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
 
-@target::os("windows")
 const GOLDEN_W: u32 = 64;
-@target::os("windows")
 const GOLDEN_H: u32 = 64;
-@target::os("windows")
 const GOLDEN_PITCH: u32 = 256;
 
-@target::os("windows")
 type FnCreateDXGIFactory2 = extern C fn(u32, const com::Guid*, void**?): i32;
-@target::os("windows")
 type FnD3D12GetDebugInterface = extern C fn(const com::Guid*, void**?): i32;
-@target::os("windows")
 type FnD3D12CreateDevice = extern C fn(
     d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
 ): i32;
-@target::os("windows")
 type FnD3D12SerializeRootSignature = extern C fn(
     const d3d::D3D12_ROOT_SIGNATURE_DESC*,
     d3d::D3D_ROOT_SIGNATURE_VERSION,
@@ -90,7 +60,6 @@ type FnD3D12SerializeRootSignature = extern C fn(
     void**?,
 ): i32;
 
-@target::os("windows")
 fn open_dll(name: StringView): Library fails com::HResult {
     unsafe {
         match Library.open(name) {
@@ -104,7 +73,6 @@ fn open_dll(name: StringView): Library fails com::HResult {
     }
 }
 
-@target::os("windows")
 fn load_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
     unsafe {
         match lib.symbol<F>(name) {
@@ -118,14 +86,12 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
     }
 }
 
-@target::os("windows")
 fn adopt_com<T: com::Interface>(hr: i32, out: void*?): Com<T> fails com::HResult {
     unsafe {
         return Com<T>.adopt_out(hr, out);
     }
 }
 
-@target::os("windows")
 struct D3d12Context {
     // Keep DLLs loaded until after all COM interfaces drop (fields drop in reverse order).
     d3d12_dll: Library;
@@ -140,7 +106,6 @@ struct D3d12Context {
     debug_enabled: bool;
 }
 
-@target::os("windows")
 fn make_default_blend(): d3d::D3D12_BLEND_DESC {
     let rt = d3d::D3D12_RENDER_TARGET_BLEND_DESC {
         BlendEnable: 0,
@@ -161,7 +126,6 @@ fn make_default_blend(): d3d::D3D12_BLEND_DESC {
     };
 }
 
-@target::os("windows")
 fn make_default_depth_stencil(): d3d::D3D12_DEPTH_STENCIL_DESC {
     let op = d3d::D3D12_DEPTH_STENCILOP_DESC {
         StencilFailOp: d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
@@ -181,7 +145,6 @@ fn make_default_depth_stencil(): d3d::D3D12_DEPTH_STENCIL_DESC {
     };
 }
 
-@target::os("windows")
 fn empty_adapter_desc1(): d3d::DXGI_ADAPTER_DESC1 {
     return d3d::DXGI_ADAPTER_DESC1 {
         Description: [0; 128],
@@ -197,7 +160,6 @@ fn empty_adapter_desc1(): d3d::DXGI_ADAPTER_DESC1 {
     };
 }
 
-@target::os("windows")
 fn pick_hardware_adapter(
     factory: &Com<d3d::IDXGIFactory4>,
     fn_create_dev: FnD3D12CreateDevice,
@@ -238,7 +200,6 @@ fn pick_hardware_adapter(
     return err(com::HResult.new(com::E_FAIL));
 }
 
-@target::os("windows")
 fn create_device_for_adapter(
     factory: &Com<d3d::IDXGIFactory4>,
     adapter_choice: AdapterChoice,
@@ -276,7 +237,6 @@ fn create_device_for_adapter(
     }
 }
 
-@target::os("windows")
 fn create_root_sig(
     device: &Com<d3d::ID3D12Device>,
     fn_ser_rs: FnD3D12SerializeRootSignature,
@@ -327,7 +287,6 @@ fn create_root_sig(
     return err(com::HResult.new(com::E_FAIL));
 }
 
-@target::os("windows")
 fn create_pso(
     device: &Com<d3d::ID3D12Device>,
     root_sig: &Com<d3d::ID3D12RootSignature>,
@@ -391,7 +350,6 @@ fn create_pso(
     }
 }
 
-@target::os("windows")
 fn create_committed_rt(
     device: &Com<d3d::ID3D12Device>,
     width: u32,
@@ -431,7 +389,6 @@ fn create_committed_rt(
     );
 }
 
-@target::os("windows")
 fn create_readback_buf(
     device: &Com<d3d::ID3D12Device>,
     byte_size: u64,
@@ -464,7 +421,6 @@ fn create_readback_buf(
     );
 }
 
-@target::os("windows")
 fn create_swapchain_hwnd(
     factory: &Com<d3d::IDXGIFactory4>,
     queue: &Com<d3d::ID3D12CommandQueue>,
@@ -493,7 +449,6 @@ fn create_swapchain_hwnd(
     }
 }
 
-@target::os("windows")
 fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Context fails com::HResult {
     let d3d12_dll = try open_dll("d3d12.dll");
     let dxgi_dll = try open_dll("dxgi.dll");
@@ -552,7 +507,6 @@ fn create_context_hr(adapter_choice: AdapterChoice, enable_debug: bool): D3d12Co
     });
 }
 
-@target::os("windows")
 fn query_debug_message_count(device: &Com<d3d::ID3D12Device>, debug_enabled: bool): u64 fails com::HResult {
     if (!debug_enabled) {
         return ok(0);
@@ -562,7 +516,6 @@ fn query_debug_message_count(device: &Com<d3d::ID3D12Device>, debug_enabled: boo
     return ok(iq.get().GetNumStoredMessages());
 }
 
-@target::os("windows")
 fn record_golden_triangles(
     cmd: &mut SafeCommandList,
     root_sig: &Com<d3d::ID3D12RootSignature>,
@@ -598,7 +551,6 @@ fn record_golden_triangles(
     return ok();
 }
 
-@target::os("windows")
 fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenResult fails com::HResult {
     var ctx = try create_context_hr(adapter, enable_debug);
 
@@ -673,7 +625,6 @@ fn render_offscreen_hr(adapter: AdapterChoice, enable_debug: bool): D3d12GoldenR
     });
 }
 
-@target::os("windows")
 pub fn render_offscreen_golden(
     adapter: AdapterChoice,
     enable_debug: bool,
@@ -688,7 +639,6 @@ pub fn render_offscreen_golden(
     }
 }
 
-@target::os("windows")
 fn open_demo_window(visible: bool): Window fails D3d12Error {
     match Window.open(WindowConfig {
         title: "Rhift G1.4 — D3D12 Triangle",
@@ -704,7 +654,6 @@ fn open_demo_window(visible: bool): Window fails D3d12Error {
     }
 }
 
-@target::os("windows")
 fn run_swapchain_loop(
     win: &mut Window,
     ctx: &mut D3d12Context,
@@ -791,13 +740,11 @@ fn run_swapchain_loop(
     return ok(frames);
 }
 
-@target::os("windows")
 struct WindowRunOut {
     frames: u32;
     debug_messages: u64;
 }
 
-@target::os("windows")
 fn run_window_hr(
     win: &mut Window,
     adapter: AdapterChoice,
@@ -834,7 +781,6 @@ fn run_window_hr(
     }
 }
 
-@target::os("windows")
 pub fn run_window_demo(
     adapter: AdapterChoice,
     max_frames: u32,

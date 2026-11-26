@@ -1,53 +1,32 @@
+@target::os("linux")
 module xcb_window;
 
-@target::os("linux")
 import types::NativeHandles;
-@target::os("linux")
 import types::WindowError;
-@target::os("linux")
 import types::WindowEvent;
-@target::os("linux")
 import std::dylib::Library;
-@target::os("linux")
 import std::memory;
-@target::os("linux")
 import std::string::StringView;
 
-@target::os("linux")
 const XCB_COPY_FROM_PARENT: u32 = 0;
-@target::os("linux")
 const XCB_WINDOW_CLASS_INPUT_OUTPUT: u16 = 1;
-@target::os("linux")
 const XCB_CW_EVENT_MASK: u32 = 2048;
-@target::os("linux")
 const XCB_EVENT_MASK_STRUCTURE_NOTIFY: u32 = 131072;
-@target::os("linux")
 const XCB_PROP_MODE_REPLACE: u8 = 0;
-@target::os("linux")
 const XCB_ATOM_ATOM: u32 = 4;
-@target::os("linux")
 const XCB_ATOM_STRING: u32 = 31;
-@target::os("linux")
 const XCB_ATOM_WM_NAME: u32 = 39;
-@target::os("linux")
 const XCB_CONFIG_WINDOW_WIDTH: u16 = 4;
-@target::os("linux")
 const XCB_CONFIG_WINDOW_HEIGHT: u16 = 8;
-@target::os("linux")
 const XCB_CONFIGURE_NOTIFY: u8 = 22;
-@target::os("linux")
 const XCB_CLIENT_MESSAGE: u8 = 33;
-@target::os("linux")
 const XCB_BAD_ID: u32 = 0xFFFFFFFF;
-@target::os("linux")
 const MAX_TITLE_BYTES: usize = 4096;
 
-@target::os("linux")
 c struct XcbVoidCookie {
     sequence: u32;
 }
 
-@target::os("linux")
 c struct XcbScreen {
     root: u32;
     default_colormap: u32;
@@ -67,14 +46,12 @@ c struct XcbScreen {
     allowed_depths_len: u8;
 }
 
-@target::os("linux")
 c struct XcbScreenIterator {
     data: XcbScreen*?;
     rem: i32;
     index: i32;
 }
 
-@target::os("linux")
 c struct XcbInternAtomReply {
     response_type: u8;
     pad0: u8;
@@ -83,7 +60,6 @@ c struct XcbInternAtomReply {
     atom: u32;
 }
 
-@target::os("linux")
 c struct XcbGenericEvent {
     response_type: u8;
     pad0: u8;
@@ -92,7 +68,6 @@ c struct XcbGenericEvent {
     full_sequence: u32;
 }
 
-@target::os("linux")
 c struct XcbConfigureNotifyEvent {
     response_type: u8;
     pad0: u8;
@@ -109,7 +84,6 @@ c struct XcbConfigureNotifyEvent {
     pad1: u8;
 }
 
-@target::os("linux")
 c struct XcbClientMessageEvent {
     response_type: u8;
     format: u8;
@@ -119,50 +93,30 @@ c struct XcbClientMessageEvent {
     data32: u32[5];
 }
 
-@target::os("linux")
 type FnCFree = extern C fn(void*?);
-@target::os("linux")
 type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
-@target::os("linux")
 type FnXcbConnectionHasError = extern C fn(void*): i32;
-@target::os("linux")
 type FnXcbDisconnect = extern C fn(void*);
-@target::os("linux")
 type FnXcbGetSetup = extern C fn(void*): (const void*)?;
-@target::os("linux")
 type FnXcbSetupRootsIterator = extern C fn(const void*): XcbScreenIterator;
-@target::os("linux")
 type FnXcbGenerateId = extern C fn(void*): u32;
-@target::os("linux")
 type FnXcbCreateWindow = extern C fn(
     void*, u8, u32, u32, i16, i16, u16, u16, u16, u16, u32, u32, (const void*)?
 ): XcbVoidCookie;
-@target::os("linux")
 type FnXcbMapWindow = extern C fn(void*, u32): XcbVoidCookie;
-@target::os("linux")
 type FnXcbDestroyWindow = extern C fn(void*, u32): XcbVoidCookie;
-@target::os("linux")
 type FnXcbConfigureWindow = extern C fn(void*, u32, u16, const void*): XcbVoidCookie;
-@target::os("linux")
 type FnXcbInternAtom = extern C fn(void*, u8, u16, const u8*): XcbVoidCookie;
-@target::os("linux")
 type FnXcbInternAtomReply = extern C fn(void*, XcbVoidCookie, void**?): XcbInternAtomReply*?;
-@target::os("linux")
 type FnXcbChangeProperty = extern C fn(
     void*, u8, u32, u32, u32, u8, u32, const void*
 ): XcbVoidCookie;
-@target::os("linux")
 type FnXcbSendEvent = extern C fn(void*, u8, u32, u32, const u8*): XcbVoidCookie;
-@target::os("linux")
 type FnXcbFlush = extern C fn(void*): i32;
-@target::os("linux")
 type FnXcbPollForEvent = extern C fn(void*): XcbGenericEvent*?;
-@target::os("linux")
 type FnXcbGetInputFocus = extern C fn(void*): XcbVoidCookie;
-@target::os("linux")
 type FnXcbGetInputFocusReply = extern C fn(void*, XcbVoidCookie, void**?): void*?;
 
-@target::os("linux")
 fn open_so(name: StringView): Library fails WindowError {
     unsafe {
         match Library.open(name) {
@@ -176,7 +130,6 @@ fn open_so(name: StringView): Library fails WindowError {
     }
 }
 
-@target::os("linux")
 fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
     unsafe {
         match lib.symbol<F>(name) {
@@ -190,7 +143,6 @@ fn load_sym<F>(lib: &Library, name: StringView): F fails WindowError {
     }
 }
 
-@target::os("linux")
 fn intern_atom(
     conn: void*,
     fn_intern: FnXcbInternAtom,
@@ -209,7 +161,6 @@ fn intern_atom(
     }
 }
 
-@target::os("linux")
 pub struct OsWindow {
     libxcb: Library;
     conn: void*;
@@ -230,7 +181,6 @@ pub struct OsWindow {
     fn_get_focus_reply: FnXcbGetInputFocusReply;
 }
 
-@target::os("linux")
 drop fn OsWindow(self: &mut OsWindow) {
     unsafe {
         discard (self.fn_destroy)(self.conn, self.window);
@@ -239,7 +189,6 @@ drop fn OsWindow(self: &mut OsWindow) {
     }
 }
 
-@target::os("linux")
 fn sync_roundtrip(
     conn: void*,
     fn_flush: FnXcbFlush,
@@ -256,7 +205,6 @@ fn sync_roundtrip(
     }
 }
 
-@target::os("linux")
 fn unwrap_conn(opt: void*?): void* fails WindowError {
     if let p = opt {
         return ok(p);
@@ -264,7 +212,6 @@ fn unwrap_conn(opt: void*?): void* fails WindowError {
     return err(WindowError.display_connect_failed);
 }
 
-@target::os("linux")
 fn unwrap_ptr<T>(opt: T*?): T* fails WindowError {
     if let p = opt {
         return ok(p);
@@ -272,7 +219,6 @@ fn unwrap_ptr<T>(opt: T*?): T* fails WindowError {
     return err(WindowError.window_create_failed);
 }
 
-@target::os("linux")
 fn unwrap_const_ptr<T>(opt: (const T*)?): const T* fails WindowError {
     if let p = opt {
         return ok(p);
@@ -280,7 +226,6 @@ fn unwrap_const_ptr<T>(opt: (const T*)?): const T* fails WindowError {
     return err(WindowError.window_create_failed);
 }
 
-@target::os("linux")
 pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
     let libxcb = try open_so("libxcb.so.1");
     let fn_free = try load_sym<FnCFree>(&libxcb, "free");
@@ -411,7 +356,6 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
     }
 }
 
-@target::os("linux")
 pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
     unsafe {
         while (true) {
@@ -453,17 +397,14 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
     return WindowEvent.none;
 }
 
-@target::os("linux")
 pub fn OsWindow.width(self: &OsWindow): u32 {
     return self.cur_width;
 }
 
-@target::os("linux")
 pub fn OsWindow.height(self: &OsWindow): u32 {
     return self.cur_height;
 }
 
-@target::os("linux")
 pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bool {
     unsafe {
         let vals: u32[2] = [width, height];
@@ -478,7 +419,6 @@ pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bo
     }
 }
 
-@target::os("linux")
 pub fn OsWindow.request_close(self: &mut OsWindow) {
     if (self.wm_protocols == 0 || self.wm_delete_window == 0) {
         return;
@@ -503,7 +443,6 @@ pub fn OsWindow.request_close(self: &mut OsWindow) {
     }
 }
 
-@target::os("linux")
 pub fn OsWindow.native(self: &OsWindow): NativeHandles {
     return NativeHandles {
         connection: self.conn,

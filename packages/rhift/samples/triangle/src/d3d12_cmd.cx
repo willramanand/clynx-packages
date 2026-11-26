@@ -4,46 +4,31 @@
 // completion causes D3D12 debug layer msg 921 / UAF.
 // SafeCommandList, RenderTargetView, and SafeFence seal raw handles behind private fields
 // and retain counted Com<IUnknown> references until the GPU fence completes.
+@target::os("windows")
 module d3d12_cmd;
 
-@target::os("windows")
 import rhift_d3d12::d3d12 as d3d;
-@target::os("windows")
 import std::collection::ArrayList;
-@target::os("windows")
 import std::dylib::Library;
-@target::os("windows")
 import std::memory;
-@target::os("windows")
 import std::os::windows::com::Com;
-@target::os("windows")
 import std::os::windows::com;
-@target::os("windows")
 import std::string::StringView;
 
-@target::os("windows")
 pub const SUBRESOURCE_ALL: u32 = 0xFFFFFFFF;
-@target::os("windows")
 const WAIT_OBJECT_0: u32 = 0;
-@target::os("windows")
 const FENCE_DEVICE_REMOVED: u64 = 0xFFFFFFFFFFFFFFFF;
-@target::os("windows")
 const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
 
-@target::os("windows")
 type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
-@target::os("windows")
 type FnWaitForSingleObject = extern C fn(void*, u32): u32;
-@target::os("windows")
 type FnCloseHandle = extern C fn(void*): i32;
 
-@target::os("windows")
 struct WinEvent {
     handle: void*;
     fn_close: FnCloseHandle;
 }
 
-@target::os("windows")
 drop fn WinEvent(self: &mut WinEvent) {
     unsafe {
         discard (self.fn_close)(self.handle);
@@ -52,7 +37,6 @@ drop fn WinEvent(self: &mut WinEvent) {
 
 // Safe monotonic GPU fence owning its Win32 wait event.
 // Field drop order (reverse): `fence` releases before `event` closes before `kernel32` unloads.
-@target::os("windows")
 pub struct SafeFence {
     kernel32: Library;
     event: WinEvent;
@@ -61,7 +45,6 @@ pub struct SafeFence {
     value: u64;
 }
 
-@target::os("windows")
 fn open_k32(): Library fails com::HResult {
     unsafe {
         match Library.open("kernel32.dll") {
@@ -75,7 +58,6 @@ fn open_k32(): Library fails com::HResult {
     }
 }
 
-@target::os("windows")
 fn load_k32_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
     unsafe {
         match lib.symbol<F>(name) {
@@ -89,7 +71,6 @@ fn load_k32_sym<F>(lib: &Library, name: StringView): F fails com::HResult {
     }
 }
 
-@target::os("windows")
 pub fn SafeFence.create(device: &Com<d3d::ID3D12Device>): SafeFence fails com::HResult {
     let kernel32 = try open_k32();
     let fn_create_ev = try load_k32_sym<FnCreateEventW>(&kernel32, "CreateEventW");
@@ -114,7 +95,6 @@ pub fn SafeFence.create(device: &Com<d3d::ID3D12Device>): SafeFence fails com::H
     return err(com::HResult.new(com::E_FAIL));
 }
 
-@target::os("windows")
 pub fn SafeFence.signal_and_wait(
     self: &mut SafeFence,
     queue: &Com<d3d::ID3D12CommandQueue>,
@@ -151,14 +131,12 @@ pub fn SafeFence.signal_and_wait(
 
 // Safe RTV descriptor handle that owns counted refs to both its RTV descriptor heap and target
 // resource so safe callers cannot forge a descriptor address or drop the heap/target early.
-@target::os("windows")
 pub struct RenderTargetView {
     heap: Com<d3d::ID3D12DescriptorHeap>;
     resource: Com<d3d::ID3D12Resource>;
     handle: d3d::D3D12_CPU_DESCRIPTOR_HANDLE;
 }
 
-@target::os("windows")
 pub fn RenderTargetView.create(
     device: &Com<d3d::ID3D12Device>,
     heap: &Com<d3d::ID3D12DescriptorHeap>,
@@ -191,7 +169,6 @@ pub fn RenderTargetView.create(
 // Safe D3D12 command-list wrapper.
 // Field drop order (reverse): `list` -> `allocator` -> `retained`, so retained COM objects always
 // outlive the command list and allocator even on error-exit paths.
-@target::os("windows")
 pub struct SafeCommandList {
     retained: ArrayList<Com<d3d::IUnknown>>;
     allocator: Com<d3d::ID3D12CommandAllocator>;
@@ -200,7 +177,6 @@ pub struct SafeCommandList {
     in_flight: bool;
 }
 
-@target::os("windows")
 pub fn SafeCommandList.create(device: &Com<d3d::ID3D12Device>): SafeCommandList fails com::HResult {
     let allocator = try device.get().CreateCommandAllocator<d3d::ID3D12CommandAllocator>(
         d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -225,12 +201,10 @@ pub fn SafeCommandList.create(device: &Com<d3d::ID3D12Device>): SafeCommandList 
 
 // Escape hatch (Principle 12): raw non-owning pointer to the underlying COM command list.
 // Dereferencing or calling methods through it requires `unsafe`, preserving D-C363 sealing for safe code.
-@target::os("windows")
 pub fn SafeCommandList.native(self: &SafeCommandList): d3d::ID3D12GraphicsCommandList* {
     return self.list.as_raw();
 }
 
-@target::os("windows")
 fn retain_obj<T: com::Interface>(
     retained: &mut ArrayList<Com<d3d::IUnknown>>,
     obj: &Com<T>,
@@ -240,7 +214,6 @@ fn retain_obj<T: com::Interface>(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
     if (self.in_flight || !self.closed) {
         return err(com::HResult.new(com::E_FAIL));
@@ -258,7 +231,6 @@ pub fn SafeCommandList.reset(self: &mut SafeCommandList) fails com::HResult {
 
 // Best-effort cleanup after an external queue drain (e.g. error exit mid-recording),
 // releasing any retained back-buffer references before a swapchain is torn down.
-@target::os("windows")
 pub fn SafeCommandList.abandon_after_drain(self: &mut SafeCommandList) {
     if (self.in_flight) {
         return;
@@ -287,7 +259,6 @@ pub fn SafeCommandList.abandon_after_drain(self: &mut SafeCommandList) {
     }
 }
 
-@target::os("windows")
 pub fn SafeCommandList.transition(
     self: &mut SafeCommandList,
     resource: &Com<d3d::ID3D12Resource>,
@@ -317,7 +288,6 @@ pub fn SafeCommandList.transition(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.set_render_target(
     self: &mut SafeCommandList,
     rtv: &RenderTargetView,
@@ -342,7 +312,6 @@ pub fn SafeCommandList.set_render_target(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u32, height: u32) fails com::HResult {
     if (self.closed) {
         return err(com::HResult.new(com::E_FAIL));
@@ -369,7 +338,6 @@ pub fn SafeCommandList.set_viewport_scissor(self: &mut SafeCommandList, width: u
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.set_pipeline(
     self: &mut SafeCommandList,
     root_sig: &Com<d3d::ID3D12RootSignature>,
@@ -391,7 +359,6 @@ pub fn SafeCommandList.set_pipeline(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.set_root_constants(
     self: &mut SafeCommandList,
     root_index: u32,
@@ -412,7 +379,6 @@ pub fn SafeCommandList.set_root_constants(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) fails com::HResult {
     if (self.closed) {
         return err(com::HResult.new(com::E_FAIL));
@@ -421,7 +387,6 @@ pub fn SafeCommandList.draw(self: &mut SafeCommandList, vertex_count: u32) fails
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.copy_texture_to_readback(
     self: &mut SafeCommandList,
     dst_buf: &Com<d3d::ID3D12Resource>,
@@ -467,7 +432,6 @@ pub fn SafeCommandList.copy_texture_to_readback(
     return ok();
 }
 
-@target::os("windows")
 pub fn SafeCommandList.execute_and_wait(
     self: &mut SafeCommandList,
     queue: &Com<d3d::ID3D12CommandQueue>,
