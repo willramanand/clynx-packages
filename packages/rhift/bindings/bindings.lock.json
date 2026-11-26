@@ -1,32 +1,32 @@
 {
   "files": {
     "bindings/com-overlay.toml": {
-      "bytes": 3380,
-      "sha256": "7789f3d1abbd2298db015cefa69542fe7b54dd9a18d4da2d515bdd1efe33b794"
+      "bytes": 3662,
+      "sha256": "457c06faa7d95f5f5753ce17859c23e039439585d957563702b2a1095cf6cd5b"
     },
     "bindings/d3d12/src/d3d12.bind-c.toml": {
-      "bytes": 733338,
-      "sha256": "ffdb987d2108ba1d5203e5a41a72c982f1e5e3fb31f574a0e0d849612bb0644c"
+      "bytes": 748187,
+      "sha256": "ef3e8ea60bfbb15343092e38bcad1607dcfd169aa7ffe2f8c60dc193ba65f076"
     },
     "bindings/d3d12/src/d3d12.cx": {
-      "bytes": 2791662,
-      "sha256": "53d089e6e7713e2d8b02398a0a1b46f6ddc20a32ba0e2522fc11a182a98b63ba"
+      "bytes": 2819403,
+      "sha256": "4f91e66fab67f63f1d42046ea59b22c5e440832dca564dd4a7e75d451fedbeb1"
     },
     "bindings/vulkan/src/linux.bind-c.toml": {
-      "bytes": 1491940,
-      "sha256": "ac2f1b54e024d2c91941ce95b75a7932aff2723881fd6f04aaa96847f4cda71d"
+      "bytes": 1490556,
+      "sha256": "05ca76b4517d0bcb27990dad12ef2b062871a7838058a3e7d2c346adb98befa1"
     },
     "bindings/vulkan/src/linux.cx": {
-      "bytes": 1030719,
-      "sha256": "ee64dd8ba6c75f9f7266959f7edc3155bc3e9f29376a739b074dd0859c2cf12e"
+      "bytes": 1029383,
+      "sha256": "ce71d804aa5e28452fada61c2e8a7d0a97159157dffcd1e70c1e848c8c60cf10"
     },
     "bindings/vulkan/src/win32.bind-c.toml": {
-      "bytes": 1491283,
-      "sha256": "fe8800280899b10ff09675c43260c40dcf1ab9d43f0f8b18f02776ae72e7df5f"
+      "bytes": 1488523,
+      "sha256": "5d214c46894b08de1fe5713e12a55819cfeee42dd206c89487b34f31b50e746e"
     },
     "bindings/vulkan/src/win32.cx": {
-      "bytes": 1040822,
-      "sha256": "d0566928cf73ffb394285c65198afc228e613c393cbc915de3bc3b30cfd7d3be"
+      "bytes": 1038110,
+      "sha256": "9ad5056a12be3ec742228b00334596eb9f0facd95a86a8bd97d994f94f3eec7b"
     }
   },
   "schema": 1,

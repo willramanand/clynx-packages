@@ -98,7 +98,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-008 (G1.4) — `crux bind-c` skips C structs with anonymous unions (core D3D12 structs omitted)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.e`; manual union structs removed from `d3d12_cmd.cx`, native `D3D12_RESOURCE_BARRIER`/`D3D12_TEXTURE_COPY_LOCATION`/`D3D12_ROOT_PARAMETER`/`D3D12_CLEAR_VALUE` bound and used directly)
 - **Repro**:
   Running `crux bind-c --com` on Windows SDK `d3d12.h` omits `D3D12_RESOURCE_BARRIER`, `D3D12_TEXTURE_COPY_LOCATION`, `D3D12_ROOT_PARAMETER`, and `D3D12_CLEAR_VALUE` (and widens method parameters like `ResourceBarrier(pBarriers)` and `CopyTextureRegion(pDst, pSrc)` to `(const void*)?`) because each contains an anonymous `union { ... };`.
 - **Wanted**: `crux bind-c` should synthesize a named inner `c union` for anonymous C unions so all core D3D12 structs are bound directly with full type safety and clang layout checks.
@@ -106,7 +106,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-009 (G1.4) — `c enum` imported from another module rejected as a `c struct` field (`E0609`)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.f`; manual `i32` enum-field workaround removed with `F-008` union structs)
 - **Repro**:
   ```crux
   // rhift_d3d12::d3d12 defines `pub c enum DXGI_FORMAT: c_int { ... }`.
@@ -297,7 +297,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-027 (G1.4) — Pointer-to-pointer `const` mismatch (`T**` vs `const T**`) requires alias + `transmute` at C/COM calls
 - **Severity**: `minor`
-- **Status**: rejected (Crux team 2026-11-25): `T**` -> `const T**` coercion is unsound (C refuses it too). Crux will allow only `T**` -> `T* const*` and fix `bind-c` if it emits `const T**` where the header has `T* const*` (`ExecuteCommandLists`). Keep `TEMP WORKAROUND (F-027)` transmute until the `bind-c` fix lands.
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `bind-c` now emits `(const (ID3D12CommandList*)*)?` matching `ID3D12CommandList* const*`, `CmdListConstPtrPtr` transmute removed; `T** -> const T**` remains rejected as unsound)
 - **Repro**:
   ```crux
   // ID3D12CommandQueue.ExecuteCommandLists expects `(const ID3D12CommandList**)?`:
@@ -314,3 +314,11 @@ Rules (Crux team, 2026-11-25):
   A Win32 `export C fn sample_wnd_proc(...)` callback cannot capture `std::dylib::Library` symbols (`DefWindowProcW`, `GetWindowLongPtrW`, `SetWindowLongPtrW`), and `std::atomic::Atomic<T>` only supports integers — not `extern C fn(...)` pointers or a lazy `OnceCell`.
 - **Wanted**: `AtomicPtr` / `Atomic<extern C fn(...)?>` or `std::sync::OnceCell<T>` so C callbacks can read runtime-loaded DLL function tables without transmuting function pointers through `usize`.
 - **Did instead**: `TEMP WORKAROUND (F-028)` — stored raw function pointers in `static Atomic<usize>` and `memory::transmute`d to/from `usize` on every store and message dispatch (`samples/common/src/win32_window.cx:140-144,186,196,220,347-349`).
+
+## F-029 (G2.0) — `crux bind-c --com` does not propagate D-C360 `[[address]]` / raw-pointer taint through synthesized anonymous inner `c union`s
+- **Severity**: `ugly`
+- **Status**: open (found on cairn `e5176310` after `RF1.e` landed)
+- **Repro**:
+  Regenerating `bindings/d3d12/src/d3d12.cx` with `RF1.e` binds `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` (containing synthesized `c union D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0` with `InstanceDescs: D3D12_GPU_VIRTUAL_ADDRESS` and raw pointers `pGeometryDescs`) and `D3D12_SET_PROGRAM_DESC` (containing `D3D12_SET_PROGRAM_DESC_0` with `D3D12_GPU_VIRTUAL_ADDRESS_RANGE`). `bind-c --com` emits `ID3D12Device5..14.GetRaytracingAccelerationStructurePrebuildInfo` and `ID3D12GraphicsCommandList10.SetProgram` as safe `pub fn` instead of `pub unsafe fn`, violating D-C360.
+- **Wanted**: `bind-c --com` transitive D-C360 taint analysis should traverse `c union` members (including synthesized anonymous inner unions) just like `c struct` fields.
+- **Did instead**: `TEMP WORKAROUND (F-029)` — added `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` and `D3D12_SET_PROGRAM_DESC` to `[[address]]` in `bindings/com-overlay.toml`.

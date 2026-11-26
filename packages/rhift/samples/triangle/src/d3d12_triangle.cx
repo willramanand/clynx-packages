@@ -36,9 +36,9 @@ import std::thread;
 @target::os("windows")
 import std::time::Duration;
 @target::os("windows")
-import std::win::com::Com;
+import std::os::windows::com::Com;
 @target::os("windows")
-import std::win::com;
+import std::os::windows::com;
 
 @target::os("windows")
 pub enum AdapterChoice {
@@ -281,22 +281,20 @@ fn create_root_sig(
     device: &Com<d3d::ID3D12Device>,
     fn_ser_rs: FnD3D12SerializeRootSignature,
 ): Com<d3d::ID3D12RootSignature> fails com::HResult {
-    let rp_ty = d3d::D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    let rp_vis = d3d::D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL;
-    let root_param = d3d12_cmd::RootParamConstants {
-        param_type_padded: (rp_ty.raw() as u32) as u64,
-        constants: d3d::D3D12_ROOT_CONSTANTS {
-            ShaderRegister: 0,
-            RegisterSpace: 0,
-            Num32BitValues: 10,
+    let root_param = d3d::D3D12_ROOT_PARAMETER {
+        ParameterType: d3d::D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+        anonymous: d3d::D3D12_ROOT_PARAMETER_0 {
+            Constants: d3d::D3D12_ROOT_CONSTANTS {
+                ShaderRegister: 0,
+                RegisterSpace: 0,
+                Num32BitValues: 10,
+            },
         },
-        pad1: 0,
-        visibility: rp_vis.raw(),
-        pad2: 0,
+        ShaderVisibility: d3d::D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL,
     };
     let rs_desc = d3d::D3D12_ROOT_SIGNATURE_DESC {
         NumParameters: 1,
-        pParameters: (&raw root_param).cast<void>(),
+        pParameters: &raw root_param,
         NumStaticSamplers: 0,
         pStaticSamplers: null,
         Flags: d3d::D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_NONE,
@@ -418,20 +416,19 @@ fn create_committed_rt(
         Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN,
         Flags: d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
     };
-    let rt_fmt = d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
-    let opt_clear = d3d12_cmd::ClearColorValue {
-        format: rt_fmt.raw(),
-        color: [0.2, 0.4, 0.6, 1.0],
+    let opt_clear = d3d::D3D12_CLEAR_VALUE {
+        Format: d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        anonymous: d3d::D3D12_CLEAR_VALUE_0 {
+            Color: [0.2, 0.4, 0.6, 1.0],
+        },
     };
-    unsafe {
-        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
-            &rt_heap,
-            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
-            &rt_desc,
-            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-            (&raw opt_clear).cast<void>(),
-        );
-    }
+    return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+        &rt_heap,
+        d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+        &rt_desc,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        &opt_clear,
+    );
 }
 
 @target::os("windows")
@@ -458,15 +455,13 @@ fn create_readback_buf(
         Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         Flags: d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE,
     };
-    unsafe {
-        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
-            &rb_heap,
-            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
-            &rb_desc,
-            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
-            null,
-        );
-    }
+    return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+        &rb_heap,
+        d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+        &rb_desc,
+        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+        null,
+    );
 }
 
 @target::os("windows")
@@ -683,9 +678,6 @@ pub fn render_offscreen_golden(
     adapter: AdapterChoice,
     enable_debug: bool,
 ): D3d12GoldenResult fails D3d12Error {
-    if (!d3d12_cmd::verify_union_layouts()) {
-        return err(D3d12Error.layout_mismatch);
-    }
     match render_offscreen_hr(adapter, enable_debug) {
         ok(res) => {
             return ok(move res);
@@ -850,9 +842,6 @@ pub fn run_window_demo(
     visible: bool,
     enable_debug: bool,
 ): u32 fails D3d12Error {
-    if (!d3d12_cmd::verify_union_layouts()) {
-        return err(D3d12Error.layout_mismatch);
-    }
     var win = try open_demo_window(visible);
     match run_window_hr(&mut win, adapter, max_frames, visible, enable_debug) {
         ok(out) => {
