@@ -93,7 +93,7 @@ c struct XcbClientMessageEvent {
     data32: u32[5];
 }
 
-type FnCFree = extern C fn(void*?);
+extern C fn free(p: void*?);
 type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
 type FnXcbConnectionHasError = extern C fn(void*): i32;
 type FnXcbDisconnect = extern C fn(void*);
@@ -147,14 +147,13 @@ fn intern_atom(
     conn: void*,
     fn_intern: FnXcbInternAtom,
     fn_reply: FnXcbInternAtomReply,
-    fn_free: FnCFree,
     name: Slice<u8>,
 ): u32 {
     unsafe {
         let cookie = fn_intern(conn, 0, name.len() as u16, name.as_ptr());
         if let rep = fn_reply(conn, cookie, null) {
             let atom = (*rep).atom;
-            fn_free(rep.cast<void>());
+            free(rep.cast<void>());
             return atom;
         }
         return 0;
@@ -169,7 +168,6 @@ pub struct OsWindow {
     wm_delete_window: u32;
     cur_width: u32;
     cur_height: u32;
-    fn_free: FnCFree;
     fn_has_error: FnXcbConnectionHasError;
     fn_destroy: FnXcbDestroyWindow;
     fn_flush: FnXcbFlush;
@@ -194,13 +192,12 @@ fn sync_roundtrip(
     fn_flush: FnXcbFlush,
     fn_get_focus: FnXcbGetInputFocus,
     fn_get_focus_reply: FnXcbGetInputFocusReply,
-    fn_free: FnCFree,
 ) {
     unsafe {
         discard fn_flush(conn);
         let cookie = fn_get_focus(conn);
         if let rep = fn_get_focus_reply(conn, cookie, null) {
-            fn_free(rep);
+            free(rep);
         }
     }
 }
@@ -228,7 +225,6 @@ fn unwrap_const_ptr<T>(opt: (const T*)?): const T* fails WindowError {
 
 pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool): OsWindow fails WindowError {
     let libxcb = try open_so("libxcb.so.1");
-    let fn_free = try load_sym<FnCFree>(&libxcb, "free");
     let fn_connect = try load_sym<FnXcbConnect>(&libxcb, "xcb_connect");
     let fn_has_error = try load_sym<FnXcbConnectionHasError>(&libxcb, "xcb_connection_has_error");
     let fn_disconnect = try load_sym<FnXcbDisconnect>(&libxcb, "xcb_disconnect");
@@ -308,8 +304,8 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             );
         }
 
-        let wm_protocols = intern_atom(conn, fn_intern, fn_intern_reply, fn_free, "WM_PROTOCOLS".bytes());
-        let wm_delete = intern_atom(conn, fn_intern, fn_intern_reply, fn_free, "WM_DELETE_WINDOW".bytes());
+        let wm_protocols = intern_atom(conn, fn_intern, fn_intern_reply, "WM_PROTOCOLS".bytes());
+        let wm_delete = intern_atom(conn, fn_intern, fn_intern_reply, "WM_DELETE_WINDOW".bytes());
         if (wm_protocols != 0 && wm_delete != 0) {
             discard fn_change_prop(
                 conn,
@@ -326,7 +322,7 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
         if (visible) {
             discard fn_map(conn, win);
         }
-        sync_roundtrip(conn, fn_flush, fn_get_focus, fn_get_focus_reply, fn_free);
+        sync_roundtrip(conn, fn_flush, fn_get_focus, fn_get_focus_reply);
         if (fn_has_error(conn) != 0) {
             discard fn_destroy(conn, win);
             discard fn_flush(conn);
@@ -342,7 +338,6 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
             wm_delete_window: wm_delete,
             cur_width: width,
             cur_height: height,
-            fn_free: fn_free,
             fn_has_error: fn_has_error,
             fn_destroy: fn_destroy,
             fn_flush: fn_flush,
@@ -366,7 +361,7 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
                     let same_win = (*cfg).window == self.window;
                     let w = (*cfg).width as u32;
                     let h = (*cfg).height as u32;
-                    (self.fn_free)(ev.cast<void>());
+                    free(ev.cast<void>());
                     if (same_win && (w != self.cur_width || h != self.cur_height)) {
                         self.cur_width = w;
                         self.cur_height = h;
@@ -382,13 +377,13 @@ pub fn OsWindow.poll_event(self: &mut OsWindow): WindowEvent {
                         && (*cm).msg_type == self.wm_protocols
                         && self.wm_delete_window != 0
                         && (*cm).data32[0] == self.wm_delete_window;
-                    (self.fn_free)(ev.cast<void>());
+                    free(ev.cast<void>());
                     if (is_delete) {
                         return WindowEvent.close_requested;
                     }
                     continue;
                 }
-                (self.fn_free)(ev.cast<void>());
+                free(ev.cast<void>());
             } else {
                 return WindowEvent.none;
             }
@@ -414,7 +409,7 @@ pub fn OsWindow.request_resize(self: &mut OsWindow, width: u32, height: u32): bo
             XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
             (&raw vals[0]).cast<void>(),
         );
-        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply, self.fn_free);
+        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply);
         return (self.fn_has_error)(self.conn) == 0;
     }
 }
@@ -439,7 +434,7 @@ pub fn OsWindow.request_close(self: &mut OsWindow) {
             0,
             (&raw ev).cast<u8>(),
         );
-        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply, self.fn_free);
+        sync_roundtrip(self.conn, self.fn_flush, self.fn_get_focus, self.fn_get_focus_reply);
     }
 }
 

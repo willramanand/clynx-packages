@@ -74,7 +74,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-006 (G1.2) — `extern C fn free` collides with `std::sys::posix` (`E0611`)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.g`; `xcb_window.cx` now declares `extern C fn free(p: void*?);` directly)
 - **Repro**:
   ```crux
   // On Linux, any module declaring libc's free() to release C-library-allocated replies (e.g. libxcb):
