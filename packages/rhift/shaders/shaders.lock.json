@@ -1,5 +1,25 @@
 {
   "files": {
+    "shaders/mesh.slang": {
+      "bytes": 995,
+      "sha256": "f96a558cf91a23a013f08bda86db3fa24749ea0ef144b63f1e2e9f5863e0aa4e"
+    },
+    "shaders/out/mesh_ps.dxil": {
+      "bytes": 2956,
+      "sha256": "1ae5d0dd868bce67828a9d0dbae5b79e83fcd65570129591340819489acc34c8"
+    },
+    "shaders/out/mesh_ps.spv": {
+      "bytes": 368,
+      "sha256": "aa9bf5dcdaacb8897154ed47c4cd03c1b59560db45303e7495670ec9682059c5"
+    },
+    "shaders/out/mesh_vs.dxil": {
+      "bytes": 4020,
+      "sha256": "2484bc90592ca78e83e14089e7f566a8981ac161b07223d2d0c863a7a3a4aab3"
+    },
+    "shaders/out/mesh_vs.spv": {
+      "bytes": 1240,
+      "sha256": "b4ebd17279485dc09284732027e9bc37a4e18b8cd0df822b188a5dab9618ba67"
+    },
     "shaders/out/triangle_ps.dxil": {
       "bytes": 3164,
       "sha256": "03971a18f6e94e9cb3fcdb59cd02fe5591ea250ad52305bc7e73b851c2566889"

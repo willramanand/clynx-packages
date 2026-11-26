@@ -2286,11 +2286,61 @@ fn create_d3d12_root_sig(
     return err(native_err(BACKEND_D3D12, com::E_FAIL, 72));
 }
 
+fn validate_dxil_container(blob: Slice<u8>): bool {
+    let max_blob: usize = 16 * 1024 * 1024;
+    if (blob.len() < 32 || blob.len() > max_blob) {
+        return false;
+    }
+    if (blob[0] != 0x44 || blob[1] != 0x58 || blob[2] != 0x42 || blob[3] != 0x43) {
+        return false;
+    }
+    var nonzero = false;
+    for (var i: usize = 4; i < 20; i += 1) {
+        if (blob[i] != 0) {
+            nonzero = true;
+            break;
+        }
+    }
+    if (!nonzero) {
+        return false;
+    }
+    let version = u32.from_le_bytes([blob[20], blob[21], blob[22], blob[23]]);
+    if (version != 1) {
+        return false;
+    }
+    let len_u64 = blob.len() as u64;
+    let header_size = u32.from_le_bytes([blob[24], blob[25], blob[26], blob[27]]) as u64;
+    if (header_size != len_u64) {
+        return false;
+    }
+    let part_count = u32.from_le_bytes([blob[28], blob[29], blob[30], blob[31]]) as u64;
+    if (part_count == 0) {
+        return false;
+    }
+    let table_end: u64 = 32 + part_count * 4;
+    if (table_end > len_u64) {
+        return false;
+    }
+    for (var i: u64 = 0; i < part_count; i += 1) {
+        let pos = (32 + i * 4) as usize;
+        let off = u32.from_le_bytes([blob[pos], blob[pos + 1], blob[pos + 2], blob[pos + 3]]) as u64;
+        if (off < table_end || off + 8 > len_u64) {
+            return false;
+        }
+        let p = off as usize;
+        let part_size = u32.from_le_bytes([blob[p + 4], blob[p + 5], blob[p + 6], blob[p + 7]]) as u64;
+        if (part_size > len_u64 - (off + 8)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 pub unsafe fn D3d12.create_graphics_pipeline(
     dev_raw: RawDevice,
     desc: &GraphicsPipelineDesc,
 ): RawSlot fails GpuError {
-    if (desc.vs_dxil.len() == 0 || desc.ps_dxil.len() == 0) {
+    if (!validate_dxil_container(desc.vs_dxil) || !validate_dxil_container(desc.ps_dxil)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {
@@ -2512,7 +2562,7 @@ pub unsafe fn D3d12.create_compute_pipeline(
     dev_raw: RawDevice,
     desc: &ComputePipelineDesc,
 ): RawSlot fails GpuError {
-    if (desc.cs_dxil.len() == 0) {
+    if (!validate_dxil_container(desc.cs_dxil)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {

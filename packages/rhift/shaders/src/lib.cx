@@ -6,6 +6,10 @@ pub const TRIANGLE_VS_DXIL: Slice<u8> = @build::embed("../out/triangle_vs.dxil")
 pub const TRIANGLE_PS_DXIL: Slice<u8> = @build::embed("../out/triangle_ps.dxil");
 pub const TRIANGLE_VS_SPV: Slice<u8> = @build::embed("../out/triangle_vs.spv");
 pub const TRIANGLE_PS_SPV: Slice<u8> = @build::embed("../out/triangle_ps.spv");
+pub const MESH_VS_DXIL: Slice<u8> = @build::embed("../out/mesh_vs.dxil");
+pub const MESH_PS_DXIL: Slice<u8> = @build::embed("../out/mesh_ps.dxil");
+pub const MESH_VS_SPV: Slice<u8> = @build::embed("../out/mesh_vs.spv");
+pub const MESH_PS_SPV: Slice<u8> = @build::embed("../out/mesh_ps.spv");
 
 pub fn triangle_vs_dxil(): Slice<u8> {
     return TRIANGLE_VS_DXIL;
@@ -23,6 +27,22 @@ pub fn triangle_ps_spv(): Slice<u8> {
     return TRIANGLE_PS_SPV;
 }
 
+pub fn mesh_vs_dxil(): Slice<u8> {
+    return MESH_VS_DXIL;
+}
+
+pub fn mesh_ps_dxil(): Slice<u8> {
+    return MESH_PS_DXIL;
+}
+
+pub fn mesh_vs_spv(): Slice<u8> {
+    return MESH_VS_SPV;
+}
+
+pub fn mesh_ps_spv(): Slice<u8> {
+    return MESH_PS_SPV;
+}
+
 fn is_valid_dxil(bytes: Slice<u8>): bool {
     if (bytes.len() < 32) {
         return false;
@@ -34,9 +54,36 @@ fn is_valid_dxil(bytes: Slice<u8>): bool {
     for (var i: usize = 4; i < 20; i += 1) {
         if (bytes[i] != 0) {
             nonzero = true;
+            break;
         }
     }
-    return nonzero;
+    if (!nonzero) {
+        return false;
+    }
+    let version = u32.from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    let total_size = u32.from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]) as u64;
+    let part_count = u32.from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]) as u64;
+    let len_u64 = bytes.len() as u64;
+    if (version != 1 || total_size != len_u64 || part_count == 0) {
+        return false;
+    }
+    let table_end: u64 = 32 + part_count * 4;
+    if (table_end > len_u64) {
+        return false;
+    }
+    for (var i: u64 = 0; i < part_count; i += 1) {
+        let pos = (32 + i * 4) as usize;
+        let off = u32.from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]) as u64;
+        if (off < table_end || off + 8 > len_u64) {
+            return false;
+        }
+        let p = off as usize;
+        let part_size = u32.from_le_bytes([bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]]) as u64;
+        if (part_size > len_u64 - (off + 8)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 fn is_valid_spv16(bytes: Slice<u8>): bool {
@@ -58,4 +105,8 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_dxil(ps_dxil), "triangle_ps.dxil invalid DXBC");
     assert(is_valid_spv16(vs_spv), "triangle_vs.spv invalid SPIR-V 1.6");
     assert(is_valid_spv16(ps_spv), "triangle_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(mesh_vs_dxil()), "mesh_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(mesh_ps_dxil()), "mesh_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(mesh_vs_spv()), "mesh_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(mesh_ps_spv()), "mesh_ps.spv invalid SPIR-V 1.6");
 }

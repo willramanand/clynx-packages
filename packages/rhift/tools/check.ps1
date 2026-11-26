@@ -70,6 +70,13 @@ if ($LASTEXITCODE -ne 0) { throw "rhift_triangle build failed ($LASTEXITCODE)" }
 & $CruxBin test --offline --locked --manifest-path $triManifest @extra
 if ($LASTEXITCODE -ne 0) { throw "rhift_triangle test failed ($LASTEXITCODE)" }
 
+$vortexManifest = Join-Path $repoRoot 'samples\vortex_demo\crux.toml'
+Write-Host "[check] vortex_demo build + test $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $vortexManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "vortex_demo build failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $vortexManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "vortex_demo test failed ($LASTEXITCODE)" }
+
 if (-not $SkipLinux) {
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($wsl) {

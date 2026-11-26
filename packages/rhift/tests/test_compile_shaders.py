@@ -18,11 +18,26 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def _make_valid_dxil(digest_byte: int = 0x11) -> bytes:
+    part = b"DXIL" + struct.pack("<I", 4) + b"\x00\x00\x00\x00"
+    total_size = 32 + 4 + len(part)
+    return b"DXBC" + bytes([digest_byte]) * 16 + struct.pack("<IIII", 1, total_size, 1, 36) + part
+
+
 class TestShaderTrustBoundaries(unittest.TestCase):
     def test_refuses_unsigned_dxil(self):
-        unsigned = b"DXBC" + bytes(16) + bytes(16)
+        unsigned = b"DXBC" + bytes(16) + struct.pack("<IIII", 1, 48, 1, 36) + b"DXIL" + struct.pack("<I", 4) + bytes(4)
         with self.assertRaises(CS.Refused):
             CS.validate_dxil_blob(unsigned, "unsigned.dxil")
+
+    def test_refuses_dxil_size_mismatch_and_truncated_parts(self):
+        good = _make_valid_dxil()
+        CS.validate_dxil_blob(good, "good.dxil")
+        with self.assertRaises(CS.Refused):
+            CS.validate_dxil_blob(good[:-1], "truncated.dxil")
+        bad_parts = b"DXBC" + b"\x11" * 16 + struct.pack("<III", 1, 36, 99) + b"\x00\x00\x00\x00"
+        with self.assertRaises(CS.Refused):
+            CS.validate_dxil_blob(bad_parts, "bad_parts.dxil")
 
     def test_refuses_bad_dxil_magic(self):
         with self.assertRaises(CS.Refused):
@@ -59,14 +74,19 @@ class TestShaderTrustBoundaries(unittest.TestCase):
                 CS.verify_lock(p_bool, root)
 
             # Build valid fake tree + lock, then tamper one byte of a blob.
-            dxil = b"DXBC" + b"\x11" * 32
+            dxil = _make_valid_dxil(0x11)
             spv = struct.pack("<5I", 0x07230203, 0x00010600, 0, 0, 0)
             contents = {
                 "shaders/triangle.slang": b"// src\n",
+                "shaders/mesh.slang": b"// mesh\n",
                 "shaders/out/triangle_vs.dxil": dxil,
                 "shaders/out/triangle_ps.dxil": dxil,
                 "shaders/out/triangle_vs.spv": spv,
                 "shaders/out/triangle_ps.spv": spv,
+                "shaders/out/mesh_vs.dxil": dxil,
+                "shaders/out/mesh_ps.dxil": dxil,
+                "shaders/out/mesh_vs.spv": spv,
+                "shaders/out/mesh_ps.spv": spv,
             }
             lock_files = {}
             for rel, data in contents.items():
@@ -79,7 +99,7 @@ class TestShaderTrustBoundaries(unittest.TestCase):
             CS.verify_lock(lock_path, root)  # baseline ok
 
             # Tamper same-size byte -> must fail hash check.
-            (root / "shaders/out/triangle_vs.dxil").write_bytes(b"DXBC" + b"\x22" * 32)
+            (root / "shaders/out/triangle_vs.dxil").write_bytes(_make_valid_dxil(0x22))
             with self.assertRaises(CS.Refused):
                 CS.verify_lock(lock_path, root)
 

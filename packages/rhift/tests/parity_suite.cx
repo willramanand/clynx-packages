@@ -1,0 +1,1099 @@
+// G3 behavior and visual parity suite porting core reference/c3 GPU test scenarios onto root `rhift`.
+// Exercises clear goldens, vertex+index buffers (u16 & u32), d32_float depth occlusion, CW/CCW back-face
+// culling parity across D3D12 & Vulkan negative-height viewport, blend ops (add/min/max/sub/rev_sub +
+// write_mask), scissor + LoadOp.load + vertex_offset/first_index + multi-list CommandBatch, sub-range
+// buffer copies, and pre-driver validation rejections with 0 debug/validation messages.
+module parity_suite_test;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::Backend;
+import rhift::BlendFactor;
+import rhift::BlendOp;
+import rhift::BlendState;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::CompareOp;
+import rhift::ComputePipelineDesc;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthAttachment;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::DrawIndexedArgs;
+import rhift::Format;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphicsPipelineDesc;
+import rhift::IndexFormat;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::InvalidKind;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::QueueKind;
+import rhift::RenderPassDesc;
+import rhift::ResourceState;
+import rhift::Scissor;
+import rhift::StoreOp;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::math::linalg::Mat4;
+import std::memory;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const MESH_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/mesh_vs.dxil");
+const MESH_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/mesh_ps.dxil");
+const MESH_VS_SPV: Slice<u8> = @build::embed("../shaders/out/mesh_vs.spv");
+const MESH_PS_SPV: Slice<u8> = @build::embed("../shaders/out/mesh_ps.spv");
+
+const TARGET_W: u32 = 64;
+const TARGET_H: u32 = 64;
+const ROW_PITCH: u32 = 256;
+const IMG_BYTES: usize = 64 * 256;
+const WAIT_NS: u64 = 10000000000;
+
+fn push_f32_le(out: &mut ArrayList<u8>, v: f32) fails GpuError {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        try out.try_push(bs[i]);
+    }
+    return ok();
+}
+
+fn push_u16_le(out: &mut ArrayList<u8>, v: u16) fails GpuError {
+    let bs = v.to_le_bytes();
+    try out.try_push(bs[0]);
+    try out.try_push(bs[1]);
+    return ok();
+}
+
+fn push_u32_le(out: &mut ArrayList<u8>, v: u32) fails GpuError {
+    let bs = v.to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        try out.try_push(bs[i]);
+    }
+    return ok();
+}
+
+fn pack_mat4_le(m: Mat4): u8[64] {
+    var out: u8[64] = [0; 64];
+    let cols = m.to_cols_array();
+    for (var i: usize = 0; i < 16; i += 1) {
+        let bs = memory::bitcast<u32>(cols[i]).to_le_bytes();
+        out[i * 4 + 0] = bs[0];
+        out[i * 4 + 1] = bs[1];
+        out[i * 4 + 2] = bs[2];
+        out[i * 4 + 3] = bs[3];
+    }
+    return out;
+}
+
+fn px_x(px: f32): f32 {
+    return (px / 32.0) - 1.0;
+}
+
+fn px_y(py: f32): f32 {
+    return 1.0 - (py / 32.0);
+}
+
+fn push_vert(
+    out: &mut ArrayList<u8>,
+    x_px: f32,
+    y_px: f32,
+    z: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) fails GpuError {
+    try push_f32_le(out, px_x(x_px));
+    try push_f32_le(out, px_y(y_px));
+    try push_f32_le(out, z);
+    try push_f32_le(out, r);
+    try push_f32_le(out, g);
+    try push_f32_le(out, b);
+    try push_f32_le(out, a);
+    return ok();
+}
+
+fn push_quad_verts(
+    out: &mut ArrayList<u8>,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    z: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) fails GpuError {
+    // 4 corners in CW screen order: TL, TR, BR, BL.
+    try push_vert(out, x0, y0, z, r, g, b, a);
+    try push_vert(out, x1, y0, z, r, g, b, a);
+    try push_vert(out, x1, y1, z, r, g, b, a);
+    try push_vert(out, x0, y1, z, r, g, b, a);
+    return ok();
+}
+
+fn check_px(img: Slice<u8>, x: u32, y: u32, r: u8, g: u8, b: u8, a: u8, label: StringView) {
+    let off = (y as usize) * (ROW_PITCH as usize) + (x as usize) * 4;
+    let gr = img[off + 0];
+    let gg = img[off + 1];
+    let gb = img[off + 2];
+    let ga = img[off + 3];
+    if (gr != r || gg != g || gb != b || ga != a) {
+        discard io::eprintln(
+            $"parity [{label}] pixel mismatch at ({x},{y}): got ({gr},{gg},{gb},{ga}) want ({r},{g},{b},{a})"
+        );
+        assert(false, "parity pixel mismatch");
+    }
+}
+
+fn mesh_vb_bindings(): VertexBinding[1] {
+    return [VertexBinding { binding: 0, stride: 28, per_instance: false }];
+}
+
+fn mesh_va_attrs(): VertexAttribute[2] {
+    return [
+        VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: 0 },
+        VertexAttribute { location: 1, binding: 0, format: Format.rgba32_float, offset: 12 },
+    ];
+}
+
+// =========================================================================
+// Generic parity suite runner for any `B: Backend`
+// =========================================================================
+
+fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_pixels: bool): i32 fails GpuError {
+    let adapter = inst.adapters()[adapter_idx];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    let id_mat = pack_mat4_le(Mat4.identity());
+    let vb_bindings = mesh_vb_bindings();
+    let va_attrs = mesh_va_attrs();
+    let clear_a: f32[4] = [0.2, 0.4, 0.6, 1.0]; // (51, 102, 153, 255)
+
+    // Shared 64x64 RGBA8 color target + d32_float depth target + 64x64 readback buffer.
+    var rt_usage = Flags<TextureUsage>.empty();
+    rt_usage.insert(.color_attachment);
+    rt_usage.insert(.copy_src);
+    let color_tex = try dev.core.create_texture(TextureDesc {
+        width: TARGET_W,
+        height: TARGET_H,
+        depth: 1,
+        mip_levels: 1,
+        format: Format.rgba8_unorm,
+        usage: rt_usage,
+        clear_color: clear_a,
+        clear_depth: 1.0,
+    });
+    let color_view = try dev.core.create_texture_view(&color_tex, TextureViewDesc.defaults());
+
+    var ds_usage = Flags<TextureUsage>.empty();
+    ds_usage.insert(.depth_stencil);
+    let depth_tex = try dev.core.create_texture(TextureDesc {
+        width: TARGET_W,
+        height: TARGET_H,
+        depth: 1,
+        mip_levels: 1,
+        format: Format.d32_float,
+        usage: ds_usage,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    });
+    let depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc.defaults());
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let rb_buf = try dev.core.create_buffer(BufferDesc {
+        size: IMG_BYTES as u64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    var readback = ArrayList<u8>.new();
+    try readback.try_resize_zeroed(IMG_BYTES);
+
+    let full_vp = Viewport { x: 0.0, y: 0.0, width: 64.0, height: 64.0, min_depth: 0.0, max_depth: 1.0 };
+    let full_sc = Scissor { x: 0, y: 0, width: 64, height: 64 };
+
+    // ---------------------------------------------------------------------
+    // Scenario 1: Clear-only golden (matches C3 clear.pam: 51, 102, 153, 255)
+    // ---------------------------------------------------------------------
+    {
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&color_tex, ResourceState.undefined, ResourceState.render_target);
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: clear_a,
+                },
+                depth: null,
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl.render(&rp_desc);
+            discard move rp;
+        }
+        cl.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl.copy_texture_to_buffer(&color_tex, &rb_buf, TARGET_W, TARGET_H, ROW_PITCH, 0);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "clear scenario wait");
+        if (verify_pixels) {
+            try dev.core.read_buffer(&rb_buf, 0, readback.as_mut_slice());
+            let img = readback.as_slice();
+            for (var y: u32 = 0; y < TARGET_H; y += 1) {
+                for (var x: u32 = 0; x < TARGET_W; x += 1) {
+                    check_px(img, x, y, 51, 102, 153, 255, "clear");
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Scenario 2: Vertex Buffer + Index Buffer (u16 & u32) + d32_float Depth Occlusion
+    // Near green quad (z=0.25, [16..48)^2, u16 indices) drawn FIRST;
+    // Far red quad (z=0.75, [8..56)^2, u32 indices) drawn SECOND.
+    // Depth test (CompareOp.less) MUST keep green in [16..48)^2 and draw red in ring.
+    // ---------------------------------------------------------------------
+    {
+        var vbytes = ArrayList<u8>.new();
+        try push_quad_verts(&mut vbytes, 16.0, 16.0, 48.0, 48.0, 0.25, 0.0, 1.0, 0.0, 1.0); // verts 0..3 near green
+        try push_quad_verts(&mut vbytes, 8.0, 8.0, 56.0, 56.0, 0.75, 1.0, 0.0, 0.0, 1.0);   // verts 4..7 far red
+
+        // Index buffer packs u16 indices at offset 0 (12 bytes -> pad to 16) and u32 indices at offset 16 (24 bytes).
+        var ibytes = ArrayList<u8>.new();
+        try push_u16_le(&mut ibytes, 0);
+        try push_u16_le(&mut ibytes, 1);
+        try push_u16_le(&mut ibytes, 2);
+        try push_u16_le(&mut ibytes, 0);
+        try push_u16_le(&mut ibytes, 2);
+        try push_u16_le(&mut ibytes, 3);
+        try push_u16_le(&mut ibytes, 0); // 4-byte alignment padding to offset 16
+        try push_u16_le(&mut ibytes, 0);
+        try push_u32_le(&mut ibytes, 4);
+        try push_u32_le(&mut ibytes, 5);
+        try push_u32_le(&mut ibytes, 6);
+        try push_u32_le(&mut ibytes, 4);
+        try push_u32_le(&mut ibytes, 6);
+        try push_u32_le(&mut ibytes, 7);
+
+        var vb_usage = Flags<BufferUsage>.empty();
+        vb_usage.insert(.vertex);
+        var vb = try dev.core.create_buffer(BufferDesc {
+            size: vbytes.len() as u64,
+            usage: vb_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut vb, 0, vbytes.as_slice());
+
+        var ib_usage = Flags<BufferUsage>.empty();
+        ib_usage.insert(.index);
+        var ib = try dev.core.create_buffer(BufferDesc {
+            size: ibytes.len() as u64,
+            usage: ib_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut ib, 0, ibytes.as_slice());
+
+        let depth_pipe_desc = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL,
+            ps_dxil: MESH_PS_DXIL,
+            vs_spirv: MESH_VS_SPV,
+            ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm,
+            depth_stencil: DepthStencilState {
+                format: Format.d32_float,
+                depth_test: true,
+                depth_write: true,
+                compare: CompareOp.less,
+            },
+            blend: BlendState.defaults(),
+            topology: Topology.triangle_list,
+            cull: CullMode.back,
+            front_face: FrontFace.cw,
+            push_constant_bytes: 64,
+            vertex_bindings: (&vb_bindings)[0..1],
+            vertex_attributes: (&va_attrs)[0..2],
+        };
+        let depth_pipe = try dev.core.create_graphics_pipeline(&depth_pipe_desc);
+
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&color_tex, ResourceState.copy_src, ResourceState.render_target);
+        cl.texture_barrier(&depth_tex, ResourceState.undefined, ResourceState.depth_write);
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: clear_a,
+                },
+                depth: DepthAttachment {
+                    view: depth_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_depth: 1.0,
+                    read_only: false,
+                },
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl.render(&rp_desc);
+            rp.set_viewport(full_vp);
+            rp.set_scissor(full_sc);
+            rp.set_pipeline(&depth_pipe);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.set_vertex_buffer(0, &vb, 0, 28);
+            rp.set_index_buffer(&ib, 0, IndexFormat.u16);
+            rp.draw_indexed(DrawIndexedArgs {
+                index_count: 6,
+                instance_count: 1,
+                first_index: 0,
+                vertex_offset: 0,
+                first_instance: 0,
+            });
+            rp.set_index_buffer(&ib, 16, IndexFormat.u32);
+            rp.draw_indexed(DrawIndexedArgs {
+                index_count: 6,
+                instance_count: 1,
+                first_index: 0,
+                vertex_offset: 0,
+                first_instance: 0,
+            });
+            discard move rp;
+        }
+        cl.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl.buffer_barrier(&rb_buf, ResourceState.copy_dst, ResourceState.copy_dst);
+        cl.copy_texture_to_buffer(&color_tex, &rb_buf, TARGET_W, TARGET_H, ROW_PITCH, 0);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "depth occlusion wait");
+        if (verify_pixels) {
+            try dev.core.read_buffer(&rb_buf, 0, readback.as_mut_slice());
+            let img = readback.as_slice();
+            for (var y: u32 = 0; y < TARGET_H; y += 1) {
+                for (var x: u32 = 0; x < TARGET_W; x += 1) {
+                    if (x >= 16 && x < 48 && y >= 16 && y < 48) {
+                        check_px(img, x, y, 0, 255, 0, 255, "depth near green");
+                    } else if (x >= 8 && x < 56 && y >= 8 && y < 56) {
+                        check_px(img, x, y, 255, 0, 0, 255, "depth far red");
+                    } else {
+                        check_px(img, x, y, 51, 102, 153, 255, "depth exterior");
+                    }
+                }
+            }
+        }
+        try dev.core.retire_graphics_pipeline(move depth_pipe, sub);
+        try dev.core.retire_buffer(move ib, sub);
+        try dev.core.retire_buffer(move vb, sub);
+    }
+
+    // ---------------------------------------------------------------------
+    // Scenario 3: Winding & Back-face Culling Parity (CW vs CCW)
+    // ---------------------------------------------------------------------
+    {
+        var vbytes = ArrayList<u8>.new();
+        // 0..2: CW yellow triangle top-left (4,4) (28,4) (4,28)
+        try push_vert(&mut vbytes, 4.0, 4.0, 0.0, 1.0, 1.0, 0.0, 1.0);
+        try push_vert(&mut vbytes, 28.0, 4.0, 0.0, 1.0, 1.0, 0.0, 1.0);
+        try push_vert(&mut vbytes, 4.0, 28.0, 0.0, 1.0, 1.0, 0.0, 1.0);
+        // 3..5: CCW magenta triangle bottom-left (4,36) (4,60) (28,36) — culled by CW pipeline
+        try push_vert(&mut vbytes, 4.0, 36.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 4.0, 60.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 28.0, 36.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        // 6..8: CCW cyan triangle top-right (36,4) (36,28) (60,4) — visible under CCW pipeline
+        try push_vert(&mut vbytes, 36.0, 4.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 36.0, 28.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 60.0, 4.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        // 9..11: CW magenta triangle bottom-right (36,36) (60,36) (36,60) — culled by CCW pipeline
+        try push_vert(&mut vbytes, 36.0, 36.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 60.0, 36.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        try push_vert(&mut vbytes, 36.0, 60.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+
+        var vb_usage = Flags<BufferUsage>.empty();
+        vb_usage.insert(.vertex);
+        var vb = try dev.core.create_buffer(BufferDesc {
+            size: vbytes.len() as u64,
+            usage: vb_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut vb, 0, vbytes.as_slice());
+
+        let pipe_cw_desc = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL,
+            ps_dxil: MESH_PS_DXIL,
+            vs_spirv: MESH_VS_SPV,
+            ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm,
+            depth_stencil: DepthStencilState.defaults(),
+            blend: BlendState.defaults(),
+            topology: Topology.triangle_list,
+            cull: CullMode.back,
+            front_face: FrontFace.cw,
+            push_constant_bytes: 64,
+            vertex_bindings: (&vb_bindings)[0..1],
+            vertex_attributes: (&va_attrs)[0..2],
+        };
+        let pipe_cw = try dev.core.create_graphics_pipeline(&pipe_cw_desc);
+        let pipe_ccw_desc = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL,
+            ps_dxil: MESH_PS_DXIL,
+            vs_spirv: MESH_VS_SPV,
+            ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm,
+            depth_stencil: DepthStencilState.defaults(),
+            blend: BlendState.defaults(),
+            topology: Topology.triangle_list,
+            cull: CullMode.back,
+            front_face: FrontFace.ccw,
+            push_constant_bytes: 64,
+            vertex_bindings: (&vb_bindings)[0..1],
+            vertex_attributes: (&va_attrs)[0..2],
+        };
+        let pipe_ccw = try dev.core.create_graphics_pipeline(&pipe_ccw_desc);
+
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&color_tex, ResourceState.copy_src, ResourceState.render_target);
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: clear_a,
+                },
+                depth: null,
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl.render(&rp_desc);
+            rp.set_viewport(full_vp);
+            rp.set_scissor(full_sc);
+            rp.set_vertex_buffer(0, &vb, 0, 28);
+            rp.set_pipeline(&pipe_cw);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw(DrawArgs { vertex_count: 6, instance_count: 1, first_vertex: 0, first_instance: 0 });
+            rp.set_pipeline(&pipe_ccw);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw(DrawArgs { vertex_count: 6, instance_count: 1, first_vertex: 6, first_instance: 0 });
+            discard move rp;
+        }
+        cl.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl.buffer_barrier(&rb_buf, ResourceState.copy_dst, ResourceState.copy_dst);
+        cl.copy_texture_to_buffer(&color_tex, &rb_buf, TARGET_W, TARGET_H, ROW_PITCH, 0);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "cull parity wait");
+        if (verify_pixels) {
+            try dev.core.read_buffer(&rb_buf, 0, readback.as_mut_slice());
+            let img = readback.as_slice();
+            check_px(img, 10, 10, 255, 255, 0, 255, "cw front yellow");
+            check_px(img, 10, 42, 51, 102, 153, 255, "cw back culled");
+            check_px(img, 42, 10, 0, 255, 255, 255, "ccw front cyan");
+            check_px(img, 42, 42, 51, 102, 153, 255, "ccw back culled");
+        }
+        try dev.core.retire_graphics_pipeline(move pipe_ccw, sub);
+        try dev.core.retire_graphics_pipeline(move pipe_cw, sub);
+        try dev.core.retire_buffer(move vb, sub);
+    }
+
+    // ---------------------------------------------------------------------
+    // Scenario 4: Blend Operations (add+write_mask, min, max, subtract, reverse_subtract)
+    // Source = (200/255, 50/255, 100/255, 128/255) over Clear A = (51, 102, 153, 255).
+    // ---------------------------------------------------------------------
+    {
+        let sr: f32 = (200.0 as f32) / (255.0 as f32);
+        let sg: f32 = (50.0 as f32) / (255.0 as f32);
+        let sb: f32 = (100.0 as f32) / (255.0 as f32);
+        let sa: f32 = (128.0 as f32) / (255.0 as f32);
+        var vbytes = ArrayList<u8>.new();
+        var ibytes = ArrayList<u8>.new();
+        for (var band: u32 = 0; band < 5; band += 1) {
+            let x0 = (2 + band * 12) as f32;
+            let x1 = x0 + 8.0;
+            try push_quad_verts(&mut vbytes, x0, 8.0, x1, 56.0, 0.0, sr, sg, sb, sa);
+            let base = (band * 4) as u16;
+            try push_u16_le(&mut ibytes, base + 0);
+            try push_u16_le(&mut ibytes, base + 1);
+            try push_u16_le(&mut ibytes, base + 2);
+            try push_u16_le(&mut ibytes, base + 0);
+            try push_u16_le(&mut ibytes, base + 2);
+            try push_u16_le(&mut ibytes, base + 3);
+        }
+
+        var vb_usage = Flags<BufferUsage>.empty();
+        vb_usage.insert(.vertex);
+        var vb = try dev.core.create_buffer(BufferDesc {
+            size: vbytes.len() as u64,
+            usage: vb_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut vb, 0, vbytes.as_slice());
+
+        var ib_usage = Flags<BufferUsage>.empty();
+        ib_usage.insert(.index);
+        var ib = try dev.core.create_buffer(BufferDesc {
+            size: ibytes.len() as u64,
+            usage: ib_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut ib, 0, ibytes.as_slice());
+
+        let blends: BlendState[5] = [
+            // Band 0: additive with blue channel write-disabled (0x0B = R|G|A)
+            BlendState {
+                enabled: true,
+                src_color: BlendFactor.one,
+                dst_color: BlendFactor.one,
+                color_op: BlendOp.add,
+                src_alpha: BlendFactor.one,
+                dst_alpha: BlendFactor.zero,
+                alpha_op: BlendOp.add,
+                write_mask: 0x0B,
+            },
+            // Band 1: min
+            BlendState {
+                enabled: true,
+                src_color: BlendFactor.one,
+                dst_color: BlendFactor.one,
+                color_op: BlendOp.min,
+                src_alpha: BlendFactor.one,
+                dst_alpha: BlendFactor.one,
+                alpha_op: BlendOp.min,
+                write_mask: 0x0F,
+            },
+            // Band 2: max
+            BlendState {
+                enabled: true,
+                src_color: BlendFactor.one,
+                dst_color: BlendFactor.one,
+                color_op: BlendOp.max,
+                src_alpha: BlendFactor.one,
+                dst_alpha: BlendFactor.one,
+                alpha_op: BlendOp.max,
+                write_mask: 0x0F,
+            },
+            // Band 3: subtract (src - dst, alpha = src)
+            BlendState {
+                enabled: true,
+                src_color: BlendFactor.one,
+                dst_color: BlendFactor.one,
+                color_op: BlendOp.subtract,
+                src_alpha: BlendFactor.one,
+                dst_alpha: BlendFactor.zero,
+                alpha_op: BlendOp.add,
+                write_mask: 0x0F,
+            },
+            // Band 4: reverse_subtract (dst - src)
+            BlendState {
+                enabled: true,
+                src_color: BlendFactor.one,
+                dst_color: BlendFactor.one,
+                color_op: BlendOp.reverse_subtract,
+                src_alpha: BlendFactor.one,
+                dst_alpha: BlendFactor.one,
+                alpha_op: BlendOp.reverse_subtract,
+                write_mask: 0x0F,
+            },
+        ];
+
+        let pd0 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: blends[0], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let p0 = try dev.core.create_graphics_pipeline(&pd0);
+        let pd1 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: blends[1], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let p1 = try dev.core.create_graphics_pipeline(&pd1);
+        let pd2 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: blends[2], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let p2 = try dev.core.create_graphics_pipeline(&pd2);
+        let pd3 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: blends[3], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let p3 = try dev.core.create_graphics_pipeline(&pd3);
+        let pd4 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: blends[4], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let p4 = try dev.core.create_graphics_pipeline(&pd4);
+
+        var cl = try pool.begin(&dev.core);
+        cl.texture_barrier(&color_tex, ResourceState.copy_src, ResourceState.render_target);
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: clear_a,
+                },
+                depth: null,
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl.render(&rp_desc);
+            rp.set_viewport(full_vp);
+            rp.set_scissor(full_sc);
+            rp.set_vertex_buffer(0, &vb, 0, 28);
+            rp.set_index_buffer(&ib, 0, IndexFormat.u16);
+
+            rp.set_pipeline(&p0);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 0, vertex_offset: 0, first_instance: 0 });
+
+            rp.set_pipeline(&p1);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 6, vertex_offset: 0, first_instance: 0 });
+
+            rp.set_pipeline(&p2);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 12, vertex_offset: 0, first_instance: 0 });
+
+            rp.set_pipeline(&p3);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 18, vertex_offset: 0, first_instance: 0 });
+
+            rp.set_pipeline(&p4);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 24, vertex_offset: 0, first_instance: 0 });
+
+            discard move rp;
+        }
+        cl.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl.buffer_barrier(&rb_buf, ResourceState.copy_dst, ResourceState.copy_dst);
+        cl.copy_texture_to_buffer(&color_tex, &rb_buf, TARGET_W, TARGET_H, ROW_PITCH, 0);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "blend ops wait");
+        if (verify_pixels) {
+            try dev.core.read_buffer(&rb_buf, 0, readback.as_mut_slice());
+            let img = readback.as_slice();
+            check_px(img, 6, 32, 251, 152, 153, 128, "blend add+mask");
+            check_px(img, 18, 32, 51, 50, 100, 128, "blend min");
+            check_px(img, 30, 32, 200, 102, 153, 255, "blend max");
+            check_px(img, 42, 32, 149, 0, 0, 128, "blend sub");
+            check_px(img, 54, 32, 0, 52, 53, 127, "blend rev_sub");
+            check_px(img, 12, 32, 51, 102, 153, 255, "blend gutter");
+        }
+        try dev.core.retire_graphics_pipeline(move p4, sub);
+        try dev.core.retire_graphics_pipeline(move p3, sub);
+        try dev.core.retire_graphics_pipeline(move p2, sub);
+        try dev.core.retire_graphics_pipeline(move p1, sub);
+        try dev.core.retire_graphics_pipeline(move p0, sub);
+        try dev.core.retire_buffer(move ib, sub);
+        try dev.core.retire_buffer(move vb, sub);
+    }
+
+    // ---------------------------------------------------------------------
+    // Scenario 5: Scissor clipping + LoadOp.load + vertex_offset + first_index + CommandBatch
+    // ---------------------------------------------------------------------
+    {
+        var vbytes = ArrayList<u8>.new();
+        // Verts 0..3: green quad [8..56)^2
+        try push_quad_verts(&mut vbytes, 8.0, 8.0, 56.0, 56.0, 0.0, 0.0, 1.0, 0.0, 1.0);
+        // Verts 4..7: full-screen red quad [0..64)^2
+        try push_quad_verts(&mut vbytes, 0.0, 0.0, 64.0, 64.0, 0.0, 1.0, 0.0, 0.0, 1.0);
+        // Verts 8..11: yellow quad [40..52)^2 (addressed via vertex_offset = 8)
+        try push_quad_verts(&mut vbytes, 40.0, 40.0, 52.0, 52.0, 0.0, 1.0, 1.0, 0.0, 1.0);
+
+        var ibytes = ArrayList<u8>.new();
+        // Indices 0..5: 0,1,2,0,2,3 (reused with vertex_offset 0 / 4 / 8!)
+        // Indices 6..11: duplicate at first_index = 6 to exercise first_index + vertex_offset together.
+        for (var rep: u32 = 0; rep < 2; rep += 1) {
+            try push_u16_le(&mut ibytes, 0);
+            try push_u16_le(&mut ibytes, 1);
+            try push_u16_le(&mut ibytes, 2);
+            try push_u16_le(&mut ibytes, 0);
+            try push_u16_le(&mut ibytes, 2);
+            try push_u16_le(&mut ibytes, 3);
+        }
+
+        var vb_usage = Flags<BufferUsage>.empty();
+        vb_usage.insert(.vertex);
+        var vb = try dev.core.create_buffer(BufferDesc {
+            size: vbytes.len() as u64,
+            usage: vb_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut vb, 0, vbytes.as_slice());
+
+        var ib_usage = Flags<BufferUsage>.empty();
+        ib_usage.insert(.index);
+        var ib = try dev.core.create_buffer(BufferDesc {
+            size: ibytes.len() as u64,
+            usage: ib_usage,
+            memory: MemoryUsage.upload,
+        });
+        try dev.core.write_buffer(&mut ib, 0, ibytes.as_slice());
+
+        let pipe_desc = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        let pipe = try dev.core.create_graphics_pipeline(&pipe_desc);
+
+        var cl_a = try pool.begin(&dev.core);
+        cl_a.texture_barrier(&color_tex, ResourceState.copy_src, ResourceState.render_target);
+        // Pass 1: Clear to clear_a + green quad [8..56)^2.
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.clear,
+                    store: StoreOp.store,
+                    clear_color: clear_a,
+                },
+                depth: null,
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl_a.render(&rp_desc);
+            rp.set_viewport(full_vp);
+            rp.set_scissor(full_sc);
+            rp.set_pipeline(&pipe);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.set_vertex_buffer(0, &vb, 0, 28);
+            rp.set_index_buffer(&ib, 0, IndexFormat.u16);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 0, vertex_offset: 0, first_instance: 0 });
+            discard move rp;
+        }
+        // Same-state render_target -> render_target barrier between separate dynamic rendering passes (Vulkan 1.3 sync2 RAW/WAW).
+        cl_a.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.render_target);
+        // Pass 2: LoadOp.load + scissor [0..32, 0..32) + full-screen red quad + full scissor yellow via vertex_offset=8, first_index=6.
+        {
+            let rp_desc = RenderPassDesc {
+                color: ColorAttachment {
+                    view: color_view.key(),
+                    load: LoadOp.load,
+                    store: StoreOp.store,
+                    clear_color: [0.0, 0.0, 0.0, 1.0],
+                },
+                depth: null,
+                width: TARGET_W,
+                height: TARGET_H,
+            };
+            var rp = cl_a.render(&rp_desc);
+            rp.set_viewport(full_vp);
+            rp.set_pipeline(&pipe);
+            rp.set_push_constants(0, (&id_mat)[0..64]);
+            rp.set_vertex_buffer(0, &vb, 0, 28);
+            rp.set_index_buffer(&ib, 0, IndexFormat.u16);
+            rp.set_scissor(Scissor { x: 0, y: 0, width: 32, height: 32 });
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 0, vertex_offset: 4, first_instance: 0 });
+            rp.set_scissor(full_sc);
+            rp.draw_indexed(DrawIndexedArgs { index_count: 6, instance_count: 1, first_index: 6, vertex_offset: 8, first_instance: 0 });
+            discard move rp;
+        }
+
+        // Second command list performs transition + readback in the same CommandBatch.
+        var cl_b = try pool.begin(&dev.core);
+        cl_b.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl_b.buffer_barrier(&rb_buf, ResourceState.copy_dst, ResourceState.copy_dst);
+        cl_b.copy_texture_to_buffer(&color_tex, &rb_buf, TARGET_W, TARGET_H, ROW_PITCH, 0);
+
+        var batch = dev.graphics.batch();
+        try batch.add(move cl_a);
+        try batch.add(move cl_b);
+        let sub = try dev.graphics.submit_batch(&dev.core, move batch);
+        assert(try dev.core.wait(sub, WAIT_NS), "scissor/batch wait");
+        if (verify_pixels) {
+            try dev.core.read_buffer(&rb_buf, 0, readback.as_mut_slice());
+            let img = readback.as_slice();
+            check_px(img, 16, 16, 255, 0, 0, 255, "scissor top-left red");
+            check_px(img, 2, 2, 255, 0, 0, 255, "scissor corner red");
+            check_px(img, 40, 16, 0, 255, 0, 255, "outside scissor kept green");
+            check_px(img, 16, 40, 0, 255, 0, 255, "below scissor kept green");
+            check_px(img, 46, 46, 255, 255, 0, 255, "vertex_offset yellow");
+            check_px(img, 60, 60, 51, 102, 153, 255, "outside quad clear_a");
+        }
+        try dev.core.retire_graphics_pipeline(move pipe, sub);
+        try dev.core.retire_buffer(move ib, sub);
+        try dev.core.retire_buffer(move vb, sub);
+    }
+
+    // ---------------------------------------------------------------------
+    // Scenario 6: Sub-range buffer upload -> device copy -> readback + Validation rejections
+    // ---------------------------------------------------------------------
+    {
+        var up_u = Flags<BufferUsage>.empty(); up_u.insert(.copy_src);
+        var dev_u = Flags<BufferUsage>.empty(); dev_u.insert(.copy_dst); dev_u.insert(.copy_src);
+        var rb_u = Flags<BufferUsage>.empty(); rb_u.insert(.copy_dst);
+
+        var b_up = try dev.core.create_buffer(BufferDesc { size: 256, usage: up_u, memory: MemoryUsage.upload });
+        var b_dev = try dev.core.create_buffer(BufferDesc { size: 512, usage: dev_u, memory: MemoryUsage.device });
+        var b_rb = try dev.core.create_buffer(BufferDesc { size: 256, usage: rb_u, memory: MemoryUsage.readback });
+
+        var payload: u8[32] = [0; 32];
+        for (var i: usize = 0; i < 32; i += 1) {
+            payload[i] = ((i * 7 + 13) & 0xFF) as u8;
+        }
+        try dev.core.write_buffer(&mut b_up, 48, (&payload)[0..32]);
+
+        var cl = try pool.begin(&dev.core);
+        cl.copy_buffer(&b_up, 48, &b_dev, 192, 32);
+        cl.buffer_barrier(&b_dev, ResourceState.copy_dst, ResourceState.copy_src);
+        cl.copy_buffer(&b_dev, 192, &b_rb, 80, 32);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "buffer copy wait");
+
+        var got: u8[32] = [0; 32];
+        try dev.core.read_buffer(&b_rb, 80, (&mut got)[0..32]);
+        for (var i: usize = 0; i < 32; i += 1) {
+            assert(got[i] == payload[i], "sub-range buffer copy byte match");
+        }
+
+        // Negative validation rejections (must all fail cleanly with 0 debug messages):
+        // 1. Zero-size buffer
+        match dev.core.create_buffer(BufferDesc { size: 0, usage: up_u, memory: MemoryUsage.upload }) {
+            ok(b) => { (move b).abandon(); assert(false, "zero-size buffer must fail"); },
+            err(e) => { discard e; },
+        }
+        // 2. Zero-size texture
+        match dev.core.create_texture(TextureDesc {
+            width: 0, height: 64, depth: 1, mip_levels: 1, format: Format.rgba8_unorm,
+            usage: rt_usage, clear_color: clear_a, clear_depth: 1.0,
+        }) {
+            ok(t) => { (move t).abandon(); assert(false, "zero-size texture must fail"); },
+            err(e) => { discard e; },
+        }
+        // 3. OOB buffer write & read
+        match dev.core.write_buffer(&mut b_up, 240, (&payload)[0..32]) {
+            ok() => { assert(false, "oob write must fail"); },
+            err(e) => { discard e; },
+        }
+        match dev.core.read_buffer(&b_rb, 240, (&mut got)[0..32]) {
+            ok() => { assert(false, "oob read must fail"); },
+            err(e) => { discard e; },
+        }
+        // 4. Wrong memory usage (read upload buffer, write readback & device buffers)
+        match dev.core.read_buffer(&b_up, 0, (&mut got)[0..32]) {
+            ok() => { assert(false, "read upload buffer must fail"); },
+            err(e) => { discard e; },
+        }
+        match dev.core.write_buffer(&mut b_rb, 0, (&payload)[0..32]) {
+            ok() => { assert(false, "write readback buffer must fail"); },
+            err(e) => { discard e; },
+        }
+        match dev.core.write_buffer(&mut b_dev, 0, (&payload)[0..32]) {
+            ok() => { assert(false, "write device buffer must fail"); },
+            err(e) => { discard e; },
+        }
+        // 5. Misaligned / oversized push constants
+        let bad_p6 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 6, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        match dev.core.create_graphics_pipeline(&bad_p6) {
+            ok(p) => { (move p).abandon(); assert(false, "push_constant_bytes=6 must fail"); },
+            err(e) => { discard e; },
+        }
+        let bad_p132 = GraphicsPipelineDesc {
+            vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            push_constant_bytes: 132, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+        };
+        match dev.core.create_graphics_pipeline(&bad_p132) {
+            ok(p) => { (move p).abandon(); assert(false, "push_constant_bytes=132 must fail"); },
+            err(e) => { discard e; },
+        }
+        // 6. Malformed shader containers (rejected pre-driver -> 0 debug messages):
+        //    bad magic, unsigned DXIL (zero digest), truncated/unaligned SPIR-V, bad PS with valid VS, and bad CS.
+        if (verify_pixels) {
+            let bad_magic: u8[32] = [0x4E, 0x4F, 0x50, 0x45, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let unsigned_dxil: u8[36] = [
+                0x44, 0x58, 0x42, 0x43,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                1, 0, 0, 0, 36, 0, 0, 0, 1, 0, 0, 0, 36, 0, 0, 0,
+            ];
+            let unaligned_spv: u8[21] = [0x03, 0x02, 0x23, 0x07, 0x00, 0x06, 0x01, 0x00, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+            let trunc_dxil = MESH_VS_DXIL[0..MESH_VS_DXIL.len() - 4];
+
+            let d_magic = GraphicsPipelineDesc {
+                vs_dxil: (&bad_magic)[0..32], ps_dxil: MESH_PS_DXIL, vs_spirv: (&bad_magic)[0..32], ps_spirv: MESH_PS_SPV,
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+            };
+            match dev.core.create_graphics_pipeline(&d_magic) {
+                ok(p) => { (move p).abandon(); assert(false, "bad shader magic must fail"); },
+                err(e) => { discard e; },
+            }
+            let d_unsigned = GraphicsPipelineDesc {
+                vs_dxil: (&unsigned_dxil)[0..36], ps_dxil: MESH_PS_DXIL, vs_spirv: (&unaligned_spv)[0..21], ps_spirv: MESH_PS_SPV,
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+            };
+            match dev.core.create_graphics_pipeline(&d_unsigned) {
+                ok(p) => { (move p).abandon(); assert(false, "unsigned DXIL / unaligned SPIR-V must fail"); },
+                err(e) => { discard e; },
+            }
+            let d_bad_ps = GraphicsPipelineDesc {
+                vs_dxil: MESH_VS_DXIL, ps_dxil: trunc_dxil, vs_spirv: MESH_VS_SPV, ps_spirv: (&bad_magic)[0..24],
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
+            };
+            match dev.core.create_graphics_pipeline(&d_bad_ps) {
+                ok(p) => { (move p).abandon(); assert(false, "bad PS with valid VS must fail"); },
+                err(e) => { discard e; },
+            }
+            if let comp_cap = dev.features.compute {
+                let d_bad_cs = ComputePipelineDesc {
+                    cs_dxil: trunc_dxil,
+                    cs_spirv: (&unaligned_spv)[0..21],
+                    push_constant_bytes: 16,
+                };
+                match dev.core.create_compute_pipeline(comp_cap, &d_bad_cs) {
+                    ok(p) => { (move p).abandon(); assert(false, "bad compute shader must fail"); },
+                    err(e) => { discard e; },
+                }
+            }
+        }
+
+        try dev.core.retire_buffer(move b_rb, sub);
+        try dev.core.retire_buffer(move b_dev, sub);
+        try dev.core.retire_buffer(move b_up, sub);
+    }
+
+    // Retire shared resources (view before parent texture, R-G27).
+    let idle = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+    try dev.core.retire_buffer(move rb_buf, idle);
+    try dev.core.retire_texture_view(move depth_view, idle);
+    try dev.core.retire_texture(move depth_tex, idle);
+    try dev.core.retire_texture_view(move color_view, idle);
+    try dev.core.retire_texture(move color_tex, idle);
+    assert(try dev.core.wait(idle, WAIT_NS), "final idle wait");
+    let freed = try dev.core.collect_retired(dev.graphics.id());
+    assert(freed > 0, "collect must free retired parity resources");
+    assert(dev.core.pending_retire_count() == 0, "pending retire queue must be empty");
+
+    discard move pool;
+    let dbg = dev.core.debug_message_count();
+    discard move dev;
+    assert(dbg == 0, "parity suite must produce 0 debug/validation messages");
+    return ok(0);
+}
+
+@target::os("windows")
+fn run_d3d12_parity(): i32 {
+    let inst_r = Instance<D3d12>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true });
+    match move inst_r {
+        ok(inst) => {
+            var warp_idx: usize = 0;
+            var found_warp = false;
+            var hw_idx: usize = 0;
+            var found_hw = false;
+            let ads = inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) {
+                if (!found_warp && ads[i].kind == AdapterKind.software) {
+                    warp_idx = i;
+                    found_warp = true;
+                } else if (!found_hw && ads[i].kind != AdapterKind.software) {
+                    hw_idx = i;
+                    found_hw = true;
+                }
+            }
+            assert(found_warp, "WARP adapter must exist");
+            match run_parity_suite<D3d12>(&inst, warp_idx, true) {
+                ok(_) => {
+                    discard io::println("G3 D3D12 WARP parity suite PASS (6 scenarios, tolerance=0, 0 debug messages)");
+                },
+                err(_) => { assert(false, "D3D12 WARP parity suite failed"); return 1; },
+            }
+            if (found_hw) {
+                match run_parity_suite<D3d12>(&inst, hw_idx, true) {
+                    ok(_) => {
+                        discard io::println("G3 D3D12 HW parity suite PASS (6 scenarios, tolerance=0, 0 debug messages)");
+                    },
+                    err(_) => { assert(false, "D3D12 HW parity suite failed"); return 2; },
+                }
+            }
+            discard move inst;
+            return 0;
+        },
+        err(_) => { assert(false, "D3D12 instance create failed"); return 3; },
+    }
+}
+
+@target::os("linux")
+fn run_d3d12_parity(): i32 {
+    return 0;
+}
+
+fn main(): i32 {
+    match Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            match run_parity_suite<Null>(&inst, 0, false) {
+                ok(_) => {
+                    discard io::println("G3 Null parity suite PASS (6 scenarios, 0 debug messages)");
+                },
+                err(_) => { assert(false, "Null parity suite failed"); return 10; },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "Null instance create failed"); return 11; },
+    }
+
+    let rc_d3d = run_d3d12_parity();
+    if (rc_d3d != 0) {
+        return rc_d3d;
+    }
+
+    match Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            assert(inst.adapters().len() > 0, "Vulkan adapter must exist");
+            match run_parity_suite<Vulkan>(&inst, 0, true) {
+                ok(_) => {
+                    discard io::println("G3 Vulkan 1.3 parity suite PASS (6 scenarios, tolerance=0, 0 debug messages)");
+                },
+                err(_) => { assert(false, "Vulkan parity suite failed"); return 20; },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "Vulkan instance create failed"); return 21; },
+    }
+
+    return 0;
+}

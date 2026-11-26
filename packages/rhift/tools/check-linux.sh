@@ -66,4 +66,13 @@ else
   "$crux_bin" test --offline --locked --manifest-path "$tri_manifest" "${extra[@]}"
 fi
 
+vortex_manifest="$repo_root/samples/vortex_demo/crux.toml"
+printf '[check-linux] vortex_demo build + test %s\n' "${extra[*]:-}"
+"$crux_bin" build --offline --locked --manifest-path "$vortex_manifest" "${extra[@]}"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a "$crux_bin" test --offline --locked --manifest-path "$vortex_manifest" "${extra[@]}"
+else
+  "$crux_bin" test --offline --locked --manifest-path "$vortex_manifest" "${extra[@]}"
+fi
+
 printf '[check-linux] ALL PASS\n'

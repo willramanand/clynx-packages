@@ -3565,8 +3565,45 @@ pub unsafe fn Vulkan.destroy_sampler(dev_raw: RawDevice, slot: u32, generation: 
     }
 }
 
+fn validate_spirv_container(spv: Slice<u8>): bool {
+    let max_blob: usize = 16 * 1024 * 1024;
+    if (spv.len() < 24 || spv.len() > max_blob || (spv.len() % 4) != 0) {
+        return false;
+    }
+    let magic = u32.from_le_bytes([spv[0], spv[1], spv[2], spv[3]]);
+    if (magic != 0x07230203) {
+        return false;
+    }
+    let ver = u32.from_le_bytes([spv[4], spv[5], spv[6], spv[7]]);
+    if ((ver & 0xFF0000FF) != 0) {
+        return false;
+    }
+    let major = (ver >> 16) & 0xFF;
+    let minor = (ver >> 8) & 0xFF;
+    if (major != 1 || minor > 6) {
+        return false;
+    }
+    let bound = u32.from_le_bytes([spv[12], spv[13], spv[14], spv[15]]);
+    let schema = u32.from_le_bytes([spv[16], spv[17], spv[18], spv[19]]);
+    if (bound == 0 || schema != 0) {
+        return false;
+    }
+    let word_count = spv.len() / 4;
+    var idx: usize = 5;
+    while (idx < word_count) {
+        let o = idx * 4;
+        let head = u32.from_le_bytes([spv[o], spv[o + 1], spv[o + 2], spv[o + 3]]);
+        let inst_words = (head >> 16) as usize;
+        if (inst_words == 0 || inst_words > word_count - idx) {
+            return false;
+        }
+        idx += inst_words;
+    }
+    return idx == word_count;
+}
+
 fn create_vk_shader_mod(dev: &VkDeviceShared, spv: Slice<u8>): vk::VkShaderModule fails GpuError {
-    if (spv.len() < 20 || (spv.len() % 4) != 0) {
+    if (!validate_spirv_container(spv)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     // Copy into aligned u32 ArrayList so SPIR-V word pointer is always 4-byte aligned.
@@ -3595,7 +3632,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
     dev_raw: RawDevice,
     desc: &GraphicsPipelineDesc,
 ): RawSlot fails GpuError {
-    if (desc.vs_spirv.len() == 0 || desc.ps_spirv.len() == 0) {
+    if (!validate_spirv_container(desc.vs_spirv) || !validate_spirv_container(desc.ps_spirv)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {
@@ -3968,7 +4005,7 @@ pub unsafe fn Vulkan.create_compute_pipeline(
     dev_raw: RawDevice,
     desc: &ComputePipelineDesc,
 ): RawSlot fails GpuError {
-    if (desc.cs_spirv.len() == 0) {
+    if (!validate_spirv_container(desc.cs_spirv)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {

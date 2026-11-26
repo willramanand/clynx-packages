@@ -1,4 +1,4 @@
-"""Compile and verify G1 Slang shaders to DXIL (sm_6_0) + SPIR-V (spirv_1_6 / vulkan1.3).
+"""Compile and verify Rhift Slang shaders to DXIL (sm_6_0) + SPIR-V (spirv_1_6 / vulkan1.3).
 
 Reuses the hash-pinned Slang, DXC, and SPIRV-Tools binaries from reference/c3/dependencies.json
 as data (R-G8). Every tool binary is read with a size cap, SHA-256 verified against the pin,
@@ -6,7 +6,7 @@ checked against an exact allowed file list per tool dir (blocking side-loaded DL
 into an isolated per-run snapshot directory before execution (closing verify-to-exec TOCTOU).
 
 Modes:
-  --build        Verify pinned tools, compile shaders/triangle.slang -> shaders/out/*.{dxil,spv},
+  --build        Verify pinned tools, compile shaders/{triangle,mesh}.slang -> shaders/out/*.{dxil,spv},
                  and write shaders/shaders.lock.json (Windows only).
   --check        Verify lockfile + recompile into isolated scratch dir and assert byte-identical
                  blobs (Windows; on Linux verifies lockfile + binary headers).
@@ -42,14 +42,21 @@ ALLOWED_TOOL_DIR_EXTRAS = {"pins.json", "licenses"}
 ENTRIES = (
     ("triangle_vs", "triangle.slang", "vs_main", "vertex"),
     ("triangle_ps", "triangle.slang", "ps_main", "fragment"),
+    ("mesh_vs", "mesh.slang", "vs_main", "vertex"),
+    ("mesh_ps", "mesh.slang", "ps_main", "fragment"),
 )
 
 TRACKED_LOCK_FILES = (
     "shaders/triangle.slang",
+    "shaders/mesh.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
     "shaders/out/triangle_ps.spv",
+    "shaders/out/mesh_vs.dxil",
+    "shaders/out/mesh_ps.dxil",
+    "shaders/out/mesh_vs.spv",
+    "shaders/out/mesh_ps.spv",
 )
 
 
@@ -158,6 +165,23 @@ def validate_dxil_blob(blob: bytes, label: str) -> None:
         raise Refused(f"{label}: missing DXBC magic header")
     if not any(blob[4:20]):
         raise Refused(f"{label}: unsigned DXIL container (zero digest)")
+    version, total_size, part_count = struct.unpack_from("<III", blob, 20)
+    if version != 1:
+        raise Refused(f"{label}: unsupported DXBC version {version}")
+    if total_size != len(blob):
+        raise Refused(f"{label}: DXBC header size {total_size} != actual {len(blob)}")
+    if part_count == 0:
+        raise Refused(f"{label}: DXBC container has 0 parts")
+    table_end = 32 + part_count * 4
+    if table_end > len(blob):
+        raise Refused(f"{label}: DXBC part offset table truncated")
+    for i in range(part_count):
+        (off,) = struct.unpack_from("<I", blob, 32 + i * 4)
+        if off < table_end or off + 8 > len(blob):
+            raise Refused(f"{label}: DXBC part {i} offset {off} out of bounds")
+        (part_size,) = struct.unpack_from("<I", blob, off + 4)
+        if part_size > len(blob) - (off + 8):
+            raise Refused(f"{label}: DXBC part {i} size {part_size} out of bounds")
 
 
 def validate_spv_blob(blob: bytes, label: str) -> None:
