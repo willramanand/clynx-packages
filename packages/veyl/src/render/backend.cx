@@ -3,6 +3,8 @@ module render::backend;
 import core::scale::Scale;
 import std::collection::ArrayList;
 import std::memory;
+import tree::node_store::DIRTY_OWN_PAINT;
+import tree::node_store::DIRTY_SUBTREE_PAINT;
 import tree::node_store::DISPLAY_NONE;
 import tree::node_store::FLAG_CLIP;
 import tree::node_store::FLAG_HIDDEN;
@@ -26,6 +28,42 @@ pub const QUAD_KIND_IMAGE: u32 = 4;
 pub const QUAD_KIND_GRADIENT: u32 = 5;
 pub const QUAD_KIND_BACKDROP: u32 = 6;
 pub const QUAD_KIND_PATH_TILE: u32 = 7;
+pub const QUAD_KIND_SHADOW: u32 = 8;
+
+pub const QUAD_FLAG_DASHED_BORDER: u32 = 1 << 12;
+pub const QUAD_FLAG_RADIAL_GRADIENT: u32 = 1 << 12;
+
+/// W3C Compositing & Blending Level 1 blend modes for LayerOp.
+pub const BLEND_NORMAL: u8 = 0;
+pub const BLEND_MULTIPLY: u8 = 1;
+pub const BLEND_SCREEN: u8 = 2;
+pub const BLEND_OVERLAY: u8 = 3;
+pub const BLEND_DARKEN: u8 = 4;
+pub const BLEND_LIGHTEN: u8 = 5;
+pub const BLEND_COLOR_DODGE: u8 = 6;
+pub const BLEND_COLOR_BURN: u8 = 7;
+pub const BLEND_HARD_LIGHT: u8 = 8;
+pub const BLEND_SOFT_LIGHT: u8 = 9;
+pub const BLEND_DIFFERENCE: u8 = 10;
+pub const BLEND_EXCLUSION: u8 = 11;
+
+pub struct GradientStop {
+    pub offset: f32 = 0.0;
+    pub color_rgba: u32 = 0;
+}
+
+pub struct ShadowDesc {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+    pub corner_radius: f32 = 0.0;
+    pub blur_sigma: f32 = 4.0;
+    pub spread: f32 = 0.0;
+    pub offset_x: f32 = 0.0;
+    pub offset_y: f32 = 2.0;
+    pub color_rgba: u32 = 0x00000080;
+}
 
 /// Compact 64-byte GPU primitive instance (less than half of C3's 132 B Quad).
 pub struct QuadInstance {
@@ -108,6 +146,428 @@ pub fn PaintList.clear(self: &mut PaintList) {
     self.layers.clear();
     self.backdrops.clear();
     self.damage.clear();
+}
+
+fn rgba_to_word(rgba: u32): PaintWord {
+    return PaintWord {
+        x: (((rgba >> 24) & 0xFF) as f32) / 255.0,
+        y: (((rgba >> 16) & 0xFF) as f32) / 255.0,
+        z: (((rgba >> 8) & 0xFF) as f32) / 255.0,
+        w: ((rgba & 0xFF) as f32) / 255.0,
+    };
+}
+
+/// Emits a rounded or dashed border quad (dash period packed in PaintWord).
+pub fn PaintList.push_dashed_border(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radius: f32,
+    stroke_w: f32,
+    dash_len: f32,
+    gap_len: f32,
+    border_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (border_rgba & 0xFF) == 0 || stroke_w <= 0.0) { return; }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: dash_len, y: gap_len, z: stroke_w, w: radius });
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: pack4_u8(radius, radius, radius, radius),
+        color_rgba: 0,
+        border_rgba: border_rgba,
+        border_w_packed: pack4_u8(stroke_w, stroke_w, stroke_w, stroke_w),
+        uv_x: dash_len,
+        uv_y: gap_len,
+        flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4) | QUAD_FLAG_DASHED_BORDER,
+        payload_offset: payload,
+    });
+}
+
+fn PaintList.push_gradient_impl(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    stops: Slice<GradientStop>,
+    is_radial: bool,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || stops.len() < 2) { return; }
+    var count = stops.len();
+    if (count > 8) { count = 8; }
+    let payload = self.paint_words.len() as u32;
+    // Word 0: gradient geometry (p0x, p0y, p1x, p1y) in pixels or radial center+radii.
+    self.paint_words.push(PaintWord { x: ax, y: ay, z: bx, w: by });
+    // Followed by `count` pairs of (offset word + linear-ish RGBA stop word).
+    for (var i: usize = 0; i < count; i += 1) {
+        self.paint_words.push(PaintWord { x: stops[i].offset, y: (count as f32), z: 0.0, w: 0.0 });
+        self.paint_words.push(rgba_to_word(stops[i].color_rgba));
+    }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    var extra: u32 = (count as u32) << 16;
+    if (is_radial) { extra = extra | QUAD_FLAG_RADIAL_GRADIENT; }
+    self.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: radii,
+        color_rgba: stops[0].color_rgba,
+        border_rgba: stops[count - 1].color_rgba,
+        border_w_packed: 0,
+        uv_x: 0.0,
+        uv_y: 0.0,
+        flags: (QUAD_KIND_GRADIENT & 0xF) | (op_byte << 4) | extra,
+        payload_offset: payload,
+    });
+}
+
+pub fn PaintList.push_linear_gradient(
+    self: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    radii: u32,
+    x0: f32, y0: f32, x1: f32, y1: f32,
+    stops: Slice<GradientStop>,
+    opacity: f32,
+) {
+    self.push_gradient_impl(x, y, w, h, clip_x, clip_y, clip_w, clip_h, radii, x0, y0, x1, y1, stops, false, opacity);
+}
+
+pub fn PaintList.push_radial_gradient(
+    self: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    radii: u32,
+    cx: f32, cy: f32, r_inner: f32, r_outer: f32,
+    stops: Slice<GradientStop>,
+    opacity: f32,
+) {
+    self.push_gradient_impl(x, y, w, h, clip_x, clip_y, clip_w, clip_h, radii, cx, cy, r_inner, r_outer, stops, true, opacity);
+}
+
+/// Emits a Raph Levien analytic blurred rounded-box shadow quad (`QUAD_KIND_SHADOW`).
+pub fn PaintList.push_box_shadow(
+    self: &mut PaintList,
+    desc: &ShadowDesc,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (desc.color_rgba & 0xFF) == 0) { return; }
+    var sigma = desc.blur_sigma;
+    if (sigma < 0.0) { sigma = 0.0; }
+    let pad = sigma * 3.0;
+    let bx = desc.x + desc.offset_x - desc.spread;
+    let by = desc.y + desc.offset_y - desc.spread;
+    var bw = desc.w + desc.spread * 2.0;
+    var bh = desc.h + desc.spread * 2.0;
+    if (bw < 0.0) { bw = 0.0; }
+    if (bh < 0.0) { bh = 0.0; }
+
+    let payload = self.paint_words.len() as u32;
+    // Inner unpadded shadow box bounds + sigma + corner_radius for analytic erf coverage.
+    self.paint_words.push(PaintWord { x: bx, y: by, z: bw, w: bh });
+    self.paint_words.push(PaintWord { x: sigma, y: desc.corner_radius, z: 0.0, w: 0.0 });
+
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(QuadInstance {
+        x: bx - pad,
+        y: by - pad,
+        w: bw + pad * 2.0,
+        h: bh + pad * 2.0,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: pack4_u8(desc.corner_radius, desc.corner_radius, desc.corner_radius, desc.corner_radius),
+        color_rgba: desc.color_rgba,
+        border_rgba: 0,
+        border_w_packed: 0,
+        uv_x: sigma,
+        uv_y: desc.corner_radius,
+        flags: (QUAD_KIND_SHADOW & 0xF) | (op_byte << 4),
+        payload_offset: payload,
+    });
+}
+
+/// Emits a shaped glyph quad referencing normalized atlas UVs `[u0, v0, u1, v1]`.
+pub fn PaintList.push_glyph_quad(
+    self: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    u0: f32, v0: f32, u1: f32, v1: f32,
+    color_rgba: u32,
+    subpixel: bool,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || w <= 0.0 || h <= 0.0) { return; }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: u0, y: v0, z: u1, w: v1 });
+    var kind = QUAD_KIND_GLYPH_A8;
+    if (subpixel) { kind = QUAD_KIND_GLYPH_SUBPIXEL; }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: 0,
+        color_rgba: color_rgba,
+        border_rgba: 0,
+        border_w_packed: 0,
+        uv_x: u0,
+        uv_y: v0,
+        flags: (kind & 0xF) | (op_byte << 4),
+        payload_offset: payload,
+    });
+}
+
+/// Emits a textured image quad referencing an uploaded `ImageId` + UV rect.
+pub fn PaintList.push_image_quad(
+    self: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    radii: u32,
+    u0: f32, v0: f32, u1: f32, v1: f32,
+    image_id: u32,
+    tint_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || w <= 0.0 || h <= 0.0) { return; }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: u0, y: v0, z: u1, w: v1 });
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: radii,
+        color_rgba: tint_rgba,
+        border_rgba: image_id,
+        border_w_packed: 0,
+        uv_x: u0,
+        uv_y: v0,
+        flags: (QUAD_KIND_IMAGE & 0xF) | (op_byte << 4),
+        payload_offset: payload,
+    });
+}
+
+pub fn PaintList.push_layer(self: &mut PaintList, blend_mode: u8, opacity: f32) {
+    self.layers.push(LayerOp {
+        op: LAYER_OP_PUSH,
+        blend_mode: blend_mode,
+        pad: 0,
+        quad_index: self.quads.len() as u32,
+        opacity: opacity,
+    });
+}
+
+pub fn PaintList.pop_layer(self: &mut PaintList, blend_mode: u8, opacity: f32) {
+    self.layers.push(LayerOp {
+        op: LAYER_OP_POP,
+        blend_mode: blend_mode,
+        pad: 0,
+        quad_index: self.quads.len() as u32,
+        opacity: opacity,
+    });
+}
+
+/// Emits a translucent backdrop blur region, or falls back to a solid quad when `reduce_transparency` is enabled.
+pub fn PaintList.push_backdrop(
+    self: &mut PaintList,
+    x: f32, y: f32, w: f32, h: f32,
+    clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32,
+    radii: u32,
+    sigma: f32,
+    saturate: f32,
+    tint_rgba: u32,
+    reduce_transparency: bool,
+    fallback_rgba: u32,
+) {
+    if (w <= 0.0 || h <= 0.0) { return; }
+    if (reduce_transparency) {
+        self.quads.push(QuadInstance {
+            x: x, y: y, w: w, h: h,
+            clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+            radii_packed: radii,
+            color_rgba: fallback_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: 0.0,
+            uv_y: 0.0,
+            flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4),
+            payload_offset: 0,
+        });
+        return;
+    }
+    let idx = self.quads.len() as u32;
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: sigma, y: saturate, z: 0.0, w: 0.0 });
+    self.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: clip_x, clip_y: clip_y, clip_w: clip_w, clip_h: clip_h,
+        radii_packed: radii,
+        color_rgba: tint_rgba,
+        border_rgba: 0,
+        border_w_packed: 0,
+        uv_x: sigma,
+        uv_y: saturate,
+        flags: (QUAD_KIND_BACKDROP & 0xF) | (255 << 4),
+        payload_offset: payload,
+    });
+    self.backdrops.push(BackdropOp {
+        capture_quad: idx,
+        composite_quad: idx,
+        sigma: sigma,
+        saturate: saturate,
+    });
+}
+
+// ============================================================================
+// Incremental Damage Tracker (Dirty Paint Coalescing)
+// ============================================================================
+
+pub const MAX_DAMAGE_RECTS: usize = 8;
+
+pub struct DamageTracker {
+    pub rects: ArrayList<DamageRect>;
+}
+
+pub fn DamageTracker.new(): DamageTracker {
+    return { rects: ArrayList<DamageRect>.new() };
+}
+
+pub fn DamageTracker.clear(self: &mut DamageTracker) {
+    self.rects.clear();
+}
+
+fn rects_overlap_or_touch(a: &DamageRect, b: &DamageRect): bool {
+    let ax1 = a.x + a.w;
+    let ay1 = a.y + a.h;
+    let bx1 = b.x + b.w;
+    let by1 = b.y + b.h;
+    return !(ax1 < b.x || bx1 < a.x || ay1 < b.y || by1 < a.y);
+}
+
+fn union_rect(a: DamageRect, b: DamageRect): DamageRect {
+    var x0 = a.x;
+    if (b.x < x0) { x0 = b.x; }
+    var y0 = a.y;
+    if (b.y < y0) { y0 = b.y; }
+    var x1 = a.x + a.w;
+    if (b.x + b.w > x1) { x1 = b.x + b.w; }
+    var y1 = a.y + a.h;
+    if (b.y + b.h > y1) { y1 = b.y + b.h; }
+    return DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+pub fn DamageTracker.add_rect(self: &mut DamageTracker, r: DamageRect) {
+    if (r.w == 0 || r.h == 0) { return; }
+    var cur = r;
+    var i: usize = 0;
+    while (i < self.rects.len()) {
+        if (rects_overlap_or_touch(&cur, &self.rects[i])) {
+            cur = union_rect(cur, self.rects[i]);
+            let last = self.rects.len() - 1;
+            if (i != last) {
+                if let m = self.rects.pop() { self.rects[i] = m; }
+            } else {
+                discard self.rects.pop();
+            }
+            i = 0; // Re-scan since union may now touch earlier rects
+        } else {
+            i += 1;
+        }
+    }
+    self.rects.push(cur);
+    if (self.rects.len() > MAX_DAMAGE_RECTS) {
+        var all = self.rects[0];
+        for (var j: usize = 1; j < self.rects.len(); j += 1) {
+            all = union_rect(all, self.rects[j]);
+        }
+        self.rects.clear();
+        self.rects.push(all);
+    }
+}
+
+fn floor_clamp_u32(v: f32): u32 {
+    if (v <= 0.0) { return 0; }
+    return v as u32;
+}
+
+fn ceil_clamp_u32(v: f32, limit: f32): u32 {
+    var c = v;
+    if (c > limit) { c = limit; }
+    if (c <= 0.0) { return 0; }
+    let i = c as u32;
+    if ((i as f32) < c) { return i + 1; }
+    return i;
+}
+
+/// Collects dirty-paint subtrees from NodeStore into coalesced viewport-clamped damage rects.
+pub fn DamageTracker.collect_from_store(
+    self: &mut DamageTracker,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    out_damage: &mut ArrayList<DamageRect>,
+) {
+    self.clear();
+    out_damage.clear();
+    if (!store.is_alive(root)) { return; }
+    self.visit_dirty_slot(store, root.index(), 0.0, 0.0, viewport_w, viewport_h);
+    for (var i: usize = 0; i < self.rects.len(); i += 1) {
+        out_damage.push(self.rects[i]);
+    }
+}
+
+fn DamageTracker.visit_dirty_slot(
+    self: &mut DamageTracker,
+    store: &NodeStore,
+    slot: u32,
+    ox: f32,
+    oy: f32,
+    vw: f32,
+    vh: f32,
+) {
+    let link = store.link_at(slot);
+    if ((link.dirty & (DIRTY_OWN_PAINT | DIRTY_SUBTREE_PAINT)) == 0) {
+        return;
+    }
+    let b = store.box_at(slot);
+    let ax = ox + b.x;
+    let ay = oy + b.y;
+    if ((link.dirty & DIRTY_OWN_PAINT) != 0) {
+        let x0 = floor_clamp_u32(ax);
+        let y0 = floor_clamp_u32(ay);
+        let x1 = ceil_clamp_u32(ax + b.w, vw);
+        let y1 = ceil_clamp_u32(ay + b.h, vh);
+        if (x1 > x0 && y1 > y0) {
+            self.add_rect(DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+    }
+    if ((link.dirty & DIRTY_SUBTREE_PAINT) != 0) {
+        var child = link.first_child;
+        let cox = ax - b.scroll_x;
+        let coy = ay - b.scroll_y;
+        while (child != NONE_SLOT) {
+            self.visit_dirty_slot(store, child, cox, coy, vw, vh);
+            child = store.link_at(child).next_sibling;
+        }
+    }
 }
 
 fn clamp_u8_f32(v: f32): u32 {
@@ -396,4 +856,49 @@ test "paint_list_clip_culling_and_null_renderer_validation" {
         err(e) => match e { .unbalanced_layers => true, _ => false, },
     };
     assert(bad, "unbalanced layer rejected");
+}
+
+test "paint_list_gradients_shadows_layers_backdrop_and_damage" {
+    var list = PaintList.new();
+    let stops: GradientStop[3] = [
+        GradientStop { offset: 0.0, color_rgba: 0xFF0000FF },
+        GradientStop { offset: 0.5, color_rgba: 0x00FF00FF },
+        GradientStop { offset: 1.0, color_rgba: 0x0000FFFF },
+    ];
+    list.push_layer(BLEND_MULTIPLY, 0.9);
+    let sh = ShadowDesc {
+        x: 20.0, y: 20.0, w: 100.0, h: 40.0, corner_radius: 8.0, blur_sigma: 6.0,
+        spread: 0.0, offset_x: 0.0, offset_y: 4.0, color_rgba: 0x00000066,
+    };
+    list.push_box_shadow(&sh, 0.0, 0.0, 800.0, 600.0, 1.0);
+    list.push_linear_gradient(20.0, 20.0, 100.0, 40.0, 0.0, 0.0, 800.0, 600.0, 0, 20.0, 20.0, 120.0, 60.0, &stops, 1.0);
+    list.push_dashed_border(20.0, 20.0, 100.0, 40.0, 0.0, 0.0, 800.0, 600.0, 8.0, 2.0, 6.0, 4.0, 0xFFFFFFFF, 1.0);
+    list.push_glyph_quad(28.0, 30.0, 8.0, 12.0, 0.0, 0.0, 800.0, 600.0, 0.0, 0.0, 0.1, 0.2, 0xFFFFFFFF, true, 1.0);
+    list.push_image_quad(130.0, 20.0, 32.0, 32.0, 0.0, 0.0, 800.0, 600.0, 0, 0.0, 0.0, 1.0, 1.0, 7, 0xFFFFFFFF, 1.0);
+    list.push_backdrop(0.0, 0.0, 200.0, 200.0, 0.0, 0.0, 800.0, 600.0, 0, 12.0, 1.2, 0x20203080, false, 0x202030FF);
+    list.push_backdrop(0.0, 0.0, 200.0, 200.0, 0.0, 0.0, 800.0, 600.0, 0, 12.0, 1.2, 0x20203080, true, 0x202030FF);
+    list.pop_layer(BLEND_MULTIPLY, 0.9);
+
+    assert(list.quads.len() == 7, "emitted all 7 quad variants");
+    assert((list.quads[0].flags & 0xF) == QUAD_KIND_SHADOW, "shadow quad kind");
+    assert((list.quads[1].flags & 0xF) == QUAD_KIND_GRADIENT, "gradient quad kind");
+    assert((list.quads[2].flags & QUAD_FLAG_DASHED_BORDER) != 0, "dashed border flag");
+    assert((list.quads[3].flags & 0xF) == QUAD_KIND_GLYPH_SUBPIXEL, "subpixel glyph kind");
+    assert((list.quads[4].flags & 0xF) == QUAD_KIND_IMAGE, "image kind");
+    assert(list.backdrops.len() == 1 && (list.quads[6].flags & 0xF) == QUAD_KIND_SOLID, "reduce_transparency emits solid fallback");
+
+    var nr = NullRenderer.new(64);
+    let surf = match nr.create_surface(SurfaceDesc { width: 800, height: 600 }) { ok(s) => s, err(_) => SurfaceId.from_u32(0), };
+    let rep = match nr.render_frame(surf, &list) {
+        ok(r) => r,
+        err(_) => FrameReport { quads_submitted: 0, batches: 0, layer_depth_peak: 0, backdrops_used: 0, damage_rects: 0 },
+    };
+    assert(rep.layer_depth_peak == 1 && rep.backdrops_used == 1, "layer & backdrop accounting");
+
+    // Incremental DamageTracker coalesces touching/overlapping rects.
+    var dt = DamageTracker.new();
+    dt.add_rect(DamageRect { x: 10, y: 10, w: 20, h: 20 });
+    dt.add_rect(DamageRect { x: 25, y: 15, w: 20, h: 20 }); // overlapping -> merged to [10,10,35,25]
+    dt.add_rect(DamageRect { x: 100, y: 100, w: 10, h: 10 });
+    assert(dt.rects.len() == 2 && dt.rects[0].w == 35 && dt.rects[0].h == 25, "damage rects merged");
 }
