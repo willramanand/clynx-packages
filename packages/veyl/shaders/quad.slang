@@ -1,0 +1,138 @@
+// Primary 64 B QuadInstance UI uber-shader (solid, borders/dashed, gradients, shadows, glyphs, images).
+#include "common.slang"
+
+[[vk::binding(0, 0)]] ConstantBuffer<FrameUniforms> g_frame : register(b0, space0);
+[[vk::binding(1, 0)]] StructuredBuffer<QuadInstance> g_quads : register(t0, space0);
+[[vk::binding(2, 0)]] StructuredBuffer<PaintWord> g_paint_words : register(t1, space0);
+[[vk::binding(3, 0)]] Texture2D<float4> g_atlas_tex : register(t2, space0);
+[[vk::binding(4, 0)]] SamplerState g_linear_sampler : register(s0, space0);
+
+struct VsOut {
+    float4 sv_pos : SV_Position;
+    float2 px_pos : TEXCOORD0;
+    nointerpolation uint quad_idx : TEXCOORD1;
+};
+
+[shader("vertex")]
+VsOut vs_quad(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID) {
+    QuadInstance q = g_quads[instance_id];
+    float2 corner = float2(float(vertex_id & 1u), float((vertex_id >> 1) & 1u));
+    float2 pos = q.rect.xy + corner * q.rect.zw;
+    float2 ndc = pos * g_frame.inv_viewport * float2(2.0, -2.0) + float2(-1.0, 1.0);
+
+    VsOut o;
+    o.sv_pos = float4(ndc, 0.0, 1.0);
+    o.px_pos = pos;
+    o.quad_idx = instance_id;
+    return o;
+}
+
+float4 sample_gradient(QuadInstance q, float2 pos) {
+    float4 geom = g_paint_words[q.payload_offset].data;
+    uint stop_count = clamp((q.flags >> 16) & 0xFFFFu, 2u, 8u);
+    float t = 0.0;
+    if ((q.flags & QUAD_FLAG_RADIAL_GRADIENT) != 0u) {
+        float dist = length(pos - geom.xy);
+        t = saturate((dist - geom.z) / max(geom.w - geom.z, 1e-4));
+    } else {
+        float2 dir = geom.zw - geom.xy;
+        float len2 = max(dot(dir, dir), 1e-4);
+        t = saturate(dot(pos - geom.xy, dir) / len2);
+    }
+
+    float prev_off = g_paint_words[q.payload_offset + 1u].data.x;
+    float4 prev_col = g_paint_words[q.payload_offset + 2u].data;
+    if (t <= prev_off) { return prev_col; }
+
+    for (uint i = 1u; i < stop_count; i++) {
+        float cur_off = g_paint_words[q.payload_offset + 1u + i * 2u].data.x;
+        float4 cur_col = g_paint_words[q.payload_offset + 2u + i * 2u].data;
+        if (t <= cur_off) {
+            float u = saturate((t - prev_off) / max(cur_off - prev_off, 1e-4));
+            return lerp(prev_col, cur_col, u);
+        }
+        prev_off = cur_off;
+        prev_col = cur_col;
+    }
+    return prev_col;
+}
+
+[shader("fragment")]
+float4 fs_quad(VsOut inp) : SV_Target0 {
+    QuadInstance q = g_quads[inp.quad_idx];
+
+    // Clip rect anti-aliased edge test.
+    float2 clip_d = max(q.clip.xy - inp.px_pos, inp.px_pos - (q.clip.xy + q.clip.zw));
+    float clip_mask = saturate(0.5 - max(clip_d.x, clip_d.y));
+    if (clip_mask <= 0.0) { discard; }
+
+    uint kind = q.flags & 0xFu;
+    float group_op = float((q.flags >> 4) & 0xFFu) / 255.0;
+    float4 radii = unpack_4u8(q.style.x);
+
+    if (kind == QUAD_KIND_SHADOW) {
+        float4 box_rect = g_paint_words[q.payload_offset].data;
+        float2 params = g_paint_words[q.payload_offset + 1u].data.xy;
+        float cov = eval_rounded_box_shadow(inp.px_pos, box_rect, params.x, params.y);
+        float4 sc = unpack_rgba8(q.style.y);
+        return float4(sc.rgb, sc.a * cov * group_op * clip_mask);
+    }
+
+    float2 local_uv = (inp.px_pos - q.rect.xy) / max(q.rect.zw, float2(1e-4, 1e-4));
+
+    if (kind == QUAD_KIND_GLYPH_A8 || kind == QUAD_KIND_GLYPH_SUBPIXEL) {
+        float4 uv_rect = g_paint_words[q.payload_offset].data;
+        float2 auv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
+        float4 tc = g_atlas_tex.Sample(g_linear_sampler, auv);
+        float4 gc = unpack_rgba8(q.style.y);
+        float alpha = (kind == QUAD_KIND_GLYPH_A8) ? tc.r : dot(tc.rgb, float3(0.299, 0.587, 0.114));
+        return float4(gc.rgb, gc.a * alpha * group_op * clip_mask);
+    }
+
+    if (kind == QUAD_KIND_IMAGE) {
+        float4 uv_rect = g_paint_words[q.payload_offset].data;
+        float2 iuv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
+        float4 sample_col = g_atlas_tex.Sample(g_linear_sampler, iuv);
+        float4 tint = unpack_rgba8(q.style.y);
+        float2 half_size = 0.5 * q.rect.zw;
+        float d = sd_rounded_box(inp.px_pos - (q.rect.xy + half_size), half_size, radii);
+        float aa = saturate(0.5 - d);
+        return float4(sample_col.rgb * tint.rgb, sample_col.a * tint.a * aa * group_op * clip_mask);
+    }
+
+    float2 half_size = 0.5 * q.rect.zw;
+    float2 p = inp.px_pos - (q.rect.xy + half_size);
+    float d_outer = sd_rounded_box(p, half_size, radii);
+    float outer_cov = saturate(0.5 - d_outer);
+    if (outer_cov <= 0.0) { discard; }
+
+    float4 fill_col = (kind == QUAD_KIND_GRADIENT) ? sample_gradient(q, inp.px_pos) : unpack_rgba8(q.style.y);
+    float4 border_col = unpack_rgba8(q.style.z);
+    float4 bw = unpack_4u8(q.style.w); // T, R, B, L
+
+    float max_b = max(max(bw.x, bw.y), max(bw.z, bw.w));
+    if (max_b <= 0.0) {
+        return float4(fill_col.rgb, fill_col.a * outer_cov * group_op * clip_mask);
+    }
+
+    float2 inner_half = max(half_size - 0.5 * float2(bw.w + bw.y, bw.x + bw.z), float2(0.0, 0.0));
+    float2 inner_shift = 0.5 * float2(bw.w - bw.y, bw.x - bw.z);
+    float4 inner_r = max(radii - max_b, float4(0.0, 0.0, 0.0, 0.0));
+    float d_inner = sd_rounded_box(p - inner_shift, inner_half, inner_r);
+    float inner_cov = saturate(0.5 - d_inner);
+    float border_cov = max(outer_cov - inner_cov, 0.0);
+
+    if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0u) {
+        float4 dparams = g_paint_words[q.payload_offset].data;
+        float period = max(dparams.x + dparams.y, 1.0);
+        float perim_coord = abs(p.x) + abs(p.y);
+        float phase = fmod(perim_coord, period);
+        border_cov *= step(phase, dparams.x);
+    }
+
+    float4 out_col = float4(
+        fill_col.rgb * (fill_col.a * inner_cov) + border_col.rgb * (border_col.a * border_cov),
+        fill_col.a * inner_cov + border_col.a * border_cov
+    );
+    return float4(out_col.rgb / max(out_col.a, 1e-4), out_col.a * group_op * clip_mask);
+}
