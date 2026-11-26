@@ -33,12 +33,14 @@ rhift::hal::d3d12::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingl
 rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
 rhift::hal::vulkan::Vulkan.cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
+rhift::hal::vulkan::Vulkan.cmd_pop_label: calls Vulkan PFN_vkCmdEndDebugUtilsLabelEXT C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_serial: fixed single-element semaphore wait array indexed at 0
 rhift::hal::vulkan::Vulkan.queue_submit: fixed single-element submit info array indexed at 0
 rhift::retire::RetireQueue.retire: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parent: loop index bounded by entries.len()
 rhift_d3d12::d3d12::ID3D12GraphicsCommandList.Close: calls D3D12 COM vtable C function pointer
+rhift_d3d12::d3d12::ID3D12GraphicsCommandList.EndEvent: calls D3D12 COM vtable C function pointer
 rhift_d3d12::d3d12::ID3D12InfoQueue.GetNumStoredMessages: calls D3D12 COM vtable C function pointer
 
 # Crux stdlib primitives (fallible try_push/try_reserve used throughout C ABI; bounded indexing)

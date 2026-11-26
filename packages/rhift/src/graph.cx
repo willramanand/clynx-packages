@@ -1416,6 +1416,7 @@ pub fn FrameGraph.execute<B: Backend>(
                     load: u.load,
                     store: u.store,
                     clear_color: u.clear_color,
+                    ..
                 };
             } else if (u.access == PassAccessKind.depth_write || u.access == PassAccessKind.depth_read) {
                 depth_att = DepthAttachment {

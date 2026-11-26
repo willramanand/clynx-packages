@@ -21,6 +21,8 @@ pub enum ResourceKind impl ops::Eq {
     compute_pipeline,
     group,
     heap,
+    query_pool,
+    pipeline_cache,
 }
 
 pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
@@ -34,6 +36,8 @@ pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
         .compute_pipeline => 6,
         .group => 7,
         .heap => 8,
+        .query_pool => 9,
+        .pipeline_cache => 10,
     };
 }
 

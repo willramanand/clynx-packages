@@ -1336,8 +1336,9 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
             vs_dxil: vs_dxil.as_slice(), ps_dxil: ps_dxil.as_slice(),
             vs_spirv: vs_spv.as_slice(), ps_spirv: ps_spv.as_slice(),
             color_format: cf, depth_stencil: dss, blend: bs, topology: topo,
-            cull: cull, front_face: ff, push_constant_bytes: desc.push_constant_bytes,
+            cull: cull, front_face: ff, sample_count: 1, push_constant_bytes: desc.push_constant_bytes,
             vertex_bindings: vbs.as_slice(), vertex_attributes: vas.as_slice(),
+            bind_groups: rhift::PipelineBindGroups.none(), cache: rhift::OptionalResourceKey.none(),
         };
         match dev.core.create_graphics_pipeline(&gp_desc) {
             ok(pipe) => { parts_opt = (move pipe).into_raw_parts(); },
@@ -1601,7 +1602,7 @@ pub fn BackendTable.cmd_texture_barrier(
                 let tex = Texture.from_raw_parts(tp);
                 var cl = CommandList<B>.from_raw_parts(clp);
                 cl.texture_barrier(&tex, bs, as_s);
-                discard (move cl).into_raw_parts();
+                self.cmds[cl_l.idx].parts = (move cl).into_raw_parts();
                 discard (move tex).into_raw_parts();
             }
             return RhiftStatus.ok;
@@ -1640,7 +1641,7 @@ pub fn BackendTable.cmd_buffer_barrier(
                 let buf = Buffer.from_raw_parts(bp);
                 var cl = CommandList<B>.from_raw_parts(clp);
                 cl.buffer_barrier(&buf, bs, as_s);
-                discard (move cl).into_raw_parts();
+                self.cmds[cl_l.idx].parts = (move cl).into_raw_parts();
                 discard (move buf).into_raw_parts();
             }
             return RhiftStatus.ok;
@@ -1677,7 +1678,7 @@ pub fn BackendTable.cmd_copy_buffer(
                     let dst = Buffer.from_raw_parts(dp);
                     var cl = CommandList<B>.from_raw_parts(clp);
                     cl.copy_buffer(&src, src_off, &dst, dst_off, size);
-                    discard (move cl).into_raw_parts();
+                    self.cmds[cl_l.idx].parts = (move cl).into_raw_parts();
                     discard (move dst).into_raw_parts();
                     discard (move src).into_raw_parts();
                 }
@@ -1720,7 +1721,7 @@ pub fn BackendTable.cmd_copy_texture_to_buffer(
                     let dst = Buffer.from_raw_parts(bp);
                     var cl = CommandList<B>.from_raw_parts(clp);
                     cl.copy_texture_to_buffer(&tex, &dst, width, height, row_pitch, buf_offset);
-                    discard (move cl).into_raw_parts();
+                    self.cmds[cl_l.idx].parts = (move cl).into_raw_parts();
                     discard (move dst).into_raw_parts();
                     discard (move tex).into_raw_parts();
                 }
@@ -1767,7 +1768,7 @@ pub fn BackendTable.cmd_begin_render_pass(
                 vk = vw.key();
                 discard (move vw).into_raw_parts();
             }
-            color_att = ColorAttachment { view: vk, load: lo, store: so, clear_color: desc.clear_color };
+            color_att = ColorAttachment { view: vk, load: lo, store: so, clear_color: desc.clear_color, resolve_target: rhift::OptionalResourceKey.none() };
             color_vh = desc.color_view;
         }
     }

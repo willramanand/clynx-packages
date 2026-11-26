@@ -495,3 +495,17 @@ export C fn unpack(raw: u64): u8 { return ((raw >> 60) & 0xF) as u8; }
 ```
 - **Workaround** (`TEMP WORKAROUND (F-040)` in `tools/check-capi-panic.py`): Synthesizes a temporary schema-2 `--source-plan` and invokes `cruxc check capi/src/lib.cx --unsafe-checks=off --deny-panic-from=<all 45 export C symbols>` with platform-specific `capi/panic-allowlist-{windows,linux}.txt` files wired into `tools/check.ps1` and `tools/check-linux.sh`.
 - **What Crux should do**: Support `deny-panic-from` / `panic-allowlist` in `crux check/build` (or `[lib]` in `crux.toml`), fold constant shift-count checks (`literal < bitwidth`) before IR emission, and allow `@target::os(...)` guards or optional entries in panic allowlists.
+
+## F-041 (Step 4): `T? = null` field default on a struct fails with `E0901` when `T` is a struct
+- **Status**: open
+- **Severity**: ugly
+- **Symptom**: Declaring an optional struct field with a `null` default (e.g. `pub resolve_target: ResourceKey? = null;` or `pub cache: ResourceKey? = null;`) fails with `E0901: constant requires a scalar constant expression; composite constants are not implemented`, even though `pub s: SubStruct = SubStruct { .. };` works for non-optional struct defaults.
+- **Minimal repro**:
+```crux
+struct Key { id: u64; slot: u32; }
+struct Desc {
+    target: Key? = null; // E0901: constant requires a scalar constant expression
+}
+```
+- **Workaround** (`TEMP WORKAROUND (F-041)` in `src/types.cx`): Introduced `OptionalResourceKey { has_key: bool = false; device_id: u64 = 0; slot: u32 = 0; generation: u32 = 0; }` with `= OptionalResourceKey { .. }` default and `.some(k)` / `.none()` / `.as_key(): ResourceKey?` helpers.
+- **What Crux should do**: Support `null` as a constant default initializer for `T?` fields regardless of whether `T` is a scalar or composite struct.

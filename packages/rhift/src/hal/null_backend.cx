@@ -21,6 +21,7 @@ import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::flags::Flags;
+import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import types::AcquireStatus;
@@ -32,6 +33,7 @@ import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
+import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DrawArgs;
@@ -85,6 +87,7 @@ struct NullBufferSlot {
 struct NullTextureSlot {
     width: u32;
     height: u32;
+    sample_count: u32;
     format: Format;
     generation: u32;
     alive: bool;
@@ -93,6 +96,7 @@ struct NullTextureSlot {
 struct NullViewSlot {
     tex_slot: u32;
     tex_gen: u32;
+    sample_count: u32;
     format: Format;
     generation: u32;
     alive: bool;
@@ -111,6 +115,19 @@ struct NullHeapSlot {
     alive: bool;
 }
 
+struct NullQueryPoolSlot {
+    count: u32;
+    timestamps: ArrayList<u64>;
+    generation: u32;
+    alive: bool;
+}
+
+struct NullPipelineCacheSlot {
+    data: ArrayList<u8>;
+    generation: u32;
+    alive: bool;
+}
+
 struct NullResourceStore {
     heaps: ArrayList<NullHeapSlot>;
     buffers: ArrayList<NullBufferSlot>;
@@ -121,6 +138,8 @@ struct NullResourceStore {
     groups: ArrayList<NullSimpleSlot>;
     gfx_pipelines: ArrayList<NullSimpleSlot>;
     compute_pipelines: ArrayList<NullSimpleSlot>;
+    query_pools: ArrayList<NullQueryPoolSlot>;
+    pipeline_caches: ArrayList<NullPipelineCacheSlot>;
 }
 
 pub struct NullResourceStats {
@@ -159,6 +178,8 @@ struct NullSharedState {
     barrier_count: Atomic<u64>;
     copy_count: Atomic<u64>;
     submit_count: Atomic<u64>;
+    label_count: Atomic<u64>;
+    timestamp_counter: Atomic<u64>;
     store: Mutex<NullResourceStore>;
 }
 
@@ -403,6 +424,8 @@ pub unsafe fn Null.open_device(
             barrier_count: Atomic<u64>.new(0),
             copy_count: Atomic<u64>.new(0),
             submit_count: Atomic<u64>.new(0),
+            label_count: Atomic<u64>.new(0),
+            timestamp_counter: Atomic<u64>.new(1),
             store: Mutex<NullResourceStore>.new(NullResourceStore {
                 heaps: ArrayList<NullHeapSlot>.new(),
                 buffers: ArrayList<NullBufferSlot>.new(),
@@ -413,6 +436,8 @@ pub unsafe fn Null.open_device(
                 groups: ArrayList<NullSimpleSlot>.new(),
                 gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
                 compute_pipelines: ArrayList<NullSimpleSlot>.new(),
+                query_pools: ArrayList<NullQueryPoolSlot>.new(),
+                pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
             }),
         });
 
@@ -1150,6 +1175,9 @@ pub unsafe fn Null.create_texture_placed(
     offset: u64,
     desc: &TextureDesc,
 ): RawSlot fails GpuError {
+    if (desc.sample_count != 1) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     unsafe {
         let req = try Null.texture_alloc_requirements(dev, desc);
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
@@ -1184,6 +1212,11 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
     if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
+    if ((desc.sample_count != 1 && desc.sample_count != 4)
+        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
+    {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
@@ -1198,6 +1231,7 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
                 store.textures[i] = NullTextureSlot {
                     width: desc.width,
                     height: desc.height,
+                    sample_count: desc.sample_count,
                     format: desc.format,
                     generation: gen,
                     alive: true,
@@ -1210,6 +1244,7 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
         try store.textures.try_push(NullTextureSlot {
             width: desc.width,
             height: desc.height,
+            sample_count: desc.sample_count,
             format: desc.format,
             generation: 1,
             alive: true,
@@ -1256,6 +1291,7 @@ pub unsafe fn Null.create_texture_view(
         if (fmt == Format.unknown) {
             fmt = store.textures[tex_slot as usize].format;
         }
+        let sc = store.textures[tex_slot as usize].sample_count;
         for (var i: usize = 0; i < store.views.len(); i += 1) {
             if (!store.views[i].alive) {
                 var gen = store.views[i].generation +% 1;
@@ -1263,6 +1299,7 @@ pub unsafe fn Null.create_texture_view(
                 store.views[i] = NullViewSlot {
                     tex_slot: tex_slot,
                     tex_gen: tex_gen,
+                    sample_count: sc,
                     format: fmt,
                     generation: gen,
                     alive: true,
@@ -1275,6 +1312,7 @@ pub unsafe fn Null.create_texture_view(
         try store.views.try_push(NullViewSlot {
             tex_slot: tex_slot,
             tex_gen: tex_gen,
+            sample_count: sc,
             format: fmt,
             generation: 1,
             alive: true,
@@ -1391,13 +1429,27 @@ pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipel
     if (desc.push_constant_bytes > 128) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
+    if (desc.sample_count != 1 && desc.sample_count != 4) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
         var g = st.store.lock();
-        return alloc_simple_slot(&mut g.get_mut().gfx_pipelines, &st.live_pipelines);
+        let store = g.get_mut();
+        if let ck = desc.cache.as_key() {
+            let cs = ck.slot as usize;
+            if (cs >= store.pipeline_caches.len() || !store.pipeline_caches[cs].alive || store.pipeline_caches[cs].generation != ck.generation) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if (store.pipeline_caches[cs].data.len() < 4096) {
+                let tag: u8[4] = [0x47, 0x50, 0x53, 0x4F];
+                try store.pipeline_caches[cs].data.try_extend_from_slice((&tag)[0..4]);
+            }
+        }
+        return alloc_simple_slot(&mut store.gfx_pipelines, &st.live_pipelines);
     }
 }
 
@@ -1419,7 +1471,18 @@ pub unsafe fn Null.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelin
             return err(GpuError.device_lost { reason: reason });
         }
         var g = st.store.lock();
-        return alloc_simple_slot(&mut g.get_mut().compute_pipelines, &st.live_pipelines);
+        let store = g.get_mut();
+        if let ck = desc.cache.as_key() {
+            let cs = ck.slot as usize;
+            if (cs >= store.pipeline_caches.len() || !store.pipeline_caches[cs].alive || store.pipeline_caches[cs].generation != ck.generation) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if (store.pipeline_caches[cs].data.len() < 4096) {
+                let tag: u8[4] = [0x43, 0x50, 0x53, 0x4F];
+                try store.pipeline_caches[cs].data.try_extend_from_slice((&tag)[0..4]);
+            }
+        }
+        return alloc_simple_slot(&mut store.compute_pipelines, &st.live_pipelines);
     }
 }
 
@@ -1609,10 +1672,45 @@ pub unsafe fn Null.cmd_copy_texture_to_buffer(
 }
 
 pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {
-    discard desc;
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
         if ((*c).fault != null) { return; }
+        var color_sc: u32 = 0;
+        if let ca = desc.color {
+            let st = (*c).shared.get();
+            let g = st.store.lock();
+            let store = g.get();
+            let cs = ca.view.slot as usize;
+            if (cs >= store.views.len() || !store.views[cs].alive || store.views[cs].generation != ca.view.generation) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            color_sc = store.views[cs].sample_count;
+            if let rk = ca.resolve_target.as_key() {
+                let rs = rk.slot as usize;
+                if (rs >= store.views.len() || !store.views[rs].alive || store.views[rs].generation != rk.generation
+                    || store.views[cs].sample_count <= 1 || store.views[rs].sample_count != 1
+                    || store.views[cs].format != store.views[rs].format)
+                {
+                    (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
+                }
+            }
+        }
+        if let da = desc.depth {
+            let st = (*c).shared.get();
+            let g = st.store.lock();
+            let store = g.get();
+            let ds = da.view.slot as usize;
+            if (ds >= store.views.len() || !store.views[ds].alive || store.views[ds].generation != da.view.generation) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            if (color_sc > 0 && store.views[ds].sample_count != color_sc) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+        }
         (*c).in_render_pass = true;
     }
 }
@@ -1726,6 +1824,319 @@ pub unsafe fn Null.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
         if ((*c).fault != null) { return; }
+        (*c).dispatches += 1;
+    }
+}
+
+pub unsafe fn Null.device_timestamp_period_ns(dev: RawDevice): f64 {
+    discard dev;
+    return 1.0;
+}
+
+pub unsafe fn Null.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
+    discard dev;
+    return CacheFingerprint {
+        backend_id: 0,
+        vendor_id: 0x5248,
+        device_id: 0x0001,
+        driver_version: 1,
+        uuid: [0x52, 0x48, 0x49, 0x46, 0x54, 0x4E, 0x55, 0x4C, 0, 0, 0, 0, 0, 0, 0, 1],
+    };
+}
+
+pub unsafe fn Null.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
+    if (count == 0 || count > 65536) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var ts = ArrayList<u64>.new();
+        try ts.try_resize_zeroed(count as usize);
+        var g = st.store.lock();
+        let store = g.get_mut();
+        for (var i: usize = 0; i < store.query_pools.len(); i += 1) {
+            if (!store.query_pools[i].alive) {
+                var gen = store.query_pools[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                store.query_pools[i] = NullQueryPoolSlot {
+                    count: count,
+                    timestamps: move ts,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = store.query_pools.len() as u32;
+        try store.query_pools.try_push(NullQueryPoolSlot {
+            count: count,
+            timestamps: move ts,
+            generation: 1,
+            alive: true,
+        });
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
+
+pub unsafe fn Null.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((slot as usize) < store.query_pools.len()) {
+            if (store.query_pools[slot as usize].alive && store.query_pools[slot as usize].generation == generation) {
+                store.query_pools[slot as usize].alive = false;
+                store.query_pools[slot as usize].timestamps.clear();
+            }
+        }
+    }
+}
+
+pub unsafe fn Null.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var data = ArrayList<u8>.new();
+        if (initial_data.len() > 0) {
+            try data.try_extend_from_slice(initial_data);
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        for (var i: usize = 0; i < store.pipeline_caches.len(); i += 1) {
+            if (!store.pipeline_caches[i].alive) {
+                var gen = store.pipeline_caches[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                store.pipeline_caches[i] = NullPipelineCacheSlot {
+                    data: move data,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = store.pipeline_caches.len() as u32;
+        try store.pipeline_caches.try_push(NullPipelineCacheSlot {
+            data: move data,
+            generation: 1,
+            alive: true,
+        });
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
+
+pub unsafe fn Null.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((slot as usize) >= store.pipeline_caches.len()
+            || !store.pipeline_caches[slot as usize].alive
+            || store.pipeline_caches[slot as usize].generation != generation)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        var out = ArrayList<u8>.new();
+        try out.try_extend_from_slice(store.pipeline_caches[slot as usize].data.as_slice());
+        return ok(move out);
+    }
+}
+
+pub unsafe fn Null.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((slot as usize) < store.pipeline_caches.len()) {
+            if (store.pipeline_caches[slot as usize].alive && store.pipeline_caches[slot as usize].generation == generation) {
+                store.pipeline_caches[slot as usize].alive = false;
+                store.pipeline_caches[slot as usize].data.clear();
+            }
+        }
+    }
+}
+
+pub unsafe fn Null.cmd_push_label(cl: RawCommandList, name: StringView) {
+    discard name;
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        discard (*c).shared.get().label_count.fetch_add_wrapping(1);
+    }
+}
+
+pub unsafe fn Null.cmd_pop_label(cl: RawCommandList) {
+    discard cl;
+}
+
+pub unsafe fn Null.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((pool_slot as usize) >= store.query_pools.len()
+            || !store.query_pools[pool_slot as usize].alive
+            || store.query_pools[pool_slot as usize].generation != pool_gen)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let qp = &mut store.query_pools[pool_slot as usize];
+        if (first > qp.count || count > qp.count - first) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        for (var i: u32 = 0; i < count; i += 1) {
+            qp.timestamps[(first + i) as usize] = 0;
+        }
+    }
+}
+
+pub unsafe fn Null.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let tick = st.timestamp_counter.fetch_add_wrapping(1) * 1000;
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((pool_slot as usize) >= store.query_pools.len()
+            || !store.query_pools[pool_slot as usize].alive
+            || store.query_pools[pool_slot as usize].generation != pool_gen)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let qp = &mut store.query_pools[pool_slot as usize];
+        if (index >= qp.count) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        qp.timestamps[index as usize] = tick;
+    }
+}
+
+pub unsafe fn Null.cmd_resolve_queries(
+    cl: RawCommandList,
+    pool_slot: u32,
+    pool_gen: u32,
+    first: u32,
+    count: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_offset: u64,
+) {
+    if (count == 0) { return; }
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((pool_slot as usize) >= store.query_pools.len()
+            || !store.query_pools[pool_slot as usize].alive
+            || store.query_pools[pool_slot as usize].generation != pool_gen)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if ((dst_slot as usize) >= store.buffers.len()
+            || !store.buffers[dst_slot as usize].alive
+            || store.buffers[dst_slot as usize].generation != dst_gen)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let qcount = store.query_pools[pool_slot as usize].count;
+        if (first > qcount || count > qcount - first) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        let byte_len = (count as u64) * 8;
+        let bsz = store.buffers[dst_slot as usize].size;
+        if ((dst_offset & 7) != 0 || dst_offset > bsz || byte_len > bsz - dst_offset) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        let blen = store.buffers[dst_slot as usize].data.len() as u64;
+        if (dst_offset + byte_len <= blen) {
+            for (var i: u32 = 0; i < count; i += 1) {
+                let ts = store.query_pools[pool_slot as usize].timestamps[(first + i) as usize];
+                let bs = ts.to_le_bytes();
+                let off = (dst_offset + (i as u64) * 8) as usize;
+                for (var k: usize = 0; k < 8; k += 1) {
+                    store.buffers[dst_slot as usize].data[off + k] = bs[k];
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn Null.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen
+            || (offset & 3) != 0
+            || offset > store.buffers[buf_slot as usize].size
+            || 16 > store.buffers[buf_slot as usize].size - offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        (*c).draws += 1;
+    }
+}
+
+pub unsafe fn Null.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen
+            || (offset & 3) != 0
+            || offset > store.buffers[buf_slot as usize].size
+            || 20 > store.buffers[buf_slot as usize].size - offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        (*c).draws += 1;
+    }
+}
+
+pub unsafe fn Null.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen
+            || (offset & 3) != 0
+            || offset > store.buffers[buf_slot as usize].size
+            || 12 > store.buffers[buf_slot as usize].size - offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
         (*c).dispatches += 1;
     }
 }

@@ -10,7 +10,9 @@ module hal::backend;
 import error::GpuError;
 import error::LostReason;
 import error::MemoryKind;
+import std::collection::ArrayList;
 import std::memory;
+import std::string::StringView;
 import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AllocRequirements;
@@ -18,6 +20,7 @@ import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
+import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DrawArgs;
@@ -366,6 +369,33 @@ pub interface Backend {
     unsafe fn cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
     unsafe fn cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32);
+
+    // Step 4: Debug labels, timestamp queries, indirect draw/dispatch, and pipeline cache.
+    unsafe fn device_timestamp_period_ns(dev: RawDevice): f64;
+    unsafe fn device_cache_fingerprint(dev: RawDevice): CacheFingerprint;
+    unsafe fn create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError;
+    unsafe fn destroy_query_pool(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError;
+    unsafe fn export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError;
+    unsafe fn destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32);
+
+    unsafe fn cmd_push_label(cl: RawCommandList, name: StringView);
+    unsafe fn cmd_pop_label(cl: RawCommandList);
+    unsafe fn cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32);
+    unsafe fn cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32);
+    unsafe fn cmd_resolve_queries(
+        cl: RawCommandList,
+        pool_slot: u32,
+        pool_gen: u32,
+        first: u32,
+        count: u32,
+        dst_slot: u32,
+        dst_gen: u32,
+        dst_offset: u64,
+    );
+    unsafe fn cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
 
     unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;
     unsafe fn queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError;

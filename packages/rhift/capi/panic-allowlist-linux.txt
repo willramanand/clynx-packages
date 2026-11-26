@@ -31,6 +31,7 @@ rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by 
 rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
 rhift::hal::vulkan::Vulkan.cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
+rhift::hal::vulkan::Vulkan.cmd_pop_label: calls Vulkan PFN_vkCmdEndDebugUtilsLabelEXT C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
 rhift::hal::vulkan::Vulkan.device_wait_serial: fixed single-element semaphore wait array indexed at 0
 rhift::hal::vulkan::Vulkan.queue_submit: fixed single-element submit info array indexed at 0

@@ -492,6 +492,7 @@ pub struct TextureDesc {
     pub height: u32;
     pub depth: u32 = 1;
     pub mip_levels: u32 = 1;
+    pub sample_count: u32 = 1;
     pub format: Format = Format.rgba8_unorm;
     pub usage: TextureUsageFlags;
     pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
@@ -773,6 +774,38 @@ pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): b
     return true;
 }
 
+// TEMP WORKAROUND (F-041): `ResourceKey? = null` field default triggers E0901.
+pub struct OptionalResourceKey {
+    pub has_key: bool = false;
+    pub device_id: u64 = 0;
+    pub slot: u32 = 0;
+    pub generation: u32 = 0;
+}
+
+pub fn OptionalResourceKey.none(): OptionalResourceKey {
+    return OptionalResourceKey { has_key: false, device_id: 0, slot: 0, generation: 0 };
+}
+
+pub fn OptionalResourceKey.some(k: ResourceKey): OptionalResourceKey {
+    return OptionalResourceKey {
+        has_key: true,
+        device_id: k.device_id.repr(),
+        slot: k.slot,
+        generation: k.generation,
+    };
+}
+
+pub fn OptionalResourceKey.as_key(self: &OptionalResourceKey): ResourceKey? {
+    if (!self.has_key) {
+        return null;
+    }
+    return ResourceKey {
+        device_id: DeviceId.from_repr(self.device_id),
+        slot: self.slot,
+        generation: self.generation,
+    };
+}
+
 pub ref struct GraphicsPipelineDesc {
     pub vs_dxil: Slice<u8>;
     pub ps_dxil: Slice<u8>;
@@ -784,10 +817,12 @@ pub ref struct GraphicsPipelineDesc {
     pub topology: Topology = Topology.triangle_list;
     pub cull: CullMode = CullMode.back;
     pub front_face: FrontFace = FrontFace.cw;
+    pub sample_count: u32 = 1;
     pub push_constant_bytes: u32 = 0;
     pub vertex_bindings: Slice<VertexBinding>;
     pub vertex_attributes: Slice<VertexAttribute>;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub cache: OptionalResourceKey = OptionalResourceKey { .. };
 }
 
 pub ref struct ComputePipelineDesc {
@@ -795,6 +830,7 @@ pub ref struct ComputePipelineDesc {
     pub cs_spirv: Slice<u8>;
     pub push_constant_bytes: u32 = 0;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub cache: OptionalResourceKey = OptionalResourceKey { .. };
 }
 
 pub enum ResourceState impl ops::Eq {
@@ -811,6 +847,7 @@ pub enum ResourceState impl ops::Eq {
     vertex_buffer,
     index_buffer,
     uniform_buffer,
+    indirect_argument,
 }
 
 pub fn ResourceState.eq(self: &ResourceState, other: &ResourceState): bool {
@@ -818,13 +855,13 @@ pub fn ResourceState.eq(self: &ResourceState, other: &ResourceState): bool {
         .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
         .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
         .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
-        .uniform_buffer => 12,
+        .uniform_buffer => 12, .indirect_argument => 13,
     };
     let b: u32 = match *other {
         .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
         .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
         .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
-        .uniform_buffer => 12,
+        .uniform_buffer => 12, .indirect_argument => 13,
     };
     return a == b;
 }
@@ -857,6 +894,7 @@ pub struct ColorAttachment {
     pub load: LoadOp = LoadOp.clear;
     pub store: StoreOp = StoreOp.store;
     pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    pub resolve_target: OptionalResourceKey = OptionalResourceKey { .. };
 }
 
 pub struct DepthAttachment {
@@ -926,6 +964,84 @@ pub struct BufferBarrier {
     pub buffer: ResourceKey;
     pub before: ResourceState;
     pub after: ResourceState;
+}
+
+// =========================================================================
+// Step 4: Indirect Draw/Dispatch Arguments & Pipeline Cache Fingerprint
+// =========================================================================
+
+pub struct DrawIndirectArgs {
+    pub vertex_count: u32;
+    pub instance_count: u32;
+    pub first_vertex: u32;
+    pub first_instance: u32;
+}
+
+pub fn DrawIndirectArgs.to_le_bytes(self: &DrawIndirectArgs): u8[16] {
+    var out: u8[16] = [0; 16];
+    let b0 = self.vertex_count.to_le_bytes();
+    let b1 = self.instance_count.to_le_bytes();
+    let b2 = self.first_vertex.to_le_bytes();
+    let b3 = self.first_instance.to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        out[0 + i] = b0[i];
+        out[4 + i] = b1[i];
+        out[8 + i] = b2[i];
+        out[12 + i] = b3[i];
+    }
+    return out;
+}
+
+pub struct DrawIndexedIndirectArgs {
+    pub index_count: u32;
+    pub instance_count: u32;
+    pub first_index: u32;
+    pub vertex_offset: i32;
+    pub first_instance: u32;
+}
+
+pub fn DrawIndexedIndirectArgs.to_le_bytes(self: &DrawIndexedIndirectArgs): u8[20] {
+    var out: u8[20] = [0; 20];
+    let b0 = self.index_count.to_le_bytes();
+    let b1 = self.instance_count.to_le_bytes();
+    let b2 = self.first_index.to_le_bytes();
+    let b3 = self.vertex_offset.to_le_bytes();
+    let b4 = self.first_instance.to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        out[0 + i] = b0[i];
+        out[4 + i] = b1[i];
+        out[8 + i] = b2[i];
+        out[12 + i] = b3[i];
+        out[16 + i] = b4[i];
+    }
+    return out;
+}
+
+pub struct DispatchIndirectArgs {
+    pub x: u32;
+    pub y: u32;
+    pub z: u32;
+}
+
+pub fn DispatchIndirectArgs.to_le_bytes(self: &DispatchIndirectArgs): u8[12] {
+    var out: u8[12] = [0; 12];
+    let b0 = self.x.to_le_bytes();
+    let b1 = self.y.to_le_bytes();
+    let b2 = self.z.to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        out[0 + i] = b0[i];
+        out[4 + i] = b1[i];
+        out[8 + i] = b2[i];
+    }
+    return out;
+}
+
+pub struct CacheFingerprint {
+    pub backend_id: u32;
+    pub vendor_id: u32;
+    pub device_id: u32;
+    pub driver_version: u32;
+    pub uuid: u8[16];
 }
 
 test "flags_and_defaults_work" {
