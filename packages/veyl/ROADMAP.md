@@ -34,7 +34,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [ ] **P3.3 Layers, materials & `ADOPT` seam**: W3C blend-mode layers via `rhift::graph`, dual-filter backdrop blur materials + solid fallback + `reduce_transparency`, DWM Mica/Acrylic, `ADOPT` external-surface seam, WARP + hardware golden frames.
 
 ## P4 — Behavior Primitives, `.uix` Compiler & Workbench Parity
-- [ ] **P4.1 F11 behavior primitives + plugins**: `text-input` (real Windows IME composition), `scroll`, `virtual-list`, `popover`, `focus-scope`, `drag-source`/`drop-target`, `tooltip`, host plugin registration.
+- [x] **P4.1 F11 behavior primitives + plugins** *(headless behaviors + plugins done; Win32 `IMM32` bridge wired with Win32 `HWND` slice)*: `text-input` (`behavior::text_input`), `scroll` & `virtual-list` (`behavior::scroll`), `popover` / `focus-scope` / `tooltip` (`behavior::overlay`), `drag-source`/`drop-target` (`behavior::dnd`), host plugin registry (`behavior::plugin`).
 - [x] **P4.2 `.uix` compiler & dev loop**: Crux `.uix` compiler (`src/uix/`), `ptah` CLI (`tools/ptah-cli/`, `src/cli/`: `check`, `build`, `inspect --a11y`, `watch`, `bindgen`, `lsp`) sharing `ptah::bundle`.
 - [ ] **P4.3 Workbench parity & perf gate**: port `reference/c3/` workbench scenarios + Lumen / Ember & Ash proof screens; record frame time, startup, idle wakes/CPU, private/WS/GPU memory, and binary size vs C3 baselines.
 

@@ -4,12 +4,13 @@
 - **P0 DONE (pushed `e6bd530`):** C3 archived to `reference/c3/`; G0 [docs/architecture/ptah-design.md](docs/architecture/ptah-design.md) approved (D1–D10; C3 veneer dropped).
 - **P1 COMPLETE (P1.0–P1.6):** Full headless Crux engine + reactive framework runtime (`core`, `tree::node_store`, `layout::engine`, `text::{backend, atlas, edit}`, `input::router`, `a11y::tree`, `render::backend`, `bundle::{format, writer}`, `framework::{vm, store, slice_test}`).
 - **P2 COMPLETE (P2.1–P2.3):** C11 ABI (`include/ptah/*.h`, `ptah_get_api`, `HandleTable`, `DiagRing`, poster MPSC), `tools/bindgen/` (`c`, `cpp`, `crux`), `bindings/{cpp/ptah.hpp, crux/ptah.cx}`, panic-free `ptah_get_api`, 1M ABI fuzz, linked C11 / C++17 / external Crux / Win32 `host_loop.c` Counter executables.
-- **P4.2 COMPLETE (P4.2a–P4.2b):** Crux `.uix` parser/typechecker/DAG/CSS/compiler (`src/uix/`) + native Crux `ptah` CLI (`src/cli/`, `tools/ptah-cli/main.cx`: `check`, `build`, `inspect --a11y`, `watch` hot-reload/error-overlay, native `bindgen`, `lsp` JSON-RPC).
-- **Gate:** `tools/check.ps1` + `-Release` **40/40 PASS**; `tests/tools` **16/16 OK**.
+- **P4.1 DONE (headless + plugins):** F11 behaviors in `src/behavior/` (`scroll` + `VirtualListBehavior`, `PopoverBehavior`/`TooltipBehavior`/`FocusScopeBehavior`, `DragDropManager`, `TextInputBehavior`, `BehaviorPlugin` + `CBehaviorPluginDesc` registry).
+- **P4.2 COMPLETE (`1ea13a6`):** `.uix` compiler (`src/uix/`) + native `ptah` CLI (`src/cli/`, `tools/ptah-cli/main.cx`).
+- **Gate:** `tools/check.ps1` + `-Release` **47/47 PASS**; `tests/tools` **16/16 OK**.
 
 ## NEXT
-- **P4.1 F11 behavior primitives + plugins** (while P3 awaits Rhift G2), then Win32/DirectWrite/`DisplayList` CPU foundation + `P5` desktop/UIA + `P4.3` headless workbench parity.
-- **P3:** Rhift renderer (blocked on Rhift G2 landing).
+- **Win32/DirectWrite CPU foundation + `P5` desktop/UIA + `P4.3` headless parity** (while P3 GPU awaits Rhift G2).
+- **P3:** Rhift GPU renderer (blocked on Rhift G2 landing).
 
 ## Toolchain & Friction
 - Crux compiler (`0.4.1-prototype`, Windows, read-only): `C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe` (+ `crux.exe`).
