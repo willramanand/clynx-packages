@@ -270,7 +270,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-024 (G1.2–G1.5) — Integer parsing (`parse_u32`) and formatted `io::println`/`eprintln`
 - **Severity**: `minor`
-- **Status**: resolved (exists, Crux team 2026-11-25) for formatted `io::println($"...")` / `io::eprintln($"...")` with zero heap allocation (adopted across `samples/triangle/src/main.cx`!). Integer parsing (`parse_u32`) is **accepted** (RF1; keep `parse_u32` as `TEMP WORKAROUND (F-024)` until it lands).
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `io::println`/`eprintln($"...")` existed and `StringView.parse<u32>()` replaced `parse_u32` in `samples/triangle/src/main.cx`)
 - **Repro**:
   Formatted `io::eprintln($"HRESULT=0x{code as u32:08X}")` already exists without heap allocation. Overflow-checked integer parsing (`parse_u32`) does not exist in `std` yet.
 - **Wanted**: Overflow-checked `parse_u32` / `parse_i64` (etc.) on `StringView`.

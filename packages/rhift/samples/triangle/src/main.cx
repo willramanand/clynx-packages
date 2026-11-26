@@ -4,6 +4,7 @@ import sample_common::compare_pam_rgba;
 import std::env;
 import std::io;
 import std::slice;
+import std::string;
 import std::string::StringView;
 import vulkan_loader::VkError;
 import vulkan_triangle;
@@ -192,26 +193,6 @@ fn run_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug
     }
 }
 
-// TEMP WORKAROUND (F-024): std lacks integer parsing (parse_u32).
-fn parse_u32(s: Slice<u8>): u32? {
-    if (s.len() == 0) {
-        return null;
-    }
-    var v: u32 = 0;
-    for (var i: usize = 0; i < s.len(); i += 1) {
-        let b = s[i];
-        if (b < 48 || b > 57) {
-            return null;
-        }
-        let digit = (b - 48) as u32;
-        if (v > (0xFFFFFFFF - digit) / 10) {
-            return null;
-        }
-        v = v * 10 + digit;
-    }
-    return v;
-}
-
 fn main(): i32 {
     let args = env::args();
     var backend = default_backend();
@@ -256,11 +237,14 @@ fn main(): i32 {
             }
             i += 1;
             let next = args[i].to_string_lossy();
-            if let n = parse_u32(next.view().bytes()) {
-                frames = n;
-            } else {
-                discard io::eprintln($"invalid --frames value '{next.view()}'");
-                return 2;
+            match next.view().parse<u32>() {
+                ok(n) => {
+                    frames = n;
+                },
+                err(_) => {
+                    discard io::eprintln($"invalid --frames value '{next.view()}'");
+                    return 2;
+                },
             }
         } else {
             discard io::eprintln($"unknown argument '{a.view()}'");
