@@ -309,7 +309,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-028 (G1.2) — No `Atomic` function-pointer or `OnceCell` for runtime-loaded DLL symbols in C callbacks
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `Atomic<extern C fn(...)?>` and `std::sync::Once<T>` work directly; replaced `Atomic<usize>` + function-pointer transmutes in `samples/common/src/win32_window.cx`)
 - **Repro**:
   A Win32 `export C fn sample_wnd_proc(...)` callback cannot capture `std::dylib::Library` symbols (`DefWindowProcW`, `GetWindowLongPtrW`, `SetWindowLongPtrW`), and `std::atomic::Atomic<T>` only supports integers — not `extern C fn(...)` pointers or a lazy `OnceCell`.
 - **Wanted**: `AtomicPtr` / `Atomic<extern C fn(...)?>` or `std::sync::OnceCell<T>` so C callbacks can read runtime-loaded DLL function tables without transmuting function pointers through `usize`.

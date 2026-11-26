@@ -93,10 +93,9 @@ struct WinState {
     pending_close: bool;
 }
 
-// TEMP WORKAROUND (F-028): no Atomic fn-ptr / OnceCell for DLL symbols used inside C callbacks.
-static G_DEF_WND_PROC: Atomic<usize> = Atomic<usize>.new(0);
-static G_GET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
-static G_SET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
+static G_DEF_WND_PROC: Atomic<FnDefWindowProcW?> = Atomic.new(null);
+static G_GET_LONG_PTR: Atomic<FnGetWindowLongPtrW?> = Atomic.new(null);
+static G_SET_LONG_PTR: Atomic<FnSetWindowLongPtrW?> = Atomic.new(null);
 static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
 
 fn open_dll(name: StringView): Library fails WindowError {
@@ -132,9 +131,7 @@ export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isi
             if (cs_addr != 0) {
                 let cs = memory::with_exposed_provenance<CreateStructW>(cs_addr);
                 if let state_ptr = (*cs).lp_create_params {
-                    let set_addr = G_SET_LONG_PTR.load();
-                    if (set_addr != 0) {
-                        let set_fn = memory::transmute<FnSetWindowLongPtrW>(set_addr);
+                    if let set_fn = G_SET_LONG_PTR.load() {
                         let state_addr = memory::transmute<usize>(state_ptr);
                         discard set_fn(hwnd, GWLP_USERDATA, state_addr as isize);
                     }
@@ -142,9 +139,7 @@ export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isi
             }
         }
 
-        let get_addr = G_GET_LONG_PTR.load();
-        if (get_addr != 0) {
-            let get_fn = memory::transmute<FnGetWindowLongPtrW>(get_addr);
+        if let get_fn = G_GET_LONG_PTR.load() {
             let raw_state = get_fn(hwnd, GWLP_USERDATA) as usize;
             if (raw_state != 0) {
                 let st = memory::with_exposed_provenance<WinState>(raw_state);
@@ -166,9 +161,7 @@ export C fn sample_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isi
             }
         }
 
-        let def_addr = G_DEF_WND_PROC.load();
-        if (def_addr != 0) {
-            let def_fn = memory::transmute<FnDefWindowProcW>(def_addr);
+        if let def_fn = G_DEF_WND_PROC.load() {
             return def_fn(hwnd, msg, w_param, l_param);
         }
         return 0;
@@ -277,9 +270,9 @@ pub fn OsWindow.open(title: StringView, width: u32, height: u32, visible: bool):
     let title_w = try title_to_wide_nul(title);
 
     unsafe {
-        G_DEF_WND_PROC.store(memory::transmute<usize>(def_proc));
-        G_GET_LONG_PTR.store(memory::transmute<usize>(get_long));
-        G_SET_LONG_PTR.store(memory::transmute<usize>(set_long));
+        G_DEF_WND_PROC.store(def_proc);
+        G_GET_LONG_PTR.store(get_long);
+        G_SET_LONG_PTR.store(set_long);
 
         let hinstance = try get_mod(null).ok_or(WindowError.window_create_failed);
 
