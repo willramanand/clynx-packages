@@ -1,0 +1,492 @@
+module text::edit;
+
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import text::backend::decode_utf8_at;
+import text::backend::next_scalar_boundary;
+import text::backend::prev_scalar_boundary;
+
+/// F12 two-way binding policy when host writes during an active edit or IME composition.
+pub enum BindPolicy {
+    queue,      // default (F12 / FW-A D6): latest host write queued, applied after commit/blur
+    reject,     // host write returns rejected_edit_active + diagnostic
+}
+
+pub enum WriteOrigin {
+    host,
+    user,
+}
+
+pub enum BindWriteOutcome {
+    applied,
+    unchanged,
+    queued,
+    rejected_edit_active,
+}
+
+struct UndoSnapshot {
+    text: String;
+    anchor: usize;
+    head: usize;
+    timestamp_ms: u64;
+    kind: u8;       // 1 = typing burst, 2 = delete burst, 3 = other
+}
+
+const UNDO_LIMIT: usize = 256;
+const UNDO_GROUP_WINDOW_MS: u64 = 500;
+
+/// F17 GPUI-grade text-input edit controller + IME composition + F12 @bind state machine.
+pub struct EditController {
+    text: String;
+    anchor: usize;
+    head: usize;
+    pub multiline: bool;
+    pub max_bytes: usize;
+    pub bind_policy: BindPolicy;
+    pub editing_active: bool;
+    pub revision: u64;
+    pub last_origin: WriteOrigin;
+
+    // IME composition state (F17 + F12 hard slice requirement).
+    composing: bool;
+    comp_start: usize;
+    comp_preview: String;
+    comp_cursor: usize;
+
+    // Queued host write during active edit / IME composition (F12).
+    has_queued_host: bool;
+    queued_host_value: String;
+
+    // Undo / redo history stacks.
+    undo_stack: ArrayList<UndoSnapshot>;
+    redo_stack: ArrayList<UndoSnapshot>;
+}
+
+pub fn EditController.new(): EditController {
+    return {
+        text: String.new(),
+        anchor: 0,
+        head: 0,
+        multiline: false,
+        max_bytes: 1_048_576,
+        bind_policy: .queue,
+        editing_active: false,
+        revision: 0,
+        last_origin: .host,
+        composing: false,
+        comp_start: 0,
+        comp_preview: String.new(),
+        comp_cursor: 0,
+        has_queued_host: false,
+        queued_host_value: String.new(),
+        undo_stack: ArrayList<UndoSnapshot>.new(),
+        redo_stack: ArrayList<UndoSnapshot>.new(),
+    };
+}
+
+pub fn EditController.value(self: &EditController): StringView from self => self.text.view();
+pub fn EditController.is_composing(self: &EditController): bool => self.composing;
+pub fn EditController.caret(self: &EditController): usize => self.head;
+pub fn EditController.anchor_pos(self: &EditController): usize => self.anchor;
+
+pub fn EditController.sel_start(self: &EditController): usize {
+    if (self.anchor < self.head) { return self.anchor; }
+    return self.head;
+}
+
+pub fn EditController.sel_end(self: &EditController): usize {
+    if (self.anchor > self.head) { return self.anchor; }
+    return self.head;
+}
+
+pub fn EditController.has_selection(self: &EditController): bool => self.anchor != self.head;
+
+/// Returns the text displayed to the user (committed buffer + live IME composition preview).
+pub fn EditController.displayed_text(self: &EditController): String {
+    if (!self.composing) {
+        return String.from(self.text.view());
+    }
+    let view = self.text.view();
+    let vlen = view.bytes().len();
+    var split = self.comp_start;
+    if (split > vlen) { split = vlen; }
+    var out = String.with_capacity(vlen + self.comp_preview.len());
+    out.push_str(view[0..split]);
+    out.push_str(self.comp_preview.view());
+    out.push_str(view[split..vlen]);
+    return move out;
+}
+
+fn EditController.push_undo(self: &mut EditController, now_ms: u64, kind: u8) {
+    self.redo_stack.clear();
+    if (kind != 3 && !self.undo_stack.is_empty()) {
+        let top = &self.undo_stack[self.undo_stack.len() - 1];
+        if (top.kind == kind && now_ms >= top.timestamp_ms && (now_ms - top.timestamp_ms) <= UNDO_GROUP_WINDOW_MS) {
+            return;
+        }
+    }
+    if (self.undo_stack.len() >= UNDO_LIMIT) {
+        discard self.undo_stack.remove(0);
+    }
+    self.undo_stack.push(UndoSnapshot {
+        text: String.from(self.text.view()),
+        anchor: self.anchor,
+        head: self.head,
+        timestamp_ms: now_ms,
+        kind: kind,
+    });
+}
+
+fn EditController.replace_range_internal(self: &mut EditController, start: usize, end: usize, replacement: StringView) {
+    let view = self.text.view();
+    let vlen = view.bytes().len();
+    let rlen = replacement.bytes().len();
+    var next = String.with_capacity(vlen - (end - start) + rlen);
+    next.push_str(view[0..start]);
+    next.push_str(replacement);
+    next.push_str(view[end..vlen]);
+    self.text = move next;
+    let new_caret = start + rlen;
+    self.anchor = new_caret;
+    self.head = new_caret;
+}
+
+pub fn EditController.begin_edit(self: &mut EditController) {
+    self.editing_active = true;
+}
+
+pub fn EditController.insert_text(self: &mut EditController, input: StringView, now_ms: u64): bool {
+    if (self.composing) {
+        self.ime_cancel();
+    }
+    let s = self.sel_start();
+    let e = self.sel_end();
+    let new_len = self.text.len() - (e - s) + input.bytes().len();
+    if (new_len > self.max_bytes) {
+        return false;
+    }
+    self.editing_active = true;
+    self.push_undo(now_ms, 1);
+    self.replace_range_internal(s, e, input);
+    self.revision += 1;
+    self.last_origin = .user;
+    return true;
+}
+
+pub fn EditController.backspace(self: &mut EditController, now_ms: u64): bool {
+    if (self.composing) {
+        return false;
+    }
+    let s = self.sel_start();
+    let e = self.sel_end();
+    if (s != e) {
+        self.editing_active = true;
+        self.push_undo(now_ms, 2);
+        self.replace_range_internal(s, e, "");
+        self.revision += 1;
+        self.last_origin = .user;
+        return true;
+    }
+    if (self.head == 0) {
+        return false;
+    }
+    let head = self.head;
+    let prev = prev_scalar_boundary(self.text.view().bytes(), head);
+    self.editing_active = true;
+    self.push_undo(now_ms, 2);
+    self.replace_range_internal(prev, head, "");
+    self.revision += 1;
+    self.last_origin = .user;
+    return true;
+}
+
+pub fn EditController.delete_forward(self: &mut EditController, now_ms: u64): bool {
+    if (self.composing) {
+        return false;
+    }
+    let s = self.sel_start();
+    let e = self.sel_end();
+    if (s != e) {
+        self.editing_active = true;
+        self.push_undo(now_ms, 2);
+        self.replace_range_internal(s, e, "");
+        self.revision += 1;
+        self.last_origin = .user;
+        return true;
+    }
+    if (self.head >= self.text.len()) {
+        return false;
+    }
+    let head = self.head;
+    let next = next_scalar_boundary(self.text.view().bytes(), head);
+    self.editing_active = true;
+    self.push_undo(now_ms, 2);
+    self.replace_range_internal(head, next, "");
+    self.revision += 1;
+    self.last_origin = .user;
+    return true;
+}
+
+pub fn EditController.move_left(self: &mut EditController, extend: bool) {
+    if (!extend && self.has_selection()) {
+        let s = self.sel_start();
+        self.anchor = s;
+        self.head = s;
+        return;
+    }
+    let prev = prev_scalar_boundary(self.text.view().bytes(), self.head);
+    self.head = prev;
+    if (!extend) { self.anchor = prev; }
+}
+
+pub fn EditController.move_right(self: &mut EditController, extend: bool) {
+    if (!extend && self.has_selection()) {
+        let e = self.sel_end();
+        self.anchor = e;
+        self.head = e;
+        return;
+    }
+    let next = next_scalar_boundary(self.text.view().bytes(), self.head);
+    self.head = next;
+    if (!extend) { self.anchor = next; }
+}
+
+fn is_word_scalar(cp: u32): bool {
+    return (cp >= 48 && cp <= 57)
+        || (cp >= 65 && cp <= 90)
+        || (cp >= 97 && cp <= 122)
+        || cp == 95
+        || cp >= 0x80;
+}
+
+pub fn EditController.move_word_left(self: &mut EditController, extend: bool) {
+    let bytes = self.text.view().bytes();
+    var p = self.head;
+    while (p > 0) {
+        let prev = prev_scalar_boundary(bytes, p);
+        let cp = decode_utf8_at(bytes, prev)[0];
+        p = prev;
+        if (is_word_scalar(cp)) { break; }
+    }
+    while (p > 0) {
+        let prev = prev_scalar_boundary(bytes, p);
+        let cp = decode_utf8_at(bytes, prev)[0];
+        if (!is_word_scalar(cp)) { break; }
+        p = prev;
+    }
+    self.head = p;
+    if (!extend) { self.anchor = p; }
+}
+
+pub fn EditController.move_word_right(self: &mut EditController, extend: bool) {
+    let bytes = self.text.view().bytes();
+    var p = self.head;
+    while (p < bytes.len()) {
+        let cp = decode_utf8_at(bytes, p)[0];
+        let next = next_scalar_boundary(bytes, p);
+        p = next;
+        if (is_word_scalar(cp)) { break; }
+    }
+    while (p < bytes.len()) {
+        let cp = decode_utf8_at(bytes, p)[0];
+        if (!is_word_scalar(cp)) { break; }
+        p = next_scalar_boundary(bytes, p);
+    }
+    self.head = p;
+    if (!extend) { self.anchor = p; }
+}
+
+pub fn EditController.select_all(self: &mut EditController) {
+    self.anchor = 0;
+    self.head = self.text.len();
+}
+
+pub fn EditController.undo(self: &mut EditController): bool {
+    if (self.composing) { return false; }
+    if let snap = self.undo_stack.pop() {
+        self.redo_stack.push(UndoSnapshot {
+            text: String.from(self.text.view()),
+            anchor: self.anchor,
+            head: self.head,
+            timestamp_ms: 0,
+            kind: 3,
+        });
+        self.text = move snap.text;
+        self.anchor = snap.anchor;
+        self.head = snap.head;
+        self.revision += 1;
+        self.last_origin = .user;
+        return true;
+    }
+    return false;
+}
+
+pub fn EditController.redo(self: &mut EditController): bool {
+    if (self.composing) { return false; }
+    if let snap = self.redo_stack.pop() {
+        self.undo_stack.push(UndoSnapshot {
+            text: String.from(self.text.view()),
+            anchor: self.anchor,
+            head: self.head,
+            timestamp_ms: 0,
+            kind: 3,
+        });
+        self.text = move snap.text;
+        self.anchor = snap.anchor;
+        self.head = snap.head;
+        self.revision += 1;
+        self.last_origin = .user;
+        return true;
+    }
+    return false;
+}
+
+/// IME Composition lifecycle (F17 + F12).
+pub fn EditController.ime_update(self: &mut EditController, preview: StringView, cursor_in_preview: usize) {
+    if (!self.composing) {
+        if (self.has_selection()) {
+            let s = self.sel_start();
+            let e = self.sel_end();
+            self.replace_range_internal(s, e, "");
+        }
+        self.composing = true;
+        self.editing_active = true;
+        self.comp_start = self.head;
+    }
+    self.comp_preview = String.from(preview);
+    let plen = preview.bytes().len();
+    var cc = cursor_in_preview;
+    if (cc > plen) { cc = plen; }
+    self.comp_cursor = cc;
+}
+
+pub fn EditController.ime_commit(self: &mut EditController, committed: StringView, now_ms: u64): bool {
+    if (!self.composing) {
+        return self.insert_text(committed, now_ms);
+    }
+    self.composing = false;
+    self.comp_preview.clear();
+    self.comp_cursor = 0;
+    var pos = self.comp_start;
+    if (pos > self.text.len()) { pos = self.text.len(); }
+    self.anchor = pos;
+    self.head = pos;
+    return self.insert_text(committed, now_ms);
+}
+
+pub fn EditController.ime_cancel(self: &mut EditController) {
+    self.composing = false;
+    self.comp_preview.clear();
+    self.comp_cursor = 0;
+}
+
+/// F12 host write into a `@bind` text-input slot.
+/// Never echoes a USER change event; preserves caret/selection when value is unchanged;
+/// queues or rejects writes arriving during an active edit or IME composition.
+pub fn EditController.host_set_value(self: &mut EditController, new_value: StringView): BindWriteOutcome {
+    if (self.editing_active || self.composing) {
+        match self.bind_policy {
+            .queue => {
+                self.has_queued_host = true;
+                self.queued_host_value = String.from(new_value);
+                return .queued;
+            },
+            .reject => {
+                return .rejected_edit_active;
+            },
+        }
+    }
+    if (self.text == new_value) {
+        // Equal-value cutoff: preserve caret & selection, do not bump revision.
+        return .unchanged;
+    }
+    self.text = String.from(new_value);
+    if (self.anchor > self.text.len()) { self.anchor = self.text.len(); }
+    if (self.head > self.text.len()) { self.head = self.text.len(); }
+    self.revision += 1;
+    self.last_origin = .host;
+    return .applied;
+}
+
+/// Ends active edit (commit/blur): flushes any queued F12 host write AFTER user's commit
+/// so revision order is strictly user-then-host. Returns true if a queued host write was applied.
+pub fn EditController.end_edit_and_flush(self: &mut EditController): bool {
+    if (self.composing) {
+        self.ime_cancel();
+    }
+    self.editing_active = false;
+    if (!self.has_queued_host) {
+        return false;
+    }
+    self.has_queued_host = false;
+    let queued = memory::replace(&mut self.queued_host_value, String.new());
+    let outcome = self.host_set_value(queued.view());
+    return match outcome {
+        .applied => true,
+        _ => false,
+    };
+}
+
+pub fn EditController.equals_str(self: &EditController, s: StringView): bool => self.text == s;
+
+test "edit_utf8_cursor_word_nav_and_undo_grouping" {
+    var ed = EditController.new();
+    assert(ed.insert_text("hello ", 100), "insert hello");
+    assert(ed.insert_text("🌍", 200), "insert 4-byte emoji");
+    assert(ed.equals_str("hello 🌍"), "utf8 value");
+    assert(ed.caret() == 10, "6 + 4 = 10 bytes");
+
+    ed.move_left(false);
+    assert(ed.caret() == 6, "emoji boundary");
+
+    ed.move_word_left(false);
+    assert(ed.caret() == 0, "word left to 0");
+
+    assert(ed.undo(), "undo burst");
+    assert(ed.equals_str(""), "undo restored empty");
+    assert(ed.redo(), "redo burst");
+    assert(ed.equals_str("hello 🌍"), "redo restored");
+}
+
+test "edit_ime_composition_and_f12_bind_rules" {
+    var ed = EditController.new();
+    let o1 = ed.host_set_value("abc");
+    let is_applied = match o1 { .applied => true, _ => false, };
+    let is_host = match ed.last_origin { .host => true, _ => false, };
+    assert(is_applied && is_host && ed.revision == 1, "initial host set");
+
+    ed.move_right(false);
+    ed.move_right(false);
+    let caret_before = ed.caret();
+    assert(caret_before == 2, "caret at byte 2");
+    let o2 = ed.host_set_value("abc");
+    let is_unch = match o2 { .unchanged => true, _ => false, };
+    assert(is_unch && ed.caret() == caret_before && ed.revision == 1, "equal write preserves caret & rev");
+
+    ed.ime_update("にほん", 9);
+    assert(ed.is_composing(), "composing active");
+    assert(ed.equals_str("abc"), "committed text untouched during preview");
+    let disp = ed.displayed_text();
+    assert(disp == "abにほんc", "preview spliced at composition anchor");
+
+    let q1 = ed.host_set_value("stale-host");
+    let q2 = ed.host_set_value("latest-host");
+    let both_q = match q1 { .queued => true, _ => false, } && match q2 { .queued => true, _ => false, };
+    assert(both_q && ed.equals_str("abc"), "host writes queued during IME");
+
+    assert(ed.ime_commit("日本", 1000), "IME commit");
+    let is_user = match ed.last_origin { .user => true, _ => false, };
+    assert(ed.equals_str("ab日本c") && is_user && ed.revision == 2, "user commit lands first");
+
+    assert(ed.end_edit_and_flush(), "queued host write flushed");
+    let is_host2 = match ed.last_origin { .host => true, _ => false, };
+    assert(ed.equals_str("latest-host") && is_host2 && ed.revision == 3, "user-then-host revision order");
+
+    ed.bind_policy = .reject;
+    ed.begin_edit();
+    let rej = ed.host_set_value("blocked");
+    let is_rej = match rej { .rejected_edit_active => true, _ => false, };
+    assert(is_rej && ed.equals_str("latest-host"), "reject policy returns EDIT_ACTIVE");
+}

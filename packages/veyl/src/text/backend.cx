@@ -1,0 +1,377 @@
+module text::backend;
+
+import std::collection::ArrayList;
+import std::string::StringView;
+
+pub distinct FontId: u32;
+
+pub fn FontId.default_ui(): FontId => FontId.from_repr(1);
+pub fn FontId.raw(self: FontId): u32 => self.repr();
+
+pub const FALLBACK_SYSTEM: u8 = 0;
+pub const FALLBACK_BUNDLED_ONLY: u8 = 1;
+
+pub struct ShapedGlyph {
+    pub glyph_id: u32;
+    pub font_id: FontId;
+    pub cluster: u32;           // UTF-8 byte offset in source text
+    pub x_offset: f32;
+    pub y_offset: f32;
+    pub x_advance: f32;
+    pub is_color: bool;
+}
+
+pub struct ShapedLine {
+    pub byte_start: u32;
+    pub byte_end: u32;
+    pub glyph_start: u32;
+    pub glyph_count: u32;
+    pub width: f32;
+    pub ascent: f32;
+    pub descent: f32;
+    pub line_height: f32;
+}
+
+pub struct ShapedParagraph {
+    pub glyphs: ArrayList<ShapedGlyph>;
+    pub lines: ArrayList<ShapedLine>;
+    pub width: f32;
+    pub height: f32;
+    pub first_baseline: f32;
+    pub missing_glyphs: u32;
+}
+
+pub fn ShapedParagraph.new(): ShapedParagraph {
+    return {
+        glyphs: ArrayList<ShapedGlyph>.new(),
+        lines: ArrayList<ShapedLine>.new(),
+        width: 0.0,
+        height: 0.0,
+        first_baseline: -1.0,
+        missing_glyphs: 0,
+    };
+}
+
+pub fn ShapedParagraph.clear(self: &mut ShapedParagraph) {
+    self.glyphs.clear();
+    self.lines.clear();
+    self.width = 0.0;
+    self.height = 0.0;
+    self.first_baseline = -1.0;
+    self.missing_glyphs = 0;
+}
+
+pub ref struct ParagraphReq {
+    pub text: StringView;
+    pub font_id: FontId;
+    pub font_size: f32 = 14.0;
+    pub line_height: f32 = 20.0;
+    pub max_width: f32?;
+    pub nowrap: bool = false;
+    pub fallback_mode: u8 = FALLBACK_SYSTEM;
+}
+
+/// Platform-neutral text shaping & layout seam (DirectWrite COM on Windows first;
+/// portable HarfBuzz/HarfRust + ICU4X shaper before P6 Linux per F15).
+pub interface TextBackend {
+    fn shape_paragraph(self: &mut Self, req: &ParagraphReq, out: &mut ShapedParagraph);
+}
+
+/// Decodes one UTF-8 scalar starting at `pos` in `bytes`. Returns (codepoint, byte_len).
+pub fn decode_utf8_at(bytes: Slice<u8>, pos: usize): u32[2] {
+    if (pos >= bytes.len()) {
+        return [0, 0];
+    }
+    let b0 = bytes[pos] as u32;
+    if (b0 < 0x80) {
+        return [b0, 1];
+    }
+    if ((b0 & 0xE0) == 0xC0 && pos + 1 < bytes.len()) {
+        let cp = ((b0 & 0x1F) << 6) | ((bytes[pos + 1] as u32) & 0x3F);
+        return [cp, 2];
+    }
+    if ((b0 & 0xF0) == 0xE0 && pos + 2 < bytes.len()) {
+        let cp = ((b0 & 0x0F) << 12)
+            | (((bytes[pos + 1] as u32) & 0x3F) << 6)
+            | ((bytes[pos + 2] as u32) & 0x3F);
+        return [cp, 3];
+    }
+    if ((b0 & 0xF8) == 0xF0 && pos + 3 < bytes.len()) {
+        let cp = ((b0 & 0x07) << 18)
+            | (((bytes[pos + 1] as u32) & 0x3F) << 12)
+            | (((bytes[pos + 2] as u32) & 0x3F) << 6)
+            | ((bytes[pos + 3] as u32) & 0x3F);
+        return [cp, 4];
+    }
+    return [0xFFFD, 1];
+}
+
+/// Finds the previous UTF-8 scalar boundary before `pos`.
+pub fn prev_scalar_boundary(bytes: Slice<u8>, pos: usize): usize {
+    if (pos == 0) { return 0; }
+    var i = pos - 1;
+    while (i > 0 && (bytes[i] & 0xC0) == 0x80) {
+        i -= 1;
+    }
+    return i;
+}
+
+/// Finds the next UTF-8 scalar boundary after `pos`.
+pub fn next_scalar_boundary(bytes: Slice<u8>, pos: usize): usize {
+    if (pos >= bytes.len()) { return bytes.len(); }
+    let step = decode_utf8_at(bytes, pos)[1] as usize;
+    if (step == 0 || pos + step > bytes.len()) { return bytes.len(); }
+    return pos + step;
+}
+
+fn is_wide_scalar(cp: u32): bool {
+    return (cp >= 0x1100 && cp <= 0x115F)
+        || (cp >= 0x2E80 && cp <= 0xA4CF)
+        || (cp >= 0xAC00 && cp <= 0xD7A3)
+        || (cp >= 0xF900 && cp <= 0xFAFF)
+        || (cp >= 0x1F300 && cp <= 0x1FAFF);
+}
+
+fn is_combining_mark(cp: u32): bool {
+    return (cp >= 0x0300 && cp <= 0x036F)
+        || (cp >= 0x1AB0 && cp <= 0x1AFF)
+        || (cp >= 0x20D0 && cp <= 0x20FF);
+}
+
+fn is_emoji_scalar(cp: u32): bool {
+    return cp >= 0x1F300 && cp <= 0x1FAFF;
+}
+
+/// Deterministic OS-free text backend for fast headless layout, editing, and CI tests.
+pub struct MockTextBackend impl TextBackend {
+    pub advance_ratio: f32 = 0.6;
+}
+
+pub fn MockTextBackend.new(): MockTextBackend {
+    return { advance_ratio: 0.6 };
+}
+
+pub fn MockTextBackend.shape_paragraph(self: &mut MockTextBackend, req: &ParagraphReq, out: &mut ShapedParagraph) {
+    out.clear();
+    let bytes = req.text.bytes();
+    var font_size = req.font_size;
+    if (font_size <= 0.0) { font_size = 14.0; }
+    var line_h = req.line_height;
+    if (line_h <= 0.0) { line_h = font_size * 1.4; }
+    let ascent = font_size * 0.8;
+    let descent = font_size * 0.2;
+    let half_leading = (line_h - (ascent + descent)) * 0.5;
+    out.first_baseline = half_leading + ascent;
+
+    var wrap_limit: f32 = 1.0e30;
+    if (!req.nowrap) {
+        if let mw = req.max_width {
+            wrap_limit = mw;
+        }
+    }
+
+    var line_byte_start: u32 = 0;
+    var line_glyph_start: u32 = 0;
+    var line_w: f32 = 0.0;
+    var last_break_glyph: u32 = 0;
+    var last_break_byte: u32 = 0;
+    var has_break: bool = false;
+    var max_line_w: f32 = 0.0;
+
+    var pos: usize = 0;
+    while (pos < bytes.len()) {
+        let dec = decode_utf8_at(bytes, pos);
+        let cp = dec[0];
+        let step = dec[1] as usize;
+        if (step == 0) { break; }
+
+        if (cp == 10) { // '\n'
+            let g_count = (out.glyphs.len() as u32) - line_glyph_start;
+            out.lines.push(ShapedLine {
+                byte_start: line_byte_start,
+                byte_end: pos as u32,
+                glyph_start: line_glyph_start,
+                glyph_count: g_count,
+                width: line_w,
+                ascent: ascent,
+                descent: descent,
+                line_height: line_h,
+            });
+            if (line_w > max_line_w) { max_line_w = line_w; }
+            pos += step;
+            line_byte_start = pos as u32;
+            line_glyph_start = out.glyphs.len() as u32;
+            line_w = 0.0;
+            has_break = false;
+            continue;
+        }
+
+        if (cp == 13) { // '\r'
+            pos += step;
+            continue;
+        }
+
+        var adv = font_size * self.advance_ratio;
+        if (is_combining_mark(cp)) {
+            adv = 0.0;
+        } else if (is_wide_scalar(cp)) {
+            adv = font_size;
+        }
+
+        if (req.fallback_mode == FALLBACK_BUNDLED_ONLY && cp > 0x024F) {
+            out.missing_glyphs += 1;
+        }
+
+        // Check soft wrap before emitting glyph when line already has content.
+        let cur_g_count = (out.glyphs.len() as u32) - line_glyph_start;
+        if (!req.nowrap && cur_g_count > 0 && line_w + adv > wrap_limit && cp != 32) {
+            if (has_break && last_break_glyph > line_glyph_start) {
+                var break_w: f32 = 0.0;
+                for (var gi: usize = line_glyph_start as usize; gi < last_break_glyph as usize; gi += 1) {
+                    break_w += out.glyphs[gi].x_advance;
+                }
+                out.lines.push(ShapedLine {
+                    byte_start: line_byte_start,
+                    byte_end: last_break_byte,
+                    glyph_start: line_glyph_start,
+                    glyph_count: last_break_glyph - line_glyph_start,
+                    width: break_w,
+                    ascent: ascent,
+                    descent: descent,
+                    line_height: line_h,
+                });
+                if (break_w > max_line_w) { max_line_w = break_w; }
+
+                // Recompute carry-over width for glyphs after break.
+                line_byte_start = last_break_byte;
+                line_glyph_start = last_break_glyph;
+                line_w = 0.0;
+                for (var gi: usize = line_glyph_start as usize; gi < out.glyphs.len(); gi += 1) {
+                    line_w += out.glyphs[gi].x_advance;
+                }
+                has_break = false;
+            } else {
+                // Hard break mid-word.
+                out.lines.push(ShapedLine {
+                    byte_start: line_byte_start,
+                    byte_end: pos as u32,
+                    glyph_start: line_glyph_start,
+                    glyph_count: cur_g_count,
+                    width: line_w,
+                    ascent: ascent,
+                    descent: descent,
+                    line_height: line_h,
+                });
+                if (line_w > max_line_w) { max_line_w = line_w; }
+                line_byte_start = pos as u32;
+                line_glyph_start = out.glyphs.len() as u32;
+                line_w = 0.0;
+                has_break = false;
+            }
+        }
+
+        out.glyphs.push(ShapedGlyph {
+            glyph_id: cp,
+            font_id: req.font_id,
+            cluster: pos as u32,
+            x_offset: 0.0,
+            y_offset: 0.0,
+            x_advance: adv,
+            is_color: is_emoji_scalar(cp),
+        });
+        line_w += adv;
+        pos += step;
+
+        if (cp == 32 || cp == 45) { // space or '-'
+            last_break_glyph = out.glyphs.len() as u32;
+            last_break_byte = pos as u32;
+            has_break = true;
+        }
+    }
+
+    // Flush final line (even for empty text so caret has 1 line height).
+    let rem_count = (out.glyphs.len() as u32) - line_glyph_start;
+    out.lines.push(ShapedLine {
+        byte_start: line_byte_start,
+        byte_end: bytes.len() as u32,
+        glyph_start: line_glyph_start,
+        glyph_count: rem_count,
+        width: line_w,
+        ascent: ascent,
+        descent: descent,
+        line_height: line_h,
+    });
+    if (line_w > max_line_w) { max_line_w = line_w; }
+
+    out.width = max_line_w;
+    out.height = (out.lines.len() as f32) * line_h;
+}
+
+/// Maps a horizontal pixel position `x` on line `line_idx` to the nearest UTF-8 byte offset.
+pub fn ShapedParagraph.hit_test_line_x(self: &ShapedParagraph, line_idx: usize, x: f32): usize {
+    if (line_idx >= self.lines.len()) { return 0; }
+    let line = self.lines[line_idx];
+    if (x <= 0.0 || line.glyph_count == 0) {
+        return line.byte_start as usize;
+    }
+    var acc: f32 = 0.0;
+    let start = line.glyph_start as usize;
+    let end = start + (line.glyph_count as usize);
+    for (var i = start; i < end; i += 1) {
+        let adv = self.glyphs[i].x_advance;
+        if (x < acc + adv * 0.5) {
+            return self.glyphs[i].cluster as usize;
+        }
+        acc += adv;
+    }
+    return line.byte_end as usize;
+}
+
+/// Maps a UTF-8 byte offset inside line `line_idx` to its x caret coordinate.
+pub fn ShapedParagraph.caret_x(self: &ShapedParagraph, line_idx: usize, byte_offset: usize): f32 {
+    if (line_idx >= self.lines.len()) { return 0.0; }
+    let line = self.lines[line_idx];
+    var acc: f32 = 0.0;
+    let start = line.glyph_start as usize;
+    let end = start + (line.glyph_count as usize);
+    for (var i = start; i < end; i += 1) {
+        if ((self.glyphs[i].cluster as usize) >= byte_offset) {
+            return acc;
+        }
+        acc += self.glyphs[i].x_advance;
+    }
+    return acc;
+}
+
+test "mock_text_wrap_baseline_and_hit_test" {
+    var backend = MockTextBackend.new();
+    var para = ShapedParagraph.new();
+
+    // Font size 10 -> 6px/char. "hello world" = 11 chars = 66px. Max width 40px wraps to 2 lines!
+    let req = ParagraphReq {
+        text: "hello world",
+        font_id: FontId.default_ui(),
+        font_size: 10.0,
+        line_height: 16.0,
+        max_width: 40.0,
+        nowrap: false,
+    };
+    backend.shape_paragraph(&req, &mut para);
+    assert(para.lines.len() == 2, "wraps into 2 lines");
+    assert(para.height == 32.0, "2 lines * 16px");
+    assert(para.first_baseline == 11.0, "half-leading 3 + ascent 8 = 11");
+    assert(para.hit_test_line_x(0, 13.0) == 2, "x=13 hits char index 2");
+    assert(para.caret_x(0, 2) == 12.0, "caret at byte 2 is x=12");
+
+    // Strict bundled-only diagnoses uncovered non-Latin scripts.
+    let strict_req = ParagraphReq {
+        text: "hi 日本",
+        font_id: FontId.default_ui(),
+        font_size: 10.0,
+        line_height: 16.0,
+        max_width: null,
+        fallback_mode: FALLBACK_BUNDLED_ONLY,
+    };
+    backend.shape_paragraph(&strict_req, &mut para);
+    assert(para.missing_glyphs == 2, "strict mode flags 2 uncovered CJK glyphs");
+}

@@ -1,0 +1,220 @@
+module text::atlas;
+
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::hash::Hash;
+import std::hash::SipHash13;
+import std::ops::Eq;
+
+pub const ATLAS_FMT_A8: u8 = 0;
+pub const ATLAS_FMT_SUBPIXEL_RGB: u8 = 1;
+pub const ATLAS_FMT_COLOR_RGBA: u8 = 2;
+
+pub struct GlyphKey impl Hash, Eq {
+    pub font_id: u32;
+    pub glyph_id: u32;
+    pub size_q16: u32;
+    pub subpixel_bin: u8;
+    pub format: u8;
+}
+
+pub fn GlyphKey.hash(self: &GlyphKey, state: &mut SipHash13) {
+    state.write_u32(self.font_id);
+    state.write_u32(self.glyph_id);
+    state.write_u32(self.size_q16);
+    state.write_u8(self.subpixel_bin);
+    state.write_u8(self.format);
+}
+
+pub fn GlyphKey.eq(self: &GlyphKey, other: &GlyphKey): bool {
+    return self.font_id == other.font_id
+        && self.glyph_id == other.glyph_id
+        && self.size_q16 == other.size_q16
+        && self.subpixel_bin == other.subpixel_bin
+        && self.format == other.format;
+}
+
+pub struct AtlasRect {
+    pub page: u16;
+    pub x: u16;
+    pub y: u16;
+    pub w: u16;
+    pub h: u16;
+    pub epoch: u32;
+}
+
+struct Shelf {
+    y: u16;
+    height: u16;
+    cursor_x: u16;
+}
+
+struct AtlasPage {
+    width: u16;
+    height: u16;
+    next_y: u16;
+    shelves: ArrayList<Shelf>;
+}
+
+fn AtlasPage.new(width: u16, height: u16): AtlasPage {
+    return {
+        width: width,
+        height: height,
+        next_y: 0,
+        shelves: ArrayList<Shelf>.new(),
+    };
+}
+
+fn AtlasPage.alloc(self: &mut AtlasPage, w: u16, h: u16, pad: u16): u16[2]? {
+    let pw = w + pad;
+    let ph = h + pad;
+    if (pw > self.width || ph > self.height) {
+        return null;
+    }
+
+    // Best-fit existing shelf with height in [ph, ph + 8].
+    var best_idx: usize = self.shelves.len();
+    var best_waste: u16 = 0xFFFF;
+    for (var i: usize = 0; i < self.shelves.len(); i += 1) {
+        let s = self.shelves[i];
+        if (s.height >= ph && (s.height - ph) <= 8 && s.cursor_x + pw <= self.width) {
+            let waste = s.height - ph;
+            if (waste < best_waste) {
+                best_waste = waste;
+                best_idx = i;
+            }
+        }
+    }
+    if (best_idx < self.shelves.len()) {
+        let x = self.shelves[best_idx].cursor_x;
+        let y = self.shelves[best_idx].y;
+        self.shelves[best_idx].cursor_x += pw;
+        return [x, y];
+    }
+
+    // Start a new shelf.
+    if (self.next_y + ph <= self.height) {
+        let y = self.next_y;
+        self.next_y += ph;
+        self.shelves.push(Shelf { y: y, height: ph, cursor_x: pw });
+        return [0, y];
+    }
+
+    return null;
+}
+
+/// Growable shelf-packed glyph atlas starting small (saves idle memory vs C3's eager 3.4 MiB)
+/// with automatic epoch reset on full (never fails with TEXT_FULL).
+pub struct GlyphAtlas {
+    pub page_width: u16;
+    pub page_height: u16;
+    pub max_pages: u16;
+    pub padding: u16;
+    pub epoch: u32;
+    pub resets: u32;
+    pages: ArrayList<AtlasPage>;
+    entries: Map<GlyphKey, AtlasRect>;
+}
+
+pub fn GlyphAtlas.new(page_width: u16, page_height: u16, max_pages: u16): GlyphAtlas {
+    var safe_max = max_pages;
+    if (safe_max == 0) { safe_max = 1; }
+    return {
+        page_width: page_width,
+        page_height: page_height,
+        max_pages: safe_max,
+        padding: 1,
+        epoch: 1,
+        resets: 0,
+        pages: ArrayList<AtlasPage>.new(),
+        entries: Map<GlyphKey, AtlasRect>.new(),
+    };
+}
+
+pub fn GlyphAtlas.page_count(self: &GlyphAtlas): usize => self.pages.len();
+pub fn GlyphAtlas.glyph_count(self: &GlyphAtlas): usize => self.entries.len();
+
+pub fn GlyphAtlas.get(self: &GlyphAtlas, key: &GlyphKey): AtlasRect? {
+    if let r = self.entries.get(key) {
+        return *r;
+    }
+    return null;
+}
+
+/// Looks up or allocates space for `key` with pixel dimensions `(w, h)`.
+/// Returns `null` only if the single glyph exceeds the page dimensions.
+pub fn GlyphAtlas.get_or_alloc(self: &mut GlyphAtlas, key: GlyphKey, w: u16, h: u16): AtlasRect? {
+    if let existing = self.entries.get(&key) {
+        return *existing;
+    }
+    if (w + self.padding > self.page_width || h + self.padding > self.page_height) {
+        return null;
+    }
+
+    // Try existing pages.
+    for (var p: usize = 0; p < self.pages.len(); p += 1) {
+        if let pos = self.pages[p].alloc(w, h, self.padding) {
+            let rect = AtlasRect { page: p as u16, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+            discard self.entries.insert(key, rect);
+            return rect;
+        }
+    }
+
+    // Grow a new page lazily if under max_pages.
+    if (self.pages.len() < (self.max_pages as usize)) {
+        var page = AtlasPage.new(self.page_width, self.page_height);
+        if let pos = page.alloc(w, h, self.padding) {
+            let p_idx = self.pages.len() as u16;
+            self.pages.push(move page);
+            let rect = AtlasRect { page: p_idx, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+            discard self.entries.insert(key, rect);
+            return rect;
+        }
+    }
+
+    // Full: bump epoch and reset all pages gracefully (never fails with TEXT_FULL).
+    self.epoch += 1;
+    self.resets += 1;
+    self.entries.clear();
+    self.pages.clear();
+    var fresh = AtlasPage.new(self.page_width, self.page_height);
+    if let pos = fresh.alloc(w, h, self.padding) {
+        self.pages.push(move fresh);
+        let rect = AtlasRect { page: 0, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+        discard self.entries.insert(key, rect);
+        return rect;
+    }
+    return null;
+}
+
+test "glyph_atlas_lazy_growth_cache_and_epoch_reset" {
+    var atlas = GlyphAtlas.new(64, 64, 2);
+    assert(atlas.page_count() == 0, "lazy: 0 pages before first glyph");
+
+    let k1 = GlyphKey { font_id: 1, glyph_id: 65, size_q16: 14 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    let r1 = atlas.get_or_alloc(k1, 20, 20);
+    if let rect = r1 {
+        assert(rect.page == 0 && rect.x == 0 && rect.y == 0 && rect.epoch == 1, "first glyph at 0,0");
+    } else {
+        assert(false, "expected allocation");
+    }
+    assert(atlas.page_count() == 1, "1 page lazily created");
+
+    // Cache hit returns identical rect.
+    if let r1_again = atlas.get_or_alloc(k1, 20, 20) {
+        assert(r1_again.x == 0 && r1_again.y == 0 && atlas.glyph_count() == 1, "cache hit");
+    } else {
+        assert(false, "expected cache hit");
+    }
+
+    // Fill 2 pages with 30x30 glyphs (4 per 64x64 page -> 8 glyphs fill 2 pages, 9th triggers epoch reset!).
+    for (var i: u32 = 1; i <= 12; i += 1) {
+        let ki = GlyphKey { font_id: 1, glyph_id: 100 + i, size_q16: 14 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+        if let rect = atlas.get_or_alloc(ki, 30, 30) {
+            discard rect;
+        } else {
+            assert(false, "epoch reset must keep allocating cleanly");
+        }
+    }
+    assert(atlas.resets >= 1 && atlas.epoch >= 2, "atlas reset gracefully instead of failing");
+}
