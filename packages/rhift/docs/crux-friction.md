@@ -189,7 +189,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-016 (G1.5) — `Slice.from_raw_parts` rejects explicit `<T>` and inline pointer expression (`E0901` / `E0902`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.j`; `Slice<u8>.from_raw_parts(...)` with inline pointer expressions now compiles and passes in `d3d12_triangle.cx` and `vulkan_triangle.cx`)
 - **Repro**:
   ```crux
   let s = Slice<u8>.from_raw_parts(msg_ptr.cast<u8>(), n);

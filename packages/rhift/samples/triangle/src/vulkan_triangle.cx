@@ -1472,9 +1472,8 @@ fn render_offscreen_inner(
     }
     var pixels = ArrayList<u8>.new();
     if let base = mapped {
-        let base_u8 = base.cast<u8>();
         unsafe {
-            let src = Slice.from_raw_parts(base_u8, total_bytes);
+            let src = Slice<u8>.from_raw_parts(base.cast<u8>(), total_bytes);
             let copy_res = collection::try_extend_from_slice(&mut pixels, src);
             (db.vkd.unmap_memory)(db.device, tgt.readback_mem);
             try copy_res;
