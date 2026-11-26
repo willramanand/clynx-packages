@@ -1,73 +1,62 @@
 # Ptah
 
-A native UI engine and framework in C3, in one repo with two layers. The engine
-(`src/`, `native/`) is a fork of Zed GPUI's core (pin f0d896f2) taken in its own
-direction, with Taffy layout, DirectWrite text and wgpu-native rendering. The
-framework (`framework/`, planned) adds Razor-flavored markup and a CSS subset on
-the engine's public API. Formerly `gpui-c3`. Windows x64 is the first target.
+Independent native desktop UI engine and language-agnostic UI framework written in **Crux**.
 
-Finish the Windows core prototype and its behavior/performance gate before the
-native-framework vertical slice. Other OS adapters remain separate backlog work.
-The engine and its current workbench are independent of Helios and Vortex.
+Ptah separates authoring from host logic across two layers:
 
-## Build and run
+1. **Retained UI Engine (`src/`):** Crux-native event loop/timers (`core`), generational SoA scene tree (`tree`), Flexbox + CSS Grid + Block layout (`layout`), text shaping/editing/atlas (`text`), input routing/keymaps (`input`), accessibility tree + snapshots (`a11y`), display list/Slug paths/QOI+PNG `ImageCache`/`DamageTracker` (`render`), OS platform seams (`platform/win32`, `platform/linux`), and GPU integration via **Rhift** (`C:/repos/rhift`, awaiting Rhift G2 for live swapchains).
+2. **Framework, Tooling & ABI (`uix`, `bundle`, `framework`, `behavior`, `cli`, `abi`):** Razor-flavored `.uix` markup with a typed expression language and compile-time reactivity, validated `.uib` bytecode bundles + hot reload, `.meta.json` contract metadata, and a single versioned, never-abort C ABI (`ptah_get_api` in `include/ptah/`) with generated typed host veneers for **C11**, **C++17**, **Crux**, and **C#**.
 
-Run from this repository in PowerShell 7. Development dependencies are pinned
-under `.local`; ordinary builds run offline.
+Windows x64 is first-class; Linux (WSL/XCB/Wayland/Fontconfig/HarfBuzz/FreeType/ICU/AT-SPI2) has verified platform foundations; macOS (P7) is planned. The archived C3 prototype lives in `reference/c3/` (tag `c3-final`) for reference and baselines only and is never linked.
 
-For a fresh checkout, `tools/bootstrap.ps1` installs the pinned local C3/wgpu
-archives. The `tools/bootstrap-{layout,path,svg,text,accessibility,image}.ps1`
-scripts prepare their pinned native dependencies; `tools/bootstrap-unicode.ps1`
-prepares the Unicode data. Setup needs network access plus the documented local
-Windows SDK/MSVC and Rust toolchains; it does not install packages at app startup.
+## Repository Layout
 
-```powershell
-./tools/build-prototype.ps1
-./tools/run-prototype.ps1
-```
+- `src/` — Crux engine & framework modules: `core`, `tree`, `layout`, `text`, `input`, `a11y`, `render`, `bundle`, `framework`, `behavior`, `uix`, `cli`, `abi`, `platform/{win32,linux}`, `lib.cx`.
+- `shaders/` — Offline P3.1–P3.3 `.slang` shaders (`common`, `quad`, `path_slug`, `composite`, `backdrop_blur`) compiled to DXIL (`sm_6_6`) + SPIR-V (`spirv_1_5`).
+- `include/ptah/` — Versioned C11 ABI headers (`ptah.h`, `ptah_framework.h`).
+- `bindings/` — External typed runtime veneers (`cpp/ptah.hpp`, `crux/ptah.cx`, `csharp/Ptah.cs`).
+- `tools/` — `ptah-cli` (`check`, `build`, `inspect`, `watch`, `bindgen`, `lsp`), `bindgen/gen.py`, `compile_shaders.py`, `bench_baselines.py`, `check_perf_gate.py`, `check.ps1`, `check-linux.sh`.
+- `examples/workbench/` — `.uix` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`).
+- `tests/` — Cross-process C/C++/Crux/C# ABI hosts, UIA probe (`tests/uia/`), Linux AT-SPI2 D-Bus probe (`tests/linux/`), and Python test suites (`tests/tools/`).
 
-The core-only [Windows workbench](examples/windows-prototype/README.md) exercises
-two windows, four screens, editing, typed keyboard input, background work,
-images, finite motion and native services.
+## Build & Verify
 
-## Verify
+### Windows (PowerShell 7)
+
+Requires Crux (`C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/crux.exe` / `cruxc.exe` or `CRUX_BIN`), Python 3.13+, MSVC/LLVM, .NET 10 SDK (`dotnet`), and Vulkan SDK (`slangc`).
 
 ```powershell
-./tools/check-runtime.ps1
-./tools/check-portable.ps1 -Unchecked
-./tools/check.ps1 -Headless
+# Engine & framework Crux test suite (Debug and Release)
+pwsh -File tools/check.ps1
+pwsh -File tools/check.ps1 -Release
+
+# Full tool/host/shader/bindgen/UIA suite
+C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe -I -m unittest discover -s tests/tools -v
+
+# Individual gates
+C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/compile_shaders.py --check
+C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/check_perf_gate.py
 ```
 
-Use `tools/check-focused-runtime.ps1` and the focused portable entry for fast
-iteration. Freeze project inputs with `tools/freeze-check-wave.ps1` for a
-milestone; pass `build/verification-waves/<name>/manifest.json` through `-Wave`
-to the runtime/portable checkers.
-Generated output belongs in `build/`. Use `tools/clean.ps1 -WhatIf` to review
-stale-output cleanup and `tools/clean.ps1` to apply it after checks finish.
-`-LegacyOutputs` additionally prunes compiled artifacts from old numbered
-experiments while retaining their source probes and evidence.
+### Linux (WSL Ubuntu)
 
-## Project guide
+Requires `cruxc` built for Linux, `xvfb-run`, `dbus-run-session`, `clang`, and runtime libraries (`libfontconfig1`, `libharfbuzz0b`, `libfreetype6`, `libicu74`, `libxkbcommon0`, `libxcb1`, `libwayland-client0`, `libdbus-1-3`).
 
-- [Current Windows work and remaining gates](docs/windows-feature-closure.md)
-- [Windows completion and framework pivot](docs/windows-framework-gate.md)
-- [Architecture and platform boundaries](docs/architecture.md)
-- [Product direction](docs/product-direction.md)
-- [API and documentation guide](docs/README.md)
-- [Fixed planning ledger and qualification limits](docs/port-progress.md)
-- [Historical verification evidence](docs/validation-history.md)
+```bash
+bash tools/check-linux.sh
+```
 
-`SPEC.md` and `ROADMAP.md` retain the project contract and work sequence.
-Preserve pinned upstream attribution when adapting code.
+## Documentation & Status
 
-## Ownership and qualification
+- [Current Status (`STATE.md`)](STATE.md) — Current verified state (`<= 40` lines) and blockers.
+- [Roadmap (`ROADMAP.md`)](ROADMAP.md) — Phases P0–P8 completion and remaining Rhift G2 / platform gates.
+- [G0 Architecture Design](docs/architecture/ptah-design.md) — Core decisions (D1–D10).
+- [Framework Direction (F1–F17)](docs/architecture/framework-direction.md) — Language, bundle, ABI, and behavior specs under `docs/architecture/`.
+- [Crux Friction Log](docs/crux-friction.md) — Toolchain gaps and workarounds (`P-001..`).
+- [Performance Baselines (P4.3)](docs/perf-baselines-p4.json) — Headless/Win32 benchmarks & memory footprint vs C3.
+- [Third-Party Notices](THIRD_PARTY_NOTICES.md) — Attributions for adapted algorithms and system libraries.
 
-Public APIs use C3 values, slices and typed checked handles. Assignment aliases
-a lease; independent ownership requires explicit clone/take/release operations.
-Registries are address-stable and main-thread owned. Runtime lifetime checks
-remain enabled in optimized builds. These conventions do not imply compiler
-enforced moves, implicit destructors, memory safety or OS sandboxing.
+## Current Qualification Limits
 
-Focused and headless results do not establish visible Windows, broad IME,
-accessibility, performance or other-platform qualification. Current evidence
-records exactly which checks executed and which gates remain open.
+- **Verified today:** P0–P2 headless engine + C/C++/Crux/C# ABI hosts & 1M ABI fuzz, P4 behaviors/`.uix` compiler/CLI/workbench parity, P5.1 Win32 desktop integration, P5.2 pure-Crux COM UIA (verified cross-process via `IUIAutomation`), P6.1 Linux F15 text stack, P6.2 WSL subset (XCB/`xkbcommon` windowing + live cross-process D-Bus AT-SPI2 Lumen probe under `xvfb-run` + `dbus-run-session`), CPU-side P3.2 paint/Slug path/QOI+PNG/damage pipeline, and offline Slang DXIL + SPIR-V shader builds.
+- **Blocked / unexecuted:** Live D3D12/Vulkan GPU swapchain frames, render-graph compositing, and WIC GPU image upload await **Rhift G2** (`C:/repos/rhift`). Live Wayland compositor protocols (`xdg-shell`, `wlr-layer-shell`, `text-input-v3`), macOS P7, Windows desktop-session tray/dialog UI, and human assistive-technology testing (Narrator, NVDA, Magnifier, Voice Access, Orca) remain unexecuted.
