@@ -106,7 +106,7 @@ fn writable_kind(k: StringView): bool {
     return sv_eq(k, "state") || sv_eq(k, "prop");
 }
 
-fn to_snake(name: StringView): String {
+pub fn to_snake(name: StringView): String {
     let b = name.bytes();
     var out = String.new();
     for (var i: usize = 0; i < b.len(); i += 1) {
@@ -169,12 +169,12 @@ fn parse_u64_hex_str(s: StringView): u64 fails String {
 
 // ---------- Minimal JSON reader ----------
 
-struct JsonReader {
+pub struct JsonReader {
     src: String;
-    pos: usize;
+    pub pos: usize;
 }
 
-fn JsonReader.new(src: StringView): JsonReader {
+pub fn JsonReader.new(src: StringView): JsonReader {
     return { src: String.from(src), pos: 0 };
 }
 
@@ -185,14 +185,14 @@ fn JsonReader.skip_ws(self: &mut JsonReader) {
     }
 }
 
-fn JsonReader.peek(self: &mut JsonReader): u8 {
+pub fn JsonReader.peek(self: &mut JsonReader): u8 {
     self.skip_ws();
     let b = self.src.view().bytes();
     if (self.pos >= b.len()) { return 0; }
     return b[self.pos];
 }
 
-fn JsonReader.expect(self: &mut JsonReader, ch: u8, msg: StringView) fails String {
+pub fn JsonReader.expect(self: &mut JsonReader, ch: u8, msg: StringView) fails String {
     self.skip_ws();
     let b = self.src.view().bytes();
     if (self.pos >= b.len() || b[self.pos] != ch) {
@@ -202,7 +202,7 @@ fn JsonReader.expect(self: &mut JsonReader, ch: u8, msg: StringView) fails Strin
     return ok();
 }
 
-fn JsonReader.read_str(self: &mut JsonReader): String fails String {
+pub fn JsonReader.read_str(self: &mut JsonReader): String fails String {
     self.skip_ws();
     let b = self.src.view().bytes();
     if (self.pos >= b.len() || b[self.pos] != 34) {
@@ -254,7 +254,7 @@ fn JsonReader.read_u64(self: &mut JsonReader): u64 fails String {
     return ok(v);
 }
 
-fn JsonReader.skip_value(self: &mut JsonReader) fails String {
+pub fn JsonReader.skip_value(self: &mut JsonReader) fails String {
     let ch = self.peek();
     if (ch == 34) {
         discard try self.read_str();

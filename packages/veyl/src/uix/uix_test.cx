@@ -2,9 +2,16 @@ module uix::uix_test;
 
 import a11y::tree::A11yRegistry;
 import bundle::format::Bundle;
+import bundle::format::empty_bundle;
 import framework::store::ComponentInstance;
+import framework::vm::Value;
+import std::collection::ArrayList;
+import std::io;
+import std::string::String;
 import tree::node_store::NodeStore;
+import uix::compiler::UixSource;
 import uix::compiler::compile_uix;
+import uix::compiler::compile_uix_project;
 import uix::diag::sv_eq;
 
 pub fn p4_uix_gate_marker(): u32 => 1;
@@ -87,4 +94,103 @@ test "uix_diagnostics_types_readonly_bind_a11y_and_css" {
     // UI4102 selector/important + UI4101 unsupported CSS prop
     let r_css = compile_uix("@ui 1\n@component a.B\n<box/>\n<style>\n#bad { float: left; width: 10px !important; }\n</style>");
     assert(!r_css.ok && r_css.diags.has_code("UI4102") && r_css.diags.has_code("UI4101"), "bad selector/important/prop diagnosed");
+}
+
+fn find_str_id(bun: &Bundle, needle: std::string::StringView): u32 {
+    for (var i: usize = 0; i < bun.strings.len(); i += 1) {
+        if (bun.strings[i] == needle) { return i as u32; }
+    }
+    return 0;
+}
+
+test "uix_multi_file_composition_slots_props_and_event_bubbling" {
+    let card_src = "@ui 1\n@component ui.Card\n@prop string title\n@slot header\n@slot default\n@event close()\n<column class=\"gap-2 p-4\">\n  <row><text>@title</text><button on:click=\"emit close()\">Close</button></row>\n  <slot name=\"header\"><text>Default Header</text></slot>\n  <slot><text>Default Body</text></slot>\n</column>\n";
+    let screen_src = "@ui 1\n@component app.SettingsScreen\n@import \"./card.uix\" as Card\n@state string screen_title = \"Prefs\"\n@state i64 closed = 0\n<column>\n  <Card title=\"@screen_title\" on:close=\"closed = closed + 1\">\n    <fill slot=\"header\"><text>Header Custom</text></fill>\n    <text>Inner Content</text>\n  </Card>\n  <Card title=\"Second Card\" />\n</column>\n";
+
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource { path: String.from("src/card.uix"), src: String.from(card_src) });
+    srcs.push(UixSource { path: String.from("src/settings.uix"), src: String.from(screen_src) });
+
+    let proj = compile_uix_project(srcs.as_slice());
+    if (!proj.ok || proj.diags.has_errors) {
+        for (var di: usize = 0; di < proj.diags.items.len(); di += 1) {
+            discard io::eprintln(proj.diags.items[di].code.view());
+            discard io::eprintln(proj.diags.items[di].message.view());
+        }
+    }
+    assert(proj.ok && !proj.diags.has_errors, "multi-file project compiles cleanly");
+    assert(proj.comp_names.len() == 2, "two components emitted");
+
+    var nodes = NodeStore.new(4096);
+    var a11y = A11yRegistry.new(4096);
+    let bres = Bundle.load(proj.uib.as_slice());
+    assert(match &bres { ok(_) => true, err(_) => false, }, "multi-component .uib passes Bundle.load");
+    var bun = match move bres { ok(b) => move b, err(_) => empty_bundle(), };
+
+    var screen_idx: usize = 1;
+    if let si = bun.find_component("app.SettingsScreen") { screen_idx = si; }
+    else { assert(false, "app.SettingsScreen found in bundle"); }
+
+    var inst = ComponentInstance.empty();
+    match ComponentInstance.mount(move bun, screen_idx, &mut nodes, &mut a11y) {
+        ok(i) => { inst = move i; },
+        err(_) => { assert(false, "SettingsScreen mounted"); },
+    };
+
+    assert(inst.children.len() == 2, "two Card child instances mounted");
+    // Child 0: reactive title="Prefs", filled header+default slots (fallbacks 6 and 8 NOT mounted)
+    assert(inst.children[0].site_texts[2] == "Prefs", "child 0 initial @title bound to screen_title");
+    assert(inst.children[0].slot_filled[0] && inst.children[0].slot_filled[1], "child 0 header and default slots filled");
+    assert(!inst.children[0].site_nodes[6].is_valid() && !inst.children[0].site_nodes[8].is_valid(), "child 0 fallback sites skipped when filled");
+
+    // Child 1: static title="Second Card", unfilled slots -> fallback nodes 6 and 8 mounted!
+    assert(inst.children[1].site_texts[2] == "Second Card", "child 1 static literal @title bound");
+    assert(!inst.children[1].slot_filled[0] && !inst.children[1].slot_filled[1], "child 1 slots unfilled");
+    assert(inst.children[1].site_nodes[6].is_valid() && inst.children[1].site_nodes[8].is_valid(), "child 1 fallback slot content mounted");
+    assert(inst.children[1].site_texts[6] == "Default Header", "child 1 fallback header text present");
+    assert(inst.children[1].site_texts[8] == "Default Body", "child 1 fallback body text present");
+
+    // Mutate parent @state screen_title -> propagates reactively to Child 0 only!
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .str_val { v: String.from("Updated Prefs") });
+    assert(match inst.commit_txn(move txn, &mut nodes, &mut a11y, 1) { ok() => true, err(_) => false, }, "commit screen_title update");
+    assert(inst.children[0].site_texts[2] == "Updated Prefs", "child 0 text updated reactively from parent @state");
+    assert(inst.children[1].site_texts[2] == "Second Card", "child 1 unaffected");
+
+    // Trigger Child 0 Close button click (local site 3 in ui.Card) -> emits close() -> bubbles to parent on:close!
+    let click_id = find_str_id(&inst.bundle, "click");
+    assert(click_id != 0, "click string interned");
+    let empty_args = ArrayList<Value>.new();
+    assert(match inst.dispatch_child_event(0, 3, click_id, &empty_args, &mut nodes, &mut a11y, 2) { ok(_) => true, err(_) => false, }, "child event dispatched");
+    assert(inst.slot_values[1].as_i64() == 1, "child emit close() bubbled to parent closed=1");
+
+    inst.unmount(&mut nodes, &mut a11y);
+    assert(nodes.live_count() == 0, "unmount cleans up root and all child subtrees");
+}
+
+test "uix_composition_diagnostics_imports_cycles_and_props" {
+    // UI1020 missing import path
+    var s_miss = ArrayList<UixSource>.new();
+    s_miss.push(UixSource {
+        path: String.from("app.uix"),
+        src: String.from("@ui 1\n@component app.Main\n@import \"./missing.uix\"\n<box/>\n"),
+    });
+    let r_miss = compile_uix_project(s_miss.as_slice());
+    assert(!r_miss.ok && r_miss.diags.has_code("UI1020"), "missing @import diagnosed as UI1020");
+
+    // UI2020 cyclic import
+    var s_cyc = ArrayList<UixSource>.new();
+    s_cyc.push(UixSource { path: String.from("a.uix"), src: String.from("@ui 1\n@component a.A\n@import \"./b.uix\"\n<box/>\n") });
+    s_cyc.push(UixSource { path: String.from("b.uix"), src: String.from("@ui 1\n@component b.B\n@import \"./a.uix\"\n<box/>\n") });
+    let r_cyc = compile_uix_project(s_cyc.as_slice());
+    assert(!r_cyc.ok && r_cyc.diags.has_code("UI2020"), "cyclic @import diagnosed as UI2020");
+
+    // UI3202 missing required @prop + UI3201 unknown @prop / unknown @event
+    let card_req = "@ui 1\n@component ui.ReqCard\n@prop string heading\n<text>@heading</text>\n";
+    let bad_caller = "@ui 1\n@component app.Bad\n@import \"./req.uix\" as ReqCard\n@state i64 n = 0\n<column><ReqCard /><ReqCard heading=\"ok\" bogus=\"x\" on:nope=\"n = 1\" /></column>\n";
+    var s_prop = ArrayList<UixSource>.new();
+    s_prop.push(UixSource { path: String.from("req.uix"), src: String.from(card_req) });
+    s_prop.push(UixSource { path: String.from("bad.uix"), src: String.from(bad_caller) });
+    let r_prop = compile_uix_project(s_prop.as_slice());
+    assert(!r_prop.ok && r_prop.diags.has_code("UI3202") && r_prop.diags.has_code("UI3201"), "missing/unknown @prop & @event diagnosed");
 }

@@ -11,6 +11,7 @@ import a11y::tree::ROLE_LIST_ITEM;
 import a11y::tree::ROLE_TEXT_INPUT;
 import a11y::tree::ROLE_WINDOW;
 import bundle::format::BIND_A11Y;
+import bundle::format::BIND_CHILD_PROP;
 import bundle::format::BIND_DERIVED;
 import bundle::format::BIND_IF_COND;
 import bundle::format::BIND_POLICY_REJECT;
@@ -46,9 +47,12 @@ import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_PADDING_ALL;
 import bundle::format::PROP_WIDTH;
 import bundle::format::SITE_BRANCH;
+import bundle::format::SITE_CHILD;
 import bundle::format::SITE_EACH;
 import bundle::format::SITE_ELEM;
+import bundle::format::SITE_FILL;
 import bundle::format::SITE_IF;
+import bundle::format::SITE_SLOT;
 import bundle::format::SITE_TEXT;
 import bundle::format::SLOT_DERIVED;
 import bundle::format::SLOT_STATE;
@@ -543,6 +547,7 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         derived_eval_counts: ArrayList<u64>.new(),
         bind_eval_counts: ArrayList<u64>.new(),
         last_bind_values: ArrayList<Value>.new(),
+        children: ArrayList<ChildInstance>.new(),
         theme_idx: 0,
         mode_bits: 0,
         edit_ctrl: EditController.new(),
@@ -550,6 +555,25 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         two_way_slot: 0,
         has_two_way: false,
     };
+}
+
+/// Mounted child component instance owned by a parent `ComponentInstance`.
+pub struct ChildInstance {
+    pub parent_child_idx: i32;
+    pub parent_local_site: u32;
+    pub comp_idx: usize;
+    pub root_node: NodeId;
+    pub slot_values: ArrayList<Value>;
+    pub list_lens: ArrayList<u64>;
+    pub site_nodes: ArrayList<NodeId>;
+    pub site_texts: ArrayList<String>;
+    pub derived_eval_counts: ArrayList<u64>;
+    pub bind_eval_counts: ArrayList<u64>;
+    pub last_bind_values: ArrayList<Value>;
+    pub slot_name_ids: ArrayList<u32>;
+    pub slot_local_sites: ArrayList<u32>;
+    pub slot_node_ids: ArrayList<NodeId>;
+    pub slot_filled: ArrayList<bool>;
 }
 
 /// Reactive runtime component instance binding a validated `Bundle` into `NodeStore` + `A11yRegistry`.
@@ -565,6 +589,7 @@ pub struct ComponentInstance {
     pub derived_eval_counts: ArrayList<u64>;
     pub bind_eval_counts: ArrayList<u64>;
     pub last_bind_values: ArrayList<Value>;
+    pub children: ArrayList<ChildInstance>;
     pub theme_idx: usize;
     pub mode_bits: u8;
     pub edit_ctrl: EditController;
@@ -573,44 +598,87 @@ pub struct ComponentInstance {
     pub has_two_way: bool;
 }
 
-fn find_site_parent_node(
-    bundle: &Bundle,
+fn ComponentInstance.owner_comp_idx(self: &ComponentInstance, owner: i32): usize {
+    if (owner < 0) { return self.comp_idx; }
+    return self.children[owner as usize].comp_idx;
+}
+
+fn ComponentInstance.owner_root(self: &ComponentInstance, owner: i32): NodeId {
+    if (owner < 0) { return self.root_node; }
+    return self.children[owner as usize].root_node;
+}
+
+fn ComponentInstance.set_owner_root(self: &mut ComponentInstance, owner: i32, nid: NodeId) {
+    if (owner < 0) { self.root_node = nid; }
+    else { self.children[owner as usize].root_node = nid; }
+}
+
+fn ComponentInstance.owner_site_node(self: &ComponentInstance, owner: i32, local_s: u32): NodeId {
+    if (owner < 0) { return self.site_nodes[local_s as usize]; }
+    return self.children[owner as usize].site_nodes[local_s as usize];
+}
+
+fn ComponentInstance.set_owner_site_node(self: &mut ComponentInstance, owner: i32, local_s: u32, nid: NodeId) {
+    if (owner < 0) { self.site_nodes[local_s as usize] = nid; }
+    else { self.children[owner as usize].site_nodes[local_s as usize] = nid; }
+}
+
+fn ComponentInstance.set_owner_site_text(self: &mut ComponentInstance, owner: i32, local_s: u32, text: String) {
+    if (owner < 0) { self.site_texts[local_s as usize] = move text; }
+    else { self.children[owner as usize].site_texts[local_s as usize] = move text; }
+}
+
+fn ComponentInstance.find_site_parent_node_ex(
+    self: &ComponentInstance,
+    owner: i32,
     comp_site_first: u32,
     local_s: u32,
-    site_nodes: &ArrayList<NodeId>,
-    root_node: NodeId,
+    override_root: NodeId,
+    root_parent_site: u32,
 ): NodeId {
-    var p = bundle.sites[(comp_site_first + local_s) as usize].parent;
+    var p = self.bundle.sites[(comp_site_first + local_s) as usize].parent;
     while (p != NONE_U32) {
-        let pnode = (*site_nodes)[p as usize];
+        if (p == root_parent_site && override_root.is_valid()) {
+            return override_root;
+        }
+        let pnode = self.owner_site_node(owner, p);
         if (pnode.is_valid()) {
             return pnode;
         }
-        p = bundle.sites[(comp_site_first + p) as usize].parent;
+        p = self.bundle.sites[(comp_site_first + p) as usize].parent;
     }
-    return root_node;
+    if (override_root.is_valid()) {
+        return override_root;
+    }
+    return self.owner_root(owner);
 }
 
-fn ComponentInstance.mount_site(
+fn ComponentInstance.mount_single_site(
     self: &mut ComponentInstance,
+    owner: i32,
     local_s: u32,
+    override_root: NodeId,
+    root_parent_site: u32,
     store: &mut NodeStore,
     a11y: &mut A11yRegistry,
-) {
-    let comp = &self.bundle.comps[self.comp_idx];
-    let srec = &self.bundle.sites[(comp.site_first + local_s) as usize];
+): NodeId {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    let srec = self.bundle.sites[(comp.site_first + local_s) as usize];
     if (srec.kind == SITE_IF || srec.kind == SITE_BRANCH || srec.kind == SITE_EACH) {
-        return;
+        return NodeId.invalid();
     }
     var nid = NodeId.invalid();
-    if let preserved = self.site_key_to_node.get(&srec.site_key) {
-        if (store.is_alive(*preserved)) {
-            nid = *preserved;
+    if (owner < 0) {
+        if let preserved = self.site_key_to_node.get(&srec.site_key) {
+            if (store.is_alive(*preserved)) {
+                nid = *preserved;
+            }
         }
     }
     if (!nid.is_valid()) {
         nid = match store.create_with_key(NodeKey {
-            instance_id: (self.comp_idx + 1) as u32,
+            instance_id: ((owner + 2) as u32),
             site: local_s,
             row_key_hash: srec.site_key,
         }) {
@@ -618,15 +686,20 @@ fn ComponentInstance.mount_site(
             err(_) => NodeId.invalid(),
         };
     }
-    if (!nid.is_valid()) { return; }
+    if (!nid.is_valid()) { return NodeId.invalid(); }
 
-    self.site_nodes[local_s as usize] = nid;
-    discard self.site_key_to_node.insert(srec.site_key, nid);
+    self.set_owner_site_node(owner, local_s, nid);
+    if (owner < 0) {
+        discard self.site_key_to_node.insert(srec.site_key, nid);
+    }
 
-    if (local_s == 0 && !self.root_node.is_valid()) {
-        self.root_node = nid;
+    if (local_s == 0 && !self.owner_root(owner).is_valid()) {
+        self.set_owner_root(owner, nid);
+        if (override_root.is_valid() && !override_root.eq(nid)) {
+            discard store.append_child(override_root, nid);
+        }
     } else if (srec.parent != NONE_U32) {
-        let pnode = find_site_parent_node(&self.bundle, comp.site_first, local_s, &self.site_nodes, self.root_node);
+        let pnode = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
         if (pnode.is_valid() && !pnode.eq(nid)) {
             discard store.append_child(pnode, nid);
         }
@@ -650,15 +723,15 @@ fn ComponentInstance.mount_site(
 
     // Apply initial A11ySpec from role/text
     var role = role_for_elem(srec.elem);
-    if (local_s == 0 && role == ROLE_GENERIC_CONTAINER) { role = ROLE_WINDOW; }
+    if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) { role = ROLE_WINDOW; }
     var spec = A11ySpec.new(role);
     if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_BUTTON) {
         spec.states = A11Y_FOCUSABLE;
     }
     if (srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
-        let tv = self.bundle.str_at(srec.text);
-        self.site_texts[local_s as usize] = String.from(tv);
-        spec.name = String.from(tv);
+        let tv = String.from(self.bundle.str_at(srec.text));
+        spec.name = String.from(tv.view());
+        self.set_owner_site_text(owner, local_s, move tv);
     }
     // Override from explicit A11Y table if present
     for (var ai: usize = 0; ai < self.bundle.a11y_sites.len(); ai += 1) {
@@ -671,6 +744,194 @@ fn ComponentInstance.mount_site(
         }
     }
     a11y.set_spec(nid, move spec);
+    return nid;
+}
+
+fn find_child_slot_pos(ch: &ChildInstance, bundle: &Bundle, want_name_id: u32): usize? {
+    let want_sv = bundle.str_at(want_name_id);
+    for (var i: usize = 0; i < ch.slot_name_ids.len(); i += 1) {
+        let sid = ch.slot_name_ids[i] as usize;
+        if (sid < bundle.strings.len() && bundle.strings[sid] == want_sv) {
+            return i;
+        }
+    }
+    return null;
+}
+
+fn find_child_default_slot_pos(ch: &ChildInstance, bundle: &Bundle): usize? {
+    for (var i: usize = 0; i < ch.slot_name_ids.len(); i += 1) {
+        let sid = ch.slot_name_ids[i] as usize;
+        if (sid < bundle.strings.len() && bundle.strings[sid] == "default") {
+            return i;
+        }
+    }
+    return null;
+}
+
+fn ComponentInstance.instantiate_and_mount_child(
+    self: &mut ComponentInstance,
+    parent_owner: i32,
+    child_site: u32,
+    child_comp_idx: usize,
+    parent_child_end: u32,
+    attach_nid: NodeId,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+): usize {
+    let child_comp = self.bundle.comps[child_comp_idx];
+    var slot_values = ArrayList<Value>.new();
+    var list_lens = ArrayList<u64>.new();
+    var derived_eval_counts = ArrayList<u64>.new();
+    for (var si: u32 = 0; si < child_comp.slot_count; si += 1) {
+        let sr = &self.bundle.slots[(child_comp.slot_first + si) as usize];
+        slot_values.push(slot_default_value(&self.bundle, sr));
+        list_lens.push(0);
+        derived_eval_counts.push(0);
+    }
+    var site_nodes = ArrayList<NodeId>.new();
+    var site_texts = ArrayList<String>.new();
+    for (var i: u32 = 0; i < child_comp.site_count; i += 1) {
+        site_nodes.push(NodeId.invalid());
+        site_texts.push(String.new());
+    }
+    var bind_eval_counts = ArrayList<u64>.new();
+    var last_bind_values = ArrayList<Value>.new();
+    for (var bi: usize = 0; bi < self.bundle.binds.len(); bi += 1) {
+        bind_eval_counts.push(0);
+        last_bind_values.push(.none_val);
+    }
+
+    let child_idx = self.children.len();
+    let child_owner = child_idx as i32;
+    self.children.push(ChildInstance {
+        parent_child_idx: parent_owner,
+        parent_local_site: child_site,
+        comp_idx: child_comp_idx,
+        root_node: NodeId.invalid(),
+        slot_values: move slot_values,
+        list_lens: move list_lens,
+        site_nodes: move site_nodes,
+        site_texts: move site_texts,
+        derived_eval_counts: move derived_eval_counts,
+        bind_eval_counts: move bind_eval_counts,
+        last_bind_values: move last_bind_values,
+        slot_name_ids: ArrayList<u32>.new(),
+        slot_local_sites: ArrayList<u32>.new(),
+        slot_node_ids: ArrayList<NodeId>.new(),
+        slot_filled: ArrayList<bool>.new(),
+    });
+
+    // 1. Mount child's own non-branch, non-slot-fallback sites under `attach_nid`.
+    self.mount_site_range(child_owner, 0, child_comp.site_count, attach_nid, NONE_U32, store, a11y);
+    let child_root = self.owner_root(child_owner);
+    self.set_owner_site_node(parent_owner, child_site, child_root);
+
+    // 2. Project <fill> and unwrapped default children from parent into child's <slot> containers.
+    let parent_comp_i = self.owner_comp_idx(parent_owner);
+    let parent_sf = self.bundle.comps[parent_comp_i].site_first;
+    var proj_skip: u32 = 0;
+    for (var k = child_site + 1; k < parent_child_end; k += 1) {
+        if (k < proj_skip) { continue; }
+        let ksr = self.bundle.sites[(parent_sf + k) as usize];
+        if (ksr.parent != child_site) { continue; }
+        if (ksr.kind == SITE_FILL) {
+            var slot_nid = NodeId.invalid();
+            if let sp = find_child_slot_pos(&self.children[child_idx], &self.bundle, ksr.ref_idx) {
+                self.children[child_idx].slot_filled[sp] = true;
+                slot_nid = self.children[child_idx].slot_node_ids[sp];
+            }
+            if (slot_nid.is_valid()) {
+                self.set_owner_site_node(parent_owner, k, slot_nid);
+                self.mount_site_range(parent_owner, k + 1, ksr.end, slot_nid, k, store, a11y);
+            }
+            proj_skip = ksr.end;
+        } else {
+            var def_nid = NodeId.invalid();
+            if let dp = find_child_default_slot_pos(&self.children[child_idx], &self.bundle) {
+                self.children[child_idx].slot_filled[dp] = true;
+                def_nid = self.children[child_idx].slot_node_ids[dp];
+            }
+            if (def_nid.is_valid()) {
+                self.mount_site_range(parent_owner, k, ksr.end, def_nid, child_site, store, a11y);
+            }
+            proj_skip = ksr.end;
+        }
+    }
+
+    // 3. Mount fallback interior sites for unfilled child <slot>s.
+    let n_slots = self.children[child_idx].slot_local_sites.len();
+    for (var sp: usize = 0; sp < n_slots; sp += 1) {
+        if (self.children[child_idx].slot_filled[sp]) { continue; }
+        let slot_local_s = self.children[child_idx].slot_local_sites[sp];
+        let slot_end = self.bundle.sites[(child_comp.site_first + slot_local_s) as usize].end;
+        let slot_nid = self.children[child_idx].slot_node_ids[sp];
+        self.mount_site_range(child_owner, slot_local_s + 1, slot_end, slot_nid, slot_local_s, store, a11y);
+    }
+
+    // 4. Evaluate child's initial derived DAG and bindings.
+    var child_dirty = ArrayList<bool>.new();
+    for (var si: u32 = 0; si < child_comp.slot_count; si += 1) { child_dirty.push(true); }
+    discard self.propagate_owner_dirty(child_owner, &mut child_dirty, store, a11y, 0);
+    return child_idx;
+}
+
+fn ComponentInstance.mount_site_range(
+    self: &mut ComponentInstance,
+    owner: i32,
+    start_s: u32,
+    end_s: u32,
+    override_root: NodeId,
+    root_parent_site: u32,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+) {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    var skip_until: u32 = 0;
+    for (var local_s = start_s; local_s < end_s; local_s += 1) {
+        if (local_s < skip_until) { continue; }
+        let sr = self.bundle.sites[(comp.site_first + local_s) as usize];
+        if (sr.kind == SITE_BRANCH) {
+            skip_until = sr.end;
+            continue;
+        }
+        if (sr.kind == SITE_IF || sr.kind == SITE_EACH) {
+            continue;
+        }
+        if (sr.kind == SITE_SLOT) {
+            let slot_nid = self.mount_single_site(owner, local_s, override_root, root_parent_site, store, a11y);
+            if (owner >= 0 && slot_nid.is_valid()) {
+                let ci = owner as usize;
+                self.children[ci].slot_name_ids.push(sr.ref_idx);
+                self.children[ci].slot_local_sites.push(local_s);
+                self.children[ci].slot_node_ids.push(slot_nid);
+                self.children[ci].slot_filled.push(false);
+                skip_until = sr.end;
+            }
+            continue;
+        }
+        if (sr.kind == SITE_CHILD) {
+            var attach_nid = NodeId.invalid();
+            if (sr.parent != NONE_U32) {
+                attach_nid = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
+            } else if (override_root.is_valid()) {
+                attach_nid = override_root;
+            }
+            discard self.instantiate_and_mount_child(owner, local_s, sr.ref_idx as usize, sr.end, attach_nid, store, a11y);
+            skip_until = sr.end;
+            continue;
+        }
+        discard self.mount_single_site(owner, local_s, override_root, root_parent_site, store, a11y);
+    }
+}
+
+pub fn ComponentInstance.find_child_at_site(self: &ComponentInstance, parent_owner: i32, local_site: u32): usize? {
+    for (var i: usize = 0; i < self.children.len(); i += 1) {
+        if (self.children[i].parent_child_idx == parent_owner && self.children[i].parent_local_site == local_site) {
+            return i;
+        }
+    }
+    return null;
 }
 
 /// Mounts component `comp_idx` of a validated `Bundle`, evaluating initial derived DAG and bindings.
@@ -736,6 +997,7 @@ pub fn ComponentInstance.mount(
         derived_eval_counts: move derived_eval_counts,
         bind_eval_counts: move bind_eval_counts,
         last_bind_values: move last_bind_values,
+        children: ArrayList<ChildInstance>.new(),
         theme_idx: 0,
         mode_bits: 0,
         edit_ctrl: move edit_ctrl,
@@ -744,20 +1006,9 @@ pub fn ComponentInstance.mount(
         has_two_way: has_two_way,
     };
 
-    // Mount non-conditional top-level sites (skip IF inactive BRANCH interiors initially)
     let site_count = inst.bundle.comps[comp_idx].site_count;
-    let site_first = inst.bundle.comps[comp_idx].site_first;
     let slot_count = inst.bundle.comps[comp_idx].slot_count;
-    var skip_until: u32 = 0;
-    for (var local_s: u32 = 0; local_s < site_count; local_s += 1) {
-        if (local_s < skip_until) { continue; }
-        let sr = inst.bundle.sites[(site_first + local_s) as usize];
-        if (sr.kind == SITE_BRANCH) {
-            skip_until = sr.end;
-            continue;
-        }
-        inst.mount_site(local_s, store, a11y);
-    }
+    inst.mount_site_range(-1, 0, site_count, NodeId.invalid(), NONE_U32, store, a11y);
 
     // Evaluate all slots + bindings on initial mount
     var all_dirty = ArrayList<bool>.new();
@@ -766,62 +1017,59 @@ pub fn ComponentInstance.mount(
     return ok(move inst);
 }
 
-fn ComponentInstance.apply_binding_value(
+fn ComponentInstance.apply_binding_value_for(
     self: &mut ComponentInstance,
+    owner: i32,
     bi: usize,
     val: Value,
     store: &mut NodeStore,
     a11y: &mut A11yRegistry,
     now_ms: u64,
-) {
-    let br = &self.bundle.binds[bi];
-    let c = &self.bundle.comps[self.comp_idx];
+) fails StoreError {
+    let br = self.bundle.binds[bi];
+    let comp_i = self.owner_comp_idx(owner);
+    let c = self.bundle.comps[comp_i];
     if (br.site < c.site_first || br.site >= c.site_first + c.site_count) {
-        return;
+        return ok();
     }
     let local_s = br.site - c.site_first;
 
     if (br.target_kind == BIND_IF_COND) {
         let show = val.as_bool();
-        // BRANCH child immediately follows SITE_IF (local_s + 1 .. branch.end)
         if (local_s + 1 < c.site_count) {
-            let br_site = &self.bundle.sites[(c.site_first + local_s + 1) as usize];
+            let br_site = self.bundle.sites[(c.site_first + local_s + 1) as usize];
             if (br_site.kind == SITE_BRANCH) {
                 let b_start = local_s + 2;
                 let b_end = br_site.end;
                 if (show) {
-                    for (var k = b_start; k < b_end; k += 1) {
-                        if (!self.site_nodes[k as usize].is_valid()) {
-                            self.mount_site(k, store, a11y);
-                        }
-                    }
+                    self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
                 } else {
                     for (var k = b_start; k < b_end; k += 1) {
-                        let nid = self.site_nodes[k as usize];
+                        let nid = self.owner_site_node(owner, k);
                         if (nid.is_valid()) {
                             a11y.remove_node(nid);
                             discard store.destroy_subtree(nid);
-                            self.site_nodes[k as usize] = NodeId.invalid();
+                            self.set_owner_site_node(owner, k, NodeId.invalid());
                         }
                     }
                 }
             }
         }
     } else if (br.target_kind == BIND_TEXT || br.target_kind == BIND_A11Y) {
-        let nid = self.site_nodes[local_s as usize];
+        let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             let sv = val.as_str_view();
-            self.site_texts[local_s as usize] = String.from(sv);
-            let srec = &self.bundle.sites[(c.site_first + local_s) as usize];
-            var spec = A11ySpec.new(role_for_elem(srec.elem));
+            let elem_kind = self.bundle.sites[(c.site_first + local_s) as usize].elem;
+            self.set_owner_site_text(owner, local_s, String.from(sv));
+            var spec = A11ySpec.new(role_for_elem(elem_kind));
             spec.name = String.from(sv);
             spec.value = String.from(sv);
             a11y.set_spec(nid, move spec);
             discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
         }
-    } else if (br.target_kind == BIND_TWO_WAY_VALUE) {
+    } else if (br.target_kind == BIND_TWO_WAY_VALUE && owner < 0) {
         discard self.edit_ctrl.host_set_value(val.as_str_view());
-        let nid = self.site_nodes[local_s as usize];
+        let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             var spec = A11ySpec.new(ROLE_TEXT_INPUT);
             spec.states = A11Y_FOCUSABLE;
@@ -829,7 +1077,7 @@ fn ComponentInstance.apply_binding_value(
             a11y.set_spec(nid, move spec);
         }
     } else if (br.target_kind == BIND_STYLE_NUM) {
-        let nid = self.site_nodes[local_s as usize];
+        let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             let fv = val.as_f32();
             let st = store.style_mut_at(nid.index());
@@ -838,8 +1086,122 @@ fn ComponentInstance.apply_binding_value(
             else if (br.prop == PROP_OPACITY) { st.opacity = fv; }
             discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
         }
+    } else if (br.target_kind == BIND_CHILD_PROP) {
+        if let child_idx = self.find_child_at_site(owner, local_s) {
+            let prop_slot = br.prop as usize;
+            if (prop_slot < self.children[child_idx].slot_values.len()) {
+                if (!val.eq(&self.children[child_idx].slot_values[prop_slot])) {
+                    self.children[child_idx].slot_values[prop_slot] = val.clone();
+                    var child_dirty = ArrayList<bool>.new();
+                    for (var si: usize = 0; si < self.children[child_idx].slot_values.len(); si += 1) {
+                        child_dirty.push(si == prop_slot);
+                    }
+                    try self.propagate_owner_dirty(child_idx as i32, &mut child_dirty, store, a11y, now_ms);
+                }
+            }
+        }
     }
-    self.last_bind_values[bi] = move val;
+    if (owner < 0) {
+        self.last_bind_values[bi] = move val;
+    } else {
+        self.children[owner as usize].last_bind_values[bi] = move val;
+    }
+    return ok();
+}
+
+fn ComponentInstance.propagate_owner_dirty(
+    self: &mut ComponentInstance,
+    owner: i32,
+    dirty_slots: &mut ArrayList<bool>,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    var budget = EvalBudget.default();
+    var empty_rows = ArrayList<RecordRow>.new();
+    let comp_i = self.owner_comp_idx(owner);
+    let comp_slot_first = self.bundle.comps[comp_i].slot_first;
+    let comp_site_first = self.bundle.comps[comp_i].site_first;
+    let comp_site_end = comp_site_first + self.bundle.comps[comp_i].site_count;
+
+    // 1. Evaluate derived DAG in verified topological order (with equal-value cutoff!)
+    let topo_len = self.bundle.comp_derived_order[comp_i].len();
+    for (var ti: usize = 0; ti < topo_len; ti += 1) {
+        let dslot = self.bundle.comp_derived_order[comp_i][ti];
+        let code_idx = self.bundle.slots[(comp_slot_first + (dslot as u32)) as usize].derived_code;
+        if (!reads_any_dirty_slot(&self.bundle, code_idx, &*dirty_slots)) {
+            continue;
+        }
+        var eval_ok = false;
+        var next_val: Value = .none_val;
+        if (owner < 0) {
+            match eval_expr(&self.bundle, code_idx, &self.slot_values, &self.list_lens, &empty_rows, &mut budget) {
+                ok(v) => { next_val = move v; eval_ok = true; },
+                err(_) => {},
+            };
+        } else {
+            let ci = owner as usize;
+            match eval_expr(&self.bundle, code_idx, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget) {
+                ok(v) => { next_val = move v; eval_ok = true; },
+                err(_) => {},
+            };
+        }
+        if (!eval_ok) {
+            return err(.vm_failed);
+        }
+        if (owner < 0) {
+            self.derived_eval_counts[dslot as usize] += 1;
+            if (!next_val.eq(&self.slot_values[dslot as usize])) {
+                self.slot_values[dslot as usize] = move next_val;
+                (*dirty_slots)[dslot as usize] = true;
+            }
+        } else {
+            let ci = owner as usize;
+            self.children[ci].derived_eval_counts[dslot as usize] += 1;
+            if (!next_val.eq(&self.children[ci].slot_values[dslot as usize])) {
+                self.children[ci].slot_values[dslot as usize] = move next_val;
+                (*dirty_slots)[dslot as usize] = true;
+            }
+        }
+    }
+
+    // 2. Evaluate ONLY template bindings belonging to `comp_i` that read a dirty slot (or initial pass).
+    let n_binds = self.bundle.binds.len();
+    for (var bi: usize = 0; bi < n_binds; bi += 1) {
+        let br = self.bundle.binds[bi];
+        if (br.scope > 0 || br.target_kind == BIND_DERIVED) {
+            continue;
+        }
+        if (br.site < comp_site_first || br.site >= comp_site_end) {
+            continue;
+        }
+        var first_eval = false;
+        if (owner < 0) { first_eval = self.bind_eval_counts[bi] == 0; }
+        else { first_eval = self.children[owner as usize].bind_eval_counts[bi] == 0; }
+        if (!first_eval && !reads_any_dirty_slot(&self.bundle, br.code, &*dirty_slots)) {
+            continue;
+        }
+        var next_val: Value = .none_val;
+        if (owner < 0) {
+            let eres = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
+            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            self.bind_eval_counts[bi] += 1;
+            if (first_eval || !next_val.eq(&self.last_bind_values[bi])) {
+                try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+            }
+        } else {
+            let ci = owner as usize;
+            let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
+            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            self.children[ci].bind_eval_counts[bi] += 1;
+            if (first_eval || !next_val.eq(&self.children[ci].last_bind_values[bi])) {
+                try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+            }
+        }
+    }
+    return ok();
 }
 
 fn ComponentInstance.propagate_dirty(
@@ -849,50 +1211,7 @@ fn ComponentInstance.propagate_dirty(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ) fails StoreError {
-    var budget = EvalBudget.default();
-    var empty_rows = ArrayList<RecordRow>.new();
-
-    // 1. Evaluate derived DAG in verified topological order (with equal-value cutoff!)
-    let topo = &self.bundle.comp_derived_order[self.comp_idx];
-    let comp_slot_first = self.bundle.comps[self.comp_idx].slot_first;
-    for (var ti: usize = 0; ti < topo.len(); ti += 1) {
-        let dslot = (*topo)[ti];
-        let code_idx = self.bundle.slots[(comp_slot_first + (dslot as u32)) as usize].derived_code;
-        if (!reads_any_dirty_slot(&self.bundle, code_idx, &*dirty_slots)) {
-            continue;
-        }
-        let eval_res = eval_expr(&self.bundle, code_idx, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
-        if (match &eval_res { ok(_) => false, err(_) => true, }) {
-            return err(.vm_failed);
-        }
-        let next_val = match move eval_res { ok(v) => move v, err(_) => .none_val, };
-        self.derived_eval_counts[dslot as usize] += 1;
-        if (!next_val.eq(&self.slot_values[dslot as usize])) {
-            self.slot_values[dslot as usize] = move next_val;
-            (*dirty_slots)[dslot as usize] = true;
-        }
-    }
-
-    // 2. Evaluate ONLY template bindings that read a dirty slot (skip row-scoped binds evaluated separately).
-    for (var bi: usize = 0; bi < self.bundle.binds.len(); bi += 1) {
-        let br = &self.bundle.binds[bi];
-        if (br.scope > 0 || br.target_kind == BIND_DERIVED) {
-            continue;
-        }
-        if (!reads_any_dirty_slot(&self.bundle, br.code, &*dirty_slots)) {
-            continue;
-        }
-        let eval_res = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
-        if (match &eval_res { ok(_) => false, err(_) => true, }) {
-            return err(.vm_failed);
-        }
-        let next_val = match move eval_res { ok(v) => move v, err(_) => .none_val, };
-        self.bind_eval_counts[bi] += 1;
-        if (!next_val.eq(&self.last_bind_values[bi])) {
-            self.apply_binding_value(bi, move next_val, store, a11y, now_ms);
-        }
-    }
-    return ok();
+    return self.propagate_owner_dirty(-1, dirty_slots, store, a11y, now_ms);
 }
 
 pub fn ComponentInstance.begin_txn(self: &ComponentInstance): BatchTxn {
@@ -973,6 +1292,23 @@ pub fn ComponentInstance.set_theme(
             }
         }
     }
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        let cc = &self.bundle.comps[self.children[ci].comp_idx];
+        for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
+            let nid = self.children[ci].site_nodes[local_s as usize];
+            if (!nid.is_valid()) { continue; }
+            let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
+            if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+                let prog = &self.bundle.style_progs[sr.style as usize];
+                for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+                    let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+                    if (op.vkind == VKIND_TOKEN) {
+                        apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Executes matching ONEV event handler(s), atomically committing resulting STORE effects.
@@ -1014,6 +1350,81 @@ pub fn ComponentInstance.dispatch_event(
     return ok(move emitted);
 }
 
+/// Dispatches an event inside a mounted `ChildInstance`, mutating child state & bubbling emitted events to parent handlers.
+pub fn ComponentInstance.dispatch_child_event(
+    self: &mut ComponentInstance,
+    child_idx: usize,
+    local_site: u32,
+    event_id: u32,
+    args: &ArrayList<Value>,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): ArrayList<HandlerEffect> fails StoreError {
+    var emitted = ArrayList<HandlerEffect>.new();
+    let child_comp_idx = self.children[child_idx].comp_idx;
+    let abs_site = self.bundle.comps[child_comp_idx].site_first + local_site;
+    var budget = EvalBudget.default();
+
+    let n_onevs = self.bundle.onevs.len();
+    for (var oi: usize = 0; oi < n_onevs; oi += 1) {
+        let ov = self.bundle.onevs[oi];
+        if (ov.site == abs_site && ov.event == event_id) {
+            let hres = exec_handler(&self.bundle, ov.code, &self.children[child_idx].slot_values, &self.children[child_idx].list_lens, args, &mut budget);
+            if (match &hres { ok(_) => false, err(_) => true, }) {
+                return err(.vm_failed);
+            }
+            let effects = match move hres { ok(ef) => move ef, err(_) => ArrayList<HandlerEffect>.new(), };
+
+            var dirty = ArrayList<bool>.new();
+            for (var si: usize = 0; si < self.children[child_idx].slot_values.len(); si += 1) { dirty.push(false); }
+            var any_dirty = false;
+            var bubble_events = ArrayList<u16>.new();
+            var bubble_args = ArrayList<ArrayList<Value>>.new();
+
+            for (var ei: usize = 0; ei < effects.len(); ei += 1) {
+                match &effects[ei] {
+                    .store_slot { slot, value } => {
+                        let sl = (*slot) as usize;
+                        if (sl < self.children[child_idx].slot_values.len() && !value.eq(&self.children[child_idx].slot_values[sl])) {
+                            self.children[child_idx].slot_values[sl] = value.clone();
+                            dirty[sl] = true;
+                            any_dirty = true;
+                        }
+                    },
+                    .emit_event { event, args: ea } => {
+                        bubble_events.push(*event);
+                        var copied = ArrayList<Value>.new();
+                        for (var j: usize = 0; j < ea.len(); j += 1) { copied.push((*ea)[j].clone()); }
+                        bubble_args.push(move copied);
+                    },
+                }
+            }
+            if (any_dirty) {
+                try self.propagate_owner_dirty(child_idx as i32, &mut dirty, store, a11y, now_ms);
+            }
+
+            let child_comp = self.bundle.comps[child_comp_idx];
+            let p_owner = self.children[child_idx].parent_child_idx;
+            let p_site = self.children[child_idx].parent_local_site;
+            for (var bi: usize = 0; bi < bubble_events.len(); bi += 1) {
+                let ev_local = bubble_events[bi] as u32;
+                let ev_name_id = self.bundle.events[(child_comp.event_first + ev_local) as usize].name;
+                var pe = ArrayList<HandlerEffect>.new();
+                if (p_owner < 0) {
+                    pe = try self.dispatch_event(p_site, ev_name_id, &bubble_args[bi], store, a11y, now_ms);
+                } else {
+                    pe = try self.dispatch_child_event(p_owner as usize, p_site, ev_name_id, &bubble_args[bi], store, a11y, now_ms);
+                }
+                while let eff = pe.pop() {
+                    emitted.push(move eff);
+                }
+            }
+        }
+    }
+    return ok(move emitted);
+}
+
 /// Hot reloads from untrusted `.uib` bytes off to the side: preserves matching `@state` slots & `NodeId`s;
 /// leaves committed state & nodes untouched if candidate bundle fails validation!
 pub fn ComponentInstance.reload_bundle(
@@ -1038,6 +1449,14 @@ pub fn ComponentInstance.reload_bundle(
             message: String.from("component missing in reloaded bundle"),
         });
     }
+
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
+            let nid = self.children[ci].site_nodes[si];
+            if (nid.is_valid()) { a11y.remove_node(nid); }
+        }
+    }
+    self.children.clear();
 
     // Preserve @state slot values where (name, type_word) match
     let old_c = &self.bundle.comps[self.comp_idx];
@@ -1087,16 +1506,8 @@ pub fn ComponentInstance.reload_bundle(
     self.bind_eval_counts = move new_bind_counts;
     self.last_bind_values = move new_bind_vals;
 
-    var skip_until: u32 = 0;
-    for (var local_s: u32 = 0; local_s < self.bundle.comps[self.comp_idx].site_count; local_s += 1) {
-        if (local_s < skip_until) { continue; }
-        let sr = &self.bundle.sites[(self.bundle.comps[self.comp_idx].site_first + local_s) as usize];
-        if (sr.kind == SITE_BRANCH) {
-            skip_until = sr.end;
-            continue;
-        }
-        self.mount_site(local_s, store, a11y);
-    }
+    let site_count = self.bundle.comps[self.comp_idx].site_count;
+    self.mount_site_range(-1, 0, site_count, NodeId.invalid(), NONE_U32, store, a11y);
 
     var all_dirty = ArrayList<bool>.new();
     for (var si: usize = 0; si < self.slot_values.len(); si += 1) { all_dirty.push(true); }
@@ -1105,6 +1516,15 @@ pub fn ComponentInstance.reload_bundle(
 }
 
 pub fn ComponentInstance.unmount(self: &mut ComponentInstance, store: &mut NodeStore, a11y: &mut A11yRegistry) {
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
+            let nid = self.children[ci].site_nodes[si];
+            if (nid.is_valid()) {
+                a11y.remove_node(nid);
+            }
+        }
+    }
+    self.children.clear();
     for (var i: usize = 0; i < self.site_nodes.len(); i += 1) {
         let nid = self.site_nodes[i];
         if (nid.is_valid()) {

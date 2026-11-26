@@ -333,6 +333,68 @@ class PtahCliTest(unittest.TestCase):
         self.assertEqual(msgs[3]["id"], 2)
         self.assertIsNone(msgs[3]["result"])
 
+    def test_project_manifest_build_and_meta_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = pathlib.Path(tmp)
+            card = tdir / "card.uix"
+            screen = tdir / "screen.uix"
+            manifest = tdir / "ptah.json"
+            out_uib = tdir / "app.uib"
+            meta_dir = tdir / "meta"
+
+            card.write_text(
+                "@ui 1\n"
+                "@component ui.Card\n"
+                "@prop string title\n"
+                "@slot default\n"
+                "@event close()\n"
+                "<column><text>@title</text><slot><text>Fallback</text></slot><button on:click=\"emit close()\">X</button></column>\n",
+                encoding="utf-8",
+            )
+            screen.write_text(
+                "@ui 1\n"
+                "@component app.Main\n"
+                '@import "./card.uix" as Card\n'
+                '@state string heading = "Hello"\n'
+                "<column><Card title=\"@heading\"><text>Body</text></Card></column>\n",
+                encoding="utf-8",
+            )
+            manifest.write_text(
+                json.dumps({"components": ["card.uix", "screen.uix"], "entry": "app.Main"}),
+                encoding="utf-8",
+            )
+
+            chk = subprocess.run(
+                [str(self.ptah_exe), "check", str(manifest), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+            self.assertTrue(json.loads(chk.stdout)["ok"])
+
+            bld = subprocess.run(
+                [str(self.ptah_exe), "build", str(manifest), "-o", str(out_uib), "--meta-dir", str(meta_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
+            self.assertTrue(out_uib.is_file() and out_uib.stat().st_size > 64)
+            self.assertTrue((meta_dir / "ui_card.meta.json").is_file())
+            self.assertTrue((meta_dir / "app_main.meta.json").is_file())
+
+            ins = subprocess.run(
+                [str(self.ptah_exe), "inspect", str(out_uib), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ins.returncode, 0, ins.stderr)
+            rep = json.loads(ins.stdout)
+            names = [c["name"] for c in rep["components"]]
+            self.assertEqual(names, ["ui.Card", "app.Main"])
+
 
 if __name__ == "__main__":
     unittest.main()

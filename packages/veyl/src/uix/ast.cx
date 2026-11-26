@@ -160,10 +160,25 @@ pub struct CssRule {
     pub span: Span;
 }
 
+pub struct ImportDecl {
+    pub path: String;
+    pub alias: String;
+    pub is_plugin: bool;
+    pub plugin_hash: u64;
+    pub span: Span;
+}
+
+pub struct ContentSlotDecl {
+    pub name: String;
+    pub span: Span;
+}
+
 pub struct UixFile {
     pub version: u32;
     pub component: String;
     pub component_span: Span;
+    pub imports: ArrayList<ImportDecl>;
+    pub content_slots: ArrayList<ContentSlotDecl>;
     pub records: ArrayList<RecordDecl>;
     pub slots: ArrayList<SlotDecl>;
     pub events: ArrayList<EventDecl>;
@@ -183,6 +198,8 @@ pub fn UixFile.new(): UixFile {
         version: 0,
         component: String.new(),
         component_span: empty_span(),
+        imports: ArrayList<ImportDecl>.new(),
+        content_slots: ArrayList<ContentSlotDecl>.new(),
         records: ArrayList<RecordDecl>.new(),
         slots: ArrayList<SlotDecl>.new(),
         events: ArrayList<EventDecl>.new(),

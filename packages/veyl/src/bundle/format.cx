@@ -2146,8 +2146,8 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         var want_res = type_word(TYPE_STRING, 0, false);
         if (br.target_kind == BIND_IF_COND || br.target_kind == BIND_CLASS_TOGGLE) {
             want_res = type_word(TYPE_BOOL, 0, false);
-        } else if (br.target_kind == BIND_STYLE_NUM) {
-            want_res = desc.result_type; // i64 or f64
+        } else if (br.target_kind == BIND_STYLE_NUM || br.target_kind == BIND_CHILD_PROP) {
+            want_res = desc.result_type;
         } else if (br.target_kind == BIND_TEXT || br.target_kind == BIND_TWO_WAY_VALUE || br.target_kind == BIND_A11Y) {
             want_res = type_word(TYPE_STRING, 0, false);
         }
