@@ -20,6 +20,7 @@ import sample_common::WindowEvent;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::ffi::cstr::CStr;
+import std::math;
 import std::memory;
 import std::memory::Uninit;
 import std::thread;
@@ -586,11 +587,8 @@ fn create_shader_module(
     var words = ArrayList<u32>.new();
     try words.try_resize_zeroed(word_count);
     for (var i: usize = 0; i < word_count; i += 1) {
-        let b0 = bytes[i * 4] as u32;
-        let b1 = bytes[i * 4 + 1] as u32;
-        let b2 = bytes[i * 4 + 2] as u32;
-        let b3 = bytes[i * 4 + 3] as u32;
-        words[i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+        let base = i * 4;
+        words[i] = u32.from_le_bytes([bytes[base], bytes[base + 1], bytes[base + 2], bytes[base + 3]]);
     }
     let ci = vk::VkShaderModuleCreateInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,

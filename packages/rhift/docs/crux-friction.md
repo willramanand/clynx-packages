@@ -278,7 +278,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-025 (G1.3/G1.5) — No explicit endian byte helpers (`u32.from_le_bytes` / `to_le_bytes`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; `std::math` `u32.from_le_bytes` replaced manual byte shifts in `shaders/src/lib.cx` and `samples/triangle/src/vulkan_triangle.cx`)
 - **Repro**:
   ```crux
   // Repeated when decoding SPIR-V / DXBC headers and aligned u32 shader words:
