@@ -20,6 +20,7 @@ import sample_common::WindowEvent;
 import std::collection;
 import std::collection::ArrayList;
 import std::dylib::Library;
+import std::ffi::cstr::CStr;
 import std::memory;
 import std::memory::Uninit;
 import std::thread;
@@ -31,8 +32,6 @@ import vulkan_loader::VkError;
 import vulkan_loader::VkGlobalFns;
 import vulkan_loader::VkInstanceFns;
 import vulkan_loader::check_vk;
-import vulkan_loader::cstr_eq_bounded;
-import vulkan_loader::cstr_eq_cstr_bounded;
 
 pub enum AdapterChoice {
     hardware,
@@ -50,7 +49,7 @@ const GOLDEN_H: u32 = 64;
 const WAIT_TIMEOUT_NS: u64 = 10000000000; // 10 s bounded wait
 const EXTENT_SPECIAL: u32 = 0xFFFFFFFF;
 
-fn has_instance_layer(vkg: &VkGlobalFns, name: Slice<u8>): bool fails VkError {
+fn has_instance_layer(vkg: &VkGlobalFns, name: CStr): bool fails VkError {
     var count: u32 = 0;
     unsafe {
         try check_vk((vkg.enumerate_instance_layer_properties)(&raw mut count, null));
@@ -70,15 +69,17 @@ fn has_instance_layer(vkg: &VkGlobalFns, name: Slice<u8>): bool fails VkError {
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            if (cstr_eq_bounded(&raw buf[i].layerName[0], 256, name)) {
-                return ok(true);
+            if let got = CStr.from_ptr_bounded(&buf, &raw buf[i].layerName[0], 256) {
+                if (got.eq(name)) {
+                    return ok(true);
+                }
             }
         }
     }
     return ok(false);
 }
 
-fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: Slice<u8>): bool fails VkError {
+fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: CStr): bool fails VkError {
     var count: u32 = 0;
     unsafe {
         let r0 = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, null);
@@ -101,39 +102,10 @@ fn has_instance_extension(vkg: &VkGlobalFns, layer: (const c_char*)?, name: Slic
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            if (cstr_eq_bounded(&raw buf[i].extensionName[0], 256, name)) {
-                return ok(true);
-            }
-        }
-    }
-    return ok(false);
-}
-
-fn has_instance_extension_cstr(vkg: &VkGlobalFns, layer: (const c_char*)?, name: const c_char*): bool fails VkError {
-    var count: u32 = 0;
-    unsafe {
-        let r0 = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, null);
-        if (r0 != vk::VkResult.VK_SUCCESS) {
-            return ok(false);
-        }
-    }
-    if (count == 0) {
-        return ok(false);
-    }
-    var buf = ArrayList<vk::VkExtensionProperties>.new();
-    try buf.try_resize_zeroed(count as usize);
-    unsafe {
-        let r = (vkg.enumerate_instance_extension_properties)(layer, &raw mut count, buf.as_mut_slice().as_mut_ptr());
-        if (r != vk::VkResult.VK_SUCCESS && r != vk::VkResult.VK_INCOMPLETE) {
-            return err(VkError.vk_result { code: r.raw() });
-        }
-        var n = count as usize;
-        if (n > buf.len()) {
-            n = buf.len();
-        }
-        for (var i: usize = 0; i < n; i += 1) {
-            if (cstr_eq_cstr_bounded(&raw buf[i].extensionName[0], 256, name)) {
-                return ok(true);
+            if let got = CStr.from_ptr_bounded(&buf, &raw buf[i].extensionName[0], 256) {
+                if (got.eq(name)) {
+                    return ok(true);
+                }
             }
         }
     }
@@ -143,7 +115,7 @@ fn has_instance_extension_cstr(vkg: &VkGlobalFns, layer: (const c_char*)?, name:
 fn has_device_extension(
     vki: &VkInstanceFns,
     phys: vk::VkPhysicalDevice,
-    name: Slice<u8>,
+    name: CStr,
 ): bool fails VkError {
     var count: u32 = 0;
     unsafe {
@@ -164,8 +136,10 @@ fn has_device_extension(
             n = buf.len();
         }
         for (var i: usize = 0; i < n; i += 1) {
-            if (cstr_eq_bounded(&raw buf[i].extensionName[0], 256, name)) {
-                return ok(true);
+            if let got = CStr.from_ptr_bounded(&buf, &raw buf[i].extensionName[0], 256) {
+                if (got.eq(name)) {
+                    return ok(true);
+                }
             }
         }
     }
@@ -214,8 +188,8 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
     var ext_ptrs: (const c_char*)[8] = [c"".ptr(); 8];
     var ext_count: u32 = 0;
 
-    let val_layer_c = c"VK_LAYER_KHRONOS_validation".ptr();
-    let val_layer_b = "VK_LAYER_KHRONOS_validation".bytes();
+    let val_layer = c"VK_LAYER_KHRONOS_validation";
+    let val_layer_c = val_layer.ptr();
 
     let dbg_ci = vk::VkDebugUtilsMessengerCreateInfoEXT {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
@@ -259,11 +233,11 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
 
     var inst_pnext: (const void*)? = null;
     if (enable_debug) {
-        if (!(try has_instance_layer(&vkg, val_layer_b))) {
+        if (!(try has_instance_layer(&vkg, val_layer))) {
             return err(VkError.validation_unavailable);
         }
-        let has_dbg_u = (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_debug_utils".bytes()))
-            || (try has_instance_extension(&vkg, null, "VK_EXT_debug_utils".bytes()));
+        let has_dbg_u = (try has_instance_extension(&vkg, val_layer_c, c"VK_EXT_debug_utils"))
+            || (try has_instance_extension(&vkg, null, c"VK_EXT_debug_utils"));
         if (!has_dbg_u) {
             return err(VkError.validation_unavailable);
         }
@@ -272,11 +246,11 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
         ext_ptrs[ext_count as usize] = c"VK_EXT_debug_utils".ptr();
         ext_count += 1;
 
-        if (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_layer_settings".bytes())) {
+        if (try has_instance_extension(&vkg, val_layer_c, c"VK_EXT_layer_settings")) {
             ext_ptrs[ext_count as usize] = c"VK_EXT_layer_settings".ptr();
             ext_count += 1;
             inst_pnext = (&raw layer_settings_ci).cast<void>();
-        } else if (try has_instance_extension(&vkg, val_layer_c, "VK_EXT_validation_features".bytes())) {
+        } else if (try has_instance_extension(&vkg, val_layer_c, c"VK_EXT_validation_features")) {
             ext_ptrs[ext_count as usize] = c"VK_EXT_validation_features".ptr();
             ext_count += 1;
             inst_pnext = (&raw val_features_ci).cast<void>();
@@ -286,15 +260,16 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
     }
 
     if (need_surface) {
-        if (!(try has_instance_extension(&vkg, null, "VK_KHR_surface".bytes()))) {
+        let plat_ext = vulkan_loader::platform_surface_ext();
+        if (!(try has_instance_extension(&vkg, null, c"VK_KHR_surface"))) {
             return err(VkError.surface_unsupported);
         }
-        if (!(try has_instance_extension_cstr(&vkg, null, vulkan_loader::platform_surface_ext_cstr()))) {
+        if (!(try has_instance_extension(&vkg, null, plat_ext))) {
             return err(VkError.surface_unsupported);
         }
         ext_ptrs[ext_count as usize] = c"VK_KHR_surface".ptr();
         ext_count += 1;
-        ext_ptrs[ext_count as usize] = vulkan_loader::platform_surface_ext_cstr();
+        ext_ptrs[ext_count as usize] = plat_ext.ptr();
         ext_count += 1;
     }
 
@@ -506,7 +481,7 @@ fn pick_physical_device(
             }
 
             if (need_surface) {
-                if (!(try has_device_extension(vki, phys, "VK_KHR_swapchain".bytes()))) {
+                if (!(try has_device_extension(vki, phys, c"VK_KHR_swapchain"))) {
                     continue;
                 }
             }

@@ -11,6 +11,7 @@ import rhift_vulkan::linux as vk;
 import sample_common::NativeHandles;
 import std::atomic::Atomic;
 import std::dylib::Library;
+import std::ffi::cstr::CStr;
 import std::io;
 import std::memory;
 import std::memory::AllocError;
@@ -86,23 +87,10 @@ export C fn rhift_vk_debug_callback(
         if let cd = callback_data {
             unsafe {
                 if let msg_ptr = (*cd).pMessage {
-                    // Sanitize untrusted C bytes to ASCII in a fixed stack buffer (zero alloc in C callback,
-                    // guaranteed well-formed UTF-8, never splits multi-byte codepoints at the 1024-byte cap).
                     var ascii_buf: u8[1024] = [0; 1024];
-                    var n: usize = 0;
-                    while (n < 1024) {
-                        let b = msg_ptr.add(n).read() as u8;
-                        if (b == 0) {
-                            break;
-                        }
-                        if ((b >= 32 && b <= 126) || b == 9 || b == 10) {
-                            ascii_buf[n] = b;
-                        } else {
-                            ascii_buf[n] = 63; // '?'
-                        }
-                        n += 1;
+                    if let msg = CStr.from_ptr_bounded(&msg_ptr, msg_ptr, 8192) {
+                        discard io::eprintln(msg.to_ascii_lossy((&mut ascii_buf)[0..1024]));
                     }
-                    discard io::eprintln(StringView.from_utf8_unchecked((&ascii_buf)[0..n]));
                 }
             }
         }
@@ -119,38 +107,6 @@ pub fn check_vk(res: vk::VkResult) fails VkError {
         return err(VkError.vk_result { code: res.raw() });
     }
     return ok();
-}
-
-// TEMP WORKAROUND (F-021): std::ffi::CStr lacks inbound from_ptr_bounded.
-pub fn cstr_eq_bounded(buf: const c_char*, max_len: usize, expected: Slice<u8>): bool {
-    if (expected.len() >= max_len) {
-        return false;
-    }
-    unsafe {
-        for (var i: usize = 0; i < expected.len(); i += 1) {
-            let b = buf.add(i).read() as u8;
-            if (b != expected[i]) {
-                return false;
-            }
-        }
-        return buf.add(expected.len()).read() == 0;
-    }
-}
-
-pub fn cstr_eq_cstr_bounded(buf: const c_char*, max_len: usize, expected: const c_char*): bool {
-    unsafe {
-        for (var i: usize = 0; i < max_len; i += 1) {
-            let a = buf.add(i).read();
-            let b = expected.add(i).read();
-            if (a != b) {
-                return false;
-            }
-            if (a == 0) {
-                return true;
-            }
-        }
-    }
-    return false;
 }
 
 @target::os("windows")
@@ -427,13 +383,13 @@ pub fn VkDeviceFns.load(
 }
 
 @target::os("windows")
-pub fn platform_surface_ext_cstr(): const c_char* {
-    return c"VK_KHR_win32_surface".ptr();
+pub fn platform_surface_ext(): CStr {
+    return c"VK_KHR_win32_surface";
 }
 
 @target::os("linux")
-pub fn platform_surface_ext_cstr(): const c_char* {
-    return c"VK_KHR_xcb_surface".ptr();
+pub fn platform_surface_ext(): CStr {
+    return c"VK_KHR_xcb_surface";
 }
 
 @target::os("windows")

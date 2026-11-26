@@ -240,7 +240,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-021 (G1.5) — `std::ffi::CStr` has no safe inbound C-string constructors (`from_ptr` / `from_ptr_bounded`)
 - **Severity**: `ugly`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.m`; deleted `cstr_eq_bounded`, `cstr_eq_cstr_bounded`, and manual ASCII sanitizer in favor of `CStr.from_ptr_bounded`, `CStr.eq`, and `CStr.to_ascii_lossy`)
 - **Repro**:
   `std::ffi::CStr` / `CString` currently cover passing strings *to* C (`from_bytes_with_nul_unchecked`, `.ptr()`), but offer no safe way to read NUL-terminated C strings *back* from C structs/callbacks (`VkLayerProperties.layerName: c_char[256]`, `VkDebugUtilsMessengerCallbackDataEXT.pMessage: (const c_char*)?`).
 - **Wanted**: `unsafe CStr.from_ptr_bounded(ptr: const c_char*, max_len: usize): CStr?` (plus bounded equality and lossy/ASCII conversion helpers) in `std::ffi`.
