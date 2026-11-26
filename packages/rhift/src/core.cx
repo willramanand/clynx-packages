@@ -1,6 +1,7 @@
 // Generic Rhift core API: Instance<B>, Device<B>, DeviceCore<B>, Queue<B>, and Features tokens
 // (rhift-design.md §4.1–§4.4, G2.1).
-// Zero unsafe code in core; all FFI and OS/driver calls live inside `hal::*`.
+// All unsafe calls are confined to invoking `B.*` HAL operations with handles exclusively owned
+// by the typed `Instance<B>`, `Device<B>`, and `Queue<B>` wrappers.
 module core;
 
 import error::FeatureId;
@@ -147,7 +148,10 @@ pub struct Instance<B: Backend> {
 drop fn Instance(self: &mut Instance<B>) {
     if (self.alive) {
         self.alive = false;
-        B.destroy_instance(self.raw);
+        // SAFETY: `self.raw` was created by `B.create_instance` and is destroyed exactly once.
+        unsafe {
+            B.destroy_instance(self.raw);
+        }
     }
 }
 
@@ -162,7 +166,10 @@ pub fn Instance.backend_kind(self: &Instance<B>): Picked {
 }
 
 pub fn Instance.adapters(self: &Instance<B>): Slice<AdapterInfo> from self {
-    return B.adapters(&self.raw);
+    // SAFETY: `self.raw` is a live `B` instance owned by `self`; returned slice borrows `self`.
+    unsafe {
+        return B.adapters(&self.raw);
+    }
 }
 
 pub fn Instance.open(
@@ -176,65 +183,68 @@ pub fn Instance.open(
     if (!self.alive) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
-    let list = B.adapters(&self.raw);
-    if ((adapter.index as usize) >= list.len()) {
-        return err(GpuError.invalid { what: InvalidKind.adapter_index });
+    // SAFETY: `self.raw` is a live `B` instance owned by `self`.
+    unsafe {
+        let list = B.adapters(&self.raw);
+        if ((adapter.index as usize) >= list.len()) {
+            return err(GpuError.invalid { what: InvalidKind.adapter_index });
+        }
+        let actual = list[adapter.index as usize];
+        try check_requested_features(desc.request, actual.supported);
+
+        let opened = try B.open_device(self.raw, adapter.index, &desc);
+
+        let dev_id = DeviceId.from_repr(NEXT_DEVICE_ID.fetch_add_wrapping(1));
+        let gfx_id = B.queue_id(opened.graphics);
+        let gfx_kind = B.queue_kind(opened.graphics);
+
+        var compute_q: Queue<B>? = null;
+        if let cq = opened.compute {
+            compute_q = Queue<B> {
+                device_id: dev_id,
+                queue_id: B.queue_id(cq),
+                queue_kind: B.queue_kind(cq),
+                raw: cq,
+                last_serial: Serial.from_repr(0),
+            };
+        }
+
+        var copy_q: Queue<B>? = null;
+        if let xq = opened.copy {
+            copy_q = Queue<B> {
+                device_id: dev_id,
+                queue_id: B.queue_id(xq),
+                queue_kind: B.queue_kind(xq),
+                raw: xq,
+                last_serial: Serial.from_repr(0),
+            };
+        }
+
+        return ok(Device<B> {
+            core: DeviceCore<B> {
+                dev_id: dev_id,
+                adapter: actual,
+                max_frames: desc.frames_in_flight,
+                epoch: Atomic<u64>.new(1),
+                retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
+                raw: opened.device,
+            },
+            graphics: Queue<B> {
+                device_id: dev_id,
+                queue_id: gfx_id,
+                queue_kind: gfx_kind,
+                raw: opened.graphics,
+                last_serial: Serial.from_repr(0),
+            },
+            compute: move compute_q,
+            copy: move copy_q,
+            features: mint_features(dev_id, opened.granted),
+        });
     }
-    let actual = list[adapter.index as usize];
-    try check_requested_features(desc.request, actual.supported);
-
-    let opened = try B.open_device(self.raw, adapter.index, &desc);
-
-    let dev_id = DeviceId.from_repr(NEXT_DEVICE_ID.fetch_add_wrapping(1));
-    let gfx_id = B.queue_id(opened.graphics);
-    let gfx_kind = B.queue_kind(opened.graphics);
-
-    var compute_q: Queue<B>? = null;
-    if let cq = opened.compute {
-        compute_q = Queue<B> {
-            device_id: dev_id,
-            queue_id: B.queue_id(cq),
-            queue_kind: B.queue_kind(cq),
-            raw: cq,
-            last_serial: Serial.from_repr(0),
-        };
-    }
-
-    var copy_q: Queue<B>? = null;
-    if let xq = opened.copy {
-        copy_q = Queue<B> {
-            device_id: dev_id,
-            queue_id: B.queue_id(xq),
-            queue_kind: B.queue_kind(xq),
-            raw: xq,
-            last_serial: Serial.from_repr(0),
-        };
-    }
-
-    return ok(Device<B> {
-        core: DeviceCore<B> {
-            dev_id: dev_id,
-            adapter: actual,
-            max_frames: desc.frames_in_flight,
-            epoch: Atomic<u64>.new(1),
-            retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
-            raw: opened.device,
-        },
-        graphics: Queue<B> {
-            device_id: dev_id,
-            queue_id: gfx_id,
-            queue_kind: gfx_kind,
-            raw: opened.graphics,
-            last_serial: Serial.from_repr(0),
-        },
-        compute: move compute_q,
-        copy: move copy_q,
-        features: mint_features(dev_id, opened.granted),
-    });
 }
 
 // =========================================================================
-// DeviceCore<B> (shared part of Device<B>; usable across threads)
+// DeviceCore<B> (Share + Transfer: usable concurrently across worker threads)
 // =========================================================================
 
 pub struct DeviceCore<B: Backend> {
@@ -268,47 +278,56 @@ pub fn DeviceCore.advance_epoch(self: &DeviceCore<B>): u64 {
 
 pub fn DeviceCore.completed(self: &DeviceCore<B>, q_id: QueueId): Serial {
     if let dev = self.raw {
-        return B.queue_completed_serial(dev, q_id);
+        // SAFETY: `dev` is a live `B` device owned by `Device<B>`.
+        unsafe {
+            return B.queue_completed_serial(dev, q_id);
+        }
     }
     return Serial.from_repr(0);
 }
 
 pub fn DeviceCore.wait(self: &DeviceCore<B>, sub: Submission, timeout_ns: u64): bool fails GpuError {
     if let dev = self.raw {
-        return B.device_wait_serial(dev, sub, timeout_ns);
-    }
-    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-}
-
-pub fn DeviceCore.wait_idle(self: &DeviceCore<B>) fails GpuError {
-    if let dev = self.raw {
-        return B.device_wait_idle(dev);
+        // SAFETY: `dev` is a live `B` device owned by `Device<B>`; timeline waits are thread-safe.
+        unsafe {
+            return B.device_wait_serial(dev, sub, timeout_ns);
+        }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 pub fn DeviceCore.debug_message_count(self: &DeviceCore<B>): u64 {
     if let dev = self.raw {
-        return B.device_debug_messages(dev);
+        // SAFETY: `dev` is a live `B` device owned by `Device<B>`.
+        unsafe {
+            return B.device_debug_messages(dev);
+        }
     }
     return 0;
 }
 
 pub fn DeviceCore.is_lost(self: &DeviceCore<B>): bool {
     if let dev = self.raw {
-        return B.device_is_lost(dev);
+        // SAFETY: `dev` is a live `B` device owned by `Device<B>`.
+        unsafe {
+            return B.device_is_lost(dev);
+        }
     }
     return true;
 }
 
 pub fn DeviceCore.lost_reason(self: &DeviceCore<B>): LostReason? {
     if let dev = self.raw {
-        return B.device_lost_reason(dev);
+        // SAFETY: `dev` is a live `B` device owned by `Device<B>`.
+        unsafe {
+            return B.device_lost_reason(dev);
+        }
     }
     return LostReason.unknown;
 }
 
-pub fn DeviceCore.raw_handle(self: &DeviceCore<B>): RawDevice? {
+// Escape hatch (Principle 12): returns the untyped HAL handle; caller must never destroy or alias wrong backend.
+pub unsafe fn DeviceCore.raw_handle(self: &DeviceCore<B>): RawDevice? {
     return self.raw;
 }
 
@@ -323,14 +342,24 @@ pub fn DeviceCore.track_resource(
     return g.get_mut().track(kind, slot, generation);
 }
 
-pub fn DeviceCore.pin_resource(self: &DeviceCore<B>, slot: u32, generation: u32): bool {
+pub fn DeviceCore.pin_resource(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+): bool {
     var g = self.retire_q.lock();
-    return g.get_mut().pin(slot, generation);
+    return g.get_mut().pin(kind, slot, generation);
 }
 
-pub fn DeviceCore.unpin_resource(self: &DeviceCore<B>, slot: u32, generation: u32): bool {
+pub fn DeviceCore.unpin_resource(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+): bool {
     var g = self.retire_q.lock();
-    return g.get_mut().unpin(slot, generation);
+    return g.get_mut().unpin(kind, slot, generation);
 }
 
 pub fn DeviceCore.enqueue_retire(
@@ -384,7 +413,7 @@ pub fn Queue.last_submitted(self: &Queue<B>): Serial {
     return self.last_serial;
 }
 
-pub fn Queue.raw_handle(self: &Queue<B>): RawQueue? {
+pub unsafe fn Queue.raw_handle(self: &Queue<B>): RawQueue? {
     return self.raw;
 }
 
@@ -395,9 +424,12 @@ pub fn Queue.signal(self: &mut Queue<B>, core: &DeviceCore<B>): Submission fails
     }
     if let dev = core.raw {
         if let q = self.raw {
-            let s = try B.queue_signal(dev, q);
-            self.last_serial = s;
-            return ok(Submission { queue: self.queue_id, serial: s });
+            // SAFETY: `dev` and `q` match `device_id` and belong to backend `B`; `&mut self` ensures exclusive queue access.
+            unsafe {
+                let s = try B.queue_signal(dev, q);
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -410,7 +442,10 @@ pub fn Queue.wait_for(self: &mut Queue<B>, core: &DeviceCore<B>, other: Submissi
     }
     if let dev = core.raw {
         if let q = self.raw {
-            return B.queue_wait_for(dev, q, other);
+            // SAFETY: `dev` and `q` match `device_id` and belong to backend `B`.
+            unsafe {
+                return B.queue_wait_for(dev, q, other);
+            }
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -428,33 +463,47 @@ pub struct Device<B: Backend> {
     pub features: Features;
 }
 
+// Drains all queues on the device. Taking `&mut Device<B>` statically guarantees no
+// `&mut Queue<B>` is concurrently submitting (satisfying Vulkan `vkDeviceWaitIdle` external sync).
+pub fn Device.wait_idle(self: &mut Device<B>) fails GpuError {
+    if let dev = self.core.raw {
+        // SAFETY: `&mut Device<B>` guarantees exclusive access across all queues of `dev`.
+        unsafe {
+            return B.device_wait_idle(dev);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 fn teardown_device<B: Backend>(dev: &mut Device<B>) {
     if let raw_dev = dev.core.raw {
         dev.core.raw = null;
-        discard B.device_wait_idle(raw_dev);
-        // Drain retire queue on close.
-        var drained = ArrayList<RetireEntry>.new();
-        {
-            var g = dev.core.retire_q.lock();
-            discard g.get_mut().drain_all(&mut drained);
-        }
-        if let cq = &mut dev.compute {
-            if let rcq = cq.raw {
-                cq.raw = null;
-                B.destroy_queue(raw_dev, rcq);
+        // SAFETY: `&mut Device<B>` guarantees exclusive access; wait idle before destroying queues & device.
+        unsafe {
+            discard B.device_wait_idle(raw_dev);
+            var drained = ArrayList<RetireEntry>.new();
+            {
+                var g = dev.core.retire_q.lock();
+                discard g.get_mut().drain_all(&mut drained);
             }
-        }
-        if let xq = &mut dev.copy {
-            if let rxq = xq.raw {
-                xq.raw = null;
-                B.destroy_queue(raw_dev, rxq);
+            if let cq = &mut dev.compute {
+                if let rcq = cq.raw {
+                    cq.raw = null;
+                    B.destroy_queue(raw_dev, rcq);
+                }
             }
+            if let xq = &mut dev.copy {
+                if let rxq = xq.raw {
+                    xq.raw = null;
+                    B.destroy_queue(raw_dev, rxq);
+                }
+            }
+            if let rgq = dev.graphics.raw {
+                dev.graphics.raw = null;
+                B.destroy_queue(raw_dev, rgq);
+            }
+            B.destroy_device(raw_dev);
         }
-        if let rgq = dev.graphics.raw {
-            dev.graphics.raw = null;
-            B.destroy_queue(raw_dev, rgq);
-        }
-        B.destroy_device(raw_dev);
     }
 }
 

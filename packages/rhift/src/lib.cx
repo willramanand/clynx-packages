@@ -34,6 +34,7 @@ pub import types::DebugLevel;
 pub import types::DeviceDesc;
 pub import types::DeviceId;
 pub import types::Epoch;
+pub import types::FEATURE_SET_T0_BITS;
 pub import types::Feature;
 pub import types::FeatureSet;
 pub import types::Format;
@@ -67,23 +68,48 @@ pub fn version_packed(): u32 {
 }
 
 @target::os("windows")
-pub fn pick(pref: Preference): Picked {
+pub fn pick(pref: Preference): Picked fails GpuError {
     return match pref {
-        .auto => Picked.d3d12,
-        .d3d12 => Picked.d3d12,
-        .vulkan => Picked.vulkan,
-        .null_backend => Picked.null_backend,
+        .auto => ok(Picked.d3d12),
+        .d3d12 => ok(Picked.d3d12),
+        .vulkan => ok(Picked.vulkan),
+        .null_backend => ok(Picked.null_backend),
     };
 }
 
 @target::os("linux")
-pub fn pick(pref: Preference): Picked {
+pub fn pick(pref: Preference): Picked fails GpuError {
     return match pref {
-        .auto => Picked.vulkan,
-        .d3d12 => Picked.vulkan,
-        .vulkan => Picked.vulkan,
-        .null_backend => Picked.null_backend,
+        .auto => ok(Picked.vulkan),
+        .d3d12 => err(GpuError.library_unavailable),
+        .vulkan => ok(Picked.vulkan),
+        .null_backend => ok(Picked.null_backend),
     };
+}
+
+// Type-safe test/fault-injection hooks restricted strictly to `DeviceCore<Null>`.
+pub fn null_set_auto_complete(core: &DeviceCore<Null>, on: bool) {
+    unsafe {
+        if let raw = core.raw_handle() {
+            Null.set_auto_complete_raw(raw, on);
+        }
+    }
+}
+
+pub fn null_advance_completed(core: &DeviceCore<Null>, q_id: QueueId, serial: Serial) {
+    unsafe {
+        if let raw = core.raw_handle() {
+            Null.advance_completed_raw(raw, q_id, serial);
+        }
+    }
+}
+
+pub fn null_inject_device_lost(core: &DeviceCore<Null>, reason: LostReason) {
+    unsafe {
+        if let raw = core.raw_handle() {
+            Null.inject_device_lost_raw(raw, reason);
+        }
+    }
 }
 
 test "version_is_nonzero" {

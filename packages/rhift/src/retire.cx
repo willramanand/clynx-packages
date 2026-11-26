@@ -4,11 +4,13 @@
 module retire;
 
 import error::GpuError;
+import error::InvalidKind;
 import std::collection::ArrayList;
+import std::ops;
 import types::QueueId;
 import types::Serial;
 
-pub enum ResourceKind {
+pub enum ResourceKind impl ops::Eq {
     buffer,
     texture,
     view,
@@ -17,6 +19,23 @@ pub enum ResourceKind {
     pipeline,
     group,
     heap,
+}
+
+pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
+    return match *self {
+        .buffer => 0,
+        .texture => 1,
+        .view => 2,
+        .sampler => 3,
+        .layout => 4,
+        .pipeline => 5,
+        .group => 6,
+        .heap => 7,
+    };
+}
+
+pub fn ResourceKind.eq(self: &ResourceKind, other: &ResourceKind): bool {
+    return self.to_u32() == other.to_u32();
 }
 
 pub struct RetireEntry {
@@ -50,6 +69,14 @@ pub fn RetireQueue.track(
     slot: u32,
     generation: u32,
 ) fails GpuError {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+    }
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -62,9 +89,17 @@ pub fn RetireQueue.track(
     return ok();
 }
 
-pub fn RetireQueue.pin(self: &mut RetireQueue, slot: u32, generation: u32): bool {
+pub fn RetireQueue.pin(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+): bool {
     for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
             self.entries[i].pins += 1;
             return true;
         }
@@ -72,9 +107,17 @@ pub fn RetireQueue.pin(self: &mut RetireQueue, slot: u32, generation: u32): bool
     return false;
 }
 
-pub fn RetireQueue.unpin(self: &mut RetireQueue, slot: u32, generation: u32): bool {
+pub fn RetireQueue.unpin(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+): bool {
     for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
             if (self.entries[i].pins > 0) {
                 self.entries[i].pins -= 1;
             }
@@ -94,7 +137,10 @@ pub fn RetireQueue.retire(
     serial: Serial,
 ) fails GpuError {
     for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].slot == slot && self.entries[i].generation == generation) {
+        if (self.entries[i].kind == kind
+            && self.entries[i].slot == slot
+            && self.entries[i].generation == generation)
+        {
             self.entries[i].retired = true;
             self.entries[i].queue = queue;
             self.entries[i].serial = serial;
@@ -151,41 +197,56 @@ pub fn RetireQueue.drain_all(
     return ok();
 }
 
-test "retire_queue_respects_serial_and_pins" {
+test "retire_queue_respects_serial_pins_and_kind" {
     var rq = RetireQueue.new();
     let q0 = QueueId.from_repr(0);
 
+    // Same (slot=1, gen=1) for two distinct kinds (buffer & texture) must never collide!
     match rq.track(ResourceKind.texture, 1, 1) {
         ok() => {},
-        err(_) => { assert(false, "track failed"); },
+        err(_) => { assert(false, "track texture failed"); },
     }
-    assert(rq.pin(1, 1), "pin must find tracked texture");
-    match rq.retire(ResourceKind.texture, 1, 1, q0, Serial.from_repr(5)) {
+    match rq.track(ResourceKind.buffer, 1, 1) {
         ok() => {},
-        err(_) => { assert(false, "retire failed"); },
+        err(_) => { assert(false, "track buffer failed"); },
+    }
+    // Duplicate track of same (kind, slot, gen) refused.
+    match rq.track(ResourceKind.texture, 1, 1) {
+        ok() => { assert(false, "duplicate track should fail"); },
+        err(_) => {},
     }
 
-    // Even when serial 10 completed, pin count == 1 keeps texture alive.
+    assert(rq.pin(ResourceKind.texture, 1, 1), "pin must find tracked texture");
+    match rq.retire(ResourceKind.texture, 1, 1, q0, Serial.from_repr(5)) {
+        ok() => {},
+        err(_) => { assert(false, "retire texture failed"); },
+    }
+    match rq.retire(ResourceKind.buffer, 1, 1, q0, Serial.from_repr(5)) {
+        ok() => {},
+        err(_) => { assert(false, "retire buffer failed"); },
+    }
+
+    // At serial 10: unpinned buffer collects, pinned texture stays alive.
     var ready = ArrayList<RetireEntry>.new();
     match rq.collect_ready(q0, Serial.from_repr(10), &mut ready) {
         ok() => {},
         err(_) => { assert(false, "collect failed"); },
     }
-    assert(ready.len() == 0, "pinned texture must stay alive");
+    assert(ready.len() == 1 && ready[0].kind == ResourceKind.buffer, "only unpinned buffer should collect");
 
-    // Unpin, but check serial 4 -> still not ready.
-    assert(rq.unpin(1, 1), "unpin must succeed");
+    // Unpin texture, check serial 4 -> still held; serial 5 -> collects.
+    assert(rq.unpin(ResourceKind.texture, 1, 1), "unpin must succeed");
+    ready.clear();
     match rq.collect_ready(q0, Serial.from_repr(4), &mut ready) {
         ok() => {},
         err(_) => { assert(false, "collect failed"); },
     }
     assert(ready.len() == 0, "incomplete serial must stay alive");
 
-    // Serial 5 completes -> collected!
     match rq.collect_ready(q0, Serial.from_repr(5), &mut ready) {
         ok() => {},
         err(_) => { assert(false, "collect failed"); },
     }
-    assert(ready.len() == 1 && ready[0].slot == 1, "unpinned completed texture must collect");
+    assert(ready.len() == 1 && ready[0].kind == ResourceKind.texture, "unpinned completed texture must collect");
     assert(rq.pending_count() == 0, "queue must be empty after collect");
 }

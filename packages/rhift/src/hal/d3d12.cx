@@ -12,6 +12,7 @@ import error::MemoryKind;
 import error::native_err;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
+import hal::backend::RawBoxGuard;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
@@ -60,6 +61,7 @@ type FnD3D12CreateDevice = extern C fn(
     d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
 ): i32;
 type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
+type FnResetEvent = extern C fn(void*): i32;
 
 pub struct D3d12 impl Backend {}
 
@@ -69,6 +71,7 @@ struct D3d12Dlls {
     kernel32_dll: Library;
     fn_create_dev: FnD3D12CreateDevice;
     fn_create_event: FnCreateEventW;
+    fn_reset_event: FnResetEvent;
 }
 
 struct AdapterEntry {
@@ -85,9 +88,10 @@ pub struct D3d12Instance {
     debug_enabled: bool;
 }
 
+// `wait_event` declared BEFORE `fence` so reverse drop order releases ID3D12Fence BEFORE CloseHandle.
 struct FenceSlot {
-    fence: Com<d3d::ID3D12Fence>;
     wait_event: Mutex<WaitHandle>;
+    fence: Com<d3d::ID3D12Fence>;
     last_signaled: Atomic<u64>;
 }
 
@@ -181,16 +185,40 @@ fn lost_reason_from_code(code: u32): LostReason? {
     };
 }
 
+fn code_from_removed_hr(hr_code: i32): u32 {
+    if (hr_code == DXGI_ERROR_DEVICE_HUNG) { return 2; }
+    if (hr_code == DXGI_ERROR_DEVICE_RESET) { return 3; }
+    if (hr_code == E_OUTOFMEMORY) { return 4; }
+    if (hr_code == DXGI_ERROR_DRIVER_INTERNAL) { return 5; }
+    return 1;
+}
+
 fn latch_lost_from_hr(dev: &D3d12Device, hr_code: i32) {
-    if (hr_code == DXGI_ERROR_DEVICE_HUNG) {
-        dev.lost_code.store(2);
-    } else if (hr_code == DXGI_ERROR_DEVICE_RESET) {
-        dev.lost_code.store(3);
-    } else if (hr_code == DXGI_ERROR_DRIVER_INTERNAL) {
-        dev.lost_code.store(5);
-    } else if (hr_code == DXGI_ERROR_DEVICE_REMOVED) {
-        dev.lost_code.store(1);
+    if (hr_code == DXGI_ERROR_DEVICE_REMOVED
+        || hr_code == DXGI_ERROR_DEVICE_HUNG
+        || hr_code == DXGI_ERROR_DEVICE_RESET
+        || hr_code == DXGI_ERROR_DRIVER_INTERNAL
+        || hr_code == 0)
+    {
+        var eff = hr_code;
+        if (eff == DXGI_ERROR_DEVICE_REMOVED || eff == 0) {
+            match dev.device.get().GetDeviceRemovedReason() {
+                ok() => {},
+                err(reason_hr) => {
+                    eff = reason_hr.code();
+                },
+            }
+        }
+        let code = code_from_removed_hr(eff);
+        discard dev.lost_code.compare_exchange(0, code);
     }
+}
+
+fn device_lost_err_for(dev: &D3d12Device): GpuError {
+    if let reason = lost_reason_from_code(dev.lost_code.load()) {
+        return GpuError.device_lost { reason: reason };
+    }
+    return GpuError.device_lost { reason: LostReason.unknown };
 }
 
 fn copy_wide_adapter_name(wide: &u16[128], dst: &mut u8[128]): u32 {
@@ -231,8 +259,8 @@ fn make_fence_slot(
             if let ev = fn_create_event(null, 0, 0, null) {
                 let raw_handle = memory::transmute<usize>(ev);
                 return ok(FenceSlot {
-                    fence: move fence,
                     wait_event: Mutex<WaitHandle>.new(WaitHandle.from_raw(raw_handle)),
+                    fence: move fence,
                     last_signaled: Atomic<u64>.new(0),
                 });
             }
@@ -261,64 +289,80 @@ fn fence_slot_for(dev: &D3d12Device, q_id: QueueId): (&FenceSlot)? from dev {
 }
 
 fn wait_fence_slot(dev: &D3d12Device, slot: &FenceSlot, target: u64, timeout_ns: u64): bool fails GpuError {
-    let completed = slot.fence.get().GetCompletedValue();
-    if (completed == FENCE_DEVICE_REMOVED) {
-        dev.lost_code.store(1);
-        return err(GpuError.device_lost { reason: LostReason.unknown });
+    let initial = slot.fence.get().GetCompletedValue();
+    if (initial == FENCE_DEVICE_REMOVED) {
+        latch_lost_from_hr(dev, 0);
+        return err(device_lost_err_for(dev));
     }
-    if (completed >= target) {
+    if (initial >= target) {
         return ok(true);
     }
     if (timeout_ns == 0) {
         return ok(false);
     }
+    let fn_reset_event = dev.dlls.get().fn_reset_event;
+    let infinite = timeout_ns == 0xFFFFFFFFFFFFFFFF;
     let guard = slot.wait_event.lock();
     let raw_ev = guard.get().as_raw();
-    unsafe {
-        let ev_ptr = memory::with_exposed_provenance<void>(raw_ev);
-        match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
-            ok() => {},
-            err(hr) => {
-                latch_lost_from_hr(dev, hr.code());
-                return err(map_hr(hr, 20));
-            },
+
+    var stale_retries: u32 = 0;
+    while (true) {
+        let cur = slot.fence.get().GetCompletedValue();
+        if (cur == FENCE_DEVICE_REMOVED) {
+            latch_lost_from_hr(dev, 0);
+            return err(device_lost_err_for(dev));
+        }
+        if (cur >= target) {
+            return ok(true);
+        }
+        // Reset stale auto-reset signal from any previously timed-out wait before re-arming.
+        unsafe {
+            let ev_ptr = memory::with_exposed_provenance<void>(raw_ev);
+            discard fn_reset_event(ev_ptr);
+            match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 20));
+                },
+            }
+        }
+        var signalled = false;
+        if (infinite) {
+            match guard.get().wait_forever() {
+                ok() => {
+                    signalled = true;
+                },
+                err(_) => {
+                    return err(native_err(BACKEND_D3D12, com::E_FAIL, 21));
+                },
+            }
+        } else {
+            match guard.get().wait(Duration.from_nanos(timeout_ns)) {
+                ok(res) => {
+                    signalled = res == WaitResult.signalled;
+                },
+                err(_) => {
+                    return err(native_err(BACKEND_D3D12, com::E_FAIL, 22));
+                },
+            }
+        }
+        let after = slot.fence.get().GetCompletedValue();
+        if (after == FENCE_DEVICE_REMOVED) {
+            latch_lost_from_hr(dev, 0);
+            return err(device_lost_err_for(dev));
+        }
+        if (after >= target) {
+            return ok(true);
+        }
+        if (!infinite) {
+            if (!signalled || stale_retries >= 4) {
+                return ok(false);
+            }
+            stale_retries += 1;
         }
     }
-    var wait_ok = false;
-    if (timeout_ns == 0xFFFFFFFFFFFFFFFF) {
-        match guard.get().wait_forever() {
-            ok() => {
-                wait_ok = true;
-            },
-            err(_) => {
-                return err(native_err(BACKEND_D3D12, com::E_FAIL, 21));
-            },
-        }
-    } else {
-        let secs = timeout_ns / 1000000000;
-        let sub_ns = (timeout_ns % 1000000000) as u32;
-        var span = Duration.from_nanos(timeout_ns);
-        if (secs > 0 && sub_ns == 0) {
-            span = Duration.from_secs(secs);
-        }
-        match guard.get().wait(span) {
-            ok(res) => {
-                wait_ok = res == WaitResult.signalled;
-            },
-            err(_) => {
-                return err(native_err(BACKEND_D3D12, com::E_FAIL, 22));
-            },
-        }
-    }
-    if (!wait_ok) {
-        return ok(false);
-    }
-    let after = slot.fence.get().GetCompletedValue();
-    if (after == FENCE_DEVICE_REMOVED) {
-        dev.lost_code.store(1);
-        return err(GpuError.device_lost { reason: LostReason.unknown });
-    }
-    return ok(after >= target);
+    return ok(false);
 }
 
 pub fn D3d12.kind(): Picked {
@@ -334,6 +378,7 @@ pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
     let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
     let fn_create_event = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
+    let fn_reset_event = try load_sym<FnResetEvent>(&kernel32_dll, "ResetEvent");
 
     let debug_enabled = match desc.debug {
         .off => false,
@@ -523,6 +568,7 @@ pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             kernel32_dll: move kernel32_dll,
             fn_create_dev: fn_create_dev,
             fn_create_event: fn_create_event,
+            fn_reset_event: fn_reset_event,
         });
 
         let raw = try box_raw<D3d12Instance>(D3d12Instance {
@@ -537,7 +583,7 @@ pub fn D3d12.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     return err(native_err(BACKEND_D3D12, com::E_FAIL, 2));
 }
 
-pub fn D3d12.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+pub unsafe fn D3d12.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
     unsafe {
         let ip = inst.ptr.cast<D3d12Instance>();
         let sl = (*ip).infos.as_slice();
@@ -545,7 +591,7 @@ pub fn D3d12.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
     }
 }
 
-pub fn D3d12.open_device(
+pub unsafe fn D3d12.open_device(
     inst_raw: RawInstance,
     adapter_index: u32,
     desc: &DeviceDesc,
@@ -618,7 +664,7 @@ pub fn D3d12.open_device(
             if let gfx_com = move gfx_com_opt {
                 let gfx_fence = try make_fence_slot(&device, fn_create_event);
 
-                var compute_q: RawQueue? = null;
+                var comp_guard = RawBoxGuard<D3d12Queue>.empty();
                 var compute_fence: FenceSlot? = null;
                 if (desc.queues.compute) {
                     let cq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
@@ -630,19 +676,18 @@ pub fn D3d12.open_device(
                     match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&cq_desc) {
                         ok(q) => {
                             compute_fence = try make_fence_slot(&device, fn_create_event);
-                            let cp = try box_raw<D3d12Queue>(D3d12Queue {
+                            comp_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
                                 id: QueueId.from_repr(1),
                                 kind: QueueKind.compute,
                                 queue: move q,
                                 next_serial: 1,
                             });
-                            compute_q = RawQueue { ptr: cp };
                         },
                         err(hr) => { return err(map_hr(hr, 9)); },
                     }
                 }
 
-                var copy_q: RawQueue? = null;
+                var copy_guard = RawBoxGuard<D3d12Queue>.empty();
                 var copy_fence: FenceSlot? = null;
                 if (desc.queues.copy) {
                     let xq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
@@ -654,19 +699,18 @@ pub fn D3d12.open_device(
                     match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&xq_desc) {
                         ok(q) => {
                             copy_fence = try make_fence_slot(&device, fn_create_event);
-                            let xp = try box_raw<D3d12Queue>(D3d12Queue {
+                            copy_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
                                 id: QueueId.from_repr(2),
                                 kind: QueueKind.copy,
                                 queue: move q,
                                 next_serial: 1,
                             });
-                            copy_q = RawQueue { ptr: xp };
                         },
                         err(hr) => { return err(map_hr(hr, 12)); },
                     }
                 }
 
-                let dev_ptr = try box_raw<D3d12Device>(D3d12Device {
+                var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
                     dlls: move dlls,
                     factory: (*inst).factory.clone(),
                     device: move device,
@@ -676,39 +720,49 @@ pub fn D3d12.open_device(
                     debug_enabled: (*inst).debug_enabled,
                     lost_code: Atomic<u32>.new(0),
                 });
-                let gfx_ptr = try box_raw<D3d12Queue>(D3d12Queue {
+                var gfx_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
                     id: QueueId.from_repr(0),
                     kind: QueueKind.graphics,
                     queue: move gfx_com,
                     next_serial: 1,
                 });
+
+                var compute_q: RawQueue? = null;
+                if let cp = comp_guard.take_ptr() { compute_q = RawQueue { ptr: cp }; }
+                var copy_q: RawQueue? = null;
+                if let xp = copy_guard.take_ptr() { copy_q = RawQueue { ptr: xp }; }
+
                 let granted = desc.request & entry.info.supported;
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: dev_ptr },
-                    graphics: RawQueue { ptr: gfx_ptr },
-                    compute: compute_q,
-                    copy: copy_q,
-                    granted: granted,
-                });
+                if let dev_ptr = dev_guard.take_ptr() {
+                    if let gfx_ptr = gfx_guard.take_ptr() {
+                        return ok(OpenedDevice {
+                            device: RawDevice { ptr: dev_ptr },
+                            graphics: RawQueue { ptr: gfx_ptr },
+                            compute: compute_q,
+                            copy: copy_q,
+                            granted: granted,
+                        });
+                    }
+                }
             }
         }
     }
     return err(native_err(BACKEND_D3D12, com::E_FAIL, 13));
 }
 
-pub fn D3d12.queue_id(q: RawQueue): QueueId {
+pub unsafe fn D3d12.queue_id(q: RawQueue): QueueId {
     unsafe {
         return (*q.ptr.cast<D3d12Queue>()).id;
     }
 }
 
-pub fn D3d12.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn D3d12.queue_kind(q: RawQueue): QueueKind {
     unsafe {
         return (*q.ptr.cast<D3d12Queue>()).kind;
     }
 }
 
-pub fn D3d12.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
+pub unsafe fn D3d12.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         let q = q_raw.ptr.cast<D3d12Queue>();
@@ -735,7 +789,7 @@ pub fn D3d12.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails Gpu
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub fn D3d12.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn D3d12.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         let q = q_raw.ptr.cast<D3d12Queue>();
@@ -760,13 +814,13 @@ pub fn D3d12.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submis
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub fn D3d12.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn D3d12.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         if let slot = fence_slot_for(&*dev, q_id) {
             let v = slot.fence.get().GetCompletedValue();
             if (v == FENCE_DEVICE_REMOVED) {
-                (*dev).lost_code.store(1);
+                latch_lost_from_hr(&*dev, 0);
                 return Serial.from_repr(0);
             }
             return Serial.from_repr(v);
@@ -775,7 +829,7 @@ pub fn D3d12.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
     return Serial.from_repr(0);
 }
 
-pub fn D3d12.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn D3d12.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         if let reason = lost_reason_from_code((*dev).lost_code.load()) {
@@ -791,7 +845,7 @@ pub fn D3d12.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns:
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub fn D3d12.device_wait_idle(dev_raw: RawDevice) fails GpuError {
+pub unsafe fn D3d12.device_wait_idle(dev_raw: RawDevice) fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         if let reason = lost_reason_from_code((*dev).lost_code.load()) {
@@ -799,25 +853,31 @@ pub fn D3d12.device_wait_idle(dev_raw: RawDevice) fails GpuError {
         }
         let gfx_last = (*dev).gfx_fence.last_signaled.load();
         if (gfx_last > 0) {
-            discard try wait_fence_slot(&*dev, &(*dev).gfx_fence, gfx_last, 0xFFFFFFFFFFFFFFFF);
+            if (!(try wait_fence_slot(&*dev, &(*dev).gfx_fence, gfx_last, 0xFFFFFFFFFFFFFFFF))) {
+                return err(GpuError.timeout);
+            }
         }
         if let cf = &(*dev).compute_fence {
             let last = cf.last_signaled.load();
             if (last > 0) {
-                discard try wait_fence_slot(&*dev, cf, last, 0xFFFFFFFFFFFFFFFF);
+                if (!(try wait_fence_slot(&*dev, cf, last, 0xFFFFFFFFFFFFFFFF))) {
+                    return err(GpuError.timeout);
+                }
             }
         }
         if let xf = &(*dev).copy_fence {
             let last = xf.last_signaled.load();
             if (last > 0) {
-                discard try wait_fence_slot(&*dev, xf, last, 0xFFFFFFFFFFFFFFFF);
+                if (!(try wait_fence_slot(&*dev, xf, last, 0xFFFFFFFFFFFFFFFF))) {
+                    return err(GpuError.timeout);
+                }
             }
         }
     }
     return ok();
 }
 
-pub fn D3d12.device_debug_messages(dev_raw: RawDevice): u64 {
+pub unsafe fn D3d12.device_debug_messages(dev_raw: RawDevice): u64 {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         if (!(*dev).debug_enabled) {
@@ -834,34 +894,34 @@ pub fn D3d12.device_debug_messages(dev_raw: RawDevice): u64 {
     }
 }
 
-pub fn D3d12.device_is_lost(dev_raw: RawDevice): bool {
+pub unsafe fn D3d12.device_is_lost(dev_raw: RawDevice): bool {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         return (*dev).lost_code.load() != 0;
     }
 }
 
-pub fn D3d12.device_lost_reason(dev_raw: RawDevice): LostReason? {
+pub unsafe fn D3d12.device_lost_reason(dev_raw: RawDevice): LostReason? {
     unsafe {
         let dev = dev_raw.ptr.cast<D3d12Device>();
         return lost_reason_from_code((*dev).lost_code.load());
     }
 }
 
-pub fn D3d12.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
+pub unsafe fn D3d12.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
     discard dev_raw;
     unsafe {
         discard unbox_raw<D3d12Queue>(q_raw.ptr);
     }
 }
 
-pub fn D3d12.destroy_device(dev_raw: RawDevice) {
+pub unsafe fn D3d12.destroy_device(dev_raw: RawDevice) {
     unsafe {
         discard unbox_raw<D3d12Device>(dev_raw.ptr);
     }
 }
 
-pub fn D3d12.destroy_instance(inst_raw: RawInstance) {
+pub unsafe fn D3d12.destroy_instance(inst_raw: RawInstance) {
     unsafe {
         discard unbox_raw<D3d12Instance>(inst_raw.ptr);
     }

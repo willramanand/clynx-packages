@@ -5,6 +5,7 @@ module device_timeline;
 import rhift;
 import std::collection::ArrayList;
 import std::io;
+import std::jobs;
 import std::string::StringView;
 
 fn test_null_backend(): i32 fails rhift::GpuError {
@@ -88,11 +89,7 @@ fn test_null_backend(): i32 fails rhift::GpuError {
     }
 
     // 5. Monotonic timeline signals, cross-queue wait_for, and manual lag simulation.
-    if let raw_null = dev.core.raw_handle() {
-        rhift::Null.set_auto_complete(raw_null, false);
-    } else {
-        return ok(26);
-    }
+    rhift::null_set_auto_complete(&dev.core, false);
 
     let s1 = try dev.graphics.signal(&dev.core);
     let s2 = try dev.graphics.signal(&dev.core);
@@ -120,19 +117,30 @@ fn test_null_backend(): i32 fails rhift::GpuError {
         return ok(36);
     }
 
-    // 6. Retire queue integration: pin + retire at serial 2 -> held while incomplete or pinned.
+    // 6. Retire queue integration + Share proof across std::jobs worker thread.
     try dev.core.track_resource(rhift::ResourceKind.texture, 7, 1);
-    if (!dev.core.pin_resource(7, 1)) { return ok(39); }
+    if (!dev.core.pin_resource(rhift::ResourceKind.texture, 7, 1)) { return ok(39); }
     try dev.core.enqueue_retire(rhift::ResourceKind.texture, 7, 1, dev.graphics.id(), s2.serial);
-    var ready = ArrayList<rhift::RetireEntry>.new();
-    if let raw_null = dev.core.raw_handle() {
-        rhift::Null.advance_completed(raw_null, dev.graphics.id(), s2.serial);
+
+    let core_ref = &dev.core;
+    let q_id = dev.graphics.id();
+    let seen_serial = jobs::scope(fn(s: &jobs::Scope): u64 {
+        let h = s.start(fn(): u64 {
+            return core_ref.completed(q_id).repr();
+        });
+        return (move h).join();
+    });
+    if (seen_serial != 0) {
+        return ok(40);
     }
+
+    var ready = ArrayList<rhift::RetireEntry>.new();
+    rhift::null_advance_completed(&dev.core, dev.graphics.id(), s2.serial);
     try dev.core.pump_retire(dev.graphics.id(), &mut ready);
     if (ready.len() != 0) {
         return ok(42); // Still pinned!
     }
-    if (!dev.core.unpin_resource(7, 1)) { return ok(43); }
+    if (!dev.core.unpin_resource(rhift::ResourceKind.texture, 7, 1)) { return ok(43); }
     try dev.core.pump_retire(dev.graphics.id(), &mut ready);
     if (ready.len() != 1 || ready[0].slot != 7) {
         return ok(45);
@@ -144,8 +152,11 @@ fn test_null_backend(): i32 fails rhift::GpuError {
         return ok(46);
     }
 
-    // 7. Cross-device mismatch check.
+    // 7. Cross-device mismatch check & default DeviceDesc T0 tokens.
     let dev2 = try inst.open(&discrete, rhift::DeviceDesc { .. });
+    if (dev2.features.depth == null || dev2.features.timeline == null) {
+        return ok(48);
+    }
     match dev.graphics.signal(&dev2.core) {
         ok(_) => { return ok(49); },
         err(e) => {
@@ -162,9 +173,7 @@ fn test_null_backend(): i32 fails rhift::GpuError {
     (move dev2).close();
 
     // 8. Device-lost latch.
-    if let raw_null = dev.core.raw_handle() {
-        rhift::Null.inject_device_lost(raw_null, rhift::LostReason.hung);
-    }
+    rhift::null_inject_device_lost(&dev.core, rhift::LostReason.hung);
     if (!dev.core.is_lost()) { return ok(52); }
     match dev.graphics.signal(&dev.core) {
         ok(_) => { return ok(53); },
@@ -253,7 +262,7 @@ fn run_real_backend<B: rhift::Backend>(label: StringView, prefer_software: bool)
     if (dev.core.completed(dev.graphics.id()).repr() < 2) {
         return ok(118);
     }
-    try dev.core.wait_idle();
+    try dev.wait_idle();
     let dbg_msgs = dev.core.debug_message_count();
     if (dbg_msgs != 0) {
         discard io::eprintln($"{label}: {dbg_msgs} debug/validation message(s)");

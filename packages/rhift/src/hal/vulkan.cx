@@ -16,6 +16,7 @@ import error::MemoryKind;
 import error::native_err;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
+import hal::backend::RawBoxGuard;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
@@ -45,7 +46,37 @@ import types::Submission;
 import types::copy_ascii_name;
 import types::feature_set_t0;
 
+const MAX_SERIAL: u64 = 0xFFFFFFFFFFFFFFFE;
+
 pub struct Vulkan impl Backend {}
+
+struct VkInstanceInitGuard {
+    inst: vk::VkInstance?;
+    destroy_fn: vk::PFN_vkDestroyInstance;
+}
+
+drop fn VkInstanceInitGuard(self: &mut VkInstanceInitGuard) {
+    if let i = self.inst {
+        self.inst = null;
+        unsafe {
+            (self.destroy_fn)(i, null);
+        }
+    }
+}
+
+struct VkDeviceInitGuard {
+    dev: vk::VkDevice?;
+    destroy_fn: vk::PFN_vkDestroyDevice;
+}
+
+drop fn VkDeviceInitGuard(self: &mut VkDeviceInitGuard) {
+    if let d = self.dev {
+        self.dev = null;
+        unsafe {
+            (self.destroy_fn)(d, null);
+        }
+    }
+}
 
 struct DebugCounters {
     validation_messages: Atomic<u64>;
@@ -511,28 +542,43 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         pUserData: counters_ptr,
     };
 
+    let gpu_val = desc.debug == DebugLevel.gpu_validation;
     let sync_on: vk::VkBool32 = vk::VK_TRUE;
-    let layer_setting = vk::VkLayerSettingEXT {
-        pLayerName: val_layer.ptr(),
-        pSettingName: c"validate_sync".ptr(),
-        type_: vk::VkLayerSettingTypeEXT.VK_LAYER_SETTING_TYPE_BOOL32_EXT,
-        valueCount: 1,
-        pValues: (&raw sync_on).cast<void>(),
-    };
+    let layer_settings: vk::VkLayerSettingEXT[2] = [
+        vk::VkLayerSettingEXT {
+            pLayerName: val_layer.ptr(),
+            pSettingName: c"validate_sync".ptr(),
+            type_: vk::VkLayerSettingTypeEXT.VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+            valueCount: 1,
+            pValues: (&raw sync_on).cast<void>(),
+        },
+        vk::VkLayerSettingEXT {
+            pLayerName: val_layer.ptr(),
+            pSettingName: c"gpuav_enable".ptr(),
+            type_: vk::VkLayerSettingTypeEXT.VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+            valueCount: 1,
+            pValues: (&raw sync_on).cast<void>(),
+        },
+    ];
+    var ls_count: u32 = 1;
+    if (gpu_val) { ls_count = 2; }
     let layer_settings_ci = vk::VkLayerSettingsCreateInfoEXT {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT,
         pNext: (&raw dbg_ci).cast<void>(),
-        settingCount: 1,
-        pSettings: &raw layer_setting,
+        settingCount: ls_count,
+        pSettings: &raw layer_settings[0],
     };
 
-    let sync_enable: vk::VkValidationFeatureEnableEXT[1] = [
+    let sync_enable: vk::VkValidationFeatureEnableEXT[2] = [
         vk::VkValidationFeatureEnableEXT.VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT,
+        vk::VkValidationFeatureEnableEXT.VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT,
     ];
+    var vf_count: u32 = 1;
+    if (gpu_val) { vf_count = 2; }
     let val_features_ci = vk::VkValidationFeaturesEXT {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
         pNext: (&raw dbg_ci).cast<void>(),
-        enabledValidationFeatureCount: 1,
+        enabledValidationFeatureCount: vf_count,
         pEnabledValidationFeatures: &raw sync_enable[0],
         disabledValidationFeatureCount: 0,
         pDisabledValidationFeatures: null,
@@ -609,6 +655,9 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         inst_opt = inst_slot.assume_init();
     }
     if let inst = inst_opt {
+        let fn_destroy_inst = try load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance");
+        var inst_guard = VkInstanceInitGuard { inst: inst, destroy_fn: fn_destroy_inst };
+
         var create_dbg: vk::PFN_vkCreateDebugUtilsMessengerEXT? = null;
         var destroy_dbg: vk::PFN_vkDestroyDebugUtilsMessengerEXT? = null;
         if (debug_enabled) {
@@ -616,7 +665,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             destroy_dbg = try load_inst_fn<vk::PFN_vkDestroyDebugUtilsMessengerEXT>(gipa, inst, c"vkDestroyDebugUtilsMessengerEXT");
         }
         let vki = VkInstFns {
-            destroy_instance: try load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance"),
+            destroy_instance: fn_destroy_inst,
             enumerate_physical_devices: try load_inst_fn<vk::PFN_vkEnumeratePhysicalDevices>(gipa, inst, c"vkEnumeratePhysicalDevices"),
             get_physical_device_properties: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceProperties>(gipa, inst, c"vkGetPhysicalDeviceProperties"),
             get_physical_device_features2: try load_inst_fn<vk::PFN_vkGetPhysicalDeviceFeatures2>(gipa, inst, c"vkGetPhysicalDeviceFeatures2"),
@@ -634,13 +683,14 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
                 unsafe {
                     let dr = fn_cdbg(inst, &raw dbg_ci, null, &raw mut messenger);
                     if (dr != vk::VkResult.VK_SUCCESS) {
-                        (vki.destroy_instance)(inst, null);
                         return err(map_vk(dr, 107));
                     }
                 }
             }
         }
 
+        // Disarm init guard and transfer ownership to AtomicShared<VkInstanceShared>.
+        inst_guard.inst = null;
         let shared = AtomicShared<VkInstanceShared>.new(VkInstanceShared {
             lib: move lib,
             counters: move counters,
@@ -826,7 +876,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     return err(native_err(BACKEND_VULKAN, -3, 110));
 }
 
-pub fn Vulkan.adapters(inst_raw: &RawInstance): Slice<AdapterInfo> from inst_raw {
+pub unsafe fn Vulkan.adapters(inst_raw: &RawInstance): Slice<AdapterInfo> from inst_raw {
     unsafe {
         let inst = inst_raw.ptr.cast<VkInstanceHandle>();
         let sl = (*inst).infos.as_slice();
@@ -834,7 +884,7 @@ pub fn Vulkan.adapters(inst_raw: &RawInstance): Slice<AdapterInfo> from inst_raw
     }
 }
 
-pub fn Vulkan.open_device(
+pub unsafe fn Vulkan.open_device(
     inst_raw: RawInstance,
     adapter_index: u32,
     desc: &DeviceDesc,
@@ -919,7 +969,7 @@ pub fn Vulkan.open_device(
         var dev_exts: (const c_char*)[1] = [c"VK_KHR_swapchain".ptr()];
         var dev_ext_count: u32 = 0;
         var pp_dev_exts: (const (const c_char*)*)? = null;
-        if (entry.has_swapchain) {
+        if (entry.has_swapchain && desc.request.contains(.swapchain)) {
             dev_ext_count = 1;
             pp_dev_exts = &raw dev_exts[0];
         }
@@ -943,8 +993,11 @@ pub fn Vulkan.open_device(
         dev_opt = dev_slot.assume_init();
         if let dev = dev_opt {
             let gdpa = (*inst).shared.get().vki.get_device_proc_addr;
+            let fn_destroy_dev = try load_dev_fn<vk::PFN_vkDestroyDevice>(gdpa, dev, c"vkDestroyDevice");
+            var dev_init_guard = VkDeviceInitGuard { dev: dev, destroy_fn: fn_destroy_dev };
+
             let vkd = VkDevFns {
-                destroy_device: try load_dev_fn<vk::PFN_vkDestroyDevice>(gdpa, dev, c"vkDestroyDevice"),
+                destroy_device: fn_destroy_dev,
                 get_device_queue: try load_dev_fn<vk::PFN_vkGetDeviceQueue>(gdpa, dev, c"vkGetDeviceQueue"),
                 device_wait_idle: try load_dev_fn<vk::PFN_vkDeviceWaitIdle>(gdpa, dev, c"vkDeviceWaitIdle"),
                 create_semaphore: try load_dev_fn<vk::PFN_vkCreateSemaphore>(gdpa, dev, c"vkCreateSemaphore"),
@@ -954,6 +1007,7 @@ pub fn Vulkan.open_device(
                 queue_submit2: try load_dev_fn<vk::PFN_vkQueueSubmit2>(gdpa, dev, c"vkQueueSubmit2"),
             };
 
+            dev_init_guard.dev = null;
             var handle = VkDeviceHandle {
                 inst: (*inst).shared.clone(),
                 vkd: vkd,
@@ -972,7 +1026,7 @@ pub fn Vulkan.open_device(
             (handle.vkd.get_device_queue)(handle.device, entry.gfx_family, 0, gfx_q_slot.as_mut_ptr());
             gfx_q_opt = gfx_q_slot.assume_init();
             if let gfx_q = gfx_q_opt {
-                var comp_q: RawQueue? = null;
+                var comp_guard = RawBoxGuard<VkQueueHandle>.empty();
                 if let cf = comp_fam_used {
                     handle.compute_timeline = try create_timeline_semaphore(&handle.vkd, handle.device);
                     var cq_slot = Uninit<vk::VkQueue>.new();
@@ -980,7 +1034,7 @@ pub fn Vulkan.open_device(
                     (handle.vkd.get_device_queue)(handle.device, cf, 0, cq_slot.as_mut_ptr());
                     cq_opt = cq_slot.assume_init();
                     if let cq = cq_opt {
-                        let cp = try box_raw<VkQueueHandle>(VkQueueHandle {
+                        comp_guard = try RawBoxGuard<VkQueueHandle>.new(VkQueueHandle {
                             id: QueueId.from_repr(1),
                             kind: QueueKind.compute,
                             family: cf,
@@ -989,11 +1043,10 @@ pub fn Vulkan.open_device(
                             next_serial: 1,
                             pending_waits: ArrayList<PendingWait>.new(),
                         });
-                        comp_q = RawQueue { ptr: cp };
                     }
                 }
 
-                var copy_q: RawQueue? = null;
+                var copy_guard = RawBoxGuard<VkQueueHandle>.empty();
                 if let xf = copy_fam_used {
                     handle.copy_timeline = try create_timeline_semaphore(&handle.vkd, handle.device);
                     var xq_slot = Uninit<vk::VkQueue>.new();
@@ -1001,7 +1054,7 @@ pub fn Vulkan.open_device(
                     (handle.vkd.get_device_queue)(handle.device, xf, 0, xq_slot.as_mut_ptr());
                     xq_opt = xq_slot.assume_init();
                     if let xq = xq_opt {
-                        let xp = try box_raw<VkQueueHandle>(VkQueueHandle {
+                        copy_guard = try RawBoxGuard<VkQueueHandle>.new(VkQueueHandle {
                             id: QueueId.from_repr(2),
                             kind: QueueKind.copy,
                             family: xf,
@@ -1010,13 +1063,12 @@ pub fn Vulkan.open_device(
                             next_serial: 1,
                             pending_waits: ArrayList<PendingWait>.new(),
                         });
-                        copy_q = RawQueue { ptr: xp };
                     }
                 }
 
                 let gfx_tl = handle.gfx_timeline;
-                let dev_ptr = try box_raw<VkDeviceHandle>(move handle);
-                let gfx_ptr = try box_raw<VkQueueHandle>(VkQueueHandle {
+                var dev_guard = try RawBoxGuard<VkDeviceHandle>.new(move handle);
+                var gfx_guard = try RawBoxGuard<VkQueueHandle>.new(VkQueueHandle {
                     id: QueueId.from_repr(0),
                     kind: QueueKind.graphics,
                     family: entry.gfx_family,
@@ -1025,38 +1077,51 @@ pub fn Vulkan.open_device(
                     next_serial: 1,
                     pending_waits: ArrayList<PendingWait>.new(),
                 });
+
+                var comp_q: RawQueue? = null;
+                if let cp = comp_guard.take_ptr() { comp_q = RawQueue { ptr: cp }; }
+                var copy_q: RawQueue? = null;
+                if let xp = copy_guard.take_ptr() { copy_q = RawQueue { ptr: xp }; }
+
                 let granted = desc.request & entry.info.supported;
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: dev_ptr },
-                    graphics: RawQueue { ptr: gfx_ptr },
-                    compute: comp_q,
-                    copy: copy_q,
-                    granted: granted,
-                });
+                if let dev_ptr = dev_guard.take_ptr() {
+                    if let gfx_ptr = gfx_guard.take_ptr() {
+                        return ok(OpenedDevice {
+                            device: RawDevice { ptr: dev_ptr },
+                            graphics: RawQueue { ptr: gfx_ptr },
+                            compute: comp_q,
+                            copy: copy_q,
+                            granted: granted,
+                        });
+                    }
+                }
             }
         }
     }
     return err(native_err(BACKEND_VULKAN, -3, 112));
 }
 
-pub fn Vulkan.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Vulkan.queue_id(q: RawQueue): QueueId {
     unsafe {
         return (*q.ptr.cast<VkQueueHandle>()).id;
     }
 }
 
-pub fn Vulkan.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Vulkan.queue_kind(q: RawQueue): QueueKind {
     unsafe {
         return (*q.ptr.cast<VkQueueHandle>()).kind;
     }
 }
 
-pub fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
+pub unsafe fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         let q = q_raw.ptr.cast<VkQueueHandle>();
         if ((*dev).lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        if ((*q).next_serial >= MAX_SERIAL) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
         let target = (*q).next_serial;
 
@@ -1112,7 +1177,7 @@ pub fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails Gp
     }
 }
 
-pub fn Vulkan.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Vulkan.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         let q = q_raw.ptr.cast<VkQueueHandle>();
@@ -1133,7 +1198,7 @@ pub fn Vulkan.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submi
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub fn Vulkan.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Vulkan.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         if let sem = timeline_for(&*dev, q_id) {
@@ -1151,7 +1216,7 @@ pub fn Vulkan.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial 
     return Serial.from_repr(0);
 }
 
-pub fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         if ((*dev).lost_code.load() != 0) {
@@ -1188,7 +1253,7 @@ pub fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub fn Vulkan.device_wait_idle(dev_raw: RawDevice) fails GpuError {
+pub unsafe fn Vulkan.device_wait_idle(dev_raw: RawDevice) fails GpuError {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         if ((*dev).lost_code.load() != 0) {
@@ -1204,21 +1269,21 @@ pub fn Vulkan.device_wait_idle(dev_raw: RawDevice) fails GpuError {
     return ok();
 }
 
-pub fn Vulkan.device_debug_messages(dev_raw: RawDevice): u64 {
+pub unsafe fn Vulkan.device_debug_messages(dev_raw: RawDevice): u64 {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         return (*dev).inst.get().counters.validation_messages.load();
     }
 }
 
-pub fn Vulkan.device_is_lost(dev_raw: RawDevice): bool {
+pub unsafe fn Vulkan.device_is_lost(dev_raw: RawDevice): bool {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         return (*dev).lost_code.load() != 0;
     }
 }
 
-pub fn Vulkan.device_lost_reason(dev_raw: RawDevice): LostReason? {
+pub unsafe fn Vulkan.device_lost_reason(dev_raw: RawDevice): LostReason? {
     unsafe {
         let dev = dev_raw.ptr.cast<VkDeviceHandle>();
         if ((*dev).lost_code.load() != 0) {
@@ -1228,20 +1293,20 @@ pub fn Vulkan.device_lost_reason(dev_raw: RawDevice): LostReason? {
     return null;
 }
 
-pub fn Vulkan.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
+pub unsafe fn Vulkan.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
     discard dev_raw;
     unsafe {
         discard unbox_raw<VkQueueHandle>(q_raw.ptr);
     }
 }
 
-pub fn Vulkan.destroy_device(dev_raw: RawDevice) {
+pub unsafe fn Vulkan.destroy_device(dev_raw: RawDevice) {
     unsafe {
         discard unbox_raw<VkDeviceHandle>(dev_raw.ptr);
     }
 }
 
-pub fn Vulkan.destroy_instance(inst_raw: RawInstance) {
+pub unsafe fn Vulkan.destroy_instance(inst_raw: RawInstance) {
     unsafe {
         discard unbox_raw<VkInstanceHandle>(inst_raw.ptr);
     }

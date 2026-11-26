@@ -7,6 +7,7 @@ import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
+import hal::backend::RawBoxGuard;
 import hal::backend::RawDevice;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
@@ -30,6 +31,8 @@ import types::Serial;
 import types::Submission;
 import types::copy_ascii_name;
 import types::feature_set_t0;
+
+const MAX_SERIAL: u64 = 0xFFFFFFFFFFFFFFFE;
 
 pub struct Null impl Backend {}
 
@@ -96,8 +99,8 @@ fn completed_atomic_for(st: &NullSharedState, q_id: QueueId): &Atomic<u64> {
     return &st.completed_gfx;
 }
 
-// Deterministic test hooks on Null backend handles.
-pub fn Null.set_auto_complete(dev: RawDevice, on: bool) {
+// Unsafe low-level hooks (wrapped safely by typed `rhift::null_*(&DeviceCore<Null>)` in lib.cx).
+pub unsafe fn Null.set_auto_complete_raw(dev: RawDevice, on: bool) {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         if (on) {
@@ -108,31 +111,42 @@ pub fn Null.set_auto_complete(dev: RawDevice, on: bool) {
     }
 }
 
-pub fn Null.advance_completed(dev: RawDevice, q_id: QueueId, serial: Serial) {
+pub unsafe fn Null.advance_completed_raw(dev: RawDevice, q_id: QueueId, serial: Serial) {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let slot = completed_atomic_for((*d).shared.get(), q_id);
-        if (serial.repr() > slot.load()) {
-            slot.store(serial.repr());
+        let target = serial.repr();
+        while (true) {
+            let cur = slot.load();
+            if (cur >= target) {
+                break;
+            }
+            match slot.compare_exchange(cur, target) {
+                ok(_) => {
+                    break;
+                },
+                err(_) => {},
+            }
         }
     }
 }
 
-pub fn Null.inject_device_lost(dev: RawDevice, reason: LostReason) {
+pub unsafe fn Null.inject_device_lost_raw(dev: RawDevice, reason: LostReason) {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
-        (*d).shared.get().lost_code.store(lost_reason_to_code(reason));
+        let code = lost_reason_to_code(reason);
+        discard (*d).shared.get().lost_code.compare_exchange(0, code);
     }
 }
 
-pub fn Null.signal_count(dev: RawDevice): u64 {
+pub unsafe fn Null.signal_count_raw(dev: RawDevice): u64 {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return (*d).shared.get().signal_count.load();
     }
 }
 
-pub fn Null.cross_wait_count(dev: RawDevice): u64 {
+pub unsafe fn Null.cross_wait_count_raw(dev: RawDevice): u64 {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return (*d).shared.get().cross_wait_count.load();
@@ -196,7 +210,7 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     return ok(RawInstance { ptr: raw });
 }
 
-pub fn Null.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+pub unsafe fn Null.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
     unsafe {
         let p = inst.ptr.cast<NullInstance>();
         let sl = (*p).adapters_list.as_slice();
@@ -204,7 +218,7 @@ pub fn Null.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
     }
 }
 
-pub fn Null.open_device(
+pub unsafe fn Null.open_device(
     inst: RawInstance,
     adapter_index: u32,
     desc: &DeviceDesc,
@@ -229,70 +243,84 @@ pub fn Null.open_device(
             auto_complete: Atomic<u32>.new(1),
         });
 
-        let dev_ptr = try box_raw<NullDevice>(NullDevice {
+        var dev_guard = try RawBoxGuard<NullDevice>.new(NullDevice {
             shared: move shared,
             adapter_index: adapter_index,
             debug_enabled: (*ip).debug_enabled,
         });
 
-        let gfx_ptr = try box_raw<NullQueue>(NullQueue {
+        var gfx_guard = try RawBoxGuard<NullQueue>.new(NullQueue {
             id: QueueId.from_repr(0),
             kind: QueueKind.graphics,
             next_serial: 1,
             last_submitted: 0,
         });
 
-        var comp_q: RawQueue? = null;
+        var comp_guard = RawBoxGuard<NullQueue>.empty();
         if (desc.queues.compute) {
-            let cp = try box_raw<NullQueue>(NullQueue {
+            comp_guard = try RawBoxGuard<NullQueue>.new(NullQueue {
                 id: QueueId.from_repr(1),
                 kind: QueueKind.compute,
                 next_serial: 1,
                 last_submitted: 0,
             });
-            comp_q = RawQueue { ptr: cp };
         }
 
-        var copy_q: RawQueue? = null;
+        var copy_guard = RawBoxGuard<NullQueue>.empty();
         if (desc.queues.copy) {
-            let xp = try box_raw<NullQueue>(NullQueue {
+            copy_guard = try RawBoxGuard<NullQueue>.new(NullQueue {
                 id: QueueId.from_repr(2),
                 kind: QueueKind.copy,
                 next_serial: 1,
                 last_submitted: 0,
             });
-            copy_q = RawQueue { ptr: xp };
         }
 
-        return ok(OpenedDevice {
-            device: RawDevice { ptr: dev_ptr },
-            graphics: RawQueue { ptr: gfx_ptr },
-            compute: comp_q,
-            copy: copy_q,
-            granted: granted,
-        });
+        var comp_q: RawQueue? = null;
+        if let cp = comp_guard.take_ptr() {
+            comp_q = RawQueue { ptr: cp };
+        }
+        var copy_q: RawQueue? = null;
+        if let xp = copy_guard.take_ptr() {
+            copy_q = RawQueue { ptr: xp };
+        }
+        if let dev_ptr = dev_guard.take_ptr() {
+            if let gfx_ptr = gfx_guard.take_ptr() {
+                return ok(OpenedDevice {
+                    device: RawDevice { ptr: dev_ptr },
+                    graphics: RawQueue { ptr: gfx_ptr },
+                    compute: comp_q,
+                    copy: copy_q,
+                    granted: granted,
+                });
+            }
+        }
     }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub fn Null.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Null.queue_id(q: RawQueue): QueueId {
     unsafe {
         return (*q.ptr.cast<NullQueue>()).id;
     }
 }
 
-pub fn Null.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Null.queue_kind(q: RawQueue): QueueKind {
     unsafe {
         return (*q.ptr.cast<NullQueue>()).kind;
     }
 }
 
-pub fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+pub unsafe fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let qp = q.ptr.cast<NullQueue>();
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
+        }
+        if ((*qp).next_serial >= MAX_SERIAL) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
         let s = (*qp).next_serial;
         (*qp).next_serial += 1;
@@ -305,7 +333,7 @@ pub fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
     }
 }
 
-pub fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let st = (*d).shared.get();
@@ -319,7 +347,7 @@ pub fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fai
     }
 }
 
-pub fn Null.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Null.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let v = completed_atomic_for((*d).shared.get(), q_id).load();
@@ -327,7 +355,8 @@ pub fn Null.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
     }
 }
 
-pub fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    discard timeout_ns;
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let st = (*d).shared.get();
@@ -336,17 +365,11 @@ pub fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64)
         }
         discard st.wait_count.fetch_add_wrapping(1);
         let cur = completed_atomic_for(st, sub.queue).load();
-        if (cur >= sub.serial.repr()) {
-            return ok(true);
-        }
-        if (timeout_ns == 0) {
-            return ok(false);
-        }
-        return ok(false);
+        return ok(cur >= sub.serial.repr());
     }
 }
 
-pub fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
+pub unsafe fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         let st = (*d).shared.get();
@@ -357,41 +380,41 @@ pub fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
     }
 }
 
-pub fn Null.device_debug_messages(dev: RawDevice): u64 {
+pub unsafe fn Null.device_debug_messages(dev: RawDevice): u64 {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return (*d).shared.get().debug_messages.load();
     }
 }
 
-pub fn Null.device_is_lost(dev: RawDevice): bool {
+pub unsafe fn Null.device_is_lost(dev: RawDevice): bool {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return (*d).shared.get().lost_code.load() != 0;
     }
 }
 
-pub fn Null.device_lost_reason(dev: RawDevice): LostReason? {
+pub unsafe fn Null.device_lost_reason(dev: RawDevice): LostReason? {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
         return lost_reason_from_code((*d).shared.get().lost_code.load());
     }
 }
 
-pub fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
+pub unsafe fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
     discard dev;
     unsafe {
         discard unbox_raw<NullQueue>(q.ptr);
     }
 }
 
-pub fn Null.destroy_device(dev: RawDevice) {
+pub unsafe fn Null.destroy_device(dev: RawDevice) {
     unsafe {
         discard unbox_raw<NullDevice>(dev.ptr);
     }
 }
 
-pub fn Null.destroy_instance(inst: RawInstance) {
+pub unsafe fn Null.destroy_instance(inst: RawInstance) {
     unsafe {
         discard unbox_raw<NullInstance>(inst.ptr);
     }

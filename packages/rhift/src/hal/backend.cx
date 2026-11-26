@@ -2,15 +2,14 @@
 // Backends implement `Backend` directly with receiver-less functions so `Instance<B>`,
 // `Device<B>`, and `Queue<B>` monomorphize with zero vtable overhead.
 //
-// TEMP WORKAROUND (F-030): Crux generic structs cannot yet spell `B.Instance` / `B.Device` /
-// `B.Queue` associated types in struct fields or methods (`E0003`). `RawInstance` / `RawDevice` /
-// `RawQueue` carry opaque pointers managed via `box_raw<T>` / `unbox_raw<T>` inside `hal::*`
-// while preserving 100% static dispatch and the exact `Instance<B>` / `Device<B>` / `Queue<B>` API.
+// All raw-handle Backend operations are `unsafe fn` because `RawInstance`/`RawDevice`/`RawQueue`
+// are opaque untyped pointers (TEMP WORKAROUND F-030) whose concrete backend type and liveness
+// are guaranteed by the safe `rhift::core` wrappers (`Instance<B>`, `Device<B>`, `Queue<B>`).
 module hal::backend;
 
 import error::GpuError;
-import error::MemoryKind;
 import error::LostReason;
+import error::MemoryKind;
 import std::memory;
 import types::AdapterInfo;
 import types::DeviceDesc;
@@ -22,15 +21,21 @@ import types::QueueKind;
 import types::Serial;
 import types::Submission;
 
-pub struct RawInstance {
+/// Opaque handle to a backend instance; backend implementations synchronize all shared access
+/// internally or via immutable adapter state, and ownership transfers only via `Instance<B>`.
+pub struct RawInstance impl unsafe Share, unsafe Transfer {
     pub ptr: void*;
 }
 
-pub struct RawDevice {
+/// Opaque handle to a backend device; backend implementations use thread-safe native handles
+/// (`ID3D12Device` / `VkDevice`) and atomic state, and `Device<B>` guarantees live lifetime.
+pub struct RawDevice impl unsafe Share, unsafe Transfer {
     pub ptr: void*;
 }
 
-pub struct RawQueue {
+/// Opaque handle to a backend queue; `Queue<B>` enforces single-owner / `&mut` submission
+/// (matching Vulkan external-synchronization rules) so transferring ownership across threads is safe.
+pub struct RawQueue impl unsafe Transfer {
     pub ptr: void*;
 }
 
@@ -66,6 +71,36 @@ pub unsafe fn unbox_raw<T>(ptr: void*): T {
     }
 }
 
+// RAII guard for heap-boxed backend structs during multi-step initialization so any
+// partial-failure error exit frees previously boxed objects with zero leaks.
+pub struct RawBoxGuard<T> {
+    ptr: void*?;
+}
+
+drop fn RawBoxGuard(self: &mut RawBoxGuard<T>) {
+    if let p = self.ptr {
+        self.ptr = null;
+        unsafe {
+            discard unbox_raw<T>(p);
+        }
+    }
+}
+
+pub fn RawBoxGuard.new(val: T): RawBoxGuard<T> fails GpuError {
+    let p = try box_raw<T>(move val);
+    return ok(RawBoxGuard<T> { ptr: p });
+}
+
+pub fn RawBoxGuard.empty(): RawBoxGuard<T> {
+    return RawBoxGuard<T> { ptr: null };
+}
+
+pub fn RawBoxGuard.take_ptr(self: &mut RawBoxGuard<T>): void*? {
+    let p = self.ptr;
+    self.ptr = null;
+    return p;
+}
+
 pub struct OpenedDevice {
     pub device: RawDevice;
     pub graphics: RawQueue;
@@ -78,41 +113,41 @@ pub interface Backend {
     fn kind(): Picked;
 
     fn create_instance(desc: &InstanceDesc): RawInstance fails GpuError;
-    fn adapters(inst: &RawInstance): Slice<AdapterInfo> from inst;
+    unsafe fn adapters(inst: &RawInstance): Slice<AdapterInfo> from inst;
 
-    fn open_device(
+    unsafe fn open_device(
         inst: RawInstance,
         adapter_index: u32,
         desc: &DeviceDesc,
     ): OpenedDevice fails GpuError;
 
-    fn queue_id(q: RawQueue): QueueId;
-    fn queue_kind(q: RawQueue): QueueKind;
+    unsafe fn queue_id(q: RawQueue): QueueId;
+    unsafe fn queue_kind(q: RawQueue): QueueKind;
 
     // Signals the queue's timeline fence/semaphore with the next monotonic serial and returns it.
-    fn queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError;
+    unsafe fn queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError;
 
     // Records a GPU-side cross-queue timeline wait on `wait_on` before subsequent work on `q`.
-    fn queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError;
+    unsafe fn queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError;
 
     // Non-blocking query of the latest completed GPU serial on `q_id`.
-    fn queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial;
+    unsafe fn queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial;
 
     // Blocks until `sub.serial` completes on `sub.queue` or `timeout_ns` expires.
     // Returns `true` if completed, `false` on timeout.
-    fn device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError;
+    unsafe fn device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError;
 
-    // Drains all queues on the device.
-    fn device_wait_idle(dev: RawDevice) fails GpuError;
+    // Drains all queues on the device. Must only be called when no queue is concurrently submitting.
+    unsafe fn device_wait_idle(dev: RawDevice) fails GpuError;
 
     // Returns accumulated backend debug/validation warning+error message count (0 when off).
-    fn device_debug_messages(dev: RawDevice): u64;
+    unsafe fn device_debug_messages(dev: RawDevice): u64;
 
     // Device-lost latch status.
-    fn device_is_lost(dev: RawDevice): bool;
-    fn device_lost_reason(dev: RawDevice): LostReason?;
+    unsafe fn device_is_lost(dev: RawDevice): bool;
+    unsafe fn device_lost_reason(dev: RawDevice): LostReason?;
 
-    fn destroy_queue(dev: RawDevice, q: RawQueue);
-    fn destroy_device(dev: RawDevice);
-    fn destroy_instance(inst: RawInstance);
+    unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
+    unsafe fn destroy_device(dev: RawDevice);
+    unsafe fn destroy_instance(inst: RawInstance);
 }
