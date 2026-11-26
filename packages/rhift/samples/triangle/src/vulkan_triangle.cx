@@ -1323,10 +1323,10 @@ fn render_offscreen_inner(
         tgt.image,
         vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
         vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        vk::VK_PIPELINE_STAGE_2_NONE as u64,
-        vk::VK_ACCESS_2_NONE as u64,
-        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+        vk::VK_PIPELINE_STAGE_2_NONE,
+        vk::VK_ACCESS_2_NONE,
+        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
     );
 
     record_golden_triangles(
@@ -1345,10 +1345,10 @@ fn render_offscreen_inner(
         tgt.image,
         vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
-        vk::VK_PIPELINE_STAGE_2_COPY_BIT as u64,
-        vk::VK_ACCESS_2_TRANSFER_READ_BIT as u64,
+        vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        vk::VK_PIPELINE_STAGE_2_COPY_BIT,
+        vk::VK_ACCESS_2_TRANSFER_READ_BIT,
     );
 
     let region = vk::VkBufferImageCopy {
@@ -1378,15 +1378,15 @@ fn render_offscreen_inner(
     let buf_barrier = vk::VkBufferMemoryBarrier2 {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
         pNext: null,
-        srcStageMask: vk::VK_PIPELINE_STAGE_2_COPY_BIT as u64,
-        srcAccessMask: vk::VK_ACCESS_2_TRANSFER_WRITE_BIT as u64,
-        dstStageMask: vk::VK_PIPELINE_STAGE_2_HOST_BIT as u64,
-        dstAccessMask: vk::VK_ACCESS_2_HOST_READ_BIT as u64,
+        srcStageMask: vk::VK_PIPELINE_STAGE_2_COPY_BIT,
+        srcAccessMask: vk::VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        dstStageMask: vk::VK_PIPELINE_STAGE_2_HOST_BIT,
+        dstAccessMask: vk::VK_ACCESS_2_HOST_READ_BIT,
         srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
         dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
         buffer: tgt.readback_buf,
         offset: 0,
-        size: vk::VK_WHOLE_SIZE as u64,
+        size: vk::VK_WHOLE_SIZE,
     };
     let buf_dep = vk::VkDependencyInfo {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -1970,10 +1970,10 @@ fn run_window_inner(
                             target_img,
                             vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
                             vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-                            vk::VK_ACCESS_2_NONE as u64,
-                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                            vk::VK_ACCESS_2_NONE,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                         );
 
                         record_golden_triangles(
@@ -1994,10 +1994,10 @@ fn run_window_inner(
                             target_img,
                             vk::VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             vk::VkImageLayout.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT as u64,
-                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
-                            vk::VK_ACCESS_2_NONE as u64,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                            vk::VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                            vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                            vk::VK_ACCESS_2_NONE,
                         );
 
                         unsafe {
@@ -2009,7 +2009,7 @@ fn run_window_inner(
                             pNext: null,
                             semaphore: sc_res.acquire_sem,
                             value: 0,
-                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                             deviceIndex: 0,
                         };
                         let sig_sem_info = vk::VkSemaphoreSubmitInfo {
@@ -2017,7 +2017,7 @@ fn run_window_inner(
                             pNext: null,
                             semaphore: present_sem,
                             value: 0,
-                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT as u64,
+                            stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                             deviceIndex: 0,
                         };
                         let cb_sub = vk::VkCommandBufferSubmitInfo {

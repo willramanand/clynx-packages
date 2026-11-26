@@ -289,7 +289,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-026 (G1.5) — `crux bind-c` emits platform-varying `c_ulong`/`c_ulonglong` for 64-bit Vulkan constants instead of `u64`
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.l`; `bind-c` emits `u64` for 64-bit Vulkan constants on both Windows and Linux, `as u64` casts dropped in `vulkan_triangle.cx`)
 - **Repro**:
   In `bindings/vulkan/src/win32.cx:21316`, `VK_PIPELINE_STAGE_2_NONE` (and `VK_ACCESS_2_*`, `VK_WHOLE_SIZE`) is emitted as `pub const ...: c_ulonglong`, while in `bindings/vulkan/src/linux.cx:21096` it is `pub const ...: c_ulong`, whereas `VkImageMemoryBarrier2.srcStageMask` has type `VkPipelineStageFlags2` (`u64`).
 - **Wanted**: `bind-c` should emit fixed-width `u64` (matching `VkFlags64` / `uint64_t`) for 64-bit Vulkan macro constants so cross-platform code can pass them directly without `as u64` casts on every barrier.
