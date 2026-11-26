@@ -1,0 +1,568 @@
+// Per-frame pacing, upload ring, and safe write-only mapped views (rhift-design.md §4.5, Step 3).
+module frame;
+
+import core::Buffer;
+import core::CommandPool;
+import core::DeviceCore;
+import error::GpuError;
+import error::InvalidKind;
+import error::MemoryKind;
+import hal::backend::Backend;
+import std::flags::Flags;
+import std::memory;
+import types::BufferDesc;
+import types::BufferUsage;
+import types::MemoryUsage;
+import types::QueueId;
+import types::QueueKind;
+import types::Serial;
+import types::Submission;
+
+fn is_pow2(v: u64): bool {
+    return v != 0 && (v & (v - 1)) == 0;
+}
+
+fn align_up_u64(val: u64, align: u64): u64? {
+    let mask = align - 1;
+    if (val > 0xFFFFFFFFFFFFFFFF - mask) {
+        return null;
+    }
+    return (val + mask) & (~mask);
+}
+
+// =========================================================================
+// WriteSlice<T>: write-only view over mapped write-combined GPU memory
+// =========================================================================
+
+/// Exclusive write-only view into a mapped upload buffer region for POD (`T: Plain`) types.
+/// Never exposes reads (write-combined memory reads are orders of magnitude slower).
+/// Uses byte-wise non-overlapping copies so writes never trigger misaligned typed pointer UB.
+/// Implements `unsafe Transfer` (disjoint sub-ranges via `split_at` can be filled from scoped jobs),
+/// never `Share`.
+pub ref struct WriteSlice<T: Plain> impl unsafe Transfer {
+    ptr: u8*;
+    count: usize;
+    elem_size: usize;
+    offset: u64;
+}
+
+// Empty drop fn makes WriteSlice<T> strictly affine/noncopyable (exclusive write-only view, no aliasing).
+drop fn WriteSlice(self: &mut WriteSlice<T>) {}
+
+pub ref struct WriteSplit<T: Plain> {
+    pub left: WriteSlice<T>;
+    pub right: WriteSlice<T>;
+}
+
+pub fn WriteSlice.len(self: &WriteSlice<T>): usize {
+    return self.count;
+}
+
+pub fn WriteSlice.byte_len(self: &WriteSlice<T>): usize {
+    return self.count * self.elem_size;
+}
+
+pub fn WriteSlice.gpu_offset(self: &WriteSlice<T>): u64 {
+    return self.offset;
+}
+
+pub fn WriteSlice.write(self: &mut WriteSlice<T>, idx: usize, val: T): bool {
+    if (idx >= self.count) {
+        return false;
+    }
+    unsafe {
+        let dst = self.ptr.add(idx * self.elem_size);
+        let src: const u8* = (&raw val).cast<u8>();
+        memory::copy_nonoverlapping<u8>(src, dst, self.elem_size);
+    }
+    return true;
+}
+
+pub fn WriteSlice.copy_from(self: &mut WriteSlice<T>, src: Slice<T>): bool {
+    if (src.len() > self.count) {
+        return false;
+    }
+    if (src.len() == 0) {
+        return true;
+    }
+    unsafe {
+        let src_bytes: const u8* = src.as_ptr().cast<u8>();
+        memory::copy_nonoverlapping<u8>(src_bytes, self.ptr, src.len() * self.elem_size);
+    }
+    return true;
+}
+
+pub fn WriteSlice.write_bytes(self: &mut WriteSlice<T>, byte_off: usize, src: Slice<u8>): bool {
+    let total = self.count * self.elem_size;
+    if (byte_off > total || src.len() > total - byte_off) {
+        return false;
+    }
+    if (src.len() == 0) {
+        return true;
+    }
+    unsafe {
+        memory::copy_nonoverlapping<u8>(src.as_ptr(), self.ptr.add(byte_off), src.len());
+    }
+    return true;
+}
+
+// Splits this WriteSlice into two disjoint halves `[0..mid)` and `[mid..len)` for parallel job fill.
+pub fn WriteSlice.split_at(self: &mut WriteSlice<T>, mid: usize): WriteSplit<T>? from self {
+    if (mid > self.count) {
+        return null;
+    }
+    let left_bytes = mid * self.elem_size;
+    unsafe {
+        return WriteSplit<T> {
+            left: WriteSlice<T> {
+                ptr: self.ptr,
+                count: mid,
+                elem_size: self.elem_size,
+                offset: self.offset,
+            },
+            right: WriteSlice<T> {
+                ptr: self.ptr.add(left_bytes),
+                count: self.count - mid,
+                elem_size: self.elem_size,
+                offset: self.offset + (left_bytes as u64),
+            },
+        };
+    }
+}
+
+// =========================================================================
+// UploadRing: per-frame linear bump allocator over a persistently mapped upload Buffer
+// =========================================================================
+
+pub struct UploadSlice {
+    pub offset: u64;
+    pub size: u64;
+}
+
+pub linear struct UploadRing {
+    buf: Buffer;
+    base_ptr: u8*;
+    head: u64;
+    cap_bytes: u64;
+    dirty_end: u64;
+}
+
+pub fn UploadRing.new<B: Backend>(
+    core: &DeviceCore<B>,
+    capacity: u64,
+): UploadRing fails GpuError {
+    if (capacity == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    var usage = Flags<BufferUsage>.empty();
+    usage.insert(.copy_src);
+    usage.insert(.vertex);
+    usage.insert(.index);
+    usage.insert(.uniform);
+    var buf = try core.create_buffer(BufferDesc {
+        size: capacity,
+        usage: usage,
+        memory: MemoryUsage.upload,
+    });
+    match core.map_buffer_raw(&mut buf) {
+        ok(ptr_opt) => {
+            if let base = ptr_opt {
+                return ok(UploadRing {
+                    buf: move buf,
+                    base_ptr: base,
+                    head: 0,
+                    cap_bytes: capacity,
+                    dirty_end: 0,
+                });
+            }
+            let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+            discard core.retire_buffer(move buf, zero_sub);
+            discard core.collect_retired(QueueId.from_repr(0));
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        },
+        err(e) => {
+            let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+            discard core.retire_buffer(move buf, zero_sub);
+            discard core.collect_retired(QueueId.from_repr(0));
+            return err(e);
+        },
+    }
+}
+
+pub fn UploadRing.buffer(self: &UploadRing): &Buffer from self {
+    return &self.buf;
+}
+
+pub fn UploadRing.capacity(self: &UploadRing): u64 {
+    return self.cap_bytes;
+}
+
+pub fn UploadRing.used_bytes(self: &UploadRing): u64 {
+    return self.head;
+}
+
+pub fn UploadRing.reset(self: &mut UploadRing) {
+    self.head = 0;
+    self.dirty_end = 0;
+}
+
+pub fn UploadRing.alloc_raw(self: &mut UploadRing, size: u64, align: u64): UploadSlice fails GpuError {
+    if (size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (!is_pow2(align)) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    if let aligned = align_up_u64(self.head, align) {
+        if (aligned <= self.cap_bytes && size <= self.cap_bytes - aligned) {
+            self.head = aligned + size;
+            if (self.head > self.dirty_end) {
+                self.dirty_end = self.head;
+            }
+            return ok(UploadSlice { offset: aligned, size: size });
+        }
+        return err(GpuError.out_of_memory { kind: MemoryKind.pool });
+    }
+    return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+}
+
+pub fn UploadRing.alloc<T: Plain>(
+    self: &mut UploadRing,
+    count: usize,
+    align: u64,
+): WriteSlice<T> fails GpuError from self {
+    let elem_sz = memory::size_of<T>();
+    if (count == 0 || elem_sz == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    // Validate caller-supplied alignment BEFORE clamping up to align_of<T> (Step 3 review #3).
+    if (!is_pow2(align)) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    let elem_al = memory::align_of<T>() as u64;
+    var eff_align = align;
+    if (eff_align < elem_al) {
+        eff_align = elem_al;
+    }
+    if (!is_pow2(eff_align)) {
+        return err(GpuError.invalid { what: InvalidKind.alignment });
+    }
+    if ((count as u64) > 0xFFFFFFFFFFFFFFFF / (elem_sz as u64)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let byte_sz = (count as u64) * (elem_sz as u64);
+    let sl = try self.alloc_raw(byte_sz, eff_align);
+    unsafe {
+        return ok(WriteSlice<T> {
+            ptr: self.base_ptr.add(sl.offset as usize),
+            count: count,
+            elem_size: elem_sz,
+            offset: sl.offset,
+        });
+    }
+}
+
+pub fn UploadRing.write_bytes(
+    self: &mut UploadRing,
+    src: Slice<u8>,
+    align: u64,
+): UploadSlice fails GpuError {
+    let sl = try self.alloc_raw(src.len() as u64, align);
+    unsafe {
+        memory::copy_nonoverlapping<u8>(src.as_ptr(), self.base_ptr.add(sl.offset as usize), src.len());
+    }
+    return ok(sl);
+}
+
+pub fn UploadRing.flush<B: Backend>(self: &mut UploadRing, core: &DeviceCore<B>) fails GpuError {
+    if (self.dirty_end == 0) {
+        return ok();
+    }
+    try core.flush_buffer(&self.buf, 0, self.dirty_end);
+    self.dirty_end = 0;
+    return ok();
+}
+
+pub fn UploadRing.retire<B: Backend>(
+    self: UploadRing,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    let UploadRing { buf, .. } = move self;
+    return core.retire_buffer(move buf, after);
+}
+
+pub fn UploadRing.abandon(self: UploadRing) {
+    let UploadRing { buf, .. } = move self;
+    (move buf).abandon();
+}
+
+// =========================================================================
+// FrameRing<B>: multi-frame pacing with per-frame CommandPool + UploadRing
+// =========================================================================
+
+linear struct FrameSlot<B: Backend> {
+    pool: CommandPool<B>;
+    upload: UploadRing;
+    last_sub: Submission?;
+}
+
+pub ref struct FrameContext<B: Backend> {
+    pub pool: &mut CommandPool<B>;
+    pub upload: &mut UploadRing;
+    pub frame_index: u64;
+    pub slot_index: u32;
+}
+
+// Flushes dirty mapped upload bytes BEFORE calling `queue.submit` so non-coherent Vulkan memory
+// satisfies Vulkan's happen-before visibility requirement (Step 3 review #1).
+pub fn FrameContext.flush(self: &mut FrameContext<B>, core: &DeviceCore<B>) fails GpuError {
+    return (*self.upload).flush<B>(core);
+}
+
+pub linear struct FrameRing<B: Backend> {
+    count: u32;
+    cursor: u32;
+    frame_num: u64;
+    active: bool;
+    slot0: FrameSlot<B>?;
+    slot1: FrameSlot<B>?;
+    slot2: FrameSlot<B>?;
+    slot3: FrameSlot<B>?;
+}
+
+fn make_frame_slot<B: Backend>(
+    core: &DeviceCore<B>,
+    upload_bytes: u64,
+): FrameSlot<B> fails GpuError {
+    var pool = try core.create_command_pool(QueueKind.graphics);
+    let upload = try UploadRing.new<B>(core, upload_bytes);
+    return ok(FrameSlot<B> {
+        pool: move pool,
+        upload: move upload,
+        last_sub: null,
+    });
+}
+
+fn abandon_slot_opt<B: Backend>(s: FrameSlot<B>?) {
+    if let slot = move s {
+        let FrameSlot { pool, upload, last_sub } = move slot;
+        discard move pool;
+        discard last_sub;
+        (move upload).abandon();
+    }
+}
+
+fn rollback_slot_opt<B: Backend>(core: &DeviceCore<B>, s: FrameSlot<B>?) {
+    if let slot = move s {
+        let FrameSlot { pool, upload, last_sub } = move slot;
+        discard move pool;
+        discard last_sub;
+        let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+        discard (move upload).retire<B>(core, zero_sub);
+        discard core.collect_retired(QueueId.from_repr(0));
+    }
+}
+
+pub fn FrameRing.new(
+    core: &DeviceCore<B>,
+    frames_in_flight: u32,
+    upload_bytes_per_frame: u64,
+): FrameRing<B> fails GpuError {
+    if (frames_in_flight == 0 || frames_in_flight > 4) {
+        return err(GpuError.invalid { what: InvalidKind.frames_in_flight });
+    }
+    var s0: FrameSlot<B>? = null;
+    var s1: FrameSlot<B>? = null;
+    var s2: FrameSlot<B>? = null;
+    var s3: FrameSlot<B>? = null;
+
+    match make_frame_slot<B>(core, upload_bytes_per_frame) {
+        ok(sl) => { s0 = move sl; },
+        err(e) => { return err(e); },
+    }
+    if (frames_in_flight >= 2) {
+        match make_frame_slot<B>(core, upload_bytes_per_frame) {
+            ok(sl) => { s1 = move sl; },
+            err(e) => { rollback_slot_opt<B>(core, move s0); return err(e); },
+        }
+    }
+    if (frames_in_flight >= 3) {
+        match make_frame_slot<B>(core, upload_bytes_per_frame) {
+            ok(sl) => { s2 = move sl; },
+            err(e) => {
+                rollback_slot_opt<B>(core, move s1);
+                rollback_slot_opt<B>(core, move s0);
+                return err(e);
+            },
+        }
+    }
+    if (frames_in_flight >= 4) {
+        match make_frame_slot<B>(core, upload_bytes_per_frame) {
+            ok(sl) => { s3 = move sl; },
+            err(e) => {
+                rollback_slot_opt<B>(core, move s2);
+                rollback_slot_opt<B>(core, move s1);
+                rollback_slot_opt<B>(core, move s0);
+                return err(e);
+            },
+        }
+    }
+
+    return ok(FrameRing<B> {
+        count: frames_in_flight,
+        cursor: 0,
+        frame_num: 0,
+        active: false,
+        slot0: move s0,
+        slot1: move s1,
+        slot2: move s2,
+        slot3: move s3,
+    });
+}
+
+pub fn FrameRing.frame_count(self: &FrameRing<B>): u32 {
+    return self.count;
+}
+
+pub fn FrameRing.frame_number(self: &FrameRing<B>): u64 {
+    return self.frame_num;
+}
+
+fn slot_ref_mut<B: Backend>(ring: &mut FrameRing<B>, idx: u32): (&mut FrameSlot<B>)? from ring {
+    if (idx == 0) {
+        if let s = &mut ring.slot0 { return move s; }
+    } else if (idx == 1) {
+        if let s = &mut ring.slot1 { return move s; }
+    } else if (idx == 2) {
+        if let s = &mut ring.slot2 { return move s; }
+    } else if (idx == 3) {
+        if let s = &mut ring.slot3 { return move s; }
+    }
+    return null;
+}
+
+// Waits for the oldest in-flight submission on the current ring slot, collects retired GPU resources,
+// resets the slot's UploadRing, and returns a borrowed FrameContext for recording the next frame.
+pub fn FrameRing.begin(
+    self: &mut FrameRing<B>,
+    core: &DeviceCore<B>,
+    timeout_ns: u64,
+): FrameContext<B> fails GpuError from self {
+    if (self.active) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let idx = self.cursor;
+    let fnum = self.frame_num;
+    // Wait and collect before borrowing `slot` into the returned `FrameContext`.
+    var prev_sub: Submission? = null;
+    if (idx == 0) {
+        if let s = &self.slot0 { prev_sub = s.last_sub; }
+    } else if (idx == 1) {
+        if let s = &self.slot1 { prev_sub = s.last_sub; }
+    } else if (idx == 2) {
+        if let s = &self.slot2 { prev_sub = s.last_sub; }
+    } else if (idx == 3) {
+        if let s = &self.slot3 { prev_sub = s.last_sub; }
+    }
+    if let prev = prev_sub {
+        let done = try core.wait(prev, timeout_ns);
+        if (!done) {
+            return err(GpuError.timeout);
+        }
+        discard try core.collect_retired(prev.queue);
+    }
+    self.active = true;
+    if let slot = slot_ref_mut<B>(self, idx) {
+        slot.last_sub = null;
+        slot.upload.reset();
+        return ok(FrameContext<B> {
+            pool: &mut slot.pool,
+            upload: &mut slot.upload,
+            frame_index: fnum,
+            slot_index: idx,
+        });
+    }
+    self.active = false;
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Records the frame's completion serial, flushes any remaining dirty range (no-op if caller
+// already called `ctx.flush(core)` pre-submit as recommended), and advances the ring cursor
+// unconditionally so a flush error can never wedge the ring against future `begin()` calls.
+pub fn FrameRing.end(
+    self: &mut FrameRing<B>,
+    core: &DeviceCore<B>,
+    sub: Submission,
+) fails GpuError {
+    if (!self.active) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let idx = self.cursor;
+    if let slot = slot_ref_mut<B>(self, idx) {
+        let flush_res = slot.upload.flush<B>(core);
+        slot.last_sub = sub;
+        self.active = false;
+        self.cursor = (self.cursor + 1) % self.count;
+        self.frame_num += 1;
+        return flush_res;
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn FrameRing.retire(
+    self: FrameRing<B>,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    let FrameRing { slot0, slot1, slot2, slot3, .. } = move self;
+    var first_err: GpuError? = null;
+    if let s = move slot0 {
+        let FrameSlot { pool, upload, last_sub } = move s;
+        discard move pool;
+        discard last_sub;
+        match (move upload).retire<B>(core, after) {
+            ok() => {},
+            err(e) => { if (first_err == null) { first_err = e; } },
+        }
+    }
+    if let s = move slot1 {
+        let FrameSlot { pool, upload, last_sub } = move s;
+        discard move pool;
+        discard last_sub;
+        match (move upload).retire<B>(core, after) {
+            ok() => {},
+            err(e) => { if (first_err == null) { first_err = e; } },
+        }
+    }
+    if let s = move slot2 {
+        let FrameSlot { pool, upload, last_sub } = move s;
+        discard move pool;
+        discard last_sub;
+        match (move upload).retire<B>(core, after) {
+            ok() => {},
+            err(e) => { if (first_err == null) { first_err = e; } },
+        }
+    }
+    if let s = move slot3 {
+        let FrameSlot { pool, upload, last_sub } = move s;
+        discard move pool;
+        discard last_sub;
+        match (move upload).retire<B>(core, after) {
+            ok() => {},
+            err(e) => { if (first_err == null) { first_err = e; } },
+        }
+    }
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn FrameRing.abandon(self: FrameRing<B>) {
+    let FrameRing { slot0, slot1, slot2, slot3, .. } = move self;
+    abandon_slot_opt<B>(move slot0);
+    abandon_slot_opt<B>(move slot1);
+    abandon_slot_opt<B>(move slot2);
+    abandon_slot_opt<B>(move slot3);
+}

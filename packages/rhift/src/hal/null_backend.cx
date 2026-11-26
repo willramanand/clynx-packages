@@ -26,6 +26,7 @@ import std::sync::Mutex;
 import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
+import types::AllocRequirements;
 import types::AlphaMode;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -39,7 +40,9 @@ import types::Extent2D;
 import types::Feature;
 import types::FeatureSet;
 import types::Format;
+import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
+import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
@@ -100,7 +103,16 @@ struct NullSimpleSlot {
     alive: bool;
 }
 
+struct NullHeapSlot {
+    size: u64;
+    memory: MemoryUsage;
+    kind: HeapKind;
+    generation: u32;
+    alive: bool;
+}
+
 struct NullResourceStore {
+    heaps: ArrayList<NullHeapSlot>;
     buffers: ArrayList<NullBufferSlot>;
     textures: ArrayList<NullTextureSlot>;
     views: ArrayList<NullViewSlot>;
@@ -134,6 +146,7 @@ struct NullSharedState {
     debug_messages: Atomic<u64>;
     lost_code: Atomic<u32>; // 0 = alive, 1.. = LostReason + 1
     auto_complete: Atomic<u32>; // 1 = signal completes immediately, 0 = manual advance
+    live_heaps: Atomic<u64>;
     live_buffers: Atomic<u64>;
     live_textures: Atomic<u64>;
     live_views: Atomic<u64>;
@@ -377,6 +390,7 @@ pub unsafe fn Null.open_device(
             debug_messages: Atomic<u64>.new(0),
             lost_code: Atomic<u32>.new(0),
             auto_complete: Atomic<u32>.new(1),
+            live_heaps: Atomic<u64>.new(0),
             live_buffers: Atomic<u64>.new(0),
             live_textures: Atomic<u64>.new(0),
             live_views: Atomic<u64>.new(0),
@@ -390,6 +404,7 @@ pub unsafe fn Null.open_device(
             copy_count: Atomic<u64>.new(0),
             submit_count: Atomic<u64>.new(0),
             store: Mutex<NullResourceStore>.new(NullResourceStore {
+                heaps: ArrayList<NullHeapSlot>.new(),
                 buffers: ArrayList<NullBufferSlot>.new(),
                 textures: ArrayList<NullTextureSlot>.new(),
                 views: ArrayList<NullViewSlot>.new(),
@@ -953,6 +968,215 @@ pub unsafe fn Null.read_buffer(
             dst.copy_from(src);
         }
         return ok();
+    }
+}
+
+pub unsafe fn Null.map_buffer(
+    dev: RawDevice,
+    slot: u32,
+    generation: u32,
+): (u8*)? fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((slot as usize) >= store.buffers.len()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let b = &mut store.buffers[slot as usize];
+        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (b.data.len() == 0) {
+            return ok(null);
+        }
+        return ok(b.data.as_mut_slice().as_mut_ptr());
+    }
+}
+
+pub unsafe fn Null.flush_buffer(
+    dev: RawDevice,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    size: u64,
+) fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((slot as usize) >= store.buffers.len()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let b = &store.buffers[slot as usize];
+        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (offset > b.size || size > b.size - offset) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        return ok();
+    }
+}
+
+pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.kind != HeapKind.buffers && desc.memory != MemoryUsage.device) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let align: u64 = 65536;
+    if (desc.size > 0xFFFFFFFFFFFFFFFF - (align - 1)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        for (var i: usize = 0; i < store.heaps.len(); i += 1) {
+            if (!store.heaps[i].alive) {
+                var gen = store.heaps[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                store.heaps[i] = NullHeapSlot {
+                    size: aligned_size,
+                    memory: desc.memory,
+                    kind: desc.kind,
+                    generation: gen,
+                    alive: true,
+                };
+                discard st.live_heaps.fetch_add_wrapping(1);
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = store.heaps.len() as u32;
+        try store.heaps.try_push(NullHeapSlot {
+            size: aligned_size,
+            memory: desc.memory,
+            kind: desc.kind,
+            generation: 1,
+            alive: true,
+        });
+        discard st.live_heaps.fetch_add_wrapping(1);
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
+
+pub unsafe fn Null.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((slot as usize) < store.heaps.len()) {
+            if (store.heaps[slot as usize].alive && store.heaps[slot as usize].generation == generation) {
+                store.heaps[slot as usize].alive = false;
+                discard st.live_heaps.fetch_sub_wrapping(1);
+            }
+        }
+    }
+}
+
+pub unsafe fn Null.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+    discard dev;
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    let align: u64 = 65536;
+    if (desc.size > 0xFFFFFFFFFFFFFFFF - (align - 1)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let sz = (desc.size + (align - 1)) & (~(align - 1));
+    return ok(AllocRequirements { size: sz, alignment: align });
+}
+
+pub unsafe fn Null.texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+    discard dev;
+    let bpp = desc.format.byte_size() as u64;
+    if (desc.width == 0 || desc.height == 0 || bpp == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    let px = (desc.width as u64) * (desc.height as u64);
+    let align: u64 = 65536;
+    if (px > (0xFFFFFFFFFFFFFFFF - (align - 1)) / bpp) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let raw_sz = px * bpp;
+    let sz = (raw_sz + (align - 1)) & (~(align - 1));
+    return ok(AllocRequirements { size: sz, alignment: align });
+}
+
+pub unsafe fn Null.create_buffer_placed(
+    dev: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &BufferDesc,
+): RawSlot fails GpuError {
+    unsafe {
+        let req = try Null.buffer_alloc_requirements(dev, desc);
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        {
+            let g = st.store.lock();
+            let store = g.get();
+            if ((heap_slot as usize) >= store.heaps.len()
+                || !store.heaps[heap_slot as usize].alive
+                || store.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &store.heaps[heap_slot as usize];
+            if (h.kind != HeapKind.buffers || h.memory != desc.memory) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if ((offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > h.size || req.size > h.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+        }
+        return Null.create_buffer(dev, desc);
+    }
+}
+
+pub unsafe fn Null.create_texture_placed(
+    dev: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &TextureDesc,
+): RawSlot fails GpuError {
+    unsafe {
+        let req = try Null.texture_alloc_requirements(dev, desc);
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        {
+            let g = st.store.lock();
+            let store = g.get();
+            if ((heap_slot as usize) >= store.heaps.len()
+                || !store.heaps[heap_slot as usize].alive
+                || store.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &store.heaps[heap_slot as usize];
+            let is_rt_ds = desc.usage.contains(.color_attachment) || desc.usage.contains(.depth_stencil) || desc.format.is_depth();
+            var need_kind = HeapKind.textures;
+            if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+            if (h.kind != need_kind || h.memory != MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if ((offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > h.size || req.size > h.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+        }
+        return Null.create_texture(dev, desc);
     }
 }
 

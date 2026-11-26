@@ -42,6 +42,7 @@ import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
 import types::AddressMode;
+import types::AllocRequirements;
 import types::AlphaMode;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -66,7 +67,9 @@ import types::FeatureSet;
 import types::FilterMode;
 import types::Format;
 import types::FrontFace;
+import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
+import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
@@ -393,14 +396,29 @@ struct PendingWait {
     value: u64;
 }
 
+struct VkHeapSlot {
+    memory: vk::VkDeviceMemory;
+    mapped: void*?;
+    size: u64;
+    mem_type_idx: u32;
+    mem_usage: MemoryUsage;
+    kind: HeapKind;
+    coherent: bool;
+    generation: u32;
+    alive: bool;
+}
+
 struct VkBufferSlot {
     buffer: vk::VkBuffer;
     memory: vk::VkDeviceMemory;
     mapped: void*?;
     size: u64;
+    heap_offset: u64;
+    heap_size: u64;
     usage: BufferUsageFlags;
     mem_usage: MemoryUsage;
     coherent: bool;
+    owns_memory: bool;
     generation: u32;
     alive: bool;
 }
@@ -415,6 +433,7 @@ struct VkTextureSlot {
     vk_format: vk::VkFormat;
     usage: TextureUsageFlags;
     is_depth: bool;
+    owns_memory: bool;
     generation: u32;
     alive: bool;
 }
@@ -469,6 +488,7 @@ struct VkInFlightCmd {
 
 struct VkResourceStore {
     desc_pool: vk::VkDescriptorPool;
+    heaps: ArrayList<VkHeapSlot>;
     buffers: ArrayList<VkBufferSlot>;
     textures: ArrayList<VkTextureSlot>;
     views: ArrayList<VkViewSlot>;
@@ -520,6 +540,7 @@ pub struct VkDeviceShared {
     compute_timeline: vk::VkSemaphore;
     copy_timeline: vk::VkSemaphore;
     has_swapchain: bool;
+    non_coherent_atom: u64;
     lost_code: Atomic<u32>;
     store: Mutex<VkResourceStore>;
 }
@@ -588,7 +609,7 @@ drop fn VkDeviceShared(self: &mut VkDeviceShared) {
                     if (st.textures[i].image.repr() != 0) {
                         (self.vkd.destroy_image)(self.device, st.textures[i].image, null);
                     }
-                    if (st.textures[i].memory.repr() != 0) {
+                    if (st.textures[i].owns_memory && st.textures[i].memory.repr() != 0) {
                         (self.vkd.free_memory)(self.device, st.textures[i].memory, null);
                     }
                     st.textures[i].alive = false;
@@ -596,17 +617,29 @@ drop fn VkDeviceShared(self: &mut VkDeviceShared) {
             }
             for (var i: usize = 0; i < st.buffers.len(); i += 1) {
                 if (st.buffers[i].alive) {
-                    if (st.buffers[i].mapped != null && st.buffers[i].memory.repr() != 0) {
+                    if (st.buffers[i].owns_memory && st.buffers[i].mapped != null && st.buffers[i].memory.repr() != 0) {
                         (self.vkd.unmap_memory)(self.device, st.buffers[i].memory);
                         st.buffers[i].mapped = null;
                     }
                     if (st.buffers[i].buffer.repr() != 0) {
                         (self.vkd.destroy_buffer)(self.device, st.buffers[i].buffer, null);
                     }
-                    if (st.buffers[i].memory.repr() != 0) {
+                    if (st.buffers[i].owns_memory && st.buffers[i].memory.repr() != 0) {
                         (self.vkd.free_memory)(self.device, st.buffers[i].memory, null);
                     }
                     st.buffers[i].alive = false;
+                }
+            }
+            for (var i: usize = 0; i < st.heaps.len(); i += 1) {
+                if (st.heaps[i].alive) {
+                    if (st.heaps[i].mapped != null && st.heaps[i].memory.repr() != 0) {
+                        (self.vkd.unmap_memory)(self.device, st.heaps[i].memory);
+                        st.heaps[i].mapped = null;
+                    }
+                    if (st.heaps[i].memory.repr() != 0) {
+                        (self.vkd.free_memory)(self.device, st.heaps[i].memory, null);
+                    }
+                    st.heaps[i].alive = false;
                 }
             }
         }
@@ -1556,6 +1589,11 @@ pub unsafe fn Vulkan.open_device(
             var desc_pool = vk::VkDescriptorPool.from_repr(0);
             try check_vk((vkd.create_descriptor_pool)(dev, &raw dp_ci, null, &raw mut desc_pool), 129);
 
+            var pd_props = memory::c_zeroed<vk::VkPhysicalDeviceProperties>();
+            ((*inst).shared.get().vki.get_physical_device_properties)(entry.physical, &raw mut pd_props);
+            var nc_atom: u64 = pd_props.limits.nonCoherentAtomSize;
+            if (nc_atom == 0) { nc_atom = 1; }
+
             dev_init_guard.dev = null;
             var handle = VkDeviceShared {
                 inst: (*inst).shared.clone(),
@@ -1569,9 +1607,11 @@ pub unsafe fn Vulkan.open_device(
                 compute_timeline: vk::VkSemaphore.from_repr(0),
                 copy_timeline: vk::VkSemaphore.from_repr(0),
                 has_swapchain: sc_enabled,
+                non_coherent_atom: nc_atom,
                 lost_code: Atomic<u32>.new(0),
                 store: Mutex<VkResourceStore>.new(VkResourceStore {
                     desc_pool: desc_pool,
+                    heaps: ArrayList<VkHeapSlot>.new(),
                     buffers: ArrayList<VkBufferSlot>.new(),
                     textures: ArrayList<VkTextureSlot>.new(),
                     views: ArrayList<VkViewSlot>.new(),
@@ -3053,6 +3093,45 @@ fn vk_reap_store(dev: &VkDeviceShared) {
     }
 }
 
+fn vk_buffer_usage_bits(desc: &BufferDesc): u32 {
+    var usage_bits: u32 = 0;
+    if (desc.usage.contains(.vertex)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT.raw() as u32; }
+    if (desc.usage.contains(.index)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT.raw() as u32; }
+    if (desc.usage.contains(.uniform)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT.raw() as u32; }
+    if (desc.usage.contains(.storage)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT.raw() as u32; }
+    if (desc.usage.contains(.indirect)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT.raw() as u32; }
+    if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+    if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+    if (usage_bits == 0) {
+        usage_bits = vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32;
+    }
+    return usage_bits;
+}
+
+// Collect unique active queue family indices so buffers are VK_SHARING_MODE_CONCURRENT
+// when multi-queue (compute / copy) families are active (rhift-design.md §4.3 R-G25).
+fn vk_active_families(dev: &VkDeviceShared, out: &mut u32[3]): u32 {
+    (*out)[0] = dev.gfx_family;
+    var n: u32 = 1;
+    if let cf = dev.compute_family {
+        if (cf != dev.gfx_family) {
+            (*out)[n as usize] = cf;
+            n += 1;
+        }
+    }
+    if let xf = dev.copy_family {
+        var dup = false;
+        for (var i: u32 = 0; i < n; i += 1) {
+            if ((*out)[i as usize] == xf) { dup = true; }
+        }
+        if (!dup) {
+            (*out)[n as usize] = xf;
+            n += 1;
+        }
+    }
+    return n;
+}
+
 pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
@@ -3062,16 +3141,16 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
-        var usage_bits: u32 = 0;
-        if (desc.usage.contains(.vertex)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT.raw() as u32; }
-        if (desc.usage.contains(.index)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT.raw() as u32; }
-        if (desc.usage.contains(.uniform)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT.raw() as u32; }
-        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT.raw() as u32; }
-        if (desc.usage.contains(.indirect)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT.raw() as u32; }
-        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
-        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32; }
-        if (usage_bits == 0) {
-            usage_bits = vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32;
+        let usage_bits = vk_buffer_usage_bits(desc);
+        var fams: u32[3] = [0; 3];
+        let fam_cnt = vk_active_families(dev, &mut fams);
+        var smode = vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE;
+        var qf_cnt: u32 = 0;
+        var p_qf: (const u32*)? = null;
+        if (fam_cnt > 1) {
+            smode = vk::VkSharingMode.VK_SHARING_MODE_CONCURRENT;
+            qf_cnt = fam_cnt;
+            p_qf = &raw fams[0];
         }
 
         let bci = vk::VkBufferCreateInfo {
@@ -3080,9 +3159,9 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
             flags: 0,
             size: desc.size,
             usage: usage_bits,
-            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
-            queueFamilyIndexCount: 0,
-            pQueueFamilyIndices: null,
+            sharingMode: smode,
+            queueFamilyIndexCount: qf_cnt,
+            pQueueFamilyIndices: p_qf,
         };
         var buf = vk::VkBuffer.from_repr(0);
         try check_vk_dev(dev, (dev.vkd.create_buffer)(dev.device, &raw bci, null, &raw mut buf), 200);
@@ -3168,9 +3247,12 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
                         memory: mem,
                         mapped: mapped_ptr,
                         size: desc.size,
+                        heap_offset: 0,
+                        heap_size: req.size,
                         usage: desc.usage,
                         mem_usage: desc.memory,
                         coherent: mc.coherent,
+                        owns_memory: true,
                         generation: gen,
                         alive: true,
                     };
@@ -3183,9 +3265,12 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
                 memory: mem,
                 mapped: mapped_ptr,
                 size: desc.size,
+                heap_offset: 0,
+                heap_size: req.size,
                 usage: desc.usage,
                 mem_usage: desc.memory,
                 coherent: mc.coherent,
+                owns_memory: true,
                 generation: 1,
                 alive: true,
             }) {
@@ -3208,6 +3293,7 @@ pub unsafe fn Vulkan.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u
         var buf = vk::VkBuffer.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
         var was_mapped = false;
+        var owns_mem = false;
         {
             var g = dev.store.lock();
             let st = g.get_mut();
@@ -3218,16 +3304,59 @@ pub unsafe fn Vulkan.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u
                 buf = st.buffers[slot as usize].buffer;
                 mem = st.buffers[slot as usize].memory;
                 was_mapped = st.buffers[slot as usize].mapped != null;
+                owns_mem = st.buffers[slot as usize].owns_memory;
                 st.buffers[slot as usize].alive = false;
                 st.buffers[slot as usize].mapped = null;
                 st.buffers[slot as usize].buffer = vk::VkBuffer.from_repr(0);
                 st.buffers[slot as usize].memory = vk::VkDeviceMemory.from_repr(0);
             }
         }
-        if (was_mapped && mem.repr() != 0) { (dev.vkd.unmap_memory)(dev.device, mem); }
+        if (owns_mem && was_mapped && mem.repr() != 0) { (dev.vkd.unmap_memory)(dev.device, mem); }
         if (buf.repr() != 0) { (dev.vkd.destroy_buffer)(dev.device, buf, null); }
-        if (mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
+        if (owns_mem && mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
     }
+}
+
+fn vk_mapped_range(
+    dev: &VkDeviceShared,
+    mem: vk::VkDeviceMemory,
+    owns_memory: bool,
+    heap_offset: u64,
+    heap_size: u64,
+    offset: u64,
+    len: u64,
+): vk::VkMappedMemoryRange {
+    if (owns_memory) {
+        return vk::VkMappedMemoryRange {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            pNext: null,
+            memory: mem,
+            offset: 0,
+            size: vk::VK_WHOLE_SIZE,
+        };
+    }
+    var atom = dev.non_coherent_atom;
+    if (atom == 0) { atom = 1; }
+    let raw_start = heap_offset + offset;
+    let aligned_start = (raw_start / atom) * atom;
+    let raw_end = raw_start + len;
+    var aligned_end = ((raw_end + atom - 1) / atom) * atom;
+    if (aligned_end > heap_size) {
+        return vk::VkMappedMemoryRange {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            pNext: null,
+            memory: mem,
+            offset: aligned_start,
+            size: vk::VK_WHOLE_SIZE,
+        };
+    }
+    return vk::VkMappedMemoryRange {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        pNext: null,
+        memory: mem,
+        offset: aligned_start,
+        size: aligned_end - aligned_start,
+    };
 }
 
 pub unsafe fn Vulkan.write_buffer(
@@ -3242,6 +3371,9 @@ pub unsafe fn Vulkan.write_buffer(
         var mem = vk::VkDeviceMemory.from_repr(0);
         var mapped_opt: void*? = null;
         var coherent = true;
+        var owns_mem = true;
+        var heap_off: u64 = 0;
+        var heap_sz: u64 = 0;
         {
             let g = dev.store.lock();
             let st = g.get();
@@ -3259,18 +3391,15 @@ pub unsafe fn Vulkan.write_buffer(
             mem = b.memory;
             mapped_opt = b.mapped;
             coherent = b.coherent;
+            owns_mem = b.owns_memory;
+            heap_off = b.heap_offset;
+            heap_sz = b.heap_size;
         }
         if (data.len() == 0) { return ok(); }
         if let base = mapped_opt {
             memory::copy_nonoverlapping<u8>(data.as_ptr(), base.cast<u8>().add(offset as usize), data.len());
             if (!coherent) {
-                let range = vk::VkMappedMemoryRange {
-                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                    pNext: null,
-                    memory: mem,
-                    offset: 0,
-                    size: vk::VK_WHOLE_SIZE,
-                };
+                let range = vk_mapped_range(dev, mem, owns_mem, heap_off, heap_sz, offset, data.len() as u64);
                 try check_vk_dev(dev, (dev.vkd.flush_mapped_memory_ranges)(dev.device, 1, &raw range), 203);
             }
             return ok();
@@ -3291,6 +3420,9 @@ pub unsafe fn Vulkan.read_buffer(
         var mem = vk::VkDeviceMemory.from_repr(0);
         var mapped_opt: void*? = null;
         var coherent = true;
+        var owns_mem = true;
+        var heap_off: u64 = 0;
+        var heap_sz: u64 = 0;
         {
             let g = dev.store.lock();
             let st = g.get();
@@ -3308,23 +3440,680 @@ pub unsafe fn Vulkan.read_buffer(
             mem = b.memory;
             mapped_opt = b.mapped;
             coherent = b.coherent;
+            owns_mem = b.owns_memory;
+            heap_off = b.heap_offset;
+            heap_sz = b.heap_size;
         }
         if (dst.len() == 0) { return ok(); }
         if let base = mapped_opt {
             if (!coherent) {
-                let range = vk::VkMappedMemoryRange {
-                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                    pNext: null,
-                    memory: mem,
-                    offset: 0,
-                    size: vk::VK_WHOLE_SIZE,
-                };
+                let range = vk_mapped_range(dev, mem, owns_mem, heap_off, heap_sz, offset, dst.len() as u64);
                 try check_vk_dev(dev, (dev.vkd.invalidate_mapped_memory_ranges)(dev.device, 1, &raw range), 204);
             }
             memory::copy_nonoverlapping<u8>(base.cast<u8>().add(offset as usize), dst.as_mut_ptr(), dst.len());
             return ok();
         }
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+}
+
+pub unsafe fn Vulkan.map_buffer(dev_raw: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) >= st.buffers.len()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let b = &st.buffers[slot as usize];
+        if (!b.alive || b.generation != generation || b.mem_usage != MemoryUsage.upload) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if let p = b.mapped {
+            return ok(p.cast<u8>());
+        }
+        return ok(null);
+    }
+}
+
+pub unsafe fn Vulkan.flush_buffer(
+    dev_raw: RawDevice,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    size: u64,
+) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var mem = vk::VkDeviceMemory.from_repr(0);
+        var coherent = true;
+        var owns_mem = true;
+        var heap_off: u64 = 0;
+        var heap_sz: u64 = 0;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((slot as usize) >= st.buffers.len()) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let b = &st.buffers[slot as usize];
+            if (!b.alive || b.generation != generation || b.mem_usage != MemoryUsage.upload) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if (offset > b.size || size > b.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            mem = b.memory;
+            coherent = b.coherent;
+            owns_mem = b.owns_memory;
+            heap_off = b.heap_offset;
+            heap_sz = b.heap_size;
+        }
+        if (size == 0 || coherent || mem.repr() == 0) {
+            return ok();
+        }
+        let range = vk_mapped_range(dev, mem, owns_mem, heap_off, heap_sz, offset, size);
+        try check_vk_dev(dev, (dev.vkd.flush_mapped_memory_ranges)(dev.device, 1, &raw range), 240);
+        return ok();
+    }
+}
+
+pub unsafe fn Vulkan.create_heap(dev_raw: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.kind != HeapKind.buffers && desc.memory != MemoryUsage.device) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let align: u64 = 65536;
+    if (desc.size > 0xFFFFFFFFFFFFFFFF - (align - 1)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        // Probe memoryTypeBits for the requested heap kind via a tiny dummy resource.
+        var type_bits: u32 = 0xFFFFFFFF;
+        if (desc.kind == HeapKind.buffers) {
+            var fams: u32[3] = [0; 3];
+            let fam_cnt = vk_active_families(dev, &mut fams);
+            var smode = vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE;
+            var qf_cnt: u32 = 0;
+            var p_qf: (const u32*)? = null;
+            if (fam_cnt > 1) {
+                smode = vk::VkSharingMode.VK_SHARING_MODE_CONCURRENT;
+                qf_cnt = fam_cnt;
+                p_qf = &raw fams[0];
+            }
+            let all_buf_usage: u32 = (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT.raw() as u32)
+                | (vk::VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_DST_BIT.raw() as u32);
+            let bci = vk::VkBufferCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                size: 256,
+                usage: all_buf_usage,
+                sharingMode: smode,
+                queueFamilyIndexCount: qf_cnt,
+                pQueueFamilyIndices: p_qf,
+            };
+            var pbuf = vk::VkBuffer.from_repr(0);
+            try check_vk_dev(dev, (dev.vkd.create_buffer)(dev.device, &raw bci, null, &raw mut pbuf), 241);
+            var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+            (dev.vkd.get_buffer_memory_requirements)(dev.device, pbuf, &raw mut req);
+            (dev.vkd.destroy_buffer)(dev.device, pbuf, null);
+            type_bits = req.memoryTypeBits;
+        } else {
+            var usage_bits: u32 = (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32)
+                | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32)
+                | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32)
+                | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32);
+            if (desc.kind == HeapKind.render_targets) {
+                usage_bits = (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32)
+                    | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32)
+                    | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32)
+                    | (vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32);
+            }
+            let ici = vk::VkImageCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                imageType: vk::VkImageType.VK_IMAGE_TYPE_2D,
+                format: vk::VkFormat.VK_FORMAT_R8G8B8A8_UNORM,
+                extent: vk::VkExtent3D { width: 64, height: 64, depth: 1 },
+                mipLevels: 1,
+                arrayLayers: 1,
+                samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+                tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+                usage: usage_bits,
+                sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+                queueFamilyIndexCount: 0,
+                pQueueFamilyIndices: null,
+                initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+            };
+            var pimg = vk::VkImage.from_repr(0);
+            try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut pimg), 242);
+            var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+            (dev.vkd.get_image_memory_requirements)(dev.device, pimg, &raw mut req);
+            (dev.vkd.destroy_image)(dev.device, pimg, null);
+            type_bits = req.memoryTypeBits;
+
+            // Intersect with depth-stencil memoryTypeBits for render_targets heaps (Step 3 review #5).
+            if (desc.kind == HeapKind.render_targets) {
+                let dci = vk::VkImageCreateInfo {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                    pNext: null,
+                    flags: 0,
+                    imageType: vk::VkImageType.VK_IMAGE_TYPE_2D,
+                    format: vk::VkFormat.VK_FORMAT_D32_SFLOAT,
+                    extent: vk::VkExtent3D { width: 64, height: 64, depth: 1 },
+                    mipLevels: 1,
+                    arrayLayers: 1,
+                    samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+                    tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+                    usage: vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32,
+                    sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+                    queueFamilyIndexCount: 0,
+                    pQueueFamilyIndices: null,
+                    initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+                };
+                var dimg = vk::VkImage.from_repr(0);
+                if ((dev.vkd.create_image)(dev.device, &raw dci, null, &raw mut dimg) == vk::VkResult.VK_SUCCESS) {
+                    var dreq = memory::c_zeroed<vk::VkMemoryRequirements>();
+                    (dev.vkd.get_image_memory_requirements)(dev.device, dimg, &raw mut dreq);
+                    (dev.vkd.destroy_image)(dev.device, dimg, null);
+                    let inter = type_bits & dreq.memoryTypeBits;
+                    if (inter != 0) { type_bits = inter; }
+                }
+            }
+        }
+
+        var req_flags: u32 = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.raw() as u32;
+        var pref_flags: u32 = 0;
+        match desc.memory {
+            .device => {
+                req_flags = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.raw() as u32;
+            },
+            .upload => {
+                req_flags = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT.raw() as u32;
+                pref_flags = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT.raw() as u32;
+            },
+            .readback => {
+                req_flags = vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT.raw() as u32;
+                pref_flags = (vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                    | vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_CACHED_BIT).raw() as u32;
+            },
+        }
+        let mc = try find_vk_mem_type(dev, type_bits, req_flags, pref_flags);
+        let ai = vk::VkMemoryAllocateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            pNext: null,
+            allocationSize: aligned_size,
+            memoryTypeIndex: mc.index,
+        };
+        var mem = vk::VkDeviceMemory.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.allocate_memory)(dev.device, &raw ai, null, &raw mut mem), 243);
+
+        var mapped_ptr: void*? = null;
+        if (desc.memory != MemoryUsage.device) {
+            var mapped_slot = Uninit<void*>.new();
+            match check_vk_dev(
+                dev,
+                (dev.vkd.map_memory)(dev.device, mem, 0, vk::VK_WHOLE_SIZE, 0, mapped_slot.as_mut_ptr()),
+                244,
+            ) {
+                ok() => { mapped_ptr = mapped_slot.assume_init(); },
+                err(e) => {
+                    (dev.vkd.free_memory)(dev.device, mem, null);
+                    return err(e);
+                },
+            }
+        }
+
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        for (var i: usize = 0; i < st.heaps.len(); i += 1) {
+            if (!st.heaps[i].alive) {
+                var gen = st.heaps[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.heaps[i] = VkHeapSlot {
+                    memory: mem,
+                    mapped: mapped_ptr,
+                    size: aligned_size,
+                    mem_type_idx: mc.index,
+                    mem_usage: desc.memory,
+                    kind: desc.kind,
+                    coherent: mc.coherent,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = st.heaps.len() as u32;
+        match st.heaps.try_push(VkHeapSlot {
+            memory: mem,
+            mapped: mapped_ptr,
+            size: aligned_size,
+            mem_type_idx: mc.index,
+            mem_usage: desc.memory,
+            kind: desc.kind,
+            coherent: mc.coherent,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+            err(e) => {
+                if (mapped_ptr != null) { (dev.vkd.unmap_memory)(dev.device, mem); }
+                (dev.vkd.free_memory)(dev.device, mem, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn Vulkan.destroy_heap(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        var mem = vk::VkDeviceMemory.from_repr(0);
+        var was_mapped = false;
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.heaps.len()
+                && st.heaps[slot as usize].alive
+                && st.heaps[slot as usize].generation == generation)
+            {
+                mem = st.heaps[slot as usize].memory;
+                was_mapped = st.heaps[slot as usize].mapped != null;
+                st.heaps[slot as usize].alive = false;
+                st.heaps[slot as usize].mapped = null;
+                st.heaps[slot as usize].memory = vk::VkDeviceMemory.from_repr(0);
+            }
+        }
+        if (was_mapped && mem.repr() != 0) { (dev.vkd.unmap_memory)(dev.device, mem); }
+        if (mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
+    }
+}
+
+pub unsafe fn Vulkan.buffer_alloc_requirements(dev_raw: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let usage_bits = vk_buffer_usage_bits(desc);
+        var fams: u32[3] = [0; 3];
+        let fam_cnt = vk_active_families(dev, &mut fams);
+        var smode = vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE;
+        var qf_cnt: u32 = 0;
+        var p_qf: (const u32*)? = null;
+        if (fam_cnt > 1) {
+            smode = vk::VkSharingMode.VK_SHARING_MODE_CONCURRENT;
+            qf_cnt = fam_cnt;
+            p_qf = &raw fams[0];
+        }
+        let bci = vk::VkBufferCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            size: desc.size,
+            usage: usage_bits,
+            sharingMode: smode,
+            queueFamilyIndexCount: qf_cnt,
+            pQueueFamilyIndices: p_qf,
+        };
+        var buf = vk::VkBuffer.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_buffer)(dev.device, &raw bci, null, &raw mut buf), 245);
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_buffer_memory_requirements)(dev.device, buf, &raw mut req);
+        (dev.vkd.destroy_buffer)(dev.device, buf, null);
+        var align = req.alignment;
+        if (align < 256) { align = 256; }
+        if (desc.memory != MemoryUsage.device && dev.non_coherent_atom > align) {
+            align = dev.non_coherent_atom;
+        }
+        var sz = req.size;
+        if (desc.memory != MemoryUsage.device && align > 0 && (sz % align) != 0) {
+            sz = ((sz + align - 1) / align) * align;
+        }
+        return ok(AllocRequirements { size: sz, alignment: align });
+    }
+}
+
+pub unsafe fn Vulkan.texture_alloc_requirements(dev_raw: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+    let vk_fmt = vk_format_all(desc.format);
+    if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+        var usage_bits: u32 = 0;
+        if (desc.usage.contains(.sampled)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32; }
+        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32; }
+        if (desc.usage.contains(.color_attachment)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32; }
+        if (is_depth) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+        let ici = vk::VkImageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            imageType: vk::VkImageType.VK_IMAGE_TYPE_2D,
+            format: vk_fmt,
+            extent: vk::VkExtent3D { width: desc.width, height: desc.height, depth: desc.depth },
+            mipLevels: desc.mip_levels,
+            arrayLayers: 1,
+            samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+            tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+            usage: usage_bits,
+            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: null,
+            initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        var img = vk::VkImage.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 246);
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+        (dev.vkd.destroy_image)(dev.device, img, null);
+        var align = req.alignment;
+        if (align < 256) { align = 256; }
+        return ok(AllocRequirements { size: req.size, alignment: align });
+    }
+}
+
+pub unsafe fn Vulkan.create_buffer_placed(
+    dev_raw: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &BufferDesc,
+): RawSlot fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var heap_mem = vk::VkDeviceMemory.from_repr(0);
+        var heap_mapped: void*? = null;
+        var heap_size: u64 = 0;
+        var heap_mti: u32 = 0;
+        var heap_coherent = true;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((heap_slot as usize) >= st.heaps.len()
+                || !st.heaps[heap_slot as usize].alive
+                || st.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &st.heaps[heap_slot as usize];
+            if (h.kind != HeapKind.buffers || h.mem_usage != desc.memory) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            heap_mem = h.memory;
+            heap_mapped = h.mapped;
+            heap_size = h.size;
+            heap_mti = h.mem_type_idx;
+            heap_coherent = h.coherent;
+        }
+        let usage_bits = vk_buffer_usage_bits(desc);
+        var fams: u32[3] = [0; 3];
+        let fam_cnt = vk_active_families(dev, &mut fams);
+        var smode = vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE;
+        var qf_cnt: u32 = 0;
+        var p_qf: (const u32*)? = null;
+        if (fam_cnt > 1) {
+            smode = vk::VkSharingMode.VK_SHARING_MODE_CONCURRENT;
+            qf_cnt = fam_cnt;
+            p_qf = &raw fams[0];
+        }
+        let bci = vk::VkBufferCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            size: desc.size,
+            usage: usage_bits,
+            sharingMode: smode,
+            queueFamilyIndexCount: qf_cnt,
+            pQueueFamilyIndices: p_qf,
+        };
+        var buf = vk::VkBuffer.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_buffer)(dev.device, &raw bci, null, &raw mut buf), 247);
+
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_buffer_memory_requirements)(dev.device, buf, &raw mut req);
+        if ((req.memoryTypeBits & (1 << heap_mti)) == 0) {
+            (dev.vkd.destroy_buffer)(dev.device, buf, null);
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (req.alignment > 0 && (offset % req.alignment) != 0) {
+            (dev.vkd.destroy_buffer)(dev.device, buf, null);
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+        if (offset > heap_size || req.size > heap_size - offset) {
+            (dev.vkd.destroy_buffer)(dev.device, buf, null);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        match check_vk_dev(dev, (dev.vkd.bind_buffer_memory)(dev.device, buf, heap_mem, offset), 248) {
+            ok() => {},
+            err(e) => {
+                (dev.vkd.destroy_buffer)(dev.device, buf, null);
+                return err(e);
+            },
+        }
+
+        var sub_mapped: void*? = null;
+        if let hm = heap_mapped {
+            sub_mapped = hm.cast<u8>().add(offset as usize).cast<void>();
+        }
+
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        for (var i: usize = 0; i < st.buffers.len(); i += 1) {
+            if (!st.buffers[i].alive) {
+                var gen = st.buffers[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.buffers[i] = VkBufferSlot {
+                    buffer: buf,
+                    memory: heap_mem,
+                    mapped: sub_mapped,
+                    size: desc.size,
+                    heap_offset: offset,
+                    heap_size: heap_size,
+                    usage: desc.usage,
+                    mem_usage: desc.memory,
+                    coherent: heap_coherent,
+                    owns_memory: false,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = st.buffers.len() as u32;
+        match st.buffers.try_push(VkBufferSlot {
+            buffer: buf,
+            memory: heap_mem,
+            mapped: sub_mapped,
+            size: desc.size,
+            heap_offset: offset,
+            heap_size: heap_size,
+            usage: desc.usage,
+            mem_usage: desc.memory,
+            coherent: heap_coherent,
+            owns_memory: false,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+            err(e) => {
+                (dev.vkd.destroy_buffer)(dev.device, buf, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn Vulkan.create_texture_placed(
+    dev_raw: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &TextureDesc,
+): RawSlot fails GpuError {
+    let vk_fmt = vk_format_all(desc.format);
+    if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+    let is_rt_ds = is_depth || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var heap_mem = vk::VkDeviceMemory.from_repr(0);
+        var heap_size: u64 = 0;
+        var heap_mti: u32 = 0;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((heap_slot as usize) >= st.heaps.len()
+                || !st.heaps[heap_slot as usize].alive
+                || st.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &st.heaps[heap_slot as usize];
+            if (h.kind != need_kind || h.mem_usage != MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            heap_mem = h.memory;
+            heap_size = h.size;
+            heap_mti = h.mem_type_idx;
+        }
+        var usage_bits: u32 = 0;
+        if (desc.usage.contains(.sampled)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32; }
+        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32; }
+        if (desc.usage.contains(.color_attachment)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32; }
+        if (is_depth) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+        let ici = vk::VkImageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            imageType: vk::VkImageType.VK_IMAGE_TYPE_2D,
+            format: vk_fmt,
+            extent: vk::VkExtent3D { width: desc.width, height: desc.height, depth: desc.depth },
+            mipLevels: desc.mip_levels,
+            arrayLayers: 1,
+            samples: vk::VkSampleCountFlagBits.VK_SAMPLE_COUNT_1_BIT,
+            tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+            usage: usage_bits,
+            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: null,
+            initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        var img = vk::VkImage.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 249);
+
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+        if ((req.memoryTypeBits & (1 << heap_mti)) == 0) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (req.alignment > 0 && (offset % req.alignment) != 0) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+        if (offset > heap_size || req.size > heap_size - offset) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        match check_vk_dev(dev, (dev.vkd.bind_image_memory)(dev.device, img, heap_mem, offset), 250) {
+            ok() => {},
+            err(e) => {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(e);
+            },
+        }
+
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        for (var i: usize = 0; i < st.textures.len(); i += 1) {
+            if (!st.textures[i].alive) {
+                var gen = st.textures[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.textures[i] = VkTextureSlot {
+                    image: img,
+                    memory: heap_mem,
+                    width: desc.width,
+                    height: desc.height,
+                    mip_levels: desc.mip_levels,
+                    format: desc.format,
+                    vk_format: vk_fmt,
+                    usage: desc.usage,
+                    is_depth: is_depth,
+                    owns_memory: false,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
+        let slot = st.textures.len() as u32;
+        match st.textures.try_push(VkTextureSlot {
+            image: img,
+            memory: heap_mem,
+            width: desc.width,
+            height: desc.height,
+            mip_levels: desc.mip_levels,
+            format: desc.format,
+            vk_format: vk_fmt,
+            usage: desc.usage,
+            is_depth: is_depth,
+            owns_memory: false,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+            err(e) => {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
     }
 }
 
@@ -3423,6 +4212,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureDesc): Raw
                         vk_format: vk_fmt,
                         usage: desc.usage,
                         is_depth: is_depth,
+                        owns_memory: true,
                         generation: gen,
                         alive: true,
                     };
@@ -3440,6 +4230,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureDesc): Raw
                 vk_format: vk_fmt,
                 usage: desc.usage,
                 is_depth: is_depth,
+                owns_memory: true,
                 generation: 1,
                 alive: true,
             }) {
@@ -3460,6 +4251,7 @@ pub unsafe fn Vulkan.destroy_texture(dev_raw: RawDevice, slot: u32, generation: 
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         var img = vk::VkImage.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
+        var owns_mem = false;
         {
             var g = dev.store.lock();
             let st = g.get_mut();
@@ -3469,13 +4261,14 @@ pub unsafe fn Vulkan.destroy_texture(dev_raw: RawDevice, slot: u32, generation: 
             {
                 img = st.textures[slot as usize].image;
                 mem = st.textures[slot as usize].memory;
+                owns_mem = st.textures[slot as usize].owns_memory;
                 st.textures[slot as usize].alive = false;
                 st.textures[slot as usize].image = vk::VkImage.from_repr(0);
                 st.textures[slot as usize].memory = vk::VkDeviceMemory.from_repr(0);
             }
         }
         if (img.repr() != 0) { (dev.vkd.destroy_image)(dev.device, img, null); }
-        if (mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
+        if (owns_mem && mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
     }
 }
 

@@ -455,6 +455,38 @@ pub struct BufferDesc {
     pub memory: MemoryUsage = MemoryUsage.device;
 }
 
+pub enum HeapKind impl ops::Eq {
+    buffers,
+    textures,
+    render_targets,
+}
+
+pub fn HeapKind.eq(self: &HeapKind, other: &HeapKind): bool {
+    let a: u32 = match *self { .buffers => 0, .textures => 1, .render_targets => 2, };
+    let b: u32 = match *other { .buffers => 0, .textures => 1, .render_targets => 2, };
+    return a == b;
+}
+
+pub struct GpuHeapDesc {
+    pub size: u64;
+    pub memory: MemoryUsage = MemoryUsage.device;
+    pub kind: HeapKind = HeapKind.buffers;
+}
+
+// TEMP WORKAROUND (F-034)
+pub fn GpuHeapDesc.defaults(size: u64): GpuHeapDesc {
+    return GpuHeapDesc {
+        size: size,
+        memory: MemoryUsage.device,
+        kind: HeapKind.buffers,
+    };
+}
+
+pub struct AllocRequirements {
+    pub size: u64;
+    pub alignment: u64;
+}
+
 pub struct TextureDesc {
     pub width: u32;
     pub height: u32;

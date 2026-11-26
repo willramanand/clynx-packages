@@ -13,6 +13,7 @@ import error::MemoryKind;
 import std::memory;
 import types::AcquireStatus;
 import types::AdapterInfo;
+import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
@@ -24,6 +25,7 @@ import types::DrawIndexedArgs;
 import types::Extent2D;
 import types::FeatureSet;
 import types::Format;
+import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
@@ -240,6 +242,28 @@ pub interface Backend {
     unsafe fn destroy_buffer(dev: RawDevice, slot: u32, generation: u32);
     unsafe fn write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError;
     unsafe fn read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError;
+    unsafe fn map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError;
+    unsafe fn flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError;
+
+    // Step 3 Placed GPU Heaps & Sub-allocation.
+    unsafe fn create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError;
+    unsafe fn destroy_heap(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError;
+    unsafe fn texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError;
+    unsafe fn create_buffer_placed(
+        dev: RawDevice,
+        heap_slot: u32,
+        heap_gen: u32,
+        offset: u64,
+        desc: &BufferDesc,
+    ): RawSlot fails GpuError;
+    unsafe fn create_texture_placed(
+        dev: RawDevice,
+        heap_slot: u32,
+        heap_gen: u32,
+        offset: u64,
+        desc: &TextureDesc,
+    ): RawSlot fails GpuError;
 
     unsafe fn create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError;
     unsafe fn destroy_texture(dev: RawDevice, slot: u32, generation: u32);

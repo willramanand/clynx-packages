@@ -43,6 +43,7 @@ import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
 import types::AddressMode;
+import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BindGroupLayoutEntry;
@@ -66,7 +67,9 @@ import types::FeatureSet;
 import types::FilterMode;
 import types::Format;
 import types::FrontFace;
+import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
+import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
@@ -161,8 +164,18 @@ struct FenceSlot {
     last_signaled: Atomic<u64>;
 }
 
+struct D3d12HeapSlot {
+    heap: Com<d3d::ID3D12Heap>?;
+    size: u64;
+    memory: MemoryUsage;
+    kind: HeapKind;
+    generation: u32;
+    alive: bool;
+}
+
 struct D3d12BufferSlot {
     res: Com<d3d::ID3D12Resource>?;
+    mapped: void*?;
     size: u64;
     alloc_size: u64;
     usage: BufferUsageFlags;
@@ -285,6 +298,7 @@ struct D3d12Store {
     dsv_used: bool[64];
     cbv_srv_uav_alloc: OffsetAllocator;
     sampler_alloc: OffsetAllocator;
+    heaps: ArrayList<D3d12HeapSlot>;
     buffers: ArrayList<D3d12BufferSlot>;
     textures: ArrayList<D3d12TextureSlot>;
     views: ArrayList<D3d12ViewSlot>;
@@ -1033,6 +1047,7 @@ pub unsafe fn D3d12.open_device(
                                         dsv_used: [false; 64],
                                         cbv_srv_uav_alloc: move csu_alloc,
                                         sampler_alloc: move smp_alloc,
+                                        heaps: ArrayList<D3d12HeapSlot>.new(),
                                         buffers: ArrayList<D3d12BufferSlot>.new(),
                                         textures: ArrayList<D3d12TextureSlot>.new(),
                                         views: ArrayList<D3d12ViewSlot>.new(),
@@ -1858,6 +1873,7 @@ pub unsafe fn D3d12.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlo
                     if (gen == 0) { gen = 1; }
                     st.buffers[i] = D3d12BufferSlot {
                         res: move res,
+                        mapped: null,
                         size: desc.size,
                         alloc_size: alloc_size,
                         usage: desc.usage,
@@ -1871,6 +1887,7 @@ pub unsafe fn D3d12.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlo
             let slot = st.buffers.len() as u32;
             try st.buffers.try_push(D3d12BufferSlot {
                 res: move res,
+                mapped: null,
                 size: desc.size,
                 alloc_size: alloc_size,
                 usage: desc.usage,
@@ -1891,6 +1908,12 @@ pub unsafe fn D3d12.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u3
         let st = g.get_mut();
         if ((slot as usize) < st.buffers.len()) {
             if (st.buffers[slot as usize].alive && st.buffers[slot as usize].generation == generation) {
+                if (st.buffers[slot as usize].mapped != null) {
+                    if let r = &st.buffers[slot as usize].res {
+                        r.get().Unmap(0, null);
+                    }
+                    st.buffers[slot as usize].mapped = null;
+                }
                 st.buffers[slot as usize].alive = false;
                 st.buffers[slot as usize].res = null;
             }
@@ -2004,6 +2027,494 @@ pub unsafe fn D3d12.read_buffer(
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub unsafe fn D3d12.map_buffer(dev_raw: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) >= st.buffers.len()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let b = &mut st.buffers[slot as usize];
+        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if let already = b.mapped {
+            return ok(already.cast<u8>());
+        }
+        if let res = &b.res {
+            let read_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
+            var mapped: void*? = null;
+            match res.get().Map(0, &read_none, com::void_slot(&mut mapped)) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 66));
+                },
+            }
+            if let base = mapped {
+                b.mapped = base;
+                return ok(base.cast<u8>());
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_POINTER, 66));
+}
+
+pub unsafe fn D3d12.flush_buffer(
+    dev_raw: RawDevice,
+    slot: u32,
+    generation: u32,
+    offset: u64,
+    size: u64,
+) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) >= st.buffers.len()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let b = &st.buffers[slot as usize];
+        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (offset > b.size || size > b.size - offset) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        return ok();
+    }
+}
+
+fn d3d12_heap_type(mem: MemoryUsage): d3d::D3D12_HEAP_TYPE {
+    return match mem {
+        .device => d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+        .upload => d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+        .readback => d3d::D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
+    };
+}
+
+fn d3d12_heap_flags(kind: HeapKind): d3d::D3D12_HEAP_FLAGS {
+    return match kind {
+        .buffers => d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+        .textures => d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES,
+        .render_targets => d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES,
+    };
+}
+
+fn d3d12_buffer_rdesc(desc: &BufferDesc): d3d::D3D12_RESOURCE_DESC fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    var res_flags = d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE;
+    if (desc.memory == MemoryUsage.device && desc.usage.contains(.storage)) {
+        res_flags = d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    }
+    var alloc_size = desc.size;
+    if (desc.usage.contains(.uniform)) {
+        if (alloc_size > 0xFFFFFFFFFFFFFFFF - 255) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        let mask: u64 = 255;
+        alloc_size = (alloc_size + mask) & (~mask);
+    }
+    return ok(d3d::D3D12_RESOURCE_DESC {
+        Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,
+        Alignment: 0,
+        Width: alloc_size,
+        Height: 1,
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        Format: d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+        Flags: res_flags,
+    });
+}
+
+fn d3d12_texture_rdesc(desc: &TextureDesc): d3d::D3D12_RESOURCE_DESC fails GpuError {
+    let dxgi_fmt = d3d12_format(desc.format);
+    if (dxgi_fmt == d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    var flags_raw: u32 = 0;
+    let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+    if (desc.usage.contains(.color_attachment)) {
+        flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.raw() as u32;
+    }
+    if (is_depth) {
+        flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.raw() as u32;
+    }
+    if (desc.usage.contains(.storage)) {
+        flags_raw |= d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.raw() as u32;
+    }
+    return ok(d3d::D3D12_RESOURCE_DESC {
+        Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+        Alignment: 0,
+        Width: desc.width as u64,
+        Height: desc.height,
+        DepthOrArraySize: desc.depth as u16,
+        MipLevels: desc.mip_levels as u16,
+        Format: dxgi_fmt,
+        SampleDesc: d3d::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN,
+        Flags: d3d::D3D12_RESOURCE_FLAGS.from_raw(flags_raw as i32),
+    });
+}
+
+pub unsafe fn D3d12.create_heap(dev_raw: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.kind != HeapKind.buffers && desc.memory != MemoryUsage.device) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let align: u64 = 65536;
+    if (desc.size > 0xFFFFFFFFFFFFFFFF - (align - 1)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let hdesc = d3d::D3D12_HEAP_DESC {
+            SizeInBytes: aligned_size,
+            Properties: d3d::D3D12_HEAP_PROPERTIES {
+                Type: d3d12_heap_type(desc.memory),
+                CPUPageProperty: d3d::D3D12_CPU_PAGE_PROPERTY.D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+                MemoryPoolPreference: d3d::D3D12_MEMORY_POOL.D3D12_MEMORY_POOL_UNKNOWN,
+                CreationNodeMask: 1,
+                VisibleNodeMask: 1,
+            },
+            Alignment: align,
+            Flags: d3d12_heap_flags(desc.kind),
+        };
+        var heap_opt: Com<d3d::ID3D12Heap>? = null;
+        match dev.device.get().CreateHeap<d3d::ID3D12Heap>(&hdesc) {
+            ok(h) => { heap_opt = move h; },
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 82));
+            },
+        }
+        if let heap = move heap_opt {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            for (var i: usize = 0; i < st.heaps.len(); i += 1) {
+                if (!st.heaps[i].alive) {
+                    var gen = st.heaps[i].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    st.heaps[i] = D3d12HeapSlot {
+                        heap: move heap,
+                        size: aligned_size,
+                        memory: desc.memory,
+                        kind: desc.kind,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
+            let slot = st.heaps.len() as u32;
+            try st.heaps.try_push(D3d12HeapSlot {
+                heap: move heap,
+                size: aligned_size,
+                memory: desc.memory,
+                kind: desc.kind,
+                generation: 1,
+                alive: true,
+            });
+            return ok(RawSlot { slot: slot, generation: 1 });
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 83));
+}
+
+pub unsafe fn D3d12.destroy_heap(dev_raw: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.heaps.len()) {
+            if (st.heaps[slot as usize].alive && st.heaps[slot as usize].generation == generation) {
+                st.heaps[slot as usize].alive = false;
+                st.heaps[slot as usize].heap = null;
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.buffer_alloc_requirements(dev_raw: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+    let rdesc = try d3d12_buffer_rdesc(desc);
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var info = memory::c_zeroed<d3d::D3D12_RESOURCE_ALLOCATION_INFO>();
+        discard dev.device.get().GetResourceAllocationInfo(&raw mut info, 0, 1, &raw rdesc);
+        if (info.SizeInBytes == 0 || info.SizeInBytes == 0xFFFFFFFFFFFFFFFF) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        var align = info.Alignment;
+        if (align == 0) { align = 65536; }
+        return ok(AllocRequirements { size: info.SizeInBytes, alignment: align });
+    }
+}
+
+pub unsafe fn D3d12.texture_alloc_requirements(dev_raw: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+    let rdesc = try d3d12_texture_rdesc(desc);
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var info = memory::c_zeroed<d3d::D3D12_RESOURCE_ALLOCATION_INFO>();
+        discard dev.device.get().GetResourceAllocationInfo(&raw mut info, 0, 1, &raw rdesc);
+        if (info.SizeInBytes == 0 || info.SizeInBytes == 0xFFFFFFFFFFFFFFFF) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        var align = info.Alignment;
+        if (align == 0) { align = 65536; }
+        return ok(AllocRequirements { size: info.SizeInBytes, alignment: align });
+    }
+}
+
+pub unsafe fn D3d12.create_buffer_placed(
+    dev_raw: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &BufferDesc,
+): RawSlot fails GpuError {
+    let rdesc = try d3d12_buffer_rdesc(desc);
+    unsafe {
+        let req = try D3d12.buffer_alloc_requirements(dev_raw, desc);
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var heap_opt: Com<d3d::ID3D12Heap>? = null;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((heap_slot as usize) >= st.heaps.len()
+                || !st.heaps[heap_slot as usize].alive
+                || st.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &st.heaps[heap_slot as usize];
+            if (h.kind != HeapKind.buffers || h.memory != desc.memory) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if ((offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > h.size || req.size > h.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if let ch = &h.heap {
+                heap_opt = ch.clone();
+            }
+        }
+        if let heap = move heap_opt {
+            let init_state = match desc.memory {
+                .device => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                .upload => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ,
+                .readback => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+            };
+            var res_opt: Com<d3d::ID3D12Resource>? = null;
+            match dev.device.get().CreatePlacedResource<d3d::ID3D12Resource>(
+                heap.get(),
+                offset,
+                &rdesc,
+                init_state,
+                null,
+            ) {
+                ok(r) => { res_opt = move r; },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 84));
+                },
+            }
+            if let res = move res_opt {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                for (var i: usize = 0; i < st.buffers.len(); i += 1) {
+                    if (!st.buffers[i].alive) {
+                        var gen = st.buffers[i].generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        st.buffers[i] = D3d12BufferSlot {
+                            res: move res,
+                            mapped: null,
+                            size: desc.size,
+                            alloc_size: rdesc.Width,
+                            usage: desc.usage,
+                            memory: desc.memory,
+                            generation: gen,
+                            alive: true,
+                        };
+                        return ok(RawSlot { slot: i as u32, generation: gen });
+                    }
+                }
+                let slot = st.buffers.len() as u32;
+                try st.buffers.try_push(D3d12BufferSlot {
+                    res: move res,
+                    mapped: null,
+                    size: desc.size,
+                    alloc_size: rdesc.Width,
+                    usage: desc.usage,
+                    memory: desc.memory,
+                    generation: 1,
+                    alive: true,
+                });
+                return ok(RawSlot { slot: slot, generation: 1 });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 85));
+}
+
+pub unsafe fn D3d12.create_texture_placed(
+    dev_raw: RawDevice,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &TextureDesc,
+): RawSlot fails GpuError {
+    let rdesc = try d3d12_texture_rdesc(desc);
+    let dxgi_fmt = d3d12_format(desc.format);
+    let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+    let is_rt_ds = is_depth || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    unsafe {
+        let req = try D3d12.texture_alloc_requirements(dev_raw, desc);
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var heap_opt: Com<d3d::ID3D12Heap>? = null;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((heap_slot as usize) >= st.heaps.len()
+                || !st.heaps[heap_slot as usize].alive
+                || st.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &st.heaps[heap_slot as usize];
+            if (h.kind != need_kind || h.memory != MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if ((offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > h.size || req.size > h.size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if let ch = &h.heap {
+                heap_opt = ch.clone();
+            }
+        }
+        if let heap = move heap_opt {
+            var res_opt: Com<d3d::ID3D12Resource>? = null;
+            if (desc.usage.contains(.color_attachment)) {
+                let clear_val = d3d::D3D12_CLEAR_VALUE {
+                    Format: dxgi_fmt,
+                    anonymous: d3d::D3D12_CLEAR_VALUE_0 {
+                        Color: [desc.clear_color[0], desc.clear_color[1], desc.clear_color[2], desc.clear_color[3]],
+                    },
+                };
+                match dev.device.get().CreatePlacedResource<d3d::ID3D12Resource>(
+                    heap.get(),
+                    offset,
+                    &rdesc,
+                    d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                    &clear_val,
+                ) {
+                    ok(r) => { res_opt = move r; },
+                    err(hr) => { latch_lost_from_hr(dev, hr.code()); return err(map_hr(hr, 86)); },
+                }
+            } else if (is_depth) {
+                let clear_val = d3d::D3D12_CLEAR_VALUE {
+                    Format: dxgi_fmt,
+                    anonymous: d3d::D3D12_CLEAR_VALUE_0 {
+                        DepthStencil: d3d::D3D12_DEPTH_STENCIL_VALUE { Depth: desc.clear_depth, Stencil: 0 },
+                    },
+                };
+                match dev.device.get().CreatePlacedResource<d3d::ID3D12Resource>(
+                    heap.get(),
+                    offset,
+                    &rdesc,
+                    d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                    &clear_val,
+                ) {
+                    ok(r) => { res_opt = move r; },
+                    err(hr) => { latch_lost_from_hr(dev, hr.code()); return err(map_hr(hr, 86)); },
+                }
+            } else {
+                match dev.device.get().CreatePlacedResource<d3d::ID3D12Resource>(
+                    heap.get(),
+                    offset,
+                    &rdesc,
+                    d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                    null,
+                ) {
+                    ok(r) => { res_opt = move r; },
+                    err(hr) => { latch_lost_from_hr(dev, hr.code()); return err(map_hr(hr, 86)); },
+                }
+            }
+            if let res = move res_opt {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                for (var i: usize = 0; i < st.textures.len(); i += 1) {
+                    if (!st.textures[i].alive) {
+                        var gen = st.textures[i].generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        st.textures[i] = D3d12TextureSlot {
+                            res: move res,
+                            width: desc.width,
+                            height: desc.height,
+                            format: desc.format,
+                            dxgi_format: dxgi_fmt,
+                            usage: desc.usage,
+                            is_depth: is_depth,
+                            generation: gen,
+                            alive: true,
+                        };
+                        return ok(RawSlot { slot: i as u32, generation: gen });
+                    }
+                }
+                let slot = st.textures.len() as u32;
+                try st.textures.try_push(D3d12TextureSlot {
+                    res: move res,
+                    width: desc.width,
+                    height: desc.height,
+                    format: desc.format,
+                    dxgi_format: dxgi_fmt,
+                    usage: desc.usage,
+                    is_depth: is_depth,
+                    generation: 1,
+                    alive: true,
+                });
+                return ok(RawSlot { slot: slot, generation: 1 });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 87));
 }
 
 pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
