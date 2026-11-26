@@ -262,6 +262,100 @@ pub fn NodeStyle.max_w_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units
 pub fn NodeStyle.max_h_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 5);
 pub fn NodeStyle.flex_basis_unit(self: &NodeStyle): u32 => unpack_unit(self.dim_units, 6);
 
+pub fn NodeStyle.set_min_w_px(self: &mut NodeStyle, px: f32) {
+    self.min_w = px;
+    self.dim_units = pack_unit(self.dim_units, 2, UNIT_PX);
+}
+
+pub fn NodeStyle.set_min_h_px(self: &mut NodeStyle, px: f32) {
+    self.min_h = px;
+    self.dim_units = pack_unit(self.dim_units, 3, UNIT_PX);
+}
+
+pub fn NodeStyle.set_max_w_px(self: &mut NodeStyle, px: f32) {
+    self.max_w = px;
+    self.dim_units = pack_unit(self.dim_units, 4, UNIT_PX);
+}
+
+pub fn NodeStyle.set_max_h_px(self: &mut NodeStyle, px: f32) {
+    self.max_h = px;
+    self.dim_units = pack_unit(self.dim_units, 5, UNIT_PX);
+}
+
+pub fn NodeStyle.set_flex_basis_px(self: &mut NodeStyle, px: f32) {
+    self.flex_basis = px;
+    self.dim_units = pack_unit(self.dim_units, 6, UNIT_PX);
+}
+
+pub fn NodeStyle.set_inset_px(self: &mut NodeStyle, side: usize, px: f32) {
+    self.inset[side] = px;
+    self.inset_units = pack_unit(self.inset_units as u32, side as u32, UNIT_PX) as u16;
+}
+
+pub fn NodeStyle.inset_unit(self: &NodeStyle, side: usize): u32 {
+    return unpack_unit(self.inset_units as u32, side as u32);
+}
+
+/// Grid track kinds (cold pool; 0 bytes for non-grid nodes).
+pub const TRACK_AUTO: u8 = 0;
+pub const TRACK_PX: u8 = 1;
+pub const TRACK_PCT: u8 = 2;
+pub const TRACK_FR: u8 = 3;
+pub const TRACK_MIN_CONTENT: u8 = 4;
+pub const TRACK_MAX_CONTENT: u8 = 5;
+pub const TRACK_MINMAX: u8 = 6;
+
+pub const GRID_MAX_TRACKS: usize = 16;
+
+pub struct GridTrack {
+    pub kind: u8 = TRACK_AUTO;
+    pub min_kind: u8 = TRACK_AUTO;
+    pub max_kind: u8 = TRACK_AUTO;
+    pub pad: u8 = 0;
+    pub value: f32 = 0.0;
+    pub max_value: f32 = 0.0;
+}
+
+pub fn GridTrack.px(v: f32): GridTrack { return { kind: TRACK_PX, value: v }; }
+pub fn GridTrack.pct(v: f32): GridTrack { return { kind: TRACK_PCT, value: v }; }
+pub fn GridTrack.fr(v: f32): GridTrack { return { kind: TRACK_FR, value: v }; }
+pub fn GridTrack.auto(): GridTrack { return { kind: TRACK_AUTO }; }
+pub fn GridTrack.min_content(): GridTrack { return { kind: TRACK_MIN_CONTENT }; }
+pub fn GridTrack.max_content(): GridTrack { return { kind: TRACK_MAX_CONTENT }; }
+pub fn GridTrack.minmax(min_kind: u8, min_val: f32, max_kind: u8, max_val: f32): GridTrack {
+    return {
+        kind: TRACK_MINMAX,
+        min_kind: min_kind,
+        max_kind: max_kind,
+        value: min_val,
+        max_value: max_val,
+    };
+}
+
+/// Cold CSS Grid container + item placement record (stored in NodeStore.grids only when used).
+pub struct GridStyle {
+    // TEMP WORKAROUND P-007: fixed-array fields initialized via GridStyle.defaults().
+    pub cols: GridTrack[GRID_MAX_TRACKS];
+    pub rows: GridTrack[GRID_MAX_TRACKS];
+    pub col_count: u8 = 0;
+    pub row_count: u8 = 0;
+    pub auto_flow_col: bool = false;
+    pub pad: u8 = 0;
+    pub auto_row_px: f32 = 0.0;         // 0 = auto content height
+    pub auto_col_px: f32 = 0.0;
+    pub col_start: i16 = 0;             // 0 = auto, 1-based explicit column line
+    pub col_span: u16 = 1;
+    pub row_start: i16 = 0;             // 0 = auto, 1-based explicit row line
+    pub row_span: u16 = 1;
+}
+
+pub fn GridStyle.defaults(): GridStyle {
+    return {
+        cols: [GridTrack.auto(); GRID_MAX_TRACKS],
+        rows: [GridTrack.auto(); GRID_MAX_TRACKS],
+    };
+}
+
 pub enum TreeError {
     stale_node,
     capacity_exceeded,
@@ -279,6 +373,7 @@ pub struct NodeStore {
     styles: ArrayList<NodeStyle>;
     exts: ArrayList<ExtHandles>;
     keys: ArrayList<NodeKey>;
+    grids: ArrayList<GridStyle>;    // cold pool: 1-based handles in exts[slot].grid
     free_list: ArrayList<u32>;
     max_nodes: u32;
     live_nodes: u32;
@@ -293,6 +388,7 @@ pub fn NodeStore.new(max_nodes: u32): NodeStore {
         styles: ArrayList<NodeStyle>.new(),
         exts: ArrayList<ExtHandles>.new(),
         keys: ArrayList<NodeKey>.new(),
+        grids: ArrayList<GridStyle>.new(),
         free_list: ArrayList<u32>.new(),
         max_nodes: max_nodes,
         live_nodes: 0,
@@ -302,6 +398,41 @@ pub fn NodeStore.new(max_nodes: u32): NodeStore {
 pub fn NodeStore.live_count(self: &NodeStore): u32 => self.live_nodes;
 pub fn NodeStore.limit(self: &NodeStore): u32 => self.max_nodes;
 pub fn NodeStore.slot_count(self: &NodeStore): usize => self.generations.len();
+pub fn NodeStore.grid_pool_len(self: &NodeStore): usize => self.grids.len();
+
+/// Fast internal slot accessors for layout/render passes (bounds-checked by ArrayList).
+pub fn NodeStore.link_at(self: &NodeStore, slot: u32): &TreeLink from self => &self.links[slot as usize];
+pub fn NodeStore.style_at(self: &NodeStore, slot: u32): &NodeStyle from self => &self.styles[slot as usize];
+pub fn NodeStore.style_mut_at(self: &mut NodeStore, slot: u32): &mut NodeStyle from self => &mut self.styles[slot as usize];
+pub fn NodeStore.box_at(self: &NodeStore, slot: u32): &LayoutBox from self => &self.boxes[slot as usize];
+pub fn NodeStore.box_mut_at(self: &mut NodeStore, slot: u32): &mut LayoutBox from self => &mut self.boxes[slot as usize];
+pub fn NodeStore.node_id_at(self: &NodeStore, slot: u32): NodeId => self.id_at(slot);
+
+pub fn NodeStore.grid_at(self: &NodeStore, slot: u32): &GridStyle? from self {
+    let h = self.exts[slot as usize].grid;
+    if (h == 0) {
+        return null;
+    }
+    return &self.grids[(h - 1) as usize];
+}
+
+pub fn NodeStore.set_grid_style(self: &mut NodeStore, id: NodeId, gs: GridStyle) fails TreeError {
+    let idx = try self.resolve(id);
+    let h = self.exts[idx].grid;
+    if (h != 0) {
+        self.grids[(h - 1) as usize] = gs;
+    } else {
+        try self.grids.try_push(gs);
+        self.exts[idx].grid = self.grids.len() as u32;
+    }
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.clear_dirty_slot(self: &mut NodeStore, slot: u32, bits: u16) {
+    let idx = slot as usize;
+    self.links[idx].dirty = self.links[idx].dirty & ~bits;
+}
 
 pub fn NodeStore.is_alive(self: &NodeStore, id: NodeId): bool {
     if (!id.is_valid()) {

@@ -90,3 +90,20 @@ workaround, and what Crux should offer.
 - **Workaround**: Omit defaults on `f32[4]` fields and initialize via `NodeStyle.defaults()` (`// TEMP WORKAROUND P-007`).
 - **What Crux should offer**: Allow constant fixed-array / struct literals (`[0.0; 4]`, `Scale.identity()`) in struct
   field default initializers.
+
+## P-008 (P1.2) — Incremental CGU cache misses layout change of private struct used in `ArrayList<T>` (`0xC0000374` heap corruption)
+- **Severity**: `blocker` (silent ABI mismatch / heap corruption on incremental dev rebuild)
+- **Status**: open (hit in `cruxc 0.4.1-prototype`)
+- **Tried / Needed**:
+  1. Build & run `crux test` with private `struct NodeCache { final_entry: CacheEntry; measure_entry: CacheEntry; }`
+     stored in `ArrayList<NodeCache>`.
+  2. Add a field `epoch: u64;` to `NodeCache` (changing `size_of<NodeCache>()` from 96 B to 104 B) and re-run
+     `crux test` incrementally (without clearing `.crux/`).
+- **Error / Gap**: Incremental rebuild links newly compiled `layout::engine` (104 B `NodeCache`) against a stale
+  cached CGU for `ArrayList<NodeCache>` (compiled for 96 B `NodeCache`), crashing at runtime with Windows
+  `0xC0000374` (`STATUS_HEAP_CORRUPTION`). Deleting `.crux/` and rebuilding clean passes immediately (also passed under
+  `--release` and `--sanitize=address`, which used separate cache slots).
+- **Workaround**: Clear `.crux/` after changing fields of any struct instantiated in `ArrayList<T>` or other generic
+  containers (`// TEMP WORKAROUND P-008`).
+- **What Crux should offer**: Include transitive layout/field hashes of all concrete type arguments (including private
+  structs) in the per-CGU cache key for monomorphized generic instantiations.

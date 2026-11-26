@@ -17,7 +17,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 ## P1 — Headless Engine (Windows, in-process)
 - [x] **P1.0 Package skeleton**: `crux.toml`, `src/` layout, gate script, `crux test` smoke green on `ptah-cc`.
 - [x] **P1.1 App, loop, timers, retained `NodeStore`**: `App`, `Window`, `FakeClock`, `TimerHeap`, `HeadlessPlatform`, generational SoA `NodeStore` (~268 B/node hot + cold handles), 4-level dirty bits with layout-boundary containment, dev + release tests green.
-- [ ] **P1.2 Crux-native Flex + Grid layout (`ptah::layout`)**: Flexbox + Grid + Block + Absolute, 2-slot layout cache, real baselines, dirty subtree pruning, CSS/Taffy conformance corpus.
+- [x] **P1.2 Crux-native Flex + Grid layout (`ptah::layout`)**: Flexbox + Grid + Block + Absolute, multi-slot layout cache, real baselines, dirty subtree pruning, CSS/Taffy conformance tests green (dev + release).
 - [ ] **P1.3 Text & editing (`ptah::text`)**: `TextBackend` seam, `MockTextBackend`, grapheme/word tables, F17 `EditController` (selection, undo grouping, IME composition, F12 `@bind` queue/reject/echo suppression), `DirectWriteBackend` via `bind-c --com`, growable `GlyphAtlas`.
 - [ ] **P1.4 Input, a11y hooks & `NullRenderer`**: hit-testing, pointer capture, focus scopes, keymaps/contexts/actions, `A11yNode`/`A11ySnapshot`/`a11y-dump/1` + semantic actions in shared input queue, `NullRenderer` draw/clip/damage validation.
 - [ ] **P1.5 Bundle validator, VM, store & keyed patches**: `.uib` zero-trust iterative loader (`framework-bundle.md`), Expression ISA v1 VM (totality, budgets, arena), static DAG + `linear BatchTxn`, keyed `list<R>` & virtualized `model<R>`, hot reload.
