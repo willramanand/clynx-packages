@@ -1,0 +1,78 @@
+# Crux Friction Log (Ptah)
+
+Ptah exercises Crux as a real native UI engine & framework. Every place Crux falls short is logged here — never worked
+around silently.
+
+- **Compiler (Windows, user-refreshed):** `C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe`
+- **Rules:**
+  - Never edit `C:/repos/cairn` or `C:/repos/rhift`.
+  - Check `C:/repos/cairn/docs/std-index.md` and `C:/repos/cairn/docs/manual/` before logging a `std` gap.
+  - Entry IDs: `P-001`, `P-002`, ... (Rhift uses `F-`).
+  - Temporary workarounds in code MUST carry `// TEMP WORKAROUND P-0NN`.
+  - **Fallback rule:** When Crux falls short, the fix belongs in Crux/compiler/std first. Only take a fallback design if
+    proven not feasible — write the case (evidence, cost, loss) and get user approval. Never silently fall back.
+
+## Format
+Each entry records: ID, phase, severity (`blocker` | `ugly` | `minor`), status, what we tried / repro, error or gap,
+workaround, and what Crux should offer.
+
+---
+
+## P-001 (P0/P1) — Storing borrowing closures in arenas / containers (`R4-5` slice 3)
+- **Severity**: `ugly`
+- **Status**: in flight in cairn (`R4-5` slice 3)
+- **Tried / Needed**: Storing heterogeneous scoped/borrowing closures (e.g. layout measure/paint hooks, deferred frame
+  tasks, event listeners) in an `ArenaList` or frame container.
+- **Error / Gap**: `R4-5` slice 3 (arena/container-stored borrowing closures) is still landing in `cairn`.
+- **Workaround**: Engine core uses typed handler IDs, `own Fn`, or direct interface dispatch (`// TEMP WORKAROUND P-001`).
+- **What Crux should offer**: Complete `R4-5` slice 3 so borrowing closures can live in `ArenaList` / scoped frame
+  containers.
+
+## P-002 (P0/P1) — Concurrency remainder (`R8`) & `try new` / `Option.ok_or` (`RF1.l` slice 2)
+- **Severity**: `minor`
+- **Status**: in flight in cairn (`R8`, `RF1.l` slice 2)
+- **Tried / Needed**: Cross-thread `Poster` MPSC queue + `Share`/`Transfer` ergonomics, fallible heap allocation
+  (`try new` for OOM-safe C ABI / bundle allocations), and concise `opt.ok_or(err)` conversions.
+- **Error / Gap**: Full `R8` jobs/linear-join, `try new`, and `Option.ok_or` are still in flight in `cairn`.
+- **Workaround**: Use `AllocRef.alloc` / `ArrayList.try_reserve` + explicit `if let` matching (`// TEMP WORKAROUND P-002`).
+- **What Crux should offer**: Land `RF1.l` slice 2 (`try new`, `Option.ok_or`) and `R8` concurrency completion.
+
+## P-003 (P0/P3) — SIMD (`Simd<T, N>`) and vector/matrix math (`H7`)
+- **Severity**: `minor`
+- **Status**: in flight in cairn (`H7`)
+- **Tried / Needed**: SIMD-accelerated AABB hit-test sweeps, rect transforms, color premultiply/encode, and path curve
+  binning.
+- **Error / Gap**: `H7` SIMD + vec/mat math are in flight.
+- **Workaround**: Clean scalar `f32` implementations behind helper functions (`// TEMP WORKAROUND P-003`).
+- **What Crux should offer**: `Simd<T, N>` (`f32x4`, `u8x16`) + standard vec/mat math types.
+
+## P-004 (P0/P3) — Async / await futures (`R9`)
+- **Severity**: `minor`
+- **Status**: planned in cairn (`R9`)
+- **Tried / Needed**: Awaiting timers, Rhift `FenceWait`/`PresentWait`, and async file dialogs / asset decode on a
+  single-threaded main-thread executor without extra threads.
+- **Error / Gap**: `R9` async/await is not yet implemented.
+- **Workaround**: Synchronous `WaitHandle` + `Poster` completion callbacks (`// TEMP WORKAROUND P-004`).
+- **What Crux should offer**: Executor-free `Future` + `async`/`await` integrated with `os::WaitHandle`.
+
+## P-005 (P0/P2) — Library output (`.dll`/`.lib`) and C header emission (`RF2.a` / `RF2.b`)
+- **Severity**: `blocker` (for P2 external DLL linking; non-blocking for P1)
+- **Status**: in flight in cairn (`RF2.a` / `RF2.b`)
+- **Tried / Needed**: Compiling Ptah as a shared/static library (`ptah.dll`) exporting `ptah_get_api` and emitting/checking
+  the C11 header (`ptah.h`) and ABI manifest.
+- **Error / Gap**: `RF2.a` (library output) and `RF2.b` (C header emit) are currently being built in `cairn`.
+- **Workaround**: Develop engine, framework, and C ABI table logic in-process with `crux test` + hand-verified C11
+  headers until `RF2.a`/`RF2.b` land (`// TEMP WORKAROUND P-005`).
+- **What Crux should offer**: `crux build` library targets (`.dll`/`.lib`/`.so`) + deterministic C11 header + ABI
+  manifest emission.
+
+## P-006 (P0/P1/P5) — Crux COM server objects (`H9.3d` `com::Object<T>`)
+- **Severity**: `ugly` (P1 DirectWrite zero-copy font loader; P5 pure-Crux UIA provider)
+- **Status**: in flight in cairn (`H9.3d` slice 2)
+- **Tried / Needed**: Implementing COM interfaces in Crux (`IUnknown` owner object for zero-copy
+  `CreateInMemoryFontFileReference`, `IDWriteTextRenderer`, and Windows UIA providers `IRawElementProviderSimple` /
+  `ITextProvider`).
+- **Error / Gap**: `com::Object<T>` (per-T COM vtable in Crux) is currently in flight (`H9.3d` slice 2).
+- **Workaround**: In P1, pass `null` owner (copied font buffer) or minimal C shim if needed; evaluate D7 fallback in P5
+  if `H9.3d` is not ready (`// TEMP WORKAROUND P-006`).
+- **What Crux should offer**: `std::os::windows::com::Object<T>` with safe vtable dispatch and atomic refcounting.

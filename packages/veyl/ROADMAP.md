@@ -1,0 +1,53 @@
+# Ptah Roadmap (Crux)
+
+Design: [docs/architecture/ptah-design.md](docs/architecture/ptah-design.md) (P0 G0 user review gate).
+Binding framework specs: [framework-direction.md](docs/architecture/framework-direction.md) (F1–F17),
+[framework-contract-draft.md](docs/framework-contract-draft.md),
+[framework-language.md](docs/architecture/framework-language.md),
+[framework-bundle.md](docs/architecture/framework-bundle.md),
+[framework-abi.md](docs/architecture/framework-abi.md),
+[accessibility.md](docs/architecture/accessibility.md).
+Archived C3 tree: `reference/c3/` (tag `c3-final`; reference only, never linked or ported line-by-line).
+Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
+
+## P0 — G0 Design (User Review Gate)
+- [x] **P0.0 Backup & archive C3**: tag `c3-final`, push `master` + tag + `perf/15h3` + `a11y/n3`, archive C3 tree to `reference/c3/`.
+- [ ] **P0.1 G0 design doc**: `docs/architecture/ptah-design.md` (decisions D1–D10) walked through and approved by user before any Crux code.
+
+## P1 — Headless Engine (Windows, in-process)
+- [ ] **P1.0 Package skeleton**: `crux.toml`, `src/` layout, gate script, `crux test` smoke green on `ptah-cc`.
+- [ ] **P1.1 App, loop, timers, retained `NodeStore`**: `App`, `Window`, `FakeClock`, `TimerHeap`, `HeadlessPlatform`, generational SoA `NodeStore` (~180 B/node hot + cold pools), 4-level dirty bits, `Counting`/`Failing` allocator tests.
+- [ ] **P1.2 Crux-native Flex + Grid layout (`ptah::layout`)**: Flexbox + Grid + Block + Absolute, 2-slot layout cache, real baselines, dirty subtree pruning, CSS/Taffy conformance corpus.
+- [ ] **P1.3 Text & editing (`ptah::text`)**: `TextBackend` seam, `MockTextBackend`, grapheme/word tables, F17 `EditController` (selection, undo grouping, IME composition, F12 `@bind` queue/reject/echo suppression), `DirectWriteBackend` via `bind-c --com`, growable `GlyphAtlas`.
+- [ ] **P1.4 Input, a11y hooks & `NullRenderer`**: hit-testing, pointer capture, focus scopes, keymaps/contexts/actions, `A11yNode`/`A11ySnapshot`/`a11y-dump/1` + semantic actions in shared input queue, `NullRenderer` draw/clip/damage validation.
+- [ ] **P1.5 Bundle validator, VM, store & keyed patches**: `.uib` zero-trust iterative loader (`framework-bundle.md`), Expression ISA v1 VM (totality, budgets, arena), static DAG + `linear BatchTxn`, keyed `list<R>` & virtualized `model<R>`, hot reload.
+- [ ] **P1.6 P1 headless vertical slice gate**: Counter + `@bind` text input + conditional + 10k virtual list + theme-token switch end-to-end headless; dependent-only eval counters, 0 leaks, OOM rollback, `a11y-dump/1` goldens, 1e6 bundle fuzz.
+
+## P2 — C ABI + Generated Veneers
+- [ ] **P2.1 C ABI core**: `ptah_get_api` (ENGINE + FRAMEWORK + DEBUG), generational handle table, thread/reentrancy guards, `PtahDiag` ring, `ptah_post` + `app_wait_source` (`os-shell.md R-3`), `include/ptah/{ptah.h,ptah_framework.h}` + `*.abi.json`, `_Static_assert` facts.
+- [ ] **P2.2 Generated veneers**: metadata-driven generator emitting **C11**, **C++17** (header-only RAII), and **Crux** (ABI-proving external veneer).
+- [ ] **P2.3 Multi-host & DLL gate** (activates full DLL link once Cairn `RF2.a`/`RF2.b` lands): Counter vertical slice driven from C, C++17, and Crux hosts; `host_loop.c` wait-source test; 1e6 forged-handle & ABI fuzzing; never-abort reachability gate.
+
+## P3 — Rhift Renderer (after Rhift G2 lands)
+- [ ] **P3.1 Win32 windowing + `RhiftRenderer<B>` core**: HWND + DirectComposition swapchain, DXGI waitable frame pacing, `DisplayList` / 64 B `QuadInstance` + offline Slang DXIL/SPIR-V shaders (`@build::embed`), damage tracking.
+- [ ] **P3.2 Full modern UI paint pipeline**: rounded rects, per-side dashed/colored borders, multi-stop & radial gradients, Levien shadows, Slug/GPUI #66809 winding-number paths & SVGs, `ImageCache` (WIC + bounded PNG/QOI), A8/ClearType/color glyph upload, clip stack.
+- [ ] **P3.3 Layers, materials & `ADOPT` seam**: W3C blend-mode layers via `rhift::graph`, dual-filter backdrop blur materials + solid fallback + `reduce_transparency`, DWM Mica/Acrylic, `ADOPT` external-surface seam, WARP + hardware golden frames.
+
+## P4 — Behavior Primitives, `.uix` Compiler & Workbench Parity
+- [ ] **P4.1 F11 behavior primitives + plugins**: `text-input` (real Windows IME composition), `scroll`, `virtual-list`, `popover`, `focus-scope`, `drag-source`/`drop-target`, `tooltip`, host plugin registration.
+- [ ] **P4.2 `.uix` compiler & dev loop**: Crux `ptah` CLI (`check`, `build`, `bindgen`, dev hot-reload server, error overlay, inspector, minimal LSP) sharing `ptah::bundle`.
+- [ ] **P4.3 Workbench parity & perf gate**: port `reference/c3/` workbench scenarios + Lumen / Ember & Ash proof screens; record frame time, startup, idle wakes/CPU, private/WS/GPU memory, and binary size vs C3 baselines.
+
+## P5 — Desktop Integration + Accessibility (Windows)
+- [ ] **P5.1 Desktop integration**: native file dialogs (COM), toast notifications, system tray, custom window chrome (Snap Layouts), dark mode & OS preferences, opt-in native menu bar.
+- [ ] **P5.2 Windows UIA accessibility**: UIA provider (pure Crux COM per D7 or fallback bridge), TextPattern + IME policy, automated `uia_slice.cpp` IUIAutomation probe, human AT qualification (Narrator, NVDA, Magnifier, Voice Access).
+
+## P6 — Linux
+- [ ] **P6.1 Portable F15 text stack**: HarfBuzz/HarfRust + ICU4X dictionary line breaking + bidi + FreeType raster; cross-OS glyph-position golden parity with Windows.
+- [ ] **P6.2 Wayland + Rhift Vulkan + AT-SPI**: `xdg-shell`, `wlr-layer-shell`, fractional scale, `text-input-v3`, `ext-background-effect-v1`, dmabuf/syncobj, AT-SPI adapter, VeryaOS Lumen shell proofs.
+
+## P7 — macOS
+- [ ] **P7.1 macOS platform**: AppKit windowing, CoreText rasterizer, Rhift Metal/MoltenVK rendering, NSAccessibility adapter, cross-OS goldens.
+
+## P8 — Package Publish
+- [ ] **P8.1 Distribution & release**: Crux package publish, prebuilt `ptah.dll`/`.so`/`.dylib` + `ptah.h` + C++/Crux/C# veneers, third-party notices, CI perf/size regression gates.
