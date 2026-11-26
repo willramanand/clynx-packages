@@ -1,6 +1,26 @@
 module platform::win32::win32_test;
 
 @target::os("windows")
+import a11y::tree::A11Y_CHECKED;
+@target::os("windows")
+import a11y::tree::A11Y_FOCUSABLE;
+@target::os("windows")
+import a11y::tree::ACT_CLICK;
+@target::os("windows")
+import a11y::tree::ACT_SET_VALUE;
+@target::os("windows")
+import a11y::tree::A11yRegistry;
+@target::os("windows")
+import a11y::tree::A11ySpec;
+@target::os("windows")
+import a11y::tree::ROLE_BUTTON;
+@target::os("windows")
+import a11y::tree::ROLE_CHECK_BOX;
+@target::os("windows")
+import a11y::tree::ROLE_TEXT_INPUT;
+@target::os("windows")
+import a11y::tree::ROLE_WINDOW;
+@target::os("windows")
 import platform::win32::desktop::DwmBackdrop;
 @target::os("windows")
 import platform::win32::desktop::FileDialog;
@@ -31,6 +51,18 @@ import platform::win32::desktop::set_window_dark_mode;
 @target::os("windows")
 import platform::win32::dwrite::DirectWriteBackend;
 @target::os("windows")
+import platform::win32::dwrite::com_release;
+@target::os("windows")
+import platform::win32::dwrite::com_vtbl_slot;
+@target::os("windows")
+import platform::win32::dwrite::to_wide_nul;
+@target::os("windows")
+import platform::win32::uia::UiaAction;
+@target::os("windows")
+import platform::win32::uia::UiaAdapter;
+@target::os("windows")
+import platform::win32::uia::UiaTextState;
+@target::os("windows")
 import platform::win32::window::ChromeConfig;
 @target::os("windows")
 import platform::win32::window::HTCAPTION;
@@ -59,10 +91,24 @@ import platform::win32::window::Win32Window;
 @target::os("windows")
 import std::collection::ArrayList;
 @target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::os::windows::bstr::Bstr;
+@target::os("windows")
+import std::os::windows::com;
+@target::os("windows")
+import std::os::windows::com::Guid;
+@target::os("windows")
+import std::string::String;
+@target::os("windows")
 import text::backend::FontId;
 @target::os("windows")
 import text::backend::ParagraphReq;
 import text::backend::ShapedParagraph;
+@target::os("windows")
+import tree::node_store::NodeId;
+@target::os("windows")
+import tree::node_store::NodeStore;
 
 @target::os("windows")
 pub fn p3_win32_gate_marker(): u32 => 1;
@@ -325,5 +371,346 @@ test "win32_desktop_com_file_open_and_save_dialog_config" {
             assert(false, "IFileOpenDialog(.pick_folder)::GetOptions returned value");
         }
         f.close();
+    }
+}
+
+@target::os("windows")
+c struct TestVariant {
+    vt: u16;
+    r1: u16;
+    r2: u16;
+    r3: u16;
+    lo: u64;
+    hi: u64;
+}
+
+@target::os("windows")
+type FnUiaQi = extern C fn(void*, const Guid*, void**): i32;
+@target::os("windows")
+type FnUiaGetProp = extern C fn(void*, i32, TestVariant*): i32;
+@target::os("windows")
+type FnUiaGetPat = extern C fn(void*, i32, void**): i32;
+@target::os("windows")
+type FnUiaNav = extern C fn(void*, i32, void**): i32;
+@target::os("windows")
+type FnUiaInvoke = extern C fn(void*): i32;
+@target::os("windows")
+type FnUiaToggle = extern C fn(void*): i32;
+@target::os("windows")
+type FnUiaToggleState = extern C fn(void*, i32*): i32;
+@target::os("windows")
+type FnUiaSetValue = extern C fn(void*, const u16*): i32;
+@target::os("windows")
+type FnUiaGetValue = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnUiaGetDocRange = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnUiaRangeGetText = extern C fn(void*, i32, void**): i32;
+@target::os("windows")
+type FnUiaRangeSelect = extern C fn(void*): i32;
+
+@target::os("windows")
+fn test_must_node(store: &mut NodeStore): NodeId {
+    match store.create() {
+        ok(id) => { return id; },
+        err(_) => {
+            assert(false, "store.create failed");
+            return NodeId.invalid();
+        },
+    };
+}
+
+@target::os("windows")
+fn test_must_append(store: &mut NodeStore, parent: NodeId, child: NodeId) {
+    match store.append_child(parent, child) {
+        ok() => {},
+        err(_) => { assert(false, "store.append_child failed"); },
+    };
+}
+
+@target::os("windows")
+test "win32_uia_provider_tree_properties_patterns_and_actions" {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah UIA", 400, 300, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed"); },
+    };
+    if let w0 = move win_opt {
+        var w = move w0;
+        var adapter_opt: UiaAdapter? = null;
+        match UiaAdapter.install(&mut w) {
+            ok(a) => { adapter_opt = move a; },
+            err(_) => { assert(false, "UiaAdapter.install failed"); },
+        };
+        if let a0 = move adapter_opt {
+            var uia = move a0;
+            var store = NodeStore.new(64);
+            var reg = A11yRegistry.new(256);
+
+            let root = test_must_node(&mut store);
+            let btn = test_must_node(&mut store);
+            let chk = test_must_node(&mut store);
+            let inp = test_must_node(&mut store);
+            test_must_append(&mut store, root, btn);
+            test_must_append(&mut store, root, chk);
+            test_must_append(&mut store, root, inp);
+
+            var r_spec = A11ySpec.new(ROLE_WINDOW);
+            r_spec.name = String.from("Main Win");
+            reg.set_spec(root, move r_spec);
+
+            var b_spec = A11ySpec.new(ROLE_BUTTON);
+            b_spec.name = String.from("Save");
+            b_spec.actions = ACT_CLICK;
+            b_spec.states = A11Y_FOCUSABLE;
+            reg.set_spec(btn, move b_spec);
+
+            var c_spec = A11ySpec.new(ROLE_CHECK_BOX);
+            c_spec.name = String.from("Auto");
+            c_spec.actions = ACT_CLICK;
+            c_spec.states = A11Y_CHECKED | A11Y_FOCUSABLE;
+            reg.set_spec(chk, move c_spec);
+
+            var t_spec = A11ySpec.new(ROLE_TEXT_INPUT);
+            t_spec.name = String.from("Title");
+            t_spec.value = String.from("Ada");
+            t_spec.actions = ACT_SET_VALUE;
+            t_spec.states = A11Y_FOCUSABLE;
+            reg.set_spec(inp, move t_spec);
+
+            discard reg.publish(&store, root, btn);
+            uia.publish(&reg.committed);
+            uia.set_text_state(inp.repr(), UiaTextState {
+                text: String.from("Ada"),
+                anchor_utf8: 0,
+                focus_utf8: 3,
+                ime_composing: false,
+            });
+            assert(uia.node_count() == 4, "UiaAdapter published 4 nodes");
+
+            unsafe {
+                if let root_prov = uia.root_provider_raw() {
+                    let iid_frag = Guid {
+                        data1: 0xf7063da8, data2: 0x8359, data3: 0x439c,
+                        data4: [0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87],
+                    };
+                    let iid_simple = Guid {
+                        data1: 0xd6dd68d1, data2: 0x86fd, data3: 0x4332,
+                        data4: [0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c],
+                    };
+                    var frag_opt: void*? = null;
+                    let qi = com_vtbl_slot<FnUiaQi>(root_prov, 0);
+                    assert(qi(root_prov, &raw iid_frag, com::void_slot(&mut frag_opt)) == 0, "QI IRawElementProviderFragment");
+                    if let frag = frag_opt {
+                        let nav = com_vtbl_slot<FnUiaNav>(frag, 3);
+                        var btn_frag_opt: void*? = null;
+                        assert(nav(frag, 3, com::void_slot(&mut btn_frag_opt)) == 0, "Navigate FirstChild");
+                        if let bf = btn_frag_opt {
+                            var bs_opt: void*? = null;
+                            let bqi = com_vtbl_slot<FnUiaQi>(bf, 0);
+                            assert(bqi(bf, &raw iid_simple, com::void_slot(&mut bs_opt)) == 0, "QI button simple");
+                            if let bs = bs_opt {
+                                var v_ct = TestVariant { vt: 0, r1: 0, r2: 0, r3: 0, lo: 0, hi: 0 };
+                                let get_prop = com_vtbl_slot<FnUiaGetProp>(bs, 5);
+                                assert(get_prop(bs, 30003, &raw mut v_ct) == 0 && v_ct.vt == 3 && (v_ct.lo as i32) == 50000, "Button ControlType");
+
+                                var inv_opt: void*? = null;
+                                let get_pat = com_vtbl_slot<FnUiaGetPat>(bs, 4);
+                                assert(get_pat(bs, 10000, com::void_slot(&mut inv_opt)) == 0, "GetPatternProvider(Invoke)");
+                                if let inv = inv_opt {
+                                    let inv_fn = com_vtbl_slot<FnUiaInvoke>(inv, 3);
+                                    assert(inv_fn(inv) == 0, "IInvokeProvider::Invoke()");
+                                    com_release(inv);
+                                }
+                                com_release(bs);
+                            }
+
+                            var chk_frag_opt: void*? = null;
+                            let nav_b = com_vtbl_slot<FnUiaNav>(bf, 3);
+                            assert(nav_b(bf, 1, com::void_slot(&mut chk_frag_opt)) == 0, "Navigate NextSibling -> CheckBox");
+                            if let cf = chk_frag_opt {
+                                var cs_opt: void*? = null;
+                                let cqi = com_vtbl_slot<FnUiaQi>(cf, 0);
+                                assert(cqi(cf, &raw iid_simple, com::void_slot(&mut cs_opt)) == 0, "QI chk simple");
+                                if let cs = cs_opt {
+                                    var tog_opt: void*? = null;
+                                    let get_pat = com_vtbl_slot<FnUiaGetPat>(cs, 4);
+                                    assert(get_pat(cs, 10015, com::void_slot(&mut tog_opt)) == 0, "GetPatternProvider(Toggle)");
+                                    if let tog = tog_opt {
+                                        var ts: i32 = 0;
+                                        let get_ts = com_vtbl_slot<FnUiaToggleState>(tog, 4);
+                                        assert(get_ts(tog, &raw mut ts) == 0 && ts == 1, "Initial ToggleState == On");
+                                        let tog_fn = com_vtbl_slot<FnUiaToggle>(tog, 3);
+                                        assert(tog_fn(tog) == 0, "IToggleProvider::Toggle()");
+                                        com_release(tog);
+                                    }
+                                    com_release(cs);
+                                }
+
+                                var inp_frag_opt: void*? = null;
+                                let nav_c = com_vtbl_slot<FnUiaNav>(cf, 3);
+                                assert(nav_c(cf, 1, com::void_slot(&mut inp_frag_opt)) == 0, "Navigate NextSibling -> Edit");
+                                if let inf = inp_frag_opt {
+                                    var is_opt: void*? = null;
+                                    let iqi = com_vtbl_slot<FnUiaQi>(inf, 0);
+                                    assert(iqi(inf, &raw iid_simple, com::void_slot(&mut is_opt)) == 0, "QI edit simple");
+                                    if let isimp = is_opt {
+                                        var val_opt: void*? = null;
+                                        let get_pat = com_vtbl_slot<FnUiaGetPat>(isimp, 4);
+                                        assert(get_pat(isimp, 10002, com::void_slot(&mut val_opt)) == 0, "GetPatternProvider(Value)");
+                                        if let vp = val_opt {
+                                            var cur_bstr_opt: void*? = null;
+                                            let gv = com_vtbl_slot<FnUiaGetValue>(vp, 4);
+                                            assert(gv(vp, com::void_slot(&mut cur_bstr_opt)) == 0, "IValueProvider::get_Value");
+                                            if let cb = cur_bstr_opt {
+                                                let b = Bstr.from_raw(cb.cast<u16>());
+                                                assert(b.len() == 3, "Value == 'Ada' len 3");
+                                            }
+                                            let new_w = to_wide_nul("Grace");
+                                            let sv = com_vtbl_slot<FnUiaSetValue>(vp, 3);
+                                            assert(sv(vp, new_w.as_slice().as_ptr()) == 0, "IValueProvider::SetValue('Grace')");
+                                            com_release(vp);
+                                        }
+
+                                        var txt_opt: void*? = null;
+                                        assert(get_pat(isimp, 10014, com::void_slot(&mut txt_opt)) == 0, "GetPatternProvider(Text)");
+                                        if let tp = txt_opt {
+                                            var doc_opt: void*? = null;
+                                            let gdr = com_vtbl_slot<FnUiaGetDocRange>(tp, 7);
+                                            assert(gdr(tp, com::void_slot(&mut doc_opt)) == 0, "ITextProvider::get_DocumentRange");
+                                            if let doc = doc_opt {
+                                                var tb_opt: void*? = null;
+                                                let gt = com_vtbl_slot<FnUiaRangeGetText>(doc, 12);
+                                                assert(gt(doc, -1, com::void_slot(&mut tb_opt)) == 0, "ITextRangeProvider::GetText");
+                                                if let tb = tb_opt {
+                                                    let b = Bstr.from_raw(tb.cast<u16>());
+                                                    assert(b.len() == 3, "DocumentRange text len 3");
+                                                }
+                                                let sel_fn = com_vtbl_slot<FnUiaRangeSelect>(doc, 16);
+                                                assert(sel_fn(doc) == 0, "ITextRangeProvider::Select()");
+                                                com_release(doc);
+                                            }
+                                            com_release(tp);
+                                        }
+                                        com_release(isimp);
+                                    }
+                                    com_release(inf);
+                                }
+                                com_release(cf);
+                            }
+                            com_release(bf);
+                        }
+                        com_release(frag);
+                    }
+                    com_release(root_prov);
+                } else {
+                    assert(false, "root_provider_raw returned non-null");
+                }
+            }
+
+            var actions = ArrayList<UiaAction>.new();
+            uia.drain_actions(&mut actions);
+            assert(actions.len() == 4, "drained invoke + toggle + set_value + set_text_selection actions");
+            uia.uninstall(&mut w);
+        }
+    }
+}
+
+@target::os("windows")
+test "win32_uia_ime_composition_policy_blocks_at_writes" {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah UIA IME", 320, 200, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed"); },
+    };
+    if let w0 = move win_opt {
+        var w = move w0;
+        var adapter_opt: UiaAdapter? = null;
+        match UiaAdapter.install(&mut w) {
+            ok(a) => { adapter_opt = move a; },
+            err(_) => { assert(false, "UiaAdapter.install failed"); },
+        };
+        if let a0 = move adapter_opt {
+            var uia = move a0;
+            var store = NodeStore.new(16);
+            var reg = A11yRegistry.new(64);
+            let root = test_must_node(&mut store);
+            let inp = test_must_node(&mut store);
+            test_must_append(&mut store, root, inp);
+
+            var r_spec = A11ySpec.new(ROLE_WINDOW);
+            r_spec.name = String.from("IME Win");
+            reg.set_spec(root, move r_spec);
+
+            var t_spec = A11ySpec.new(ROLE_TEXT_INPUT);
+            t_spec.name = String.from("Input");
+            t_spec.value = String.from("abc");
+            t_spec.actions = ACT_SET_VALUE;
+            reg.set_spec(inp, move t_spec);
+
+            discard reg.publish(&store, root, inp);
+            uia.publish(&reg.committed);
+            uia.set_text_state(inp.repr(), UiaTextState {
+                text: String.from("abc"),
+                anchor_utf8: 3,
+                focus_utf8: 3,
+                ime_composing: true,
+            });
+
+            unsafe {
+                if let root_prov = uia.root_provider_raw() {
+                    let iid_frag = Guid {
+                        data1: 0xf7063da8, data2: 0x8359, data3: 0x439c,
+                        data4: [0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87],
+                    };
+                    let iid_simple = Guid {
+                        data1: 0xd6dd68d1, data2: 0x86fd, data3: 0x4332,
+                        data4: [0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c],
+                    };
+                    var frag_opt: void*? = null;
+                    let qi = com_vtbl_slot<FnUiaQi>(root_prov, 0);
+                    discard qi(root_prov, &raw iid_frag, com::void_slot(&mut frag_opt));
+                    if let frag = frag_opt {
+                        var inf_opt: void*? = null;
+                        let nav = com_vtbl_slot<FnUiaNav>(frag, 3);
+                        discard nav(frag, 3, com::void_slot(&mut inf_opt));
+                        if let inf = inf_opt {
+                            var is_opt: void*? = null;
+                            let iqi = com_vtbl_slot<FnUiaQi>(inf, 0);
+                            discard iqi(inf, &raw iid_simple, com::void_slot(&mut is_opt));
+                            if let isimp = is_opt {
+                                var val_opt: void*? = null;
+                                let get_pat = com_vtbl_slot<FnUiaGetPat>(isimp, 4);
+                                discard get_pat(isimp, 10002, com::void_slot(&mut val_opt));
+                                if let vp = val_opt {
+                                    let new_w = to_wide_nul("blocked");
+                                    let sv = com_vtbl_slot<FnUiaSetValue>(vp, 3);
+                                    // UIA_E_INVALIDOPERATION = -2146233079
+                                    assert(sv(vp, new_w.as_slice().as_ptr()) == -2146233079, "SetValue rejected during IME composition");
+
+                                    uia.set_text_state(inp.repr(), UiaTextState {
+                                        text: String.from("abc"),
+                                        anchor_utf8: 3,
+                                        focus_utf8: 3,
+                                        ime_composing: false,
+                                    });
+                                    assert(sv(vp, new_w.as_slice().as_ptr()) == 0, "SetValue succeeds once IME composition ends");
+                                    com_release(vp);
+                                }
+                                com_release(isimp);
+                            }
+                            com_release(inf);
+                        }
+                        com_release(frag);
+                    }
+                    com_release(root_prov);
+                }
+            }
+
+            var actions = ArrayList<UiaAction>.new();
+            uia.drain_actions(&mut actions);
+            assert(actions.len() == 1, "only post-IME write was queued");
+            uia.uninstall(&mut w);
+        }
     }
 }

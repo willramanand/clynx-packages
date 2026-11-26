@@ -109,6 +109,14 @@ pub import platform::win32::desktop::set_window_dark_mode;
 @target::os("windows")
 pub import platform::win32::dwrite::DirectWriteBackend;
 @target::os("windows")
+pub import platform::win32::uia::UiaAction;
+@target::os("windows")
+pub import platform::win32::uia::UiaAdapter;
+@target::os("windows")
+pub import platform::win32::uia::UiaError;
+@target::os("windows")
+pub import platform::win32::uia::UiaTextState;
+@target::os("windows")
 pub import platform::win32::window::ChromeConfig;
 @target::os("windows")
 pub import platform::win32::window::Win32Event;

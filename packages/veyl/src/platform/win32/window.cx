@@ -25,6 +25,8 @@ pub const WM_KILLFOCUS: u32 = 0x0008;
 @target::os("windows")
 pub const WM_CLOSE: u32 = 0x0010;
 @target::os("windows")
+pub const WM_GETOBJECT: u32 = 0x003D;
+@target::os("windows")
 pub const WM_NCCREATE: u32 = 0x0081;
 @target::os("windows")
 pub const WM_NCCALCSIZE: u32 = 0x0083;
@@ -289,12 +291,17 @@ type FnGlobalLock = extern C fn(void*?): void*?;
 type FnGlobalUnlock = extern C fn(void*?): i32;
 
 @target::os("windows")
+pub type GetObjectHandlerFn = extern C fn(void*?, usize, isize, void*?): isize;
+
+@target::os("windows")
 struct Win32State {
     width: u32;
     height: u32;
     dpi: u32;
     chrome: ChromeConfig;
     events: ArrayList<Win32Event>;
+    get_object_cb: GetObjectHandlerFn?;
+    get_object_ctx: void*?;
 }
 
 @target::os("windows")
@@ -305,6 +312,8 @@ fn Win32State.new(w: u32, h: u32, dpi: u32, chrome: ChromeConfig): Win32State {
         dpi: dpi,
         chrome: chrome,
         events: ArrayList<Win32Event>.new(),
+        get_object_cb: null,
+        get_object_ctx: null,
     };
 }
 
@@ -482,6 +491,14 @@ export C fn ptah_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param:
                 if (msg == WM_CLOSE) {
                     (*st).events.push(.close_requested);
                     return 0;
+                }
+                if (msg == WM_GETOBJECT) {
+                    if let cb = (*st).get_object_cb {
+                        let handled = cb(hwnd, w_param, l_param, (*st).get_object_ctx);
+                        if (handled != 0) {
+                            return handled;
+                        }
+                    }
                 }
                 if (msg == WM_DPICHANGED) {
                     let dpi = (w_param & 0xFFFF) as u32;
@@ -863,6 +880,19 @@ pub fn Win32Window.create(
 
 @target::os("windows")
 pub fn Win32Window.hwnd_raw(self: &Win32Window): void* => self.hwnd;
+
+/// Installs or clears the `WM_GETOBJECT` callback used by the Windows UIA provider.
+@target::os("windows")
+pub fn Win32Window.set_get_object_handler(
+    self: &mut Win32Window,
+    cb: GetObjectHandlerFn?,
+    ctx: void*?,
+) {
+    unsafe {
+        (*self.state).get_object_cb = cb;
+        (*self.state).get_object_ctx = ctx;
+    }
+}
 
 @target::os("windows")
 pub fn Win32Window.dpi(self: &Win32Window): u32 {

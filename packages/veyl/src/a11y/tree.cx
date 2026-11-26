@@ -88,6 +88,10 @@ pub struct SnapshotNode {
     pub author_id: String;
     pub pos_in_set: u32;
     pub size_of_set: u32;
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
 }
 
 pub struct A11ySnapshot {
@@ -174,6 +178,7 @@ fn A11yRegistry.project_slot(
             if let found_inc = self.incarnations.get(&k) {
                 inc = *found_inc;
             }
+            let lb = store.box_at(slot);
             out.push(SnapshotNode {
                 a11y_id: k,
                 incarnation: inc,
@@ -187,6 +192,10 @@ fn A11yRegistry.project_slot(
                 author_id: String.from(spec.author_id.view()),
                 pos_in_set: spec.pos_in_set,
                 size_of_set: spec.size_of_set,
+                x: lb.x,
+                y: lb.y,
+                w: lb.w,
+                h: lb.h,
             });
             child_depth = depth + 1;
         }

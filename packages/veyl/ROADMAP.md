@@ -40,7 +40,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 
 ## P5 — Desktop Integration + Accessibility (Windows)
 - [x] **P5.1 Desktop integration**: OS preferences & dark mode (`RegGetValueW`, `SystemParametersInfoW`), DWM dark titlebar & Mica/Acrylic backdrop attributes (`DwmSetWindowAttribute`), opt-in native menu bar (`HMENU` + `WM_COMMAND`), system tray + notifications (`Shell_NotifyIconW` + `is_shell_tray_available()`), COM native file dialogs (`IFileOpenDialog` / `IFileSaveDialog` / `FOS_PICKFOLDERS`). *Note: visual Mica/backdrop compositing awaits P3 Rhift swapchain, and live `Shell_TrayWnd` popup / interactive modal file picker UI require a desktop session (Explorer `Shell_TrayWnd` was absent in headless CI).*
-- [ ] **P5.2 Windows UIA accessibility**: UIA provider (pure Crux COM per D7 or fallback bridge), TextPattern + IME policy, automated `uia_slice.cpp` IUIAutomation probe, human AT qualification (Narrator, NVDA, Magnifier, Voice Access).
+- [x] **P5.2 Windows UIA accessibility**: pure-Crux COM UIA provider (`src/platform/win32/uia.cx` per D7a: `IRawElementProviderSimple`, `Fragment`, `FragmentRoot`, `Invoke`, `Toggle`, `Value`, `Text`, `TextRange`), F16 A10 IME composition write guard, and automated cross-process C++ `IUIAutomation` probe (`tests/uia/uia_slice.cpp` + `test_uia_probe.py`) verified. *Human AT qualification (Narrator, NVDA, Magnifier, Voice Access) remains UNEXECUTED/PENDING.*
 
 ## P6 — Linux
 - [ ] **P6.1 Portable F15 text stack**: HarfBuzz/HarfRust + ICU4X dictionary line breaking + bidi + FreeType raster; cross-OS glyph-position golden parity with Windows.

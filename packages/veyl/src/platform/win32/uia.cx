@@ -1,0 +1,2304 @@
+module platform::win32::uia;
+
+@target::os("windows")
+import a11y::tree::A11Y_CHECKED;
+@target::os("windows")
+import a11y::tree::A11Y_DISABLED;
+@target::os("windows")
+import a11y::tree::A11Y_FOCUSABLE;
+@target::os("windows")
+import a11y::tree::A11Y_HIDDEN;
+@target::os("windows")
+import a11y::tree::A11Y_MIXED;
+@target::os("windows")
+import a11y::tree::A11Y_READ_ONLY;
+@target::os("windows")
+import a11y::tree::ACT_CLICK;
+@target::os("windows")
+import a11y::tree::ACT_SET_VALUE;
+@target::os("windows")
+import a11y::tree::A11ySnapshot;
+@target::os("windows")
+import a11y::tree::ROLE_ALERT;
+@target::os("windows")
+import a11y::tree::ROLE_BUTTON;
+@target::os("windows")
+import a11y::tree::ROLE_CHECK_BOX;
+@target::os("windows")
+import a11y::tree::ROLE_DIALOG;
+@target::os("windows")
+import a11y::tree::ROLE_GROUP;
+@target::os("windows")
+import a11y::tree::ROLE_IMAGE;
+@target::os("windows")
+import a11y::tree::ROLE_LABEL;
+@target::os("windows")
+import a11y::tree::ROLE_LIST;
+@target::os("windows")
+import a11y::tree::ROLE_LIST_ITEM;
+@target::os("windows")
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+@target::os("windows")
+import a11y::tree::ROLE_SCROLL_VIEW;
+@target::os("windows")
+import a11y::tree::ROLE_STATUS;
+@target::os("windows")
+import a11y::tree::ROLE_SWITCH;
+@target::os("windows")
+import a11y::tree::ROLE_TEXT_INPUT;
+@target::os("windows")
+import a11y::tree::ROLE_TOOLTIP;
+@target::os("windows")
+import a11y::tree::ROLE_WINDOW;
+@target::os("windows")
+import a11y::tree::SnapshotNode;
+@target::os("windows")
+import platform::win32::dwrite::com_release;
+@target::os("windows")
+import platform::win32::dwrite::to_wide_nul;
+@target::os("windows")
+import platform::win32::window::Win32Window;
+@target::os("windows")
+import platform::win32::window::utf16_units_to_string;
+@target::os("windows")
+import std::atomic::Atomic;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::collection::Map;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::os::windows::bstr::Bstr;
+@target::os("windows")
+import std::os::windows::com;
+@target::os("windows")
+import std::os::windows::com::E_FAIL;
+@target::os("windows")
+import std::os::windows::com::E_NOINTERFACE;
+@target::os("windows")
+import std::os::windows::com::E_POINTER;
+@target::os("windows")
+import std::os::windows::com::Guid;
+@target::os("windows")
+import std::os::windows::com::S_FALSE;
+@target::os("windows")
+import std::os::windows::com::S_OK;
+@target::os("windows")
+import std::string::String;
+@target::os("windows")
+import std::string::StringView;
+@target::os("windows")
+import std::string::utf16;
+
+@target::os("windows")
+pub enum UiaError {
+    library_load_failed,
+    symbol_lookup_failed,
+    init_failed,
+}
+
+/// Action queued by an AT client via UIA COM patterns (`Origin = USER` semantics).
+@target::os("windows")
+pub enum UiaAction {
+    invoke { pub target_id: u64 },
+    toggle { pub target_id: u64 },
+    focus { pub target_id: u64 },
+    set_value { pub target_id: u64, pub value: String },
+    set_text_selection { pub target_id: u64, pub anchor_utf8: usize, pub focus_utf8: usize },
+}
+
+/// Optional TextPattern / IME composition state associated with a text-input node.
+@target::os("windows")
+pub struct UiaTextState {
+    pub text: String;
+    pub anchor_utf8: usize = 0;
+    pub focus_utf8: usize = 0;
+    pub ime_composing: bool = false;
+}
+
+// ============================================================================
+// Verified Windows SDK Constants (UIAutomationCore.h / UIAutomationClient.h)
+// ============================================================================
+
+@target::os("windows")
+const UIA_ROOT_OBJECT_ID: isize = -25;
+@target::os("windows")
+const UIA_APPEND_RUNTIME_ID: i32 = 3;
+@target::os("windows")
+const UIA_E_ELEMENTNOTAVAILABLE: i32 = -2147220991; // 0x80040201
+@target::os("windows")
+const UIA_E_NOTSUPPORTED: i32 = -2147220988;        // 0x80040204
+@target::os("windows")
+const UIA_E_INVALIDOPERATION: i32 = -2146233079;    // 0x80131509
+@target::os("windows")
+const PROVIDER_OPTIONS_SERVER_SIDE: i32 = 2;
+
+@target::os("windows")
+const NAV_PARENT: i32 = 0;
+@target::os("windows")
+const NAV_NEXT_SIBLING: i32 = 1;
+@target::os("windows")
+const NAV_PREV_SIBLING: i32 = 2;
+@target::os("windows")
+const NAV_FIRST_CHILD: i32 = 3;
+@target::os("windows")
+const NAV_LAST_CHILD: i32 = 4;
+
+@target::os("windows")
+const UIA_INVOKE_PATTERN_ID: i32 = 10000;
+@target::os("windows")
+const UIA_VALUE_PATTERN_ID: i32 = 10002;
+@target::os("windows")
+const UIA_TEXT_PATTERN_ID: i32 = 10014;
+@target::os("windows")
+const UIA_TOGGLE_PATTERN_ID: i32 = 10015;
+
+@target::os("windows")
+const UIA_EVENT_STRUCTURE_CHANGED: i32 = 20002;
+@target::os("windows")
+const UIA_EVENT_FOCUS_CHANGED: i32 = 20005;
+@target::os("windows")
+const UIA_EVENT_INVOKE_INVOKED: i32 = 20009;
+@target::os("windows")
+const UIA_EVENT_TEXT_SELECTION_CHANGED: i32 = 20014;
+@target::os("windows")
+const UIA_EVENT_TEXT_CHANGED: i32 = 20015;
+
+@target::os("windows")
+const UIA_PROP_PROCESS_ID: i32 = 30002;
+@target::os("windows")
+const UIA_PROP_CONTROL_TYPE: i32 = 30003;
+@target::os("windows")
+const UIA_PROP_NAME: i32 = 30005;
+@target::os("windows")
+const UIA_PROP_HAS_KEYBOARD_FOCUS: i32 = 30008;
+@target::os("windows")
+const UIA_PROP_IS_KEYBOARD_FOCUSABLE: i32 = 30009;
+@target::os("windows")
+const UIA_PROP_IS_ENABLED: i32 = 30010;
+@target::os("windows")
+const UIA_PROP_AUTOMATION_ID: i32 = 30011;
+@target::os("windows")
+const UIA_PROP_IS_CONTROL_ELEMENT: i32 = 30016;
+@target::os("windows")
+const UIA_PROP_IS_CONTENT_ELEMENT: i32 = 30017;
+@target::os("windows")
+const UIA_PROP_IS_PASSWORD: i32 = 30019;
+@target::os("windows")
+const UIA_PROP_VALUE_VALUE: i32 = 30045;
+@target::os("windows")
+const UIA_PROP_TOGGLE_STATE: i32 = 30086;
+@target::os("windows")
+const UIA_PROP_LIVE_SETTING: i32 = 30135;
+
+@target::os("windows")
+const UIA_CTRL_BUTTON: i32 = 50000;
+@target::os("windows")
+const UIA_CTRL_CHECKBOX: i32 = 50002;
+@target::os("windows")
+const UIA_CTRL_EDIT: i32 = 50004;
+@target::os("windows")
+const UIA_CTRL_LIST_ITEM: i32 = 50007;
+@target::os("windows")
+const UIA_CTRL_LIST: i32 = 50008;
+@target::os("windows")
+const UIA_CTRL_TEXT: i32 = 50020;
+@target::os("windows")
+const UIA_CTRL_GROUP: i32 = 50026;
+@target::os("windows")
+const UIA_CTRL_WINDOW: i32 = 50032;
+
+@target::os("windows")
+const VT_EMPTY: u16 = 0;
+@target::os("windows")
+const VT_I4: u16 = 3;
+@target::os("windows")
+const VT_R8: u16 = 5;
+@target::os("windows")
+const VT_BSTR: u16 = 8;
+@target::os("windows")
+const VT_BOOL: u16 = 11;
+@target::os("windows")
+const VT_UNKNOWN: u16 = 13;
+
+@target::os("windows")
+const MAX_SET_VALUE_UTF16: usize = 65536;
+@target::os("windows")
+const IDX_NONE: usize = 0xFFFF_FFFF_FFFF_FFFF;
+
+// ============================================================================
+// C ABI Structs & External DLL Signatures
+// ============================================================================
+
+@target::os("windows")
+c struct Variant {
+    vt: u16;
+    r1: u16;
+    r2: u16;
+    r3: u16;
+    lo: u64;
+    hi: u64;
+}
+
+static_assert(memory::size_of<Variant>() == 24, "Win64 VARIANT must be 24 bytes");
+
+@target::os("windows")
+c struct UiaRect {
+    left: f64;
+    top: f64;
+    width: f64;
+    height: f64;
+}
+
+@target::os("windows")
+c struct UiaPoint {
+    x: f64;
+    y: f64;
+}
+
+@target::os("windows")
+c struct PointI32 {
+    x: i32;
+    y: i32;
+}
+
+@target::os("windows")
+type FnUiaReturnRawElementProvider = extern C fn(void*?, usize, isize, void*?): isize;
+@target::os("windows")
+type FnUiaHostProviderFromHwnd = extern C fn(void*?, void**): i32;
+@target::os("windows")
+type FnUiaRaiseAutomationEvent = extern C fn(void*?, i32): i32;
+@target::os("windows")
+type FnUiaClientsAreListening = extern C fn(): i32;
+@target::os("windows")
+type FnSafeArrayCreateVector = extern C fn(u16, i32, u32): void*?;
+@target::os("windows")
+type FnSafeArrayAccessData = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnSafeArrayUnaccessData = extern C fn(void*): i32;
+@target::os("windows")
+type FnSafeArrayDestroy = extern C fn(void*): i32;
+@target::os("windows")
+type FnClientToScreen = extern C fn(void*?, PointI32*): i32;
+@target::os("windows")
+type FnGetCurrentProcessId = extern C fn(): u32;
+
+// ============================================================================
+// COM Vtable Definitions
+// ============================================================================
+
+@target::os("windows")
+type FnQi = extern C fn(void*, const Guid*, void**): i32;
+@target::os("windows")
+type FnAddRef = extern C fn(void*): u32;
+@target::os("windows")
+type FnRelease = extern C fn(void*): u32;
+
+@target::os("windows")
+c struct VtblSimple {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    get_provider_options: extern C fn(void*, i32*?): i32;
+    get_pattern_provider: extern C fn(void*, i32, void**): i32;
+    get_property_value: extern C fn(void*, i32, Variant*?): i32;
+    get_host_provider: extern C fn(void*, void**): i32;
+}
+
+@target::os("windows")
+c struct VtblFragment {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    navigate: extern C fn(void*, i32, void**): i32;
+    get_runtime_id: extern C fn(void*, void**): i32;
+    get_bounding_rect: extern C fn(void*, UiaRect*?): i32;
+    get_embedded_roots: extern C fn(void*, void**): i32;
+    set_focus: extern C fn(void*): i32;
+    get_fragment_root: extern C fn(void*, void**): i32;
+}
+
+@target::os("windows")
+c struct VtblFragmentRoot {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    element_from_point: extern C fn(void*, f64, f64, void**): i32;
+    get_focus: extern C fn(void*, void**): i32;
+}
+
+@target::os("windows")
+c struct VtblInvoke {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    invoke: extern C fn(void*): i32;
+}
+
+@target::os("windows")
+c struct VtblToggle {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    toggle: extern C fn(void*): i32;
+    get_toggle_state: extern C fn(void*, i32*?): i32;
+}
+
+@target::os("windows")
+c struct VtblValue {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    set_value: extern C fn(void*, (const u16*)?): i32;
+    get_value: extern C fn(void*, void**): i32;
+    get_is_read_only: extern C fn(void*, i32*?): i32;
+}
+
+@target::os("windows")
+c struct VtblText {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    get_selection: extern C fn(void*, void**): i32;
+    get_visible_ranges: extern C fn(void*, void**): i32;
+    range_from_child: extern C fn(void*, void*?, void**): i32;
+    range_from_point: extern C fn(void*, UiaPoint, void**): i32;
+    get_document_range: extern C fn(void*, void**): i32;
+    get_supported_selection: extern C fn(void*, i32*?): i32;
+}
+
+@target::os("windows")
+c struct VtblTextRange {
+    qi: FnQi;
+    add_ref: FnAddRef;
+    release: FnRelease;
+    clone: extern C fn(void*, void**): i32;
+    compare: extern C fn(void*, void*?, i32*?): i32;
+    compare_endpoints: extern C fn(void*, i32, void*?, i32, i32*?): i32;
+    expand_to_unit: extern C fn(void*, i32): i32;
+    find_attribute: extern C fn(void*, i32, Variant, i32, void**): i32;
+    find_text: extern C fn(void*, void*?, i32, i32, void**): i32;
+    get_attribute_value: extern C fn(void*, i32, Variant*?): i32;
+    get_bounding_rects: extern C fn(void*, void**): i32;
+    get_enclosing_element: extern C fn(void*, void**): i32;
+    get_text: extern C fn(void*, i32, void**): i32;
+    move_range: extern C fn(void*, i32, i32, i32*?): i32;
+    move_endpoint_by_unit: extern C fn(void*, i32, i32, i32, i32*?): i32;
+    move_endpoint_by_range: extern C fn(void*, i32, void*?, i32): i32;
+    select: extern C fn(void*): i32;
+    add_to_selection: extern C fn(void*): i32;
+    remove_from_selection: extern C fn(void*): i32;
+    scroll_into_view: extern C fn(void*, i32): i32;
+    get_children: extern C fn(void*, void**): i32;
+}
+
+// ============================================================================
+// COM Proxy Objects & Ref-Counted Tree State
+// ============================================================================
+
+@target::os("windows")
+struct UiaRcCell {
+    count: Atomic<u32>;
+}
+
+@target::os("windows")
+c struct UiaNodeObj {
+    vtbl_simple: const void*;    // +0
+    vtbl_fragment: const void*;  // +8
+    vtbl_root: const void*;      // +16
+    vtbl_invoke: const void*;    // +24
+    vtbl_toggle: const void*;    // +32
+    vtbl_value: const void*;     // +40
+    vtbl_text: const void*;      // +48
+    rc_cell: void*;              // +56 (*UiaRcCell)
+    tree: void*;                 // +64 (*UiaTreeState)
+    a11y_id: u64;                // +72
+    node_idx: usize;             // +80
+    is_root: u32;                // +88
+}
+
+@target::os("windows")
+c struct UiaTextRangeObj {
+    vtbl: const void*;           // +0
+    rc_cell: void*;              // +8 (*UiaRcCell)
+    tree: void*;                 // +16 (*UiaTreeState)
+    a11y_id: u64;                // +24
+    node_idx: usize;             // +32
+    start_u16: usize;            // +40
+    end_u16: usize;              // +48
+}
+
+@target::os("windows")
+struct UiaNodeData {
+    a11y_id: u64;
+    incarnation: u32;
+    role: u16;
+    states: u16;
+    actions: u16;
+    live: u8;
+    name: String;
+    value: String;
+    author_id: String;
+    x: f32;
+    y: f32;
+    w: f32;
+    h: f32;
+    parent: usize;
+    first_child: usize;
+    last_child: usize;
+    next_sibling: usize;
+    prev_sibling: usize;
+}
+
+@target::os("windows")
+struct UiaTreeState {
+    ref_count: Atomic<u32>;
+    hwnd: void*;
+    detached: bool;
+    pid: u32;
+    focus_id: u64;
+    nodes: ArrayList<UiaNodeData>;
+    text_states: Map<u64, UiaTextState>;
+    actions: ArrayList<UiaAction>;
+
+    uia_dll: Library;
+    oleaut_dll: Library;
+    user32_dll: Library;
+    kernel32_dll: Library;
+
+    fn_return_provider: FnUiaReturnRawElementProvider;
+    fn_host_provider: FnUiaHostProviderFromHwnd;
+    fn_raise_event: FnUiaRaiseAutomationEvent;
+    fn_clients_listening: FnUiaClientsAreListening?;
+    fn_sa_create_vec: FnSafeArrayCreateVector;
+    fn_sa_access: FnSafeArrayAccessData;
+    fn_sa_unaccess: FnSafeArrayUnaccessData;
+    fn_sa_destroy: FnSafeArrayDestroy;
+    fn_client_to_screen: FnClientToScreen;
+}
+
+// Singleton vtable storage initialized once cleanly via Atomics.
+@target::os("windows")
+static G_VTBL_INIT: Atomic<u32> = Atomic<u32>.new(0);
+@target::os("windows")
+static G_VTBL_SIMPLE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_FRAGMENT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_ROOT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_INVOKE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_TOGGLE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_VALUE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_TEXT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_VTBL_TEXT_RANGE: Atomic<usize> = Atomic<usize>.new(0);
+
+// ============================================================================
+// Helpers: Variant, GUID matching, RefCounting, Node lookup, UTF-16 offset map
+// ============================================================================
+
+@target::os("windows")
+fn blank_variant(): Variant {
+    return Variant { vt: VT_EMPTY, r1: 0, r2: 0, r3: 0, lo: 0, hi: 0 };
+}
+
+@target::os("windows")
+fn variant_i4(v: i32): Variant {
+    let u = v as u32;
+    return Variant { vt: VT_I4, r1: 0, r2: 0, r3: 0, lo: u as u64, hi: 0 };
+}
+
+@target::os("windows")
+fn variant_bool(b: bool): Variant {
+    var bv: u64 = 0;
+    if (b) { bv = 0xFFFF; }
+    return Variant { vt: VT_BOOL, r1: 0, r2: 0, r3: 0, lo: bv, hi: 0 };
+}
+
+@target::os("windows")
+fn variant_bstr(s: StringView): Variant {
+    match Bstr.from_str(s) {
+        ok(b) => {
+            if let raw = (move b).into_raw() {
+                unsafe {
+                    return Variant {
+                        vt: VT_BSTR,
+                        r1: 0,
+                        r2: 0,
+                        r3: 0,
+                        lo: memory::transmute<usize>(raw) as u64,
+                        hi: 0,
+                    };
+                }
+            }
+            return Variant { vt: VT_BSTR, r1: 0, r2: 0, r3: 0, lo: 0, hi: 0 };
+        },
+        err(_) => { return blank_variant(); },
+    };
+}
+
+@target::os("windows")
+fn iid_eq(a: &Guid, d1: u32, d2: u16, d3: u16, b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8): bool {
+    if (a.data1 != d1 || a.data2 != d2 || a.data3 != d3) { return false; }
+    if (a.data4[0] != b0 || a.data4[1] != b1 || a.data4[2] != b2 || a.data4[3] != b3) { return false; }
+    if (a.data4[4] != b4 || a.data4[5] != b5 || a.data4[6] != b6 || a.data4[7] != b7) { return false; }
+    return true;
+}
+
+@target::os("windows")
+unsafe fn alloc_rc_cell(): void*? {
+    unsafe {
+        if let raw = memory::alloc(memory::size_of<UiaRcCell>(), 8) {
+            raw.cast<UiaRcCell>().write(UiaRcCell { count: Atomic<u32>.new(1) });
+            return raw.cast<void>();
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+unsafe fn tree_retain(tree_ptr: void*) {
+    unsafe {
+        let st = tree_ptr.cast<UiaTreeState>();
+        discard (*st).ref_count.fetch_add_wrapping(1);
+    }
+}
+
+@target::os("windows")
+unsafe fn tree_release(tree_ptr: void*) {
+    unsafe {
+        let st = tree_ptr.cast<UiaTreeState>();
+        let prev = (*st).ref_count.fetch_sub_wrapping(1);
+        if (prev == 1) {
+            {
+                let _owned = st.read();
+            }
+            memory::free(st.cast<u8>(), memory::size_of<UiaTreeState>(), 8);
+        }
+    }
+}
+
+@target::os("windows")
+unsafe fn alloc_node_obj(tree_ptr: void*, a11y_id: u64, node_idx: usize, is_root: bool): void*? {
+    unsafe {
+        if let rc = alloc_rc_cell() {
+            if let raw = memory::alloc(memory::size_of<UiaNodeObj>(), 8) {
+                tree_retain(tree_ptr);
+                var root_flag: u32 = 0;
+                if (is_root) { root_flag = 1; }
+                let p = raw.cast<UiaNodeObj>();
+                p.write(UiaNodeObj {
+                    vtbl_simple: memory::with_exposed_provenance<void>(G_VTBL_SIMPLE.load()),
+                    vtbl_fragment: memory::with_exposed_provenance<void>(G_VTBL_FRAGMENT.load()),
+                    vtbl_root: memory::with_exposed_provenance<void>(G_VTBL_ROOT.load()),
+                    vtbl_invoke: memory::with_exposed_provenance<void>(G_VTBL_INVOKE.load()),
+                    vtbl_toggle: memory::with_exposed_provenance<void>(G_VTBL_TOGGLE.load()),
+                    vtbl_value: memory::with_exposed_provenance<void>(G_VTBL_VALUE.load()),
+                    vtbl_text: memory::with_exposed_provenance<void>(G_VTBL_TEXT.load()),
+                    rc_cell: rc,
+                    tree: tree_ptr,
+                    a11y_id: a11y_id,
+                    node_idx: node_idx,
+                    is_root: root_flag,
+                });
+                return raw.cast<void>();
+            }
+            memory::free(rc.cast<u8>(), memory::size_of<UiaRcCell>(), 8);
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+unsafe fn alloc_text_range_obj(
+    tree_ptr: void*,
+    a11y_id: u64,
+    node_idx: usize,
+    start_u16: usize,
+    end_u16: usize,
+): void*? {
+    unsafe {
+        if let rc = alloc_rc_cell() {
+            if let raw = memory::alloc(memory::size_of<UiaTextRangeObj>(), 8) {
+                tree_retain(tree_ptr);
+                let p = raw.cast<UiaTextRangeObj>();
+                p.write(UiaTextRangeObj {
+                    vtbl: memory::with_exposed_provenance<void>(G_VTBL_TEXT_RANGE.load()),
+                    rc_cell: rc,
+                    tree: tree_ptr,
+                    a11y_id: a11y_id,
+                    node_idx: node_idx,
+                    start_u16: start_u16,
+                    end_u16: end_u16,
+                });
+                return raw.cast<void>();
+            }
+            memory::free(rc.cast<u8>(), memory::size_of<UiaRcCell>(), 8);
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+unsafe fn base_node_from_sub(sub: void*, byte_offset: usize): UiaNodeObj* {
+    unsafe {
+        let addr = memory::transmute<usize>(sub) - byte_offset;
+        return memory::with_exposed_provenance<UiaNodeObj>(addr);
+    }
+}
+
+@target::os("windows")
+unsafe fn find_live_node(obj: UiaNodeObj*): usize? {
+    unsafe {
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return null; }
+        let idx = (*obj).node_idx;
+        if (idx < (*st).nodes.len() && (*st).nodes[idx].a11y_id == (*obj).a11y_id) {
+            return idx;
+        }
+        // Fallback scan in case snapshot was republished with node shifted in vector.
+        for (var i: usize = 0; i < (*st).nodes.len(); i += 1) {
+            if ((*st).nodes[i].a11y_id == (*obj).a11y_id) {
+                return i;
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn role_to_uia_control_type(role: u16): i32 {
+    if (role == ROLE_WINDOW) { return UIA_CTRL_WINDOW; }
+    if (role == ROLE_BUTTON) { return UIA_CTRL_BUTTON; }
+    if (role == ROLE_LABEL || role == ROLE_STATUS || role == ROLE_ALERT) { return UIA_CTRL_TEXT; }
+    if (role == ROLE_TEXT_INPUT || role == ROLE_MULTILINE_TEXT_INPUT) { return UIA_CTRL_EDIT; }
+    if (role == ROLE_CHECK_BOX || role == ROLE_SWITCH) { return UIA_CTRL_CHECKBOX; }
+    if (role == ROLE_LIST) { return UIA_CTRL_LIST; }
+    if (role == ROLE_LIST_ITEM) { return UIA_CTRL_LIST_ITEM; }
+    if (role == ROLE_GROUP || role == ROLE_DIALOG || role == ROLE_SCROLL_VIEW) { return UIA_CTRL_GROUP; }
+    if (role == ROLE_TOOLTIP) { return 50022; }
+    if (role == ROLE_IMAGE) { return 50006; }
+    return UIA_CTRL_GROUP;
+}
+
+@target::os("windows")
+fn node_supports_pattern(n: &UiaNodeData, pattern_id: i32): bool {
+    if (pattern_id == UIA_INVOKE_PATTERN_ID) {
+        return n.role == ROLE_BUTTON || (n.role != ROLE_CHECK_BOX && n.role != ROLE_SWITCH && (n.actions & ACT_CLICK) != 0);
+    }
+    if (pattern_id == UIA_TOGGLE_PATTERN_ID) {
+        return n.role == ROLE_CHECK_BOX || n.role == ROLE_SWITCH;
+    }
+    if (pattern_id == UIA_VALUE_PATTERN_ID) {
+        return n.role == ROLE_TEXT_INPUT || n.role == ROLE_MULTILINE_TEXT_INPUT || (n.actions & ACT_SET_VALUE) != 0;
+    }
+    if (pattern_id == UIA_TEXT_PATTERN_ID) {
+        return n.role == ROLE_TEXT_INPUT || n.role == ROLE_MULTILINE_TEXT_INPUT;
+    }
+    return false;
+}
+
+@target::os("windows")
+unsafe fn node_text_info(st: UiaTreeState*, n: &UiaNodeData): UiaTextState {
+    unsafe {
+        if let ts = (*st).text_states.get(&n.a11y_id) {
+            return {
+                text: String.from(ts.text.view()),
+                anchor_utf8: ts.anchor_utf8,
+                focus_utf8: ts.focus_utf8,
+                ime_composing: ts.ime_composing,
+            };
+        }
+    }
+    return {
+        text: String.from(n.value.view()),
+        anchor_utf8: n.value.len(),
+        focus_utf8: n.value.len(),
+        ime_composing: false,
+    };
+}
+
+@target::os("windows")
+fn string_to_utf16_list(s: StringView): ArrayList<u16> {
+    var out = ArrayList<u16>.new();
+    match utf16::from_wtf8(s.bytes(), &mut out) {
+        ok() => {},
+        err(_) => {},
+    };
+    return move out;
+}
+
+@target::os("windows")
+fn utf8_offset_to_u16(s: StringView, byte_off: usize): usize {
+    var off = byte_off;
+    let total = s.bytes().len();
+    if (off > total) { off = total; }
+    var w = ArrayList<u16>.new();
+    match utf16::from_wtf8(s.bytes()[0..off], &mut w) {
+        ok() => {},
+        err(_) => {},
+    };
+    return w.len();
+}
+
+@target::os("windows")
+fn u16_offset_to_utf8(s: StringView, u16_off: usize): usize {
+    let bytes = s.bytes();
+    var pos: usize = 0;
+    var u16_cnt: usize = 0;
+    while (pos < bytes.len() && u16_cnt < u16_off) {
+        let b0 = bytes[pos] as u32;
+        var cp: u32 = b0;
+        var blen: usize = 1;
+        if (b0 < 0x80) {
+            blen = 1;
+        } else if ((b0 & 0xE0) == 0xC0 && pos + 1 < bytes.len()) {
+            blen = 2;
+            cp = 0x80;
+        } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < bytes.len()) {
+            blen = 3;
+            cp = 0x800;
+        } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < bytes.len()) {
+            blen = 4;
+            cp = 0x1_0000;
+        }
+        var units_here: usize = 1;
+        if (cp > 0xFFFF) { units_here = 2; }
+        u16_cnt += units_here;
+        pos += blen;
+    }
+    return pos;
+}
+
+@target::os("windows")
+unsafe fn node_screen_rect(st: UiaTreeState*, n: &UiaNodeData): UiaRect {
+    var pt = PointI32 { x: 0, y: 0 };
+    unsafe {
+        discard ((*st).fn_client_to_screen)((*st).hwnd, &raw mut pt);
+    }
+    var rw = n.w as f64;
+    var rh = n.h as f64;
+    if (rw < 1.0) { rw = 1.0; }
+    if (rh < 1.0) { rh = 1.0; }
+    return UiaRect {
+        left: (pt.x as f64) + (n.x as f64),
+        top: (pt.y as f64) + (n.y as f64),
+        width: rw,
+        height: rh,
+    };
+}
+
+@target::os("windows")
+unsafe fn com_out_null(out: void**) {
+    unsafe { *(out.cast<usize>()) = 0; }
+}
+
+@target::os("windows")
+unsafe fn com_out_opt(out: void**, val: void*?) {
+    unsafe {
+        if let p = val {
+            *out = p;
+        } else {
+            com_out_null(out);
+        }
+    }
+}
+
+// ============================================================================
+// COM IUnknown Implementations
+// ============================================================================
+
+@target::os("windows")
+unsafe fn node_qi_impl(obj: UiaNodeObj*, riid: const Guid*, ppv: void**): i32 {
+    unsafe {
+        com_out_null(ppv);
+        let g = &*riid;
+        // IUnknown: 00000000-0000-0000-C000-000000000046
+        if (iid_eq(g, 0x00000000, 0x0000, 0x0000, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)) {
+            *ppv = obj.cast<void>();
+            discard node_add_ref_base(obj);
+            return S_OK;
+        }
+        // IRawElementProviderSimple: d6dd68d1-86fd-4332-8666-9abedea2d24c
+        if (iid_eq(g, 0xd6dd68d1, 0x86fd, 0x4332, 0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c)) {
+            *ppv = obj.cast<void>();
+            discard node_add_ref_base(obj);
+            return S_OK;
+        }
+        // IRawElementProviderFragment: f7063da8-8359-439c-9297-bbc5299a7d87
+        if (iid_eq(g, 0xf7063da8, 0x8359, 0x439c, 0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87)) {
+            *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 8);
+            discard node_add_ref_base(obj);
+            return S_OK;
+        }
+        // IRawElementProviderFragmentRoot: 620ce2a5-ab8f-40a9-86cb-de3c75599b58
+        if (iid_eq(g, 0x620ce2a5, 0xab8f, 0x40a9, 0x86, 0xcb, 0xde, 0x3c, 0x75, 0x59, 0x9b, 0x58) && (*obj).is_root != 0) {
+            *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 16);
+            discard node_add_ref_base(obj);
+            return S_OK;
+        }
+        if let idx = find_live_node(obj) {
+            let st = (*obj).tree.cast<UiaTreeState>();
+            let n = &(*st).nodes[idx];
+            // IInvokeProvider: 54fcb24b-e18e-47a2-b4d3-eccbe77599a2
+            if (iid_eq(g, 0x54fcb24b, 0xe18e, 0x47a2, 0xb4, 0xd3, 0xec, 0xcb, 0xe7, 0x75, 0x99, 0xa2)
+                && node_supports_pattern(n, UIA_INVOKE_PATTERN_ID)) {
+                *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 24);
+                discard node_add_ref_base(obj);
+                return S_OK;
+            }
+            // IToggleProvider: 56d00bd0-c4f4-433c-a836-1a52a57e0892
+            if (iid_eq(g, 0x56d00bd0, 0xc4f4, 0x433c, 0xa8, 0x36, 0x1a, 0x52, 0xa5, 0x7e, 0x08, 0x92)
+                && node_supports_pattern(n, UIA_TOGGLE_PATTERN_ID)) {
+                *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 32);
+                discard node_add_ref_base(obj);
+                return S_OK;
+            }
+            // IValueProvider: c7935180-6fb3-4201-b174-7df73adbf64a
+            if (iid_eq(g, 0xc7935180, 0x6fb3, 0x4201, 0xb1, 0x74, 0x7d, 0xf7, 0x3a, 0xdb, 0xf6, 0x4a)
+                && node_supports_pattern(n, UIA_VALUE_PATTERN_ID)) {
+                *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 40);
+                discard node_add_ref_base(obj);
+                return S_OK;
+            }
+            // ITextProvider: 3589c92c-63f3-4367-99bb-ada653b77cf2
+            if (iid_eq(g, 0x3589c92c, 0x63f3, 0x4367, 0x99, 0xbb, 0xad, 0xa6, 0x53, 0xb7, 0x7c, 0xf2)
+                && node_supports_pattern(n, UIA_TEXT_PATTERN_ID)) {
+                *ppv = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 48);
+                discard node_add_ref_base(obj);
+                return S_OK;
+            }
+        }
+    }
+    return E_NOINTERFACE;
+}
+
+@target::os("windows")
+unsafe fn node_add_ref_base(obj: UiaNodeObj*): u32 {
+    unsafe {
+        let rc = (*obj).rc_cell.cast<UiaRcCell>();
+        return (*rc).count.fetch_add_wrapping(1) + 1;
+    }
+}
+
+@target::os("windows")
+unsafe fn node_release_base(obj: UiaNodeObj*): u32 {
+    unsafe {
+        let rc = (*obj).rc_cell.cast<UiaRcCell>();
+        let prev = (*rc).count.fetch_sub_wrapping(1);
+        if (prev == 1) {
+            let tree_ptr = (*obj).tree;
+            memory::free(rc.cast<u8>(), memory::size_of<UiaRcCell>(), 8);
+            memory::free(obj.cast<u8>(), memory::size_of<UiaNodeObj>(), 8);
+            tree_release(tree_ptr);
+            return 0;
+        }
+        return prev - 1;
+    }
+}
+
+@target::os("windows")
+extern C fn simple_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(this.cast<UiaNodeObj>(), riid, ppv); }
+}
+@target::os("windows")
+extern C fn simple_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(this.cast<UiaNodeObj>()); }
+}
+@target::os("windows")
+extern C fn simple_release(this: void*): u32 {
+    unsafe { return node_release_base(this.cast<UiaNodeObj>()); }
+}
+
+@target::os("windows")
+extern C fn frag_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 8), riid, ppv); }
+}
+@target::os("windows")
+extern C fn frag_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 8)); }
+}
+@target::os("windows")
+extern C fn frag_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 8)); }
+}
+
+@target::os("windows")
+extern C fn root_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 16), riid, ppv); }
+}
+@target::os("windows")
+extern C fn root_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 16)); }
+}
+@target::os("windows")
+extern C fn root_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 16)); }
+}
+
+@target::os("windows")
+extern C fn invoke_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 24), riid, ppv); }
+}
+@target::os("windows")
+extern C fn invoke_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 24)); }
+}
+@target::os("windows")
+extern C fn invoke_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 24)); }
+}
+
+@target::os("windows")
+extern C fn toggle_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 32), riid, ppv); }
+}
+@target::os("windows")
+extern C fn toggle_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 32)); }
+}
+@target::os("windows")
+extern C fn toggle_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 32)); }
+}
+
+@target::os("windows")
+extern C fn value_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 40), riid, ppv); }
+}
+@target::os("windows")
+extern C fn value_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 40)); }
+}
+@target::os("windows")
+extern C fn value_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 40)); }
+}
+
+@target::os("windows")
+extern C fn text_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return node_qi_impl(base_node_from_sub(this, 48), riid, ppv); }
+}
+@target::os("windows")
+extern C fn text_addref(this: void*): u32 {
+    unsafe { return node_add_ref_base(base_node_from_sub(this, 48)); }
+}
+@target::os("windows")
+extern C fn text_release(this: void*): u32 {
+    unsafe { return node_release_base(base_node_from_sub(this, 48)); }
+}
+
+// ============================================================================
+// IRawElementProviderSimple Methods
+// ============================================================================
+
+@target::os("windows")
+extern C fn simple_get_provider_options(this: void*, ret: i32*?): i32 {
+    if let r = ret {
+        unsafe { *r = PROVIDER_OPTIONS_SERVER_SIDE; }
+        return S_OK;
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn simple_get_pattern_provider(this: void*, pattern_id: i32, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = this.cast<UiaNodeObj>();
+        if let idx = find_live_node(obj) {
+            let st = (*obj).tree.cast<UiaTreeState>();
+            let n = &(*st).nodes[idx];
+            if (!node_supports_pattern(n, pattern_id)) {
+                return S_OK;
+            }
+            if (pattern_id == UIA_INVOKE_PATTERN_ID) {
+                *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 24);
+                discard node_add_ref_base(obj);
+            } else if (pattern_id == UIA_TOGGLE_PATTERN_ID) {
+                *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 32);
+                discard node_add_ref_base(obj);
+            } else if (pattern_id == UIA_VALUE_PATTERN_ID) {
+                *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 40);
+                discard node_add_ref_base(obj);
+            } else if (pattern_id == UIA_TEXT_PATTERN_ID) {
+                *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(obj) + 48);
+                discard node_add_ref_base(obj);
+            }
+            return S_OK;
+        }
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+}
+
+@target::os("windows")
+extern C fn simple_get_property_value(this: void*, prop_id: i32, ret: Variant*?): i32 {
+    if let r = ret {
+        unsafe {
+            *r = blank_variant();
+            let obj = this.cast<UiaNodeObj>();
+            let st = (*obj).tree.cast<UiaTreeState>();
+            if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+            if let idx = find_live_node(obj) {
+                let n = &(*st).nodes[idx];
+                if (prop_id == UIA_PROP_PROCESS_ID) {
+                    *r = variant_i4((*st).pid as i32);
+                } else if (prop_id == UIA_PROP_CONTROL_TYPE) {
+                    *r = variant_i4(role_to_uia_control_type(n.role));
+                } else if (prop_id == UIA_PROP_NAME) {
+                    *r = variant_bstr(n.name.view());
+                } else if (prop_id == UIA_PROP_AUTOMATION_ID) {
+                    if (!n.author_id.is_empty()) {
+                        *r = variant_bstr(n.author_id.view());
+                    }
+                } else if (prop_id == UIA_PROP_IS_ENABLED) {
+                    *r = variant_bool((n.states & A11Y_DISABLED) == 0);
+                } else if (prop_id == UIA_PROP_IS_KEYBOARD_FOCUSABLE) {
+                    *r = variant_bool((n.states & A11Y_FOCUSABLE) != 0);
+                } else if (prop_id == UIA_PROP_HAS_KEYBOARD_FOCUS) {
+                    *r = variant_bool((*st).focus_id != 0 && (*st).focus_id == n.a11y_id);
+                } else if (prop_id == UIA_PROP_IS_CONTROL_ELEMENT || prop_id == UIA_PROP_IS_CONTENT_ELEMENT) {
+                    *r = variant_bool(true);
+                } else if (prop_id == UIA_PROP_IS_PASSWORD) {
+                    *r = variant_bool(false);
+                } else if (prop_id == UIA_PROP_LIVE_SETTING) {
+                    *r = variant_i4(n.live as i32);
+                } else if (prop_id == UIA_PROP_VALUE_VALUE && node_supports_pattern(n, UIA_VALUE_PATTERN_ID)) {
+                    let ts = node_text_info(st, n);
+                    *r = variant_bstr(ts.text.view());
+                } else if (prop_id == UIA_PROP_TOGGLE_STATE && node_supports_pattern(n, UIA_TOGGLE_PATTERN_ID)) {
+                    var tstate: i32 = 0;
+                    if ((n.states & A11Y_MIXED) != 0) {
+                        tstate = 2;
+                    } else if ((n.states & A11Y_CHECKED) != 0) {
+                        tstate = 1;
+                    }
+                    *r = variant_i4(tstate);
+                }
+                return S_OK;
+            }
+            if ((*obj).is_root != 0) {
+                // Virtual fallback root before first publish.
+                if (prop_id == UIA_PROP_CONTROL_TYPE) { *r = variant_i4(UIA_CTRL_WINDOW); }
+                else if (prop_id == UIA_PROP_PROCESS_ID) { *r = variant_i4((*st).pid as i32); }
+                else if (prop_id == UIA_PROP_IS_CONTROL_ELEMENT) { *r = variant_bool(true); }
+                return S_OK;
+            }
+        }
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn simple_get_host_provider(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = this.cast<UiaNodeObj>();
+        if ((*obj).is_root != 0) {
+            let st = (*obj).tree.cast<UiaTreeState>();
+            if (!(*st).detached) {
+                return ((*st).fn_host_provider)((*st).hwnd, ret);
+            }
+        }
+    }
+    return S_OK;
+}
+
+// ============================================================================
+// IRawElementProviderFragment & IRawElementProviderFragmentRoot Methods
+// ============================================================================
+
+@target::os("windows")
+extern C fn frag_navigate(this: void*, dir: i32, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 8);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            var target_idx = IDX_NONE;
+            if (dir == NAV_PARENT) { target_idx = n.parent; }
+            else if (dir == NAV_NEXT_SIBLING) { target_idx = n.next_sibling; }
+            else if (dir == NAV_PREV_SIBLING) { target_idx = n.prev_sibling; }
+            else if (dir == NAV_FIRST_CHILD) { target_idx = n.first_child; }
+            else if (dir == NAV_LAST_CHILD) { target_idx = n.last_child; }
+
+            if (target_idx != IDX_NONE && target_idx < (*st).nodes.len()) {
+                let tn = &(*st).nodes[target_idx];
+                if let child_raw = alloc_node_obj((*obj).tree, tn.a11y_id, target_idx, target_idx == 0) {
+                    *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(child_raw) + 8);
+                }
+            }
+            return S_OK;
+        }
+        if ((*obj).is_root != 0) { return S_OK; }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn frag_get_runtime_id(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 8);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        if ((*obj).is_root != 0) {
+            // Host-provided root uses UIA HWND runtime ID; returning null+S_OK is required per MSDN.
+            return S_OK;
+        }
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            if let sa = ((*st).fn_sa_create_vec)(VT_I4, 0, 4) {
+                var data_opt: void*? = null;
+                if (((*st).fn_sa_access)(sa, com::void_slot(&mut data_opt)) >= 0) {
+                    if let d = data_opt {
+                        let arr = d.cast<i32>();
+                        *(arr.add(0)) = UIA_APPEND_RUNTIME_ID;
+                        *(arr.add(1)) = (n.a11y_id & 0xFFFF_FFFF) as i32;
+                        *(arr.add(2)) = (n.a11y_id >> 32) as i32;
+                        *(arr.add(3)) = n.incarnation as i32;
+                    }
+                    discard ((*st).fn_sa_unaccess)(sa);
+                    *ret = sa;
+                    return S_OK;
+                }
+                discard ((*st).fn_sa_destroy)(sa);
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn frag_get_bounding_rect(this: void*, ret: UiaRect*?): i32 {
+    if let r = ret {
+        unsafe {
+            let obj = base_node_from_sub(this, 8);
+            let st = (*obj).tree.cast<UiaTreeState>();
+            if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+            if let idx = find_live_node(obj) {
+                *r = node_screen_rect(st, &(*st).nodes[idx]);
+                return S_OK;
+            }
+            *r = UiaRect { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
+            return S_OK;
+        }
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn frag_get_embedded_roots(this: void*, ret: void**): i32 {
+    discard this;
+    unsafe { com_out_null(ret); }
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn frag_set_focus(this: void*): i32 {
+    unsafe {
+        let obj = base_node_from_sub(this, 8);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            if ((n.states & A11Y_DISABLED) != 0 || (n.states & A11Y_FOCUSABLE) == 0) {
+                return UIA_E_INVALIDOPERATION;
+            }
+            (*st).actions.push(.focus { target_id: n.a11y_id });
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn frag_get_fragment_root(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 8);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        var root_id: u64 = 0;
+        if ((*st).nodes.len() > 0) { root_id = (*st).nodes[0].a11y_id; }
+        if let root_raw = alloc_node_obj((*obj).tree, root_id, 0, true) {
+            *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(root_raw) + 16);
+            return S_OK;
+        }
+    }
+    return E_FAIL;
+}
+
+@target::os("windows")
+extern C fn root_element_from_point(this: void*, x: f64, y: f64, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 16);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        if ((*st).nodes.len() == 0) { return S_OK; }
+
+        var pt = PointI32 { x: 0, y: 0 };
+        discard ((*st).fn_client_to_screen)((*st).hwnd, &raw mut pt);
+        let cx = x - (pt.x as f64);
+        let cy = y - (pt.y as f64);
+
+        var hit_idx: usize = 0;
+        var i = (*st).nodes.len();
+        while (i > 1) {
+            i -= 1;
+            let n = &(*st).nodes[i];
+            let nx = n.x as f64;
+            let ny = n.y as f64;
+            let nw = n.w as f64;
+            let nh = n.h as f64;
+            if (nw > 0.0 && nh > 0.0 && cx >= nx && cx <= nx + nw && cy >= ny && cy <= ny + nh) {
+                hit_idx = i;
+                break;
+            }
+        }
+        let hn = &(*st).nodes[hit_idx];
+        if let hit_raw = alloc_node_obj((*obj).tree, hn.a11y_id, hit_idx, hit_idx == 0) {
+            *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(hit_raw) + 8);
+        }
+        return S_OK;
+    }
+}
+
+@target::os("windows")
+extern C fn root_get_focus(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 16);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return UIA_E_ELEMENTNOTAVAILABLE; }
+        if ((*st).focus_id == 0) { return S_OK; }
+        for (var i: usize = 0; i < (*st).nodes.len(); i += 1) {
+            if ((*st).nodes[i].a11y_id == (*st).focus_id) {
+                if let fraw = alloc_node_obj((*obj).tree, (*st).focus_id, i, i == 0) {
+                    *ret = memory::with_exposed_provenance<void>(memory::transmute<usize>(fraw) + 8);
+                }
+                return S_OK;
+            }
+        }
+        return S_OK;
+    }
+}
+
+// ============================================================================
+// Pattern Providers: Invoke, Toggle, Value (hardened + A10 IME), Text
+// ============================================================================
+
+@target::os("windows")
+extern C fn invoke_invoke(this: void*): i32 {
+    unsafe {
+        let obj = base_node_from_sub(this, 24);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            if ((n.states & A11Y_DISABLED) != 0) { return UIA_E_INVALIDOPERATION; }
+            (*st).actions.push(.invoke { target_id: n.a11y_id });
+            discard ((*st).fn_raise_event)(obj.cast<void>(), UIA_EVENT_INVOKE_INVOKED);
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn toggle_toggle(this: void*): i32 {
+    unsafe {
+        let obj = base_node_from_sub(this, 32);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            if ((n.states & A11Y_DISABLED) != 0) { return UIA_E_INVALIDOPERATION; }
+            (*st).actions.push(.toggle { target_id: n.a11y_id });
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn toggle_get_state(this: void*, ret: i32*?): i32 {
+    if let r = ret {
+        unsafe {
+            let obj = base_node_from_sub(this, 32);
+            let st = (*obj).tree.cast<UiaTreeState>();
+            if let idx = find_live_node(obj) {
+                let n = &(*st).nodes[idx];
+                var tstate: i32 = 0;
+                if ((n.states & A11Y_MIXED) != 0) { tstate = 2; }
+                else if ((n.states & A11Y_CHECKED) != 0) { tstate = 1; }
+                *r = tstate;
+                return S_OK;
+            }
+        }
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn value_set_value(this: void*, val_opt: (const u16*)?): i32 {
+    unsafe {
+        let obj = base_node_from_sub(this, 40);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            if ((n.states & A11Y_DISABLED) != 0 || (n.states & A11Y_READ_ONLY) != 0) {
+                return UIA_E_INVALIDOPERATION;
+            }
+            // F16 A10 policy: AT value mutation is blocked while IME preedit composition is active.
+            let ts = node_text_info(st, n);
+            if (ts.ime_composing) {
+                return UIA_E_INVALIDOPERATION;
+            }
+            var new_val = String.new();
+            if let vp = val_opt {
+                var ulen: usize = 0;
+                while (ulen <= MAX_SET_VALUE_UTF16 && *(vp.add(ulen)) != 0) {
+                    ulen += 1;
+                }
+                if (ulen > MAX_SET_VALUE_UTF16) {
+                    return UIA_E_INVALIDOPERATION;
+                }
+                var units = ArrayList<u16>.new();
+                for (var i: usize = 0; i < ulen; i += 1) {
+                    units.push(*(vp.add(i)));
+                }
+                new_val = utf16_units_to_string(units.as_slice());
+            }
+            (*st).actions.push(.set_value { target_id: n.a11y_id, value: move new_val });
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn value_get_value(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 40);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            let ts = node_text_info(st, n);
+            match Bstr.from_str(ts.text.view()) {
+                ok(b) => {
+                    if let bp = (move b).into_raw() {
+                        *ret = bp.cast<void>();
+                    }
+                    return S_OK;
+                },
+                err(_) => { return E_FAIL; },
+            };
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn value_get_is_read_only(this: void*, ret: i32*?): i32 {
+    if let r = ret {
+        unsafe {
+            let obj = base_node_from_sub(this, 40);
+            let st = (*obj).tree.cast<UiaTreeState>();
+            if let idx = find_live_node(obj) {
+                let n = &(*st).nodes[idx];
+                var ro: i32 = 0;
+                if ((n.states & A11Y_READ_ONLY) != 0) { ro = 1; }
+                *r = ro;
+                return S_OK;
+            }
+        }
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    return E_POINTER;
+}
+
+// ============================================================================
+// ITextProvider & ITextRangeProvider
+// ============================================================================
+
+@target::os("windows")
+unsafe fn make_single_unknown_safearray(st: UiaTreeState*, unk_obj: void*?): void*? {
+    unsafe {
+        if let sa = ((*st).fn_sa_create_vec)(VT_UNKNOWN, 0, 1) {
+            var data_opt: void*? = null;
+            if (((*st).fn_sa_access)(sa, com::void_slot(&mut data_opt)) >= 0) {
+                if let d = data_opt {
+                    let slots = d.cast<void*?>();
+                    *slots = unk_obj;
+                }
+                discard ((*st).fn_sa_unaccess)(sa);
+                return sa;
+            }
+            discard ((*st).fn_sa_destroy)(sa);
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+unsafe fn make_empty_safearray(st: UiaTreeState*, vt: u16): void*? {
+    unsafe { return ((*st).fn_sa_create_vec)(vt, 0, 0); }
+}
+
+@target::os("windows")
+extern C fn text_get_selection(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 48);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            let ts = node_text_info(st, n);
+            let a = utf8_offset_to_u16(ts.text.view(), ts.anchor_utf8);
+            let f = utf8_offset_to_u16(ts.text.view(), ts.focus_utf8);
+            var s0 = a;
+            var e0 = f;
+            if (e0 < s0) {
+                s0 = f;
+                e0 = a;
+            }
+            if let rng = alloc_text_range_obj((*obj).tree, n.a11y_id, idx, s0, e0) {
+                com_out_opt(ret, make_single_unknown_safearray(st, rng));
+                return S_OK;
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn text_get_visible_ranges(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 48);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            let ts = node_text_info(st, n);
+            let w = string_to_utf16_list(ts.text.view());
+            if let rng = alloc_text_range_obj((*obj).tree, n.a11y_id, idx, 0, w.len()) {
+                com_out_opt(ret, make_single_unknown_safearray(st, rng));
+                return S_OK;
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn text_range_from_child(this: void*, child: void*?, ret: void**): i32 {
+    discard this;
+    discard child;
+    unsafe { com_out_null(ret); }
+    return UIA_E_NOTSUPPORTED;
+}
+
+@target::os("windows")
+extern C fn text_range_from_point(this: void*, pt: UiaPoint, ret: void**): i32 {
+    discard pt;
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 48);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            let ts = node_text_info(st, n);
+            let caret = utf8_offset_to_u16(ts.text.view(), ts.focus_utf8);
+            if let rng = alloc_text_range_obj((*obj).tree, n.a11y_id, idx, caret, caret) {
+                *ret = rng;
+                return S_OK;
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn text_get_document_range(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let obj = base_node_from_sub(this, 48);
+        let st = (*obj).tree.cast<UiaTreeState>();
+        if let idx = find_live_node(obj) {
+            let n = &(*st).nodes[idx];
+            let ts = node_text_info(st, n);
+            let w = string_to_utf16_list(ts.text.view());
+            if let rng = alloc_text_range_obj((*obj).tree, n.a11y_id, idx, 0, w.len()) {
+                *ret = rng;
+                return S_OK;
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn text_get_supported_selection(this: void*, ret: i32*?): i32 {
+    discard this;
+    if let r = ret {
+        unsafe { *r = 1; } // SupportedTextSelection_Single
+        return S_OK;
+    }
+    return E_POINTER;
+}
+
+// --- ITextRangeProvider methods ---
+
+@target::os("windows")
+unsafe fn tr_find_live(r: UiaTextRangeObj*): usize? {
+    unsafe {
+        let st = (*r).tree.cast<UiaTreeState>();
+        if ((*st).detached) { return null; }
+        let idx = (*r).node_idx;
+        if (idx < (*st).nodes.len() && (*st).nodes[idx].a11y_id == (*r).a11y_id) {
+            return idx;
+        }
+        for (var i: usize = 0; i < (*st).nodes.len(); i += 1) {
+            if ((*st).nodes[i].a11y_id == (*r).a11y_id) {
+                return i;
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+extern C fn tr_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe {
+        com_out_null(ppv);
+        let g = &*riid;
+        // IUnknown or ITextRangeProvider (5347ad7b-c355-46f8-aff5-909033582f63)
+        if (iid_eq(g, 0x00000000, 0x0000, 0x0000, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)
+            || iid_eq(g, 0x5347ad7b, 0xc355, 0x46f8, 0xaf, 0xf5, 0x90, 0x90, 0x33, 0x58, 0x2f, 0x63)) {
+            *ppv = this;
+            discard tr_addref(this);
+            return S_OK;
+        }
+    }
+    return E_NOINTERFACE;
+}
+
+@target::os("windows")
+extern C fn tr_addref(this: void*): u32 {
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let rc = (*r).rc_cell.cast<UiaRcCell>();
+        return (*rc).count.fetch_add_wrapping(1) + 1;
+    }
+}
+
+@target::os("windows")
+extern C fn tr_release(this: void*): u32 {
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let rc = (*r).rc_cell.cast<UiaRcCell>();
+        let prev = (*rc).count.fetch_sub_wrapping(1);
+        if (prev == 1) {
+            let tree_ptr = (*r).tree;
+            memory::free(rc.cast<u8>(), memory::size_of<UiaRcCell>(), 8);
+            memory::free(r.cast<u8>(), memory::size_of<UiaTextRangeObj>(), 8);
+            tree_release(tree_ptr);
+            return 0;
+        }
+        return prev - 1;
+    }
+}
+
+@target::os("windows")
+extern C fn tr_clone(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let r = this.cast<UiaTextRangeObj>();
+        if let cloned = alloc_text_range_obj((*r).tree, (*r).a11y_id, (*r).node_idx, (*r).start_u16, (*r).end_u16) {
+            *ret = cloned;
+            return S_OK;
+        }
+    }
+    return E_FAIL;
+}
+
+@target::os("windows")
+extern C fn tr_compare(this: void*, other: void*?, ret: i32*?): i32 {
+    if let out = ret {
+        unsafe {
+            *out = 0;
+            if let op = other {
+                let a = this.cast<UiaTextRangeObj>();
+                let b = op.cast<UiaTextRangeObj>();
+                if ((*a).a11y_id == (*b).a11y_id && (*a).start_u16 == (*b).start_u16 && (*a).end_u16 == (*b).end_u16) {
+                    *out = 1;
+                }
+            }
+        }
+        return S_OK;
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn tr_compare_endpoints(this: void*, ep: i32, other: void*?, other_ep: i32, ret: i32*?): i32 {
+    if let out = ret {
+        unsafe {
+            if let op = other {
+                let a = this.cast<UiaTextRangeObj>();
+                let b = op.cast<UiaTextRangeObj>();
+                var pos_a = (*a).start_u16;
+                if (ep != 0) { pos_a = (*a).end_u16; }
+                var pos_b = (*b).start_u16;
+                if (other_ep != 0) { pos_b = (*b).end_u16; }
+                if (pos_a < pos_b) { *out = -1; }
+                else if (pos_a > pos_b) { *out = 1; }
+                else { *out = 0; }
+                return S_OK;
+            }
+        }
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+fn is_word_sep(ch: u16): bool {
+    return ch == 32 || ch == 9 || ch == 10 || ch == 13 || ch == 46 || ch == 44 || ch == 59 || ch == 58;
+}
+
+@target::os("windows")
+extern C fn tr_expand_to_unit(this: void*, unit: i32): i32 {
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let ts = node_text_info(st, &(*st).nodes[idx]);
+            let w = string_to_utf16_list(ts.text.view());
+            let len = w.len();
+            if ((*r).start_u16 > len) { (*r).start_u16 = len; }
+            if (unit == 0 || unit == 1) { // Character / Format
+                if ((*r).start_u16 < len) { (*r).end_u16 = (*r).start_u16 + 1; }
+                else { (*r).end_u16 = len; }
+            } else if (unit == 2) { // Word
+                var s = (*r).start_u16;
+                var e = s;
+                while (s > 0 && !is_word_sep(w[s - 1])) { s -= 1; }
+                while (e < len && !is_word_sep(w[e])) { e += 1; }
+                (*r).start_u16 = s;
+                (*r).end_u16 = e;
+            } else { // Line / Paragraph / Document
+                (*r).start_u16 = 0;
+                (*r).end_u16 = len;
+            }
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_find_attribute(this: void*, attr_id: i32, val: Variant, backward: i32, ret: void**): i32 {
+    discard this; discard attr_id; discard val; discard backward;
+    unsafe { com_out_null(ret); }
+    return UIA_E_NOTSUPPORTED;
+}
+
+@target::os("windows")
+extern C fn tr_find_text(this: void*, text: void*?, backward: i32, ignore_case: i32, ret: void**): i32 {
+    discard this; discard text; discard backward; discard ignore_case;
+    unsafe { com_out_null(ret); }
+    return UIA_E_NOTSUPPORTED;
+}
+
+@target::os("windows")
+extern C fn tr_get_attribute_value(this: void*, attr_id: i32, ret: Variant*?): i32 {
+    discard this; discard attr_id;
+    if let r = ret {
+        unsafe { *r = blank_variant(); }
+        return S_OK;
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn tr_get_bounding_rects(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let sr = node_screen_rect(st, &(*st).nodes[idx]);
+            if let sa = ((*st).fn_sa_create_vec)(VT_R8, 0, 4) {
+                var data_opt: void*? = null;
+                if (((*st).fn_sa_access)(sa, com::void_slot(&mut data_opt)) >= 0) {
+                    if let d = data_opt {
+                        let vals = d.cast<f64>();
+                        *(vals.add(0)) = sr.left;
+                        *(vals.add(1)) = sr.top;
+                        *(vals.add(2)) = sr.width;
+                        *(vals.add(3)) = sr.height;
+                    }
+                    discard ((*st).fn_sa_unaccess)(sa);
+                    *ret = sa;
+                    return S_OK;
+                }
+                discard ((*st).fn_sa_destroy)(sa);
+            }
+            return E_FAIL;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_get_enclosing_element(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let r = this.cast<UiaTextRangeObj>();
+        if let idx = tr_find_live(r) {
+            com_out_opt(ret, alloc_node_obj((*r).tree, (*r).a11y_id, idx, idx == 0));
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_get_text(this: void*, max_len: i32, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let ts = node_text_info(st, &(*st).nodes[idx]);
+            let w = string_to_utf16_list(ts.text.view());
+            let len = w.len();
+            var s = (*r).start_u16;
+            var e = (*r).end_u16;
+            if (s > len) { s = len; }
+            if (e > len) { e = len; }
+            if (e < s) { e = s; }
+            if (max_len >= 0 && (e - s) > (max_len as usize)) {
+                e = s + (max_len as usize);
+            }
+            match Bstr.from_units(w.as_slice()[s..e]) {
+                ok(b) => {
+                    if let bp = (move b).into_raw() {
+                        *ret = bp.cast<void>();
+                    }
+                    return S_OK;
+                },
+                err(_) => { return E_FAIL; },
+            };
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_move(this: void*, unit: i32, count: i32, ret: i32*?): i32 {
+    discard unit;
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let ts = node_text_info(st, &(*st).nodes[idx]);
+            let len = string_to_utf16_list(ts.text.view()).len() as i64;
+            let prev = (*r).start_u16 as i64;
+            var next = prev + (count as i64);
+            if (next < 0) { next = 0; }
+            if (next > len) { next = len; }
+            (*r).start_u16 = next as usize;
+            (*r).end_u16 = next as usize;
+            if let m = ret { *m = (next - prev) as i32; }
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_move_ep_by_unit(this: void*, ep: i32, unit: i32, count: i32, ret: i32*?): i32 {
+    discard unit;
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let ts = node_text_info(st, &(*st).nodes[idx]);
+            let len = string_to_utf16_list(ts.text.view()).len() as i64;
+            var cur = (*r).start_u16 as i64;
+            if (ep != 0) { cur = (*r).end_u16 as i64; }
+            var next = cur + (count as i64);
+            if (next < 0) { next = 0; }
+            if (next > len) { next = len; }
+            if (ep == 0) {
+                (*r).start_u16 = next as usize;
+                if ((*r).end_u16 < (*r).start_u16) { (*r).end_u16 = (*r).start_u16; }
+            } else {
+                (*r).end_u16 = next as usize;
+                if ((*r).start_u16 > (*r).end_u16) { (*r).start_u16 = (*r).end_u16; }
+            }
+            if let m = ret { *m = (next - cur) as i32; }
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_move_ep_by_range(this: void*, ep: i32, other: void*?, other_ep: i32): i32 {
+    unsafe {
+        if let op = other {
+            let a = this.cast<UiaTextRangeObj>();
+            let b = op.cast<UiaTextRangeObj>();
+            var pos = (*b).start_u16;
+            if (other_ep != 0) { pos = (*b).end_u16; }
+            if (ep == 0) {
+                (*a).start_u16 = pos;
+                if ((*a).end_u16 < pos) { (*a).end_u16 = pos; }
+            } else {
+                (*a).end_u16 = pos;
+                if ((*a).start_u16 > pos) { (*a).start_u16 = pos; }
+            }
+            return S_OK;
+        }
+    }
+    return E_POINTER;
+}
+
+@target::os("windows")
+extern C fn tr_select(this: void*): i32 {
+    unsafe {
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        if let idx = tr_find_live(r) {
+            let n = &(*st).nodes[idx];
+            if ((n.states & A11Y_DISABLED) != 0) { return UIA_E_INVALIDOPERATION; }
+            let ts = node_text_info(st, n);
+            // F16 A10 policy: AT selection change blocked during IME composition.
+            if (ts.ime_composing) {
+                return UIA_E_INVALIDOPERATION;
+            }
+            let anchor_u8 = u16_offset_to_utf8(ts.text.view(), (*r).start_u16);
+            let focus_u8 = u16_offset_to_utf8(ts.text.view(), (*r).end_u16);
+            (*st).actions.push(.set_text_selection {
+                target_id: n.a11y_id,
+                anchor_utf8: anchor_u8,
+                focus_utf8: focus_u8,
+            });
+            return S_OK;
+        }
+    }
+    return UIA_E_ELEMENTNOTAVAILABLE;
+}
+
+@target::os("windows")
+extern C fn tr_add_to_sel(this: void*): i32 {
+    discard this;
+    return UIA_E_NOTSUPPORTED;
+}
+
+@target::os("windows")
+extern C fn tr_remove_from_sel(this: void*): i32 {
+    discard this;
+    return UIA_E_NOTSUPPORTED;
+}
+
+@target::os("windows")
+extern C fn tr_scroll_into_view(this: void*, align_top: i32): i32 {
+    discard this; discard align_top;
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn tr_get_children(this: void*, ret: void**): i32 {
+    unsafe {
+        com_out_null(ret);
+        let r = this.cast<UiaTextRangeObj>();
+        let st = (*r).tree.cast<UiaTreeState>();
+        com_out_opt(ret, make_empty_safearray(st, VT_UNKNOWN));
+    }
+    return S_OK;
+}
+
+// ============================================================================
+// One-Time Vtable Initialization & WM_GETOBJECT Handler
+// ============================================================================
+
+@target::os("windows")
+fn alloc_vtbl<T>(val: T): usize {
+    unsafe {
+        if let raw = memory::alloc(memory::size_of<T>(), 8) {
+            raw.cast<T>().write(move val);
+            return memory::transmute<usize>(raw);
+        }
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn ensure_vtables_initialized() {
+    if (G_VTBL_INIT.load() == 2) { return; }
+    // Safe single-writer / benign race guard before assigning atomics.
+    if (G_VTBL_INIT.load() == 0) {
+        G_VTBL_SIMPLE.store(alloc_vtbl(VtblSimple {
+            qi: simple_qi,
+            add_ref: simple_addref,
+            release: simple_release,
+            get_provider_options: simple_get_provider_options,
+            get_pattern_provider: simple_get_pattern_provider,
+            get_property_value: simple_get_property_value,
+            get_host_provider: simple_get_host_provider,
+        }));
+        G_VTBL_FRAGMENT.store(alloc_vtbl(VtblFragment {
+            qi: frag_qi,
+            add_ref: frag_addref,
+            release: frag_release,
+            navigate: frag_navigate,
+            get_runtime_id: frag_get_runtime_id,
+            get_bounding_rect: frag_get_bounding_rect,
+            get_embedded_roots: frag_get_embedded_roots,
+            set_focus: frag_set_focus,
+            get_fragment_root: frag_get_fragment_root,
+        }));
+        G_VTBL_ROOT.store(alloc_vtbl(VtblFragmentRoot {
+            qi: root_qi,
+            add_ref: root_addref,
+            release: root_release,
+            element_from_point: root_element_from_point,
+            get_focus: root_get_focus,
+        }));
+        G_VTBL_INVOKE.store(alloc_vtbl(VtblInvoke {
+            qi: invoke_qi,
+            add_ref: invoke_addref,
+            release: invoke_release,
+            invoke: invoke_invoke,
+        }));
+        G_VTBL_TOGGLE.store(alloc_vtbl(VtblToggle {
+            qi: toggle_qi,
+            add_ref: toggle_addref,
+            release: toggle_release,
+            toggle: toggle_toggle,
+            get_toggle_state: toggle_get_state,
+        }));
+        G_VTBL_VALUE.store(alloc_vtbl(VtblValue {
+            qi: value_qi,
+            add_ref: value_addref,
+            release: value_release,
+            set_value: value_set_value,
+            get_value: value_get_value,
+            get_is_read_only: value_get_is_read_only,
+        }));
+        G_VTBL_TEXT.store(alloc_vtbl(VtblText {
+            qi: text_qi,
+            add_ref: text_addref,
+            release: text_release,
+            get_selection: text_get_selection,
+            get_visible_ranges: text_get_visible_ranges,
+            range_from_child: text_range_from_child,
+            range_from_point: text_range_from_point,
+            get_document_range: text_get_document_range,
+            get_supported_selection: text_get_supported_selection,
+        }));
+        G_VTBL_TEXT_RANGE.store(alloc_vtbl(VtblTextRange {
+            qi: tr_qi,
+            add_ref: tr_addref,
+            release: tr_release,
+            clone: tr_clone,
+            compare: tr_compare,
+            compare_endpoints: tr_compare_endpoints,
+            expand_to_unit: tr_expand_to_unit,
+            find_attribute: tr_find_attribute,
+            find_text: tr_find_text,
+            get_attribute_value: tr_get_attribute_value,
+            get_bounding_rects: tr_get_bounding_rects,
+            get_enclosing_element: tr_get_enclosing_element,
+            get_text: tr_get_text,
+            move_range: tr_move,
+            move_endpoint_by_unit: tr_move_ep_by_unit,
+            move_endpoint_by_range: tr_move_ep_by_range,
+            select: tr_select,
+            add_to_selection: tr_add_to_sel,
+            remove_from_selection: tr_remove_from_sel,
+            scroll_into_view: tr_scroll_into_view,
+            get_children: tr_get_children,
+        }));
+        G_VTBL_INIT.store(2);
+    }
+}
+
+@target::os("windows")
+extern C fn uia_wm_get_object(hwnd: void*?, w_param: usize, l_param: isize, ctx: void*?): isize {
+    if (l_param == UIA_ROOT_OBJECT_ID) {
+        if let c = ctx {
+            unsafe {
+                let st = c.cast<UiaTreeState>();
+                if ((*st).detached) { return 0; }
+                var root_id: u64 = 0;
+                if ((*st).nodes.len() > 0) { root_id = (*st).nodes[0].a11y_id; }
+                if let prov = alloc_node_obj(c, root_id, 0, true) {
+                    let res = ((*st).fn_return_provider)(hwnd, w_param, l_param, prov);
+                    com_release(prov);
+                    return res;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+// ============================================================================
+// Public `UiaAdapter` Lifecycle & Snapshot Publisher
+// ============================================================================
+
+/// Owned pure-Crux Windows UIA provider attached to a `Win32Window`.
+@target::os("windows")
+pub struct UiaAdapter {
+    tree: UiaTreeState*;
+    detached_flag: bool;
+}
+
+@target::os("windows")
+drop fn UiaAdapter(self: &mut UiaAdapter) {
+    if (!self.detached_flag) {
+        unsafe {
+            (*self.tree).detached = true;
+            tree_release(self.tree.cast<void>());
+        }
+        self.detached_flag = true;
+    }
+}
+
+@target::os("windows")
+pub fn UiaAdapter.install(win: &mut Win32Window): UiaAdapter fails UiaError {
+    ensure_vtables_initialized();
+
+    var uia_opt: Library? = null;
+    var oleaut_opt: Library? = null;
+    var user32_opt: Library? = null;
+    var kernel32_opt: Library? = null;
+    unsafe {
+        match Library.open("uiautomationcore.dll") { ok(l) => { uia_opt = move l; }, err(_) => {}, };
+        match Library.open("oleaut32.dll") { ok(l) => { oleaut_opt = move l; }, err(_) => {}, };
+        match Library.open("user32.dll") { ok(l) => { user32_opt = move l; }, err(_) => {}, };
+        match Library.open("kernel32.dll") { ok(l) => { kernel32_opt = move l; }, err(_) => {}, };
+    }
+    if let uia_dll = move uia_opt {
+    if let oleaut_dll = move oleaut_opt {
+    if let user32_dll = move user32_opt {
+    if let kernel32_dll = move kernel32_opt {
+        var r_prov: FnUiaReturnRawElementProvider? = null;
+        var h_prov: FnUiaHostProviderFromHwnd? = null;
+        var raise_ev: FnUiaRaiseAutomationEvent? = null;
+        var clients_listen: FnUiaClientsAreListening? = null;
+        var sa_vec: FnSafeArrayCreateVector? = null;
+        var sa_acc: FnSafeArrayAccessData? = null;
+        var sa_unacc: FnSafeArrayUnaccessData? = null;
+        var sa_dest: FnSafeArrayDestroy? = null;
+        var c2s: FnClientToScreen? = null;
+        var get_pid: FnGetCurrentProcessId? = null;
+        unsafe {
+            match uia_dll.symbol<FnUiaReturnRawElementProvider>("UiaReturnRawElementProvider") { ok(s) => { r_prov = s.get(); }, err(_) => {}, };
+            match uia_dll.symbol<FnUiaHostProviderFromHwnd>("UiaHostProviderFromHwnd") { ok(s) => { h_prov = s.get(); }, err(_) => {}, };
+            match uia_dll.symbol<FnUiaRaiseAutomationEvent>("UiaRaiseAutomationEvent") { ok(s) => { raise_ev = s.get(); }, err(_) => {}, };
+            match uia_dll.symbol<FnUiaClientsAreListening>("UiaClientsAreListening") { ok(s) => { clients_listen = s.get(); }, err(_) => {}, };
+            match oleaut_dll.symbol<FnSafeArrayCreateVector>("SafeArrayCreateVector") { ok(s) => { sa_vec = s.get(); }, err(_) => {}, };
+            match oleaut_dll.symbol<FnSafeArrayAccessData>("SafeArrayAccessData") { ok(s) => { sa_acc = s.get(); }, err(_) => {}, };
+            match oleaut_dll.symbol<FnSafeArrayUnaccessData>("SafeArrayUnaccessData") { ok(s) => { sa_unacc = s.get(); }, err(_) => {}, };
+            match oleaut_dll.symbol<FnSafeArrayDestroy>("SafeArrayDestroy") { ok(s) => { sa_dest = s.get(); }, err(_) => {}, };
+            match user32_dll.symbol<FnClientToScreen>("ClientToScreen") { ok(s) => { c2s = s.get(); }, err(_) => {}, };
+            match kernel32_dll.symbol<FnGetCurrentProcessId>("GetCurrentProcessId") { ok(s) => { get_pid = s.get(); }, err(_) => {}, };
+        }
+        if let f_rp = r_prov {
+        if let f_hp = h_prov {
+        if let f_re = raise_ev {
+        if let f_sv = sa_vec {
+        if let f_sa = sa_acc {
+        if let f_su = sa_unacc {
+        if let f_sd = sa_dest {
+        if let f_c2s = c2s {
+            var pid: u32 = 0;
+            if let f_pid = get_pid {
+                unsafe { pid = f_pid(); }
+            }
+            unsafe {
+                if let raw = memory::alloc(memory::size_of<UiaTreeState>(), 8) {
+                    let st = raw.cast<UiaTreeState>();
+                    st.write(UiaTreeState {
+                        ref_count: Atomic<u32>.new(1),
+                        hwnd: win.hwnd_raw(),
+                        detached: false,
+                        pid: pid,
+                        focus_id: 0,
+                        nodes: ArrayList<UiaNodeData>.new(),
+                        text_states: Map<u64, UiaTextState>.new(),
+                        actions: ArrayList<UiaAction>.new(),
+                        uia_dll: move uia_dll,
+                        oleaut_dll: move oleaut_dll,
+                        user32_dll: move user32_dll,
+                        kernel32_dll: move kernel32_dll,
+                        fn_return_provider: f_rp,
+                        fn_host_provider: f_hp,
+                        fn_raise_event: f_re,
+                        fn_clients_listening: clients_listen,
+                        fn_sa_create_vec: f_sv,
+                        fn_sa_access: f_sa,
+                        fn_sa_unaccess: f_su,
+                        fn_sa_destroy: f_sd,
+                        fn_client_to_screen: f_c2s,
+                    });
+                    win.set_get_object_handler(uia_wm_get_object, st.cast<void>());
+                    return ok(UiaAdapter { tree: st, detached_flag: false });
+                }
+            }
+            return err(.init_failed);
+        } } } } } } } }
+        return err(.symbol_lookup_failed);
+    } } } }
+    return err(.library_load_failed);
+}
+
+@target::os("windows")
+pub fn UiaAdapter.uninstall(self: &mut UiaAdapter, win: &mut Win32Window) {
+    win.set_get_object_handler(null, null);
+    if (!self.detached_flag) {
+        unsafe {
+            (*self.tree).detached = true;
+            tree_release(self.tree.cast<void>());
+        }
+        self.detached_flag = true;
+    }
+}
+
+/// Replaces the projected accessibility snapshot and links parent/child/sibling indices in O(N).
+@target::os("windows")
+pub fn UiaAdapter.publish(self: &mut UiaAdapter, snap: &A11ySnapshot) {
+    if (self.detached_flag) { return; }
+    unsafe {
+        let st = self.tree;
+        let prev_focus = (*st).focus_id;
+        (*st).focus_id = snap.focus_id;
+        (*st).nodes.clear();
+
+        // Depth stack holds the most recent ancestor index at each depth.
+        var stack = ArrayList<usize>.new();
+        for (var i: usize = 0; i < snap.nodes.len(); i += 1) {
+            let src = &snap.nodes[i];
+            let d = src.depth as usize;
+            while (stack.len() > d) {
+                discard stack.pop();
+            }
+            var parent_idx = IDX_NONE;
+            if (stack.len() > 0) {
+                parent_idx = stack[stack.len() - 1];
+            }
+            (*st).nodes.push(UiaNodeData {
+                a11y_id: src.a11y_id,
+                incarnation: src.incarnation,
+                role: src.role,
+                states: src.states,
+                actions: src.actions,
+                live: src.live,
+                name: String.from(src.name.view()),
+                value: String.from(src.value.view()),
+                author_id: String.from(src.author_id.view()),
+                x: src.x,
+                y: src.y,
+                w: src.w,
+                h: src.h,
+                parent: parent_idx,
+                first_child: IDX_NONE,
+                last_child: IDX_NONE,
+                next_sibling: IDX_NONE,
+                prev_sibling: IDX_NONE,
+            });
+            if (parent_idx != IDX_NONE) {
+                let prev_last = (*st).nodes[parent_idx].last_child;
+                if (prev_last == IDX_NONE) {
+                    (*st).nodes[parent_idx].first_child = i;
+                    (*st).nodes[parent_idx].last_child = i;
+                } else {
+                    (*st).nodes[prev_last].next_sibling = i;
+                    (*st).nodes[i].prev_sibling = prev_last;
+                    (*st).nodes[parent_idx].last_child = i;
+                }
+            }
+            stack.push(i);
+        }
+
+        // Raise UIA focus event if focus changed and an AT client is listening.
+        if (snap.focus_id != 0 && snap.focus_id != prev_focus) {
+            var listening = false;
+            if let f_cl = (*st).fn_clients_listening {
+                listening = (f_cl() != 0);
+            }
+            if (listening) {
+                for (var i: usize = 0; i < (*st).nodes.len(); i += 1) {
+                    if ((*st).nodes[i].a11y_id == snap.focus_id) {
+                        if let fraw = alloc_node_obj(st.cast<void>(), snap.focus_id, i, i == 0) {
+                            discard ((*st).fn_raise_event)(fraw, UIA_EVENT_FOCUS_CHANGED);
+                            com_release(fraw);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+@target::os("windows")
+pub fn UiaAdapter.set_text_state(self: &mut UiaAdapter, a11y_id: u64, state: UiaTextState) {
+    if (self.detached_flag) { return; }
+    unsafe {
+        discard (*self.tree).text_states.insert(a11y_id, move state);
+    }
+}
+
+@target::os("windows")
+pub fn UiaAdapter.drain_actions(self: &mut UiaAdapter, out: &mut ArrayList<UiaAction>) {
+    if (self.detached_flag) { return; }
+    unsafe {
+        (*self.tree).actions.as_mut_slice().reverse();
+        while let act = (*self.tree).actions.pop() {
+            out.push(move act);
+        }
+    }
+}
+
+@target::os("windows")
+pub fn UiaAdapter.node_count(self: &UiaAdapter): usize {
+    if (self.detached_flag) { return 0; }
+    unsafe { return (*self.tree).nodes.len(); }
+}
+
+/// Allocates a refcounted `IRawElementProviderSimple*` for the fragment root (for COM/UIA tests).
+/// Caller owns 1 reference and must release via `IUnknown::Release`.
+@target::os("windows")
+pub unsafe fn UiaAdapter.root_provider_raw(self: &UiaAdapter): void*? {
+    if (self.detached_flag) { return null; }
+    unsafe {
+        var root_id: u64 = 0;
+        if ((*self.tree).nodes.len() > 0) {
+            root_id = (*self.tree).nodes[0].a11y_id;
+        }
+        return alloc_node_obj(self.tree.cast<void>(), root_id, 0, true);
+    }
+}
