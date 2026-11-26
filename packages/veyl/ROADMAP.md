@@ -21,7 +21,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [x] **P1.3 Text & editing (`ptah::text`)**: `TextBackend` seam, `MockTextBackend` (wrap/baseline/hit-test/strict mode), UTF-8 grapheme/word nav, F17 `EditController` (selection, undo burst grouping, IME composition, F12 `@bind` queue/reject/echo suppression), growable `GlyphAtlas` with graceful epoch reset (Windows DirectWrite COM backend wired behind `TextBackend` in P3).
 - [x] **P1.4 Input, a11y hooks & `NullRenderer`**: hit-testing, pointer capture, focus scopes, keymaps/contexts/actions, `A11yNode`/`A11ySnapshot`/`a11y-dump/1` + semantic actions in shared input queue, `NullRenderer` draw/clip/damage validation.
 - [x] **P1.5 Bundle validator, VM, store & keyed patches**: `.uib` zero-trust iterative loader (`framework-bundle.md`), Expression ISA v1 VM (totality, budgets, arena), static DAG + `linear BatchTxn`, keyed `list<R>` & virtualized `model<R>`, hot reload.
-- [ ] **P1.6 P1 headless vertical slice gate**: Counter + `@bind` text input + conditional + 10k virtual list + theme-token switch end-to-end headless; dependent-only eval counters, 0 leaks, OOM rollback, `a11y-dump/1` goldens, 1e6 bundle fuzz.
+- [x] **P1.6 P1 headless vertical slice gate**: Counter + `@bind` text input + conditional + 10k virtual list + theme-token switch end-to-end headless; dependent-only eval counters, 0 leaks, OOM rollback, `a11y-dump/1` goldens, 1e6 bundle fuzz.
 
 ## P2 — C ABI + Generated Veneers
 - [ ] **P2.1 C ABI core**: `ptah_get_api` (ENGINE + FRAMEWORK + DEBUG), generational handle table, thread/reentrancy guards, `PtahDiag` ring, `ptah_post` + `app_wait_source` (`os-shell.md R-3`), `include/ptah/{ptah.h,ptah_framework.h}` + `*.abi.json`, `_Static_assert` facts.

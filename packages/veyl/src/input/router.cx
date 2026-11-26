@@ -39,7 +39,7 @@ pub fn ActionId.raw(self: ActionId): u32 => self.repr();
 pub enum KeyMatch {
     none,
     pending,
-    action { id: ActionId },
+    action { pub id: ActionId },
 }
 
 struct KeyBinding {
@@ -357,13 +357,13 @@ pub const SEM_COLLAPSE: u8 = 6;
 pub const SEM_SCROLL_INTO_VIEW: u8 = 7;
 
 pub enum InputEvent {
-    pointer_down { x: f32, y: f32, button: u8 },
-    pointer_up { x: f32, y: f32, button: u8 },
-    pointer_move { x: f32, y: f32 },
-    wheel { x: f32, y: f32, dx: f32, dy: f32 },
-    key_down { stroke: KeyStroke },
-    text_input { text: String },
-    semantic_action { target: NodeId, action: u8, payload: String },
+    pointer_down { pub x: f32, pub y: f32, pub button: u8 },
+    pointer_up { pub x: f32, pub y: f32, pub button: u8 },
+    pointer_move { pub x: f32, pub y: f32 },
+    wheel { pub x: f32, pub y: f32, pub dx: f32, pub dy: f32 },
+    key_down { pub stroke: KeyStroke },
+    text_input { pub text: String },
+    semantic_action { pub target: NodeId, pub action: u8, pub payload: String },
 }
 
 pub struct InputQueue {
