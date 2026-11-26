@@ -11,7 +11,7 @@ import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "docs" / "perf-baselines-p4.json"
-CRUXC = "C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe"
+CRUXC = "C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe"
 
 
 def evaluate_perf_gate(measured: dict, bin_sizes: dict, baseline: dict) -> list[str]:

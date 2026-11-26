@@ -1,3 +1,4 @@
+@target::os("windows")
 module platform::win32::desktop;
 
 @target::os("windows")
@@ -516,6 +517,7 @@ c struct NotifyIconDataW {
     h_balloon_icon: void*?;
 }
 
+@target::os("windows")
 static_assert(memory::size_of<NotifyIconDataW>() == 976, "Win64 NOTIFYICONDATAW size must match shellapi.h");
 
 @target::os("windows")

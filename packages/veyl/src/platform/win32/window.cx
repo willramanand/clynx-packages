@@ -1,3 +1,4 @@
+@target::os("windows")
 module platform::win32::window;
 
 @target::os("windows")

@@ -17,6 +17,9 @@ static const uint QUAD_FLAG_DASHED_BORDER   = 1u << 12;
 static const uint QUAD_FLAG_RADIAL_GRADIENT = 1u << 12;
 static const uint QUAD_FLAG_PATH_EVEN_ODD   = 1u << 12;
 
+static const uint MAX_BATCH_QUADS = 1024u;
+static const uint MAX_BATCH_WORDS = 4096u;
+
 /// Exact 64-byte mirror of Crux `render::backend::QuadInstance`.
 struct QuadInstance {
     float4 rect;          // (x, y, w, h)
@@ -30,6 +33,16 @@ struct QuadInstance {
 /// Exact 16-byte mirror of Crux `render::backend::PaintWord`.
 struct PaintWord {
     float4 data;
+};
+
+/// Bounded CBV batch matching Rhift's 65,536-byte uniform buffer range limit (1024 * 64 = 65,536 B).
+struct QuadBatchUbo {
+    QuadInstance quads[1024];
+};
+
+/// Bounded CBV batch matching Rhift's 65,536-byte uniform buffer range limit (4096 * 16 = 65,536 B).
+struct PaintWordBatchUbo {
+    PaintWord words[4096];
 };
 
 struct FrameUniforms {

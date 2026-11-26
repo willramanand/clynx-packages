@@ -9,7 +9,7 @@ if (-not $CruxBin) {
     if ($env:CRUX_BIN) {
         $CruxBin = $env:CRUX_BIN
     } else {
-        $CruxBin = 'C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/crux.exe'
+        $CruxBin = 'C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe'
     }
 }
 if (-not (Test-Path -LiteralPath $CruxBin)) {

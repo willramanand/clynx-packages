@@ -1,0 +1,145 @@
+{
+  "slangc": "C:\\repos\\rhift\\.local\\toolchain\\slang-v2026.22\\slangc.exe",
+  "spirv_val": "C:\\repos\\rhift\\.local\\toolchain\\spirv_tools-v2026.4\\spirv-val.exe",
+  "count": 10,
+  "entrypoints": [
+    {
+      "name": "quad_vs",
+      "source": "quad.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "spv_bytes": 2804,
+      "spv_sha256": "00399e6683ceedf4942a773dbd32842bbb86222aa3abad5c9f04a0f81088e427",
+      "dxil_bytes": 4824,
+      "dxil_sha256": "f9e065c14d52b0bdaf1f6b08fb9f1f8e142fe678af5a80b2a9c905252d3fa297",
+      "sizes": {
+        "g_frame": 32,
+        "g_quads": 65536,
+        "g_paint_words": 65536
+      }
+    },
+    {
+      "name": "quad_ps",
+      "source": "quad.slang",
+      "entry": "ps_main",
+      "stage": "fragment",
+      "spv_bytes": 18936,
+      "spv_sha256": "00ae52a553eb0e801a0192dbe71ff7a526cf8860a6e2c0ca5006f367a6c7bac5",
+      "dxil_bytes": 10084,
+      "dxil_sha256": "67f247fffce0850bde7c4725c184549be4ebabe1a0c9c255e37825f0e3b60c0a",
+      "sizes": {
+        "g_frame": 32,
+        "g_quads": 65536,
+        "g_paint_words": 65536
+      }
+    },
+    {
+      "name": "path_slug_vs",
+      "source": "path_slug.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "spv_bytes": 2804,
+      "spv_sha256": "97a8eab0f3eef3efc7e9922992c2f377857d02be9e402d417e6b21b053af7ada",
+      "dxil_bytes": 4824,
+      "dxil_sha256": "f9e065c14d52b0bdaf1f6b08fb9f1f8e142fe678af5a80b2a9c905252d3fa297",
+      "sizes": {
+        "g_frame": 32,
+        "g_quads": 65536,
+        "g_paint_words": 65536
+      }
+    },
+    {
+      "name": "path_slug_ps",
+      "source": "path_slug.slang",
+      "entry": "ps_main",
+      "stage": "fragment",
+      "spv_bytes": 8284,
+      "spv_sha256": "f8141c12bc586ca230cddd03b288268a5274618aab7a00b549ce341407864246",
+      "dxil_bytes": 5824,
+      "dxil_sha256": "c47b148f4d96c443d28057a9b7258b4099230fbcca3ee983e960e43123ac4671",
+      "sizes": {
+        "g_frame": 32,
+        "g_quads": 65536,
+        "g_paint_words": 65536
+      }
+    },
+    {
+      "name": "composite_vs",
+      "source": "composite.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "spv_bytes": 1576,
+      "spv_sha256": "89837ca584abf3aa2cbdbe9279502eecbe56c58a4d4150d9360b92e6d090a1d3",
+      "dxil_bytes": 3944,
+      "dxil_sha256": "e5e8510557caeece22ce137b1ba18b90c8d5b2363d6563b526ff303139254816",
+      "sizes": {
+        "g_layer": 32
+      }
+    },
+    {
+      "name": "composite_ps",
+      "source": "composite.slang",
+      "entry": "ps_main",
+      "stage": "fragment",
+      "spv_bytes": 5012,
+      "spv_sha256": "cc0fed49dcb94b9b40bc0b0e72029142bec370989f3286a8ad3b2325659af19c",
+      "dxil_bytes": 6380,
+      "dxil_sha256": "3de5f204cbf31920ebe85a3370cb68c93c01f4c460bd1a2f944aff2349716bbe",
+      "sizes": {
+        "g_layer": 32
+      }
+    },
+    {
+      "name": "backdrop_blur_down_vs",
+      "source": "backdrop_blur_down.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "spv_bytes": 956,
+      "spv_sha256": "bad771311efd40d973e9ff0129ef5e93d39eb9d35887879c03196131bd591560",
+      "dxil_bytes": 3044,
+      "dxil_sha256": "b9243382fd24cb513308501839f7869bb1c62e1eea04f981b61dae4b871da6e2",
+      "sizes": {
+        "g_blur": 32
+      }
+    },
+    {
+      "name": "backdrop_blur_down_ps",
+      "source": "backdrop_blur_down.slang",
+      "entry": "ps_main",
+      "stage": "fragment",
+      "spv_bytes": 2100,
+      "spv_sha256": "4c843f4a0600a0be2d7d74b5c415b27955fb68f275aea90cc4b3d0a88bf95a71",
+      "dxil_bytes": 4652,
+      "dxil_sha256": "2ba855fca6d93f24042f7a5c41379e7b82853762a9961cc503ab68e1d6ae671b",
+      "sizes": {
+        "g_blur": 32
+      }
+    },
+    {
+      "name": "backdrop_blur_up_vs",
+      "source": "backdrop_blur_up.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "spv_bytes": 956,
+      "spv_sha256": "bad771311efd40d973e9ff0129ef5e93d39eb9d35887879c03196131bd591560",
+      "dxil_bytes": 3044,
+      "dxil_sha256": "b9243382fd24cb513308501839f7869bb1c62e1eea04f981b61dae4b871da6e2",
+      "sizes": {
+        "g_blur": 32
+      }
+    },
+    {
+      "name": "backdrop_blur_up_ps",
+      "source": "backdrop_blur_up.slang",
+      "entry": "ps_main",
+      "stage": "fragment",
+      "spv_bytes": 3420,
+      "spv_sha256": "812792455aaf34f5b72449798cd14c9367ffa6968435a527677da64f44a8485b",
+      "dxil_bytes": 5000,
+      "dxil_sha256": "a8a505819f0652e7c4b6046b053e469a4f5206a2f7a136a66407f7a3a9653b76",
+      "sizes": {
+        "g_blur": 32
+      }
+    }
+  ]
+}

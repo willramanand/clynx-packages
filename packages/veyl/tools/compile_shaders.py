@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Offline Slang shader compiler & layout reflection verifier for Ptah (DXIL + SPIR-V)."""
+"""Offline Slang shader compiler, validator & layout reflection verifier for Ptah (DXIL + SPIR-V)."""
 
 from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import pathlib
@@ -16,17 +17,20 @@ import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHADERS_DIR = REPO_ROOT / "shaders"
+OUT_DIR = SHADERS_DIR / "out"
+LOCK_FILE = SHADERS_DIR / "shaders.lock.json"
 
-ENTRYPOINTS: list[tuple[str, str, str]] = [
-    ("quad.slang", "vs_quad", "vertex"),
-    ("quad.slang", "fs_quad", "fragment"),
-    ("path_slug.slang", "vs_path", "vertex"),
-    ("path_slug.slang", "fs_path", "fragment"),
-    ("composite.slang", "vs_composite", "vertex"),
-    ("composite.slang", "fs_composite", "fragment"),
-    ("backdrop_blur.slang", "vs_fullscreen", "vertex"),
-    ("backdrop_blur.slang", "fs_blur_down", "fragment"),
-    ("backdrop_blur.slang", "fs_blur_up", "fragment"),
+ENTRYPOINTS: list[tuple[str, str, str, str]] = [
+    ("quad_vs", "quad.slang", "vs_main", "vertex"),
+    ("quad_ps", "quad.slang", "ps_main", "fragment"),
+    ("path_slug_vs", "path_slug.slang", "vs_main", "vertex"),
+    ("path_slug_ps", "path_slug.slang", "ps_main", "fragment"),
+    ("composite_vs", "composite.slang", "vs_main", "vertex"),
+    ("composite_ps", "composite.slang", "ps_main", "fragment"),
+    ("backdrop_blur_down_vs", "backdrop_blur_down.slang", "vs_main", "vertex"),
+    ("backdrop_blur_down_ps", "backdrop_blur_down.slang", "ps_main", "fragment"),
+    ("backdrop_blur_up_vs", "backdrop_blur_up.slang", "vs_main", "vertex"),
+    ("backdrop_blur_up_ps", "backdrop_blur_up.slang", "ps_main", "fragment"),
 ]
 
 
@@ -34,6 +38,9 @@ def find_slangc() -> str:
     env = os.environ.get("SLANGC")
     if env and pathlib.Path(env).is_file():
         return env
+    pinned = sorted(glob.glob(str(REPO_ROOT.parent / "rhift" / ".local" / "toolchain" / "slang-*" / "slangc.exe")), reverse=True)
+    if pinned:
+        return pinned[0]
     on_path = shutil.which("slangc")
     if on_path:
         return on_path
@@ -43,9 +50,40 @@ def find_slangc() -> str:
     raise FileNotFoundError("slangc not found (set SLANGC or install VulkanSDK)")
 
 
-def _extract_strides(refl: dict) -> dict[str, int]:
-    """Extracts element byte sizes for buffer parameters from Slang reflection JSON."""
-    strides: dict[str, int] = {}
+def find_spirv_val() -> str | None:
+    env = os.environ.get("SPIRV_VAL")
+    if env and pathlib.Path(env).is_file():
+        return env
+    pinned = sorted(glob.glob(str(REPO_ROOT.parent / "rhift" / ".local" / "toolchain" / "spirv_tools-*" / "spirv-val.exe")), reverse=True)
+    if pinned:
+        return pinned[0]
+    on_path = shutil.which("spirv-val")
+    if on_path:
+        return on_path
+    candidates = sorted(glob.glob("C:/VulkanSDK/*/Bin/spirv-val.exe"), reverse=True)
+    if candidates:
+        return candidates[0]
+    return None
+
+
+def validate_dxil_blob(blob: bytes, label: str) -> None:
+    if len(blob) < 32 or blob[:4] != b"DXBC" or not any(blob[4:20]):
+        raise RuntimeError(f"{label}: invalid/unsigned DXBC container")
+
+
+def validate_spv_blob(blob: bytes, label: str) -> None:
+    if len(blob) < 24 or (len(blob) % 4) != 0:
+        raise RuntimeError(f"{label}: invalid SPIR-V size {len(blob)}")
+    magic, version = struct.unpack_from("<II", blob, 0)
+    major = (version >> 16) & 0xFF
+    minor = (version >> 8) & 0xFF
+    if magic != 0x07230203 or (major, minor) != (1, 6):
+        raise RuntimeError(f"{label}: expected SPIR-V 1.6 magic 0x07230203, got magic=0x{magic:08x} v{major}.{minor}")
+
+
+def _extract_struct_sizes(refl: dict) -> dict[str, int]:
+    """Extracts buffer/UBO element byte sizes from Slang reflection JSON."""
+    sizes: dict[str, int] = {}
     for param in refl.get("parameters", []):
         pname = param.get("name")
         ptype = param.get("type") or {}
@@ -64,19 +102,19 @@ def _extract_strides(refl: dict) -> dict[str, int]:
                 if isinstance(fb.get("offset"), int) and isinstance(fb.get("size"), int):
                     end_off = max(end_off, fb["offset"] + fb["size"])
             if end_off > 0:
-                strides[pname] = end_off
-    return strides
+                sizes[pname] = end_off
+    return sizes
 
 
-def compile_all(out_dir: pathlib.Path, slangc: str) -> dict:
+def compile_all(out_dir: pathlib.Path, slangc: str, spirv_val: str | None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     artifacts: list[dict] = []
 
-    for src_name, entry, stage in ENTRYPOINTS:
+    for out_name, src_name, entry, stage in ENTRYPOINTS:
         src_path = SHADERS_DIR / src_name
-        spv_path = out_dir / f"{entry}.spv"
-        dxil_path = out_dir / f"{entry}.dxil"
-        refl_path = out_dir / f"{entry}.refl.json"
+        spv_path = out_dir / f"{out_name}.spv"
+        dxil_path = out_dir / f"{out_name}.dxil"
+        refl_path = out_dir / f"{out_name}.refl.json"
 
         cmd_spv = [
             slangc,
@@ -86,7 +124,7 @@ def compile_all(out_dir: pathlib.Path, slangc: str) -> dict:
             "-target",
             "spirv",
             "-profile",
-            "spirv_1_5",
+            "spirv_1_6",
             "-fvk-use-entrypoint-name",
             "-stage",
             stage,
@@ -102,8 +140,11 @@ def compile_all(out_dir: pathlib.Path, slangc: str) -> dict:
             raise RuntimeError(f"slangc SPIR-V failed/warned for {src_name}:{entry}:\n{res_spv.stdout}\n{res_spv.stderr}")
 
         spv_bytes = spv_path.read_bytes()
-        if len(spv_bytes) < 20 or struct.unpack_from("<I", spv_bytes, 0)[0] != 0x07230203:
-            raise RuntimeError(f"invalid SPIR-V magic in {spv_path}")
+        validate_spv_blob(spv_bytes, out_name)
+        if spirv_val:
+            val = subprocess.run([spirv_val, "--target-env", "vulkan1.3", str(spv_path)], capture_output=True, text=True, check=False)
+            if val.returncode != 0:
+                raise RuntimeError(f"spirv-val failed for {out_name}.spv:\n{val.stdout}\n{val.stderr}")
 
         cmd_dxil = [
             slangc,
@@ -113,7 +154,7 @@ def compile_all(out_dir: pathlib.Path, slangc: str) -> dict:
             "-target",
             "dxil",
             "-profile",
-            "sm_6_6",
+            "sm_6_0",
             "-stage",
             stage,
             "-entry",
@@ -126,43 +167,94 @@ def compile_all(out_dir: pathlib.Path, slangc: str) -> dict:
             raise RuntimeError(f"slangc DXIL failed/warned for {src_name}:{entry}:\n{res_dxil.stdout}\n{res_dxil.stderr}")
 
         dxil_bytes = dxil_path.read_bytes()
-        if len(dxil_bytes) < 16 or dxil_bytes[:4] != b"DXBC":
-            raise RuntimeError(f"invalid DXIL container magic in {dxil_path}")
+        validate_dxil_blob(dxil_bytes, out_name)
 
         refl = json.loads(refl_path.read_text(encoding="utf-8"))
-        strides = _extract_strides(refl)
-        if "g_quads" in strides and strides["g_quads"] != 64:
-            raise RuntimeError(f"{entry}: g_quads stride {strides['g_quads']} != 64 bytes")
-        if "g_paint_words" in strides and strides["g_paint_words"] != 16:
-            raise RuntimeError(f"{entry}: g_paint_words stride {strides['g_paint_words']} != 16 bytes")
+        refl_path.unlink(missing_ok=True)
+        sizes = _extract_struct_sizes(refl)
+        if "g_frame" in sizes and sizes["g_frame"] != 32:
+            raise RuntimeError(f"{out_name}: g_frame size {sizes['g_frame']} != 32 bytes")
+        if "g_quads" in sizes and sizes["g_quads"] != 65536:
+            raise RuntimeError(f"{out_name}: g_quads size {sizes['g_quads']} != 65536 bytes")
+        if "g_paint_words" in sizes and sizes["g_paint_words"] != 65536:
+            raise RuntimeError(f"{out_name}: g_paint_words size {sizes['g_paint_words']} != 65536 bytes")
+        if "g_layer" in sizes and sizes["g_layer"] != 32:
+            raise RuntimeError(f"{out_name}: g_layer size {sizes['g_layer']} != 32 bytes")
+        if "g_blur" in sizes and sizes["g_blur"] != 32:
+            raise RuntimeError(f"{out_name}: g_blur size {sizes['g_blur']} != 32 bytes")
 
         artifacts.append(
             {
+                "name": out_name,
                 "source": src_name,
                 "entry": entry,
                 "stage": stage,
                 "spv_bytes": len(spv_bytes),
+                "spv_sha256": hashlib.sha256(spv_bytes).hexdigest(),
                 "dxil_bytes": len(dxil_bytes),
-                "strides": strides,
+                "dxil_sha256": hashlib.sha256(dxil_bytes).hexdigest(),
+                "sizes": sizes,
             }
         )
 
-    return {"slangc": slangc, "count": len(artifacts), "entrypoints": artifacts}
+    return {"slangc": slangc, "spirv_val": spirv_val or "none", "count": len(artifacts), "entrypoints": artifacts}
+
+
+def verify_lock() -> dict:
+    if not LOCK_FILE.is_file():
+        raise RuntimeError(f"missing {LOCK_FILE}")
+    lock = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    for ent in lock["entrypoints"]:
+        name = ent["name"]
+        spv_p = OUT_DIR / f"{name}.spv"
+        dxil_p = OUT_DIR / f"{name}.dxil"
+        spv = spv_p.read_bytes()
+        dxil = dxil_p.read_bytes()
+        validate_spv_blob(spv, name)
+        validate_dxil_blob(dxil, name)
+        if hashlib.sha256(spv).hexdigest() != ent["spv_sha256"]:
+            raise RuntimeError(f"{name}.spv hash mismatch against shaders.lock.json")
+        if hashlib.sha256(dxil).hexdigest() != ent["dxil_sha256"]:
+            raise RuntimeError(f"{name}.dxil hash mismatch against shaders.lock.json")
+    return {"verified": len(lock["entrypoints"]), "lock_file": str(LOCK_FILE)}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compile Ptah Slang shaders to DXIL + SPIR-V")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--check", action="store_true", help="Compile all shaders into a temporary directory and verify")
-    group.add_argument("--out-dir", type=pathlib.Path, help="Emit .dxil, .spv, and .refl.json outputs here")
+    group.add_argument("--build", action="store_true", help="Compile all shaders to shaders/out and write shaders.lock.json")
+    group.add_argument("--check", action="store_true", help="Compile all shaders into a temporary directory and verify lock + byte parity")
+    group.add_argument("--verify-lock", action="store_true", help="Verify committed shaders/out/*.{dxil,spv} against shaders.lock.json")
+    group.add_argument("--out-dir", type=pathlib.Path, help="Emit .dxil and .spv outputs here")
     args = parser.parse_args(argv)
 
+    if args.verify_lock:
+        print(json.dumps(verify_lock(), indent=2))
+        return 0
+
     slangc = find_slangc()
+    spirv_val = find_spirv_val()
+    if args.build:
+        summary = compile_all(OUT_DIR, slangc, spirv_val)
+        LOCK_FILE.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(summary, indent=2))
+        return 0
+
     if args.check:
+        verify_lock()
         with tempfile.TemporaryDirectory() as td:
-            summary = compile_all(pathlib.Path(td), slangc)
-    else:
-        summary = compile_all(args.out_dir, slangc)
+            td_path = pathlib.Path(td)
+            summary = compile_all(td_path, slangc, spirv_val)
+            for ent in summary["entrypoints"]:
+                name = ent["name"]
+                if (td_path / f"{name}.spv").read_bytes() != (OUT_DIR / f"{name}.spv").read_bytes():
+                    raise RuntimeError(f"{name}.spv not byte-identical to committed output")
+                if (td_path / f"{name}.dxil").read_bytes() != (OUT_DIR / f"{name}.dxil").read_bytes():
+                    raise RuntimeError(f"{name}.dxil not byte-identical to committed output")
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    summary = compile_all(args.out_dir, slangc, spirv_val)
     print(json.dumps(summary, indent=2))
     return 0
 

@@ -25,13 +25,18 @@ class ShaderBuildTest(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, msg=f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
         summary = json.loads(res.stdout)
-        self.assertEqual(summary["count"], 9)
-        by_entry = {e["entry"]: e for e in summary["entrypoints"]}
-        self.assertIn("vs_quad", by_entry)
-        self.assertIn("fs_path", by_entry)
-        self.assertEqual(by_entry["vs_quad"]["strides"].get("g_quads"), 64)
-        self.assertEqual(by_entry["fs_quad"]["strides"].get("g_paint_words"), 16)
-        self.assertEqual(by_entry["fs_path"]["strides"].get("g_quads"), 64)
+        self.assertEqual(summary["count"], 10)
+        by_name = {e["name"]: e for e in summary["entrypoints"]}
+        self.assertIn("quad_vs", by_name)
+        self.assertIn("quad_ps", by_name)
+        self.assertIn("path_slug_ps", by_name)
+        self.assertIn("composite_ps", by_name)
+        self.assertIn("backdrop_blur_down_ps", by_name)
+        self.assertIn("backdrop_blur_up_ps", by_name)
+        self.assertEqual(by_name["quad_vs"]["sizes"].get("g_quads"), 65536)
+        self.assertEqual(by_name["quad_ps"]["sizes"].get("g_paint_words"), 65536)
+        self.assertEqual(by_name["quad_vs"]["sizes"].get("g_frame"), 32)
+        self.assertEqual(by_name["path_slug_ps"]["sizes"].get("g_quads"), 65536)
 
 
 if __name__ == "__main__":

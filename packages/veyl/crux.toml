@@ -2,3 +2,6 @@
 name = "ptah"
 version = "0.1.0"
 entry = "src/lib.cx"
+
+[dependencies]
+rhift = { path = "../rhift", version = "0.1.0" }

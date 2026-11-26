@@ -19,9 +19,9 @@ GEN_PY = REPO_ROOT / "tools" / "bindgen" / "gen.py"
 META_SAMPLE = REPO_ROOT / "tests" / "data" / "bindgen" / "demo_counter.meta.json"
 CLANG = r"C:\Program Files\LLVM\bin\clang.exe"
 CLANGXX = r"C:\Program Files\LLVM\bin\clang++.exe"
-CRUXC = r"C:\repos\cairn\.claude\worktrees\ptah-cc\build-release\cruxc.exe"
-CRUX_PANIC_OBJ = r"C:\repos\cairn\.claude\worktrees\ptah-cc\build-release\generated\runtime\panic-O0.o"
-CRUX_BUILTINS_LIB = r"C:\repos\cairn\.claude\worktrees\ptah-cc\build-release\generated\runtime\builtins.a"
+CRUXC = r"C:\repos\cairn\.claude\worktrees\rhift-cc\build-release\cruxc.exe"
+CRUX_PANIC_OBJ = r"C:\repos\cairn\.claude\worktrees\rhift-cc\build-release\generated\runtime\panic-O0.o"
+CRUX_BUILTINS_LIB = r"C:\repos\cairn\.claude\worktrees\rhift-cc\build-release\generated\runtime\builtins.a"
 PYTHON = r"C:\Users\willr\AppData\Local\Programs\Python\Python313\python.exe"
 
 SYS_LIBS = ["-lkernel32", "-ladvapi32", "-lbcrypt", "-lws2_32", "-luserenv", "-lntdll", "-lsynchronization", "-ldbghelp"]
@@ -255,7 +255,7 @@ class MultiHostGateTest(unittest.TestCase):
             [
                 CRUXC,
                 "check",
-                str(REPO_ROOT / "src" / "lib.cx"),
+                str(REPO_ROOT / "src" / "abi" / "runtime.cx"),
                 "--module-root",
                 str(REPO_ROOT / "src"),
                 "--cache-root",

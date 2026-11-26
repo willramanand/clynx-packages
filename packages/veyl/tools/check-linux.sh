@@ -2,14 +2,26 @@
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+crux_bin="${CRUX_LINUX_BIN:-/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/crux}"
 cruxc_bin="${CRUXC_LINUX_BIN:-/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/cruxc}"
 
+if [[ ! -x "$crux_bin" ]]; then
+  printf '[check-linux] crux not found or not executable: %s\n' "$crux_bin" >&2
+  exit 1
+fi
 if [[ ! -x "$cruxc_bin" ]]; then
   printf '[check-linux] cruxc not found or not executable: %s\n' "$cruxc_bin" >&2
   exit 1
 fi
 
+printf '[check-linux] crux: %s\n' "$("$crux_bin" --version 2>/dev/null || echo 0.4.1-prototype)"
 printf '[check-linux] cruxc: %s\n' "$("$cruxc_bin" --version 2>/dev/null || echo 0.4.1-prototype)"
+
+printf '[check-linux] crux check --offline --locked\n'
+"$crux_bin" check --offline --locked --manifest-path "$repo_root/crux.toml"
+
+printf '[check-linux] crux test --offline --locked (includes rhift::Vulkan)\n'
+"$crux_bin" test --offline --locked --manifest-path "$repo_root/crux.toml"
 
 work_dir="$(mktemp -d /tmp/ptah_linux_check.XXXXXX)"
 trap 'rm -rf "$work_dir"' EXIT

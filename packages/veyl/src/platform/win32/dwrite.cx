@@ -1,3 +1,4 @@
+@target::os("windows")
 module platform::win32::dwrite;
 
 @target::os("windows")
@@ -26,7 +27,6 @@ import text::backend::ShapedGlyph;
 import text::backend::ShapedLine;
 @target::os("windows")
 import text::backend::ShapedParagraph;
-@target::os("windows")
 import text::backend::TextBackend;
 
 @target::os("windows")

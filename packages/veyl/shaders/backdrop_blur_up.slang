@@ -1,4 +1,8 @@
-// Dual-filter Kawase backdrop blur + material tint/saturation pass (P3.3).
+// Dual-filter Kawase backdrop blur upsample + material tint/saturation pass (P3.3).
+// BindGroup 0 (`space1` on D3D12, set 0 on Vulkan):
+//   binding 0 (b0, space1): BlurUniforms (32 B)
+//   binding 1 (t1, space1): g_input_tex
+//   binding 2 (s2, space1): g_linear_sampler
 #include "common.slang"
 
 struct BlurUniforms {
@@ -8,9 +12,9 @@ struct BlurUniforms {
     float  saturate_amt;
 };
 
-[[vk::binding(0, 0)]] ConstantBuffer<BlurUniforms> g_blur : register(b0, space0);
-[[vk::binding(1, 0)]] Texture2D<float4> g_input_tex : register(t0, space0);
-[[vk::binding(2, 0)]] SamplerState g_linear_sampler : register(s0, space0);
+[[vk::binding(0, 0)]] ConstantBuffer<BlurUniforms> g_blur : register(b0, space1);
+[[vk::binding(1, 0)]] Texture2D<float4> g_input_tex : register(t1, space1);
+[[vk::binding(2, 0)]] SamplerState g_linear_sampler : register(s2, space1);
 
 struct BlurVsOut {
     float4 sv_pos : SV_Position;
@@ -18,7 +22,7 @@ struct BlurVsOut {
 };
 
 [shader("vertex")]
-BlurVsOut vs_fullscreen(uint vertex_id : SV_VertexID) {
+BlurVsOut vs_main(uint vertex_id : SV_VertexID) {
     float2 uv = float2(float((vertex_id << 1) & 2u), float(vertex_id & 2u));
     float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     BlurVsOut o;
@@ -28,18 +32,7 @@ BlurVsOut vs_fullscreen(uint vertex_id : SV_VertexID) {
 }
 
 [shader("fragment")]
-float4 fs_blur_down(BlurVsOut inp) : SV_Target0 {
-    float2 hp = g_blur.texel_size * g_blur.offset_px;
-    float4 sum = g_input_tex.Sample(g_linear_sampler, inp.uv) * 4.0;
-    sum += g_input_tex.Sample(g_linear_sampler, inp.uv + float2(-hp.x, -hp.y));
-    sum += g_input_tex.Sample(g_linear_sampler, inp.uv + float2( hp.x, -hp.y));
-    sum += g_input_tex.Sample(g_linear_sampler, inp.uv + float2(-hp.x,  hp.y));
-    sum += g_input_tex.Sample(g_linear_sampler, inp.uv + float2( hp.x,  hp.y));
-    return sum * 0.125;
-}
-
-[shader("fragment")]
-float4 fs_blur_up(BlurVsOut inp) : SV_Target0 {
+float4 ps_main(BlurVsOut inp) : SV_Target0 {
     float2 hp = g_blur.texel_size * g_blur.offset_px;
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     sum += g_input_tex.Sample(g_linear_sampler, inp.uv + float2(-hp.x * 2.0, 0.0));

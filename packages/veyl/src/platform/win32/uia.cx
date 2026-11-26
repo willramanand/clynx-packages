@@ -1,3 +1,4 @@
+@target::os("windows")
 module platform::win32::uia;
 
 @target::os("windows")
@@ -243,6 +244,7 @@ c struct Variant {
     hi: u64;
 }
 
+@target::os("windows")
 static_assert(memory::size_of<Variant>() == 24, "Win64 VARIANT must be 24 bytes");
 
 @target::os("windows")
