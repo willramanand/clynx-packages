@@ -21,6 +21,7 @@ import std::collection;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::memory;
+import std::memory::Uninit;
 import std::thread;
 import std::time::Duration;
 import vulkan_loader;
@@ -328,12 +329,13 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
         ppEnabledExtensionNames: pp_exts,
     };
 
-    var inst_slot: void*? = null;
+    var inst_slot = Uninit<vk::VkInstance>.new();
+    var inst_opt: vk::VkInstance? = null;
     unsafe {
-        try check_vk((vkg.create_instance)(&raw inst_ci, null, (&raw mut inst_slot).cast<vk::VkInstance>()));
+        try check_vk((vkg.create_instance)(&raw inst_ci, null, inst_slot.as_mut_ptr()));
+        inst_opt = inst_slot.assume_init();
     }
-    if let inst_raw = inst_slot {
-        let inst = inst_raw.cast<vk::VkInstance_T>();
+    if let inst = inst_opt {
         match VkInstanceFns.load(gipa, inst, enable_debug, need_surface) {
             ok(vki) => {
                 var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
@@ -868,21 +870,23 @@ fn create_device_bundle(
         pEnabledFeatures: null,
     };
 
-    var dev_slot: void*? = null;
+    var dev_slot = Uninit<vk::VkDevice>.new();
+    var dev_opt: vk::VkDevice? = null;
     unsafe {
-        try check_vk((ib.vki.create_device)(sel.physical, &raw dev_ci, null, (&raw mut dev_slot).cast<vk::VkDevice>()));
+        try check_vk((ib.vki.create_device)(sel.physical, &raw dev_ci, null, dev_slot.as_mut_ptr()));
+        dev_opt = dev_slot.assume_init();
     }
-    if let dev_raw = dev_slot {
-        let dev = dev_raw.cast<vk::VkDevice_T>();
+    if let dev = dev_opt {
         let vkd_res = VkDeviceFns.load(ib.vki.get_device_proc_addr, dev, need_swapchain);
         match vkd_res {
             ok(vkd) => {
-                var queue_slot: void*? = null;
+                var queue_slot = Uninit<vk::VkQueue>.new();
+                var queue_opt: vk::VkQueue? = null;
                 unsafe {
-                    (vkd.get_device_queue)(dev, sel.queue_family, 0, (&raw mut queue_slot).cast<vk::VkQueue>());
+                    (vkd.get_device_queue)(dev, sel.queue_family, 0, queue_slot.as_mut_ptr());
+                    queue_opt = queue_slot.assume_init();
                 }
-                if let queue_raw = queue_slot {
-                    let queue = queue_raw.cast<vk::VkQueue_T>();
+                if let queue = queue_opt {
                     // Build RAII bundle early so any subsequent failure destroys partial handles cleanly!
                     var bundle = VkDeviceBundle {
                         vkd: vkd,
@@ -919,17 +923,16 @@ fn create_device_bundle(
                         level: vk::VkCommandBufferLevel.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
                         commandBufferCount: 1,
                     };
-                    var cb_slot: void*? = null;
+                    var cb_slot = Uninit<vk::VkCommandBuffer>.new();
                     unsafe {
                         try check_vk((bundle.vkd.allocate_command_buffers)(
                             bundle.device,
                             &raw cb_ai,
-                            (&raw mut cb_slot).cast<vk::VkCommandBuffer>(),
+                            cb_slot.as_mut_ptr(),
                         ));
+                        bundle.cmd_buf = cb_slot.assume_init();
                     }
-                    if let cb_raw = cb_slot {
-                        bundle.cmd_buf = cb_raw.cast<vk::VkCommandBuffer_T>();
-                    } else {
+                    if (bundle.cmd_buf == null) {
                         return err(VkError.vk_result { code: -3 });
                     }
 
@@ -1459,6 +1462,7 @@ fn render_offscreen_inner(
     }
 
     let total_bytes: usize = (GOLDEN_W as usize) * (GOLDEN_H as usize) * 4;
+    var mapped_slot = Uninit<void*>.new();
     var mapped: void*? = null;
     unsafe {
         try check_vk((db.vkd.map_memory)(
@@ -1467,8 +1471,9 @@ fn render_offscreen_inner(
             0,
             total_bytes as u64,
             0,
-            (&raw mut mapped).cast<void*>(),
+            mapped_slot.as_mut_ptr(),
         ));
+        mapped = mapped_slot.assume_init();
     }
     var pixels = ArrayList<u8>.new();
     if let base = mapped {

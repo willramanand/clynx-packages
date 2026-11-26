@@ -212,7 +212,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-018 (G1.5) — C out-params of type `Handle*` (`VkDevice*?`, `void**?`) cannot use a nullable local directly
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.k`, D-C373; `Uninit<Handle>.as_mut_ptr()` + `assume_init()` is the sanctioned out-slot pattern, adopted across `vulkan_triangle.cx`)
 - **Repro**:
   ```crux
   // bind-c emits `PFN_vkCreateDevice(..., pDevice: VkDevice*?)` where `VkDevice = VkDevice_T*` (non-null).
