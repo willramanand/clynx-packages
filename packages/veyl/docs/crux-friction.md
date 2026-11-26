@@ -3,7 +3,7 @@
 Ptah exercises Crux as a real native UI engine & framework. Every place Crux falls short is logged here — never worked
 around silently.
 
-- **Compiler (Windows, user-refreshed):** `C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe`
+- **Compiler (Windows, user-refreshed):** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`)
 - **Rules:**
   - Never edit `C:/repos/cairn` or `C:/repos/rhift`.
   - Check `C:/repos/cairn/docs/std-index.md` and `C:/repos/cairn/docs/manual/` before logging a `std` gap.
@@ -131,3 +131,17 @@ workaround, and what Crux should offer.
   `std::thread` until Cairn normalizes exact filename case or checks `std::time.cx` first (`// TEMP WORKAROUND P-010`).
 - **What Crux should offer**: Check exact-case filenames / facade module re-exports (`std::time.cx`) before
   case-insensitive leaf path resolution on DrvFs/case-insensitive filesystems.
+
+## P-011 (P3) — Block arms in value-producing `match` expressions (`E0901`)
+- **Severity**: `ugly`
+- **Status**: open (hit in `crux 0.4.1-prototype`)
+- **Tried / Needed**: Unwrapping `Result<LinearRes, GpuError>` inline with cleanup on failure:
+  ```crux
+  let view = match core.create_texture_view(&tex, desc) {
+      ok(v) => move v,
+      err(e) => { discard core.retire_texture(move tex, sub); return err(e); },
+  };
+  ```
+- **Error / Gap**: `E0901: block arms in value-producing match expressions are not implemented`.
+- **Workaround**: Match in statement form storing into `var opt: T? = null; var step_err: GpuError? = null;` followed by `if let v = move opt { ... } else { discard retire(...); return err(...); }` (in `src/render/rhift_renderer.cx` & `rhift_cache.cx`).
+- **What Crux should offer**: Allow block arms (including diverging `return`/`break` arms) in value-producing `match` expressions.

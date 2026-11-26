@@ -1,5 +1,9 @@
 module render::rhift_renderer_test;
 
+import render::backend::BLEND_DIFFERENCE;
+import render::backend::BLEND_MULTIPLY;
+import render::backend::BLEND_NORMAL;
+import render::backend::BLEND_SCREEN;
 import render::backend::DamageRect;
 import render::backend::GradientStop;
 import render::backend::PaintList;
@@ -20,18 +24,39 @@ import render::rhift_renderer::RhiftRenderer;
 import render::rhift_renderer::SwapchainSurface;
 import rhift;
 import rhift::AdapterKind;
+import rhift::AdoptedDeviceDesc;
 import rhift::AlphaMode;
 import rhift::Backend;
+import rhift::BufUse;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
 import rhift::DebugLevel;
+import rhift::Device;
+import rhift::DeviceDesc;
 import rhift::Faulty;
+import rhift::Format;
+import rhift::FrameGraph;
 import rhift::GpuError;
+import rhift::GraphPass;
 import rhift::Instance;
 import rhift::InstanceDesc;
+import rhift::MemoryUsage;
 import rhift::NativeWindow;
 import rhift::Null;
+import rhift::PassAccessKind;
+import rhift::QueueKind;
+import rhift::QueueRequest;
+import rhift::Resolved;
+import rhift::ResourceState;
+import rhift::TexUse;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
 import rhift::Validated;
 import rhift::Vulkan;
 import std::collection::ArrayList;
+import std::flags::Flags;
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
 import text::atlas::ATLAS_FMT_A8;
 import text::atlas::GlyphAtlas;
 import text::atlas::GlyphKey;
@@ -908,6 +933,712 @@ test "rhift_renderer_p3_2_vulkan_linux_paint_passes" {
             assert_m3_pixels(vk_px.as_slice(), 256);
             assert(vr.debug_message_count() == 0, "M3 Linux Vulkan 0 debug messages");
             (move vr).close();
+        }
+    }
+}
+
+// =========================================================================
+// M4 (P3.3): W3C Blend Layers, Kawase Backdrop Blur + reduce_transparency,
+//            ADOPT External-Surface Interop, and FrameGraph
+// =========================================================================
+
+fn push_solid_rect(list: &mut PaintList, x: f32, y: f32, w: f32, h: f32, vw: f32, vh: f32, rgba: u32) {
+    list.quads.push(QuadInstance {
+        x: x, y: y, w: w, h: h,
+        clip_x: 0.0, clip_y: 0.0, clip_w: vw, clip_h: vh,
+        radii_packed: 0, color_rgba: rgba, border_rgba: 0, border_w_packed: 0,
+        uv_x: 0.0, uv_y: 0.0, flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4), payload_offset: 0,
+    });
+}
+
+fn make_m4_layers_and_blur_list(): PaintList {
+    var list = PaintList.new();
+    let vw: f32 = 256.0;
+    let vh: f32 = 128.0;
+
+    // 1. BLEND_NORMAL opacity 0.5: black bg + red layer
+    push_solid_rect(&mut list, 8.0, 8.0, 48.0, 40.0, vw, vh, 0x000000FF);
+    list.push_layer(BLEND_NORMAL, 0.5);
+    push_solid_rect(&mut list, 8.0, 8.0, 48.0, 40.0, vw, vh, 0xFF0000FF);
+    list.pop_layer(BLEND_NORMAL, 0.5);
+
+    // 2. BLEND_MULTIPLY: (200,100,50) * (128,255,128) -> ~(100,100,25)
+    push_solid_rect(&mut list, 68.0, 8.0, 48.0, 40.0, vw, vh, 0xC86432FF);
+    list.push_layer(BLEND_MULTIPLY, 1.0);
+    push_solid_rect(&mut list, 68.0, 8.0, 48.0, 40.0, vw, vh, 0x80FF80FF);
+    list.pop_layer(BLEND_MULTIPLY, 1.0);
+
+    // 3. BLEND_SCREEN: (128,0,128) screen (128,128,0) -> ~(192,128,128)
+    push_solid_rect(&mut list, 128.0, 8.0, 48.0, 40.0, vw, vh, 0x800080FF);
+    list.push_layer(BLEND_SCREEN, 1.0);
+    push_solid_rect(&mut list, 128.0, 8.0, 48.0, 40.0, vw, vh, 0x808000FF);
+    list.pop_layer(BLEND_SCREEN, 1.0);
+
+    // 4. BLEND_DIFFERENCE: |(200,50,20) - (255,255,255)| -> (55,205,235)
+    push_solid_rect(&mut list, 188.0, 8.0, 48.0, 40.0, vw, vh, 0xC83214FF);
+    list.push_layer(BLEND_DIFFERENCE, 1.0);
+    push_solid_rect(&mut list, 188.0, 8.0, 48.0, 40.0, vw, vh, 0xFFFFFFFF);
+    list.pop_layer(BLEND_DIFFERENCE, 1.0);
+
+    // 5. Sharp black/white edge behind Kawase backdrop blur (bottom half)
+    push_solid_rect(&mut list, 16.0, 60.0, 112.0, 60.0, vw, vh, 0x000000FF);
+    push_solid_rect(&mut list, 128.0, 60.0, 112.0, 60.0, vw, vh, 0xFFFFFFFF);
+    list.push_backdrop(32.0, 68.0, 192.0, 44.0, 0.0, 0.0, vw, vh, 0,
+        10.0, 1.0, 0x20304040, false, 0x203040FF);
+
+    list.damage.push(DamageRect { x: 0, y: 0, w: 256, h: 128 });
+    return move list;
+}
+
+fn assert_m4_layer_and_blur_pixels(blur_px: Slice<u8>, reduced_px: Slice<u8>, w: u32) {
+    // 1. BLEND_NORMAL 0.5 -> ~(128, 0, 0)
+    let p0 = px_at(blur_px, w, 32, 28);
+    assert(abs_diff_u8(p0[0], 128) <= 4 && p0[1] <= 3 && p0[2] <= 3, "M4 BLEND_NORMAL 0.5");
+
+    // 2. BLEND_MULTIPLY -> ~(100, 100, 25)
+    let p1 = px_at(blur_px, w, 92, 28);
+    assert(abs_diff_u8(p1[0], 100) <= 4 && abs_diff_u8(p1[1], 100) <= 4 && abs_diff_u8(p1[2], 25) <= 4,
+        "M4 BLEND_MULTIPLY");
+
+    // 3. BLEND_SCREEN -> ~(192, 128, 128)
+    let p2 = px_at(blur_px, w, 152, 28);
+    assert(abs_diff_u8(p2[0], 192) <= 4 && abs_diff_u8(p2[1], 128) <= 4 && abs_diff_u8(p2[2], 128) <= 4,
+        "M4 BLEND_SCREEN");
+
+    // 4. BLEND_DIFFERENCE -> ~(55, 205, 235)
+    let p3 = px_at(blur_px, w, 212, 28);
+    assert(abs_diff_u8(p3[0], 55) <= 4 && abs_diff_u8(p3[1], 205) <= 4 && abs_diff_u8(p3[2], 235) <= 4,
+        "M4 BLEND_DIFFERENCE");
+
+    // 5. Kawase blur across x=128 edge: blurred intermediate transition (neither pure black nor pure white)
+    let b_left = px_at(blur_px, w, 40, 90);
+    let b_edge_l = px_at(blur_px, w, 125, 90);
+    let b_edge_r = px_at(blur_px, w, 131, 90);
+    let b_right = px_at(blur_px, w, 210, 90);
+    assert(b_edge_l[0] > 20 && b_edge_r[0] < 230, "M4 Kawase blur softens sharp edge");
+    assert(b_right[0] > b_left[0] + 60, "M4 Kawase blur preserves left/right tonal gradient");
+
+    // 6. reduce_transparency = true fallback: crisp solid (0x20, 0x30, 0x40, 255)
+    let fb = px_at(reduced_px, w, 128, 90);
+    assert(abs_diff_u8(fb[0], 0x20) <= 2 && abs_diff_u8(fb[1], 0x30) <= 2 && abs_diff_u8(fb[2], 0x40) <= 2 && fb[3] == 255,
+        "M4 reduce_transparency solid fallback");
+}
+
+test "rhift_renderer_p3_3_layers_blur_validated_null" {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Validated<Null> inst"); },
+    }
+    var hazards: u64 = 999;
+    if let inst = move inst_opt {
+        let list = make_m4_layers_and_blur_list();
+        let clear: f32[4] = [0.1, 0.1, 0.1, 1.0];
+
+        var r_opt: RhiftRenderer<Validated<Null>>? = null;
+        match RhiftRenderer<Validated<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r_opt = move rr; },
+            err(_) => { assert(false, "M4 Validated renderer"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            var px = ArrayList<u8>.new();
+            var ok_blur = false;
+            match r.render_offscreen_rgba(256, 128, &list, clear, &mut px) {
+                ok(res) => { ok_blur = res.layer_passes == 4 && res.backdrop_passes == 1; },
+                err(_) => {},
+            }
+            assert(ok_blur, "M4 Validated layers=4 backdrop=1");
+
+            var cfg_rt = RendererConfig.defaults();
+            cfg_rt.reduce_transparency = true;
+            r.cfg = cfg_rt;
+            var ok_red = false;
+            match r.render_offscreen_rgba(256, 128, &list, clear, &mut px) {
+                ok(res) => { ok_red = res.layer_passes == 4 && res.backdrop_passes == 0; },
+                err(_) => {},
+            }
+            assert(ok_red, "M4 Validated reduce_transparency backdrop_passes=0");
+
+            unsafe {
+                if let raw = r.dev.core.raw_handle() {
+                    hazards = rhift::validated_hazard_count_raw(raw);
+                }
+            }
+            (move r).close();
+        }
+    }
+    assert(hazards == 0, "M4 Validated<Null> 0 hazards");
+}
+
+@target::os("windows")
+test "rhift_renderer_p3_3_d3d12_vs_vulkan_layers_and_blur" {
+    let list = make_m4_layers_and_blur_list();
+    let clear: f32[4] = [0.1, 0.1, 0.1, 1.0];
+    var d3d_blur = ArrayList<u8>.new();
+    var d3d_red = ArrayList<u8>.new();
+
+    var d3d_idesc = InstanceDesc.defaults();
+    d3d_idesc.debug = DebugLevel.validation;
+    d3d_idesc.allow_software = true;
+    var d3d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d3d_idesc) {
+        ok(i) => { d3d_inst_opt = move i; },
+        err(_) => { assert(false, "M4 D3d12 inst"); },
+    }
+    if let d3d_inst = move d3d_inst_opt {
+        var warp_idx: usize = 0;
+        let ads = d3d_inst.adapters();
+        for (var i: usize = 0; i < ads.len(); i += 1) {
+            if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; }
+        }
+        var dr_opt: RhiftRenderer<D3d12>? = null;
+        match RhiftRenderer<D3d12>.new(&d3d_inst, warp_idx, RendererConfig.defaults()) {
+            ok(r) => { dr_opt = move r; },
+            err(_) => { assert(false, "M4 D3d12 renderer"); },
+        }
+        if let dr_init = move dr_opt {
+            var dr = move dr_init;
+            var ok_b = false;
+            match dr.render_offscreen_rgba(256, 128, &list, clear, &mut d3d_blur) {
+                ok(res) => { ok_b = res.layer_passes == 4 && res.backdrop_passes == 1; },
+                err(_) => {},
+            }
+            assert(ok_b, "M4 D3D12 blur render");
+            dr.cfg.reduce_transparency = true;
+            var ok_r = false;
+            match dr.render_offscreen_rgba(256, 128, &list, clear, &mut d3d_red) {
+                ok(res) => { ok_r = res.layer_passes == 4 && res.backdrop_passes == 0; },
+                err(_) => {},
+            }
+            assert(ok_r, "M4 D3D12 reduce_transparency render");
+            assert_m4_layer_and_blur_pixels(d3d_blur.as_slice(), d3d_red.as_slice(), 256);
+            assert(dr.debug_message_count() == 0, "M4 D3D12 0 debug messages");
+            (move dr).close();
+        }
+    }
+
+    var vk_blur = ArrayList<u8>.new();
+    var vk_red = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "M4 Vk inst"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "M4 Vk renderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var ok_b = false;
+            match vr.render_offscreen_rgba(256, 128, &list, clear, &mut vk_blur) {
+                ok(res) => { ok_b = res.layer_passes == 4 && res.backdrop_passes == 1; },
+                err(_) => {},
+            }
+            assert(ok_b, "M4 Vk blur render");
+            vr.cfg.reduce_transparency = true;
+            var ok_r = false;
+            match vr.render_offscreen_rgba(256, 128, &list, clear, &mut vk_red) {
+                ok(res) => { ok_r = res.layer_passes == 4 && res.backdrop_passes == 0; },
+                err(_) => {},
+            }
+            assert(ok_r, "M4 Vk reduce_transparency render");
+            assert_m4_layer_and_blur_pixels(vk_blur.as_slice(), vk_red.as_slice(), 256);
+            assert(compare_pixels_tol(d3d_blur.as_slice(), vk_blur.as_slice(), 3) == 0, "M4 D3D12 vs Vulkan blur/layer parity");
+            assert(compare_pixels_tol(d3d_red.as_slice(), vk_red.as_slice(), 2) == 0, "M4 D3D12 vs Vulkan fallback parity");
+            assert(vr.debug_message_count() == 0, "M4 Vk 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_renderer_p3_3_vulkan_linux_layers_and_blur" {
+    let list = make_m4_layers_and_blur_list();
+    let clear: f32[4] = [0.1, 0.1, 0.1, 1.0];
+    var vk_blur = ArrayList<u8>.new();
+    var vk_red = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "M4 Linux Vk inst"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "M4 Linux Vk renderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var ok_b = false;
+            match vr.render_offscreen_rgba(256, 128, &list, clear, &mut vk_blur) {
+                ok(res) => { ok_b = res.layer_passes == 4 && res.backdrop_passes == 1; },
+                err(_) => {},
+            }
+            assert(ok_b, "M4 Linux Vk blur render");
+            vr.cfg.reduce_transparency = true;
+            var ok_r = false;
+            match vr.render_offscreen_rgba(256, 128, &list, clear, &mut vk_red) {
+                ok(res) => { ok_r = res.layer_passes == 4 && res.backdrop_passes == 0; },
+                err(_) => {},
+            }
+            assert(ok_r, "M4 Linux Vk reduce_transparency render");
+            assert_m4_layer_and_blur_pixels(vk_blur.as_slice(), vk_red.as_slice(), 256);
+            assert(vr.debug_message_count() == 0, "M4 Linux Vk 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+fn run_adopt_ui_roundtrip<B: Backend>(host: &mut Device<B>, check_pixels: bool, debug_lvl: DebugLevel) {
+    let w: u32 = 128;
+    let h: u32 = 128;
+    let pitch: u32 = 512;
+    let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
+
+    var tex_u = Flags<TextureUsage>.empty();
+    tex_u.insert(.color_attachment);
+    tex_u.insert(.copy_src);
+    var host_tex_opt: rhift::Texture? = null;
+    match host.core.create_texture(TextureDesc {
+        width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+        format: Format.rgba8_unorm, usage: tex_u, clear_color: clear, clear_depth: 1.0,
+    }) {
+        ok(t) => { host_tex_opt = move t; },
+        err(_) => { assert(false, "host create_texture"); },
+    }
+    if let host_tex = move host_tex_opt {
+        var inst_raw: usize = 0;
+        if let ih = host.core.native_instance_handle() { inst_raw = ih; }
+        var phys_raw: usize = 0;
+        if let ph = host.core.native_physical_handle() { phys_raw = ph; }
+        var dev_raw: usize = 0;
+        if let dh = host.core.native_device_handle() { dev_raw = dh; }
+        var q_raw: usize = 0;
+        if let qh = host.graphics.native_queue_handle() { q_raw = qh; }
+        var tex_raw: usize = 0;
+        if let th = host.core.native_texture_handle(&host_tex) { tex_raw = th; }
+        assert(dev_raw != 0 && q_raw != 0 && tex_raw != 0, "host native handles non-null");
+
+        let adesc = AdoptedDeviceDesc {
+            native_instance: inst_raw,
+            native_physical_device: phys_raw,
+            native_device: dev_raw,
+            native_graphics_queue: q_raw,
+            graphics_queue_family: host.graphics.native_queue_family(),
+            debug: debug_lvl,
+            frames_in_flight: 2,
+        };
+        var pr_opt: RhiftRenderer<B>? = null;
+        unsafe {
+            match RhiftRenderer<B>.open_adopted(adesc, RendererConfig.defaults()) {
+                ok(rr) => { pr_opt = move rr; },
+                err(_) => { assert(false, "RhiftRenderer.open_adopted"); },
+            }
+        }
+        let list = make_m2_paint_list();
+        if let pr_init = move pr_opt {
+            var pr = move pr_init;
+            // Reject null native texture handle safely.
+            var null_rejected = false;
+            unsafe {
+                match pr.render_into_adopted_texture(0, w, h, Format.rgba8_unorm, tex_u,
+                    ResourceState.undefined, ResourceState.copy_src, &list, clear)
+                {
+                    ok(_) => {},
+                    err(_) => { null_rejected = true; },
+                }
+            }
+            assert(null_rejected, "ADOPT rejects null native texture handle");
+
+            // Render real UI PaintList into host-owned texture.
+            var ui_ok = false;
+            unsafe {
+                match pr.render_into_adopted_texture(tex_raw, w, h, Format.rgba8_unorm, tex_u,
+                    ResourceState.undefined, ResourceState.copy_src, &list, clear)
+                {
+                    ok(res) => { ui_ok = res.quad_batches >= 1; },
+                    err(_) => {},
+                }
+            }
+            assert(ui_ok, "ADOPT render_into_adopted_texture");
+            (move pr).close();
+        }
+
+        // Back on host: read back host_tex and verify UI pixels + 0 debug messages!
+        let rb_bytes = (pitch as u64) * (h as u64);
+        var rbu = Flags<BufferUsage>.empty();
+        rbu.insert(.copy_dst);
+        var rb_opt: rhift::Buffer? = null;
+        match host.core.create_buffer(BufferDesc { size: rb_bytes, usage: rbu, memory: MemoryUsage.readback }) {
+            ok(b) => { rb_opt = move b; },
+            err(_) => { assert(false, "host readback buffer"); },
+        }
+        if let rb = move rb_opt {
+            var hpool_opt: rhift::CommandPool<B>? = null;
+            match host.core.create_command_pool(QueueKind.graphics) {
+                ok(p) => { hpool_opt = move p; },
+                err(_) => { assert(false, "host cmd pool"); },
+            }
+            if let hpool_init = move hpool_opt {
+                var hpool = move hpool_init;
+                var hcl_opt: rhift::CommandList<B>? = null;
+                match hpool.begin(&host.core) {
+                    ok(c) => { hcl_opt = move c; },
+                    err(_) => { assert(false, "host cmd begin"); },
+                }
+                if let hcl_init = move hcl_opt {
+                    var hcl = move hcl_init;
+                    hcl.buffer_barrier(&rb, ResourceState.common, ResourceState.copy_dst);
+                    hcl.copy_texture_to_buffer(&host_tex, &rb, w, h, pitch, 0);
+                    hcl.buffer_barrier(&rb, ResourceState.copy_dst, ResourceState.common);
+                    var hsub = rhift::Submission { queue: host.graphics.id(), serial: rhift::Serial.from_repr(0) };
+                    match host.graphics.submit(&host.core, move hcl) {
+                        ok(s) => { hsub = s; },
+                        err(_) => { assert(false, "host submit"); },
+                    }
+                    var wait_ok = false;
+                    match host.core.wait(hsub, 10_000_000_000) {
+                        ok(d) => { wait_ok = d; },
+                        err(_) => {},
+                    }
+                    assert(wait_ok, "host readback wait");
+                    if (check_pixels) {
+                        var px = ArrayList<u8>.new();
+                        match px.try_resize_zeroed(rb_bytes as usize) {
+                            ok() => {},
+                            err(_) => { assert(false, "host resize"); },
+                        }
+                        match host.core.read_buffer(&rb, 0, px.as_mut_slice()) {
+                            ok() => {},
+                            err(_) => { assert(false, "host read_buffer"); },
+                        }
+                        assert_m2_pixels(px.as_slice(), w);
+                    }
+                    discard host.core.retire_buffer(move rb, hsub);
+                    discard host.core.retire_texture(move host_tex, hsub);
+                    discard host.core.collect_retired(host.graphics.id());
+                } else {
+                    (move rb).abandon();
+                    (move host_tex).abandon();
+                }
+            } else {
+                (move rb).abandon();
+                (move host_tex).abandon();
+            }
+        } else {
+            (move host_tex).abandon();
+        }
+        assert(host.core.debug_message_count() == 0, "ADOPT host 0 debug messages");
+    }
+}
+
+test "rhift_renderer_p3_3_adopt_null" {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    var inst_opt: Instance<Null>? = null;
+    match Instance<Null>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Null inst"); },
+    }
+    if let inst = move inst_opt {
+        var req = rhift::feature_set_t0();
+        var host_opt: Device<Null>? = null;
+        match inst.open(&inst.adapters()[0], DeviceDesc {
+            request: req, queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { host_opt = move d; },
+            err(_) => { assert(false, "Null host open"); },
+        }
+        if let host_init = move host_opt {
+            var host = move host_init;
+            run_adopt_ui_roundtrip<Null>(&mut host, false, DebugLevel.validation);
+            (move host).close();
+        }
+    }
+}
+
+@target::os("windows")
+test "rhift_renderer_p3_3_adopt_d3d12_and_vulkan" {
+    // D3D12 WARP ADOPT interop
+    var d3d_idesc = InstanceDesc.defaults();
+    d3d_idesc.debug = DebugLevel.validation;
+    d3d_idesc.allow_software = true;
+    var d3d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d3d_idesc) {
+        ok(i) => { d3d_inst_opt = move i; },
+        err(_) => { assert(false, "ADOPT D3D12 inst"); },
+    }
+    if let d3d_inst = move d3d_inst_opt {
+        var warp_idx: usize = 0;
+        let ads = d3d_inst.adapters();
+        for (var i: usize = 0; i < ads.len(); i += 1) {
+            if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; }
+        }
+        var req = rhift::feature_set_t0();
+        var host_opt: Device<D3d12>? = null;
+        match d3d_inst.open(&ads[warp_idx], DeviceDesc {
+            request: req, queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { host_opt = move d; },
+            err(_) => { assert(false, "ADOPT D3D12 host"); },
+        }
+        if let host_init = move host_opt {
+            var host = move host_init;
+            run_adopt_ui_roundtrip<D3d12>(&mut host, true, DebugLevel.validation);
+            (move host).close();
+        }
+    }
+
+    // Windows Vulkan ADOPT interop
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "ADOPT Vk inst"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var req = rhift::feature_set_t0();
+        var host_opt: Device<Vulkan>? = null;
+        match vk_inst.open(&vk_inst.adapters()[0], DeviceDesc {
+            request: req, queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { host_opt = move d; },
+            err(_) => { assert(false, "ADOPT Vk host"); },
+        }
+        if let host_init = move host_opt {
+            var host = move host_init;
+            run_adopt_ui_roundtrip<Vulkan>(&mut host, true, DebugLevel.validation);
+            (move host).close();
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_renderer_p3_3_adopt_vulkan_linux" {
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "Linux ADOPT Vk inst"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var req = rhift::feature_set_t0();
+        var host_opt: Device<Vulkan>? = null;
+        match vk_inst.open(&vk_inst.adapters()[0], DeviceDesc {
+            request: req, queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { host_opt = move d; },
+            err(_) => { assert(false, "Linux ADOPT Vk host"); },
+        }
+        if let host_init = move host_opt {
+            var host = move host_init;
+            run_adopt_ui_roundtrip<Vulkan>(&mut host, true, DebugLevel.validation);
+            (move host).close();
+        }
+    }
+}
+
+fn run_frame_graph_multipass<B: Backend>(dev: &mut Device<B>, check_pixels: bool) {
+    let w: u32 = 64;
+    let h: u32 = 64;
+    let pitch: u32 = 256;
+    let rb_bytes = (pitch as u64) * (h as u64);
+
+    var rbu = Flags<BufferUsage>.empty();
+    rbu.insert(.copy_dst);
+    var rb_opt: rhift::Buffer? = null;
+    match dev.core.create_buffer(BufferDesc { size: rb_bytes, usage: rbu, memory: MemoryUsage.readback }) {
+        ok(b) => { rb_opt = move b; },
+        err(_) => { assert(false, "FG readback buf"); },
+    }
+    if let rb = move rb_opt {
+        var pool_opt: rhift::CommandPool<B>? = null;
+        match dev.core.create_command_pool(QueueKind.graphics) {
+            ok(p) => { pool_opt = move p; },
+            err(_) => { assert(false, "FG pool"); },
+        }
+        if let pool_init = move pool_opt {
+            var pool = move pool_init;
+            var cl_opt: rhift::CommandList<B>? = null;
+            match pool.begin(&dev.core) {
+                ok(c) => { cl_opt = move c; },
+                err(_) => { assert(false, "FG cmd begin"); },
+            }
+            if let cl_init = move cl_opt {
+                var cl = move cl_init;
+                var arena = Arena.new(AllocRef.heap());
+                var fg = FrameGraph.begin(&arena);
+                var t_u = Flags<TextureUsage>.empty();
+                t_u.insert(.color_attachment);
+                t_u.insert(.copy_src);
+
+                var live_id = rhift::GraphTexId.from_repr(0);
+                var dead_id = rhift::GraphTexId.from_repr(0);
+                var rb_id = rhift::GraphBufId.from_repr(0);
+                match fg.transient_texture(TextureDesc {
+                    width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+                    format: Format.rgba8_unorm, usage: t_u,
+                    clear_color: [0.0, 1.0, 0.0, 1.0], clear_depth: 1.0,
+                }) {
+                    ok(id) => { live_id = id; },
+                    err(_) => { assert(false, "FG live transient"); },
+                }
+                match fg.transient_texture(TextureDesc {
+                    width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+                    format: Format.rgba8_unorm, usage: t_u,
+                    clear_color: [1.0, 0.0, 0.0, 1.0], clear_depth: 1.0,
+                }) {
+                    ok(id) => { dead_id = id; },
+                    err(_) => { assert(false, "FG dead transient"); },
+                }
+                match fg.import_buffer(&rb, ResourceState.common, ResourceState.common) {
+                    ok(id) => { rb_id = id; },
+                    err(_) => { assert(false, "FG import buf"); },
+                }
+
+                // Dead pass (unreferenced transient, no side_effect) -> culled by FrameGraph!
+                let dead_t: TexUse[1] = [TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
+                let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+                let dead_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+                match fg.add_render_pass("dead_pass", w, h, (&dead_t)[0..1], (&dummy_b)[0..0], &*dead_cb) {
+                    ok() => {},
+                    err(_) => { assert(false, "FG dead_pass"); },
+                }
+
+                // Live clear pass -> copied out to readback buffer
+                let live_t: TexUse[1] = [TexUse.color_clear(live_id, [0.0, 1.0, 0.0, 1.0])];
+                let live_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
+                match fg.add_render_pass("clear_pass", w, h, (&live_t)[0..1], (&dummy_b)[0..0], &*live_cb) {
+                    ok() => {},
+                    err(_) => { assert(false, "FG clear_pass"); },
+                }
+
+                let cpy_t: TexUse[1] = [TexUse.copy_src(live_id)];
+                let cpy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+                let cpy_cb = arena.create(fn(cmd: &mut GraphPass, r: &Resolved) {
+                    cmd.copy_graph_texture_to_buffer(live_id, r, &rb, w, h, pitch, 0);
+                });
+                match fg.add_command_pass("copy_readback", true, (&cpy_t)[0..1], (&cpy_b)[0..1], &*cpy_cb) {
+                    ok() => {},
+                    err(_) => { assert(false, "FG copy_readback"); },
+                }
+
+                match fg.execute(&dev.core, &mut cl) {
+                    ok(exec) => {
+                        assert(exec.stats.pass_count == 3 && exec.stats.executed_passes == 2
+                            && exec.stats.culled_passes == 1, "FG culled dead pass");
+                        var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+                        match dev.graphics.submit(&dev.core, move cl) {
+                            ok(s) => { sub = s; },
+                            err(_) => { assert(false, "FG submit"); },
+                        }
+                        var done = false;
+                        match dev.core.wait(sub, 10_000_000_000) {
+                            ok(d) => { done = d; },
+                            err(_) => {},
+                        }
+                        assert(done, "FG wait");
+                        if (check_pixels) {
+                            var px = ArrayList<u8>.new();
+                            match px.try_resize_zeroed(rb_bytes as usize) {
+                                ok() => {},
+                                err(_) => { assert(false, "FG resize"); },
+                            }
+                            match dev.core.read_buffer(&rb, 0, px.as_mut_slice()) {
+                                ok() => {},
+                                err(_) => { assert(false, "FG read_buffer"); },
+                            }
+                            let sample = px_at(px.as_slice(), w, 32, 32);
+                            assert(sample[0] == 0 && sample[1] == 255 && sample[2] == 0 && sample[3] == 255,
+                                "FG transient green readback");
+                        }
+                        discard (move exec).retire(&dev.core, sub);
+                        discard dev.core.retire_buffer(move rb, sub);
+                        discard dev.core.collect_retired(dev.graphics.id());
+                    },
+                    err(_) => {
+                        (move cl).abandon();
+                        (move rb).abandon();
+                        assert(false, "FG execute");
+                    },
+                }
+            } else {
+                (move rb).abandon();
+            }
+        } else {
+            (move rb).abandon();
+        }
+    }
+    assert(dev.core.debug_message_count() == 0, "FG 0 debug messages");
+}
+
+test "rhift_renderer_p3_3_frame_graph_culling_and_readback" {
+    var v_idesc = InstanceDesc.defaults();
+    v_idesc.debug = DebugLevel.validation;
+    var v_inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(v_idesc) {
+        ok(i) => { v_inst_opt = move i; },
+        err(_) => { assert(false, "FG Validated inst"); },
+    }
+    var hazards: u64 = 999;
+    if let v_inst = move v_inst_opt {
+        var dev_opt: Device<Validated<Null>>? = null;
+        match v_inst.open(&v_inst.adapters()[0], DeviceDesc {
+            request: rhift::feature_set_t0(), queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { dev_opt = move d; },
+            err(_) => { assert(false, "FG Validated dev"); },
+        }
+        if let dev_init = move dev_opt {
+            var dev = move dev_init;
+            run_frame_graph_multipass<Validated<Null>>(&mut dev, false);
+            unsafe {
+                if let raw = dev.core.raw_handle() {
+                    hazards = rhift::validated_hazard_count_raw(raw);
+                }
+            }
+            (move dev).close();
+        }
+    }
+    assert(hazards == 0, "FG Validated<Null> 0 hazards");
+
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "FG Vk inst"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var dev_opt: Device<Vulkan>? = null;
+        match vk_inst.open(&vk_inst.adapters()[0], DeviceDesc {
+            request: rhift::feature_set_t0(), queues: QueueRequest { compute: false, copy: false }, frames_in_flight: 2,
+        }) {
+            ok(d) => { dev_opt = move d; },
+            err(_) => { assert(false, "FG Vk dev"); },
+        }
+        if let dev_init = move dev_opt {
+            var dev = move dev_init;
+            run_frame_graph_multipass<Vulkan>(&mut dev, true);
+            (move dev).close();
         }
     }
 }

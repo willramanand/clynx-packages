@@ -8,6 +8,7 @@ import rhift::BindGroup;
 import rhift::Buffer;
 import rhift::CommandList;
 import rhift::DeviceCore;
+import rhift::Format;
 import rhift::GpuError;
 import rhift::InvalidKind;
 import rhift::RawBindGroupParts;
@@ -18,8 +19,12 @@ import rhift::ResourceKey;
 import rhift::ResourceState;
 import rhift::Submission;
 import rhift::Texture;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
 import rhift::TextureView;
+import rhift::TextureViewDesc;
 import std::collection::ArrayList;
+import std::flags::Flags;
 
 pub struct CachedTextureInfo {
     pub id: u32;
@@ -201,6 +206,52 @@ pub fn GpuTextureTable.retire_id<B: Backend>(
         return self.retire_at<B>(core, idx, after);
     }
     return ok();
+}
+
+pub fn GpuTextureTable.ensure_rt<B: Backend>(
+    self: &mut GpuTextureTable,
+    core: &DeviceCore<B>,
+    id: u32,
+    width: u32,
+    height: u32,
+    fmt: Format,
+    after: Submission,
+): CachedTextureInfo fails GpuError {
+    if (width == 0 || height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if let idx = self.find_index(id) {
+        if (self.slots[idx].width == width && self.slots[idx].height == height) {
+            if let info = self.info(id) {
+                return ok(info);
+            }
+        }
+    }
+    var u = Flags<TextureUsage>.empty();
+    u.insert(.color_attachment);
+    u.insert(.sampled);
+    u.insert(.copy_src);
+    let tex = try core.create_texture(TextureDesc {
+        width: width, height: height, depth: 1, mip_levels: 1, sample_count: 1,
+        format: fmt, usage: u, clear_color: [0.0, 0.0, 0.0, 0.0], clear_depth: 1.0,
+    });
+    var view_opt: TextureView? = null;
+    var step_err: GpuError? = null;
+    match core.create_texture_view(&tex, TextureViewDesc.defaults()) {
+        ok(v) => { view_opt = move v; },
+        err(e) => { step_err = e; },
+    }
+    if let view = move view_opt {
+        try self.insert<B>(core, id, move tex, move view, ResourceState.undefined, after);
+        if let info = self.info(id) {
+            return ok(info);
+        }
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    } else {
+        discard core.retire_texture(move tex, after);
+        if let e = step_err { return err(e); }
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
 }
 
 pub fn GpuTextureTable.retire_all<B: Backend>(
