@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <new>
 #include <span>
 #include <string_view>
@@ -228,7 +229,7 @@ public:
         ::new (static_cast<void *>(&storage_)) T(v);
     }
 
-    Expected(Status err) noexcept : ok_(false), err_(err) {}
+    Expected(Status err) noexcept : ok_(false), err_(err == Status::Ok ? Status::InvalidState : err) {}
 
     Expected(Expected &&other) noexcept(std::is_nothrow_move_constructible_v<T>)
         : ok_(other.ok_) {
@@ -268,8 +269,14 @@ public:
     [[nodiscard]] const T &&value() const && noexcept { return std::move(value_ref()); }
 
 private:
-    T &value_ref() noexcept { return *std::launder(reinterpret_cast<T *>(&storage_)); }
-    const T &value_ref() const noexcept { return *std::launder(reinterpret_cast<const T *>(&storage_)); }
+    T &value_ref() noexcept {
+        if (!ok_) { std::abort(); }
+        return *std::launder(reinterpret_cast<T *>(&storage_));
+    }
+    const T &value_ref() const noexcept {
+        if (!ok_) { std::abort(); }
+        return *std::launder(reinterpret_cast<const T *>(&storage_));
+    }
     void destroy() noexcept {
         if (ok_) {
             value_ref().~T();
@@ -444,7 +451,7 @@ struct DrawIndexedArgs {
 using Submission = RhiftSubmission;
 
 inline constexpr Submission kImmediateSubmission{0u, 0u, 0ull};
-inline constexpr uint64_t kWaitInfiniteNs = 10000000000ull;
+inline constexpr uint64_t kWaitInfiniteNs = ~uint64_t{0};
 
 [[nodiscard]] inline uint32_t abi_version() noexcept { return rhift_abi_version(); }
 
@@ -467,12 +474,13 @@ public:
     Buffer(RhiftDevice dev, RhiftBuffer h) noexcept : dev_(dev), handle_(h) {}
     Buffer(const Buffer &) = delete;
     Buffer &operator=(const Buffer &) = delete;
-    Buffer(Buffer &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    Buffer(Buffer &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     Buffer &operator=(Buffer &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -523,12 +531,13 @@ public:
     Texture(RhiftDevice dev, RhiftTexture h) noexcept : dev_(dev), handle_(h) {}
     Texture(const Texture &) = delete;
     Texture &operator=(const Texture &) = delete;
-    Texture(Texture &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    Texture(Texture &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     Texture &operator=(Texture &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -571,12 +580,13 @@ public:
     TextureView(RhiftDevice dev, RhiftTextureView h) noexcept : dev_(dev), handle_(h) {}
     TextureView(const TextureView &) = delete;
     TextureView &operator=(const TextureView &) = delete;
-    TextureView(TextureView &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    TextureView(TextureView &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     TextureView &operator=(TextureView &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -619,12 +629,13 @@ public:
     Sampler(RhiftDevice dev, RhiftSampler h) noexcept : dev_(dev), handle_(h) {}
     Sampler(const Sampler &) = delete;
     Sampler &operator=(const Sampler &) = delete;
-    Sampler(Sampler &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    Sampler(Sampler &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     Sampler &operator=(Sampler &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -667,12 +678,13 @@ public:
     GraphicsPipeline(RhiftDevice dev, RhiftPipeline h) noexcept : dev_(dev), handle_(h) {}
     GraphicsPipeline(const GraphicsPipeline &) = delete;
     GraphicsPipeline &operator=(const GraphicsPipeline &) = delete;
-    GraphicsPipeline(GraphicsPipeline &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    GraphicsPipeline(GraphicsPipeline &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     GraphicsPipeline &operator=(GraphicsPipeline &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -709,9 +721,13 @@ private:
     RhiftPipeline handle_{0};
 };
 
+class CommandList;
+
 class RenderPass {
-public:
+    friend class CommandList;
     RenderPass(RhiftDevice dev, RhiftCommandList cl) noexcept : dev_(dev), cl_(cl), active_(true) {}
+
+public:
     RenderPass(const RenderPass &) = delete;
     RenderPass &operator=(const RenderPass &) = delete;
     RenderPass(RenderPass &&o) noexcept : dev_(o.dev_), cl_(o.cl_), active_(o.active_) {
@@ -804,12 +820,13 @@ public:
     CommandList(RhiftDevice dev, RhiftCommandList h) noexcept : dev_(dev), handle_(h) {}
     CommandList(const CommandList &) = delete;
     CommandList &operator=(const CommandList &) = delete;
-    CommandList(CommandList &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    CommandList(CommandList &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     CommandList &operator=(CommandList &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -893,12 +910,13 @@ public:
     CommandPool(RhiftDevice dev, RhiftCommandPool h) noexcept : dev_(dev), handle_(h) {}
     CommandPool(const CommandPool &) = delete;
     CommandPool &operator=(const CommandPool &) = delete;
-    CommandPool(CommandPool &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.handle_.raw = 0; }
+    CommandPool(CommandPool &&o) noexcept : dev_(o.dev_), handle_(o.handle_) { o.dev_.raw = 0; o.handle_.raw = 0; }
     CommandPool &operator=(CommandPool &&o) noexcept {
         if (this != &o) {
             reset();
             dev_ = o.dev_;
             handle_ = o.handle_;
+            o.dev_.raw = 0;
             o.handle_.raw = 0;
         }
         return *this;
@@ -1078,6 +1096,11 @@ public:
         Submission sub{};
         const auto st = to_status(rhift_queue_submit(handle_, cl.native(), &sub));
         if (st != Status::Ok) {
+            // Release cl only if rhift_queue_submit consumed it into the backend (not a pre-submit validation failure).
+            if (st != Status::InvalidArg && st != Status::StaleHandle &&
+                st != Status::DeviceMismatch && st != Status::InvalidState) {
+                (void)cl.release();
+            }
             return st;
         }
         (void)cl.release();

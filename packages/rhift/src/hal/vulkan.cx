@@ -128,19 +128,19 @@ struct DebugCounters {
 // TEMP WORKAROUND (F-038): takes `u32` and `(const void*)?` instead of Vulkan C types so
 // `cruxc --emit-header` in `rhift_capi` does not leak 1,600 lines of `VkStructureType` /
 // `VkDebugUtils*` definitions into `capi/include/rhift.h`.
+// Strictly lock-free and panic-free (atomic counter only, no stdlib I/O); verified by --deny-panic-from.
 export C fn rhift_core_vk_debug_cb(
     severity: u32,
     msg_types: u32,
     callback_data: (const void*)?,
     user_data: void*?,
 ): u32 {
-    let warn_or_err = (vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
-        | vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT).raw() as u32;
+    discard callback_data;
+    let warn_or_err: u32 = 0x00000100 | 0x00001000;
     if ((severity & warn_or_err) == 0) {
         return vk::VK_FALSE;
     }
-    let is_validation = (msg_types
-        & (vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT.raw() as u32)) != 0;
+    let is_validation = (msg_types & 0x00000002) != 0;
     if let ud = user_data {
         let counters = ud.cast<DebugCounters>();
         unsafe {
@@ -148,19 +148,6 @@ export C fn rhift_core_vk_debug_cb(
                 discard (*counters).validation_messages.fetch_add_wrapping(1);
             } else {
                 discard (*counters).loader_messages.fetch_add_wrapping(1);
-            }
-        }
-    }
-    if (is_validation) {
-        if let cd_void = callback_data {
-            let cd = cd_void.cast<vk::VkDebugUtilsMessengerCallbackDataEXT>();
-            unsafe {
-                if let msg_ptr = (*cd).pMessage {
-                    var ascii_buf: u8[1024] = [0; 1024];
-                    if let msg = CStr.from_ptr_bounded(&msg_ptr, msg_ptr, 8192) {
-                        discard io::eprintln(msg.to_ascii_lossy((&mut ascii_buf)[0..1024]));
-                    }
-                }
             }
         }
     }
@@ -3079,7 +3066,7 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
             let st = g.get_mut();
             for (var i: usize = 0; i < st.buffers.len(); i += 1) {
                 if (!st.buffers[i].alive) {
-                    var gen = st.buffers[i].generation + 1;
+                    var gen = st.buffers[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.buffers[i] = VkBufferSlot {
                         buffer: buf,
@@ -3327,7 +3314,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureDesc): Raw
             let st = g.get_mut();
             for (var i: usize = 0; i < st.textures.len(); i += 1) {
                 if (!st.textures[i].alive) {
-                    var gen = st.textures[i].generation + 1;
+                    var gen = st.textures[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.textures[i] = VkTextureSlot {
                         image: img,
@@ -3455,7 +3442,7 @@ pub unsafe fn Vulkan.create_texture_view(
         let st = g.get_mut();
         for (var i: usize = 0; i < st.views.len(); i += 1) {
             if (!st.views[i].alive) {
-                var gen = st.views[i].generation + 1;
+                var gen = st.views[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 st.views[i] = VkViewSlot {
                     view: iv,
@@ -3536,7 +3523,7 @@ pub unsafe fn Vulkan.create_sampler(dev_raw: RawDevice, desc: &SamplerDesc): Raw
         let st = g.get_mut();
         for (var i: usize = 0; i < st.samplers.len(); i += 1) {
             if (!st.samplers[i].alive) {
-                var gen = st.samplers[i].generation + 1;
+                var gen = st.samplers[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 st.samplers[i] = VkSamplerSlot { sampler: samp, generation: gen, alive: true };
                 return ok(RawSlot { slot: i as u32, generation: gen });
@@ -3598,16 +3585,23 @@ fn validate_spirv_container(spv: Slice<u8>): bool {
     }
     let word_count = spv.len() / 4;
     var idx: usize = 5;
+    var has_cap = false;
+    var has_mem_model = false;
+    var has_entry = false;
     while (idx < word_count) {
         let o = idx * 4;
         let head = u32.from_le_bytes([spv[o], spv[o + 1], spv[o + 2], spv[o + 3]]);
         let inst_words = (head >> 16) as usize;
+        let opcode = head & 0xFFFF;
         if (inst_words == 0 || inst_words > word_count - idx) {
             return false;
         }
+        if (opcode == 17 && inst_words >= 2) { has_cap = true; }        // OpCapability
+        if (opcode == 14 && inst_words >= 3) { has_mem_model = true; }  // OpMemoryModel
+        if (opcode == 15 && inst_words >= 4) { has_entry = true; }      // OpEntryPoint
         idx += inst_words;
     }
-    return idx == word_count;
+    return idx == word_count && has_cap && has_mem_model && has_entry;
 }
 
 fn create_vk_shader_mod(dev: &VkDeviceShared, spv: Slice<u8>): vk::VkShaderModule fails GpuError {
@@ -3953,7 +3947,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
         let st = g.get_mut();
         for (var i: usize = 0; i < st.gfx_pipelines.len(); i += 1) {
             if (!st.gfx_pipelines[i].alive) {
-                var gen = st.gfx_pipelines[i].generation + 1;
+                var gen = st.gfx_pipelines[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 st.gfx_pipelines[i] = VkPipelineSlot {
                     layout: layout,
@@ -4092,7 +4086,7 @@ pub unsafe fn Vulkan.create_compute_pipeline(
         let st = g.get_mut();
         for (var i: usize = 0; i < st.compute_pipelines.len(); i += 1) {
             if (!st.compute_pipelines[i].alive) {
-                var gen = st.compute_pipelines[i].generation + 1;
+                var gen = st.compute_pipelines[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 st.compute_pipelines[i] = VkPipelineSlot {
                     layout: layout,

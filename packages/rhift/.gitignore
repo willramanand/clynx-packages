@@ -11,5 +11,6 @@
 *.so
 *.a
 *.exp
+# TEMP WORKAROUND (F-039): generated C header carries OS-specific RHIFT_API macro
 capi/include/rhift.h
 __pycache__/

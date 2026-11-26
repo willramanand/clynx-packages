@@ -713,6 +713,9 @@ pub fn FrameGraph.import_texture(
     if (tex.key().device_id.repr() != view.key().device_id.repr()) {
         return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.device_mismatch } });
     }
+    if (!view.belongs_to(tex)) {
+        return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.invalid_state } });
+    }
     let id = self.textures.len() as u32;
     let dummy_desc = TextureDesc {
         width: tex.width(),
@@ -747,6 +750,15 @@ pub fn FrameGraph.transient_texture(
     self: &mut FrameGraph,
     desc: TextureDesc,
 ): GraphTexId fails GraphError {
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
+        return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.zero_size } });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.depth > 2048 || desc.mip_levels > 16) {
+        return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.out_of_bounds } });
+    }
+    if (self.textures.len() >= 65536) {
+        return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.out_of_bounds } });
+    }
     let id = self.textures.len() as u32;
     let zero_key = ResourceKey { device_id: DeviceId.from_repr(0), slot: 0, generation: 0 };
     let est = estimate_texture_bytes(&desc);
@@ -1223,10 +1235,17 @@ pub fn FrameGraph.execute<B: Backend>(
     // 5. Simulate placed-heap transient aliasing with `OffsetAllocator` (H2 + L1 high-water mark).
     var transient_peak_bytes: u64 = 0;
     var transient_count: u32 = 0;
+    let peak_cap: u64 = 0xFFFFFFFFFFFF0000 - 65536;
     for (var t: usize = 0; t < tex_count; t += 1) {
         if (!self.textures[t].imported && self.textures[t].first_pass >= 0) {
-            transient_peak_bytes += self.textures[t].estimated_bytes;
-            transient_count += 1;
+            let est = self.textures[t].estimated_bytes;
+            if (est > peak_cap || transient_peak_bytes > peak_cap - est) {
+                return err(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.out_of_bounds } });
+            }
+            transient_peak_bytes += est;
+            if (transient_count < 0x1FFFFFFF) {
+                transient_count += 1;
+            }
         }
     }
     var aliased_peak_bytes: u64 = transient_peak_bytes;

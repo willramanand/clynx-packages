@@ -65,7 +65,16 @@ pub fn RetireQueue.new(): RetireQueue {
 }
 
 pub fn RetireQueue.pending_count(self: &RetireQueue): usize {
-    return self.entries.len();
+    var count: usize = 0;
+    var i: usize = 0;
+    let n = self.entries.len();
+    while (i < n) {
+        if (self.entries[i].retired) {
+            count = count +% 1;
+        }
+        i = i +% 1;
+    }
+    return count;
 }
 
 // Registers a live resource entry that can be pinned by derived children before retirement.
@@ -110,6 +119,9 @@ pub fn RetireQueue.pin(
             && self.entries[i].slot == slot
             && self.entries[i].generation == generation)
         {
+            if (self.entries[i].pins == 0xFFFFFFFF) {
+                return false;
+            }
             self.entries[i].pins += 1;
             return true;
         }
@@ -151,6 +163,9 @@ pub fn RetireQueue.retire(
             && self.entries[i].slot == slot
             && self.entries[i].generation == generation)
         {
+            if (self.entries[i].retired) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
             self.entries[i].retired = true;
             self.entries[i].queue = queue;
             self.entries[i].serial = serial;
@@ -191,6 +206,9 @@ pub fn RetireQueue.retire_with_parent(
             && self.entries[i].slot == slot
             && self.entries[i].generation == generation)
         {
+            if (self.entries[i].retired) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
             self.entries[i].retired = true;
             self.entries[i].queue = queue;
             self.entries[i].serial = serial;

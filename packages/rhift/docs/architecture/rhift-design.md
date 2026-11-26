@@ -853,10 +853,13 @@ compiler-generated C11 header `capi/include/rhift.h` (with `_Static_assert` on `
   `Sampler`, `GraphicsPipeline`, `CommandPool`, `CommandList`, scoped `RenderPass`), zero-exception
   `[[nodiscard]] rhift::Expected<T>`, designated-initializer descriptors, strongly-typed bitflags, and
   `std::span` / `std::string_view` parameters.
-- **Host gates**: `capi/tests/test_c11.c` (`-std=c11 -Wall -Wextra -Werror -pedantic`) and `capi/tests/test_cpp.cpp`
-  (both `-std=c++20` and `-std=c++23` with `-fno-exceptions -Wall -Wextra -Werror`) run boundary checks and
-  full golden-triangle readback (tolerance 0, 0 debug messages) on Windows (D3D12 WARP + Vulkan) and Linux
-  (Vulkan llvmpipe).
+- **Host gates & hardening**: `capi/tests/test_c11.c` (`-std=c11 -Wall -Wextra -Werror -pedantic`),
+  `capi/tests/fuzz_capi.c` (1,000,000-iteration deterministic C ABI fuzzer across all 44 `rhift_*` entrypoints),
+  `capi/tests/test_cpp.cpp` (both `-std=c++20` and `-std=c++23` with `-fno-exceptions -Wall -Wextra -Werror`),
+  and `tools/check-capi-panic.py` (`cruxc check --deny-panic-from` over all exported C symbols with audited
+  platform allowlists `capi/panic-allowlist-{windows,linux}.txt` and `--unsafe-checks=off` matching `--release`
+  library codegen, `F-040`) run in both `tools/check.ps1` and `tools/check-linux.sh` with tolerance 0 and 0 debug
+  messages on Windows (D3D12 WARP + Vulkan) and Linux (Vulkan llvmpipe).
 - **Crux-native Ptah / Vortex path**: root `rhift` remains a pure Crux library package with zero C ABI table
   overhead for Crux hosts (`samples/vortex_demo`, Ptah, Vortex rewrite); `capi/` is strictly opt-in for C/C++ hosts.
 

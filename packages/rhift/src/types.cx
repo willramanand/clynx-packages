@@ -125,6 +125,7 @@ pub type FeatureSet = Flags<Feature>;
 pub const FEATURE_SET_T0_BITS: u32 = 0x33;
 
 pub fn feature_set_t0(): FeatureSet {
+    // TEMP WORKAROUND (F-031): use `Flags<Feature>.empty()` + `.insert(...)` until type alias flags coerce directly.
     var fs = Flags<Feature>.empty();
     fs.insert(.depth);
     fs.insert(.compute);

@@ -100,7 +100,7 @@ fn OffsetAllocator.alloc_node(self: &mut OffsetAllocator, node: BlockNode): u32 
     if (self.free_node_ids.len() > 0) {
         if let id = self.free_node_ids.pop() {
             var gen = self.nodes[id as usize].generation;
-            gen = gen + 1;
+            gen = gen +% 1;
             if (gen == 0) {
                 gen = 1;
             }
@@ -243,7 +243,7 @@ pub fn OffsetAllocator.allocate(
     }
 
     // Always bump generation on allocation (prevents ABA stale-handle free on in-place reuse, H2).
-    var next_gen = self.nodes[alloc_node_id as usize].generation + 1;
+    var next_gen = self.nodes[alloc_node_id as usize].generation +% 1;
     if (next_gen == 0) {
         next_gen = 1;
     }
@@ -278,7 +278,7 @@ pub fn OffsetAllocator.free(self: &mut OffsetAllocator, handle: AllocHandle): bo
     }
 
     var cur_id = handle.node;
-    var bumped_gen = self.nodes[cur_id as usize].generation + 1;
+    var bumped_gen = self.nodes[cur_id as usize].generation +% 1;
     if (bumped_gen == 0) {
         bumped_gen = 1;
     }

@@ -82,16 +82,24 @@ if [[ ${#extra[@]} -gt 0 ]]; then
 fi
 printf '[check-linux] rhift_capi build (librhift.so + rhift.h) %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$capi_manifest" "${extra[@]}"
-if grep -Eq 'VkStructureType|VkDebugUtils' "$repo_root/capi/include/rhift.h"; then
-  printf '[check-linux] internal Vulkan types leaked into capi/include/rhift.h\n' >&2
+if [[ ! -f "$repo_root/capi/include/rhift.h" ]]; then
+  printf '[check-linux] rhift.h was not generated\n' >&2
   exit 1
 fi
+if grep -Eq 'Vk[A-Z]|PFN_vk|ID3D12|DXGI_' "$repo_root/capi/include/rhift.h"; then
+  printf '[check-linux] internal Vulkan/D3D12/DXGI types leaked into capi/include/rhift.h\n' >&2
+  exit 1
+fi
+printf '[check-linux] rhift_capi --deny-panic-from reachability gate\n'
+python3 -I "$repo_root/tools/check-capi-panic.py" --cruxc "$(dirname "$crux_bin")/cruxc" --unsafe-checks-off
 capi_out="$repo_root/capi/.crux/build/$profile_dir"
-printf '[check-linux] rhift_capi C11 + C++20 + C++23 host tests (%s)\n' "$profile_dir"
+printf '[check-linux] rhift_capi C11 + C++20 + C++23 host tests + 1e6 C ABI fuzzer (%s)\n' "$profile_dir"
 clang -std=c11 -Wall -Wextra -Werror -pedantic -I"$repo_root/capi/include" "$repo_root/capi/tests/test_c11.c" -L"$capi_out" -lrhift -Wl,-rpath,"$capi_out" -o "$capi_out/test_c11"
+clang -O2 -std=c11 -Wall -Wextra -Werror -pedantic -I"$repo_root/capi/include" "$repo_root/capi/tests/fuzz_capi.c" -L"$capi_out" -lrhift -Wl,-rpath,"$capi_out" -o "$capi_out/fuzz_capi"
 clang++ -std=c++20 -fno-exceptions -Wall -Wextra -Werror -I"$repo_root/capi/include" "$repo_root/capi/tests/test_cpp.cpp" -L"$capi_out" -lrhift -Wl,-rpath,"$capi_out" -o "$capi_out/test_cpp20"
 clang++ -std=c++23 -fno-exceptions -Wall -Wextra -Werror -I"$repo_root/capi/include" "$repo_root/capi/tests/test_cpp.cpp" -L"$capi_out" -lrhift -Wl,-rpath,"$capi_out" -o "$capi_out/test_cpp23"
 "$capi_out/test_c11" "$repo_root"
+"$capi_out/fuzz_capi"
 "$capi_out/test_cpp20" "$repo_root"
 "$capi_out/test_cpp23" "$repo_root"
 

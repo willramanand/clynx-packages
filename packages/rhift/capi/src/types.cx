@@ -475,7 +475,7 @@ pub fn decode_handle(raw: u64, want_kind: u8): DecodedHandle? {
 }
 
 pub fn next_gen(cur: u32): u32 {
-    let n = (cur + 1) & 0x00FFFFFF;
+    let n = (cur +% 1) & 0x00FFFFFF;
     if (n == 0) { return 1; }
     return n;
 }

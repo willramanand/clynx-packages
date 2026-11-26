@@ -1,0 +1,52 @@
+# Audited --deny-panic-from allowlist for Rhift C ABI (Linux).
+# Every top-level `export C fn rhift_*` in capi/src/lib.cx is strictly excluded from this list;
+# entries below document audited transitive pre-LLVM checks and C FFI function-pointer calls.
+
+# Rhift C ABI handle-table helpers (all indices/bounds pre-validated before indexing/narrowing)
+rhift_capi::types::decode_handle: constant right-shifts (60, 56, 32 < 64) emit pre-LLVM P0003 before constant folding
+rhift_capi::generic_state::BackendTable.adapter_count: adapter list len fits u32 (bounded by hardware GPU count)
+rhift_capi::generic_state::BackendTable.adapter_info: adapter_index checked < adapters.len() before indexing
+rhift_capi::generic_state::BackendTable.begin_command_list: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.cmd_end_render_pass: loop index bounded by MAX_PASS_CMDS (65536)
+rhift_capi::generic_state::BackendTable.cmd_set_push_constants: loop index bounded by len <= 128
+rhift_capi::generic_state::BackendTable.create_buffer: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_command_pool: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_device: adapter_index checked < adapters.len(); slot bounded by MAX_HANDLES (65536)
+rhift_capi::generic_state::BackendTable.create_graphics_pipeline: vertex bindings <= 16, attrs <= 32, pipeline slot bounded by MAX_HANDLES (65536)
+rhift_capi::generic_state::BackendTable.create_instance: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_sampler: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_texture: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.create_texture_view: slot index bounded by MAX_HANDLES (65536 << u32::MAX)
+rhift_capi::generic_state::BackendTable.destroy_device: loop indices bounded by MAX_HANDLES (65536)
+rhift_capi::generic_state::BackendTable.read_buffer: chunk offset/len validated atomically against buffer size before loop
+rhift_capi::generic_state::BackendTable.write_buffer: chunk offset/len validated atomically against buffer size before loop
+
+# Rhift core + HAL FFI boundaries (validated inputs + Vulkan C function-pointer dispatch)
+rhift::core::CommandList.buffer_barrier: passes validated single-element stack array slice to HAL
+rhift::core::CommandList.copy_buffer: src/dst bounds checked against buffer sizes before HAL dispatch
+rhift::core::CommandList.copy_texture_to_buffer: rect/pitch/offset checked before HAL dispatch
+rhift::core::CommandList.texture_barrier: passes validated single-element stack array slice to HAL
+rhift::core::DeviceCore.collect_retired: loop index bounded by retired entry count
+rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by live handle wrapper
+rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
+rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
+rhift::hal::vulkan::Vulkan.cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
+rhift::hal::vulkan::Vulkan.device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
+rhift::hal::vulkan::Vulkan.device_wait_serial: fixed single-element semaphore wait array indexed at 0
+rhift::hal::vulkan::Vulkan.queue_submit: fixed single-element submit info array indexed at 0
+rhift::retire::RetireQueue.retire: loop index bounded by entries.len()
+rhift::retire::RetireQueue.retire_with_parent: loop index bounded by entries.len()
+
+# Crux stdlib primitives (fallible try_push/try_reserve used throughout C ABI; bounded indexing)
+std::collection::array_list::$drop.ArrayList: drop loop bounded by self.len
+std::collection::array_list::ArrayList.index: callers check idx < len before indexing
+std::collection::array_list::ArrayList.index_mut: callers check idx < len before indexing
+std::collection::array_list::ArrayList.push_within_capacity: only called after try_reserve succeeds
+std::collection::array_list::ArrayList.truncate: loop bounded by self.len
+std::collection::array_list::ArrayList.try_reserve: checked capacity growth returns AllocError on overflow/OOM
+std::memory::alloc_ref::$drop.AllocRef: invokes allocator vtable drop function pointer
+std::sync::arc::AtomicShared.inner: non-null shared refcount control block
+std::sync::arc::release_weak: non-null shared refcount control block
+std::sync::mutex::Mutex.spin: bounded backoff counter in std::sync::Mutex
+std::sync::once::Once.initialize: invokes init_registry fn pointer once at first registry access
+std::sys::posix::futex_wait: stdlib futex timeout conversion

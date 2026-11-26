@@ -555,6 +555,13 @@ pub struct RawTextureViewParts {
     parent_slot: u32;
     parent_gen: u32;
 }
+pub fn TextureView.belongs_to(self: &TextureView, tex: &Texture): bool {
+    let tk = tex.key();
+    return self.res_key.device_id.repr() == tk.device_id.repr()
+        && self.parent_slot == tk.slot
+        && self.parent_gen == tk.generation;
+}
+
 pub fn TextureView.into_raw_parts(self: TextureView): RawTextureViewParts {
     let TextureView { res_key, view_format, view_width, view_height, parent_slot, parent_gen } = move self;
     return RawTextureViewParts {

@@ -438,8 +438,9 @@ fn main(): i32 {
 - **Workaround** (`TEMP WORKAROUND (F-036)` in `src/graph.cx`): Unify render and command pass callbacks into a single `GraphPassFn = &Fn(&mut GraphPass, &Resolved)` so `FrameGraph` instantiates only one `ArenaList<&Fn(...)>` specialization.
 - **What Crux should do**: Include the full parameter and return types of `Fn`/`FnMut`/`FnOnce` trait-object types in generic specialization mangling hashes.
 
-### F-037 (G4): `ArrayList<T>` and `std::memory::replace<T>` do not admit `<linear T>`
-- **Severity**: ugly (workaround required for C ABI handle tables)
+## F-037 (G4): `ArrayList<T>` and `std::memory::replace<T>` do not admit `<linear T>`
+- **Status**: open
+- **Severity**: ugly
 - **Symptom**: Attempting to store a `linear struct` (or `T?` wrapping a `linear struct`) inside `ArrayList<Slot>` or move it out with `std::memory::replace(&mut slot.item, null)` fails with `E0102: type ... is linear, but 'T' in 'len' / 'replace' does not admit linear types (declare <linear T>)`.
 - **Minimal repro**:
   ```crux
@@ -450,8 +451,9 @@ fn main(): i32 {
 - **Workaround** (`TEMP WORKAROUND (F-037)` in `src/core.cx` + `capi/src/generic_state.cx`): Added non-linear `Raw*Parts` structs with `into_raw_parts` / `unsafe fn from_raw_parts` on linear resource tokens (`Buffer`, `Texture`, `TextureView`, `Sampler`, `GraphicsPipeline`, `CommandList<B>`) so handle-table slots store `Raw*Parts?` and reconstruct the linear owners when calling core or retiring.
 - **What Crux should do**: Add `<linear T>` support to `std::memory::replace` / `swap` and container queries (`ArrayList.len`, indexing, `Store<T>` handle tables per spec §6).
 
-### F-038 (G4): Internal `export C fn` C callbacks in dependency packages leak into `--emit-header` and DLL exports
-- **Severity**: ugly (causes header pollution and potential symbol/type collisions with `<vulkan/vulkan.h>`)
+## F-038 (G4): Internal `export C fn` C callbacks in dependency packages leak into `--emit-header` and DLL exports
+- **Status**: open
+- **Severity**: ugly
 - **Symptom**: In Crux, defining a C-ABI callback function to pass to a C library (e.g. Vulkan's `PFN_vkDebugUtilsMessengerCallbackEXT` in `rhift::hal::vulkan`) requires `export C fn`. When a downstream `[lib]` package (`rhift_capi`) builds with `header = "include/rhift.h"`, `cruxc` exports every `export C fn` across all transitive dependencies into the DLL/.so and emits all parameter/return types into `rhift.h` — pulling 1,600 lines of `VkStructureType`, `VkObjectType`, and `VkDebugUtils*` into `rhift.h` (which collides if a C/C++ host also includes `<vulkan/vulkan.h>`).
 - **Minimal repro**:
   ```crux
@@ -461,11 +463,35 @@ fn main(): i32 {
   export C fn my_api(): u32 { return 1; }
   // Generated `api.h` includes `VkStruct` and `internal_cb`.
   ```
-- **Workaround** (`TEMP WORKAROUND (F-038)` in `src/hal/vulkan.cx`): Changed `rhift_core_vk_debug_cb` signature to take `u32` and `(const void*)?` (casting internally) so zero Vulkan C types leak into `capi/include/rhift.h`.
+- **Workaround** (`TEMP WORKAROUND (F-038)` in `src/hal/vulkan.cx`): Changed `rhift_core_vk_debug_cb` signature to take `u32` and `(const void*)?` (atomic counter only, zero stdlib I/O, verified by `--deny-panic-from`) so zero Vulkan C types leak into `capi/include/rhift.h`.
 - **What Crux should do**: Support private C-calling-convention functions (e.g. `extern C fn name(...) { ... }` without `export`, or restrict DLL export / `--emit-header` to `pub export C fn` in the `[lib]` package).
 
-### F-039 (G4): `cruxc --emit-header` emits unguarded target-specific `RHIFT_API` macro
-- **Severity**: nit
+## F-039 (G4): `cruxc --emit-header` emits unguarded target-specific `RHIFT_API` macro
+- **Status**: open
+- **Severity**: minor
 - **Symptom**: Building a `[lib] kind = "shared"` package with `header = "include/rhift.h"` emits `#define RHIFT_API __declspec(dllimport)` on Windows and `#define RHIFT_API` on Linux, without `#if defined(_WIN32)`. In a cross-platform repo/worktree (Windows + WSL Linux), running the Linux build overwrites `include/rhift.h` with a header that lacks `dllimport` for Windows hosts, and vice versa.
-- **Workaround** (`.gitignore`): `capi/include/rhift.h` is gitignored and regenerated per platform by `crux build` before compiling host tests.
+- **Minimal repro**:
+  ```toml
+  # capi/crux.toml
+  [lib]
+  kind = "shared"
+  name = "rhift"
+  header = "include/rhift.h"
+  # Windows emits `#define RHIFT_API __declspec(dllimport)`; Linux emits `#define RHIFT_API`
+  ```
+- **Workaround** (`TEMP WORKAROUND (F-039)` in `.gitignore`): `capi/include/rhift.h` is gitignored and regenerated per platform by `crux build` before compiling host tests.
 - **What Crux should do**: Guard the generated shared-library import macro with `#if defined(_WIN32)` / `#else` so the emitted C11 header is byte-identical and portable across Windows and Linux.
+
+## F-040 (G4): `crux` package tool does not expose `--deny-panic-from` / `--panic-allowlist` (and constant shifts < bitwidth emit pre-LLVM `P0003`)
+- **Status**: open
+- **Severity**: ugly
+- **Symptom**: `crux check` / `crux build` has no `--deny-panic-from` or `--panic-allowlist` CLI flag (nor `[lib]` manifest field), so verifying a multi-package `[lib]` crate (`rhift_capi` depending on `rhift`, `rhift_vulkan`, `rhift_d3d12`) requires constructing a schema-2 `--source-plan` TOML and invoking `cruxc check` directly. Additionally, constant shifts like `raw >> 60` on a `u64` still emit a pre-LLVM `crux_panic (P0003)` shift-count check that triggers `--deny-panic-from`, and `--panic-allowlist` fails with `E0005` on OS-gated symbols that only exist on one OS.
+- **Minimal repro**:
+```crux
+// In a [lib] package with a path dependency:
+export C fn unpack(raw: u64): u8 { return ((raw >> 60) & 0xF) as u8; }
+// 1) `crux check --deny-panic-from=unpack` -> PKG0001: unknown option
+// 2) `cruxc check src/lib.cx --deny-panic-from=unpack` -> E0613: unpack -> crux_panic (P0003)
+```
+- **Workaround** (`TEMP WORKAROUND (F-040)` in `tools/check-capi-panic.py`): Synthesizes a temporary schema-2 `--source-plan` and invokes `cruxc check capi/src/lib.cx --unsafe-checks=off --deny-panic-from=<all 45 export C symbols>` with platform-specific `capi/panic-allowlist-{windows,linux}.txt` files wired into `tools/check.ps1` and `tools/check-linux.sh`.
+- **What Crux should do**: Support `deny-panic-from` / `panic-allowlist` in `crux check/build` (or `[lib]` in `crux.toml`), fold constant shift-count checks (`literal < bitwidth`) before IR emission, and allow `@target::os(...)` guards or optional entries in panic allowlists.

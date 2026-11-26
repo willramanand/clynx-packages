@@ -1743,7 +1743,7 @@ pub unsafe fn D3d12.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlo
             let st = g.get_mut();
             for (var i: usize = 0; i < st.buffers.len(); i += 1) {
                 if (!st.buffers[i].alive) {
-                    var gen = st.buffers[i].generation + 1;
+                    var gen = st.buffers[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.buffers[i] = D3d12BufferSlot {
                         res: move res,
@@ -1992,7 +1992,7 @@ pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureDesc): RawS
             let st = g.get_mut();
             for (var i: usize = 0; i < st.textures.len(); i += 1) {
                 if (!st.textures[i].alive) {
-                    var gen = st.textures[i].generation + 1;
+                    var gen = st.textures[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.textures[i] = D3d12TextureSlot {
                         res: move res,
@@ -2129,7 +2129,7 @@ pub unsafe fn D3d12.create_texture_view(
             }
             for (var i: usize = 0; i < st.views.len(); i += 1) {
                 if (!st.views[i].alive) {
-                    var gen = st.views[i].generation + 1;
+                    var gen = st.views[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.views[i] = D3d12ViewSlot {
                         res: move res,
@@ -2192,7 +2192,7 @@ pub unsafe fn D3d12.create_sampler(dev_raw: RawDevice, desc: &SamplerDesc): RawS
         let st = g.get_mut();
         for (var i: usize = 0; i < st.samplers.len(); i += 1) {
             if (!st.samplers[i].alive) {
-                var gen = st.samplers[i].generation + 1;
+                var gen = st.samplers[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 st.samplers[i] = D3d12SamplerSlot { generation: gen, alive: true };
                 return ok(RawSlot { slot: i as u32, generation: gen });
@@ -2314,17 +2314,19 @@ fn validate_dxil_container(blob: Slice<u8>): bool {
         return false;
     }
     let part_count = u32.from_le_bytes([blob[28], blob[29], blob[30], blob[31]]) as u64;
-    if (part_count == 0) {
+    if (part_count == 0 || part_count > 64) {
         return false;
     }
     let table_end: u64 = 32 + part_count * 4;
     if (table_end > len_u64) {
         return false;
     }
+    var min_next_off: u64 = table_end;
+    var has_shader_part = false;
     for (var i: u64 = 0; i < part_count; i += 1) {
         let pos = (32 + i * 4) as usize;
         let off = u32.from_le_bytes([blob[pos], blob[pos + 1], blob[pos + 2], blob[pos + 3]]) as u64;
-        if (off < table_end || off + 8 > len_u64) {
+        if (off < min_next_off || off + 8 > len_u64) {
             return false;
         }
         let p = off as usize;
@@ -2332,8 +2334,20 @@ fn validate_dxil_container(blob: Slice<u8>): bool {
         if (part_size > len_u64 - (off + 8)) {
             return false;
         }
+        min_next_off = off + 8 + part_size;
+        // Require at least one DXIL / SHDR / SHEX bytecode chunk.
+        let b0 = blob[p];
+        let b1 = blob[p + 1];
+        let b2 = blob[p + 2];
+        let b3 = blob[p + 3];
+        let is_dxil = (b0 == 0x44 && b1 == 0x58 && b2 == 0x49 && b3 == 0x4C);
+        let is_shdr = (b0 == 0x53 && b1 == 0x48 && b2 == 0x44 && b3 == 0x52);
+        let is_shex = (b0 == 0x53 && b1 == 0x48 && b2 == 0x45 && b3 == 0x58);
+        if ((is_dxil || is_shdr || is_shex) && part_size >= 4) {
+            has_shader_part = true;
+        }
     }
-    return true;
+    return has_shader_part;
 }
 
 pub unsafe fn D3d12.create_graphics_pipeline(
@@ -2515,7 +2529,7 @@ pub unsafe fn D3d12.create_graphics_pipeline(
             let st = g.get_mut();
             for (var i: usize = 0; i < st.gfx_pipelines.len(); i += 1) {
                 if (!st.gfx_pipelines[i].alive) {
-                    var gen = st.gfx_pipelines[i].generation + 1;
+                    var gen = st.gfx_pipelines[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.gfx_pipelines[i] = D3d12PipelineSlot {
                         root_sig: move root_sig,
@@ -2595,7 +2609,7 @@ pub unsafe fn D3d12.create_compute_pipeline(
             let st = g.get_mut();
             for (var i: usize = 0; i < st.compute_pipelines.len(); i += 1) {
                 if (!st.compute_pipelines[i].alive) {
-                    var gen = st.compute_pipelines[i].generation + 1;
+                    var gen = st.compute_pipelines[i].generation +% 1;
                     if (gen == 0) { gen = 1; }
                     st.compute_pipelines[i] = D3d12PipelineSlot {
                         root_sig: move root_sig,

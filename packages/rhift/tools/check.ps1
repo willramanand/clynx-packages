@@ -84,9 +84,12 @@ Write-Host "[check] rhift_capi build (rhift.dll + rhift.h) $($extra -join ' ')"
 if ($LASTEXITCODE -ne 0) { throw "rhift_capi build failed ($LASTEXITCODE)" }
 $rhiftH = Join-Path $repoRoot 'capi\include\rhift.h'
 if (-not (Test-Path -LiteralPath $rhiftH)) { throw "rhift.h was not generated" }
-if ((Select-String -Path $rhiftH -Pattern 'VkStructureType|VkDebugUtils').Count -ne 0) {
-    throw "internal Vulkan types leaked into capi/include/rhift.h"
+if ((Select-String -Path $rhiftH -Pattern 'Vk[A-Z]|PFN_vk|ID3D12|DXGI_').Count -ne 0) {
+    throw "internal Vulkan/D3D12/DXGI types leaked into capi/include/rhift.h"
 }
+Write-Host "[check] rhift_capi --deny-panic-from reachability gate"
+& python -I (Join-Path $repoRoot 'tools\check-capi-panic.py') --cruxc (Join-Path (Split-Path -Parent $CruxBin) 'cruxc.exe') --unsafe-checks-off
+if ($LASTEXITCODE -ne 0) { throw "rhift_capi --deny-panic-from gate failed ($LASTEXITCODE)" }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $clangExe = 'C:\Program Files\LLVM\bin\clang.exe'
 $clangppExe = 'C:\Program Files\LLVM\bin\clang++.exe'
@@ -99,18 +102,21 @@ if (-not (Test-Path -LiteralPath $clangppExe)) {
     if ($cpp) { $clangppExe = $cpp.Source }
 }
 if ((Test-Path -LiteralPath $vswhere) -and (Test-Path -LiteralPath $clangExe) -and (Test-Path -LiteralPath $clangppExe)) {
-    Write-Host "[check] rhift_capi C11 + C++20 + C++23 host tests ($profileDir)"
+    Write-Host "[check] rhift_capi C11 + C++20 + C++23 host tests + 1e6 C ABI fuzzer ($profileDir)"
     $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
     $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
     $capiOut = Join-Path $repoRoot "capi\.crux\build\$profileDir"
     $capiInc = Join-Path $repoRoot 'capi\include'
     $c11Src = Join-Path $repoRoot 'capi\tests\test_c11.c'
     $cppSrc = Join-Path $repoRoot 'capi\tests\test_cpp.cpp'
-    $buildHostCmd = "call `"$vcvars`" >nul && `"$clangExe`" -std=c11 -Wall -Wextra -Werror -pedantic -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$c11Src`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_c11.exe`" && `"$clangppExe`" -std=c++20 -fno-exceptions -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$cppSrc`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_cpp20.exe`" && `"$clangppExe`" -std=c++23 -fno-exceptions -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$cppSrc`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_cpp23.exe`""
+    $fuzzSrc = Join-Path $repoRoot 'capi\tests\fuzz_capi.c'
+    $buildHostCmd = "call `"$vcvars`" >nul && `"$clangExe`" -std=c11 -Wall -Wextra -Werror -pedantic -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$c11Src`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_c11.exe`" && `"$clangExe`" -O2 -std=c11 -Wall -Wextra -Werror -pedantic -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$fuzzSrc`" `"$capiOut\rhift.lib`" -o `"$capiOut\fuzz_capi.exe`" && `"$clangppExe`" -std=c++20 -fno-exceptions -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$cppSrc`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_cpp20.exe`" && `"$clangppExe`" -std=c++23 -fno-exceptions -Wall -Wextra -Werror -D_CRT_SECURE_NO_WARNINGS -I`"$capiInc`" `"$cppSrc`" `"$capiOut\rhift.lib`" -o `"$capiOut\test_cpp23.exe`""
     & cmd.exe /c $buildHostCmd
     if ($LASTEXITCODE -ne 0) { throw "rhift_capi host test compile failed ($LASTEXITCODE)" }
     & (Join-Path $capiOut 'test_c11.exe') $repoRoot
     if ($LASTEXITCODE -ne 0) { throw "test_c11.exe failed ($LASTEXITCODE)" }
+    & (Join-Path $capiOut 'fuzz_capi.exe')
+    if ($LASTEXITCODE -ne 0) { throw "fuzz_capi.exe failed ($LASTEXITCODE)" }
     & (Join-Path $capiOut 'test_cpp20.exe') $repoRoot
     if ($LASTEXITCODE -ne 0) { throw "test_cpp20.exe failed ($LASTEXITCODE)" }
     & (Join-Path $capiOut 'test_cpp23.exe') $repoRoot

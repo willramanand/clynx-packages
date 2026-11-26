@@ -92,10 +92,22 @@ import types::RhiftTextureView;
 import types::RhiftTextureViewDesc;
 import types::RhiftViewport;
 
+const MAX_HANDLES: usize = 65536;
 const MAX_SHADER_BYTES: usize = 16 * 1024 * 1024;
 const MAX_VERTEX_BINDINGS: usize = 16;
 const MAX_VERTEX_ATTRS: usize = 32;
 const MAX_PASS_CMDS: usize = 65536;
+
+fn max_mip_levels(w: u32, h: u32): u32 {
+    var m = w;
+    if (h > m) { m = h; }
+    var levels: u32 = 1;
+    while (m > 1) {
+        m = m >> 1;
+        levels += 1;
+    }
+    return levels;
+}
 
 struct InstSlot<B: Backend> {
     gen: u32;
@@ -104,6 +116,7 @@ struct InstSlot<B: Backend> {
 
 struct DevSlot<B: Backend> {
     gen: u32;
+    last_submitted_serial: u64;
     dev: Device<B>?;
 }
 
@@ -162,6 +175,7 @@ struct CmdSlot<B: Backend> {
     owner_dev: u64;
     parts: RawCommandListParts?;
     in_pass: bool;
+    pass_fault: bool;
     pass_desc: RenderPassDesc;
     color_view_h: RhiftTextureView;
     depth_view_h: RhiftTextureView;
@@ -348,6 +362,7 @@ pub fn BackendTable.create_instance(
                     return RhiftStatus.ok;
                 }
             }
+            if (self.insts.len() >= MAX_HANDLES) { return RhiftStatus.out_of_memory; }
             let idx = self.insts.len() as u32;
             match self.insts.try_push(InstSlot<B> { gen: 1, inst: move inst }) {
                 ok() => {
@@ -477,13 +492,15 @@ pub fn BackendTable.create_device(
             if (self.devs[i].dev == null) {
                 let g = types::next_gen(self.devs[i].gen);
                 self.devs[i].gen = g;
+                self.devs[i].last_submitted_serial = 0;
                 self.devs[i].dev = move dev;
                 *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, g, i as u32) };
                 return RhiftStatus.ok;
             }
         }
+        if (self.devs.len() >= MAX_HANDLES) { return RhiftStatus.out_of_memory; }
         let idx = self.devs.len() as u32;
-        match self.devs.try_push(DevSlot<B> { gen: 1, dev: move dev }) {
+        match self.devs.try_push(DevSlot<B> { gen: 1, last_submitted_serial: 0, dev: move dev }) {
             ok() => {
                 *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, 1, idx) };
                 return RhiftStatus.ok;
@@ -674,6 +691,15 @@ pub fn BackendTable.create_buffer(
                 return RhiftStatus.ok;
             }
         }
+        if (self.buffers.len() >= MAX_HANDLES) {
+            if let dev = &self.devs[dl.idx].dev {
+                unsafe {
+                    let b = Buffer.from_raw_parts(parts);
+                    discard dev.core.retire_buffer(move b, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                }
+            }
+            return RhiftStatus.out_of_memory;
+        }
         let idx = self.buffers.len() as u32;
         match self.buffers.try_push(BufSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
@@ -828,14 +854,18 @@ pub fn BackendTable.retire_buffer(
     if (dl.status.raw() != 0) { return dl.status; }
     let bl = self.resolve_buf(dev_h.raw, buf_h);
     if (bl.status.raw() != 0) { return bl.status; }
+    let last_serial = self.devs[dl.idx].last_submitted_serial;
     if let dev = &self.devs[dl.idx].dev {
-        if (after.queue_id != dev.graphics.id().repr()) {
+        var retire_serial = after.serial;
+        if (after.queue_id == 0 && after.serial == 0) {
+            retire_serial = last_serial;
+        } else if (after.queue_id != dev.graphics.id().repr()) {
             return RhiftStatus.queue_mismatch;
         }
         if let bp = memory::replace(&mut self.buffers[bl.idx].parts, null) {
             self.buffers[bl.idx].owner_dev = 0;
             self.buffers[bl.idx].gen = types::next_gen(self.buffers[bl.idx].gen);
-            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(retire_serial) };
             unsafe {
                 let b = Buffer.from_raw_parts(bp);
                 return match dev.core.retire_buffer(move b, sub) {
@@ -869,6 +899,16 @@ pub fn BackendTable.create_texture(
     if (depth == 0) { depth = 1; }
     var mips = desc.mip_levels;
     if (mips == 0) { mips = 1; }
+    if (desc.width == 0 || desc.height == 0 || desc.width > 16384 || desc.height > 16384) {
+        return RhiftStatus.invalid_arg;
+    }
+    if (mips > 16 || mips > max_mip_levels(desc.width, desc.height)) {
+        return RhiftStatus.invalid_arg;
+    }
+    // Reject conflicting color_attachment (bit 2) and depth_stencil (bit 3) flags simultaneously.
+    if ((desc.usage_bits & (1 << 2)) != 0 && (desc.usage_bits & (1 << 3)) != 0) {
+        return RhiftStatus.invalid_arg;
+    }
 
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
@@ -893,6 +933,15 @@ pub fn BackendTable.create_texture(
                 *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, g, i as u32) };
                 return RhiftStatus.ok;
             }
+        }
+        if (self.textures.len() >= MAX_HANDLES) {
+            if let dev = &self.devs[dl.idx].dev {
+                unsafe {
+                    let t = Texture.from_raw_parts(parts);
+                    discard dev.core.retire_texture(move t, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                }
+            }
+            return RhiftStatus.out_of_memory;
         }
         let idx = self.textures.len() as u32;
         match self.textures.try_push(TexSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
@@ -924,14 +973,18 @@ pub fn BackendTable.retire_texture(
     if (dl.status.raw() != 0) { return dl.status; }
     let tl = self.resolve_tex(dev_h.raw, tex_h);
     if (tl.status.raw() != 0) { return tl.status; }
+    let last_serial = self.devs[dl.idx].last_submitted_serial;
     if let dev = &self.devs[dl.idx].dev {
-        if (after.queue_id != dev.graphics.id().repr()) {
+        var retire_serial = after.serial;
+        if (after.queue_id == 0 && after.serial == 0) {
+            retire_serial = last_serial;
+        } else if (after.queue_id != dev.graphics.id().repr()) {
             return RhiftStatus.queue_mismatch;
         }
         if let tp = memory::replace(&mut self.textures[tl.idx].parts, null) {
             self.textures[tl.idx].owner_dev = 0;
             self.textures[tl.idx].gen = types::next_gen(self.textures[tl.idx].gen);
-            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(retire_serial) };
             unsafe {
                 let t = Texture.from_raw_parts(tp);
                 return match dev.core.retire_texture(move t, sub) {
@@ -969,6 +1022,10 @@ pub fn BackendTable.create_texture_view(
             let vd = TextureViewDesc { format: fmt, base_mip: desc.base_mip, mip_count: mip_count };
             unsafe {
                 let tex = Texture.from_raw_parts(tp);
+                if (fmt != Format.unknown && fmt != tex.format()) {
+                    discard (move tex).into_raw_parts();
+                    return RhiftStatus.invalid_arg;
+                }
                 let res = dev.core.create_texture_view(&tex, vd);
                 discard (move tex).into_raw_parts();
                 match move res {
@@ -988,6 +1045,15 @@ pub fn BackendTable.create_texture_view(
                 *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, g, i as u32) };
                 return RhiftStatus.ok;
             }
+        }
+        if (self.views.len() >= MAX_HANDLES) {
+            if let dev = &self.devs[dl.idx].dev {
+                unsafe {
+                    let v = TextureView.from_raw_parts(vp);
+                    discard dev.core.retire_texture_view(move v, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                }
+            }
+            return RhiftStatus.out_of_memory;
         }
         let idx = self.views.len() as u32;
         match self.views.try_push(ViewSlot { gen: 1, owner_dev: dev_h.raw, parts: vp }) {
@@ -1019,14 +1085,18 @@ pub fn BackendTable.retire_texture_view(
     if (dl.status.raw() != 0) { return dl.status; }
     let vl = self.resolve_view(dev_h.raw, view_h);
     if (vl.status.raw() != 0) { return vl.status; }
+    let last_serial = self.devs[dl.idx].last_submitted_serial;
     if let dev = &self.devs[dl.idx].dev {
-        if (after.queue_id != dev.graphics.id().repr()) {
+        var retire_serial = after.serial;
+        if (after.queue_id == 0 && after.serial == 0) {
+            retire_serial = last_serial;
+        } else if (after.queue_id != dev.graphics.id().repr()) {
             return RhiftStatus.queue_mismatch;
         }
         if let vp = memory::replace(&mut self.views[vl.idx].parts, null) {
             self.views[vl.idx].owner_dev = 0;
             self.views[vl.idx].gen = types::next_gen(self.views[vl.idx].gen);
-            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(retire_serial) };
             unsafe {
                 let v = TextureView.from_raw_parts(vp);
                 return match dev.core.retire_texture_view(move v, sub) {
@@ -1078,6 +1148,15 @@ pub fn BackendTable.create_sampler(
                 return RhiftStatus.ok;
             }
         }
+        if (self.samplers.len() >= MAX_HANDLES) {
+            if let dev = &self.devs[dl.idx].dev {
+                unsafe {
+                    let s = Sampler.from_raw_parts(parts);
+                    discard dev.core.retire_sampler(move s, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                }
+            }
+            return RhiftStatus.out_of_memory;
+        }
         let idx = self.samplers.len() as u32;
         match self.samplers.try_push(SampSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
@@ -1108,14 +1187,18 @@ pub fn BackendTable.retire_sampler(
     if (dl.status.raw() != 0) { return dl.status; }
     let sl = self.resolve_samp(dev_h.raw, samp_h);
     if (sl.status.raw() != 0) { return sl.status; }
+    let last_serial = self.devs[dl.idx].last_submitted_serial;
     if let dev = &self.devs[dl.idx].dev {
-        if (after.queue_id != dev.graphics.id().repr()) {
+        var retire_serial = after.serial;
+        if (after.queue_id == 0 && after.serial == 0) {
+            retire_serial = last_serial;
+        } else if (after.queue_id != dev.graphics.id().repr()) {
             return RhiftStatus.queue_mismatch;
         }
         if let sp = memory::replace(&mut self.samplers[sl.idx].parts, null) {
             self.samplers[sl.idx].owner_dev = 0;
             self.samplers[sl.idx].gen = types::next_gen(self.samplers[sl.idx].gen);
-            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(retire_serial) };
             unsafe {
                 let s = Sampler.from_raw_parts(sp);
                 return match dev.core.retire_sampler(move s, sub) {
@@ -1193,6 +1276,9 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
             unsafe {
                 for (var i: usize = 0; i < desc.vertex_binding_count; i += 1) {
                     let b = *p.add(i);
+                    if ((b.binding as usize) >= MAX_VERTEX_BINDINGS) {
+                        return RhiftStatus.invalid_arg;
+                    }
                     vbs.push_within_capacity(VertexBinding {
                         binding: b.binding, stride: b.stride, per_instance: b.per_instance != 0,
                     });
@@ -1213,6 +1299,9 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
             unsafe {
                 for (var i: usize = 0; i < desc.vertex_attribute_count; i += 1) {
                     let a = *p.add(i);
+                    if ((a.binding as usize) >= MAX_VERTEX_BINDINGS || (a.location as usize) >= MAX_VERTEX_ATTRS) {
+                        return RhiftStatus.invalid_arg;
+                    }
                     let af_o = types::conv_format(a.format);
                     if let af = af_o {
                         vas.push_within_capacity(VertexAttribute {
@@ -1266,6 +1355,15 @@ pub unsafe fn BackendTable.create_graphics_pipeline(
                 return RhiftStatus.ok;
             }
         }
+        if (self.pipelines.len() >= MAX_HANDLES) {
+            if let dev = &self.devs[dl.idx].dev {
+                unsafe {
+                    let gp = GraphicsPipeline.from_raw_parts(parts);
+                    discard dev.core.retire_graphics_pipeline(move gp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                }
+            }
+            return RhiftStatus.out_of_memory;
+        }
         let idx = self.pipelines.len() as u32;
         match self.pipelines.try_push(PipeSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
             ok() => {
@@ -1296,14 +1394,18 @@ pub fn BackendTable.retire_graphics_pipeline(
     if (dl.status.raw() != 0) { return dl.status; }
     let pl = self.resolve_pipe(dev_h.raw, pipe_h);
     if (pl.status.raw() != 0) { return pl.status; }
+    let last_serial = self.devs[dl.idx].last_submitted_serial;
     if let dev = &self.devs[dl.idx].dev {
-        if (after.queue_id != dev.graphics.id().repr()) {
+        var retire_serial = after.serial;
+        if (after.queue_id == 0 && after.serial == 0) {
+            retire_serial = last_serial;
+        } else if (after.queue_id != dev.graphics.id().repr()) {
             return RhiftStatus.queue_mismatch;
         }
         if let pp = memory::replace(&mut self.pipelines[pl.idx].parts, null) {
             self.pipelines[pl.idx].owner_dev = 0;
             self.pipelines[pl.idx].gen = types::next_gen(self.pipelines[pl.idx].gen);
-            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(retire_serial) };
             unsafe {
                 let p = GraphicsPipeline.from_raw_parts(pp);
                 return match dev.core.retire_graphics_pipeline(move p, sub) {
@@ -1351,6 +1453,7 @@ pub fn BackendTable.create_command_pool(
                 return RhiftStatus.ok;
             }
         }
+        if (self.pools.len() >= MAX_HANDLES) { return RhiftStatus.out_of_memory; }
         let idx = self.pools.len() as u32;
         match self.pools.try_push(PoolSlot<B> { gen: 1, owner_dev: dev_h.raw, pool: move pool }) {
             ok() => {
@@ -1406,6 +1509,7 @@ pub fn BackendTable.begin_command_list(
                 self.cmds[i].owner_dev = dev_h.raw;
                 self.cmds[i].parts = clp;
                 self.cmds[i].in_pass = false;
+                self.cmds[i].pass_fault = false;
                 self.cmds[i].pass_desc = empty_render_pass_desc();
                 self.cmds[i].color_view_h = RhiftTextureView { raw: 0 };
                 self.cmds[i].depth_view_h = RhiftTextureView { raw: 0 };
@@ -1414,12 +1518,20 @@ pub fn BackendTable.begin_command_list(
                 return RhiftStatus.ok;
             }
         }
+        if (self.cmds.len() >= MAX_HANDLES) {
+            unsafe {
+                let cl = CommandList<B>.from_raw_parts(clp);
+                (move cl).abandon();
+            }
+            return RhiftStatus.out_of_memory;
+        }
         let idx = self.cmds.len() as u32;
         let slot = CmdSlot<B> {
             gen: 1,
             owner_dev: dev_h.raw,
             parts: clp,
             in_pass: false,
+            pass_fault: false,
             pass_desc: empty_render_pass_desc(),
             color_view_h: RhiftTextureView { raw: 0 },
             depth_view_h: RhiftTextureView { raw: 0 },
@@ -1587,6 +1699,9 @@ pub fn BackendTable.cmd_copy_texture_to_buffer(
     row_pitch: u32,
     buf_offset: u64,
 ): RhiftStatus {
+    if (width == 0 || height == 0 || row_pitch == 0 || (row_pitch & 255) != 0 || (buf_offset & 511) != 0) {
+        return RhiftStatus.invalid_arg;
+    }
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
@@ -1622,7 +1737,9 @@ pub fn BackendTable.cmd_begin_render_pass(
     cl_h: RhiftCommandList,
     desc: &RhiftRenderPassDesc,
 ): RhiftStatus {
-    if (desc.width == 0 || desc.height == 0) { return RhiftStatus.invalid_arg; }
+    if (desc.width == 0 || desc.height == 0 || desc.width > 16384 || desc.height > 16384) {
+        return RhiftStatus.invalid_arg;
+    }
     if (desc.has_color == 0 && desc.has_depth == 0) { return RhiftStatus.invalid_arg; }
 
     let dl = self.resolve_dev(dev_h);
@@ -1710,29 +1827,45 @@ pub fn BackendTable.cmd_end_render_pass(
     self.cmds[cl_l.idx].color_view_h = RhiftTextureView { raw: 0 };
     self.cmds[cl_l.idx].depth_view_h = RhiftTextureView { raw: 0 };
 
-    // H3: pre-validate attachment views and every referenced pipeline/buffer BEFORE opening
-    // the native render pass so retired mid-pass handles never emit corrupted draws.
+    // H3 + M2: pre-validate attachment views and every referenced pipeline/buffer BEFORE opening
+    // the native render pass; on failure, latch `pass_fault = true` so `queue_submit` refuses
+    // to silently submit a command list with a dropped render pass.
     if (color_vh.raw != 0) {
         let vl = self.resolve_view(dev_h.raw, color_vh);
-        if (vl.status.raw() != 0) { return vl.status; }
+        if (vl.status.raw() != 0) {
+            self.cmds[cl_l.idx].pass_fault = true;
+            return vl.status;
+        }
     }
     if (depth_vh.raw != 0) {
         let vl = self.resolve_view(dev_h.raw, depth_vh);
-        if (vl.status.raw() != 0) { return vl.status; }
+        if (vl.status.raw() != 0) {
+            self.cmds[cl_l.idx].pass_fault = true;
+            return vl.status;
+        }
     }
     for (var i: usize = 0; i < recorded.len(); i += 1) {
         match recorded[i] {
             .set_pipeline { pipe } => {
                 let pl = self.resolve_pipe(dev_h.raw, pipe);
-                if (pl.status.raw() != 0) { return pl.status; }
+                if (pl.status.raw() != 0) {
+                    self.cmds[cl_l.idx].pass_fault = true;
+                    return pl.status;
+                }
             },
             .set_vb { binding: _, buf, offset: _, stride: _ } => {
                 let bl = self.resolve_buf(dev_h.raw, buf);
-                if (bl.status.raw() != 0) { return bl.status; }
+                if (bl.status.raw() != 0) {
+                    self.cmds[cl_l.idx].pass_fault = true;
+                    return bl.status;
+                }
             },
             .set_ib { buf, offset: _, fmt: _ } => {
                 let bl = self.resolve_buf(dev_h.raw, buf);
-                if (bl.status.raw() != 0) { return bl.status; }
+                if (bl.status.raw() != 0) {
+                    self.cmds[cl_l.idx].pass_fault = true;
+                    return bl.status;
+                }
             },
             _ => {},
         }
@@ -1819,6 +1952,13 @@ pub fn BackendTable.cmd_set_viewport(
     cl_h: RhiftCommandList,
     vp: &RhiftViewport,
 ): RhiftStatus {
+    if (!(vp.x == vp.x) || !(vp.y == vp.y) || !(vp.width == vp.width) || !(vp.height == vp.height)
+        || !(vp.min_depth == vp.min_depth) || !(vp.max_depth == vp.max_depth)
+        || vp.width <= 0.0 || vp.height <= 0.0 || vp.width > 32768.0 || vp.height > 32768.0
+        || vp.min_depth < 0.0 || vp.max_depth > 1.0 || vp.min_depth > vp.max_depth)
+    {
+        return RhiftStatus.invalid_arg;
+    }
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
@@ -1838,6 +1978,12 @@ pub fn BackendTable.cmd_set_scissor(
     cl_h: RhiftCommandList,
     sc: &RhiftScissor,
 ): RhiftStatus {
+    if (sc.x < 0 || sc.y < 0
+        || ((sc.x as i64) +% (sc.width as i64)) > 2147483647
+        || ((sc.y as i64) +% (sc.height as i64)) > 2147483647)
+    {
+        return RhiftStatus.invalid_arg;
+    }
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
@@ -1859,7 +2005,7 @@ pub unsafe fn BackendTable.cmd_set_push_constants(
     data: const u8*,
     len: u32,
 ): RhiftStatus {
-    if (len == 0 || len > 128 || (offset % 4) != 0 || (len % 4) != 0 || offset > 128 || len > 128 - offset) {
+    if (len == 0 || len > 128 || (offset & 3) != 0 || (len & 3) != 0 || offset > 128 || len > 128 - offset) {
         return RhiftStatus.invalid_arg;
     }
     let dl = self.resolve_dev(dev_h);
@@ -1889,6 +2035,7 @@ pub fn BackendTable.cmd_set_vertex_buffer(
     offset: u64,
     stride: u32,
 ): RhiftStatus {
+    if ((binding as usize) >= MAX_VERTEX_BINDINGS) { return RhiftStatus.invalid_arg; }
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
@@ -1986,28 +2133,39 @@ pub fn BackendTable.queue_submit(
     if (dl.status.raw() != 0) { return dl.status; }
     let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
     if (cl_l.status.raw() != 0) { return cl_l.status; }
-    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].in_pass || self.cmds[cl_l.idx].pass_fault) { return RhiftStatus.invalid_state; }
 
     if let clp = memory::replace(&mut self.cmds[cl_l.idx].parts, null) {
         self.cmds[cl_l.idx].owner_dev = 0;
         self.cmds[cl_l.idx].gen = types::next_gen(self.cmds[cl_l.idx].gen);
         self.cmds[cl_l.idx].pass_cmds.clear();
+        var submitted_serial: u64 = 0;
+        var ok_submit = false;
+        var err_status = RhiftStatus.ok;
         if let dev = &mut self.devs[dl.idx].dev {
             unsafe {
                 let cl = CommandList<B>.from_raw_parts(clp);
                 match dev.graphics.submit(&dev.core, move cl) {
                     ok(sub) => {
+                        submitted_serial = sub.serial.repr();
+                        ok_submit = true;
                         *out = RhiftSubmission {
                             queue_id: sub.queue.repr(),
                             _pad0: 0,
-                            serial: sub.serial.repr(),
+                            serial: submitted_serial,
                         };
-                        return RhiftStatus.ok;
                     },
-                    err(e) => { return types::map_gpu_error(e); },
+                    err(e) => { err_status = types::map_gpu_error(e); },
                 }
             }
         }
+        if (ok_submit) {
+            if (submitted_serial > self.devs[dl.idx].last_submitted_serial) {
+                self.devs[dl.idx].last_submitted_serial = submitted_serial;
+            }
+            return RhiftStatus.ok;
+        }
+        return err_status;
     }
     return RhiftStatus.stale_handle;
 }
@@ -2020,6 +2178,9 @@ pub fn BackendTable.queue_wait(
 ): RhiftStatus {
     let dl = self.resolve_dev(dev_h);
     if (dl.status.raw() != 0) { return dl.status; }
+    if (sub.serial > self.devs[dl.idx].last_submitted_serial) {
+        return RhiftStatus.invalid_arg;
+    }
     if let dev = &self.devs[dl.idx].dev {
         let s = Submission {
             queue: QueueId.from_repr(sub.queue_id),

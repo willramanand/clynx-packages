@@ -839,7 +839,7 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
         let store = g.get_mut();
         for (var i: usize = 0; i < store.buffers.len(); i += 1) {
             if (!store.buffers[i].alive) {
-                var gen = store.buffers[i].generation + 1;
+                var gen = store.buffers[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.buffers[i] = NullBufferSlot {
                     data: move data,
@@ -959,7 +959,7 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
         let store = g.get_mut();
         for (var i: usize = 0; i < store.textures.len(); i += 1) {
             if (!store.textures[i].alive) {
-                var gen = store.textures[i].generation + 1;
+                var gen = store.textures[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.textures[i] = NullTextureSlot {
                     width: desc.width,
@@ -1024,7 +1024,7 @@ pub unsafe fn Null.create_texture_view(
         }
         for (var i: usize = 0; i < store.views.len(); i += 1) {
             if (!store.views[i].alive) {
-                var gen = store.views[i].generation + 1;
+                var gen = store.views[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.views[i] = NullViewSlot {
                     tex_slot: tex_slot,
@@ -1067,7 +1067,7 @@ pub unsafe fn Null.destroy_texture_view(dev: RawDevice, slot: u32, generation: u
 fn alloc_simple_slot(list: &mut ArrayList<NullSimpleSlot>, counter: &Atomic<u64>): RawSlot fails GpuError {
     for (var i: usize = 0; i < list.len(); i += 1) {
         if (!(*list)[i].alive) {
-            var gen = (*list)[i].generation + 1;
+            var gen = (*list)[i].generation +% 1;
             if (gen == 0) { gen = 1; }
             (*list)[i] = NullSimpleSlot { generation: gen, alive: true };
             discard counter.fetch_add_wrapping(1);
