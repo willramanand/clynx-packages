@@ -29,7 +29,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [x] **P2.3 Multi-host & DLL gate** (object-linked C11, C++17, external Crux, `host_loop.c`, 1M fuzz, and `--deny-panic-from` gate pass; full DLL link activates once Cairn `RF2.a`/`RF2.b` lands): Counter vertical slice driven from C, C++, and Crux hosts; `host_loop.c` wait-source test; 1e6 forged-handle & ABI fuzzing; never-abort reachability gate.
 
 ## P3 — Rhift Renderer (after Rhift G2 lands)
-- [ ] **P3.1 Win32 windowing + `RhiftRenderer<B>` core**: HWND + DirectComposition swapchain, DXGI waitable frame pacing, `DisplayList` / 64 B `QuadInstance` + offline Slang DXIL/SPIR-V shaders (`@build::embed`), damage tracking.
+- [ ] **P3.1 Win32 windowing + `RhiftRenderer<B>` core** *(Win32 HWND + DPI + custom chrome `WM_NCHITTEST` + `IMM32` + clipboard + DirectWrite COM `TextBackend` done in `src/platform/win32/`; Rhift swapchain/shaders await Rhift G2)*: HWND + DirectComposition swapchain, DXGI waitable frame pacing, `DisplayList` / 64 B `QuadInstance` + offline Slang DXIL/SPIR-V shaders (`@build::embed`), damage tracking.
 - [ ] **P3.2 Full modern UI paint pipeline**: rounded rects, per-side dashed/colored borders, multi-stop & radial gradients, Levien shadows, Slug/GPUI #66809 winding-number paths & SVGs, `ImageCache` (WIC + bounded PNG/QOI), A8/ClearType/color glyph upload, clip stack.
 - [ ] **P3.3 Layers, materials & `ADOPT` seam**: W3C blend-mode layers via `rhift::graph`, dual-filter backdrop blur materials + solid fallback + `reduce_transparency`, DWM Mica/Acrylic, `ADOPT` external-surface seam, WARP + hardware golden frames.
 

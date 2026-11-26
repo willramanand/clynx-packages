@@ -1,0 +1,144 @@
+module platform::win32::win32_test;
+
+@target::os("windows")
+import platform::win32::dwrite::DirectWriteBackend;
+@target::os("windows")
+import platform::win32::window::ChromeConfig;
+@target::os("windows")
+import platform::win32::window::HTCAPTION;
+@target::os("windows")
+import platform::win32::window::HTCLIENT;
+@target::os("windows")
+import platform::win32::window::HTLEFT;
+@target::os("windows")
+import platform::win32::window::HTMAXBUTTON;
+@target::os("windows")
+import platform::win32::window::HTTOPLEFT;
+@target::os("windows")
+import platform::win32::window::WM_CHAR;
+@target::os("windows")
+import platform::win32::window::WM_CLOSE;
+@target::os("windows")
+import platform::win32::window::WM_NCHITTEST;
+@target::os("windows")
+import platform::win32::window::WM_SIZE;
+@target::os("windows")
+import platform::win32::window::Win32Event;
+@target::os("windows")
+import platform::win32::window::Win32Window;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import text::backend::FontId;
+@target::os("windows")
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+
+@target::os("windows")
+pub fn p3_win32_gate_marker(): u32 => 1;
+
+@target::os("windows")
+fn pack_xy(x: i32, y: i32): isize => (((y & 0xFFFF) << 16) | (x & 0xFFFF)) as isize;
+
+@target::os("windows")
+test "win32_hidden_window_lifecycle_events_dpi_and_ime_caret" {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah Win32 Test", 640, 480, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window.create failed"); },
+    };
+    if let w0 = move win_opt {
+        var w = move w0;
+        assert(w.dpi() >= 96, "DPI >= 96");
+        assert(w.set_title("Ptah Renamed"), "set_title succeeded");
+        assert(w.post_message(WM_CHAR, 65, 0), "post WM_CHAR");
+        assert(w.post_message(WM_SIZE, 0, ((300 << 16) | 500) as isize), "post WM_SIZE");
+        assert(w.post_message(WM_CLOSE, 0, 0), "post WM_CLOSE");
+
+        var evs = ArrayList<Win32Event>.new();
+        w.poll_events(&mut evs);
+        var saw_char = false;
+        var saw_resize = false;
+        var saw_close = false;
+        for (var i: usize = 0; i < evs.len(); i += 1) {
+            match &evs[i] {
+                .char_input { text } => { if (*text == "A") { saw_char = true; } },
+                .resized { width, height } => { if (*width == 500 && *height == 300) { saw_resize = true; } },
+                .close_requested => { saw_close = true; },
+                _ => {},
+            };
+        }
+        assert(saw_char && saw_resize && saw_close, "received WM_CHAR, WM_SIZE, WM_CLOSE via real WndProc");
+        // IMM32 caret position call works without crashing on hidden window
+        discard w.set_ime_caret_rect(40, 24, 18);
+    } else {
+        assert(false, "window initialized");
+    }
+}
+
+@target::os("windows")
+test "win32_custom_chrome_nchittest_snap_layouts_and_borders" {
+    let chrome = ChromeConfig {
+        enabled: true,
+        titlebar_height: 36,
+        resize_border: 6,
+        max_button_x: 500,
+        max_button_y: 4,
+        max_button_w: 32,
+        max_button_h: 28,
+    };
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah Chrome", 600, 400, false, chrome) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "chrome Win32Window.create failed"); },
+    };
+    if let w = move win_opt {
+        let wr = w.screen_rect();
+        assert(w.send_message(WM_NCHITTEST, 0, pack_xy(wr[0] + 2, wr[1] + 2)) == HTTOPLEFT, "corner -> HTTOPLEFT");
+        assert(w.send_message(WM_NCHITTEST, 0, pack_xy(wr[0] + 2, wr[1] + 100)) == HTLEFT, "left edge -> HTLEFT");
+        assert(w.send_message(WM_NCHITTEST, 0, pack_xy(wr[0] + 510, wr[1] + 12)) == HTMAXBUTTON, "max btn -> HTMAXBUTTON");
+        assert(w.send_message(WM_NCHITTEST, 0, pack_xy(wr[0] + 100, wr[1] + 20)) == HTCAPTION, "titlebar -> HTCAPTION");
+        assert(w.send_message(WM_NCHITTEST, 0, pack_xy(wr[0] + 100, wr[1] + 120)) == HTCLIENT, "body -> HTCLIENT");
+    }
+}
+
+@target::os("windows")
+test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
+    var dw_opt: DirectWriteBackend? = null;
+    match DirectWriteBackend.new("Segoe UI") {
+        ok(d) => { dw_opt = move d; },
+        err(_) => { assert(false, "DirectWriteBackend.new failed"); },
+    };
+    if let dw0 = move dw_opt {
+        var dw = move dw0;
+        var p1 = ShapedParagraph.new();
+        var req1 = ParagraphReq { text: "Hello, Ptah!", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req1, &mut p1);
+        assert(p1.width > 20.0 && p1.height > 10.0 && p1.first_baseline > 5.0, "shaped real DirectWrite metrics");
+        assert(p1.lines.len() == 1, "single line when nowrap=true");
+
+        var p_w = ShapedParagraph.new();
+        var req_w = ParagraphReq { text: "WWWW", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req_w, &mut p_w);
+        var p_i = ShapedParagraph.new();
+        var req_i = ParagraphReq { text: "iiii", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req_i, &mut p_i);
+        assert(p_w.width > p_i.width * 2.0, "DirectWrite WWW significantly wider than iii");
+
+        var p_wrap = ShapedParagraph.new();
+        var req_wrap = ParagraphReq { text: "This long DirectWrite sentence wraps", font_id: FontId.default_ui(), font_size: 16.0, max_width: 70.0, nowrap: false };
+        dw.shape_paragraph(&req_wrap, &mut p_wrap);
+        assert(p_wrap.lines.len() >= 2, "DirectWrite wraps under narrow max_width");
+
+        var p_cjk = ShapedParagraph.new();
+        var req_cjk = ParagraphReq { text: "你好世界 Ptah", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req_cjk, &mut p_cjk);
+        assert(p_cjk.width > 20.0 && p_cjk.glyphs.len() >= 5, "DirectWrite handles fallback CJK + ASCII");
+
+        let ht0 = dw.hit_test_point(&req1, 0.0, 4.0);
+        let ht_end = dw.hit_test_point(&req1, p1.width + 20.0, 4.0);
+        assert(ht0 == 0 && ht_end == 12, "DirectWrite HitTestPoint maps leading & trailing to exact UTF-8 byte offsets");
+    } else {
+        assert(false, "DirectWrite backend initialized");
+    }
+}

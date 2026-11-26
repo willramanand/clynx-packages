@@ -74,6 +74,16 @@ pub import input::router::hit_test;
 pub import input::router::surface_hit;
 pub import layout::engine::AvailableSpace;
 pub import layout::engine::LayoutEngine;
+@target::os("windows")
+pub import platform::win32::dwrite::DirectWriteBackend;
+@target::os("windows")
+pub import platform::win32::window::ChromeConfig;
+@target::os("windows")
+pub import platform::win32::window::Win32Event;
+@target::os("windows")
+pub import platform::win32::window::Win32Window;
+@target::os("windows")
+pub import platform::win32::win32_test::p3_win32_gate_marker;
 pub import layout::engine::LayoutStats;
 pub import layout::engine::LeafMeasurer;
 pub import layout::engine::MeasuredSize;

@@ -1,0 +1,449 @@
+module platform::win32::dwrite;
+
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::os::windows::com;
+@target::os("windows")
+import std::os::windows::com::Guid;
+@target::os("windows")
+import std::string::String;
+@target::os("windows")
+import std::string::StringView;
+@target::os("windows")
+import std::string::utf16;
+@target::os("windows")
+import text::backend::FontId;
+@target::os("windows")
+import text::backend::ParagraphReq;
+@target::os("windows")
+import text::backend::ShapedGlyph;
+@target::os("windows")
+import text::backend::ShapedLine;
+@target::os("windows")
+import text::backend::ShapedParagraph;
+@target::os("windows")
+import text::backend::TextBackend;
+
+@target::os("windows")
+pub enum DWriteError {
+    library_load_failed,
+    symbol_lookup_failed,
+    factory_failed,
+    com_error,
+}
+
+// Verified exact C structs matching Windows SDK `dwrite.h`
+@target::os("windows")
+c struct DWriteTextMetrics {
+    left: f32;
+    top: f32;
+    width: f32;
+    width_including_trailing: f32;
+    height: f32;
+    layout_width: f32;
+    layout_height: f32;
+    max_bidi_depth: u32;
+    line_count: u32;
+}
+
+@target::os("windows")
+c struct DWriteLineMetrics {
+    length: u32;
+    trailing_ws_length: u32;
+    newline_length: u32;
+    height: f32;
+    baseline: f32;
+    is_trimmed: i32;
+}
+
+@target::os("windows")
+c struct DWriteClusterMetrics {
+    width: f32;
+    length: u16;
+    flags: u16;
+}
+
+@target::os("windows")
+c struct DWriteHitTestMetrics {
+    text_position: u32;
+    length: u32;
+    left: f32;
+    top: f32;
+    width: f32;
+    height: f32;
+    bidi_level: u32;
+    is_text: i32;
+    is_trimmed: i32;
+}
+
+// COM vtable function types (exact slot indices verified against SDK `dwrite.h`)
+@target::os("windows")
+type FnDWriteCreateFactory = extern C fn(u32, const Guid*, void**): i32;
+@target::os("windows")
+type FnIUnknownRelease = extern C fn(void*): u32;
+@target::os("windows")
+type FnCreateTextFormat = extern C fn(
+    void*, const u16*, void*?, u32, u32, u32, f32, const u16*, void**
+): i32;
+@target::os("windows")
+type FnCreateTextLayout = extern C fn(
+    void*, const u16*, u32, void*, f32, f32, void**
+): i32;
+@target::os("windows")
+type FnSetWordWrapping = extern C fn(void*, u32): i32;
+@target::os("windows")
+type FnGetLineMetrics = extern C fn(void*, DWriteLineMetrics*?, u32, u32*): i32;
+@target::os("windows")
+type FnGetMetrics = extern C fn(void*, DWriteTextMetrics*): i32;
+@target::os("windows")
+type FnGetClusterMetrics = extern C fn(void*, DWriteClusterMetrics*?, u32, u32*): i32;
+@target::os("windows")
+type FnHitTestPoint = extern C fn(void*, f32, f32, i32*, i32*, DWriteHitTestMetrics*): i32;
+
+@target::os("windows")
+const SLOT_IUNKNOWN_RELEASE: usize = 2;
+@target::os("windows")
+const SLOT_FACTORY_CREATE_FORMAT: usize = 15; // 3 + 12
+@target::os("windows")
+const SLOT_FACTORY_CREATE_LAYOUT: usize = 18; // 3 + 15
+@target::os("windows")
+const SLOT_FORMAT_SET_WRAPPING: usize = 5;   // 3 + 2
+@target::os("windows")
+const SLOT_LAYOUT_GET_LINE_METRICS: usize = 59; // 28 + 31
+@target::os("windows")
+const SLOT_LAYOUT_GET_METRICS: usize = 60;      // 28 + 32
+@target::os("windows")
+const SLOT_LAYOUT_GET_CLUSTER_METRICS: usize = 62; // 28 + 34
+@target::os("windows")
+const SLOT_LAYOUT_HIT_TEST_POINT: usize = 64;   // 28 + 36
+
+@target::os("windows")
+unsafe fn com_vtbl_slot<F>(obj: void*, slot: usize): F {
+    unsafe {
+        let vtbl_ptr = *(obj.cast<usize>());
+        let slot_addr = *(memory::with_exposed_provenance<usize>(vtbl_ptr).add(slot));
+        return memory::transmute<F>(slot_addr);
+    }
+}
+
+@target::os("windows")
+unsafe fn com_release(obj: void*) {
+    unsafe {
+        let rel = com_vtbl_slot<FnIUnknownRelease>(obj, SLOT_IUNKNOWN_RELEASE);
+        discard rel(obj);
+    }
+}
+
+@target::os("windows")
+fn to_wide_nul(s: StringView): ArrayList<u16> {
+    match utf16::to_wide_nul(s.bytes(), memory::AllocRef.heap()) {
+        ok(w) => { return move w; },
+        err(_) => {
+            var empty = ArrayList<u16>.new();
+            empty.push(0);
+            return move empty;
+        },
+    };
+}
+
+@target::os("windows")
+fn build_utf16_with_byte_map(text: StringView, units_out: &mut ArrayList<u16>, map_out: &mut ArrayList<u32>) {
+    units_out.clear();
+    map_out.clear();
+    let bytes = text.bytes();
+    var pos: usize = 0;
+    while (pos < bytes.len()) {
+        let b0 = bytes[pos] as u32;
+        var cp: u32 = b0;
+        var blen: usize = 1;
+        if (b0 < 0x80) {
+            cp = b0;
+            blen = 1;
+        } else if ((b0 & 0xE0) == 0xC0 && pos + 1 < bytes.len()) {
+            cp = ((b0 & 0x1F) << 6) | ((bytes[pos + 1] as u32) & 0x3F);
+            blen = 2;
+        } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < bytes.len()) {
+            cp = ((b0 & 0x0F) << 12) | (((bytes[pos + 1] as u32) & 0x3F) << 6) | ((bytes[pos + 2] as u32) & 0x3F);
+            blen = 3;
+        } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < bytes.len()) {
+            cp = ((b0 & 0x07) << 18) | (((bytes[pos + 1] as u32) & 0x3F) << 12) | (((bytes[pos + 2] as u32) & 0x3F) << 6) | ((bytes[pos + 3] as u32) & 0x3F);
+            blen = 4;
+        }
+        if (cp <= 0xFFFF) {
+            map_out.push(pos as u32);
+            units_out.push(cp as u16);
+        } else {
+            let v = cp - 0x1_0000;
+            map_out.push(pos as u32);
+            units_out.push((0xD800 + (v >> 10)) as u16);
+            map_out.push(pos as u32);
+            units_out.push((0xDC00 + (v & 0x3FF)) as u16);
+        }
+        pos += blen;
+    }
+    map_out.push(bytes.len() as u32); // sentinel end byte offset at units.len()
+}
+
+/// Windows DirectWrite COM `TextBackend` (P1–P5 primary Windows shaper before portable F15).
+@target::os("windows")
+pub struct DirectWriteBackend impl TextBackend {
+    dwrite_dll: Library;
+    factory: void*;
+    default_family_w: ArrayList<u16>;
+    locale_w: ArrayList<u16>;
+}
+
+@target::os("windows")
+drop fn DirectWriteBackend(self: &mut DirectWriteBackend) {
+    unsafe { com_release(self.factory); }
+}
+
+@target::os("windows")
+pub fn DirectWriteBackend.new(default_family: StringView): DirectWriteBackend fails DWriteError {
+    var lib_opt: Library? = null;
+    unsafe {
+        match Library.open("dwrite.dll") {
+            ok(l) => { lib_opt = move l; },
+            err(_) => {},
+        };
+    }
+    if let lib = move lib_opt {
+        var create_opt: FnDWriteCreateFactory? = null;
+        unsafe {
+            match lib.symbol<FnDWriteCreateFactory>("DWriteCreateFactory") {
+                ok(sym) => { create_opt = sym.get(); },
+                err(_) => {},
+            };
+        }
+        if let create_fn = create_opt {
+            // IID_IDWriteFactory: b859ee5a-d838-4b5b-a2e8-1adc7d93db48
+            let iid = Guid {
+                data1: 0xb859ee5a,
+                data2: 0xd838,
+                data3: 0x4b5b,
+                data4: [0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48],
+            };
+            var raw_fac: void*? = null;
+            var hr: i32 = -1;
+            unsafe { hr = create_fn(0, &raw iid, com::void_slot(&mut raw_fac)); }
+            if (hr < 0) { return err(.factory_failed); }
+            if let fac = raw_fac {
+                return ok(DirectWriteBackend {
+                    dwrite_dll: move lib,
+                    factory: fac,
+                    default_family_w: to_wide_nul(default_family),
+                    locale_w: to_wide_nul("en-US"),
+                });
+            }
+            return err(.factory_failed);
+        }
+        return err(.symbol_lookup_failed);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("windows")
+fn DirectWriteBackend.make_layout(
+    self: &DirectWriteBackend,
+    units: Slice<u16>,
+    font_size: f32,
+    max_width: f32,
+    nowrap: bool,
+): void*? {
+    var sz = font_size;
+    if (sz < 1.0) { sz = 14.0; }
+    var fmt_raw: void*? = null;
+    var hr: i32 = -1;
+    unsafe {
+        let create_fmt = com_vtbl_slot<FnCreateTextFormat>(self.factory, SLOT_FACTORY_CREATE_FORMAT);
+        hr = create_fmt(
+            self.factory,
+            self.default_family_w.as_slice().as_ptr(),
+            null,
+            400, // DWRITE_FONT_WEIGHT_NORMAL
+            0,   // DWRITE_FONT_STYLE_NORMAL
+            5,   // DWRITE_FONT_STRETCH_NORMAL
+            sz,
+            self.locale_w.as_slice().as_ptr(),
+            com::void_slot(&mut fmt_raw),
+        );
+    }
+    if (hr < 0) { return null; }
+    if let fmt = fmt_raw {
+        unsafe {
+            let set_wrap = com_vtbl_slot<FnSetWordWrapping>(fmt, SLOT_FORMAT_SET_WRAPPING);
+            var wrap_mode: u32 = 0; // DWRITE_WORD_WRAPPING_WRAP
+            if (nowrap) { wrap_mode = 1; } // DWRITE_WORD_WRAPPING_NO_WRAP
+            discard set_wrap(fmt, wrap_mode);
+        }
+        var lay_raw: void*? = null;
+        var lhr: i32 = -1;
+        unsafe {
+            let create_lay = com_vtbl_slot<FnCreateTextLayout>(self.factory, SLOT_FACTORY_CREATE_LAYOUT);
+            var empty_u16: u16[1] = [0];
+            var str_ptr = &raw empty_u16[0];
+            if (!units.is_empty()) { str_ptr = units.as_ptr(); }
+            lhr = create_lay(self.factory, str_ptr, units.len() as u32, fmt, max_width, 1_000_000.0, com::void_slot(&mut lay_raw));
+            com_release(fmt);
+        }
+        if (lhr < 0) { return null; }
+        return lay_raw;
+    }
+    return null;
+}
+
+@target::os("windows")
+pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &ParagraphReq, out: &mut ShapedParagraph) {
+    out.clear();
+    var units = ArrayList<u16>.new();
+    var u16_to_utf8 = ArrayList<u32>.new();
+    build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
+
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width { mw = w; }
+    let lay_opt = self.make_layout(units.as_slice(), req.font_size, mw, req.nowrap);
+    if let lay = lay_opt {
+        var tm = DWriteTextMetrics {
+            left: 0.0, top: 0.0, width: 0.0, width_including_trailing: 0.0,
+            height: 0.0, layout_width: 0.0, layout_height: 0.0,
+            max_bidi_depth: 1, line_count: 0,
+        };
+        unsafe {
+            let get_m = com_vtbl_slot<FnGetMetrics>(lay, SLOT_LAYOUT_GET_METRICS);
+            discard get_m(lay, &raw mut tm);
+        }
+        out.width = tm.width_including_trailing;
+        out.height = tm.height;
+
+        // Read clusters
+        var actual_c: u32 = 0;
+        unsafe {
+            let get_cm = com_vtbl_slot<FnGetClusterMetrics>(lay, SLOT_LAYOUT_GET_CLUSTER_METRICS);
+            discard get_cm(lay, null, 0, &raw mut actual_c);
+        }
+        var clusters = ArrayList<DWriteClusterMetrics>.new();
+        if (actual_c > 0 && actual_c < 1_048_576) {
+            for (var ci: u32 = 0; ci < actual_c; ci += 1) {
+                clusters.push(DWriteClusterMetrics { width: 0.0, length: 0, flags: 0 });
+            }
+            var got_c: u32 = 0;
+            unsafe {
+                let get_cm = com_vtbl_slot<FnGetClusterMetrics>(lay, SLOT_LAYOUT_GET_CLUSTER_METRICS);
+                discard get_cm(lay, clusters.as_mut_slice().as_mut_ptr(), actual_c, &raw mut got_c);
+            }
+        }
+
+        // Read lines & project cluster widths cleanly per line
+        var actual_l: u32 = 0;
+        unsafe {
+            let get_lm = com_vtbl_slot<FnGetLineMetrics>(lay, SLOT_LAYOUT_GET_LINE_METRICS);
+            discard get_lm(lay, null, 0, &raw mut actual_l);
+        }
+        var line_metrics = ArrayList<DWriteLineMetrics>.new();
+        if (actual_l > 0 && actual_l < 65536) {
+            for (var li: u32 = 0; li < actual_l; li += 1) {
+                line_metrics.push(DWriteLineMetrics {
+                    length: 0, trailing_ws_length: 0, newline_length: 0,
+                    height: 0.0, baseline: 0.0, is_trimmed: 0,
+                });
+            }
+            var got_l: u32 = 0;
+            unsafe {
+                let get_lm = com_vtbl_slot<FnGetLineMetrics>(lay, SLOT_LAYOUT_GET_LINE_METRICS);
+                discard get_lm(lay, line_metrics.as_mut_slice().as_mut_ptr(), actual_l, &raw mut got_l);
+            }
+        }
+
+        if (!line_metrics.is_empty()) {
+            out.first_baseline = line_metrics[0].baseline;
+        }
+
+        var c_idx: usize = 0;
+        var u16_off: usize = 0;
+        for (var li: usize = 0; li < line_metrics.len(); li += 1) {
+            let lm = line_metrics[li];
+            let line_u16_end = u16_off + (lm.length as usize);
+            var start_b: u32 = req.text.bytes().len() as u32;
+            if (u16_off < u16_to_utf8.len()) { start_b = u16_to_utf8[u16_off]; }
+            var end_b: u32 = req.text.bytes().len() as u32;
+            if (line_u16_end < u16_to_utf8.len()) { end_b = u16_to_utf8[line_u16_end]; }
+
+            let g_start = out.glyphs.len() as u32;
+            var line_w: f32 = 0.0;
+            var cur_u16 = u16_off;
+            while (c_idx < clusters.len() && cur_u16 < line_u16_end) {
+                let cm = clusters[c_idx];
+                var cl_b: u32 = 0;
+                if (cur_u16 < u16_to_utf8.len()) { cl_b = u16_to_utf8[cur_u16]; }
+                out.glyphs.push(ShapedGlyph {
+                    glyph_id: cl_b + 1,
+                    font_id: req.font_id,
+                    cluster: cl_b,
+                    x_offset: 0.0,
+                    y_offset: 0.0,
+                    x_advance: cm.width,
+                    is_color: false,
+                });
+                line_w += cm.width;
+                cur_u16 += cm.length as usize;
+                c_idx += 1;
+            }
+            let g_cnt = (out.glyphs.len() as u32) - g_start;
+            out.lines.push(ShapedLine {
+                byte_start: start_b,
+                byte_end: end_b,
+                glyph_start: g_start,
+                glyph_count: g_cnt,
+                width: line_w,
+                ascent: lm.baseline,
+                descent: lm.height - lm.baseline,
+                line_height: lm.height,
+            });
+            u16_off = line_u16_end;
+        }
+
+        unsafe { com_release(lay); }
+    }
+}
+
+/// Real DirectWrite hit-testing mapping (x, y) in DIPs to a UTF-8 byte offset in `req.text`.
+@target::os("windows")
+pub fn DirectWriteBackend.hit_test_point(self: &DirectWriteBackend, req: &ParagraphReq, px: f32, py: f32): usize {
+    var units = ArrayList<u16>.new();
+    var u16_to_utf8 = ArrayList<u32>.new();
+    build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
+
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width { mw = w; }
+    let lay_opt = self.make_layout(units.as_slice(), req.font_size, mw, req.nowrap);
+    if let lay = lay_opt {
+        var trailing: i32 = 0;
+        var inside: i32 = 0;
+        var htm = DWriteHitTestMetrics {
+            text_position: 0, length: 0, left: 0.0, top: 0.0,
+            width: 0.0, height: 0.0, bidi_level: 0, is_text: 0, is_trimmed: 0,
+        };
+        var hr: i32 = -1;
+        unsafe {
+            let ht = com_vtbl_slot<FnHitTestPoint>(lay, SLOT_LAYOUT_HIT_TEST_POINT);
+            hr = ht(lay, px, py, &raw mut trailing, &raw mut inside, &raw mut htm);
+            com_release(lay);
+        }
+        if (hr >= 0) {
+            var u16_idx = htm.text_position as usize;
+            if (trailing != 0) {
+                u16_idx += htm.length as usize;
+            }
+            if (u16_idx < u16_to_utf8.len()) {
+                return u16_to_utf8[u16_idx] as usize;
+            }
+            return req.text.bytes().len();
+        }
+    }
+    return 0;
+}
