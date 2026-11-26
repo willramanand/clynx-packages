@@ -8,5 +8,8 @@
 *.exe
 *.lib
 *.dll
+*.so
+*.a
 *.exp
+capi/include/rhift.h
 __pycache__/

@@ -508,6 +508,103 @@ pub fn ComputePipeline.abandon(self: ComputePipeline) {
     discard res_key;
 }
 
+// TEMP WORKAROUND (F-037): `ArrayList<T>` and `std::memory::replace<T>` do not yet admit
+// `<linear T>`, so `rhift_capi` handle tables store plain non-linear `Raw*Parts` and
+// reconstruct the linear owner tokens when invoking core or retiring them.
+pub struct RawBufferParts {
+    res_key: ResourceKey;
+    buf_size: u64;
+    buf_usage: BufferUsageFlags;
+    buf_memory: MemoryUsage;
+}
+pub fn Buffer.into_raw_parts(self: Buffer): RawBufferParts {
+    let Buffer { res_key, buf_size, buf_usage, buf_memory } = move self;
+    return RawBufferParts { res_key: res_key, buf_size: buf_size, buf_usage: buf_usage, buf_memory: buf_memory };
+}
+pub unsafe fn Buffer.from_raw_parts(p: RawBufferParts): Buffer {
+    return Buffer { res_key: p.res_key, buf_size: p.buf_size, buf_usage: p.buf_usage, buf_memory: p.buf_memory };
+}
+
+pub struct RawTextureParts {
+    res_key: ResourceKey;
+    tex_width: u32;
+    tex_height: u32;
+    tex_mip_levels: u32;
+    tex_format: Format;
+    tex_usage: TextureUsageFlags;
+}
+pub fn Texture.into_raw_parts(self: Texture): RawTextureParts {
+    let Texture { res_key, tex_width, tex_height, tex_mip_levels, tex_format, tex_usage } = move self;
+    return RawTextureParts {
+        res_key: res_key, tex_width: tex_width, tex_height: tex_height,
+        tex_mip_levels: tex_mip_levels, tex_format: tex_format, tex_usage: tex_usage,
+    };
+}
+pub unsafe fn Texture.from_raw_parts(p: RawTextureParts): Texture {
+    return Texture {
+        res_key: p.res_key, tex_width: p.tex_width, tex_height: p.tex_height,
+        tex_mip_levels: p.tex_mip_levels, tex_format: p.tex_format, tex_usage: p.tex_usage,
+    };
+}
+
+pub struct RawTextureViewParts {
+    res_key: ResourceKey;
+    view_format: Format;
+    view_width: u32;
+    view_height: u32;
+    parent_slot: u32;
+    parent_gen: u32;
+}
+pub fn TextureView.into_raw_parts(self: TextureView): RawTextureViewParts {
+    let TextureView { res_key, view_format, view_width, view_height, parent_slot, parent_gen } = move self;
+    return RawTextureViewParts {
+        res_key: res_key, view_format: view_format, view_width: view_width,
+        view_height: view_height, parent_slot: parent_slot, parent_gen: parent_gen,
+    };
+}
+pub unsafe fn TextureView.from_raw_parts(p: RawTextureViewParts): TextureView {
+    return TextureView {
+        res_key: p.res_key, view_format: p.view_format, view_width: p.view_width,
+        view_height: p.view_height, parent_slot: p.parent_slot, parent_gen: p.parent_gen,
+    };
+}
+
+pub struct RawSamplerParts {
+    res_key: ResourceKey;
+}
+pub fn Sampler.into_raw_parts(self: Sampler): RawSamplerParts {
+    let Sampler { res_key } = move self;
+    return RawSamplerParts { res_key: res_key };
+}
+pub unsafe fn Sampler.from_raw_parts(p: RawSamplerParts): Sampler {
+    return Sampler { res_key: p.res_key };
+}
+
+pub struct RawGraphicsPipelineParts {
+    res_key: ResourceKey;
+    push_bytes: u32;
+}
+pub fn GraphicsPipeline.into_raw_parts(self: GraphicsPipeline): RawGraphicsPipelineParts {
+    let GraphicsPipeline { res_key, push_bytes } = move self;
+    return RawGraphicsPipelineParts { res_key: res_key, push_bytes: push_bytes };
+}
+pub unsafe fn GraphicsPipeline.from_raw_parts(p: RawGraphicsPipelineParts): GraphicsPipeline {
+    return GraphicsPipeline { res_key: p.res_key, push_bytes: p.push_bytes };
+}
+
+pub struct RawCommandListParts {
+    raw: RawCommandList;
+    dev_id: DeviceId;
+    cmd_kind: QueueKind;
+}
+pub fn CommandList.into_raw_parts(self: CommandList<B>): RawCommandListParts {
+    let CommandList { raw, dev_id, cmd_kind } = move self;
+    return RawCommandListParts { raw: raw, dev_id: dev_id, cmd_kind: cmd_kind };
+}
+pub unsafe fn CommandList.from_raw_parts(p: RawCommandListParts): CommandList<B> {
+    return CommandList<B> { raw: p.raw, dev_id: p.dev_id, cmd_kind: p.cmd_kind };
+}
+
 // =========================================================================
 // DeviceCore<B> G2.3 Resource Creation, Mapped I/O, and Deferred Retirement
 // =========================================================================

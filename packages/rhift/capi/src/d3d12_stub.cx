@@ -1,0 +1,79 @@
+// Linux stub for D3D12 table (returns `RhiftStatus.unsupported`).
+module d3d12_stub;
+
+import types::RhiftAdapterInfo;
+import types::RhiftBuffer;
+import types::RhiftBufferDesc;
+import types::RhiftCommandList;
+import types::RhiftCommandPool;
+import types::RhiftDevice;
+import types::RhiftDeviceDesc;
+import types::RhiftDrawArgs;
+import types::RhiftDrawIndexedArgs;
+import types::RhiftGraphicsPipelineDesc;
+import types::RhiftIndexFormat;
+import types::RhiftInstance;
+import types::RhiftInstanceDesc;
+import types::RhiftPipeline;
+import types::RhiftQueueKind;
+import types::RhiftRenderPassDesc;
+import types::RhiftResourceState;
+import types::RhiftSampler;
+import types::RhiftSamplerDesc;
+import types::RhiftScissor;
+import types::RhiftStatus;
+import types::RhiftSubmission;
+import types::RhiftTexture;
+import types::RhiftTextureDesc;
+import types::RhiftTextureView;
+import types::RhiftTextureViewDesc;
+import types::RhiftViewport;
+
+pub struct D3d12Table {
+    pub _unused: u8;
+}
+
+pub fn D3d12Table.new(): D3d12Table { return D3d12Table { _unused: 0 }; }
+
+pub fn D3d12Table.create_instance(self: &mut D3d12Table, _d: &RhiftInstanceDesc, _o: &mut RhiftInstance): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.destroy_instance(self: &mut D3d12Table, _h: RhiftInstance): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.adapter_count(self: &D3d12Table, _h: RhiftInstance, _o: &mut u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.adapter_info(self: &D3d12Table, _h: RhiftInstance, _i: u32, _o: &mut RhiftAdapterInfo): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_device(self: &mut D3d12Table, _i: RhiftInstance, _d: &RhiftDeviceDesc, _o: &mut RhiftDevice): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.destroy_device(self: &mut D3d12Table, _h: RhiftDevice): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.wait_idle(self: &mut D3d12Table, _h: RhiftDevice): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.debug_message_count(self: &mut D3d12Table, _h: RhiftDevice, _o: &mut u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.collect_retired(self: &mut D3d12Table, _h: RhiftDevice, _o: &mut u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.pending_retire_count(self: &mut D3d12Table, _h: RhiftDevice, _o: &mut u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftBufferDesc, _o: &mut RhiftBuffer): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.write_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _b: RhiftBuffer, _off: u64, _data: (const u8*)?, _len: usize): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.read_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _b: RhiftBuffer, _off: u64, _out: u8*?, _len: usize): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _b: RhiftBuffer, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_texture(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftTextureDesc, _o: &mut RhiftTexture): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_texture(self: &mut D3d12Table, _dev: RhiftDevice, _t: RhiftTexture, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_texture_view(self: &mut D3d12Table, _dev: RhiftDevice, _t: RhiftTexture, _d: &RhiftTextureViewDesc, _o: &mut RhiftTextureView): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_texture_view(self: &mut D3d12Table, _dev: RhiftDevice, _v: RhiftTextureView, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_sampler(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftSamplerDesc, _o: &mut RhiftSampler): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_sampler(self: &mut D3d12Table, _dev: RhiftDevice, _s: RhiftSampler, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.create_graphics_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _d: &RhiftGraphicsPipelineDesc, _o: &mut RhiftPipeline): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.retire_graphics_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _p: RhiftPipeline, _a: RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.create_command_pool(self: &mut D3d12Table, _dev: RhiftDevice, _k: RhiftQueueKind, _o: &mut RhiftCommandPool): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.destroy_command_pool(self: &mut D3d12Table, _dev: RhiftDevice, _p: RhiftCommandPool): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.begin_command_list(self: &mut D3d12Table, _dev: RhiftDevice, _p: RhiftCommandPool, _o: &mut RhiftCommandList): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.abandon_command_list(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_texture_barrier(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _t: RhiftTexture, _b: RhiftResourceState, _a: RhiftResourceState): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_buffer_barrier(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _b: RhiftBuffer, _bf: RhiftResourceState, _af: RhiftResourceState): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_copy_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _s: RhiftBuffer, _so: u64, _d: RhiftBuffer, _do: u64, _sz: u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_copy_texture_to_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _t: RhiftTexture, _d: RhiftBuffer, _w: u32, _h: u32, _p: u32, _o: u64): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_begin_render_pass(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _d: &RhiftRenderPassDesc): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_end_render_pass(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_pipeline(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _p: RhiftPipeline): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_viewport(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _v: &RhiftViewport): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_scissor(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _s: &RhiftScissor): RhiftStatus { return RhiftStatus.unsupported; }
+pub unsafe fn D3d12Table.cmd_set_push_constants(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _o: u32, _d: const u8*, _l: u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_vertex_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _b: u32, _buf: RhiftBuffer, _o: u64, _s: u32): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_set_index_buffer(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _buf: RhiftBuffer, _o: u64, _f: RhiftIndexFormat): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_draw(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _a: &RhiftDrawArgs): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.cmd_draw_indexed(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _a: &RhiftDrawIndexedArgs): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.queue_submit(self: &mut D3d12Table, _dev: RhiftDevice, _c: RhiftCommandList, _o: &mut RhiftSubmission): RhiftStatus { return RhiftStatus.unsupported; }
+pub fn D3d12Table.queue_wait(self: &mut D3d12Table, _dev: RhiftDevice, _s: RhiftSubmission, _t: u64): RhiftStatus { return RhiftStatus.unsupported; }

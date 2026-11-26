@@ -1,0 +1,953 @@
+// G4 Rhift C11 ABI library (`rhift.dll` / `librhift.so` + generated `include/rhift.h`).
+// Every exported function validates pointers, descriptor `size_bytes`, enum domains,
+// bounds, and generation-checked handles without ever aborting or panicking.
+module lib;
+
+@target::os("windows")
+import d3d12_win as d3d12_mod;
+@target::os("linux")
+import d3d12_stub as d3d12_mod;
+import generic_state::BackendTable;
+import rhift;
+import rhift::Null;
+import rhift::Vulkan;
+import std::memory;
+import std::sync::Mutex;
+import std::sync::Once;
+import types;
+import types::BE_D3D12;
+import types::BE_NULL;
+import types::BE_VULKAN;
+import types::KIND_DEVICE;
+import types::KIND_INSTANCE;
+import types::RHIFT_ABI_VERSION_VALUE;
+import types::RhiftAdapterInfo;
+import types::RhiftBackend;
+import types::RhiftBuffer;
+import types::RhiftBufferDesc;
+import types::RhiftCommandList;
+import types::RhiftCommandPool;
+import types::RhiftDevice;
+import types::RhiftDeviceDesc;
+import types::RhiftDrawArgs;
+import types::RhiftDrawIndexedArgs;
+import types::RhiftGraphicsPipelineDesc;
+import types::RhiftIndexFormat;
+import types::RhiftInstance;
+import types::RhiftInstanceDesc;
+import types::RhiftPipeline;
+import types::RhiftQueueKind;
+import types::RhiftRenderPassDesc;
+import types::RhiftResourceState;
+import types::RhiftSampler;
+import types::RhiftSamplerDesc;
+import types::RhiftScissor;
+import types::RhiftStatus;
+import types::RhiftSubmission;
+import types::RhiftTexture;
+import types::RhiftTextureDesc;
+import types::RhiftTextureView;
+import types::RhiftTextureViewDesc;
+import types::RhiftVersion;
+import types::RhiftViewport;
+
+struct CapiRegistry {
+    null_t: BackendTable<Null>;
+    vk_t: BackendTable<Vulkan>;
+    d3d_t: d3d12_mod::D3d12Table;
+}
+
+/// Invariant: all access to `CapiRegistry` is serialized through `Mutex<CapiRegistry>` inside `REGISTRY`.
+CapiRegistry impl unsafe Transfer;
+
+static REGISTRY: Once<Mutex<CapiRegistry>> = Once.new();
+
+fn init_registry(): Mutex<CapiRegistry> {
+    return Mutex<CapiRegistry>.new(CapiRegistry {
+        null_t: BackendTable<Null>.new(BE_NULL),
+        vk_t: BackendTable<Vulkan>.new(BE_VULKAN),
+        d3d_t: d3d12_mod::D3d12Table.new(),
+    });
+}
+
+fn handle_backend(raw: u64, kind: u8): u8? {
+    if let dec = types::decode_handle(raw, kind) {
+        return dec.backend;
+    }
+    return null;
+}
+
+/// Returns the Rhift C ABI version constant (`1`).
+export C fn rhift_abi_version(): u32 {
+    return RHIFT_ABI_VERSION_VALUE;
+}
+
+/// Writes the library semantic version and ABI version into `*out_version`.
+export C unsafe fn rhift_get_version(out_version: RhiftVersion*?): RhiftStatus {
+    if let out = out_version {
+        unsafe {
+            *out = RhiftVersion {
+                major: rhift::VERSION_MAJOR,
+                minor: rhift::VERSION_MINOR,
+                patch: rhift::VERSION_PATCH,
+                abi: RHIFT_ABI_VERSION_VALUE,
+            };
+        }
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.invalid_arg;
+}
+
+/// Creates a Rhift GPU instance for the requested backend.
+export C unsafe fn rhift_instance_create(
+    desc: (const RhiftInstanceDesc*)?,
+    out_instance: RhiftInstance*?,
+): RhiftStatus {
+    unsafe { if let op = out_instance { *op = RhiftInstance { raw: 0 }; } }
+    if (desc == null || out_instance == null) {
+        return RhiftStatus.invalid_arg;
+    }
+    var d = RhiftInstanceDesc {
+        size_bytes: 0,
+        backend: RhiftBackend.null_backend,
+        debug: types::RhiftDebugLevel.off,
+        allow_software: 0,
+    };
+    unsafe {
+        if let dp = desc { d = *dp; }
+    }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftInstanceDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    let be = d.backend.raw();
+    if (be > 2) {
+        return RhiftStatus.invalid_arg;
+    }
+    var out_h = RhiftInstance { raw: 0 };
+    var g = REGISTRY.get_or_init(init_registry).lock();
+    let reg = g.get_mut();
+    var st = RhiftStatus.invalid_arg;
+    if (be == 0) { st = reg.null_t.create_instance(&d, &mut out_h); }
+    else if (be == 1) { st = reg.vk_t.create_instance(&d, &mut out_h); }
+    else { st = reg.d3d_t.create_instance(&d, &mut out_h); }
+    if (st.raw() == 0) {
+        unsafe {
+            if let op = out_instance { *op = out_h; }
+        }
+    }
+    return st;
+}
+
+/// Destroys a previously created Rhift instance.
+export C fn rhift_instance_destroy(instance: RhiftInstance): RhiftStatus {
+    if let be = handle_backend(instance.raw, KIND_INSTANCE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.destroy_instance(instance); }
+        if (be == BE_VULKAN) { return reg.vk_t.destroy_instance(instance); }
+        return reg.d3d_t.destroy_instance(instance);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Queries the number of adapters enumerated by `instance`.
+export C unsafe fn rhift_instance_adapter_count(
+    instance: RhiftInstance,
+    out_count: u32*?,
+): RhiftStatus {
+    if (out_count == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_count { *op = 0; } }
+    if let be = handle_backend(instance.raw, KIND_INSTANCE) {
+        var n: u32 = 0;
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.adapter_count(instance, &mut n); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.adapter_count(instance, &mut n); }
+        else { st = reg.d3d_t.adapter_count(instance, &mut n); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_count { *op = n; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Queries metadata for adapter `adapter_index` on `instance`.
+export C unsafe fn rhift_instance_adapter_info(
+    instance: RhiftInstance,
+    adapter_index: u32,
+    out_info: RhiftAdapterInfo*?,
+): RhiftStatus {
+    if (out_info == null) { return RhiftStatus.invalid_arg; }
+    var info = RhiftAdapterInfo {
+        size_bytes: 0,
+        index: 0,
+        kind: types::RhiftAdapterKind.other,
+        vendor_id: 0,
+        device_id: 0,
+        max_texture_2d: 0,
+        max_push_constant_bytes: 0,
+        _pad0: 0,
+        name: [0; 128],
+    };
+    unsafe { if let op = out_info { *op = info; } }
+    if let be = handle_backend(instance.raw, KIND_INSTANCE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.adapter_info(instance, adapter_index, &mut info); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.adapter_info(instance, adapter_index, &mut info); }
+        else { st = reg.d3d_t.adapter_info(instance, adapter_index, &mut info); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_info { *op = info; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Opens a logical GPU device on `instance`.
+export C unsafe fn rhift_device_create(
+    instance: RhiftInstance,
+    desc: (const RhiftDeviceDesc*)?,
+    out_device: RhiftDevice*?,
+): RhiftStatus {
+    unsafe { if let op = out_device { *op = RhiftDevice { raw: 0 }; } }
+    if (desc == null || out_device == null) { return RhiftStatus.invalid_arg; }
+    var d = RhiftDeviceDesc { size_bytes: 0, adapter_index: 0, frames_in_flight: 0, features_mask: 0 };
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftDeviceDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(instance.raw, KIND_INSTANCE) {
+        var out_h = RhiftDevice { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_device(instance, &d, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_device(instance, &d, &mut out_h); }
+        else { st = reg.d3d_t.create_device(instance, &d, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_device { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Drains GPU work, retires any remaining device resources, and destroys `device`.
+export C fn rhift_device_destroy(device: RhiftDevice): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.destroy_device(device); }
+        if (be == BE_VULKAN) { return reg.vk_t.destroy_device(device); }
+        return reg.d3d_t.destroy_device(device);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Blocks until all queued GPU work on `device` has completed.
+/// Note: C ABI v1 serializes calls under the global registry mutex; do not wait concurrently with another thread's submit.
+export C fn rhift_device_wait_idle(device: RhiftDevice): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.wait_idle(device); }
+        if (be == BE_VULKAN) { return reg.vk_t.wait_idle(device); }
+        return reg.d3d_t.wait_idle(device);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Queries the cumulative number of debug/validation messages recorded by `device`.
+export C unsafe fn rhift_device_debug_message_count(device: RhiftDevice, out_count: u64*?): RhiftStatus {
+    if (out_count == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_count { *op = 0; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var n: u64 = 0;
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.debug_message_count(device, &mut n); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.debug_message_count(device, &mut n); }
+        else { st = reg.d3d_t.debug_message_count(device, &mut n); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_count { *op = n; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Reclaims completed retired resources on `device` and writes the freed count into `*out_freed`.
+export C unsafe fn rhift_device_collect_retired(device: RhiftDevice, out_freed: u64*?): RhiftStatus {
+    if (out_freed == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_freed { *op = 0; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var n: u64 = 0;
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.collect_retired(device, &mut n); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.collect_retired(device, &mut n); }
+        else { st = reg.d3d_t.collect_retired(device, &mut n); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_freed { *op = n; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Queries the number of retired resources still awaiting GPU timeline completion.
+export C unsafe fn rhift_device_pending_retire_count(device: RhiftDevice, out_count: u64*?): RhiftStatus {
+    if (out_count == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_count { *op = 0; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var n: u64 = 0;
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.pending_retire_count(device, &mut n); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.pending_retire_count(device, &mut n); }
+        else { st = reg.d3d_t.pending_retire_count(device, &mut n); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_count { *op = n; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a GPU buffer on `device`.
+export C unsafe fn rhift_buffer_create(
+    device: RhiftDevice,
+    desc: (const RhiftBufferDesc*)?,
+    out_buffer: RhiftBuffer*?,
+): RhiftStatus {
+    unsafe { if let op = out_buffer { *op = RhiftBuffer { raw: 0 }; } }
+    if (desc == null || out_buffer == null) { return RhiftStatus.invalid_arg; }
+    var d = RhiftBufferDesc { size_bytes: 0, usage_bits: 0, size: 0, memory: types::RhiftMemoryUsage.device, _pad0: 0 };
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftBufferDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftBuffer { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_buffer(device, &d, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_buffer(device, &d, &mut out_h); }
+        else { st = reg.d3d_t.create_buffer(device, &d, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_buffer { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Copies `byte_len` host bytes into an upload buffer at `offset`.
+export C unsafe fn rhift_buffer_write(
+    device: RhiftDevice,
+    buffer: RhiftBuffer,
+    offset: u64,
+    data: (const u8*)?,
+    byte_len: usize,
+): RhiftStatus {
+    if (byte_len > 0 && data == null) { return RhiftStatus.invalid_arg; }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        unsafe {
+            if (be == BE_NULL) { return reg.null_t.write_buffer(device, buffer, offset, data, byte_len); }
+            if (be == BE_VULKAN) { return reg.vk_t.write_buffer(device, buffer, offset, data, byte_len); }
+            return reg.d3d_t.write_buffer(device, buffer, offset, data, byte_len);
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Reads `byte_len` bytes from a readback buffer at `offset` into `out_data`.
+export C unsafe fn rhift_buffer_read(
+    device: RhiftDevice,
+    buffer: RhiftBuffer,
+    offset: u64,
+    out_data: u8*?,
+    byte_len: usize,
+): RhiftStatus {
+    if (byte_len > 0 && out_data == null) { return RhiftStatus.invalid_arg; }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        unsafe {
+            if (be == BE_NULL) { return reg.null_t.read_buffer(device, buffer, offset, out_data, byte_len); }
+            if (be == BE_VULKAN) { return reg.vk_t.read_buffer(device, buffer, offset, out_data, byte_len); }
+            return reg.d3d_t.read_buffer(device, buffer, offset, out_data, byte_len);
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Schedules `buffer` for deferred destruction after timeline submission `after` completes.
+export C fn rhift_buffer_retire(device: RhiftDevice, buffer: RhiftBuffer, after: RhiftSubmission): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.retire_buffer(device, buffer, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.retire_buffer(device, buffer, after); }
+        return reg.d3d_t.retire_buffer(device, buffer, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a 2D GPU texture on `device`.
+export C unsafe fn rhift_texture_create(
+    device: RhiftDevice,
+    desc: (const RhiftTextureDesc*)?,
+    out_texture: RhiftTexture*?,
+): RhiftStatus {
+    unsafe { if let op = out_texture { *op = RhiftTexture { raw: 0 }; } }
+    if (desc == null || out_texture == null) { return RhiftStatus.invalid_arg; }
+    var d = RhiftTextureDesc {
+        size_bytes: 0, width: 0, height: 0, depth: 0, mip_levels: 0,
+        format: types::RhiftFormat.unknown, usage_bits: 0, clear_depth: 1.0, clear_color: [0.0, 0.0, 0.0, 1.0],
+    };
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftTextureDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftTexture { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_texture(device, &d, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_texture(device, &d, &mut out_h); }
+        else { st = reg.d3d_t.create_texture(device, &d, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_texture { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Schedules `texture` for deferred destruction after `after` completes.
+export C fn rhift_texture_retire(device: RhiftDevice, texture: RhiftTexture, after: RhiftSubmission): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.retire_texture(device, texture, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.retire_texture(device, texture, after); }
+        return reg.d3d_t.retire_texture(device, texture, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a view over `texture` on `device`.
+export C unsafe fn rhift_texture_view_create(
+    device: RhiftDevice,
+    texture: RhiftTexture,
+    desc: (const RhiftTextureViewDesc*)?,
+    out_view: RhiftTextureView*?,
+): RhiftStatus {
+    unsafe { if let op = out_view { *op = RhiftTextureView { raw: 0 }; } }
+    if (desc == null || out_view == null) { return RhiftStatus.invalid_arg; }
+    var d = RhiftTextureViewDesc { size_bytes: 0, format: types::RhiftFormat.unknown, base_mip: 0, mip_count: 1 };
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftTextureViewDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftTextureView { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_texture_view(device, texture, &d, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_texture_view(device, texture, &d, &mut out_h); }
+        else { st = reg.d3d_t.create_texture_view(device, texture, &d, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_view { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Schedules `view` for deferred destruction after `after` completes.
+export C fn rhift_texture_view_retire(device: RhiftDevice, view: RhiftTextureView, after: RhiftSubmission): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.retire_texture_view(device, view, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.retire_texture_view(device, view, after); }
+        return reg.d3d_t.retire_texture_view(device, view, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a texture sampler on `device`.
+export C unsafe fn rhift_sampler_create(
+    device: RhiftDevice,
+    desc: (const RhiftSamplerDesc*)?,
+    out_sampler: RhiftSampler*?,
+): RhiftStatus {
+    unsafe { if let op = out_sampler { *op = RhiftSampler { raw: 0 }; } }
+    if (desc == null || out_sampler == null) { return RhiftStatus.invalid_arg; }
+    var d = RhiftSamplerDesc {
+        size_bytes: 0,
+        min_filter: types::RhiftFilterMode.linear,
+        mag_filter: types::RhiftFilterMode.linear,
+        address_u: types::RhiftAddressMode.clamp_to_edge,
+        address_v: types::RhiftAddressMode.clamp_to_edge,
+    };
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftSamplerDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftSampler { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_sampler(device, &d, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_sampler(device, &d, &mut out_h); }
+        else { st = reg.d3d_t.create_sampler(device, &d, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_sampler { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Schedules `sampler` for deferred destruction after `after` completes.
+export C fn rhift_sampler_retire(device: RhiftDevice, sampler: RhiftSampler, after: RhiftSubmission): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.retire_sampler(device, sampler, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.retire_sampler(device, sampler, after); }
+        return reg.d3d_t.retire_sampler(device, sampler, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a graphics pipeline on `device` from DXIL and/or SPIR-V shader blobs.
+export C unsafe fn rhift_graphics_pipeline_create(
+    device: RhiftDevice,
+    desc: (const RhiftGraphicsPipelineDesc*)?,
+    out_pipeline: RhiftPipeline*?,
+): RhiftStatus {
+    unsafe { if let op = out_pipeline { *op = RhiftPipeline { raw: 0 }; } }
+    if (desc == null || out_pipeline == null) { return RhiftStatus.invalid_arg; }
+    var d = memory::c_zeroed<RhiftGraphicsPipelineDesc>();
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftGraphicsPipelineDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftPipeline { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        unsafe {
+            if (be == BE_NULL) { st = reg.null_t.create_graphics_pipeline(device, &d, &mut out_h); }
+            else if (be == BE_VULKAN) { st = reg.vk_t.create_graphics_pipeline(device, &d, &mut out_h); }
+            else { st = reg.d3d_t.create_graphics_pipeline(device, &d, &mut out_h); }
+        }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_pipeline { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Schedules `pipeline` for deferred destruction after `after` completes.
+export C fn rhift_graphics_pipeline_retire(device: RhiftDevice, pipeline: RhiftPipeline, after: RhiftSubmission): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.retire_graphics_pipeline(device, pipeline, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.retire_graphics_pipeline(device, pipeline, after); }
+        return reg.d3d_t.retire_graphics_pipeline(device, pipeline, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Creates a command pool on `device` for queue family `kind`.
+export C unsafe fn rhift_command_pool_create(
+    device: RhiftDevice,
+    kind: RhiftQueueKind,
+    out_pool: RhiftCommandPool*?,
+): RhiftStatus {
+    if (out_pool == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_pool { *op = RhiftCommandPool { raw: 0 }; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftCommandPool { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.create_command_pool(device, kind, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.create_command_pool(device, kind, &mut out_h); }
+        else { st = reg.d3d_t.create_command_pool(device, kind, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_pool { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Destroys a command pool on `device`.
+export C fn rhift_command_pool_destroy(device: RhiftDevice, pool: RhiftCommandPool): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.destroy_command_pool(device, pool); }
+        if (be == BE_VULKAN) { return reg.vk_t.destroy_command_pool(device, pool); }
+        return reg.d3d_t.destroy_command_pool(device, pool);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Begins recording a new command list from `pool`.
+export C unsafe fn rhift_command_list_begin(
+    device: RhiftDevice,
+    pool: RhiftCommandPool,
+    out_list: RhiftCommandList*?,
+): RhiftStatus {
+    if (out_list == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_list { *op = RhiftCommandList { raw: 0 }; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var out_h = RhiftCommandList { raw: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.begin_command_list(device, pool, &mut out_h); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.begin_command_list(device, pool, &mut out_h); }
+        else { st = reg.d3d_t.begin_command_list(device, pool, &mut out_h); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_list { *op = out_h; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Abandons an unsubmitted command list without submitting it.
+export C fn rhift_command_list_abandon(device: RhiftDevice, list: RhiftCommandList): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.abandon_command_list(device, list); }
+        if (be == BE_VULKAN) { return reg.vk_t.abandon_command_list(device, list); }
+        return reg.d3d_t.abandon_command_list(device, list);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records a texture state transition barrier outside a render pass.
+export C fn rhift_cmd_texture_barrier(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    texture: RhiftTexture,
+    before: RhiftResourceState,
+    after: RhiftResourceState,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_texture_barrier(device, list, texture, before, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_texture_barrier(device, list, texture, before, after); }
+        return reg.d3d_t.cmd_texture_barrier(device, list, texture, before, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records a buffer state transition barrier outside a render pass.
+export C fn rhift_cmd_buffer_barrier(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    buffer: RhiftBuffer,
+    before: RhiftResourceState,
+    after: RhiftResourceState,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_buffer_barrier(device, list, buffer, before, after); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_buffer_barrier(device, list, buffer, before, after); }
+        return reg.d3d_t.cmd_buffer_barrier(device, list, buffer, before, after);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records a buffer-to-buffer copy command outside a render pass.
+export C fn rhift_cmd_copy_buffer(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    src: RhiftBuffer,
+    src_offset: u64,
+    dst: RhiftBuffer,
+    dst_offset: u64,
+    size: u64,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_copy_buffer(device, list, src, src_offset, dst, dst_offset, size); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_copy_buffer(device, list, src, src_offset, dst, dst_offset, size); }
+        return reg.d3d_t.cmd_copy_buffer(device, list, src, src_offset, dst, dst_offset, size);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records a texture-to-buffer readback copy outside a render pass.
+export C fn rhift_cmd_copy_texture_to_buffer(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    texture: RhiftTexture,
+    dst_buffer: RhiftBuffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_copy_texture_to_buffer(device, list, texture, dst_buffer, width, height, row_pitch, buffer_offset); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_copy_texture_to_buffer(device, list, texture, dst_buffer, width, height, row_pitch, buffer_offset); }
+        return reg.d3d_t.cmd_copy_texture_to_buffer(device, list, texture, dst_buffer, width, height, row_pitch, buffer_offset);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Begins a dynamic render pass on `list`.
+export C unsafe fn rhift_cmd_begin_render_pass(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    desc: (const RhiftRenderPassDesc*)?,
+): RhiftStatus {
+    if (desc == null) { return RhiftStatus.invalid_arg; }
+    var d = memory::c_zeroed<RhiftRenderPassDesc>();
+    unsafe { if let dp = desc { d = *dp; } }
+    if ((d.size_bytes as usize) != memory::size_of<RhiftRenderPassDesc>()) {
+        return RhiftStatus.invalid_arg;
+    }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_begin_render_pass(device, list, &d); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_begin_render_pass(device, list, &d); }
+        return reg.d3d_t.cmd_begin_render_pass(device, list, &d);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Ends the active render pass on `list`.
+export C fn rhift_cmd_end_render_pass(device: RhiftDevice, list: RhiftCommandList): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_end_render_pass(device, list); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_end_render_pass(device, list); }
+        return reg.d3d_t.cmd_end_render_pass(device, list);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Binds a graphics pipeline inside an active render pass.
+export C fn rhift_cmd_set_pipeline(device: RhiftDevice, list: RhiftCommandList, pipeline: RhiftPipeline): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_set_pipeline(device, list, pipeline); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_set_pipeline(device, list, pipeline); }
+        return reg.d3d_t.cmd_set_pipeline(device, list, pipeline);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Sets the viewport inside an active render pass.
+export C unsafe fn rhift_cmd_set_viewport(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    viewport: (const RhiftViewport*)?,
+): RhiftStatus {
+    if (viewport == null) { return RhiftStatus.invalid_arg; }
+    var v = memory::c_zeroed<RhiftViewport>();
+    unsafe { if let vp = viewport { v = *vp; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_set_viewport(device, list, &v); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_set_viewport(device, list, &v); }
+        return reg.d3d_t.cmd_set_viewport(device, list, &v);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Sets the scissor rectangle inside an active render pass.
+export C unsafe fn rhift_cmd_set_scissor(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    scissor: (const RhiftScissor*)?,
+): RhiftStatus {
+    if (scissor == null) { return RhiftStatus.invalid_arg; }
+    var s = memory::c_zeroed<RhiftScissor>();
+    unsafe { if let sp = scissor { s = *sp; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_set_scissor(device, list, &s); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_set_scissor(device, list, &s); }
+        return reg.d3d_t.cmd_set_scissor(device, list, &s);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Uploads up to 128 bytes of push constants inside an active render pass.
+export C unsafe fn rhift_cmd_set_push_constants(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    offset: u32,
+    data: (const u8*)?,
+    byte_len: u32,
+): RhiftStatus {
+    if (data == null) { return RhiftStatus.invalid_arg; }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if let p = data {
+            unsafe {
+                if (be == BE_NULL) { return reg.null_t.cmd_set_push_constants(device, list, offset, p, byte_len); }
+                if (be == BE_VULKAN) { return reg.vk_t.cmd_set_push_constants(device, list, offset, p, byte_len); }
+                return reg.d3d_t.cmd_set_push_constants(device, list, offset, p, byte_len);
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Binds a vertex buffer inside an active render pass.
+export C fn rhift_cmd_set_vertex_buffer(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    binding: u32,
+    buffer: RhiftBuffer,
+    offset: u64,
+    stride: u32,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_set_vertex_buffer(device, list, binding, buffer, offset, stride); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_set_vertex_buffer(device, list, binding, buffer, offset, stride); }
+        return reg.d3d_t.cmd_set_vertex_buffer(device, list, binding, buffer, offset, stride);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Binds an index buffer inside an active render pass.
+export C fn rhift_cmd_set_index_buffer(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    buffer: RhiftBuffer,
+    offset: u64,
+    format: RhiftIndexFormat,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_set_index_buffer(device, list, buffer, offset, format); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_set_index_buffer(device, list, buffer, offset, format); }
+        return reg.d3d_t.cmd_set_index_buffer(device, list, buffer, offset, format);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records a non-indexed draw inside an active render pass.
+export C unsafe fn rhift_cmd_draw(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    args: (const RhiftDrawArgs*)?,
+): RhiftStatus {
+    if (args == null) { return RhiftStatus.invalid_arg; }
+    var a = memory::c_zeroed<RhiftDrawArgs>();
+    unsafe { if let ap = args { a = *ap; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_draw(device, list, &a); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_draw(device, list, &a); }
+        return reg.d3d_t.cmd_draw(device, list, &a);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Records an indexed draw inside an active render pass.
+export C unsafe fn rhift_cmd_draw_indexed(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    args: (const RhiftDrawIndexedArgs*)?,
+): RhiftStatus {
+    if (args == null) { return RhiftStatus.invalid_arg; }
+    var a = memory::c_zeroed<RhiftDrawIndexedArgs>();
+    unsafe { if let ap = args { a = *ap; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.cmd_draw_indexed(device, list, &a); }
+        if (be == BE_VULKAN) { return reg.vk_t.cmd_draw_indexed(device, list, &a); }
+        return reg.d3d_t.cmd_draw_indexed(device, list, &a);
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Submits a recorded command list to the device graphics queue (consuming `list`).
+export C unsafe fn rhift_queue_submit(
+    device: RhiftDevice,
+    list: RhiftCommandList,
+    out_submission: RhiftSubmission*?,
+): RhiftStatus {
+    if (out_submission == null) { return RhiftStatus.invalid_arg; }
+    unsafe { if let op = out_submission { *op = RhiftSubmission { queue_id: 0, _pad0: 0, serial: 0 }; } }
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var sub = RhiftSubmission { queue_id: 0, _pad0: 0, serial: 0 };
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        var st = RhiftStatus.stale_handle;
+        if (be == BE_NULL) { st = reg.null_t.queue_submit(device, list, &mut sub); }
+        else if (be == BE_VULKAN) { st = reg.vk_t.queue_submit(device, list, &mut sub); }
+        else { st = reg.d3d_t.queue_submit(device, list, &mut sub); }
+        if (st.raw() == 0) {
+            unsafe { if let op = out_submission { *op = sub; } }
+        }
+        return st;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+/// Waits up to `timeout_ns` nanoseconds for timeline submission `submission` to complete.
+/// Note: C ABI v1 serializes calls under the global registry mutex; do not wait concurrently with another thread's submit.
+export C fn rhift_queue_wait(
+    device: RhiftDevice,
+    submission: RhiftSubmission,
+    timeout_ns: u64,
+): RhiftStatus {
+    if let be = handle_backend(device.raw, KIND_DEVICE) {
+        var g = REGISTRY.get_or_init(init_registry).lock();
+        let reg = g.get_mut();
+        if (be == BE_NULL) { return reg.null_t.queue_wait(device, submission, timeout_ns); }
+        if (be == BE_VULKAN) { return reg.vk_t.queue_wait(device, submission, timeout_ns); }
+        return reg.d3d_t.queue_wait(device, submission, timeout_ns);
+    }
+    return RhiftStatus.stale_handle;
+}

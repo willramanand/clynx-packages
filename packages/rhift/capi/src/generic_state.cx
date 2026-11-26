@@ -1,0 +1,2037 @@
+// Generic generation-checked handle store and safe boundary layer for `rhift_capi`.
+// Parameterized once over `<B: Backend>` so Null, Vulkan 1.3, and D3D12 share identical
+// flat per-backend generation-checked handle tables, cross-device ownership checks (H1),
+// pre-validated render-pass replay (H3), atomic buffer bounds checks (M1), queue-id checks
+// on retirement (M5), and R-G27 view-before-texture teardown.
+module generic_state;
+
+import rhift;
+import rhift::Backend;
+import rhift::Buffer;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::CommandList;
+import rhift::CommandPool;
+import rhift::DebugLevel;
+import rhift::DepthAttachment;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::DrawIndexedArgs;
+import rhift::Format;
+import rhift::GraphicsPipeline;
+import rhift::GraphicsPipelineDesc;
+import rhift::IndexFormat;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::QueueId;
+import rhift::QueueKind;
+import rhift::RawBufferParts;
+import rhift::RawCommandListParts;
+import rhift::RawGraphicsPipelineParts;
+import rhift::RawSamplerParts;
+import rhift::RawTextureParts;
+import rhift::RawTextureViewParts;
+import rhift::RenderPassDesc;
+import rhift::ResourceState;
+import rhift::Sampler;
+import rhift::SamplerDesc;
+import rhift::Scissor;
+import rhift::Serial;
+import rhift::StoreOp;
+import rhift::Submission;
+import rhift::Texture;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureView;
+import rhift::TextureViewDesc;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::memory;
+import types;
+import types::KIND_BUFFER;
+import types::KIND_COMMAND_LIST;
+import types::KIND_COMMAND_POOL;
+import types::KIND_DEVICE;
+import types::KIND_INSTANCE;
+import types::KIND_PIPELINE;
+import types::KIND_SAMPLER;
+import types::KIND_TEXTURE;
+import types::KIND_TEXTURE_VIEW;
+import types::RhiftAdapterInfo;
+import types::RhiftBuffer;
+import types::RhiftBufferDesc;
+import types::RhiftCommandList;
+import types::RhiftCommandPool;
+import types::RhiftDevice;
+import types::RhiftDeviceDesc;
+import types::RhiftDrawArgs;
+import types::RhiftDrawIndexedArgs;
+import types::RhiftGraphicsPipelineDesc;
+import types::RhiftIndexFormat;
+import types::RhiftInstance;
+import types::RhiftInstanceDesc;
+import types::RhiftPipeline;
+import types::RhiftQueueKind;
+import types::RhiftRenderPassDesc;
+import types::RhiftResourceState;
+import types::RhiftSampler;
+import types::RhiftSamplerDesc;
+import types::RhiftScissor;
+import types::RhiftStatus;
+import types::RhiftSubmission;
+import types::RhiftTexture;
+import types::RhiftTextureDesc;
+import types::RhiftTextureView;
+import types::RhiftTextureViewDesc;
+import types::RhiftViewport;
+
+const MAX_SHADER_BYTES: usize = 16 * 1024 * 1024;
+const MAX_VERTEX_BINDINGS: usize = 16;
+const MAX_VERTEX_ATTRS: usize = 32;
+const MAX_PASS_CMDS: usize = 65536;
+
+struct InstSlot<B: Backend> {
+    gen: u32;
+    inst: Instance<B>?;
+}
+
+struct DevSlot<B: Backend> {
+    gen: u32;
+    dev: Device<B>?;
+}
+
+// TEMP WORKAROUND (F-037): flat per-backend slots store plain `Raw*Parts?` + `owner_dev: u64`
+// until `ArrayList<T>` / `memory::replace<T>` admit `<linear T>`. Never `.clear()`ed so stale
+// handles across `destroy_device` / `create_device` can never alias (H1).
+struct BufSlot {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawBufferParts?;
+}
+
+struct TexSlot {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawTextureParts?;
+}
+
+struct ViewSlot {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawTextureViewParts?;
+}
+
+struct SampSlot {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawSamplerParts?;
+}
+
+struct PipeSlot {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawGraphicsPipelineParts?;
+}
+
+struct PoolSlot<B: Backend> {
+    gen: u32;
+    owner_dev: u64;
+    pool: CommandPool<B>?;
+}
+
+enum PassCmd {
+    set_pipeline { pipe: RhiftPipeline },
+    set_viewport { vp: Viewport },
+    set_scissor { sc: Scissor },
+    set_push { offset: u32, len: u32, data: u8[128] },
+    set_vb { binding: u32, buf: RhiftBuffer, offset: u64, stride: u32 },
+    set_ib { buf: RhiftBuffer, offset: u64, fmt: IndexFormat },
+    draw { args: DrawArgs },
+    draw_indexed { args: DrawIndexedArgs },
+}
+
+struct CmdSlot<B: Backend> {
+    gen: u32;
+    owner_dev: u64;
+    parts: RawCommandListParts?;
+    in_pass: bool;
+    pass_desc: RenderPassDesc;
+    color_view_h: RhiftTextureView;
+    depth_view_h: RhiftTextureView;
+    pass_cmds: ArrayList<PassCmd>;
+}
+
+drop fn CmdSlot(self: &mut CmdSlot<B>) {
+    if let p = memory::replace(&mut self.parts, null) {
+        unsafe {
+            let cl = CommandList<B>.from_raw_parts(p);
+            (move cl).abandon();
+        }
+    }
+    self.in_pass = false;
+    self.pass_cmds.clear();
+}
+
+fn empty_render_pass_desc(): RenderPassDesc {
+    return RenderPassDesc {
+        color: null,
+        depth: null,
+        width: 0,
+        height: 0,
+    };
+}
+
+pub struct BackendTable<B: Backend> {
+    be_tag: u8;
+    insts: ArrayList<InstSlot<B>>;
+    devs: ArrayList<DevSlot<B>>;
+    buffers: ArrayList<BufSlot>;
+    textures: ArrayList<TexSlot>;
+    views: ArrayList<ViewSlot>;
+    samplers: ArrayList<SampSlot>;
+    pipelines: ArrayList<PipeSlot>;
+    pools: ArrayList<PoolSlot<B>>;
+    cmds: ArrayList<CmdSlot<B>>;
+}
+
+pub fn BackendTable.new(be_tag: u8): BackendTable<B> {
+    return BackendTable<B> {
+        be_tag: be_tag,
+        insts: ArrayList<InstSlot<B>>.new(),
+        devs: ArrayList<DevSlot<B>>.new(),
+        buffers: ArrayList<BufSlot>.new(),
+        textures: ArrayList<TexSlot>.new(),
+        views: ArrayList<ViewSlot>.new(),
+        samplers: ArrayList<SampSlot>.new(),
+        pipelines: ArrayList<PipeSlot>.new(),
+        pools: ArrayList<PoolSlot<B>>.new(),
+        cmds: ArrayList<CmdSlot<B>>.new(),
+    };
+}
+
+struct LookupIdx {
+    idx: usize;
+    status: RhiftStatus;
+}
+
+fn ok_idx(i: usize): LookupIdx { return LookupIdx { idx: i, status: RhiftStatus.ok }; }
+fn err_idx(s: RhiftStatus): LookupIdx { return LookupIdx { idx: 0, status: s }; }
+
+fn BackendTable.resolve_dev(self: &BackendTable<B>, h: RhiftDevice): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_DEVICE) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.stale_handle); }
+        let idx = dec.index as usize;
+        if (idx < self.devs.len() && self.devs[idx].gen == dec.generation && self.devs[idx].dev != null) {
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_buf(self: &BackendTable<B>, dev_raw: u64, h: RhiftBuffer): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_BUFFER) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.buffers.len() && self.buffers[idx].gen == dec.generation && self.buffers[idx].parts != null) {
+            if (self.buffers[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_tex(self: &BackendTable<B>, dev_raw: u64, h: RhiftTexture): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_TEXTURE) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.textures.len() && self.textures[idx].gen == dec.generation && self.textures[idx].parts != null) {
+            if (self.textures[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_view(self: &BackendTable<B>, dev_raw: u64, h: RhiftTextureView): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_TEXTURE_VIEW) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.views.len() && self.views[idx].gen == dec.generation && self.views[idx].parts != null) {
+            if (self.views[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_samp(self: &BackendTable<B>, dev_raw: u64, h: RhiftSampler): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_SAMPLER) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.samplers.len() && self.samplers[idx].gen == dec.generation && self.samplers[idx].parts != null) {
+            if (self.samplers[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_pipe(self: &BackendTable<B>, dev_raw: u64, h: RhiftPipeline): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_PIPELINE) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.pipelines.len() && self.pipelines[idx].gen == dec.generation && self.pipelines[idx].parts != null) {
+            if (self.pipelines[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_pool(self: &BackendTable<B>, dev_raw: u64, h: RhiftCommandPool): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_COMMAND_POOL) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.pools.len() && self.pools[idx].gen == dec.generation && self.pools[idx].pool != null) {
+            if (self.pools[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+fn BackendTable.resolve_cmd(self: &BackendTable<B>, dev_raw: u64, h: RhiftCommandList): LookupIdx {
+    if let dec = types::decode_handle(h.raw, KIND_COMMAND_LIST) {
+        if (dec.backend != self.be_tag) { return err_idx(RhiftStatus.device_mismatch); }
+        let idx = dec.index as usize;
+        if (idx < self.cmds.len() && self.cmds[idx].gen == dec.generation && self.cmds[idx].parts != null) {
+            if (self.cmds[idx].owner_dev != dev_raw) { return err_idx(RhiftStatus.device_mismatch); }
+            return ok_idx(idx);
+        }
+    }
+    return err_idx(RhiftStatus.stale_handle);
+}
+
+// =========================================================================
+// Instance lifecycle & adapter enumeration
+// =========================================================================
+
+pub fn BackendTable.create_instance(
+    self: &mut BackendTable<B>,
+    desc: &RhiftInstanceDesc,
+    out: &mut RhiftInstance,
+): RhiftStatus {
+    let dbg_opt = types::conv_debug(desc.debug);
+    if (dbg_opt == null) { return RhiftStatus.invalid_arg; }
+    var dbg = DebugLevel.off;
+    if let d = dbg_opt { dbg = d; }
+
+    let inst_res = Instance<B>.create(InstanceDesc {
+        debug: dbg,
+        allow_software: desc.allow_software != 0,
+    });
+    match move inst_res {
+        ok(inst) => {
+            for (var i: usize = 0; i < self.insts.len(); i += 1) {
+                if (self.insts[i].inst == null) {
+                    let g = types::next_gen(self.insts[i].gen);
+                    self.insts[i].gen = g;
+                    self.insts[i].inst = move inst;
+                    *out = RhiftInstance { raw: types::encode_handle(KIND_INSTANCE, self.be_tag, g, i as u32) };
+                    return RhiftStatus.ok;
+                }
+            }
+            let idx = self.insts.len() as u32;
+            match self.insts.try_push(InstSlot<B> { gen: 1, inst: move inst }) {
+                ok() => {
+                    *out = RhiftInstance { raw: types::encode_handle(KIND_INSTANCE, self.be_tag, 1, idx) };
+                    return RhiftStatus.ok;
+                },
+                err(_) => { return RhiftStatus.out_of_memory; },
+            }
+        },
+        err(e) => { return types::map_gpu_error(e); },
+    }
+}
+
+pub fn BackendTable.destroy_instance(self: &mut BackendTable<B>, h: RhiftInstance): RhiftStatus {
+    if let dec = types::decode_handle(h.raw, KIND_INSTANCE) {
+        if (dec.backend != self.be_tag) { return RhiftStatus.stale_handle; }
+        let idx = dec.index as usize;
+        if (idx < self.insts.len() && self.insts[idx].gen == dec.generation && self.insts[idx].inst != null) {
+            self.insts[idx].inst = null;
+            self.insts[idx].gen = types::next_gen(self.insts[idx].gen);
+            return RhiftStatus.ok;
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.adapter_count(self: &BackendTable<B>, h: RhiftInstance, out: &mut u32): RhiftStatus {
+    if let dec = types::decode_handle(h.raw, KIND_INSTANCE) {
+        if (dec.backend != self.be_tag) { return RhiftStatus.stale_handle; }
+        let idx = dec.index as usize;
+        if (idx < self.insts.len() && self.insts[idx].gen == dec.generation) {
+            if let inst = &self.insts[idx].inst {
+                *out = inst.adapters().len() as u32;
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.adapter_info(
+    self: &BackendTable<B>,
+    h: RhiftInstance,
+    adapter_idx: u32,
+    out: &mut RhiftAdapterInfo,
+): RhiftStatus {
+    if let dec = types::decode_handle(h.raw, KIND_INSTANCE) {
+        if (dec.backend != self.be_tag) { return RhiftStatus.stale_handle; }
+        let idx = dec.index as usize;
+        if (idx < self.insts.len() && self.insts[idx].gen == dec.generation) {
+            if let inst = &self.insts[idx].inst {
+                let ads = inst.adapters();
+                if ((adapter_idx as usize) >= ads.len()) {
+                    return RhiftStatus.invalid_arg;
+                }
+                let a = ads[adapter_idx as usize];
+                var name_buf: u8[128] = [0; 128];
+                var nlen = a.name_len as usize;
+                if (nlen > 127) { nlen = 127; }
+                for (var i: usize = 0; i < nlen; i += 1) {
+                    name_buf[i] = a.name[i];
+                }
+                *out = RhiftAdapterInfo {
+                    size_bytes: memory::size_of<RhiftAdapterInfo>() as u32,
+                    index: adapter_idx,
+                    kind: types::adapter_kind_to_c(a.kind),
+                    vendor_id: a.vendor,
+                    device_id: a.device,
+                    max_texture_2d: a.limits.max_texture_2d,
+                    max_push_constant_bytes: a.limits.max_push_constant_bytes,
+                    _pad0: 0,
+                    name: name_buf,
+                };
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+// =========================================================================
+// Device lifecycle & maintenance
+// =========================================================================
+
+pub fn BackendTable.create_device(
+    self: &mut BackendTable<B>,
+    inst_h: RhiftInstance,
+    desc: &RhiftDeviceDesc,
+    out: &mut RhiftDevice,
+): RhiftStatus {
+    if (desc.frames_in_flight > 8) {
+        return RhiftStatus.invalid_arg;
+    }
+    let feat_opt = types::conv_features(desc.features_mask);
+    if (feat_opt == null) { return RhiftStatus.invalid_arg; }
+    var req = rhift::feature_set_t0();
+    if let f = feat_opt { req = f; }
+    var fif = desc.frames_in_flight;
+    if (fif == 0) { fif = 2; }
+
+    var opened_opt: Device<B>? = null;
+    if let dec = types::decode_handle(inst_h.raw, KIND_INSTANCE) {
+        if (dec.backend != self.be_tag) { return RhiftStatus.stale_handle; }
+        let idx = dec.index as usize;
+        if (idx >= self.insts.len() || self.insts[idx].gen != dec.generation) {
+            return RhiftStatus.stale_handle;
+        }
+        if let inst = &self.insts[idx].inst {
+            let ads = inst.adapters();
+            if ((desc.adapter_index as usize) >= ads.len()) {
+                return RhiftStatus.invalid_arg;
+            }
+            let a = ads[desc.adapter_index as usize];
+            match inst.open(&a, DeviceDesc { request: req, frames_in_flight: fif }) {
+                ok(d) => { opened_opt = move d; },
+                err(e) => { return types::map_gpu_error(e); },
+            }
+        } else {
+            return RhiftStatus.stale_handle;
+        }
+    } else {
+        return RhiftStatus.stale_handle;
+    }
+
+    if let dev = move opened_opt {
+        for (var i: usize = 0; i < self.devs.len(); i += 1) {
+            if (self.devs[i].dev == null) {
+                let g = types::next_gen(self.devs[i].gen);
+                self.devs[i].gen = g;
+                self.devs[i].dev = move dev;
+                *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.devs.len() as u32;
+        match self.devs.try_push(DevSlot<B> { gen: 1, dev: move dev }) {
+            ok() => {
+                *out = RhiftDevice { raw: types::encode_handle(KIND_DEVICE, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => { return RhiftStatus.out_of_memory; },
+        }
+    }
+    return RhiftStatus.invalid_state;
+}
+
+pub fn BackendTable.destroy_device(self: &mut BackendTable<B>, h: RhiftDevice): RhiftStatus {
+    let dl = self.resolve_dev(h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let didx = dl.idx;
+    let owner = h.raw;
+
+    if let dev = &mut self.devs[didx].dev {
+        discard dev.wait_idle();
+        for (var i: usize = 0; i < self.cmds.len(); i += 1) {
+            if (self.cmds[i].owner_dev == owner && self.cmds[i].parts != null) {
+                if let p = memory::replace(&mut self.cmds[i].parts, null) {
+                    unsafe {
+                        let cl = CommandList<B>.from_raw_parts(p);
+                        (move cl).abandon();
+                    }
+                }
+                self.cmds[i].owner_dev = 0;
+                self.cmds[i].in_pass = false;
+                self.cmds[i].pass_cmds.clear();
+                self.cmds[i].gen = types::next_gen(self.cmds[i].gen);
+            }
+        }
+        let idle = Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+        // Retire views BEFORE parent textures (R-G27), then remaining resources.
+        for (var i: usize = 0; i < self.views.len(); i += 1) {
+            if (self.views[i].owner_dev == owner && self.views[i].parts != null) {
+                if let p = memory::replace(&mut self.views[i].parts, null) {
+                    unsafe {
+                        let v = TextureView.from_raw_parts(p);
+                        discard dev.core.retire_texture_view(move v, idle);
+                    }
+                }
+                self.views[i].owner_dev = 0;
+                self.views[i].gen = types::next_gen(self.views[i].gen);
+            }
+        }
+        for (var i: usize = 0; i < self.textures.len(); i += 1) {
+            if (self.textures[i].owner_dev == owner && self.textures[i].parts != null) {
+                if let p = memory::replace(&mut self.textures[i].parts, null) {
+                    unsafe {
+                        let t = Texture.from_raw_parts(p);
+                        discard dev.core.retire_texture(move t, idle);
+                    }
+                }
+                self.textures[i].owner_dev = 0;
+                self.textures[i].gen = types::next_gen(self.textures[i].gen);
+            }
+        }
+        for (var i: usize = 0; i < self.buffers.len(); i += 1) {
+            if (self.buffers[i].owner_dev == owner && self.buffers[i].parts != null) {
+                if let p = memory::replace(&mut self.buffers[i].parts, null) {
+                    unsafe {
+                        let b = Buffer.from_raw_parts(p);
+                        discard dev.core.retire_buffer(move b, idle);
+                    }
+                }
+                self.buffers[i].owner_dev = 0;
+                self.buffers[i].gen = types::next_gen(self.buffers[i].gen);
+            }
+        }
+        for (var i: usize = 0; i < self.samplers.len(); i += 1) {
+            if (self.samplers[i].owner_dev == owner && self.samplers[i].parts != null) {
+                if let p = memory::replace(&mut self.samplers[i].parts, null) {
+                    unsafe {
+                        let s = Sampler.from_raw_parts(p);
+                        discard dev.core.retire_sampler(move s, idle);
+                    }
+                }
+                self.samplers[i].owner_dev = 0;
+                self.samplers[i].gen = types::next_gen(self.samplers[i].gen);
+            }
+        }
+        for (var i: usize = 0; i < self.pipelines.len(); i += 1) {
+            if (self.pipelines[i].owner_dev == owner && self.pipelines[i].parts != null) {
+                if let p = memory::replace(&mut self.pipelines[i].parts, null) {
+                    unsafe {
+                        let gp = GraphicsPipeline.from_raw_parts(p);
+                        discard dev.core.retire_graphics_pipeline(move gp, idle);
+                    }
+                }
+                self.pipelines[i].owner_dev = 0;
+                self.pipelines[i].gen = types::next_gen(self.pipelines[i].gen);
+            }
+        }
+        discard dev.core.collect_retired(dev.graphics.id());
+        for (var i: usize = 0; i < self.pools.len(); i += 1) {
+            if (self.pools[i].owner_dev == owner && self.pools[i].pool != null) {
+                self.pools[i].pool = null;
+                self.pools[i].owner_dev = 0;
+                self.pools[i].gen = types::next_gen(self.pools[i].gen);
+            }
+        }
+    }
+    self.devs[didx].dev = null;
+    self.devs[didx].gen = types::next_gen(self.devs[didx].gen);
+    return RhiftStatus.ok;
+}
+
+pub fn BackendTable.wait_idle(self: &mut BackendTable<B>, h: RhiftDevice): RhiftStatus {
+    let dl = self.resolve_dev(h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    if let dev = &mut self.devs[dl.idx].dev {
+        return match dev.wait_idle() {
+            ok() => RhiftStatus.ok,
+            err(e) => types::map_gpu_error(e),
+        };
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.debug_message_count(self: &mut BackendTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    let dl = self.resolve_dev(h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        *out = dev.core.debug_message_count();
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.collect_retired(self: &mut BackendTable<B>, h: RhiftDevice, out_freed: &mut u64): RhiftStatus {
+    let dl = self.resolve_dev(h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        match dev.core.collect_retired(dev.graphics.id()) {
+            ok(n) => { *out_freed = n as u64; return RhiftStatus.ok; },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.pending_retire_count(self: &mut BackendTable<B>, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    let dl = self.resolve_dev(h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        *out = dev.core.pending_retire_count() as u64;
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+// =========================================================================
+// Buffers
+// =========================================================================
+
+pub fn BackendTable.create_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    desc: &RhiftBufferDesc,
+    out: &mut RhiftBuffer,
+): RhiftStatus {
+    let usage_opt = types::conv_buffer_usage(desc.usage_bits);
+    let mem_opt = types::conv_memory(desc.memory);
+    if (usage_opt == null || mem_opt == null) { return RhiftStatus.invalid_arg; }
+    var usage = Flags<BufferUsage>.empty();
+    var mem = MemoryUsage.device;
+    if let u = usage_opt { usage = u; }
+    if let m = mem_opt { mem = m; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    var parts_opt: RawBufferParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        match dev.core.create_buffer(BufferDesc { size: desc.size, usage: usage, memory: mem }) {
+            ok(buf) => { parts_opt = (move buf).into_raw_parts(); },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    if let parts = parts_opt {
+        for (var i: usize = 0; i < self.buffers.len(); i += 1) {
+            if (self.buffers[i].parts == null) {
+                let g = types::next_gen(self.buffers[i].gen);
+                self.buffers[i].gen = g;
+                self.buffers[i].owner_dev = dev_h.raw;
+                self.buffers[i].parts = parts;
+                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.buffers.len() as u32;
+        match self.buffers.try_push(BufSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
+            ok() => {
+                *out = RhiftBuffer { raw: types::encode_handle(KIND_BUFFER, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => {
+                if let dev = &self.devs[dl.idx].dev {
+                    unsafe {
+                        let b = Buffer.from_raw_parts(parts);
+                        discard dev.core.retire_buffer(move b, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                    }
+                }
+                return RhiftStatus.out_of_memory;
+            },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub unsafe fn BackendTable.write_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    buf_h: RhiftBuffer,
+    offset: u64,
+    data_opt: (const u8*)?,
+    len: usize,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+    if (len > 0 && data_opt == null) { return RhiftStatus.invalid_arg; }
+
+    if let dev = &self.devs[dl.idx].dev {
+        if let bp = self.buffers[bl.idx].parts {
+            // Up-front atomic validation of memory kind and full byte range before touching GPU memory (M1).
+            var buf_size: u64 = 0;
+            var buf_mem = MemoryUsage.device;
+            unsafe {
+                let b_chk = Buffer.from_raw_parts(bp);
+                buf_size = b_chk.size();
+                buf_mem = b_chk.memory();
+                discard (move b_chk).into_raw_parts();
+            }
+            if (buf_mem != MemoryUsage.upload) {
+                return RhiftStatus.invalid_state;
+            }
+            let len_u64 = len as u64;
+            if (offset > buf_size || len_u64 > buf_size - offset) {
+                return RhiftStatus.invalid_arg;
+            }
+            if (len == 0) {
+                return RhiftStatus.ok;
+            }
+            if let data = data_opt {
+                var chunk: u8[4096] = [0; 4096];
+                var done: usize = 0;
+                while (done < len) {
+                    var step = len - done;
+                    if (step > 4096) { step = 4096; }
+                    unsafe {
+                        for (var k: usize = 0; k < step; k += 1) {
+                            chunk[k] = *data.add(done + k);
+                        }
+                        var buf = Buffer.from_raw_parts(bp);
+                        let res = dev.core.write_buffer(&mut buf, offset + (done as u64), (&chunk)[0..step]);
+                        discard (move buf).into_raw_parts();
+                        match res {
+                            ok() => {},
+                            err(e) => { return types::map_gpu_error(e); },
+                        }
+                    }
+                    done += step;
+                }
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub unsafe fn BackendTable.read_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    buf_h: RhiftBuffer,
+    offset: u64,
+    out_opt: u8*?,
+    len: usize,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+    if (len > 0 && out_opt == null) { return RhiftStatus.invalid_arg; }
+
+    if let dev = &self.devs[dl.idx].dev {
+        if let bp = self.buffers[bl.idx].parts {
+            // Up-front atomic validation of memory kind and full byte range before writing `out_opt` (M1).
+            var buf_size: u64 = 0;
+            var buf_mem = MemoryUsage.device;
+            unsafe {
+                let b_chk = Buffer.from_raw_parts(bp);
+                buf_size = b_chk.size();
+                buf_mem = b_chk.memory();
+                discard (move b_chk).into_raw_parts();
+            }
+            if (buf_mem != MemoryUsage.readback) {
+                return RhiftStatus.invalid_state;
+            }
+            let len_u64 = len as u64;
+            if (offset > buf_size || len_u64 > buf_size - offset) {
+                return RhiftStatus.invalid_arg;
+            }
+            if (len == 0) {
+                return RhiftStatus.ok;
+            }
+            if let out_data = out_opt {
+                var chunk: u8[4096] = [0; 4096];
+                var done: usize = 0;
+                while (done < len) {
+                    var step = len - done;
+                    if (step > 4096) { step = 4096; }
+                    unsafe {
+                        let buf = Buffer.from_raw_parts(bp);
+                        let res = dev.core.read_buffer(&buf, offset + (done as u64), (&mut chunk)[0..step]);
+                        discard (move buf).into_raw_parts();
+                        match res {
+                            ok() => {},
+                            err(e) => { return types::map_gpu_error(e); },
+                        }
+                        for (var k: usize = 0; k < step; k += 1) {
+                            *out_data.add(done + k) = chunk[k];
+                        }
+                    }
+                    done += step;
+                }
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.retire_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    buf_h: RhiftBuffer,
+    after: RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        if (after.queue_id != dev.graphics.id().repr()) {
+            return RhiftStatus.queue_mismatch;
+        }
+        if let bp = memory::replace(&mut self.buffers[bl.idx].parts, null) {
+            self.buffers[bl.idx].owner_dev = 0;
+            self.buffers[bl.idx].gen = types::next_gen(self.buffers[bl.idx].gen);
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            unsafe {
+                let b = Buffer.from_raw_parts(bp);
+                return match dev.core.retire_buffer(move b, sub) {
+                    ok() => RhiftStatus.ok,
+                    err(e) => types::map_gpu_error(e),
+                };
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+// =========================================================================
+// Textures, Views, Samplers, Pipelines
+// =========================================================================
+
+pub fn BackendTable.create_texture(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    desc: &RhiftTextureDesc,
+    out: &mut RhiftTexture,
+): RhiftStatus {
+    let fmt_opt = types::conv_format(desc.format);
+    let usage_opt = types::conv_texture_usage(desc.usage_bits);
+    if (fmt_opt == null || usage_opt == null) { return RhiftStatus.invalid_arg; }
+    var fmt = Format.unknown;
+    var usage = Flags<TextureUsage>.empty();
+    if let f = fmt_opt { fmt = f; }
+    if let u = usage_opt { usage = u; }
+    var depth = desc.depth;
+    if (depth == 0) { depth = 1; }
+    var mips = desc.mip_levels;
+    if (mips == 0) { mips = 1; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    var parts_opt: RawTextureParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        let td = TextureDesc {
+            width: desc.width, height: desc.height, depth: depth, mip_levels: mips,
+            format: fmt, usage: usage, clear_color: desc.clear_color, clear_depth: desc.clear_depth,
+        };
+        match dev.core.create_texture(td) {
+            ok(tex) => { parts_opt = (move tex).into_raw_parts(); },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    if let parts = parts_opt {
+        for (var i: usize = 0; i < self.textures.len(); i += 1) {
+            if (self.textures[i].parts == null) {
+                let g = types::next_gen(self.textures[i].gen);
+                self.textures[i].gen = g;
+                self.textures[i].owner_dev = dev_h.raw;
+                self.textures[i].parts = parts;
+                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.textures.len() as u32;
+        match self.textures.try_push(TexSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
+            ok() => {
+                *out = RhiftTexture { raw: types::encode_handle(KIND_TEXTURE, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => {
+                if let dev = &self.devs[dl.idx].dev {
+                    unsafe {
+                        let t = Texture.from_raw_parts(parts);
+                        discard dev.core.retire_texture(move t, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                    }
+                }
+                return RhiftStatus.out_of_memory;
+            },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.retire_texture(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    tex_h: RhiftTexture,
+    after: RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let tl = self.resolve_tex(dev_h.raw, tex_h);
+    if (tl.status.raw() != 0) { return tl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        if (after.queue_id != dev.graphics.id().repr()) {
+            return RhiftStatus.queue_mismatch;
+        }
+        if let tp = memory::replace(&mut self.textures[tl.idx].parts, null) {
+            self.textures[tl.idx].owner_dev = 0;
+            self.textures[tl.idx].gen = types::next_gen(self.textures[tl.idx].gen);
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            unsafe {
+                let t = Texture.from_raw_parts(tp);
+                return match dev.core.retire_texture(move t, sub) {
+                    ok() => RhiftStatus.ok,
+                    err(e) => types::map_gpu_error(e),
+                };
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.create_texture_view(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    tex_h: RhiftTexture,
+    desc: &RhiftTextureViewDesc,
+    out: &mut RhiftTextureView,
+): RhiftStatus {
+    let fmt_opt = types::conv_format(desc.format);
+    if (fmt_opt == null) { return RhiftStatus.invalid_arg; }
+    var fmt = Format.unknown;
+    if let f = fmt_opt { fmt = f; }
+    var mip_count = desc.mip_count;
+    if (mip_count == 0) { mip_count = 1; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let tl = self.resolve_tex(dev_h.raw, tex_h);
+    if (tl.status.raw() != 0) { return tl.status; }
+
+    var vp_opt: RawTextureViewParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        if let tp = self.textures[tl.idx].parts {
+            let vd = TextureViewDesc { format: fmt, base_mip: desc.base_mip, mip_count: mip_count };
+            unsafe {
+                let tex = Texture.from_raw_parts(tp);
+                let res = dev.core.create_texture_view(&tex, vd);
+                discard (move tex).into_raw_parts();
+                match move res {
+                    ok(v) => { vp_opt = (move v).into_raw_parts(); },
+                    err(e) => { return types::map_gpu_error(e); },
+                }
+            }
+        }
+    }
+    if let vp = vp_opt {
+        for (var i: usize = 0; i < self.views.len(); i += 1) {
+            if (self.views[i].parts == null) {
+                let g = types::next_gen(self.views[i].gen);
+                self.views[i].gen = g;
+                self.views[i].owner_dev = dev_h.raw;
+                self.views[i].parts = vp;
+                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.views.len() as u32;
+        match self.views.try_push(ViewSlot { gen: 1, owner_dev: dev_h.raw, parts: vp }) {
+            ok() => {
+                *out = RhiftTextureView { raw: types::encode_handle(KIND_TEXTURE_VIEW, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => {
+                if let dev = &self.devs[dl.idx].dev {
+                    unsafe {
+                        let v = TextureView.from_raw_parts(vp);
+                        discard dev.core.retire_texture_view(move v, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                    }
+                }
+                return RhiftStatus.out_of_memory;
+            },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.retire_texture_view(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    view_h: RhiftTextureView,
+    after: RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let vl = self.resolve_view(dev_h.raw, view_h);
+    if (vl.status.raw() != 0) { return vl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        if (after.queue_id != dev.graphics.id().repr()) {
+            return RhiftStatus.queue_mismatch;
+        }
+        if let vp = memory::replace(&mut self.views[vl.idx].parts, null) {
+            self.views[vl.idx].owner_dev = 0;
+            self.views[vl.idx].gen = types::next_gen(self.views[vl.idx].gen);
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            unsafe {
+                let v = TextureView.from_raw_parts(vp);
+                return match dev.core.retire_texture_view(move v, sub) {
+                    ok() => RhiftStatus.ok,
+                    err(e) => types::map_gpu_error(e),
+                };
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.create_sampler(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    desc: &RhiftSamplerDesc,
+    out: &mut RhiftSampler,
+): RhiftStatus {
+    let min_o = types::conv_filter(desc.min_filter);
+    let mag_o = types::conv_filter(desc.mag_filter);
+    let au_o = types::conv_address(desc.address_u);
+    let av_o = types::conv_address(desc.address_v);
+    if (min_o == null || mag_o == null || au_o == null || av_o == null) {
+        return RhiftStatus.invalid_arg;
+    }
+    var sd = SamplerDesc.defaults();
+    if let v = min_o { sd.min_filter = v; }
+    if let v = mag_o { sd.mag_filter = v; }
+    if let v = au_o { sd.address_u = v; }
+    if let v = av_o { sd.address_v = v; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    var parts_opt: RawSamplerParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        match dev.core.create_sampler(sd) {
+            ok(samp) => { parts_opt = (move samp).into_raw_parts(); },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    if let parts = parts_opt {
+        for (var i: usize = 0; i < self.samplers.len(); i += 1) {
+            if (self.samplers[i].parts == null) {
+                let g = types::next_gen(self.samplers[i].gen);
+                self.samplers[i].gen = g;
+                self.samplers[i].owner_dev = dev_h.raw;
+                self.samplers[i].parts = parts;
+                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.samplers.len() as u32;
+        match self.samplers.try_push(SampSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
+            ok() => {
+                *out = RhiftSampler { raw: types::encode_handle(KIND_SAMPLER, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => {
+                if let dev = &self.devs[dl.idx].dev {
+                    unsafe {
+                        let s = Sampler.from_raw_parts(parts);
+                        discard dev.core.retire_sampler(move s, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                    }
+                }
+                return RhiftStatus.out_of_memory;
+            },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.retire_sampler(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    samp_h: RhiftSampler,
+    after: RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let sl = self.resolve_samp(dev_h.raw, samp_h);
+    if (sl.status.raw() != 0) { return sl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        if (after.queue_id != dev.graphics.id().repr()) {
+            return RhiftStatus.queue_mismatch;
+        }
+        if let sp = memory::replace(&mut self.samplers[sl.idx].parts, null) {
+            self.samplers[sl.idx].owner_dev = 0;
+            self.samplers[sl.idx].gen = types::next_gen(self.samplers[sl.idx].gen);
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            unsafe {
+                let s = Sampler.from_raw_parts(sp);
+                return match dev.core.retire_sampler(move s, sub) {
+                    ok() => RhiftStatus.ok,
+                    err(e) => types::map_gpu_error(e),
+                };
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+unsafe fn copy_raw_blob(ptr_opt: (const u8*)?, len: usize, out: &mut ArrayList<u8>): RhiftStatus {
+    if (len == 0) { return RhiftStatus.ok; }
+    if (len > MAX_SHADER_BYTES) { return RhiftStatus.invalid_arg; }
+    if let p = ptr_opt {
+        match out.try_reserve(len) {
+            ok() => {},
+            err(_) => { return RhiftStatus.out_of_memory; },
+        }
+        unsafe {
+            for (var i: usize = 0; i < len; i += 1) {
+                out.push_within_capacity(*p.add(i));
+            }
+        }
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.invalid_arg;
+}
+
+pub unsafe fn BackendTable.create_graphics_pipeline(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    desc: &RhiftGraphicsPipelineDesc,
+    out: &mut RhiftPipeline,
+): RhiftStatus {
+    let color_fmt_o = types::conv_format(desc.color_format);
+    let ds_o = types::conv_depth_stencil(desc.depth_stencil);
+    let blend_o = types::conv_blend(desc.blend);
+    let topo_o = types::conv_topology(desc.topology);
+    let cull_o = types::conv_cull(desc.cull);
+    let ff_o = types::conv_front_face(desc.front_face);
+    if (color_fmt_o == null || ds_o == null || blend_o == null || topo_o == null || cull_o == null || ff_o == null) {
+        return RhiftStatus.invalid_arg;
+    }
+    if (desc.vertex_binding_count > MAX_VERTEX_BINDINGS || desc.vertex_attribute_count > MAX_VERTEX_ATTRS) {
+        return RhiftStatus.invalid_arg;
+    }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+
+    var vs_dxil = ArrayList<u8>.new();
+    var ps_dxil = ArrayList<u8>.new();
+    var vs_spv = ArrayList<u8>.new();
+    var ps_spv = ArrayList<u8>.new();
+    unsafe {
+        let s1 = copy_raw_blob(desc.vs_dxil, desc.vs_dxil_len, &mut vs_dxil);
+        if (s1.raw() != 0) { return s1; }
+        let s2 = copy_raw_blob(desc.ps_dxil, desc.ps_dxil_len, &mut ps_dxil);
+        if (s2.raw() != 0) { return s2; }
+        let s3 = copy_raw_blob(desc.vs_spirv, desc.vs_spirv_len, &mut vs_spv);
+        if (s3.raw() != 0) { return s3; }
+        let s4 = copy_raw_blob(desc.ps_spirv, desc.ps_spirv_len, &mut ps_spv);
+        if (s4.raw() != 0) { return s4; }
+    }
+
+    var vbs = ArrayList<VertexBinding>.new();
+    if (desc.vertex_binding_count > 0) {
+        if let p = desc.vertex_bindings {
+            match vbs.try_reserve(desc.vertex_binding_count) {
+                ok() => {},
+                err(_) => { return RhiftStatus.out_of_memory; },
+            }
+            unsafe {
+                for (var i: usize = 0; i < desc.vertex_binding_count; i += 1) {
+                    let b = *p.add(i);
+                    vbs.push_within_capacity(VertexBinding {
+                        binding: b.binding, stride: b.stride, per_instance: b.per_instance != 0,
+                    });
+                }
+            }
+        } else {
+            return RhiftStatus.invalid_arg;
+        }
+    }
+
+    var vas = ArrayList<VertexAttribute>.new();
+    if (desc.vertex_attribute_count > 0) {
+        if let p = desc.vertex_attributes {
+            match vas.try_reserve(desc.vertex_attribute_count) {
+                ok() => {},
+                err(_) => { return RhiftStatus.out_of_memory; },
+            }
+            unsafe {
+                for (var i: usize = 0; i < desc.vertex_attribute_count; i += 1) {
+                    let a = *p.add(i);
+                    let af_o = types::conv_format(a.format);
+                    if let af = af_o {
+                        vas.push_within_capacity(VertexAttribute {
+                            location: a.location, binding: a.binding, format: af, offset: a.offset,
+                        });
+                    } else {
+                        return RhiftStatus.invalid_arg;
+                    }
+                }
+            }
+        } else {
+            return RhiftStatus.invalid_arg;
+        }
+    }
+
+    var cf = Format.rgba8_unorm;
+    var dss = rhift::DepthStencilState.defaults();
+    var bs = rhift::BlendState.defaults();
+    var topo = rhift::Topology.triangle_list;
+    var cull = rhift::CullMode.back;
+    var ff = rhift::FrontFace.cw;
+    if let v = color_fmt_o { cf = v; }
+    if let v = ds_o { dss = v; }
+    if let v = blend_o { bs = v; }
+    if let v = topo_o { topo = v; }
+    if let v = cull_o { cull = v; }
+    if let v = ff_o { ff = v; }
+
+    var parts_opt: RawGraphicsPipelineParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        let gp_desc = GraphicsPipelineDesc {
+            vs_dxil: vs_dxil.as_slice(), ps_dxil: ps_dxil.as_slice(),
+            vs_spirv: vs_spv.as_slice(), ps_spirv: ps_spv.as_slice(),
+            color_format: cf, depth_stencil: dss, blend: bs, topology: topo,
+            cull: cull, front_face: ff, push_constant_bytes: desc.push_constant_bytes,
+            vertex_bindings: vbs.as_slice(), vertex_attributes: vas.as_slice(),
+        };
+        match dev.core.create_graphics_pipeline(&gp_desc) {
+            ok(pipe) => { parts_opt = (move pipe).into_raw_parts(); },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    if let parts = parts_opt {
+        for (var i: usize = 0; i < self.pipelines.len(); i += 1) {
+            if (self.pipelines[i].parts == null) {
+                let g = types::next_gen(self.pipelines[i].gen);
+                self.pipelines[i].gen = g;
+                self.pipelines[i].owner_dev = dev_h.raw;
+                self.pipelines[i].parts = parts;
+                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.pipelines.len() as u32;
+        match self.pipelines.try_push(PipeSlot { gen: 1, owner_dev: dev_h.raw, parts: parts }) {
+            ok() => {
+                *out = RhiftPipeline { raw: types::encode_handle(KIND_PIPELINE, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => {
+                if let dev = &self.devs[dl.idx].dev {
+                    unsafe {
+                        let gp = GraphicsPipeline.from_raw_parts(parts);
+                        discard dev.core.retire_graphics_pipeline(move gp, Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) });
+                    }
+                }
+                return RhiftStatus.out_of_memory;
+            },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.retire_graphics_pipeline(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    pipe_h: RhiftPipeline,
+    after: RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let pl = self.resolve_pipe(dev_h.raw, pipe_h);
+    if (pl.status.raw() != 0) { return pl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        if (after.queue_id != dev.graphics.id().repr()) {
+            return RhiftStatus.queue_mismatch;
+        }
+        if let pp = memory::replace(&mut self.pipelines[pl.idx].parts, null) {
+            self.pipelines[pl.idx].owner_dev = 0;
+            self.pipelines[pl.idx].gen = types::next_gen(self.pipelines[pl.idx].gen);
+            let sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(after.serial) };
+            unsafe {
+                let p = GraphicsPipeline.from_raw_parts(pp);
+                return match dev.core.retire_graphics_pipeline(move p, sub) {
+                    ok() => RhiftStatus.ok,
+                    err(e) => types::map_gpu_error(e),
+                };
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+// =========================================================================
+// Command Pools, Command Lists, Barriers, Copies, Render Passes, Submit/Wait
+// =========================================================================
+
+pub fn BackendTable.create_command_pool(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    kind: RhiftQueueKind,
+    out: &mut RhiftCommandPool,
+): RhiftStatus {
+    let k_opt = types::conv_queue_kind(kind);
+    if (k_opt == null) { return RhiftStatus.invalid_arg; }
+    var qk = QueueKind.graphics;
+    if let k = k_opt { qk = k; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    var pool_opt: CommandPool<B>? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        match dev.core.create_command_pool(qk) {
+            ok(pool) => { pool_opt = move pool; },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    if let pool = move pool_opt {
+        for (var i: usize = 0; i < self.pools.len(); i += 1) {
+            if (self.pools[i].pool == null) {
+                let g = types::next_gen(self.pools[i].gen);
+                self.pools[i].gen = g;
+                self.pools[i].owner_dev = dev_h.raw;
+                self.pools[i].pool = move pool;
+                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.pools.len() as u32;
+        match self.pools.try_push(PoolSlot<B> { gen: 1, owner_dev: dev_h.raw, pool: move pool }) {
+            ok() => {
+                *out = RhiftCommandPool { raw: types::encode_handle(KIND_COMMAND_POOL, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => { return RhiftStatus.out_of_memory; },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.destroy_command_pool(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    pool_h: RhiftCommandPool,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let pl = self.resolve_pool(dev_h.raw, pool_h);
+    if (pl.status.raw() != 0) { return pl.status; }
+    self.pools[pl.idx].pool = null;
+    self.pools[pl.idx].owner_dev = 0;
+    self.pools[pl.idx].gen = types::next_gen(self.pools[pl.idx].gen);
+    return RhiftStatus.ok;
+}
+
+pub fn BackendTable.begin_command_list(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    pool_h: RhiftCommandPool,
+    out: &mut RhiftCommandList,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let pl = self.resolve_pool(dev_h.raw, pool_h);
+    if (pl.status.raw() != 0) { return pl.status; }
+
+    var clp_opt: RawCommandListParts? = null;
+    if let dev = &self.devs[dl.idx].dev {
+        if let pool = &mut self.pools[pl.idx].pool {
+            match pool.begin(&dev.core) {
+                ok(cl) => { clp_opt = (move cl).into_raw_parts(); },
+                err(e) => { return types::map_gpu_error(e); },
+            }
+        }
+    }
+    if let clp = clp_opt {
+        for (var i: usize = 0; i < self.cmds.len(); i += 1) {
+            if (self.cmds[i].parts == null) {
+                let g = types::next_gen(self.cmds[i].gen);
+                self.cmds[i].gen = g;
+                self.cmds[i].owner_dev = dev_h.raw;
+                self.cmds[i].parts = clp;
+                self.cmds[i].in_pass = false;
+                self.cmds[i].pass_desc = empty_render_pass_desc();
+                self.cmds[i].color_view_h = RhiftTextureView { raw: 0 };
+                self.cmds[i].depth_view_h = RhiftTextureView { raw: 0 };
+                self.cmds[i].pass_cmds.clear();
+                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, g, i as u32) };
+                return RhiftStatus.ok;
+            }
+        }
+        let idx = self.cmds.len() as u32;
+        let slot = CmdSlot<B> {
+            gen: 1,
+            owner_dev: dev_h.raw,
+            parts: clp,
+            in_pass: false,
+            pass_desc: empty_render_pass_desc(),
+            color_view_h: RhiftTextureView { raw: 0 },
+            depth_view_h: RhiftTextureView { raw: 0 },
+            pass_cmds: ArrayList<PassCmd>.new(),
+        };
+        match self.cmds.try_push(move slot) {
+            ok() => {
+                *out = RhiftCommandList { raw: types::encode_handle(KIND_COMMAND_LIST, self.be_tag, 1, idx) };
+                return RhiftStatus.ok;
+            },
+            err(_) => { return RhiftStatus.out_of_memory; },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.abandon_command_list(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if let clp = memory::replace(&mut self.cmds[cl_l.idx].parts, null) {
+        unsafe {
+            let cl = CommandList<B>.from_raw_parts(clp);
+            (move cl).abandon();
+        }
+        self.cmds[cl_l.idx].owner_dev = 0;
+        self.cmds[cl_l.idx].in_pass = false;
+        self.cmds[cl_l.idx].pass_cmds.clear();
+        self.cmds[cl_l.idx].gen = types::next_gen(self.cmds[cl_l.idx].gen);
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_texture_barrier(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    tex_h: RhiftTexture,
+    before: RhiftResourceState,
+    after: RhiftResourceState,
+): RhiftStatus {
+    let b_o = types::conv_state(before);
+    let a_o = types::conv_state(after);
+    if (b_o == null || a_o == null) { return RhiftStatus.invalid_arg; }
+    var bs = ResourceState.undefined;
+    var as_s = ResourceState.undefined;
+    if let v = b_o { bs = v; }
+    if let v = a_o { as_s = v; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    let tl = self.resolve_tex(dev_h.raw, tex_h);
+    if (tl.status.raw() != 0) { return tl.status; }
+
+    if let tp = self.textures[tl.idx].parts {
+        if let clp = self.cmds[cl_l.idx].parts {
+            unsafe {
+                let tex = Texture.from_raw_parts(tp);
+                var cl = CommandList<B>.from_raw_parts(clp);
+                cl.texture_barrier(&tex, bs, as_s);
+                discard (move cl).into_raw_parts();
+                discard (move tex).into_raw_parts();
+            }
+            return RhiftStatus.ok;
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_buffer_barrier(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    buf_h: RhiftBuffer,
+    before: RhiftResourceState,
+    after: RhiftResourceState,
+): RhiftStatus {
+    let b_o = types::conv_state(before);
+    let a_o = types::conv_state(after);
+    if (b_o == null || a_o == null) { return RhiftStatus.invalid_arg; }
+    var bs = ResourceState.undefined;
+    var as_s = ResourceState.undefined;
+    if let v = b_o { bs = v; }
+    if let v = a_o { as_s = v; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+
+    if let bp = self.buffers[bl.idx].parts {
+        if let clp = self.cmds[cl_l.idx].parts {
+            unsafe {
+                let buf = Buffer.from_raw_parts(bp);
+                var cl = CommandList<B>.from_raw_parts(clp);
+                cl.buffer_barrier(&buf, bs, as_s);
+                discard (move cl).into_raw_parts();
+                discard (move buf).into_raw_parts();
+            }
+            return RhiftStatus.ok;
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_copy_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    src_h: RhiftBuffer,
+    src_off: u64,
+    dst_h: RhiftBuffer,
+    dst_off: u64,
+    size: u64,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    let sl = self.resolve_buf(dev_h.raw, src_h);
+    if (sl.status.raw() != 0) { return sl.status; }
+    let dstl = self.resolve_buf(dev_h.raw, dst_h);
+    if (dstl.status.raw() != 0) { return dstl.status; }
+
+    if let sp = self.buffers[sl.idx].parts {
+        if let dp = self.buffers[dstl.idx].parts {
+            if let clp = self.cmds[cl_l.idx].parts {
+                unsafe {
+                    let src = Buffer.from_raw_parts(sp);
+                    let dst = Buffer.from_raw_parts(dp);
+                    var cl = CommandList<B>.from_raw_parts(clp);
+                    cl.copy_buffer(&src, src_off, &dst, dst_off, size);
+                    discard (move cl).into_raw_parts();
+                    discard (move dst).into_raw_parts();
+                    discard (move src).into_raw_parts();
+                }
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_copy_texture_to_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    tex_h: RhiftTexture,
+    dst_h: RhiftBuffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buf_offset: u64,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    let tl = self.resolve_tex(dev_h.raw, tex_h);
+    if (tl.status.raw() != 0) { return tl.status; }
+    let bl = self.resolve_buf(dev_h.raw, dst_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+
+    if let tp = self.textures[tl.idx].parts {
+        if let bp = self.buffers[bl.idx].parts {
+            if let clp = self.cmds[cl_l.idx].parts {
+                unsafe {
+                    let tex = Texture.from_raw_parts(tp);
+                    let dst = Buffer.from_raw_parts(bp);
+                    var cl = CommandList<B>.from_raw_parts(clp);
+                    cl.copy_texture_to_buffer(&tex, &dst, width, height, row_pitch, buf_offset);
+                    discard (move cl).into_raw_parts();
+                    discard (move dst).into_raw_parts();
+                    discard (move tex).into_raw_parts();
+                }
+                return RhiftStatus.ok;
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_begin_render_pass(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    desc: &RhiftRenderPassDesc,
+): RhiftStatus {
+    if (desc.width == 0 || desc.height == 0) { return RhiftStatus.invalid_arg; }
+    if (desc.has_color == 0 && desc.has_depth == 0) { return RhiftStatus.invalid_arg; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+
+    var color_att: ColorAttachment? = null;
+    var color_vh = RhiftTextureView { raw: 0 };
+    if (desc.has_color != 0) {
+        let l_o = types::conv_load(desc.color_load);
+        let s_o = types::conv_store(desc.color_store);
+        if (l_o == null || s_o == null) { return RhiftStatus.invalid_arg; }
+        let vl = self.resolve_view(dev_h.raw, desc.color_view);
+        if (vl.status.raw() != 0) { return vl.status; }
+        if let vp = self.views[vl.idx].parts {
+            var lo = LoadOp.clear;
+            var so = StoreOp.store;
+            if let x = l_o { lo = x; }
+            if let x = s_o { so = x; }
+            var vk = rhift::ResourceKey { device_id: rhift::DeviceId.from_repr(0), slot: 0, generation: 0 };
+            unsafe {
+                let vw = TextureView.from_raw_parts(vp);
+                vk = vw.key();
+                discard (move vw).into_raw_parts();
+            }
+            color_att = ColorAttachment { view: vk, load: lo, store: so, clear_color: desc.clear_color };
+            color_vh = desc.color_view;
+        }
+    }
+
+    var depth_att: DepthAttachment? = null;
+    var depth_vh = RhiftTextureView { raw: 0 };
+    if (desc.has_depth != 0) {
+        let l_o = types::conv_load(desc.depth_load);
+        let s_o = types::conv_store(desc.depth_store);
+        if (l_o == null || s_o == null) { return RhiftStatus.invalid_arg; }
+        let vl = self.resolve_view(dev_h.raw, desc.depth_view);
+        if (vl.status.raw() != 0) { return vl.status; }
+        if let vp = self.views[vl.idx].parts {
+            var lo = LoadOp.clear;
+            var so = StoreOp.store;
+            if let x = l_o { lo = x; }
+            if let x = s_o { so = x; }
+            var vk = rhift::ResourceKey { device_id: rhift::DeviceId.from_repr(0), slot: 0, generation: 0 };
+            unsafe {
+                let vw = TextureView.from_raw_parts(vp);
+                vk = vw.key();
+                discard (move vw).into_raw_parts();
+            }
+            depth_att = DepthAttachment {
+                view: vk, load: lo, store: so, clear_depth: desc.clear_depth, read_only: desc.depth_read_only != 0,
+            };
+            depth_vh = desc.depth_view;
+        }
+    }
+
+    self.cmds[cl_l.idx].in_pass = true;
+    self.cmds[cl_l.idx].pass_desc = RenderPassDesc {
+        color: color_att, depth: depth_att, width: desc.width, height: desc.height,
+    };
+    self.cmds[cl_l.idx].color_view_h = color_vh;
+    self.cmds[cl_l.idx].depth_view_h = depth_vh;
+    self.cmds[cl_l.idx].pass_cmds.clear();
+    return RhiftStatus.ok;
+}
+
+pub fn BackendTable.cmd_end_render_pass(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+
+    let rp_desc = self.cmds[cl_l.idx].pass_desc;
+    let color_vh = self.cmds[cl_l.idx].color_view_h;
+    let depth_vh = self.cmds[cl_l.idx].depth_view_h;
+    var recorded = memory::replace(&mut self.cmds[cl_l.idx].pass_cmds, ArrayList<PassCmd>.new());
+    self.cmds[cl_l.idx].in_pass = false;
+    self.cmds[cl_l.idx].color_view_h = RhiftTextureView { raw: 0 };
+    self.cmds[cl_l.idx].depth_view_h = RhiftTextureView { raw: 0 };
+
+    // H3: pre-validate attachment views and every referenced pipeline/buffer BEFORE opening
+    // the native render pass so retired mid-pass handles never emit corrupted draws.
+    if (color_vh.raw != 0) {
+        let vl = self.resolve_view(dev_h.raw, color_vh);
+        if (vl.status.raw() != 0) { return vl.status; }
+    }
+    if (depth_vh.raw != 0) {
+        let vl = self.resolve_view(dev_h.raw, depth_vh);
+        if (vl.status.raw() != 0) { return vl.status; }
+    }
+    for (var i: usize = 0; i < recorded.len(); i += 1) {
+        match recorded[i] {
+            .set_pipeline { pipe } => {
+                let pl = self.resolve_pipe(dev_h.raw, pipe);
+                if (pl.status.raw() != 0) { return pl.status; }
+            },
+            .set_vb { binding: _, buf, offset: _, stride: _ } => {
+                let bl = self.resolve_buf(dev_h.raw, buf);
+                if (bl.status.raw() != 0) { return bl.status; }
+            },
+            .set_ib { buf, offset: _, fmt: _ } => {
+                let bl = self.resolve_buf(dev_h.raw, buf);
+                if (bl.status.raw() != 0) { return bl.status; }
+            },
+            _ => {},
+        }
+    }
+
+    if let clp = self.cmds[cl_l.idx].parts {
+        unsafe {
+            var cl = CommandList<B>.from_raw_parts(clp);
+            {
+                var rp = cl.render(&rp_desc);
+                for (var i: usize = 0; i < recorded.len(); i += 1) {
+                    match recorded[i] {
+                        .set_pipeline { pipe } => {
+                            let pl = self.resolve_pipe(dev_h.raw, pipe);
+                            if (pl.status.raw() == 0) {
+                                if let pp = self.pipelines[pl.idx].parts {
+                                    let p = GraphicsPipeline.from_raw_parts(pp);
+                                    rp.set_pipeline(&p);
+                                    discard (move p).into_raw_parts();
+                                }
+                            }
+                        },
+                        .set_viewport { vp } => { rp.set_viewport(vp); },
+                        .set_scissor { sc } => { rp.set_scissor(sc); },
+                        .set_push { offset, len, data } => {
+                            rp.set_push_constants(offset, (&data)[0..(len as usize)]);
+                        },
+                        .set_vb { binding, buf, offset, stride } => {
+                            let bl = self.resolve_buf(dev_h.raw, buf);
+                            if (bl.status.raw() == 0) {
+                                if let bp = self.buffers[bl.idx].parts {
+                                    let b = Buffer.from_raw_parts(bp);
+                                    rp.set_vertex_buffer(binding, &b, offset, stride);
+                                    discard (move b).into_raw_parts();
+                                }
+                            }
+                        },
+                        .set_ib { buf, offset, fmt } => {
+                            let bl = self.resolve_buf(dev_h.raw, buf);
+                            if (bl.status.raw() == 0) {
+                                if let bp = self.buffers[bl.idx].parts {
+                                    let b = Buffer.from_raw_parts(bp);
+                                    rp.set_index_buffer(&b, offset, fmt);
+                                    discard (move b).into_raw_parts();
+                                }
+                            }
+                        },
+                        .draw { args } => { rp.draw(args); },
+                        .draw_indexed { args } => { rp.draw_indexed(args); },
+                    }
+                }
+                discard move rp;
+            }
+            discard (move cl).into_raw_parts();
+        }
+        return RhiftStatus.ok;
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.cmd_set_pipeline(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    pipe_h: RhiftPipeline,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let pl = self.resolve_pipe(dev_h.raw, pipe_h);
+    if (pl.status.raw() != 0) { return pl.status; }
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_pipeline { pipe: pipe_h }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_set_viewport(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    vp: &RhiftViewport,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let v = Viewport { x: vp.x, y: vp.y, width: vp.width, height: vp.height, min_depth: vp.min_depth, max_depth: vp.max_depth };
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_viewport { vp: v }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_set_scissor(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    sc: &RhiftScissor,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let s = Scissor { x: sc.x, y: sc.y, width: sc.width, height: sc.height };
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_scissor { sc: s }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub unsafe fn BackendTable.cmd_set_push_constants(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    offset: u32,
+    data: const u8*,
+    len: u32,
+): RhiftStatus {
+    if (len == 0 || len > 128 || (offset % 4) != 0 || (len % 4) != 0 || offset > 128 || len > 128 - offset) {
+        return RhiftStatus.invalid_arg;
+    }
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    var buf: u8[128] = [0; 128];
+    unsafe {
+        for (var i: usize = 0; i < (len as usize); i += 1) {
+            buf[i] = *data.add(i);
+        }
+    }
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_push { offset: offset, len: len, data: buf }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_set_vertex_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    binding: u32,
+    buf_h: RhiftBuffer,
+    offset: u64,
+    stride: u32,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_vb {
+        binding: binding, buf: buf_h, offset: offset, stride: stride,
+    }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_set_index_buffer(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    buf_h: RhiftBuffer,
+    offset: u64,
+    fmt: RhiftIndexFormat,
+): RhiftStatus {
+    let f_o = types::conv_index_format(fmt);
+    if (f_o == null) { return RhiftStatus.invalid_arg; }
+    var ifmt = IndexFormat.u16;
+    if let v = f_o { ifmt = v; }
+
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let bl = self.resolve_buf(dev_h.raw, buf_h);
+    if (bl.status.raw() != 0) { return bl.status; }
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.set_ib { buf: buf_h, offset: offset, fmt: ifmt }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_draw(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    args: &RhiftDrawArgs,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let a = DrawArgs {
+        vertex_count: args.vertex_count, instance_count: args.instance_count,
+        first_vertex: args.first_vertex, first_instance: args.first_instance,
+    };
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.draw { args: a }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.cmd_draw_indexed(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    args: &RhiftDrawIndexedArgs,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (!self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+    if (self.cmds[cl_l.idx].pass_cmds.len() >= MAX_PASS_CMDS) { return RhiftStatus.out_of_memory; }
+    let a = DrawIndexedArgs {
+        index_count: args.index_count, instance_count: args.instance_count,
+        first_index: args.first_index, vertex_offset: args.vertex_offset, first_instance: args.first_instance,
+    };
+    return match self.cmds[cl_l.idx].pass_cmds.try_push(PassCmd.draw_indexed { args: a }) {
+        ok() => RhiftStatus.ok,
+        err(_) => RhiftStatus.out_of_memory,
+    };
+}
+
+pub fn BackendTable.queue_submit(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    cl_h: RhiftCommandList,
+    out: &mut RhiftSubmission,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    let cl_l = self.resolve_cmd(dev_h.raw, cl_h);
+    if (cl_l.status.raw() != 0) { return cl_l.status; }
+    if (self.cmds[cl_l.idx].in_pass) { return RhiftStatus.invalid_state; }
+
+    if let clp = memory::replace(&mut self.cmds[cl_l.idx].parts, null) {
+        self.cmds[cl_l.idx].owner_dev = 0;
+        self.cmds[cl_l.idx].gen = types::next_gen(self.cmds[cl_l.idx].gen);
+        self.cmds[cl_l.idx].pass_cmds.clear();
+        if let dev = &mut self.devs[dl.idx].dev {
+            unsafe {
+                let cl = CommandList<B>.from_raw_parts(clp);
+                match dev.graphics.submit(&dev.core, move cl) {
+                    ok(sub) => {
+                        *out = RhiftSubmission {
+                            queue_id: sub.queue.repr(),
+                            _pad0: 0,
+                            serial: sub.serial.repr(),
+                        };
+                        return RhiftStatus.ok;
+                    },
+                    err(e) => { return types::map_gpu_error(e); },
+                }
+            }
+        }
+    }
+    return RhiftStatus.stale_handle;
+}
+
+pub fn BackendTable.queue_wait(
+    self: &mut BackendTable<B>,
+    dev_h: RhiftDevice,
+    sub: RhiftSubmission,
+    timeout_ns: u64,
+): RhiftStatus {
+    let dl = self.resolve_dev(dev_h);
+    if (dl.status.raw() != 0) { return dl.status; }
+    if let dev = &self.devs[dl.idx].dev {
+        let s = Submission {
+            queue: QueueId.from_repr(sub.queue_id),
+            serial: Serial.from_repr(sub.serial),
+        };
+        match dev.core.wait(s, timeout_ns) {
+            ok(done) => {
+                if (done) { return RhiftStatus.ok; }
+                return RhiftStatus.timeout;
+            },
+            err(e) => { return types::map_gpu_error(e); },
+        }
+    }
+    return RhiftStatus.stale_handle;
+}

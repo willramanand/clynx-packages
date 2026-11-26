@@ -1,0 +1,168 @@
+// Windows D3D12 table bridge for `rhift_capi`.
+module d3d12_win;
+
+import generic_state::BackendTable;
+import rhift::D3d12;
+import types::BE_D3D12;
+import types::RhiftAdapterInfo;
+import types::RhiftBuffer;
+import types::RhiftBufferDesc;
+import types::RhiftCommandList;
+import types::RhiftCommandPool;
+import types::RhiftDevice;
+import types::RhiftDeviceDesc;
+import types::RhiftDrawArgs;
+import types::RhiftDrawIndexedArgs;
+import types::RhiftGraphicsPipelineDesc;
+import types::RhiftIndexFormat;
+import types::RhiftInstance;
+import types::RhiftInstanceDesc;
+import types::RhiftPipeline;
+import types::RhiftQueueKind;
+import types::RhiftRenderPassDesc;
+import types::RhiftResourceState;
+import types::RhiftSampler;
+import types::RhiftSamplerDesc;
+import types::RhiftScissor;
+import types::RhiftStatus;
+import types::RhiftSubmission;
+import types::RhiftTexture;
+import types::RhiftTextureDesc;
+import types::RhiftTextureView;
+import types::RhiftTextureViewDesc;
+import types::RhiftViewport;
+
+pub struct D3d12Table {
+    pub inner: BackendTable<D3d12>;
+}
+
+pub fn D3d12Table.new(): D3d12Table {
+    return D3d12Table { inner: BackendTable<D3d12>.new(BE_D3D12) };
+}
+
+pub fn D3d12Table.create_instance(self: &mut D3d12Table, desc: &RhiftInstanceDesc, out: &mut RhiftInstance): RhiftStatus {
+    return self.inner.create_instance(desc, out);
+}
+pub fn D3d12Table.destroy_instance(self: &mut D3d12Table, h: RhiftInstance): RhiftStatus {
+    return self.inner.destroy_instance(h);
+}
+pub fn D3d12Table.adapter_count(self: &D3d12Table, h: RhiftInstance, out: &mut u32): RhiftStatus {
+    return self.inner.adapter_count(h, out);
+}
+pub fn D3d12Table.adapter_info(self: &D3d12Table, h: RhiftInstance, idx: u32, out: &mut RhiftAdapterInfo): RhiftStatus {
+    return self.inner.adapter_info(h, idx, out);
+}
+pub fn D3d12Table.create_device(self: &mut D3d12Table, inst: RhiftInstance, desc: &RhiftDeviceDesc, out: &mut RhiftDevice): RhiftStatus {
+    return self.inner.create_device(inst, desc, out);
+}
+pub fn D3d12Table.destroy_device(self: &mut D3d12Table, h: RhiftDevice): RhiftStatus {
+    return self.inner.destroy_device(h);
+}
+pub fn D3d12Table.wait_idle(self: &mut D3d12Table, h: RhiftDevice): RhiftStatus {
+    return self.inner.wait_idle(h);
+}
+pub fn D3d12Table.debug_message_count(self: &mut D3d12Table, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    return self.inner.debug_message_count(h, out);
+}
+pub fn D3d12Table.collect_retired(self: &mut D3d12Table, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    return self.inner.collect_retired(h, out);
+}
+pub fn D3d12Table.pending_retire_count(self: &mut D3d12Table, h: RhiftDevice, out: &mut u64): RhiftStatus {
+    return self.inner.pending_retire_count(h, out);
+}
+pub fn D3d12Table.create_buffer(self: &mut D3d12Table, dev: RhiftDevice, desc: &RhiftBufferDesc, out: &mut RhiftBuffer): RhiftStatus {
+    return self.inner.create_buffer(dev, desc, out);
+}
+pub unsafe fn D3d12Table.write_buffer(self: &mut D3d12Table, dev: RhiftDevice, buf: RhiftBuffer, off: u64, data: (const u8*)?, len: usize): RhiftStatus {
+    unsafe { return self.inner.write_buffer(dev, buf, off, data, len); }
+}
+pub unsafe fn D3d12Table.read_buffer(self: &mut D3d12Table, dev: RhiftDevice, buf: RhiftBuffer, off: u64, out: u8*?, len: usize): RhiftStatus {
+    unsafe { return self.inner.read_buffer(dev, buf, off, out, len); }
+}
+pub fn D3d12Table.retire_buffer(self: &mut D3d12Table, dev: RhiftDevice, buf: RhiftBuffer, after: RhiftSubmission): RhiftStatus {
+    return self.inner.retire_buffer(dev, buf, after);
+}
+pub fn D3d12Table.create_texture(self: &mut D3d12Table, dev: RhiftDevice, desc: &RhiftTextureDesc, out: &mut RhiftTexture): RhiftStatus {
+    return self.inner.create_texture(dev, desc, out);
+}
+pub fn D3d12Table.retire_texture(self: &mut D3d12Table, dev: RhiftDevice, tex: RhiftTexture, after: RhiftSubmission): RhiftStatus {
+    return self.inner.retire_texture(dev, tex, after);
+}
+pub fn D3d12Table.create_texture_view(self: &mut D3d12Table, dev: RhiftDevice, tex: RhiftTexture, desc: &RhiftTextureViewDesc, out: &mut RhiftTextureView): RhiftStatus {
+    return self.inner.create_texture_view(dev, tex, desc, out);
+}
+pub fn D3d12Table.retire_texture_view(self: &mut D3d12Table, dev: RhiftDevice, view: RhiftTextureView, after: RhiftSubmission): RhiftStatus {
+    return self.inner.retire_texture_view(dev, view, after);
+}
+pub fn D3d12Table.create_sampler(self: &mut D3d12Table, dev: RhiftDevice, desc: &RhiftSamplerDesc, out: &mut RhiftSampler): RhiftStatus {
+    return self.inner.create_sampler(dev, desc, out);
+}
+pub fn D3d12Table.retire_sampler(self: &mut D3d12Table, dev: RhiftDevice, samp: RhiftSampler, after: RhiftSubmission): RhiftStatus {
+    return self.inner.retire_sampler(dev, samp, after);
+}
+pub unsafe fn D3d12Table.create_graphics_pipeline(self: &mut D3d12Table, dev: RhiftDevice, desc: &RhiftGraphicsPipelineDesc, out: &mut RhiftPipeline): RhiftStatus {
+    unsafe { return self.inner.create_graphics_pipeline(dev, desc, out); }
+}
+pub fn D3d12Table.retire_graphics_pipeline(self: &mut D3d12Table, dev: RhiftDevice, pipe: RhiftPipeline, after: RhiftSubmission): RhiftStatus {
+    return self.inner.retire_graphics_pipeline(dev, pipe, after);
+}
+pub fn D3d12Table.create_command_pool(self: &mut D3d12Table, dev: RhiftDevice, kind: RhiftQueueKind, out: &mut RhiftCommandPool): RhiftStatus {
+    return self.inner.create_command_pool(dev, kind, out);
+}
+pub fn D3d12Table.destroy_command_pool(self: &mut D3d12Table, dev: RhiftDevice, pool: RhiftCommandPool): RhiftStatus {
+    return self.inner.destroy_command_pool(dev, pool);
+}
+pub fn D3d12Table.begin_command_list(self: &mut D3d12Table, dev: RhiftDevice, pool: RhiftCommandPool, out: &mut RhiftCommandList): RhiftStatus {
+    return self.inner.begin_command_list(dev, pool, out);
+}
+pub fn D3d12Table.abandon_command_list(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList): RhiftStatus {
+    return self.inner.abandon_command_list(dev, cl);
+}
+pub fn D3d12Table.cmd_texture_barrier(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, tex: RhiftTexture, b: RhiftResourceState, a: RhiftResourceState): RhiftStatus {
+    return self.inner.cmd_texture_barrier(dev, cl, tex, b, a);
+}
+pub fn D3d12Table.cmd_buffer_barrier(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, buf: RhiftBuffer, b: RhiftResourceState, a: RhiftResourceState): RhiftStatus {
+    return self.inner.cmd_buffer_barrier(dev, cl, buf, b, a);
+}
+pub fn D3d12Table.cmd_copy_buffer(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, src: RhiftBuffer, so: u64, dst: RhiftBuffer, doff: u64, sz: u64): RhiftStatus {
+    return self.inner.cmd_copy_buffer(dev, cl, src, so, dst, doff, sz);
+}
+pub fn D3d12Table.cmd_copy_texture_to_buffer(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, tex: RhiftTexture, dst: RhiftBuffer, w: u32, h: u32, pitch: u32, off: u64): RhiftStatus {
+    return self.inner.cmd_copy_texture_to_buffer(dev, cl, tex, dst, w, h, pitch, off);
+}
+pub fn D3d12Table.cmd_begin_render_pass(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, desc: &RhiftRenderPassDesc): RhiftStatus {
+    return self.inner.cmd_begin_render_pass(dev, cl, desc);
+}
+pub fn D3d12Table.cmd_end_render_pass(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList): RhiftStatus {
+    return self.inner.cmd_end_render_pass(dev, cl);
+}
+pub fn D3d12Table.cmd_set_pipeline(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, pipe: RhiftPipeline): RhiftStatus {
+    return self.inner.cmd_set_pipeline(dev, cl, pipe);
+}
+pub fn D3d12Table.cmd_set_viewport(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, vp: &RhiftViewport): RhiftStatus {
+    return self.inner.cmd_set_viewport(dev, cl, vp);
+}
+pub fn D3d12Table.cmd_set_scissor(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, sc: &RhiftScissor): RhiftStatus {
+    return self.inner.cmd_set_scissor(dev, cl, sc);
+}
+pub unsafe fn D3d12Table.cmd_set_push_constants(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, off: u32, data: const u8*, len: u32): RhiftStatus {
+    unsafe { return self.inner.cmd_set_push_constants(dev, cl, off, data, len); }
+}
+pub fn D3d12Table.cmd_set_vertex_buffer(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, b: u32, buf: RhiftBuffer, off: u64, stride: u32): RhiftStatus {
+    return self.inner.cmd_set_vertex_buffer(dev, cl, b, buf, off, stride);
+}
+pub fn D3d12Table.cmd_set_index_buffer(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, buf: RhiftBuffer, off: u64, fmt: RhiftIndexFormat): RhiftStatus {
+    return self.inner.cmd_set_index_buffer(dev, cl, buf, off, fmt);
+}
+pub fn D3d12Table.cmd_draw(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, args: &RhiftDrawArgs): RhiftStatus {
+    return self.inner.cmd_draw(dev, cl, args);
+}
+pub fn D3d12Table.cmd_draw_indexed(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, args: &RhiftDrawIndexedArgs): RhiftStatus {
+    return self.inner.cmd_draw_indexed(dev, cl, args);
+}
+pub fn D3d12Table.queue_submit(self: &mut D3d12Table, dev: RhiftDevice, cl: RhiftCommandList, out: &mut RhiftSubmission): RhiftStatus {
+    return self.inner.queue_submit(dev, cl, out);
+}
+pub fn D3d12Table.queue_wait(self: &mut D3d12Table, dev: RhiftDevice, sub: RhiftSubmission, timeout_ns: u64): RhiftStatus {
+    return self.inner.queue_wait(dev, sub, timeout_ns);
+}

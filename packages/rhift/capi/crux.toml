@@ -1,0 +1,12 @@
+[package]
+name = "rhift_capi"
+version = "0.1.0"
+entry = "src/lib.cx"
+
+[lib]
+kind = "shared"
+name = "rhift"
+header = "include/rhift.h"
+
+[dependencies]
+rhift = { path = "..", version = "0.1.0" }
