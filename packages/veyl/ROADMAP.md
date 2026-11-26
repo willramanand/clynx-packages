@@ -12,7 +12,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 
 ## P0 — G0 Design (User Review Gate)
 - [x] **P0.0 Backup & archive C3**: tag `c3-final`, push `master` + tag + `perf/15h3` + `a11y/n3`, archive C3 tree to `reference/c3/`.
-- [ ] **P0.1 G0 design doc**: `docs/architecture/ptah-design.md` (decisions D1–D10) walked through and approved by user before any Crux code.
+- [x] **P0.1 G0 design doc**: `docs/architecture/ptah-design.md` (decisions D1–D10) walked through and approved by user before any Crux code (approved 2026-11-25).
 
 ## P1 — Headless Engine (Windows, in-process)
 - [ ] **P1.0 Package skeleton**: `crux.toml`, `src/` layout, gate script, `crux test` smoke green on `ptah-cc`.

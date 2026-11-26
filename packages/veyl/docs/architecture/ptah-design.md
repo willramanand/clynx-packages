@@ -1,7 +1,7 @@
 # Ptah Engine Design (G0): Crux-Native UI Engine
 
-Status: **DRAFT — G0 USER REVIEW GATE** (2026-11-25). Paper design only; no Crux engine code is written until the user
-approves decisions **D1–D10** (§8).
+Status: **ACCEPTED by user 2026-11-25** (decisions **D1–D10** approved; C3 veneer dropped in D3 — C11 ground truth +
+C++17 + Crux veneers first). P1 implementation unlocked.
 
 **Mission:** A general-purpose, native desktop UI engine and language-agnostic framework reachable from any host
 language through a versioned C ABI (proven first in **C**, **C++17**, and **Crux**; extensible to C#, Rust, Python,
@@ -879,9 +879,9 @@ Please confirm, modify, or reject each decision before P1 code begins:
 
 | # | Decision | Proposed Choice | Alternative / Trade-off |
 |---|---|---|---|
-| **D1** | Engine language | **Crux** (`C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe`). Develop engine + headless tests in-process until Cairn `RF2.a`/`RF2.b` library + header emit land. | Wait for `RF2` before starting (delays P1 unnecessarily). |
-| **D2** | GPU renderer (revises F15 "through wgpu") | **Rhift** (D3D12 + Vulkan, Crux package) behind a small `RenderBackend` interface (`NullRenderer` for headless P1–P2, `RhiftRenderer<B>` in P3 once Rhift G2 lands). | Keep `wgpu` (loses startup, memory, and Crux-native wins). |
-| **D3** | First host veneers (revises F7 "C++ and C3") | C11 header ground truth; first generated typed veneers: **C++17** and **Crux** (Crux proves the C ABI externally, replacing C3). **Question:** Do you want to drop the C3 veneer completely, or keep it as a secondary target? | Also maintain a generated C3 veneer (extra generator + CI maintenance if no C3 app remains). |
+| **D1** | Engine language *(revises F10 C3 → Crux)* | **Crux** (`C:/repos/cairn/.claude/worktrees/ptah-cc/build-release/cruxc.exe`). Formal record of the C3 → Crux change; develop engine + headless tests in-process until Cairn `RF2.a`/`RF2.b` library + header emit land. | Wait for `RF2` before starting (delays P1 unnecessarily). |
+| **D2** | GPU renderer *(revises F15 "through wgpu")* | **Rhift** (D3D12 + Vulkan, Crux package) behind a small `RenderBackend` interface (`NullRenderer` for headless P1–P2, `RhiftRenderer<B>` in P3 once Rhift G2 lands). | Keep `wgpu` (loses startup, memory, and Crux-native wins). |
+| **D3** | First host veneers *(revises F7 "C++ and C3")* | C11 header ground truth; first generated typed veneers: **C++17** and **Crux** (Crux proves the C ABI externally, replacing C3; C3 veneer dropped). | Also maintain a generated C3 veneer (extra generator + CI maintenance). |
 | **D4** | Layout engine | **Crux-native Flex + Grid engine** (`ptah::layout`), pay-for-what-you-use, 2-slot cache, real text baselines, verified against CSS/Taffy conformance fixtures. | Bind Rust Taffy via C FFI (keeps Rust toolchain dep + per-frame FFI marshaling). |
 | **D5** | Core UI tree architecture (replaces GPUI immediate-rebuild) | **Retained Data-Oriented SoA Tree (`NodeStore`)** with ~180 B/node hot arrays, cold side-tables, 4-level dirty propagation, and unified `NodeKey` — keeping GPUI's input/keymap/focus/text-editing/SDF-rendering algorithms. | Port GPUI's immediate-mode per-frame `Element` rebuild + `ViewCache` + `Entity` store (double tree with framework, higher memory & CPU cost). |
 | **D6** | Text stack phasing | **DirectWrite COM** via `crux bind-c --com` first on Windows (P1–P5) behind `TextBackend` + `MockTextBackend` for headless tests; add portable F15 shaper (HarfBuzz/HarfRust + ICU4X) + native OS rasterizer before P6 Linux. | Build portable HarfBuzz/ICU stack upfront in P1 (adds C/Rust build dep and delays P1 vertical slice). |
