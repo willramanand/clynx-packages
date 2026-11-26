@@ -218,13 +218,28 @@ pub fn RetireQueue.retire_with_parent(
 }
 
 // Moves every retired, unpinned entry whose retire serial <= completed_serial (for matching queue)
-// into `ready_out`.
+// into `ready_out`. Pre-reserves `ready_out` before mutating `self.entries` so OOM never leaks entries (M7).
 pub fn RetireQueue.collect_ready(
     self: &mut RetireQueue,
     queue: QueueId,
     completed_serial: Serial,
     ready_out: &mut ArrayList<RetireEntry>,
 ) fails GpuError {
+    var ready_count: usize = 0;
+    for (var j: usize = 0; j < self.entries.len(); j += 1) {
+        let e = self.entries[j];
+        if (e.retired
+            && e.pins == 0
+            && e.queue.repr() == queue.repr()
+            && e.serial.repr() <= completed_serial.repr())
+        {
+            ready_count += 1;
+        }
+    }
+    if (ready_count == 0) {
+        return ok();
+    }
+    try ready_out.try_reserve(ready_count);
     var i: usize = 0;
     while (i < self.entries.len()) {
         let e = self.entries[i];
@@ -233,7 +248,7 @@ pub fn RetireQueue.collect_ready(
             && e.queue.repr() == queue.repr()
             && e.serial.repr() <= completed_serial.repr())
         {
-            try ready_out.try_push(e);
+            ready_out.push_within_capacity(e);
             discard self.entries.swap_remove(i);
         } else {
             i += 1;

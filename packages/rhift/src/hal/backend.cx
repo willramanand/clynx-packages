@@ -265,15 +265,14 @@ pub interface Backend {
 
     unsafe fn cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError;
     unsafe fn cmd_abandon(cl: RawCommandList);
+    unsafe fn cmd_fault(cl: RawCommandList, err: GpuError);
 
     unsafe fn cmd_barriers(
-        dev: RawDevice,
         cl: RawCommandList,
         tex_barriers: Slice<TextureBarrier>,
         buf_barriers: Slice<BufferBarrier>,
     );
     unsafe fn cmd_copy_buffer(
-        dev: RawDevice,
         cl: RawCommandList,
         src_slot: u32,
         src_gen: u32,
@@ -284,7 +283,6 @@ pub interface Backend {
         size: u64,
     );
     unsafe fn cmd_copy_texture_to_buffer(
-        dev: RawDevice,
         cl: RawCommandList,
         tex_slot: u32,
         tex_gen: u32,
@@ -296,14 +294,13 @@ pub interface Backend {
         buffer_offset: u64,
     );
 
-    unsafe fn cmd_begin_render_pass(dev: RawDevice, cl: RawCommandList, desc: &RenderPassDesc);
-    unsafe fn cmd_end_render_pass(dev: RawDevice, cl: RawCommandList);
-    unsafe fn cmd_set_graphics_pipeline(dev: RawDevice, cl: RawCommandList, slot: u32, generation: u32);
-    unsafe fn cmd_set_viewport(dev: RawDevice, cl: RawCommandList, vp: Viewport);
-    unsafe fn cmd_set_scissor(dev: RawDevice, cl: RawCommandList, sc: Scissor);
-    unsafe fn cmd_set_push_constants(dev: RawDevice, cl: RawCommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc);
+    unsafe fn cmd_end_render_pass(cl: RawCommandList);
+    unsafe fn cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32);
+    unsafe fn cmd_set_viewport(cl: RawCommandList, vp: Viewport);
+    unsafe fn cmd_set_scissor(cl: RawCommandList, sc: Scissor);
+    unsafe fn cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
     unsafe fn cmd_set_vertex_buffer(
-        dev: RawDevice,
         cl: RawCommandList,
         binding: u32,
         slot: u32,
@@ -312,19 +309,18 @@ pub interface Backend {
         stride: u32,
     );
     unsafe fn cmd_set_index_buffer(
-        dev: RawDevice,
         cl: RawCommandList,
         slot: u32,
         generation: u32,
         offset: u64,
         format: IndexFormat,
     );
-    unsafe fn cmd_draw(dev: RawDevice, cl: RawCommandList, args: DrawArgs);
-    unsafe fn cmd_draw_indexed(dev: RawDevice, cl: RawCommandList, args: DrawIndexedArgs);
+    unsafe fn cmd_draw(cl: RawCommandList, args: DrawArgs);
+    unsafe fn cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs);
 
-    unsafe fn cmd_set_compute_pipeline(dev: RawDevice, cl: RawCommandList, slot: u32, generation: u32);
-    unsafe fn cmd_set_compute_push_constants(dev: RawDevice, cl: RawCommandList, offset: u32, data: Slice<u8>);
-    unsafe fn cmd_dispatch(dev: RawDevice, cl: RawCommandList, x: u32, y: u32, z: u32);
+    unsafe fn cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32);
+    unsafe fn cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32);
 
     unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;
     unsafe fn queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError;

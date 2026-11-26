@@ -183,6 +183,18 @@ pub fn OffsetAllocator.allocate(
     let pad = best_aligned - blk.offset;
     let tail = (blk.size - pad) - size;
 
+    // Pre-check node budget and reserve storage for both splits BEFORE mutating the list (M1).
+    var splits_needed: usize = 0;
+    if (pad > 0) { splits_needed += 1; }
+    if (tail > 0) { splits_needed += 1; }
+    if (splits_needed > self.free_node_ids.len()) {
+        let fresh_needed = splits_needed - self.free_node_ids.len();
+        if (self.nodes.len() + fresh_needed > (self.max_nodes as usize)) {
+            return err(GpuError.out_of_memory { kind: MemoryKind.pool });
+        }
+        try self.nodes.try_reserve(fresh_needed);
+    }
+
     // Split leading alignment padding into its own free block if non-zero.
     var alloc_node_id = best_id;
     if (pad > 0) {
@@ -230,6 +242,12 @@ pub fn OffsetAllocator.allocate(
         self.free_blocks += 1;
     }
 
+    // Always bump generation on allocation (prevents ABA stale-handle free on in-place reuse, H2).
+    var next_gen = self.nodes[alloc_node_id as usize].generation + 1;
+    if (next_gen == 0) {
+        next_gen = 1;
+    }
+    self.nodes[alloc_node_id as usize].generation = next_gen;
     self.nodes[alloc_node_id as usize].in_use = true;
     self.nodes[alloc_node_id as usize].alloc_offset = best_aligned;
     self.nodes[alloc_node_id as usize].alloc_size = size;
@@ -237,12 +255,11 @@ pub fn OffsetAllocator.allocate(
     self.live_allocs += 1;
     self.used_bytes += size;
 
-    let gen = self.nodes[alloc_node_id as usize].generation;
     return ok(AllocHandle {
         offset: best_aligned,
         size: size,
         node: alloc_node_id,
-        generation: gen,
+        generation: next_gen,
     });
 }
 
@@ -261,6 +278,11 @@ pub fn OffsetAllocator.free(self: &mut OffsetAllocator, handle: AllocHandle): bo
     }
 
     var cur_id = handle.node;
+    var bumped_gen = self.nodes[cur_id as usize].generation + 1;
+    if (bumped_gen == 0) {
+        bumped_gen = 1;
+    }
+    self.nodes[cur_id as usize].generation = bumped_gen;
     self.nodes[cur_id as usize].in_use = false;
     self.nodes[cur_id as usize].alloc_size = 0;
     self.used_bytes -= handle.size;
@@ -345,7 +367,17 @@ test "offset_allocator_coalescing_alignment_and_guards" {
             match a.allocate(4096, 256) {
                 ok(full) => {
                     assert(full.offset == 0 && full.size == 4096, "full alloc");
+                    // ABA guard (H2): stale h1 at node 0 must NOT free the new live allocation.
+                    assert(!a.free(h1), "stale handle at node 0 must be rejected");
                     assert(a.free(full), "free full");
+                    // Reallocate identical block at node 0 and confirm previous `full` handle is rejected.
+                    match a.allocate(4096, 256) {
+                        ok(full2) => {
+                            assert(!a.free(full), "ABA stale full handle must be rejected");
+                            assert(a.free(full2), "free full2");
+                        },
+                        err(_) => { assert(false, "realloc full2 failed"); },
+                    }
                 },
                 err(_) => { assert(false, "full capacity alloc after coalesce failed"); },
             }

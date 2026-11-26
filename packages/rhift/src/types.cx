@@ -622,6 +622,7 @@ pub fn DepthStencilState.defaults(): DepthStencilState {
 
 pub struct VertexAttribute {
     pub location: u32;
+    pub binding: u32 = 0;
     pub format: Format;
     pub offset: u32;
 }

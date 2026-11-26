@@ -63,6 +63,7 @@ import types::LoadOp;
 import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
+import types::TextureUsageFlags;
 import types::PresentMode;
 import types::QueueId;
 import types::QueueKind;
@@ -157,6 +158,7 @@ struct D3d12TextureSlot {
     height: u32;
     format: Format;
     dxgi_format: d3d::DXGI_FORMAT;
+    usage: TextureUsageFlags;
     is_depth: bool;
     generation: u32;
     alive: bool;
@@ -185,12 +187,16 @@ struct D3d12PipelineSlot {
     alive: bool;
 }
 
-// D-C363: `retained` declared FIRST so reverse field drop releases `list -> allocator -> retained`.
+// H1 + D-C363: `dev` declared FIRST, `retained` SECOND so reverse field drop releases
+// `list -> allocator -> retained -> dev` (DLLs never unload before COM interfaces release).
 struct D3d12CommandList {
+    dev: AtomicShared<D3d12DeviceShared>;
     retained: ArrayList<Com<d3d::IUnknown>>;
     allocator: Com<d3d::ID3D12CommandAllocator>;
     list: Com<d3d::ID3D12GraphicsCommandList>;
     kind: QueueKind;
+    bound_gfx_push_bytes: u32;
+    bound_comp_push_bytes: u32;
     closed: bool;
     fault: GpuError?;
 }
@@ -219,6 +225,7 @@ struct D3d12Store {
     gfx_pipelines: ArrayList<D3d12PipelineSlot>;
     compute_pipelines: ArrayList<D3d12PipelineSlot>;
     in_flight: ArrayList<D3d12InFlightCmd>;
+    in_flight_reserved: usize;
 }
 
 pub struct D3d12DeviceShared {
@@ -926,6 +933,7 @@ pub unsafe fn D3d12.open_device(
                                 gfx_pipelines: ArrayList<D3d12PipelineSlot>.new(),
                                 compute_pipelines: ArrayList<D3d12PipelineSlot>.new(),
                                 in_flight: ArrayList<D3d12InFlightCmd>.new(),
+                                in_flight_reserved: 0,
                             }),
                         });
                         var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
@@ -1542,14 +1550,22 @@ fn d3d12_format(fmt: Format): d3d::DXGI_FORMAT {
     };
 }
 
-fn d3d12_state(st: ResourceState): d3d::D3D12_RESOURCE_STATES {
+fn d3d12_state(st: ResourceState, kind: QueueKind): d3d::D3D12_RESOURCE_STATES {
+    if (st == ResourceState.shader_read) {
+        if (kind == QueueKind.graphics) {
+            let bits = (d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.raw() as u32)
+                | (d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.raw() as u32);
+            return d3d::D3D12_RESOURCE_STATES.from_raw(bits as i32);
+        }
+        return d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    }
     return match st {
         .undefined => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
         .common => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
         .render_target => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
         .depth_write => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
         .depth_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ,
-        .shader_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        .shader_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
         .unordered_access => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         .copy_src => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE,
         .copy_dst => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
@@ -1624,13 +1640,16 @@ fn d3d12_retain<T: com::Interface>(cl: &mut D3d12CommandList, obj: &Com<T>) {
 
 fn d3d12_reap_store(dev: &D3d12DeviceShared) {
     let gfx_done = dev.gfx_fence.fence.get().GetCompletedValue();
+    if (gfx_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
     var comp_done: u64 = 0;
     if let cf = &dev.compute_fence {
         comp_done = cf.fence.get().GetCompletedValue();
+        if (comp_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
     }
     var copy_done: u64 = 0;
     if let xf = &dev.copy_fence {
         copy_done = xf.fence.get().GetCompletedValue();
+        if (copy_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
     }
     var g = dev.store.lock();
     let st = g.get_mut();
@@ -1686,8 +1705,12 @@ pub unsafe fn D3d12.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlo
         }
         var alloc_size = desc.size;
         if (desc.usage.contains(.uniform)) {
-            // D3D12 CBVs require 256-byte aligned buffer size.
-            alloc_size = (alloc_size + 255) & (~255 as u64);
+            // D3D12 CBVs require 256-byte aligned buffer size (checked against u64 overflow, M8).
+            if (alloc_size > 0xFFFFFFFFFFFFFFFF - 255) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            let mask: u64 = 255;
+            alloc_size = (alloc_size + mask) & (~mask);
         }
         let rdesc = d3d::D3D12_RESOURCE_DESC {
             Dimension: d3d::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -1777,7 +1800,7 @@ pub unsafe fn D3d12.write_buffer(
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let b = &st.buffers[slot as usize];
-            if (!b.alive || b.generation != generation || b.memory == MemoryUsage.device) {
+            if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let len = data.len() as u64;
@@ -1831,7 +1854,7 @@ pub unsafe fn D3d12.read_buffer(
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let b = &st.buffers[slot as usize];
-            if (!b.alive || b.generation != generation || b.memory == MemoryUsage.device) {
+            if (!b.alive || b.generation != generation || b.memory != MemoryUsage.readback) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let len = dst.len() as u64;
@@ -1977,6 +2000,7 @@ pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureDesc): RawS
                         height: desc.height,
                         format: desc.format,
                         dxgi_format: dxgi_fmt,
+                        usage: desc.usage,
                         is_depth: is_depth,
                         generation: gen,
                         alive: true,
@@ -1991,6 +2015,7 @@ pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureDesc): RawS
                 height: desc.height,
                 format: desc.format,
                 dxgi_format: dxgi_fmt,
+                usage: desc.usage,
                 is_depth: is_depth,
                 generation: 1,
                 alive: true,
@@ -2023,6 +2048,9 @@ pub unsafe fn D3d12.create_texture_view(
 ): RawSlot fails GpuError {
     unsafe {
         let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
         var g = dev.store.lock();
         let st = g.get_mut();
         if ((tex_slot as usize) >= st.textures.len()
@@ -2032,9 +2060,20 @@ pub unsafe fn D3d12.create_texture_view(
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         let is_depth = st.textures[tex_slot as usize].is_depth;
+        let tex_usage = st.textures[tex_slot as usize].usage;
+        // H8: only allocate RTV/DSV descriptors for textures created with matching attachment flags.
+        if (is_depth && !tex_usage.contains(.depth_stencil)) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (!is_depth && !tex_usage.contains(.color_attachment)) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
         var dxgi_fmt = st.textures[tex_slot as usize].dxgi_format;
         if (desc.format != Format.unknown) {
             dxgi_fmt = d3d12_format(desc.format);
+            if (dxgi_fmt == d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
         }
         var res_opt: Com<d3d::ID3D12Resource>? = null;
         if let r = &st.textures[tex_slot as usize].res {
@@ -2146,6 +2185,9 @@ pub unsafe fn D3d12.create_sampler(dev_raw: RawDevice, desc: &SamplerDesc): RawS
     discard desc;
     unsafe {
         let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
         var g = dev.store.lock();
         let st = g.get_mut();
         for (var i: usize = 0; i < st.samplers.len(); i += 1) {
@@ -2313,14 +2355,25 @@ pub unsafe fn D3d12.create_graphics_pipeline(
             try input_elems.try_reserve(desc.vertex_attributes.len());
             for (var i: usize = 0; i < desc.vertex_attributes.len(); i += 1) {
                 let a = desc.vertex_attributes[i];
+                var slot_class = d3d::D3D12_INPUT_CLASSIFICATION.D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+                var step_rate: u32 = 0;
+                for (var b: usize = 0; b < desc.vertex_bindings.len(); b += 1) {
+                    if (desc.vertex_bindings[b].binding == a.binding) {
+                        if (desc.vertex_bindings[b].per_instance) {
+                            slot_class = d3d::D3D12_INPUT_CLASSIFICATION.D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
+                            step_rate = 1;
+                        }
+                        break;
+                    }
+                }
                 input_elems.push_within_capacity(d3d::D3D12_INPUT_ELEMENT_DESC {
                     SemanticName: c"TEXCOORD".ptr(),
                     SemanticIndex: a.location,
                     Format: d3d12_format(a.format),
-                    InputSlot: 0,
+                    InputSlot: a.binding,
                     AlignedByteOffset: a.offset,
-                    InputSlotClass: d3d::D3D12_INPUT_CLASSIFICATION.D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-                    InstanceDataStepRate: 0,
+                    InputSlotClass: slot_class,
+                    InstanceDataStepRate: step_rate,
                 });
             }
         }
@@ -2490,6 +2543,21 @@ pub unsafe fn D3d12.create_compute_pipeline(
         if let pso = move pso_opt {
             var g = dev.store.lock();
             let st = g.get_mut();
+            for (var i: usize = 0; i < st.compute_pipelines.len(); i += 1) {
+                if (!st.compute_pipelines[i].alive) {
+                    var gen = st.compute_pipelines[i].generation + 1;
+                    if (gen == 0) { gen = 1; }
+                    st.compute_pipelines[i] = D3d12PipelineSlot {
+                        root_sig: move root_sig,
+                        pso: move pso,
+                        topology: d3d::D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                        push_dwords: push_dwords,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: i as u32, generation: gen });
+                }
+            }
             let slot = st.compute_pipelines.len() as u32;
             try st.compute_pipelines.try_push(D3d12PipelineSlot {
                 root_sig: move root_sig,
@@ -2534,26 +2602,39 @@ pub unsafe fn D3d12.destroy_command_pool(pool: RawCommandPool) {
 
 pub unsafe fn D3d12.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): RawCommandList fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let dev_box = dev_raw.ptr.cast<D3d12Device>();
+        let dev = (*dev_box).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
         let pool = pool_raw.ptr.cast<D3d12CommandPool>();
         let cl_type = d3d12_cmd_list_type((*pool).kind);
         var alloc_opt: Com<d3d::ID3D12CommandAllocator>? = null;
         match dev.device.get().CreateCommandAllocator<d3d::ID3D12CommandAllocator>(cl_type) {
             ok(a) => { alloc_opt = move a; },
-            err(hr) => { return err(map_hr(hr, 77)); },
+            err(hr) => {
+                latch_lost_from_hr(dev, hr.code());
+                return err(map_hr(hr, 77));
+            },
         }
         if let alloc = move alloc_opt {
             var list_opt: Com<d3d::ID3D12GraphicsCommandList>? = null;
             match dev.device.get().CreateCommandList<d3d::ID3D12GraphicsCommandList>(0, cl_type, alloc.get(), null) {
                 ok(l) => { list_opt = move l; },
-                err(hr) => { return err(map_hr(hr, 78)); },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 78));
+                },
             }
             if let list = move list_opt {
                 let ptr = try box_raw<D3d12CommandList>(D3d12CommandList {
+                    dev: (*dev_box).shared.clone(),
                     retained: ArrayList<Com<d3d::IUnknown>>.new(),
                     allocator: move alloc,
                     list: move list,
                     kind: (*pool).kind,
+                    bound_gfx_push_bytes: 0,
+                    bound_comp_push_bytes: 0,
                     closed: false,
                     fault: null,
                 });
@@ -2574,16 +2655,24 @@ pub unsafe fn D3d12.cmd_abandon(cl_raw: RawCommandList) {
     }
 }
 
+pub unsafe fn D3d12.cmd_fault(cl_raw: RawCommandList, err: GpuError) {
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).fault == null) {
+            (*cl).fault = err;
+        }
+    }
+}
+
 pub unsafe fn D3d12.cmd_barriers(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     tex_barriers: Slice<TextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
 
         let total = tex_barriers.len() + buf_barriers.len();
         if (total == 0) { return; }
@@ -2597,17 +2686,31 @@ pub unsafe fn D3d12.cmd_barriers(
         let st = g.get();
         for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
             let tb = tex_barriers[i];
-            let sb = d3d12_state(tb.before);
-            let sa = d3d12_state(tb.after);
-            if (sb == sa) { continue; }
+            let is_uav_uav = tb.before == ResourceState.unordered_access && tb.after == ResourceState.unordered_access;
+            let sb = d3d12_state(tb.before, (*cl).kind);
+            let sa = d3d12_state(tb.after, (*cl).kind);
+            if (!is_uav_uav && sb == sa) { continue; }
             let s = tb.texture.slot as usize;
-            if (s < st.textures.len() && st.textures[s].alive && st.textures[s].generation == tb.texture.generation) {
-                if let r = &st.textures[s].res {
-                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
-                    if (batch_len == 16 && (*cl).fault == null) {
-                        (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
-                        batch_len = 0;
-                    }
+            if (s >= st.textures.len() || !st.textures[s].alive || st.textures[s].generation != tb.texture.generation) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            if let r = &st.textures[s].res {
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                if ((*cl).fault != null) { return; }
+                if (batch_len == 16) {
+                    (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
+                    batch_len = 0;
+                }
+                if (is_uav_uav) {
+                    batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
+                        Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_UAV,
+                        Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                        anonymous: d3d::D3D12_RESOURCE_BARRIER_0 {
+                            UAV: d3d::D3D12_RESOURCE_UAV_BARRIER { pResource: r.as_raw() },
+                        },
+                    };
+                } else {
                     batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
                         Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
                         Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
@@ -2620,24 +2723,38 @@ pub unsafe fn D3d12.cmd_barriers(
                             },
                         },
                     };
-                    batch_len += 1;
                 }
+                batch_len += 1;
             }
         }
         for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
             let bb = buf_barriers[i];
-            let sb = d3d12_state(bb.before);
-            let sa = d3d12_state(bb.after);
-            if (sb == sa) { continue; }
+            let is_uav_uav = bb.before == ResourceState.unordered_access && bb.after == ResourceState.unordered_access;
+            let sb = d3d12_state(bb.before, (*cl).kind);
+            let sa = d3d12_state(bb.after, (*cl).kind);
+            if (!is_uav_uav && sb == sa) { continue; }
             let s = bb.buffer.slot as usize;
-            if (s < st.buffers.len() && st.buffers[s].alive && st.buffers[s].generation == bb.buffer.generation) {
-                if (st.buffers[s].memory != MemoryUsage.device) { continue; }
-                if let r = &st.buffers[s].res {
-                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
-                    if (batch_len == 16 && (*cl).fault == null) {
-                        (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
-                        batch_len = 0;
-                    }
+            if (s >= st.buffers.len() || !st.buffers[s].alive || st.buffers[s].generation != bb.buffer.generation) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            if (st.buffers[s].memory != MemoryUsage.device) { continue; }
+            if let r = &st.buffers[s].res {
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                if ((*cl).fault != null) { return; }
+                if (batch_len == 16) {
+                    (*cl).list.get().ResourceBarrier(batch_len, &raw batch[0]);
+                    batch_len = 0;
+                }
+                if (is_uav_uav) {
+                    batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
+                        Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_UAV,
+                        Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                        anonymous: d3d::D3D12_RESOURCE_BARRIER_0 {
+                            UAV: d3d::D3D12_RESOURCE_UAV_BARRIER { pResource: r.as_raw() },
+                        },
+                    };
+                } else {
                     batch[batch_len as usize] = d3d::D3D12_RESOURCE_BARRIER {
                         Type: d3d::D3D12_RESOURCE_BARRIER_TYPE.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
                         Flags: d3d::D3D12_RESOURCE_BARRIER_FLAGS.D3D12_RESOURCE_BARRIER_FLAG_NONE,
@@ -2650,8 +2767,8 @@ pub unsafe fn D3d12.cmd_barriers(
                             },
                         },
                     };
-                    batch_len += 1;
                 }
+                batch_len += 1;
             }
         }
         if (batch_len > 0 && (*cl).fault == null) {
@@ -2661,7 +2778,6 @@ pub unsafe fn D3d12.cmd_barriers(
 }
 
 pub unsafe fn D3d12.cmd_copy_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     src_slot: u32,
     src_gen: u32,
@@ -2672,9 +2788,9 @@ pub unsafe fn D3d12.cmd_copy_buffer(
     size: u64,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null || size == 0) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((src_slot as usize) >= st.buffers.len() || (dst_slot as usize) >= st.buffers.len()) {
@@ -2700,7 +2816,6 @@ pub unsafe fn D3d12.cmd_copy_buffer(
 }
 
 pub unsafe fn D3d12.cmd_copy_texture_to_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     tex_slot: u32,
     tex_gen: u32,
@@ -2712,9 +2827,9 @@ pub unsafe fn D3d12.cmd_copy_texture_to_buffer(
     buffer_offset: u64,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((tex_slot as usize) >= st.textures.len() || (buf_slot as usize) >= st.buffers.len()) {
@@ -2760,11 +2875,11 @@ pub unsafe fn D3d12.cmd_copy_texture_to_buffer(
     }
 }
 
-pub unsafe fn D3d12.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList, desc: &RenderPassDesc) {
+pub unsafe fn D3d12.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &RenderPassDesc) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
 
@@ -2781,6 +2896,9 @@ pub unsafe fn D3d12.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommand
                 has_color = true;
                 clear_color = ca.clear_color;
                 clear_c = ca.load == LoadOp.clear;
+            } else {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
             }
         }
 
@@ -2797,6 +2915,9 @@ pub unsafe fn D3d12.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommand
                 has_depth = true;
                 clear_depth = da.clear_depth;
                 clear_d = da.load == LoadOp.clear;
+            } else {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
             }
         }
 
@@ -2828,16 +2949,15 @@ pub unsafe fn D3d12.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommand
     }
 }
 
-pub unsafe fn D3d12.cmd_end_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_end_render_pass(cl_raw: RawCommandList) {
     discard cl_raw;
 }
 
-pub unsafe fn D3d12.cmd_set_graphics_pipeline(dev_raw: RawDevice, cl_raw: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn D3d12.cmd_set_graphics_pipeline(cl_raw: RawCommandList, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((slot as usize) < st.gfx_pipelines.len()
@@ -2849,18 +2969,20 @@ pub unsafe fn D3d12.cmd_set_graphics_pipeline(dev_raw: RawDevice, cl_raw: RawCom
                     d3d12_retain<d3d::ID3D12RootSignature>(&mut *cl, rs);
                     d3d12_retain<d3d::ID3D12PipelineState>(&mut *cl, pso);
                     if ((*cl).fault == null) {
+                        (*cl).bound_gfx_push_bytes = st.gfx_pipelines[slot as usize].push_dwords * 4;
                         (*cl).list.get().SetGraphicsRootSignature(rs.get());
                         (*cl).list.get().SetPipelineState(pso.get());
                         (*cl).list.get().IASetPrimitiveTopology(st.gfx_pipelines[slot as usize].topology);
                     }
+                    return;
                 }
             }
         }
+        (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
     }
 }
 
-pub unsafe fn D3d12.cmd_set_viewport(dev_raw: RawDevice, cl_raw: RawCommandList, vp: Viewport) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_set_viewport(cl_raw: RawCommandList, vp: Viewport) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
@@ -2876,28 +2998,38 @@ pub unsafe fn D3d12.cmd_set_viewport(dev_raw: RawDevice, cl_raw: RawCommandList,
     }
 }
 
-pub unsafe fn D3d12.cmd_set_scissor(dev_raw: RawDevice, cl_raw: RawCommandList, sc: Scissor) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_set_scissor(cl_raw: RawCommandList, sc: Scissor) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let right64: i64 = (sc.x as i64) + (sc.width as i64);
+        let bottom64: i64 = (sc.y as i64) + (sc.height as i64);
+        var right: i32 = 0x7FFFFFFF;
+        if (right64 < 0x7FFFFFFF) { right = right64 as i32; }
+        var bottom: i32 = 0x7FFFFFFF;
+        if (bottom64 < 0x7FFFFFFF) { bottom = bottom64 as i32; }
         let r = d3d::D3D12_RECT {
             left: sc.x,
             top: sc.y,
-            right: sc.x + (sc.width as i32),
-            bottom: sc.y + (sc.height as i32),
+            right: right,
+            bottom: bottom,
         };
         (*cl).list.get().RSSetScissorRects(1, &raw r);
     }
 }
 
-pub unsafe fn D3d12.cmd_set_push_constants(dev_raw: RawDevice, cl_raw: RawCommandList, offset: u32, data: Slice<u8>) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_set_push_constants(cl_raw: RawCommandList, offset: u32, data: Slice<u8>) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
         if ((offset % 4) != 0 || (data.len() % 4) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        let max_b = (*cl).bound_gfx_push_bytes as u64;
+        let len_b = data.len() as u64;
+        if (len_b > max_b || (offset as u64) > max_b - len_b) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
             return;
         }
         (*cl).list.get().SetGraphicsRoot32BitConstants(
@@ -2910,7 +3042,6 @@ pub unsafe fn D3d12.cmd_set_push_constants(dev_raw: RawDevice, cl_raw: RawComman
 }
 
 pub unsafe fn D3d12.cmd_set_vertex_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     binding: u32,
     slot: u32,
@@ -2919,9 +3050,9 @@ pub unsafe fn D3d12.cmd_set_vertex_buffer(
     stride: u32,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((slot as usize) < st.buffers.len()
@@ -2930,24 +3061,29 @@ pub unsafe fn D3d12.cmd_set_vertex_buffer(
         {
             if let r = &st.buffers[slot as usize].res {
                 let sz = st.buffers[slot as usize].size;
-                if (offset <= sz) {
-                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
-                    let vbv = d3d::D3D12_VERTEX_BUFFER_VIEW {
-                        BufferLocation: r.get().GetGPUVirtualAddress() + offset,
-                        SizeInBytes: (sz - offset) as u32,
-                        StrideInBytes: stride,
-                    };
-                    if ((*cl).fault == null) {
-                        (*cl).list.get().IASetVertexBuffers(binding, 1, &raw vbv);
-                    }
+                if (offset > sz) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
                 }
+                var rem = sz - offset;
+                if (rem > 0xFFFFFFFF) { rem = 0xFFFFFFFF; }
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                let vbv = d3d::D3D12_VERTEX_BUFFER_VIEW {
+                    BufferLocation: r.get().GetGPUVirtualAddress() + offset,
+                    SizeInBytes: rem as u32,
+                    StrideInBytes: stride,
+                };
+                if ((*cl).fault == null) {
+                    (*cl).list.get().IASetVertexBuffers(binding, 1, &raw vbv);
+                }
+                return;
             }
         }
+        (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
     }
 }
 
 pub unsafe fn D3d12.cmd_set_index_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     slot: u32,
     generation: u32,
@@ -2955,9 +3091,9 @@ pub unsafe fn D3d12.cmd_set_index_buffer(
     format: IndexFormat,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((slot as usize) < st.buffers.len()
@@ -2966,28 +3102,33 @@ pub unsafe fn D3d12.cmd_set_index_buffer(
         {
             if let r = &st.buffers[slot as usize].res {
                 let sz = st.buffers[slot as usize].size;
-                if (offset <= sz) {
-                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
-                    let fmt = match format {
-                        .u16 => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_UINT,
-                        .u32 => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
-                    };
-                    let ibv = d3d::D3D12_INDEX_BUFFER_VIEW {
-                        BufferLocation: r.get().GetGPUVirtualAddress() + offset,
-                        SizeInBytes: (sz - offset) as u32,
-                        Format: fmt,
-                    };
-                    if ((*cl).fault == null) {
-                        (*cl).list.get().IASetIndexBuffer(&raw ibv);
-                    }
+                if (offset > sz) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
                 }
+                var rem = sz - offset;
+                if (rem > 0xFFFFFFFF) { rem = 0xFFFFFFFF; }
+                d3d12_retain<d3d::ID3D12Resource>(&mut *cl, r);
+                let fmt = match format {
+                    .u16 => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_UINT,
+                    .u32 => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
+                };
+                let ibv = d3d::D3D12_INDEX_BUFFER_VIEW {
+                    BufferLocation: r.get().GetGPUVirtualAddress() + offset,
+                    SizeInBytes: rem as u32,
+                    Format: fmt,
+                };
+                if ((*cl).fault == null) {
+                    (*cl).list.get().IASetIndexBuffer(&raw ibv);
+                }
+                return;
             }
         }
+        (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
     }
 }
 
-pub unsafe fn D3d12.cmd_draw(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawArgs) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_draw(cl_raw: RawCommandList, args: DrawArgs) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
@@ -2995,8 +3136,7 @@ pub unsafe fn D3d12.cmd_draw(dev_raw: RawDevice, cl_raw: RawCommandList, args: D
     }
 }
 
-pub unsafe fn D3d12.cmd_draw_indexed(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawIndexedArgs) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_draw_indexed(cl_raw: RawCommandList, args: DrawIndexedArgs) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
@@ -3010,11 +3150,11 @@ pub unsafe fn D3d12.cmd_draw_indexed(dev_raw: RawDevice, cl_raw: RawCommandList,
     }
 }
 
-pub unsafe fn D3d12.cmd_set_compute_pipeline(dev_raw: RawDevice, cl_raw: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn D3d12.cmd_set_compute_pipeline(cl_raw: RawCommandList, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((slot as usize) < st.compute_pipelines.len()
@@ -3026,27 +3166,34 @@ pub unsafe fn D3d12.cmd_set_compute_pipeline(dev_raw: RawDevice, cl_raw: RawComm
                     d3d12_retain<d3d::ID3D12RootSignature>(&mut *cl, rs);
                     d3d12_retain<d3d::ID3D12PipelineState>(&mut *cl, pso);
                     if ((*cl).fault == null) {
+                        (*cl).bound_comp_push_bytes = st.compute_pipelines[slot as usize].push_dwords * 4;
                         (*cl).list.get().SetComputeRootSignature(rs.get());
                         (*cl).list.get().SetPipelineState(pso.get());
                     }
+                    return;
                 }
             }
         }
+        (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
     }
 }
 
 pub unsafe fn D3d12.cmd_set_compute_push_constants(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     offset: u32,
     data: Slice<u8>,
 ) {
-    discard dev_raw;
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
         if ((offset % 4) != 0 || (data.len() % 4) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        let max_b = (*cl).bound_comp_push_bytes as u64;
+        let len_b = data.len() as u64;
+        if (len_b > max_b || (offset as u64) > max_b - len_b) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
             return;
         }
         (*cl).list.get().SetComputeRoot32BitConstants(
@@ -3058,8 +3205,7 @@ pub unsafe fn D3d12.cmd_set_compute_push_constants(
     }
 }
 
-pub unsafe fn D3d12.cmd_dispatch(dev_raw: RawDevice, cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
-    discard dev_raw;
+pub unsafe fn D3d12.cmd_dispatch(cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
     unsafe {
         let cl = cl_raw.ptr.cast<D3d12CommandList>();
         if ((*cl).closed || (*cl).fault != null) { return; }
@@ -3087,8 +3233,13 @@ pub unsafe fn D3d12.queue_submit_batch(
         let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
         let q = q_raw.ptr.cast<D3d12Queue>();
         var cmds = ArrayList<D3d12CommandList>.new();
-        try cmds.try_reserve(lists.len());
+        var prep_ok = true;
+        match cmds.try_reserve(lists.len()) {
+            ok() => {},
+            err(_) => { prep_ok = false; },
+        }
         var first_fault: GpuError? = null;
+        // M9: always unbox and close every passed RawCommandList even if `try_reserve` failed.
         for (var i: usize = 0; i < lists.len(); i += 1) {
             var cmd = unbox_raw<D3d12CommandList>(lists[i].ptr);
             if (first_fault == null) {
@@ -3102,7 +3253,12 @@ pub unsafe fn D3d12.queue_submit_batch(
                     },
                 }
             }
-            cmds.push_within_capacity(move cmd);
+            if (prep_ok) {
+                cmds.push_within_capacity(move cmd);
+            }
+        }
+        if (!prep_ok) {
+            return err(GpuError.out_of_memory { kind: MemoryKind.host });
         }
         if let reason = lost_reason_from_code(dev.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -3112,6 +3268,13 @@ pub unsafe fn D3d12.queue_submit_batch(
         }
         if (cmds.len() == 0) {
             return D3d12.queue_signal(dev_raw, q_raw);
+        }
+        // H5: pre-validate serial headroom & fence presence BEFORE ExecuteCommandLists.
+        if ((*q).next_serial >= FENCE_DEVICE_REMOVED - 1) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if (fence_slot_for(dev, (*q).id) == null) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
 
         var base_refs = ArrayList<Com<d3d::ID3D12CommandList>>.new();
@@ -3128,31 +3291,44 @@ pub unsafe fn D3d12.queue_submit_batch(
             }
         }
 
-        // Pre-reserve in_flight BEFORE ExecuteCommandLists so OOM can never drop live in-flight cmds.
-        {
-            var g = dev.store.lock();
-            try g.get_mut().in_flight.try_reserve(cmds.len());
-        }
-
-        (*q).queue.get().ExecuteCommandLists(raw_ptrs.len() as u32, raw_ptrs.as_slice().as_ptr());
-        let serial = try D3d12.queue_signal(dev_raw, q_raw);
-
-        // Retain all executed command lists (and their D-C363 retained COM refs) until `serial` completes.
+        // H3: reserve `in_flight_reserved + count` atomically under `dev.store` so concurrent
+        // submissions across graphics/compute/copy queues can never race on capacity.
+        let count = cmds.len();
         {
             var g = dev.store.lock();
             let st = g.get_mut();
+            try st.in_flight.try_reserve(st.in_flight_reserved + count);
+            st.in_flight_reserved += count;
+        }
+
+        (*q).queue.get().ExecuteCommandLists(raw_ptrs.len() as u32, raw_ptrs.as_slice().as_ptr());
+        var sig_err: GpuError? = null;
+        var serial_val: u64 = FENCE_DEVICE_REMOVED - 1;
+        match D3d12.queue_signal(dev_raw, q_raw) {
+            ok(s) => { serial_val = s.repr(); },
+            err(e) => { sig_err = e; },
+        }
+
+        // H5: even if queue_signal failed AFTER ExecuteCommandLists, retain cmds until device drop!
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            st.in_flight_reserved -= count;
             while (cmds.len() > 0) {
                 if let c = cmds.pop() {
                     st.in_flight.push_within_capacity(D3d12InFlightCmd {
                         cmd: move c,
                         queue: (*q).id,
-                        serial: serial.repr(),
+                        serial: serial_val,
                     });
                 }
             }
         }
+        if let e = sig_err {
+            return err(e);
+        }
         d3d12_reap_store(dev);
-        return ok(serial);
+        return ok(Serial.from_repr(serial_val));
     }
 }
 

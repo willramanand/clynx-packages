@@ -382,6 +382,7 @@ struct PendingWait {
 struct VkBufferSlot {
     buffer: vk::VkBuffer;
     memory: vk::VkDeviceMemory;
+    mapped: void*?;
     size: u64;
     mem_usage: MemoryUsage;
     coherent: bool;
@@ -394,6 +395,7 @@ struct VkTextureSlot {
     memory: vk::VkDeviceMemory;
     width: u32;
     height: u32;
+    mip_levels: u32;
     format: Format;
     vk_format: vk::VkFormat;
     is_depth: bool;
@@ -438,6 +440,7 @@ struct VkResourceStore {
     gfx_pipelines: ArrayList<VkPipelineSlot>;
     compute_pipelines: ArrayList<VkPipelineSlot>;
     in_flight: ArrayList<VkInFlightCmd>;
+    in_flight_reserved: usize;
 }
 
 struct VkCommandPoolHandle {
@@ -452,7 +455,10 @@ struct VkCommandListHandle {
     kind: QueueKind;
     bound_gfx_layout: vk::VkPipelineLayout;
     bound_gfx_stages: u32;
+    bound_gfx_push_bytes: u32;
     bound_comp_layout: vk::VkPipelineLayout;
+    bound_comp_push_bytes: u32;
+    in_render_pass: bool;
     closed: bool;
     fault: GpuError?;
 }
@@ -533,6 +539,10 @@ drop fn VkDeviceShared(self: &mut VkDeviceShared) {
             }
             for (var i: usize = 0; i < st.buffers.len(); i += 1) {
                 if (st.buffers[i].alive) {
+                    if (st.buffers[i].mapped != null && st.buffers[i].memory.repr() != 0) {
+                        (self.vkd.unmap_memory)(self.device, st.buffers[i].memory);
+                        st.buffers[i].mapped = null;
+                    }
                     if (st.buffers[i].buffer.repr() != 0) {
                         (self.vkd.destroy_buffer)(self.device, st.buffers[i].buffer, null);
                     }
@@ -1481,6 +1491,7 @@ pub unsafe fn Vulkan.open_device(
                     gfx_pipelines: ArrayList<VkPipelineSlot>.new(),
                     compute_pipelines: ArrayList<VkPipelineSlot>.new(),
                     in_flight: ArrayList<VkInFlightCmd>.new(),
+                    in_flight_reserved: 0,
                 }),
             };
 
@@ -2778,10 +2789,24 @@ struct VkStateInfo {
     access: u64;
 }
 
-fn vk_state_info(st: ResourceState, is_depth: bool): VkStateInfo {
+fn vk_state_info(st: ResourceState, is_depth: bool, kind: QueueKind): VkStateInfo {
     var sr_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     if (is_depth) {
         sr_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    }
+    var shader_read_stage: u64 = vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    var uav_stage: u64 = vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    var ubo_stage: u64 = vk::VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+        | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+        | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    if (kind == QueueKind.compute) {
+        shader_read_stage = vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        uav_stage = vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        ubo_stage = vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    } else if (kind == QueueKind.copy) {
+        shader_read_stage = vk::VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        uav_stage = vk::VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        ubo_stage = vk::VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     }
     return match st {
         .undefined => VkStateInfo {
@@ -2811,12 +2836,12 @@ fn vk_state_info(st: ResourceState, is_depth: bool): VkStateInfo {
         },
         .shader_read => VkStateInfo {
             layout: sr_layout,
-            stage: vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            stage: shader_read_stage,
             access: vk::VK_ACCESS_2_SHADER_READ_BIT,
         },
         .unordered_access => VkStateInfo {
             layout: vk::VkImageLayout.VK_IMAGE_LAYOUT_GENERAL,
-            stage: vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            stage: uav_stage,
             access: vk::VK_ACCESS_2_SHADER_STORAGE_READ_BIT | vk::VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
         },
         .copy_src => VkStateInfo {
@@ -2846,7 +2871,7 @@ fn vk_state_info(st: ResourceState, is_depth: bool): VkStateInfo {
         },
         .uniform_buffer => VkStateInfo {
             layout: vk::VkImageLayout.VK_IMAGE_LAYOUT_GENERAL,
-            stage: vk::VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | vk::VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            stage: ubo_stage,
             access: vk::VK_ACCESS_2_UNIFORM_READ_BIT,
         },
     };
@@ -3023,6 +3048,25 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
                 },
             }
 
+            // H6: persistently map host-visible (upload/readback) buffers at creation for [0, VK_WHOLE_SIZE),
+            // avoiding offset>0 flush/invalidate range violations and concurrent vkMapMemory races.
+            var mapped_ptr: void*? = null;
+            if (desc.memory != MemoryUsage.device) {
+                var mapped_slot = Uninit<void*>.new();
+                match check_vk_dev(
+                    dev,
+                    (dev.vkd.map_memory)(dev.device, mem, 0, vk::VK_WHOLE_SIZE, 0, mapped_slot.as_mut_ptr()),
+                    202,
+                ) {
+                    ok() => { mapped_ptr = mapped_slot.assume_init(); },
+                    err(e) => {
+                        (dev.vkd.destroy_buffer)(dev.device, buf, null);
+                        (dev.vkd.free_memory)(dev.device, mem, null);
+                        return err(e);
+                    },
+                }
+            }
+
             var g = dev.store.lock();
             let st = g.get_mut();
             for (var i: usize = 0; i < st.buffers.len(); i += 1) {
@@ -3032,6 +3076,7 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
                     st.buffers[i] = VkBufferSlot {
                         buffer: buf,
                         memory: mem,
+                        mapped: mapped_ptr,
                         size: desc.size,
                         mem_usage: desc.memory,
                         coherent: mc.coherent,
@@ -3045,6 +3090,7 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
             match st.buffers.try_push(VkBufferSlot {
                 buffer: buf,
                 memory: mem,
+                mapped: mapped_ptr,
                 size: desc.size,
                 mem_usage: desc.memory,
                 coherent: mc.coherent,
@@ -3053,6 +3099,7 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
             }) {
                 ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
                 err(e) => {
+                    if (mapped_ptr != null) { (dev.vkd.unmap_memory)(dev.device, mem); }
                     (dev.vkd.destroy_buffer)(dev.device, buf, null);
                     (dev.vkd.free_memory)(dev.device, mem, null);
                     return err(GpuError.alloc { cause: e });
@@ -3068,6 +3115,7 @@ pub unsafe fn Vulkan.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         var buf = vk::VkBuffer.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
+        var was_mapped = false;
         {
             var g = dev.store.lock();
             let st = g.get_mut();
@@ -3077,11 +3125,14 @@ pub unsafe fn Vulkan.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u
             {
                 buf = st.buffers[slot as usize].buffer;
                 mem = st.buffers[slot as usize].memory;
+                was_mapped = st.buffers[slot as usize].mapped != null;
                 st.buffers[slot as usize].alive = false;
+                st.buffers[slot as usize].mapped = null;
                 st.buffers[slot as usize].buffer = vk::VkBuffer.from_repr(0);
                 st.buffers[slot as usize].memory = vk::VkDeviceMemory.from_repr(0);
             }
         }
+        if (was_mapped && mem.repr() != 0) { (dev.vkd.unmap_memory)(dev.device, mem); }
         if (buf.repr() != 0) { (dev.vkd.destroy_buffer)(dev.device, buf, null); }
         if (mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
     }
@@ -3097,6 +3148,7 @@ pub unsafe fn Vulkan.write_buffer(
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         var mem = vk::VkDeviceMemory.from_repr(0);
+        var mapped_opt: void*? = null;
         var coherent = true;
         {
             let g = dev.store.lock();
@@ -3105,7 +3157,7 @@ pub unsafe fn Vulkan.write_buffer(
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let b = &st.buffers[slot as usize];
-            if (!b.alive || b.generation != generation || b.mem_usage == MemoryUsage.device) {
+            if (!b.alive || b.generation != generation || b.mem_usage != MemoryUsage.upload) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let len = data.len() as u64;
@@ -3113,29 +3165,25 @@ pub unsafe fn Vulkan.write_buffer(
                 return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
             }
             mem = b.memory;
+            mapped_opt = b.mapped;
             coherent = b.coherent;
         }
         if (data.len() == 0) { return ok(); }
-        var mapped_slot = Uninit<void*>.new();
-        try check_vk_dev(
-            dev,
-            (dev.vkd.map_memory)(dev.device, mem, offset, data.len() as u64, 0, mapped_slot.as_mut_ptr()),
-            203,
-        );
-        let base = mapped_slot.assume_init();
-        memory::copy_nonoverlapping<u8>(data.as_ptr(), base.cast<u8>(), data.len());
-        if (!coherent) {
-            let range = vk::VkMappedMemoryRange {
-                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                pNext: null,
-                memory: mem,
-                offset: 0,
-                size: vk::VK_WHOLE_SIZE,
-            };
-            discard (dev.vkd.flush_mapped_memory_ranges)(dev.device, 1, &raw range);
+        if let base = mapped_opt {
+            memory::copy_nonoverlapping<u8>(data.as_ptr(), base.cast<u8>().add(offset as usize), data.len());
+            if (!coherent) {
+                let range = vk::VkMappedMemoryRange {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+                    pNext: null,
+                    memory: mem,
+                    offset: 0,
+                    size: vk::VK_WHOLE_SIZE,
+                };
+                try check_vk_dev(dev, (dev.vkd.flush_mapped_memory_ranges)(dev.device, 1, &raw range), 203);
+            }
+            return ok();
         }
-        (dev.vkd.unmap_memory)(dev.device, mem);
-        return ok();
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
 }
 
@@ -3149,6 +3197,7 @@ pub unsafe fn Vulkan.read_buffer(
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         var mem = vk::VkDeviceMemory.from_repr(0);
+        var mapped_opt: void*? = null;
         var coherent = true;
         {
             let g = dev.store.lock();
@@ -3157,7 +3206,7 @@ pub unsafe fn Vulkan.read_buffer(
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let b = &st.buffers[slot as usize];
-            if (!b.alive || b.generation != generation || b.mem_usage == MemoryUsage.device) {
+            if (!b.alive || b.generation != generation || b.mem_usage != MemoryUsage.readback) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let len = dst.len() as u64;
@@ -3165,29 +3214,25 @@ pub unsafe fn Vulkan.read_buffer(
                 return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
             }
             mem = b.memory;
+            mapped_opt = b.mapped;
             coherent = b.coherent;
         }
         if (dst.len() == 0) { return ok(); }
-        var mapped_slot = Uninit<void*>.new();
-        try check_vk_dev(
-            dev,
-            (dev.vkd.map_memory)(dev.device, mem, offset, dst.len() as u64, 0, mapped_slot.as_mut_ptr()),
-            204,
-        );
-        let base = mapped_slot.assume_init();
-        if (!coherent) {
-            let range = vk::VkMappedMemoryRange {
-                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                pNext: null,
-                memory: mem,
-                offset: 0,
-                size: vk::VK_WHOLE_SIZE,
-            };
-            discard (dev.vkd.invalidate_mapped_memory_ranges)(dev.device, 1, &raw range);
+        if let base = mapped_opt {
+            if (!coherent) {
+                let range = vk::VkMappedMemoryRange {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+                    pNext: null,
+                    memory: mem,
+                    offset: 0,
+                    size: vk::VK_WHOLE_SIZE,
+                };
+                try check_vk_dev(dev, (dev.vkd.invalidate_mapped_memory_ranges)(dev.device, 1, &raw range), 204);
+            }
+            memory::copy_nonoverlapping<u8>(base.cast<u8>().add(offset as usize), dst.as_mut_ptr(), dst.len());
+            return ok();
         }
-        memory::copy_nonoverlapping<u8>(base.cast<u8>(), dst.as_mut_ptr(), dst.len());
-        (dev.vkd.unmap_memory)(dev.device, mem);
-        return ok();
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
 }
 
@@ -3281,6 +3326,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureDesc): Raw
                         memory: mem,
                         width: desc.width,
                         height: desc.height,
+                        mip_levels: desc.mip_levels,
                         format: desc.format,
                         vk_format: vk_fmt,
                         is_depth: is_depth,
@@ -3296,6 +3342,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureDesc): Raw
                 memory: mem,
                 width: desc.width,
                 height: desc.height,
+                mip_levels: desc.mip_levels,
                 format: desc.format,
                 vk_format: vk_fmt,
                 is_depth: is_depth,
@@ -3346,6 +3393,9 @@ pub unsafe fn Vulkan.create_texture_view(
 ): RawSlot fails GpuError {
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
         var img = vk::VkImage.from_repr(0);
         var vk_fmt = vk::VkFormat.VK_FORMAT_UNDEFINED;
         var is_depth = false;
@@ -3449,6 +3499,9 @@ pub unsafe fn Vulkan.destroy_texture_view(dev_raw: RawDevice, slot: u32, generat
 pub unsafe fn Vulkan.create_sampler(dev_raw: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
         let sci = vk::VkSamplerCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
             pNext: null,
@@ -3651,7 +3704,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
                 let a = desc.vertex_attributes[i];
                 vk_attrs.push_within_capacity(vk::VkVertexInputAttributeDescription {
                     location: a.location,
-                    binding: 0,
+                    binding: a.binding,
                     format: vk_format_all(a.format),
                     offset: a.offset,
                 });
@@ -3992,6 +4045,21 @@ pub unsafe fn Vulkan.create_compute_pipeline(
 
         var g = dev.store.lock();
         let st = g.get_mut();
+        for (var i: usize = 0; i < st.compute_pipelines.len(); i += 1) {
+            if (!st.compute_pipelines[i].alive) {
+                var gen = st.compute_pipelines[i].generation + 1;
+                if (gen == 0) { gen = 1; }
+                st.compute_pipelines[i] = VkPipelineSlot {
+                    layout: layout,
+                    pipeline: pso,
+                    stage_flags: stage_flags,
+                    push_bytes: desc.push_constant_bytes,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: i as u32, generation: gen });
+            }
+        }
         let slot = st.compute_pipelines.len() as u32;
         match st.compute_pipelines.try_push(VkPipelineSlot {
             layout: layout,
@@ -4060,6 +4128,9 @@ pub unsafe fn Vulkan.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): Ra
     unsafe {
         let dev_box = dev_raw.ptr.cast<VkDeviceHandle>();
         let dev = (*dev_box).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
         let pool_h = pool_raw.ptr.cast<VkCommandPoolHandle>();
         let pci = vk::VkCommandPoolCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -4107,7 +4178,10 @@ pub unsafe fn Vulkan.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): Ra
             kind: (*pool_h).kind,
             bound_gfx_layout: vk::VkPipelineLayout.from_repr(0),
             bound_gfx_stages: 0,
+            bound_gfx_push_bytes: 0,
             bound_comp_layout: vk::VkPipelineLayout.from_repr(0),
+            bound_comp_push_bytes: 0,
+            in_render_pass: false,
             closed: false,
             fault: null,
         }) {
@@ -4130,16 +4204,24 @@ pub unsafe fn Vulkan.cmd_abandon(cl_raw: RawCommandList) {
     }
 }
 
+pub unsafe fn Vulkan.cmd_fault(cl_raw: RawCommandList, err: GpuError) {
+    unsafe {
+        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        if ((*cl).fault == null) {
+            (*cl).fault = err;
+        }
+    }
+}
+
 pub unsafe fn Vulkan.cmd_barriers(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     tex_barriers: Slice<TextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         if (tex_barriers.len() == 0 && buf_barriers.len() == 0) { return; }
 
         var img_bs = ArrayList<vk::VkImageMemoryBarrier2>.new();
@@ -4163,54 +4245,64 @@ pub unsafe fn Vulkan.cmd_barriers(
             for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
                 let tb = tex_barriers[i];
                 let s = tb.texture.slot as usize;
-                if (s < st.textures.len() && st.textures[s].alive && st.textures[s].generation == tb.texture.generation) {
-                    let is_d = st.textures[s].is_depth;
-                    let src = vk_state_info(tb.before, is_d);
-                    let dst = vk_state_info(tb.after, is_d);
-                    var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
-                    if (is_d) { aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32; }
-                    img_bs.push_within_capacity(vk::VkImageMemoryBarrier2 {
-                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                        pNext: null,
-                        srcStageMask: src.stage,
-                        srcAccessMask: src.access,
-                        dstStageMask: dst.stage,
-                        dstAccessMask: dst.access,
-                        oldLayout: src.layout,
-                        newLayout: dst.layout,
-                        srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
-                        dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
-                        image: st.textures[s].image,
-                        subresourceRange: vk::VkImageSubresourceRange {
-                            aspectMask: aspect,
-                            baseMipLevel: 0,
-                            levelCount: 1,
-                            baseArrayLayer: 0,
-                            layerCount: 1,
-                        },
-                    });
+                if (s >= st.textures.len() || !st.textures[s].alive || st.textures[s].generation != tb.texture.generation) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
                 }
+                let is_d = st.textures[s].is_depth;
+                let src = vk_state_info(tb.before, is_d, (*cl).kind);
+                let dst = vk_state_info(tb.after, is_d, (*cl).kind);
+                var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
+                if (is_d) {
+                    aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32;
+                    // H7: depth-stencil formats require BOTH depth and stencil aspect bits in barriers.
+                    if (st.textures[s].format == Format.d24_unorm_s8_uint) {
+                        aspect |= vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_STENCIL_BIT.raw() as u32;
+                    }
+                }
+                img_bs.push_within_capacity(vk::VkImageMemoryBarrier2 {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                    pNext: null,
+                    srcStageMask: src.stage,
+                    srcAccessMask: src.access,
+                    dstStageMask: dst.stage,
+                    dstAccessMask: dst.access,
+                    oldLayout: src.layout,
+                    newLayout: dst.layout,
+                    srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    image: st.textures[s].image,
+                    subresourceRange: vk::VkImageSubresourceRange {
+                        aspectMask: aspect,
+                        baseMipLevel: 0,
+                        levelCount: st.textures[s].mip_levels,
+                        baseArrayLayer: 0,
+                        layerCount: 1,
+                    },
+                });
             }
             for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
                 let bb = buf_barriers[i];
                 let s = bb.buffer.slot as usize;
-                if (s < st.buffers.len() && st.buffers[s].alive && st.buffers[s].generation == bb.buffer.generation) {
-                    let src = vk_state_info(bb.before, false);
-                    let dst = vk_state_info(bb.after, false);
-                    buf_bs.push_within_capacity(vk::VkBufferMemoryBarrier2 {
-                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-                        pNext: null,
-                        srcStageMask: src.stage,
-                        srcAccessMask: src.access,
-                        dstStageMask: dst.stage,
-                        dstAccessMask: dst.access,
-                        srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
-                        dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
-                        buffer: st.buffers[s].buffer,
-                        offset: 0,
-                        size: vk::VK_WHOLE_SIZE,
-                    });
+                if (s >= st.buffers.len() || !st.buffers[s].alive || st.buffers[s].generation != bb.buffer.generation) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
                 }
+                let src = vk_state_info(bb.before, false, (*cl).kind);
+                let dst = vk_state_info(bb.after, false, (*cl).kind);
+                buf_bs.push_within_capacity(vk::VkBufferMemoryBarrier2 {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                    pNext: null,
+                    srcStageMask: src.stage,
+                    srcAccessMask: src.access,
+                    dstStageMask: dst.stage,
+                    dstAccessMask: dst.access,
+                    srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    buffer: st.buffers[s].buffer,
+                    offset: 0,
+                    size: vk::VK_WHOLE_SIZE,
+                });
             }
         }
 
@@ -4237,7 +4329,6 @@ pub unsafe fn Vulkan.cmd_barriers(
 }
 
 pub unsafe fn Vulkan.cmd_copy_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     src_slot: u32,
     src_gen: u32,
@@ -4248,9 +4339,9 @@ pub unsafe fn Vulkan.cmd_copy_buffer(
     size: u64,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null || size == 0) { return; }
+        let dev = (*cl).dev.get();
         var sb = vk::VkBuffer.from_repr(0);
         var db = vk::VkBuffer.from_repr(0);
         {
@@ -4281,7 +4372,6 @@ pub unsafe fn Vulkan.cmd_copy_buffer(
 }
 
 pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     tex_slot: u32,
     tex_gen: u32,
@@ -4293,9 +4383,9 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
     buffer_offset: u64,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         var img = vk::VkImage.from_repr(0);
         var buf = vk::VkBuffer.from_repr(0);
         var bpp: u32 = 4;
@@ -4351,11 +4441,11 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
     }
 }
 
-pub unsafe fn Vulkan.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList, desc: &RenderPassDesc) {
+pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &RenderPassDesc) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
 
         var has_color = false;
         var color_att = memory::c_zeroed<vk::VkRenderingAttachmentInfo>();
@@ -4392,6 +4482,9 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawComman
                         },
                     };
                     has_color = true;
+                } else {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
                 }
             }
             if let da = desc.depth {
@@ -4421,6 +4514,9 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawComman
                         },
                     };
                     has_depth = true;
+                } else {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
                 }
             }
         }
@@ -4448,15 +4544,18 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(dev_raw: RawDevice, cl_raw: RawComman
         };
         if let cb = (*cl).cb {
             (dev.vkd.cmd_begin_rendering)(cb, &raw ri);
+            (*cl).in_render_pass = true;
         }
     }
 }
 
-pub unsafe fn Vulkan.cmd_end_render_pass(dev_raw: RawDevice, cl_raw: RawCommandList) {
+pub unsafe fn Vulkan.cmd_end_render_pass(cl_raw: RawCommandList) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
-        if ((*cl).closed || (*cl).fault != null) { return; }
+        // M6: close an active dynamic rendering pass even if a mid-pass command latched a fault.
+        if ((*cl).closed || !(*cl).in_render_pass) { return; }
+        (*cl).in_render_pass = false;
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_end_rendering)(cb);
         }
@@ -4464,18 +4563,18 @@ pub unsafe fn Vulkan.cmd_end_render_pass(dev_raw: RawDevice, cl_raw: RawCommandL
 }
 
 pub unsafe fn Vulkan.cmd_set_graphics_pipeline(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     slot: u32,
     generation: u32,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         var pso = vk::VkPipeline.from_repr(0);
         var layout = vk::VkPipelineLayout.from_repr(0);
         var stages: u32 = 0;
+        var push_b: u32 = 0;
         {
             let g = dev.store.lock();
             let st = g.get();
@@ -4486,23 +4585,27 @@ pub unsafe fn Vulkan.cmd_set_graphics_pipeline(
                 pso = st.gfx_pipelines[slot as usize].pipeline;
                 layout = st.gfx_pipelines[slot as usize].layout;
                 stages = st.gfx_pipelines[slot as usize].stage_flags;
+                push_b = st.gfx_pipelines[slot as usize].push_bytes;
             }
         }
         if (pso.repr() != 0) {
             (*cl).bound_gfx_layout = layout;
             (*cl).bound_gfx_stages = stages;
+            (*cl).bound_gfx_push_bytes = push_b;
             if let cb = (*cl).cb {
                 (dev.vkd.cmd_bind_pipeline)(cb, vk::VkPipelineBindPoint.VK_PIPELINE_BIND_POINT_GRAPHICS, pso);
             }
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
         }
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_viewport(dev_raw: RawDevice, cl_raw: RawCommandList, vp: Viewport) {
+pub unsafe fn Vulkan.cmd_set_viewport(cl_raw: RawCommandList, vp: Viewport) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         // Negative-height viewport matches D3D12 y-up NDC exactly (Vulkan 1.1+ KHR_maintenance1 core).
         let vkvp = vk::VkViewport {
             x: vp.x,
@@ -4518,11 +4621,11 @@ pub unsafe fn Vulkan.cmd_set_viewport(dev_raw: RawDevice, cl_raw: RawCommandList
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_scissor(dev_raw: RawDevice, cl_raw: RawCommandList, sc: Scissor) {
+pub unsafe fn Vulkan.cmd_set_scissor(cl_raw: RawCommandList, sc: Scissor) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         let r = vk::VkRect2D {
             offset: vk::VkOffset2D { x: sc.x, y: sc.y },
             extent: vk::VkExtent2D { width: sc.width, height: sc.height },
@@ -4534,16 +4637,24 @@ pub unsafe fn Vulkan.cmd_set_scissor(dev_raw: RawDevice, cl_raw: RawCommandList,
 }
 
 pub unsafe fn Vulkan.cmd_set_push_constants(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     offset: u32,
     data: Slice<u8>,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
-        if ((*cl).bound_gfx_layout.repr() == 0) { return; }
+        if ((offset % 4) != 0 || (data.len() % 4) != 0) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        let max_b = (*cl).bound_gfx_push_bytes as u64;
+        let len_b = data.len() as u64;
+        if ((*cl).bound_gfx_layout.repr() == 0 || len_b > max_b || (offset as u64) > max_b - len_b) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_push_constants)(
                 cb,
@@ -4558,7 +4669,6 @@ pub unsafe fn Vulkan.cmd_set_push_constants(
 }
 
 pub unsafe fn Vulkan.cmd_set_vertex_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     binding: u32,
     slot: u32,
@@ -4568,9 +4678,9 @@ pub unsafe fn Vulkan.cmd_set_vertex_buffer(
 ) {
     discard stride;
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         var buf = vk::VkBuffer.from_repr(0);
         {
             let g = dev.store.lock();
@@ -4588,12 +4698,13 @@ pub unsafe fn Vulkan.cmd_set_vertex_buffer(
                 let offs: u64[1] = [offset];
                 (dev.vkd.cmd_bind_vertex_buffers)(cb, binding, 1, &raw bufs[0], &raw offs[0]);
             }
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
         }
     }
 }
 
 pub unsafe fn Vulkan.cmd_set_index_buffer(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     slot: u32,
     generation: u32,
@@ -4601,9 +4712,9 @@ pub unsafe fn Vulkan.cmd_set_index_buffer(
     format: IndexFormat,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         var buf = vk::VkBuffer.from_repr(0);
         {
             let g = dev.store.lock();
@@ -4623,26 +4734,28 @@ pub unsafe fn Vulkan.cmd_set_index_buffer(
             if let cb = (*cl).cb {
                 (dev.vkd.cmd_bind_index_buffer)(cb, buf, offset, it);
             }
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
         }
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawArgs) {
+pub unsafe fn Vulkan.cmd_draw(cl_raw: RawCommandList, args: DrawArgs) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_draw)(cb, args.vertex_count, args.instance_count, args.first_vertex, args.first_instance);
         }
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw_indexed(dev_raw: RawDevice, cl_raw: RawCommandList, args: DrawIndexedArgs) {
+pub unsafe fn Vulkan.cmd_draw_indexed(cl_raw: RawCommandList, args: DrawIndexedArgs) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_draw_indexed)(
                 cb,
@@ -4657,17 +4770,17 @@ pub unsafe fn Vulkan.cmd_draw_indexed(dev_raw: RawDevice, cl_raw: RawCommandList
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_pipeline(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     slot: u32,
     generation: u32,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         var pso = vk::VkPipeline.from_repr(0);
         var layout = vk::VkPipelineLayout.from_repr(0);
+        var push_b: u32 = 0;
         {
             let g = dev.store.lock();
             let st = g.get();
@@ -4677,28 +4790,40 @@ pub unsafe fn Vulkan.cmd_set_compute_pipeline(
             {
                 pso = st.compute_pipelines[slot as usize].pipeline;
                 layout = st.compute_pipelines[slot as usize].layout;
+                push_b = st.compute_pipelines[slot as usize].push_bytes;
             }
         }
         if (pso.repr() != 0) {
             (*cl).bound_comp_layout = layout;
+            (*cl).bound_comp_push_bytes = push_b;
             if let cb = (*cl).cb {
                 (dev.vkd.cmd_bind_pipeline)(cb, vk::VkPipelineBindPoint.VK_PIPELINE_BIND_POINT_COMPUTE, pso);
             }
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
         }
     }
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_push_constants(
-    dev_raw: RawDevice,
     cl_raw: RawCommandList,
     offset: u32,
     data: Slice<u8>,
 ) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
-        if ((*cl).bound_comp_layout.repr() == 0) { return; }
+        if ((offset % 4) != 0 || (data.len() % 4) != 0) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
+            return;
+        }
+        let max_b = (*cl).bound_comp_push_bytes as u64;
+        let len_b = data.len() as u64;
+        if ((*cl).bound_comp_layout.repr() == 0 || len_b > max_b || (offset as u64) > max_b - len_b) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_push_constants)(
                 cb,
@@ -4712,11 +4837,11 @@ pub unsafe fn Vulkan.cmd_set_compute_push_constants(
     }
 }
 
-pub unsafe fn Vulkan.cmd_dispatch(dev_raw: RawDevice, cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Vulkan.cmd_dispatch(cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
         if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
             (dev.vkd.cmd_dispatch)(cb, x, y, z);
         }
@@ -4753,7 +4878,7 @@ pub unsafe fn Vulkan.queue_submit_batch(
         for (var i: usize = 0; i < lists.len(); i += 1) {
             let cmd = unbox_raw<VkCommandListHandle>(lists[i].ptr);
             if (first_fault == null) { first_fault = cmd.fault; }
-            if (prep_ok) {
+            if (prep_ok && cmd.fault == null) {
                 if let cb = cmd.cb {
                     if (!cmd.closed) {
                         let er = (dev.vkd.end_command_buffer)(cb);
@@ -4802,11 +4927,13 @@ pub unsafe fn Vulkan.queue_submit_batch(
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
 
-        // Pre-reserve in_flight BEFORE vkQueueSubmit2 so OOM can never destroy an in-flight pool.
+        // H3: reserve `in_flight_reserved + count` atomically under `dev.store` before vkQueueSubmit2.
+        let count = pools.len();
         {
             var g = dev.store.lock();
-            match g.get_mut().in_flight.try_reserve(pools.len()) {
-                ok() => {},
+            let st = g.get_mut();
+            match st.in_flight.try_reserve(st.in_flight_reserved + count) {
+                ok() => { st.in_flight_reserved += count; },
                 err(e) => {
                     for (var i: usize = 0; i < pools.len(); i += 1) {
                         if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
@@ -4820,6 +4947,10 @@ pub unsafe fn Vulkan.queue_submit_batch(
         match wait_infos.try_reserve((*q).pending_waits.len()) {
             ok() => {},
             err(e) => {
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
                 for (var i: usize = 0; i < pools.len(); i += 1) {
                     if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
                 }
@@ -4868,6 +4999,10 @@ pub unsafe fn Vulkan.queue_submit_batch(
         match check_vk_dev(dev, sr, 219) {
             ok() => {},
             err(e) => {
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
                 for (var i: usize = 0; i < pools.len(); i += 1) {
                     if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
                 }
@@ -4880,6 +5015,7 @@ pub unsafe fn Vulkan.queue_submit_batch(
         {
             var g = dev.store.lock();
             let st = g.get_mut();
+            st.in_flight_reserved -= count;
             for (var i: usize = 0; i < pools.len(); i += 1) {
                 st.in_flight.push_within_capacity(VkInFlightCmd {
                     pool: pools[i],
