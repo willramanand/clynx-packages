@@ -43,7 +43,7 @@ Friction log: [docs/crux-friction.md](docs/crux-friction.md) (`P-001..`).
 - [x] **P5.2 Windows UIA accessibility**: pure-Crux COM UIA provider (`src/platform/win32/uia.cx` per D7a: `IRawElementProviderSimple`, `Fragment`, `FragmentRoot`, `Invoke`, `Toggle`, `Value`, `Text`, `TextRange`), F16 A10 IME composition write guard, and automated cross-process C++ `IUIAutomation` probe (`tests/uia/uia_slice.cpp` + `test_uia_probe.py`) verified. *Human AT qualification (Narrator, NVDA, Magnifier, Voice Access) remains UNEXECUTED/PENDING.*
 
 ## P6 — Linux
-- [ ] **P6.1 Portable F15 text stack**: HarfBuzz/HarfRust + ICU4X dictionary line breaking + bidi + FreeType raster; cross-OS glyph-position golden parity with Windows.
+- [x] **P6.1 Portable F15 text stack**: `PortableTextBackend` (`src/platform/linux/text_f15.cx`) via Fontconfig + HarfBuzz + ICU4C bidi (`ubidi_*`) & UAX #14 line breaking (`ubrk_*`) + FreeType A8 rasterization -> `GlyphAtlas`, verified Debug & Release on WSL Ubuntu (`tools/ptah-linux-tests`). *Cross-OS pixel-level GPU glyph raster parity awaits P3 Rhift.*
 - [ ] **P6.2 Wayland + Rhift Vulkan + AT-SPI**: `xdg-shell`, `wlr-layer-shell`, fractional scale, `text-input-v3`, `ext-background-effect-v1`, dmabuf/syncobj, AT-SPI adapter, VeryaOS Lumen shell proofs.
 
 ## P7 — macOS

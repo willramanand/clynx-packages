@@ -75,6 +75,14 @@ pub import input::router::hit_test;
 pub import input::router::surface_hit;
 pub import layout::engine::AvailableSpace;
 pub import layout::engine::LayoutEngine;
+@target::os("linux")
+pub import platform::linux::text_f15::BidiRun;
+@target::os("linux")
+pub import platform::linux::text_f15::PortableTextBackend;
+@target::os("linux")
+pub import platform::linux::text_f15::RasterizedGlyph;
+@target::os("linux")
+pub import platform::linux::text_f15::TextF15Error;
 @target::os("windows")
 pub import platform::win32::desktop::DesktopError;
 @target::os("windows")

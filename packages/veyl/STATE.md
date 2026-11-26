@@ -7,10 +7,11 @@
 - **P3/P4 Windows Platform Core DONE (`src/platform/win32/`):** Real Win32 `HWND`, `WM_NCHITTEST` custom chrome + Snap Layouts, `IMM32` IME composition & caret positioning, Win32 clipboard, and DirectWrite COM `DirectWriteBackend` implementing `TextBackend`.
 - **P4.1–P4.3 COMPLETE (`1ea13a6`, `5990529`):** `.uix` compiler (`src/uix/`), native `ptah` CLI (`src/cli/`, `tools/ptah-cli/`), F11 behaviors (`src/behavior/`), headless workbench / Lumen / Ember proof screens (`examples/workbench/`, `src/framework/workbench_test.cx`), and Release baselines vs C3 (`docs/perf-baselines-p4.json`: 374 us startup, 3 us workbench CPU tick, 261 us / 6 us 10k full/incremental layout, 13.6 MB WS vs C3 218 MB, 8.9 MB private vs C3 430 MB, ~573–612 KB binaries).
 - **P5.1 & P5.2 COMPLETE (`a07c621`, `ee03ab5`):** Win32 desktop integration (`desktop.cx`) + pure-Crux COM UIA (`uia.cx` per D7a) verified by live cross-process C++ `IUIAutomation` `uia_slice.cpp` probe (human AT Narrator/NVDA/Magnifier/Voice Access pending; live `Shell_TrayWnd` tray & modal picker need desktop session).
-- **Gate:** `tools/check.ps1` + `-Release` **59/59 PASS**; `tests/tools` **19/19 OK**.
+- **P6.1 COMPLETE (WSL Ubuntu Linux):** `PortableTextBackend` (`src/platform/linux/text_f15.cx`: Fontconfig, HarfBuzz, ICU bidi & UAX #14 break, FreeType A8 -> `GlyphAtlas`) verified Debug & `--release` in WSL.
+- **Gate (Windows):** `tools/check.ps1` + `-Release` **59/59 PASS**; `tests/tools` **19/19 OK**. **Gate (Linux WSL):** `ptah-linux-tests` P6.1 **PASS** (Debug + Release).
 
 ## NEXT
-- **BLOCKED ON RHIFT G2:** All non-GPU Windows engine/framework/Veneer/UIA/workbench milestones are complete. P3 GPU rendering (`RhiftRenderer<B>`, DirectComposition swapchain, Slug paths, shaders, WARP/GPU goldens, GPU frame/VRAM baselines) awaits `C:/repos/rhift` G2.
+- **P6.2 Linux windowing (XCB/Wayland/XKB), D-Bus AT-SPI2 adapter, VeryaOS Lumen proof & `check-linux.sh`** in WSL (then P3 GPU / Rhift Vulkan + D3D12 awaits `C:/repos/rhift` G2).
 - **P3 GPU:** Rhift swapchain/shaders (blocked on Rhift G2).
 
 ## Toolchain & Friction

@@ -117,3 +117,17 @@ workaround, and what Crux should offer.
 - **Workaround**: Wrap contexts in an owned `ContextStack { items: ArrayList<String>; }` passed by `&ContextStack`
   (`// TEMP WORKAROUND P-009`).
 - **What Crux should offer**: Support fixed arrays and slices containing `ref struct` values such as `StringView`.
+
+## P-010 (P6) — WSL DrvFs case-insensitive stdlib lookup triggers `E0112` on `import std::time::Duration`
+- **Severity**: `ugly`
+- **Status**: open (hit in `crux 0.4.1-prototype` on Linux WSL)
+- **Tried / Needed**: Running Linux `crux check --offline --locked` in WSL2 on `/mnt/c/repos/ptah` when
+  `CRUX_STDLIB_DIR` (`rhift-cc/stdlib`) resides on `/mnt/c/` (Windows NTFS mounted via DrvFs, case-insensitive).
+- **Error / Gap**: `stdlib/std/thread.cx:26:1: error E0112: import 'std::time::Duration' resolved to a file declaring
+  module 'std::time::duration'`. On case-insensitive DrvFs, probing `std/time/Duration.cx` hits `std/time/duration.cx`
+  before resolving re-exports through `std/time.cx`.
+- **Workaround**: Use explicit lowercase leaf module imports in Ptah (`std::sync::mutex::Mutex`,
+  `std::time::duration::Duration`), and run Linux `cruxc` tests/binaries against modules that do not transitively import
+  `std::thread` until Cairn normalizes exact filename case or checks `std::time.cx` first (`// TEMP WORKAROUND P-010`).
+- **What Crux should offer**: Check exact-case filenames / facade module re-exports (`std::time.cx`) before
+  case-insensitive leaf path resolution on DrvFs/case-insensitive filesystems.

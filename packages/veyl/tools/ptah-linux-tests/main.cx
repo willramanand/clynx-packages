@@ -1,0 +1,108 @@
+module main;
+
+import platform::linux::text_f15::BidiRun;
+import platform::linux::text_f15::PortableTextBackend;
+import std::collection::ArrayList;
+import std::io;
+import std::process;
+import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+
+fn check(cond: bool, msg: StringView) {
+    if (!cond) {
+        discard io::eprintln(msg);
+        process::exit(1);
+    }
+}
+
+fn main() {
+    var be_opt: PortableTextBackend? = null;
+    match PortableTextBackend.new("sans-serif") {
+        ok(b) => { be_opt = move b; },
+        err(_) => { check(false, "PortableTextBackend.new failed"); },
+    };
+    if let b0 = move be_opt {
+        var be = move b0;
+        check(be.font_path().bytes().len() > 0, "Fontconfig resolved valid .ttf/.otf font path");
+
+        // 1. HarfBuzz single-line shaping + metrics + hit testing
+        var p1 = ShapedParagraph.new();
+        let req1 = ParagraphReq {
+            text: "Hello, Ptah!",
+            font_id: FontId.default_ui(),
+            font_size: 16.0,
+            max_width: null,
+            nowrap: true,
+        };
+        be.shape_paragraph(&req1, &mut p1);
+        check(p1.width > 20.0 && p1.height > 10.0 && p1.first_baseline > 5.0, "HarfBuzz valid paragraph metrics");
+        check(p1.lines.len() == 1 && p1.glyphs.len() >= 10, "HarfBuzz single line shaped glyphs");
+        check(be.hit_test_point(&req1, 0.0, 4.0) == 0, "hit_test leading edge -> 0");
+        check(be.hit_test_point(&req1, p1.width + 20.0, 4.0) == 12, "hit_test trailing edge -> 12");
+
+        // 2. ICU UAX #14 wrapping
+        var pw = ShapedParagraph.new();
+        let req_w = ParagraphReq {
+            text: "The quick brown fox jumps over the lazy dog",
+            font_id: FontId.default_ui(),
+            font_size: 16.0,
+            max_width: 110.0,
+            nowrap: false,
+        };
+        be.shape_paragraph(&req_w, &mut pw);
+        check(pw.lines.len() >= 2, "ICU UAX #14 wraps paragraph cleanly");
+
+        // 3. ICU BiDi visual runs on mixed LTR/RTL
+        var runs = ArrayList<BidiRun>.new();
+        be.bidi_runs("Hello مرحبا", &mut runs);
+        check(runs.len() >= 2, "ICU BiDi produces >= 2 runs for mixed LTR/RTL");
+        var saw_rtl = false;
+        for (var i: usize = 0; i < runs.len(); i += 1) {
+            if (runs[i].is_rtl) { saw_rtl = true; }
+        }
+        check(saw_rtl, "ICU BiDi detects RTL run");
+
+        var pb = ShapedParagraph.new();
+        let req_bidi = ParagraphReq {
+            text: "Hello مرحبا",
+            font_id: FontId.default_ui(),
+            font_size: 16.0,
+            max_width: null,
+            nowrap: true,
+        };
+        be.shape_paragraph(&req_bidi, &mut pb);
+        check(pb.glyphs.len() >= 6, "mixed LTR/RTL shaped cleanly");
+
+        // 4. FreeType A8 rasterization + GlyphAtlas packing
+        var atlas = GlyphAtlas.new(256, 256, 4);
+        var found_ink = false;
+        if (p1.glyphs.len() > 0) {
+            let gid = p1.glyphs[0].glyph_id;
+            if let rg = be.rasterize_glyph(gid, 16.0) {
+                check(rg.width > 0 && rg.height > 0, "FreeType rasterized non-empty glyph bitmap");
+                for (var pi: usize = 0; pi < rg.alpha_a8.len(); pi += 1) {
+                    if (rg.alpha_a8[pi] > 0) {
+                        found_ink = true;
+                        break;
+                    }
+                }
+                let key = GlyphKey {
+                    font_id: FontId.default_ui().raw(),
+                    glyph_id: gid,
+                    size_q16: 16 << 16,
+                    subpixel_bin: 0,
+                    format: ATLAS_FMT_A8,
+                };
+                check(atlas.get_or_alloc(key, rg.width as u16, rg.height as u16) != null, "GlyphAtlas packed FreeType glyph");
+            }
+        }
+        check(found_ink, "FreeType A8 glyph has non-zero coverage pixels");
+    }
+
+    discard io::println("PTAH_LINUX_P6_1_OK");
+}
