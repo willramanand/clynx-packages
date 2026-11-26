@@ -1,9 +1,9 @@
 module smoke;
 
-import lib;
+import rhift;
 
 fn main(): i32 {
-    if (lib::version_packed() != 0x00000100) {
+    if (rhift::version_packed() != 0x00000100) {
         return 1;
     }
     return 0;

@@ -33,6 +33,9 @@ python3 -I "$repo_root/tools/gen-bindings.py" --verify-layout --crux "$crux_bin"
 printf '[check-linux] crux check --offline --locked\n'
 "$crux_bin" check --offline --locked --manifest-path "$manifest"
 
+printf '[check-linux] crux build --offline --locked %s\n' "${extra[*]:-}"
+"$crux_bin" build --offline --locked --manifest-path "$manifest" "${extra[@]}"
+
 printf '[check-linux] crux test --offline --locked %s\n' "${extra[*]:-}"
 "$crux_bin" test --offline --locked --manifest-path "$manifest" "${extra[@]}"
 

@@ -41,6 +41,10 @@ Write-Host "[check] crux check --offline --locked"
 & $CruxBin check --offline --locked --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) { throw "crux check failed ($LASTEXITCODE)" }
 
+Write-Host "[check] crux build --offline --locked $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $manifest @extra
+if ($LASTEXITCODE -ne 0) { throw "crux build failed ($LASTEXITCODE)" }
+
 Write-Host "[check] crux test --offline --locked $($extra -join ' ')"
 & $CruxBin test --offline --locked --manifest-path $manifest @extra
 if ($LASTEXITCODE -ne 0) { throw "crux test failed ($LASTEXITCODE)" }

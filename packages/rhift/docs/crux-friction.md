@@ -10,7 +10,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-001 (G1.0) — `tests/*.cx` cannot import the root library package by package name
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`tests/smoke.cx` now uses `import rhift;`)
 - **Repro**:
   ```crux
   // crux.toml: [package] name = "rhift", entry = "src/lib.cx"
@@ -24,7 +24,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-002 (G1.0) — `crux build` fails with E0107 on a library package (`entry = "src/lib.cx"`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`tools/check.ps1` and `tools/check-linux.sh` now run `crux build` on `rhift`)
 - **Repro**:
   ```toml
   [package]
