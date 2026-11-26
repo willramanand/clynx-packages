@@ -221,6 +221,8 @@ pub struct NullSwapchainStats {
 
 struct NullSwapchain {
     shared: AtomicShared<NullSharedState>;
+    tex_slots: ArrayList<RawSlot>;
+    view_slots: ArrayList<RawSlot>;
     width: u32;
     height: u32;
     format: Format;
@@ -236,6 +238,146 @@ struct NullSwapchain {
     skip_count: Atomic<u64>;
     resize_count: Atomic<u64>;
     backstop_skip_count: Atomic<u64>;
+}
+
+fn null_sc_clear_slots(
+    shared: &NullSharedState,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) {
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    for (var i: usize = 0; i < view_slots.len(); i += 1) {
+        let s = (*view_slots)[i];
+        let idx = s.slot as usize;
+        if (idx < st.views.len() && st.views[idx].alive && st.views[idx].generation == s.generation) {
+            st.views[idx].alive = false;
+        }
+    }
+    for (var i: usize = 0; i < tex_slots.len(); i += 1) {
+        let s = (*tex_slots)[i];
+        let idx = s.slot as usize;
+        if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == s.generation) {
+            st.textures[idx].alive = false;
+        }
+    }
+    view_slots.clear();
+    tex_slots.clear();
+}
+
+fn null_sc_alloc_slots(
+    shared: &NullSharedState,
+    width: u32,
+    height: u32,
+    format: Format,
+    buffer_count: u32,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) fails GpuError {
+    null_sc_clear_slots(shared, tex_slots, view_slots);
+    if (width == 0 || height == 0) {
+        return ok();
+    }
+    try tex_slots.try_reserve(buffer_count as usize);
+    try view_slots.try_reserve(buffer_count as usize);
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    for (var b: u32 = 0; b < buffer_count; b += 1) {
+        var tslot = RawSlot { slot: 0, generation: 1 };
+        var found_t = false;
+        for (var i: usize = 0; i < st.textures.len(); i += 1) {
+            if (!st.textures[i].alive) {
+                var gen = st.textures[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.textures[i] = NullTextureSlot {
+                    width: width,
+                    height: height,
+                    sample_count: 1,
+                    format: format,
+                    generation: gen,
+                    alive: true,
+                };
+                tslot = RawSlot { slot: i as u32, generation: gen };
+                found_t = true;
+                break;
+            }
+        }
+        if (!found_t) {
+            let idx = st.textures.len() as u32;
+            match st.textures.try_push(NullTextureSlot {
+                width: width,
+                height: height,
+                sample_count: 1,
+                format: format,
+                generation: 1,
+                alive: true,
+            }) {
+                ok() => { tslot = RawSlot { slot: idx, generation: 1 }; },
+                err(e) => {
+                    for (var k: usize = 0; k < view_slots.len(); k += 1) {
+                        st.views[(*view_slots)[k].slot as usize].alive = false;
+                    }
+                    for (var k: usize = 0; k < tex_slots.len(); k += 1) {
+                        st.textures[(*tex_slots)[k].slot as usize].alive = false;
+                    }
+                    view_slots.clear();
+                    tex_slots.clear();
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+        tex_slots.push_within_capacity(tslot);
+
+        var vslot = RawSlot { slot: 0, generation: 1 };
+        var found_v = false;
+        for (var i: usize = 0; i < st.views.len(); i += 1) {
+            if (!st.views[i].alive) {
+                var gen = st.views[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.views[i] = NullViewSlot {
+                    tex_slot: tslot.slot,
+                    tex_gen: tslot.generation,
+                    sample_count: 1,
+                    format: format,
+                    generation: gen,
+                    alive: true,
+                };
+                vslot = RawSlot { slot: i as u32, generation: gen };
+                found_v = true;
+                break;
+            }
+        }
+        if (!found_v) {
+            let idx = st.views.len() as u32;
+            match st.views.try_push(NullViewSlot {
+                tex_slot: tslot.slot,
+                tex_gen: tslot.generation,
+                sample_count: 1,
+                format: format,
+                generation: 1,
+                alive: true,
+            }) {
+                ok() => { vslot = RawSlot { slot: idx, generation: 1 }; },
+                err(e) => {
+                    for (var k: usize = 0; k < view_slots.len(); k += 1) {
+                        st.views[(*view_slots)[k].slot as usize].alive = false;
+                    }
+                    for (var k: usize = 0; k < tex_slots.len(); k += 1) {
+                        st.textures[(*tex_slots)[k].slot as usize].alive = false;
+                    }
+                    view_slots.clear();
+                    tex_slots.clear();
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+        view_slots.push_within_capacity(vslot);
+    }
+    return ok();
+}
+
+drop fn NullSwapchain(self: &mut NullSwapchain) {
+    null_sc_clear_slots(self.shared.get(), &mut self.tex_slots, &mut self.view_slots);
 }
 
 fn lost_reason_from_code(code: u32): LostReason? {
@@ -662,8 +804,21 @@ pub unsafe fn Null.create_swapchain(
         if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
+        var tex_slots = ArrayList<RawSlot>.new();
+        var view_slots = ArrayList<RawSlot>.new();
+        try null_sc_alloc_slots(
+            (*d).shared.get(),
+            desc.width,
+            desc.height,
+            desc.format,
+            desc.buffer_count,
+            &mut tex_slots,
+            &mut view_slots,
+        );
         let sc = NullSwapchain {
             shared: (*d).shared.clone(),
+            tex_slots: move tex_slots,
+            view_slots: move view_slots,
             width: desc.width,
             height: desc.height,
             format: desc.format,
@@ -752,10 +907,20 @@ pub unsafe fn Null.swapchain_resize(
             discard (*s).backstop_skip_count.fetch_add_wrapping(1);
         }
         if (width == 0 || height == 0) {
+            null_sc_clear_slots((*d).shared.get(), &mut (*s).tex_slots, &mut (*s).view_slots);
             (*s).width = 0;
             (*s).height = 0;
             (*s).minimized = true;
         } else {
+            try null_sc_alloc_slots(
+                (*d).shared.get(),
+                width,
+                height,
+                (*s).format,
+                (*s).buffer_count,
+                &mut (*s).tex_slots,
+                &mut (*s).view_slots,
+            );
             (*s).width = width;
             (*s).height = height;
             (*s).minimized = false;
@@ -788,12 +953,15 @@ pub unsafe fn Null.swapchain_acquire(
             (*s).held_image = null;
             discard (*s).backstop_skip_count.fetch_add_wrapping(1);
         }
+        let zero_slot = RawSlot { slot: 0, generation: 0 };
         if ((*s).minimized || (*s).width == 0 || (*s).height == 0) {
             return ok(RawAcquired {
                 status: AcquireStatus.occluded,
                 image_index: 0,
                 width: 0,
                 height: 0,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
             });
         }
         let inj = (*s).injected_status.swap(0);
@@ -803,6 +971,8 @@ pub unsafe fn Null.swapchain_acquire(
                 image_index: 0,
                 width: (*s).width,
                 height: (*s).height,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
             });
         }
         if (inj == 3) {
@@ -811,6 +981,8 @@ pub unsafe fn Null.swapchain_acquire(
                 image_index: 0,
                 width: (*s).width,
                 height: (*s).height,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
             });
         }
         let idx = (*s).next_image;
@@ -824,11 +996,17 @@ pub unsafe fn Null.swapchain_acquire(
         if (inj == 1) {
             st = AcquireStatus.suboptimal;
         }
+        var tslot = zero_slot;
+        var vslot = zero_slot;
+        if ((idx as usize) < (*s).tex_slots.len()) { tslot = (*s).tex_slots[idx as usize]; }
+        if ((idx as usize) < (*s).view_slots.len()) { vslot = (*s).view_slots[idx as usize]; }
         return ok(RawAcquired {
             status: st,
             image_index: idx,
             width: (*s).width,
             height: (*s).height,
+            tex_slot: tslot,
+            view_slot: vslot,
         });
     }
 }
@@ -849,6 +1027,31 @@ pub unsafe fn Null.swapchain_present(
             return err(GpuError.surface_lost);
         }
         let serial = try Null.queue_signal(dev, gfx_q);
+        (*s).held_image = null;
+        discard (*s).present_count.fetch_add_wrapping(1);
+        return ok(serial);
+    }
+}
+
+pub unsafe fn Null.swapchain_submit_present(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    cl: RawCommandList,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        if (image_index >= (*s).buffer_count) {
+            Null.cmd_abandon(cl);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if ((*s).injected_surface_lost.load() != 0) {
+            Null.cmd_abandon(cl);
+            (*s).held_image = null;
+            return err(GpuError.surface_lost);
+        }
+        let serial = try Null.queue_submit(dev, gfx_q, cl);
         (*s).held_image = null;
         discard (*s).present_count.fetch_add_wrapping(1);
         return ok(serial);
@@ -1691,6 +1894,36 @@ pub unsafe fn Null.cmd_copy_texture_to_buffer(
     discard height;
     discard row_pitch;
     discard buffer_offset;
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        (*c).copies += 1;
+    }
+}
+
+pub unsafe fn Null.cmd_copy_texture_to_texture(
+    cl: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_x: u32,
+    src_y: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    discard src_slot;
+    discard src_gen;
+    discard src_x;
+    discard src_y;
+    discard dst_slot;
+    discard dst_gen;
+    discard dst_x;
+    discard dst_y;
+    discard width;
+    discard height;
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
         if ((*c).fault != null) { return; }

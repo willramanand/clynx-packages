@@ -2572,6 +2572,164 @@ pub fn CommandList.copy_texture_to_buffer(
     }
 }
 
+pub fn CommandList.copy_texture_to_texture(
+    self: &mut CommandList<B>,
+    src: &Texture,
+    src_x: u32,
+    src_y: u32,
+    dst: &Texture,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    if (src.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (src.tex_sample_count != dst.tex_sample_count || src.tex_format != dst.tex_format) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if (width == 0 || height == 0
+        || src_x > src.tex_width || width > src.tex_width - src_x
+        || src_y > src.tex_height || height > src.tex_height - src_y
+        || dst_x > dst.tex_width || width > dst.tex_width - dst_x
+        || dst_y > dst.tex_height || height > dst.tex_height - dst_y)
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_copy_texture_to_texture(
+            self.raw,
+            src.res_key.slot,
+            src.res_key.generation,
+            src_x,
+            src_y,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            dst_x,
+            dst_y,
+            width,
+            height,
+        );
+    }
+}
+
+pub fn CommandList.frame_image_barrier(
+    self: &mut CommandList<B>,
+    image: &FrameImage<B>,
+    before: ResourceState,
+    after: ResourceState,
+) {
+    if (image.img_tex_key.device_id.repr() != self.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    let tb: TextureBarrier[1] = [TextureBarrier {
+        texture: image.img_tex_key,
+        before: before,
+        after: after,
+    }];
+    let empty_buf: BufferBarrier[1] = [BufferBarrier {
+        buffer: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
+        before: ResourceState.common,
+        after: ResourceState.common,
+    }];
+    unsafe {
+        B.cmd_barriers(self.raw, (&tb)[0..1], (&empty_buf)[0..0]);
+    }
+}
+
+pub fn CommandList.copy_texture_to_frame_image(
+    self: &mut CommandList<B>,
+    src: &Texture,
+    dst: &FrameImage<B>,
+    width: u32,
+    height: u32,
+) {
+    if (src.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.img_tex_key.device_id.repr() != self.dev_id.repr())
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (src.tex_sample_count > 1) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if (width == 0 || height == 0
+        || width > src.tex_width || height > src.tex_height
+        || width > dst.img_extent.width || height > dst.img_extent.height)
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_copy_texture_to_texture(
+            self.raw,
+            src.res_key.slot,
+            src.res_key.generation,
+            0,
+            0,
+            dst.img_tex_key.slot,
+            dst.img_tex_key.generation,
+            0,
+            0,
+            width,
+            height,
+        );
+    }
+}
+
+pub fn CommandList.copy_frame_image_to_buffer(
+    self: &mut CommandList<B>,
+    src: &FrameImage<B>,
+    dst: &Buffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    if (src.img_tex_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    let bpp = src.img_format.byte_size();
+    if (width == 0 || height == 0 || width > src.img_extent.width || height > src.img_extent.height || bpp == 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let min_row = (width as u64) * (bpp as u64);
+    if ((row_pitch as u64) < min_row || (row_pitch % bpp) != 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    let total_bytes = (height as u64) * (row_pitch as u64);
+    if (buffer_offset > dst.buf_size || total_bytes > dst.buf_size - buffer_offset) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_copy_texture_to_buffer(
+            self.raw,
+            src.img_tex_key.slot,
+            src.img_tex_key.generation,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            width,
+            height,
+            row_pitch,
+            buffer_offset,
+        );
+    }
+}
+
 // Scoped render pass borrowing `&mut CommandList<B>` exclusively until `drop fn RenderPass`
 // ends rendering (making nested passes or barriers inside a pass a compile-time E0202 error).
 pub ref struct RenderPass<B: Backend> {
@@ -3145,6 +3303,8 @@ pub linear ref struct FrameImage<B: Backend> {
     img_index: u32;
     img_extent: Extent2D;
     img_format: Format;
+    img_tex_key: ResourceKey;
+    img_view_key: ResourceKey;
 }
 
 pub fn FrameImage.index(self: &FrameImage<B>): u32 {
@@ -3161,6 +3321,14 @@ pub fn FrameImage.format(self: &FrameImage<B>): Format {
 
 pub fn FrameImage.device_id(self: &FrameImage<B>): DeviceId {
     return self.swap.dev_id;
+}
+
+pub fn FrameImage.texture_key(self: &FrameImage<B>): ResourceKey {
+    return self.img_tex_key;
+}
+
+pub fn FrameImage.view_key(self: &FrameImage<B>): ResourceKey {
+    return self.img_view_key;
 }
 
 // Explicit error-exit abandonment when a caller cannot present or skip (e.g. without `&mut Queue<B>`).
@@ -3209,23 +3377,47 @@ pub fn Swapchain.acquire(
                 match acq.status {
                     .ready => {
                         self.held_image = acq.image_index;
+                        let tk = ResourceKey {
+                            device_id: self.dev_id,
+                            slot: acq.tex_slot.slot,
+                            generation: acq.tex_slot.generation,
+                        };
+                        let vk = ResourceKey {
+                            device_id: self.dev_id,
+                            slot: acq.view_slot.slot,
+                            generation: acq.view_slot.generation,
+                        };
                         return ok(Acquired<B>.ready {
                             image: FrameImage<B> {
                                 swap: move self,
                                 img_index: acq.image_index,
                                 img_extent: Extent2D { width: acq.width, height: acq.height },
                                 img_format: fmt,
+                                img_tex_key: tk,
+                                img_view_key: vk,
                             },
                         });
                     },
                     .suboptimal => {
                         self.held_image = acq.image_index;
+                        let tk = ResourceKey {
+                            device_id: self.dev_id,
+                            slot: acq.tex_slot.slot,
+                            generation: acq.tex_slot.generation,
+                        };
+                        let vk = ResourceKey {
+                            device_id: self.dev_id,
+                            slot: acq.view_slot.slot,
+                            generation: acq.view_slot.generation,
+                        };
                         return ok(Acquired<B>.suboptimal {
                             image: FrameImage<B> {
                                 swap: move self,
                                 img_index: acq.image_index,
                                 img_extent: Extent2D { width: acq.width, height: acq.height },
                                 img_format: fmt,
+                                img_tex_key: tk,
+                                img_view_key: vk,
                             },
                         });
                     },
@@ -3453,6 +3645,63 @@ pub fn Queue.present(
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Submits a recorded `CommandList<B>` synchronized with the acquired swapchain image's acquire
+// semaphore/fence and presents it in one atomic handoff (consuming both `cl` and `image`).
+// Caller must transition `image` to `ResourceState.present` before the end of `cl`.
+pub fn Queue.submit_present(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    cl: CommandList<B>,
+    image: FrameImage<B>,
+): Submission fails GpuError {
+    let CommandList { raw, dev_id, cmd_kind, label_depth } = move cl;
+    let FrameImage { swap, img_index, .. } = move image;
+    unsafe {
+        var i: u32 = 0;
+        while (i < label_depth) {
+            B.cmd_pop_label(raw);
+            i = i +% 1;
+        }
+    }
+    if (self.device_id.repr() != core.dev_id.repr()
+        || dev_id.repr() != self.device_id.repr()
+        || swap.dev_id.repr() != self.device_id.repr())
+    {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (cmd_kind != self.queue_kind || self.queue_id.repr() != swap.gfx_queue_id.repr()) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if (!swap.alive) {
+        unsafe { B.cmd_abandon(raw); }
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            swap.held_image = null;
+            unsafe {
+                let s = try B.swapchain_submit_present(dev, q, swap.raw, raw, img_index);
+                self.last_serial = s;
+                return ok(Submission { queue: self.queue_id, serial: s });
+            }
+        }
+    }
+    unsafe { B.cmd_abandon(raw); }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Convenience alias for `Queue.submit_present`.
+pub fn Queue.submit_and_present(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    cl: CommandList<B>,
+    image: FrameImage<B>,
+): Submission fails GpuError {
+    return self.submit_present(core, move cl, move image);
 }
 
 // Skips presenting an acquired swapchain image (e.g. on `.suboptimal` before `resize`), consuming

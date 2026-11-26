@@ -354,6 +354,7 @@ struct VkDevFns {
     cmd_copy_buffer: vk::PFN_vkCmdCopyBuffer;
     cmd_copy_buffer_to_image: vk::PFN_vkCmdCopyBufferToImage;
     cmd_copy_image_to_buffer: vk::PFN_vkCmdCopyImageToBuffer;
+    cmd_copy_image: vk::PFN_vkCmdCopyImage;
     create_query_pool: vk::PFN_vkCreateQueryPool;
     destroy_query_pool: vk::PFN_vkDestroyQueryPool;
     cmd_reset_query_pool: vk::PFN_vkCmdResetQueryPool;
@@ -751,6 +752,8 @@ struct VkSwapchain {
     req_buffer_count: u32;
     images: ArrayList<vk::VkImage>;
     views: ArrayList<vk::VkImageView>;
+    tex_slots: ArrayList<RawSlot>;
+    view_slots: ArrayList<RawSlot>;
     present_sems: ArrayList<vk::VkSemaphore>;
     acquire_sems: ArrayList<vk::VkSemaphore>;
     acquire_serials: ArrayList<u64>;
@@ -768,6 +771,29 @@ struct VkSwapchain {
 
 fn vk_swapchain_clear_images(sc: &mut VkSwapchain) {
     let dev = sc.dev.get();
+    {
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        for (var i: usize = 0; i < sc.view_slots.len(); i += 1) {
+            let s = sc.view_slots[i];
+            let idx = s.slot as usize;
+            if (idx < st.views.len() && st.views[idx].alive && st.views[idx].generation == s.generation) {
+                st.views[idx].alive = false;
+                st.views[idx].view = vk::VkImageView.from_repr(0);
+                st.views[idx].image = vk::VkImage.from_repr(0);
+            }
+        }
+        for (var i: usize = 0; i < sc.tex_slots.len(); i += 1) {
+            let s = sc.tex_slots[i];
+            let idx = s.slot as usize;
+            if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == s.generation) {
+                st.textures[idx].alive = false;
+                st.textures[idx].image = vk::VkImage.from_repr(0);
+            }
+        }
+    }
+    sc.view_slots.clear();
+    sc.tex_slots.clear();
     unsafe {
         for (var i: usize = 0; i < sc.views.len(); i += 1) {
             let v = sc.views[i];
@@ -1659,6 +1685,7 @@ pub unsafe fn Vulkan.open_device(
                 cmd_copy_buffer: try load_dev_fn<vk::PFN_vkCmdCopyBuffer>(gdpa, dev, c"vkCmdCopyBuffer"),
                 cmd_copy_buffer_to_image: try load_dev_fn<vk::PFN_vkCmdCopyBufferToImage>(gdpa, dev, c"vkCmdCopyBufferToImage"),
                 cmd_copy_image_to_buffer: try load_dev_fn<vk::PFN_vkCmdCopyImageToBuffer>(gdpa, dev, c"vkCmdCopyImageToBuffer"),
+                cmd_copy_image: try load_dev_fn<vk::PFN_vkCmdCopyImage>(gdpa, dev, c"vkCmdCopyImage"),
                 create_query_pool: try load_dev_fn<vk::PFN_vkCreateQueryPool>(gdpa, dev, c"vkCreateQueryPool"),
                 destroy_query_pool: try load_dev_fn<vk::PFN_vkDestroyQueryPool>(gdpa, dev, c"vkDestroyQueryPool"),
                 cmd_reset_query_pool: try load_dev_fn<vk::PFN_vkCmdResetQueryPool>(gdpa, dev, c"vkCmdResetQueryPool"),
@@ -2361,6 +2388,16 @@ fn vk_rebuild_swapchain_inner(
         min_count = caps.maxImageCount;
     }
 
+    var sc_usage: u32 = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32;
+    let dst_bit = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32;
+    let src_bit = vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32;
+    if ((caps.supportedUsageFlags & dst_bit) != 0) {
+        sc_usage |= dst_bit;
+    }
+    if ((caps.supportedUsageFlags & src_bit) != 0) {
+        sc_usage |= src_bit;
+    }
+
     let sc_ci = vk::VkSwapchainCreateInfoKHR {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         pNext: null,
@@ -2371,7 +2408,7 @@ fn vk_rebuild_swapchain_inner(
         imageColorSpace: sc.surface_format.colorSpace,
         imageExtent: extent,
         imageArrayLayers: 1,
-        imageUsage: vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32,
+        imageUsage: sc_usage,
         imageSharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
         queueFamilyIndexCount: 0,
         pQueueFamilyIndices: null,
@@ -2413,9 +2450,16 @@ fn vk_rebuild_swapchain_inner(
         if (n > img_buf.len()) { n = img_buf.len(); }
         try sc.images.try_reserve(n);
         try sc.views.try_reserve(n);
+        try sc.tex_slots.try_reserve(n);
+        try sc.view_slots.try_reserve(n);
         try sc.present_sems.try_reserve(n);
         try sc.acquire_sems.try_reserve(n);
         try sc.acquire_serials.try_reserve(n);
+
+        var sc_tex_usage = Flags<TextureUsage>.empty();
+        sc_tex_usage.insert(.color_attachment);
+        if ((sc_usage & dst_bit) != 0) { sc_tex_usage.insert(.copy_dst); }
+        if ((sc_usage & src_bit) != 0) { sc_tex_usage.insert(.copy_src); }
 
         let sem_ci = vk::VkSemaphoreCreateInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
@@ -2451,6 +2495,103 @@ fn vk_rebuild_swapchain_inner(
                 try check_vk_dev(dev, (dev.vkd.create_image_view)(dev.device, &raw iv_ci, null, &raw mut iv), 150);
             }
             sc.views.push_within_capacity(iv);
+
+            // Register non-owning backbuffer texture + view slots in `dev.store`.
+            {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                var tslot = RawSlot { slot: 0, generation: 1 };
+                var found_t = false;
+                for (var ti: usize = 0; ti < st.textures.len(); ti += 1) {
+                    if (!st.textures[ti].alive) {
+                        var gen = st.textures[ti].generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        st.textures[ti] = VkTextureSlot {
+                            image: img,
+                            memory: vk::VkDeviceMemory.from_repr(0),
+                            width: extent.width,
+                            height: extent.height,
+                            mip_levels: 1,
+                            sample_count: 1,
+                            format: sc.rhift_format,
+                            vk_format: sc.surface_format.format,
+                            usage: sc_tex_usage,
+                            is_depth: false,
+                            owns_memory: false,
+                            owns_image: false,
+                            generation: gen,
+                            alive: true,
+                        };
+                        tslot = RawSlot { slot: ti as u32, generation: gen };
+                        found_t = true;
+                        break;
+                    }
+                }
+                if (!found_t) {
+                    let tidx = st.textures.len() as u32;
+                    try st.textures.try_push(VkTextureSlot {
+                        image: img,
+                        memory: vk::VkDeviceMemory.from_repr(0),
+                        width: extent.width,
+                        height: extent.height,
+                        mip_levels: 1,
+                        sample_count: 1,
+                        format: sc.rhift_format,
+                        vk_format: sc.surface_format.format,
+                        usage: sc_tex_usage,
+                        is_depth: false,
+                        owns_memory: false,
+                        owns_image: false,
+                        generation: 1,
+                        alive: true,
+                    });
+                    tslot = RawSlot { slot: tidx, generation: 1 };
+                }
+                sc.tex_slots.push_within_capacity(tslot);
+
+                var vslot = RawSlot { slot: 0, generation: 1 };
+                var found_v = false;
+                for (var vi: usize = 0; vi < st.views.len(); vi += 1) {
+                    if (!st.views[vi].alive) {
+                        var gen = st.views[vi].generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        st.views[vi] = VkViewSlot {
+                            view: iv,
+                            image: img,
+                            width: extent.width,
+                            height: extent.height,
+                            base_mip: 0,
+                            sample_count: 1,
+                            vk_format: sc.surface_format.format,
+                            tex_usage: sc_tex_usage,
+                            is_depth: false,
+                            generation: gen,
+                            alive: true,
+                        };
+                        vslot = RawSlot { slot: vi as u32, generation: gen };
+                        found_v = true;
+                        break;
+                    }
+                }
+                if (!found_v) {
+                    let vidx = st.views.len() as u32;
+                    try st.views.try_push(VkViewSlot {
+                        view: iv,
+                        image: img,
+                        width: extent.width,
+                        height: extent.height,
+                        base_mip: 0,
+                        sample_count: 1,
+                        vk_format: sc.surface_format.format,
+                        tex_usage: sc_tex_usage,
+                        is_depth: false,
+                        generation: 1,
+                        alive: true,
+                    });
+                    vslot = RawSlot { slot: vidx, generation: 1 };
+                }
+                sc.view_slots.push_within_capacity(vslot);
+            }
 
             var psem = vk::VkSemaphore.from_repr(0);
             unsafe {
@@ -2581,6 +2722,8 @@ pub unsafe fn Vulkan.create_swapchain(
             req_buffer_count: desc.buffer_count,
             images: ArrayList<vk::VkImage>.new(),
             views: ArrayList<vk::VkImageView>.new(),
+            tex_slots: ArrayList<RawSlot>.new(),
+            view_slots: ArrayList<RawSlot>.new(),
             present_sems: ArrayList<vk::VkSemaphore>.new(),
             acquire_sems: ArrayList<vk::VkSemaphore>.new(),
             acquire_serials: ArrayList<u64>.new(),
@@ -2717,12 +2860,15 @@ pub unsafe fn Vulkan.swapchain_acquire(
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
+        let zero_slot = RawSlot { slot: 0, generation: 0 };
         if ((*sc).minimized || (*sc).swapchain.repr() == 0) {
             return ok(RawAcquired {
                 status: AcquireStatus.occluded,
                 image_index: 0,
                 width: 0,
                 height: 0,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
             });
         }
         let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
@@ -2742,6 +2888,8 @@ pub unsafe fn Vulkan.swapchain_acquire(
                     image_index: 0,
                     width: 0,
                     height: 0,
+                    tex_slot: zero_slot,
+                    view_slot: zero_slot,
                 });
             }
         }
@@ -2774,6 +2922,8 @@ pub unsafe fn Vulkan.swapchain_acquire(
                     image_index: 0,
                     width: (*sc).extent.width,
                     height: (*sc).extent.height,
+                    tex_slot: zero_slot,
+                    view_slot: zero_slot,
                 });
             }
             if (r == vk::VkResult.VK_TIMEOUT || r == vk::VkResult.VK_NOT_READY) {
@@ -2800,11 +2950,17 @@ pub unsafe fn Vulkan.swapchain_acquire(
             if (r == vk::VkResult.VK_SUBOPTIMAL_KHR) {
                 st = AcquireStatus.suboptimal;
             }
+            var tslot = zero_slot;
+            var vslot = zero_slot;
+            if ((idx as usize) < (*sc).tex_slots.len()) { tslot = (*sc).tex_slots[idx as usize]; }
+            if ((idx as usize) < (*sc).view_slots.len()) { vslot = (*sc).view_slots[idx as usize]; }
             return ok(RawAcquired {
                 status: st,
                 image_index: idx,
                 width: (*sc).extent.width,
                 height: (*sc).extent.height,
+                tex_slot: tslot,
+                view_slot: vslot,
             });
         }
     }
@@ -2986,6 +3142,192 @@ pub unsafe fn Vulkan.swapchain_present(
         }
     }
     return err(GpuError.unsupported { feature: FeatureId.swapchain });
+}
+
+pub unsafe fn Vulkan.swapchain_submit_present(
+    dev_raw: RawDevice,
+    gfx_q_raw: RawQueue,
+    sc_raw: RawSwapchain,
+    cl_raw: RawCommandList,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
+        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let cmd = unbox_raw<VkCommandListHandle>(cl_raw.ptr);
+
+        if (dev.lost_code.load() != 0) {
+            if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        if let f = cmd.fault {
+            if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+            return err(f);
+        }
+        if ((image_index as usize) >= (*sc).images.len() || (*sc).swapchain.repr() == 0) {
+            if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if ((*q).next_serial >= MAX_SERIAL) {
+            if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+
+        if let cb = cmd.cb {
+            if (!cmd.closed) {
+                let er = (dev.vkd.end_command_buffer)(cb);
+                if (er != vk::VkResult.VK_SUCCESS) {
+                    if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+                    return err(map_vk(er, 168));
+                }
+            }
+
+            {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                match st.in_flight.try_reserve(st.in_flight_reserved + 1) {
+                    ok() => { st.in_flight_reserved += 1; },
+                    err(e) => {
+                        if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+                        return err(GpuError.alloc { cause: e });
+                    },
+                }
+            }
+
+            let target = (*q).next_serial;
+            let psem = (*sc).present_sems[image_index as usize];
+            let acq_slot = (*sc).active_acquire_slot;
+            let acq_sem = (*sc).acquire_sems[acq_slot];
+
+            var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
+            match wait_infos.try_reserve((*q).pending_waits.len() + 1) {
+                ok() => {},
+                err(e) => {
+                    {
+                        var g = dev.store.lock();
+                        g.get_mut().in_flight_reserved -= 1;
+                    }
+                    if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+            wait_infos.push_within_capacity(vk::VkSemaphoreSubmitInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                pNext: null,
+                semaphore: acq_sem,
+                value: 0,
+                stageMask: vk::VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | vk::VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                deviceIndex: 0,
+            });
+            for (var i: usize = 0; i < (*q).pending_waits.len(); i += 1) {
+                let pw = (*q).pending_waits[i];
+                wait_infos.push_within_capacity(vk::VkSemaphoreSubmitInfo {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                    pNext: null,
+                    semaphore: pw.sem,
+                    value: pw.value,
+                    stageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    deviceIndex: 0,
+                });
+            }
+
+            let sig_infos: vk::VkSemaphoreSubmitInfo[2] = [
+                vk::VkSemaphoreSubmitInfo {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                    pNext: null,
+                    semaphore: psem,
+                    value: 0,
+                    stageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    deviceIndex: 0,
+                },
+                vk::VkSemaphoreSubmitInfo {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                    pNext: null,
+                    semaphore: (*q).timeline,
+                    value: target,
+                    stageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    deviceIndex: 0,
+                },
+            ];
+            let cb_sub = vk::VkCommandBufferSubmitInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+                pNext: null,
+                commandBuffer: cb,
+                deviceMask: 0,
+            };
+            let sub_info = vk::VkSubmitInfo2 {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+                pNext: null,
+                flags: 0,
+                waitSemaphoreInfoCount: wait_infos.len() as u32,
+                pWaitSemaphoreInfos: wait_infos.as_slice().as_ptr(),
+                commandBufferInfoCount: 1,
+                pCommandBufferInfos: &raw cb_sub,
+                signalSemaphoreInfoCount: 2,
+                pSignalSemaphoreInfos: &raw sig_infos[0],
+            };
+            let sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            match check_vk_dev(dev, sr, 169) {
+                ok() => {},
+                err(e) => {
+                    {
+                        var g = dev.store.lock();
+                        g.get_mut().in_flight_reserved -= 1;
+                    }
+                    if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+                    return err(e);
+                },
+            }
+            (*q).pending_waits.clear();
+            (*q).next_serial += 1;
+            if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
+            (*sc).acquire_serials[acq_slot] = target;
+            (*sc).last_present_serial = target;
+            (*sc).held_image = null;
+
+            {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                st.in_flight_reserved -= 1;
+                st.in_flight.push_within_capacity(VkInFlightCmd {
+                    pool: cmd.pool,
+                    queue: (*q).id,
+                    serial: target,
+                });
+            }
+            vk_reap_store(dev);
+
+            if let fn_present = dev.vkd.queue_present {
+                let p_idx = image_index;
+                let pres = vk::VkPresentInfoKHR {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+                    pNext: null,
+                    waitSemaphoreCount: 1,
+                    pWaitSemaphores: &raw psem,
+                    swapchainCount: 1,
+                    pSwapchains: &raw (*sc).swapchain,
+                    pImageIndices: &raw p_idx,
+                    pResults: null,
+                };
+                let pr = fn_present((*q).queue, &raw pres);
+                if (pr == vk::VkResult.VK_ERROR_DEVICE_LOST) {
+                    dev.lost_code.store(1);
+                    return err(GpuError.device_lost { reason: LostReason.unknown });
+                }
+                if (pr != vk::VkResult.VK_SUCCESS
+                    && pr != vk::VkResult.VK_SUBOPTIMAL_KHR
+                    && pr != vk::VkResult.VK_ERROR_OUT_OF_DATE_KHR)
+                {
+                    return err(map_vk(pr, 170));
+                }
+                return ok(Serial.from_repr(target));
+            }
+            return err(GpuError.unsupported { feature: FeatureId.swapchain });
+        }
+        if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 pub unsafe fn Vulkan.swapchain_skip(
@@ -6124,6 +6466,85 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
     }
 }
 
+pub unsafe fn Vulkan.cmd_copy_texture_to_texture(
+    cl_raw: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_x: u32,
+    src_y: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    unsafe {
+        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        var src_img = vk::VkImage.from_repr(0);
+        var dst_img = vk::VkImage.from_repr(0);
+        var is_d = false;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((src_slot as usize) >= st.textures.len() || (dst_slot as usize) >= st.textures.len()) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            let ss = &st.textures[src_slot as usize];
+            let ds = &st.textures[dst_slot as usize];
+            if (!ss.alive || ss.generation != src_gen || !ds.alive || ds.generation != dst_gen) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            if (width == 0 || height == 0
+                || src_x > ss.width || width > ss.width - src_x
+                || src_y > ss.height || height > ss.height - src_y
+                || dst_x > ds.width || width > ds.width - dst_x
+                || dst_y > ds.height || height > ds.height - dst_y)
+            {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                return;
+            }
+            src_img = ss.image;
+            dst_img = ds.image;
+            is_d = ss.is_depth;
+        }
+        var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
+        if (is_d) { aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32; }
+        let region = vk::VkImageCopy {
+            srcSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: 0,
+                baseArrayLayer: 0,
+                layerCount: 1,
+            },
+            srcOffset: vk::VkOffset3D { x: src_x as i32, y: src_y as i32, z: 0 },
+            dstSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: 0,
+                baseArrayLayer: 0,
+                layerCount: 1,
+            },
+            dstOffset: vk::VkOffset3D { x: dst_x as i32, y: dst_y as i32, z: 0 },
+            extent: vk::VkExtent3D { width: width, height: height, depth: 1 },
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_copy_image)(
+                cb,
+                src_img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                dst_img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1,
+                &raw region,
+            );
+        }
+    }
+}
+
 pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &RenderPassDesc) {
     unsafe {
         let cl = cl_raw.ptr.cast<VkCommandListHandle>();
@@ -7558,6 +7979,7 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
             cmd_copy_buffer: try load_dev_fn<vk::PFN_vkCmdCopyBuffer>(gdpa, dev, c"vkCmdCopyBuffer"),
             cmd_copy_buffer_to_image: try load_dev_fn<vk::PFN_vkCmdCopyBufferToImage>(gdpa, dev, c"vkCmdCopyBufferToImage"),
             cmd_copy_image_to_buffer: try load_dev_fn<vk::PFN_vkCmdCopyImageToBuffer>(gdpa, dev, c"vkCmdCopyImageToBuffer"),
+            cmd_copy_image: try load_dev_fn<vk::PFN_vkCmdCopyImage>(gdpa, dev, c"vkCmdCopyImage"),
             create_query_pool: try load_dev_fn<vk::PFN_vkCreateQueryPool>(gdpa, dev, c"vkCreateQueryPool"),
             destroy_query_pool: try load_dev_fn<vk::PFN_vkDestroyQueryPool>(gdpa, dev, c"vkDestroyQueryPool"),
             cmd_reset_query_pool: try load_dev_fn<vk::PFN_vkCmdResetQueryPool>(gdpa, dev, c"vkCmdResetQueryPool"),

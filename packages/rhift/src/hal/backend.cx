@@ -94,6 +94,8 @@ pub struct RawAcquired {
     pub image_index: u32;
     pub width: u32;
     pub height: u32;
+    pub tex_slot: RawSlot;
+    pub view_slot: RawSlot;
 }
 
 pub fn box_raw<T>(val: T): void* fails GpuError {
@@ -236,6 +238,13 @@ pub interface Backend {
         sc: RawSwapchain,
         image_index: u32,
     ): Serial fails GpuError;
+    unsafe fn swapchain_submit_present(
+        dev: RawDevice,
+        gfx_q: RawQueue,
+        sc: RawSwapchain,
+        cl: RawCommandList,
+        image_index: u32,
+    ): Serial fails GpuError;
     unsafe fn swapchain_skip(
         dev: RawDevice,
         gfx_q: RawQueue,
@@ -342,6 +351,19 @@ pub interface Backend {
         height: u32,
         row_pitch: u32,
         buffer_offset: u64,
+    );
+    unsafe fn cmd_copy_texture_to_texture(
+        cl: RawCommandList,
+        src_slot: u32,
+        src_gen: u32,
+        src_x: u32,
+        src_y: u32,
+        dst_slot: u32,
+        dst_gen: u32,
+        dst_x: u32,
+        dst_y: u32,
+        width: u32,
+        height: u32,
     );
 
     unsafe fn cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc);

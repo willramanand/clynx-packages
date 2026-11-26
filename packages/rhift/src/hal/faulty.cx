@@ -327,6 +327,27 @@ pub unsafe fn Faulty.swapchain_present(
     }
 }
 
+pub unsafe fn Faulty.swapchain_submit_present(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    cl: RawCommandList,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        dec_live(); // `cl` is always consumed by `swapchain_submit_present`.
+        match check_submit_lost(&*fd) {
+            ok() => {},
+            err(e) => {
+                B.cmd_abandon(cl);
+                return err(e);
+            },
+        }
+        return B.swapchain_submit_present((*fd).inner, gfx_q, sc, cl, image_index);
+    }
+}
+
 pub unsafe fn Faulty.swapchain_skip(
     dev: RawDevice,
     gfx_q: RawQueue,
@@ -651,6 +672,22 @@ pub unsafe fn Faulty.cmd_copy_texture_to_buffer(
     buffer_offset: u64,
 ) {
     unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, buf_slot, buf_gen, width, height, row_pitch, buffer_offset); }
+}
+
+pub unsafe fn Faulty.cmd_copy_texture_to_texture(
+    cl: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_x: u32,
+    src_y: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_x, src_y, dst_slot, dst_gen, dst_x, dst_y, width, height); }
 }
 
 pub unsafe fn Faulty.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {

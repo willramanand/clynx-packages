@@ -82,6 +82,7 @@ import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
 import types::PipelineBindGroups;
+import types::TextureUsage;
 import types::TextureUsageFlags;
 import types::PresentMode;
 import types::QueueId;
@@ -380,9 +381,9 @@ struct D3d12Swapchain {
     dev: AtomicShared<D3d12DeviceShared>;
     wait_handle: WaitHandle?;
     swapchain: Com<d3d::IDXGISwapChain3>;
-    rtv_heap: Com<d3d::ID3D12DescriptorHeap>;
     buffers: ArrayList<Com<d3d::ID3D12Resource>>;
-    rtv_stride: u32;
+    tex_slots: ArrayList<RawSlot>;
+    view_slots: ArrayList<RawSlot>;
     width: u32;
     height: u32;
     format: Format;
@@ -397,6 +398,39 @@ struct D3d12Swapchain {
     held_image: u32?;
 }
 
+fn d3d12_clear_swapchain_slots(
+    shared: &D3d12DeviceShared,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) {
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    for (var i: usize = 0; i < view_slots.len(); i += 1) {
+        let s = (*view_slots)[i];
+        let idx = s.slot as usize;
+        if (idx < st.views.len() && st.views[idx].alive && st.views[idx].generation == s.generation) {
+            let hs = st.views[idx].heap_slot as usize;
+            let has_r = st.views[idx].has_rtv_dsv;
+            let is_d = st.views[idx].is_depth;
+            st.views[idx].alive = false;
+            st.views[idx].res = null;
+            if (has_r && !is_d && hs < RTV_HEAP_CAPACITY) {
+                st.rtv_used[hs] = false;
+            }
+        }
+    }
+    for (var i: usize = 0; i < tex_slots.len(); i += 1) {
+        let s = (*tex_slots)[i];
+        let idx = s.slot as usize;
+        if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == s.generation) {
+            st.textures[idx].alive = false;
+            st.textures[idx].res = null;
+        }
+    }
+    view_slots.clear();
+    tex_slots.clear();
+}
+
 drop fn D3d12Swapchain(self: &mut D3d12Swapchain) {
     // Wait for any in-flight graphics queue work referencing backbuffers before releasing them.
     let shared = self.dev.get();
@@ -404,6 +438,8 @@ drop fn D3d12Swapchain(self: &mut D3d12Swapchain) {
     if (last > 0 && shared.lost_code.load() == 0) {
         discard wait_fence_slot(shared, &shared.gfx_fence, last, 0xFFFFFFFFFFFFFFFF);
     }
+    d3d12_reap_store(shared);
+    d3d12_clear_swapchain_slots(shared, &mut self.tex_slots, &mut self.view_slots);
     self.buffers.clear();
 }
 
@@ -1423,17 +1459,22 @@ fn d3d12_swapchain_formats(fmt: Format): D3d12SwapFormats fails GpuError {
 }
 
 fn populate_swapchain_rtvs(
-    device: &Com<d3d::ID3D12Device>,
+    shared: &D3d12DeviceShared,
     swapchain: &Com<d3d::IDXGISwapChain3>,
-    rtv_heap: &Com<d3d::ID3D12DescriptorHeap>,
-    rtv_stride: u32,
+    width: u32,
+    height: u32,
+    format: Format,
     rtv_format: d3d::DXGI_FORMAT,
     buffer_count: u32,
     buffers: &mut ArrayList<Com<d3d::ID3D12Resource>>,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
 ) fails GpuError {
+    d3d12_clear_swapchain_slots(shared, tex_slots, view_slots);
     buffers.clear();
     try buffers.try_reserve(buffer_count as usize);
-    let base_handle = rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
+    try tex_slots.try_reserve(buffer_count as usize);
+    try view_slots.try_reserve(buffer_count as usize);
     let rtv_desc = d3d::D3D12_RENDER_TARGET_VIEW_DESC {
         Format: rtv_format,
         ViewDimension: d3d::D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D,
@@ -1441,18 +1482,154 @@ fn populate_swapchain_rtvs(
             Texture2D: d3d::D3D12_TEX2D_RTV { MipSlice: 0, PlaneSlice: 0 },
         },
     };
+    var usage = Flags<TextureUsage>.empty();
+    usage.insert(.color_attachment);
+    usage.insert(.copy_dst);
+    usage.insert(.copy_src);
+
     for (var i: u32 = 0; i < buffer_count; i += 1) {
         var res_opt: Com<d3d::ID3D12Resource>? = null;
         match swapchain.get().GetBuffer<d3d::ID3D12Resource>(i) {
             ok(r) => { res_opt = move r; },
-            err(hr) => { return err(map_hr(hr, 40)); },
+            err(hr) => {
+                d3d12_clear_swapchain_slots(shared, tex_slots, view_slots);
+                buffers.clear();
+                return err(map_hr(hr, 40));
+            },
         }
         if let res = move res_opt {
-            let handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
-                ptr: base_handle.ptr + (i as u64) * (rtv_stride as u64),
-            };
-            unsafe {
-                device.get().CreateRenderTargetView(res.get(), &rtv_desc, handle);
+            var reg_err: GpuError? = null;
+            {
+                var g = shared.store.lock();
+                let st = g.get_mut();
+                var hs_opt: u32? = null;
+                for (var s: usize = 0; s < RTV_HEAP_CAPACITY; s += 1) {
+                    if (!st.rtv_used[s]) {
+                        st.rtv_used[s] = true;
+                        hs_opt = s as u32;
+                        break;
+                    }
+                }
+                if let hs = hs_opt {
+                    let base_handle = st.rtv_heap.get().GetCPUDescriptorHandleForHeapStart();
+                    let handle = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: base_handle.ptr + (hs as u64) * (st.rtv_stride as u64),
+                    };
+                    unsafe {
+                        shared.device.get().CreateRenderTargetView(res.get(), &rtv_desc, handle);
+                    }
+                    // Register texture slot.
+                    var tslot = RawSlot { slot: 0, generation: 1 };
+                    var found_t = false;
+                    for (var ti: usize = 0; ti < st.textures.len(); ti += 1) {
+                        if (!st.textures[ti].alive) {
+                            var gen = st.textures[ti].generation +% 1;
+                            if (gen == 0) { gen = 1; }
+                            st.textures[ti] = D3d12TextureSlot {
+                                res: res.clone(),
+                                width: width,
+                                height: height,
+                                sample_count: 1,
+                                format: format,
+                                dxgi_format: rtv_format,
+                                usage: usage,
+                                is_depth: false,
+                                generation: gen,
+                                alive: true,
+                            };
+                            tslot = RawSlot { slot: ti as u32, generation: gen };
+                            found_t = true;
+                            break;
+                        }
+                    }
+                    if (!found_t) {
+                        let tidx = st.textures.len() as u32;
+                        match st.textures.try_push(D3d12TextureSlot {
+                            res: res.clone(),
+                            width: width,
+                            height: height,
+                            sample_count: 1,
+                            format: format,
+                            dxgi_format: rtv_format,
+                            usage: usage,
+                            is_depth: false,
+                            generation: 1,
+                            alive: true,
+                        }) {
+                            ok() => { tslot = RawSlot { slot: tidx, generation: 1 }; },
+                            err(e) => {
+                                st.rtv_used[hs as usize] = false;
+                                reg_err = GpuError.alloc { cause: e };
+                            },
+                        }
+                    }
+                    if (reg_err == null) {
+                        tex_slots.push_within_capacity(tslot);
+                        // Register view slot.
+                        var vslot = RawSlot { slot: 0, generation: 1 };
+                        var found_v = false;
+                        for (var vi: usize = 0; vi < st.views.len(); vi += 1) {
+                            if (!st.views[vi].alive) {
+                                var gen = st.views[vi].generation +% 1;
+                                if (gen == 0) { gen = 1; }
+                                st.views[vi] = D3d12ViewSlot {
+                                    res: res.clone(),
+                                    heap_slot: hs,
+                                    width: width,
+                                    height: height,
+                                    sample_count: 1,
+                                    is_depth: false,
+                                    has_rtv_dsv: true,
+                                    dxgi_format: rtv_format,
+                                    base_mip: 0,
+                                    mip_count: 1,
+                                    tex_usage: usage,
+                                    handle: handle,
+                                    generation: gen,
+                                    alive: true,
+                                };
+                                vslot = RawSlot { slot: vi as u32, generation: gen };
+                                found_v = true;
+                                break;
+                            }
+                        }
+                        if (!found_v) {
+                            let vidx = st.views.len() as u32;
+                            match st.views.try_push(D3d12ViewSlot {
+                                res: res.clone(),
+                                heap_slot: hs,
+                                width: width,
+                                height: height,
+                                sample_count: 1,
+                                is_depth: false,
+                                has_rtv_dsv: true,
+                                dxgi_format: rtv_format,
+                                base_mip: 0,
+                                mip_count: 1,
+                                tex_usage: usage,
+                                handle: handle,
+                                generation: 1,
+                                alive: true,
+                            }) {
+                                ok() => { vslot = RawSlot { slot: vidx, generation: 1 }; },
+                                err(e) => {
+                                    st.rtv_used[hs as usize] = false;
+                                    reg_err = GpuError.alloc { cause: e };
+                                },
+                            }
+                        }
+                        if (reg_err == null) {
+                            view_slots.push_within_capacity(vslot);
+                        }
+                    }
+                } else {
+                    reg_err = GpuError.out_of_memory { kind: MemoryKind.descriptor };
+                }
+            }
+            if let e = reg_err {
+                d3d12_clear_swapchain_slots(shared, tex_slots, view_slots);
+                buffers.clear();
+                return err(e);
             }
             buffers.push_within_capacity(move res);
         }
@@ -1575,53 +1752,42 @@ pub unsafe fn D3d12.create_swapchain(
                         }
                     }
 
-                    let heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
-                        Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                        NumDescriptors: desc.buffer_count,
-                        Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-                        NodeMask: 0,
-                    };
-                    var heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
-                    match dev.device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&heap_desc) {
-                        ok(h) => { heap_opt = move h; },
-                        err(hr) => { return err(map_hr(hr, 44)); },
-                    }
-                    if let rtv_heap = move heap_opt {
-                        let rtv_stride = dev.device.get().GetDescriptorHandleIncrementSize(
-                            d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                        );
-                        var buffers = ArrayList<Com<d3d::ID3D12Resource>>.new();
-                        try populate_swapchain_rtvs(
-                            &dev.device,
-                            &sc3,
-                            &rtv_heap,
-                            rtv_stride,
-                            rtv_fmt,
-                            desc.buffer_count,
-                            &mut buffers,
-                        );
-                        let ptr = try box_raw<D3d12Swapchain>(D3d12Swapchain {
-                            dev: (*dev_box).shared.clone(),
-                            wait_handle: move wait_handle_opt,
-                            swapchain: move sc3,
-                            rtv_heap: move rtv_heap,
-                            buffers: move buffers,
-                            rtv_stride: rtv_stride,
-                            width: desc.width,
-                            height: desc.height,
-                            format: desc.format,
-                            dxgi_format: dxgi_fmt,
-                            rtv_format: rtv_fmt,
-                            buffer_count: desc.buffer_count,
-                            present_mode: desc.present_mode,
-                            waitable: desc.waitable,
-                            is_dcomp: is_dcomp,
-                            minimized: false,
-                            occluded: false,
-                            held_image: null,
-                        });
-                        return ok(RawSwapchain { ptr: ptr });
-                    }
+                    var buffers = ArrayList<Com<d3d::ID3D12Resource>>.new();
+                    var tex_slots = ArrayList<RawSlot>.new();
+                    var view_slots = ArrayList<RawSlot>.new();
+                    try populate_swapchain_rtvs(
+                        dev,
+                        &sc3,
+                        desc.width,
+                        desc.height,
+                        desc.format,
+                        rtv_fmt,
+                        desc.buffer_count,
+                        &mut buffers,
+                        &mut tex_slots,
+                        &mut view_slots,
+                    );
+                    let ptr = try box_raw<D3d12Swapchain>(D3d12Swapchain {
+                        dev: (*dev_box).shared.clone(),
+                        wait_handle: move wait_handle_opt,
+                        swapchain: move sc3,
+                        buffers: move buffers,
+                        tex_slots: move tex_slots,
+                        view_slots: move view_slots,
+                        width: desc.width,
+                        height: desc.height,
+                        format: desc.format,
+                        dxgi_format: dxgi_fmt,
+                        rtv_format: rtv_fmt,
+                        buffer_count: desc.buffer_count,
+                        present_mode: desc.present_mode,
+                        waitable: desc.waitable,
+                        is_dcomp: is_dcomp,
+                        minimized: false,
+                        occluded: false,
+                        held_image: null,
+                    });
+                    return ok(RawSwapchain { ptr: ptr });
                 }
             }
         }
@@ -1721,8 +1887,12 @@ pub unsafe fn D3d12.swapchain_resize(
         if (!(try wait_fence_slot(dev, &dev.gfx_fence, drain_serial.repr(), 0xFFFFFFFFFFFFFFFF))) {
             return err(GpuError.timeout);
         }
+        // Reap completed in-flight command lists so they drop any retained backbuffer COM refs.
+        d3d12_reap_store(dev);
         (*sc).held_image = null;
         if (width == 0 || height == 0) {
+            d3d12_clear_swapchain_slots(dev, &mut (*sc).tex_slots, &mut (*sc).view_slots);
+            (*sc).buffers.clear();
             (*sc).minimized = true;
             (*sc).width = 0;
             (*sc).height = 0;
@@ -1730,6 +1900,7 @@ pub unsafe fn D3d12.swapchain_resize(
         }
         // Release ALL backbuffer COM references BEFORE ResizeBuffers (D3D12 hard requirement).
         // Park at minimized 0x0 first so any failure below never leaves a torn non-zero swapchain.
+        d3d12_clear_swapchain_slots(dev, &mut (*sc).tex_slots, &mut (*sc).view_slots);
         (*sc).buffers.clear();
         (*sc).minimized = true;
         (*sc).width = 0;
@@ -1746,16 +1917,20 @@ pub unsafe fn D3d12.swapchain_resize(
             },
         }
         match populate_swapchain_rtvs(
-            &dev.device,
+            dev,
             &(*sc).swapchain,
-            &(*sc).rtv_heap,
-            (*sc).rtv_stride,
+            width,
+            height,
+            (*sc).format,
             (*sc).rtv_format,
             (*sc).buffer_count,
             &mut (*sc).buffers,
+            &mut (*sc).tex_slots,
+            &mut (*sc).view_slots,
         ) {
             ok() => {},
             err(e) => {
+                d3d12_clear_swapchain_slots(dev, &mut (*sc).tex_slots, &mut (*sc).view_slots);
                 (*sc).buffers.clear();
                 return err(e);
             },
@@ -1782,12 +1957,15 @@ pub unsafe fn D3d12.swapchain_acquire(
         if let reason = lost_reason_from_code(dev.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
+        let zero_slot = RawSlot { slot: 0, generation: 0 };
         if ((*sc).minimized || (*sc).width == 0 || (*sc).height == 0) {
             return ok(RawAcquired {
                 status: AcquireStatus.occluded,
                 image_index: 0,
                 width: 0,
                 height: 0,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
             });
         }
         if ((*sc).occluded) {
@@ -1798,6 +1976,8 @@ pub unsafe fn D3d12.swapchain_acquire(
                     image_index: 0,
                     width: (*sc).width,
                     height: (*sc).height,
+                    tex_slot: zero_slot,
+                    view_slot: zero_slot,
                 });
             }
             if (hr < 0) {
@@ -1808,11 +1988,17 @@ pub unsafe fn D3d12.swapchain_acquire(
         }
         let idx = (*sc).swapchain.get().GetCurrentBackBufferIndex();
         (*sc).held_image = idx;
+        var tslot = zero_slot;
+        var vslot = zero_slot;
+        if ((idx as usize) < (*sc).tex_slots.len()) { tslot = (*sc).tex_slots[idx as usize]; }
+        if ((idx as usize) < (*sc).view_slots.len()) { vslot = (*sc).view_slots[idx as usize]; }
         return ok(RawAcquired {
             status: AcquireStatus.ready,
             image_index: idx,
             width: (*sc).width,
             height: (*sc).height,
+            tex_slot: tslot,
+            view_slot: vslot,
         });
     }
 }
@@ -1833,6 +2019,41 @@ pub unsafe fn D3d12.swapchain_present(
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
         (*sc).held_image = null;
+        var sync_interval: u32 = 1;
+        match (*sc).present_mode {
+            .fifo => { sync_interval = 1; },
+            .mailbox => { sync_interval = 0; },
+            .immediate => { sync_interval = 0; },
+        }
+        let hr = dxgi_present_raw(&(*sc).swapchain, sync_interval, 0);
+        if (hr == DXGI_STATUS_OCCLUDED) {
+            (*sc).occluded = true;
+        } else if (hr < 0) {
+            latch_lost_from_hr(dev, hr);
+            return err(map_hr(com::HResult.new(hr), 48));
+        } else {
+            (*sc).occluded = false;
+        }
+        return D3d12.queue_signal(dev_raw, gfx_q_raw);
+    }
+}
+
+pub unsafe fn D3d12.swapchain_submit_present(
+    dev_raw: RawDevice,
+    gfx_q_raw: RawQueue,
+    sc_raw: RawSwapchain,
+    cl_raw: RawCommandList,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        let sc = sc_raw.ptr.cast<D3d12Swapchain>();
+        if (image_index >= (*sc).buffer_count) {
+            D3d12.cmd_abandon(cl_raw);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        (*sc).held_image = null;
+        discard try D3d12.queue_submit(dev_raw, gfx_q_raw, cl_raw);
         var sync_interval: u32 = 1;
         match (*sc).present_mode {
             .fifo => { sync_interval = 1; },
@@ -4595,7 +4816,15 @@ pub unsafe fn D3d12.cmd_copy_buffer_to_texture(
                         Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                         anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
                     };
-                    (*cl).list.get().CopyTextureRegion(&raw dst, 0, 0, 0, &raw src, null);
+                    let src_box = d3d::D3D12_BOX {
+                        left: 0,
+                        top: 0,
+                        front: 0,
+                        right: width,
+                        bottom: height,
+                        back: 1,
+                    };
+                    (*cl).list.get().CopyTextureRegion(&raw dst, 0, 0, 0, &raw src, &src_box);
                 }
             }
         }
@@ -4655,7 +4884,93 @@ pub unsafe fn D3d12.cmd_copy_texture_to_buffer(
                         Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                         anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
                     };
-                    (*cl).list.get().CopyTextureRegion(&raw dst, 0, 0, 0, &raw src, null);
+                    let src_box = d3d::D3D12_BOX {
+                        left: 0,
+                        top: 0,
+                        front: 0,
+                        right: width,
+                        bottom: height,
+                        back: 1,
+                    };
+                    (*cl).list.get().CopyTextureRegion(&raw dst, 0, 0, 0, &raw src, &src_box);
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn D3d12.cmd_copy_texture_to_texture(
+    cl_raw: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_x: u32,
+    src_y: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    unsafe {
+        let cl = cl_raw.ptr.cast<D3d12CommandList>();
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        var sr_raw: d3d::ID3D12Resource*? = null;
+        var dr_raw: d3d::ID3D12Resource*? = null;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((src_slot as usize) >= st.textures.len() || (dst_slot as usize) >= st.textures.len()) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            let ss = &st.textures[src_slot as usize];
+            let ds = &st.textures[dst_slot as usize];
+            if (!ss.alive || ss.generation != src_gen || !ds.alive || ds.generation != dst_gen) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+            if (width == 0 || height == 0
+                || src_x > ss.width || width > ss.width - src_x
+                || src_y > ss.height || height > ss.height - src_y
+                || dst_x > ds.width || width > ds.width - dst_x
+                || dst_y > ds.height || height > ds.height - dst_y)
+            {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                return;
+            }
+            if let sr = &ss.res {
+                if let dr = &ds.res {
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, sr);
+                    d3d12_retain<d3d::ID3D12Resource>(&mut *cl, dr);
+                    sr_raw = sr.as_raw();
+                    dr_raw = dr.as_raw();
+                }
+            }
+        }
+        if ((*cl).fault == null) {
+            if let sp = sr_raw {
+                if let dp = dr_raw {
+                    let src_loc = d3d::D3D12_TEXTURE_COPY_LOCATION {
+                        pResource: sp,
+                        Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                        anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    };
+                    let dst_loc = d3d::D3D12_TEXTURE_COPY_LOCATION {
+                        pResource: dp,
+                        Type: d3d::D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                        anonymous: d3d::D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    };
+                    let src_box = d3d::D3D12_BOX {
+                        left: src_x,
+                        top: src_y,
+                        front: 0,
+                        right: src_x + width,
+                        bottom: src_y + height,
+                        back: 1,
+                    };
+                    (*cl).list.get().CopyTextureRegion(&raw dst_loc, dst_x, dst_y, 0, &raw src_loc, &src_box);
                 }
             }
         }

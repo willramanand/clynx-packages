@@ -114,6 +114,25 @@ struct ValidatedCmdList {
     faulted: bool;
 }
 
+struct ValidatedSwapchain {
+    inner: RawSwapchain;
+    shared: AtomicShared<ValidatedShared>;
+    held_tex: RawSlot?;
+    held_view: RawSlot?;
+}
+
+fn untrack_sc_held(vsc: &mut ValidatedSwapchain) {
+    let sh = vsc.shared.get();
+    if let v = vsc.held_view {
+        untrack_view(sh, v.slot, v.generation);
+        vsc.held_view = null;
+    }
+    if let t = vsc.held_tex {
+        untrack_tex(sh, t.slot, t.generation);
+        vsc.held_tex = null;
+    }
+}
+
 fn new_validated_shared(): AtomicShared<ValidatedShared> {
     return AtomicShared<ValidatedShared>.new(ValidatedShared {
         hazards: Atomic<u64>.new(0),
@@ -359,32 +378,44 @@ pub unsafe fn Validated.create_swapchain(
 ): RawSwapchain fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
-        return B.create_swapchain((*vd).inner, gfx_q, window, desc);
+        let inner = try B.create_swapchain((*vd).inner, gfx_q, window, desc);
+        match box_raw<ValidatedSwapchain>(ValidatedSwapchain {
+            inner: inner,
+            shared: (*vd).shared.clone(),
+            held_tex: null,
+            held_view: null,
+        }) {
+            ok(ptr) => { return ok(RawSwapchain { ptr: ptr }); },
+            err(e) => {
+                B.destroy_swapchain(inner);
+                return err(e);
+            },
+        }
     }
 }
 
 pub unsafe fn Validated.swapchain_extent(sc: RawSwapchain): Extent2D {
-    unsafe { return B.swapchain_extent(sc); }
+    unsafe { return B.swapchain_extent((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_format(sc: RawSwapchain): Format {
-    unsafe { return B.swapchain_format(sc); }
+    unsafe { return B.swapchain_format((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_image_count(sc: RawSwapchain): u32 {
-    unsafe { return B.swapchain_image_count(sc); }
+    unsafe { return B.swapchain_image_count((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
-    unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); }
+    unsafe { return B.swapchain_wait_for_frame((*sc.ptr.cast<ValidatedSwapchain>()).inner, timeout_ns); }
 }
 
 pub unsafe fn Validated.swapchain_wait_handle(sc: RawSwapchain): usize? {
-    unsafe { return B.swapchain_wait_handle(sc); }
+    unsafe { return B.swapchain_wait_handle((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_native_handle(sc: RawSwapchain): usize? {
-    unsafe { return B.swapchain_native_handle(sc); }
+    unsafe { return B.swapchain_native_handle((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_resize(
@@ -396,7 +427,9 @@ pub unsafe fn Validated.swapchain_resize(
 ) fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
-        return B.swapchain_resize((*vd).inner, gfx_q, sc, width, height);
+        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        untrack_sc_held(&mut *vsc);
+        return B.swapchain_resize((*vd).inner, gfx_q, (*vsc).inner, width, height);
     }
 }
 
@@ -408,7 +441,34 @@ pub unsafe fn Validated.swapchain_acquire(
 ): RawAcquired fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
-        return B.swapchain_acquire((*vd).inner, gfx_q, sc, timeout_ns);
+        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        untrack_sc_held(&mut *vsc);
+        let acq = try B.swapchain_acquire((*vd).inner, gfx_q, (*vsc).inner, timeout_ns);
+        match acq.status {
+            .ready => {
+                if (acq.tex_slot.generation != 0) {
+                    track_tex((*vd).shared.get(), acq.tex_slot);
+                    (*vsc).held_tex = acq.tex_slot;
+                }
+                if (acq.view_slot.generation != 0) {
+                    track_view((*vd).shared.get(), acq.view_slot, acq.tex_slot.slot, acq.tex_slot.generation);
+                    (*vsc).held_view = acq.view_slot;
+                }
+            },
+            .suboptimal => {
+                if (acq.tex_slot.generation != 0) {
+                    track_tex((*vd).shared.get(), acq.tex_slot);
+                    (*vsc).held_tex = acq.tex_slot;
+                }
+                if (acq.view_slot.generation != 0) {
+                    track_view((*vd).shared.get(), acq.view_slot, acq.tex_slot.slot, acq.tex_slot.generation);
+                    (*vsc).held_view = acq.view_slot;
+                }
+            },
+            .out_of_date => {},
+            .occluded => {},
+        }
+        return ok(acq);
     }
 }
 
@@ -420,7 +480,39 @@ pub unsafe fn Validated.swapchain_present(
 ): Serial fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
-        return B.swapchain_present((*vd).inner, gfx_q, sc, image_index);
+        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        untrack_sc_held(&mut *vsc);
+        return B.swapchain_present((*vd).inner, gfx_q, (*vsc).inner, image_index);
+    }
+}
+
+pub unsafe fn Validated.swapchain_submit_present(
+    dev: RawDevice,
+    gfx_q: RawQueue,
+    sc: RawSwapchain,
+    cl: RawCommandList,
+    image_index: u32,
+): Serial fails GpuError {
+    unsafe {
+        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        let vcl = unbox_raw<ValidatedCmdList>(cl.ptr);
+        let shared = (*vd).shared.get();
+        if (vcl.in_render_pass) {
+            record_hazard(shared, HAZARD_UNCLOSED_RENDER_PASS);
+        }
+        if let ht = (*vsc).held_tex {
+            let g = shared.store.lock();
+            let st = g.get();
+            let idx = ht.slot as usize;
+            if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == ht.generation) {
+                if (st.textures[idx].state != ResourceState.present) {
+                    record_hazard(shared, HAZARD_BARRIER_STATE_MISMATCH);
+                }
+            }
+        }
+        untrack_sc_held(&mut *vsc);
+        return B.swapchain_submit_present((*vd).inner, gfx_q, (*vsc).inner, vcl.inner, image_index);
     }
 }
 
@@ -432,12 +524,18 @@ pub unsafe fn Validated.swapchain_skip(
 ) fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
-        return B.swapchain_skip((*vd).inner, gfx_q, sc, image_index);
+        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        untrack_sc_held(&mut *vsc);
+        return B.swapchain_skip((*vd).inner, gfx_q, (*vsc).inner, image_index);
     }
 }
 
 pub unsafe fn Validated.destroy_swapchain(sc: RawSwapchain) {
-    unsafe { B.destroy_swapchain(sc); }
+    unsafe {
+        var vsc = unbox_raw<ValidatedSwapchain>(sc.ptr);
+        untrack_sc_held(&mut vsc);
+        B.destroy_swapchain(vsc.inner);
+    }
 }
 
 pub unsafe fn Validated.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
@@ -840,6 +938,44 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
             }
         }
         B.cmd_copy_texture_to_buffer((*vcl).inner, tex_slot, tex_gen, buf_slot, buf_gen, width, height, row_pitch, buffer_offset);
+    }
+}
+
+pub unsafe fn Validated.cmd_copy_texture_to_texture(
+    cl: RawCommandList,
+    src_slot: u32,
+    src_gen: u32,
+    src_x: u32,
+    src_y: u32,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let shared = (*vcl).shared.get();
+        {
+            var g = shared.store.lock();
+            let st = g.get_mut();
+            let sidx = src_slot as usize;
+            if (sidx < st.textures.len() && st.textures[sidx].alive && st.textures[sidx].generation == src_gen) {
+                if (!st.textures[sidx].initialized || st.textures[sidx].state != ResourceState.copy_src) {
+                    record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
+                }
+            }
+            let didx = dst_slot as usize;
+            if (didx < st.textures.len() && st.textures[didx].alive && st.textures[didx].generation == dst_gen) {
+                if (st.textures[didx].state != ResourceState.copy_dst) {
+                    record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
+                }
+                st.textures[didx].initialized = true;
+                st.textures[didx].written = true;
+            }
+        }
+        B.cmd_copy_texture_to_texture((*vcl).inner, src_slot, src_gen, src_x, src_y, dst_slot, dst_gen, dst_x, dst_y, width, height);
     }
 }
 
