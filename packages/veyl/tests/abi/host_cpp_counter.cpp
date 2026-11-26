@@ -71,6 +71,9 @@ extern "C" int ptah_host_entry(void) {
 
         assert(counter.set_theme(1).is_ok());
         (void)sub;
+
+        auto one_step = demo::Counter::mount(win, bun);
+        assert(one_step.is_ok());
     }
 
     uint64_t live = 999;

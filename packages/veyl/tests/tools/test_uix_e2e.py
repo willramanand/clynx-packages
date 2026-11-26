@@ -173,8 +173,6 @@ class UixE2ETest(unittest.TestCase):
             cx_user.write_text(
                 "module check_cx;\n\n"
                 "import demo_counter::Counter;\n"
-                "import demo_counter::find_counter;\n"
-                "import demo_counter::mount_counter;\n"
                 "import ptah::Api;\n\n"
                 "pub fn ping(): u32 => 1;\n",
                 encoding="utf-8",

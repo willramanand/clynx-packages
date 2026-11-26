@@ -376,8 +376,6 @@ class MultiHostGateTest(unittest.TestCase):
         host_cx.write_text(
             "module crux_host_entry;\n\n"
             "import demo_counter::Counter;\n"
-            "import demo_counter::find_counter;\n"
-            "import demo_counter::mount_counter;\n"
             "import ptah::Api;\n"
             "import ptah::PtahError;\n"
             "import ptah::PtahHandle;\n"
@@ -409,13 +407,11 @@ class MultiHostGateTest(unittest.TestCase):
             "    let app = try api.app_create(null);\n"
             "    let win = try api.window_create(&app, null);\n"
             "    let bun = try api.bundle_load(&app, uib);\n"
-            "    let comp = try find_counter(&api, &bun);\n"
-            "    let counter = try mount_counter(&api, &win, &comp);\n"
+            "    let counter = try Counter.mount_from(&api, &win, &bun);\n"
             "    try counter.set_count(&api, 88);\n"
             "    let lbl = try counter.get_label(&api);\n"
             '    assert(lbl == "Count: 88", "crux external host derived label");\n'
             "    try (move counter).release(&api);\n"
-            "    try (move comp).release(&api);\n"
             "    try (move bun).release(&api);\n"
             "    try (move win).release(&api);\n"
             "    try (move app).release(&api);\n"

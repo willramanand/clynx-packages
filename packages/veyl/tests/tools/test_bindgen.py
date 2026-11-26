@@ -236,8 +236,6 @@ class BindgenTest(unittest.TestCase):
             host.write_text(
                 "module host_smoke;\n\n"
                 "import demo_counter::Counter;\n"
-                "import demo_counter::find_counter;\n"
-                "import demo_counter::mount_counter;\n"
                 "import ptah::Api;\n"
                 "import ptah::Bundle;\n"
                 "import ptah::GetApiFn;\n"
@@ -247,8 +245,8 @@ class BindgenTest(unittest.TestCase):
                 "    let app = try api.app_create(null);\n"
                 "    let win = try api.window_create(&app, null);\n"
                 "    let bun = try api.bundle_load(&app, bytes);\n"
-                "    let comp = try find_counter(&api, &bun);\n"
-                "    let counter = try mount_counter(&api, &win, &comp);\n"
+                "    let comp = try Counter.find(&api, &bun);\n"
+                "    let counter = try Counter.mount(&api, &win, &comp);\n"
                 "    try counter.set_count(&api, 10);\n"
                 "    let v = try counter.get_count(&api);\n"
                 "    let lbl = try counter.get_label(&api);\n"
@@ -256,6 +254,8 @@ class BindgenTest(unittest.TestCase):
                 "    discard move lbl;\n"
                 "    try (move counter).release(&api);\n"
                 "    try (move comp).release(&api);\n"
+                "    let one_step = try Counter.mount_from(&api, &win, &bun);\n"
+                "    try (move one_step).release(&api);\n"
                 "    try (move bun).release(&api);\n"
                 "    try (move win).release(&api);\n"
                 "    try (move app).release(&api);\n"
@@ -291,6 +291,7 @@ class BindgenTest(unittest.TestCase):
                 "        using var counter = Counter.Mount(host, win, comp);\n"
                 "        counter.Set_count(42);\n"
                 "        _ = counter.Get_label();\n"
+                "        using var oneStep = Counter.Mount(host, win, bun);\n"
                 "    }\n"
                 "}\n",
                 encoding="utf-8",
