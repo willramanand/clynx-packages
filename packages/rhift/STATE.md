@@ -1,17 +1,14 @@
 # Rhift status
 
 ## NOW
-- **G1 COMPLETE** (G1.0–G1.6 merged + G1 post-review cleanup adopting Crux team feedback: `wraps AllocError`, `memory::set_bytes`, `Slice.eq`, `std::collection::extend_from_slice` / `try_extend_from_slice`, and formatted `io::println($"...")` / `io::eprintln($"...")`).
-- Direct Crux → D3D12 (Windows WARP + RTX 5090, D3D12 debug layer clean, D-C363 sealed command-list/RTV/fence wrappers) and Direct Crux → Vulkan 1.3 (Windows RTX 5090 + Linux WSL Mesa lavapipe, dynamic loader, dynamic rendering + sync2, Khronos validation + sync validation clean).
-- Offscreen golden readback matches `reference/c3/` `triangle.pam` with **tolerance 0** across WARP, RTX 5090 (D3D12 + Vulkan), and Linux lavapipe.
-- Win32 HWND + Linux xcb swapchain window demos pass on Windows, WSLg, and Xvfb (dev + release).
+- **G2.1 COMPLETE** (`step/g2-1-device` merged): Core `rhift` static-dispatch HAL (`Backend`, `Instance<B>`, `Device<B>`, `DeviceCore<B>: Share`, `Queue<B>: Transfer`, timeline `Serial`/`Submission`, capability tokens, serial+pin+kind `RetireQueue`) implemented and verified across **Null**, **D3D12 (WARP + RTX 5090)**, and **Vulkan 1.3 (Win RTX 5090 + Linux llvmpipe)** with 0 debug/validation messages.
+- All G1 Crux RF1 workarounds (`F-001..F-028`) retired on Crux `e5176310`; full Win + Linux dev & release gates green.
 
 ## NEXT
-- Wait for user go-ahead before starting **G2** (Crux team landing `RF1.a`–`RF1.m` + H4/H7 prerequisites in `cairn`).
-- Until then: G1 cleanup, docs, tests, and friction tracking only.
-
-## User review
-- `docs/crux-friction.md` (`F-001..F-028`) updated with Crux team 2026-11-25 dispositions: 1 fully rejected (`F-027`, bind-c header fix coming), 3 partially rejected (`F-015`, `F-020`, `F-022`), 2 partially resolved as already existing (`F-023`, `F-024`), 22 fully accepted (`RF1`) + accepted halves of the 5 partial entries.
+- **G2.2**: Swapchain & presentation (`NativeWindow`, `Swapchain<B>`, linear `FrameImage<B>`, `Acquired<B>` with held-image backstop, resize / `out_of_date` / `suboptimal` / `occluded` across Null, D3D12, Vulkan).
+- **G2.3**: Resources (`OffsetAllocator`, buffers/textures/views/samplers, bind groups, pipelines, safe `CommandList`/`Pass`, root-`rhift` golden triangle parity).
+- **G2.4**: `rhift::graph` render graph, R8 jobs recording, <= 5% CPU overhead vs raw twin.
+- **G3** -> **G4** (C11 ABI `include/rhift.h` via RF2 `[lib]` + C++20 RAII wrapper `include/rhift.hpp`).
 
 ## Friction
-- Count: 28 total — 1 rejected (`F-027`), 2 partially resolved/exists (`F-023`, `F-024`), 3 partially rejected (`F-015`, `F-020`, `F-022`), 22 accepted/open (`RF1`).
+- Open Crux friction entries: `F-029` (COM anon-union taint), `F-030` (assoc types on generic struct fields/methods), `F-031` (Flags static methods/literals via type alias).
