@@ -102,6 +102,8 @@ import std::os::windows::com::Guid;
 @target::os("windows")
 import std::string::String;
 @target::os("windows")
+import text::atlas::GlyphAtlas;
+@target::os("windows")
 import text::backend::FontId;
 @target::os("windows")
 import text::backend::ParagraphReq;
@@ -215,6 +217,30 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         let ht0 = dw.hit_test_point(&req1, 0.0, 4.0);
         let ht_end = dw.hit_test_point(&req1, p1.width + 20.0, 4.0);
         assert(ht0 == 0 && ht_end == 12, "DirectWrite HitTestPoint maps leading & trailing to exact UTF-8 byte offsets");
+
+        // Rasterize real glyph bitmaps ('A', 'g', and whitespace ' ') -> GlyphAtlas
+        let gid_a = dw.glyph_index_for_codepoint(65); // 'A'
+        let gid_g = dw.glyph_index_for_codepoint(103); // 'g'
+        let gid_sp = dw.glyph_index_for_codepoint(32); // ' '
+        assert(gid_a != 0 && gid_g != 0 && gid_a != gid_g, "DirectWrite resolves TrueType glyph indices");
+        if let ra = dw.rasterize_glyph(gid_a, 24.0) {
+            var nonzero: u32 = 0;
+            for (var bi: usize = 0; bi < ra.alpha_a8.len(); bi += 1) {
+                if (ra.alpha_a8[bi] > 128) { nonzero += 1; }
+            }
+            assert(ra.width >= 6 && ra.height >= 8 && nonzero >= 10 && ra.advance_x > 5.0,
+                "DirectWrite rasterizes non-empty A8 coverage for 'A'");
+        } else {
+            assert(false, "expected DirectWrite rasterization of 'A'");
+        }
+        if let rsp = dw.rasterize_glyph(gid_sp, 24.0) {
+            assert(rsp.width == 0 && rsp.height == 0 && rsp.advance_x > 2.0, "space has 0x0 bitmap + positive advance");
+        } else {
+            assert(false, "expected whitespace RasterizedGlyph");
+        }
+        var atlas = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas(&p1, 16.0, &mut atlas);
+        assert(atlas.glyph_count() >= 5 && atlas.page_is_dirty(0), "paragraph rasterized into GlyphAtlas page buffer");
     } else {
         assert(false, "DirectWrite backend initialized");
     }

@@ -90,8 +90,6 @@ pub import platform::linux::text_f15::BidiRun;
 @target::os("linux")
 pub import platform::linux::text_f15::PortableTextBackend;
 @target::os("linux")
-pub import platform::linux::text_f15::RasterizedGlyph;
-@target::os("linux")
 pub import platform::linux::text_f15::TextF15Error;
 @target::os("linux")
 pub import platform::linux::window::LinuxEvent;
@@ -216,12 +214,17 @@ pub import render::shaders::quad_ps_dxil;
 pub import render::shaders::quad_ps_spv;
 pub import render::shaders::quad_vs_dxil;
 pub import render::shaders::quad_vs_spv;
+pub import text::atlas::ATLAS_FMT_A8;
+pub import text::atlas::ATLAS_FMT_COLOR_RGBA;
+pub import text::atlas::ATLAS_FMT_SUBPIXEL_RGB;
+pub import text::atlas::AtlasGlyph;
 pub import text::atlas::AtlasRect;
 pub import text::atlas::GlyphAtlas;
 pub import text::atlas::GlyphKey;
 pub import text::backend::FontId;
 pub import text::backend::MockTextBackend;
 pub import text::backend::ParagraphReq;
+pub import text::backend::RasterizedGlyph;
 pub import text::backend::ShapedGlyph;
 pub import text::backend::ShapedLine;
 pub import text::backend::ShapedParagraph;

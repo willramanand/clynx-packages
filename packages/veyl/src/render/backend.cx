@@ -19,6 +19,10 @@ import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
 import tree::node_store::PaintExt;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::ShapedParagraph;
 
 pub distinct SurfaceId: u32;
 pub fn SurfaceId.from_u32(v: u32): SurfaceId => SurfaceId.from_repr(v);
@@ -337,6 +341,64 @@ pub fn PaintList.push_glyph_quad(
         flags: (kind & 0xF) | (op_byte << 4),
         payload_offset: payload,
     });
+}
+
+/// Emits positioned A8 glyph quads for every line/glyph in a shaped paragraph from `atlas`.
+pub fn PaintList.push_shaped_paragraph(
+    self: &mut PaintList,
+    para: &ShapedParagraph,
+    origin_x: f32,
+    origin_y: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    font_size: f32,
+    color_rgba: u32,
+    opacity: f32,
+    atlas: &GlyphAtlas,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || atlas.page_count() == 0) { return; }
+    let pw = atlas.page_width as f32;
+    let ph = atlas.page_height as f32;
+    if (pw <= 0.0 || ph <= 0.0) { return; }
+    let size_q16 = (font_size * 65536.0) as u32;
+
+    var cur_y = origin_y;
+    for (var li: usize = 0; li < para.lines.len(); li += 1) {
+        let line = &para.lines[li];
+        let baseline_y = cur_y + line.ascent;
+        var pen_x = origin_x;
+        let g0 = line.glyph_start as usize;
+        let g1 = g0 + (line.glyph_count as usize);
+        var gi = g0;
+        while (gi < g1 && gi < para.glyphs.len()) {
+            let sg = &para.glyphs[gi];
+            let key = GlyphKey {
+                font_id: sg.font_id.raw(),
+                glyph_id: sg.glyph_id,
+                size_q16: size_q16,
+                subpixel_bin: 0,
+                format: ATLAS_FMT_A8,
+            };
+            if let ag = atlas.get_glyph(&key) {
+                if (ag.rect.page == 0 && ag.rect.w > 0 && ag.rect.h > 0) {
+                    let gx = ((pen_x + sg.x_offset + (ag.bearing_x as f32) + 0.5) as i32) as f32;
+                    let gy = ((baseline_y - sg.y_offset - (ag.bearing_y as f32) + 0.5) as i32) as f32;
+                    let gw = ag.rect.w as f32;
+                    let gh = ag.rect.h as f32;
+                    let u0 = (ag.rect.x as f32) / pw;
+                    let v0 = (ag.rect.y as f32) / ph;
+                    let u1 = ((ag.rect.x + ag.rect.w) as f32) / pw;
+                    let v1 = ((ag.rect.y + ag.rect.h) as f32) / ph;
+                    self.push_glyph_quad(gx, gy, gw, gh, clip_x, clip_y, clip_w, clip_h, u0, v0, u1, v1, color_rgba, false, opacity);
+                }
+            }
+            pen_x += sg.x_advance;
+            gi += 1;
+        }
+        cur_y += line.line_height;
+    }
 }
 
 /// Emits a textured image quad referencing an uploaded `ImageId` + UV rect.

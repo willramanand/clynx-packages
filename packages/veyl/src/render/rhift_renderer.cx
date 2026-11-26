@@ -97,6 +97,7 @@ import rhift::WriteSlice;
 import std::collection::ArrayList;
 import std::flags::Flags;
 import std::memory;
+import text::atlas::GlyphAtlas;
 
 const MAX_BATCH_QUADS: usize = 1024;
 const MAX_BATCH_WORDS: usize = 4096;
@@ -1590,6 +1591,19 @@ pub fn RhiftRenderer.upload_glyph_atlas_rgba(
     rgba: Slice<u8>,
 ) fails GpuError {
     return self.upload_rgba_texture(1, GLYPH_ATLAS_SLOT_ID, width, height, rgba);
+}
+
+/// Uploads page 0 of a CPU `GlyphAtlas` to the GPU glyph texture if dirty, then marks it clean.
+pub fn RhiftRenderer.sync_glyph_atlas(
+    self: &mut RhiftRenderer<B>,
+    atlas: &mut GlyphAtlas,
+) fails GpuError {
+    if (atlas.page_count() == 0 || !atlas.page_is_dirty(0)) {
+        return ok();
+    }
+    try self.upload_glyph_atlas_a8(atlas.page_width as u32, atlas.page_height as u32, atlas.page_pixels_a8(0));
+    atlas.mark_page_clean(0);
+    return ok();
 }
 
 pub fn RhiftRenderer.upload_glyph_atlas_a8(

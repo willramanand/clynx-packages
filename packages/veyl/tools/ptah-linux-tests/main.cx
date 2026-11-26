@@ -104,7 +104,9 @@ fn main() {
                 subpixel_bin: 0,
                 format: ATLAS_FMT_A8,
             };
-            check(rg.width > 0 && rg.height > 0 && atlas.get_or_alloc(key, rg.width as u16, rg.height as u16) != null, "FreeType A8 raster -> GlyphAtlas");
+            check(rg.width > 0 && rg.height > 0 && atlas.insert_a8(key, &rg) != null && atlas.page_is_dirty(0), "FreeType A8 raster -> GlyphAtlas page");
+            be.rasterize_paragraph_into_atlas(&p1, 16.0, &mut atlas);
+            check(atlas.glyph_count() >= 5, "FreeType paragraph atlas pack");
         } else {
             check(false, "FreeType rasterize_glyph");
         }

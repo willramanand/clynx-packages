@@ -70,6 +70,10 @@ import std::string::StringView;
 import text::atlas::ATLAS_FMT_A8;
 import text::atlas::GlyphAtlas;
 import text::atlas::GlyphKey;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+import text::backend::TextBackend;
 import tree::node_store::DIRTY_OWN_PAINT;
 import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NodeId;
@@ -78,11 +82,15 @@ import tree::node_store::PaintExt;
 import uix::compiler::compile_uix;
 
 @target::os("windows")
+import platform::win32::dwrite::DirectWriteBackend;
+@target::os("windows")
 import platform::win32::window::ChromeConfig;
 @target::os("windows")
 import platform::win32::window::Win32Window;
 @target::os("windows")
 import rhift::D3d12;
+@target::os("linux")
+import platform::linux::text_f15::PortableTextBackend;
 @target::os("linux")
 import platform::linux::window::LinuxWindow;
 
@@ -1947,6 +1955,160 @@ test "rhift_m1_vulkan_linux_node_store_and_uix" {
             assert(ok_u, "M1 Linux Vk rich .uix");
             assert(vr.debug_message_count() == 0, "M1 Linux Vk 0 debug messages");
             (move vr).close();
+        }
+    }
+}
+
+// =========================================================================
+// M2: Real Glyph Rasterization -> GlyphAtlas -> GPU Offscreen Text Render
+// =========================================================================
+
+fn assert_real_text_pixels(px: Slice<u8>, w: u32, h: u32) {
+    // Expect dark clear corner (0x10, 0x12, 0x18) and crisp bright glyph pixels inside text band y=16..56, x=16..180
+    let bg = px_at(px, w, 4, 4);
+    assert(abs_diff_u8(bg[0], 0x10) <= 2 && abs_diff_u8(bg[1], 0x12) <= 2 && abs_diff_u8(bg[2], 0x18) <= 2,
+        "M2 real text clear background");
+    var lit_px: u32 = 0;
+    for (var y: u32 = 16; y < 60 && y < h; y += 1) {
+        for (var x: u32 = 16; x < 180 && x < w; x += 1) {
+            let p = px_at(px, w, x, y);
+            if (p[0] > 180 && p[1] > 180 && p[2] > 180) {
+                lit_px += 1;
+            }
+        }
+    }
+    assert(lit_px >= 40, "real rasterized glyph pixels visible on GPU render target");
+}
+
+@target::os("windows")
+test "rhift_m2_d3d12_and_vulkan_real_text_render" {
+    var dw_opt: DirectWriteBackend? = null;
+    match DirectWriteBackend.new("Segoe UI") {
+        ok(d) => { dw_opt = move d; },
+        err(_) => { assert(false, "M2 DirectWrite init"); },
+    }
+    if let dw_init = move dw_opt {
+        var dw = move dw_init;
+        var para = ShapedParagraph.new();
+        let req = ParagraphReq {
+            text: "Ptah UI",
+            font_id: FontId.default_ui(),
+            font_size: 28.0,
+            max_width: null,
+            nowrap: true,
+        };
+        dw.shape_paragraph(&req, &mut para);
+        var atlas = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas(&para, 28.0, &mut atlas);
+
+        var list = PaintList.new();
+        list.push_shaped_paragraph(&para, 20.0, 18.0, 0.0, 0.0, 256.0, 80.0, 28.0, 0xF8FAFCFF, 1.0, &atlas);
+        assert(list.quads.len() >= 5, "M2 DirectWrite pushed real glyph quads");
+
+        let clear: f32[4] = [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0];
+        var d3d_px = ArrayList<u8>.new();
+        var d3d_idesc = InstanceDesc.defaults();
+        d3d_idesc.debug = DebugLevel.validation;
+        d3d_idesc.allow_software = true;
+        var d3d_inst_opt: Instance<D3d12>? = null;
+        match Instance<D3d12>.create(d3d_idesc) { ok(i) => { d3d_inst_opt = move i; }, err(_) => { assert(false, "M2 D3D12 inst"); }, }
+        if let d3d_inst = move d3d_inst_opt {
+            var warp_idx: usize = 0;
+            let ads = d3d_inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) { if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; } }
+            var dr_opt: RhiftRenderer<D3d12>? = null;
+            match RhiftRenderer<D3d12>.new(&d3d_inst, warp_idx, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "M2 D3D12 renderer"); }, }
+            if let dr_init = move dr_opt {
+                var dr = move dr_init;
+                var sync_d = false;
+                match dr.sync_glyph_atlas(&mut atlas) { ok() => { sync_d = true; }, err(_) => {}, }
+                assert(sync_d, "M2 D3D12 sync_glyph_atlas");
+                assert(!atlas.page_is_dirty(0), "atlas clean after sync");
+                var ok_d = false;
+                match dr.render_offscreen_rgba(256, 80, &list, clear, &mut d3d_px) { ok(_) => { ok_d = true; }, err(_) => {}, }
+                assert(ok_d, "M2 D3D12 text render");
+                assert_real_text_pixels(d3d_px.as_slice(), 256, 80);
+                assert(dr.debug_message_count() == 0, "M2 D3D12 0 debug messages");
+                (move dr).close();
+            }
+        }
+
+        // Force dirty re-sync onto Vulkan renderer and compare pixel parity!
+        var atlas2 = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas(&para, 28.0, &mut atlas2);
+        var vk_px = ArrayList<u8>.new();
+        var vk_idesc = InstanceDesc.defaults();
+        vk_idesc.debug = DebugLevel.validation;
+        vk_idesc.allow_software = true;
+        var vk_inst_opt: Instance<Vulkan>? = null;
+        match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "M2 Vk inst"); }, }
+        if let vk_inst = move vk_inst_opt {
+            var vr_opt: RhiftRenderer<Vulkan>? = null;
+            match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "M2 Vk renderer"); }, }
+            if let vr_init = move vr_opt {
+                var vr = move vr_init;
+                var sync_v = false;
+                match vr.sync_glyph_atlas(&mut atlas2) { ok() => { sync_v = true; }, err(_) => {}, }
+                assert(sync_v, "M2 Vk sync_glyph_atlas");
+                var ok_v = false;
+                match vr.render_offscreen_rgba(256, 80, &list, clear, &mut vk_px) { ok(_) => { ok_v = true; }, err(_) => {}, }
+                assert(ok_v, "M2 Vk text render");
+                assert_real_text_pixels(vk_px.as_slice(), 256, 80);
+                assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 3) == 0, "M2 D3D12 vs Vk text parity");
+                assert(vr.debug_message_count() == 0, "M2 Vk 0 debug messages");
+                (move vr).close();
+            }
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_m2_vulkan_linux_real_text_render" {
+    var ptb_opt: PortableTextBackend? = null;
+    match PortableTextBackend.new("") {
+        ok(b) => { ptb_opt = move b; },
+        err(_) => { assert(false, "M2 Linux PortableTextBackend init"); },
+    }
+    if let ptb_init = move ptb_opt {
+        var ptb = move ptb_init;
+        var para = ShapedParagraph.new();
+        let req = ParagraphReq {
+            text: "Ptah UI",
+            font_id: FontId.default_ui(),
+            font_size: 28.0,
+            max_width: null,
+            nowrap: true,
+        };
+        ptb.shape_paragraph(&req, &mut para);
+        var atlas = GlyphAtlas.new(256, 256, 2);
+        ptb.rasterize_paragraph_into_atlas(&para, 28.0, &mut atlas);
+
+        var list = PaintList.new();
+        list.push_shaped_paragraph(&para, 20.0, 18.0, 0.0, 0.0, 256.0, 80.0, 28.0, 0xF8FAFCFF, 1.0, &atlas);
+        assert(list.quads.len() >= 5, "M2 Linux FreeType pushed real glyph quads");
+
+        let clear: f32[4] = [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0];
+        var vk_px = ArrayList<u8>.new();
+        var vk_idesc = InstanceDesc.defaults();
+        vk_idesc.debug = DebugLevel.validation;
+        vk_idesc.allow_software = true;
+        var vk_inst_opt: Instance<Vulkan>? = null;
+        match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "M2 Linux Vk inst"); }, }
+        if let vk_inst = move vk_inst_opt {
+            var vr_opt: RhiftRenderer<Vulkan>? = null;
+            match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "M2 Linux Vk renderer"); }, }
+            if let vr_init = move vr_opt {
+                var vr = move vr_init;
+                var sync_lv = false;
+                match vr.sync_glyph_atlas(&mut atlas) { ok() => { sync_lv = true; }, err(_) => {}, }
+                assert(sync_lv, "M2 Linux Vk sync_glyph_atlas");
+                var ok_v = false;
+                match vr.render_offscreen_rgba(256, 80, &list, clear, &mut vk_px) { ok(_) => { ok_v = true; }, err(_) => {}, }
+                assert(ok_v, "M2 Linux Vk text render");
+                assert_real_text_pixels(vk_px.as_slice(), 256, 80);
+                assert(vr.debug_message_count() == 0, "M2 Linux Vk 0 debug messages");
+                (move vr).close();
+            }
         }
     }
 }

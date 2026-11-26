@@ -7,8 +7,12 @@ import std::dylib::Library;
 import std::memory;
 import std::string::String;
 import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
 import text::backend::FontId;
 import text::backend::ParagraphReq;
+pub import text::backend::RasterizedGlyph;
 import text::backend::ShapedGlyph;
 import text::backend::ShapedLine;
 import text::backend::ShapedParagraph;
@@ -21,17 +25,6 @@ pub enum TextF15Error {
     font_not_found,
     freetype_failed,
     harfbuzz_failed,
-}
-
-@target::os("linux")
-pub struct RasterizedGlyph {
-    pub glyph_id: u32;
-    pub width: u32;
-    pub height: u32;
-    pub bearing_x: i32;
-    pub bearing_y: i32;
-    pub advance_x: f32;
-    pub alpha_a8: ArrayList<u8>;
 }
 
 @target::os("linux")
@@ -1031,4 +1024,29 @@ pub fn PortableTextBackend.rasterize_glyph(
         }
     }
     return null;
+}
+
+/// Rasterizes all missing shaped glyphs in `para` into `atlas` using FreeType A8.
+@target::os("linux")
+pub fn PortableTextBackend.rasterize_paragraph_into_atlas(
+    self: &PortableTextBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    let size_q16 = (font_size * 65536.0) as u32;
+    for (var i: usize = 0; i < para.glyphs.len(); i += 1) {
+        let sg = &para.glyphs[i];
+        let key = GlyphKey {
+            font_id: sg.font_id.raw(),
+            glyph_id: sg.glyph_id,
+            size_q16: size_q16,
+            subpixel_bin: 0,
+            format: ATLAS_FMT_A8,
+        };
+        if (atlas.get_glyph(&key) != null) { continue; }
+        if let rg = self.rasterize_glyph(sg.glyph_id, font_size) {
+            discard atlas.insert_a8(key, &rg);
+        }
+    }
 }

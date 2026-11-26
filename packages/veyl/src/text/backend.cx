@@ -21,6 +21,17 @@ pub struct ShapedGlyph {
     pub is_color: bool;
 }
 
+/// CPU-rasterized 8-bit A8 coverage bitmap + glyph bearing/advance metrics.
+pub struct RasterizedGlyph {
+    pub glyph_id: u32;
+    pub width: u32;
+    pub height: u32;
+    pub bearing_x: i32;
+    pub bearing_y: i32;
+    pub advance_x: f32;
+    pub alpha_a8: ArrayList<u8>;
+}
+
 pub struct ShapedLine {
     pub byte_start: u32;
     pub byte_end: u32;

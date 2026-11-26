@@ -5,6 +5,7 @@ import std::collection::Map;
 import std::hash::Hash;
 import std::hash::SipHash13;
 import std::ops::Eq;
+import text::backend::RasterizedGlyph;
 
 pub const ATLAS_FMT_A8: u8 = 0;
 pub const ATLAS_FMT_SUBPIXEL_RGB: u8 = 1;
@@ -43,6 +44,13 @@ pub struct AtlasRect {
     pub epoch: u32;
 }
 
+pub struct AtlasGlyph {
+    pub rect: AtlasRect;
+    pub bearing_x: i16;
+    pub bearing_y: i16;
+    pub advance_x: f32;
+}
+
 struct Shelf {
     y: u16;
     height: u16;
@@ -53,15 +61,22 @@ struct AtlasPage {
     width: u16;
     height: u16;
     next_y: u16;
+    dirty: bool;
     shelves: ArrayList<Shelf>;
+    pixels_a8: ArrayList<u8>;
 }
 
 fn AtlasPage.new(width: u16, height: u16): AtlasPage {
+    var px = ArrayList<u8>.new();
+    let total = (width as usize) * (height as usize);
+    discard px.try_resize_zeroed(total);
     return {
         width: width,
         height: height,
         next_y: 0,
+        dirty: total > 0,
         shelves: ArrayList<Shelf>.new(),
+        pixels_a8: move px,
     };
 }
 
@@ -114,6 +129,7 @@ pub struct GlyphAtlas {
     pub resets: u32;
     pages: ArrayList<AtlasPage>;
     entries: Map<GlyphKey, AtlasRect>;
+    glyphs: Map<GlyphKey, AtlasGlyph>;
 }
 
 pub fn GlyphAtlas.new(page_width: u16, page_height: u16, max_pages: u16): GlyphAtlas {
@@ -128,6 +144,7 @@ pub fn GlyphAtlas.new(page_width: u16, page_height: u16, max_pages: u16): GlyphA
         resets: 0,
         pages: ArrayList<AtlasPage>.new(),
         entries: Map<GlyphKey, AtlasRect>.new(),
+        glyphs: Map<GlyphKey, AtlasGlyph>.new(),
     };
 }
 
@@ -139,6 +156,28 @@ pub fn GlyphAtlas.get(self: &GlyphAtlas, key: &GlyphKey): AtlasRect? {
         return *r;
     }
     return null;
+}
+
+pub fn GlyphAtlas.get_glyph(self: &GlyphAtlas, key: &GlyphKey): AtlasGlyph? {
+    if let g = self.glyphs.get(key) {
+        return *g;
+    }
+    return null;
+}
+
+pub fn GlyphAtlas.page_pixels_a8(self: &GlyphAtlas, page: usize): Slice<u8> {
+    return self.pages[page].pixels_a8.as_slice();
+}
+
+pub fn GlyphAtlas.page_is_dirty(self: &GlyphAtlas, page: usize): bool {
+    if (page >= self.pages.len()) { return false; }
+    return self.pages[page].dirty;
+}
+
+pub fn GlyphAtlas.mark_page_clean(self: &mut GlyphAtlas, page: usize) {
+    if (page < self.pages.len()) {
+        self.pages[page].dirty = false;
+    }
 }
 
 /// Looks up or allocates space for `key` with pixel dimensions `(w, h)`.
@@ -176,6 +215,7 @@ pub fn GlyphAtlas.get_or_alloc(self: &mut GlyphAtlas, key: GlyphKey, w: u16, h: 
     self.epoch += 1;
     self.resets += 1;
     self.entries.clear();
+    self.glyphs.clear();
     self.pages.clear();
     var fresh = AtlasPage.new(self.page_width, self.page_height);
     if let pos = fresh.alloc(w, h, self.padding) {
@@ -183,6 +223,45 @@ pub fn GlyphAtlas.get_or_alloc(self: &mut GlyphAtlas, key: GlyphKey, w: u16, h: 
         let rect = AtlasRect { page: 0, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
         discard self.entries.insert(key, rect);
         return rect;
+    }
+    return null;
+}
+
+/// Inserts a rasterized A8 glyph bitmap into the CPU page buffer (marking page dirty for GPU sync).
+pub fn GlyphAtlas.insert_a8(self: &mut GlyphAtlas, key: GlyphKey, g: &RasterizedGlyph): AtlasGlyph? {
+    if let existing = self.glyphs.get(&key) {
+        return *existing;
+    }
+    if (g.width > (self.page_width as u32) || g.height > (self.page_height as u32)) {
+        return null;
+    }
+    let rect_opt = self.get_or_alloc(key, g.width as u16, g.height as u16);
+    if let rect = rect_opt {
+        let p = rect.page as usize;
+        let gw = g.width as usize;
+        let gh = g.height as usize;
+        if (p < self.pages.len() && gw > 0 && gh > 0 && g.alpha_a8.len() >= gw * gh) {
+            let pw = self.pages[p].width as usize;
+            let dst = self.pages[p].pixels_a8.as_mut_slice();
+            let src = g.alpha_a8.as_slice();
+            for (var row: usize = 0; row < gh; row += 1) {
+                let dy = (rect.y as usize) + row;
+                let dst_off = dy * pw + (rect.x as usize);
+                let src_off = row * gw;
+                for (var col: usize = 0; col < gw; col += 1) {
+                    dst[dst_off + col] = src[src_off + col];
+                }
+            }
+            self.pages[p].dirty = true;
+        }
+        let ag = AtlasGlyph {
+            rect: rect,
+            bearing_x: g.bearing_x as i16,
+            bearing_y: g.bearing_y as i16,
+            advance_x: g.advance_x,
+        };
+        discard self.glyphs.insert(key, ag);
+        return ag;
     }
     return null;
 }
@@ -217,4 +296,34 @@ test "glyph_atlas_lazy_growth_cache_and_epoch_reset" {
         }
     }
     assert(atlas.resets >= 1 && atlas.epoch >= 2, "atlas reset gracefully instead of failing");
+}
+
+test "glyph_atlas_a8_pixel_blit_dirty_and_whitespace" {
+    var atlas = GlyphAtlas.new(32, 32, 1);
+    assert(!atlas.page_is_dirty(0), "no pages dirty before alloc");
+
+    var alpha = ArrayList<u8>.new();
+    alpha.push(10); alpha.push(20); alpha.push(30);
+    alpha.push(40); alpha.push(255); alpha.push(60);
+    let rg = RasterizedGlyph {
+        glyph_id: 42, width: 3, height: 2, bearing_x: 1, bearing_y: 8, advance_x: 7.5, alpha_a8: move alpha,
+    };
+    let k = GlyphKey { font_id: 1, glyph_id: 42, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    let ag = atlas.insert_a8(k, &rg);
+    assert(ag != null && atlas.page_is_dirty(0), "insert marks page dirty");
+    let px = atlas.page_pixels_a8(0);
+    assert(px[0] == 10 && px[2] == 30 && px[32] == 40 && px[33] == 255, "alpha pixels blitted into page row stride");
+    atlas.mark_page_clean(0);
+    assert(!atlas.page_is_dirty(0), "page marked clean after GPU upload");
+
+    // Whitespace 0x0 glyph inserts cleanly
+    let ws = RasterizedGlyph {
+        glyph_id: 3, width: 0, height: 0, bearing_x: 0, bearing_y: 0, advance_x: 4.5, alpha_a8: ArrayList<u8>.new(),
+    };
+    let kw = GlyphKey { font_id: 1, glyph_id: 3, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    if let aw = atlas.insert_a8(kw, &ws) {
+        assert(aw.advance_x == 4.5 && aw.rect.w == 0 && aw.rect.h == 0, "whitespace glyph metrics preserved");
+    } else {
+        assert(false, "expected whitespace insert");
+    }
 }
