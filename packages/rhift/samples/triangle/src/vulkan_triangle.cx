@@ -333,56 +333,51 @@ fn create_instance_bundle(enable_debug: bool, need_surface: bool): VkInstanceBun
         try check_vk((vkg.create_instance)(&raw inst_ci, null, (&raw mut inst_slot).cast<vk::VkInstance>()));
     }
     if let inst_raw = inst_slot {
-        var inst_opt: vk::VkInstance? = null;
-        unsafe {
-            inst_opt = memory::transmute<vk::VkInstance>(inst_raw);
-        }
-        if let inst = inst_opt {
-            match VkInstanceFns.load(gipa, inst, enable_debug, need_surface) {
-                ok(vki) => {
-                    var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
-                    if (enable_debug) {
-                        if let fn_create_dbg = vki.create_debug_messenger {
-                            var dbg_r = vk::VkResult.VK_SUCCESS;
-                            unsafe {
-                                dbg_r = fn_create_dbg(inst, &raw dbg_ci, null, &raw mut messenger);
-                            }
-                            if (dbg_r != vk::VkResult.VK_SUCCESS) {
-                                unsafe {
-                                    (vki.destroy_instance)(inst, null);
-                                }
-                                return err(VkError.vk_result { code: dbg_r.raw() });
-                            }
-                        } else {
+        let inst = inst_raw.cast<vk::VkInstance_T>();
+        match VkInstanceFns.load(gipa, inst, enable_debug, need_surface) {
+            ok(vki) => {
+                var messenger = vk::VkDebugUtilsMessengerEXT.from_repr(0);
+                if (enable_debug) {
+                    if let fn_create_dbg = vki.create_debug_messenger {
+                        var dbg_r = vk::VkResult.VK_SUCCESS;
+                        unsafe {
+                            dbg_r = fn_create_dbg(inst, &raw dbg_ci, null, &raw mut messenger);
+                        }
+                        if (dbg_r != vk::VkResult.VK_SUCCESS) {
                             unsafe {
                                 (vki.destroy_instance)(inst, null);
                             }
-                            return err(VkError.validation_unavailable);
+                            return err(VkError.vk_result { code: dbg_r.raw() });
                         }
+                    } else {
+                        unsafe {
+                            (vki.destroy_instance)(inst, null);
+                        }
+                        return err(VkError.validation_unavailable);
                     }
-                    return ok(VkInstanceBundle {
-                        lib: move lib,
-                        counters: move counters,
-                        gipa: gipa,
-                        vki: vki,
-                        instance: inst,
-                        messenger: messenger,
-                        debug_enabled: enable_debug,
-                    });
-                },
-                err(e) => {
-                    // Best-effort destroy live VkInstance before counters drop and loader library unloads.
-                    match vulkan_loader::load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance".ptr()) {
-                        ok(fn_dest) => {
-                            unsafe {
-                                fn_dest(inst, null);
-                            }
-                        },
-                        err(e2) => {},
-                    }
-                    return err(e);
-                },
-            }
+                }
+                return ok(VkInstanceBundle {
+                    lib: move lib,
+                    counters: move counters,
+                    gipa: gipa,
+                    vki: vki,
+                    instance: inst,
+                    messenger: messenger,
+                    debug_enabled: enable_debug,
+                });
+            },
+            err(e) => {
+                // Best-effort destroy live VkInstance before counters drop and loader library unloads.
+                match vulkan_loader::load_inst_fn<vk::PFN_vkDestroyInstance>(gipa, inst, c"vkDestroyInstance".ptr()) {
+                    ok(fn_dest) => {
+                        unsafe {
+                            fn_dest(inst, null);
+                        }
+                    },
+                    err(e2) => {},
+                }
+                return err(e);
+            },
         }
     }
     return err(VkError.vk_result { code: -3 });
@@ -475,7 +470,7 @@ fn pick_physical_device(
         unsafe {
             let slot_ptr = devs.as_ptr().add(i).cast<void*?>();
             if let raw_p = slot_ptr.read() {
-                phys_opt = memory::transmute<vk::VkPhysicalDevice>(raw_p);
+                phys_opt = raw_p.cast<vk::VkPhysicalDevice_T>();
             }
         }
         if let phys = phys_opt {
@@ -878,145 +873,133 @@ fn create_device_bundle(
         try check_vk((ib.vki.create_device)(sel.physical, &raw dev_ci, null, (&raw mut dev_slot).cast<vk::VkDevice>()));
     }
     if let dev_raw = dev_slot {
-        var dev_opt: vk::VkDevice? = null;
-        unsafe {
-            dev_opt = memory::transmute<vk::VkDevice>(dev_raw);
-        }
-        if let dev = dev_opt {
-            let vkd_res = VkDeviceFns.load(ib.vki.get_device_proc_addr, dev, need_swapchain);
-            match vkd_res {
-                ok(vkd) => {
-                    var queue_slot: void*? = null;
+        let dev = dev_raw.cast<vk::VkDevice_T>();
+        let vkd_res = VkDeviceFns.load(ib.vki.get_device_proc_addr, dev, need_swapchain);
+        match vkd_res {
+            ok(vkd) => {
+                var queue_slot: void*? = null;
+                unsafe {
+                    (vkd.get_device_queue)(dev, sel.queue_family, 0, (&raw mut queue_slot).cast<vk::VkQueue>());
+                }
+                if let queue_raw = queue_slot {
+                    let queue = queue_raw.cast<vk::VkQueue_T>();
+                    // Build RAII bundle early so any subsequent failure destroys partial handles cleanly!
+                    var bundle = VkDeviceBundle {
+                        vkd: vkd,
+                        physical: sel.physical,
+                        queue_family: sel.queue_family,
+                        device: dev,
+                        queue: queue,
+                        cmd_pool: vk::VkCommandPool.from_repr(0),
+                        cmd_buf: null,
+                        fence: vk::VkFence.from_repr(0),
+                        pipeline_layout: vk::VkPipelineLayout.from_repr(0),
+                        pipeline: vk::VkPipeline.from_repr(0),
+                    };
+
+                    let pool_ci = vk::VkCommandPoolCreateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                        pNext: null,
+                        flags: vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT.raw() as u32,
+                        queueFamilyIndex: sel.queue_family,
+                    };
                     unsafe {
-                        (vkd.get_device_queue)(dev, sel.queue_family, 0, (&raw mut queue_slot).cast<vk::VkQueue>());
+                        try check_vk((bundle.vkd.create_command_pool)(
+                            bundle.device,
+                            &raw pool_ci,
+                            null,
+                            &raw mut bundle.cmd_pool,
+                        ));
                     }
-                    if let queue_raw = queue_slot {
-                        var queue_opt: vk::VkQueue? = null;
+
+                    let cb_ai = vk::VkCommandBufferAllocateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                        pNext: null,
+                        commandPool: bundle.cmd_pool,
+                        level: vk::VkCommandBufferLevel.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                        commandBufferCount: 1,
+                    };
+                    var cb_slot: void*? = null;
+                    unsafe {
+                        try check_vk((bundle.vkd.allocate_command_buffers)(
+                            bundle.device,
+                            &raw cb_ai,
+                            (&raw mut cb_slot).cast<vk::VkCommandBuffer>(),
+                        ));
+                    }
+                    if let cb_raw = cb_slot {
+                        bundle.cmd_buf = cb_raw.cast<vk::VkCommandBuffer_T>();
+                    } else {
+                        return err(VkError.vk_result { code: -3 });
+                    }
+
+                    let fence_ci = vk::VkFenceCreateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+                        pNext: null,
+                        flags: 0,
+                    };
+                    unsafe {
+                        try check_vk((bundle.vkd.create_fence)(
+                            bundle.device,
+                            &raw fence_ci,
+                            null,
+                            &raw mut bundle.fence,
+                        ));
+                    }
+
+                    let push_range = vk::VkPushConstantRange {
+                        stageFlags: (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT
+                            | vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT).raw() as u32,
+                        offset: 0,
+                        size: 40,
+                    };
+                    let pl_ci = vk::VkPipelineLayoutCreateInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                        pNext: null,
+                        flags: 0,
+                        setLayoutCount: 0,
+                        pSetLayouts: null,
+                        pushConstantRangeCount: 1,
+                        pPushConstantRanges: &raw push_range,
+                    };
+                    unsafe {
+                        try check_vk((bundle.vkd.create_pipeline_layout)(
+                            bundle.device,
+                            &raw pl_ci,
+                            null,
+                            &raw mut bundle.pipeline_layout,
+                        ));
+                    }
+
+                    bundle.pipeline = try create_triangle_pipeline(
+                        &bundle.vkd,
+                        bundle.device,
+                        bundle.pipeline_layout,
+                        pipeline_format,
+                    );
+                    return ok(move bundle);
+                }
+                unsafe {
+                    (vkd.destroy_device)(dev, null);
+                }
+                return err(VkError.vk_result { code: -3 });
+            },
+            err(e) => {
+                // Best-effort destroy device if device fn table load failed.
+                match vulkan_loader::load_dev_fn<vk::PFN_vkDestroyDevice>(
+                    ib.vki.get_device_proc_addr,
+                    dev,
+                    c"vkDestroyDevice".ptr(),
+                ) {
+                    ok(fn_dest) => {
                         unsafe {
-                            queue_opt = memory::transmute<vk::VkQueue>(queue_raw);
+                            fn_dest(dev, null);
                         }
-                        if let queue = queue_opt {
-                            // Build RAII bundle early so any subsequent failure destroys partial handles cleanly!
-                            var bundle = VkDeviceBundle {
-                                vkd: vkd,
-                                physical: sel.physical,
-                                queue_family: sel.queue_family,
-                                device: dev,
-                                queue: queue,
-                                cmd_pool: vk::VkCommandPool.from_repr(0),
-                                cmd_buf: null,
-                                fence: vk::VkFence.from_repr(0),
-                                pipeline_layout: vk::VkPipelineLayout.from_repr(0),
-                                pipeline: vk::VkPipeline.from_repr(0),
-                            };
-
-                            let pool_ci = vk::VkCommandPoolCreateInfo {
-                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-                                pNext: null,
-                                flags: vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT.raw() as u32,
-                                queueFamilyIndex: sel.queue_family,
-                            };
-                            unsafe {
-                                try check_vk((bundle.vkd.create_command_pool)(
-                                    bundle.device,
-                                    &raw pool_ci,
-                                    null,
-                                    &raw mut bundle.cmd_pool,
-                                ));
-                            }
-
-                            let cb_ai = vk::VkCommandBufferAllocateInfo {
-                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-                                pNext: null,
-                                commandPool: bundle.cmd_pool,
-                                level: vk::VkCommandBufferLevel.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-                                commandBufferCount: 1,
-                            };
-                            var cb_slot: void*? = null;
-                            unsafe {
-                                try check_vk((bundle.vkd.allocate_command_buffers)(
-                                    bundle.device,
-                                    &raw cb_ai,
-                                    (&raw mut cb_slot).cast<vk::VkCommandBuffer>(),
-                                ));
-                            }
-                            if let cb_raw = cb_slot {
-                                unsafe {
-                                    bundle.cmd_buf = memory::transmute<vk::VkCommandBuffer>(cb_raw);
-                                }
-                            } else {
-                                return err(VkError.vk_result { code: -3 });
-                            }
-
-                            let fence_ci = vk::VkFenceCreateInfo {
-                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-                                pNext: null,
-                                flags: 0,
-                            };
-                            unsafe {
-                                try check_vk((bundle.vkd.create_fence)(
-                                    bundle.device,
-                                    &raw fence_ci,
-                                    null,
-                                    &raw mut bundle.fence,
-                                ));
-                            }
-
-                            let push_range = vk::VkPushConstantRange {
-                                stageFlags: (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT
-                                    | vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT).raw() as u32,
-                                offset: 0,
-                                size: 40,
-                            };
-                            let pl_ci = vk::VkPipelineLayoutCreateInfo {
-                                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                                pNext: null,
-                                flags: 0,
-                                setLayoutCount: 0,
-                                pSetLayouts: null,
-                                pushConstantRangeCount: 1,
-                                pPushConstantRanges: &raw push_range,
-                            };
-                            unsafe {
-                                try check_vk((bundle.vkd.create_pipeline_layout)(
-                                    bundle.device,
-                                    &raw pl_ci,
-                                    null,
-                                    &raw mut bundle.pipeline_layout,
-                                ));
-                            }
-
-                            bundle.pipeline = try create_triangle_pipeline(
-                                &bundle.vkd,
-                                bundle.device,
-                                bundle.pipeline_layout,
-                                pipeline_format,
-                            );
-                            return ok(move bundle);
-                        }
-                    }
-                    unsafe {
-                        (vkd.destroy_device)(dev, null);
-                    }
-                    return err(VkError.vk_result { code: -3 });
-                },
-                err(e) => {
-                    // Best-effort destroy device if device fn table load failed.
-                    match vulkan_loader::load_dev_fn<vk::PFN_vkDestroyDevice>(
-                        ib.vki.get_device_proc_addr,
-                        dev,
-                        c"vkDestroyDevice".ptr(),
-                    ) {
-                        ok(fn_dest) => {
-                            unsafe {
-                                fn_dest(dev, null);
-                            }
-                        },
-                        err(e2) => {},
-                    }
-                    return err(e);
-                },
-            }
+                    },
+                    err(e2) => {},
+                }
+                return err(e);
+            },
         }
     }
     return err(VkError.vk_result { code: -3 });

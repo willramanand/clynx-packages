@@ -428,7 +428,7 @@ fn create_swapchain_hwnd(
     };
     let queue_unk = try queue.cast<d3d::IUnknown>();
     unsafe {
-        let hwnd = memory::transmute<d3d::HWND__*>(hwnd_raw);
+        let hwnd = hwnd_raw.cast<d3d::HWND__>();
         let sc1 = try factory.get().CreateSwapChainForHwnd(queue_unk.get(), hwnd, &sc_desc, null, null);
         return sc1.cast<d3d::IDXGISwapChain3>();
     }

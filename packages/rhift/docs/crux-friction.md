@@ -166,7 +166,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-014 (G1.5) — `ptr.cast<T>()` rejects `c opaque` pointee types (`E0607`)
 - **Severity**: `minor`
-- **Status**: accepted (Crux team 2026-11-25, RF1)
+- **Status**: resolved in cairn `e5176310` (`RF1.h`; `memory::transmute` replaced with `.cast<T>()` on `c opaque` handles across `d3d12_triangle.cx`, `vulkan_loader.cx`, and `vulkan_triangle.cx`)
 - **Repro**:
   ```crux
   // vk::VkInstance_T and vk::xcb_connection_t are `pub c opaque`.

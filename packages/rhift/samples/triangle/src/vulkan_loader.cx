@@ -538,15 +538,11 @@ pub fn create_platform_surface(
     native: &NativeHandles,
 ): vk::VkSurfaceKHR fails VkError {
     let fn_create = try load_inst_fn<vk::PFN_vkCreateXcbSurfaceKHR>(gipa, inst, c"vkCreateXcbSurfaceKHR".ptr());
-    var conn: vk::xcb_connection_t*? = null;
-    unsafe {
-        conn = memory::transmute<vk::xcb_connection_t*>(native.connection);
-    }
     let ci = vk::VkXcbSurfaceCreateInfoKHR {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
         pNext: null,
         flags: 0,
-        connection: conn,
+        connection: native.connection.cast<vk::xcb_connection_t>(),
         window: native.window,
     };
     var surf = vk::VkSurfaceKHR.from_repr(0);
