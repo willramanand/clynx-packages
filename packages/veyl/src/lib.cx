@@ -100,7 +100,13 @@ pub import platform::linux::window::LinuxWindowError;
 @target::os("linux")
 pub import platform::linux::window::SurfaceRole;
 @target::os("linux")
+pub import platform::linux::window::WaylandGlobals;
+@target::os("linux")
+pub import platform::linux::window::WaylandImeState;
+@target::os("linux")
 pub import platform::linux::window::WaylandSession;
+@target::os("linux")
+pub import platform::linux::window::WaylandSurface;
 @target::os("linux")
 pub import platform::linux::window::XkbState;
 @target::os("linux")

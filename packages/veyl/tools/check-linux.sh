@@ -41,6 +41,13 @@ printf '[check-linux] building & running P6.1 + P6.2 suite (Release)\n'
   -o "$work_dir/ptah_linux_rel"
 xvfb-run -a dbus-run-session -- "$work_dir/ptah_linux_rel"
 
+if [[ -n "${WAYLAND_DISPLAY:-}" && -S "/mnt/wslg/runtime-dir/${WAYLAND_DISPLAY}" ]]; then
+  printf '[check-linux] probing live WSLg Wayland compositor (%s)\n' "$WAYLAND_DISPLAY"
+  wl_out="$(XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir xvfb-run -a dbus-run-session -- "$work_dir/ptah_linux_dbg")"
+  printf '%s\n' "$wl_out"
+  printf '%s\n' "$wl_out" | grep -q "WAYLAND_LIVE_OK"
+fi
+
 printf '[check-linux] building & running live cross-process D-Bus AT-SPI2 Lumen probe\n'
 "$cruxc_bin" build "$repo_root/tools/ptah-atspi-probe/main.cx" \
   --module-root "$repo_root/src" \

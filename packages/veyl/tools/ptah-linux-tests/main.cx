@@ -21,6 +21,7 @@ import platform::linux::text_f15::PortableTextBackend;
 import platform::linux::window::LinuxEvent;
 import platform::linux::window::LinuxWindow;
 import platform::linux::window::SurfaceRole;
+import platform::linux::window::WaylandSession;
 import platform::linux::window::XkbState;
 import platform::linux::window::is_wayland_available;
 import render::backend::FrameReport;
@@ -145,8 +146,37 @@ fn main() {
         check(saw_close, "LinuxWindow received WM_DELETE_WINDOW");
     }
 
-    let _wl = is_wayland_available();
     let _shell_role = SurfaceRole.layer_shell { layer: 2, anchor: 15, exclusive_zone: 32 };
+    let _wl_avail = is_wayland_available();
+    match WaylandSession.connect() {
+        ok(wl0) => {
+            var wl = move wl0;
+            let wg = wl.globals();
+            check(wg.total_count > 0 && wg.has_compositor && wg.has_xdg_wm_base, "Live Wayland globals discovered");
+            match wl.create_surface(.toplevel, "Ptah Linux Probe", "org.ptah.probe", 640, 480) {
+                ok(ws0) => {
+                    var ws = move ws0;
+                    check(ws.native_surface() != 0 && ws.is_configured(), "Wayland xdg_toplevel surface configured");
+                    var cfg_bit = "0";
+                    if (ws.is_configured()) { cfg_bit = "1"; }
+                    var msg = String.from("WAYLAND_LIVE_OK globals=");
+                    var nbuf = ArrayList<u8>.new();
+                    let n = wg.total_count;
+                    if (n >= 10) { nbuf.push((48 + ((n / 10) % 10)) as u8); }
+                    nbuf.push((48 + (n % 10)) as u8);
+                    let nstr = String.from_utf8_lossy(nbuf.as_slice());
+                    msg.push_str(nstr.view());
+                    msg.push_str(" configured=");
+                    msg.push_str(cfg_bit);
+                    discard io::println(msg.view());
+                },
+                err(_) => { check(false, "WaylandSession.create_surface failed"); },
+            };
+        },
+        err(_) => {
+            discard io::println("WAYLAND_NO_COMPOSITOR");
+        },
+    };
 
     // 3. P6.2 VeryaOS Lumen shell headless + AT-SPI2 role & D-Bus publish check
     check(role_to_atspi(ROLE_WINDOW) == ATSPI_ROLE_FRAME, "ROLE_WINDOW -> AT-SPI Frame");
