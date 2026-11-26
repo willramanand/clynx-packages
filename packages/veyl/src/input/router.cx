@@ -1,0 +1,479 @@
+module input::router;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_CLIP;
+import tree::node_store::FLAG_DISABLED;
+import tree::node_store::FLAG_FOCUSABLE;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+
+pub const MOD_SHIFT: u8 = 1 << 0;
+pub const MOD_CTRL: u8 = 1 << 1;
+pub const MOD_ALT: u8 = 1 << 2;
+pub const MOD_META: u8 = 1 << 3;
+
+pub struct KeyStroke {
+    pub key: u32;
+    pub mods: u8;
+}
+
+pub fn KeyStroke.eq(self: KeyStroke, other: KeyStroke): bool {
+    return self.key == other.key && self.mods == other.mods;
+}
+
+/// Action identifier resolved by Keymap.
+pub distinct ActionId: u32;
+
+pub fn ActionId.from_u32(v: u32): ActionId => ActionId.from_repr(v);
+pub fn ActionId.raw(self: ActionId): u32 => self.repr();
+
+pub enum KeyMatch {
+    none,
+    pending,
+    action { id: ActionId },
+}
+
+struct KeyBinding {
+    context: String;        // empty = global
+    first: KeyStroke;
+    has_second: bool;
+    second: KeyStroke;
+    action: ActionId;
+}
+
+/// GPUI-style context-aware keymap with single-stroke and 2-stroke chord resolution.
+pub struct Keymap {
+    bindings: ArrayList<KeyBinding>;
+    has_pending: bool;
+    pending_first: KeyStroke;
+}
+
+pub fn Keymap.new(): Keymap {
+    return {
+        bindings: ArrayList<KeyBinding>.new(),
+        has_pending: false,
+        pending_first: KeyStroke { key: 0, mods: 0 },
+    };
+}
+
+pub fn Keymap.bind(self: &mut Keymap, context: StringView, stroke: KeyStroke, action: ActionId) {
+    self.bindings.push(KeyBinding {
+        context: String.from(context),
+        first: stroke,
+        has_second: false,
+        second: KeyStroke { key: 0, mods: 0 },
+        action: action,
+    });
+}
+
+pub fn Keymap.bind_chord(self: &mut Keymap, context: StringView, first: KeyStroke, second: KeyStroke, action: ActionId) {
+    self.bindings.push(KeyBinding {
+        context: String.from(context),
+        first: first,
+        has_second: true,
+        second: second,
+        action: action,
+    });
+}
+
+pub fn Keymap.clear_pending(self: &mut Keymap) {
+    self.has_pending = false;
+}
+
+// TEMP WORKAROUND P-009: Crux does not yet support Slice<StringView> / StringView[N].
+pub struct ContextStack {
+    items: ArrayList<String>;
+}
+
+pub fn ContextStack.new(): ContextStack {
+    return { items: ArrayList<String>.new() };
+}
+
+pub fn ContextStack.push(self: &mut ContextStack, ctx: StringView) {
+    self.items.push(String.from(ctx));
+}
+
+pub fn ContextStack.clear(self: &mut ContextStack) {
+    self.items.clear();
+}
+
+pub fn ContextStack.contains(self: &ContextStack, ctx: StringView): bool {
+    for (var i: usize = 0; i < self.items.len(); i += 1) {
+        if (self.items[i] == ctx) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn context_matches(binding_ctx: &String, active_contexts: &ContextStack): bool {
+    if (binding_ctx.is_empty()) {
+        return true;
+    }
+    return active_contexts.contains(binding_ctx.view());
+}
+
+/// Resolves `stroke` against `active_contexts` (most specific context first; later bindings win).
+pub fn Keymap.resolve(self: &mut Keymap, active_contexts: &ContextStack, stroke: KeyStroke): KeyMatch {
+    if (self.has_pending) {
+        let first = self.pending_first;
+        self.has_pending = false;
+        var i = self.bindings.len();
+        while (i > 0) {
+            i -= 1;
+            let b = &self.bindings[i];
+            if (b.has_second && b.first.eq(first) && b.second.eq(stroke) && context_matches(&b.context, active_contexts)) {
+                return .action { id: b.action };
+            }
+        }
+        // Chord missed -> fall through to match `stroke` as a fresh stroke.
+    }
+
+    // Check if `stroke` starts a chord in active context.
+    for (var i: usize = 0; i < self.bindings.len(); i += 1) {
+        let b = &self.bindings[i];
+        if (b.has_second && b.first.eq(stroke) && context_matches(&b.context, active_contexts)) {
+            self.has_pending = true;
+            self.pending_first = stroke;
+            return .pending;
+        }
+    }
+
+    // Match single-stroke binding (later binding in same/active context wins).
+    var i = self.bindings.len();
+    while (i > 0) {
+        i -= 1;
+        let b = &self.bindings[i];
+        if (!b.has_second && b.first.eq(stroke) && context_matches(&b.context, active_contexts)) {
+            return .action { id: b.action };
+        }
+    }
+
+    return .none;
+}
+
+/// Back-to-front retained hit-testing over NodeStore with clip & scroll handling.
+pub fn hit_test(store: &NodeStore, root: NodeId, x: f32, y: f32): NodeId {
+    if (!store.is_alive(root)) {
+        return NodeId.invalid();
+    }
+    let hit_slot = hit_test_slot(store, root.index(), 0.0, 0.0, x, y);
+    if (hit_slot == NONE_SLOT) {
+        return NodeId.invalid();
+    }
+    return store.node_id_at(hit_slot);
+}
+
+/// Pre-query for Vortex HUD pass-through & VeryaOS shaped chrome (`os-shell.md` R-16).
+pub fn surface_hit(store: &NodeStore, root: NodeId, x: f32, y: f32): bool {
+    return hit_test(store, root, x, y).is_valid();
+}
+
+fn hit_test_slot(store: &NodeStore, slot: u32, ox: f32, oy: f32, px: f32, py: f32): u32 {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return NONE_SLOT;
+    }
+    let b = store.box_at(slot);
+    let ax = ox + b.x;
+    let ay = oy + b.y;
+    let inside = px >= ax && px < (ax + b.w) && py >= ay && py < (ay + b.h);
+
+    let clips = (link.flags & FLAG_CLIP) != 0
+        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL
+        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL;
+    if (clips && !inside) {
+        return NONE_SLOT;
+    }
+
+    // Walk children back-to-front (last painted child wins).
+    let child_ox = ax - b.scroll_x;
+    let child_oy = ay - b.scroll_y;
+    var child = link.last_child;
+    while (child != NONE_SLOT) {
+        let hit = hit_test_slot(store, child, child_ox, child_oy, px, py);
+        if (hit != NONE_SLOT) {
+            return hit;
+        }
+        child = store.link_at(child).prev_sibling;
+    }
+
+    if (inside) {
+        return slot;
+    }
+    return NONE_SLOT;
+}
+
+pub struct FocusScope {
+    pub root: NodeId;
+    pub trap: bool;
+    pub restore_to: NodeId;
+}
+
+/// Manages keyboard focus, `:focus-visible` modality, pointer capture, and modal focus traps.
+pub struct FocusManager {
+    pub focused: NodeId;
+    pub focus_visible: bool;
+    pub pointer_capture: NodeId;
+    scopes: ArrayList<FocusScope>;
+}
+
+pub fn FocusManager.new(): FocusManager {
+    return {
+        focused: NodeId.invalid(),
+        focus_visible: false,
+        pointer_capture: NodeId.invalid(),
+        scopes: ArrayList<FocusScope>.new(),
+    };
+}
+
+fn is_focusable_slot(store: &NodeStore, slot: u32): bool {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE) { return false; }
+    if ((link.flags & FLAG_VISIBLE) == 0) { return false; }
+    if ((link.flags & FLAG_HIDDEN) != 0) { return false; }
+    if ((link.flags & FLAG_DISABLED) != 0) { return false; }
+    return (link.flags & FLAG_FOCUSABLE) != 0;
+}
+
+pub fn FocusManager.focus(self: &mut FocusManager, store: &NodeStore, node: NodeId, via_keyboard: bool): bool {
+    if (!store.is_alive(node) || !is_focusable_slot(store, node.index())) {
+        return false;
+    }
+    self.focused = node;
+    self.focus_visible = via_keyboard;
+    return true;
+}
+
+pub fn FocusManager.blur(self: &mut FocusManager) {
+    self.focused = NodeId.invalid();
+    self.focus_visible = false;
+}
+
+pub fn FocusManager.capture_pointer(self: &mut FocusManager, store: &NodeStore, node: NodeId): bool {
+    if (!store.is_alive(node)) { return false; }
+    self.pointer_capture = node;
+    return true;
+}
+
+pub fn FocusManager.release_pointer(self: &mut FocusManager) {
+    self.pointer_capture = NodeId.invalid();
+}
+
+pub fn FocusManager.push_scope(self: &mut FocusManager, root: NodeId, trap: bool) {
+    self.scopes.push(FocusScope {
+        root: root,
+        trap: trap,
+        restore_to: self.focused,
+    });
+}
+
+pub fn FocusManager.pop_scope(self: &mut FocusManager, store: &NodeStore) {
+    if let scope = self.scopes.pop() {
+        if (scope.restore_to.is_valid() && store.is_alive(scope.restore_to)) {
+            let fv = self.focus_visible;
+            discard self.focus(store, scope.restore_to, fv);
+        }
+    }
+}
+
+fn collect_focusables(store: &NodeStore, slot: u32, out: &mut ArrayList<NodeId>) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    if ((link.flags & FLAG_DISABLED) == 0 && (link.flags & FLAG_FOCUSABLE) != 0) {
+        out.push(store.node_id_at(slot));
+    }
+    var child = link.first_child;
+    while (child != NONE_SLOT) {
+        collect_focusables(store, child, out);
+        child = store.link_at(child).next_sibling;
+    }
+}
+
+/// Moves focus forward (or backward if `reverse`) within the active trap scope or whole tree.
+pub fn FocusManager.tab_move(self: &mut FocusManager, store: &NodeStore, tree_root: NodeId, reverse: bool): NodeId {
+    var scope_root = tree_root;
+    var i = self.scopes.len();
+    while (i > 0) {
+        i -= 1;
+        if (self.scopes[i].trap && store.is_alive(self.scopes[i].root)) {
+            scope_root = self.scopes[i].root;
+            break;
+        }
+    }
+    if (!store.is_alive(scope_root)) {
+        return NodeId.invalid();
+    }
+
+    var list = ArrayList<NodeId>.new();
+    collect_focusables(store, scope_root.index(), &mut list);
+    if (list.is_empty()) {
+        return NodeId.invalid();
+    }
+
+    var cur_idx: usize = list.len();
+    for (var k: usize = 0; k < list.len(); k += 1) {
+        if (list[k].eq(self.focused)) {
+            cur_idx = k;
+            break;
+        }
+    }
+
+    var next_idx: usize = 0;
+    if (cur_idx >= list.len()) {
+        if (reverse) { next_idx = list.len() - 1; } else { next_idx = 0; }
+    } else if (reverse) {
+        if (cur_idx == 0) { next_idx = list.len() - 1; } else { next_idx = cur_idx - 1; }
+    } else {
+        next_idx = (cur_idx + 1) % list.len();
+    }
+
+    let target = list[next_idx];
+    discard self.focus(store, target, true);
+    return target;
+}
+
+/// Shared input event kinds (pointer, keyboard, and F16 semantic actions in one ordered FIFO).
+pub const SEM_CLICK: u8 = 1;
+pub const SEM_FOCUS: u8 = 2;
+pub const SEM_BLUR: u8 = 3;
+pub const SEM_SET_VALUE: u8 = 4;
+pub const SEM_EXPAND: u8 = 5;
+pub const SEM_COLLAPSE: u8 = 6;
+pub const SEM_SCROLL_INTO_VIEW: u8 = 7;
+
+pub enum InputEvent {
+    pointer_down { x: f32, y: f32, button: u8 },
+    pointer_up { x: f32, y: f32, button: u8 },
+    pointer_move { x: f32, y: f32 },
+    wheel { x: f32, y: f32, dx: f32, dy: f32 },
+    key_down { stroke: KeyStroke },
+    text_input { text: String },
+    semantic_action { target: NodeId, action: u8, payload: String },
+}
+
+pub struct InputQueue {
+    events: ArrayList<InputEvent>;
+    max_events: usize;
+}
+
+pub fn InputQueue.new(max_events: usize): InputQueue {
+    return {
+        events: ArrayList<InputEvent>.new(),
+        max_events: max_events,
+    };
+}
+
+pub fn InputQueue.len(self: &InputQueue): usize => self.events.len();
+
+pub fn InputQueue.push(self: &mut InputQueue, ev: InputEvent): bool {
+    if (self.events.len() >= self.max_events) {
+        return false;
+    }
+    self.events.push(move ev);
+    return true;
+}
+
+pub fn InputQueue.pop_front(self: &mut InputQueue): InputEvent? {
+    if (self.events.is_empty()) {
+        return null;
+    }
+    return self.events.remove(0);
+}
+
+test "hit_test_back_to_front_and_clipping" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let clip_box = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let child_a = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let child_b = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, clip_box);
+    discard store.append_child(clip_box, child_a);
+    discard store.append_child(clip_box, child_b);
+
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    let cb = store.box_mut_at(clip_box.index());
+    cb.x = 10.0; cb.y = 10.0; cb.w = 100.0; cb.h = 100.0;
+    discard store.set_flags(clip_box, FLAG_VISIBLE | FLAG_CLIP);
+
+    // Overlapping children: child_b painted after child_a -> wins overlap.
+    let ba = store.box_mut_at(child_a.index());
+    ba.x = 0.0; ba.y = 0.0; ba.w = 150.0; ba.h = 50.0; // extends past clip_box right edge!
+    let bb = store.box_mut_at(child_b.index());
+    bb.x = 20.0; bb.y = 0.0; bb.w = 40.0; bb.h = 50.0;
+
+    assert(hit_test(&store, root, 35.0, 25.0).eq(child_b), "later sibling wins overlap");
+    assert(hit_test(&store, root, 15.0, 25.0).eq(child_a), "child_a hit outside child_b");
+    // x=130 is inside child_a's raw rect (10+150=160) but clipped by clip_box (10+100=110) -> hits root!
+    assert(hit_test(&store, root, 130.0, 25.0).eq(root), "clip_box clips overflowing child hit");
+    assert(!surface_hit(&store, root, 500.0, 500.0), "outside root misses for HUD pass-through");
+}
+
+test "focus_trap_restore_and_keymap_chords" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let b1 = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let modal = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let m1 = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let m2 = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, b1);
+    discard store.append_child(root, modal);
+    discard store.append_child(modal, m1);
+    discard store.append_child(modal, m2);
+
+    discard store.set_flags(b1, FLAG_VISIBLE | FLAG_FOCUSABLE);
+    discard store.set_flags(m1, FLAG_VISIBLE | FLAG_FOCUSABLE);
+    discard store.set_flags(m2, FLAG_VISIBLE | FLAG_FOCUSABLE);
+
+    var fm = FocusManager.new();
+    assert(fm.focus(&store, b1, false), "focus b1 via pointer");
+    assert(!fm.focus_visible, "pointer focus is not focus-visible");
+
+    fm.push_scope(modal, true);
+    assert(fm.tab_move(&store, root, false).eq(m1), "tab enters trap at m1");
+    assert(fm.focus_visible, "tab sets focus-visible");
+    assert(fm.tab_move(&store, root, false).eq(m2), "tab moves to m2");
+    assert(fm.tab_move(&store, root, false).eq(m1), "trap wraps back to m1, never escapes to b1");
+
+    fm.pop_scope(&store);
+    assert(fm.focused.eq(b1), "pop_scope restores focus to b1");
+
+    // Keymap chords + context resolution.
+    var km = Keymap.new();
+    let ctrl_k = KeyStroke { key: 75, mods: MOD_CTRL };
+    let ctrl_c = KeyStroke { key: 67, mods: MOD_CTRL };
+    km.bind_chord("Editor", ctrl_k, ctrl_c, ActionId.from_u32(77));
+    km.bind("", ctrl_c, ActionId.from_u32(10));
+
+    var ctx_editor = ContextStack.new();
+    ctx_editor.push("Editor");
+    let r1 = km.resolve(&ctx_editor, ctrl_k);
+    let is_pend = match r1 { .pending => true, _ => false, };
+    assert(is_pend, "ctrl-k starts chord in Editor");
+
+    let r2 = km.resolve(&ctx_editor, ctrl_c);
+    let act = match r2 { .action { id } => id.raw(), _ => 0, };
+    assert(act == 77, "ctrl-k ctrl-c resolves chord action 77");
+
+    var ctx_other = ContextStack.new();
+    ctx_other.push("Button");
+    let r3 = km.resolve(&ctx_other, ctrl_c);
+    let act2 = match r3 { .action { id } => id.raw(), _ => 0, };
+    assert(act2 == 10, "global ctrl-c resolves action 10");
+}

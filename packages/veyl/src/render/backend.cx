@@ -1,0 +1,399 @@
+module render::backend;
+
+import core::scale::Scale;
+import std::collection::ArrayList;
+import std::memory;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_CLIP;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+
+pub distinct SurfaceId: u32;
+pub fn SurfaceId.from_u32(v: u32): SurfaceId => SurfaceId.from_repr(v);
+pub fn SurfaceId.raw(self: SurfaceId): u32 => self.repr();
+
+pub const QUAD_KIND_SOLID: u32 = 0;
+pub const QUAD_KIND_BORDER: u32 = 1;
+pub const QUAD_KIND_GLYPH_A8: u32 = 2;
+pub const QUAD_KIND_GLYPH_SUBPIXEL: u32 = 3;
+pub const QUAD_KIND_IMAGE: u32 = 4;
+pub const QUAD_KIND_GRADIENT: u32 = 5;
+pub const QUAD_KIND_BACKDROP: u32 = 6;
+pub const QUAD_KIND_PATH_TILE: u32 = 7;
+
+/// Compact 64-byte GPU primitive instance (less than half of C3's 132 B Quad).
+pub struct QuadInstance {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+    pub clip_x: f32;
+    pub clip_y: f32;
+    pub clip_w: f32;
+    pub clip_h: f32;
+    pub radii_packed: u32;      // 4 x u8 rounded corner radii (px, clamped 0..255)
+    pub color_rgba: u32;        // 0xRRGGBBAA
+    pub border_rgba: u32;       // 0xRRGGBBAA
+    pub border_w_packed: u32;   // 4 x u8 TRBL border widths
+    pub uv_x: f32;
+    pub uv_y: f32;
+    pub flags: u32;             // bits 0..3 = QUAD_KIND_*, bits 4..11 = opacity u8
+    pub payload_offset: u32;    // index into PaintWords / PathCurves / Backdrops
+}
+
+static_assert(memory::size_of<QuadInstance>() == 64, "QuadInstance must be exactly 64 bytes");
+
+pub struct PaintWord {
+    pub x: f32;
+    pub y: f32;
+    pub z: f32;
+    pub w: f32;
+}
+
+static_assert(memory::size_of<PaintWord>() == 16, "PaintWord must be 16 bytes");
+
+pub struct DamageRect {
+    pub x: u32;
+    pub y: u32;
+    pub w: u32;
+    pub h: u32;
+}
+
+pub const LAYER_OP_PUSH: u8 = 0;
+pub const LAYER_OP_POP: u8 = 1;
+
+pub struct LayerOp {
+    pub op: u8;
+    pub blend_mode: u8;
+    pub pad: u16;
+    pub quad_index: u32;
+    pub opacity: f32;
+}
+
+pub struct BackdropOp {
+    pub capture_quad: u32;
+    pub composite_quad: u32;
+    pub sigma: f32;
+    pub saturate: f32;
+}
+
+/// CPU-side retained display list produced from NodeStore and consumed by NullRenderer or RhiftRenderer<B>.
+pub struct PaintList {
+    pub quads: ArrayList<QuadInstance>;
+    pub paint_words: ArrayList<PaintWord>;
+    pub layers: ArrayList<LayerOp>;
+    pub backdrops: ArrayList<BackdropOp>;
+    pub damage: ArrayList<DamageRect>;
+}
+
+pub fn PaintList.new(): PaintList {
+    return {
+        quads: ArrayList<QuadInstance>.new(),
+        paint_words: ArrayList<PaintWord>.new(),
+        layers: ArrayList<LayerOp>.new(),
+        backdrops: ArrayList<BackdropOp>.new(),
+        damage: ArrayList<DamageRect>.new(),
+    };
+}
+
+pub fn PaintList.clear(self: &mut PaintList) {
+    self.quads.clear();
+    self.paint_words.clear();
+    self.layers.clear();
+    self.backdrops.clear();
+    self.damage.clear();
+}
+
+fn clamp_u8_f32(v: f32): u32 {
+    if (v <= 0.0) { return 0; }
+    if (v >= 255.0) { return 255; }
+    return v as u32;
+}
+
+fn pack4_u8(a: f32, b: f32, c: f32, d: f32): u32 {
+    return clamp_u8_f32(a)
+        | (clamp_u8_f32(b) << 8)
+        | (clamp_u8_f32(c) << 16)
+        | (clamp_u8_f32(d) << 24);
+}
+
+fn intersect_clip(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32): f32[4] {
+    var x0 = ax;
+    if (bx > x0) { x0 = bx; }
+    var y0 = ay;
+    if (by > y0) { y0 = by; }
+    var x1 = ax + aw;
+    if (bx + bw < x1) { x1 = bx + bw; }
+    var y1 = ay + ah;
+    if (by + bh < y1) { y1 = by + bh; }
+    var w = x1 - x0;
+    if (w < 0.0) { w = 0.0; }
+    var h = y1 - y0;
+    if (h < 0.0) { h = 0.0; }
+    return [x0, y0, w, h];
+}
+
+/// Builds a flat display list from the committed NodeStore geometry & styles.
+pub fn PaintList.build_from_tree(self: &mut PaintList, store: &NodeStore, root: NodeId, viewport_w: f32, viewport_h: f32) {
+    self.clear();
+    if (!store.is_alive(root)) { return; }
+    self.emit_slot(store, root.index(), 0.0, 0.0, 0.0, 0.0, viewport_w, viewport_h, 1.0);
+}
+
+fn PaintList.emit_slot(
+    self: &mut PaintList,
+    store: &NodeStore,
+    slot: u32,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    parent_opacity: f32,
+) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    let eff_op = parent_opacity * st.opacity;
+    if (eff_op <= 0.0) { return; }
+
+    let b = store.box_at(slot);
+    let ax = ox + b.x;
+    let ay = oy + b.y;
+    let vis = intersect_clip(ax, ay, b.w, b.h, cx, cy, cw, ch);
+
+    if (vis[2] > 0.0 && vis[3] > 0.0) {
+        let has_bg = (st.bg_rgba & 0xFF) != 0;
+        let has_border = (st.border_rgba & 0xFF) != 0
+            && (st.border_w[0] > 0.0 || st.border_w[1] > 0.0 || st.border_w[2] > 0.0 || st.border_w[3] > 0.0);
+        if (has_bg || has_border) {
+            let op_byte = clamp_u8_f32(eff_op * 255.0);
+            var kind = QUAD_KIND_SOLID;
+            if (!has_bg && has_border) { kind = QUAD_KIND_BORDER; }
+            self.quads.push(QuadInstance {
+                x: ax,
+                y: ay,
+                w: b.w,
+                h: b.h,
+                clip_x: cx,
+                clip_y: cy,
+                clip_w: cw,
+                clip_h: ch,
+                radii_packed: pack4_u8(st.radii[0], st.radii[1], st.radii[2], st.radii[3]),
+                color_rgba: st.bg_rgba,
+                border_rgba: st.border_rgba,
+                border_w_packed: pack4_u8(st.border_w[0], st.border_w[1], st.border_w[2], st.border_w[3]),
+                uv_x: 0.0,
+                uv_y: 0.0,
+                flags: (kind & 0xF) | (op_byte << 4),
+                payload_offset: 0,
+            });
+        }
+    }
+
+    let clips = (link.flags & FLAG_CLIP) != 0
+        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL
+        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL;
+
+    var next_cx = cx;
+    var next_cy = cy;
+    var next_cw = cw;
+    var next_ch = ch;
+    if (clips) {
+        next_cx = vis[0];
+        next_cy = vis[1];
+        next_cw = vis[2];
+        next_ch = vis[3];
+        if (next_cw <= 0.0 || next_ch <= 0.0) { return; }
+    }
+
+    let child_ox = ax - b.scroll_x;
+    let child_oy = ay - b.scroll_y;
+    var child = link.first_child;
+    while (child != NONE_SLOT) {
+        self.emit_slot(store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch, eff_op);
+        child = store.link_at(child).next_sibling;
+    }
+}
+
+pub struct SurfaceDesc {
+    pub width: u32 = 1280;
+    pub height: u32 = 720;
+    pub scale_num: u32 = 96;
+    pub scale_den: u32 = 96;
+}
+
+pub struct FrameReport {
+    pub quads_submitted: u32;
+    pub batches: u32;
+    pub layer_depth_peak: u32;
+    pub backdrops_used: u32;
+    pub damage_rects: u32;
+}
+
+pub enum RenderError {
+    invalid_surface,
+    quad_limit_exceeded,
+    unbalanced_layers,
+    layer_depth_exceeded,
+    backdrop_limit_exceeded,
+}
+
+/// Small renderer seam (Decision D2): implemented by NullRenderer (P1-P2) and RhiftRenderer<B> (P3).
+pub interface RenderBackend {
+    fn create_surface(self: &mut Self, desc: SurfaceDesc): SurfaceId fails RenderError;
+    fn resize_surface(self: &mut Self, id: SurfaceId, w: u32, h: u32, scale: Scale) fails RenderError;
+    fn destroy_surface(self: &mut Self, id: SurfaceId);
+    fn render_frame(self: &mut Self, id: SurfaceId, list: &PaintList): FrameReport fails RenderError;
+}
+
+pub const MAX_LAYER_DEPTH: u32 = 8;
+pub const MAX_BACKDROPS: usize = 16;
+
+struct NullSurface {
+    alive: bool;
+    width: u32;
+    height: u32;
+}
+
+/// Headless validating renderer for unit tests, CI, and ABI fuzzing (zero GPU dependency).
+pub struct NullRenderer impl RenderBackend {
+    surfaces: ArrayList<NullSurface>;
+    pub max_quads: usize;
+    pub frames_rendered: u64;
+    pub total_quads: u64;
+}
+
+pub fn NullRenderer.new(max_quads: usize): NullRenderer {
+    return {
+        surfaces: ArrayList<NullSurface>.new(),
+        max_quads: max_quads,
+        frames_rendered: 0,
+        total_quads: 0,
+    };
+}
+
+pub fn NullRenderer.create_surface(self: &mut NullRenderer, desc: SurfaceDesc): SurfaceId fails RenderError {
+    self.surfaces.push(NullSurface { alive: true, width: desc.width, height: desc.height });
+    return ok(SurfaceId.from_u32(self.surfaces.len() as u32));
+}
+
+pub fn NullRenderer.resize_surface(self: &mut NullRenderer, id: SurfaceId, w: u32, h: u32, scale: Scale) fails RenderError {
+    discard scale;
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len()) { return err(.invalid_surface); }
+    let idx = (raw - 1) as usize;
+    if (!self.surfaces[idx].alive) { return err(.invalid_surface); }
+    self.surfaces[idx].width = w;
+    self.surfaces[idx].height = h;
+    return ok();
+}
+
+pub fn NullRenderer.destroy_surface(self: &mut NullRenderer, id: SurfaceId) {
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len()) { return; }
+    self.surfaces[(raw - 1) as usize].alive = false;
+}
+
+pub fn NullRenderer.render_frame(self: &mut NullRenderer, id: SurfaceId, list: &PaintList): FrameReport fails RenderError {
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len() || !self.surfaces[(raw - 1) as usize].alive) {
+        return err(.invalid_surface);
+    }
+    if (list.quads.len() > self.max_quads) {
+        return err(.quad_limit_exceeded);
+    }
+    if (list.backdrops.len() > MAX_BACKDROPS) {
+        return err(.backdrop_limit_exceeded);
+    }
+
+    var depth: u32 = 0;
+    var peak: u32 = 0;
+    for (var i: usize = 0; i < list.layers.len(); i += 1) {
+        if (list.layers[i].op == LAYER_OP_PUSH) {
+            depth += 1;
+            if (depth > MAX_LAYER_DEPTH) { return err(.layer_depth_exceeded); }
+            if (depth > peak) { peak = depth; }
+        } else {
+            if (depth == 0) { return err(.unbalanced_layers); }
+            depth -= 1;
+        }
+    }
+    if (depth != 0) {
+        return err(.unbalanced_layers);
+    }
+
+    var batches: u32 = 0;
+    var prev_kind: u32 = 0xFFFF;
+    for (var i: usize = 0; i < list.quads.len(); i += 1) {
+        let kind = list.quads[i].flags & 0xF;
+        if (kind != prev_kind) {
+            batches += 1;
+            prev_kind = kind;
+        }
+    }
+
+    self.frames_rendered += 1;
+    self.total_quads += list.quads.len() as u64;
+    return ok(FrameReport {
+        quads_submitted: list.quads.len() as u32,
+        batches: batches,
+        layer_depth_peak: peak,
+        backdrops_used: list.backdrops.len() as u32,
+        damage_rects: list.damage.len() as u32,
+    });
+}
+
+test "paint_list_clip_culling_and_null_renderer_validation" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let visible_card = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let offscreen_card = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, visible_card);
+    discard store.append_child(root, offscreen_card);
+
+    store.style_mut_at(root.index()).bg_rgba = 0x101010FF;
+    store.box_mut_at(root.index()).w = 200.0;
+    store.box_mut_at(root.index()).h = 200.0;
+    discard store.set_flags(root, FLAG_VISIBLE | FLAG_CLIP);
+
+    store.style_mut_at(visible_card.index()).bg_rgba = 0xFF0000FF;
+    let bv = store.box_mut_at(visible_card.index());
+    bv.x = 10.0; bv.y = 10.0; bv.w = 50.0; bv.h = 50.0;
+
+    store.style_mut_at(offscreen_card.index()).bg_rgba = 0x00FF00FF;
+    let bo = store.box_mut_at(offscreen_card.index());
+    bo.x = 500.0; bo.y = 10.0; bo.w = 50.0; bo.h = 50.0; // clipped outside 200x200!
+
+    var list = PaintList.new();
+    list.build_from_tree(&store, root, 200.0, 200.0);
+    assert(list.quads.len() == 2, "offscreen quad culled by clip");
+
+    var nr = NullRenderer.new(1000);
+    let surf = match nr.create_surface(SurfaceDesc { width: 200, height: 200 }) {
+        ok(s) => s,
+        err(_) => SurfaceId.from_u32(0),
+    };
+    let rep = match nr.render_frame(surf, &list) {
+        ok(r) => r,
+        err(_) => FrameReport { quads_submitted: 0, batches: 0, layer_depth_peak: 0, backdrops_used: 0, damage_rects: 0 },
+    };
+    assert(rep.quads_submitted == 2 && rep.batches == 1 && nr.frames_rendered == 1, "null renderer batched 2 solid quads");
+
+    // Unbalanced layer op must fail with unbalanced_layers.
+    list.layers.push(LayerOp { op: LAYER_OP_PUSH, blend_mode: 0, pad: 0, quad_index: 0, opacity: 1.0 });
+    let bad = match nr.render_frame(surf, &list) {
+        ok(_) => false,
+        err(e) => match e { .unbalanced_layers => true, _ => false, },
+    };
+    assert(bad, "unbalanced layer rejected");
+}

@@ -107,3 +107,13 @@ workaround, and what Crux should offer.
   containers (`// TEMP WORKAROUND P-008`).
 - **What Crux should offer**: Include transitive layout/field hashes of all concrete type arguments (including private
   structs) in the per-CGU cache key for monomorphized generic instantiations.
+
+## P-009 (P1.4) — Arrays/slices of borrowed elements (`Slice<StringView>`, `StringView[N]`) not implemented (`E0901`)
+- **Severity**: `ugly`
+- **Status**: open (hit in `cruxc 0.4.1-prototype`)
+- **Tried / Needed**: Passing `active_contexts: Slice<StringView>` to `Keymap.resolve(...)` and constructing
+  `let ctx: StringView[1] = ["Editor"];` in tests (`src/input/router.cx:92,105,442`).
+- **Error / Gap**: `E0901: arrays of borrowed elements are not implemented`.
+- **Workaround**: Wrap contexts in an owned `ContextStack { items: ArrayList<String>; }` passed by `&ContextStack`
+  (`// TEMP WORKAROUND P-009`).
+- **What Crux should offer**: Support fixed arrays and slices containing `ref struct` values such as `StringView`.
