@@ -1,0 +1,511 @@
+module render::rhift_renderer_test;
+
+import render::backend::DamageRect;
+import render::backend::PaintList;
+import render::backend::QUAD_KIND_BORDER;
+import render::backend::QUAD_KIND_SOLID;
+import render::backend::QuadInstance;
+import render::rhift_renderer::RenderFrameResult;
+import render::rhift_renderer::RendererConfig;
+import render::rhift_renderer::RhiftRenderer;
+import render::rhift_renderer::SwapchainSurface;
+import rhift;
+import rhift::AdapterKind;
+import rhift::AlphaMode;
+import rhift::Backend;
+import rhift::DebugLevel;
+import rhift::Faulty;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::Validated;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+
+@target::os("windows")
+import platform::win32::window::ChromeConfig;
+@target::os("windows")
+import platform::win32::window::Win32Window;
+@target::os("windows")
+import rhift::D3d12;
+@target::os("linux")
+import platform::linux::window::LinuxWindow;
+
+fn make_m2_paint_list(): PaintList {
+    var list = PaintList.new();
+    // Red rounded rect at (16, 16) size (48, 48), radius 8
+    let rad8: u32 = 8 | (8 << 8) | (8 << 16) | (8 << 24);
+    list.quads.push(QuadInstance {
+        x: 16.0, y: 16.0, w: 48.0, h: 48.0,
+        clip_x: 0.0, clip_y: 0.0, clip_w: 128.0, clip_h: 128.0,
+        radii_packed: rad8,
+        color_rgba: 0xE03030FF,
+        border_rgba: 0,
+        border_w_packed: 0,
+        uv_x: 0.0, uv_y: 0.0,
+        flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4),
+        payload_offset: 0,
+    });
+    // Green filled box with crisp 4px white border at (72, 16) size (40, 48)
+    let bw4: u32 = 4 | (4 << 8) | (4 << 16) | (4 << 24);
+    list.quads.push(QuadInstance {
+        x: 72.0, y: 16.0, w: 40.0, h: 48.0,
+        clip_x: 0.0, clip_y: 0.0, clip_w: 128.0, clip_h: 128.0,
+        radii_packed: 0,
+        color_rgba: 0x209040FF,
+        border_rgba: 0xFFFFFFFF,
+        border_w_packed: bw4,
+        uv_x: 0.0, uv_y: 0.0,
+        flags: (QUAD_KIND_BORDER & 0xF) | (255 << 4),
+        payload_offset: 0,
+    });
+    list.damage.push(DamageRect { x: 0, y: 0, w: 128, h: 128 });
+    return move list;
+}
+
+fn px_at(pixels: Slice<u8>, w: u32, x: u32, y: u32): u8[4] {
+    let off = ((y as usize) * (w as usize) + (x as usize)) * 4;
+    return [pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]];
+}
+
+fn abs_diff_u8(a: u8, b: u8): u8 {
+    if (a > b) { return a - b; }
+    return b - a;
+}
+
+fn assert_m2_pixels(pixels: Slice<u8>, w: u32) {
+    // 1. Background clear navy (10, 20, 40, 255) at corner (4, 4)
+    let bg = px_at(pixels, w, 4, 4);
+    assert(abs_diff_u8(bg[0], 10) <= 2 && abs_diff_u8(bg[1], 20) <= 2
+        && abs_diff_u8(bg[2], 40) <= 2 && bg[3] == 255, "background clear pixel");
+
+    // 2. Rounded corner outside arc at (16, 16) must stay dark background (radius = 8 cuts corner!)
+    let corner = px_at(pixels, w, 16, 16);
+    assert(corner[0] < 40 && corner[2] >= 25, "rounded corner outside arc must not be red");
+
+    // 3. Red interior at (40, 40) -> (224, 48, 48, 255)
+    let red = px_at(pixels, w, 40, 40);
+    assert(abs_diff_u8(red[0], 224) <= 3 && abs_diff_u8(red[1], 48) <= 3
+        && abs_diff_u8(red[2], 48) <= 3 && red[3] == 255, "red rounded rect interior");
+
+    // 4. White border ring at (73, 40) -> (255, 255, 255, 255)
+    let bdr = px_at(pixels, w, 73, 40);
+    assert(bdr[0] > 245 && bdr[1] > 245 && bdr[2] > 245 && bdr[3] == 255, "white border pixel");
+
+    // 5. Green interior inside border at (92, 40) -> (32, 144, 64, 255)
+    let grn = px_at(pixels, w, 92, 40);
+    assert(abs_diff_u8(grn[0], 32) <= 3 && abs_diff_u8(grn[1], 144) <= 3
+        && abs_diff_u8(grn[2], 64) <= 3 && grn[3] == 255, "green fill inside border");
+}
+
+fn compare_pixels_tol(a: Slice<u8>, b: Slice<u8>, tol: u8): usize {
+    var diffs: usize = 0;
+    let n = a.len();
+    for (var i: usize = 0; i < n; i += 1) {
+        if (abs_diff_u8(a[i], b[i]) > tol) {
+            diffs += 1;
+        }
+    }
+    return diffs;
+}
+
+fn run_headless_swapchain_cycle(r: &mut RhiftRenderer<Validated<Null>>) {
+    var sc_opt: SwapchainSurface<Validated<Null>>? = null;
+    unsafe {
+        match SwapchainSurface<Validated<Null>>.create(
+            r, NativeWindow.headless, 320, 240, AlphaMode.opaque, true)
+        {
+            ok(s) => { sc_opt = move s; },
+            err(_) => {},
+        }
+    }
+    if let sc_init = move sc_opt {
+        var sc = move sc_init;
+        // 1. Idle frame with empty damage must NOT acquire/present (zero-present gating).
+        let empty_list = PaintList.new();
+        var idle_ok = false;
+        match sc.render_and_present(r, &empty_list, [0.0, 0.0, 0.0, 1.0], false) {
+            ok(res) => {
+                idle_ok = res.skipped_idle && !res.presented && r.idle_present_skips == 1;
+            },
+            err(_) => { assert(false, "idle render"); },
+        }
+        assert(idle_ok, "idle zero present");
+
+        // 2. Dirty frame must render & present across FrameRing slots.
+        let list = make_m2_paint_list();
+        for (var f: u32 = 0; f < 3; f += 1) {
+            var dirty_ok = false;
+            match sc.render_and_present(r, &list, [0.04, 0.08, 0.16, 1.0], false) {
+                ok(res) => {
+                    dirty_ok = res.presented && !res.skipped_idle && res.quad_batches >= 1;
+                },
+                err(_) => { assert(false, "dirty present"); },
+            }
+            assert(dirty_ok, "dirty frame presented");
+        }
+
+        // 3. Minimized 0x0 -> occluded -> resize restore -> present.
+        var resize0_ok = false;
+        match sc.resize(r, 0, 0) { ok() => { resize0_ok = true; }, err(_) => {} }
+        assert(resize0_ok, "resize 0x0");
+
+        var occ_ok = false;
+        match sc.render_and_present(r, &list, [0.04, 0.08, 0.16, 1.0], false) {
+            ok(res) => { occ_ok = res.occluded && !res.presented; },
+            err(_) => { assert(false, "occluded"); },
+        }
+        assert(occ_ok, "0x0 resize must report occluded");
+
+        var resize1_ok = false;
+        match sc.resize(r, 400, 300) { ok() => { resize1_ok = true; }, err(_) => {} }
+        assert(resize1_ok, "resize 400x300");
+
+        var rec_ok = false;
+        match sc.render_and_present(r, &list, [0.04, 0.08, 0.16, 1.0], false) {
+            ok(res) => { rec_ok = res.presented; },
+            err(_) => { assert(false, "restore"); },
+        }
+        assert(rec_ok, "restored swapchain presents");
+
+        (move sc).close(r);
+    } else {
+        assert(false, "SwapchainSurface.create");
+    }
+}
+
+test "rhift_renderer_validated_null_and_idle_zero_present" {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Validated<Null> instance create"); },
+    }
+    var hazards: u64 = 999;
+    if let inst = move inst_opt {
+        var r_opt: RhiftRenderer<Validated<Null>>? = null;
+        match RhiftRenderer<Validated<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r_opt = move rr; },
+            err(_) => { assert(false, "RhiftRenderer<Validated<Null>> new"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            run_headless_swapchain_cycle(&mut r);
+            unsafe {
+                if let raw = r.dev.core.raw_handle() {
+                    hazards = rhift::validated_hazard_count_raw(raw);
+                }
+            }
+            (move r).close();
+        }
+    }
+    assert(hazards == 0, "Validated<Null> must record 0 hazards");
+}
+
+test "rhift_renderer_faulty_oom_and_device_lost_recovery" {
+    rhift::faulty_reset();
+    let list = make_m2_paint_list();
+
+    // Sweep deterministic OOM injection points through renderer creation and offscreen rendering.
+    var reached_success = false;
+    var oom_idx: u64 = 1;
+    while (oom_idx <= 40) {
+        rhift::faulty_reset();
+        rhift::faulty_arm_oom_at(oom_idx);
+        var idesc = InstanceDesc.defaults();
+        match Instance<Faulty<Null>>.create(idesc) {
+            ok(inst) => {
+                match RhiftRenderer<Faulty<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+                    ok(r_val) => {
+                        var r = move r_val;
+                        var px = ArrayList<u8>.new();
+                        match r.render_offscreen_rgba(64, 64, &list, [0.04, 0.08, 0.16, 1.0], &mut px) {
+                            ok(_) => {
+                                reached_success = true;
+                                (move r).close();
+                            },
+                            err(_) => {
+                                (move r).close();
+                            },
+                        }
+                    },
+                    err(_) => {},
+                }
+            },
+            err(_) => {},
+        }
+        assert(rhift::faulty_live_objects() == 0, "OOM sweep must leak 0 HAL objects");
+        if (reached_success) { break; }
+        oom_idx += 1;
+    }
+    assert(reached_success, "OOM sweep must eventually complete without hitting cap");
+
+    // Verify device_lost detection + clean in-process rebuild.
+    rhift::faulty_reset();
+    var inst_opt: Instance<Faulty<Null>>? = null;
+    match Instance<Faulty<Null>>.create(InstanceDesc.defaults()) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Faulty<Null> instance"); },
+    }
+    if let inst = move inst_opt {
+        var r_opt: RhiftRenderer<Faulty<Null>>? = null;
+        match RhiftRenderer<Faulty<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r_opt = move rr; },
+            err(_) => { assert(false, "Faulty<Null> renderer"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            rhift::faulty_arm_device_lost_at_serial(r.last_sub.serial.repr() + 1);
+            var lost_px = ArrayList<u8>.new();
+            var lost_err = false;
+            match r.render_offscreen_rgba(64, 64, &list, [0.04, 0.08, 0.16, 1.0], &mut lost_px) {
+                ok(_) => {},
+                err(e) => {
+                    match e {
+                        .device_lost { reason: _ } => { lost_err = true; },
+                        _ => {},
+                    }
+                },
+            }
+            assert(lost_err && r.is_device_lost(), "device_lost must surface cleanly");
+            (move r).close();
+        }
+        assert(rhift::faulty_live_objects() == 1, "post device_lost close leaks 0 renderer HAL objects (only inst remains)");
+
+        rhift::faulty_arm_device_lost_at_serial(0);
+        var r2_opt: RhiftRenderer<Faulty<Null>>? = null;
+        match RhiftRenderer<Faulty<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(rr) => { r2_opt = move rr; },
+            err(_) => { assert(false, "rebuilt Faulty<Null> renderer"); },
+        }
+        if let r2_init = move r2_opt {
+            var r2 = move r2_init;
+            var ok_px = ArrayList<u8>.new();
+            var rendered = false;
+            match r2.render_offscreen_rgba(64, 64, &list, [0.04, 0.08, 0.16, 1.0], &mut ok_px) {
+                ok(_) => { rendered = true; },
+                err(_) => {},
+            }
+            assert(rendered, "rebuilt renderer must render after device_lost");
+            (move r2).close();
+        }
+        assert(rhift::faulty_live_objects() == 1, "rebuilt renderer close leaks 0 renderer HAL objects (only inst remains)");
+    }
+    assert(rhift::faulty_live_objects() == 0, "closing Instance leaves 0 live HAL objects");
+    rhift::faulty_reset();
+}
+
+@target::os("windows")
+fn run_d3d12_swapchains(dr: &mut RhiftRenderer<D3d12>, list: &PaintList, clear: f32[4]) {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Ptah D3D12 Swapchain", 256, 256, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { assert(false, "Win32Window create"); },
+    }
+    if let win = &win_opt {
+        var sc_win_opt: SwapchainSurface<D3d12>? = null;
+        unsafe {
+            match SwapchainSurface<D3d12>.create(
+                dr,
+                NativeWindow.win32 { hwnd: win.native_hwnd(), hinstance: win.native_hinstance() },
+                256, 256, AlphaMode.opaque, true)
+            {
+                ok(s) => { sc_win_opt = move s; },
+                err(_) => {},
+            }
+        }
+        if let sc_win_init = move sc_win_opt {
+            var sc_win = move sc_win_init;
+            var p1_ok = false;
+            match sc_win.render_and_present(dr, list, clear, false) {
+                ok(r) => { p1_ok = r.presented || r.occluded; },
+                err(_) => { assert(false, "D3D12 present 1"); },
+            }
+            assert(p1_ok, "D3D12 HWND present 1");
+
+            let idle = PaintList.new();
+            var idle_ok = false;
+            match sc_win.render_and_present(dr, &idle, clear, false) {
+                ok(r) => { idle_ok = r.skipped_idle && !r.presented; },
+                err(_) => { assert(false, "D3D12 idle"); },
+            }
+            assert(idle_ok, "D3D12 idle zero-present");
+            (move sc_win).close(dr);
+        } else {
+            assert(false, "D3D12 HWND waitable swapchain");
+        }
+    }
+    discard move win_opt;
+
+    // DComp premultiplied composition swapchain smoke
+    var sc_dcomp_opt: SwapchainSurface<D3d12>? = null;
+    unsafe {
+        match SwapchainSurface<D3d12>.create(
+            dr, NativeWindow.dcomp, 160, 120, AlphaMode.premultiplied, true)
+        {
+            ok(s) => { sc_dcomp_opt = move s; },
+            err(_) => {},
+        }
+    }
+    if let sc_dcomp_init = move sc_dcomp_opt {
+        var sc_dcomp = move sc_dcomp_init;
+        var dc_ok = false;
+        match sc_dcomp.render_and_present(dr, list, clear, true) {
+            ok(r) => { dc_ok = r.presented; },
+            err(_) => { assert(false, "D3D12 DComp present"); },
+        }
+        assert(dc_ok, "D3D12 DComp premultiplied present");
+        (move sc_dcomp).close(dr);
+    } else {
+        assert(false, "D3D12 DComp swapchain");
+    }
+}
+
+@target::os("windows")
+test "rhift_renderer_d3d12_vs_vulkan_quads_and_win32_swapchain" {
+    let list = make_m2_paint_list();
+    let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
+
+    var d3d_px = ArrayList<u8>.new();
+    var d3d_idesc = InstanceDesc.defaults();
+    d3d_idesc.debug = DebugLevel.validation;
+    d3d_idesc.allow_software = true;
+    var d3d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d3d_idesc) {
+        ok(i) => { d3d_inst_opt = move i; },
+        err(_) => { assert(false, "D3d12 instance"); },
+    }
+    if let d3d_inst = move d3d_inst_opt {
+        var warp_idx: usize = 0;
+        var found_warp = false;
+        let d3d_ads = d3d_inst.adapters();
+        for (var i: usize = 0; i < d3d_ads.len(); i += 1) {
+            if (d3d_ads[i].kind == AdapterKind.software) { warp_idx = i; found_warp = true; break; }
+        }
+        assert(found_warp, "WARP adapter required");
+
+        var dr_opt: RhiftRenderer<D3d12>? = null;
+        match RhiftRenderer<D3d12>.new(&d3d_inst, warp_idx, RendererConfig.defaults()) {
+            ok(r) => { dr_opt = move r; },
+            err(_) => { assert(false, "D3d12 RhiftRenderer"); },
+        }
+        if let dr_init = move dr_opt {
+            var dr = move dr_init;
+            var drew = false;
+            match dr.render_offscreen_rgba(128, 128, &list, clear, &mut d3d_px) {
+                ok(r) => { drew = r.quad_batches >= 1 && r.draw_calls >= 1; },
+                err(_) => { assert(false, "D3d12 offscreen render"); },
+            }
+            assert(drew, "D3d12 drew quad batch");
+            assert_m2_pixels(d3d_px.as_slice(), 128);
+            run_d3d12_swapchains(&mut dr, &list, clear);
+            assert(dr.debug_message_count() == 0, "D3D12 must emit 0 debug messages");
+            (move dr).close();
+        }
+    }
+
+    // Vulkan 1.3 offscreen parity on Windows
+    var vk_px = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "Vulkan instance"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "Vulkan RhiftRenderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var vk_ok = false;
+            match vr.render_offscreen_rgba(128, 128, &list, clear, &mut vk_px) {
+                ok(_) => { vk_ok = true; },
+                err(_) => {},
+            }
+            assert(vk_ok, "Vulkan render");
+            assert_m2_pixels(vk_px.as_slice(), 128);
+            assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 2) == 0, "D3D12 vs Vulkan quad parity");
+            assert(vr.debug_message_count() == 0, "Vulkan must emit 0 debug messages");
+            (move vr).close();
+        }
+    }
+}
+
+@target::os("linux")
+fn run_linux_xcb_swapchain(vr: &mut RhiftRenderer<Vulkan>, list: &PaintList, clear: f32[4]) {
+    // Optional XCB swapchain test when DISPLAY is active (e.g., Xvfb / Xwayland).
+    match LinuxWindow.create("Ptah Linux Vk", 160, 120, false) {
+        ok(win_val) => {
+            var win = move win_val;
+            var sc_opt: SwapchainSurface<Vulkan>? = null;
+            unsafe {
+                match SwapchainSurface<Vulkan>.create(
+                    vr,
+                    NativeWindow.xcb { connection: win.native_xcb_connection(), window: win.native_xcb_window() },
+                    160, 120, AlphaMode.opaque, false)
+                {
+                    ok(s) => { sc_opt = move s; },
+                    err(_) => {},
+                }
+            }
+            if let sc_init = move sc_opt {
+                var sc = move sc_init;
+                var xcb_ok = false;
+                match sc.render_and_present(vr, list, clear, false) {
+                    ok(r) => { xcb_ok = r.presented || r.occluded; },
+                    err(_) => { assert(false, "Linux XCB present"); },
+                }
+                assert(xcb_ok, "Linux XCB present");
+                (move sc).close(vr);
+            } else {
+                assert(false, "Linux XCB swapchain");
+            }
+            discard move win;
+        },
+        err(_) => {},
+    }
+}
+
+@target::os("linux")
+test "rhift_renderer_vulkan_linux_quads_and_swapchain" {
+    let list = make_m2_paint_list();
+    let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
+
+    var vk_px = ArrayList<u8>.new();
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => { vk_inst_opt = move i; },
+        err(_) => { assert(false, "Linux Vulkan instance"); },
+    }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) {
+            ok(r) => { vr_opt = move r; },
+            err(_) => { assert(false, "Linux Vulkan RhiftRenderer"); },
+        }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            var vk_ok = false;
+            match vr.render_offscreen_rgba(128, 128, &list, clear, &mut vk_px) {
+                ok(_) => { vk_ok = true; },
+                err(_) => {},
+            }
+            assert(vk_ok, "Linux Vulkan render");
+            assert_m2_pixels(vk_px.as_slice(), 128);
+            run_linux_xcb_swapchain(&mut vr, &list, clear);
+            assert(vr.debug_message_count() == 0, "Linux Vulkan must emit 0 debug messages");
+            (move vr).close();
+        }
+    }
+}

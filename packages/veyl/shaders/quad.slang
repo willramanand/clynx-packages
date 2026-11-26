@@ -78,7 +78,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     // Clip rect anti-aliased edge test.
     float2 clip_d = max(q.clip.xy - inp.px_pos, inp.px_pos - (q.clip.xy + q.clip.zw));
     float clip_mask = saturate(0.5 - max(clip_d.x, clip_d.y));
-    if (clip_mask <= 0.0) { discard; }
+    if (clip_mask <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
 
     uint kind = q.flags & 0xFu;
     float group_op = float((q.flags >> 4) & 0xFFu) / 255.0;
@@ -118,7 +118,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     float2 p = inp.px_pos - (q.rect.xy + half_size);
     float d_outer = sd_rounded_box(p, half_size, radii);
     float outer_cov = saturate(0.5 - d_outer);
-    if (outer_cov <= 0.0) { discard; }
+    if (outer_cov <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
 
     float4 fill_col = (kind == QUAD_KIND_GRADIENT) ? sample_gradient(q, inp.px_pos) : unpack_rgba8(q.style.y);
     float4 border_col = unpack_rgba8(q.style.z);

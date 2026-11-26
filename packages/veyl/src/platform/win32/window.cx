@@ -882,6 +882,19 @@ pub fn Win32Window.create(
 @target::os("windows")
 pub fn Win32Window.hwnd_raw(self: &Win32Window): void* => self.hwnd;
 
+@target::os("windows")
+pub fn Win32Window.native_hwnd(self: &Win32Window): usize {
+    unsafe { return self.hwnd.expose_provenance(); }
+}
+
+@target::os("windows")
+pub fn Win32Window.native_hinstance(self: &Win32Window): usize {
+    if let hi = self.hinstance {
+        unsafe { return hi.expose_provenance(); }
+    }
+    return 0;
+}
+
 /// Installs or clears the `WM_GETOBJECT` callback used by the Windows UIA provider.
 @target::os("windows")
 pub fn Win32Window.set_get_object_handler(

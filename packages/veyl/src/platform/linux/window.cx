@@ -639,6 +639,15 @@ pub fn LinuxWindow.create(
 @target::os("linux")
 pub fn LinuxWindow.window_id(self: &LinuxWindow): u32 => self.window;
 @target::os("linux")
+pub fn LinuxWindow.native_xcb_window(self: &LinuxWindow): u32 => self.window;
+@target::os("linux")
+pub fn LinuxWindow.native_xcb_connection(self: &LinuxWindow): usize {
+    if let c = self.conn {
+        unsafe { return c.expose_provenance(); }
+    }
+    return 0;
+}
+@target::os("linux")
 pub fn LinuxWindow.width(self: &LinuxWindow): u32 => self.cur_width;
 @target::os("linux")
 pub fn LinuxWindow.height(self: &LinuxWindow): u32 => self.cur_height;
@@ -795,6 +804,14 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
 
 @target::os("linux")
 pub fn WaylandSession.event_fd(self: &WaylandSession): i32 => self.fd;
+
+@target::os("linux")
+pub fn WaylandSession.native_display(self: &WaylandSession): usize {
+    if let d = self.display {
+        unsafe { return d.expose_provenance(); }
+    }
+    return 0;
+}
 
 @target::os("linux")
 pub fn WaylandSession.roundtrip(self: &WaylandSession): bool {

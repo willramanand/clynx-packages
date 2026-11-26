@@ -1,0 +1,306 @@
+// TEMP WORKAROUND (F-037): `ArrayList<T>` and `std::memory::replace<T>` do not yet admit
+// `<linear T>`, so dynamic GPU texture caches and per-frame transient `BindGroup` lists store
+// Rhift `Raw*Parts` and reconstruct linear owner tokens when borrowing or retiring them.
+module render::rhift_cache;
+
+import rhift::Backend;
+import rhift::BindGroup;
+import rhift::Buffer;
+import rhift::CommandList;
+import rhift::DeviceCore;
+import rhift::GpuError;
+import rhift::InvalidKind;
+import rhift::RawBindGroupParts;
+import rhift::RawTextureParts;
+import rhift::RawTextureViewParts;
+import rhift::RenderPass;
+import rhift::ResourceKey;
+import rhift::ResourceState;
+import rhift::Submission;
+import rhift::Texture;
+import rhift::TextureView;
+import std::collection::ArrayList;
+
+pub struct CachedTextureInfo {
+    pub id: u32;
+    pub width: u32;
+    pub height: u32;
+    pub state: ResourceState;
+    pub tex_key: ResourceKey;
+    pub view_key: ResourceKey;
+}
+
+struct CachedTextureSlot {
+    id: u32;
+    width: u32;
+    height: u32;
+    tex: RawTextureParts;
+    view: RawTextureViewParts;
+    tex_key: ResourceKey;
+    view_key: ResourceKey;
+    state: ResourceState;
+    alive: bool;
+}
+
+pub struct GpuTextureTable {
+    slots: ArrayList<CachedTextureSlot>;
+}
+
+pub fn GpuTextureTable.new(): GpuTextureTable {
+    return GpuTextureTable { slots: ArrayList<CachedTextureSlot>.new() };
+}
+
+fn GpuTextureTable.find_index(self: &GpuTextureTable, id: u32): usize? {
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (self.slots[i].alive && self.slots[i].id == id) {
+            return i;
+        }
+    }
+    return null;
+}
+
+pub fn GpuTextureTable.contains(self: &GpuTextureTable, id: u32): bool {
+    return self.find_index(id) != null;
+}
+
+pub fn GpuTextureTable.info(self: &GpuTextureTable, id: u32): CachedTextureInfo? {
+    if let idx = self.find_index(id) {
+        let s = &self.slots[idx];
+        return CachedTextureInfo {
+            id: s.id,
+            width: s.width,
+            height: s.height,
+            state: s.state,
+            tex_key: s.tex_key,
+            view_key: s.view_key,
+        };
+    }
+    return null;
+}
+
+pub fn GpuTextureTable.insert<B: Backend>(
+    self: &mut GpuTextureTable,
+    core: &DeviceCore<B>,
+    id: u32,
+    tex: Texture,
+    view: TextureView,
+    initial_state: ResourceState,
+    after: Submission,
+) fails GpuError {
+    if let idx = self.find_index(id) {
+        try self.retire_at<B>(core, idx, after);
+    }
+    let w = tex.width();
+    let h = tex.height();
+    let tk = tex.key();
+    let vk = view.key();
+    let tp = (move tex).into_raw_parts();
+    let vp = (move view).into_raw_parts();
+    let slot = CachedTextureSlot {
+        id: id,
+        width: w,
+        height: h,
+        tex: tp,
+        view: vp,
+        tex_key: tk,
+        view_key: vk,
+        state: initial_state,
+        alive: true,
+    };
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (!self.slots[i].alive) {
+            self.slots[i] = slot;
+            return ok();
+        }
+    }
+    match self.slots.try_push(slot) {
+        ok() => { return ok(); },
+        err(e) => {
+            unsafe {
+                TextureView.from_raw_parts(vp).abandon();
+                Texture.from_raw_parts(tp).abandon();
+            }
+            return err(GpuError.alloc { cause: e });
+        },
+    }
+}
+
+pub fn GpuTextureTable.barrier<B: Backend>(
+    self: &mut GpuTextureTable,
+    id: u32,
+    cl: &mut CommandList<B>,
+    new_state: ResourceState,
+) {
+    if let idx = self.find_index(id) {
+        if (self.slots[idx].state == new_state) {
+            return;
+        }
+        let before = self.slots[idx].state;
+        self.slots[idx].alive = false;
+        unsafe {
+            let t = Texture.from_raw_parts(self.slots[idx].tex);
+            cl.texture_barrier(&t, before, new_state);
+            self.slots[idx].tex = (move t).into_raw_parts();
+        }
+        self.slots[idx].state = new_state;
+        self.slots[idx].alive = true;
+    }
+}
+
+pub fn GpuTextureTable.copy_from_buffer<B: Backend>(
+    self: &mut GpuTextureTable,
+    id: u32,
+    cl: &mut CommandList<B>,
+    src: &Buffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) fails GpuError {
+    if let idx = self.find_index(id) {
+        self.barrier<B>(id, cl, ResourceState.copy_dst);
+        self.slots[idx].alive = false;
+        unsafe {
+            let t = Texture.from_raw_parts(self.slots[idx].tex);
+            cl.copy_buffer_to_texture(src, &t, width, height, row_pitch, buffer_offset);
+            self.slots[idx].tex = (move t).into_raw_parts();
+        }
+        self.slots[idx].alive = true;
+        self.barrier<B>(id, cl, ResourceState.shader_read);
+        return ok();
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+fn GpuTextureTable.retire_at<B: Backend>(
+    self: &mut GpuTextureTable,
+    core: &DeviceCore<B>,
+    idx: usize,
+    after: Submission,
+) fails GpuError {
+    if (idx >= self.slots.len() || !self.slots[idx].alive) {
+        return ok();
+    }
+    self.slots[idx].alive = false;
+    unsafe {
+        let v = TextureView.from_raw_parts(self.slots[idx].view);
+        let t = Texture.from_raw_parts(self.slots[idx].tex);
+        try core.retire_texture_view(move v, after);
+        try core.retire_texture(move t, after);
+    }
+    return ok();
+}
+
+pub fn GpuTextureTable.retire_id<B: Backend>(
+    self: &mut GpuTextureTable,
+    core: &DeviceCore<B>,
+    id: u32,
+    after: Submission,
+) fails GpuError {
+    if let idx = self.find_index(id) {
+        return self.retire_at<B>(core, idx, after);
+    }
+    return ok();
+}
+
+pub fn GpuTextureTable.retire_all<B: Backend>(
+    self: &mut GpuTextureTable,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    var first_err: GpuError? = null;
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (self.slots[i].alive) {
+            match self.retire_at<B>(core, i, after) {
+                ok() => {},
+                err(e) => {
+                    if (first_err == null) { first_err = e; }
+                },
+            }
+        }
+    }
+    self.slots.clear();
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn GpuTextureTable.abandon_all(self: &mut GpuTextureTable) {
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (self.slots[i].alive) {
+            self.slots[i].alive = false;
+            unsafe {
+                TextureView.from_raw_parts(self.slots[i].view).abandon();
+                Texture.from_raw_parts(self.slots[i].tex).abandon();
+            }
+        }
+    }
+    self.slots.clear();
+}
+
+pub struct TransientBgPool {
+    items: ArrayList<RawBindGroupParts>;
+}
+
+pub fn TransientBgPool.new(): TransientBgPool {
+    return TransientBgPool { items: ArrayList<RawBindGroupParts>.new() };
+}
+
+pub fn TransientBgPool.push(self: &mut TransientBgPool, bg: BindGroup): usize fails GpuError {
+    let parts = (move bg).into_raw_parts();
+    match self.items.try_push(parts) {
+        ok() => { return ok(self.items.len() - 1); },
+        err(e) => {
+            unsafe { BindGroup.from_raw_parts(parts).abandon(); }
+            return err(GpuError.alloc { cause: e });
+        },
+    }
+}
+
+pub fn TransientBgPool.bind<B: Backend>(
+    self: &mut TransientBgPool,
+    idx: usize,
+    set: u32,
+    rp: &mut RenderPass<B>,
+) {
+    if (idx >= self.items.len()) {
+        return;
+    }
+    unsafe {
+        let bg = BindGroup.from_raw_parts(self.items[idx]);
+        rp.set_bind_group(set, &bg);
+        self.items[idx] = (move bg).into_raw_parts();
+    }
+}
+
+pub fn TransientBgPool.retire_all<B: Backend>(
+    self: &mut TransientBgPool,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    var first_err: GpuError? = null;
+    for (var i: usize = 0; i < self.items.len(); i += 1) {
+        unsafe {
+            let bg = BindGroup.from_raw_parts(self.items[i]);
+            match core.retire_bind_group(move bg, after) {
+                ok() => {},
+                err(e) => {
+                    if (first_err == null) { first_err = e; }
+                },
+            }
+        }
+    }
+    self.items.clear();
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn TransientBgPool.abandon_all(self: &mut TransientBgPool) {
+    for (var i: usize = 0; i < self.items.len(); i += 1) {
+        unsafe { BindGroup.from_raw_parts(self.items[i]).abandon(); }
+    }
+    self.items.clear();
+}
