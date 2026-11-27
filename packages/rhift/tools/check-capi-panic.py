@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Runs Crux R6a-5 `--deny-panic-from` reachability verification over ALL `export C`
-functions across `rhift_capi` and its local packages (`rhift`, including `rhift_core_vk_debug_cb`).
+functions across `rhift_capi`.
 
-TEMP WORKAROUND (F-040): `crux check/build` does not yet forward `--deny-panic-from` /
-`--panic-allowlist` for `[lib]` packages, so this helper builds an explicit schema-2
-`--source-plan` for `rhift_capi` + its local dependencies and invokes `cruxc check` directly.
+TEMP WORKAROUND (F-043): `crux build` / `crux check` native `[lib] deny-panic-from`
+currently hits `P0008` in dev builds and `E0005`/unmatched `module::fn` allowlist entries
+in multi-CGU `[lib]` builds, so this helper builds a schema-2 `--source-plan` and
+invokes `cruxc check --unsafe-checks=off` against the unified `capi/panic-allowlist.txt`.
 """
 import argparse
 import re
@@ -89,7 +90,7 @@ def main() -> int:
     ap.add_argument("--cruxc", required=True, help="Path to cruxc executable")
     ap.add_argument("--allowlist", default="", help="Optional explicit path to panic allowlist file")
     ap.add_argument("--unsafe-checks-off", action="store_true", help="Disable debug-only P0008 pointer checks (matches --release)")
-    ap.add_argument("--no-allowlist", action="store_true", help="Ignore default capi/panic-allowlist-{windows,linux}.txt")
+    ap.add_argument("--no-allowlist", action="store_true", help="Ignore default capi/panic-allowlist.txt")
     args = ap.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -103,7 +104,6 @@ def main() -> int:
         print("[panic-gate] no export C fn symbols found", file=sys.stderr)
         return 2
 
-    default_al_name = "panic-allowlist-windows.txt" if sys.platform == "win32" else "panic-allowlist-linux.txt"
     if args.allowlist:
         allowlist_path = Path(args.allowlist)
         if not allowlist_path.is_file():
@@ -111,7 +111,7 @@ def main() -> int:
             return 2
         use_allowlist = not args.no_allowlist
     else:
-        allowlist_path = repo_root / "capi" / default_al_name
+        allowlist_path = repo_root / "capi" / "panic-allowlist.txt"
         use_allowlist = (not args.no_allowlist) and allowlist_path.is_file()
 
     # Guard invariant: no `export C fn` symbol (unqualified OR module-qualified) may ever be allowlisted.
@@ -121,7 +121,11 @@ def main() -> int:
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            name = line.split(":", 1)[0].strip()
+            if line.startswith("@"):
+                close = line.find(")")
+                if close != -1:
+                    line = line[close + 1 :].lstrip()
+            name = line.split(": ", 1)[0].strip().rstrip("?")
             tail = name.rsplit("::", 1)[-1]
             if name in sym_set or tail in sym_set:
                 print(

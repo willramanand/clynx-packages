@@ -485,7 +485,7 @@ fn main(): i32 {
 - **What Crux should do**: Guard the generated shared-library import macro with `#if defined(_WIN32)` / `#else` so the emitted C11 header is byte-identical and portable across Windows and Linux.
 
 ## F-040 (G4): `crux` package tool does not expose `--deny-panic-from` / `--panic-allowlist` (and constant shifts < bitwidth emit pre-LLVM `P0003`)
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (partially: constant-shift `P0003` fixed — dropped `decode_res_dev_idx`/`encode_res_index` entries; `@target::os(...)` allowlists work in `cruxc --source-plan`, unifying `capi/panic-allowlist-{windows,linux}.txt` into `capi/panic-allowlist.txt`; see **F-043** for remaining `crux [lib]` blockers)
 - **Severity**: ugly
 - **Symptom**: `crux check` / `crux build` has no `--deny-panic-from` or `--panic-allowlist` CLI flag (nor `[lib]` manifest field), so verifying a multi-package `[lib]` crate (`rhift_capi` depending on `rhift`, `rhift_vulkan`, `rhift_d3d12`) requires constructing a schema-2 `--source-plan` TOML and invoking `cruxc check` directly. Additionally, constant shifts like `raw >> 60` on a `u64` still emit a pre-LLVM `crux_panic (P0003)` shift-count check that triggers `--deny-panic-from`, and `--panic-allowlist` fails with `E0005` on OS-gated symbols that only exist on one OS.
 - **Minimal repro**:
@@ -527,3 +527,26 @@ fn f() { let c = CLEAR_COLOR_UNSPECIFIED; } // E9000: IR type mismatch: initiali
 ```
 - **Workaround** (`src/types.cx`): Exposed `pub fn clear_color_unspecified(): f32[4]` instead of a cross-package `pub const f32[4]`.
 - **What Crux should do**: Lower cross-package fixed-array float constants (`f32[N]`, `f64[N]`) with the matching LLVM array-of-float initializer type instead of assuming an integer initializer.
+
+## F-043 (2026-11 Adoption): `crux` `[lib] deny-panic-from` + `panic-allowlist` blocked by dev `P0008` and multi-CGU `E0005`/unmatched `module::fn`
+- **Status**: open
+- **Severity**: ugly (keeps `tools/check-capi-panic.py` schema-2 `--source-plan` wrapper alive)
+- **Symptom**: Enabling `[lib] deny-panic-from = [...]` and `panic-allowlist = "panic-allowlist.txt"` in `capi/crux.toml` fails in both dev and `--release`:
+  1. Dev `crux check` and `crux build` fail on every `export C unsafe fn` with `error E0613: ... -> crux_panic (P0008)` because `crux` enables unsafe pointer checks in dev and provides no `--unsafe-checks=off` CLI/manifest option (and `crux check` refuses `--profile release`).
+  2. In `crux build --release --manifest-path capi/crux.toml`, allowlist entries such as `rhift_capi::types::decode_handle`, `types::decode_handle`, `lib::handle_backend`, or `rhift::core::CommandList.buffer_barrier` all fail `error E0005: allowlist names '...', which is no function of the program`, while marking them optional (`?:`) skips `E0005` yet fails to match (`E0613: ... -> types::decode_handle -> crux_panic (P0004)`).
+  3. Masked nibble cast `((raw >> 60) & 0xF) as u8` in `capi/src/types.cx::decode_handle` still emits `P0004` (`library-output.md` cast-range folding debt), requiring an allowlist entry even without `P0003`.
+- **Minimal repro** (<= 15 lines):
+```toml
+# capi/crux.toml
+[package] name = "rhift_capi" version = "0.1.0" entry = "src/lib.cx"
+[lib] kind = "shared" name = "rhift" deny-panic-from = ["f"] panic-allowlist = "allow.txt"
+```
+```crux
+// src/lib.cx (fails dev `crux check`/`build` with P0008; fails release `crux build` with E0005 on helper)
+module lib;
+fn h(x: u64): u8 { return (x & 0xF) as u8; }
+export C unsafe fn f(p: u32*?, x: u64): u8 { unsafe { if let q = p { *q = 1; } } return h(x); }
+// allow.txt: `lib::h: masked nibble` -> E0005 in `crux build --release`, passes `cruxc check --source-plan --unsafe-checks=off`
+```
+- **Workaround** (`TEMP WORKAROUND (F-043)` in `tools/check-capi-panic.py`): Keep `tools/check-capi-panic.py` building a schema-2 `--source-plan` and invoking `cruxc check --unsafe-checks=off` against the unified `capi/panic-allowlist.txt` (now using `@target::os(...)`).
+- **What Crux should do**: Skip `P0008` in dev `--deny-panic-from` (or expose `--unsafe-checks=off` / `[lib]` opt-out), resolve `module::fn` and `pkg::module::fn` consistently across multi-CGU `[lib]` builds, and fold `(x & 0xF) as u8` cast bounds before IR emission.
