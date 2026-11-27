@@ -385,13 +385,12 @@ import rhift::Format;
 import rhift::FrameGraph;
 import rhift::FrontFace;
 import rhift::GpuError;
-import rhift::GraphPass;
+import rhift::GraphRenderPass;
 import rhift::GraphicsPipelineDesc;
 import rhift::Instance;
 import rhift::InstanceDesc;
 import rhift::LoadOp;
 import rhift::MemoryUsage;
-import rhift::OptionalResourceKey;
 import rhift::PassAccessKind;
 import rhift::PipelineBindGroups;
 import rhift::QueueKind;
@@ -486,7 +485,7 @@ fn run_generic_renderer<B: Backend>() fails GpuError {
         ok(rt_id) => {
             let p_uses: TexUse[1] = [TexUse.color_clear(rt_id, [0.1, 0.2, 0.3, 1.0])];
             let empty_buf: BufUse[0] = [];
-            let p_cb = arena.create(fn(p: &mut GraphPass, _r: &Resolved) {
+            let p_cb = arena.create(fn(p: &mut GraphRenderPass, _r: &Resolved) {
                 p.set_pipeline(&pipe);
                 p.set_viewport(Viewport { width: 64.0, height: 64.0, .. });
                 p.set_scissor(Scissor { width: 64, height: 64, .. });
