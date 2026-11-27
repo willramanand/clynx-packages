@@ -1,0 +1,166 @@
+module controls::controls_test;
+
+import a11y::tree::A11Y_CHECKED;
+import a11y::tree::A11Y_DISABLED;
+import a11y::tree::A11Y_EXPANDED;
+import a11y::tree::A11Y_MIXED;
+import a11y::tree::A11Y_SELECTED;
+import behavior::overlay::PopoverConfig;
+import behavior::scroll::RectF;
+import controls::primitives::ButtonControl;
+import controls::primitives::CheckboxControl;
+import controls::primitives::DialogControl;
+import controls::primitives::DisclosureControl;
+import controls::primitives::MenuControl;
+import controls::primitives::NumberStepperControl;
+import controls::primitives::ProgressControl;
+import controls::primitives::RadioGroupControl;
+import controls::primitives::SliderControl;
+import controls::primitives::SwitchControl;
+import controls::primitives::TableControl;
+import controls::primitives::TabsControl;
+import controls::primitives::TextFieldControl;
+import controls::primitives::ToastQueueControl;
+import controls::state::KEY_DOWN;
+import controls::state::KEY_END;
+import controls::state::KEY_ENTER;
+import controls::state::KEY_ESCAPE;
+import controls::state::KEY_HOME;
+import controls::state::KEY_LEFT;
+import controls::state::KEY_RIGHT;
+import controls::state::KEY_SPACE;
+import controls::state::KEY_UP;
+import input::router::FocusManager;
+import std::string::String;
+import tree::node_store::FLAG_FOCUSABLE;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NodeId;
+import tree::node_store::NodeKey;
+import tree::node_store::NodeStore;
+
+pub fn p4_controls_gate_marker(): u32 => 1;
+
+test "controls_button_checkbox_switch_and_disclosure" {
+    var btn = ButtonControl.new("Craft x4", false);
+    assert(btn.activate(), "enabled button activates");
+    btn.interaction.set_disabled(true);
+    btn.disabled_reason = String.from("Needs Smithing 40");
+    assert(!btn.activate(), "disabled button rejects activation");
+    let bsp = btn.a11y_spec();
+    assert((bsp.states & A11Y_DISABLED) != 0 && bsp.value == "Needs Smithing 40", "disabled reason reflected in a11y");
+
+    var cb = CheckboxControl.new("Auto save", .indeterminate);
+    assert((cb.a11y_spec().states & A11Y_MIXED) != 0, "indeterminate checkbox has MIXED state");
+    assert(cb.toggle(), "indeterminate toggles to checked");
+    assert((cb.a11y_spec().states & A11Y_CHECKED) != 0, "checked checkbox has CHECKED state");
+    assert(cb.on_key(KEY_SPACE), "Space toggles checkbox off");
+    assert((cb.a11y_spec().states & A11Y_CHECKED) == 0, "unchecked after second toggle");
+
+    var sw = SwitchControl.new("Reduce transparency", false);
+    assert(sw.on_key(KEY_ENTER) && sw.on, "Enter toggles switch ON");
+    assert((sw.a11y_spec().states & A11Y_CHECKED) != 0, "switch a11y CHECKED");
+
+    var disc = DisclosureControl.new("Advanced", false);
+    assert((disc.a11y_spec().states & A11Y_EXPANDED) == 0, "closed disclosure not EXPANDED");
+    assert(disc.toggle() && (disc.a11y_spec().states & A11Y_EXPANDED) != 0, "open disclosure EXPANDED");
+}
+
+test "controls_radio_tabs_slider_and_stepper" {
+    var rg = RadioGroupControl.new("Theme", 3, 0, .horizontal);
+    rg.set_option_disabled(1, true);
+    assert(!rg.select(1), "cannot select disabled radio option");
+    assert(rg.on_key(KEY_RIGHT) && rg.selected == 2, "Right skips disabled item 1 to 2");
+    assert(rg.on_key(KEY_HOME) && rg.selected == 0, "Home jumps to 0");
+    assert(rg.on_key(KEY_END) && rg.selected == 2, "End jumps to 2");
+
+    var tabs = TabsControl.new(3, 0, .horizontal, true);
+    tabs.set_tab_disabled(1, true);
+    assert(tabs.on_key(KEY_RIGHT) && tabs.roving.active == 2 && tabs.selected == 0, "manual tabs move roving focus without changing selected");
+    assert(tabs.on_key(KEY_ENTER) && tabs.selected == 2, "Enter activates roving tab");
+    assert((tabs.a11y_tab_spec(2, "Inventory").states & A11Y_SELECTED) != 0, "selected tab a11y SELECTED");
+
+    var sl = SliderControl.new("Master volume", 0.0, 100.0, 5.0, 23.0);
+    assert(sl.value == 25.0, "slider snaps initial value to step=5");
+    assert(sl.on_key(KEY_RIGHT) && sl.value == 30.0, "Right steps slider to 30");
+    assert(sl.set_ratio(0.5) && sl.value == 50.0, "set_ratio(0.5) sets 50");
+    assert(sl.on_key(KEY_HOME) && sl.value == 0.0 && sl.on_key(KEY_END) && sl.value == 100.0, "Home/End clamp min/max");
+
+    var st = NumberStepperControl.new("Quantity", 1.0, 5.0, 1.0, 2.0);
+    assert(st.increment() && st.value == 3.0, "stepper increments");
+    assert(st.set_max() && st.value == 5.0 && !st.can_increment(), "stepper set_max hits cap");
+    assert(st.decrement() && st.value == 4.0, "stepper decrements");
+}
+
+test "controls_menu_dialog_toast_progress_table_and_textfield" {
+    var store = NodeStore.new(64);
+    let root = match store.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: 1 }) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let trigger = match store.create_with_key(NodeKey { instance_id: 1, site: 2, row_key_hash: 2 }) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let pop_root = match store.create_with_key(NodeKey { instance_id: 1, site: 3, row_key_hash: 3 }) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let fld_node = match store.create_with_key(NodeKey { instance_id: 1, site: 4, row_key_hash: 4 }) { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, trigger);
+    discard store.append_child(root, pop_root);
+    discard store.append_child(root, fld_node);
+    discard store.set_flags(trigger, FLAG_VISIBLE | FLAG_FOCUSABLE);
+    discard store.set_flags(fld_node, FLAG_VISIBLE | FLAG_FOCUSABLE);
+
+    var fm = FocusManager.new();
+    discard fm.focus(&store, trigger, true);
+
+    var menu = MenuControl.new(PopoverConfig.default());
+    menu.push_item("Equip", false, false);
+    menu.push_separator();
+    menu.push_item("Sell (locked)", true, false);
+    menu.push_item("Drop", false, false);
+    menu.open_at(RectF { x: 10.0, y: 10.0, w: 40.0, h: 24.0 }, 160.0, 120.0, RectF { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }, &mut fm, pop_root);
+    assert(menu.roving.active == 0, "menu focuses first enabled item");
+    assert(menu.on_key(KEY_DOWN, &mut fm, &store) == null && menu.roving.active == 3, "Down skips separator and disabled item to index 3");
+    let picked = menu.on_key(KEY_ENTER, &mut fm, &store);
+    var picked_ok = false;
+    if let p = picked { picked_ok = p == 3; }
+    assert(picked_ok && !menu.popover.open_flag, "Enter activates index 3 and closes menu");
+
+    var dlg = DialogControl.new("Drop Masterwork Sword?", pop_root, true, true);
+    assert(!dlg.dismiss_on_backdrop, "danger dialog does not dismiss on backdrop click");
+    dlg.open(&mut fm);
+    assert(!dlg.on_backdrop_click(&mut fm, &store) && dlg.open_flag, "backdrop click ignored for danger dialog");
+    assert(dlg.on_escape(&mut fm, &store) && !dlg.open_flag, "Escape closes danger dialog");
+
+    var tq = ToastQueueControl.new(2);
+    let t1 = tq.push(.info, "Saved", "Slot 1", 100, 1000);
+    let _t2 = tq.push(.warn, "Weight", "Almost encumbered", 100, 1000);
+    tq.set_hovered(t1, true);
+    assert(tq.visible_count() == 2, "queue caps visible count");
+    assert(tq.tick(1100) == 1 && tq.items.len() == 1 && tq.items[0].id == t1, "hovered toast paused while unhovered expired");
+
+    var bar = ProgressControl.new("HP", 100.0, 100.0, .danger);
+    bar.set_value(60.0, 1000);
+    assert(bar.is_flashing(1050) && !bar.is_flashing(1200), "damage flash window accurate");
+    assert(bar.ghost_ratio() == 1.0 && bar.ratio() == 0.6, "lagging ghost trail starts at old value");
+    discard bar.tick(50);
+    assert(bar.ghost_ratio() < 1.0 && bar.ghost_ratio() > 0.6, "ghost trail decays smoothly toward value");
+
+    var tbl = TableControl.new(28.0, 2, true);
+    tbl.list.set_viewport(400.0, 140.0, 100);
+    tbl.toggle_sort(1);
+    var sc_ok = false;
+    if let sc = tbl.sort_col { sc_ok = sc == 1; }
+    assert(sc_ok && tbl.sort_asc, "table sort col 1 ascending");
+    tbl.toggle_sort(1);
+    assert(!tbl.sort_asc, "second click toggles descending");
+    tbl.toggle_select(5, 100);
+    tbl.toggle_select(9, 100);
+    assert(tbl.is_row_selected(5) && tbl.is_row_selected(9), "multi-select keeps both rows");
+    var mv_ok = false;
+    if let fi = tbl.move_focus(1, 100) { mv_ok = fi == 10; }
+    assert(mv_ok, "virtualized row focus advances");
+
+    var tf = TextFieldControl.new(fld_node, "Character Name");
+    tf.max_length = 8;
+    let ins_ok = tf.insert_text("Brann", 10);
+    var rem_ok = false;
+    if let rem = tf.remaining_chars() { rem_ok = rem == 3; }
+    assert(ins_ok && rem_ok, "text field enforces max_length");
+    assert(!tf.insert_text("Oskar", 20), "over-limit insert rejected");
+    tf.set_status(.invalid, "Must not be empty");
+    assert(tf.interaction.invalid && tf.error == "Must not be empty", "validation state updated");
+}

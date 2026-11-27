@@ -8,6 +8,10 @@ import behavior::plugin::PluginEvent;
 import behavior::plugin::PluginOutcome;
 import bundle::format::Bundle;
 import bundle::format::empty_bundle;
+import controls::showcase::compile_ember_ash_showcase;
+import controls::showcase::compile_lumen_showcase;
+import controls::showcase::ember_ash_showcase_component_name;
+import controls::showcase::lumen_showcase_component_name;
 import framework::store::ComponentInstance;
 import framework::vm::Value;
 import std::atomic::Atomic;
@@ -277,4 +281,157 @@ test "uix_behavior_plugin_site_end_to_end" {
     inst.detach_plugins(&mut reg);
     assert(UX_PLUG_DETACHES.load() == det0 + 1, "plugin on_detach invoked once");
     inst.unmount(&mut nodes, &mut a11y);
+}
+
+test "uix_tokens_rgba_class_toggle_and_style_bind" {
+    var src = String.from("@ui 1\n@component ui.TokenProbe\n@state bool active = false\n@state f64 fill_w = 48.0\n");
+    src.push_str("<column class=\"panel\">\n  <box class=\"chip\" class:is-on=\"active\" style:width=\"fill_w\"/>\n  <button on:click=\"active = !active; fill_w = 96.0\">Toggle</button>\n</column>\n<style>\n");
+    src.push_str(":root { --bg: rgba(17, 14, 12, 0.88); --chip-off: #221d19; --chip-on: #e07a3f; --blur: 14px; }\n");
+    src.push_str("[data-theme=\"lumen\"] { --bg: rgba(246, 249, 249, 0.80); --chip-off: #eaeeef; --chip-on: #0b7a70; --blur: 24px; }\n");
+    src.push_str(".panel { width: 200px; height: 120px; background-color: var(--bg); backdrop-blur: var(--blur); border-radius: 12px; }\n");
+    src.push_str(".chip { height: 24px; background-color: var(--chip-off); border-radius: 999px; }\n");
+    src.push_str(".chip.is-on { background-color: var(--chip-on); border: 2px solid #ffffff; }\n</style>\n");
+    let compiled = compile_uix(src.view());
+    assert(compiled.ok && !compiled.diags.has_errors, "TokenProbe compiles cleanly");
+    let bun = match Bundle.load(compiled.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    assert(bun.themes.len() == 2 && bun.tokens.len() == 4, "2 themes and 4 tokens encoded");
+
+    var nodes = NodeStore.new(256);
+    var a11y = A11yRegistry.new(256);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(inst.root_node.is_valid(), "TokenProbe mounted");
+    let panel_nid = inst.root_node;
+    let chip_nid = inst.site_nodes[1];
+    assert(nodes.style_at(panel_nid.index()).bg_rgba == 0x110E_0CE0, "rgba(17,14,12,0.88) resolved");
+    if let pe = nodes.paint_ext_at(panel_nid.index()) {
+        assert(pe.has_backdrop_blur && pe.backdrop_blur_radius == 14.0, "var(--blur) resolved to 14px");
+    } else {
+        assert(false, "panel paint_ext missing");
+    }
+    assert(nodes.style_at(chip_nid.index()).bg_rgba == 0x221D_19FF, "chip starts off");
+    assert(nodes.style_at(chip_nid.index()).width == 48.0, "style:width bound to 48px");
+
+    let click_id = find_str_id(&inst.bundle, "click");
+    let empty_args = ArrayList<Value>.new();
+    discard inst.dispatch_event(2, click_id, &empty_args, &mut nodes, &mut a11y, 1);
+    assert(nodes.style_at(chip_nid.index()).bg_rgba == 0xE07A_3FFF, "class:is-on toggled bg to ember-500");
+    assert(nodes.style_at(chip_nid.index()).border_w[0] == 2.0, "class:is-on applied 2px border");
+    assert(nodes.style_at(chip_nid.index()).width == 96.0, "style:width reacted to 96px");
+
+    let bind_evals_before = inst.bind_eval_counts[0];
+    assert(inst.set_theme_by_name("lumen", 0, &mut nodes), "switched to lumen theme");
+    assert(inst.bind_eval_counts[0] == bind_evals_before, "O(1) theme switch does zero expression evals");
+    assert(nodes.style_at(chip_nid.index()).bg_rgba == 0x0B7A_70FF, "chip.is-on recolored to lumen accent");
+    if let pe2 = nodes.paint_ext_at(panel_nid.index()) {
+        assert(pe2.backdrop_blur_radius == 24.0, "panel blur updated to 24px on theme switch");
+    } else {
+        assert(false, "panel paint_ext missing after switch");
+    }
+    inst.unmount(&mut nodes, &mut a11y);
+}
+
+fn find_child_comp_idx(inst: &ComponentInstance, qname: std::string::StringView): usize? {
+    for (var i: usize = 0; i < inst.children.len(); i += 1) {
+        let cid = inst.children[i].comp_idx;
+        if (sv_eq(inst.bundle.str_at(inst.bundle.comps[cid].qname), qname)) {
+            return i;
+        }
+    }
+    return null;
+}
+
+test "uix_headless_controls_match_lumen_and_ember_ash_design_systems" {
+    // 1. VeryaOS Lumen Showcase (Light -> Dark -> Lite)
+    let lproj = compile_lumen_showcase();
+    if (!lproj.ok || lproj.diags.has_errors) {
+        for (var di: usize = 0; di < lproj.diags.items.len(); di += 1) {
+            discard io::eprintln(lproj.diags.items[di].code.view());
+            discard io::eprintln(lproj.diags.items[di].message.view());
+        }
+    }
+    assert(lproj.ok && !lproj.diags.has_errors, "Lumen showcase project compiles cleanly");
+    var lnodes = NodeStore.new(8192);
+    var la11y = A11yRegistry.new(8192);
+    var lbun = match Bundle.load(lproj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var l_idx: usize = 0;
+    if let si = lbun.find_component(lumen_showcase_component_name()) { l_idx = si; }
+    else { assert(false, "veryaos.LumenShowcase present in bundle"); }
+
+    var linst = match ComponentInstance.mount(move lbun, l_idx, &mut lnodes, &mut la11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(lnodes.style_at(linst.root_node.index()).bg_rgba == 0xE3EA_E9FF, "Lumen desktop == #e3eae9");
+    let lwin = linst.site_nodes[1];
+    assert(lnodes.style_at(lwin.index()).bg_rgba == 0xF4F6_F6FF && lnodes.style_at(lwin.index()).radii[0] == 16.0, "Lumen window == #f4f6f6 radius 16px");
+    let ltitle = linst.site_nodes[2];
+    if let pe = lnodes.paint_ext_at(ltitle.index()) {
+        assert(pe.has_backdrop_blur && pe.backdrop_blur_radius == 24.0, "Lumen frost titlebar blur == 24px");
+    } else {
+        assert(false, "Lumen titlebar PaintExt missing");
+    }
+    if let btn_ci = find_child_comp_idx(&linst, "ui.PtButton") {
+        // site 0 is pt-btn-wrap (<row>), site 1 is <button class="pt-btn" class:is-primary="primary">
+        let btn_nid = linst.children[btn_ci].site_nodes[1];
+        assert(lnodes.style_at(btn_nid.index()).bg_rgba == 0x0B7A_70FF, "Headless PtButton styled to Lumen Lagoon #0b7a70");
+        assert(lnodes.style_at(btn_nid.index()).radii[0] == 8.0, "Lumen button radius == 8px");
+    } else {
+        assert(false, "PtButton child present in Lumen showcase");
+    }
+
+    assert(linst.set_theme_by_name("dark", 0, &mut lnodes), "Lumen switches to Dark theme");
+    assert(lnodes.style_at(linst.root_node.index()).bg_rgba == 0x0B11_13FF, "Lumen Dark desktop == #0b1113");
+    assert(lnodes.style_at(lwin.index()).bg_rgba == 0x161C_1EFF, "Lumen Dark window == #161c1e");
+    if let btn_ci = find_child_comp_idx(&linst, "ui.PtButton") {
+        let btn_nid = linst.children[btn_ci].site_nodes[1];
+        assert(lnodes.style_at(btn_nid.index()).bg_rgba == 0x3FD0_BCFF, "Lumen Dark PtButton == #3fd0bc");
+    }
+
+    assert(linst.set_theme_by_name("lite", 0, &mut lnodes), "Lumen switches to Lite mode");
+    if let pe_lite = lnodes.paint_ext_at(ltitle.index()) {
+        assert(!pe_lite.has_backdrop_blur && pe_lite.backdrop_blur_radius == 0.0, "Lumen Lite disables backdrop blur");
+    }
+    linst.unmount(&mut lnodes, &mut la11y);
+
+    // 2. Project Vortex v1 Ember & Ash Showcase (same headless controls!)
+    let eproj = compile_ember_ash_showcase();
+    if (!eproj.ok || eproj.diags.has_errors) {
+        for (var di: usize = 0; di < eproj.diags.items.len(); di += 1) {
+            discard io::eprintln(eproj.diags.items[di].code.view());
+            discard io::eprintln(eproj.diags.items[di].message.view());
+        }
+    }
+    assert(eproj.ok && !eproj.diags.has_errors, "Ember & Ash showcase project compiles cleanly");
+    var enodes = NodeStore.new(8192);
+    var ea11y = A11yRegistry.new(8192);
+    var ebun = match Bundle.load(eproj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var e_idx: usize = 0;
+    if let si = ebun.find_component(ember_ash_showcase_component_name()) { e_idx = si; }
+    else { assert(false, "vortex.EmberAshShowcase present in bundle"); }
+
+    var einst = match ComponentInstance.mount(move ebun, e_idx, &mut enodes, &mut ea11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(enodes.style_at(einst.root_node.index()).bg_rgba == 0x0C0A_09FF, "Ember & Ash root == ash-950 #0c0a09");
+    let eglass = einst.site_nodes[2];
+    assert(enodes.style_at(eglass.index()).bg_rgba == 0x110E_0CE0, "Ember & Ash glass == rgba(17,14,12,0.88)");
+    assert(enodes.style_at(eglass.index()).border_w[0] == 2.0 && enodes.style_at(eglass.index()).border_rgba == 0xE07A_3FFF, "Ember & Ash top 2px rule == ember-500");
+    if let pe_g = enodes.paint_ext_at(eglass.index()) {
+        assert(pe_g.has_backdrop_blur && pe_g.backdrop_blur_radius == 14.0, "Ember & Ash backdrop blur == 14px");
+    } else {
+        assert(false, "Ember & Ash glass PaintExt missing");
+    }
+    if let btn_ci = find_child_comp_idx(&einst, "ui.PtButton") {
+        let btn_nid = einst.children[btn_ci].site_nodes[1];
+        assert(enodes.style_at(btn_nid.index()).bg_rgba == 0xE07A_3FFF, "Same headless PtButton styled to Ember & Ash #e07a3f");
+        assert(enodes.style_at(btn_nid.index()).radii[0] == 5.0, "Ember & Ash button radius == 5px");
+    }
+    einst.unmount(&mut enodes, &mut ea11y);
 }

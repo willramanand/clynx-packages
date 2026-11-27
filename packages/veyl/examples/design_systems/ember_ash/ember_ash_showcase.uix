@@ -1,0 +1,166 @@
+@ui 1
+@component vortex.EmberAshShowcase
+@import "../headless/PtButton.uix" as PtButton
+@import "../headless/PtToggle.uix" as PtToggle
+@import "../headless/PtTabs.uix" as PtTabs
+@import "../headless/PtSlider.uix" as PtSlider
+@import "../headless/PtProgressBar.uix" as PtProgressBar
+@import "../headless/PtNotice.uix" as PtNotice
+@import "../headless/PtDialog.uix" as PtDialog
+
+@state i64 active_tab = 0
+@state bool show_helmet = true
+@state f64 audio_px = 150.0
+@state i64 crafted = 0
+@state f64 hp_px = 148.0
+@state f64 hp_ghost_px = 182.0
+@state bool modal_open = false
+@derived string audio_text = str(i64(clamp(audio_px / 2.0, 0.0, 100.0))) + "%"
+@derived string hp_text = str(i64(hp_px)) + " / 210"
+
+<column class="ea-backdrop p-4 gap-3">
+  <row class="ea-layout gap-3">
+    <column class="ea-glass-card p-3 gap-2">
+      <text class="ea-title">Watchman's Anvil</text>
+      <PtTabs active="@active_tab" tab0="Craft" tab1="Temper" tab2="Repair" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
+      <column class="ea-well p-3 gap-2">
+        <PtProgressBar label="Health" fill_px="@hp_px" ghost_px="@hp_ghost_px" value_text="@hp_text" tone="hp" />
+        <PtProgressBar label="Stamina" fill_px="140.0" ghost_px="140.0" value_text="140 / 200" tone="stamina" />
+        <PtProgressBar label="Mana" fill_px="96.0" ghost_px="96.0" value_text="96 / 160" tone="mana" />
+      </column>
+      <PtNotice title="Bounty active" body="Guards in Brackenwatch recognize your mark" tone="warn" />
+    </column>
+
+    <column class="ea-panel p-4 gap-3">
+      <text class="ea-section-lbl">FORGE ORDER</text>
+      <PtToggle label="Equip after craft" checked="@show_helmet" on:toggled="show_helmet = !show_helmet" />
+      <PtSlider label="Ambience" fill_px="@audio_px" value_text="@audio_text" on:step_down="audio_px = clamp(audio_px - 20.0, 0.0, 200.0)" on:step_up="audio_px = clamp(audio_px + 20.0, 0.0, 200.0)" />
+      <row class="ea-actions gap-2">
+        <PtButton label="Craft x4" primary="true" on:press="crafted = crafted + 4" />
+        <PtButton label="Masterwork" disabled="true" disabled_reason="Needs Smithing 40" />
+        <PtButton label="Dismantle" danger="true" on:press="modal_open = true" />
+      </row>
+    </column>
+  </row>
+
+  <PtDialog title="Dismantle Watchman's Longsword?" open="@modal_open" danger="true" confirm_label="Dismantle" cancel_label="Keep" on:confirm="modal_open = false" on:cancel="modal_open = false">
+    <text class="ea-dialog-copy">Returns 2 Steel Ingot. Cannot be undone.</text>
+  </PtDialog>
+</column>
+
+<style>
+:root, [data-theme="ember"] {
+  --ash-950: #0c0a09;
+  --ash-900: #13100e;
+  --ash-850: #1a1613;
+  --ash-800: #221d19;
+  --ash-700: #2e2722;
+  --glass: rgba(17, 14, 12, 0.88);
+  --scrim: rgba(5, 4, 3, 0.64);
+  --ink: #efe8dc;
+  --ink-soft: #c2b8a8;
+  --ink-dim: #9a9082;
+  --ink-faint: #6e665b;
+  --ember-300: #f7b57a;
+  --ember-400: #f09a5b;
+  --ember-500: #e07a3f;
+  --ember-600: #b85a27;
+  --ember-800: #5a2e16;
+  --on-ember: #1a0e07;
+  --wash-select: rgba(224, 122, 63, 0.14);
+  --wash-good: rgba(140, 192, 122, 0.08);
+  --wash-bad: rgba(200, 64, 47, 0.09);
+  --wash-warn: rgba(227, 163, 59, 0.08);
+  --line: rgba(232, 190, 150, 0.14);
+  --line-strong: rgba(232, 190, 150, 0.28);
+  --line-ember: rgba(224, 122, 63, 0.65);
+  --line-good: rgba(140, 192, 122, 0.35);
+  --line-bad: rgba(200, 64, 47, 0.50);
+  --line-warn: rgba(227, 163, 59, 0.40);
+  --good: #8cc07a;
+  --bad: #e5645a;
+  --danger: #c8402f;
+  --warn: #e3a33b;
+  --coin: #e8b65a;
+  --hp: #c8402f;
+  --stamina: #a3a23f;
+  --mana: #4a72c9;
+  --ghost: rgba(239, 232, 220, 0.32);
+  --blur-glass: 14px;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+}
+
+.ea-backdrop { width: 800px; height: 520px; background-color: var(--ash-950); }
+.ea-layout { width: 768px; height: 340px; }
+.ea-glass-card { width: 380px; height: 340px; background-color: var(--glass); backdrop-filter: blur(var(--blur-glass)); border: 1px solid var(--line); border-top: 2px solid var(--ember-500); border-radius: var(--radius-lg); shadow-blur: 24px; shadow-offset-y: 8px; shadow-color: rgba(0, 0, 0, 0.72); }
+.ea-panel { width: 376px; height: 340px; background-color: var(--ash-900); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.ea-well { width: 348px; height: 164px; background-color: var(--ash-850); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.ea-title { width: 320px; height: 32px; color: var(--ink); font-size: 24px; }
+.ea-section-lbl { width: 200px; height: 18px; color: var(--ink-dim); font-size: 12px; }
+.ea-actions { width: 340px; height: 36px; align-items: center; }
+
+.pt-btn-wrap { height: 34px; align-items: center; gap: 8px; }
+.pt-btn { min-width: 88px; height: 34px; background-color: var(--ash-800); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 6px 12px; justify-content: center; align-items: center; }
+.pt-btn.is-primary { background-color: var(--ember-500); border: 1px solid var(--ember-400); }
+.pt-btn.is-danger { background-color: var(--danger); border: 1px solid var(--danger); }
+.pt-btn.is-disabled { opacity: 0.48; }
+.pt-btn-label { width: 76px; height: 18px; color: var(--ink); font-size: 15px; }
+.pt-btn-label.is-primary { color: var(--on-ember); }
+.pt-btn-label.is-danger { color: var(--ink); }
+.pt-btn-reason { width: 132px; height: 18px; color: var(--ink-faint); font-size: 13px; }
+
+.pt-toggle-row { width: 320px; height: 28px; align-items: center; gap: 10px; }
+.pt-toggle { width: 38px; height: 20px; }
+.pt-toggle-track { width: 38px; height: 20px; background-color: var(--ash-800); border: 1px solid var(--line-strong); border-radius: var(--radius-full); padding: 2px; align-items: center; justify-content: flex-start; }
+.pt-toggle-track.is-checked { background-color: var(--ember-500); border: 1px solid var(--ember-400); justify-content: flex-end; }
+.pt-toggle-thumb { width: 14px; height: 14px; background-color: var(--ink); border-radius: var(--radius-full); }
+.pt-toggle-label { width: 220px; height: 20px; color: var(--ink-soft); font-size: 15px; }
+
+.pt-tabs { width: 348px; height: 34px; border-bottom-width: 1px; border-color: var(--line); gap: 4px; }
+.pt-tab { width: 100px; height: 32px; background-color: var(--ash-800); border: 1px solid var(--line); border-radius: var(--radius-md); justify-content: center; align-items: center; }
+.pt-tab.is-active { background-color: var(--wash-select); border: 1px solid var(--line-ember); }
+.pt-tab-label { width: 84px; height: 18px; color: var(--ink-soft); font-size: 15px; }
+.pt-tab-label.is-active { color: var(--ember-300); }
+
+.pt-slider { width: 340px; height: 48px; gap: 4px; }
+.pt-slider-head { width: 340px; height: 18px; justify-content: space-between; }
+.pt-slider-label { width: 140px; height: 18px; color: var(--ink-soft); font-size: 14px; }
+.pt-slider-value { width: 60px; height: 18px; color: var(--ember-300); font-size: 14px; }
+.pt-slider-row { width: 340px; height: 24px; gap: 8px; align-items: center; }
+.pt-slider-btn { width: 24px; height: 24px; background-color: var(--ash-800); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); justify-content: center; align-items: center; }
+.pt-slider-track { width: 200px; height: 6px; background-color: var(--ash-800); border-radius: var(--radius-xs); align-items: center; }
+.pt-slider-fill { height: 6px; background-color: var(--ember-500); border-radius: var(--radius-xs); }
+.pt-slider-thumb { width: 10px; height: 14px; background-color: var(--ember-300); border-radius: var(--radius-xs); }
+
+.pt-bar { width: 320px; height: 42px; gap: 4px; }
+.pt-bar-head { width: 320px; height: 18px; justify-content: space-between; }
+.pt-bar-label { width: 120px; height: 18px; color: var(--ink-dim); font-size: 13px; }
+.pt-bar-val { width: 96px; height: 18px; color: var(--ink); font-size: 13px; }
+.pt-bar-track { width: 210px; height: 8px; background-color: var(--ash-800); border-radius: var(--radius-xs); border: 1px solid var(--line); }
+.pt-bar-fill { height: 6px; background-color: var(--ember-500); border-radius: var(--radius-xs); }
+.pt-bar-fill.tone-hp { background-color: var(--hp); }
+.pt-bar-fill.tone-stamina { background-color: var(--stamina); }
+.pt-bar-fill.tone-mana { background-color: var(--mana); }
+.pt-bar-ghost { height: 6px; background-color: var(--ghost); border-radius: var(--radius-xs); }
+
+.pt-notice { width: 348px; height: 64px; background-color: var(--ash-850); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 12px; gap: 3px; }
+.pt-notice.tone-warn { background-color: var(--wash-warn); border-color: var(--line-warn); }
+.pt-notice.tone-good { background-color: var(--wash-good); border-color: var(--line-good); }
+.pt-notice.tone-bad { background-color: var(--wash-bad); border-color: var(--line-bad); }
+.pt-notice-title { width: 240px; height: 18px; color: var(--ink); font-size: 14px; }
+.pt-notice-title.tone-warn { color: var(--warn); }
+.pt-notice-title.tone-good { color: var(--good); }
+.pt-notice-title.tone-bad { color: var(--bad); }
+.pt-notice-body { width: 320px; height: 18px; color: var(--ink-soft); font-size: 14px; }
+
+.pt-scrim { width: 768px; height: 140px; background-color: var(--scrim); justify-content: center; align-items: center; }
+.pt-dialog { width: 400px; height: 126px; background-color: var(--ash-900); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 14px; gap: 8px; }
+.pt-dialog.is-danger { border-top: 2px solid var(--danger); }
+.pt-dialog-title { width: 360px; height: 26px; color: var(--ink); font-size: 20px; }
+.ea-dialog-copy { width: 360px; height: 20px; color: var(--ink-soft); font-size: 15px; }
+.pt-dialog-actions { width: 360px; height: 34px; gap: 8px; justify-content: flex-end; }
+</style>

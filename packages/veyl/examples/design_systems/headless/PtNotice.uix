@@ -1,0 +1,13 @@
+@ui 1
+@component ui.PtNotice
+@prop string title = "Notice"
+@prop string body = ""
+@prop string tone = "info"
+@derived bool is_warn = tone == "warn"
+@derived bool is_good = tone == "good"
+@derived bool is_bad = tone == "bad"
+
+<column class="pt-notice" class:tone-warn="is_warn" class:tone-good="is_good" class:tone-bad="is_bad">
+  <text class="pt-notice-title" class:tone-warn="is_warn" class:tone-good="is_good" class:tone-bad="is_bad">@title</text>
+  <text class="pt-notice-body">@body</text>
+</column>

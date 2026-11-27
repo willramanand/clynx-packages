@@ -3,6 +3,10 @@ module render::rhift_renderer_test;
 import a11y::tree::A11yRegistry;
 import bundle::format::Bundle;
 import bundle::format::empty_bundle;
+import controls::showcase::compile_ember_ash_showcase;
+import controls::showcase::compile_lumen_showcase;
+import controls::showcase::ember_ash_showcase_component_name;
+import controls::showcase::lumen_showcase_component_name;
 import framework::store::ComponentInstance;
 import layout::engine::LayoutEngine;
 import layout::engine::NoopMeasurer;
@@ -2919,6 +2923,130 @@ test "rhift_p1_p2_p3_vulkan_linux_live_swapchain_subrect_and_dmabuf" {
             }
 
             assert(vr.debug_message_count() == 0, "Linux Vk P1-P3 0 validation messages");
+            (move vr).close();
+        }
+    }
+}
+
+fn build_design_showcase_paint(is_lumen: bool, dark_lumen: bool): PaintList {
+    var proj = compile_ember_ash_showcase();
+    var cname = ember_ash_showcase_component_name();
+    if (is_lumen) {
+        proj = compile_lumen_showcase();
+        cname = lumen_showcase_component_name();
+    }
+    assert(proj.ok && !proj.diags.has_errors, "showcase compiled cleanly");
+    var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var cidx: usize = 0;
+    if let si = bun.find_component(cname) { cidx = si; }
+    var nodes = NodeStore.new(8192);
+    var a11y = A11yRegistry.new(8192);
+    var inst = match ComponentInstance.mount(move bun, cidx, &mut nodes, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    if (is_lumen && dark_lumen) {
+        assert(inst.set_theme_by_name("dark", 0, &mut nodes), "set lumen dark theme");
+    }
+    var le = LayoutEngine.new();
+    var meas = NoopMeasurer {};
+    le.compute(&mut nodes, inst.root_node, 800.0, 520.0, &mut meas);
+    var dmg = DamageTracker.new();
+    let np = NoopPathSource {};
+    var list = PaintList.new();
+    list.build_from_tree_ex(&nodes, inst.root_node, 800.0, 520.0, &np, &mut dmg, false);
+    inst.unmount(&mut nodes, &mut a11y);
+    return move list;
+}
+
+@target::os("windows")
+test "rhift_p4_lumen_ember_ash_d3d12_vs_vulkan_parity" {
+    let lum_light = build_design_showcase_paint(true, false);
+    let lum_dark = build_design_showcase_paint(true, true);
+    let ember = build_design_showcase_paint(false, false);
+    assert(lum_light.quads.len() >= 10 && lum_dark.quads.len() >= 10 && ember.quads.len() >= 10, "design showcases emitted quads");
+
+    var d_idesc = InstanceDesc.defaults();
+    d_idesc.debug = DebugLevel.validation;
+    d_idesc.allow_software = true;
+    var v_idesc = InstanceDesc.defaults();
+    v_idesc.debug = DebugLevel.validation;
+    v_idesc.allow_software = true;
+
+    let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+    var dl_px = ArrayList<u8>.new();
+    var dd_px = ArrayList<u8>.new();
+    var de_px = ArrayList<u8>.new();
+    var d_ok = false;
+    var d_debug: u64 = 999;
+
+    var d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d_idesc) { ok(i) => { d_inst_opt = move i; }, err(_) => { assert(false, "DS D3D12 inst"); }, };
+    if let d_inst = move d_inst_opt {
+        var dr_opt: RhiftRenderer<D3d12>? = null;
+        match RhiftRenderer<D3d12>.new(&d_inst, 0, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "DS D3D12 renderer"); }, };
+        if let dr0 = move dr_opt {
+            var dr = move dr0;
+            assert(match dr.render_offscreen_rgba(800, 520, &lum_light, clear, &mut dl_px) { ok(_) => true, err(_) => false, }, "D3D12 Lumen Light");
+            assert(match dr.render_offscreen_rgba(800, 520, &lum_dark, clear, &mut dd_px) { ok(_) => true, err(_) => false, }, "D3D12 Lumen Dark");
+            assert(match dr.render_offscreen_rgba(800, 520, &ember, clear, &mut de_px) { ok(_) => true, err(_) => false, }, "D3D12 Ember & Ash");
+            d_debug = dr.debug_message_count();
+            d_ok = true;
+            (move dr).close();
+        }
+    }
+
+    var vl_px = ArrayList<u8>.new();
+    var vd_px = ArrayList<u8>.new();
+    var ve_px = ArrayList<u8>.new();
+    var v_ok = false;
+    var v_debug: u64 = 999;
+
+    var v_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(v_idesc) { ok(i) => { v_inst_opt = move i; }, err(_) => { assert(false, "DS Vk inst"); }, };
+    if let v_inst = move v_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&v_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "DS Vk renderer"); }, };
+        if let vr0 = move vr_opt {
+            var vr = move vr0;
+            assert(match vr.render_offscreen_rgba(800, 520, &lum_light, clear, &mut vl_px) { ok(_) => true, err(_) => false, }, "Vk Lumen Light");
+            assert(match vr.render_offscreen_rgba(800, 520, &lum_dark, clear, &mut vd_px) { ok(_) => true, err(_) => false, }, "Vk Lumen Dark");
+            assert(match vr.render_offscreen_rgba(800, 520, &ember, clear, &mut ve_px) { ok(_) => true, err(_) => false, }, "Vk Ember & Ash");
+            v_debug = vr.debug_message_count();
+            v_ok = true;
+            (move vr).close();
+        }
+    }
+
+    assert(d_ok && v_ok, "D3D12 and Vk renderers opened");
+    assert(d_debug == 0 && v_debug == 0, "0 debug msgs across D3D12 + Vk showcases");
+    assert(compare_pixels_tol(dl_px.as_slice(), vl_px.as_slice(), 3) == 0, "D3D12 vs Vk Lumen Light parity <= 3");
+    assert(compare_pixels_tol(dd_px.as_slice(), vd_px.as_slice(), 3) == 0, "D3D12 vs Vk Lumen Dark parity <= 3");
+    assert(compare_pixels_tol(de_px.as_slice(), ve_px.as_slice(), 3) == 0, "D3D12 vs Vk Ember & Ash parity <= 3");
+}
+
+@target::os("linux")
+test "rhift_p4_lumen_ember_ash_vulkan_linux" {
+    let lum_light = build_design_showcase_paint(true, false);
+    let ember = build_design_showcase_paint(false, false);
+    var v_idesc = InstanceDesc.defaults();
+    v_idesc.debug = DebugLevel.validation;
+    v_idesc.allow_software = true;
+    var v_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(v_idesc) { ok(i) => { v_inst_opt = move i; }, err(_) => { assert(false, "Linux DS Vk inst"); }, };
+    if let v_inst = move v_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&v_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "Linux DS Vk renderer"); }, };
+        if let vr0 = move vr_opt {
+            var vr = move vr0;
+            let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
+            var px1 = ArrayList<u8>.new();
+            var px2 = ArrayList<u8>.new();
+            assert(match vr.render_offscreen_rgba(800, 520, &lum_light, clear, &mut px1) { ok(_) => true, err(_) => false, }, "Linux Vk Lumen");
+            assert(match vr.render_offscreen_rgba(800, 520, &ember, clear, &mut px2) { ok(_) => true, err(_) => false, }, "Linux Vk Ember");
+            assert(px1[0] == 227 && px1[1] == 234 && px1[2] == 233, "Linux Lumen desktop pixel == #e3eae9");
+            assert(px2[0] == 12 && px2[1] == 10 && px2[2] == 9, "Linux Ember root pixel == #0c0a09");
+            assert(vr.debug_message_count() == 0, "Linux Vk showcases 0 validation msgs");
             (move vr).close();
         }
     }
