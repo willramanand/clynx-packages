@@ -356,7 +356,7 @@ Rules (Crux team, 2026-11-25):
 - **Did instead**: `TEMP WORKAROUND (F-031)` — used `Flags<Feature>.empty()` and `.insert(.depth)` in `src/types.cx` and `src/hal/null_backend.cx`.
 
 ## F-032: `bind-c --com` swallows positive non-error `HRESULT` status codes (G2.2)
-- **Status**: open
+- **Status**: resolved in cairn `d4207446` (`RF2.d.4` `74b2ef4c`; added `[[status]]` entries for `IDXGISwapChain.Present` and `IDXGISwapChain1.Present1` in `bindings/com-overlay.toml` and replaced `dxgi_present_raw`/`dxgi_present1_raw` in `src/hal/d3d12.cx`)
 - **Severity**: ugly
 - **Symptom**: Generated COM wrappers for `HRESULT`-returning methods like `IDXGISwapChain3.Present` call `com::require(hr)` and return `Result<void, HResult>`, discarding positive success status codes such as `DXGI_STATUS_OCCLUDED` (`0x087A0001`), `DXGI_STATUS_MODE_CHANGED` (`0x087A0007`), or `S_FALSE` (`1`). Because `lpVtbl` on the sealed COM interface struct is private, callers cannot distinguish `S_OK` from `DXGI_STATUS_OCCLUDED` through the generated wrapper.
 - **Minimal repro**:

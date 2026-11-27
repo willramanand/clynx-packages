@@ -40629,15 +40629,14 @@ pub fn IDXGISwapChain.GetDevice<U: com::Interface>(self: &IDXGISwapChain): com::
     }
 }
 
-pub fn IDXGISwapChain.Present(self: &IDXGISwapChain, SyncInterval: c_uint, Flags: c_uint) fails com::HResult {
+pub fn IDXGISwapChain.Present(self: &IDXGISwapChain, SyncInterval: c_uint, Flags: c_uint): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is a sealed interface struct, so the interface
     // of a live object (only com::Com.get() yields one); every argument is a value or a
     // reference the SAL contract reads / writes during the call; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
+        return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain.GetBuffer<U: com::Interface>(self: &IDXGISwapChain, Buffer: c_uint): com::Com<U> fails com::HResult {
@@ -40901,15 +40900,14 @@ pub fn IDXGISwapChain1.GetDevice<U: com::Interface>(self: &IDXGISwapChain1): com
     }
 }
 
-pub fn IDXGISwapChain1.Present(self: &IDXGISwapChain1, SyncInterval: c_uint, Flags: c_uint) fails com::HResult {
+pub fn IDXGISwapChain1.Present(self: &IDXGISwapChain1, SyncInterval: c_uint, Flags: c_uint): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is a sealed interface struct, so the interface
     // of a live object (only com::Com.get() yields one); every argument is a value or a
     // reference the SAL contract reads / writes during the call; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
+        return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain1.GetBuffer<U: com::Interface>(self: &IDXGISwapChain1, Buffer: c_uint): com::Com<U> fails com::HResult {
@@ -41061,15 +41059,14 @@ pub fn IDXGISwapChain1.GetCoreWindow<U: com::Interface>(self: &IDXGISwapChain1):
     }
 }
 
-pub unsafe fn IDXGISwapChain1.Present1(self: &IDXGISwapChain1, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?) fails com::HResult {
+pub unsafe fn IDXGISwapChain1.Present1(self: &IDXGISwapChain1, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is the interface of a live object (sealed);
     // the caller of this `unsafe fn` keeps every pointer argument valid for the method's
     // contract; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
+        return com::status(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain1.IsTemporaryMonoSupported(self: &IDXGISwapChain1): c_int {
@@ -42115,15 +42112,14 @@ pub fn IDXGISwapChain4.GetDevice<U: com::Interface>(self: &IDXGISwapChain4): com
     }
 }
 
-pub fn IDXGISwapChain4.Present(self: &IDXGISwapChain4, SyncInterval: c_uint, Flags: c_uint) fails com::HResult {
+pub fn IDXGISwapChain4.Present(self: &IDXGISwapChain4, SyncInterval: c_uint, Flags: c_uint): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is a sealed interface struct, so the interface
     // of a live object (only com::Com.get() yields one); every argument is a value or a
     // reference the SAL contract reads / writes during the call; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
+        return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain4.GetBuffer<U: com::Interface>(self: &IDXGISwapChain4, Buffer: c_uint): com::Com<U> fails com::HResult {
@@ -42275,15 +42271,14 @@ pub fn IDXGISwapChain4.GetCoreWindow<U: com::Interface>(self: &IDXGISwapChain4):
     }
 }
 
-pub unsafe fn IDXGISwapChain4.Present1(self: &IDXGISwapChain4, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?) fails com::HResult {
+pub unsafe fn IDXGISwapChain4.Present1(self: &IDXGISwapChain4, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is the interface of a live object (sealed);
     // the caller of this `unsafe fn` keeps every pointer argument valid for the method's
     // contract; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
+        return com::status(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain4.IsTemporaryMonoSupported(self: &IDXGISwapChain4): c_int {
@@ -43036,15 +43031,14 @@ pub fn IDXGISwapChain3.GetDevice<U: com::Interface>(self: &IDXGISwapChain3): com
     }
 }
 
-pub fn IDXGISwapChain3.Present(self: &IDXGISwapChain3, SyncInterval: c_uint, Flags: c_uint) fails com::HResult {
+pub fn IDXGISwapChain3.Present(self: &IDXGISwapChain3, SyncInterval: c_uint, Flags: c_uint): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is a sealed interface struct, so the interface
     // of a live object (only com::Com.get() yields one); every argument is a value or a
     // reference the SAL contract reads / writes during the call; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
+        return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain3.GetBuffer<U: com::Interface>(self: &IDXGISwapChain3, Buffer: c_uint): com::Com<U> fails com::HResult {
@@ -43196,15 +43190,14 @@ pub fn IDXGISwapChain3.GetCoreWindow<U: com::Interface>(self: &IDXGISwapChain3):
     }
 }
 
-pub unsafe fn IDXGISwapChain3.Present1(self: &IDXGISwapChain3, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?) fails com::HResult {
+pub unsafe fn IDXGISwapChain3.Present1(self: &IDXGISwapChain3, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is the interface of a live object (sealed);
     // the caller of this `unsafe fn` keeps every pointer argument valid for the method's
     // contract; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
+        return com::status(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain3.IsTemporaryMonoSupported(self: &IDXGISwapChain3): c_int {
@@ -44341,15 +44334,14 @@ pub fn IDXGISwapChain2.GetDevice<U: com::Interface>(self: &IDXGISwapChain2): com
     }
 }
 
-pub fn IDXGISwapChain2.Present(self: &IDXGISwapChain2, SyncInterval: c_uint, Flags: c_uint) fails com::HResult {
+pub fn IDXGISwapChain2.Present(self: &IDXGISwapChain2, SyncInterval: c_uint, Flags: c_uint): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is a sealed interface struct, so the interface
     // of a live object (only com::Com.get() yields one); every argument is a value or a
     // reference the SAL contract reads / writes during the call; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
+        return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain2.GetBuffer<U: com::Interface>(self: &IDXGISwapChain2, Buffer: c_uint): com::Com<U> fails com::HResult {
@@ -44501,15 +44493,14 @@ pub fn IDXGISwapChain2.GetCoreWindow<U: com::Interface>(self: &IDXGISwapChain2):
     }
 }
 
-pub unsafe fn IDXGISwapChain2.Present1(self: &IDXGISwapChain2, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?) fails com::HResult {
+pub unsafe fn IDXGISwapChain2.Present1(self: &IDXGISwapChain2, SyncInterval: c_uint, PresentFlags: c_uint, pPresentParameters: (const DXGI_PRESENT_PARAMETERS*)?): com::HResult fails com::HResult {
     // SAFETY: generated (bind-c --com): `self` is the interface of a live object (sealed);
     // the caller of this `unsafe fn` keeps every pointer argument valid for the method's
     // contract; the call is its vtable slot.
     unsafe {
         let com_this = com::this_ptr(self);
-        try com::require(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
+        return com::status(((*self.lpVtbl).Present1)(com_this, SyncInterval, PresentFlags, pPresentParameters) as i32);
     }
-    return ok();
 }
 
 pub fn IDXGISwapChain2.IsTemporaryMonoSupported(self: &IDXGISwapChain2): c_int {

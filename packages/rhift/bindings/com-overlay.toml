@@ -90,3 +90,12 @@ reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pRestrictTo
 interface = "IDXGIFactory7"
 method = "CreateSwapChainForCoreWindow"
 reason = "inherited IDXGIFactory2 slot: swap chain retains pDevice / pWindow / pRestrictToOutput as counted references"
+
+# Preserve positive non-error DXGI status codes (e.g. DXGI_STATUS_OCCLUDED) across IDXGISwapChain1..3.
+[[status]]
+interface = "IDXGISwapChain"
+method = "Present"
+
+[[status]]
+interface = "IDXGISwapChain1"
+method = "Present1"

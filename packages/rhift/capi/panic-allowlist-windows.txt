@@ -42,9 +42,9 @@ rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by 
 rhift::hal::d3d12::D3d12.queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::d3d12::D3d12.queue_submit: fixed-size command list submission array bounded by batch len
 rhift::hal::d3d12::D3d12.swapchain_resize: constant DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (64) fits u32
-rhift::hal::d3d12::dxgi_present1_raw: calls DXGI IDXGISwapChain3Vtbl.Present1 COM vtable C function pointer
-rhift::hal::d3d12::dxgi_present_raw: calls DXGI IDXGISwapChain3Vtbl.Present COM vtable C function pointer
 rhift::hal::d3d12::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingleObject C function pointers
+rhift_d3d12::d3d12::IDXGISwapChain3.Present: calls generated DXGI Present COM vtable C function pointer
+rhift_d3d12::d3d12::IDXGISwapChain3.Present1: calls generated DXGI Present1 COM vtable C function pointer
 rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::vulkan::$drop.VkDeviceShared: calls Vulkan PFN_vkDestroyDevice C function pointer
 rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
