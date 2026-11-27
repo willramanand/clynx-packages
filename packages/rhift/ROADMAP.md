@@ -9,7 +9,7 @@ Friction log: `docs/crux-friction.md`.
 - [x] **G1.0 Repo skeleton**: Crux package `rhift` (`crux.toml`, `src/`, `tests/`, gate scripts `tools/check.ps1` and `tools/check-linux.sh`), `.gitignore` clean, C3 stays in `reference/c3/`.
 - [x] **G1.1 Bindings**: `crux bind-c` → `bindings/vulkan` (+ Win32 / xcb surface headers, `vk.xml` overlay), COM mode (`--com` + overlay) → `bindings/d3d12` (bundles DXGI for shared nominal types); lock file + regen script; generated layout tests vs clang (`size_of` / `offset_of`).
 - [x] **G1.2 Sample window helpers**: minimal Win32 (`WndProc`) and Linux xcb helpers in `samples/common/` (not Rhift core).
-- [x] **G1.3 Shaders**: Slang shaders (`triangle`, `mesh`, `textured_quad`, `compute_fill`) → DXIL + SPIR-V via pinned `slangc` / `dxc` / `spirv-val`, hash lock + `@embed` + Crux reflection codegen (`shaders/src/gen_*.cx`, 22/22 locked).
+- [x] **G1.3 Shaders**: Slang shaders (`triangle`, `mesh`, `textured_quad`, `compute_fill`, `ro_storage_quad`) → DXIL + SPIR-V via pinned `slangc` / `dxc` / `spirv-val`, hash lock + `@embed` + Crux reflection codegen (`shaders/src/gen_*.cx`, 28/28 locked).
 - [x] **G1.4 D3D12 triangle**: device (WARP + real GPU), queue, fence, swapchain (HWND flip), root signature, PSO, draw, present; golden PAM (tolerance 0), D3D12 debug layer clean.
 - [x] **G1.5 Vulkan triangle (Win + Linux)**: instance (dylib loader), device, dynamic rendering, sync2, swapchain (Win32 / xcb), golden PAM (tolerance 0), Vulkan validation + sync validation clean.
 - [x] **G1.6 G1 review**: friction folded into `docs/crux-friction.md` & `docs/architecture/rhift-design.md`; trust-boundary security review; full Win + Linux gate green.
@@ -39,6 +39,12 @@ Friction log: `docs/crux-friction.md`.
   - `tests/hardening_fuzz.cx`: 50,000-iter `OffsetAllocator` + 10,000-iter `RetireQueue` + 500 D3D12 + 500 Vulkan malformed shader-container fuzzing (0 debug messages).
   - `tools/check-capi-panic.py`: `cruxc check --deny-panic-from` proves all 68 `export C fn rhift_*` exports reach no unaudited panic on Windows and Linux.
   - `samples/consumer_smoke/`: independent downstream Crux package depending solely on `rhift` + `rhift_shaders` (`crux build --offline --locked`), verified on Windows and Linux.
+
+## Ptah UI Renderer Integration Enhancements (P1–P3)
+
+- [x] **P1 Renderable Swapchain Backbuffer & `submit_present`** (`tests/swapchain_render.cx`): `FrameImage.view_key()`/`texture_key()`, `CommandList.frame_image_barrier`, `copy_texture_to_frame_image`, `copy_frame_image_to_buffer`, `copy_texture_to_texture`, and `Queue.submit_present`/`submit_and_present` with proper Vulkan acquire/present semaphore sync + D3D12 execute-then-present ordering across `Validated<Null>`, `Faulty<Null>`, Win32 HWND, DComp premultiplied, and Linux XCB (0 debug messages, 0 leaks).
+- [x] **P2 UI Perf & FrameGraph Integration** (`tests/ptah_p2_features.cx`): `CommandList.copy_buffer_to_texture_region` `(dst_x, dst_y)` sub-rect upload, `Format.r8_unorm` (1 B/px), `BindingKind.read_only_storage_buffer` (`t#` raw/structured SRV on D3D12, VS/PS/CS read-only SSBO on Vulkan with `minStorageBufferOffsetAlignment` checks), `GraphPass.set_bind_group` + `copy_texture_to_texture`/`copy_graph_texture_to_texture`, plus `shaders/ro_storage_quad.slang` reflection.
+- [x] **P3 Dirty-Rect Present, Linux `dmabuf`/`sync_fd` & Validation Polish** (`tests/ptah_p3_polish.cx`): `DirtyRect` + `Queue.present_dirty`/`submit_present_dirty`/`submit_and_present_dirty` (D3D12 `Present1` with first-frame/post-resize full-present fallback, Vulkan `VK_KHR_incremental_present` fallback); Linux Vulkan `external_interop_caps`, `create_exportable_dmabuf_texture`, `import_dmabuf_texture`, `export_sync_fd`, `import_wait_sync_fd`; Vulkan 1.3 `shaderDemoteToHelperInvocation`; D3D12 `clear_color_unspecified()` (`pOptimizedClearValue = null` + `AddStorageFilterEntries` 820/821 filter).
 
 ## Remaining Compiler-Gated Items (awaiting Crux language/stdlib work)
 

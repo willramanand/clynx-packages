@@ -509,3 +509,19 @@ struct Desc {
 ```
 - **Workaround** (`TEMP WORKAROUND (F-041)` in `src/types.cx`): Introduced `OptionalResourceKey { has_key: bool = false; device_id: u64 = 0; slot: u32 = 0; generation: u32 = 0; }` with `= OptionalResourceKey { .. }` default and `.some(k)` / `.none()` / `.as_key(): ResourceKey?` helpers.
 - **What Crux should do**: Support `null` as a constant default initializer for `T?` fields regardless of whether `T` is a scalar or composite struct.
+
+## F-042 (Ptah P3): Referencing a cross-package `pub const` of fixed-array float type (`f32[4]`) triggers `E9000` IR type mismatch
+- **Status**: open
+- **Severity**: ugly
+- **Symptom**: Exporting `pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];` from a library package (`rhift`) and referencing it as a value from an integration test or downstream package fails during codegen with `error E9000: internal error: IR type mismatch: initializer: expected an integer type, got [4 x float]`. Using the same array literal directly as a struct field default (`pub clear_color: f32[4] = [-1.0, -1.0, -1.0, -1.0];`) works fine.
+- **Minimal repro**:
+```crux
+// In library package `rhift`:
+pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];
+
+// In tests/foo.cx:
+import rhift::CLEAR_COLOR_UNSPECIFIED;
+fn f() { let c = CLEAR_COLOR_UNSPECIFIED; } // E9000: IR type mismatch: initializer: expected an integer type, got [4 x float]
+```
+- **Workaround** (`src/types.cx`): Exposed `pub fn clear_color_unspecified(): f32[4]` instead of a cross-package `pub const f32[4]`.
+- **What Crux should do**: Lower cross-package fixed-array float constants (`f32[N]`, `f64[N]`) with the matching LLVM array-of-float initializer type instead of assuming an integer initializer.
