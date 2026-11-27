@@ -1282,7 +1282,12 @@ fn Parser.parse_element(self: &mut Parser, depth: usize): u32 {
         var sub_name = String.from(aname.view());
         if (self.peek() == 58) {
             self.pos += 1;
-            let rhs_name = self.read_kebab_name();
+            var rhs_name = String.new();
+            if (aname == "on") {
+                rhs_name = self.read_qname();
+            } else {
+                rhs_name = self.read_kebab_name();
+            }
             if (aname == "class") { kind = ATTR_CLASS_TOGGLE; }
             else if (aname == "style") { kind = ATTR_STYLE_BIND; }
             else if (aname == "on") { kind = ATTR_EVENT; }

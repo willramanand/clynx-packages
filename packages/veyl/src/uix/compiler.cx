@@ -154,6 +154,7 @@ import bundle::format::PROP_INSET_LEFT;
 import bundle::format::PROP_INSET_RIGHT;
 import bundle::format::PROP_INSET_TOP;
 import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_KEY_CONTEXT;
 import bundle::format::PROP_LETTER_SPACING;
 import bundle::format::PROP_LINE_HEIGHT;
 import bundle::format::PROP_MARGIN_BOTTOM;
@@ -2825,6 +2826,7 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     var draggable_str = String.new();
     var drag_mime_str = String.new();
     var drop_accept_str = String.new();
+    var key_ctx_str = String.new();
     var min_str = String.new();
     var max_str = String.new();
     var step_str = String.new();
@@ -2845,6 +2847,7 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         if (a.kind == ATTR_STATIC && a.name == "draggable") { draggable_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "drag-mime") { drag_mime_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "drop-accept") { drop_accept_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "key-context") { key_ctx_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "min") { min_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "max") { max_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "step") { step_str = String.from(a.str_val.view()); }
@@ -2897,6 +2900,10 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     if (!drop_accept_str.is_empty()) {
         let asid = self.w.intern_str(drop_accept_str.view());
         style_ops.push(StyleOp { prop: PROP_DROP_ACCEPT, vkind: VKIND_LIT, unit: 0, value: asid });
+    }
+    if (!key_ctx_str.is_empty()) {
+        let ksid = self.w.intern_str(key_ctx_str.view());
+        style_ops.push(StyleOp { prop: PROP_KEY_CONTEXT, vkind: VKIND_LIT, unit: 0, value: ksid });
     }
     if (sv_eq(tag, "slider")) {
         if (!min_str.is_empty()) {

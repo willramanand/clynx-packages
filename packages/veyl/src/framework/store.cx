@@ -98,6 +98,7 @@ import bundle::format::PROP_INSET_LEFT;
 import bundle::format::PROP_INSET_RIGHT;
 import bundle::format::PROP_INSET_TOP;
 import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_KEY_CONTEXT;
 import bundle::format::PROP_LETTER_SPACING;
 import bundle::format::PROP_LINE_HEIGHT;
 import bundle::format::PROP_MARGIN_BOTTOM;
@@ -1520,6 +1521,12 @@ fn apply_style_op(
         let a_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
             ok(pe) => { pe.drop_accept = String.from(a_sv); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_KEY_CONTEXT && has_str) {
+        let kc_sv = bundle.str_at(str_id);
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.key_context = String.from(kc_sv); },
             err(_) => {},
         };
     }

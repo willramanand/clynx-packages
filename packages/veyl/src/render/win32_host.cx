@@ -275,6 +275,7 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                 if (dpr < 0.5) { dpr = 1.0; }
                 self.scene.dpi_scale = dpr;
                 self.measurer.dpi_scale = dpr;
+                self.scene.atlas.reset_pages();
                 self.scene.needs_layout = true;
                 self.scene.needs_paint = true;
             },

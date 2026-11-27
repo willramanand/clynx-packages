@@ -123,10 +123,10 @@ fn parse_opts(): CliOpts {
 }
 
 fn mode_title(mode: u32): StringView {
-    if (mode == MODE_LUMEN_DARK) { return "Ptah Live Showcase - VeryaOS Lumen Dark [1-4 Mode, S Snapshot, Esc Quit]"; }
-    if (mode == MODE_LUMEN_LITE) { return "Ptah Live Showcase - VeryaOS Lumen Lite (Reduced Transparency) [1-4 Mode, S Snapshot, Esc Quit]"; }
-    if (mode == MODE_EMBER_ASH) { return "Ptah Live Showcase - Project Vortex Ember & Ash [1-4 Mode, S Snapshot, Esc Quit]"; }
-    return "Ptah Live Showcase - VeryaOS Lumen Light [1-4 Mode, S Snapshot, Esc Quit]";
+    if (mode == MODE_LUMEN_DARK) { return "Ptah Live Showcase - VeryaOS Lumen Dark [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_LUMEN_LITE) { return "Ptah Live Showcase - VeryaOS Lumen Lite (Reduced Transparency) [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_EMBER_ASH) { return "Ptah Live Showcase - Project Vortex Ember & Ash [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    return "Ptah Live Showcase - VeryaOS Lumen Light [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]";
 }
 
 fn mode_slug(mode: u32): StringView {
@@ -422,7 +422,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 return 1;
             }
 
-            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
+            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [F12] Inspector  [S] Save QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
                 let now_ms = monotonic_ms();
@@ -567,7 +567,7 @@ fn run_platform(opts: &CliOpts): i32 {
                 return 1;
             }
 
-            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
+            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [F12] Inspector  [S] Save QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
                 let now_ms = monotonic_ms();

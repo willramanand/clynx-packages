@@ -14,7 +14,12 @@ import behavior::overlay::compute_anchored_rect;
 import behavior::scroll::RectF;
 import bundle::format::Bundle;
 import bundle::format::ELEM_SLIDER;
+import bundle::format::SLOT_STATE;
 import bundle::format::empty_bundle;
+import core::scheduler::TaskScheduler;
+import core::scheduler::TaskScopeId;
+import input::router::ActionId;
+import render::inspector::DevToolsInspector;
 import controls::showcase::compile_ember_ash_showcase;
 import controls::showcase::compile_lumen_showcase;
 import controls::showcase::ember_ash_showcase_component_name;
@@ -182,6 +187,12 @@ pub struct SceneHost {
     pub dnd: DragDropManager;
     pub dropped_os_files: ArrayList<String>;
     dnd_drop_hover: NodeId;
+    pub scheduler: TaskScheduler;
+    pub comp_scope: TaskScopeId;
+    pub inspector: DevToolsInspector;
+    action_names: ArrayList<String>;
+    action_reg_names: ArrayList<String>;
+    action_reg_ctxs: ArrayList<String>;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -256,6 +267,12 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         dnd: DragDropManager.new(),
         dropped_os_files: ArrayList<String>.new(),
         dnd_drop_hover: NodeId.invalid(),
+        scheduler: TaskScheduler.new(),
+        comp_scope: TaskScopeId.invalid(),
+        inspector: DevToolsInspector.new(),
+        action_names: ArrayList<String>.new(),
+        action_reg_names: ArrayList<String>.new(),
+        action_reg_ctxs: ArrayList<String>.new(),
     };
 }
 
@@ -383,6 +400,10 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
         self.has_comp = false;
     }
     self.focus.blur();
+    if (self.comp_scope.is_valid()) {
+        discard self.scheduler.cancel_scope(self.comp_scope);
+    }
+    self.comp_scope = self.scheduler.create_scope();
     self.focus_visible = false;
     self.edit = EditController.new();
     self.edit_bound_slot = NONE_SLOT;
@@ -460,6 +481,125 @@ pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): b
     return false;
 }
 
+pub struct HotReloadReport {
+    pub ok: bool;
+    pub preserved_states: u32;
+    pub reset_states: u32;
+    pub restored_focus: bool;
+    pub error: String;
+}
+
+struct SavedSlotState {
+    name: String;
+    tword: u32;
+    val: Value;
+}
+
+/// Compiles `src` and swaps the component tree while preserving matching `@state` slots & focused `#id`.
+/// Broken UIX leaves the live component tree and states untouched.
+pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloadReport {
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        return {
+            ok: false,
+            preserved_states: 0,
+            reset_states: 0,
+            restored_focus: false,
+            error: String.from("UIX compile failed during hot reload"),
+        };
+    }
+    var bun_opt: Bundle? = null;
+    match Bundle.load(co.uib.as_slice()) {
+        ok(b) => { bun_opt = move b; },
+        err(_) => {},
+    };
+    if (bun_opt == null) {
+        return {
+            ok: false,
+            preserved_states: 0,
+            reset_states: 0,
+            restored_focus: false,
+            error: String.from("Invalid UIB bytecode during hot reload"),
+        };
+    }
+
+    var saved = ArrayList<SavedSlotState>.new();
+    var saved_focus_id = String.new();
+    if (self.has_comp) {
+        let old_c = self.comp.bundle.comps[self.comp.comp_idx];
+        for (var si: u32 = 0; si < old_c.slot_count; si += 1) {
+            let sr = self.comp.bundle.slots[(old_c.slot_first + si) as usize];
+            if (sr.kind == SLOT_STATE && (si as usize) < self.comp.slot_values.len()) {
+                saved.push(SavedSlotState {
+                    name: String.from(self.comp.bundle.str_at(sr.name)),
+                    tword: sr.type_word,
+                    val: self.comp.slot_values[si as usize].clone(),
+                });
+            }
+        }
+        if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+            if let pe = self.store.paint_ext_at(self.focus.focused.index()) {
+                if (!pe.element_id.is_empty()) {
+                    saved_focus_id = String.from(pe.element_id.view());
+                }
+            }
+        }
+    }
+
+    if let bun = move bun_opt {
+        if (!self.mount_bundle_component(move bun, "")) {
+            return {
+                ok: false,
+                preserved_states: 0,
+                reset_states: 0,
+                restored_focus: false,
+                error: String.from("Component mount failed during hot reload"),
+            };
+        }
+    }
+
+    var preserved: u32 = 0;
+    var reset_c: u32 = 0;
+    if (self.has_comp) {
+        let new_c = self.comp.bundle.comps[self.comp.comp_idx];
+        var txn = self.comp.begin_txn();
+        for (var si: u32 = 0; si < new_c.slot_count; si += 1) {
+            let sr = self.comp.bundle.slots[(new_c.slot_first + si) as usize];
+            if (sr.kind != SLOT_STATE) { continue; }
+            let sname = self.comp.bundle.str_at(sr.name);
+            var matched = false;
+            for (var k: usize = 0; k < saved.len(); k += 1) {
+                if (sv_eq(saved[k].name.view(), sname) && saved[k].tword == sr.type_word) {
+                    txn.set_value(&self.comp.bundle, si as u16, saved[k].val.clone());
+                    matched = true;
+                    break;
+                }
+            }
+            if (matched) { preserved += 1; } else { reset_c += 1; }
+        }
+        self.timestamp_ms += 8;
+        discard self.comp.commit_txn(move txn, &mut self.store, &mut self.a11y, self.timestamp_ms);
+    }
+
+    var restored_focus = false;
+    if (!saved_focus_id.is_empty() && self.store.is_alive(self.root)) {
+        let fnid = find_node_by_element_id_rec(&self.store, self.root.index(), saved_focus_id.view());
+        if (fnid.is_valid() && self.focus.focus(&self.store, fnid, false)) {
+            self.sync_interactive_states();
+            restored_focus = true;
+        }
+    }
+    self.needs_layout = true;
+    self.needs_paint = true;
+    return {
+        ok: true,
+        preserved_states: preserved,
+        reset_states: reset_c,
+        restored_focus: restored_focus,
+        error: String.new(),
+    };
+}
+
 pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
     if (width == self.width && height == self.height) { return; }
     self.width = width;
@@ -522,6 +662,9 @@ pub fn SceneHost.tick_animations(self: &mut SceneHost, now_ms: u64): bool {
         any = true;
     }
     if (self.tick_media(now_ms)) {
+        any = true;
+    }
+    if (self.scheduler.tick(now_ms) > 0) {
         any = true;
     }
     if (any) {
@@ -614,6 +757,10 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
         self.needs_paint = true;
     }
     let hit = hit_test(&self.store, self.root, x, y);
+    if (self.inspector.enabled) {
+        self.inspector.inspect_hover(&self.store, self.root, x, y);
+        self.needs_paint = true;
+    }
     if (!hit.eq(self.hovered_node)) {
         self.hovered_node = hit;
         self.sync_interactive_states();
@@ -1186,6 +1333,10 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
         self.dismiss_overlays_outside(hit);
     }
     let post_hit = hit_test(&self.store, self.root, x, y);
+    if (button == 1 && self.inspector.enabled) {
+        self.inspector.inspect_click(&self.store, self.root, x, y);
+        self.needs_paint = true;
+    }
     if (post_hit.is_valid()) {
         discard self.focus.capture_pointer(&self.store, post_hit);
         self.captured_node = post_hit;
@@ -1725,6 +1876,78 @@ fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
     return true;
 }
 
+fn SceneHost.ensure_action_id(self: &mut SceneHost, action_name: StringView): ActionId {
+    for (var i: usize = 0; i < self.action_names.len(); i += 1) {
+        if (sv_eq(self.action_names[i].view(), action_name)) {
+            return ActionId.from_u32((i + 1) as u32);
+        }
+    }
+    self.action_names.push(String.from(action_name));
+    return ActionId.from_u32(self.action_names.len() as u32);
+}
+
+pub fn SceneHost.bind_action_key(self: &mut SceneHost, context: StringView, key: u32, mods: u8, action_name: StringView): u32 {
+    let aid = self.ensure_action_id(action_name);
+    self.action_reg_ctxs.push(String.from(context));
+    self.action_reg_names.push(String.from(action_name));
+    self.keymap.bind(context, KeyStroke { key: key, mods: mods }, aid);
+    return aid.raw();
+}
+
+pub fn SceneHost.bind_action_chord(
+    self: &mut SceneHost,
+    context: StringView,
+    k1: u32,
+    m1: u8,
+    k2: u32,
+    m2: u8,
+    action_name: StringView,
+): u32 {
+    let aid = self.ensure_action_id(action_name);
+    self.action_reg_ctxs.push(String.from(context));
+    self.action_reg_names.push(String.from(action_name));
+    self.keymap.bind_chord(context, KeyStroke { key: k1, mods: m1 }, KeyStroke { key: k2, mods: m2 }, aid);
+    return aid.raw();
+}
+
+pub fn SceneHost.rebuild_key_context_stack(self: &mut SceneHost) {
+    self.ctx_stack.clear();
+    if (!self.store.is_alive(self.root)) { return; }
+    var cur = self.focus.focused;
+    if (!cur.is_valid() || !self.store.is_alive(cur)) {
+        cur = self.root;
+    }
+    var depth: usize = 0;
+    while (cur.is_valid() && self.store.is_alive(cur) && depth < 64) {
+        if let pe = self.store.paint_ext_at(cur.index()) {
+            if (!pe.key_context.is_empty()) {
+                self.ctx_stack.push(pe.key_context.view());
+            }
+        }
+        if (cur.eq(self.root)) { break; }
+        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        depth += 1;
+    }
+}
+
+pub fn SceneHost.list_available_actions(self: &mut SceneHost): ArrayList<String> {
+    self.rebuild_key_context_stack();
+    var out = ArrayList<String>.new();
+    for (var i: usize = 0; i < self.action_reg_names.len(); i += 1) {
+        let ctx_sv = self.action_reg_ctxs[i].view();
+        if (!ctx_sv.bytes().is_empty() && !self.ctx_stack.contains(ctx_sv)) {
+            continue;
+        }
+        let nm_sv = self.action_reg_names[i].view();
+        var seen = false;
+        for (var j: usize = 0; j < out.len(); j += 1) {
+            if (sv_eq(out[j].view(), nm_sv)) { seen = true; break; }
+        }
+        if (!seen) { out.push(String.from(nm_sv)); }
+    }
+    return move out;
+}
+
 pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
     if (key == 0x10 || key == 0xA0 || key == 0xA1 || key == 0xFFE1 || key == 0xFFE2) {
         self.held_mods = self.held_mods | MOD_SHIFT;
@@ -1735,6 +1958,11 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
     }
     let m = mods | self.held_mods;
     self.recent_keys.push(key);
+    if (key == 0x7B || key == 0xFFC9) {
+        discard self.inspector.toggle();
+        self.needs_paint = true;
+        return;
+    }
     if (key == 27 || key == 0xFF1B) {
         if (self.dismiss_top_overlay_escape()) {
             self.last_escape_dismissed = true;
@@ -1790,7 +2018,27 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
     if (self.apply_edit_key(key, m)) {
         return;
     }
-    discard self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: m });
+    self.rebuild_key_context_stack();
+    let act_match = self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: m });
+    let aid_raw = match act_match { .action { id } => id.raw(), _ => 0, };
+    if (aid_raw > 0 && (aid_raw as usize) <= self.action_names.len() && self.has_comp) {
+        var ev_name = String.from("action.");
+        ev_name.push_str(self.action_names[(aid_raw - 1) as usize].view());
+        var start = self.focus.focused;
+        if (!start.is_valid() || !self.store.is_alive(start)) { start = self.root; }
+        if let target = self.find_event_target(start, ev_name.view()) {
+            let empty_args = ArrayList<Value>.new();
+            self.timestamp_ms += 16;
+            if (target.child_idx < 0) {
+                discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+            } else {
+                discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+            }
+            self.drain_comp_transitions();
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    }
 }
 
 fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
@@ -2729,6 +2977,13 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
                 0.9,
             );
         }
+        scene.inspector.emit_overlay(
+            &scene.store,
+            scene.root,
+            scene.width as f32,
+            scene.height as f32,
+            &mut scene.paint,
+        );
         scene.text_scroll_x = painter.text_scroll_x;
         scene.text_scroll_y = painter.text_scroll_y;
         scene.has_ime_caret = painter.has_ime_caret;
@@ -3324,4 +3579,62 @@ test "scene_host_dnd_and_os_file_drop" {
     assert(sh.comp.slot_values[0].as_i64() == 2, "OS file drop fired on:drop");
     let taken = sh.take_dropped_os_files();
     assert(taken.len() == 1 && taken[0] == "C:\\tmp\\demo.uix", "dropped OS file paths queued cleanly");
+}
+
+test "scene_host_wave_d_key_context_actions_and_hot_reload" {
+    let uix_v1 = "@ui 1\n"
+        + "@component ptah.WaveDTest\n"
+        + "@state i64 saves = 0\n"
+        + "@state i64 count = 7\n"
+        + "<box class=\"root\" key-context=\"Workspace\" on:action.save=\"saves = saves + 1\">\n"
+        + "  <box key-context=\"Editor\">\n"
+        + "    <button id=\"ed-btn\" class=\"btn\" on:click=\"count = count + 1\"><text>Edit</text></button>\n"
+        + "  </box>\n"
+        + "</box>\n"
+        + "<style>\n"
+        + ".root { width: 300px; height: 140px; }\n"
+        + ".btn { width: 100px; height: 40px; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(300, 140, 256);
+    assert(sh.compile_and_mount_uix(uix_v1), "mounted Wave D UIX v1");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 300.0, 140.0, &mut meas);
+
+    discard sh.bind_action_chord("Editor", 75, MOD_CTRL, 83, 0, "save"); // Ctrl+K then S
+    discard sh.bind_action_key("", 71, MOD_CTRL, "palette");
+    let ed_btn = find_node_by_element_id_rec(&sh.store, sh.root.index(), "ed-btn");
+    assert(ed_btn.is_valid() && sh.focus.focus(&sh.store, ed_btn, true), "focused button inside Editor key-context");
+
+    let avail = sh.list_available_actions();
+    assert(avail.len() == 2, "both Editor-scoped and global actions visible inside Editor context");
+
+    sh.dispatch_key_down(75, MOD_CTRL);
+    assert(sh.comp.slot_values[0].as_i64() == 0, "first key of chord waits for second key");
+    sh.dispatch_key_down(83, 0);
+    assert(sh.comp.slot_values[0].as_i64() == 1, "completed chord bubbled on:action.save from button -> root");
+
+    // Toggle F12 inspector
+    sh.dispatch_key_down(0x7B, 0);
+    assert(sh.inspector.enabled, "F12 enables DevToolsInspector");
+
+    // Broken UIX hot-reload must reject cleanly without wiping live tree or @state!
+    let broken = sh.hot_reload_uix("@ui 1\n<box>unclosed");
+    assert(!broken.ok && sh.comp.slot_values[0].as_i64() == 1 && sh.comp.slot_values[1].as_i64() == 7, "broken hot reload keeps live state");
+
+    // Valid UIX hot-reload preserves matching @state slots and restored #ed-btn focus!
+    let uix_v2 = "@ui 1\n"
+        + "@component ptah.WaveDTest\n"
+        + "@state i64 saves = 0\n"
+        + "@state i64 count = 0\n"
+        + "@state string banner = \"v2\"\n"
+        + "<box class=\"root\">\n"
+        + "  <button id=\"ed-btn\" class=\"btn\"><text>Updated</text></button>\n"
+        + "</box>\n"
+        + "<style>\n"
+        + ".root { width: 300px; height: 140px; }\n"
+        + ".btn { width: 120px; height: 40px; }\n"
+        + "</style>\n";
+    let rep = sh.hot_reload_uix(uix_v2);
+    assert(rep.ok && rep.preserved_states == 2 && rep.reset_states == 1 && rep.restored_focus, "hot reload preserved states and focus");
+    assert(sh.comp.slot_values[0].as_i64() == 1 && sh.comp.slot_values[1].as_i64() == 7, "restored @state values verified");
 }

@@ -437,6 +437,7 @@ pub struct PaintExt {
     pub draggable: bool = false;
     pub drag_mime: String;
     pub drop_accept: String;
+    pub key_context: String;
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -452,6 +453,7 @@ pub fn PaintExt.defaults(): PaintExt {
         clip_path_insets: [0.0; 4],
         drag_mime: String.new(),
         drop_accept: String.new(),
+        key_context: String.new(),
     };
 }
 
