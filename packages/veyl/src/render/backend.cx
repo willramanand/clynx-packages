@@ -706,7 +706,67 @@ pub fn NoopPathSource.emit_path(
 pub fn PaintList.build_from_tree(self: &mut PaintList, store: &NodeStore, root: NodeId, viewport_w: f32, viewport_h: f32) {
     var unused = DamageTracker.new();
     let noop = NoopPathSource {};
-    self.build_from_tree_impl<NoopPathSource>(store, root, viewport_w, viewport_h, &noop, false, &mut unused, false);
+    var noop_txt = NoopTextPaintSink { unused: 0 };
+    self.build_from_tree_impl<NoopPathSource, NoopTextPaintSink>(store, root, viewport_w, viewport_h, &noop, &mut noop_txt, false, &mut unused, false);
+}
+
+pub interface TextPaintSink {
+    fn emit_node_text(
+        self: &mut Self,
+        store: &NodeStore,
+        slot: u32,
+        ax: f32,
+        ay: f32,
+        bw: f32,
+        bh: f32,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        eff_op: f32,
+        paint: &mut PaintList,
+    );
+}
+
+struct NoopTextPaintSink impl TextPaintSink {
+    unused: u8;
+}
+
+fn NoopTextPaintSink.emit_node_text(
+    self: &mut NoopTextPaintSink,
+    store: &NodeStore,
+    slot: u32,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    eff_op: f32,
+    paint: &mut PaintList,
+) {
+    discard move self; discard store; discard slot;
+    discard ax; discard ay; discard bw; discard bh;
+    discard cx; discard cy; discard cw; discard ch;
+    discard eff_op; discard move paint;
+}
+
+/// Builds a full display list (hot styles + cold `PaintExt` gradients, shadows, dashed borders,
+/// images, SVG paths, blend layers, backdrop blur) interleaved in strict z-order with `text_sink`.
+pub fn PaintList.build_from_tree_with_text<P: PathSource, T: TextPaintSink>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    text_sink: &mut T,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    self.build_from_tree_impl<P, T>(store, root, viewport_w, viewport_h, path_src, text_sink, true, damage, reduce_transparency);
 }
 
 /// Builds a full display list (hot styles + cold `PaintExt` gradients, shadows, dashed borders,
@@ -721,16 +781,18 @@ pub fn PaintList.build_from_tree_ex<P: PathSource>(
     damage: &mut DamageTracker,
     reduce_transparency: bool,
 ) {
-    self.build_from_tree_impl<P>(store, root, viewport_w, viewport_h, path_src, true, damage, reduce_transparency);
+    var noop_txt = NoopTextPaintSink { unused: 0 };
+    self.build_from_tree_impl<P, NoopTextPaintSink>(store, root, viewport_w, viewport_h, path_src, &mut noop_txt, true, damage, reduce_transparency);
 }
 
-fn PaintList.build_from_tree_impl<P: PathSource>(
+fn PaintList.build_from_tree_impl<P: PathSource, T: TextPaintSink>(
     self: &mut PaintList,
     store: &NodeStore,
     root: NodeId,
     viewport_w: f32,
     viewport_h: f32,
     path_src: &P,
+    text_sink: &mut T,
     collect_damage: bool,
     damage: &mut DamageTracker,
     reduce_transparency: bool,
@@ -738,7 +800,7 @@ fn PaintList.build_from_tree_impl<P: PathSource>(
     self.clear();
     if (collect_damage) { damage.clear(); }
     if (!store.is_alive(root)) { return; }
-    self.emit_slot<P>(
+    self.emit_slot<P, T>(
         store,
         root.index(),
         0.0,
@@ -751,6 +813,7 @@ fn PaintList.build_from_tree_impl<P: PathSource>(
         viewport_w,
         viewport_h,
         path_src,
+        text_sink,
         collect_damage,
         damage,
         reduce_transparency,
@@ -797,7 +860,7 @@ fn emit_linear_gradient_angle(
     list.push_linear_gradient(x, y, w, h, cx, cy, cw, ch, radii, mx - dx, my - dy, mx + dx, my + dy, stops_slice, eff_op);
 }
 
-fn PaintList.emit_slot<P: PathSource>(
+fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
     self: &mut PaintList,
     store: &NodeStore,
     slot: u32,
@@ -811,6 +874,7 @@ fn PaintList.emit_slot<P: PathSource>(
     vw: f32,
     vh: f32,
     path_src: &P,
+    text_sink: &mut T,
     collect_damage: bool,
     damage: &mut DamageTracker,
     reduce_transparency: bool,
@@ -981,6 +1045,7 @@ fn PaintList.emit_slot<P: PathSource>(
                 path_src.emit_path(pe.path_id, self, ax, ay, cx, cy, cw, ch, pe.path_rgba, eff_op);
             }
         }
+        text_sink.emit_node_text(store, slot, ax, ay, b.w, b.h, cx, cy, cw, ch, eff_op, self);
     }
 
     let clips = (link.flags & FLAG_CLIP) != 0
@@ -1005,9 +1070,9 @@ fn PaintList.emit_slot<P: PathSource>(
         let child_oy = ay - b.scroll_y;
         var child = link.first_child;
         while (child != NONE_SLOT) {
-            self.emit_slot<P>(
+            self.emit_slot<P, T>(
                 store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch,
-                eff_op, vw, vh, path_src, collect_damage, damage, reduce_transparency,
+                eff_op, vw, vh, path_src, text_sink, collect_damage, damage, reduce_transparency,
             );
             child = store.link_at(child).next_sibling;
         }

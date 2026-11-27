@@ -42,6 +42,7 @@ import bundle::format::OP_SLOT;
 import bundle::format::OP_STR_I;
 import bundle::format::PROP_ALIGN_ITEMS;
 import bundle::format::PROP_BACKDROP_BLUR;
+import bundle::format::PROP_BACKDROP_SATURATE;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
 import bundle::format::PROP_BORDER_BOTTOM_W;
@@ -57,26 +58,40 @@ import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
 import bundle::format::PROP_FLEX_GROW;
 import bundle::format::PROP_FLEX_SHRINK;
+import bundle::format::PROP_FLEX_WRAP;
 import bundle::format::PROP_FONT_SIZE;
+import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
+import bundle::format::PROP_GRADIENT_RADIAL;
 import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_INSET_BOTTOM;
+import bundle::format::PROP_INSET_LEFT;
+import bundle::format::PROP_INSET_RIGHT;
+import bundle::format::PROP_INSET_TOP;
 import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_MARGIN_BOTTOM;
+import bundle::format::PROP_MARGIN_LEFT;
+import bundle::format::PROP_MARGIN_RIGHT;
+import bundle::format::PROP_MARGIN_TOP;
 import bundle::format::PROP_MAX_HEIGHT;
 import bundle::format::PROP_MAX_WIDTH;
 import bundle::format::PROP_MIN_HEIGHT;
 import bundle::format::PROP_MIN_WIDTH;
 import bundle::format::PROP_OPACITY;
+import bundle::format::PROP_OVERFLOW;
 import bundle::format::PROP_PADDING_ALL;
 import bundle::format::PROP_PAD_BOTTOM;
 import bundle::format::PROP_PAD_LEFT;
 import bundle::format::PROP_PAD_RIGHT;
 import bundle::format::PROP_PAD_TOP;
+import bundle::format::PROP_POSITION;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
+import bundle::format::PROP_TEXT_ALIGN;
 import bundle::format::PROP_WIDTH;
 import bundle::format::prop_is_color;
 import bundle::format::SITE_BRANCH;
@@ -689,6 +704,51 @@ fn apply_style_op(
             },
             err(_) => {},
         };
+    } else if (op.prop == PROP_POSITION) {
+        store.style_mut_at(slot).position = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_INSET_TOP && has_f32) {
+        store.style_mut_at(slot).set_inset_px(0, f32_val);
+    } else if (op.prop == PROP_INSET_RIGHT && has_f32) {
+        store.style_mut_at(slot).set_inset_px(1, f32_val);
+    } else if (op.prop == PROP_INSET_BOTTOM && has_f32) {
+        store.style_mut_at(slot).set_inset_px(2, f32_val);
+    } else if (op.prop == PROP_INSET_LEFT && has_f32) {
+        store.style_mut_at(slot).set_inset_px(3, f32_val);
+    } else if (op.prop == PROP_OVERFLOW) {
+        let ov = (op.value & 0xFF) as u8;
+        let st = store.style_mut_at(slot);
+        st.overflow_x = ov;
+        st.overflow_y = ov;
+    } else if (op.prop == PROP_FLEX_WRAP) {
+        store.style_mut_at(slot).flex_wrap = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_TEXT_ALIGN) {
+        discard store.set_node_text_align(node, (op.value & 0xFF) as u8);
+    } else if (op.prop == PROP_FONT_WEIGHT && has_f32) {
+        if (f32_val >= 100.0 && f32_val <= 950.0) {
+            discard store.set_node_font_weight(node, f32_val as u16);
+        }
+    } else if (op.prop == PROP_BACKDROP_SATURATE && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.backdrop_saturate = f32_val;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_GRADIENT_RADIAL) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.gradient_radial = op.value != 0;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_MARGIN_TOP && has_f32) {
+        store.style_mut_at(slot).margin[0] = f32_val;
+    } else if (op.prop == PROP_MARGIN_RIGHT && has_f32) {
+        store.style_mut_at(slot).margin[1] = f32_val;
+    } else if (op.prop == PROP_MARGIN_BOTTOM && has_f32) {
+        store.style_mut_at(slot).margin[2] = f32_val;
+    } else if (op.prop == PROP_MARGIN_LEFT && has_f32) {
+        store.style_mut_at(slot).margin[3] = f32_val;
     }
     discard store.mark_dirty(node, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
@@ -1188,6 +1248,42 @@ pub fn ComponentInstance.mount(
     return ok(move inst);
 }
 
+fn ComponentInstance.apply_bindings_in_range(
+    self: &mut ComponentInstance,
+    owner: i32,
+    abs_start: u32,
+    abs_end: u32,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    var budget = EvalBudget.default();
+    var empty_rows = ArrayList<RecordRow>.new();
+    let n_binds = self.bundle.binds.len();
+    for (var bi: usize = 0; bi < n_binds; bi += 1) {
+        let br = self.bundle.binds[bi];
+        if (br.scope > 0 || br.target_kind == BIND_DERIVED) {
+            continue;
+        }
+        if (br.site < abs_start || br.site >= abs_end) {
+            continue;
+        }
+        var next_val: Value = .none_val;
+        if (owner < 0) {
+            let eres = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
+            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+        } else {
+            let ci = owner as usize;
+            let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
+            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+        }
+        try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+    }
+    return ok();
+}
+
 fn ComponentInstance.apply_binding_value_for(
     self: &mut ComponentInstance,
     owner: i32,
@@ -1213,7 +1309,20 @@ fn ComponentInstance.apply_binding_value_for(
                 let b_start = local_s + 2;
                 let b_end = br_site.end;
                 if (show) {
-                    self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
+                    var anc_mounted = true;
+                    var ap = self.bundle.sites[(c.site_first + local_s) as usize].parent;
+                    while (ap != NONE_U32) {
+                        let aps = &self.bundle.sites[(c.site_first + ap) as usize];
+                        if (aps.kind != SITE_IF && aps.kind != SITE_BRANCH && aps.kind != SITE_EACH) {
+                            anc_mounted = self.owner_site_node(owner, ap).is_valid();
+                            break;
+                        }
+                        ap = aps.parent;
+                    }
+                    if (anc_mounted) {
+                        self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
+                        try self.apply_bindings_in_range(owner, c.site_first + b_start, c.site_first + b_end, store, a11y, now_ms);
+                    }
                 } else {
                     for (var k = b_start; k < b_end; k += 1) {
                         let nid = self.owner_site_node(owner, k);
@@ -1236,6 +1345,9 @@ fn ComponentInstance.apply_binding_value_for(
             }
             self.set_owner_site_text(owner, local_s, String.from(sv));
             var spec = A11ySpec.new(role_for_elem(elem_kind));
+            if (elem_kind == ELEM_TEXT_INPUT || elem_kind == ELEM_BUTTON) {
+                spec.states = A11Y_FOCUSABLE;
+            }
             spec.name = String.from(sv);
             spec.value = String.from(sv);
             a11y.set_spec(nid, move spec);
@@ -1466,6 +1578,13 @@ fn ComponentInstance.reset_and_reapply_site_style(
     st.border_w = [0.0; 4];
     st.radii = [0.0; 4];
     st.opacity = 1.0;
+    let has_pe = store.paint_ext_at(slot) != null;
+    if (has_pe) {
+        match store.ensure_paint_ext_mut(nid) {
+            ok(pe) => { pe.dashed_border = false; },
+            err(_) => {},
+        };
+    }
 
     if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
         let prog = &self.bundle.style_progs[sr.style as usize];

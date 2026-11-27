@@ -168,6 +168,21 @@ pub const PROP_FLEX_GROW: u16 = 35;
 pub const PROP_FLEX_SHRINK: u16 = 36;
 pub const PROP_SHADOW_OFFSET_Y: u16 = 37;
 pub const PROP_SHADOW_SPREAD: u16 = 38;
+pub const PROP_POSITION: u16 = 39;
+pub const PROP_INSET_TOP: u16 = 40;
+pub const PROP_INSET_RIGHT: u16 = 41;
+pub const PROP_INSET_BOTTOM: u16 = 42;
+pub const PROP_INSET_LEFT: u16 = 43;
+pub const PROP_OVERFLOW: u16 = 44;
+pub const PROP_FLEX_WRAP: u16 = 45;
+pub const PROP_TEXT_ALIGN: u16 = 46;
+pub const PROP_FONT_WEIGHT: u16 = 47;
+pub const PROP_BACKDROP_SATURATE: u16 = 48;
+pub const PROP_GRADIENT_RADIAL: u16 = 49;
+pub const PROP_MARGIN_TOP: u16 = 50;
+pub const PROP_MARGIN_RIGHT: u16 = 51;
+pub const PROP_MARGIN_BOTTOM: u16 = 52;
+pub const PROP_MARGIN_LEFT: u16 = 53;
 
 pub fn prop_is_color(prop: u16): bool {
     return prop == PROP_BG_COLOR

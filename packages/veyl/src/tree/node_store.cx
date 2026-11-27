@@ -403,6 +403,7 @@ pub struct TextExt {
     pub text: String;
     pub fg_rgba: u32 = 0xFFFF_FFFF;
     pub font_size: f32 = 14.0;
+    pub font_weight: u16 = 400;
     pub font_id: u32 = 1;
     pub line_height: f32 = 0.0;
     pub nowrap: bool = false;
@@ -566,6 +567,22 @@ pub fn NodeStore.set_node_font_size(self: &mut NodeStore, id: NodeId, px: f32) f
     let tidx = try self.ensure_text_ext_slot(idx);
     self.text_exts[tidx].font_size = px;
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_font_weight(self: &mut NodeStore, id: NodeId, weight: u16) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].font_weight = weight;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_align(self: &mut NodeStore, id: NodeId, align: u8) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].align = align;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
     return ok();
 }
 

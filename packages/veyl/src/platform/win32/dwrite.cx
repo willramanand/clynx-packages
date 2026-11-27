@@ -310,6 +310,8 @@ pub struct DirectWriteBackend impl TextBackend {
     dwrite_dll: Library;
     factory: void*;
     font_face: void*?;
+    bold_face: void*?;
+    symbol_face: void*?;
     default_family_w: ArrayList<u16>;
     locale_w: ArrayList<u16>;
 }
@@ -320,11 +322,19 @@ drop fn DirectWriteBackend(self: &mut DirectWriteBackend) {
         unsafe { com_release(ff); }
         self.font_face = null;
     }
+    if let bf = self.bold_face {
+        unsafe { com_release(bf); }
+        self.bold_face = null;
+    }
+    if let sf = self.symbol_face {
+        unsafe { com_release(sf); }
+        self.symbol_face = null;
+    }
     unsafe { com_release(self.factory); }
 }
 
 @target::os("windows")
-fn resolve_default_font_face(factory: void*, family_w: const u16*): void*? {
+fn resolve_font_face_weighted(factory: void*, family_w: const u16*, weight: u32, require_exact: bool): void*? {
     var coll_opt: void*? = null;
     unsafe {
         let get_coll = com_vtbl_slot<FnGetSystemFontCollection>(factory, SLOT_FACTORY_GET_SYS_COLLECTION);
@@ -337,7 +347,13 @@ fn resolve_default_font_face(factory: void*, family_w: const u16*): void*? {
             let find_fn = com_vtbl_slot<FnFindFamilyName>(coll, SLOT_COLL_FIND_FAMILY_NAME);
             discard find_fn(coll, family_w, &raw mut fam_idx, &raw mut exists);
         }
-        if (exists == 0) { fam_idx = 0; }
+        if (exists == 0) {
+            if (require_exact) {
+                unsafe { com_release(coll); }
+                return null;
+            }
+            fam_idx = 0;
+        }
         var fam_opt: void*? = null;
         unsafe {
             let get_fam = com_vtbl_slot<FnGetFontFamily>(coll, SLOT_COLL_GET_FONT_FAMILY);
@@ -348,7 +364,7 @@ fn resolve_default_font_face(factory: void*, family_w: const u16*): void*? {
             var font_opt: void*? = null;
             unsafe {
                 let get_font = com_vtbl_slot<FnGetFirstMatchingFont>(fam, SLOT_FAM_GET_FIRST_MATCH);
-                discard get_font(fam, 400, 5, 0, com::void_slot(&mut font_opt));
+                discard get_font(fam, weight, 5, 0, com::void_slot(&mut font_opt));
                 com_release(fam);
             }
             if let font = font_opt {
@@ -396,11 +412,20 @@ pub fn DirectWriteBackend.new(default_family: StringView): DirectWriteBackend fa
             if (hr < 0) { return err(.factory_failed); }
             if let fac = raw_fac {
                 let fam_w = to_wide_nul(default_family);
-                let ff = resolve_default_font_face(fac, fam_w.as_slice().as_ptr());
+                let ff = resolve_font_face_weighted(fac, fam_w.as_slice().as_ptr(), 400, true);
+                if (ff == null) {
+                    unsafe { com_release(fac); }
+                    return err(.factory_failed);
+                }
+                let bf = resolve_font_face_weighted(fac, fam_w.as_slice().as_ptr(), 600, true);
+                let sym_w = to_wide_nul("Segoe UI Symbol");
+                let sf = resolve_font_face_weighted(fac, sym_w.as_slice().as_ptr(), 400, true);
                 return ok(DirectWriteBackend {
                     dwrite_dll: move lib,
                     factory: fac,
                     font_face: ff,
+                    bold_face: bf,
+                    symbol_face: sf,
                     default_family_w: move fam_w,
                     locale_w: to_wide_nul("en-US"),
                 });
@@ -417,11 +442,14 @@ fn DirectWriteBackend.make_layout(
     self: &DirectWriteBackend,
     units: Slice<u16>,
     font_size: f32,
+    font_weight: u16,
     max_width: f32,
     nowrap: bool,
 ): void*? {
     var sz = font_size;
     if (sz < 1.0) { sz = 14.0; }
+    var fw: u32 = font_weight as u32;
+    if (fw < 100 || fw > 950) { fw = 400; }
     var fmt_raw: void*? = null;
     var hr: i32 = -1;
     unsafe {
@@ -430,7 +458,7 @@ fn DirectWriteBackend.make_layout(
             self.factory,
             self.default_family_w.as_slice().as_ptr(),
             null,
-            400, // DWRITE_FONT_WEIGHT_NORMAL
+            fw,  // DWRITE_FONT_WEIGHT
             0,   // DWRITE_FONT_STYLE_NORMAL
             5,   // DWRITE_FONT_STRETCH_NORMAL
             sz,
@@ -471,7 +499,7 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
 
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
-    let lay_opt = self.make_layout(units.as_slice(), req.font_size, mw, req.nowrap);
+    let lay_opt = self.make_layout(units.as_slice(), req.font_size, req.font_weight, mw, req.nowrap);
     if let lay = lay_opt {
         var tm = DWriteTextMetrics {
             left: 0.0, top: 0.0, width: 0.0, width_including_trailing: 0.0,
@@ -546,22 +574,53 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
                 var cl_b: u32 = 0;
                 if (cur_u16 < u16_to_utf8.len()) { cl_b = u16_to_utf8[cur_u16]; }
                 var gid: u32 = cl_b + 1;
-                if let ff = self.font_face {
-                    let dec = decode_utf8_at(req.text.bytes(), cl_b as usize);
-                    if (dec[1] > 0) {
-                        var cp = dec[0];
-                        var g16: u16 = 0;
-                        unsafe {
-                            let get_gi = com_vtbl_slot<FnGetGlyphIndices>(ff, SLOT_FACE_GET_GLYPH_INDICES);
-                            if (get_gi(ff, &raw cp, 1, &raw mut g16) >= 0 && g16 != 0) {
-                                gid = g16 as u32;
+                var glyph_fid = req.font_id;
+                let dec = decode_utf8_at(req.text.bytes(), cl_b as usize);
+                if (dec[1] > 0) {
+                    var cp = dec[0];
+                    var matched = false;
+                    if (req.font_weight >= 550) {
+                        if let bf = self.bold_face {
+                            var g16: u16 = 0;
+                            unsafe {
+                                let get_gi = com_vtbl_slot<FnGetGlyphIndices>(bf, SLOT_FACE_GET_GLYPH_INDICES);
+                                if (get_gi(bf, &raw cp, 1, &raw mut g16) >= 0 && g16 != 0) {
+                                    gid = g16 as u32;
+                                    glyph_fid = FontId.from_repr(2);
+                                    matched = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!matched) {
+                        if let ff = self.font_face {
+                            var g16: u16 = 0;
+                            unsafe {
+                                let get_gi = com_vtbl_slot<FnGetGlyphIndices>(ff, SLOT_FACE_GET_GLYPH_INDICES);
+                                if (get_gi(ff, &raw cp, 1, &raw mut g16) >= 0 && g16 != 0) {
+                                    gid = g16 as u32;
+                                    glyph_fid = req.font_id;
+                                    matched = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!matched) {
+                        if let sf = self.symbol_face {
+                            var g16: u16 = 0;
+                            unsafe {
+                                let get_gi = com_vtbl_slot<FnGetGlyphIndices>(sf, SLOT_FACE_GET_GLYPH_INDICES);
+                                if (get_gi(sf, &raw cp, 1, &raw mut g16) >= 0 && g16 != 0) {
+                                    gid = g16 as u32;
+                                    glyph_fid = FontId.from_repr(3);
+                                }
                             }
                         }
                     }
                 }
                 out.glyphs.push(ShapedGlyph {
                     glyph_id: gid,
-                    font_id: req.font_id,
+                    font_id: glyph_fid,
                     cluster: cl_b,
                     x_offset: 0.0,
                     y_offset: 0.0,
@@ -599,7 +658,7 @@ pub fn DirectWriteBackend.hit_test_point(self: &DirectWriteBackend, req: &Paragr
 
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
-    let lay_opt = self.make_layout(units.as_slice(), req.font_size, mw, req.nowrap);
+    let lay_opt = self.make_layout(units.as_slice(), req.font_size, req.font_weight, mw, req.nowrap);
     if let lay = lay_opt {
         var trailing: i32 = 0;
         var inside: i32 = 0;
@@ -643,14 +702,14 @@ pub fn DirectWriteBackend.glyph_index_for_codepoint(self: &DirectWriteBackend, c
     return 0;
 }
 
-/// Rasterizes a DirectWrite font glyph ID into an A8 coverage bitmap using `IDWriteGlyphRunAnalysis`.
 @target::os("windows")
-pub fn DirectWriteBackend.rasterize_glyph(
+fn DirectWriteBackend.rasterize_glyph_from_face(
     self: &DirectWriteBackend,
+    ff_opt: void*?,
     glyph_id: u32,
     font_size: f32,
 ): RasterizedGlyph? {
-    if let ff = self.font_face {
+    if let ff = ff_opt {
         var sz = font_size;
         if (sz < 1.0) { sz = 14.0; }
 
@@ -775,6 +834,16 @@ pub fn DirectWriteBackend.rasterize_glyph(
     return null;
 }
 
+/// Rasterizes a DirectWrite font glyph ID into an A8 coverage bitmap using `IDWriteGlyphRunAnalysis`.
+@target::os("windows")
+pub fn DirectWriteBackend.rasterize_glyph(
+    self: &DirectWriteBackend,
+    glyph_id: u32,
+    font_size: f32,
+): RasterizedGlyph? {
+    return self.rasterize_glyph_from_face(self.font_face, glyph_id, font_size);
+}
+
 /// Rasterizes all missing glyphs in `para` into `atlas` using `IDWriteGlyphRunAnalysis`.
 @target::os("windows")
 pub fn DirectWriteBackend.rasterize_paragraph_into_atlas(
@@ -786,15 +855,19 @@ pub fn DirectWriteBackend.rasterize_paragraph_into_atlas(
     let size_q16 = (font_size * 65536.0) as u32;
     for (var i: usize = 0; i < para.glyphs.len(); i += 1) {
         let sg = &para.glyphs[i];
+        let fid_raw = sg.font_id.raw();
         let key = GlyphKey {
-            font_id: sg.font_id.raw(),
+            font_id: fid_raw,
             glyph_id: sg.glyph_id,
             size_q16: size_q16,
             subpixel_bin: 0,
             format: ATLAS_FMT_A8,
         };
         if (atlas.get_glyph(&key) != null) { continue; }
-        if let rg = self.rasterize_glyph(sg.glyph_id, font_size) {
+        var face = self.font_face;
+        if (fid_raw == 3 && self.symbol_face != null) { face = self.symbol_face; }
+        else if (fid_raw == 2 && self.bold_face != null) { face = self.bold_face; }
+        if let rg = self.rasterize_glyph_from_face(face, sg.glyph_id, font_size) {
             discard atlas.insert_a8(key, &rg);
         }
     }

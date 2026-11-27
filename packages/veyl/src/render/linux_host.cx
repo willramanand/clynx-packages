@@ -98,6 +98,7 @@ fn LinuxTextSync.shape_and_pack(
     text: StringView,
     font_id: FontId,
     font_size: f32,
+    font_weight: u16,
     max_w: f32?,
     nowrap: bool,
     atlas: &mut GlyphAtlas,
@@ -107,6 +108,7 @@ fn LinuxTextSync.shape_and_pack(
         text: text,
         font_id: font_id,
         font_size: font_size,
+        font_weight: font_weight,
         max_width: max_w,
         nowrap: nowrap,
     };
@@ -471,7 +473,9 @@ pub fn LinuxDesktopHost.tick_present(
             self.scene.frames_skipped_idle += 1;
             return ok(res);
         }
-        let res = try sc.render_and_present(&mut self.renderer, &self.scene.paint, clear_rgba, false);
+        let force = self.scene.force_full_present;
+        let res = try sc.render_and_present(&mut self.renderer, &self.scene.paint, clear_rgba, force);
+        self.scene.force_full_present = false;
         self.scene.needs_paint = false;
         self.scene.frames_rendered += 1;
         return ok(res);

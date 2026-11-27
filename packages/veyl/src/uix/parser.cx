@@ -291,6 +291,13 @@ fn Parser.read_qname(self: &mut Parser): String {
     return String.from(sv_slice(self.src.view(), start, self.pos));
 }
 
+fn utf8_seq_len(b0: u8): usize {
+    if (b0 >= 0xF0) { return 4; }
+    if (b0 >= 0xE0) { return 3; }
+    if (b0 >= 0xC0) { return 2; }
+    return 1;
+}
+
 fn Parser.read_quoted_raw(self: &mut Parser): String {
     if (self.peek() != 34) {
         self.err_here("UI1003", "expected '\"'");
@@ -310,14 +317,18 @@ fn Parser.read_quoted_raw(self: &mut Parser): String {
             else if (esc == 34) { out.push('"'); }
             else if (esc == 92) { out.push('\\'); }
             else {
-                out.push_str(sv_slice(self.src.view(), self.pos - 1, self.pos));
+                let blen = utf8_seq_len(esc);
+                self.pos -= 1;
+                out.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+                self.pos += blen;
             }
         } else if (ch == 34) {
             self.pos += 1;
             return move out;
         } else {
-            out.push_str(sv_slice(self.src.view(), self.pos, self.pos + 1));
-            self.pos += 1;
+            let blen = utf8_seq_len(ch);
+            out.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+            self.pos += blen;
         }
     }
     self.err_here("UI1003", "unterminated string literal");
@@ -1637,8 +1648,9 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
             self.pos += 1;
         } else {
             prev_ws = false;
-            text_buf.push_str(sv_slice(self.src.view(), self.pos, self.pos + 1));
-            self.pos += 1;
+            let blen = utf8_seq_len(ch);
+            text_buf.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+            self.pos += blen;
         }
     }
 

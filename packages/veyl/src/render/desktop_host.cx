@@ -2,6 +2,8 @@
 module render::desktop_host;
 
 import a11y::tree::A11yRegistry;
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+import a11y::tree::ROLE_TEXT_INPUT;
 import bundle::format::Bundle;
 import bundle::format::empty_bundle;
 import controls::showcase::compile_ember_ash_showcase;
@@ -25,6 +27,7 @@ import layout::engine::NoopMeasurer;
 import render::backend::DamageRect;
 import render::backend::DamageTracker;
 import render::backend::PaintList;
+import render::backend::TextPaintSink;
 import render::image::ImageCache;
 import render::path::PathMeshTable;
 import render::rhift_renderer::RhiftRenderer;
@@ -92,6 +95,9 @@ pub struct SceneHost {
     pub timestamp_ms: u64;
     pub last_click_clicks: u64;
     pub recent_keys: ArrayList<u32>;
+    pub pointer_x: f32;
+    pub pointer_y: f32;
+    pub force_full_present: bool;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -128,6 +134,9 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         timestamp_ms: 1,
         last_click_clicks: 0,
         recent_keys: ArrayList<u32>.new(),
+        pointer_x: 0.0,
+        pointer_y: 0.0,
+        force_full_present: true,
     };
 }
 
@@ -142,11 +151,14 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
         self.comp.unmount(&mut self.store, &mut self.a11y);
         self.has_comp = false;
     }
+    self.focus.blur();
+    self.edit = EditController.new();
     self.hovered_node = NodeId.invalid();
     self.captured_node = NodeId.invalid();
     self.root = comp.root_node;
     self.comp = move comp;
     self.has_comp = true;
+    self.force_full_present = true;
     if (self.width > 0 && self.height > 0 && self.store.is_alive(self.root)) {
         let st = self.store.style_mut_at(self.root.index());
         st.set_width_px(self.width as f32);
@@ -239,10 +251,42 @@ pub fn SceneHost.node_screen_center(self: &SceneHost, id: NodeId): f32[2]? {
 }
 
 pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
+    self.pointer_x = x;
+    self.pointer_y = y;
     if (!self.store.is_alive(self.root)) { return; }
     let hit = hit_test(&self.store, self.root, x, y);
     if (!hit.eq(self.hovered_node)) {
         self.hovered_node = hit;
+    }
+}
+
+pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
+    if (!self.store.is_alive(self.root) || delta_y == 0) { return; }
+    var cur = hit_test(&self.store, self.root, self.pointer_x, self.pointer_y);
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        let slot = cur.index();
+        let st = self.store.style_at(slot);
+        if (st.overflow_y == OVERFLOW_SCROLL) {
+            var max_y: f32 = 0.0;
+            let parent_h = self.store.box_at(slot).h;
+            var ch = self.store.link_at(slot).first_child;
+            while (ch != NONE_SLOT) {
+                let cb = self.store.box_at(ch);
+                let bot = cb.y + cb.h + st.pad[2];
+                if (bot > max_y) { max_y = bot; }
+                ch = self.store.link_at(ch).next_sibling;
+            }
+            var limit = max_y - parent_h;
+            if (limit < 0.0) { limit = 0.0; }
+            var ny = self.store.box_at(slot).scroll_y - (delta_y as f32) * 0.35;
+            if (ny < 0.0) { ny = 0.0; }
+            if (ny > limit) { ny = limit; }
+            self.store.box_mut_at(slot).scroll_y = ny;
+            self.needs_paint = true;
+            return;
+        }
+        if (cur.eq(self.root)) { break; }
+        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
     }
 }
 
@@ -344,19 +388,33 @@ fn SceneHost.sync_comp_edit_state(self: &mut SceneHost) {
     discard self.comp.commit_txn(move txn, &mut self.store, &mut self.a11y, self.timestamp_ms);
 }
 
+fn SceneHost.focused_is_text_input(self: &SceneHost): bool {
+    if (!self.focus.focused.is_valid()) { return false; }
+    let fk = self.focus.focused.repr();
+    for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
+        let n = &self.a11y.committed.nodes[i];
+        if (n.a11y_id == fk && (n.role == ROLE_TEXT_INPUT || n.role == ROLE_MULTILINE_TEXT_INPUT)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.is_text_input_focused(self: &SceneHost): bool => self.focused_is_text_input();
+
 pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
     if (text.bytes().is_empty()) { return; }
     if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) { return; }
     self.timestamp_ms += 8;
-    if (self.has_comp && self.comp.has_two_way) {
+    if (self.has_comp && self.comp.has_two_way && (!self.focus.focused.is_valid() || self.focused_is_text_input())) {
         discard self.comp.edit_ctrl.insert_text(text, self.timestamp_ms);
         self.sync_comp_edit_state();
         self.needs_layout = true;
         self.needs_paint = true;
         return;
     }
-    discard self.edit.insert_text(text, self.timestamp_ms);
-    if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+    if (self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+        discard self.edit.insert_text(text, self.timestamp_ms);
         discard self.store.set_node_text(self.focus.focused, self.edit.value());
         self.needs_layout = true;
         self.needs_paint = true;
@@ -407,15 +465,15 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
     }
     if (key == 8 || key == 0xFF08) {
         self.timestamp_ms += 8;
-        if (self.has_comp && self.comp.has_two_way) {
+        if (self.has_comp && self.comp.has_two_way && (!self.focus.focused.is_valid() || self.focused_is_text_input())) {
             discard self.comp.edit_ctrl.backspace(self.timestamp_ms);
             self.sync_comp_edit_state();
             self.needs_layout = true;
             self.needs_paint = true;
             return;
         }
-        discard self.edit.backspace(self.timestamp_ms);
-        if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+        if (self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+            discard self.edit.backspace(self.timestamp_ms);
             discard self.store.set_node_text(self.focus.focused, self.edit.value());
             self.needs_layout = true;
             self.needs_paint = true;
@@ -456,6 +514,7 @@ pub interface TextSyncSink {
         text: StringView,
         font_id: FontId,
         font_size: f32,
+        font_weight: u16,
         max_w: f32?,
         nowrap: bool,
         atlas: &mut GlyphAtlas,
@@ -483,6 +542,7 @@ pub fn measure_text_with_backend<T: TextBackend>(
                 text: te.text.view(),
                 font_id: FontId.from_repr(te.font_id),
                 font_size: te.font_size,
+                font_weight: te.font_weight,
                 max_width: mw,
                 nowrap: te.nowrap,
             };
@@ -498,52 +558,65 @@ pub fn measure_text_with_backend<T: TextBackend>(
     return MeasuredSize { width: known_w ?? 0.0, height: known_h ?? 0.0, baseline: -1.0 };
 }
 
-fn emit_scene_text_slot<S: TextSyncSink>(
+struct SceneTextPainter<S: TextSyncSink> impl TextPaintSink {
+    atlas: GlyphAtlas*;
+    sink: S*;
+}
+
+fn SceneTextPainter.emit_node_text(
+    self: &mut SceneTextPainter<S>,
     store: &NodeStore,
     slot: u32,
-    ox: f32,
-    oy: f32,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
     cx: f32,
     cy: f32,
     cw: f32,
     ch: f32,
-    parent_op: f32,
+    eff_op: f32,
     paint: &mut PaintList,
-    atlas: &mut GlyphAtlas,
-    sink: &mut S,
 ) {
-    let link = store.link_at(slot);
-    let st = store.style_at(slot);
-    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
-        return;
-    }
-    let eff_op = parent_op * st.opacity;
-    if (eff_op <= 0.0) { return; }
-
-    let b = store.box_at(slot);
-    let ax = ox + b.x;
-    let ay = oy + b.y;
-    let vis = intersect_clip4(ax, ay, b.w, b.h, cx, cy, cw, ch);
-
-    if (vis[2] > 0.0 && vis[3] > 0.0) {
-        if let te = store.text_ext_at(slot) {
-            if (!te.text.is_empty() && (te.fg_rgba & 0xFF) != 0) {
-                var max_w: f32? = null;
-                if (!te.nowrap && b.w > 1.0) { max_w = b.w; }
-                var para = ShapedParagraph.new();
-                sink.shape_and_pack(
+    if let te = store.text_ext_at(slot) {
+        if (!te.text.is_empty() && (te.fg_rgba & 0xFF) != 0) {
+            let st = store.style_at(slot);
+            let px = ax + st.pad[3];
+            let py = ay + st.pad[0];
+            var pw = bw - st.pad[3] - st.pad[1];
+            if (pw < 0.0) { pw = 0.0; }
+            var ph = bh - st.pad[0] - st.pad[2];
+            if (ph < 0.0) { ph = 0.0; }
+            var max_w: f32? = null;
+            if (!te.nowrap && pw > 1.0) { max_w = pw; }
+            var para = ShapedParagraph.new();
+            unsafe {
+                (*self.sink).shape_and_pack(
                     te.text.view(),
                     FontId.from_repr(te.font_id),
                     te.font_size,
+                    te.font_weight,
                     max_w,
                     te.nowrap,
-                    atlas,
+                    &mut *self.atlas,
                     &mut para,
                 );
+            }
+            var tx = px;
+            if (te.align == 1 && pw > para.width) {
+                tx = px + (pw - para.width) * 0.5;
+            } else if (te.align == 2 && pw > para.width) {
+                tx = px + (pw - para.width);
+            }
+            var ty = py;
+            if (ph > para.height && para.lines.len() <= 1) {
+                ty = py + (ph - para.height) * 0.5;
+            }
+            unsafe {
                 paint.push_shaped_paragraph(
                     &para,
-                    ax,
-                    ay,
+                    tx,
+                    ty,
                     cx,
                     cy,
                     cw,
@@ -551,37 +624,10 @@ fn emit_scene_text_slot<S: TextSyncSink>(
                     te.font_size,
                     te.fg_rgba,
                     eff_op,
-                    &*atlas,
+                    &*self.atlas,
                 );
             }
         }
-    }
-
-    let clips = (link.flags & FLAG_CLIP) != 0
-        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL
-        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL;
-
-    var next_cx = cx;
-    var next_cy = cy;
-    var next_cw = cw;
-    var next_ch = ch;
-    if (clips) {
-        next_cx = vis[0];
-        next_cy = vis[1];
-        next_cw = vis[2];
-        next_ch = vis[3];
-        if (next_cw <= 0.0 || next_ch <= 0.0) { return; }
-    }
-
-    let child_ox = ax - b.scroll_x;
-    let child_oy = ay - b.scroll_y;
-    var child = link.first_child;
-    while (child != NONE_SLOT) {
-        emit_scene_text_slot<S>(
-            store, child, child_ox, child_oy, next_cx, next_cy, next_cw, next_ch,
-            eff_op, paint, atlas, sink,
-        );
-        child = store.link_at(child).next_sibling;
     }
 }
 
@@ -603,28 +649,19 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
         discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
     }
     if (scene.store.is_alive(scene.root)) {
-        scene.paint.build_from_tree_ex<PathMeshTable>(
+        var painter = SceneTextPainter<S> {
+            atlas: &raw mut scene.atlas,
+            sink: &raw mut *sink,
+        };
+        scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
             &scene.store,
             scene.root,
             scene.width as f32,
             scene.height as f32,
             &scene.paths,
+            &mut painter,
             &mut scene.damage,
             renderer.cfg.reduce_transparency,
-        );
-        emit_scene_text_slot<S>(
-            &scene.store,
-            scene.root.index(),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            scene.width as f32,
-            scene.height as f32,
-            1.0,
-            &mut scene.paint,
-            &mut scene.atlas,
-            sink,
         );
         if (scene.paint.damage.is_empty() && scene.needs_paint) {
             let full = DamageRect { x: 0, y: 0, w: scene.width, h: scene.height };

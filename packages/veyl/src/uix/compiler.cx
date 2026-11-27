@@ -93,6 +93,7 @@ import bundle::format::OP_WRAP;
 import bundle::format::OnevRec;
 import bundle::format::PROP_ALIGN_ITEMS;
 import bundle::format::PROP_BACKDROP_BLUR;
+import bundle::format::PROP_BACKDROP_SATURATE;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
 import bundle::format::PROP_BORDER_BOTTOM_W;
@@ -108,26 +109,40 @@ import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
 import bundle::format::PROP_FLEX_GROW;
 import bundle::format::PROP_FLEX_SHRINK;
+import bundle::format::PROP_FLEX_WRAP;
 import bundle::format::PROP_FONT_SIZE;
+import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
+import bundle::format::PROP_GRADIENT_RADIAL;
 import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_INSET_BOTTOM;
+import bundle::format::PROP_INSET_LEFT;
+import bundle::format::PROP_INSET_RIGHT;
+import bundle::format::PROP_INSET_TOP;
 import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_MARGIN_BOTTOM;
+import bundle::format::PROP_MARGIN_LEFT;
+import bundle::format::PROP_MARGIN_RIGHT;
+import bundle::format::PROP_MARGIN_TOP;
 import bundle::format::PROP_MAX_HEIGHT;
 import bundle::format::PROP_MAX_WIDTH;
 import bundle::format::PROP_MIN_HEIGHT;
 import bundle::format::PROP_MIN_WIDTH;
 import bundle::format::PROP_OPACITY;
+import bundle::format::PROP_OVERFLOW;
 import bundle::format::PROP_PADDING_ALL;
 import bundle::format::PROP_PAD_BOTTOM;
 import bundle::format::PROP_PAD_LEFT;
 import bundle::format::PROP_PAD_RIGHT;
 import bundle::format::PROP_PAD_TOP;
+import bundle::format::PROP_POSITION;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
+import bundle::format::PROP_TEXT_ALIGN;
 import bundle::format::PROP_WIDTH;
 import tree::node_store::ALIGN_BASELINE;
 import tree::node_store::ALIGN_CENTER;
@@ -140,6 +155,15 @@ import tree::node_store::JUSTIFY_SPACE_AROUND;
 import tree::node_store::JUSTIFY_SPACE_BETWEEN;
 import tree::node_store::JUSTIFY_SPACE_EVENLY;
 import tree::node_store::JUSTIFY_START;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+import tree::node_store::OVERFLOW_VISIBLE;
+import tree::node_store::POS_ABSOLUTE;
+import tree::node_store::POS_RELATIVE;
+import tree::node_store::WRAP_NONE;
+import tree::node_store::WRAP_REVERSE;
+import tree::node_store::WRAP_WRAP;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
 import bundle::format::SITE_EACH;
@@ -1278,12 +1302,53 @@ fn compile_css_rule_list(
                     push_numeric_css_op(theme_tbl, PROP_PAD_BOTTOM, ws_parts[0].view(), d.span, diags, &mut ops);
                     push_numeric_css_op(theme_tbl, PROP_PAD_LEFT, ws_parts[1].view(), d.span, diags, &mut ops);
                     push_numeric_css_op(theme_tbl, PROP_PAD_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                } else if (ws_parts.len() == 3) {
+                    push_numeric_css_op(theme_tbl, PROP_PAD_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_LEFT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_BOTTOM, ws_parts[2].view(), d.span, diags, &mut ops);
+                } else if (ws_parts.len() == 4) {
+                    push_numeric_css_op(theme_tbl, PROP_PAD_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_BOTTOM, ws_parts[2].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_LEFT, ws_parts[3].view(), d.span, diags, &mut ops);
                 } else {
                     push_numeric_css_op(theme_tbl, PROP_PADDING_ALL, pv, d.span, diags, &mut ops);
                 }
-            } else if (sv_eq(pn, "border") || sv_eq(pn, "border-top")) {
+            } else if (sv_eq(pn, "margin")) {
+                split_top_level_ws(pv, &mut ws_parts);
+                if (ws_parts.len() == 1) {
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_RIGHT, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_BOTTOM, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_LEFT, ws_parts[0].view(), d.span, diags, &mut ops);
+                } else if (ws_parts.len() == 2) {
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_BOTTOM, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_LEFT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                } else if (ws_parts.len() == 3) {
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_LEFT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_BOTTOM, ws_parts[2].view(), d.span, diags, &mut ops);
+                } else if (ws_parts.len() == 4) {
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_BOTTOM, ws_parts[2].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_MARGIN_LEFT, ws_parts[3].view(), d.span, diags, &mut ops);
+                } else {
+                    diags.push_error("UI4101", d.span, "invalid margin shorthand");
+                    ok_rule = false;
+                }
+            } else if (sv_eq(pn, "border") || sv_eq(pn, "border-top") || sv_eq(pn, "border-right")
+                || sv_eq(pn, "border-bottom") || sv_eq(pn, "border-left"))
+            {
                 var w_prop = PROP_BORDER_WIDTH;
                 if (sv_eq(pn, "border-top")) { w_prop = PROP_BORDER_TOP_W; }
+                else if (sv_eq(pn, "border-right")) { w_prop = PROP_BORDER_RIGHT_W; }
+                else if (sv_eq(pn, "border-bottom")) { w_prop = PROP_BORDER_BOTTOM_W; }
+                else if (sv_eq(pn, "border-left")) { w_prop = PROP_BORDER_LEFT_W; }
                 split_top_level_ws(pv, &mut ws_parts);
                 if (ws_parts.len() == 1 && ws_parts[0] == "none") {
                     ops.push(StyleOp { prop: w_prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
@@ -1302,12 +1367,17 @@ fn compile_css_rule_list(
                 || sv_eq(pn, "max-width") || sv_eq(pn, "max-height")
                 || sv_eq(pn, "padding-top") || sv_eq(pn, "padding-right")
                 || sv_eq(pn, "padding-bottom") || sv_eq(pn, "padding-left")
+                || sv_eq(pn, "margin-top") || sv_eq(pn, "margin-right")
+                || sv_eq(pn, "margin-bottom") || sv_eq(pn, "margin-left")
+                || sv_eq(pn, "top") || sv_eq(pn, "right")
+                || sv_eq(pn, "bottom") || sv_eq(pn, "left")
                 || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")
                 || sv_eq(pn, "border-width") || sv_eq(pn, "border-top-width")
                 || sv_eq(pn, "border-right-width") || sv_eq(pn, "border-bottom-width") || sv_eq(pn, "border-left-width")
-                || sv_eq(pn, "font-size") || sv_eq(pn, "shadow-blur") || sv_eq(pn, "shadow-offset-y")
-                || sv_eq(pn, "shadow-spread") || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "gradient-angle")
-                || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
+                || sv_eq(pn, "font-size") || sv_eq(pn, "font-weight")
+                || sv_eq(pn, "shadow-blur") || sv_eq(pn, "shadow-offset-y")
+                || sv_eq(pn, "shadow-spread") || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "backdrop-saturate")
+                || sv_eq(pn, "gradient-angle") || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
             {
                 var pid = PROP_WIDTH;
                 if (sv_eq(pn, "height")) { pid = PROP_HEIGHT; }
@@ -1319,6 +1389,14 @@ fn compile_css_rule_list(
                 else if (sv_eq(pn, "padding-right")) { pid = PROP_PAD_RIGHT; }
                 else if (sv_eq(pn, "padding-bottom")) { pid = PROP_PAD_BOTTOM; }
                 else if (sv_eq(pn, "padding-left")) { pid = PROP_PAD_LEFT; }
+                else if (sv_eq(pn, "margin-top")) { pid = PROP_MARGIN_TOP; }
+                else if (sv_eq(pn, "margin-right")) { pid = PROP_MARGIN_RIGHT; }
+                else if (sv_eq(pn, "margin-bottom")) { pid = PROP_MARGIN_BOTTOM; }
+                else if (sv_eq(pn, "margin-left")) { pid = PROP_MARGIN_LEFT; }
+                else if (sv_eq(pn, "top")) { pid = PROP_INSET_TOP; }
+                else if (sv_eq(pn, "right")) { pid = PROP_INSET_RIGHT; }
+                else if (sv_eq(pn, "bottom")) { pid = PROP_INSET_BOTTOM; }
+                else if (sv_eq(pn, "left")) { pid = PROP_INSET_LEFT; }
                 else if (sv_eq(pn, "gap")) { pid = PROP_GAP; }
                 else if (sv_eq(pn, "border-radius")) { pid = PROP_BORDER_RADIUS; }
                 else if (sv_eq(pn, "opacity")) { pid = PROP_OPACITY; }
@@ -1328,10 +1406,12 @@ fn compile_css_rule_list(
                 else if (sv_eq(pn, "border-bottom-width")) { pid = PROP_BORDER_BOTTOM_W; }
                 else if (sv_eq(pn, "border-left-width")) { pid = PROP_BORDER_LEFT_W; }
                 else if (sv_eq(pn, "font-size")) { pid = PROP_FONT_SIZE; }
+                else if (sv_eq(pn, "font-weight")) { pid = PROP_FONT_WEIGHT; }
                 else if (sv_eq(pn, "shadow-blur")) { pid = PROP_SHADOW_BLUR; }
                 else if (sv_eq(pn, "shadow-offset-y")) { pid = PROP_SHADOW_OFFSET_Y; }
                 else if (sv_eq(pn, "shadow-spread")) { pid = PROP_SHADOW_SPREAD; }
                 else if (sv_eq(pn, "backdrop-blur")) { pid = PROP_BACKDROP_BLUR; }
+                else if (sv_eq(pn, "backdrop-saturate")) { pid = PROP_BACKDROP_SATURATE; }
                 else if (sv_eq(pn, "gradient-angle")) { pid = PROP_GRADIENT_ANGLE; }
                 else if (sv_eq(pn, "flex-grow")) { pid = PROP_FLEX_GROW; }
                 else if (sv_eq(pn, "flex-shrink")) { pid = PROP_FLEX_SHRINK; }
@@ -1349,12 +1429,27 @@ fn compile_css_rule_list(
                 var dashed: u32 = 0;
                 if (sv_eq(pv, "dashed")) { dashed = 1; }
                 ops.push(StyleOp { prop: PROP_BORDER_DASHED, vkind: VKIND_LIT, unit: 0, value: dashed });
+            } else if (sv_eq(pn, "gradient-radial")) {
+                var gr: u32 = 0;
+                if (sv_eq(pv, "1") || sv_eq(pv, "true") || sv_eq(pv, "yes")) { gr = 1; }
+                ops.push(StyleOp { prop: PROP_GRADIENT_RADIAL, vkind: VKIND_LIT, unit: 0, value: gr });
             } else if (sv_eq(pn, "backdrop-filter")) {
-                let b = pv.bytes();
-                if (b.len() > 6 && sv_eq(sv_slice(pv, 0, 5), "blur(") && b[b.len() - 1] == 41) {
-                    push_numeric_css_op(theme_tbl, PROP_BACKDROP_BLUR, sv_slice(pv, 5, b.len() - 1), d.span, diags, &mut ops);
-                } else {
-                    diags.push_error("UI4101", d.span, "unsupported backdrop-filter (expected blur(Npx))");
+                split_top_level_ws(pv, &mut ws_parts);
+                var ok_bf = !ws_parts.is_empty();
+                for (var bi: usize = 0; bi < ws_parts.len(); bi += 1) {
+                    let tok = trim_css(ws_parts[bi].view());
+                    let b = tok.bytes();
+                    if (b.len() > 6 && sv_eq(sv_slice(tok, 0, 5), "blur(") && b[b.len() - 1] == 41) {
+                        push_numeric_css_op(theme_tbl, PROP_BACKDROP_BLUR, sv_slice(tok, 5, b.len() - 1), d.span, diags, &mut ops);
+                    } else if (b.len() > 10 && sv_eq(sv_slice(tok, 0, 9), "saturate(") && b[b.len() - 1] == 41) {
+                        push_numeric_css_op(theme_tbl, PROP_BACKDROP_SATURATE, sv_slice(tok, 9, b.len() - 1), d.span, diags, &mut ops);
+                    } else {
+                        ok_bf = false;
+                    }
+                }
+                if (!ok_bf) {
+                    diags.push_error("UI4101", d.span, "unsupported backdrop-filter (expected blur(Npx) [saturate(S)])");
+                    ok_rule = false;
                 }
             } else if (sv_eq(pn, "mix-blend-mode")) {
                 var bm: u32 = 0;
@@ -1376,10 +1471,30 @@ fn compile_css_rule_list(
                 else if (sv_eq(pv, "grid")) { dv = 2; }
                 else if (sv_eq(pv, "block")) { dv = 1; }
                 ops.push(StyleOp { prop: PROP_DISPLAY, vkind: VKIND_LIT, unit: 0, value: dv });
+            } else if (sv_eq(pn, "position")) {
+                var pos_v = POS_RELATIVE as u32;
+                if (sv_eq(pv, "absolute")) { pos_v = POS_ABSOLUTE as u32; }
+                ops.push(StyleOp { prop: PROP_POSITION, vkind: VKIND_LIT, unit: 0, value: pos_v });
+            } else if (sv_eq(pn, "overflow")) {
+                var ov = OVERFLOW_VISIBLE as u32;
+                if (sv_eq(pv, "hidden")) { ov = OVERFLOW_HIDDEN as u32; }
+                else if (sv_eq(pv, "clip")) { ov = OVERFLOW_CLIP as u32; }
+                else if (sv_eq(pv, "scroll") || sv_eq(pv, "auto")) { ov = OVERFLOW_SCROLL as u32; }
+                ops.push(StyleOp { prop: PROP_OVERFLOW, vkind: VKIND_LIT, unit: 0, value: ov });
             } else if (sv_eq(pn, "flex-direction")) {
                 var fd: u32 = 0;
                 if (sv_eq(pv, "column")) { fd = 1; }
                 ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: fd });
+            } else if (sv_eq(pn, "flex-wrap")) {
+                var fw = WRAP_NONE as u32;
+                if (sv_eq(pv, "wrap")) { fw = WRAP_WRAP as u32; }
+                else if (sv_eq(pv, "wrap-reverse")) { fw = WRAP_REVERSE as u32; }
+                ops.push(StyleOp { prop: PROP_FLEX_WRAP, vkind: VKIND_LIT, unit: 0, value: fw });
+            } else if (sv_eq(pn, "text-align")) {
+                var ta: u32 = 0;
+                if (sv_eq(pv, "center")) { ta = 1; }
+                else if (sv_eq(pv, "right") || sv_eq(pv, "end")) { ta = 2; }
+                ops.push(StyleOp { prop: PROP_TEXT_ALIGN, vkind: VKIND_LIT, unit: 0, value: ta });
             } else if (sv_eq(pn, "justify-content")) {
                 var jc = JUSTIFY_START as u32;
                 if (sv_eq(pv, "center")) { jc = JUSTIFY_CENTER as u32; }
@@ -1660,21 +1775,31 @@ fn css_prop_id_for_style_bind(pn: StringView): u16? {
     if (sv_eq(pn, "min-height")) { return PROP_MIN_HEIGHT; }
     if (sv_eq(pn, "max-width")) { return PROP_MAX_WIDTH; }
     if (sv_eq(pn, "max-height")) { return PROP_MAX_HEIGHT; }
+    if (sv_eq(pn, "top")) { return PROP_INSET_TOP; }
+    if (sv_eq(pn, "right")) { return PROP_INSET_RIGHT; }
+    if (sv_eq(pn, "bottom")) { return PROP_INSET_BOTTOM; }
+    if (sv_eq(pn, "left")) { return PROP_INSET_LEFT; }
+    if (sv_eq(pn, "margin-top")) { return PROP_MARGIN_TOP; }
+    if (sv_eq(pn, "margin-right")) { return PROP_MARGIN_RIGHT; }
+    if (sv_eq(pn, "margin-bottom")) { return PROP_MARGIN_BOTTOM; }
+    if (sv_eq(pn, "margin-left")) { return PROP_MARGIN_LEFT; }
     if (sv_eq(pn, "opacity")) { return PROP_OPACITY; }
     if (sv_eq(pn, "gap")) { return PROP_GAP; }
     if (sv_eq(pn, "padding")) { return PROP_PADDING_ALL; }
     if (sv_eq(pn, "border-radius")) { return PROP_BORDER_RADIUS; }
     if (sv_eq(pn, "border-width")) { return PROP_BORDER_WIDTH; }
     if (sv_eq(pn, "font-size")) { return PROP_FONT_SIZE; }
+    if (sv_eq(pn, "font-weight")) { return PROP_FONT_WEIGHT; }
     if (sv_eq(pn, "shadow-blur")) { return PROP_SHADOW_BLUR; }
     if (sv_eq(pn, "backdrop-blur")) { return PROP_BACKDROP_BLUR; }
+    if (sv_eq(pn, "backdrop-saturate")) { return PROP_BACKDROP_SATURATE; }
     if (sv_eq(pn, "flex-grow")) { return PROP_FLEX_GROW; }
     if (sv_eq(pn, "flex-shrink")) { return PROP_FLEX_SHRINK; }
     return null;
 }
 
 fn Compiler.apply_styles_for_elem(self: &mut Compiler, tag: StringView, class_str: StringView, ops: &mut ArrayList<StyleOp>) {
-    if (sv_eq(tag, "row")) {
+    if (sv_eq(tag, "row") || sv_eq(tag, "button")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
     } else if (sv_eq(tag, "column")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 1 });
@@ -1811,14 +1936,6 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
             kind: SITE_BRANCH, flags: 0, elem: 0, parent: local_if, end: local_br + 1,
             ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
         });
-        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
-            let cid = self.f.child_lists[(nchild_first + ci) as usize];
-            self.lower_node(cid, local_if);
-        }
-        let end_after = (self.w.sites.len() as u32) - self.site_first;
-        self.w.sites[abs_br as usize].end = end_after;
-        self.w.sites[abs_if as usize].end = end_after;
-
         var cb = CodeBuilder.new();
         self.emit_expr(nexpr, &mut cb);
         cb.op0(OP_RET, 1, 0);
@@ -1826,6 +1943,14 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         self.w.binds.push(BindRec {
             target_kind: BIND_IF_COND, scope: 0, prop: 0, site: abs_if, code: cond_cid, extra: 0,
         });
+
+        for (var ci: u32 = 0; ci < nchild_count; ci += 1) {
+            let cid = self.f.child_lists[(nchild_first + ci) as usize];
+            self.lower_node(cid, local_if);
+        }
+        let end_after = (self.w.sites.len() as u32) - self.site_first;
+        self.w.sites[abs_br as usize].end = end_after;
+        self.w.sites[abs_if as usize].end = end_after;
 
         if (nelse_count > 0) {
             self.site_key_seq += 1;
@@ -1842,13 +1967,6 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
                 kind: SITE_BRANCH, flags: 0, elem: 0, parent: local_e_if, end: local_e_br + 1,
                 ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: self.site_key_seq,
             });
-            for (var ei: u32 = 0; ei < nelse_count; ei += 1) {
-                let cid = self.f.child_lists[(nelse_first + ei) as usize];
-                self.lower_node(cid, local_e_if);
-            }
-            let e_end = (self.w.sites.len() as u32) - self.site_first;
-            self.w.sites[abs_e_br as usize].end = e_end;
-            self.w.sites[abs_e_if as usize].end = e_end;
 
             var ecb = CodeBuilder.new();
             self.emit_expr(nexpr, &mut ecb);
@@ -1858,6 +1976,14 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
             self.w.binds.push(BindRec {
                 target_kind: BIND_IF_COND, scope: 0, prop: 0, site: abs_e_if, code: e_cid, extra: 0,
             });
+
+            for (var ei: u32 = 0; ei < nelse_count; ei += 1) {
+                let cid = self.f.child_lists[(nelse_first + ei) as usize];
+                self.lower_node(cid, local_e_if);
+            }
+            let e_end = (self.w.sites.len() as u32) - self.site_first;
+            self.w.sites[abs_e_br as usize].end = e_end;
+            self.w.sites[abs_e_if as usize].end = e_end;
         }
         return;
     }
@@ -2260,6 +2386,22 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
                 }
             } else {
                 self.diags.push_error("UI4101", aspan, "unsupported CSS property in style:* binding");
+            }
+        } else if (akind == ATTR_STATIC) {
+            if (aname_s == "aria-label" || aname_s == "aria-labelledby") {
+                let sid = self.w.intern_str(astr_s.view());
+                var acb = CodeBuilder.new();
+                acb.op_u32(OP_PUSH_S, sid, 0, 1);
+                acb.op0(OP_RET, 1, 0);
+                let cid = self.w.add_code(self.comp_idx, CODE_EXPR, 0, type_word(TYPE_STRING, 0, false), NONE_U32, &mut acb);
+                self.w.binds.push(BindRec {
+                    target_kind: BIND_A11Y,
+                    scope: 0,
+                    prop: 0,
+                    site: abs_site,
+                    code: cid,
+                    extra: 0,
+                });
             }
         } else if (akind == ATTR_EXPR) {
             let et = self.check_expr(aexpr, &mut dum);
