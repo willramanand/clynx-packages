@@ -454,7 +454,7 @@ fn main(): i32 {
 - **What Crux should do**: Add `<linear T>` support to `std::memory::replace` / `swap` and container queries (`ArrayList.len`, indexing, `Store<T>` handle tables per spec §6).
 
 ## F-038 (G4): Internal `export C fn` C callbacks in dependency packages leak into `--emit-header` and DLL exports
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (`rhift_core_vk_debug_cb` changed to private `extern C fn` with native Vulkan parameter/return types; zero Vulkan types or `rhift_core_vk_debug_cb` in `capi/include/rhift.h`)
 - **Severity**: ugly
 - **Symptom**: In Crux, defining a C-ABI callback function to pass to a C library (e.g. Vulkan's `PFN_vkDebugUtilsMessengerCallbackEXT` in `rhift::hal::vulkan`) requires `export C fn`. When a downstream `[lib]` package (`rhift_capi`) builds with `header = "include/rhift.h"`, `cruxc` exports every `export C fn` across all transitive dependencies into the DLL/.so and emits all parameter/return types into `rhift.h` — pulling 1,600 lines of `VkStructureType`, `VkObjectType`, and `VkDebugUtils*` into `rhift.h` (which collides if a C/C++ host also includes `<vulkan/vulkan.h>`).
 - **Minimal repro**:

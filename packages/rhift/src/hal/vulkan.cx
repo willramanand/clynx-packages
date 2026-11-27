@@ -170,22 +170,21 @@ struct DebugCounters {
     loader_messages: Atomic<u64>;
 }
 
-// TEMP WORKAROUND (F-038): takes `u32` and `(const void*)?` instead of Vulkan C types so
-// `cruxc --emit-header` in `rhift_capi` does not leak 1,600 lines of `VkStructureType` /
-// `VkDebugUtils*` definitions into `capi/include/rhift.h`.
-// Strictly lock-free and panic-free (atomic counter only, no stdlib I/O); verified by --deny-panic-from.
-export C fn rhift_core_vk_debug_cb(
-    severity: u32,
-    msg_types: u32,
-    callback_data: (const void*)?,
+// Strictly lock-free and panic-free (atomic counter only, no stdlib I/O).
+extern C fn rhift_core_vk_debug_cb(
+    severity: vk::VkDebugUtilsMessageSeverityFlagBitsEXT,
+    msg_types: vk::VkDebugUtilsMessageTypeFlagsEXT,
+    callback_data: (const vk::VkDebugUtilsMessengerCallbackDataEXT*)?,
     user_data: void*?,
-): u32 {
+): vk::VkBool32 {
     discard callback_data;
-    let warn_or_err: u32 = 0x00000100 | 0x00001000;
-    if ((severity & warn_or_err) == 0) {
+    let warn_or_err = (vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+        | vk::VkDebugUtilsMessageSeverityFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT).raw() as u32;
+    if (((severity.raw() as u32) & warn_or_err) == 0) {
         return vk::VK_FALSE;
     }
-    let is_validation = (msg_types & 0x00000002) != 0;
+    let is_validation = (msg_types
+        & (vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT.raw() as u32)) != 0;
     if let ud = user_data {
         let counters = ud.cast<DebugCounters>();
         unsafe {
@@ -1636,10 +1635,6 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     var ext_count: u32 = 0;
 
     let val_layer = c"VK_LAYER_KHRONOS_validation";
-    var cb_fn: vk::PFN_vkDebugUtilsMessengerCallbackEXT? = null;
-    unsafe {
-        cb_fn = memory::transmute<vk::PFN_vkDebugUtilsMessengerCallbackEXT>(rhift_core_vk_debug_cb);
-    }
     let dbg_ci = vk::VkDebugUtilsMessengerCreateInfoEXT {
         sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
         pNext: null,
@@ -1649,7 +1644,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         messageType: (vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
             | vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
             | vk::VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT).raw() as u32,
-        pfnUserCallback: cb_fn,
+        pfnUserCallback: rhift_core_vk_debug_cb,
         pUserData: counters_ptr,
     };
 
