@@ -637,6 +637,7 @@ struct VkResourceStore {
     in_flight: ArrayList<VkInFlightCmd>;
     in_flight_reserved: usize;
     in_flight_sems: ArrayList<VkInFlightSem>;
+    in_flight_sems_reserved: usize;
 }
 
 struct VkCommandPoolHandle {
@@ -684,9 +685,11 @@ pub struct VkDeviceShared {
     linux_ext: VkLinuxExtFns;
     adopted: bool;
     non_coherent_atom: u64;
+    min_ssbo_align: u64;
     timestamp_period_ns: f64;
     cache_fp: CacheFingerprint;
     lost_code: Atomic<u32>;
+    gfx_queue_lock: Mutex<u8>;
     store: Mutex<VkResourceStore>;
 }
 
@@ -951,9 +954,11 @@ drop fn VkSwapchain(self: &mut VkSwapchain) {
             discard vk_wait_timeline_value(dev, dev.gfx_timeline, max_ser, DEFAULT_FENCE_TIMEOUT_NS);
         }
         // `vkQueuePresentKHR` waits on `present_sems[i]` asynchronously after `vkQueueSubmit2`
-        // completes; drain the presentation queue before destroying `present_sems` and `swapchain`
-        // so Vulkan never fires `VUID-vkDestroySemaphore-semaphore-05149`.
+        // completes; drain the presentation queue under `gfx_queue_lock` before destroying
+        // `present_sems` and `swapchain` so Vulkan never fires `VUID-vkDestroySemaphore-semaphore-05149`
+        // or races concurrent graphics submissions.
         if (self.last_present_serial > 0) {
+            let _qg = dev.gfx_queue_lock.lock();
             unsafe {
                 discard (dev.vkd.queue_wait_idle)(self.present_queue);
             }
@@ -2004,6 +2009,8 @@ pub unsafe fn Vulkan.open_device(
             ((*inst).shared.get().vki.get_physical_device_properties)(entry.physical, &raw mut pd_props);
             var nc_atom: u64 = pd_props.limits.nonCoherentAtomSize;
             if (nc_atom == 0) { nc_atom = 1; }
+            var ssbo_align: u64 = pd_props.limits.minStorageBufferOffsetAlignment;
+            if (ssbo_align < 4) { ssbo_align = 4; }
             var ts_period: f64 = pd_props.limits.timestampPeriod as f64;
             if (ts_period <= 0.0) { ts_period = 1.0; }
             var fp_uuid: u8[16] = [0; 16];
@@ -2048,9 +2055,11 @@ pub unsafe fn Vulkan.open_device(
                 linux_ext: linux_ext,
                 adopted: false,
                 non_coherent_atom: nc_atom,
+                min_ssbo_align: ssbo_align,
                 timestamp_period_ns: ts_period,
                 cache_fp: cache_fp,
                 lost_code: Atomic<u32>.new(0),
+                gfx_queue_lock: Mutex<u8>.new(0),
                 store: Mutex<VkResourceStore>.new(VkResourceStore {
                     desc_pool: desc_pool,
                     heaps: ArrayList<VkHeapSlot>.new(),
@@ -2067,6 +2076,7 @@ pub unsafe fn Vulkan.open_device(
                     in_flight: ArrayList<VkInFlightCmd>.new(),
                     in_flight_reserved: 0,
                     in_flight_sems: ArrayList<VkInFlightSem>.new(),
+                    in_flight_sems_reserved: 0,
                 }),
             };
 
@@ -2166,24 +2176,60 @@ pub unsafe fn Vulkan.queue_kind(q: RawQueue): QueueKind {
     }
 }
 
-fn vk_retire_pending_waits(dev: &VkDeviceShared, q: &mut VkQueueHandle, target: u64) {
-    var has_owned = false;
+fn vk_count_owned_waits(q: &VkQueueHandle): usize {
+    var count: usize = 0;
     unsafe {
         let ws = q.pending_waits.as_slice();
         for (var i: usize = 0; i < ws.len(); i = i +% 1) {
             let pw = ws.as_ptr().add(i).read();
             if (pw.owned && pw.sem.repr() != 0) {
-                has_owned = true;
-                break;
+                count = count +% 1;
             }
         }
-        if (has_owned) {
+    }
+    return count;
+}
+
+fn vk_reserve_sems(dev: &VkDeviceShared, n: usize) fails GpuError {
+    if (n == 0) { return ok(); }
+    var g = dev.store.lock();
+    let st = g.get_mut();
+    let need = st.in_flight_sems.len() +% st.in_flight_sems_reserved +% n;
+    match st.in_flight_sems.try_reserve(need) {
+        ok() => {
+            st.in_flight_sems_reserved = st.in_flight_sems_reserved +% n;
+            return ok();
+        },
+        err(e) => { return err(GpuError.alloc { cause: e }); },
+    }
+}
+
+fn vk_unreserve_sems(dev: &VkDeviceShared, n: usize) {
+    if (n == 0) { return; }
+    var g = dev.store.lock();
+    let st = g.get_mut();
+    if (st.in_flight_sems_reserved >= n) {
+        st.in_flight_sems_reserved = st.in_flight_sems_reserved -% n;
+    } else {
+        st.in_flight_sems_reserved = 0;
+    }
+}
+
+fn vk_retire_pending_waits(dev: &VkDeviceShared, q: &mut VkQueueHandle, target: u64, reserved_n: usize) {
+    if (reserved_n > 0) {
+        unsafe {
+            let ws = q.pending_waits.as_slice();
             var g = dev.store.lock();
             let st = g.get_mut();
+            if (st.in_flight_sems_reserved >= reserved_n) {
+                st.in_flight_sems_reserved = st.in_flight_sems_reserved -% reserved_n;
+            } else {
+                st.in_flight_sems_reserved = 0;
+            }
             for (var i: usize = 0; i < ws.len(); i = i +% 1) {
                 let pw = ws.as_ptr().add(i).read();
                 if (pw.owned && pw.sem.repr() != 0) {
-                    discard st.in_flight_sems.try_push(VkInFlightSem {
+                    st.in_flight_sems.push_within_capacity(VkInFlightSem {
                         sem: pw.sem,
                         queue: q.id,
                         serial: target,
@@ -2206,9 +2252,17 @@ pub unsafe fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial f
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
         let target = (*q).next_serial;
+        let owned_n = vk_count_owned_waits(&*q);
+        try vk_reserve_sems(dev, owned_n);
 
         var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
-        try wait_infos.try_reserve((*q).pending_waits.len());
+        match wait_infos.try_reserve((*q).pending_waits.len()) {
+            ok() => {},
+            err(e) => {
+                vk_unreserve_sems(dev, owned_n);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
         for (var i: usize = 0; i < (*q).pending_waits.len(); i += 1) {
             let pw = (*q).pending_waits[i];
             wait_infos.push_within_capacity(vk::VkSemaphoreSubmitInfo {
@@ -2247,13 +2301,26 @@ pub unsafe fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial f
             pSignalSemaphoreInfos: &raw sig_info,
         };
 
-        let r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        var r = vk::VkResult.VK_SUCCESS;
+        if ((*q).id.repr() == 0) {
+            let _qg = dev.gfx_queue_lock.lock();
+            r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        } else {
+            r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        }
         if (r == vk::VkResult.VK_ERROR_DEVICE_LOST) {
+            vk_unreserve_sems(dev, owned_n);
             dev.lost_code.store(1);
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
-        try check_vk(r, 121);
-        vk_retire_pending_waits(dev, &mut *q, target);
+        match check_vk(r, 121) {
+            ok() => {},
+            err(e) => {
+                vk_unreserve_sems(dev, owned_n);
+                return err(e);
+            },
+        }
+        vk_retire_pending_waits(dev, &mut *q, target, owned_n);
         (*q).next_serial += 1;
         if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
         vk_reap_store(dev);
@@ -2954,6 +3021,7 @@ fn vk_rebuild_swapchain(
     // race concurrent compute/copy queues) and only when tearing down an existing swapchain.
     if (sc.swapchain.repr() != 0) {
         if let wq = wait_queue {
+            let _qg = dev.gfx_queue_lock.lock();
             unsafe {
                 try check_vk_dev(dev, (dev.vkd.queue_wait_idle)(wq), 145);
             }
@@ -3368,6 +3436,7 @@ fn vk_queue_present_with_dirty(
             pResults: null,
         };
         unsafe {
+            let _qg = dev.gfx_queue_lock.lock();
             let pr = fn_present(q.queue, &raw pres);
             if (pr == vk::VkResult.VK_ERROR_DEVICE_LOST) {
                 dev.lost_code.store(1);
@@ -3463,8 +3532,16 @@ pub unsafe fn Vulkan.swapchain_present(
 
             let acq_slot = (*sc).active_acquire_slot;
             let acq_sem = (*sc).acquire_sems[acq_slot];
+            let owned_n = vk_count_owned_waits(&*q);
+            try vk_reserve_sems(dev, owned_n);
             var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
-            try wait_infos.try_reserve((*q).pending_waits.len() + 1);
+            match wait_infos.try_reserve((*q).pending_waits.len() + 1) {
+                ok() => {},
+                err(e) => {
+                    vk_unreserve_sems(dev, owned_n);
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
             wait_infos.push_within_capacity(vk::VkSemaphoreSubmitInfo {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                 pNext: null,
@@ -3520,13 +3597,24 @@ pub unsafe fn Vulkan.swapchain_present(
                 signalSemaphoreInfoCount: 2,
                 pSignalSemaphoreInfos: &raw sig_infos[0],
             };
-            let sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            var sr = vk::VkResult.VK_SUCCESS;
+            {
+                let _qg = dev.gfx_queue_lock.lock();
+                sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            }
             if (sr == vk::VkResult.VK_ERROR_DEVICE_LOST) {
+                vk_unreserve_sems(dev, owned_n);
                 dev.lost_code.store(1);
                 return err(GpuError.device_lost { reason: LostReason.unknown });
             }
-            try check_vk(sr, 165);
-            vk_retire_pending_waits(dev, &mut *q, target);
+            match check_vk(sr, 165) {
+                ok() => {},
+                err(e) => {
+                    vk_unreserve_sems(dev, owned_n);
+                    return err(e);
+                },
+            }
+            vk_retire_pending_waits(dev, &mut *q, target, owned_n);
             (*q).next_serial += 1;
             if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
             (*sc).acquire_serials[acq_slot] = target;
@@ -3598,10 +3686,24 @@ pub unsafe fn Vulkan.swapchain_submit_present(
             let acq_slot = (*sc).active_acquire_slot;
             let acq_sem = (*sc).acquire_sems[acq_slot];
 
+            let owned_n = vk_count_owned_waits(&*q);
+            match vk_reserve_sems(dev, owned_n) {
+                ok() => {},
+                err(e) => {
+                    {
+                        var g = dev.store.lock();
+                        g.get_mut().in_flight_reserved -= 1;
+                    }
+                    if (cmd.pool.repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null); }
+                    return err(e);
+                },
+            }
+
             var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
             match wait_infos.try_reserve((*q).pending_waits.len() + 1) {
                 ok() => {},
                 err(e) => {
+                    vk_unreserve_sems(dev, owned_n);
                     {
                         var g = dev.store.lock();
                         g.get_mut().in_flight_reserved -= 1;
@@ -3665,10 +3767,15 @@ pub unsafe fn Vulkan.swapchain_submit_present(
                 signalSemaphoreInfoCount: 2,
                 pSignalSemaphoreInfos: &raw sig_infos[0],
             };
-            let sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            var sr = vk::VkResult.VK_SUCCESS;
+            {
+                let _qg = dev.gfx_queue_lock.lock();
+                sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            }
             match check_vk_dev(dev, sr, 169) {
                 ok() => {},
                 err(e) => {
+                    vk_unreserve_sems(dev, owned_n);
                     {
                         var g = dev.store.lock();
                         g.get_mut().in_flight_reserved -= 1;
@@ -3677,7 +3784,7 @@ pub unsafe fn Vulkan.swapchain_submit_present(
                     return err(e);
                 },
             }
-            vk_retire_pending_waits(dev, &mut *q, target);
+            vk_retire_pending_waits(dev, &mut *q, target, owned_n);
             (*q).next_serial += 1;
             if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
             (*sc).acquire_serials[acq_slot] = target;
@@ -3760,7 +3867,11 @@ pub unsafe fn Vulkan.swapchain_skip(
             signalSemaphoreInfoCount: 1,
             pSignalSemaphoreInfos: &raw sig_info,
         };
-        let r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        var r = vk::VkResult.VK_SUCCESS;
+        {
+            let _qg = dev.gfx_queue_lock.lock();
+            r = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        }
         (*sc).held_image = null;
         try check_vk_dev(dev, r, 167);
         (*q).next_serial += 1;
@@ -5655,7 +5766,7 @@ pub unsafe fn Vulkan.create_bind_group(
                             if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage == MemoryUsage.readback) {
                                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
                             }
-                            if ((offset % 4) != 0) {
+                            if ((offset % dev.min_ssbo_align) != 0) {
                                 return err(GpuError.invalid { what: InvalidKind.alignment });
                             }
                             if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
@@ -5665,7 +5776,7 @@ pub unsafe fn Vulkan.create_bind_group(
                             if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage != MemoryUsage.device) {
                                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
                             }
-                            if ((offset % 4) != 0) {
+                            if ((offset % dev.min_ssbo_align) != 0) {
                                 return err(GpuError.invalid { what: InvalidKind.alignment });
                             }
                             if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
@@ -5694,7 +5805,7 @@ pub unsafe fn Vulkan.create_bind_group(
                             return err(GpuError.invalid { what: InvalidKind.alignment });
                         }
                         let stride64 = stride as u64;
-                        if ((offset % stride64) != 0) {
+                        if ((offset % stride64) != 0 || (offset % dev.min_ssbo_align) != 0) {
                             return err(GpuError.invalid { what: InvalidKind.alignment });
                         }
                         let bsz = st.buffers[bs].size;
@@ -5705,7 +5816,7 @@ pub unsafe fn Vulkan.create_bind_group(
                         if (range == 0) {
                             range = bsz - offset;
                         }
-                        if (range < stride64 || (range % stride64) != 0 || range > bsz - offset) {
+                        if (range < stride64 || (range % stride64) != 0 || range > bsz - offset || (range / stride64) > 0xFFFFFFFF) {
                             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
                         buf_infos[i] = vk::VkDescriptorBufferInfo {
@@ -6946,6 +7057,10 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_texture(
                 (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
                 return;
             }
+            if (ss.format != ds.format || ss.sample_count != ds.sample_count) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
             if (width == 0 || height == 0
                 || src_x > ss.width || width > ss.width - src_x
                 || src_y > ss.height || height > ss.height - src_y
@@ -8106,10 +8221,26 @@ pub unsafe fn Vulkan.queue_submit_batch(
             }
         }
 
+        let owned_n = vk_count_owned_waits(&*q);
+        match vk_reserve_sems(dev, owned_n) {
+            ok() => {},
+            err(e) => {
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
+                for (var i: usize = 0; i < pools.len(); i += 1) {
+                    if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+                }
+                return err(e);
+            },
+        }
+
         var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
         match wait_infos.try_reserve((*q).pending_waits.len()) {
             ok() => {},
             err(e) => {
+                vk_unreserve_sems(dev, owned_n);
                 {
                     var g = dev.store.lock();
                     g.get_mut().in_flight_reserved -= count;
@@ -8158,10 +8289,17 @@ pub unsafe fn Vulkan.queue_submit_batch(
             pSignalSemaphoreInfos: &raw sig_info,
         };
 
-        let sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        var sr = vk::VkResult.VK_SUCCESS;
+        if ((*q).id.repr() == 0) {
+            let _qg = dev.gfx_queue_lock.lock();
+            sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        } else {
+            sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        }
         match check_vk_dev(dev, sr, 219) {
             ok() => {},
             err(e) => {
+                vk_unreserve_sems(dev, owned_n);
                 {
                     var g = dev.store.lock();
                     g.get_mut().in_flight_reserved -= count;
@@ -8172,7 +8310,7 @@ pub unsafe fn Vulkan.queue_submit_batch(
                 return err(e);
             },
         }
-        vk_retire_pending_waits(dev, &mut *q, target);
+        vk_retire_pending_waits(dev, &mut *q, target, owned_n);
         (*q).next_serial += 1;
         if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
 
@@ -8464,6 +8602,8 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
         (inst_shared.get().vki.get_physical_device_properties)(phys, &raw mut pd_props);
         var nc_atom: u64 = pd_props.limits.nonCoherentAtomSize;
         if (nc_atom == 0) { nc_atom = 1; }
+        var ssbo_align: u64 = pd_props.limits.minStorageBufferOffsetAlignment;
+        if (ssbo_align < 4) { ssbo_align = 4; }
         var ts_period: f64 = pd_props.limits.timestampPeriod as f64;
         if (ts_period <= 0.0) { ts_period = 1.0; }
         var fp_uuid: u8[16] = [0; 16];
@@ -8496,9 +8636,11 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
             linux_ext: empty_linux_ext_fns(),
             adopted: true,
             non_coherent_atom: nc_atom,
+            min_ssbo_align: ssbo_align,
             timestamp_period_ns: ts_period,
             cache_fp: cache_fp,
             lost_code: Atomic<u32>.new(0),
+            gfx_queue_lock: Mutex<u8>.new(0),
             store: Mutex<VkResourceStore>.new(VkResourceStore {
                 desc_pool: desc_pool,
                 heaps: ArrayList<VkHeapSlot>.new(),
@@ -8515,6 +8657,7 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
                 in_flight: ArrayList<VkInFlightCmd>.new(),
                 in_flight_reserved: 0,
                 in_flight_sems: ArrayList<VkInFlightSem>.new(),
+                in_flight_sems_reserved: 0,
             }),
         };
 
@@ -8672,6 +8815,8 @@ pub unsafe fn Vulkan.texture_native_handle(dev_raw: RawDevice, slot: u32, genera
 
 @target::os("linux")
 extern C fn close(fd: c_int): c_int;
+@target::os("linux")
+extern C fn dup(oldfd: c_int): c_int;
 
 fn drm_fourcc_for_format(fmt: Format): u32 {
     return match fmt {
@@ -8927,6 +9072,10 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
     if (desc.fd < 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
+    // Only linear DRM modifier (`DRM_FORMAT_MOD_LINEAR == 0`) is supported without `VK_EXT_image_drm_format_modifier`.
+    if (desc.modifier != 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
     let vk_fmt = vk_format_all(desc.format);
     if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED || desc.format.is_depth()) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -8978,8 +9127,26 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
             var img = vk::VkImage.from_repr(0);
             try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 285);
 
+            // Validate driver linear subresource layout against caller-supplied offset & row_pitch.
+            let subres = vk::VkImageSubresource {
+                aspectMask: vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32,
+                mipLevel: 0,
+                arrayLayer: 0,
+            };
+            var layout = memory::c_zeroed<vk::VkSubresourceLayout>();
+            (dev.vkd.get_image_subresource_layout)(dev.device, img, &raw subres, &raw mut layout);
+            if (layout.rowPitch != (desc.row_pitch as u64) || layout.offset != desc.offset) {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+
             var req = memory::c_zeroed<vk::VkMemoryRequirements>();
             (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+            // Reject undersized dmabufs rather than inflating allocationSize beyond the dmabuf size.
+            if (desc.offset > desc.size || req.size > desc.size - desc.offset) {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
             let combined_bits = req.memoryTypeBits & fd_props.memoryTypeBits;
             if (combined_bits == 0) {
                 (dev.vkd.destroy_image)(dev.device, img, null);
@@ -8993,8 +9160,15 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
                     return err(e);
                 },
             }
-            var alloc_sz = req.size;
-            if (desc.size > alloc_sz) { alloc_sz = desc.size; }
+
+            // `dup(desc.fd)` so Vulkan consumes only the duplicate during `vkAllocateMemory`;
+            // if any subsequent step (`vkBindImageMemory` or slot registration) fails, caller's
+            // original `desc.fd` remains open and valid (zero risk of POSIX fd double-close).
+            let dup_fd = dup(desc.fd as c_int);
+            if (dup_fd < 0) {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(GpuError.invalid { what: InvalidKind.null_handle });
+            }
 
             let ded_ai = vk::VkMemoryDedicatedAllocateInfo {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
@@ -9002,22 +9176,28 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
                 image: img,
                 buffer: vk::VkBuffer.from_repr(0),
             };
+            // `VUID-vkBindImageMemory-memory-01509`: dedicated image allocations require `memoryOffset == 0`.
+            var imp_pnext: (const void*)? = null;
+            if (desc.offset == 0) {
+                imp_pnext = (&raw ded_ai).cast<void>();
+            }
             let imp_ai = vk::VkImportMemoryFdInfoKHR {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
-                pNext: (&raw ded_ai).cast<void>(),
+                pNext: imp_pnext,
                 handleType: dma_bit,
-                fd: desc.fd as c_int,
+                fd: dup_fd,
             };
             let ai = vk::VkMemoryAllocateInfo {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                 pNext: (&raw imp_ai).cast<void>(),
-                allocationSize: alloc_sz,
+                allocationSize: desc.size,
                 memoryTypeIndex: mc.index,
             };
             var mem = vk::VkDeviceMemory.from_repr(0);
             match check_vk_dev(dev, (dev.vkd.allocate_memory)(dev.device, &raw ai, null, &raw mut mem), 286) {
                 ok() => {},
                 err(e) => {
+                    discard close(dup_fd);
                     (dev.vkd.destroy_image)(dev.device, img, null);
                     return err(e);
                 },
@@ -9030,13 +9210,40 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
                     return err(e);
                 },
             }
-            var g = dev.store.lock();
-            let st = g.get_mut();
-            for (var i: usize = 0; i < st.textures.len(); i += 1) {
-                if (!st.textures[i].alive) {
-                    var gen = st.textures[i].generation +% 1;
-                    if (gen == 0) { gen = 1; }
-                    st.textures[i] = VkTextureSlot {
+            var slot_out = RawSlot { slot: 0, generation: 1 };
+            var reg_err: GpuError? = null;
+            {
+                var g = dev.store.lock();
+                let st = g.get_mut();
+                var placed = false;
+                for (var i: usize = 0; i < st.textures.len(); i += 1) {
+                    if (!st.textures[i].alive) {
+                        var gen = st.textures[i].generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        st.textures[i] = VkTextureSlot {
+                            image: img,
+                            memory: mem,
+                            width: desc.width,
+                            height: desc.height,
+                            mip_levels: 1,
+                            sample_count: 1,
+                            format: desc.format,
+                            vk_format: vk_fmt,
+                            usage: desc.usage,
+                            is_depth: false,
+                            owns_memory: true,
+                            owns_image: true,
+                            generation: gen,
+                            alive: true,
+                        };
+                        slot_out = RawSlot { slot: i as u32, generation: gen };
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    let sidx = st.textures.len() as u32;
+                    match st.textures.try_push(VkTextureSlot {
                         image: img,
                         memory: mem,
                         width: desc.width,
@@ -9049,36 +9256,22 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
                         is_depth: false,
                         owns_memory: true,
                         owns_image: true,
-                        generation: gen,
+                        generation: 1,
                         alive: true,
-                    };
-                    return ok(RawSlot { slot: i as u32, generation: gen });
+                    }) {
+                        ok() => { slot_out = RawSlot { slot: sidx, generation: 1 }; },
+                        err(e) => { reg_err = GpuError.alloc { cause: e }; },
+                    }
                 }
             }
-            let slot = st.textures.len() as u32;
-            match st.textures.try_push(VkTextureSlot {
-                image: img,
-                memory: mem,
-                width: desc.width,
-                height: desc.height,
-                mip_levels: 1,
-                sample_count: 1,
-                format: desc.format,
-                vk_format: vk_fmt,
-                usage: desc.usage,
-                is_depth: false,
-                owns_memory: true,
-                owns_image: true,
-                generation: 1,
-                alive: true,
-            }) {
-                ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
-                err(e) => {
-                    (dev.vkd.free_memory)(dev.device, mem, null);
-                    (dev.vkd.destroy_image)(dev.device, img, null);
-                    return err(GpuError.alloc { cause: e });
-                },
+            if let e = reg_err {
+                (dev.vkd.free_memory)(dev.device, mem, null);
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(e);
             }
+            // All fallible operations succeeded: consume caller's original `desc.fd` per contract.
+            discard close(desc.fd as c_int);
+            return ok(slot_out);
         }
     }
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
@@ -9120,10 +9313,21 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
             var ext_sem = vk::VkSemaphore.from_repr(0);
             try check_vk_dev(dev, (dev.vkd.create_semaphore)(dev.device, &raw sem_ci, null, &raw mut ext_sem), 288);
 
+            // Reserve slots for both pending owned wait semaphores and `ext_sem` BEFORE submitting.
+            let owned_n = vk_count_owned_waits(&*q);
+            match vk_reserve_sems(dev, owned_n + 1) {
+                ok() => {},
+                err(e) => {
+                    (dev.vkd.destroy_semaphore)(dev.device, ext_sem, null);
+                    return err(e);
+                },
+            }
+
             var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
             match wait_infos.try_reserve((*q).pending_waits.len()) {
                 ok() => {},
                 err(e) => {
+                    vk_unreserve_sems(dev, owned_n + 1);
                     (dev.vkd.destroy_semaphore)(dev.device, ext_sem, null);
                     return err(GpuError.alloc { cause: e });
                 },
@@ -9171,14 +9375,22 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
                 signalSemaphoreInfoCount: 2,
                 pSignalSemaphoreInfos: &raw sig_infos[0],
             };
-            match check_vk_dev(dev, (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0)), 289) {
+            var sr = vk::VkResult.VK_SUCCESS;
+            if ((*q).id.repr() == 0) {
+                let _qg = dev.gfx_queue_lock.lock();
+                sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            } else {
+                sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+            }
+            match check_vk_dev(dev, sr, 289) {
                 ok() => {},
                 err(e) => {
+                    vk_unreserve_sems(dev, owned_n + 1);
                     (dev.vkd.destroy_semaphore)(dev.device, ext_sem, null);
                     return err(e);
                 },
             }
-            vk_retire_pending_waits(dev, &mut *q, target);
+            vk_retire_pending_waits(dev, &mut *q, target, owned_n);
             (*q).next_serial += 1;
             if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
 
@@ -9192,7 +9404,9 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
             let gr = fn_get_fd(dev.device, &raw get_info, &raw mut fd_out);
             {
                 var g = dev.store.lock();
-                discard g.get_mut().in_flight_sems.try_push(VkInFlightSem {
+                let st = g.get_mut();
+                if (st.in_flight_sems_reserved > 0) { st.in_flight_sems_reserved -= 1; }
+                st.in_flight_sems.push_within_capacity(VkInFlightSem {
                     sem: ext_sem,
                     queue: (*q).id,
                     serial: target,
@@ -9208,7 +9422,11 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
 
 @target::os("linux")
 pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
-    if (fd < 0) {
+    if (kind == ExternalSyncKind.sync_fd) {
+        if (fd < -1) {
+            return err(GpuError.invalid { what: InvalidKind.null_handle });
+        }
+    } else if (fd < 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
     unsafe {
@@ -9224,7 +9442,17 @@ pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQue
         if (!supported) {
             return err(GpuError.unsupported { feature: FeatureId.external_interop });
         }
+        // Per `VK_KHR_external_semaphore_fd`, `fd == -1` for `SYNC_FD_BIT` represents an already-signaled
+        // sync file (valid no-op wait).
+        if (kind == ExternalSyncKind.sync_fd && fd == -1) {
+            return ok();
+        }
         if let fn_imp_fd = dev.linux_ext.import_semaphore_fd {
+            // Pre-reserve `pending_waits` BEFORE `vkImportSemaphoreFdKHR` consumes `fd`,
+            // eliminating any post-import error path that could cause a caller double-close.
+            let need_waits = (*q).pending_waits.len() + 1;
+            try (*q).pending_waits.try_reserve(need_waits);
+
             let sem_ci = vk::VkSemaphoreCreateInfo {
                 sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
                 pNext: null,
@@ -9257,17 +9485,12 @@ pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQue
                     return err(e);
                 },
             }
-            match (*q).pending_waits.try_push(PendingWait {
+            (*q).pending_waits.push_within_capacity(PendingWait {
                 sem: tmp_sem,
                 value: 0,
                 owned: true,
-            }) {
-                ok() => { return ok(); },
-                err(e) => {
-                    (dev.vkd.destroy_semaphore)(dev.device, tmp_sem, null);
-                    return err(GpuError.alloc { cause: e });
-                },
-            }
+            });
+            return ok();
         }
     }
     return err(GpuError.unsupported { feature: FeatureId.external_interop });

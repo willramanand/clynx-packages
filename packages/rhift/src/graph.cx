@@ -294,6 +294,7 @@ struct ResolvedTexEntry {
     view_key: ResourceKey;
     extent: Extent2D;
     format: Format;
+    sample_count: u32;
     valid: bool;
 }
 
@@ -340,6 +341,14 @@ pub fn Resolved.texture_format(self: &Resolved, id: GraphTexId): Format? {
     return null;
 }
 
+pub fn Resolved.texture_sample_count(self: &Resolved, id: GraphTexId): u32? {
+    let idx = id.repr() as usize;
+    if (idx < self.textures.len() && self.textures[idx].valid) {
+        return self.textures[idx].sample_count;
+    }
+    return null;
+}
+
 pub fn Resolved.buffer_key(self: &Resolved, id: GraphBufId): ResourceKey? {
     let idx = id.repr() as usize;
     if (idx < self.buffers.len() && self.buffers[idx].valid) {
@@ -367,7 +376,7 @@ struct PassOps {
     draw_indexed: fn(RawCommandList, DrawIndexedArgs);
     copy_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, &Buffer, u64, u64);
     copy_texture_to_buffer: fn(RawCommandList, DeviceId, ResourceKey, Format, Extent2D, &Buffer, u32, u32, u32, u64);
-    copy_texture_to_texture: fn(RawCommandList, DeviceId, ResourceKey, Format, Extent2D, u32, u32, ResourceKey, Format, Extent2D, u32, u32, u32, u32);
+    copy_texture_to_texture: fn(RawCommandList, DeviceId, ResourceKey, Format, u32, Extent2D, u32, u32, ResourceKey, Format, u32, Extent2D, u32, u32, u32, u32);
     fault: fn(RawCommandList, GpuError);
 }
 
@@ -523,8 +532,8 @@ pub fn GraphPass.copy_texture_to_texture(
     if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.copy_texture_to_texture)(
         self.raw, self.dev_id,
-        src.key(), src.format(), src.extent(), src_x, src_y,
-        dst.key(), dst.format(), dst.extent(), dst_x, dst_y,
+        src.key(), src.format(), src.sample_count(), src.extent(), src_x, src_y,
+        dst.key(), dst.format(), dst.sample_count(), dst.extent(), dst_x, dst_y,
         width, height,
     );
 }
@@ -544,17 +553,21 @@ pub fn GraphPass.copy_graph_texture_to_texture(
     if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     if let sk = resolved.texture_key(src_id) {
         if let sf = resolved.texture_format(src_id) {
-            if let se = resolved.texture_extent(src_id) {
-                if let dk = resolved.texture_key(dst_id) {
-                    if let df = resolved.texture_format(dst_id) {
-                        if let de = resolved.texture_extent(dst_id) {
-                            (self.ops.copy_texture_to_texture)(
-                                self.raw, self.dev_id,
-                                sk, sf, se, src_x, src_y,
-                                dk, df, de, dst_x, dst_y,
-                                width, height,
-                            );
-                            return;
+            if let ss = resolved.texture_sample_count(src_id) {
+                if let se = resolved.texture_extent(src_id) {
+                    if let dk = resolved.texture_key(dst_id) {
+                        if let df = resolved.texture_format(dst_id) {
+                            if let ds = resolved.texture_sample_count(dst_id) {
+                                if let de = resolved.texture_extent(dst_id) {
+                                    (self.ops.copy_texture_to_texture)(
+                                        self.raw, self.dev_id,
+                                        sk, sf, ss, se, src_x, src_y,
+                                        dk, df, ds, de, dst_x, dst_y,
+                                        width, height,
+                                    );
+                                    return;
+                                }
+                            }
                         }
                     }
                 }
@@ -678,11 +691,13 @@ fn cl_copy_tex_to_tex<B: Backend>(
     dev_id: DeviceId,
     sk: ResourceKey,
     sfmt: Format,
+    ssamp: u32,
     sext: Extent2D,
     sx: u32,
     sy: u32,
     dk: ResourceKey,
     dfmt: Format,
+    dsamp: u32,
     dext: Extent2D,
     dx: u32,
     dy: u32,
@@ -693,7 +708,7 @@ fn cl_copy_tex_to_tex<B: Backend>(
         unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    if (sfmt != dfmt) {
+    if (sfmt != dfmt || ssamp != dsamp) {
         unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
         return;
     }
@@ -1435,6 +1450,7 @@ pub fn FrameGraph.execute<B: Backend>(
                 view_key: self.textures[t].view_key,
                 extent: Extent2D { width: self.textures[t].desc.width, height: self.textures[t].desc.height },
                 format: self.textures[t].desc.format,
+                sample_count: self.textures[t].desc.sample_count,
                 valid: true,
             });
         } else if (self.textures[t].first_pass >= 0) {
@@ -1448,6 +1464,7 @@ pub fn FrameGraph.execute<B: Backend>(
                         view_key: pair.view_key,
                         extent: Extent2D { width: pair.width, height: pair.height },
                         format: pair.format,
+                        sample_count: self.textures[t].desc.sample_count,
                         valid: true,
                     });
                 },
@@ -1463,6 +1480,7 @@ pub fn FrameGraph.execute<B: Backend>(
                 view_key: zero_key,
                 extent: Extent2D { width: 0, height: 0 },
                 format: Format.unknown,
+                sample_count: 1,
                 valid: false,
             });
         }

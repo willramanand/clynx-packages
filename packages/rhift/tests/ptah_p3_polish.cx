@@ -315,7 +315,15 @@ fn test_null_and_validated_p3(): i32 fails GpuError {
                 ok(t) => { (move t).abandon(); (move dev).close(); return ok(5); },
                 err(e) => { match e { .unsupported { feature } => { discard feature; }, _ => { (move dev).close(); return ok(6); } } },
             }
+            match dev.graphics.import_wait_sync_fd(&dev.core, -2, ExternalSyncKind.sync_fd) {
+                ok() => { (move dev).close(); return ok(7); },
+                err(_) => {},
+            }
             match dev.graphics.import_wait_sync_fd(&dev.core, -1, ExternalSyncKind.sync_fd) {
+                ok() => { (move dev).close(); return ok(7); },
+                err(e) => { match e { .unsupported { feature } => { discard feature; }, _ => { (move dev).close(); return ok(7); } } },
+            }
+            match dev.graphics.import_wait_sync_fd(&dev.core, -1, ExternalSyncKind.opaque_fd) {
                 ok() => { (move dev).close(); return ok(7); },
                 err(_) => {},
             }

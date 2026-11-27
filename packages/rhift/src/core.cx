@@ -409,6 +409,26 @@ pub fn DeviceCore.track_resource(
     return g.get_mut().track(kind, slot, generation);
 }
 
+fn DeviceCore.reserve_retire_slot(self: &DeviceCore<B>) fails GpuError {
+    var g = self.retire_q.lock();
+    return g.get_mut().reserve_slot();
+}
+
+fn DeviceCore.unreserve_retire_slot(self: &DeviceCore<B>) {
+    var g = self.retire_q.lock();
+    g.get_mut().unreserve_slot();
+}
+
+fn DeviceCore.track_reserved_resource(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+) {
+    var g = self.retire_q.lock();
+    g.get_mut().track_reserved(kind, slot, generation);
+}
+
 pub fn DeviceCore.pin_resource(
     self: &DeviceCore<B>,
     kind: ResourceKind,
@@ -1265,31 +1285,33 @@ pub fn DeviceCore.create_exportable_dmabuf_texture(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     if let dev = self.raw {
+        try self.reserve_retire_slot();
         unsafe {
-            let exp = try B.create_exportable_dmabuf_texture(dev, &desc);
-            match self.track_resource(ResourceKind.texture, exp.slot.slot, exp.slot.generation) {
-                ok() => {},
+            match B.create_exportable_dmabuf_texture(dev, &desc) {
+                ok(exp) => {
+                    self.track_reserved_resource(ResourceKind.texture, exp.slot.slot, exp.slot.generation);
+                    return ok(ExportedDmabufTexture {
+                        tex: Texture {
+                            res_key: ResourceKey { device_id: self.dev_id, slot: exp.slot.slot, generation: exp.slot.generation },
+                            tex_width: desc.width,
+                            tex_height: desc.height,
+                            tex_mip_levels: desc.mip_levels,
+                            tex_sample_count: desc.sample_count,
+                            tex_format: desc.format,
+                            tex_usage: desc.usage,
+                            has_heap: false,
+                            heap_slot: 0,
+                            heap_gen: 0,
+                            heap_alloc: null,
+                        },
+                        export_info: exp.info,
+                    });
+                },
                 err(e) => {
-                    B.destroy_texture(dev, exp.slot.slot, exp.slot.generation);
+                    self.unreserve_retire_slot();
                     return err(e);
                 },
             }
-            return ok(ExportedDmabufTexture {
-                tex: Texture {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: exp.slot.slot, generation: exp.slot.generation },
-                    tex_width: desc.width,
-                    tex_height: desc.height,
-                    tex_mip_levels: desc.mip_levels,
-                    tex_sample_count: desc.sample_count,
-                    tex_format: desc.format,
-                    tex_usage: desc.usage,
-                    has_heap: false,
-                    heap_slot: 0,
-                    heap_gen: 0,
-                    heap_alloc: null,
-                },
-                export_info: exp.info,
-            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -1322,28 +1344,30 @@ pub unsafe fn DeviceCore.import_dmabuf_texture(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     if let dev = self.raw {
+        try self.reserve_retire_slot();
         unsafe {
-            let rs = try B.import_dmabuf_texture(dev, &desc);
-            match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
-                ok() => {},
+            match B.import_dmabuf_texture(dev, &desc) {
+                ok(rs) => {
+                    self.track_reserved_resource(ResourceKind.texture, rs.slot, rs.generation);
+                    return ok(Texture {
+                        res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                        tex_width: desc.width,
+                        tex_height: desc.height,
+                        tex_mip_levels: 1,
+                        tex_sample_count: 1,
+                        tex_format: desc.format,
+                        tex_usage: desc.usage,
+                        has_heap: false,
+                        heap_slot: 0,
+                        heap_gen: 0,
+                        heap_alloc: null,
+                    });
+                },
                 err(e) => {
-                    B.destroy_texture(dev, rs.slot, rs.generation);
+                    self.unreserve_retire_slot();
                     return err(e);
                 },
             }
-            return ok(Texture {
-                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                tex_width: desc.width,
-                tex_height: desc.height,
-                tex_mip_levels: 1,
-                tex_sample_count: 1,
-                tex_format: desc.format,
-                tex_usage: desc.usage,
-                has_heap: false,
-                heap_slot: 0,
-                heap_gen: 0,
-                heap_alloc: null,
-            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -2825,7 +2849,7 @@ pub fn CommandList.copy_texture_to_frame_image(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    if (src.tex_sample_count > 1) {
+    if (src.tex_sample_count > 1 || src.tex_format != dst.img_format || !src.tex_usage.contains(.copy_src)) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
         return;
     }
@@ -2868,13 +2892,17 @@ pub fn CommandList.copy_frame_image_to_buffer(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
+    if (!dst.buf_usage.contains(.copy_dst)) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
     let bpp = src.img_format.byte_size();
     if (width == 0 || height == 0 || width > src.img_extent.width || height > src.img_extent.height || bpp == 0) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
     let min_row = (width as u64) * (bpp as u64);
-    if ((row_pitch as u64) < min_row || (row_pitch % bpp) != 0) {
+    if ((row_pitch as u64) < min_row || (row_pitch % bpp) != 0 || (row_pitch % 256) != 0 || (buffer_offset % 512) != 0) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
         return;
     }
@@ -3953,7 +3981,8 @@ pub fn Queue.export_sync_fd(
 
 // Enqueues a GPU-side wait on an external Linux sync_file / opaque semaphore fd before subsequent
 // submissions on this queue.
-// SAFETY: Caller guarantees `fd` is a valid open POSIX sync/semaphore fd matching `kind`.
+// SAFETY: Caller guarantees `fd` is a valid open POSIX sync/semaphore fd matching `kind`
+// (or `-1` for `ExternalSyncKind.sync_fd`, which Vulkan specifies as an already-signaled no-op).
 // Follows Vulkan `VK_KHR_external_semaphore_fd` ownership rules: on success, ownership of `fd`
 // transfers to the backend (caller must NOT close it); on error, caller retains ownership.
 pub unsafe fn Queue.import_wait_sync_fd(
@@ -3962,7 +3991,11 @@ pub unsafe fn Queue.import_wait_sync_fd(
     fd: i32,
     kind: ExternalSyncKind,
 ) fails GpuError {
-    if (fd < 0) {
+    if (kind == ExternalSyncKind.sync_fd) {
+        if (fd < -1) {
+            return err(GpuError.invalid { what: InvalidKind.null_handle });
+        }
+    } else if (fd < 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
     if (self.device_id.repr() != core.dev_id.repr()) {

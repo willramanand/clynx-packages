@@ -1755,7 +1755,12 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
                         let b = &store.buffers[bi];
-                        if (size == 0 || offset > b.size || size > b.size - offset) {
+                        if (offset > b.size) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        var eff = size;
+                        if (eff == 0) { eff = b.size - offset; }
+                        if (eff == 0 || eff > b.size - offset) {
                             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
                         if (expected == BindingKind.uniform_buffer) {
@@ -1779,7 +1784,12 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
                         let b = &store.buffers[bi];
-                        if (size == 0 || offset > b.size || size > b.size - offset) {
+                        if (offset > b.size) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        var eff = size;
+                        if (eff == 0) { eff = b.size - offset; }
+                        if (eff == 0 || eff > b.size - offset) {
                             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
                         if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload)) {

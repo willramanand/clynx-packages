@@ -5138,6 +5138,10 @@ pub unsafe fn D3d12.cmd_copy_texture_to_texture(
                 (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
                 return;
             }
+            if (ss.format != ds.format || ss.sample_count != ds.sample_count) {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
             if (width == 0 || height == 0
                 || src_x > ss.width || width > ss.width - src_x
                 || src_y > ss.height || height > ss.height - src_y
