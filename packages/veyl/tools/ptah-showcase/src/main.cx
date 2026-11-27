@@ -1,0 +1,460 @@
+module main;
+
+import ptah::Bundle;
+import ptah::RendererConfig;
+import ptah::RhiftRenderer;
+import ptah::SceneHost;
+import ptah::compile_ember_ash_showcase;
+import ptah::compile_lumen_showcase;
+import ptah::ember_ash_showcase_component_name;
+import ptah::empty_bundle;
+import ptah::encode_qoi;
+import ptah::lumen_showcase_component_name;
+@target::os("windows")
+import ptah::Win32DesktopHost;
+@target::os("windows")
+import ptah::set_window_dark_mode;
+@target::os("linux")
+import ptah::LinuxDesktopHost;
+@target::os("linux")
+import ptah::LinuxWindowBackend;
+@target::os("linux")
+import ptah::SurfaceRole;
+import rhift::AdapterKind;
+import rhift::AlphaMode;
+import rhift::Backend;
+@target::os("windows")
+import rhift::D3d12;
+import rhift::DebugLevel;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::env;
+import std::fs;
+import std::io;
+import std::process;
+import std::string::String;
+import std::string::StringView;
+import std::thread;
+import std::time::duration::Duration;
+
+const MODE_LUMEN_LIGHT: u32 = 0;
+const MODE_LUMEN_DARK: u32 = 1;
+const MODE_LUMEN_LITE: u32 = 2;
+const MODE_EMBER_ASH: u32 = 3;
+
+fn sv_equals(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) { return false; }
+    for (var i: usize = 0; i < ab.len(); i += 1) {
+        if (ab[i] != bb[i]) { return false; }
+    }
+    return true;
+}
+
+struct CliOpts {
+    mode: u32;
+    use_vulkan: bool;
+    prefer_warp: bool;
+    smoke: bool;
+    help: bool;
+}
+
+fn parse_opts(): CliOpts {
+    var opts = CliOpts {
+        mode: MODE_LUMEN_LIGHT,
+        use_vulkan: false,
+        prefer_warp: false,
+        smoke: false,
+        help: false,
+    };
+    let raw = env::args();
+    var i: usize = 1;
+    while (i < raw.len()) {
+        var s = String.new();
+        match raw[i].to_str() {
+            ok(sv) => { s = String.from(sv); },
+            err(_) => {},
+        };
+        let v = s.view();
+        if (sv_equals(v, "-h") || sv_equals(v, "--help")) {
+            opts.help = true;
+        } else if (sv_equals(v, "--vulkan")) {
+            opts.use_vulkan = true;
+        } else if (sv_equals(v, "--warp")) {
+            opts.prefer_warp = true;
+        } else if (sv_equals(v, "--smoke")) {
+            opts.smoke = true;
+        } else if (sv_equals(v, "--mode") && i + 1 < raw.len()) {
+            i += 1;
+            var ms = String.new();
+            match raw[i].to_str() {
+                ok(sv) => { ms = String.from(sv); },
+                err(_) => {},
+            };
+            let mv = ms.view();
+            if (sv_equals(mv, "lumen-light")) { opts.mode = MODE_LUMEN_LIGHT; }
+            else if (sv_equals(mv, "lumen-dark")) { opts.mode = MODE_LUMEN_DARK; }
+            else if (sv_equals(mv, "lumen-lite")) { opts.mode = MODE_LUMEN_LITE; }
+            else if (sv_equals(mv, "ember")) { opts.mode = MODE_EMBER_ASH; }
+        }
+        i += 1;
+    }
+    return opts;
+}
+
+fn mode_title(mode: u32): StringView {
+    if (mode == MODE_LUMEN_DARK) { return "Ptah Live Showcase - VeryaOS Lumen Dark [1-4 Mode, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_LUMEN_LITE) { return "Ptah Live Showcase - VeryaOS Lumen Lite (Reduced Transparency) [1-4 Mode, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_EMBER_ASH) { return "Ptah Live Showcase - Project Vortex Ember & Ash [1-4 Mode, S Snapshot, Esc Quit]"; }
+    return "Ptah Live Showcase - VeryaOS Lumen Light [1-4 Mode, S Snapshot, Esc Quit]";
+}
+
+fn mode_slug(mode: u32): StringView {
+    if (mode == MODE_LUMEN_DARK) { return "lumen_dark"; }
+    if (mode == MODE_LUMEN_LITE) { return "lumen_lite"; }
+    if (mode == MODE_EMBER_ASH) { return "ember_ash"; }
+    return "lumen_light";
+}
+
+fn mode_clear_color(mode: u32): f32[4] {
+    if (mode == MODE_LUMEN_DARK) { return [0.043, 0.067, 0.075, 1.0]; }
+    if (mode == MODE_EMBER_ASH) { return [0.047, 0.039, 0.035, 1.0]; }
+    return [0.890, 0.918, 0.914, 1.0];
+}
+
+fn mode_is_dark(mode: u32): bool {
+    return mode == MODE_LUMEN_DARK || mode == MODE_EMBER_ASH;
+}
+
+fn apply_showcase_mode<B: Backend>(scene: &mut SceneHost, renderer: &mut RhiftRenderer<B>, mode: u32): bool {
+    var mounted = false;
+    if (mode == MODE_EMBER_ASH) {
+        let proj = compile_ember_ash_showcase();
+        if (!proj.ok || proj.diags.has_errors) { return false; }
+        var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+        mounted = scene.mount_bundle_component(move bun, ember_ash_showcase_component_name());
+        renderer.cfg.reduce_transparency = false;
+    } else {
+        let proj = compile_lumen_showcase();
+        if (!proj.ok || proj.diags.has_errors) { return false; }
+        var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+        mounted = scene.mount_bundle_component(move bun, lumen_showcase_component_name());
+        if (mounted) {
+            if (mode == MODE_LUMEN_DARK) {
+                discard scene.comp.set_theme_by_name("dark", 0, &mut scene.store);
+                renderer.cfg.reduce_transparency = false;
+            } else if (mode == MODE_LUMEN_LITE) {
+                discard scene.comp.set_theme_by_name("lite", 0, &mut scene.store);
+                renderer.cfg.reduce_transparency = true;
+            } else {
+                renderer.cfg.reduce_transparency = false;
+            }
+        }
+    }
+    scene.needs_layout = true;
+    scene.needs_paint = true;
+    return mounted;
+}
+
+fn pick_adapter<B: Backend>(inst: &Instance<B>, prefer_warp: bool): usize {
+    let ads = inst.adapters();
+    for (var i: usize = 0; i < ads.len(); i += 1) {
+        let is_sw = ads[i].kind == AdapterKind.software;
+        if (prefer_warp && is_sw) { return i; }
+        if (!prefer_warp && !is_sw) { return i; }
+    }
+    return 0;
+}
+
+fn save_snapshot_qoi<B: Backend>(scene: &SceneHost, renderer: &mut RhiftRenderer<B>, mode: u32) {
+    var px = ArrayList<u8>.new();
+    match renderer.render_offscreen_rgba(scene.width, scene.height, &scene.paint, mode_clear_color(mode), &mut px) {
+        ok(_) => {
+            match encode_qoi(scene.width, scene.height, px.as_slice()) {
+                ok(q) => {
+                    var fname = String.from("ptah_showcase_");
+                    fname.push_str(mode_slug(mode));
+                    fname.push_str(".qoi");
+                    match fs::write_atomic(fname.view(), q.as_slice()) {
+                        ok() => {
+                            var msg = String.from("Saved snapshot: ");
+                            msg.push_str(fname.view());
+                            discard io::println(msg.view());
+                        },
+                        err(_) => { discard io::eprintln("Failed to write snapshot file"); },
+                    };
+                },
+                err(_) => {},
+            };
+        },
+        err(_) => {},
+    };
+}
+
+fn click_first_child_by_qname(scene: &mut SceneHost, qname: StringView, site_idx: usize): bool {
+    for (var ci: usize = 0; ci < scene.comp.children.len(); ci += 1) {
+        let cid = scene.comp.children[ci].comp_idx;
+        if (sv_equals(scene.comp.bundle.str_at(scene.comp.bundle.comps[cid].qname), qname)) {
+            if (site_idx < scene.comp.children[ci].site_nodes.len()) {
+                let nid = scene.comp.children[ci].site_nodes[site_idx];
+                if let pt = scene.node_screen_center(nid) {
+                    scene.dispatch_pointer_down(pt[0], pt[1], 1);
+                    scene.dispatch_pointer_up(pt[0], pt[1], 1);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+@target::os("windows")
+fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    idesc.allow_software = true;
+
+    var inst_opt: Instance<B>? = null;
+    match Instance<B>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => {
+            discard io::eprintln("Failed to create Rhift GPU instance");
+            return 2;
+        },
+    };
+
+    if let inst = move inst_opt {
+        let adapter_idx = pick_adapter<B>(&inst, opts.prefer_warp);
+        var host_opt: Win32DesktopHost<B>? = null;
+        match Win32DesktopHost<B>.open(
+            &inst,
+            adapter_idx,
+            mode_title(opts.mode),
+            800,
+            520,
+            !opts.smoke,
+            true,
+            RendererConfig.defaults(),
+        ) {
+            ok(h) => { host_opt = move h; },
+            err(_) => {
+                discard io::eprintln("Failed to open Win32DesktopHost");
+                return 2;
+            },
+        };
+
+        if let h0 = move host_opt {
+            var host = move h0;
+            var cur_mode = opts.mode;
+            if (!apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode)) {
+                discard io::eprintln("Failed to compile/mount showcase");
+                (move host).close();
+                return 2;
+            }
+            discard set_window_dark_mode(host.window.hwnd_raw(), mode_is_dark(cur_mode));
+
+            if (opts.smoke) {
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                discard click_first_child_by_qname(&mut host.scene, "ui.PtButton", 1);
+                discard click_first_child_by_qname(&mut host.scene, "ui.PtToggle", 1);
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                let clicked = host.scene.last_click_clicks >= 2;
+
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_LITE)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH);
+                match host.tick_present(mode_clear_color(MODE_EMBER_ASH)) { ok(_) => {}, err(_) => {}, };
+
+                let dbg = host.renderer.debug_message_count();
+                let frames = host.scene.frames_rendered;
+                (move host).close();
+                if (clicked && dbg == 0 && frames >= 5) {
+                    discard io::println("SHOWCASE_SMOKE_OK");
+                    return 0;
+                }
+                discard io::eprintln("SHOWCASE_SMOKE_FAILED");
+                return 1;
+            }
+
+            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
+            var keys = ArrayList<u32>.new();
+            while (!host.scene.close_requested) {
+                match host.tick_present(mode_clear_color(cur_mode)) {
+                    ok(res) => {
+                        host.scene.take_keys(&mut keys);
+                        for (var ki: usize = 0; ki < keys.len(); ki += 1) {
+                            let k = keys[ki];
+                            var next_mode: u32? = null;
+                            if (k == 49) { next_mode = MODE_LUMEN_LIGHT; }
+                            else if (k == 50) { next_mode = MODE_LUMEN_DARK; }
+                            else if (k == 51) { next_mode = MODE_LUMEN_LITE; }
+                            else if (k == 52) { next_mode = MODE_EMBER_ASH; }
+                            else if (k == 83 || k == 115) {
+                                save_snapshot_qoi<B>(&host.scene, &mut host.renderer, cur_mode);
+                            } else if (k == 27 || k == 0xFF1B) {
+                                host.scene.close_requested = true;
+                            }
+                            if let nm = next_mode {
+                                if (nm != cur_mode) {
+                                    cur_mode = nm;
+                                    discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode);
+                                    discard host.window.set_title(mode_title(cur_mode));
+                                    discard set_window_dark_mode(host.window.hwnd_raw(), mode_is_dark(cur_mode));
+                                }
+                            }
+                        }
+                        if (res.skipped_idle) {
+                            thread::sleep(Duration.from_millis(8));
+                        }
+                    },
+                    err(_) => { break; },
+                };
+            }
+            (move host).close();
+            return 0;
+        }
+    }
+    return 2;
+}
+
+@target::os("windows")
+fn run_platform(opts: &CliOpts): i32 {
+    if (opts.use_vulkan) {
+        return run_win32_backend<Vulkan>(opts);
+    }
+    return run_win32_backend<D3d12>(opts);
+}
+
+@target::os("linux")
+fn run_platform(opts: &CliOpts): i32 {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    idesc.allow_software = true;
+
+    var inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => {
+            discard io::eprintln("Failed to create Rhift Vulkan instance");
+            return 2;
+        },
+    };
+
+    if let inst = move inst_opt {
+        let adapter_idx = pick_adapter<Vulkan>(&inst, opts.prefer_warp);
+        var host_opt: LinuxDesktopHost<Vulkan>? = null;
+        match LinuxDesktopHost<Vulkan>.open_with_backend(
+            &inst,
+            adapter_idx,
+            LinuxWindowBackend.auto,
+            SurfaceRole.toplevel,
+            mode_title(opts.mode),
+            "org.ptah.showcase",
+            800,
+            520,
+            !opts.smoke,
+            AlphaMode.opaque,
+            true,
+            RendererConfig.defaults(),
+        ) {
+            ok(h) => { host_opt = move h; },
+            err(_) => {
+                discard io::eprintln("Failed to open LinuxDesktopHost");
+                return 2;
+            },
+        };
+
+        if let h0 = move host_opt {
+            var host = move h0;
+            var cur_mode = opts.mode;
+            if (!apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode)) {
+                discard io::eprintln("Failed to compile/mount showcase");
+                (move host).close();
+                return 2;
+            }
+
+            if (opts.smoke) {
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                discard click_first_child_by_qname(&mut host.scene, "ui.PtButton", 1);
+                discard click_first_child_by_qname(&mut host.scene, "ui.PtToggle", 1);
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                let clicked = host.scene.last_click_clicks >= 2;
+
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_LITE)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH);
+                match host.tick_present(mode_clear_color(MODE_EMBER_ASH)) { ok(_) => {}, err(_) => {}, };
+
+                let dbg = host.renderer.debug_message_count();
+                let frames = host.scene.frames_rendered;
+                (move host).close();
+                if (clicked && dbg == 0 && frames >= 5) {
+                    discard io::println("SHOWCASE_SMOKE_OK");
+                    return 0;
+                }
+                discard io::eprintln("SHOWCASE_SMOKE_FAILED");
+                return 1;
+            }
+
+            discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
+            var keys = ArrayList<u32>.new();
+            while (!host.scene.close_requested) {
+                match host.tick_present(mode_clear_color(cur_mode)) {
+                    ok(res) => {
+                        host.scene.take_keys(&mut keys);
+                        for (var ki: usize = 0; ki < keys.len(); ki += 1) {
+                            let k = keys[ki];
+                            var next_mode: u32? = null;
+                            if (k == 49) { next_mode = MODE_LUMEN_LIGHT; }
+                            else if (k == 50) { next_mode = MODE_LUMEN_DARK; }
+                            else if (k == 51) { next_mode = MODE_LUMEN_LITE; }
+                            else if (k == 52) { next_mode = MODE_EMBER_ASH; }
+                            else if (k == 83 || k == 115) {
+                                save_snapshot_qoi<Vulkan>(&host.scene, &mut host.renderer, cur_mode);
+                            } else if (k == 27 || k == 0xFF1B) {
+                                host.scene.close_requested = true;
+                            }
+                            if let nm = next_mode {
+                                if (nm != cur_mode) {
+                                    cur_mode = nm;
+                                    discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode);
+                                }
+                            }
+                        }
+                        if (res.skipped_idle) {
+                            thread::sleep(Duration.from_millis(8));
+                        }
+                    },
+                    err(_) => { break; },
+                };
+            }
+            (move host).close();
+            return 0;
+        }
+    }
+    return 2;
+}
+
+fn print_help() {
+    discard io::println("Usage: ptah_showcase [--mode lumen-light|lumen-dark|lumen-lite|ember] [--vulkan] [--warp] [--smoke]");
+    discard io::println("Interactive keys: 1=Lumen Light, 2=Lumen Dark, 3=Lumen Lite, 4=Ember & Ash, S=Save QOI, Esc=Quit");
+}
+
+fn main() {
+    let opts = parse_opts();
+    if (opts.help) {
+        print_help();
+        return;
+    }
+    let code = run_platform(&opts);
+    if (code != 0) {
+        process::exit(code as i64);
+    }
+}

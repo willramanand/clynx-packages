@@ -15,7 +15,7 @@ Windows x64 is first-class; Linux (WSL/Vulkan 1.3/XCB/`xkbcommon`/Wayland seam/F
 - `shaders/` — Offline P3.1–P3.3 `.slang` shaders (`common`, `quad`, `path_slug`, `composite`, `backdrop_blur_down`, `backdrop_blur_up`) compiled to DXIL (`sm_6_0`) + SPIR-V 1.6 (`spirv-val --target-env vulkan1.3`).
 - `include/ptah/` — Versioned C11 ABI headers (`ptah.h`, `ptah_framework.h`).
 - `bindings/` — External typed runtime veneers (`cpp/ptah.hpp`, `crux/ptah.cx`, `csharp/Ptah.cs`).
-- `tools/` — `ptah-cli` (`check`, `build`, `inspect`, `watch`, `bindgen`, `lsp`), `ptah-bench`, `ptah-gpu-bench`, `bindgen/gen.py`, `compile_shaders.py`, `bench_baselines.py`, `check_perf_gate.py`, `check.ps1`, `check-linux.sh`.
+- `tools/` — `ptah-cli` (`check`, `build`, `inspect`, `watch`, `bindgen`, `lsp`), `ptah-bench`, `ptah-gpu-bench`, `ptah-showcase` (live interactive desktop showcase app), `bindgen/gen.py`, `compile_shaders.py`, `bench_baselines.py`, `check_perf_gate.py`, `check.ps1`, `check-linux.sh`.
 - `examples/` — `examples/workbench/` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`) and `examples/design_systems/` (7 unstyled `headless/` control templates + exact `lumen/` and `ember_ash/` showcases).
 - `tests/` — Cross-process C/C++/Crux/C# ABI hosts, UIA probe (`tests/uia/`), Linux AT-SPI2 D-Bus probe (`tests/linux/`), and Python test suites (`tests/tools/`).
 
@@ -36,6 +36,10 @@ C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe -I -m unittest
 # Individual gates
 C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/compile_shaders.py --check
 C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/check_perf_gate.py
+
+# Live interactive design-system showcase window (Windows D3D12 / Vulkan)
+C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe build --offline --release --manifest-path tools/ptah-showcase/crux.toml
+tools/ptah-showcase/.crux/build/release/ptah_showcase.exe
 ```
 
 ### Linux (WSL Ubuntu)

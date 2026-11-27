@@ -1,0 +1,8 @@
+[package]
+name = "ptah_showcase"
+version = "0.1.0"
+entry = "src/main.cx"
+
+[dependencies]
+ptah = { path = "../..", version = "0.1.0" }
+rhift = { path = "../../../rhift", version = "0.1.0" }
