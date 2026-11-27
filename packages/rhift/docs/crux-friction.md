@@ -469,7 +469,7 @@ fn main(): i32 {
 - **What Crux should do**: Support private C-calling-convention functions (e.g. `extern C fn name(...) { ... }` without `export`, or restrict DLL export / `--emit-header` to `pub export C fn` in the `[lib]` package).
 
 ## F-039 (G4): `cruxc --emit-header` emits unguarded target-specific `RHIFT_API` macro
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (`cruxc --emit-header` now guards `RHIFT_API` with `#if defined(_WIN32)` / `#elif defined(__GNUC__)`; un-ignored and committed `capi/include/rhift.h`)
 - **Severity**: minor
 - **Symptom**: Building a `[lib] kind = "shared"` package with `header = "include/rhift.h"` emits `#define RHIFT_API __declspec(dllimport)` on Windows and `#define RHIFT_API` on Linux, without `#if defined(_WIN32)`. In a cross-platform repo/worktree (Windows + WSL Linux), running the Linux build overwrites `include/rhift.h` with a header that lacks `dllimport` for Windows hosts, and vice versa.
 - **Minimal repro**:
