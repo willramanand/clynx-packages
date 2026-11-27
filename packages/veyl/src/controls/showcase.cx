@@ -17,6 +17,7 @@ const PT_PROGRESS_BYTES: Slice<u8> = @build::embed("../../examples/design_system
 const PT_NOTICE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtNotice.uix");
 const PT_DIALOG_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtDialog.uix");
 const LUMEN_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_showcase.uix");
+const LUMEN_FULL_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uix");
 const EMBER_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uix");
 
 fn append_headless_sources(out: &mut ArrayList<UixSource>) {
@@ -40,6 +41,16 @@ pub fn compile_lumen_showcase(): ProjectCompileOutput {
     return compile_uix_project(srcs.as_slice());
 }
 
+/// Compiles the full 37-component VeryaOS Lumen design-system showcase (Light/Dark/Lite).
+pub fn compile_lumen_full_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource {
+        path: String.from("lumen/lumen_full_showcase.uix"),
+        src: String.from_utf8_lossy(LUMEN_FULL_SHOWCASE_BYTES),
+    });
+    return compile_uix_project(srcs.as_slice());
+}
+
 /// Compiles the headless control vocabulary styled with the Project Vortex Ember & Ash design system.
 pub fn compile_ember_ash_showcase(): ProjectCompileOutput {
     var srcs = ArrayList<UixSource>.new();
@@ -52,4 +63,5 @@ pub fn compile_ember_ash_showcase(): ProjectCompileOutput {
 }
 
 pub fn lumen_showcase_component_name(): StringView => "veryaos.LumenShowcase";
+pub fn lumen_full_showcase_component_name(): StringView => "veryaos.LumenFullShowcase";
 pub fn ember_ash_showcase_component_name(): StringView => "vortex.EmberAshShowcase";

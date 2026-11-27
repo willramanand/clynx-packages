@@ -1,0 +1,1545 @@
+@ui 1
+@component veryaos.LumenFullShowcase
+
+@state i64 page = 0
+@state bool win_focused = true
+@state bool compact_win = false
+@state i64 shelf_active = 0
+@state bool launcher_open = false
+@state bool qs_open = false
+@state bool toast_open = false
+@state bool dialog_open = false
+@state bool popover_open = false
+@state bool menubar_open = false
+@state bool tip_pinned = true
+
+@state bool tile_wifi = true
+@state bool tile_bt = true
+@state bool tile_dnd = false
+@state bool tile_night = false
+@state bool tile_plane = false
+@state bool tile_saver = false
+
+@state i64 primary_clicks = 0
+@state bool icon_pinned = true
+@state i64 seg_view = 1
+@state i64 seg_density = 1
+
+@state string field_name = "Verya Workspace"
+@state bool search_clearable = true
+@state string search_query = "glass"
+@state i64 select_idx = 0
+@state bool select_open = false
+@state i64 num_val = 14
+@state bool chk_a = true
+@state bool chk_b = false
+@state bool chk_ind = true
+@state i64 radio_idx = 0
+@state bool toggle_sync = true
+@state bool toggle_beta = false
+@state f64 vol_pct = 68.0
+@state f64 bright_pct = 82.0
+
+@state i64 tab_line = 0
+@state i64 tab_pill = 0
+@state i64 crumb_idx = 3
+@state bool tb_grid = true
+@state bool tb_star = false
+@state i64 page_num = 2
+
+@state i64 card_sel = 1
+@state i64 list_sel = 0
+@state bool disc_open = true
+@state bool disc2_open = false
+@state i64 table_sel = 1
+@state bool table_sort_desc = false
+@state bool tag_tokens = true
+@state bool tag_glass = true
+@state bool tag_motion = false
+@state bool tag_chip_vis = true
+
+@state bool banner_info_vis = true
+@state bool banner_attn_vis = true
+@state f64 prog_pct = 68.0
+@state i64 spin_phase = 0
+@state string status_msg = "Lumen ready — 37/37 components loaded"
+
+@derived string click_count_str = "Clicked " + str(primary_clicks) + "x"
+@derived string num_val_str = str(num_val)
+@derived string vol_pct_str = str(i64(round(vol_pct))) + "%"
+@derived string bright_pct_str = str(i64(round(bright_pct))) + "%"
+@derived string prog_pct_str = str(i64(round(prog_pct))) + "%"
+@derived f64 vol_fill_w = clamp(vol_pct * 2.1, 4.0, 210.0)
+@derived f64 bright_fill_w = clamp(bright_pct * 2.1, 4.0, 210.0)
+@derived f64 qs_vol_w = clamp(vol_pct * 2.4, 4.0, 240.0)
+@derived f64 qs_bright_w = clamp(bright_pct * 2.4, 4.0, 240.0)
+@derived f64 prog_fill_w = clamp(prog_pct * 3.2, 4.0, 320.0)
+@derived string wifi_detail = "Verya-5G"
+@derived string radio_summary = "Selected profile #" + str(radio_idx + 1)
+@derived string page_summary = "Page " + str(page_num) + " of 8"
+
+<column class="vy-desktop">
+  <box class="vy-glow-teal"/>
+  <box class="vy-glow-ember"/>
+  <box class="vy-glow-soft"/>
+
+  @* Main Focused Window Shell *@
+  <column class="vy-window" class:is-unfocused="!win_focused">
+    <box class="vy-halo-rim" class:is-hidden="!win_focused"/>
+
+    @* Frost Title Bar *@
+    <row class="vy-titlebar">
+      <box class="vy-titlebar-icon"/>
+      <text class="vy-titlebar-title">VeryaOS Lumen — Design System & Shell Showcase</text>
+      <text class="vy-titlebar-status">@status_msg</text>
+      <row class="vy-wcs">
+        <button class="vy-wc" aria-label="Minimize window" on:click="win_focused = !win_focused">
+          <text class="vy-wc-glyph">—</text>
+        </button>
+        <button class="vy-wc" aria-label="Maximize window" on:click="compact_win = !compact_win">
+          <text class="vy-wc-glyph">□</text>
+        </button>
+        <button class="vy-wc vy-wc-close" aria-label="Close window" on:click="dialog_open = true">
+          <text class="vy-wc-glyph-close">×</text>
+        </button>
+      </row>
+    </row>
+
+    @* Window Body: Frost Sidebar + Opaque Tint Content Canvas *@
+    <row class="vy-window-body">
+      @* Component 13: Sidebar (Frost) *@
+      <column class="vy-sidebar">
+        <column class="vy-nav-section">
+          <text class="vy-nav-heading">SHELL & ACTIONS</text>
+          <button class="vy-nav-item" class:is-current="page == 0" aria-label="Overview and Shell" on:click="page = 0">
+            <text class="vy-nav-icon" class:is-current="page == 0">⌂</text>
+            <text class="vy-nav-label" class:is-current="page == 0">Overview & Shell</text>
+            <text class="vy-nav-count">4</text>
+          </button>
+          <button class="vy-nav-item" class:is-current="page == 1" aria-label="Actions" on:click="page = 1">
+            <text class="vy-nav-icon" class:is-current="page == 1">▶</text>
+            <text class="vy-nav-label" class:is-current="page == 1">Actions</text>
+            <text class="vy-nav-count">3</text>
+          </button>
+          <button class="vy-nav-item" class:is-current="page == 2" aria-label="Inputs" on:click="page = 2">
+            <text class="vy-nav-icon" class:is-current="page == 2">✎</text>
+            <text class="vy-nav-label" class:is-current="page == 2">Inputs</text>
+            <text class="vy-nav-count">8</text>
+          </button>
+        </column>
+
+        <column class="vy-nav-section">
+          <text class="vy-nav-heading">LIBRARY (37)</text>
+          <button class="vy-nav-item" class:is-current="page == 3" aria-label="Navigation" on:click="page = 3">
+            <text class="vy-nav-icon" class:is-current="page == 3">☰</text>
+            <text class="vy-nav-label" class:is-current="page == 3">Navigation</text>
+            <text class="vy-nav-count">6</text>
+          </button>
+          <button class="vy-nav-item" class:is-current="page == 4" aria-label="Containers and Data" on:click="page = 4">
+            <text class="vy-nav-icon" class:is-current="page == 4">▤</text>
+            <text class="vy-nav-label" class:is-current="page == 4">Containers & Data</text>
+            <text class="vy-nav-count">8</text>
+          </button>
+          <button class="vy-nav-item" class:is-current="page == 5" aria-label="Overlays and Feedback" on:click="page = 5">
+            <text class="vy-nav-icon" class:is-current="page == 5">◈</text>
+            <text class="vy-nav-label" class:is-current="page == 5">Overlays & Feedback</text>
+            <text class="vy-nav-count">8</text>
+          </button>
+        </column>
+
+        <box class="vy-divider"/>
+
+        <column class="vy-nav-section">
+          <text class="vy-nav-heading">QUICK TRIGGERS</text>
+          <button class="vy-nav-item" aria-label="Open Quick Settings" on:click="qs_open = !qs_open; launcher_open = false">
+            <text class="vy-nav-icon">⚙</text>
+            <text class="vy-nav-label">Quick Settings</text>
+          </button>
+          <button class="vy-nav-item" aria-label="Open Launcher" on:click="launcher_open = !launcher_open; qs_open = false">
+            <text class="vy-nav-icon">⊞</text>
+            <text class="vy-nav-label">App Launcher</text>
+          </button>
+          <button class="vy-nav-item" aria-label="Trigger Toast" on:click="toast_open = !toast_open">
+            <text class="vy-nav-icon">♪</text>
+            <text class="vy-nav-label">Toast Notification</text>
+          </button>
+        </column>
+
+        <column class="vy-sidebar-foot">
+          <text class="vy-foot-title">Lumen Token Spec</text>
+          <text class="vy-foot-meta">Keys [1] Light [2] Dark [3] Lite</text>
+          <text class="vy-foot-meta">Press [4] Ember & Ash · [S] QOI</text>
+        </column>
+      </column>
+
+      @* Scrollable Content Canvas *@
+      <column class="vy-content">
+
+        @* ============================================================ *@
+        @* PAGE 0: OVERVIEW & SHELL (Window, QuickTile, Card, Icon)     *@
+        @* ============================================================ *@
+        @if (page == 0) {
+          <column class="vy-page-stack">
+            <row class="vy-page-header">
+              <column class="vy-page-titles">
+                <text class="vy-title-large">Overview & Shell</text>
+                <text class="vy-caption-muted">Three materials: Tint (opaque), Frost (blur 24px), Clear Glass (blur 36px) with Lagoon Halo chrome.</text>
+              </column>
+              <row class="vy-header-actions">
+                <button class="vy-btn" aria-label="Toggle Window Halo" on:click="win_focused = !win_focused"><text class="vy-btn-txt">Toggle Halo Rim</text></button>
+                <button class="vy-btn vy-btn-accent" aria-label="Open Quick Settings Preview" on:click="qs_open = !qs_open; launcher_open = false"><text class="vy-btn-txt-on">Quick Settings</text></button>
+              </row>
+            </row>
+
+            @* Row 1: Window Focus Comparison + QuickTiles *@
+            <row class="vy-two-col">
+              @* Component 34: Window (Focused vs Unfocused anatomy) *@
+              <column class="vy-section-card-wide">
+                <text class="vy-section-label">WINDOW ANATOMY — HALO RIM vs UNFOCUSED</text>
+                <row class="vy-win-compare">
+                  <column class="vy-mini-win vy-mini-win-focused">
+                    <box class="vy-mini-halo"/>
+                    <row class="vy-mini-bar">
+                      <box class="vy-titlebar-icon"/>
+                      <text class="vy-mini-title">Focused — Files</text>
+                      <text class="vy-mini-wcs">—  □  ×</text>
+                    </row>
+                    <column class="vy-mini-body">
+                      <text class="vy-caption-ink">Frost bar + 1px Lagoon halo rim</text>
+                      <text class="vy-caption-muted">Opaque surface-base reading body</text>
+                    </column>
+                  </column>
+                  <column class="vy-mini-win">
+                    <row class="vy-mini-bar">
+                      <box class="vy-titlebar-icon-muted"/>
+                      <text class="vy-mini-title-muted">Unfocused — Notes</text>
+                      <text class="vy-mini-wcs-muted">—  □  ×</text>
+                    </row>
+                    <column class="vy-mini-body">
+                      <text class="vy-caption-muted">Drops Lagoon Halo to glass-edge</text>
+                      <text class="vy-caption-muted">Recedes to elevation-1 depth</text>
+                    </column>
+                  </column>
+                </row>
+              </column>
+
+              @* Component 36: QuickTile Grid (3x2) *@
+              <column class="vy-section-card-qs">
+                <text class="vy-section-label">QUICKTILES (124px SHELL GRID)</text>
+                <row class="vy-qs-row">
+                  <button class="vy-tile" class:is-pressed="tile_wifi" aria-label="Wi-Fi tile" on:click="tile_wifi = !tile_wifi">
+                    <text class="vy-tile-icon" class:is-pressed="tile_wifi">◉</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_wifi">Wi-Fi</text>
+                    @if (tile_wifi) { <text class="vy-tile-detail is-pressed">Verya-5G</text> }
+                    @if (!tile_wifi) { <text class="vy-tile-detail">Off</text> }
+                  </button>
+                  <button class="vy-tile" class:is-pressed="tile_bt" aria-label="Bluetooth tile" on:click="tile_bt = !tile_bt">
+                    <text class="vy-tile-icon" class:is-pressed="tile_bt">✦</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_bt">Bluetooth</text>
+                    @if (tile_bt) { <text class="vy-tile-detail is-pressed">2 paired</text> }
+                    @if (!tile_bt) { <text class="vy-tile-detail">Off</text> }
+                  </button>
+                  <button class="vy-tile" class:is-pressed="tile_dnd" aria-label="Do not disturb tile" on:click="tile_dnd = !tile_dnd">
+                    <text class="vy-tile-icon" class:is-pressed="tile_dnd">☾</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_dnd">Do not disturb</text>
+                    @if (tile_dnd) { <text class="vy-tile-detail is-pressed">Muted</text> }
+                    @if (!tile_dnd) { <text class="vy-tile-detail">Off</text> }
+                  </button>
+                </row>
+                <row class="vy-qs-row">
+                  <button class="vy-tile" class:is-pressed="tile_night" aria-label="Night light tile" on:click="tile_night = !tile_night">
+                    <text class="vy-tile-icon" class:is-pressed="tile_night">☀</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_night">Night light</text>
+                    @if (tile_night) { <text class="vy-tile-detail is-pressed">3400K Warm</text> }
+                    @if (!tile_night) { <text class="vy-tile-detail">Daylight</text> }
+                  </button>
+                  <button class="vy-tile" class:is-pressed="tile_plane" aria-label="Airplane mode tile" on:click="tile_plane = !tile_plane">
+                    <text class="vy-tile-icon" class:is-pressed="tile_plane">▲</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_plane">Airplane</text>
+                    @if (tile_plane) { <text class="vy-tile-detail is-pressed">Radios off</text> }
+                    @if (!tile_plane) { <text class="vy-tile-detail">Off</text> }
+                  </button>
+                  <button class="vy-tile" class:is-pressed="tile_saver" aria-label="Battery saver tile" on:click="tile_saver = !tile_saver">
+                    <text class="vy-tile-icon" class:is-pressed="tile_saver">⚡</text>
+                    <text class="vy-tile-label" class:is-pressed="tile_saver">Battery</text>
+                    @if (tile_saver) { <text class="vy-tile-detail is-pressed">Saver on</text> }
+                    @if (!tile_saver) { <text class="vy-tile-detail">84% Charged</text> }
+                  </button>
+                </row>
+              </column>
+            </row>
+
+            @* Row 2: Component 18 Card + Component 37 Icon Set *@
+            <row class="vy-two-col">
+              @* Card variants *@
+              <column class="vy-card vy-card-half">
+                <box class="vy-card-media-teal"/>
+                <column class="vy-card-body">
+                  <row class="vy-card-head">
+                    <column class="vy-card-titles">
+                      <text class="vy-card-title">Lumen Surface Card</text>
+                      <text class="vy-card-sub">radius-lg (12px) · surface-raised · 1px line</text>
+                    </column>
+                    <row class="vy-pill vy-pill-accent">
+                      <text class="vy-pill-txt-on">Hero</text>
+                    </row>
+                  </row>
+                  <text class="vy-body-muted">Interactive Tint card for structured metadata and crisp typography without heavy backdrop blur.</text>
+                </column>
+              </column>
+
+              @* Component 37: Icon grid *@
+              <column class="vy-section-card-icons">
+                <text class="vy-section-label">FOUNDATIONS — VERYAOS ICONOGRAPHY (16px–20px)</text>
+                <row class="vy-icon-grid">
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">⊞</text><text class="vy-icon-name">launcher</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">⌕</text><text class="vy-icon-name">search</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">⚙</text><text class="vy-icon-name">settings</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">▤</text><text class="vy-icon-name">folder</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">✦</text><text class="vy-icon-name">leaf</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">◉</text><text class="vy-icon-name">wifi</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">♪</text><text class="vy-icon-name">volume</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">⚡</text><text class="vy-icon-name">battery</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">☀</text><text class="vy-icon-name">sun</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">☾</text><text class="vy-icon-name">moon</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">✓</text><text class="vy-icon-name">check</text></column>
+                  <column class="vy-icon-cell"><text class="vy-icon-glyph">×</text><text class="vy-icon-name">close</text></column>
+                </row>
+              </column>
+            </row>
+          </column>
+        }
+
+        @* ============================================================ *@
+        @* PAGE 1: ACTIONS (Button, IconButton, SegmentedControl)       *@
+        @* ============================================================ *@
+        @if (page == 1) {
+          <column class="vy-page-stack">
+            <column class="vy-page-titles">
+              <text class="vy-title-large">Actions</text>
+              <text class="vy-caption-muted">At most one Lagoon accent button per view, square IconButtons, and sunken SegmentedControl rails.</text>
+            </column>
+
+            @* Component 1: Button *@
+            <column class="vy-section-card">
+              <row class="vy-sec-head">
+                <text class="vy-subtitle">Button</text>
+                <row class="vy-pill"><text class="vy-pill-txt">@click_count_str</text></row>
+              </row>
+              <text class="vy-caption-muted">32px control-md default · 36px control-lg · 600 semibold · 8px squircle radius</text>
+              <row class="vy-control-row">
+                <button class="vy-btn vy-btn-accent" aria-label="Primary accent button" on:click="primary_clicks = primary_clicks + 1">
+                  <text class="vy-btn-txt-on">Save Changes</text>
+                </button>
+                <button class="vy-btn" aria-label="Standard button" on:click="primary_clicks = primary_clicks + 1">
+                  <text class="vy-btn-txt">Standard</text>
+                </button>
+                <button class="vy-btn vy-btn-subtle" aria-label="Subtle button" on:click="">
+                  <text class="vy-btn-txt">Subtle</text>
+                </button>
+                <button class="vy-btn vy-btn-danger" aria-label="Danger button" on:click="dialog_open = true">
+                  <text class="vy-btn-txt-on">Delete</text>
+                </button>
+                <button class="vy-btn vy-btn-lg" aria-label="Large button" on:click="primary_clicks = primary_clicks + 1">
+                  <text class="vy-btn-txt">Large (36px)</text>
+                </button>
+                <button class="vy-btn vy-btn-disabled" aria-label="Disabled button">
+                  <text class="vy-btn-txt-faint">Disabled</text>
+                </button>
+              </row>
+            </column>
+
+            @* Component 2: IconButton *@
+            <column class="vy-section-card">
+              <text class="vy-subtitle">IconButton</text>
+              <text class="vy-caption-muted">32x32px square (24px compact) · Standard, Subtle, Accent filled, Toggle aria-pressed, Disabled</text>
+              <row class="vy-control-row">
+                <button class="vy-iconbtn vy-iconbtn-standard" aria-label="Standard icon button" on:click="">
+                  <text class="vy-iconbtn-glyph">❐</text>
+                </button>
+                <button class="vy-iconbtn vy-iconbtn-accent" aria-label="Accent icon button" on:click="">
+                  <text class="vy-iconbtn-glyph-on">✓</text>
+                </button>
+                <button class="vy-iconbtn" class:is-pressed="icon_pinned" aria-label="Toggle pin icon button" on:click="icon_pinned = !icon_pinned">
+                  <text class="vy-iconbtn-glyph">★</text>
+                </button>
+                <button class="vy-iconbtn" aria-label="Subtle settings icon" on:click="qs_open = !qs_open">
+                  <text class="vy-iconbtn-glyph">⚙</text>
+                </button>
+                <button class="vy-iconbtn vy-iconbtn-sm vy-iconbtn-standard" aria-label="Small 24px icon button" on:click="">
+                  <text class="vy-iconbtn-glyph">+</text>
+                </button>
+                <button class="vy-iconbtn vy-iconbtn-disabled" aria-label="Disabled icon button">
+                  <text class="vy-iconbtn-glyph-faint">×</text>
+                </button>
+                @if (icon_pinned) {
+                  <text class="vy-caption-accent">Pin active (accent-soft pressed state)</text>
+                }
+                @if (!icon_pinned) {
+                  <text class="vy-caption-muted">Click ★ to toggle pressed state</text>
+                }
+              </row>
+            </column>
+
+            @* Component 3: SegmentedControl *@
+            <column class="vy-section-card">
+              <text class="vy-subtitle">SegmentedControl</text>
+              <text class="vy-caption-muted">32px sunken rail with 2px inset · Selected option lifts to surface-raised with elevation-1</text>
+              <row class="vy-control-row">
+                <row class="vy-seg">
+                  <button class="vy-seg-item" class:is-checked="seg_view == 0" aria-label="List segment" on:click="seg_view = 0">
+                    <text class="vy-seg-txt" class:is-checked="seg_view == 0">List</text>
+                  </button>
+                  <button class="vy-seg-item" class:is-checked="seg_view == 1" aria-label="Grid segment" on:click="seg_view = 1">
+                    <text class="vy-seg-txt" class:is-checked="seg_view == 1">Grid</text>
+                  </button>
+                  <button class="vy-seg-item" class:is-checked="seg_view == 2" aria-label="Columns segment" on:click="seg_view = 2">
+                    <text class="vy-seg-txt" class:is-checked="seg_view == 2">Columns</text>
+                  </button>
+                </row>
+                <row class="vy-seg">
+                  <button class="vy-seg-item" class:is-checked="seg_density == 0" aria-label="Compact density" on:click="seg_density = 0">
+                    <text class="vy-seg-txt" class:is-checked="seg_density == 0">Compact</text>
+                  </button>
+                  <button class="vy-seg-item" class:is-checked="seg_density == 1" aria-label="Default density" on:click="seg_density = 1">
+                    <text class="vy-seg-txt" class:is-checked="seg_density == 1">Default</text>
+                  </button>
+                  <button class="vy-seg-item" class:is-checked="seg_density == 2" aria-label="Relaxed density" on:click="seg_density = 2">
+                    <text class="vy-seg-txt" class:is-checked="seg_density == 2">Relaxed</text>
+                  </button>
+                </row>
+              </row>
+            </column>
+          </column>
+        }
+
+        @* ============================================================ *@
+        @* PAGE 2: INPUTS (8 components)                                *@
+        @* ============================================================ *@
+        @if (page == 2) {
+          <column class="vy-page-stack">
+            <column class="vy-page-titles">
+              <text class="vy-title-large">Inputs</text>
+              <text class="vy-caption-muted">48px floating-label fields on surface-sunken, steppers, checkboxes, radio discs, toggles & Lagoon sliders.</text>
+            </column>
+
+            <row class="vy-two-col">
+              @* Left Column: TextField, Search, TextArea, Select, NumberField *@
+              <column class="vy-half-col">
+                @* Component 4: TextField (Live @bind:value + Error + Disabled) *@
+                <column class="vy-section-card-compact">
+                  <text class="vy-section-label">TEXTFIELD (48px FLOATING LABEL + ERROR + DISABLED)</text>
+                  <column class="vy-field-box-wrap">
+                    <text class="vy-field-floated-lbl">Workspace name (live input)</text>
+                    <text-input class="vy-field-input" @bind:value="field_name" aria-label="Workspace name"/>
+                  </column>
+                  <row class="vy-field-pair">
+                    <column class="vy-field-box-err">
+                      <text class="vy-field-err-lbl">Host domain (Invalid)</text>
+                      <text class="vy-field-val">not a valid host!</text>
+                    </column>
+                    <column class="vy-field-box-dis">
+                      <text class="vy-field-dis-lbl">System ID (Disabled)</text>
+                      <text class="vy-field-dis-val">verya-01-prod</text>
+                    </column>
+                  </row>
+                  <text class="vy-field-help-err">! Hostname cannot contain spaces</text>
+                </column>
+
+                @* Component 5: TextArea *@
+                <column class="vy-section-card-compact">
+                  <row class="vy-sec-head">
+                    <text class="vy-section-label">TEXTAREA</text>
+                    <text class="vy-caption-muted">58 / 240 chars</text>
+                  </row>
+                  <column class="vy-textarea-box">
+                    <text class="vy-field-floated-lbl">Release notes</text>
+                    <text class="vy-body-ink">Adopts Lumen Frost titlebars, Clear Glass Shelf, and Lagoon focus accents across all views.</text>
+                  </column>
+                </column>
+
+                @* Components 6 & 7: Select & NumberField *@
+                <row class="vy-field-pair">
+                  <column class="vy-select-wrap">
+                    <button class="vy-field-select" aria-label="Select region" on:click="select_open = !select_open">
+                      <column class="vy-select-inner">
+                        <text class="vy-field-floated-lbl">Region (Select)</text>
+                        @if (select_idx == 0) { <text class="vy-field-val">North America (US-East)</text> }
+                        @if (select_idx == 1) { <text class="vy-field-val">Europe (Frankfurt)</text> }
+                        @if (select_idx == 2) { <text class="vy-field-val">Asia Pacific (Tokyo)</text> }
+                      </column>
+                      <text class="vy-chev-glyph">▾</text>
+                    </button>
+                    @if (select_open) {
+                      <column class="vy-select-pop">
+                        <button class="vy-menu-item" on:click="select_idx = 0; select_open = false" aria-label="vy-menu-item 1"><text class="vy-menu-lbl">North America (US-East)</text></button>
+                        <button class="vy-menu-item" on:click="select_idx = 1; select_open = false" aria-label="vy-menu-item 2"><text class="vy-menu-lbl">Europe (Frankfurt)</text></button>
+                        <button class="vy-menu-item" on:click="select_idx = 2; select_open = false" aria-label="vy-menu-item 3"><text class="vy-menu-lbl">Asia Pacific (Tokyo)</text></button>
+                      </column>
+                    }
+                  </column>
+
+                  <row class="vy-number-box">
+                    <button class="vy-stepper-btn" aria-label="Decrease number" on:click="num_val = clamp(num_val - 1, 10, 24)">
+                      <text class="vy-btn-txt">–</text>
+                    </button>
+                    <column class="vy-number-mid">
+                      <text class="vy-field-floated-lbl">Body size</text>
+                      <row class="vy-number-vals">
+                        <text class="vy-field-val">@num_val_str</text>
+                        <text class="vy-caption-muted">px</text>
+                      </row>
+                    </column>
+                    <button class="vy-stepper-btn" aria-label="Increase number" on:click="num_val = clamp(num_val + 1, 10, 24)">
+                      <text class="vy-btn-txt">+</text>
+                    </button>
+                  </row>
+                </row>
+              </column>
+
+              @* Right Column: Checkbox, RadioGroup, Toggle, Slider *@
+              <column class="vy-half-col">
+                @* Component 8: Checkbox *@
+                <column class="vy-section-card-compact">
+                  <text class="vy-section-label">CHECKBOX (CHECKED · UNCHECKED · INDETERMINATE · DISABLED)</text>
+                  <row class="vy-check-list">
+                    <button class="vy-check" aria-label="Checked box" on:click="chk_a = !chk_a">
+                      <box class="vy-check-box" class:is-checked="chk_a">
+                        @if (chk_a) { <text class="vy-check-glyph">✓</text> }
+                      </box>
+                      <text class="vy-body-ink">Telemetry opt-in</text>
+                    </button>
+                    <button class="vy-check" aria-label="Unchecked box" on:click="chk_b = !chk_b">
+                      <box class="vy-check-box" class:is-checked="chk_b">
+                        @if (chk_b) { <text class="vy-check-glyph">✓</text> }
+                      </box>
+                      <text class="vy-body-ink">Debug overlay</text>
+                    </button>
+                    <button class="vy-check" aria-label="Indeterminate box" on:click="chk_ind = !chk_ind">
+                      <box class="vy-check-box" class:is-checked="chk_ind">
+                        @if (chk_ind) { <text class="vy-check-glyph">–</text> }
+                      </box>
+                      <text class="vy-body-ink">Partial group</text>
+                    </button>
+                  </row>
+                </column>
+
+                @* Component 9: RadioGroup *@
+                <column class="vy-section-card-compact">
+                  <row class="vy-sec-head">
+                    <text class="vy-section-label">RADIOGROUP</text>
+                    <text class="vy-caption-accent">@radio_summary</text>
+                  </row>
+                  <button class="vy-radio-item" aria-label="Radio Balanced" on:click="radio_idx = 0">
+                    <box class="vy-radio-dot" class:is-checked="radio_idx == 0">
+                      @if (radio_idx == 0) { <box class="vy-radio-core"/> }
+                    </box>
+                    <column class="vy-radio-txt">
+                      <text class="vy-body-strong">Balanced (Recommended)</text>
+                      <text class="vy-caption-muted">Full Frost/Glass with adaptive frame pacing</text>
+                    </column>
+                  </button>
+                  <button class="vy-radio-item" aria-label="Radio Performance" on:click="radio_idx = 1">
+                    <box class="vy-radio-dot" class:is-checked="radio_idx == 1">
+                      @if (radio_idx == 1) { <box class="vy-radio-core"/> }
+                    </box>
+                    <column class="vy-radio-txt">
+                      <text class="vy-body-strong">Lite / Battery</text>
+                      <text class="vy-caption-muted">Opaque glass-solid surfaces, 0px blur</text>
+                    </column>
+                  </button>
+                </column>
+
+                @* Component 10: Toggle *@
+                <column class="vy-section-card-compact">
+                  <text class="vy-section-label">TOGGLE (40x22px CAPSULE · IMMEDIATE EFFECT)</text>
+                  <row class="vy-toggle-row">
+                    <button class="vy-toggle-btn" aria-label="Sync settings toggle" on:click="toggle_sync = !toggle_sync">
+                      <box class="vy-toggle-track" class:is-on="toggle_sync">
+                        @if (!toggle_sync) { <box class="vy-toggle-thumb-off"/> }
+                        @if (toggle_sync) { <box class="vy-toggle-thumb-on"/> }
+                      </box>
+                      <text class="vy-body-ink">Cloud Sync</text>
+                    </button>
+                    <button class="vy-toggle-btn" aria-label="Beta features toggle" on:click="toggle_beta = !toggle_beta">
+                      <box class="vy-toggle-track" class:is-on="toggle_beta">
+                        @if (!toggle_beta) { <box class="vy-toggle-thumb-off"/> }
+                        @if (toggle_beta) { <box class="vy-toggle-thumb-on"/> }
+                      </box>
+                      <text class="vy-body-ink">Preview flags</text>
+                    </button>
+                  </row>
+                </column>
+
+                @* Component 11: Slider *@
+                <column class="vy-section-card-compact">
+                  <row class="vy-sec-head">
+                    <text class="vy-section-label">SLIDER (4px PILL TRACK + 18px THUMB)</text>
+                    <text class="vy-caption-accent">@vol_pct_str</text>
+                  </row>
+                  <row class="vy-slider-row">
+                    <button class="vy-stepper-btn" aria-label="Volume down" on:click="vol_pct = clamp(vol_pct - 10.0, 0.0, 100.0)">
+                      <text class="vy-btn-txt">–</text>
+                    </button>
+                    <row class="vy-slider-track">
+                      <box class="vy-slider-fill" style:width="vol_fill_w"/>
+                      <box class="vy-slider-thumb"/>
+                    </row>
+                    <button class="vy-stepper-btn" aria-label="Volume up" on:click="vol_pct = clamp(vol_pct + 10.0, 0.0, 100.0)">
+                      <text class="vy-btn-txt">+</text>
+                    </button>
+                  </row>
+                </column>
+              </column>
+            </row>
+          </column>
+        }
+
+        @* ============================================================ *@
+        @* PAGE 3: NAVIGATION (6 components)                            *@
+        @* ============================================================ *@
+        @if (page == 3) {
+          <column class="vy-page-stack">
+            <column class="vy-page-titles">
+              <text class="vy-title-large">Navigation</text>
+              <text class="vy-caption-muted">Tabs (underline + pill), Breadcrumbs, 40px Toolbar, MenuBar with dropdown Menu, Pagination & Frost Sidebar.</text>
+            </column>
+
+            @* Component 12: Tabs (Underline + Pill variants) *@
+            <column class="vy-section-card">
+              <text class="vy-subtitle">Tabs — Underline & Pill Variants</text>
+              <row class="vy-tabs-list">
+                <button class="vy-tab" class:is-selected="tab_line == 0" on:click="tab_line = 0" aria-label="vy-tab 4">
+                  <text class="vy-tab-txt" class:is-selected="tab_line == 0">General</text>
+                  <row class="vy-tab-count"><text class="vy-pill-txt">4</text></row>
+                  @if (tab_line == 0) { <box class="vy-tab-bar"/> }
+                </button>
+                <button class="vy-tab" class:is-selected="tab_line == 1" on:click="tab_line = 1" aria-label="vy-tab 5">
+                  <text class="vy-tab-txt" class:is-selected="tab_line == 1">Appearance</text>
+                  <row class="vy-tab-count"><text class="vy-pill-txt">12</text></row>
+                  @if (tab_line == 1) { <box class="vy-tab-bar"/> }
+                </button>
+                <button class="vy-tab" class:is-selected="tab_line == 2" on:click="tab_line = 2" aria-label="vy-tab 6">
+                  <text class="vy-tab-txt" class:is-selected="tab_line == 2">Accessibility</text>
+                  @if (tab_line == 2) { <box class="vy-tab-bar"/> }
+                </button>
+              </row>
+              <row class="vy-tabs-pill-row">
+                <button class="vy-tab-pill" class:is-selected="tab_pill == 0" on:click="tab_pill = 0" aria-label="vy-tab-pill 7">
+                  <text class="vy-tab-txt" class:is-selected="tab_pill == 0">Overview</text>
+                </button>
+                <button class="vy-tab-pill" class:is-selected="tab_pill == 1" on:click="tab_pill = 1" aria-label="vy-tab-pill 8">
+                  <text class="vy-tab-txt" class:is-selected="tab_pill == 1">Metrics</text>
+                </button>
+                <button class="vy-tab-pill" class:is-selected="tab_pill == 2" on:click="tab_pill = 2" aria-label="vy-tab-pill 9">
+                  <text class="vy-tab-txt" class:is-selected="tab_pill == 2">Audit</text>
+                </button>
+              </row>
+            </column>
+
+            @* Components 14 & 15: Breadcrumbs & Toolbar *@
+            <row class="vy-two-col">
+              <column class="vy-section-card-half">
+                <text class="vy-subtitle">Breadcrumbs</text>
+                <row class="vy-crumbs">
+                  <button class="vy-crumb" class:is-current="crumb_idx == 0" on:click="crumb_idx = 0" aria-label="vy-crumb 10"><text class="vy-crumb-txt" class:is-current="crumb_idx == 0">Home</text></button>
+                  <text class="vy-crumb-sep">›</text>
+                  <button class="vy-crumb" class:is-current="crumb_idx == 1" on:click="crumb_idx = 1" aria-label="vy-crumb 11"><text class="vy-crumb-txt" class:is-current="crumb_idx == 1">Projects</text></button>
+                  <text class="vy-crumb-sep">›</text>
+                  <button class="vy-crumb" class:is-current="crumb_idx == 2" on:click="crumb_idx = 2" aria-label="vy-crumb 12"><text class="vy-crumb-txt" class:is-current="crumb_idx == 2">Lumen</text></button>
+                  <text class="vy-crumb-sep">›</text>
+                  <button class="vy-crumb" class:is-current="crumb_idx == 3" on:click="crumb_idx = 3" aria-label="vy-crumb 13"><text class="vy-crumb-txt" class:is-current="crumb_idx == 3">Tokens</text></button>
+                </row>
+              </column>
+
+              <column class="vy-section-card-half">
+                <text class="vy-subtitle">Toolbar (40px)</text>
+                <row class="vy-toolbar">
+                  <button class="vy-iconbtn" class:is-pressed="tb_grid" aria-label="Grid toggle" on:click="tb_grid = !tb_grid"><text class="vy-iconbtn-glyph">⊞</text></button>
+                  <button class="vy-iconbtn" class:is-pressed="tb_star" aria-label="Star toggle" on:click="tb_star = !tb_star"><text class="vy-iconbtn-glyph">★</text></button>
+                  <box class="vy-toolbar-sep"/>
+                  <text class="vy-toolbar-title">Document Actions</text>
+                </row>
+              </column>
+            </row>
+
+            @* Components 16 & 17: MenuBar & Pagination *@
+            <row class="vy-two-col">
+              <column class="vy-section-card-half">
+                <text class="vy-subtitle">MenuBar (36px) + Clear Glass Menu</text>
+                <row class="vy-menubar">
+                  <button class="vy-menubar-item" class:is-open="menubar_open" on:click="menubar_open = !menubar_open" aria-label="vy-menubar-item 14"><text class="vy-body-strong">File</text></button>
+                  <button class="vy-menubar-item" on:click="menubar_open = false" aria-label="vy-menubar-item 15"><text class="vy-body-ink">Edit</text></button>
+                  <button class="vy-menubar-item" on:click="menubar_open = false" aria-label="vy-menubar-item 16"><text class="vy-body-ink">View</text></button>
+                  <button class="vy-menubar-item" on:click="menubar_open = false" aria-label="vy-menubar-item 17"><text class="vy-body-ink">Help</text></button>
+                </row>
+                @if (menubar_open) {
+                  <text class="vy-caption-accent">File menu active (floating Clear Glass overlay open)</text>
+                }
+                @if (!menubar_open) {
+                  <text class="vy-caption-muted">Click "File" to open a Clear Glass dropdown Menu.</text>
+                }
+              </column>
+
+              <column class="vy-section-card-half">
+                <row class="vy-sec-head">
+                  <text class="vy-subtitle">Pagination</text>
+                  <text class="vy-caption-muted">@page_summary</text>
+                </row>
+                <row class="vy-pages">
+                  <button class="vy-page" on:click="page_num = clamp(page_num - 1, 1, 5)" aria-label="vy-page 18"><text class="vy-page-txt">‹</text></button>
+                  <button class="vy-page" class:is-current="page_num == 1" on:click="page_num = 1" aria-label="vy-page 19"><text class="vy-page-txt" class:is-current="page_num == 1">1</text></button>
+                  <button class="vy-page" class:is-current="page_num == 2" on:click="page_num = 2" aria-label="vy-page 20"><text class="vy-page-txt" class:is-current="page_num == 2">2</text></button>
+                  <button class="vy-page" class:is-current="page_num == 3" on:click="page_num = 3" aria-label="vy-page 21"><text class="vy-page-txt" class:is-current="page_num == 3">3</text></button>
+                  <button class="vy-page" class:is-current="page_num == 4" on:click="page_num = 4" aria-label="vy-page 22"><text class="vy-page-txt" class:is-current="page_num == 4">4</text></button>
+                  <button class="vy-page" class:is-current="page_num == 5" on:click="page_num = 5" aria-label="vy-page 23"><text class="vy-page-txt" class:is-current="page_num == 5">5</text></button>
+                  <button class="vy-page" on:click="page_num = clamp(page_num + 1, 1, 5)" aria-label="vy-page 24"><text class="vy-page-txt">›</text></button>
+                </row>
+              </column>
+            </row>
+          </column>
+        }
+
+        @* ============================================================ *@
+        @* PAGE 4: CONTAINERS & DATA (8 components)                     *@
+        @* ============================================================ *@
+        @if (page == 4) {
+          <column class="vy-page-stack">
+            <column class="vy-page-titles">
+              <text class="vy-title-large">Containers & Data Display</text>
+              <text class="vy-caption-muted">ListGroup (56px rows), Disclosure, Sortable/Selectable Table, Badges, Tags, Avatars & EmptyState.</text>
+            </column>
+
+            <row class="vy-two-col">
+              @* Component 19 ListGroup + Component 20 Disclosure + Component 33 EmptyState *@
+              <column class="vy-half-col">
+                <column class="vy-list-box">
+                  <button class="vy-list-row" class:is-sel="list_sel == 0" on:click="list_sel = 0" aria-label="vy-list-row 25">
+                    <column class="vy-list-text">
+                      <text class="vy-body-strong">Compositor Frame Rate</text>
+                      <text class="vy-caption-muted">Adaptive sync up to display refresh</text>
+                    </column>
+                    <text class="vy-list-val">120 Hz ›</text>
+                  </button>
+                  <box class="vy-list-sep"/>
+                  <button class="vy-list-row" class:is-sel="list_sel == 1" on:click="list_sel = 1" aria-label="vy-list-row 26">
+                    <column class="vy-list-text">
+                      <text class="vy-body-strong">Color Space</text>
+                      <text class="vy-caption-muted">Lumen sRGB + Wide gamut fallback</text>
+                    </column>
+                    <text class="vy-list-val">sRGB ›</text>
+                  </button>
+                </column>
+
+                @* Component 20: Disclosure *@
+                <column class="vy-disclosure">
+                  <button class="vy-disclosure-head" on:click="disc_open = !disc_open" aria-label="vy-disclosure-head 27">
+                    @if (disc_open) { <text class="vy-chev-glyph">▾</text> }
+                    @if (!disc_open) { <text class="vy-chev-glyph">▸</text> }
+                    <text class="vy-body-strong">Squircle corner formula (Disclosure)</text>
+                  </button>
+                  @if (disc_open) {
+                    <column class="vy-disclosure-body">
+                      <text class="vy-caption-muted">Outer radius minus inset padding yields harmonious nested rounding (12px - 6px = 6px).</text>
+                    </column>
+                  }
+                </column>
+
+                @* Component 33: EmptyState *@
+                <column class="vy-empty">
+                  <box class="vy-empty-icon"><text class="vy-icon-glyph">▤</text></box>
+                  <text class="vy-subtitle">No archived snapshots</text>
+                  <text class="vy-caption-muted">Press [S] anytime to capture a lossless QOI frame.</text>
+                </column>
+              </column>
+
+              @* Right Column: Table, Badge, Tag, Avatar *@
+              <column class="vy-half-col">
+                @* Component 21: Table *@
+                <column class="vy-table-wrap">
+                  <row class="vy-table-head">
+                    <text class="vy-th-name">COMPONENT</text>
+                    <text class="vy-th-surface">MATERIAL</text>
+                    <text class="vy-th-num">RADIUS</text>
+                  </row>
+                  <button class="vy-table-row" class:is-selected="table_sel == 0" on:click="table_sel = 0" aria-label="vy-table-row 28">
+                    <text class="vy-td-name">Window</text>
+                    <text class="vy-td-surface">Frost + Tint</text>
+                    <text class="vy-td-num">16px</text>
+                  </button>
+                  <button class="vy-table-row" class:is-selected="table_sel == 1" on:click="table_sel = 1" aria-label="vy-table-row 29">
+                    <text class="vy-td-name">Shelf</text>
+                    <text class="vy-td-surface">Clear Glass</text>
+                    <text class="vy-td-num">22px</text>
+                  </button>
+                  <button class="vy-table-row" class:is-selected="table_sel == 2" on:click="table_sel = 2" aria-label="vy-table-row 30">
+                    <text class="vy-td-name">TextField</text>
+                    <text class="vy-td-surface">Sunken Tint</text>
+                    <text class="vy-td-num">8px</text>
+                  </button>
+                </column>
+
+                @* Component 30: Badge + Component 31: Tag *@
+                <column class="vy-section-card-compact">
+                  <text class="vy-section-label">BADGE PILLS & INTERACTIVE FILTER TAGS</text>
+                  <row class="vy-wrap-row">
+                    <row class="vy-pill"><text class="vy-pill-txt">Neutral</text></row>
+                    <row class="vy-pill vy-pill-accent"><text class="vy-pill-txt-on">Lagoon</text></row>
+                    <row class="vy-pill vy-pill-ember"><text class="vy-pill-txt-on">3 Ember</text></row>
+                    <row class="vy-pill vy-pill-success"><box class="vy-dot-success"/><text class="vy-pill-txt">Healthy</text></row>
+                    <row class="vy-pill vy-pill-warning"><box class="vy-dot-warning"/><text class="vy-pill-txt">Update</text></row>
+                    <row class="vy-pill vy-pill-danger"><box class="vy-dot-danger"/><text class="vy-pill-txt">Blocked</text></row>
+                  </row>
+                  <row class="vy-wrap-row">
+                    <button class="vy-tag" class:is-pressed="tag_tokens" on:click="tag_tokens = !tag_tokens" aria-label="vy-tag 31"><text class="vy-tag-txt">Tokens</text></button>
+                    <button class="vy-tag" class:is-pressed="tag_glass" on:click="tag_glass = !tag_glass" aria-label="vy-tag 32"><text class="vy-tag-txt">Glass</text></button>
+                    <button class="vy-tag" class:is-pressed="tag_motion" on:click="tag_motion = !tag_motion" aria-label="vy-tag 33"><text class="vy-tag-txt">Motion</text></button>
+                    @if (tag_chip_vis) {
+                      <row class="vy-tag vy-tag-removable">
+                        <box class="vy-swatch-teal"/>
+                        <text class="vy-tag-txt">Removable</text>
+                        <button class="vy-tag-remove" aria-label="Remove tag" on:click="tag_chip_vis = false"><text class="vy-caption-muted">×</text></button>
+                      </row>
+                    }
+                  </row>
+                </column>
+
+                @* Component 32: Avatar + Presence + Overlap Stack *@
+                <column class="vy-section-card-compact">
+                  <text class="vy-section-label">AVATAR (24 / 32 / 40 / 56px + PRESENCE + STACK)</text>
+                  <row class="vy-avatar-row">
+                    <row class="vy-avatar vy-avatar-24"><text class="vy-av-txt-sm">AL</text></row>
+                    <row class="vy-avatar">
+                      <text class="vy-av-txt">WR</text>
+                      <box class="vy-presence"/>
+                    </row>
+                    <row class="vy-avatar vy-avatar-40">
+                      <text class="vy-av-txt-md">MK</text>
+                      <box class="vy-presence vy-presence-away"/>
+                    </row>
+                    <row class="vy-avatar vy-avatar-56">
+                      <text class="vy-av-txt-lg">VO</text>
+                      <box class="vy-presence vy-presence-busy"/>
+                    </row>
+                    <box class="vy-toolbar-sep"/>
+                    <row class="vy-avatar-stack">
+                      <row class="vy-avatar vy-avatar-stack-item"><text class="vy-av-txt">A</text></row>
+                      <row class="vy-avatar vy-avatar-stack-item vy-av-ember"><text class="vy-av-txt">B</text></row>
+                      <row class="vy-avatar vy-avatar-stack-item"><text class="vy-av-txt">C</text></row>
+                    </row>
+                  </row>
+                </column>
+              </column>
+            </row>
+          </column>
+        }
+
+        @* ============================================================ *@
+        @* PAGE 5: OVERLAYS & FEEDBACK (8 components)                   *@
+        @* ============================================================ *@
+        @if (page == 5) {
+          <column class="vy-page-stack">
+            <column class="vy-page-titles">
+              <text class="vy-title-large">Overlays & Feedback</text>
+              <text class="vy-caption-muted">Modal Dialogs, Clear Glass Popovers/Menus/Toasts, Inverted Tooltips, Banners, Progress & Spinners.</text>
+            </column>
+
+            @* Components 26 Banners + 28 ProgressBar + 29 Spinner *@
+            <column class="vy-section-card">
+              <text class="vy-section-label">BANNERS (5 SEMANTIC TONES)</text>
+              @if (banner_info_vis) {
+                <row class="vy-banner">
+                  <text class="vy-banner-icon-accent">ℹ</text>
+                  <text class="vy-body-strong">System update ready — </text>
+                  <text class="vy-body-ink">Lagoon accent banner for informational notices.</text>
+                  <button class="vy-banner-close" aria-label="Dismiss banner" on:click="banner_info_vis = false"><text class="vy-btn-txt">×</text></button>
+                </row>
+              }
+              <row class="vy-banner-pair">
+                <row class="vy-banner vy-banner-success vy-banner-half">
+                  <text class="vy-banner-icon-ok">✓</text>
+                  <text class="vy-body-ink">GPU validation clean (0 messages)</text>
+                </row>
+                <row class="vy-banner vy-banner-warning vy-banner-half">
+                  <text class="vy-banner-icon-warn">!</text>
+                  <text class="vy-body-ink">Battery saver recommended below 20%</text>
+                </row>
+              </row>
+              <row class="vy-banner-pair">
+                <row class="vy-banner vy-banner-danger vy-banner-half">
+                  <text class="vy-banner-icon-bad">×</text>
+                  <text class="vy-body-ink">Certificate expired for remote peer</text>
+                </row>
+                @if (banner_attn_vis) {
+                  <row class="vy-banner vy-banner-attention vy-banner-half">
+                    <text class="vy-banner-icon-ember">★</text>
+                    <text class="vy-body-ink">Ember attention callout active</text>
+                    <button class="vy-banner-close" on:click="banner_attn_vis = false" aria-label="vy-banner-close 34"><text class="vy-btn-txt">×</text></button>
+                  </row>
+                }
+              </row>
+            </column>
+
+            <row class="vy-two-col">
+              @* Components 28 ProgressBar & 29 Spinner *@
+              <column class="vy-section-card-half">
+                <row class="vy-sec-head">
+                  <text class="vy-subtitle">ProgressBar & Spinner</text>
+                  <text class="vy-caption-accent">@prog_pct_str</text>
+                </row>
+                <row class="vy-progress">
+                  <box class="vy-progress-fill" style:width="prog_fill_w"/>
+                </row>
+                <row class="vy-progress">
+                  <box class="vy-progress-fill vy-progress-success" style:width="320.0"/>
+                </row>
+                <row class="vy-progress">
+                  <box class="vy-progress-fill vy-progress-indet" style:width="112.0"/>
+                </row>
+                <row class="vy-spinner-row">
+                  <box class="vy-spinner vy-spinner-sm"/>
+                  <box class="vy-spinner"/>
+                  <box class="vy-spinner vy-spinner-lg"/>
+                  <text class="vy-caption-muted">16 / 20 / 32px rings</text>
+                  <button class="vy-btn" on:click="prog_pct = clamp(prog_pct + 12.0, 10.0, 100.0)" aria-label="vy-btn 35"><text class="vy-btn-txt">+12%</text></button>
+                </row>
+              </column>
+
+              @* Components 22-25 & 27 Overlay Launchers + Tooltip preview *@
+              <column class="vy-section-card-half">
+                <text class="vy-subtitle">Dialog · Popover · Menu · Tooltip · Toast</text>
+                <row class="vy-wrap-row">
+                  <button class="vy-btn vy-btn-accent" on:click="dialog_open = true" aria-label="vy-btn 36"><text class="vy-btn-txt-on">Open Dialog</text></button>
+                  <button class="vy-btn" on:click="popover_open = !popover_open" aria-label="vy-btn 37"><text class="vy-btn-txt">Toggle Popover</text></button>
+                  <button class="vy-btn" on:click="toast_open = !toast_open" aria-label="vy-btn 38"><text class="vy-btn-txt">Show Toast</text></button>
+                  <button class="vy-btn" on:click="tip_pinned = !tip_pinned" aria-label="vy-btn 39"><text class="vy-btn-txt">Tooltip</text></button>
+                </row>
+                @if (tip_pinned) {
+                  <row class="vy-tip">
+                    <text class="vy-tip-txt">Command Palette</text>
+                    <row class="vy-tip-kbd"><text class="vy-tip-kbd-txt">Ctrl+K</text></row>
+                  </row>
+                }
+              </column>
+            </row>
+          </column>
+        }
+
+      </column>
+    </row>
+  </column>
+
+  @* Component 35: Persistent Clear Glass Shelf (Bottom Centered Dock) *@
+  <row class="vy-shelf">
+    <row class="vy-shelf-group">
+      <button class="vy-shelf-tile" class:is-active="launcher_open" aria-label="Launcher" on:click="launcher_open = !launcher_open; qs_open = false; popover_open = false">
+        <box class="vy-verya-mark"/>
+      </button>
+      <button class="vy-shelf-tile" aria-label="Search inputs" on:click="page = 2; launcher_open = false; qs_open = false">
+        <text class="vy-shelf-glyph">⌕</text>
+      </button>
+    </row>
+
+    <box class="vy-shelf-sep"/>
+
+    <row class="vy-shelf-group">
+      <button class="vy-shelf-tile" class:is-active="shelf_active == 0" aria-label="Show Shell App" on:click="shelf_active = 0; page = 0">
+        <row class="vy-appicon vy-app-teal"><text class="vy-appicon-txt">V</text></row>
+        @if (shelf_active == 0) { <box class="vy-halo vy-halo-focused"/> }
+        @if (shelf_active != 0) { <box class="vy-halo"/> }
+      </button>
+      <button class="vy-shelf-tile" class:is-active="shelf_active == 1" aria-label="Actions App" on:click="shelf_active = 1; page = 1">
+        <row class="vy-appicon vy-app-slate"><text class="vy-appicon-txt">A</text></row>
+        @if (shelf_active == 1) { <box class="vy-halo vy-halo-focused"/> }
+        @if (shelf_active != 1) { <box class="vy-halo"/> }
+      </button>
+      <button class="vy-shelf-tile" class:is-active="shelf_active == 2" aria-label="Messages App with Ember alert" on:click="shelf_active = 2; page = 5; toast_open = true">
+        <row class="vy-appicon vy-app-ember"><text class="vy-appicon-txt">M</text></row>
+        <box class="vy-shelf-badge"><text class="vy-badge-txt">3</text></box>
+        <box class="vy-halo vy-halo-attention"/>
+      </button>
+      <button class="vy-shelf-tile" class:is-active="shelf_active == 3" aria-label="Data App" on:click="shelf_active = 3; page = 4">
+        <row class="vy-appicon vy-app-blue"><text class="vy-appicon-txt">D</text></row>
+        @if (shelf_active == 3) { <box class="vy-halo vy-halo-focused"/> }
+      </button>
+    </row>
+
+    <box class="vy-shelf-sep"/>
+
+    <row class="vy-shelf-group">
+      <button class="vy-tray" aria-label="Quick Settings Tray" on:click="qs_open = !qs_open; launcher_open = false">
+        <text class="vy-tray-glyph">◉  ♪  ⚡</text>
+      </button>
+      <button class="vy-clock" aria-label="Notifications Clock" on:click="toast_open = !toast_open; qs_open = false">
+        <text class="vy-clock-time">10:42</text>
+        <text class="vy-clock-date">Thu, Nov 26</text>
+      </button>
+    </row>
+  </row>
+
+  @* Floating Clear Glass Launcher *@
+  @if (launcher_open) {
+    <column class="vy-launcher">
+      <row class="vy-sec-head">
+        <text class="vy-subtitle">VeryaOS Launcher</text>
+        <button class="vy-iconbtn" on:click="launcher_open = false" aria-label="vy-iconbtn 40"><text class="vy-iconbtn-glyph">×</text></button>
+      </row>
+      <row class="vy-search-pill">
+        <text class="vy-caption-muted">⌕   Type to jump to any app or component…</text>
+      </row>
+      <row class="vy-wrap-row">
+        <button class="vy-launch-tile" on:click="page = 0; launcher_open = false" aria-label="vy-launch-tile 41"><text class="vy-body-strong">Shell</text><text class="vy-caption-muted">Overview</text></button>
+        <button class="vy-launch-tile" on:click="page = 1; launcher_open = false" aria-label="vy-launch-tile 42"><text class="vy-body-strong">Actions</text><text class="vy-caption-muted">Buttons</text></button>
+        <button class="vy-launch-tile" on:click="page = 2; launcher_open = false" aria-label="vy-launch-tile 43"><text class="vy-body-strong">Inputs</text><text class="vy-caption-muted">Fields</text></button>
+        <button class="vy-launch-tile" on:click="page = 3; launcher_open = false" aria-label="vy-launch-tile 44"><text class="vy-body-strong">Nav</text><text class="vy-caption-muted">Tabs</text></button>
+        <button class="vy-launch-tile" on:click="page = 4; launcher_open = false" aria-label="vy-launch-tile 45"><text class="vy-body-strong">Data</text><text class="vy-caption-muted">Tables</text></button>
+        <button class="vy-launch-tile" on:click="page = 5; launcher_open = false" aria-label="vy-launch-tile 46"><text class="vy-body-strong">Overlays</text><text class="vy-caption-muted">Modals</text></button>
+      </row>
+    </column>
+  }
+
+  @* Floating Frost Quick Settings Panel *@
+  @if (qs_open) {
+    <column class="vy-qs">
+      <row class="vy-sec-head">
+        <text class="vy-subtitle">Quick Settings (Frost)</text>
+        <button class="vy-iconbtn" on:click="qs_open = false" aria-label="vy-iconbtn 47"><text class="vy-iconbtn-glyph">×</text></button>
+      </row>
+      <row class="vy-qs-row">
+        <button class="vy-tile" class:is-pressed="tile_wifi" on:click="tile_wifi = !tile_wifi" aria-label="vy-tile 48">
+          <text class="vy-tile-icon" class:is-pressed="tile_wifi">◉</text>
+          <text class="vy-tile-label" class:is-pressed="tile_wifi">Wi-Fi</text>
+          <text class="vy-tile-detail" class:is-pressed="tile_wifi">Verya-5G</text>
+        </button>
+        <button class="vy-tile" class:is-pressed="tile_bt" on:click="tile_bt = !tile_bt" aria-label="vy-tile 49">
+          <text class="vy-tile-icon" class:is-pressed="tile_bt">✦</text>
+          <text class="vy-tile-label" class:is-pressed="tile_bt">Bluetooth</text>
+          <text class="vy-tile-detail" class:is-pressed="tile_bt">On</text>
+        </button>
+        <button class="vy-tile" class:is-pressed="tile_dnd" on:click="tile_dnd = !tile_dnd" aria-label="vy-tile 50">
+          <text class="vy-tile-icon" class:is-pressed="tile_dnd">☾</text>
+          <text class="vy-tile-label" class:is-pressed="tile_dnd">DND</text>
+          <text class="vy-tile-detail" class:is-pressed="tile_dnd">Focus</text>
+        </button>
+      </row>
+      <row class="vy-slider-row">
+        <text class="vy-caption-muted">Vol</text>
+        <row class="vy-slider-track-qs"><box class="vy-slider-fill" style:width="qs_vol_w"/><box class="vy-slider-thumb"/></row>
+        <text class="vy-caption-ink">@vol_pct_str</text>
+      </row>
+      <row class="vy-slider-row">
+        <text class="vy-caption-muted">Lux</text>
+        <row class="vy-slider-track-qs"><box class="vy-slider-fill" style:width="qs_bright_w"/><box class="vy-slider-thumb"/></row>
+        <text class="vy-caption-ink">@bright_pct_str</text>
+      </row>
+    </column>
+  }
+
+  @* Component 25: Floating Clear Glass Menu (attached below MenuBar File) *@
+  @if (menubar_open) {
+    <column class="vy-menu">
+      <text class="vy-menu-heading">WORKSPACE FILE</text>
+      <button class="vy-menu-item" on:click="menubar_open = false" aria-label="vy-menu-item 51"><text class="vy-menu-lbl">Save State</text><text class="vy-menu-kbd">Ctrl+S</text></button>
+      <button class="vy-menu-item" on:click="menubar_open = false" aria-label="vy-menu-item 52"><text class="vy-menu-lbl">Duplicate</text><text class="vy-menu-kbd">Ctrl+D</text></button>
+      <box class="vy-menu-sep"/>
+      <button class="vy-menu-item vy-menu-item-danger" on:click="menubar_open = false; dialog_open = true" aria-label="vy-menu-item 53"><text class="vy-menu-danger-lbl">Reset Scene…</text><text class="vy-menu-kbd">Del</text></button>
+    </column>
+  }
+
+  @* Component 23: Floating Clear Glass Popover *@
+  @if (popover_open) {
+    <column class="vy-popover">
+      <row class="vy-sec-head">
+        <text class="vy-subtitle">Clear Glass Popover</text>
+        <button class="vy-iconbtn" on:click="popover_open = false" aria-label="vy-iconbtn 54"><text class="vy-iconbtn-glyph">×</text></button>
+      </row>
+      <text class="vy-caption-muted">radius-lg (12px) · glass-float · blur(36px) saturate(1.8) · elevation-3.</text>
+    </column>
+  }
+
+  @* Component 27: Floating Clear Glass Toast *@
+  @if (toast_open) {
+    <row class="vy-toast">
+      <row class="vy-toast-appicon"><text class="vy-appicon-txt">M</text></row>
+      <column class="vy-toast-body">
+        <row class="vy-sec-head">
+          <row class="vy-toast-title-row">
+            <box class="vy-toast-dot"/>
+            <text class="vy-toast-title">VeryaOS Shell</text>
+          </row>
+          <button class="vy-iconbtn vy-iconbtn-sm" on:click="toast_open = false" aria-label="vy-iconbtn 55"><text class="vy-iconbtn-glyph">×</text></button>
+        </row>
+        <text class="vy-caption-muted">Showcase build passed validation with 0 GPU messages.</text>
+      </column>
+    </row>
+  }
+
+  @* Component 22: Modal Dialog with Scrim *@
+  @if (dialog_open) {
+    <column class="vy-scrim">
+      <column class="vy-dialog">
+        <column class="vy-dialog-body">
+          <text class="vy-title">Reset VeryaOS Showcase State?</text>
+          <text class="vy-dialog-text">Applies default Lumen values across all 37 component previews and clears temporary notifications.</text>
+        </column>
+        <row class="vy-dialog-foot">
+          <button class="vy-btn" on:click="dialog_open = false" aria-label="vy-btn 56"><text class="vy-btn-txt">Cancel</text></button>
+          <button class="vy-btn vy-btn-accent" on:click="dialog_open = false; primary_clicks = 0" aria-label="vy-btn 57"><text class="vy-btn-txt-on">Reset</text></button>
+        </row>
+      </column>
+    </column>
+  }
+</column>
+
+<style>
+:root {
+  --desktop: #e3eae9;
+  --surface-base: #f4f6f6;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eaeeef;
+  --surface-hover: #e6ebec;
+  --surface-pressed: #dbe2e3;
+  --glass-pane: rgba(246, 249, 249, 0.80);
+  --glass-float: rgba(252, 253, 253, 0.72);
+  --glass-solid: #f7f9f9;
+  --glass-edge: rgba(16, 26, 28, 0.10);
+  --ink: #111a1c;
+  --ink-muted: #4c5a5e;
+  --ink-faint: #6d7b7f;
+  --line: #d5dcde;
+  --line-strong: #7c8a8e;
+  --accent: #0b7a70;
+  --accent-hover: #08665e;
+  --accent-pressed: #065650;
+  --accent-soft: #d2eeea;
+  --on-accent: #ffffff;
+  --ember: #b8431f;
+  --ember-soft: #fbe2d8;
+  --on-ember: #ffffff;
+  --success: #1d7a3b;
+  --success-soft: #dcf1e2;
+  --warning: #8a5a00;
+  --warning-soft: #faefd3;
+  --danger: #b42318;
+  --danger-soft: #fbe1de;
+  --on-danger: #ffffff;
+  --scrim: rgba(10, 16, 18, 0.32);
+  --rim-top: rgba(255, 255, 255, 0.90);
+  --blur-pane: 24px;
+  --blur-float: 36px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-pill: 999px;
+}
+
+[data-theme="dark"] {
+  --desktop: #0b1113;
+  --surface-base: #161c1e;
+  --surface-raised: #1f2729;
+  --surface-sunken: #11171a;
+  --surface-hover: #263033;
+  --surface-pressed: #2e3a3d;
+  --glass-pane: rgba(26, 34, 37, 0.78);
+  --glass-float: rgba(30, 39, 42, 0.72);
+  --glass-solid: #1b2326;
+  --glass-edge: rgba(0, 0, 0, 0.50);
+  --ink: #edf3f3;
+  --ink-muted: #a2b0b3;
+  --ink-faint: #7d8d91;
+  --line: #2b3538;
+  --line-strong: #6b7c80;
+  --accent: #3fd0bc;
+  --accent-hover: #68dccb;
+  --accent-pressed: #2fb6a4;
+  --accent-soft: #123b37;
+  --on-accent: #03201c;
+  --ember: #ff8d68;
+  --ember-soft: #43201a;
+  --on-ember: #2a0d04;
+  --success: #62d48c;
+  --success-soft: #123020;
+  --warning: #f2c04d;
+  --warning-soft: #372a0b;
+  --danger: #ff7b6f;
+  --danger-soft: #3d1713;
+  --on-danger: #2d0604;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --rim-top: rgba(255, 255, 255, 0.14);
+  --blur-pane: 24px;
+  --blur-float: 36px;
+}
+
+[data-theme="lite"] {
+  --glass-pane: #f7f9f9;
+  --glass-float: #f7f9f9;
+  --blur-pane: 0px;
+  --blur-float: 0px;
+}
+
+/* Desktop + Ambient Wallpaper */
+.vy-desktop { width: 1200px; height: 760px; background-color: var(--desktop); padding: 18px 24px 10px 24px; align-items: center; justify-content: space-between; overflow: hidden; }
+.vy-glow-teal { position: absolute; left: 40px; top: 30px; width: 420px; height: 420px; background-color: var(--accent); gradient-end-color: #00000000; gradient-radial: true; opacity: 0.28; border-radius: var(--radius-pill); }
+.vy-glow-ember { position: absolute; right: 40px; bottom: 50px; width: 380px; height: 380px; background-color: var(--ember); gradient-end-color: #00000000; gradient-radial: true; opacity: 0.24; border-radius: var(--radius-pill); }
+.vy-glow-soft { position: absolute; left: 440px; top: -40px; width: 360px; height: 300px; background-color: var(--accent-soft); gradient-end-color: #00000000; gradient-radial: true; opacity: 0.40; border-radius: var(--radius-pill); }
+
+/* Main Window Shell */
+.vy-window { width: 1152px; height: 652px; background-color: var(--surface-base); border-radius: var(--radius-xl); border: 1px solid var(--glass-edge); overflow: hidden; shadow-blur: 28px; shadow-offset-y: 10px; shadow-color: rgba(16, 26, 28, 0.16); }
+.vy-window.is-unfocused { shadow-blur: 6px; shadow-offset-y: 2px; }
+.vy-halo-rim { position: absolute; top: 0px; left: 16px; right: 16px; height: 2px; background-color: var(--accent); opacity: 0.65; }
+.vy-halo-rim.is-hidden { opacity: 0.0; }
+
+.vy-titlebar { width: 1152px; height: 40px; background-color: var(--glass-pane); backdrop-filter: blur(var(--blur-pane)) saturate(1.5); border-bottom: 1px solid var(--line); border-top: 1px solid var(--rim-top); padding: 0 0 0 12px; gap: 10px; align-items: center; }
+.vy-titlebar-icon { width: 16px; height: 16px; border-radius: var(--radius-xs); background-color: var(--accent); }
+.vy-titlebar-icon-muted { width: 16px; height: 16px; border-radius: var(--radius-xs); background-color: var(--line-strong); }
+.vy-titlebar-title { width: 420px; height: 20px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.vy-titlebar-status { flex-grow: 1; height: 18px; font-size: 12px; color: var(--ink-muted); text-align: right; padding: 0 12px; }
+.vy-wcs { width: 132px; height: 40px; align-items: center; }
+.vy-wc { width: 44px; height: 40px; background-color: transparent; align-items: center; justify-content: center; }
+.vy-wc-close { width: 44px; height: 40px; background-color: var(--danger-soft); align-items: center; justify-content: center; }
+.vy-wc-glyph { width: 20px; height: 20px; font-size: 14px; color: var(--ink); text-align: center; }
+.vy-wc-glyph-close { width: 20px; height: 20px; font-size: 15px; font-weight: 600; color: var(--danger); text-align: center; }
+
+.vy-window-body { width: 1152px; height: 612px; }
+
+/* Frost Sidebar (232px) */
+.vy-sidebar { width: 232px; height: 612px; background-color: var(--glass-pane); backdrop-filter: blur(var(--blur-pane)) saturate(1.5); border-right: 1px solid var(--line); padding: 14px 10px; gap: 14px; }
+.vy-nav-section { width: 212px; gap: 3px; }
+.vy-nav-heading { width: 200px; height: 18px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+.vy-nav-item { width: 212px; height: 32px; padding: 0 8px; gap: 8px; border-radius: var(--radius-sm); background-color: transparent; align-items: center; }
+.vy-nav-item.is-current { background-color: var(--accent-soft); }
+.vy-nav-icon { width: 18px; height: 18px; font-size: 14px; color: var(--ink-muted); text-align: center; }
+.vy-nav-icon.is-current { color: var(--accent); }
+.vy-nav-label { flex-grow: 1; height: 20px; font-size: 14px; color: var(--ink); }
+.vy-nav-label.is-current { font-weight: 600; }
+.vy-nav-count { width: 22px; height: 18px; font-size: 12px; color: var(--ink-muted); text-align: right; }
+.vy-divider { width: 212px; height: 1px; background-color: var(--line); margin: 2px 0; }
+.vy-sidebar-foot { width: 212px; padding: 10px; border-radius: var(--radius-md); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 4px; margin-top: 4px; }
+.vy-foot-title { width: 190px; height: 18px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.vy-foot-meta { width: 190px; height: 16px; font-size: 11px; color: var(--ink-muted); }
+
+/* Content Canvas (920px x 612px) */
+.vy-content { width: 920px; height: 612px; background-color: var(--surface-base); padding: 16px 24px; overflow: scroll; }
+.vy-page-stack { width: 872px; gap: 12px; }
+.vy-page-header { width: 872px; justify-content: space-between; align-items: center; }
+.vy-page-titles { gap: 3px; }
+.vy-header-actions { gap: 8px; align-items: center; }
+.vy-title-large { width: 520px; height: 34px; font-size: 26px; font-weight: 600; color: var(--ink); }
+.vy-title { width: 392px; height: 28px; font-size: 20px; font-weight: 600; color: var(--ink); }
+.vy-subtitle { height: 22px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.vy-body-ink { height: 20px; font-size: 14px; color: var(--ink); }
+.vy-body-strong { height: 20px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.vy-body-muted { width: 380px; height: 38px; font-size: 13px; color: var(--ink-muted); }
+.vy-caption-ink { height: 18px; font-size: 12px; color: var(--ink); }
+.vy-caption-muted { height: 18px; font-size: 12px; color: var(--ink-muted); }
+.vy-caption-accent { height: 18px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.vy-section-label { height: 16px; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+.vy-sec-head { justify-content: space-between; align-items: center; }
+
+/* Cards & Grids */
+.vy-two-col { width: 872px; gap: 14px; align-items: flex-start; }
+.vy-half-col { width: 429px; gap: 10px; }
+.vy-section-card { width: 872px; padding: 14px 16px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 10px; shadow-blur: 3px; shadow-color: rgba(16, 26, 28, 0.05); }
+.vy-section-card-half { width: 429px; padding: 14px 16px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 10px; shadow-blur: 3px; shadow-color: rgba(16, 26, 28, 0.05); }
+.vy-section-card-compact { width: 429px; padding: 10px 14px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 6px; }
+.vy-section-card-wide { width: 454px; padding: 14px 16px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 10px; }
+.vy-section-card-qs { width: 404px; padding: 14px 14px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 8px; }
+.vy-section-card-icons { width: 429px; padding: 14px 16px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); gap: 10px; }
+
+/* Mini Window Compare */
+.vy-win-compare { width: 422px; gap: 10px; }
+.vy-mini-win { width: 206px; height: 152px; border-radius: var(--radius-xl); background-color: var(--surface-base); border: 1px solid var(--glass-edge); overflow: hidden; }
+.vy-mini-win-focused { shadow-blur: 14px; shadow-offset-y: 4px; shadow-color: rgba(16, 26, 28, 0.14); }
+.vy-mini-halo { position: absolute; top: 0px; left: 14px; right: 14px; height: 2px; background-color: var(--accent); opacity: 0.7; }
+.vy-mini-bar { width: 206px; height: 34px; background-color: var(--glass-pane); border-bottom: 1px solid var(--line); padding: 0 10px; gap: 6px; align-items: center; }
+.vy-mini-title { flex-grow: 1; height: 16px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.vy-mini-title-muted { flex-grow: 1; height: 16px; font-size: 12px; color: var(--ink-muted); }
+.vy-mini-wcs { width: 46px; height: 16px; font-size: 11px; color: var(--ink); text-align: right; }
+.vy-mini-wcs-muted { width: 46px; height: 16px; font-size: 11px; color: var(--ink-muted); text-align: right; }
+.vy-mini-body { width: 206px; padding: 12px; gap: 6px; }
+
+/* QuickTile */
+.vy-qs-row { gap: 8px; }
+.vy-tile { width: 120px; height: 70px; padding: 8px 10px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); gap: 2px; flex-direction: column; }
+.vy-tile.is-pressed { background-color: var(--accent); border-color: var(--accent); }
+.vy-tile-icon { width: 20px; height: 18px; font-size: 14px; color: var(--ink); }
+.vy-tile-icon.is-pressed { color: var(--on-accent); }
+.vy-tile-label { width: 98px; height: 18px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.vy-tile-label.is-pressed { color: var(--on-accent); }
+.vy-tile-detail { width: 98px; height: 16px; font-size: 12px; color: var(--ink-muted); }
+.vy-tile-detail.is-pressed { color: var(--on-accent); opacity: 0.9; }
+
+/* Card + Icon Grid */
+.vy-card-half { width: 429px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); overflow: hidden; }
+.vy-card-media-teal { width: 429px; height: 68px; background-color: var(--accent); gradient-end-color: var(--ember); gradient-angle: 120.0; }
+.vy-card-body { width: 429px; padding: 14px; gap: 6px; }
+.vy-card-head { width: 400px; justify-content: space-between; align-items: center; }
+.vy-card-titles { gap: 2px; }
+.vy-card-title { width: 280px; height: 22px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.vy-card-sub { width: 280px; height: 16px; font-size: 12px; color: var(--ink-muted); }
+
+.vy-icon-grid { width: 396px; flex-wrap: wrap; gap: 8px; }
+.vy-icon-cell { width: 60px; height: 48px; border-radius: var(--radius-md); background-color: var(--surface-sunken); align-items: center; justify-content: center; gap: 2px; }
+.vy-icon-glyph { width: 24px; height: 22px; font-size: 17px; color: var(--ink); text-align: center; }
+.vy-icon-name { width: 56px; height: 14px; font-size: 11px; color: var(--ink-muted); text-align: center; }
+
+/* Actions: Button, IconButton, SegmentedControl */
+.vy-control-row { gap: 10px; align-items: center; flex-wrap: wrap; }
+.vy-wrap-row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.vy-btn { height: 32px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--line); background-color: var(--surface-raised); color: var(--ink); font-size: 14px; font-weight: 600; align-items: center; justify-content: center; }
+.vy-btn-accent { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.vy-btn-subtle { background-color: transparent; border-color: transparent; font-weight: 500; }
+.vy-btn-danger { background-color: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.vy-btn-lg { height: 36px; padding: 0 18px; }
+.vy-btn-disabled { background-color: var(--surface-sunken); border-color: var(--line); }
+.vy-btn-txt { height: 20px; font-size: 14px; font-weight: 600; color: var(--ink); text-align: center; }
+.vy-btn-txt-on { height: 20px; font-size: 14px; font-weight: 600; color: var(--on-accent); text-align: center; }
+.vy-btn-txt-faint { height: 20px; font-size: 14px; font-weight: 600; color: var(--ink-faint); text-align: center; }
+
+.vy-iconbtn { width: 32px; height: 32px; border-radius: var(--radius-md); background-color: transparent; align-items: center; justify-content: center; }
+.vy-iconbtn.is-pressed { background-color: var(--accent-soft); }
+.vy-iconbtn-standard { background-color: var(--surface-raised); border: 1px solid var(--line); }
+.vy-iconbtn-accent { background-color: var(--accent); }
+.vy-iconbtn-sm { width: 24px; height: 24px; border-radius: var(--radius-sm); }
+.vy-iconbtn-disabled { background-color: var(--surface-sunken); }
+.vy-iconbtn-glyph { width: 20px; height: 20px; font-size: 15px; color: var(--ink); text-align: center; }
+.vy-iconbtn-glyph-on { width: 20px; height: 20px; font-size: 15px; color: var(--on-accent); text-align: center; }
+.vy-iconbtn-glyph-faint { width: 20px; height: 20px; font-size: 15px; color: var(--ink-faint); text-align: center; }
+
+.vy-seg { height: 34px; padding: 3px; gap: 2px; border-radius: var(--radius-md); background-color: var(--surface-sunken); border: 1px solid var(--line); align-items: center; }
+.vy-seg-item { height: 26px; min-width: 72px; padding: 0 12px; border-radius: var(--radius-sm); background-color: transparent; align-items: center; justify-content: center; }
+.vy-seg-item.is-checked { background-color: var(--surface-raised); shadow-blur: 2px; shadow-color: rgba(16, 26, 28, 0.08); }
+.vy-seg-txt { height: 18px; font-size: 13px; color: var(--ink-muted); text-align: center; }
+.vy-seg-txt.is-checked { font-weight: 600; color: var(--ink); }
+
+/* Inputs */
+.vy-field-box-wrap { width: 400px; height: 48px; padding: 4px 12px; border-radius: var(--radius-md); border: 1px solid var(--accent); background-color: var(--surface-sunken); gap: 1px; }
+.vy-field-floated-lbl { height: 15px; font-size: 12px; color: var(--ink-muted); }
+.vy-field-input { width: 374px; height: 22px; background-color: transparent; color: var(--ink); font-size: 14px; }
+.vy-field-pair { width: 400px; gap: 10px; align-items: flex-start; }
+.vy-field-box-err { width: 195px; height: 48px; padding: 4px 12px; border-radius: var(--radius-md); border: 1px solid var(--danger); background-color: var(--surface-sunken); gap: 1px; }
+.vy-field-err-lbl { height: 15px; font-size: 12px; color: var(--danger); }
+.vy-field-box-dis { width: 195px; height: 48px; padding: 4px 12px; border-radius: var(--radius-md); border: 1px solid var(--line); background-color: var(--surface-sunken); gap: 1px; }
+.vy-field-dis-lbl { height: 15px; font-size: 12px; color: var(--ink-faint); }
+.vy-field-dis-val { height: 20px; font-size: 14px; color: var(--ink-faint); }
+.vy-field-val { height: 20px; font-size: 14px; color: var(--ink); }
+.vy-field-help-err { height: 16px; font-size: 12px; color: var(--danger); }
+.vy-textarea-box { width: 400px; min-height: 70px; padding: 6px 12px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background-color: var(--surface-sunken); gap: 4px; }
+
+.vy-select-wrap { width: 220px; gap: 4px; }
+.vy-field-select { width: 220px; height: 48px; padding: 4px 12px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background-color: var(--surface-sunken); align-items: center; justify-content: space-between; }
+.vy-select-inner { flex-grow: 1; gap: 1px; }
+.vy-chev-glyph { width: 16px; height: 18px; font-size: 14px; color: var(--ink-muted); text-align: center; }
+.vy-select-pop { width: 220px; padding: 6px; border-radius: var(--radius-lg); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); shadow-blur: 14px; shadow-color: rgba(16, 26, 28, 0.16); }
+
+.vy-number-box { width: 170px; height: 48px; padding: 4px 8px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background-color: var(--surface-sunken); align-items: center; justify-content: space-between; }
+.vy-stepper-btn { width: 28px; height: 28px; border-radius: var(--radius-sm); background-color: var(--surface-raised); border: 1px solid var(--line); align-items: center; justify-content: center; }
+.vy-number-mid { align-items: center; gap: 1px; }
+.vy-number-vals { gap: 3px; align-items: center; }
+
+.vy-check-list { gap: 14px; flex-wrap: wrap; align-items: center; }
+.vy-check { flex-direction: row; gap: 8px; align-items: center; height: 26px; background-color: transparent; }
+.vy-check-box { width: 18px; height: 18px; flex-shrink: 0; border-radius: var(--radius-xs); border: 1px solid var(--line-strong); background-color: var(--surface-raised); align-items: center; justify-content: center; }
+.vy-check-box.is-checked { background-color: var(--accent); border-color: var(--accent); }
+.vy-check-glyph { width: 16px; height: 16px; font-size: 12px; font-weight: 600; color: var(--on-accent); text-align: center; }
+
+.vy-radio-item { flex-direction: row; gap: 10px; align-items: flex-start; padding: 4px 0; background-color: transparent; }
+.vy-radio-dot { width: 18px; height: 18px; flex-shrink: 0; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background-color: var(--surface-raised); align-items: center; justify-content: center; margin-top: 2px; }
+.vy-radio-dot.is-checked { border-width: 5px; border-color: var(--accent); background-color: var(--on-accent); }
+.vy-radio-core { width: 0px; height: 0px; }
+.vy-radio-txt { gap: 1px; }
+
+.vy-toggle-row { gap: 18px; align-items: center; }
+.vy-toggle-btn { flex-direction: row; gap: 10px; align-items: center; background-color: transparent; height: 24px; }
+.vy-toggle-track { width: 40px; height: 22px; flex-shrink: 0; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background-color: var(--surface-sunken); padding: 3px; align-items: center; }
+.vy-toggle-track.is-on { background-color: var(--accent); border-color: var(--accent); justify-content: flex-end; }
+.vy-toggle-thumb-off { width: 14px; height: 14px; flex-shrink: 0; border-radius: var(--radius-pill); background-color: var(--ink-muted); }
+.vy-toggle-thumb-on { width: 14px; height: 14px; flex-shrink: 0; border-radius: var(--radius-pill); background-color: var(--on-accent); }
+
+.vy-slider-row { gap: 10px; align-items: center; }
+.vy-slider-track { width: 224px; height: 18px; align-items: center; }
+.vy-slider-track-qs { width: 254px; height: 18px; align-items: center; }
+.vy-slider-fill { height: 5px; border-radius: var(--radius-pill); background-color: var(--accent); }
+.vy-slider-thumb { width: 16px; height: 16px; border-radius: var(--radius-pill); background-color: #ffffff; border: 1px solid var(--line-strong); margin-left: -4px; shadow-blur: 3px; shadow-color: rgba(16, 26, 28, 0.20); }
+
+/* Navigation */
+.vy-tabs-list { width: 840px; height: 40px; border-bottom: 1px solid var(--line); gap: 6px; align-items: center; }
+.vy-tab { height: 40px; padding: 0 12px; gap: 8px; background-color: transparent; align-items: center; }
+.vy-tab-txt { height: 20px; font-size: 14px; color: var(--ink-muted); }
+.vy-tab-txt.is-selected { font-weight: 600; color: var(--ink); }
+.vy-tab-count { height: 18px; padding: 0 6px; border-radius: var(--radius-pill); background-color: var(--surface-sunken); align-items: center; justify-content: center; }
+.vy-tab-bar { position: absolute; left: 8px; right: 8px; bottom: 0px; height: 2px; background-color: var(--accent); }
+.vy-tabs-pill-row { width: 840px; gap: 6px; padding-top: 4px; align-items: center; }
+.vy-tab-pill { height: 32px; padding: 0 12px; border-radius: var(--radius-md); background-color: transparent; align-items: center; justify-content: center; }
+.vy-tab-pill.is-selected { background-color: var(--accent-soft); }
+
+.vy-crumbs { gap: 4px; align-items: center; flex-wrap: wrap; }
+.vy-crumb { padding: 3px 6px; border-radius: var(--radius-xs); background-color: transparent; }
+.vy-crumb-txt { height: 18px; font-size: 13px; color: var(--ink-muted); }
+.vy-crumb-txt.is-current { font-weight: 600; color: var(--ink); }
+.vy-crumb-sep { width: 10px; height: 18px; font-size: 13px; color: var(--ink-faint); text-align: center; }
+
+.vy-toolbar { height: 40px; padding: 0 10px; gap: 6px; background-color: var(--surface-base); border: 1px solid var(--line); border-radius: var(--radius-md); align-items: center; }
+.vy-toolbar-sep { width: 1px; height: 20px; background-color: var(--line); margin: 0 4px; }
+.vy-toolbar-title { height: 20px; font-size: 13px; font-weight: 600; color: var(--ink); }
+
+.vy-menubar { height: 36px; padding: 0 6px; gap: 4px; background-color: var(--surface-sunken); border-radius: var(--radius-md); align-items: center; }
+.vy-menubar-item { height: 28px; padding: 0 10px; border-radius: var(--radius-sm); background-color: transparent; align-items: center; justify-content: center; }
+.vy-menubar-item.is-open { background-color: var(--surface-raised); }
+
+.vy-pages { gap: 4px; align-items: center; }
+.vy-page { min-width: 32px; height: 32px; padding: 0 8px; border-radius: var(--radius-md); background-color: transparent; align-items: center; justify-content: center; }
+.vy-page.is-current { background-color: var(--accent); }
+.vy-page-txt { width: 16px; height: 18px; font-size: 13px; color: var(--ink); text-align: center; }
+.vy-page-txt.is-current { font-weight: 600; color: var(--on-accent); }
+
+/* Containers & Data Display */
+.vy-list-box { width: 429px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); overflow: hidden; }
+.vy-list-row { width: 429px; min-height: 54px; padding: 8px 14px; background-color: transparent; align-items: center; justify-content: space-between; }
+.vy-list-row.is-sel { background-color: var(--surface-hover); }
+.vy-list-sep { width: 429px; height: 1px; background-color: var(--line); }
+.vy-list-text { flex-grow: 1; gap: 2px; }
+.vy-list-val { width: 64px; height: 18px; font-size: 13px; color: var(--ink-muted); text-align: right; }
+
+.vy-disclosure { width: 429px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); overflow: hidden; }
+.vy-disclosure-head { width: 429px; height: 44px; padding: 0 14px; gap: 10px; background-color: transparent; align-items: center; }
+.vy-disclosure-body { width: 429px; padding: 0 14px 12px 38px; }
+
+.vy-empty { width: 429px; padding: 18px 16px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); align-items: center; gap: 6px; }
+.vy-empty-icon { width: 48px; height: 48px; border-radius: var(--radius-lg); background-color: var(--surface-sunken); border: 1px solid var(--line); align-items: center; justify-content: center; }
+
+.vy-table-wrap { width: 429px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--surface-raised); overflow: hidden; }
+.vy-table-head { width: 429px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--line); align-items: center; }
+.vy-table-row { width: 429px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--line); background-color: transparent; align-items: center; }
+.vy-table-row.is-selected { background-color: var(--accent-soft); }
+.vy-th-name { width: 150px; height: 16px; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+.vy-th-surface { width: 160px; height: 16px; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+.vy-th-num { width: 90px; height: 16px; font-size: 11px; font-weight: 600; color: var(--ink-muted); text-align: right; }
+.vy-td-name { width: 150px; height: 18px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.vy-td-surface { width: 160px; height: 18px; font-size: 13px; color: var(--ink-muted); }
+.vy-td-num { width: 90px; height: 18px; font-size: 13px; color: var(--ink); text-align: right; }
+
+/* Badge + Tag + Avatar */
+.vy-pill { height: 22px; padding: 0 8px; gap: 5px; border-radius: var(--radius-pill); background-color: var(--surface-sunken); border: 1px solid var(--line); align-items: center; justify-content: center; }
+.vy-pill-accent { background-color: var(--accent); border-color: var(--accent); }
+.vy-pill-ember { background-color: var(--ember); border-color: var(--ember); }
+.vy-pill-success { background-color: var(--success-soft); border-color: transparent; }
+.vy-pill-warning { background-color: var(--warning-soft); border-color: transparent; }
+.vy-pill-danger { background-color: var(--danger-soft); border-color: transparent; }
+.vy-pill-txt { height: 16px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.vy-pill-txt-on { height: 16px; font-size: 12px; font-weight: 600; color: var(--on-accent); }
+.vy-dot-success { width: 6px; height: 6px; border-radius: var(--radius-pill); background-color: var(--success); }
+.vy-dot-warning { width: 6px; height: 6px; border-radius: var(--radius-pill); background-color: var(--warning); }
+.vy-dot-danger { width: 6px; height: 6px; border-radius: var(--radius-pill); background-color: var(--danger); }
+
+.vy-tag { height: 24px; padding: 0 8px; gap: 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); background-color: var(--surface-raised); align-items: center; }
+.vy-tag.is-pressed { background-color: var(--accent-soft); border-color: var(--accent); }
+.vy-tag-removable { height: 24px; padding: 0 4px 0 8px; }
+.vy-tag-txt { height: 16px; font-size: 12px; font-weight: 500; color: var(--ink); }
+.vy-swatch-teal { width: 8px; height: 8px; border-radius: 2px; background-color: var(--accent); }
+.vy-tag-remove { width: 18px; height: 18px; border-radius: var(--radius-xs); background-color: transparent; align-items: center; justify-content: center; }
+
+.vy-avatar-row { gap: 12px; align-items: center; }
+.vy-avatar { width: 32px; height: 32px; border-radius: var(--radius-pill); background-color: var(--accent-soft); align-items: center; justify-content: center; }
+.vy-avatar-24 { width: 24px; height: 24px; }
+.vy-avatar-40 { width: 40px; height: 40px; }
+.vy-avatar-56 { width: 56px; height: 56px; }
+.vy-av-txt { width: 24px; height: 16px; font-size: 12px; font-weight: 600; color: var(--ink); text-align: center; }
+.vy-av-txt-sm { width: 20px; height: 14px; font-size: 10px; font-weight: 600; color: var(--ink); text-align: center; }
+.vy-av-txt-md { width: 30px; height: 18px; font-size: 14px; font-weight: 600; color: var(--ink); text-align: center; }
+.vy-av-txt-lg { width: 40px; height: 24px; font-size: 18px; font-weight: 600; color: var(--ink); text-align: center; }
+.vy-presence { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: var(--radius-pill); border: 2px solid var(--surface-base); background-color: var(--success); }
+.vy-presence-away { background-color: var(--warning); }
+.vy-presence-busy { background-color: var(--danger); }
+.vy-avatar-stack { align-items: center; }
+.vy-avatar-stack-item { border: 2px solid var(--surface-base); margin-left: -8px; }
+.vy-av-ember { background-color: var(--ember-soft); }
+
+/* Banners, Progress, Spinner, Tooltip */
+.vy-banner { padding: 10px 14px; gap: 8px; border-radius: var(--radius-lg); border: 1px solid var(--line); background-color: var(--accent-soft); align-items: center; }
+.vy-banner-pair { width: 840px; gap: 10px; }
+.vy-banner-half { width: 415px; }
+.vy-banner-success { background-color: var(--success-soft); }
+.vy-banner-warning { background-color: var(--warning-soft); }
+.vy-banner-danger { background-color: var(--danger-soft); }
+.vy-banner-attention { background-color: var(--ember-soft); }
+.vy-banner-icon-accent { width: 16px; height: 18px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.vy-banner-icon-ok { width: 16px; height: 18px; font-size: 14px; font-weight: 600; color: var(--success); }
+.vy-banner-icon-warn { width: 16px; height: 18px; font-size: 14px; font-weight: 600; color: var(--warning); }
+.vy-banner-icon-bad { width: 16px; height: 18px; font-size: 14px; font-weight: 600; color: var(--danger); }
+.vy-banner-icon-ember { width: 16px; height: 18px; font-size: 14px; font-weight: 600; color: var(--ember); }
+.vy-banner-close { width: 22px; height: 22px; background-color: transparent; margin-left: 8px; align-items: center; justify-content: center; }
+
+.vy-progress { width: 320px; height: 5px; border-radius: var(--radius-pill); background-color: var(--line); overflow: hidden; }
+.vy-progress-fill { height: 5px; border-radius: var(--radius-pill); background-color: var(--accent); }
+.vy-progress-success { background-color: var(--success); }
+.vy-progress-indet { margin-left: 72px; }
+.vy-spinner-row { gap: 12px; align-items: center; margin-top: 4px; }
+.vy-spinner { width: 20px; height: 20px; border-radius: var(--radius-pill); border: 2px solid var(--line); border-top: 2px solid var(--accent); }
+.vy-spinner-sm { width: 16px; height: 16px; }
+.vy-spinner-lg { width: 30px; height: 30px; border-width: 3px; border-top-width: 3px; }
+
+.vy-tip { padding: 5px 10px; gap: 8px; border-radius: var(--radius-sm); background-color: var(--ink); align-items: center; }
+.vy-tip-txt { height: 16px; font-size: 12px; color: var(--surface-base); }
+.vy-tip-kbd { padding: 1px 5px; border-radius: var(--radius-xs); border: 1px solid var(--line-strong); }
+.vy-tip-kbd-txt { height: 14px; font-size: 11px; color: var(--surface-base); }
+
+/* Clear Glass Shelf (Bottom Centered Dock) */
+.vy-shelf { height: 54px; padding: 5px 10px; gap: 8px; border-radius: var(--radius-2xl); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); border-top: 1px solid var(--rim-top); align-items: center; shadow-blur: 24px; shadow-offset-y: 8px; shadow-color: rgba(16, 26, 28, 0.16); }
+.vy-shelf-group { gap: 4px; align-items: center; }
+.vy-shelf-sep { width: 1px; height: 24px; background-color: var(--line); margin: 0 4px; }
+.vy-shelf-tile { width: 44px; height: 44px; border-radius: var(--radius-md); background-color: transparent; align-items: center; justify-content: center; }
+.vy-shelf-tile.is-active { background-color: var(--accent-soft); }
+.vy-verya-mark { width: 20px; height: 20px; border-radius: 6px; background-color: var(--accent); gradient-end-color: var(--ember); gradient-angle: 135.0; }
+.vy-shelf-glyph { width: 22px; height: 22px; font-size: 17px; color: var(--ink); text-align: center; }
+.vy-appicon { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; }
+.vy-app-teal { background-color: var(--accent); }
+.vy-app-slate { background-color: #4c5a5eff; }
+.vy-app-ember { background-color: var(--ember); }
+.vy-app-blue { background-color: #2c6e91ff; }
+.vy-appicon-txt { width: 18px; height: 18px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: center; }
+.vy-halo { position: absolute; bottom: 2px; left: 19px; width: 6px; height: 3px; border-radius: var(--radius-pill); background-color: var(--ink-muted); }
+.vy-halo-focused { left: 14px; width: 16px; background-color: var(--accent); }
+.vy-halo-attention { left: 14px; width: 16px; background-color: var(--ember); }
+.vy-shelf-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background-color: var(--ember); align-items: center; justify-content: center; }
+.vy-badge-txt { width: 10px; height: 14px; font-size: 11px; font-weight: 600; color: var(--on-ember); text-align: center; }
+.vy-tray { height: 36px; padding: 0 12px; border-radius: var(--radius-md); background-color: transparent; align-items: center; justify-content: center; }
+.vy-tray-glyph { width: 68px; height: 18px; font-size: 13px; color: var(--ink); text-align: center; }
+.vy-clock { height: 36px; padding: 0 10px; border-radius: var(--radius-md); background-color: transparent; flex-direction: column; align-items: flex-end; justify-content: center; }
+.vy-clock-time { width: 68px; height: 16px; font-size: 12px; font-weight: 600; color: var(--ink); text-align: right; }
+.vy-clock-date { width: 68px; height: 15px; font-size: 11px; color: var(--ink-muted); text-align: right; }
+
+/* Floating Overlays (Z-order above Window & Shelf) */
+.vy-launcher { position: absolute; left: 260px; bottom: 78px; width: 380px; padding: 16px; gap: 12px; border-radius: var(--radius-2xl); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); border-top: 1px solid var(--rim-top); shadow-blur: 32px; shadow-color: rgba(16, 26, 28, 0.22); }
+.vy-search-pill { width: 346px; height: 36px; padding: 0 12px; border-radius: var(--radius-md); background-color: var(--surface-sunken); border: 1px solid var(--line-strong); align-items: center; }
+.vy-launch-tile { width: 108px; height: 54px; padding: 8px 10px; border-radius: var(--radius-lg); background-color: var(--surface-raised); border: 1px solid var(--line); flex-direction: column; gap: 2px; }
+
+.vy-qs { position: absolute; right: 170px; bottom: 78px; width: 416px; padding: 18px; gap: 10px; border-radius: var(--radius-2xl); background-color: var(--glass-pane); backdrop-filter: blur(var(--blur-pane)) saturate(1.5); border: 1px solid var(--glass-edge); border-top: 1px solid var(--rim-top); shadow-blur: 32px; shadow-color: rgba(16, 26, 28, 0.22); }
+
+.vy-menu { position: absolute; left: 280px; top: 390px; width: 224px; padding: 6px; gap: 2px; border-radius: var(--radius-lg); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); shadow-blur: 24px; shadow-color: rgba(16, 26, 28, 0.20); }
+.vy-menu-heading { width: 200px; height: 18px; padding: 2px 8px; font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+.vy-menu-item { width: 210px; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); background-color: transparent; align-items: center; justify-content: space-between; }
+.vy-menu-item-danger { background-color: transparent; }
+.vy-menu-lbl { height: 18px; font-size: 13px; color: var(--ink); }
+.vy-menu-danger-lbl { height: 18px; font-size: 13px; color: var(--danger); }
+.vy-menu-kbd { height: 16px; font-size: 12px; color: var(--ink-muted); }
+.vy-menu-sep { width: 198px; height: 1px; background-color: var(--line); margin: 3px 6px; }
+
+.vy-popover { position: absolute; right: 100px; top: 380px; width: 276px; padding: 14px; gap: 6px; border-radius: var(--radius-lg); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); border-top: 1px solid var(--rim-top); shadow-blur: 28px; shadow-color: rgba(16, 26, 28, 0.22); }
+
+.vy-toast { position: absolute; right: 28px; bottom: 82px; width: 344px; padding: 12px 14px; gap: 12px; border-radius: var(--radius-lg); background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)) saturate(1.8); border: 1px solid var(--glass-edge); border-top: 1px solid var(--rim-top); align-items: flex-start; shadow-blur: 28px; shadow-color: rgba(16, 26, 28, 0.22); }
+.vy-toast-appicon { width: 32px; height: 32px; border-radius: var(--radius-md); background-color: var(--ember); align-items: center; justify-content: center; }
+.vy-toast-body { flex-grow: 1; gap: 3px; }
+.vy-toast-title-row { gap: 6px; align-items: center; }
+.vy-toast-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background-color: var(--ember); }
+.vy-toast-title { height: 18px; font-size: 13px; font-weight: 600; color: var(--ink); }
+
+.vy-scrim { position: absolute; left: 0px; top: 0px; width: 1200px; height: 760px; background-color: var(--scrim); align-items: center; justify-content: center; }
+.vy-dialog { width: 440px; border-radius: var(--radius-xl); background-color: var(--surface-base); border: 1px solid var(--glass-edge); overflow: hidden; shadow-blur: 40px; shadow-color: rgba(16, 26, 28, 0.28); }
+.vy-dialog-body { width: 440px; padding: 24px; gap: 10px; }
+.vy-dialog-text { width: 392px; height: 42px; font-size: 14px; color: var(--ink-muted); }
+.vy-dialog-foot { width: 440px; padding: 14px 24px; gap: 10px; background-color: var(--surface-sunken); border-top: 1px solid var(--line); justify-content: flex-end; align-items: center; }
+</style>

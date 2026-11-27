@@ -16,7 +16,7 @@ Windows x64 is first-class; Linux (WSL/Vulkan 1.3/XCB/`xkbcommon`/Wayland seam/F
 - `include/ptah/` — Versioned C11 ABI headers (`ptah.h`, `ptah_framework.h`).
 - `bindings/` — External typed runtime veneers (`cpp/ptah.hpp`, `crux/ptah.cx`, `csharp/Ptah.cs`).
 - `tools/` — `ptah-cli` (`check`, `build`, `inspect`, `watch`, `bindgen`, `lsp`), `ptah-bench`, `ptah-gpu-bench`, `ptah-showcase` (live interactive desktop showcase app), `bindgen/gen.py`, `compile_shaders.py`, `bench_baselines.py`, `check_perf_gate.py`, `check.ps1`, `check-linux.sh`.
-- `examples/` — `examples/workbench/` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`) and `examples/design_systems/` (7 unstyled `headless/` control templates + exact `lumen/` and `ember_ash/` showcases).
+- `examples/` — `examples/workbench/` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`) and `examples/design_systems/` (7 unstyled `headless/` control templates, exact `lumen/` 37-component VeryaOS Lumen showcase [`lumen_full_showcase.uix`](examples/design_systems/lumen/lumen_full_showcase.uix), and `ember_ash/` showcases).
 - `tests/` — Cross-process C/C++/Crux/C# ABI hosts, UIA probe (`tests/uia/`), Linux AT-SPI2 D-Bus probe (`tests/linux/`), and Python test suites (`tests/tools/`).
 
 ## Build & Verify
@@ -38,8 +38,11 @@ C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/compile_
 C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/check_perf_gate.py
 
 # Live interactive design-system showcase window (Windows D3D12 / Vulkan)
+# Modes: lumen-light (default), lumen-dark, lumen-lite, ember-ash
+# Hotkeys (when no text field is focused): 1-4 / Numpad 1-4 switch theme, S saves QOI screenshot, Esc exits
 C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe build --offline --release --manifest-path tools/ptah-showcase/crux.toml
 tools/ptah-showcase/.crux/build/release/ptah_showcase.exe
+# Useful flags: --mode <name>, --vulkan, --warp, --smoke, --dump-dir <dir>
 ```
 
 ### Linux (WSL Ubuntu)

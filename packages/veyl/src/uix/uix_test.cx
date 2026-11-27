@@ -9,8 +9,10 @@ import behavior::plugin::PluginOutcome;
 import bundle::format::Bundle;
 import bundle::format::empty_bundle;
 import controls::showcase::compile_ember_ash_showcase;
+import controls::showcase::compile_lumen_full_showcase;
 import controls::showcase::compile_lumen_showcase;
 import controls::showcase::ember_ash_showcase_component_name;
+import controls::showcase::lumen_full_showcase_component_name;
 import controls::showcase::lumen_showcase_component_name;
 import framework::store::ComponentInstance;
 import framework::vm::Value;
@@ -124,8 +126,11 @@ test "uix_multi_file_composition_slots_props_and_event_bubbling" {
     let proj = compile_uix_project(srcs.as_slice());
     if (!proj.ok || proj.diags.has_errors) {
         for (var di: usize = 0; di < proj.diags.items.len(); di += 1) {
-            discard io::eprintln(proj.diags.items[di].code.view());
-            discard io::eprintln(proj.diags.items[di].message.view());
+            let dd = &proj.diags.items[di];
+            var msg = String.from(dd.code.view());
+            msg.push_str(": ");
+            msg.push_str(dd.message.view());
+            discard io::eprintln(msg.view());
         }
     }
     assert(proj.ok && !proj.diags.has_errors, "multi-file project compiles cleanly");
@@ -434,4 +439,41 @@ test "uix_headless_controls_match_lumen_and_ember_ash_design_systems" {
         assert(enodes.style_at(btn_nid.index()).radii[0] == 5.0, "Ember & Ash button radius == 5px");
     }
     einst.unmount(&mut enodes, &mut ea11y);
+}
+
+test "lumen_full_showcase_compiles_mounts_and_switches_themes" {
+    let proj = compile_lumen_full_showcase();
+    if (!proj.ok || proj.diags.has_errors) {
+        for (var di: usize = 0; di < proj.diags.items.len(); di += 1) {
+            let dd = &proj.diags.items[di];
+            var msg = String.from(dd.code.view());
+            msg.push_str(": ");
+            msg.push_str(dd.message.view());
+            discard io::eprintln(msg.view());
+        }
+    }
+    assert(proj.ok && !proj.diags.has_errors, "Full 37-component Lumen showcase compiles cleanly");
+
+    var nodes = NodeStore.new(8192);
+    var a11y = A11yRegistry.new(8192);
+    var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var c_idx: usize = 0;
+    if let si = bun.find_component(lumen_full_showcase_component_name()) { c_idx = si; }
+    else { assert(false, "veryaos.LumenFullShowcase present in bundle"); }
+
+    var inst = match ComponentInstance.mount(move bun, c_idx, &mut nodes, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(inst.root_node.is_valid(), "Full Lumen showcase mounted cleanly");
+    assert(nodes.style_at(inst.root_node.index()).bg_rgba == 0xE3EA_E9FF, "Full Lumen Light desktop == #e3eae9");
+
+    assert(inst.set_theme_by_name("dark", 0, &mut nodes), "switched full showcase to dark theme");
+    assert(nodes.style_at(inst.root_node.index()).bg_rgba == 0x0B11_13FF, "Full Lumen Dark desktop == #0b1113");
+
+    assert(inst.set_theme_by_name("lite", 0, &mut nodes), "switched full showcase to lite theme");
+    assert(nodes.style_at(inst.root_node.index()).bg_rgba == 0xE3EA_E9FF, "Full Lumen Lite desktop == #e3eae9");
+
+    assert(inst.set_theme_by_name("default", 0, &mut nodes), "switched full showcase back to light theme");
+    inst.unmount(&mut nodes, &mut a11y);
 }
