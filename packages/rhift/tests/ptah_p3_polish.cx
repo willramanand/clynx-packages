@@ -15,7 +15,7 @@ import rhift::AlphaMode;
 import rhift::Backend;
 import rhift::BufferDesc;
 import rhift::BufferUsage;
-import rhift::clear_color_unspecified;
+import rhift::CLEAR_COLOR_UNSPECIFIED;
 import rhift::ColorAttachment;
 import rhift::DebugLevel;
 import rhift::Device;
@@ -608,8 +608,8 @@ fn verify_multi_color_clear<B: Backend>(dev: &mut Device<B>, label: StringView):
         }
     }
 
-    // Also test explicit `clear_color_unspecified()` sentinel helper!
-    let _check_sentinel = clear_color_unspecified();
+    // Also test explicit `CLEAR_COLOR_UNSPECIFIED` cross-package constant sentinel!
+    let _check_sentinel = CLEAR_COLOR_UNSPECIFIED;
     if (_check_sentinel[3] >= 0.0) { rc = 22; }
 
     try dev.core.retire_texture_view(move rtv, sub_last);

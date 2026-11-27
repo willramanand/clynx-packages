@@ -513,7 +513,7 @@ struct Desc {
 - **What Crux should do**: Support `null` as a constant default initializer for `T?` fields regardless of whether `T` is a scalar or composite struct.
 
 ## F-042 (Ptah P3): Referencing a cross-package `pub const` of fixed-array float type (`f32[4]`) triggers `E9000` IR type mismatch
-- **Status**: open
+- **Status**: resolved in cairn `d4207446` (`RF2.d.1`; replaced `clear_color_unspecified()` with `pub const CLEAR_COLOR_UNSPECIFIED: f32[4]`, verified cross-package from `tests/ptah_p3_polish.cx`)
 - **Severity**: ugly
 - **Symptom**: Exporting `pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];` from a library package (`rhift`) and referencing it as a value from an integration test or downstream package fails during codegen with `error E9000: internal error: IR type mismatch: initializer: expected an integer type, got [4 x float]`. Using the same array literal directly as a struct field default (`pub clear_color: f32[4] = [-1.0, -1.0, -1.0, -1.0];`) works fine.
 - **Minimal repro**:

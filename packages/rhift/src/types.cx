@@ -747,10 +747,7 @@ pub struct AllocRequirements {
 // Sentinel clear values: negative alpha (`clear_color[3] < 0.0`) or negative depth
 // (`clear_depth < 0.0`) tells D3D12 to pass `pOptimizedClearValue = null`, avoiding
 // `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE` warnings on reusable render targets.
-// Exposed via function rather than cross-package `const f32[4]` (Crux E9000 workaround).
-pub fn clear_color_unspecified(): f32[4] {
-    return [-1.0, -1.0, -1.0, -1.0];
-}
+pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];
 pub const CLEAR_DEPTH_UNSPECIFIED: f32 = -1.0;
 
 pub struct TextureDesc {
@@ -761,7 +758,7 @@ pub struct TextureDesc {
     pub sample_count: u32 = 1;
     pub format: Format = Format.rgba8_unorm;
     pub usage: TextureUsageFlags;
-    pub clear_color: f32[4] = [-1.0, -1.0, -1.0, -1.0];
+    pub clear_color: f32[4] = CLEAR_COLOR_UNSPECIFIED;
     pub clear_depth: f32 = 1.0;
 }
 
