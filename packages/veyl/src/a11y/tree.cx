@@ -27,6 +27,7 @@ pub const ROLE_SWITCH: u16 = 13;
 pub const ROLE_CHECK_BOX: u16 = 14;
 pub const ROLE_STATUS: u16 = 15;
 pub const ROLE_ALERT: u16 = 16;
+pub const ROLE_SLIDER: u16 = 17;
 
 pub const A11Y_DISABLED: u16 = 1 << 0;
 pub const A11Y_READ_ONLY: u16 = 1 << 1;
@@ -248,6 +249,7 @@ pub fn role_name(role: u16): StringView {
     if (role == ROLE_CHECK_BOX) { return "CHECK_BOX"; }
     if (role == ROLE_STATUS) { return "STATUS"; }
     if (role == ROLE_ALERT) { return "ALERT"; }
+    if (role == ROLE_SLIDER) { return "SLIDER"; }
     return "GENERIC_CONTAINER";
 }
 

@@ -9,6 +9,8 @@ import a11y::tree::ROLE_IMAGE;
 import a11y::tree::ROLE_LABEL;
 import a11y::tree::ROLE_LIST;
 import a11y::tree::ROLE_LIST_ITEM;
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+import a11y::tree::ROLE_SLIDER;
 import a11y::tree::ROLE_TEXT_INPUT;
 import a11y::tree::ROLE_WINDOW;
 import behavior::plugin::BehaviorPluginRegistry;
@@ -32,8 +34,10 @@ import bundle::format::ELEM_BOX;
 import bundle::format::ELEM_BUTTON;
 import bundle::format::ELEM_IMAGE;
 import bundle::format::ELEM_LIST_ITEM;
+import bundle::format::ELEM_SLIDER;
 import bundle::format::ELEM_SVG;
 import bundle::format::ELEM_TEXT;
+import bundle::format::ELEM_TEXTAREA;
 import bundle::format::ELEM_TEXT_INPUT;
 import bundle::format::ELEM_VIRTUAL_LIST;
 import bundle::format::LoadDiag;
@@ -61,6 +65,9 @@ import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
+import bundle::format::PROP_DISMISS_OUTSIDE;
+import bundle::format::PROP_ELEMENT_ID;
+import bundle::format::PROP_ANCHOR_TARGET;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
 import bundle::format::PROP_FLEX_GROW;
@@ -102,6 +109,8 @@ import bundle::format::PROP_PAD_LEFT;
 import bundle::format::PROP_PAD_RIGHT;
 import bundle::format::PROP_PAD_TOP;
 import bundle::format::PROP_PLACEHOLDER;
+import bundle::format::PROP_PLACEMENT;
+import bundle::format::PROP_POINTER_EVENTS;
 import bundle::format::PROP_POSITION;
 import bundle::format::PROP_SHADOW2_BLUR;
 import bundle::format::PROP_SHADOW2_COLOR;
@@ -113,6 +122,9 @@ import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_SHADOW_OFFSET_X;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
+import bundle::format::PROP_SLIDER_MAX;
+import bundle::format::PROP_SLIDER_MIN;
+import bundle::format::PROP_SLIDER_STEP;
 import bundle::format::PROP_SVG_FILL_MODE;
 import bundle::format::PROP_SVG_PATH;
 import bundle::format::PROP_SVG_STROKE_W;
@@ -128,6 +140,7 @@ import bundle::format::STATE_ACTIVE;
 import bundle::format::STATE_DISABLED;
 import bundle::format::STATE_FOCUS;
 import bundle::format::STATE_FOCUS_VISIBLE;
+import bundle::format::STATE_FOCUS_WITHIN;
 import bundle::format::STATE_HOVER;
 import bundle::format::prop_is_color;
 import bundle::format::prop_is_string;
@@ -187,6 +200,7 @@ import tree::node_store::DIRTY_OWN_STYLE;
 import tree::node_store::FLAG_CLIP;
 import tree::node_store::FLAG_FOCUSABLE;
 import tree::node_store::FLAG_LAYOUT_BOUNDARY;
+import tree::node_store::FLAG_POINTER_NONE;
 import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NodeId;
 import tree::node_store::NodeKey;
@@ -538,6 +552,8 @@ fn role_for_elem(elem: u16): u16 {
     if (elem == ELEM_BUTTON) { return ROLE_BUTTON; }
     if (elem == ELEM_TEXT) { return ROLE_LABEL; }
     if (elem == ELEM_TEXT_INPUT) { return ROLE_TEXT_INPUT; }
+    if (elem == ELEM_TEXTAREA) { return ROLE_MULTILINE_TEXT_INPUT; }
+    if (elem == ELEM_SLIDER) { return ROLE_SLIDER; }
     if (elem == ELEM_VIRTUAL_LIST) { return ROLE_LIST; }
     if (elem == ELEM_LIST_ITEM) { return ROLE_LIST_ITEM; }
     if (elem == ELEM_IMAGE || elem == ELEM_SVG) { return ROLE_IMAGE; }
@@ -919,6 +935,48 @@ fn apply_style_op(
             ok(pe) => { pe.anim_flags = (op.value & 0xFF) as u8; },
             err(_) => {},
         };
+    } else if (op.prop == PROP_SLIDER_MIN && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.slider_min = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SLIDER_MAX && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.slider_max = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SLIDER_STEP && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.slider_step = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_ELEMENT_ID && has_str) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.element_id = String.from(bundle.str_at(str_id)); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_ANCHOR_TARGET && has_str) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.anchor_target = String.from(bundle.str_at(str_id)); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_PLACEMENT) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.placement = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_DISMISS_OUTSIDE) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.dismiss_outside = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_POINTER_EVENTS) {
+        let cur_f = store.link_at(slot).flags;
+        if (op.value != 0) {
+            discard store.set_flags(node, cur_f | FLAG_POINTER_NONE);
+        } else {
+            discard store.set_flags(node, cur_f & ~FLAG_POINTER_NONE);
+        }
     }
     discard store.mark_dirty(node, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
@@ -945,6 +1003,7 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         edit_site: NONE_U32,
         two_way_slot: 0,
         has_two_way: false,
+        two_way_binds: ArrayList<TwoWayBind>.new(),
         pending_transitions: ArrayList<PendingTransition>.new(),
         transitions_armed: false,
     };
@@ -978,6 +1037,13 @@ pub struct PluginSiteBinding {
     pub node: NodeId;
 }
 
+pub struct TwoWayBind {
+    pub local_site: u32;
+    pub slot: u16;
+    pub elem: u16;
+    pub slot_type: u32;
+}
+
 /// Reactive runtime component instance binding a validated `Bundle` into `NodeStore` + `A11yRegistry`.
 pub struct ComponentInstance {
     pub bundle: Bundle;
@@ -1000,6 +1066,7 @@ pub struct ComponentInstance {
     pub edit_site: u32;
     pub two_way_slot: u16;
     pub has_two_way: bool;
+    pub two_way_binds: ArrayList<TwoWayBind>;
     pub pending_transitions: ArrayList<PendingTransition>;
     pub transitions_armed: bool;
 }
@@ -1111,8 +1178,11 @@ fn ComponentInstance.mount_single_site(
         }
     }
 
-    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_BUTTON) {
+    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
         discard store.set_flags(nid, FLAG_VISIBLE | FLAG_FOCUSABLE);
+        if (srec.elem == ELEM_TEXTAREA) {
+            discard store.set_node_text(nid, "");
+        }
     } else if (srec.elem == ELEM_VIRTUAL_LIST) {
         discard store.set_flags(nid, FLAG_VISIBLE | FLAG_CLIP | FLAG_LAYOUT_BOUNDARY);
         store.style_mut_at(nid.index()).overflow_y = OVERFLOW_SCROLL;
@@ -1131,7 +1201,7 @@ fn ComponentInstance.mount_single_site(
     var role = role_for_elem(srec.elem);
     if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) { role = ROLE_WINDOW; }
     var spec = A11ySpec.new(role);
-    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_BUTTON) {
+    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
         spec.states = A11Y_FOCUSABLE;
     }
     if (srec.text != 0 && srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
@@ -1376,6 +1446,7 @@ pub fn ComponentInstance.mount(
     var edit_site: u32 = NONE_U32;
     var two_way_slot: u16 = 0;
     var has_two_way = false;
+    var two_way_binds = ArrayList<TwoWayBind>.new();
     var policy: BindPolicy = .queue;
 
     for (var bi: usize = 0; bi < bundle.binds.len(); bi += 1) {
@@ -1383,12 +1454,22 @@ pub fn ComponentInstance.mount(
         last_bind_values.push(.none_val);
         let br = &bundle.binds[bi];
         if (br.target_kind == BIND_TWO_WAY_VALUE && br.site >= comp.site_first && br.site < comp.site_first + comp.site_count) {
-            has_two_way = true;
-            edit_site = br.site - comp.site_first;
-            two_way_slot = br.extra as u16;
-            if ((two_way_slot as u32) < comp.slot_count) {
-                if (bundle.slots[(comp.slot_first + (two_way_slot as u32)) as usize].bind_policy == BIND_POLICY_REJECT) {
-                    policy = .reject;
+            let ls = br.site - comp.site_first;
+            let elem_kind = bundle.sites[br.site as usize].elem;
+            let sidx = br.extra as u16;
+            var sty: u32 = TYPE_STRING;
+            if ((sidx as u32) < comp.slot_count) {
+                sty = type_base(bundle.slots[(comp.slot_first + (sidx as u32)) as usize].type_word);
+            }
+            two_way_binds.push(TwoWayBind { local_site: ls, slot: sidx, elem: elem_kind, slot_type: sty });
+            if (!has_two_way && elem_kind == ELEM_TEXT_INPUT) {
+                has_two_way = true;
+                edit_site = ls;
+                two_way_slot = sidx;
+                if ((two_way_slot as u32) < comp.slot_count) {
+                    if (bundle.slots[(comp.slot_first + (two_way_slot as u32)) as usize].bind_policy == BIND_POLICY_REJECT) {
+                        policy = .reject;
+                    }
                 }
             }
         }
@@ -1418,6 +1499,7 @@ pub fn ComponentInstance.mount(
         edit_site: edit_site,
         two_way_slot: two_way_slot,
         has_two_way: has_two_way,
+        two_way_binds: move two_way_binds,
         pending_transitions: ArrayList<PendingTransition>.new(),
         transitions_armed: false,
     };
@@ -1553,14 +1635,39 @@ fn ComponentInstance.apply_binding_value_for(
             discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
         }
     } else if (br.target_kind == BIND_TWO_WAY_VALUE && owner < 0) {
-        discard self.edit_ctrl.host_set_value(val.as_str_view());
+        let sr_elem = self.bundle.sites[(c.site_first + local_s) as usize].elem;
         let nid = self.owner_site_node(owner, local_s);
-        if (nid.is_valid()) {
-            discard store.set_node_text(nid, self.edit_ctrl.value());
-            var spec = A11ySpec.new(ROLE_TEXT_INPUT);
-            spec.states = A11Y_FOCUSABLE;
-            spec.value = String.from(self.edit_ctrl.value());
-            a11y.set_spec(nid, move spec);
+        if (sr_elem == ELEM_SLIDER) {
+            let sv: f32 = match &val {
+                .f64_val { v } => (*v) as f32,
+                .i64_val { v } => (*v) as f32,
+                _ => val.as_f32(),
+            };
+            if (nid.is_valid()) {
+                match store.ensure_paint_ext_mut(nid) {
+                    ok(pe) => { pe.slider_val = sv; },
+                    err(_) => {},
+                };
+                var spec = A11ySpec.new(ROLE_SLIDER);
+                spec.states = A11Y_FOCUSABLE;
+                a11y.set_spec(nid, move spec);
+                discard store.mark_dirty(nid, DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+            }
+        } else {
+            let txt_sv = val.as_str_view();
+            if (local_s == self.edit_site) {
+                discard self.edit_ctrl.host_set_value(txt_sv);
+            }
+            if (nid.is_valid()) {
+                var disp = txt_sv;
+                if (local_s == self.edit_site) { disp = self.edit_ctrl.value(); }
+                discard store.set_node_text(nid, disp);
+                var spec = A11ySpec.new(role_for_elem(sr_elem));
+                spec.states = A11Y_FOCUSABLE;
+                spec.value = String.from(disp);
+                a11y.set_spec(nid, move spec);
+                discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+            }
         }
     } else if (br.target_kind == BIND_STYLE_NUM) {
         let nid = self.owner_site_node(owner, local_s);
@@ -1832,6 +1939,7 @@ fn ComponentInstance.reset_and_reapply_site_style(
         };
     }
 
+    store.reset_node_text_style(nid);
     if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
         let prog = &self.bundle.style_progs[sr.style as usize];
         for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
@@ -1997,8 +2105,10 @@ pub fn ComponentInstance.update_interactive_states(
 ): bool {
     var hov_chain = ArrayList<NodeId>.new();
     var act_chain = ArrayList<NodeId>.new();
+    var foc_chain = ArrayList<NodeId>.new();
     collect_ancestor_chain(&*store, root, hovered, &mut hov_chain);
     collect_ancestor_chain(&*store, root, captured, &mut act_chain);
+    collect_ancestor_chain(&*store, root, focused, &mut foc_chain);
 
     var any_changed = false;
     let c = self.bundle.comps[self.comp_idx];
@@ -2009,9 +2119,10 @@ pub fn ComponentInstance.update_interactive_states(
         var want: u16 = 0;
         if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
         if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
+        if (node_in_chain(nid, &foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
         if (nid.eq(focused)) {
             want = want | STATE_FOCUS;
-            if (focus_visible || sr.elem == ELEM_TEXT_INPUT) { want = want | STATE_FOCUS_VISIBLE; }
+            if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
         }
         if ((local_s as usize) < self.site_states.len() && self.site_states[local_s as usize] != want) {
             self.site_states[local_s as usize] = want;
@@ -2032,9 +2143,10 @@ pub fn ComponentInstance.update_interactive_states(
             var want: u16 = 0;
             if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
             if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
+            if (node_in_chain(nid, &foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
             if (nid.eq(focused)) {
                 want = want | STATE_FOCUS;
-                if (focus_visible || sr.elem == ELEM_TEXT_INPUT) { want = want | STATE_FOCUS_VISIBLE; }
+                if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
             }
             if ((local_s as usize) < self.children[ci].site_states.len() && self.children[ci].site_states[local_s as usize] != want) {
                 self.children[ci].site_states[local_s as usize] = want;
@@ -2381,6 +2493,122 @@ pub fn ComponentInstance.attach_plugins(
         try self.attach_plugins_for(ci as i32, reg);
     }
     return ok();
+}
+
+pub fn ComponentInstance.elem_for_node(self: &ComponentInstance, nid: NodeId): u16 {
+    if (!nid.is_valid()) { return 0; }
+    let sf = self.bundle.comps[self.comp_idx].site_first;
+    for (var i: usize = 0; i < self.site_nodes.len(); i += 1) {
+        if (self.site_nodes[i].eq(nid)) {
+            return self.bundle.sites[(sf as usize) + i].elem;
+        }
+    }
+    return 0;
+}
+
+fn store_sv_eq(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) { return false; }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+pub fn ComponentInstance.dispatch_node_event(
+    self: &mut ComponentInstance,
+    nid: NodeId,
+    event_name: StringView,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): bool {
+    if (!nid.is_valid()) { return false; }
+    let comp = &self.bundle.comps[self.comp_idx];
+    let sf = comp.site_first;
+    for (var ls: u32 = 0; ls < (self.site_nodes.len() as u32); ls += 1) {
+        if (self.site_nodes[ls as usize].eq(nid)) {
+            let abs_s = sf + ls;
+            var matched_ev: u32? = null;
+            for (var oi: usize = 0; oi < self.bundle.onevs.len(); oi += 1) {
+                let ov = &self.bundle.onevs[oi];
+                if (ov.site == abs_s && store_sv_eq(self.bundle.str_at(ov.event), event_name)) {
+                    matched_ev = ov.event;
+                    break;
+                }
+            }
+            if let ev_id = matched_ev {
+                let empty_args = ArrayList<Value>.new();
+                discard self.dispatch_event(ls, ev_id, &empty_args, store, a11y, now_ms);
+                return true;
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+pub fn ComponentInstance.set_two_way_str_for_node(
+    self: &mut ComponentInstance,
+    nid: NodeId,
+    text: StringView,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): bool {
+    if (!nid.is_valid()) { return false; }
+    var target_slot: u16? = null;
+    for (var i: usize = 0; i < self.two_way_binds.len(); i += 1) {
+        let tb = self.two_way_binds[i];
+        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(nid)) {
+            target_slot = tb.slot;
+            break;
+        }
+    }
+    if let sl = target_slot {
+        var txn = self.begin_txn();
+        txn.set_value(&self.bundle, sl, .str_val { v: String.from(text) });
+        discard self.commit_txn(move txn, store, a11y, now_ms);
+        return true;
+    }
+    return false;
+}
+
+pub fn ComponentInstance.set_two_way_f64_for_node(
+    self: &mut ComponentInstance,
+    nid: NodeId,
+    v: f64,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): bool {
+    if (!nid.is_valid()) { return false; }
+    var target_slot: u16? = null;
+    var target_ty: u32 = TYPE_F64;
+    for (var i: usize = 0; i < self.two_way_binds.len(); i += 1) {
+        let tb = self.two_way_binds[i];
+        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(nid)) {
+            target_slot = tb.slot;
+            target_ty = tb.slot_type;
+            break;
+        }
+    }
+    if let sl = target_slot {
+        var txn = self.begin_txn();
+        if (target_ty == TYPE_I64) {
+            var rv = v;
+            if (rv >= 0.0) { rv += 0.5; } else { rv -= 0.5; }
+            txn.set_value(&self.bundle, sl, .i64_val { v: rv as i64 });
+        } else {
+            txn.set_value(&self.bundle, sl, .f64_val { v: v });
+        }
+        discard self.commit_txn(move txn, store, a11y, now_ms);
+        return true;
+    }
+    return false;
 }
 
 /// Dispatches an event to the plugin attached at root `local_site` and commits any emitted `@state` write.

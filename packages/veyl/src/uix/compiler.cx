@@ -40,8 +40,10 @@ import bundle::format::ELEM_BOX;
 import bundle::format::ELEM_BUTTON;
 import bundle::format::ELEM_IMAGE;
 import bundle::format::ELEM_LIST_ITEM;
+import bundle::format::ELEM_SLIDER;
 import bundle::format::ELEM_SVG;
 import bundle::format::ELEM_TEXT;
+import bundle::format::ELEM_TEXTAREA;
 import bundle::format::ELEM_TEXT_INPUT;
 import bundle::format::ELEM_VIRTUAL_LIST;
 import bundle::format::EventArg;
@@ -119,7 +121,10 @@ import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
+import bundle::format::PROP_DISMISS_OUTSIDE;
+import bundle::format::PROP_ELEMENT_ID;
 import bundle::format::PROP_FG_COLOR;
+import bundle::format::PROP_ANCHOR_TARGET;
 import bundle::format::PROP_FLEX_DIR;
 import bundle::format::PROP_FLEX_GROW;
 import bundle::format::PROP_FLEX_SHRINK;
@@ -160,6 +165,8 @@ import bundle::format::PROP_PAD_LEFT;
 import bundle::format::PROP_PAD_RIGHT;
 import bundle::format::PROP_PAD_TOP;
 import bundle::format::PROP_PLACEHOLDER;
+import bundle::format::PROP_PLACEMENT;
+import bundle::format::PROP_POINTER_EVENTS;
 import bundle::format::PROP_POSITION;
 import bundle::format::PROP_SHADOW2_BLUR;
 import bundle::format::PROP_SHADOW2_COLOR;
@@ -171,6 +178,9 @@ import bundle::format::PROP_SHADOW_COLOR;
 import bundle::format::PROP_SHADOW_OFFSET_X;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
+import bundle::format::PROP_SLIDER_MAX;
+import bundle::format::PROP_SLIDER_MIN;
+import bundle::format::PROP_SLIDER_STEP;
 import bundle::format::PROP_SVG_FILL_MODE;
 import bundle::format::PROP_SVG_PATH;
 import bundle::format::PROP_SVG_STROKE_W;
@@ -186,6 +196,7 @@ import bundle::format::STATE_ACTIVE;
 import bundle::format::STATE_DISABLED;
 import bundle::format::STATE_FOCUS;
 import bundle::format::STATE_FOCUS_VISIBLE;
+import bundle::format::STATE_FOCUS_WITHIN;
 import bundle::format::STATE_HOVER;
 import bundle::format::StyleCond;
 import bundle::format::StyleTrans;
@@ -1692,6 +1703,10 @@ fn compile_css_rule_list(
                 var tnum: u32 = 0;
                 if (contains_substr(pv, "tabular-nums")) { tnum = 1; }
                 ops.push(StyleOp { prop: PROP_TABULAR_NUMS, vkind: VKIND_LIT, unit: 0, value: tnum });
+            } else if (sv_eq(pn, "pointer-events")) {
+                var pev: u32 = 0;
+                if (sv_eq(pv, "none")) { pev = 1; }
+                ops.push(StyleOp { prop: PROP_POINTER_EVENTS, vkind: VKIND_LIT, unit: 0, value: pev });
             } else if (sv_eq(pn, "cursor")) {
                 var cur_id: u8 = CURSOR_DEFAULT;
                 if (sv_eq(pv, "pointer")) { cur_id = CURSOR_POINTER; }
@@ -2027,6 +2042,8 @@ fn elem_code_for_tag(tag: StringView): u16 {
     if (sv_eq(tag, "text")) { return ELEM_TEXT; }
     if (sv_eq(tag, "button")) { return ELEM_BUTTON; }
     if (sv_eq(tag, "text-input")) { return ELEM_TEXT_INPUT; }
+    if (sv_eq(tag, "textarea")) { return ELEM_TEXTAREA; }
+    if (sv_eq(tag, "slider")) { return ELEM_SLIDER; }
     if (sv_eq(tag, "virtual-list")) { return ELEM_VIRTUAL_LIST; }
     if (sv_eq(tag, "list-item")) { return ELEM_LIST_ITEM; }
     if (sv_eq(tag, "svg")) { return ELEM_SVG; }
@@ -2295,6 +2312,7 @@ fn split_selector_pseudo(part: StringView, out_base: &mut String, out_mask: &mut
         else if (sv_eq(p, "active")) { mask = mask | STATE_ACTIVE; }
         else if (sv_eq(p, "focus")) { mask = mask | STATE_FOCUS; }
         else if (sv_eq(p, "focus-visible")) { mask = mask | STATE_FOCUS_VISIBLE; }
+        else if (sv_eq(p, "focus-within")) { mask = mask | STATE_FOCUS_WITHIN; }
         else if (sv_eq(p, "disabled")) { mask = mask | STATE_DISABLED; }
         else { return false; }
     }
@@ -2399,10 +2417,10 @@ fn Compiler.emit_cond_blocks(
     out_first: &mut u32,
     out_count: &mut u16,
 ) {
-    let masks: u16[5] = [STATE_HOVER, STATE_FOCUS, STATE_FOCUS_VISIBLE, STATE_ACTIVE, STATE_DISABLED];
+    let masks: u16[6] = [STATE_HOVER, STATE_FOCUS, STATE_FOCUS_VISIBLE, STATE_FOCUS_WITHIN, STATE_ACTIVE, STATE_DISABLED];
     *out_first = self.w.style_conds.len() as u32;
     var count: u16 = 0;
-    for (var mi: usize = 0; mi < 5; mi += 1) {
+    for (var mi: usize = 0; mi < 6; mi += 1) {
         var cops = ArrayList<StyleOp>.new();
         self.collect_matching_ops_state(tag, class_str, "", masks[mi], &mut cops);
         if (!cops.is_empty()) {
@@ -2485,10 +2503,10 @@ fn css_prop_id_for_style_bind(pn: StringView): u16? {
 fn Compiler.apply_styles_for_elem(self: &mut Compiler, tag: StringView, class_str: StringView, ops: &mut ArrayList<StyleOp>) {
     if (sv_eq(tag, "row")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
-    } else if (sv_eq(tag, "button")) {
+    } else if (sv_eq(tag, "button") || sv_eq(tag, "slider")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
         ops.push(StyleOp { prop: PROP_CURSOR, vkind: VKIND_LIT, unit: 0, value: CURSOR_POINTER as u32 });
-    } else if (sv_eq(tag, "text-input")) {
+    } else if (sv_eq(tag, "text-input") || sv_eq(tag, "textarea")) {
         ops.push(StyleOp { prop: PROP_CURSOR, vkind: VKIND_LIT, unit: 0, value: CURSOR_TEXT as u32 });
     } else if (sv_eq(tag, "column")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 1 });
@@ -2708,6 +2726,13 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     var class_str = String.new();
     var placeholder_str = String.new();
     var img_src_str = String.new();
+    var elem_id_str = String.new();
+    var anchor_str = String.new();
+    var placement_str = String.new();
+    var dismiss_str = String.new();
+    var min_str = String.new();
+    var max_str = String.new();
+    var step_str = String.new();
     var static_text_sid: u32 = 0;
 
     for (var ai: u32 = 0; ai < nattr_count; ai += 1) {
@@ -2717,6 +2742,13 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         if (a.kind == ATTR_STATIC && a.name == "class") { class_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "placeholder") { placeholder_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "src") { img_src_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "id") { elem_id_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "anchor") { anchor_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "placement") { placement_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "dismiss-on-outside-click") { dismiss_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "min") { min_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "max") { max_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "step") { step_str = String.from(a.str_val.view()); }
     }
 
     // Build StyleProg from utilities + matched <style> rules + conditional pseudo-class blocks
@@ -2725,6 +2757,46 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     if (!placeholder_str.is_empty()) {
         let psid = self.w.intern_str(placeholder_str.view());
         style_ops.push(StyleOp { prop: PROP_PLACEHOLDER, vkind: VKIND_LIT, unit: 0, value: psid });
+    }
+    if (!elem_id_str.is_empty()) {
+        let esid = self.w.intern_str(elem_id_str.view());
+        style_ops.push(StyleOp { prop: PROP_ELEMENT_ID, vkind: VKIND_LIT, unit: 0, value: esid });
+    }
+    if (!anchor_str.is_empty()) {
+        let asid = self.w.intern_str(anchor_str.view());
+        style_ops.push(StyleOp { prop: PROP_ANCHOR_TARGET, vkind: VKIND_LIT, unit: 0, value: asid });
+    }
+    if (!placement_str.is_empty()) {
+        var pv_code: u32 = 0;
+        let psv = placement_str.view();
+        if (sv_eq(psv, "bottom-end")) { pv_code = 1; }
+        else if (sv_eq(psv, "top-start")) { pv_code = 2; }
+        else if (sv_eq(psv, "top-end")) { pv_code = 3; }
+        else if (sv_eq(psv, "right-start")) { pv_code = 4; }
+        else if (sv_eq(psv, "left-start")) { pv_code = 5; }
+        style_ops.push(StyleOp { prop: PROP_PLACEMENT, vkind: VKIND_LIT, unit: 0, value: pv_code });
+    }
+    if (!dismiss_str.is_empty()) {
+        var dcode: u32 = 1;
+        if (sv_eq(dismiss_str.view(), "false") || sv_eq(dismiss_str.view(), "0")) { dcode = 2; }
+        style_ops.push(StyleOp { prop: PROP_DISMISS_OUTSIDE, vkind: VKIND_LIT, unit: 0, value: dcode });
+    }
+    if (sv_eq(tag, "slider")) {
+        if (!min_str.is_empty()) {
+            if let v = parse_f64_lit(min_str.view()) {
+                style_ops.push(StyleOp { prop: PROP_SLIDER_MIN, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(v as f32) });
+            }
+        }
+        if (!max_str.is_empty()) {
+            if let v = parse_f64_lit(max_str.view()) {
+                style_ops.push(StyleOp { prop: PROP_SLIDER_MAX, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(v as f32) });
+            }
+        }
+        if (!step_str.is_empty()) {
+            if let v = parse_f64_lit(step_str.view()) {
+                style_ops.push(StyleOp { prop: PROP_SLIDER_STEP, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(v as f32) });
+            }
+        }
     }
     if (!img_src_str.is_empty() && (sv_eq(tag, "img") || sv_eq(tag, "image"))) {
         let isid = self.w.intern_str(img_src_str.view());
@@ -2983,7 +3055,7 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
 
     // F16 compile-time a11y checks
     let has_text_kid = self.elem_has_text_descendant(nchild_first, nchild_count);
-    if (sv_eq(tag, "button") || sv_eq(tag, "text-input")) {
+    if (sv_eq(tag, "button") || sv_eq(tag, "text-input") || sv_eq(tag, "textarea") || sv_eq(tag, "slider")) {
         if (!has_aria_label && !(sv_eq(tag, "button") && has_text_kid)) {
             self.diags.push_error("UI3301", nspan, "interactive element missing accessible name (text child or aria-label)");
         }

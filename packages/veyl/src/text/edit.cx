@@ -320,6 +320,68 @@ pub fn EditController.move_end(self: &mut EditController, extend: bool) {
     self.set_caret(end_pos, extend);
 }
 
+pub fn EditController.move_up(self: &mut EditController, extend: bool) {
+    let bytes = self.text.view().bytes();
+    var p = self.head;
+    if (p > bytes.len()) { p = bytes.len(); }
+    var line_start = p;
+    while (line_start > 0 && bytes[line_start - 1] != 10) {
+        line_start -= 1;
+    }
+    if (line_start == 0) {
+        self.set_caret(0, extend);
+        return;
+    }
+    let col = p - line_start;
+    let prev_end = line_start - 1;
+    var prev_start = prev_end;
+    while (prev_start > 0 && bytes[prev_start - 1] != 10) {
+        prev_start -= 1;
+    }
+    let prev_len = prev_end - prev_start;
+    var target = prev_start + col;
+    if (col > prev_len) { target = prev_end; }
+    // Snap down to scalar boundary if col split multi-byte UTF-8
+    while (target > prev_start && (bytes[target] & 0xC0) == 0x80) {
+        target -= 1;
+    }
+    self.set_caret(target, extend);
+}
+
+pub fn EditController.move_down(self: &mut EditController, extend: bool) {
+    var target: usize = 0;
+    {
+        let bytes = self.text.view().bytes();
+        var p = self.head;
+        if (p > bytes.len()) { p = bytes.len(); }
+        var line_start = p;
+        while (line_start > 0 && bytes[line_start - 1] != 10) {
+            line_start -= 1;
+        }
+        let col = p - line_start;
+        var line_end = p;
+        while (line_end < bytes.len() && bytes[line_end] != 10) {
+            line_end += 1;
+        }
+        if (line_end >= bytes.len()) {
+            target = bytes.len();
+        } else {
+            let next_start = line_end + 1;
+            var next_end = next_start;
+            while (next_end < bytes.len() && bytes[next_end] != 10) {
+                next_end += 1;
+            }
+            let next_len = next_end - next_start;
+            target = next_start + col;
+            if (col > next_len) { target = next_end; }
+            while (target > next_start && target < bytes.len() && (bytes[target] & 0xC0) == 0x80) {
+                target -= 1;
+            }
+        }
+    }
+    self.set_caret(target, extend);
+}
+
 pub fn EditController.undo(self: &mut EditController): bool {
     if (self.composing) { return false; }
     if let snap = self.undo_stack.pop() {

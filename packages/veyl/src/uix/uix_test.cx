@@ -552,3 +552,70 @@ test "interactive_pseudo_classes_shadows_outline_transform_cursor" {
         assert(false, "PaintExt outline applied on :focus-visible");
     }
 }
+
+test "sticky_bold_font_weight_resets_cleanly" {
+    let uix = "@ui 1\n"
+        + "@component ptah.StickyBoldTest\n"
+        + "@state i64 tab = 0\n"
+        + "<row class=\"root\">\n"
+        + "  <button class=\"tab\" class:is-sel=\"tab == 0\" on:click=\"tab = 0\">\n"
+        + "    <text class=\"lbl\" class:is-sel=\"tab == 0\">Tab A</text>\n"
+        + "  </button>\n"
+        + "  <button class=\"tab\" class:is-sel=\"tab == 1\" on:click=\"tab = 1\">\n"
+        + "    <text class=\"lbl\" class:is-sel=\"tab == 1\">Tab B</text>\n"
+        + "  </button>\n"
+        + "</row>\n"
+        + "<style>\n"
+        + ".root { width: 260px; height: 60px; background-color: #ffffff; }\n"
+        + ".tab { width: 120px; height: 40px; }\n"
+        + ".lbl { width: 80px; height: 20px; color: #334155; font-size: 14px; }\n"
+        + ".lbl:hover { font-weight: 700; color: #0b7a70; }\n"
+        + ".lbl.is-sel { font-weight: 600; color: #0b7a70; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(260, 60, 256);
+    assert(sh.compile_and_mount_uix(uix), "compiled sticky bold test UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 260.0, 60.0, &mut meas);
+    sh.needs_layout = false;
+
+    var lbl_a = NodeId.invalid();
+    var lbl_b = NodeId.invalid();
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) { continue; }
+        if let te = sh.store.text_ext_at(nid.index()) {
+            if (te.text == "Tab A") { lbl_a = nid; }
+            if (te.text == "Tab B") { lbl_b = nid; }
+        }
+    }
+    assert(lbl_a.is_valid() && lbl_b.is_valid(), "found Tab A and Tab B text nodes");
+    if let te_a0 = sh.store.text_ext_at(lbl_a.index()) {
+        assert(te_a0.font_weight == 600, "Tab A initially selected bold 600");
+    }
+    if let te_b0 = sh.store.text_ext_at(lbl_b.index()) {
+        assert(te_b0.font_weight == 400, "Tab B initially unselected weight 400");
+    }
+
+    // Hover Tab B -> becomes 700 bold, leave Tab B -> resets back to 400
+    if let cb = sh.node_screen_center(lbl_b) {
+        sh.dispatch_pointer_move(cb[0], cb[1]);
+        if let te_bh = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_bh.font_weight == 700, "Tab B becomes 700 on hover");
+        }
+        sh.dispatch_pointer_move(250.0, 55.0);
+        if let te_bl = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_bl.font_weight == 400, "Tab B resets back to 400 when hover leaves");
+        }
+        // Click Tab B -> Tab A deselects and must reset from 600 back to 400!
+        sh.dispatch_pointer_down(cb[0], cb[1], 1);
+        sh.dispatch_pointer_up(cb[0], cb[1], 1);
+        if let te_a1 = sh.store.text_ext_at(lbl_a.index()) {
+            assert(te_a1.font_weight == 400, "Tab A resets back to 400 after deselecting");
+        }
+        if let te_b1 = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_b1.font_weight == 600, "Tab B becomes 600 when selected");
+        }
+    } else {
+        assert(false, "Tab B center resolved");
+    }
+}

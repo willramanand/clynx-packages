@@ -8,6 +8,7 @@ import tree::node_store::FLAG_CLIP;
 import tree::node_store::FLAG_DISABLED;
 import tree::node_store::FLAG_FOCUSABLE;
 import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_POINTER_NONE;
 import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NONE_SLOT;
 import tree::node_store::NodeId;
@@ -208,6 +209,9 @@ fn hit_test_slot(store: &NodeStore, slot: u32, ox: f32, oy: f32, px: f32, py: f3
         child = store.link_at(child).prev_sibling;
     }
 
+    if ((link.flags & FLAG_POINTER_NONE) != 0) {
+        return NONE_SLOT;
+    }
     if (inside) {
         return slot;
     }

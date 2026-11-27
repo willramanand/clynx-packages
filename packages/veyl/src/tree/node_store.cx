@@ -52,6 +52,7 @@ pub const FLAG_CLIP: u16 = 1 << 3;
 pub const FLAG_LAYOUT_BOUNDARY: u16 = 1 << 4;
 pub const FLAG_DISABLED: u16 = 1 << 5;
 pub const FLAG_HIDDEN: u16 = 1 << 6;
+pub const FLAG_POINTER_NONE: u16 = 1 << 7;
 
 /// Four-level dirty flags (own + subtree summary bits).
 pub const DIRTY_OWN_STYLE: u16 = 1 << 0;
@@ -410,6 +411,14 @@ pub struct PaintExt {
     pub anim_name: String;
     pub anim_duration_ms: u32 = 0;
     pub anim_flags: u8 = 0;
+    pub element_id: String;
+    pub anchor_target: String;
+    pub placement: u8 = 0;
+    pub dismiss_outside: u8 = 0;
+    pub slider_min: f32 = 0.0;
+    pub slider_max: f32 = 100.0;
+    pub slider_step: f32 = 1.0;
+    pub slider_val: f32 = 0.0;
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -420,6 +429,8 @@ pub fn PaintExt.defaults(): PaintExt {
         image_src: String.new(),
         svg_path: String.new(),
         anim_name: String.new(),
+        element_id: String.new(),
+        anchor_target: String.new(),
     };
 }
 
@@ -632,6 +643,21 @@ pub fn NodeStore.set_node_tabular_nums(self: &mut NodeStore, id: NodeId, on: boo
     self.text_exts[tidx].tabular_nums = on;
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
     return ok();
+}
+
+pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
+    if (!self.is_alive(id)) { return; }
+    let h = self.exts[id.index() as usize].text;
+    if (h == 0) { return; }
+    let te = &mut self.text_exts[(h - 1) as usize];
+    te.fg_rgba = 0xFFFF_FFFF;
+    te.placeholder_rgba = 0;
+    te.font_size = 14.0;
+    te.font_weight = 400;
+    te.line_height = 0.0;
+    te.letter_spacing = 0.0;
+    te.tabular_nums = false;
+    te.align = 0;
 }
 
 pub fn NodeStore.set_node_line_height(self: &mut NodeStore, id: NodeId, lh: f32) fails TreeError {
