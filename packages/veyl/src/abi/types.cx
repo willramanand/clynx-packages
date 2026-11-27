@@ -8,95 +8,95 @@ import behavior::plugin::PluginOutcome;
 import std::memory;
 import std::string::StringView;
 
-pub const PTAH_API_ENGINE: u32 = 1;
-pub const PTAH_API_FRAMEWORK: u32 = 2;
-pub const PTAH_API_DEBUG: u32 = 3;
+pub const VEYL_API_ENGINE: u32 = 1;
+pub const VEYL_API_FRAMEWORK: u32 = 2;
+pub const VEYL_API_DEBUG: u32 = 3;
 
-pub const PTAH_ENGINE_ABI_MAJOR: u32 = 1;
-pub const PTAH_ENGINE_ABI_MINOR: u32 = 0;
-pub const PTAH_FRAMEWORK_ABI_MAJOR: u32 = 1;
-pub const PTAH_FRAMEWORK_ABI_MINOR: u32 = 1;
-pub const PTAH_PLUGIN_ABI_VERSION: u32 = 1;
-pub const PTAH_CAP_PREVIEW: u64 = 1 << 0;
+pub const VEYL_ENGINE_ABI_MAJOR: u32 = 1;
+pub const VEYL_ENGINE_ABI_MINOR: u32 = 0;
+pub const VEYL_FRAMEWORK_ABI_MAJOR: u32 = 1;
+pub const VEYL_FRAMEWORK_ABI_MINOR: u32 = 1;
+pub const VEYL_PLUGIN_ABI_VERSION: u32 = 1;
+pub const VEYL_CAP_PREVIEW: u64 = 1 << 0;
 
-pub const PTAH_APP_FLAG_HOST_DRIVEN: u32 = 1 << 0;
-pub const PTAH_WINDOW_FLAG_HIDDEN: u32 = 1 << 0;
-pub const PTAH_WINDOW_FLAG_CLOSE_MANUAL: u32 = 1 << 1;
-pub const PTAH_WINDOW_FLAG_EXTERNAL: u32 = 1 << 2;
+pub const VEYL_APP_FLAG_HOST_DRIVEN: u32 = 1 << 0;
+pub const VEYL_WINDOW_FLAG_HIDDEN: u32 = 1 << 0;
+pub const VEYL_WINDOW_FLAG_CLOSE_MANUAL: u32 = 1 << 1;
+pub const VEYL_WINDOW_FLAG_EXTERNAL: u32 = 1 << 2;
 
-pub const PTAH_RELOAD_ALLOW_INTERFACE_CHANGE: u32 = 1 << 0;
+pub const VEYL_RELOAD_ALLOW_INTERFACE_CHANGE: u32 = 1 << 0;
 
-pub const PTAH_WAIT_KIND_HANDLE: u32 = 1;
-pub const PTAH_WAIT_KIND_FD: u32 = 2;
+pub const VEYL_WAIT_KIND_HANDLE: u32 = 1;
+pub const VEYL_WAIT_KIND_FD: u32 = 2;
 
-pub const PTAH_ORIGIN_HOST: u32 = 0;
-pub const PTAH_ORIGIN_USER: u32 = 1;
+pub const VEYL_ORIGIN_HOST: u32 = 0;
+pub const VEYL_ORIGIN_USER: u32 = 1;
 
 // Handle kinds (1..15 engine, 16..63 framework provider)
-pub const PTAH_KIND_APP: u8 = 1;
-pub const PTAH_KIND_WINDOW: u8 = 2;
-pub const PTAH_KIND_SUB: u8 = 3;
-pub const PTAH_KIND_POSTER: u8 = 4;
-pub const PTAH_KIND_PLUGIN: u8 = 5;
-pub const PTAH_KIND_BUNDLE: u8 = 16;
-pub const PTAH_KIND_COMPONENT: u8 = 17;
-pub const PTAH_KIND_INSTANCE: u8 = 18;
-pub const PTAH_KIND_MODEL: u8 = 19;
+pub const VEYL_KIND_APP: u8 = 1;
+pub const VEYL_KIND_WINDOW: u8 = 2;
+pub const VEYL_KIND_SUB: u8 = 3;
+pub const VEYL_KIND_POSTER: u8 = 4;
+pub const VEYL_KIND_PLUGIN: u8 = 5;
+pub const VEYL_KIND_BUNDLE: u8 = 16;
+pub const VEYL_KIND_COMPONENT: u8 = 17;
+pub const VEYL_KIND_INSTANCE: u8 = 18;
+pub const VEYL_KIND_MODEL: u8 = 19;
 
 // Fixed ABI status numbers (engine-abi.md)
-pub const PTAH_OK: i32 = 0;
-pub const PTAH_QUEUED: i32 = 1;
-pub const PTAH_INVALID_ARGUMENT: i32 = -1;
-pub const PTAH_STALE_HANDLE: i32 = -2;
-pub const PTAH_WRONG_THREAD: i32 = -3;
-pub const PTAH_VERSION_UNSUPPORTED: i32 = -4;
-pub const PTAH_SCHEMA_MISMATCH: i32 = -5;
-pub const PTAH_TYPE_MISMATCH: i32 = -6;
-pub const PTAH_READ_ONLY: i32 = -7;
-pub const PTAH_MISSING_IMPORT: i32 = -8;
-pub const PTAH_UNSUPPORTED: i32 = -9;
-pub const PTAH_BUDGET_EXHAUSTED: i32 = -10;
-pub const PTAH_CALLBACK_FAILED: i32 = -11;
-pub const PTAH_VM_FAILED: i32 = -12;
-pub const PTAH_REENTRANT: i32 = -13;
-pub const PTAH_BUFFER_TOO_SMALL: i32 = -14;
-pub const PTAH_NOT_FOUND: i32 = -15;
-pub const PTAH_BUSY: i32 = -16;
-pub const PTAH_EDIT_ACTIVE: i32 = -17;
-pub const PTAH_MODEL_INCONSISTENT: i32 = -18;
-pub const PTAH_DUPLICATE_KEY: i32 = -19;
-pub const PTAH_INVALID_UTF8: i32 = -20;
-pub const PTAH_NON_FINITE: i32 = -21;
-pub const PTAH_BUNDLE_INVALID: i32 = -22;
-pub const PTAH_APP_CLOSED: i32 = -23;
-pub const PTAH_OUT_OF_MEMORY: i32 = -24;
-pub const PTAH_INTERNAL: i32 = -25;
+pub const VEYL_OK: i32 = 0;
+pub const VEYL_QUEUED: i32 = 1;
+pub const VEYL_INVALID_ARGUMENT: i32 = -1;
+pub const VEYL_STALE_HANDLE: i32 = -2;
+pub const VEYL_WRONG_THREAD: i32 = -3;
+pub const VEYL_VERSION_UNSUPPORTED: i32 = -4;
+pub const VEYL_SCHEMA_MISMATCH: i32 = -5;
+pub const VEYL_TYPE_MISMATCH: i32 = -6;
+pub const VEYL_READ_ONLY: i32 = -7;
+pub const VEYL_MISSING_IMPORT: i32 = -8;
+pub const VEYL_UNSUPPORTED: i32 = -9;
+pub const VEYL_BUDGET_EXHAUSTED: i32 = -10;
+pub const VEYL_CALLBACK_FAILED: i32 = -11;
+pub const VEYL_VM_FAILED: i32 = -12;
+pub const VEYL_REENTRANT: i32 = -13;
+pub const VEYL_BUFFER_TOO_SMALL: i32 = -14;
+pub const VEYL_NOT_FOUND: i32 = -15;
+pub const VEYL_BUSY: i32 = -16;
+pub const VEYL_EDIT_ACTIVE: i32 = -17;
+pub const VEYL_MODEL_INCONSISTENT: i32 = -18;
+pub const VEYL_DUPLICATE_KEY: i32 = -19;
+pub const VEYL_INVALID_UTF8: i32 = -20;
+pub const VEYL_NON_FINITE: i32 = -21;
+pub const VEYL_BUNDLE_INVALID: i32 = -22;
+pub const VEYL_APP_CLOSED: i32 = -23;
+pub const VEYL_OUT_OF_MEMORY: i32 = -24;
+pub const VEYL_INTERNAL: i32 = -25;
 
-pub type PtahHandle = u64;
-pub type PtahStatus = i32;
+pub type VeylHandle = u64;
+pub type VeylStatus = i32;
 
-pub c struct PtahApiHeader {
+pub c struct VeylApiHeader {
     pub struct_size: u32;
     pub major: u32;
     pub minor: u32;
     pub reserved: u32;
     pub caps: u64;
 }
-static_assert(memory::size_of<PtahApiHeader>() == 24, "PtahApiHeader == 24");
+static_assert(memory::size_of<VeylApiHeader>() == 24, "VeylApiHeader == 24");
 
-pub c struct PtahStr {
+pub c struct VeylStr {
     pub ptr: (const c_char*)?;
     pub len: usize;
 }
-static_assert(memory::size_of<PtahStr>() == 16, "PtahStr == 16");
+static_assert(memory::size_of<VeylStr>() == 16, "VeylStr == 16");
 
-pub c struct PtahBytes {
+pub c struct VeylBytes {
     pub ptr: (const u8*)?;
     pub len: usize;
 }
-static_assert(memory::size_of<PtahBytes>() == 16, "PtahBytes == 16");
+static_assert(memory::size_of<VeylBytes>() == 16, "VeylBytes == 16");
 
-pub c struct PtahDiag {
+pub c struct VeylDiag {
     pub struct_size: u32;
     pub status: i32;
     pub code: u32;
@@ -105,9 +105,9 @@ pub c struct PtahDiag {
     pub line: u32;
     pub col: u32;
 }
-static_assert(memory::size_of<PtahDiag>() == 32, "PtahDiag == 32");
+static_assert(memory::size_of<VeylDiag>() == 32, "VeylDiag == 32");
 
-pub c struct PtahAppDesc {
+pub c struct VeylAppDesc {
     pub struct_size: u32;
     pub backend: u32;
     pub flags: u32;
@@ -115,9 +115,9 @@ pub c struct PtahAppDesc {
     pub max_windows: u32;
     pub max_timers: u32;
 }
-static_assert(memory::size_of<PtahAppDesc>() == 24, "PtahAppDesc == 24");
+static_assert(memory::size_of<VeylAppDesc>() == 24, "VeylAppDesc == 24");
 
-pub c struct PtahWindowDesc {
+pub c struct VeylWindowDesc {
     pub struct_size: u32;
     pub width: u32;
     pub height: u32;
@@ -126,69 +126,69 @@ pub c struct PtahWindowDesc {
     pub flags: u32;
     pub role: u32;
     pub reserved: u32;
-    pub title: PtahStr;
+    pub title: VeylStr;
 }
-static_assert(memory::size_of<PtahWindowDesc>() == 48, "PtahWindowDesc == 48");
+static_assert(memory::size_of<VeylWindowDesc>() == 48, "VeylWindowDesc == 48");
 
-pub c struct PtahWaitSource {
+pub c struct VeylWaitSource {
     pub struct_size: u32;
     pub kind: u32;
     pub value: u64;
     pub deadline_ms: u32;
     pub flags: u32;
 }
-static_assert(memory::size_of<PtahWaitSource>() == 24, "PtahWaitSource == 24");
+static_assert(memory::size_of<VeylWaitSource>() == 24, "VeylWaitSource == 24");
 
-pub type PtahCallbackFn = (extern C fn(void*?, void*?, (const void*)?): PtahStatus)?;
-pub type PtahDropFn = (extern C fn(void*?, void*?))?;
-pub type PtahPostFn = (extern C fn(void*?, void*?))?;
+pub type VeylCallbackFn = (extern C fn(void*?, void*?, (const void*)?): VeylStatus)?;
+pub type VeylDropFn = (extern C fn(void*?, void*?))?;
+pub type VeylPostFn = (extern C fn(void*?, void*?))?;
 
-pub c struct PtahCallback {
+pub c struct VeylCallback {
     pub struct_size: u32;
     pub reserved: u32;
-    pub fn_ptr: PtahCallbackFn;
+    pub fn_ptr: VeylCallbackFn;
     pub ud1: void*?;
     pub ud2: void*?;
-    pub drop_ptr: PtahDropFn;
+    pub drop_ptr: VeylDropFn;
 }
-static_assert(memory::size_of<PtahCallback>() == 40, "PtahCallback == 40");
+static_assert(memory::size_of<VeylCallback>() == 40, "VeylCallback == 40");
 
-pub const PTAH_VALUE_NONE: u32 = 0;
-pub const PTAH_VALUE_BOOL: u32 = 1;
-pub const PTAH_VALUE_I64: u32 = 2;
-pub const PTAH_VALUE_F64: u32 = 3;
-pub const PTAH_VALUE_STRING: u32 = 4;
-pub const PTAH_VALUE_HANDLE: u32 = 5;
+pub const VEYL_VALUE_NONE: u32 = 0;
+pub const VEYL_VALUE_BOOL: u32 = 1;
+pub const VEYL_VALUE_I64: u32 = 2;
+pub const VEYL_VALUE_F64: u32 = 3;
+pub const VEYL_VALUE_STRING: u32 = 4;
+pub const VEYL_VALUE_HANDLE: u32 = 5;
 
-pub c union PtahValueAs {
+pub c union VeylValueAs {
     pub b: u8;
     pub i: i64;
     pub f: f64;
-    pub s: PtahStr;
-    pub h: PtahHandle;
+    pub s: VeylStr;
+    pub h: VeylHandle;
 }
 
-pub c struct PtahValue {
+pub c struct VeylValue {
     pub vtype: u32;
     pub reserved: u32;
-    pub payload: PtahValueAs;
+    pub payload: VeylValueAs;
 }
-static_assert(memory::size_of<PtahValue>() == 24, "PtahValue == 24");
+static_assert(memory::size_of<VeylValue>() == 24, "VeylValue == 24");
 
-pub c struct PtahEvent {
+pub c struct VeylEvent {
     pub struct_size: u32;
     pub event_id: u32;
-    pub instance: PtahHandle;
+    pub instance: VeylHandle;
     pub slot: u32;
     pub origin: u32;
     pub revision: u64;
-    pub args: (const PtahValue*)?;
+    pub args: (const VeylValue*)?;
     pub arg_count: u32;
     pub reserved: u32;
 }
-static_assert(memory::size_of<PtahEvent>() == 48, "PtahEvent == 48");
+static_assert(memory::size_of<VeylEvent>() == 48, "VeylEvent == 48");
 
-pub c struct PtahMountDesc {
+pub c struct VeylMountDesc {
     pub struct_size: u32;
     pub theme_index: u32;
     pub mode_bits: u8;
@@ -196,139 +196,139 @@ pub c struct PtahMountDesc {
     pub pad1: u16;
     pub reserved: u32;
 }
-static_assert(memory::size_of<PtahMountDesc>() == 16, "PtahMountDesc == 16");
+static_assert(memory::size_of<VeylMountDesc>() == 16, "VeylMountDesc == 16");
 
-pub c struct PtahReloadReport {
+pub c struct VeylReloadReport {
     pub struct_size: u32;
     pub preserved_slots: u32;
     pub reset_slots: u32;
     pub dropped_slots: u32;
     pub new_interface_hash: u64;
 }
-static_assert(memory::size_of<PtahReloadReport>() == 24, "PtahReloadReport == 24");
+static_assert(memory::size_of<VeylReloadReport>() == 24, "VeylReloadReport == 24");
 
-pub type PtahPluginEvent = PluginEvent;
-pub type PtahPluginOutcome = PluginOutcome;
-pub type PtahPluginAttachFn = PluginAttachFn;
-pub type PtahPluginEventFn = PluginEventFn;
-pub type PtahPluginDetachFn = PluginDetachFn;
+pub type VeylPluginEvent = PluginEvent;
+pub type VeylPluginOutcome = PluginOutcome;
+pub type VeylPluginAttachFn = PluginAttachFn;
+pub type VeylPluginEventFn = PluginEventFn;
+pub type VeylPluginDetachFn = PluginDetachFn;
 
-pub c struct PtahPluginDesc {
+pub c struct VeylPluginDesc {
     pub struct_size: u32;
     pub abi_version: u32;
     pub user_data: void*?;
-    pub on_attach: PtahPluginAttachFn;
-    pub on_event: PtahPluginEventFn;
-    pub on_detach: PtahPluginDetachFn;
+    pub on_attach: VeylPluginAttachFn;
+    pub on_event: VeylPluginEventFn;
+    pub on_detach: VeylPluginDetachFn;
 }
-static_assert(memory::size_of<PtahPluginDesc>() == 40, "PtahPluginDesc == 40");
+static_assert(memory::size_of<VeylPluginDesc>() == 40, "VeylPluginDesc == 40");
 
-pub c struct PtahEngineApi {
-    pub header: PtahApiHeader;
-    pub status_name: extern C fn(PtahStatus): const c_char*;
-    pub handle_release: extern C fn(PtahHandle): PtahStatus;
-    pub handle_clone: extern C fn(PtahHandle, (PtahHandle*)?): PtahStatus;
-    pub diag_get: extern C fn(u64, (PtahDiag*)?, c_char*?, usize, (usize*)?): PtahStatus;
-    pub app_create: extern C fn((const PtahAppDesc*)?, (PtahHandle*)?): PtahStatus;
-    pub app_pump: extern C fn(PtahHandle, u32, (u32*)?): PtahStatus;
-    pub app_quit: extern C fn(PtahHandle): PtahStatus;
-    pub app_wait_source: extern C fn(PtahHandle, (PtahWaitSource*)?): PtahStatus;
-    pub window_create: extern C fn(PtahHandle, (const PtahWindowDesc*)?, (PtahHandle*)?): PtahStatus;
-    pub window_close: extern C fn(PtahHandle): PtahStatus;
-    pub poster_create: extern C fn(PtahHandle, (PtahHandle*)?): PtahStatus;
-    pub post: extern C fn(PtahHandle, PtahPostFn, void*?, void*?, PtahDropFn): PtahStatus;
-    pub poster_release: extern C fn(PtahHandle): PtahStatus;
-    pub debug_a11y_dump: extern C fn(PtahHandle, u32, c_char*?, usize, (usize*)?): PtahStatus;
-}
-
-pub c struct PtahFrameworkApi {
-    pub header: PtahApiHeader;
-    pub bundle_load: extern C fn(PtahHandle, PtahBytes, (PtahHandle*)?): PtahStatus;
-    pub bundle_reload: extern C fn(PtahHandle, PtahHandle, PtahBytes, u32, (PtahReloadReport*)?): PtahStatus;
-    pub component_find: extern C fn(PtahHandle, PtahStr, u64, (PtahHandle*)?): PtahStatus;
-    pub mount: extern C fn(PtahHandle, PtahHandle, (const PtahMountDesc*)?, (PtahHandle*)?): PtahStatus;
-    pub unmount: extern C fn(PtahHandle): PtahStatus;
-    pub batch_begin: extern C fn(PtahHandle): PtahStatus;
-    pub batch_commit: extern C fn(PtahHandle): PtahStatus;
-    pub batch_abort: extern C fn(PtahHandle): PtahStatus;
-    pub set_bool: extern C fn(PtahHandle, u32, u8, (u64*)?): PtahStatus;
-    pub get_bool: extern C fn(PtahHandle, u32, (u8*)?, (u64*)?): PtahStatus;
-    pub set_i64: extern C fn(PtahHandle, u32, i64, (u64*)?): PtahStatus;
-    pub get_i64: extern C fn(PtahHandle, u32, (i64*)?, (u64*)?): PtahStatus;
-    pub set_f64: extern C fn(PtahHandle, u32, f64, (u64*)?): PtahStatus;
-    pub get_f64: extern C fn(PtahHandle, u32, (f64*)?, (u64*)?): PtahStatus;
-    pub set_string: extern C fn(PtahHandle, u32, PtahStr, (u64*)?): PtahStatus;
-    pub get_string: extern C fn(PtahHandle, u32, c_char*?, usize, (usize*)?, (u64*)?): PtahStatus;
-    pub on: extern C fn(PtahHandle, u32, (const PtahCallback*)?, (PtahHandle*)?): PtahStatus;
-    pub on_change: extern C fn(PtahHandle, u32, (const PtahCallback*)?, (PtahHandle*)?): PtahStatus;
-    pub off: extern C fn(PtahHandle): PtahStatus;
-    pub set_theme: extern C fn(PtahHandle, u32, u8): PtahStatus;
-    pub plugin_register: extern C fn(PtahHandle, PtahStr, (const PtahPluginDesc*)?, (PtahHandle*)?): PtahStatus;
+pub c struct VeylEngineApi {
+    pub header: VeylApiHeader;
+    pub status_name: extern C fn(VeylStatus): const c_char*;
+    pub handle_release: extern C fn(VeylHandle): VeylStatus;
+    pub handle_clone: extern C fn(VeylHandle, (VeylHandle*)?): VeylStatus;
+    pub diag_get: extern C fn(u64, (VeylDiag*)?, c_char*?, usize, (usize*)?): VeylStatus;
+    pub app_create: extern C fn((const VeylAppDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub app_pump: extern C fn(VeylHandle, u32, (u32*)?): VeylStatus;
+    pub app_quit: extern C fn(VeylHandle): VeylStatus;
+    pub app_wait_source: extern C fn(VeylHandle, (VeylWaitSource*)?): VeylStatus;
+    pub window_create: extern C fn(VeylHandle, (const VeylWindowDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub window_close: extern C fn(VeylHandle): VeylStatus;
+    pub poster_create: extern C fn(VeylHandle, (VeylHandle*)?): VeylStatus;
+    pub post: extern C fn(VeylHandle, VeylPostFn, void*?, void*?, VeylDropFn): VeylStatus;
+    pub poster_release: extern C fn(VeylHandle): VeylStatus;
+    pub debug_a11y_dump: extern C fn(VeylHandle, u32, c_char*?, usize, (usize*)?): VeylStatus;
 }
 
-pub c struct PtahDebugApi {
-    pub header: PtahApiHeader;
-    pub live_handle_count: extern C fn((u64*)?): PtahStatus;
-    pub diag_count: extern C fn((u64*)?): PtahStatus;
+pub c struct VeylFrameworkApi {
+    pub header: VeylApiHeader;
+    pub bundle_load: extern C fn(VeylHandle, VeylBytes, (VeylHandle*)?): VeylStatus;
+    pub bundle_reload: extern C fn(VeylHandle, VeylHandle, VeylBytes, u32, (VeylReloadReport*)?): VeylStatus;
+    pub component_find: extern C fn(VeylHandle, VeylStr, u64, (VeylHandle*)?): VeylStatus;
+    pub mount: extern C fn(VeylHandle, VeylHandle, (const VeylMountDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub unmount: extern C fn(VeylHandle): VeylStatus;
+    pub batch_begin: extern C fn(VeylHandle): VeylStatus;
+    pub batch_commit: extern C fn(VeylHandle): VeylStatus;
+    pub batch_abort: extern C fn(VeylHandle): VeylStatus;
+    pub set_bool: extern C fn(VeylHandle, u32, u8, (u64*)?): VeylStatus;
+    pub get_bool: extern C fn(VeylHandle, u32, (u8*)?, (u64*)?): VeylStatus;
+    pub set_i64: extern C fn(VeylHandle, u32, i64, (u64*)?): VeylStatus;
+    pub get_i64: extern C fn(VeylHandle, u32, (i64*)?, (u64*)?): VeylStatus;
+    pub set_f64: extern C fn(VeylHandle, u32, f64, (u64*)?): VeylStatus;
+    pub get_f64: extern C fn(VeylHandle, u32, (f64*)?, (u64*)?): VeylStatus;
+    pub set_string: extern C fn(VeylHandle, u32, VeylStr, (u64*)?): VeylStatus;
+    pub get_string: extern C fn(VeylHandle, u32, c_char*?, usize, (usize*)?, (u64*)?): VeylStatus;
+    pub on: extern C fn(VeylHandle, u32, (const VeylCallback*)?, (VeylHandle*)?): VeylStatus;
+    pub on_change: extern C fn(VeylHandle, u32, (const VeylCallback*)?, (VeylHandle*)?): VeylStatus;
+    pub off: extern C fn(VeylHandle): VeylStatus;
+    pub set_theme: extern C fn(VeylHandle, u32, u8): VeylStatus;
+    pub plugin_register: extern C fn(VeylHandle, VeylStr, (const VeylPluginDesc*)?, (VeylHandle*)?): VeylStatus;
 }
-static_assert(memory::size_of<PtahEngineApi>() == 136, "PtahEngineApi == 136");
-static_assert(memory::size_of<PtahFrameworkApi>() == 192, "PtahFrameworkApi == 192");
-static_assert(memory::size_of<PtahDebugApi>() == 40, "PtahDebugApi == 40");
+
+pub c struct VeylDebugApi {
+    pub header: VeylApiHeader;
+    pub live_handle_count: extern C fn((u64*)?): VeylStatus;
+    pub diag_count: extern C fn((u64*)?): VeylStatus;
+}
+static_assert(memory::size_of<VeylEngineApi>() == 136, "VeylEngineApi == 136");
+static_assert(memory::size_of<VeylFrameworkApi>() == 192, "VeylFrameworkApi == 192");
+static_assert(memory::size_of<VeylDebugApi>() == 40, "VeylDebugApi == 40");
 
 pub const MAX_STRUCT_SIZE: u32 = 4096;
 
 /// EA5 struct-size validation: size < v1_size or > 4096 -> INVALID_ARGUMENT;
 /// size > v1_size with any nonzero tail byte -> UNSUPPORTED.
-pub unsafe fn validate_in_struct(ptr: (const u8*)?, caller_size: u32, v1_size: u32): PtahStatus {
+pub unsafe fn validate_in_struct(ptr: (const u8*)?, caller_size: u32, v1_size: u32): VeylStatus {
     unsafe {
         var raw: const u8* = memory::without_provenance<u8>(1);
         if let p = ptr {
             raw = p;
         } else {
-            return PTAH_INVALID_ARGUMENT;
+            return VEYL_INVALID_ARGUMENT;
         }
         if (caller_size < v1_size || caller_size > MAX_STRUCT_SIZE) {
-            return PTAH_INVALID_ARGUMENT;
+            return VEYL_INVALID_ARGUMENT;
         }
         var i: usize = v1_size as usize;
         let end = caller_size as usize;
         while (i < end) {
             if (*raw.add(i) != 0) {
-                return PTAH_UNSUPPORTED;
+                return VEYL_UNSUPPORTED;
             }
             i += 1;
         }
-        return PTAH_OK;
+        return VEYL_OK;
     }
 }
 
-pub fn status_name_view(s: PtahStatus): StringView {
-    if (s == PTAH_OK) { return "OK"; }
-    if (s == PTAH_QUEUED) { return "QUEUED"; }
-    if (s == PTAH_INVALID_ARGUMENT) { return "INVALID_ARGUMENT"; }
-    if (s == PTAH_STALE_HANDLE) { return "STALE_HANDLE"; }
-    if (s == PTAH_WRONG_THREAD) { return "WRONG_THREAD"; }
-    if (s == PTAH_VERSION_UNSUPPORTED) { return "VERSION_UNSUPPORTED"; }
-    if (s == PTAH_SCHEMA_MISMATCH) { return "SCHEMA_MISMATCH"; }
-    if (s == PTAH_TYPE_MISMATCH) { return "TYPE_MISMATCH"; }
-    if (s == PTAH_READ_ONLY) { return "READ_ONLY"; }
-    if (s == PTAH_MISSING_IMPORT) { return "MISSING_IMPORT"; }
-    if (s == PTAH_UNSUPPORTED) { return "UNSUPPORTED"; }
-    if (s == PTAH_BUDGET_EXHAUSTED) { return "BUDGET_EXHAUSTED"; }
-    if (s == PTAH_CALLBACK_FAILED) { return "CALLBACK_FAILED"; }
-    if (s == PTAH_VM_FAILED) { return "VM_FAILED"; }
-    if (s == PTAH_REENTRANT) { return "REENTRANT"; }
-    if (s == PTAH_BUFFER_TOO_SMALL) { return "BUFFER_TOO_SMALL"; }
-    if (s == PTAH_NOT_FOUND) { return "NOT_FOUND"; }
-    if (s == PTAH_BUSY) { return "BUSY"; }
-    if (s == PTAH_EDIT_ACTIVE) { return "EDIT_ACTIVE"; }
-    if (s == PTAH_MODEL_INCONSISTENT) { return "MODEL_INCONSISTENT"; }
-    if (s == PTAH_DUPLICATE_KEY) { return "DUPLICATE_KEY"; }
-    if (s == PTAH_INVALID_UTF8) { return "INVALID_UTF8"; }
-    if (s == PTAH_NON_FINITE) { return "NON_FINITE"; }
-    if (s == PTAH_BUNDLE_INVALID) { return "BUNDLE_INVALID"; }
-    if (s == PTAH_APP_CLOSED) { return "APP_CLOSED"; }
-    if (s == PTAH_OUT_OF_MEMORY) { return "OUT_OF_MEMORY"; }
-    if (s == PTAH_INTERNAL) { return "INTERNAL"; }
+pub fn status_name_view(s: VeylStatus): StringView {
+    if (s == VEYL_OK) { return "OK"; }
+    if (s == VEYL_QUEUED) { return "QUEUED"; }
+    if (s == VEYL_INVALID_ARGUMENT) { return "INVALID_ARGUMENT"; }
+    if (s == VEYL_STALE_HANDLE) { return "STALE_HANDLE"; }
+    if (s == VEYL_WRONG_THREAD) { return "WRONG_THREAD"; }
+    if (s == VEYL_VERSION_UNSUPPORTED) { return "VERSION_UNSUPPORTED"; }
+    if (s == VEYL_SCHEMA_MISMATCH) { return "SCHEMA_MISMATCH"; }
+    if (s == VEYL_TYPE_MISMATCH) { return "TYPE_MISMATCH"; }
+    if (s == VEYL_READ_ONLY) { return "READ_ONLY"; }
+    if (s == VEYL_MISSING_IMPORT) { return "MISSING_IMPORT"; }
+    if (s == VEYL_UNSUPPORTED) { return "UNSUPPORTED"; }
+    if (s == VEYL_BUDGET_EXHAUSTED) { return "BUDGET_EXHAUSTED"; }
+    if (s == VEYL_CALLBACK_FAILED) { return "CALLBACK_FAILED"; }
+    if (s == VEYL_VM_FAILED) { return "VM_FAILED"; }
+    if (s == VEYL_REENTRANT) { return "REENTRANT"; }
+    if (s == VEYL_BUFFER_TOO_SMALL) { return "BUFFER_TOO_SMALL"; }
+    if (s == VEYL_NOT_FOUND) { return "NOT_FOUND"; }
+    if (s == VEYL_BUSY) { return "BUSY"; }
+    if (s == VEYL_EDIT_ACTIVE) { return "EDIT_ACTIVE"; }
+    if (s == VEYL_MODEL_INCONSISTENT) { return "MODEL_INCONSISTENT"; }
+    if (s == VEYL_DUPLICATE_KEY) { return "DUPLICATE_KEY"; }
+    if (s == VEYL_INVALID_UTF8) { return "INVALID_UTF8"; }
+    if (s == VEYL_NON_FINITE) { return "NON_FINITE"; }
+    if (s == VEYL_BUNDLE_INVALID) { return "BUNDLE_INVALID"; }
+    if (s == VEYL_APP_CLOSED) { return "APP_CLOSED"; }
+    if (s == VEYL_OUT_OF_MEMORY) { return "OUT_OF_MEMORY"; }
+    if (s == VEYL_INTERNAL) { return "INTERNAL"; }
     return "UNKNOWN";
 }

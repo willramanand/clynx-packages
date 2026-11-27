@@ -46,17 +46,17 @@ class MultiHostGateTest(unittest.TestCase):
         cls._gen_dir.mkdir()
         cls._env = _vcvars64_env()
 
-        # 1. Build real Ptah engine objects once with C entry shim calling ptah_host_entry()
-        shim = cls._work / "ptah_host_shim.cx"
+        # 1. Build real Veyl engine objects once with C entry shim calling veyl_host_entry()
+        shim = cls._work / "veyl_host_shim.cx"
         shim.write_text(
-            "module ptah_host_shim;\n\n"
-            "import abi::runtime::ptah_get_api;\n\n"
-            "extern C fn ptah_host_entry(): i32;\n\n"
+            "module veyl_host_shim;\n\n"
+            "import abi::runtime::veyl_get_api;\n\n"
+            "extern C fn veyl_host_entry(): i32;\n\n"
             "fn main(): i32 {\n"
             "    if (false) {\n"
-            "        unsafe { discard ptah_get_api(0, 0, 0, null); }\n"
+            "        unsafe { discard veyl_get_api(0, 0, 0, null); }\n"
             "    }\n"
-            "    unsafe { return ptah_host_entry(); }\n"
+            "    unsafe { return veyl_host_entry(); }\n"
             "}\n",
             encoding="utf-8",
         )
@@ -236,7 +236,7 @@ class MultiHostGateTest(unittest.TestCase):
         real_meta.write_text(json.dumps(meta_obj), encoding="utf-8")
 
         # 3. Emit C11, C++17, Crux veneers matching real demo_counter.uib hash
-        for lang, ext in (("c", "demo_counter.ptah.h"), ("cpp", "demo_counter.ptah.hpp"), ("crux", "demo_counter.cx")):
+        for lang, ext in (("c", "demo_counter.veyl.h"), ("cpp", "demo_counter.veyl.hpp"), ("crux", "demo_counter.cx")):
             r = subprocess.run(
                 [PYTHON, str(GEN_PY), "--meta", str(real_meta), "--lang", lang, "--out", str(cls._gen_dir / ext)],
                 capture_output=True,
@@ -261,7 +261,7 @@ class MultiHostGateTest(unittest.TestCase):
                 "--cache-root",
                 str(self._work / ".cache_nopanic"),
                 "--unsafe-checks=off",
-                "--deny-panic-from=ptah_get_api",
+                "--deny-panic-from=veyl_get_api",
             ],
             capture_output=True,
             text=True,
@@ -297,7 +297,7 @@ class MultiHostGateTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(comp.returncode, 0, f"C11 link failed:\n{comp.stderr}")
-        env = dict(self._env, PTAH_TEST_UIB=str(self._uib_path))
+        env = dict(self._env, VEYL_TEST_UIB=str(self._uib_path))
         run = subprocess.run([str(exe)], capture_output=True, text=True, env=env, check=False)
         self.assertEqual(run.returncode, 0, f"host_c_counter failed:\n{run.stderr}")
 
@@ -331,7 +331,7 @@ class MultiHostGateTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(comp.returncode, 0, f"C++17 link failed:\n{comp.stderr}")
-        env = dict(self._env, PTAH_TEST_UIB=str(self._uib_path))
+        env = dict(self._env, VEYL_TEST_UIB=str(self._uib_path))
         run = subprocess.run([str(exe)], capture_output=True, text=True, env=env, check=False)
         self.assertEqual(run.returncode, 0, f"host_cpp_counter failed:\n{run.stderr}")
 
@@ -368,7 +368,7 @@ class MultiHostGateTest(unittest.TestCase):
         host_obj_dir = self._work / "crux_host_obj"
         host_mod_dir.mkdir(exist_ok=True)
         host_obj_dir.mkdir(exist_ok=True)
-        shutil.copyfile(REPO_ROOT / "bindings" / "crux" / "ptah.cx", host_mod_dir / "ptah.cx")
+        shutil.copyfile(REPO_ROOT / "bindings" / "crux" / "veyl.cx", host_mod_dir / "veyl.cx")
         shutil.copyfile(self._gen_dir / "demo_counter.cx", host_mod_dir / "demo_counter.cx")
 
         uib_str = str(self._uib_path).replace("\\", "/")
@@ -377,16 +377,16 @@ class MultiHostGateTest(unittest.TestCase):
             "module crux_host_entry;\n\n"
             "import demo_counter::Counter;\n"
             "import demo_counter::Slot;\n"
-            "import ptah::Api;\n"
-            "import ptah::ApiKind;\n"
-            "import ptah::ModeFlags;\n"
-            "import ptah::PtahError;\n"
-            "import ptah::PtahStatus;\n"
+            "import veyl::Api;\n"
+            "import veyl::ApiKind;\n"
+            "import veyl::ModeFlags;\n"
+            "import veyl::VeylError;\n"
+            "import veyl::VeylStatus;\n"
             "import std::collection::ArrayList;\n"
             "import std::fs::File;\n"
             "import std::io::read_to_end;\n\n"
-            "extern C fn ptah_get_api(api: ApiKind, major: u32, caller_size: u32, out: (((const void*)?)*)?): PtahStatus;\n\n"
-            "pub export C fn ptah_host_entry(): i32 {\n"
+            "extern C fn veyl_get_api(api: ApiKind, major: u32, caller_size: u32, out: (((const void*)?)*)?): VeylStatus;\n\n"
+            "pub export C fn veyl_host_entry(): i32 {\n"
             "    var bytes = ArrayList<u8>.new();\n"
             f'    match File.open("{uib_str}") {{\n'
             "        ok(f) => {\n"
@@ -404,8 +404,8 @@ class MultiHostGateTest(unittest.TestCase):
             "    }\n"
             "    return 0;\n"
             "}\n\n"
-            "fn run_counter(uib: Slice<u8>) fails PtahError {\n"
-            "    let api = try Api.discover(ptah_get_api);\n"
+            "fn run_counter(uib: Slice<u8>) fails VeylError {\n"
+            "    let api = try Api.discover(veyl_get_api);\n"
             "    let app = try api.app_create(null);\n"
             "    let win = try app.window_create(null);\n"
             "    let bun = try app.bundle_load(uib);\n"
@@ -423,8 +423,8 @@ class MultiHostGateTest(unittest.TestCase):
         host_with_main = host_mod_dir / "crux_host_bin.cx"
         host_with_main.write_text(
             "module crux_host_bin;\n\n"
-            "import crux_host_entry::ptah_host_entry;\n\n"
-            "fn main(): i32 { return ptah_host_entry(); }\n",
+            "import crux_host_entry::veyl_host_entry;\n\n"
+            "fn main(): i32 { return veyl_host_entry(); }\n",
             encoding="utf-8",
         )
         build_h = subprocess.run(

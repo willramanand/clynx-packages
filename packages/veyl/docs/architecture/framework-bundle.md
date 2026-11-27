@@ -136,7 +136,7 @@ u32 author_id str|0, i16 tabindex, u16 flags(hidden, focusable, name-from-conten
 
 **SMAP:** FILE `{path, u64 content hash, u32 size}`; RANGE `{file, start, len, line, col}`;
 MAP `{u8 what SITE|BIND|CODE_PC|ENTRY|TOKEN, u32 index, u16 pc, range}`, sorted → binary search.
-`PtahDiag.source_index/line/col` (`engine-abi.md:115-116`) come from RANGE. Stripped map → diag names
+`VeylDiag.source_index/line/col` (`engine-abi.md:115-116`) come from RANGE. Stripped map → diag names
 `Component/site_key#key`. Kept in release by default (B5).
 
 ## Expression ISA v1 (`isa 1.0`)
@@ -264,7 +264,7 @@ the C stack.
   new vocab value, new site/bind kind.
 - ISA minor = new opcode or builtin. ISA major = changed meaning of an existing op (e.g. saturation rule).
 - Format major = reorder, resize, removal, or changed meaning of an existing field or kind. A reader supports exactly
-  one major. Bundles are build output → rebuild with `ptah build`; no bundle migration tool.
+  one major. Bundles are build output → rebuild with `veyl build`; no bundle migration tool.
 - Feature bits: registry table in `format.c3`, never reused; none in 1.0.
 - Golden bundles per minor (`tests/framework/data/bundle/v1_0/…`) stay loadable for the whole major.
 - Format bumps never bump the C ABI (statuses fixed). Lang version per COMP: shown in diags, otherwise not read.
@@ -301,7 +301,7 @@ New:
 - `framework/vm/{value,interp,builtins,fmt,budget}.c3`
 
 Changed (FW-C files): `framework/compiler/lang/ir.c3` (lowering target); `framework/cli/main.c3`
-(`ptah bundle dump|verify`); metadata emitter calls `fw::bundle::interface` (one canonical-JSON hash).
+(`veyl bundle dump|verify`); metadata emitter calls `fw::bundle::interface` (one canonical-JSON hash).
 
 Tests: `tests/framework/bundle/{container,strings,vocab,verify,tables,template,style,tokens,a11y,smap,deps,fuzz}/`,
 `tests/framework/vm/`, data `tests/framework/data/bundle/{v1_0/*.uib,mutations/*.json}`. A mutation spec =
@@ -336,7 +336,7 @@ engine Role / Field / Material / Transition in its own files.
    Check: QuickSettings programs == FW-C step 7 golden; Lumen THEM dump == FW-C step 6 golden; fixtures (cubic x 1.01,
    blur 257, NaN f32, token type mismatch, non-ancestor cond site, 33 entries, 9 transitions) red when disabled;
    asset-name corpus == engine rules.
-7. [O] = FW-C step 8: IR → writer, SMAP, `ptah build` emits `.uib`, `ptah bundle dump|verify`.
+7. [O] = FW-C step 8: IR → writer, SMAP, `veyl build` emits `.uib`, `veyl bundle dump|verify`.
    Check: two builds byte-identical; both examples build + verify; dump goldens; `VM_FAILED` fixture → `file:line:col`;
    stripped → `Component/site_key#key`; CLI exit codes.
 8. [O] Load pipeline `fw::bundle::load` (copy, staged validation, all-or-nothing, status map; FW-D wires the ABI) +

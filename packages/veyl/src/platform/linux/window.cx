@@ -2589,7 +2589,7 @@ test "wayland_abi_descriptors_dylib_and_protocol_state" {
             var sess = move s0;
             let g = sess.globals();
             assert(g.total_count > 0 && g.has_compositor && g.has_xdg_wm_base, "Live Wayland compositor globals");
-            match sess.create_surface(.toplevel, "Ptah Wayland Gate", "org.ptah.test", 640, 480) {
+            match sess.create_surface(.toplevel, "Veyl Wayland Gate", "org.veyl.test", 640, 480) {
                 ok(surf0) => {
                     var surf = move surf0;
                     assert(surf.native_surface() != 0 && surf.is_configured(), "Live xdg_toplevel surface configured");

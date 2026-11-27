@@ -1,11 +1,11 @@
 module abi::diag;
 
-import abi::types::PTAH_BUFFER_TOO_SMALL;
-import abi::types::PTAH_INVALID_ARGUMENT;
-import abi::types::PTAH_NOT_FOUND;
-import abi::types::PTAH_OK;
-import abi::types::PtahDiag;
-import abi::types::PtahStatus;
+import abi::types::VEYL_BUFFER_TOO_SMALL;
+import abi::types::VEYL_INVALID_ARGUMENT;
+import abi::types::VEYL_NOT_FOUND;
+import abi::types::VEYL_OK;
+import abi::types::VeylDiag;
+import abi::types::VeylStatus;
 import std::collection::ArrayList;
 import std::memory;
 import std::string::String;
@@ -87,13 +87,13 @@ pub fn DiagRing.push(
 pub unsafe fn DiagRing.get(
     self: &DiagRing,
     serial_or_0: u64,
-    out_diag: (PtahDiag*)?,
+    out_diag: (VeylDiag*)?,
     buf: u8*?,
     cap: usize,
     out_needed: (usize*)?,
-): PtahStatus {
+): VeylStatus {
     if (self.entries.is_empty()) {
-        return PTAH_NOT_FOUND;
+        return VEYL_NOT_FOUND;
     }
     var found_idx = self.entries.len();
     if (serial_or_0 == 0) {
@@ -107,7 +107,7 @@ pub unsafe fn DiagRing.get(
         }
     }
     if (found_idx >= self.entries.len()) {
-        return PTAH_NOT_FOUND;
+        return VEYL_NOT_FOUND;
     }
     let e = &self.entries[found_idx];
     let bytes = e.text.view().bytes();
@@ -116,7 +116,7 @@ pub unsafe fn DiagRing.get(
             *np = bytes.len();
         }
         if let dp = out_diag {
-            (*dp).struct_size = memory::size_of<PtahDiag>() as u32;
+            (*dp).struct_size = memory::size_of<VeylDiag>() as u32;
             (*dp).status = e.status;
             (*dp).code = e.code;
             (*dp).source_index = e.source_index;
@@ -131,15 +131,15 @@ pub unsafe fn DiagRing.get(
                     *bp.add(i) = bytes[i];
                 }
             }
-            return PTAH_BUFFER_TOO_SMALL;
+            return VEYL_BUFFER_TOO_SMALL;
         }
         if let bp = buf {
             for (var i: usize = 0; i < bytes.len(); i += 1) {
                 *bp.add(i) = bytes[i];
             }
         } else if (bytes.len() > 0) {
-            return PTAH_INVALID_ARGUMENT;
+            return VEYL_INVALID_ARGUMENT;
         }
     }
-    return PTAH_OK;
+    return VEYL_OK;
 }

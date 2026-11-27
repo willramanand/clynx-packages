@@ -1,6 +1,6 @@
-# Crux Friction Log (Ptah)
+# Crux Friction Log (Veyl)
 
-Ptah exercises Crux as a real native UI engine & framework. Every place Crux falls short is logged here — never worked
+Veyl exercises Crux as a real native UI engine & framework. Every place Crux falls short is logged here — never worked
 around silently.
 
 - **Compiler (Windows, user-refreshed):** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`)
@@ -58,8 +58,8 @@ workaround, and what Crux should offer.
 ## P-005 (P0/P2) — Library output (`.dll`/`.lib`) and C header emission (`RF2.a` / `RF2.b`)
 - **Severity**: `blocker` (for P2 external DLL linking; non-blocking for P1)
 - **Status**: in flight in cairn (`RF2.a` / `RF2.b`)
-- **Tried / Needed**: Compiling Ptah as a shared/static library (`ptah.dll`) exporting `ptah_get_api` and emitting/checking
-  the C11 header (`ptah.h`) and ABI manifest.
+- **Tried / Needed**: Compiling Veyl as a shared/static library (`veyl.dll`) exporting `veyl_get_api` and emitting/checking
+  the C11 header (`veyl.h`) and ABI manifest.
 - **Error / Gap**: `RF2.a` (library output) and `RF2.b` (C header emit) are currently being built in `cairn`.
 - **Workaround**: Develop engine, framework, and C ABI table logic in-process with `crux test` + hand-verified C11
   headers until `RF2.a`/`RF2.b` land (`// TEMP WORKAROUND P-005`).
@@ -121,12 +121,12 @@ workaround, and what Crux should offer.
 ## P-010 (P6) — WSL DrvFs case-insensitive stdlib lookup triggers `E0112` on `import std::time::Duration`
 - **Severity**: `ugly`
 - **Status**: open (hit in `crux 0.4.1-prototype` on Linux WSL)
-- **Tried / Needed**: Running Linux `crux check --offline --locked` in WSL2 on `/mnt/c/repos/ptah` when
+- **Tried / Needed**: Running Linux `crux check --offline --locked` in WSL2 on `/mnt/c/repos/veyl` when
   `CRUX_STDLIB_DIR` (`rhift-cc/stdlib`) resides on `/mnt/c/` (Windows NTFS mounted via DrvFs, case-insensitive).
 - **Error / Gap**: `stdlib/std/thread.cx:26:1: error E0112: import 'std::time::Duration' resolved to a file declaring
   module 'std::time::duration'`. On case-insensitive DrvFs, probing `std/time/Duration.cx` hits `std/time/duration.cx`
   before resolving re-exports through `std/time.cx`.
-- **Workaround**: Use explicit lowercase leaf module imports in Ptah (`std::sync::mutex::Mutex`,
+- **Workaround**: Use explicit lowercase leaf module imports in Veyl (`std::sync::mutex::Mutex`,
   `std::time::duration::Duration`), and run Linux `cruxc` tests/binaries against modules that do not transitively import
   `std::thread` until Cairn normalizes exact filename case or checks `std::time.cx` first (`// TEMP WORKAROUND P-010`).
 - **What Crux should offer**: Check exact-case filenames / facade module re-exports (`std::time.cx`) before

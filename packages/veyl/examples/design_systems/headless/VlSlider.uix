@@ -1,0 +1,26 @@
+@ui 1
+@component ui.VlSlider
+@prop string label = "Level"
+@prop f64 fill_px = 96.0
+@prop string value_text = "60%"
+@event step_down()
+@event step_up()
+
+<column class="pt-slider">
+  <row class="pt-slider-head">
+    <text class="pt-slider-label">@label</text>
+    <text class="pt-slider-value">@value_text</text>
+  </row>
+  <row class="pt-slider-row">
+    <button class="pt-slider-btn" aria-label="Decrease" on:click="emit step_down()">
+      <text class="pt-btn-label">-</text>
+    </button>
+    <row class="pt-slider-track">
+      <box class="pt-slider-fill" style:width="fill_px"/>
+      <box class="pt-slider-thumb"/>
+    </row>
+    <button class="pt-slider-btn" aria-label="Increase" on:click="emit step_up()">
+      <text class="pt-btn-label">+</text>
+    </button>
+  </row>
+</column>

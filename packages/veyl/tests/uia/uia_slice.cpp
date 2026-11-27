@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
         CONTROLTYPEID root_ct = 0;
         root->get_CurrentControlType(&root_ct);
         std::wstring root_name = get_name(root.p);
-        if (root_ct != UIA_WindowControlTypeId || root_name != L"Ptah UIA Probe") {
+        if (root_ct != UIA_WindowControlTypeId || root_name != L"Veyl UIA Probe") {
             std::fprintf(stderr, "FAIL: root mismatch ct=%d name='%ls'\n",
                          static_cast<int>(root_ct), root_name.c_str());
             goto done;

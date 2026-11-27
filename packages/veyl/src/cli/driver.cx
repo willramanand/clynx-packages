@@ -146,7 +146,7 @@ fn format_diag_bag_json(path: StringView, is_ok: bool, iface_hash: u64, bag: &Di
     return move j;
 }
 
-/// Formats `compile_uix` diagnostics as JSON (used by `ptah check --json` & `ptah watch` error overlay).
+/// Formats `compile_uix` diagnostics as JSON (used by `veyl check --json` & `veyl watch` error overlay).
 pub fn format_diags_json(path: StringView, out: &CompileOutput): String {
     return format_diag_bag_json(path, out.ok, out.interface_hash, &out.diags);
 }
@@ -365,15 +365,15 @@ fn join_dir_file(dir: StringView, file_name: StringView): String {
 
 fn parse_project_manifest(json_src: StringView): ArrayList<String> fails String {
     var r = JsonReader.new(json_src);
-    try r.expect(123, "ptah.json root must be a JSON object");
+    try r.expect(123, "veyl.json root must be a JSON object");
     var comps = ArrayList<String>.new();
     var has_comps = false;
     if (r.peek() != 125) {
         while (true) {
             let key = try r.read_str();
-            try r.expect(58, "expected ':' after key in ptah.json");
+            try r.expect(58, "expected ':' after key in veyl.json");
             if (sv_eq(key.view(), "components")) {
-                try r.expect(91, "'components' must be an array in ptah.json");
+                try r.expect(91, "'components' must be an array in veyl.json");
                 if (r.peek() != 93) {
                     while (true) {
                         let p = try r.read_str();
@@ -392,12 +392,12 @@ fn parse_project_manifest(json_src: StringView): ArrayList<String> fails String 
             let nx = r.peek();
             if (nx == 44) { r.pos += 1; }
             else if (nx == 125) { break; }
-            else { return err(String.from("expected ',' or '}' in ptah.json")); }
+            else { return err(String.from("expected ',' or '}' in veyl.json")); }
         }
     }
-    try r.expect(125, "expected '}' closing ptah.json");
+    try r.expect(125, "expected '}' closing veyl.json");
     if (!has_comps || comps.is_empty()) {
-        return err(String.from("ptah.json missing non-empty 'components' array"));
+        return err(String.from("veyl.json missing non-empty 'components' array"));
     }
     return ok(move comps);
 }
@@ -417,14 +417,14 @@ fn load_project_sources(manifest_path: StringView): ArrayList<UixSource> fails S
 
 fn print_usage() {
     discard io::println(
-        "ptah — Crux .uix compiler, inspector, bindgen & LSP\n\n"
+        "veyl — Crux .uix compiler, inspector, bindgen & LSP\n\n"
         + "Usage:\n"
-        + "  ptah check <file.uix|ptah.json> [--json]\n"
-        + "  ptah build <file.uix|ptah.json> -o <out.uib> [--meta <out.meta.json>] [--meta-dir <dir>]\n"
-        + "  ptah inspect <file.uib> [--a11y] [--json]\n"
-        + "  ptah watch <file.uix> -o <out.uib> [--meta <out.meta.json>] [--interval-ms <N>] [--max-ticks <N>]\n"
-        + "  ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>\n"
-        + "  ptah lsp\n"
+        + "  veyl check <file.uix|veyl.json> [--json]\n"
+        + "  veyl build <file.uix|veyl.json> -o <out.uib> [--meta <out.meta.json>] [--meta-dir <dir>]\n"
+        + "  veyl inspect <file.uib> [--a11y] [--json]\n"
+        + "  veyl watch <file.uix> -o <out.uib> [--meta <out.meta.json>] [--interval-ms <N>] [--max-ticks <N>]\n"
+        + "  veyl bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>\n"
+        + "  veyl lsp\n"
     );
 }
 
@@ -441,7 +441,7 @@ fn cmd_check(args: &ArrayList<String>): i32 {
         }
     }
     if (path.is_empty()) {
-        discard io::eprintln("error: expected <file.uix|ptah.json>");
+        discard io::eprintln("error: expected <file.uix|veyl.json>");
         return 2;
     }
     if (is_json_manifest(path.view())) {
@@ -597,7 +597,7 @@ fn cmd_build(args: &ArrayList<String>): i32 {
         i += 1;
     }
     if (src_path.is_empty() || out_uib.is_empty()) {
-        discard io::eprintln("error: usage: ptah build <file.uix|ptah.json> -o <out.uib> [--meta <out.meta.json>] [--meta-dir <dir>]");
+        discard io::eprintln("error: usage: veyl build <file.uix|veyl.json> -o <out.uib> [--meta <out.meta.json>] [--meta-dir <dir>]");
         return 2;
     }
     if (is_json_manifest(src_path.view())) {
@@ -679,7 +679,7 @@ fn cmd_watch(args: &ArrayList<String>): i32 {
         i += 1;
     }
     if (src_path.is_empty() || out_uib.is_empty()) {
-        discard io::eprintln("error: usage: ptah watch <file.uix> -o <out.uib> [...]");
+        discard io::eprintln("error: usage: veyl watch <file.uix> -o <out.uib> [...]");
         return 2;
     }
 
@@ -759,7 +759,7 @@ fn cmd_bindgen(args: &ArrayList<String>): i32 {
         i += 1;
     }
     if (meta_path.is_empty() || lang.is_empty() || out_path.is_empty()) {
-        discard io::eprintln("error: usage: ptah bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>");
+        discard io::eprintln("error: usage: veyl bindgen --meta <file.meta.json> --lang <c|cpp|crux|csharp> --out <path>");
         return 2;
     }
     var meta_src = String.new();
@@ -783,7 +783,7 @@ fn cmd_bindgen(args: &ArrayList<String>): i32 {
     return 2;
 }
 
-/// Runs `ptah` CLI subcommands with explicit argument vector (`args[0]` = program name).
+/// Runs `veyl` CLI subcommands with explicit argument vector (`args[0]` = program name).
 pub fn run_cli(args: &ArrayList<String>): i32 {
     if (args.len() < 2) {
         print_usage();

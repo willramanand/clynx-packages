@@ -164,16 +164,16 @@ class UixE2ETest(unittest.TestCase):
             )
             self.assertEqual(cpp_chk.returncode, 0, f"clang++ C++17 failed:\n{cpp_chk.stderr}")
 
-            # Verify Crux veneer typechecks against standalone bindings/crux/ptah.cx
-            (tdir / "ptah.cx").write_text(
-                (REPO_ROOT / "bindings" / "crux" / "ptah.cx").read_text(encoding="utf-8"),
+            # Verify Crux veneer typechecks against standalone bindings/crux/veyl.cx
+            (tdir / "veyl.cx").write_text(
+                (REPO_ROOT / "bindings" / "crux" / "veyl.cx").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
             cx_user = tdir / "check_cx.cx"
             cx_user.write_text(
                 "module check_cx;\n\n"
                 "import demo_counter::Counter;\n"
-                "import ptah::Api;\n\n"
+                "import veyl::Api;\n\n"
                 "pub fn ping(): u32 => 1;\n",
                 encoding="utf-8",
             )

@@ -247,14 +247,14 @@ test "task_scheduler_scopes_cancel_debounce_and_throttle" {
     let sc2 = ts.create_scope();
 
     let t1 = ts.spawn_debounced(sc1, "search", 100, 200, "p");
-    let t2 = ts.spawn_debounced(sc1, "search", 150, 200, "ptah");
+    let t2 = ts.spawn_debounced(sc1, "search", 150, 200, "veyl");
     assert(match ts.status(t1) { .cancelled => true, _ => false, }, "debounce cancelled earlier task");
     assert(match ts.status(t2) { .pending => true, _ => false, }, "latest debounced task stays pending");
 
     assert(ts.tick(250) == 0, "before 350ms debounced task does not fire");
     assert(ts.tick(350) == 1, "at 350ms debounced task completes");
     let done = ts.drain_completed();
-    assert(done.len() == 1 && done[0].payload == "ptah", "drained completed debounced payload");
+    assert(done.len() == 1 && done[0].payload == "veyl", "drained completed debounced payload");
 
     let th1 = ts.spawn_throttled(sc2, "save", 1000, 500, "v1");
     let th2 = ts.spawn_throttled(sc2, "save", 1200, 500, "v2");

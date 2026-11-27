@@ -122,7 +122,7 @@ class BindgenTest(unittest.TestCase):
     def test_determinism_lf_and_no_derived_setters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            for lang, ext in (("c", "ptah.h"), ("cpp", "ptah.hpp"), ("crux", "ptah.cx"), ("csharp", "cs")):
+            for lang, ext in (("c", "veyl.h"), ("cpp", "veyl.hpp"), ("crux", "veyl.cx"), ("csharp", "cs")):
                 out1 = tdir / f"first.{ext}"
                 out2 = tdir / f"second.{ext}"
                 r1 = self._run_gen(META_SAMPLE, lang, out1)
@@ -140,26 +140,26 @@ class BindgenTest(unittest.TestCase):
     def test_c11_header_and_generated_compiles_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            gen_h = tdir / "demo_counter.ptah.h"
+            gen_h = tdir / "demo_counter.veyl.h"
             r = self._run_gen(META_SAMPLE, "c", gen_h)
             self.assertEqual(r.returncode, 0, r.stderr)
 
             c_user = tdir / "use_counter.c"
             c_user.write_text(
-                '#include "demo_counter.ptah.h"\n'
-                "PtahStatus use_demo(const PtahFrameworkApi* fw, PtahBundle bun, PtahWindow win) {\n"
-                "    PtahComponent c = 0;\n"
-                "    PtahInstance i = 0;\n"
+                '#include "demo_counter.veyl.h"\n'
+                "VeylStatus use_demo(const VeylFrameworkApi* fw, VeylBundle bun, VeylWindow win) {\n"
+                "    VeylComponent c = 0;\n"
+                "    VeylInstance i = 0;\n"
                 "    int64_t val = 0;\n"
                 "    uint64_t rev = 0;\n"
-                "    (void)ptah_demo_counter_find(fw, bun, &c);\n"
-                "    (void)ptah_demo_counter_mount(fw, win, c, NULL, &i);\n"
-                "    (void)ptah_demo_counter_set_count(fw, i, 5, &rev);\n"
-                "    return ptah_demo_counter_get_count(fw, i, &val, &rev);\n"
+                "    (void)veyl_demo_counter_find(fw, bun, &c);\n"
+                "    (void)veyl_demo_counter_mount(fw, win, c, NULL, &i);\n"
+                "    (void)veyl_demo_counter_set_count(fw, i, 5, &rev);\n"
+                "    return veyl_demo_counter_get_count(fw, i, &val, &rev);\n"
                 "}\n",
                 encoding="utf-8",
             )
-            for src in (REPO_ROOT / "tests" / "abi" / "ptah_facts.c", c_user):
+            for src in (REPO_ROOT / "tests" / "abi" / "veyl_facts.c", c_user):
                 res = subprocess.run(
                     [
                         CLANG,
@@ -183,7 +183,7 @@ class BindgenTest(unittest.TestCase):
     def test_cpp17_veneer_compiles_and_runs_smoke(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            gen_hpp = tdir / "demo_counter.ptah.hpp"
+            gen_hpp = tdir / "demo_counter.veyl.hpp"
             r = self._run_gen(META_SAMPLE, "cpp", gen_hpp)
             self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -215,7 +215,7 @@ class BindgenTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, f"smoke binary failed: {run.stderr}")
 
     def test_crux_veneer_isolated_and_typechecks_with_cruxc(self) -> None:
-        crux_veneer = REPO_ROOT / "bindings" / "crux" / "ptah.cx"
+        crux_veneer = REPO_ROOT / "bindings" / "crux" / "veyl.cx"
         veneer_src = crux_veneer.read_text(encoding="utf-8")
         # External veneer MUST NEVER import engine internals
         for line in veneer_src.splitlines():
@@ -228,7 +228,7 @@ class BindgenTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            (tdir / "ptah.cx").write_text(veneer_src, encoding="utf-8")
+            (tdir / "veyl.cx").write_text(veneer_src, encoding="utf-8")
             r = self._run_gen(META_SAMPLE, "crux", tdir / "demo_counter.cx")
             self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -238,11 +238,11 @@ class BindgenTest(unittest.TestCase):
                 "import demo_counter::Counter;\n"
                 "import demo_counter::Event;\n"
                 "import demo_counter::Slot;\n"
-                "import ptah::Api;\n"
-                "import ptah::GetApiFn;\n"
-                "import ptah::ModeFlags;\n"
-                "import ptah::PtahError;\n\n"
-                "pub fn smoke(get_api: GetApiFn, bytes: Slice<u8>) fails PtahError {\n"
+                "import veyl::Api;\n"
+                "import veyl::GetApiFn;\n"
+                "import veyl::ModeFlags;\n"
+                "import veyl::VeylError;\n\n"
+                "pub fn smoke(get_api: GetApiFn, bytes: Slice<u8>) fails VeylError {\n"
                 "    let api = try Api.discover(get_api);\n"
                 "    let app = try api.app_create(null);\n"
                 "    let win = try app.window_create(null);\n"
@@ -273,20 +273,20 @@ class BindgenTest(unittest.TestCase):
             self.assertEqual(chk.returncode, 0, f"cruxc check failed:\n{chk.stdout}\n{chk.stderr}")
 
     def test_csharp_veneer_compiles_with_dotnet_build(self) -> None:
-        runtime_cs = REPO_ROOT / "bindings" / "csharp" / "Ptah.cs"
-        self.assertTrue(runtime_cs.is_file(), "bindings/csharp/Ptah.cs must exist")
+        runtime_cs = REPO_ROOT / "bindings" / "csharp" / "Veyl.cs"
+        self.assertTrue(runtime_cs.is_file(), "bindings/csharp/Veyl.cs must exist")
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
-            (tdir / "Ptah.cs").write_text(runtime_cs.read_text(encoding="utf-8"), encoding="utf-8")
+            (tdir / "Veyl.cs").write_text(runtime_cs.read_text(encoding="utf-8"), encoding="utf-8")
             r = self._run_gen(META_SAMPLE, "csharp", tdir / "DemoCounter.cs")
             self.assertEqual(r.returncode, 0, r.stderr)
 
             (tdir / "HostSmoke.cs").write_text(
-                "using Ptah.Generated;\n"
-                "using Ptah.Runtime;\n"
+                "using Veyl.Generated;\n"
+                "using Veyl.Runtime;\n"
                 "public static class HostSmoke\n"
                 "{\n"
-                "    public static void Use(IPtahHost host, PtahBundle bun, PtahWindow win)\n"
+                "    public static void Use(IVeylHost host, VeylBundle bun, VeylWindow win)\n"
                 "    {\n"
                 "        var comp = Counter.Find(host, bun);\n"
                 "        using var counter = Counter.Mount(host, win, comp);\n"

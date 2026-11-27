@@ -32,7 +32,7 @@ Wording: **value slot** = typed cell crossing the ABI (FW-A). **Content slot** =
 | Component | `.uix` | `@ui 1` pragma, header declarations, template, optional `<style>` block (component-scoped) |
 | Stylesheet | `.css` | Strict subset, first statement `@ui 1;`. Design-system rules, imported by components |
 | Tokens | `.tokens.json` | DTCG-inspired JSON (`$type`/`$value`) + own `$modes` + per-mode value maps, not strict DTCG (D12). One file set per theme |
-| Manifest | `ptah.json` | `{"ui":1,"components":[…],"styles":[…],"themes":{name:[files]},"assets":{name:path},"plugins":[metadata]}`; explicit lists, no globs; sole name source for `@import` + assets (D19) |
+| Manifest | `veyl.json` | `{"ui":1,"components":[…],"styles":[…],"themes":{name:[files]},"assets":{name:path},"plugins":[metadata]}`; explicit lists, no globs; sole name source for `@import` + assets (D19) |
 
 ## Grammar sketch (EBNF-ish; `@` keywords; `//` comments)
 ```
@@ -349,7 +349,7 @@ Canonical Counter (`demo/Counter.uix`; metadata = FW-A golden `framework-abi.md:
 
 ## Versioning / format bumps
 - Source: `@ui MAJOR[.MINOR]` mandatory (`UI1001` if missing). Compiler supports a version set. Minor = additive
-  syntax/builtin, gated by declared minor. Major = any semantic change; migration via CLI rewrite (`ptah migrate`).
+  syntax/builtin, gated by declared minor. Major = any semantic change; migration via CLI rewrite (`veyl migrate`).
 - Metadata JSON (FW-A `format: 1`): additive optional keys `lang`, `content_slots`, `bindables`, `a11y` → minor, no major.
 - Tokens: `ui-tokens/1`. Bundle sections (style programs, token table, source maps) + expression ISA versioned in FW-D.
   Bundle records each component's language version.
@@ -369,7 +369,7 @@ New (framework layer, modules under `fw` only, R1; K5 `two-track-plan.md:233`):
 - `framework/compiler/lang/{types,builtins,expr_check,template_check,a11y_check,deps}.c3`
 - `framework/compiler/style/{css_parse,support_table,selectors,cascade,utilities,tokens,programs}.c3`
 - `framework/compiler/lang/ir.c3` (logical bundle input)
-- `framework/cli/main.c3` (`ptah check|build|migrate`; LSP later in FW-F/G)
+- `framework/cli/main.c3` (`veyl check|build|migrate`; LSP later in FW-F/G)
 - `framework/bundle/primitives.json` (built-in element + a11y schemas + initial styles, plugin metadata shape; shared
   by compiler + runtime, framework-bundle.md B9)
 
@@ -377,7 +377,7 @@ Compiler imports no engine module (D22): support table names engine fields as da
 `tools/check-support-table.py` (stdlib, `python -I`) diffs names vs `src/ui/style/values.c3:23`.
 
 Tests: `tests/framework/compiler/{parse,types,template,a11y,deps,css,tokens,cascade,ir}/` (`.uix` corpora + goldens).
-Lead-only: `config/targets.json` (`ptah` CLI target, framework layer; R9), runner registration.
+Lead-only: `config/targets.json` (`veyl` CLI target, framework layer; R9), runner registration.
 
 Engine follow-ups this spec needs (not FW-C; separate roadmap items): Refinement `SHADOW` + conditional state merge;
 `Justify` around/evenly, `Align` baseline; style transitions; element transforms; reduced-transparency preference; tooltip
@@ -402,7 +402,7 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
    `UI4201`/`4202`/`4203`; utility expansion goldens.
 7. [O] Cascade → style programs (layers, specificity, order, condition masks, text flattening, transitions).
    Check: QuickSettings goldens; randomized state sets: compiled merge = reference cascade evaluator.
-8. [O] IR lowering + source maps + `ptah check/build` CLI + JSON diagnostics + bundle writer per `framework-bundle.md`
+8. [O] IR lowering + source maps + `veyl check/build` CLI + JSON diagnostics + bundle writer per `framework-bundle.md`
    (U5; if doc absent: IR only, writer → FW-D step 1). Check: IR goldens for both examples; CLI exit codes; diagnostics
    snapshot.
 
@@ -421,7 +421,7 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 - a11y name inference can be wrong → `UI3305` warnings + inspector view.
 
 ## Decisions (user approved all bracketed choices 2026-11-13)
-- U1 Names: keep `@ui`, `.uix`, `UIxxxx`, `ui-tokens/1`; CLI + manifest `ptah` / `ptah.json` [yes].
+- U1 Names: keep `@ui`, `.uix`, `UIxxxx`, `ui-tokens/1`; CLI + manifest `veyl` / `veyl.json` [yes].
 - U2 Expression attrs: Razor `"…"`, expression-aware lexing [yes] | Svelte `{…}` | single-quoted inner strings.
 - U3 `class`/`class:` on component tag: forwarded to child root, parent rules above child's own [yes] | reject.
 - U4 Rows waiting on an engine box: accept + `UI4104` + degrade (transition → instant, material → fallback, state
@@ -431,7 +431,7 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 - U7 `translate*()` px/rem → inset offsets summed at compile time [yes] | `UI4101` + hint.
 
 ## Open calls (defaults taken)
-- D1: `.uix` components, `.css` subset (`@ui 1;`), `.tokens.json`, `ptah.json` manifest (U1).
+- D1: `.uix` components, `.css` subset (`@ui 1;`), `.tokens.json`, `veyl.json` manifest (U1).
 - D2: keep `@slot` for content projection; docs say "content slot" vs "value slot".
 - D3: saturating i64; `/0`, `%0` → 0; non-finite f64 → 0.0; counters + dev diagnostic.
 - D4: no optional narrowing in v1.
@@ -442,7 +442,7 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 - D9: `backdrop-filter` rejected → `material:` with mandatory fallback; fallback always taken until E-M M5 ships
   (lead lifts then).
 - D10: classes resolved at compile time; token values late-bound by index (theme swap without recompile).
-- D11: compiler in C3, one `ptah` binary (CLI, later LSP/dev server), embeddable in dev runtime (U1).
+- D11: compiler in C3, one `veyl` binary (CLI, later LSP/dev server), embeddable in dev runtime (U1).
 - D12: DTCG-inspired token JSON + own `$modes`; Lumen importer; strict DTCG LATER (U6; DTCG mode support unverified).
 - D13: `@foreach` over `model<R>` only inside `<virtual-list>`.
 - D14: `len(string)` counts Unicode scalars; no case-mapping builtins in v1.

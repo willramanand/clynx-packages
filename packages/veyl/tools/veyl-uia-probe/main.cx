@@ -1,0 +1,241 @@
+module main;
+
+import a11y::tree::A11Y_CHECKED;
+import a11y::tree::A11Y_FOCUSABLE;
+import a11y::tree::ACT_CLICK;
+import a11y::tree::ACT_SET_VALUE;
+import a11y::tree::A11yRegistry;
+import a11y::tree::A11ySpec;
+import a11y::tree::ROLE_BUTTON;
+import a11y::tree::ROLE_CHECK_BOX;
+import a11y::tree::ROLE_TEXT_INPUT;
+import a11y::tree::ROLE_WINDOW;
+import platform::win32::uia::UiaAction;
+import platform::win32::uia::UiaAdapter;
+import platform::win32::uia::UiaTextState;
+import platform::win32::window::ChromeConfig;
+import platform::win32::window::Win32Event;
+import platform::win32::window::Win32Window;
+import std::collection::ArrayList;
+import std::io;
+import std::memory;
+import std::process;
+import std::string::String;
+import std::thread;
+import std::time::duration::Duration;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+fn must_node(store: &mut NodeStore): NodeId {
+    match store.create() {
+        ok(id) => { return id; },
+        err(_) => {
+            discard io::eprintln("store.create failed");
+            process::exit(1);
+            return NodeId.invalid();
+        },
+    };
+}
+
+fn must_append(store: &mut NodeStore, parent: NodeId, child: NodeId) {
+    match store.append_child(parent, child) {
+        ok() => {},
+        err(_) => {
+            discard io::eprintln("store.append_child failed");
+            process::exit(1);
+        },
+    };
+}
+
+fn format_u64(v: u64): String {
+    var out = String.new();
+    if (v == 0) {
+        out.push('0');
+        return move out;
+    }
+    var buf: u8[24] = [0; 24];
+    var n: usize = 0;
+    var x = v;
+    while (x > 0) {
+        buf[n] = (48 + (x % 10)) as u8;
+        x = x / 10;
+        n += 1;
+    }
+    while (n > 0) {
+        n -= 1;
+        if let ch = char.from_u32(buf[n] as u32) {
+            out.push(ch);
+        }
+    }
+    return move out;
+}
+
+fn main() {
+    var win_opt: Win32Window? = null;
+    match Win32Window.create("Veyl UIA Probe", 480, 320, false, ChromeConfig.none()) {
+        ok(w) => { win_opt = move w; },
+        err(_) => {
+            discard io::eprintln("Win32Window.create failed");
+            process::exit(1);
+        },
+    };
+    if let w0 = move win_opt {
+        var win = move w0;
+        var adapter_opt: UiaAdapter? = null;
+        match UiaAdapter.install(&mut win) {
+            ok(a) => { adapter_opt = move a; },
+            err(_) => {
+                discard io::eprintln("UiaAdapter.install failed");
+                process::exit(1);
+            },
+        };
+        if let a0 = move adapter_opt {
+            var uia = move a0;
+            var store = NodeStore.new(64);
+            var reg = A11yRegistry.new(256);
+
+            let root = must_node(&mut store);
+            let btn = must_node(&mut store);
+            let chk = must_node(&mut store);
+            let inp = must_node(&mut store);
+            must_append(&mut store, root, btn);
+            must_append(&mut store, root, chk);
+            must_append(&mut store, root, inp);
+
+            store.box_mut_at(root.index()).w = 480.0;
+            store.box_mut_at(root.index()).h = 320.0;
+            store.box_mut_at(btn.index()).x = 20.0;
+            store.box_mut_at(btn.index()).y = 20.0;
+            store.box_mut_at(btn.index()).w = 120.0;
+            store.box_mut_at(btn.index()).h = 32.0;
+            store.box_mut_at(chk.index()).x = 20.0;
+            store.box_mut_at(chk.index()).y = 64.0;
+            store.box_mut_at(chk.index()).w = 140.0;
+            store.box_mut_at(chk.index()).h = 28.0;
+            store.box_mut_at(inp.index()).x = 20.0;
+            store.box_mut_at(inp.index()).y = 104.0;
+            store.box_mut_at(inp.index()).w = 220.0;
+            store.box_mut_at(inp.index()).h = 32.0;
+
+            var r_spec = A11ySpec.new(ROLE_WINDOW);
+            r_spec.name = String.from("Veyl UIA Probe");
+            r_spec.author_id = String.from("win_root");
+            reg.set_spec(root, move r_spec);
+
+            var b_spec = A11ySpec.new(ROLE_BUTTON);
+            b_spec.name = String.from("Increment");
+            b_spec.author_id = String.from("btn_inc");
+            b_spec.actions = ACT_CLICK;
+            b_spec.states = A11Y_FOCUSABLE;
+            reg.set_spec(btn, move b_spec);
+
+            var checked = false;
+            var c_spec = A11ySpec.new(ROLE_CHECK_BOX);
+            c_spec.name = String.from("Dark mode");
+            c_spec.author_id = String.from("chk_dark");
+            c_spec.actions = ACT_CLICK;
+            c_spec.states = A11Y_FOCUSABLE;
+            reg.set_spec(chk, move c_spec);
+
+            var current_val = String.from("Ada");
+            var t_spec = A11ySpec.new(ROLE_TEXT_INPUT);
+            t_spec.name = String.from("Name");
+            t_spec.author_id = String.from("inp_name");
+            t_spec.value = String.from(current_val.view());
+            t_spec.actions = ACT_SET_VALUE;
+            t_spec.states = A11Y_FOCUSABLE;
+            reg.set_spec(inp, move t_spec);
+
+            discard reg.publish(&store, root, btn);
+            uia.publish(&reg.committed);
+            uia.set_text_state(inp.repr(), UiaTextState {
+                text: String.from(current_val.view()),
+                anchor_utf8: 0,
+                focus_utf8: current_val.view().bytes().len(),
+                ime_composing: false,
+            });
+
+            var hwnd_u64: u64 = 0;
+            unsafe { hwnd_u64 = memory::transmute<usize>(win.hwnd_raw()) as u64; }
+            var line = String.from("HWND=");
+            line.push_str(format_u64(hwnd_u64).view());
+            discard io::println(line.view());
+            var out = io::stdout();
+            discard out.flush();
+
+            var events = ArrayList<Win32Event>.new();
+            var actions = ArrayList<UiaAction>.new();
+            var closing = false;
+            var ticks: u32 = 0;
+
+            while (!closing && ticks < 2000) {
+                win.poll_events(&mut events);
+                while let ev = events.pop() {
+                    match move ev {
+                        .close_requested => { closing = true; },
+                        _ => {},
+                    };
+                }
+
+                uia.drain_actions(&mut actions);
+                var dirty = false;
+                while let act = actions.pop() {
+                    match move act {
+                        .invoke { target_id } => {
+                            if (target_id == btn.repr()) {
+                                discard io::println("ACTION:invoke:btn_inc");
+                            }
+                        },
+                        .toggle { target_id } => {
+                            if (target_id == chk.repr()) {
+                                checked = !checked;
+                                var ns = A11ySpec.new(ROLE_CHECK_BOX);
+                                ns.name = String.from("Dark mode");
+                                ns.author_id = String.from("chk_dark");
+                                ns.actions = ACT_CLICK;
+                                ns.states = A11Y_FOCUSABLE;
+                                if (checked) { ns.states |= A11Y_CHECKED; }
+                                reg.set_spec(chk, move ns);
+                                dirty = true;
+                                discard io::println("ACTION:toggle:chk_dark");
+                            }
+                        },
+                        .set_value { target_id, value } => {
+                            if (target_id == inp.repr()) {
+                                current_val = String.from(value.view());
+                                var ns = A11ySpec.new(ROLE_TEXT_INPUT);
+                                ns.name = String.from("Name");
+                                ns.author_id = String.from("inp_name");
+                                ns.value = String.from(current_val.view());
+                                ns.actions = ACT_SET_VALUE;
+                                ns.states = A11Y_FOCUSABLE;
+                                reg.set_spec(inp, move ns);
+                                uia.set_text_state(inp.repr(), UiaTextState {
+                                    text: String.from(current_val.view()),
+                                    anchor_utf8: 0,
+                                    focus_utf8: current_val.view().bytes().len(),
+                                    ime_composing: false,
+                                });
+                                dirty = true;
+                                var msg = String.from("ACTION:set_value:");
+                                msg.push_str(current_val.view());
+                                discard io::println(msg.view());
+                            }
+                        },
+                        _ => {},
+                    };
+                }
+                if (dirty) {
+                    discard reg.publish(&store, root, btn);
+                    uia.publish(&reg.committed);
+                    discard out.flush();
+                }
+
+                thread::sleep(Duration.from_millis(5));
+                ticks += 1;
+            }
+
+            uia.uninstall(&mut win);
+        }
+    }
+}

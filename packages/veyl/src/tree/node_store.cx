@@ -1272,12 +1272,12 @@ test "node_store_cold_paint_ext_and_text_ext" {
         assert(false, "expected PaintExt");
     }
 
-    discard store.set_node_text(txt, "Hello Ptah");
+    discard store.set_node_text(txt, "Hello Veyl");
     discard store.set_node_fg_color(txt, 0xFFEEDDAA);
     discard store.set_node_font_size(txt, 18.0);
     assert(store.text_ext_pool_len() == 1, "updating existing TextExt reuses cold slot");
     if let got_te = store.text_ext_at(txt.index()) {
-        assert(got_te.text == "Hello Ptah" && got_te.fg_rgba == 0xFFEEDDAA && got_te.font_size == 18.0, "TextExt updated");
+        assert(got_te.text == "Hello Veyl" && got_te.fg_rgba == 0xFFEEDDAA && got_te.font_size == 18.0, "TextExt updated");
     } else {
         assert(false, "expected TextExt");
     }

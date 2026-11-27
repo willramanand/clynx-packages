@@ -1,12 +1,12 @@
 @ui 1
 @component veryaos.LumenShowcase
-@import "../headless/PtButton.uix" as PtButton
-@import "../headless/PtToggle.uix" as PtToggle
-@import "../headless/PtTabs.uix" as PtTabs
-@import "../headless/PtSlider.uix" as PtSlider
-@import "../headless/PtProgressBar.uix" as PtProgressBar
-@import "../headless/PtNotice.uix" as PtNotice
-@import "../headless/PtDialog.uix" as PtDialog
+@import "../headless/VlButton.uix" as VlButton
+@import "../headless/VlToggle.uix" as VlToggle
+@import "../headless/VlTabs.uix" as VlTabs
+@import "../headless/VlSlider.uix" as VlSlider
+@import "../headless/VlProgressBar.uix" as VlProgressBar
+@import "../headless/VlNotice.uix" as VlNotice
+@import "../headless/VlDialog.uix" as VlDialog
 
 @state bool animations_on = true
 @state i64 active_tab = 0
@@ -28,17 +28,17 @@
         <text class="lumen-nav-item">Sound</text>
       </column>
       <column class="lumen-content p-4 gap-3">
-        <PtTabs active="@active_tab" tab0="System" tab1="Sound" tab2="Network" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
+        <VlTabs active="@active_tab" tab0="System" tab1="Sound" tab2="Network" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
         <column class="lumen-card p-3 gap-2">
-          <PtToggle label="Smooth motion" checked="@animations_on" on:toggled="animations_on = !animations_on" />
-          <PtSlider label="Output volume" fill_px="@vol_px" value_text="@vol_text" on:step_down="vol_px = clamp(vol_px - 20.0, 0.0, 200.0)" on:step_up="vol_px = clamp(vol_px + 20.0, 0.0, 200.0)" />
-          <PtProgressBar label="Storage index" fill_px="136.0" ghost_px="136.0" value_text="68%" tone="accent" />
+          <VlToggle label="Smooth motion" checked="@animations_on" on:toggled="animations_on = !animations_on" />
+          <VlSlider label="Output volume" fill_px="@vol_px" value_text="@vol_text" on:step_down="vol_px = clamp(vol_px - 20.0, 0.0, 200.0)" on:step_up="vol_px = clamp(vol_px + 20.0, 0.0, 200.0)" />
+          <VlProgressBar label="Storage index" fill_px="136.0" ghost_px="136.0" value_text="68%" tone="accent" />
           <row class="lumen-btn-row gap-2">
-            <PtButton label="Apply preset" primary="true" on:press="clicks = clicks + 1" />
-            <PtButton label="Inspect…" on:press="dialog_open = true" />
+            <VlButton label="Apply preset" primary="true" on:press="clicks = clicks + 1" />
+            <VlButton label="Inspect…" on:press="dialog_open = true" />
           </row>
         </column>
-        <PtNotice title="Sync active" body="Lagoon theme tokens active" tone="good" />
+        <VlNotice title="Sync active" body="Lagoon theme tokens active" tone="good" />
       </column>
     </row>
   </column>
@@ -58,9 +58,9 @@
       <box class="lumen-halo-ember"/>
     </column>
   </row>
-  <PtDialog title="Confirm theme preset" open="@dialog_open" confirm_label="Apply" cancel_label="Cancel" on:confirm="dialog_open = false" on:cancel="dialog_open = false">
+  <VlDialog title="Confirm theme preset" open="@dialog_open" confirm_label="Apply" cancel_label="Cancel" on:confirm="dialog_open = false" on:cancel="dialog_open = false">
     <text class="lumen-dialog-copy">Updates desktop surfaces and glass chrome.</text>
-  </PtDialog>
+  </VlDialog>
 </column>
 
 <style>

@@ -18,7 +18,7 @@ CRUX = "C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe"
 def evaluate_perf_gate(measured: dict, bin_sizes: dict, baseline: dict) -> list[str]:
     """Returns a list of failure reasons; empty means all perf & size gates passed."""
     failures: list[str] = []
-    bm = baseline["ptah_crux_measured"]
+    bm = baseline["veyl_crux_measured"]
     bb = baseline["binaries_release_bytes"]
 
     startup_limit = max(int(bm["startup_compile_mount_frame_us"]) * 4, 3000)
@@ -48,7 +48,7 @@ def evaluate_perf_gate(measured: dict, bin_sizes: dict, baseline: dict) -> list[
     if measured["private_bytes"] > priv_limit:
         failures.append(f"private_bytes {measured['private_bytes']} > {priv_limit}")
 
-    for key in ("ptah_bench_exe", "ptah_cli_exe"):
+    for key in ("veyl_bench_exe", "veyl_cli_exe"):
         sz_limit = int(bb[key] * 1.5)
         if bin_sizes[key] > sz_limit:
             failures.append(f"{key} size {bin_sizes[key]} > {sz_limit}")
@@ -117,10 +117,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         tmp = pathlib.Path(td)
         cache_dir = tmp / ".cache"
-        bench_exe = tmp / "ptah-bench.exe"
-        cli_exe = tmp / "ptah-cli.exe"
-        _build_release(REPO_ROOT / "tools" / "ptah-bench" / "main.cx", bench_exe, cache_dir)
-        _build_release(REPO_ROOT / "tools" / "ptah-cli" / "main.cx", cli_exe, cache_dir)
+        bench_exe = tmp / "veyl-bench.exe"
+        cli_exe = tmp / "veyl-cli.exe"
+        _build_release(REPO_ROOT / "tools" / "veyl-bench" / "main.cx", bench_exe, cache_dir)
+        _build_release(REPO_ROOT / "tools" / "veyl-cli" / "main.cx", cli_exe, cache_dir)
 
         run = subprocess.run([str(bench_exe)], capture_output=True, text=True, timeout=30, check=False)
         if run.returncode != 0:
@@ -128,11 +128,11 @@ def main() -> int:
             return 2
         measured = json.loads(run.stdout.strip().splitlines()[-1])
         bin_sizes = {
-            "ptah_bench_exe": bench_exe.stat().st_size,
-            "ptah_cli_exe": cli_exe.stat().st_size,
+            "veyl_bench_exe": bench_exe.stat().st_size,
+            "veyl_cli_exe": cli_exe.stat().st_size,
         }
 
-    gpu_manifest = REPO_ROOT / "tools" / "ptah-gpu-bench" / "crux.toml"
+    gpu_manifest = REPO_ROOT / "tools" / "veyl-gpu-bench" / "crux.toml"
     gpu_build = subprocess.run(
         [CRUX, "build", "--offline", "--release", "--manifest-path", str(gpu_manifest)],
         capture_output=True,
@@ -141,7 +141,7 @@ def main() -> int:
     )
     if gpu_build.returncode != 0:
         raise RuntimeError(f"crux build --release {gpu_manifest} failed:\n{gpu_build.stdout}\n{gpu_build.stderr}")
-    gpu_exe = REPO_ROOT / "tools" / "ptah-gpu-bench" / ".crux" / "build" / "release" / "ptah_gpu_bench.exe"
+    gpu_exe = REPO_ROOT / "tools" / "veyl-gpu-bench" / ".crux" / "build" / "release" / "veyl_gpu_bench.exe"
     gpu_run = subprocess.run([str(gpu_exe)], capture_output=True, text=True, timeout=60, check=False)
     if gpu_run.returncode != 0:
         print(gpu_run.stderr, file=sys.stderr)

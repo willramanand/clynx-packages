@@ -17,14 +17,14 @@ class WindowsUiaProbeTest(unittest.TestCase):
     def test_cross_process_cpp_iuiautomation_slice(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = pathlib.Path(td)
-            host_exe = tmp / "ptah-uia-probe.exe"
+            host_exe = tmp / "veyl-uia-probe.exe"
             client_exe = tmp / "uia_slice.exe"
 
             build_host = subprocess.run(
                 [
                     CRUXC,
                     "build",
-                    str(REPO_ROOT / "tools" / "ptah-uia-probe" / "main.cx"),
+                    str(REPO_ROOT / "tools" / "veyl-uia-probe" / "main.cx"),
                     "--module-root",
                     str(REPO_ROOT / "src"),
                     "--cache-root",
@@ -39,7 +39,7 @@ class WindowsUiaProbeTest(unittest.TestCase):
             self.assertEqual(
                 build_host.returncode,
                 0,
-                f"cruxc build ptah-uia-probe failed:\n{build_host.stdout}\n{build_host.stderr}",
+                f"cruxc build veyl-uia-probe failed:\n{build_host.stdout}\n{build_host.stderr}",
             )
 
             build_client = subprocess.run(

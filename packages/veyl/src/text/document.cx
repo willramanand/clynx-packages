@@ -344,13 +344,13 @@ pub fn TextDocument.tokens_in_range(self: &TextDocument, start: usize, end: usiz
 test "piece_table_document_edits_undo_redo_and_100k_lines" {
     var doc = TextDocument.from_str("hello\nworld");
     assert(doc.line_count() == 2, "initial 2 lines");
-    assert(doc.insert(5, ", ptah"), "inserted into middle");
-    assert(doc.text() == "hello, ptah\nworld", "piece table stitched text");
+    assert(doc.insert(5, ", veyl"), "inserted into middle");
+    assert(doc.text() == "hello, veyl\nworld", "piece table stitched text");
     assert(doc.delete(0, 7), "deleted 'hello, '");
-    assert(doc.text() == "ptah\nworld", "delete removed prefix");
-    assert(doc.undo() && doc.text() == "hello, ptah\nworld", "undo restored prefix");
+    assert(doc.text() == "veyl\nworld", "delete removed prefix");
+    assert(doc.undo() && doc.text() == "hello, veyl\nworld", "undo restored prefix");
     assert(doc.undo() && doc.text() == "hello\nworld", "second undo restored original");
-    assert(doc.redo() && doc.text() == "hello, ptah\nworld", "redo re-applied insert");
+    assert(doc.redo() && doc.text() == "hello, veyl\nworld", "redo re-applied insert");
 
     // 100k-line document stress test: fast O(pieces) lookup & mid-document edit
     var big = String.new();

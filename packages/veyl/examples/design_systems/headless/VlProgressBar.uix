@@ -1,0 +1,25 @@
+@ui 1
+@component ui.VlProgressBar
+@prop string label = "Progress"
+@prop f64 fill_px = 120.0
+@prop f64 ghost_px = 120.0
+@prop string value_text = "60 / 100"
+@prop string tone = "accent"
+@derived bool is_hp = tone == "hp"
+@derived bool is_stamina = tone == "stamina"
+@derived bool is_mana = tone == "mana"
+@derived bool has_ghost = ghost_px > fill_px
+@derived f64 ghost_delta_px = has_ghost ? (ghost_px - fill_px) : 0.0
+
+<column class="pt-bar">
+  <row class="pt-bar-head">
+    <text class="pt-bar-label">@label</text>
+    <text class="pt-bar-val">@value_text</text>
+  </row>
+  <row class="pt-bar-track">
+    <box class="pt-bar-fill" class:tone-hp="is_hp" class:tone-stamina="is_stamina" class:tone-mana="is_mana" style:width="fill_px"/>
+    @if (has_ghost) {
+      <box class="pt-bar-ghost" style:width="ghost_delta_px"/>
+    }
+  </row>
+</column>

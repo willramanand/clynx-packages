@@ -376,7 +376,7 @@ test "rhift_renderer_faulty_oom_and_device_lost_recovery" {
 @target::os("windows")
 fn run_d3d12_swapchains(dr: &mut RhiftRenderer<D3d12>, list: &PaintList, clear: f32[4]) {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah D3D12 Swapchain", 256, 256, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl D3D12 Swapchain", 256, 256, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window create"); },
     }
@@ -517,7 +517,7 @@ test "rhift_renderer_d3d12_vs_vulkan_quads_and_win32_swapchain" {
 @target::os("linux")
 fn run_linux_xcb_swapchain(vr: &mut RhiftRenderer<Vulkan>, list: &PaintList, clear: f32[4]) {
     // Optional XCB swapchain test when DISPLAY is active (e.g., Xvfb / Xwayland).
-    match LinuxWindow.create("Ptah Linux Vk", 160, 120, false) {
+    match LinuxWindow.create("Veyl Linux Vk", 160, 120, false) {
         ok(win_val) => {
             var win = move win_val;
             var sc_opt: SwapchainSurface<Vulkan>? = null;
@@ -1799,7 +1799,7 @@ fn compile_uix_to_paint_list(src: StringView, vw: f32, vh: f32): PaintList {
     return move list;
 }
 
-const RICH_UIX_SCREEN: StringView = "@ui 1\n@component ptah.RichScene\n@state string title = \"Ptah Rich UI\"\n<column class=\"root p-4 gap-3\">\n  <row class=\"card gap-2\">\n    <text class=\"label\">@title</text>\n  </row>\n  <row class=\"glass\">\n    <text>Frosted</text>\n  </row>\n</column>\n<style>\n.root { width: 256px; height: 256px; background-color: #1e1e2eff; }\n.card { width: 224px; height: 64px; background-color: #ef4444ff; gradient-end-color: #3b82f6ff; gradient-angle: 90; border-width: 2px; border-color: #ffffffff; border-style: dashed; border-radius: 8px; shadow-blur: 4px; shadow-color: #00000080; }\n.label { color: #f8fafcff; font-size: 16px; }\n.glass { width: 224px; height: 48px; backdrop-filter: blur(8px); border-radius: 6px; }\n</style>\n";
+const RICH_UIX_SCREEN: StringView = "@ui 1\n@component veyl.RichScene\n@state string title = \"Veyl Rich UI\"\n<column class=\"root p-4 gap-3\">\n  <row class=\"card gap-2\">\n    <text class=\"label\">@title</text>\n  </row>\n  <row class=\"glass\">\n    <text>Frosted</text>\n  </row>\n</column>\n<style>\n.root { width: 256px; height: 256px; background-color: #1e1e2eff; }\n.card { width: 224px; height: 64px; background-color: #ef4444ff; gradient-end-color: #3b82f6ff; gradient-angle: 90; border-width: 2px; border-color: #ffffffff; border-style: dashed; border-radius: 8px; shadow-blur: 4px; shadow-color: #00000080; }\n.label { color: #f8fafcff; font-size: 16px; }\n.glass { width: 224px; height: 48px; backdrop-filter: blur(8px); border-radius: 6px; }\n</style>\n";
 
 fn assert_rich_scene_pixels(px: Slice<u8>, w: u32) {
     // Background (#181C24) at corner (4, 4)
@@ -2005,7 +2005,7 @@ test "rhift_m2_d3d12_and_vulkan_real_text_render" {
         var dw = move dw_init;
         var para = ShapedParagraph.new();
         let req = ParagraphReq {
-            text: "Ptah UI",
+            text: "Veyl UI",
             font_id: FontId.default_ui(),
             font_size: 28.0,
             max_width: null,
@@ -2087,7 +2087,7 @@ test "rhift_m2_vulkan_linux_real_text_render" {
         var ptb = move ptb_init;
         var para = ShapedParagraph.new();
         let req = ParagraphReq {
-            text: "Ptah UI",
+            text: "Veyl UI",
             font_id: FontId.default_ui(),
             font_size: 28.0,
             max_width: null,
@@ -2543,7 +2543,7 @@ fn run_d3d12_p1_p2_p3_suite(allow_sw: bool) {
                 var fx = make_m4_layers_and_blur_list();
                 fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
                 var win_opt: Win32Window? = null;
-                match Win32Window.create("Ptah P1 Live Swapchain", 160, 120, false, ChromeConfig.none()) {
+                match Win32Window.create("Veyl P1 Live Swapchain", 160, 120, false, ChromeConfig.none()) {
                     ok(w) => { win_opt = move w; },
                     err(_) => { assert(false, "D3D12 Win32Window"); },
                 }
@@ -2653,7 +2653,7 @@ test "rhift_p1_p2_p3_d3d12_warp_and_hw_and_vulkan_swapchain" {
             var fx = make_m4_layers_and_blur_list();
             fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
             var win_opt: Win32Window? = null;
-            match Win32Window.create("Ptah Win Vk P1", 160, 120, false, ChromeConfig.none()) {
+            match Win32Window.create("Veyl Win Vk P1", 160, 120, false, ChromeConfig.none()) {
                 ok(w) => { win_opt = move w; },
                 err(_) => { assert(false, "Vk Win32Window"); },
             }
@@ -2836,7 +2836,7 @@ test "rhift_p1_p2_p3_vulkan_linux_live_swapchain_subrect_and_dmabuf" {
             let m2 = make_m2_paint_list();
             var fx = make_m4_layers_and_blur_list();
             fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
-            match LinuxWindow.create("Ptah Linux P1", 160, 120, false) {
+            match LinuxWindow.create("Veyl Linux P1", 160, 120, false) {
                 ok(w_init) => {
                     var win = move w_init;
                     var sc_opt: SwapchainSurface<Vulkan>? = null;

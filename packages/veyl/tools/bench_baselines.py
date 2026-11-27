@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure Ptah-Crux headless/Win32 performance, memory, and binary size vs C3 baseline."""
+"""Measure Veyl-Crux headless/Win32 performance, memory, and binary size vs C3 baseline."""
 
 from __future__ import annotations
 
@@ -44,11 +44,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         tmp = pathlib.Path(td)
         cache_dir = tmp / ".cache"
-        bench_exe = tmp / "ptah-bench.exe"
-        cli_exe = tmp / "ptah-cli.exe"
+        bench_exe = tmp / "veyl-bench.exe"
+        cli_exe = tmp / "veyl-cli.exe"
 
-        _build_release(REPO_ROOT / "tools" / "ptah-bench" / "main.cx", bench_exe, cache_dir)
-        _build_release(REPO_ROOT / "tools" / "ptah-cli" / "main.cx", cli_exe, cache_dir)
+        _build_release(REPO_ROOT / "tools" / "veyl-bench" / "main.cx", bench_exe, cache_dir)
+        _build_release(REPO_ROOT / "tools" / "veyl-cli" / "main.cx", cli_exe, cache_dir)
 
         t0 = time.perf_counter()
         run_bench = subprocess.run(
@@ -60,7 +60,7 @@ def main() -> int:
         )
         wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         if run_bench.returncode != 0:
-            raise RuntimeError(f"ptah-bench failed:\n{run_bench.stdout}\n{run_bench.stderr}")
+            raise RuntimeError(f"veyl-bench failed:\n{run_bench.stdout}\n{run_bench.stderr}")
 
         metrics = json.loads(run_bench.stdout.strip().splitlines()[-1])
 
@@ -68,10 +68,10 @@ def main() -> int:
             "milestone": "P4.3",
             "gpu_status": "UNEXECUTED - blocked on Rhift G2 (headless NullRenderer + Win32 HWND idle loop measured)",
             "binaries_release_bytes": {
-                "ptah_bench_exe": bench_exe.stat().st_size,
-                "ptah_cli_exe": cli_exe.stat().st_size,
+                "veyl_bench_exe": bench_exe.stat().st_size,
+                "veyl_cli_exe": cli_exe.stat().st_size,
             },
-            "ptah_crux_measured": {
+            "veyl_crux_measured": {
                 "process_wall_total_ms": wall_ms,
                 **metrics,
                 "hot_per_node_bytes": {

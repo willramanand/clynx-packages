@@ -1,46 +1,46 @@
 module abi::abi_test;
 
-import abi::runtime::ptah_get_api;
-import abi::types::PTAH_API_DEBUG;
-import abi::types::PTAH_API_ENGINE;
-import abi::types::PTAH_API_FRAMEWORK;
-import abi::types::PTAH_APP_CLOSED;
-import abi::types::PTAH_BUDGET_EXHAUSTED;
-import abi::types::PTAH_BUFFER_TOO_SMALL;
-import abi::types::PTAH_BUNDLE_INVALID;
-import abi::types::PTAH_INVALID_ARGUMENT;
-import abi::types::PTAH_INVALID_UTF8;
-import abi::types::PTAH_MISSING_IMPORT;
-import abi::types::PTAH_NON_FINITE;
-import abi::types::PTAH_NOT_FOUND;
-import abi::types::PTAH_OK;
-import abi::types::PTAH_PLUGIN_ABI_VERSION;
-import abi::types::PTAH_QUEUED;
-import abi::types::PTAH_READ_ONLY;
-import abi::types::PTAH_REENTRANT;
-import abi::types::PTAH_SCHEMA_MISMATCH;
-import abi::types::PTAH_STALE_HANDLE;
-import abi::types::PTAH_UNSUPPORTED;
-import abi::types::PTAH_VERSION_UNSUPPORTED;
-import abi::types::PTAH_WRONG_THREAD;
-import abi::types::PtahAppDesc;
-import abi::types::PtahBytes;
-import abi::types::PtahCallback;
-import abi::types::PtahDebugApi;
-import abi::types::PtahDiag;
-import abi::types::PtahEngineApi;
-import abi::types::PtahEvent;
-import abi::types::PtahFrameworkApi;
-import abi::types::PtahHandle;
-import abi::types::PtahMountDesc;
-import abi::types::PtahPluginDesc;
-import abi::types::PtahPluginEvent;
-import abi::types::PtahPluginOutcome;
-import abi::types::PtahReloadReport;
-import abi::types::PtahStatus;
-import abi::types::PtahStr;
-import abi::types::PtahWaitSource;
-import abi::types::PtahWindowDesc;
+import abi::runtime::veyl_get_api;
+import abi::types::VEYL_API_DEBUG;
+import abi::types::VEYL_API_ENGINE;
+import abi::types::VEYL_API_FRAMEWORK;
+import abi::types::VEYL_APP_CLOSED;
+import abi::types::VEYL_BUDGET_EXHAUSTED;
+import abi::types::VEYL_BUFFER_TOO_SMALL;
+import abi::types::VEYL_BUNDLE_INVALID;
+import abi::types::VEYL_INVALID_ARGUMENT;
+import abi::types::VEYL_INVALID_UTF8;
+import abi::types::VEYL_MISSING_IMPORT;
+import abi::types::VEYL_NON_FINITE;
+import abi::types::VEYL_NOT_FOUND;
+import abi::types::VEYL_OK;
+import abi::types::VEYL_PLUGIN_ABI_VERSION;
+import abi::types::VEYL_QUEUED;
+import abi::types::VEYL_READ_ONLY;
+import abi::types::VEYL_REENTRANT;
+import abi::types::VEYL_SCHEMA_MISMATCH;
+import abi::types::VEYL_STALE_HANDLE;
+import abi::types::VEYL_UNSUPPORTED;
+import abi::types::VEYL_VERSION_UNSUPPORTED;
+import abi::types::VEYL_WRONG_THREAD;
+import abi::types::VeylAppDesc;
+import abi::types::VeylBytes;
+import abi::types::VeylCallback;
+import abi::types::VeylDebugApi;
+import abi::types::VeylDiag;
+import abi::types::VeylEngineApi;
+import abi::types::VeylEvent;
+import abi::types::VeylFrameworkApi;
+import abi::types::VeylHandle;
+import abi::types::VeylMountDesc;
+import abi::types::VeylPluginDesc;
+import abi::types::VeylPluginEvent;
+import abi::types::VeylPluginOutcome;
+import abi::types::VeylReloadReport;
+import abi::types::VeylStatus;
+import abi::types::VeylStr;
+import abi::types::VeylWaitSource;
+import abi::types::VeylWindowDesc;
 import bundle::format::BIND_TEXT;
 import bundle::format::BindRec;
 import bundle::format::CAP_ONE_STRING;
@@ -107,7 +107,7 @@ extern C fn test_post_drop(ud1: void*?, ud2: void*?) {
     discard POST_DROPS.fetch_add_wrapping(1);
 }
 
-extern C fn test_sub_cb(ud1: void*?, ud2: void*?, ev_raw: (const void*)?): PtahStatus {
+extern C fn test_sub_cb(ud1: void*?, ud2: void*?, ev_raw: (const void*)?): VeylStatus {
     discard ud1;
     discard ud2;
     discard SUB_CALLS.fetch_add_wrapping(1);
@@ -116,21 +116,21 @@ extern C fn test_sub_cb(ud1: void*?, ud2: void*?, ev_raw: (const void*)?): PtahS
         let fp = STORED_FW_PTR.load();
         let app = STORED_APP_H.load();
         if (ep != 0) {
-            let eng = memory::with_exposed_provenance<PtahEngineApi>(ep);
+            let eng = memory::with_exposed_provenance<VeylEngineApi>(ep);
             let st_pump = ((*eng).app_pump)(app, 0, null);
             LAST_REENTRANT_STATUS.store(st_pump);
         }
         if (fp != 0) {
             if let er = ev_raw {
-                let ev = er.cast<PtahEvent>();
-                let fw = memory::with_exposed_provenance<PtahFrameworkApi>(fp);
+                let ev = er.cast<VeylEvent>();
+                let fw = memory::with_exposed_provenance<VeylFrameworkApi>(fp);
                 // Writes inside callback are allowed (not reentrant for batch_begin!).
                 let st_set = ((*fw).set_i64)((*ev).instance, 0, 77, null);
                 LAST_SET_IN_CB.store(st_set);
             }
         }
     }
-    return PTAH_OK;
+    return VEYL_OK;
 }
 
 extern C fn test_sub_drop(ud1: void*?, ud2: void*?) {
@@ -206,26 +206,26 @@ fn xorshift64(s: &mut u64): u64 {
 
 test "abi_negotiation_security_threads_drops_and_counter_lifecycle" {
     unsafe {
-        // 1. ptah_get_api negotiation
+        // 1. veyl_get_api negotiation
         var raw_eng: (const void*)? = null;
         var raw_fw: (const void*)? = null;
         var raw_dbg: (const void*)? = null;
-        assert(ptah_get_api(PTAH_API_ENGINE, 99, memory::size_of<PtahEngineApi>() as u32, &raw mut raw_eng) == PTAH_VERSION_UNSUPPORTED && raw_eng == null, "bad major zeroed out");
-        assert(ptah_get_api(999, 1, 24, &raw mut raw_eng) == PTAH_NOT_FOUND, "unknown api returns NOT_FOUND");
-        assert(ptah_get_api(PTAH_API_ENGINE, 1, 8, &raw mut raw_eng) == PTAH_INVALID_ARGUMENT, "tiny caller_size rejected");
-        assert(ptah_get_api(PTAH_API_ENGINE, 1, memory::size_of<PtahEngineApi>() as u32, &raw mut raw_eng) == PTAH_OK, "ENGINE v1 ok");
-        assert(ptah_get_api(PTAH_API_FRAMEWORK, 1, memory::size_of<PtahFrameworkApi>() as u32, &raw mut raw_fw) == PTAH_OK, "FRAMEWORK v1 ok");
-        assert(ptah_get_api(PTAH_API_DEBUG, 1, memory::size_of<PtahDebugApi>() as u32, &raw mut raw_dbg) == PTAH_OK, "DEBUG v1 ok");
+        assert(veyl_get_api(VEYL_API_ENGINE, 99, memory::size_of<VeylEngineApi>() as u32, &raw mut raw_eng) == VEYL_VERSION_UNSUPPORTED && raw_eng == null, "bad major zeroed out");
+        assert(veyl_get_api(999, 1, 24, &raw mut raw_eng) == VEYL_NOT_FOUND, "unknown api returns NOT_FOUND");
+        assert(veyl_get_api(VEYL_API_ENGINE, 1, 8, &raw mut raw_eng) == VEYL_INVALID_ARGUMENT, "tiny caller_size rejected");
+        assert(veyl_get_api(VEYL_API_ENGINE, 1, memory::size_of<VeylEngineApi>() as u32, &raw mut raw_eng) == VEYL_OK, "ENGINE v1 ok");
+        assert(veyl_get_api(VEYL_API_FRAMEWORK, 1, memory::size_of<VeylFrameworkApi>() as u32, &raw mut raw_fw) == VEYL_OK, "FRAMEWORK v1 ok");
+        assert(veyl_get_api(VEYL_API_DEBUG, 1, memory::size_of<VeylDebugApi>() as u32, &raw mut raw_dbg) == VEYL_OK, "DEBUG v1 ok");
 
-        var eng_opt: (const PtahEngineApi*)? = null;
-        var fw_opt: (const PtahFrameworkApi*)? = null;
-        var dbg_opt: (const PtahDebugApi*)? = null;
-        if let p = raw_eng { eng_opt = p.cast<PtahEngineApi>(); }
-        if let p = raw_fw { fw_opt = p.cast<PtahFrameworkApi>(); }
-        if let p = raw_dbg { dbg_opt = p.cast<PtahDebugApi>(); }
-        var eng: const PtahEngineApi* = memory::without_provenance<PtahEngineApi>(1);
-        var fw: const PtahFrameworkApi* = memory::without_provenance<PtahFrameworkApi>(1);
-        var dbg: const PtahDebugApi* = memory::without_provenance<PtahDebugApi>(1);
+        var eng_opt: (const VeylEngineApi*)? = null;
+        var fw_opt: (const VeylFrameworkApi*)? = null;
+        var dbg_opt: (const VeylDebugApi*)? = null;
+        if let p = raw_eng { eng_opt = p.cast<VeylEngineApi>(); }
+        if let p = raw_fw { fw_opt = p.cast<VeylFrameworkApi>(); }
+        if let p = raw_dbg { dbg_opt = p.cast<VeylDebugApi>(); }
+        var eng: const VeylEngineApi* = memory::without_provenance<VeylEngineApi>(1);
+        var fw: const VeylFrameworkApi* = memory::without_provenance<VeylFrameworkApi>(1);
+        var dbg: const VeylDebugApi* = memory::without_provenance<VeylDebugApi>(1);
         if let p = eng_opt { eng = p; } else { return; }
         if let p = fw_opt { fw = p; } else { return; }
         if let p = dbg_opt { dbg = p; } else { return; }
@@ -233,20 +233,20 @@ test "abi_negotiation_security_threads_drops_and_counter_lifecycle" {
         STORED_FW_PTR.store(fw.expose_provenance());
 
         // 2. app_create + EA5 extended struct tail check (zero tail ok, nonzero tail -> UNSUPPORTED)
-        var app: PtahHandle = 0;
+        var app: VeylHandle = 0;
         var bad_ext: u8[32] = [0; 32];
         bad_ext[0] = 32; // struct_size = 32
         bad_ext[28] = 1; // nonzero tail past v1 size (24)
-        assert(((*eng).app_create)((&raw bad_ext[0]).cast<PtahAppDesc>(), &raw mut app) == PTAH_UNSUPPORTED, "EA5 nonzero tail returns UNSUPPORTED");
+        assert(((*eng).app_create)((&raw bad_ext[0]).cast<VeylAppDesc>(), &raw mut app) == VEYL_UNSUPPORTED, "EA5 nonzero tail returns UNSUPPORTED");
         bad_ext[28] = 0; // zero tail accepted!
-        assert(((*eng).app_create)((&raw bad_ext[0]).cast<PtahAppDesc>(), &raw mut app) == PTAH_OK && app != 0, "EA5 zero tail accepted");
+        assert(((*eng).app_create)((&raw bad_ext[0]).cast<VeylAppDesc>(), &raw mut app) == VEYL_OK && app != 0, "EA5 zero tail accepted");
         STORED_APP_H.store(app);
 
         // 3. handle_clone distinct slot + double release stale
-        var clone_app: PtahHandle = 0;
-        assert(((*eng).handle_clone)(app, &raw mut clone_app) == PTAH_OK && clone_app != app, "clone allocates distinct handle");
-        assert(((*eng).handle_release)(clone_app) == PTAH_OK, "first release clone ok");
-        assert(((*eng).handle_release)(clone_app) == PTAH_STALE_HANDLE, "double release clone stale");
+        var clone_app: VeylHandle = 0;
+        assert(((*eng).handle_clone)(app, &raw mut clone_app) == VEYL_OK && clone_app != app, "clone allocates distinct handle");
+        assert(((*eng).handle_release)(clone_app) == VEYL_OK, "first release clone ok");
+        assert(((*eng).handle_release)(clone_app) == VEYL_STALE_HANDLE, "double release clone stale");
 
         // 4. Forged handles (100,000 iterations) never crash
         var rng: u64 = 0xDEAD_BEEF_1234_5678;
@@ -254,126 +254,126 @@ test "abi_negotiation_security_threads_drops_and_counter_lifecycle" {
             let fh = xorshift64(&mut rng);
             let s1 = ((*eng).window_close)(fh);
             let s2 = ((*fw).set_i64)(fh, 0, 1, null);
-            assert(s1 == PTAH_STALE_HANDLE && s2 == PTAH_STALE_HANDLE, "forged handle rejected safely");
+            assert(s1 == VEYL_STALE_HANDLE && s2 == VEYL_STALE_HANDLE, "forged handle rejected safely");
         }
 
         // 5. Cross-thread test: worker thread wrong_thread + poster post OK -> main pump drains
-        var poster: PtahHandle = 0;
-        assert(((*eng).poster_create)(app, &raw mut poster) == PTAH_OK && poster != 0, "poster created");
+        var poster: VeylHandle = 0;
+        assert(((*eng).poster_create)(app, &raw mut poster) == VEYL_OK && poster != 0, "poster created");
         let eng_addr = eng.expose_provenance();
         let app_copy = app;
         let poster_copy = poster;
         let jh = thread::start(fn [move eng_addr, move app_copy, move poster_copy] (): bool {
             unsafe {
-                let e = memory::with_exposed_provenance<PtahEngineApi>(eng_addr);
+                let e = memory::with_exposed_provenance<VeylEngineApi>(eng_addr);
                 let wt = ((*e).window_create)(app_copy, null, null);
-                if (wt != PTAH_WRONG_THREAD && wt != PTAH_INVALID_ARGUMENT) { return false; }
-                var win_h: PtahHandle = 0;
-                if (((*e).window_create)(app_copy, null, &raw mut win_h) != PTAH_WRONG_THREAD) { return false; }
-                return ((*e).post)(poster_copy, test_post_fn, null, null, test_post_drop) == PTAH_OK;
+                if (wt != VEYL_WRONG_THREAD && wt != VEYL_INVALID_ARGUMENT) { return false; }
+                var win_h: VeylHandle = 0;
+                if (((*e).window_create)(app_copy, null, &raw mut win_h) != VEYL_WRONG_THREAD) { return false; }
+                return ((*e).post)(poster_copy, test_post_fn, null, null, test_post_drop) == VEYL_OK;
             }
         });
         assert((move jh).join(), "worker got WRONG_THREAD & queued post cleanly");
         var pump_flags: u32 = 0;
-        assert(((*eng).app_pump)(app, 0, &raw mut pump_flags) == PTAH_OK && (pump_flags & 1) != 0, "pump drained worker post");
+        assert(((*eng).app_pump)(app, 0, &raw mut pump_flags) == VEYL_OK && (pump_flags & 1) != 0, "pump drained worker post");
         assert(POST_RUNS.load() == 1 && POST_DROPS.load() == 1, "post ran & dropped once");
 
         // Post queue bounded 4096 + drop at close without calling fn
-        var poster2: PtahHandle = 0;
-        assert(((*eng).poster_create)(app, &raw mut poster2) == PTAH_OK, "poster2 created");
+        var poster2: VeylHandle = 0;
+        assert(((*eng).poster_create)(app, &raw mut poster2) == VEYL_OK, "poster2 created");
         for (var q: u32 = 0; q < 4096; q += 1) {
-            assert(((*eng).post)(poster2, test_post_fn, null, null, test_post_drop) == PTAH_OK, "fill queue");
+            assert(((*eng).post)(poster2, test_post_fn, null, null, test_post_drop) == VEYL_OK, "fill queue");
         }
         let drop_before_full = POST_DROPS.load();
-        assert(((*eng).post)(poster2, test_post_fn, null, null, test_post_drop) == PTAH_BUDGET_EXHAUSTED, "4097th returns BUDGET_EXHAUSTED");
+        assert(((*eng).post)(poster2, test_post_fn, null, null, test_post_drop) == VEYL_BUDGET_EXHAUSTED, "4097th returns BUDGET_EXHAUSTED");
         assert(POST_DROPS.load() == drop_before_full, "full queue does not drop caller payload");
         discard ((*eng).poster_release)(poster2);
 
-        assert(((*eng).app_pump)(app, 0, null) == PTAH_OK, "drain 4096 queue");
+        assert(((*eng).app_pump)(app, 0, null) == VEYL_OK, "drain 4096 queue");
 
         // 6. Wait source + Window + Bundle + Component + Mount + Counter reactivity
-        var ws = PtahWaitSource { struct_size: 0, kind: 0, value: 0, deadline_ms: 0, flags: 0 };
-        assert(((*eng).app_wait_source)(app, &raw mut ws) == PTAH_OK && ws.deadline_ms == 0xFFFF_FFFF, "idle app wait source infinite");
+        var ws = VeylWaitSource { struct_size: 0, kind: 0, value: 0, deadline_ms: 0, flags: 0 };
+        assert(((*eng).app_wait_source)(app, &raw mut ws) == VEYL_OK && ws.deadline_ms == 0xFFFF_FFFF, "idle app wait source infinite");
 
-        var win: PtahHandle = 0;
-        assert(((*eng).window_create)(app, null, &raw mut win) == PTAH_OK && win != 0, "window created");
+        var win: VeylHandle = 0;
+        assert(((*eng).window_create)(app, null, &raw mut win) == VEYL_OK && win != 0, "window created");
 
         let bun_bytes = build_abi_counter_bundle();
-        var bun: PtahHandle = 0;
-        assert(((*fw).bundle_load)(app, PtahBytes { ptr: bun_bytes.as_slice().as_ptr(), len: bun_bytes.len() }, &raw mut bun) == PTAH_OK, "bundle loaded");
+        var bun: VeylHandle = 0;
+        assert(((*fw).bundle_load)(app, VeylBytes { ptr: bun_bytes.as_slice().as_ptr(), len: bun_bytes.len() }, &raw mut bun) == VEYL_OK, "bundle loaded");
 
         // Too-huge bundle (>64 MiB) rejected before alloc
-        var bad_bun: PtahHandle = 0;
-        assert(((*fw).bundle_load)(app, PtahBytes { ptr: null, len: 64 * 1024 * 1024 + 1 }, &raw mut bad_bun) == PTAH_BUNDLE_INVALID, "64MiB+1 rejected");
+        var bad_bun: VeylHandle = 0;
+        assert(((*fw).bundle_load)(app, VeylBytes { ptr: null, len: 64 * 1024 * 1024 + 1 }, &raw mut bad_bun) == VEYL_BUNDLE_INVALID, "64MiB+1 rejected");
 
         // component_find wrong hash -> SCHEMA_MISMATCH
-        var comp: PtahHandle = 0;
-        let cname = PtahStr { ptr: c"demo.Counter".ptr(), len: 12 };
-        assert(((*fw).component_find)(bun, cname, 0x1234, &raw mut comp) == PTAH_SCHEMA_MISMATCH, "wrong hash returns SCHEMA_MISMATCH");
-        assert(((*fw).component_find)(bun, cname, 0, &raw mut comp) == PTAH_OK && comp != 0, "component found");
+        var comp: VeylHandle = 0;
+        let cname = VeylStr { ptr: c"demo.Counter".ptr(), len: 12 };
+        assert(((*fw).component_find)(bun, cname, 0x1234, &raw mut comp) == VEYL_SCHEMA_MISMATCH, "wrong hash returns SCHEMA_MISMATCH");
+        assert(((*fw).component_find)(bun, cname, 0, &raw mut comp) == VEYL_OK && comp != 0, "component found");
 
-        var inst: PtahHandle = 0;
-        assert(((*fw).mount)(win, comp, null, &raw mut inst) == PTAH_OK && inst != 0, "Counter mounted");
+        var inst: VeylHandle = 0;
+        assert(((*fw).mount)(win, comp, null, &raw mut inst) == VEYL_OK && inst != 0, "Counter mounted");
 
         // Subscription & callback reentrancy + failed register no drop
-        let bad_cb = PtahCallback { struct_size: 8, reserved: 0, fn_ptr: test_sub_cb, ud1: null, ud2: null, drop_ptr: test_sub_drop };
-        var bad_sub: PtahHandle = 0;
+        let bad_cb = VeylCallback { struct_size: 8, reserved: 0, fn_ptr: test_sub_cb, ud1: null, ud2: null, drop_ptr: test_sub_drop };
+        var bad_sub: VeylHandle = 0;
         let d_before = SUB_DROPS.load();
-        assert(((*fw).on_change)(inst, 0, &raw bad_cb, &raw mut bad_sub) == PTAH_INVALID_ARGUMENT, "bad cb struct rejected");
+        assert(((*fw).on_change)(inst, 0, &raw bad_cb, &raw mut bad_sub) == VEYL_INVALID_ARGUMENT, "bad cb struct rejected");
         assert(SUB_DROPS.load() == d_before, "failed registration never drops");
 
-        let good_cb = PtahCallback { struct_size: memory::size_of<PtahCallback>() as u32, reserved: 0, fn_ptr: test_sub_cb, ud1: null, ud2: null, drop_ptr: test_sub_drop };
-        var sub: PtahHandle = 0;
-        assert(((*fw).on_change)(inst, 0, &raw good_cb, &raw mut sub) == PTAH_OK && sub != 0, "subscribed on_change");
+        let good_cb = VeylCallback { struct_size: memory::size_of<VeylCallback>() as u32, reserved: 0, fn_ptr: test_sub_cb, ud1: null, ud2: null, drop_ptr: test_sub_drop };
+        var sub: VeylHandle = 0;
+        assert(((*fw).on_change)(inst, 0, &raw good_cb, &raw mut sub) == VEYL_OK && sub != 0, "subscribed on_change");
 
         // Batch + set_i64 -> read derived string copy-out + READ_ONLY check on derived slot
-        assert(((*fw).batch_begin)(app) == PTAH_OK, "batch begin");
-        assert(((*fw).set_i64)(inst, 0, 42, null) == PTAH_OK, "batch stage count=42");
-        assert(((*fw).batch_commit)(app) == PTAH_OK, "batch commit");
+        assert(((*fw).batch_begin)(app) == VEYL_OK, "batch begin");
+        assert(((*fw).set_i64)(inst, 0, 42, null) == VEYL_OK, "batch stage count=42");
+        assert(((*fw).batch_commit)(app) == VEYL_OK, "batch commit");
 
         // Trigger immediate host change event for callback reentrancy test
         var rev: u64 = 0;
-        assert(((*fw).set_i64)(inst, 0, 43, &raw mut rev) == PTAH_OK && rev == 3, "count=43 rev bumped");
-        assert(((*eng).app_pump)(app, 0, null) == PTAH_OK, "dispatch change callback");
+        assert(((*fw).set_i64)(inst, 0, 43, &raw mut rev) == VEYL_OK && rev == 3, "count=43 rev bumped");
+        assert(((*eng).app_pump)(app, 0, null) == VEYL_OK, "dispatch change callback");
         assert(SUB_CALLS.load() == 1, "callback invoked once");
-        assert(LAST_REENTRANT_STATUS.load() == PTAH_REENTRANT, "nested app_pump returned REENTRANT");
-        assert(LAST_SET_IN_CB.load() == PTAH_OK, "set_i64 inside callback allowed");
+        assert(LAST_REENTRANT_STATUS.load() == VEYL_REENTRANT, "nested app_pump returned REENTRANT");
+        assert(LAST_SET_IN_CB.load() == VEYL_OK, "set_i64 inside callback allowed");
 
         // Copy-out derived label (`Count: 77` from callback's set_i64!)
         var needed: usize = 0;
         var small_buf: u8[4] = [0; 4];
-        assert(((*fw).get_string)(inst, 1, (&raw mut small_buf[0]).cast<c_char>(), 4, &raw mut needed, null) == PTAH_BUFFER_TOO_SMALL && needed == 9, "copy-out reports needed=9");
+        assert(((*fw).get_string)(inst, 1, (&raw mut small_buf[0]).cast<c_char>(), 4, &raw mut needed, null) == VEYL_BUFFER_TOO_SMALL && needed == 9, "copy-out reports needed=9");
         var out_buf: u8[32] = [0; 32];
-        assert(((*fw).get_string)(inst, 1, (&raw mut out_buf[0]).cast<c_char>(), 32, &raw mut needed, null) == PTAH_OK && needed == 9, "derived label copied out");
+        assert(((*fw).get_string)(inst, 1, (&raw mut out_buf[0]).cast<c_char>(), 32, &raw mut needed, null) == VEYL_OK && needed == 9, "derived label copied out");
 
         // Derived slot write -> READ_ONLY; UTF-8 invalid & NaN checks
-        assert(((*fw).set_string)(inst, 1, PtahStr { ptr: c"x".ptr(), len: 1 }, null) == PTAH_READ_ONLY, "derived slot write READ_ONLY");
+        assert(((*fw).set_string)(inst, 1, VeylStr { ptr: c"x".ptr(), len: 1 }, null) == VEYL_READ_ONLY, "derived slot write READ_ONLY");
         let bad_utf8: u8[2] = [0xFF, 0xFE];
-        assert(((*fw).set_string)(inst, 0, PtahStr { ptr: (&raw bad_utf8[0]).cast<c_char>(), len: 2 }, null) == PTAH_INVALID_UTF8, "invalid UTF-8 rejected");
+        assert(((*fw).set_string)(inst, 0, VeylStr { ptr: (&raw bad_utf8[0]).cast<c_char>(), len: 2 }, null) == VEYL_INVALID_UTF8, "invalid UTF-8 rejected");
         let nan_bits: u64 = 0x7FF8_0000_0000_0001;
         let nan_f = memory::bitcast<f64>(nan_bits);
-        assert(((*fw).set_f64)(inst, 0, nan_f, null) == PTAH_NON_FINITE, "NaN rejected with NON_FINITE");
+        assert(((*fw).set_f64)(inst, 0, nan_f, null) == VEYL_NON_FINITE, "NaN rejected with NON_FINITE");
 
         // debug_a11y_dump + theme switch
-        assert(((*fw).set_theme)(inst, 1, 0) == PTAH_OK, "set_theme ok");
+        assert(((*fw).set_theme)(inst, 1, 0) == VEYL_OK, "set_theme ok");
         var dump_len: usize = 0;
-        assert(((*eng).debug_a11y_dump)(win, 0, null, 0, &raw mut dump_len) == PTAH_BUFFER_TOO_SMALL && dump_len > 10, "a11y dump size queried via C ABI");
+        assert(((*eng).debug_a11y_dump)(win, 0, null, 0, &raw mut dump_len) == VEYL_BUFFER_TOO_SMALL && dump_len > 10, "a11y dump size queried via C ABI");
 
         // Release subscription (drop runs once) & enqueue queued post dropped at close
-        assert(((*fw).off)(sub) == PTAH_OK, "off releases sub");
+        assert(((*fw).off)(sub) == VEYL_OK, "off releases sub");
         assert(SUB_DROPS.load() == d_before + 1, "sub drop ran exactly once");
         let post_runs_before_close = POST_RUNS.load();
         let post_drops_before_close = POST_DROPS.load();
-        assert(((*eng).post)(poster, test_post_fn, null, null, test_post_drop) == PTAH_OK, "queue unpumped post");
+        assert(((*eng).post)(poster, test_post_fn, null, null, test_post_drop) == VEYL_OK, "queue unpumped post");
 
         // Release app closes everything, drops queued post without calling fn, zeroes live_handles!
-        assert(((*eng).handle_release)(app) == PTAH_OK, "release app");
+        assert(((*eng).handle_release)(app) == VEYL_OK, "release app");
         assert(POST_RUNS.load() == post_runs_before_close, "queued post at close did NOT execute fn");
         assert(POST_DROPS.load() == post_drops_before_close + 1, "queued post dropped once at close");
 
         var live_h: u64 = 999;
-        assert(((*dbg).live_handle_count)(&raw mut live_h) == PTAH_OK && live_h == 0, "0 live handles after app release");
-        assert(((*eng).post)(poster, test_post_fn, null, null, test_post_drop) == PTAH_APP_CLOSED, "post after close returns APP_CLOSED");
+        assert(((*dbg).live_handle_count)(&raw mut live_h) == VEYL_OK && live_h == 0, "0 live handles after app release");
+        assert(((*eng).post)(poster, test_post_fn, null, null, test_post_drop) == VEYL_APP_CLOSED, "post after close returns APP_CLOSED");
     }
 }
 
@@ -386,10 +386,10 @@ extern C fn abi_plug_attach(ud: void*?, node_raw: u64) {
     discard ABI_PLUG_ATTACHES.fetch_add_wrapping(1);
 }
 
-extern C fn abi_plug_event(ud: void*?, ev: const PtahPluginEvent*): PtahPluginOutcome {
+extern C fn abi_plug_event(ud: void*?, ev: const VeylPluginEvent*): VeylPluginOutcome {
     discard ud;
     discard ev;
-    return PtahPluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
+    return VeylPluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
 }
 
 extern C fn abi_plug_detach(ud: void*?, node_raw: u64) {
@@ -417,62 +417,62 @@ test "abi_v11_plugin_register_lifecycle_and_v10_backwards_compat" {
     unsafe {
         // v1.0 backwards compat (caller_size == 184) STILL negotiates cleanly!
         var raw_fw_10: (const void*)? = null;
-        assert(ptah_get_api(PTAH_API_FRAMEWORK, 1, 184, &raw mut raw_fw_10) == PTAH_OK && raw_fw_10 != null, "Framework ABI v1.0 caller_size 184 accepted");
+        assert(veyl_get_api(VEYL_API_FRAMEWORK, 1, 184, &raw mut raw_fw_10) == VEYL_OK && raw_fw_10 != null, "Framework ABI v1.0 caller_size 184 accepted");
 
         var raw_eng: (const void*)? = null;
         var raw_fw: (const void*)? = null;
         var raw_dbg: (const void*)? = null;
-        assert(ptah_get_api(PTAH_API_ENGINE, 1, memory::size_of<PtahEngineApi>() as u32, &raw mut raw_eng) == PTAH_OK, "engine api ok");
-        assert(ptah_get_api(PTAH_API_FRAMEWORK, 1, memory::size_of<PtahFrameworkApi>() as u32, &raw mut raw_fw) == PTAH_OK, "framework v1.1 api ok");
-        assert(ptah_get_api(PTAH_API_DEBUG, 1, memory::size_of<PtahDebugApi>() as u32, &raw mut raw_dbg) == PTAH_OK, "debug api ok");
+        assert(veyl_get_api(VEYL_API_ENGINE, 1, memory::size_of<VeylEngineApi>() as u32, &raw mut raw_eng) == VEYL_OK, "engine api ok");
+        assert(veyl_get_api(VEYL_API_FRAMEWORK, 1, memory::size_of<VeylFrameworkApi>() as u32, &raw mut raw_fw) == VEYL_OK, "framework v1.1 api ok");
+        assert(veyl_get_api(VEYL_API_DEBUG, 1, memory::size_of<VeylDebugApi>() as u32, &raw mut raw_dbg) == VEYL_OK, "debug api ok");
 
-        var eng: const PtahEngineApi* = memory::without_provenance<PtahEngineApi>(1);
-        var fw: const PtahFrameworkApi* = memory::without_provenance<PtahFrameworkApi>(1);
-        var dbg: const PtahDebugApi* = memory::without_provenance<PtahDebugApi>(1);
-        if let p = raw_eng { eng = p.cast<PtahEngineApi>(); } else { return; }
-        if let p = raw_fw { fw = p.cast<PtahFrameworkApi>(); } else { return; }
-        if let p = raw_dbg { dbg = p.cast<PtahDebugApi>(); } else { return; }
+        var eng: const VeylEngineApi* = memory::without_provenance<VeylEngineApi>(1);
+        var fw: const VeylFrameworkApi* = memory::without_provenance<VeylFrameworkApi>(1);
+        var dbg: const VeylDebugApi* = memory::without_provenance<VeylDebugApi>(1);
+        if let p = raw_eng { eng = p.cast<VeylEngineApi>(); } else { return; }
+        if let p = raw_fw { fw = p.cast<VeylFrameworkApi>(); } else { return; }
+        if let p = raw_dbg { dbg = p.cast<VeylDebugApi>(); } else { return; }
         assert((*fw).header.minor == 1 && (*fw).header.struct_size == 192, "Framework API header reports v1.1 / 192 bytes");
 
-        var app: PtahHandle = 0;
-        var win: PtahHandle = 0;
-        assert(((*eng).app_create)(null, &raw mut app) == PTAH_OK, "app created");
-        assert(((*eng).window_create)(app, null, &raw mut win) == PTAH_OK, "win created");
+        var app: VeylHandle = 0;
+        var win: VeylHandle = 0;
+        assert(((*eng).app_create)(null, &raw mut app) == VEYL_OK, "app created");
+        assert(((*eng).window_create)(app, null, &raw mut win) == VEYL_OK, "win created");
 
         let pbytes = build_abi_plugin_bundle();
-        var bun: PtahHandle = 0;
-        var comp: PtahHandle = 0;
-        assert(((*fw).bundle_load)(app, PtahBytes { ptr: pbytes.as_slice().as_ptr(), len: pbytes.len() }, &raw mut bun) == PTAH_OK, "plugin bundle loaded");
-        assert(((*fw).component_find)(bun, PtahStr { ptr: c"demo.WithPlugin".ptr(), len: 15 }, 0, &raw mut comp) == PTAH_OK, "WithPlugin found");
+        var bun: VeylHandle = 0;
+        var comp: VeylHandle = 0;
+        assert(((*fw).bundle_load)(app, VeylBytes { ptr: pbytes.as_slice().as_ptr(), len: pbytes.len() }, &raw mut bun) == VEYL_OK, "plugin bundle loaded");
+        assert(((*fw).component_find)(bun, VeylStr { ptr: c"demo.WithPlugin".ptr(), len: 15 }, 0, &raw mut comp) == VEYL_OK, "WithPlugin found");
 
-        // Missing plugin rejects mount with PTAH_MISSING_IMPORT
-        var missing_inst: PtahHandle = 0;
-        assert(((*fw).mount)(win, comp, null, &raw mut missing_inst) == PTAH_MISSING_IMPORT && missing_inst == 0, "unregistered plugin returns MISSING_IMPORT");
+        // Missing plugin rejects mount with VEYL_MISSING_IMPORT
+        var missing_inst: VeylHandle = 0;
+        assert(((*fw).mount)(win, comp, null, &raw mut missing_inst) == VEYL_MISSING_IMPORT && missing_inst == 0, "unregistered plugin returns MISSING_IMPORT");
 
         // Register plugin -> mount fires on_attach -> unmount fires on_detach
-        let pdesc = PtahPluginDesc {
-            struct_size: memory::size_of<PtahPluginDesc>() as u32,
-            abi_version: PTAH_PLUGIN_ABI_VERSION,
+        let pdesc = VeylPluginDesc {
+            struct_size: memory::size_of<VeylPluginDesc>() as u32,
+            abi_version: VEYL_PLUGIN_ABI_VERSION,
             user_data: null,
             on_attach: abi_plug_attach,
             on_event: abi_plug_event,
             on_detach: abi_plug_detach,
         };
-        var plug_h: PtahHandle = 0;
+        var plug_h: VeylHandle = 0;
         let a0 = ABI_PLUG_ATTACHES.load();
         let d0 = ABI_PLUG_DETACHES.load();
-        assert(((*fw).plugin_register)(app, PtahStr { ptr: c"ui.stepper".ptr(), len: 10 }, &raw pdesc, &raw mut plug_h) == PTAH_OK && plug_h != 0, "plugin_register succeeded");
+        assert(((*fw).plugin_register)(app, VeylStr { ptr: c"ui.stepper".ptr(), len: 10 }, &raw pdesc, &raw mut plug_h) == VEYL_OK && plug_h != 0, "plugin_register succeeded");
 
-        var inst: PtahHandle = 0;
-        assert(((*fw).mount)(win, comp, null, &raw mut inst) == PTAH_OK && inst != 0, "mount succeeds after plugin_register");
+        var inst: VeylHandle = 0;
+        assert(((*fw).mount)(win, comp, null, &raw mut inst) == VEYL_OK && inst != 0, "mount succeeds after plugin_register");
         assert(ABI_PLUG_ATTACHES.load() == a0 + 1, "C ABI mount triggered plugin on_attach");
 
-        assert(((*fw).unmount)(inst) == PTAH_OK, "unmount succeeds");
+        assert(((*fw).unmount)(inst) == VEYL_OK, "unmount succeeds");
         assert(ABI_PLUG_DETACHES.load() == d0 + 1, "C ABI unmount triggered plugin on_detach");
 
-        assert(((*eng).handle_release)(plug_h) == PTAH_OK, "release plugin handle");
-        assert(((*eng).handle_release)(app) == PTAH_OK, "release app");
+        assert(((*eng).handle_release)(plug_h) == VEYL_OK, "release plugin handle");
+        assert(((*eng).handle_release)(app) == VEYL_OK, "release app");
         var live_h: u64 = 999;
-        assert(((*dbg).live_handle_count)(&raw mut live_h) == PTAH_OK && live_h == 0, "0 live handles after plugin test");
+        assert(((*dbg).live_handle_count)(&raw mut live_h) == VEYL_OK && live_h == 0, "0 live handles after plugin test");
     }
 }

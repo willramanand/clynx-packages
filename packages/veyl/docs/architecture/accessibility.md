@@ -156,7 +156,7 @@ blocks lower integrity only).
   `debug_a11y_dump(inst, mode, buf, cap)` → minor (A12). Metadata JSON `a11y` key already minor (FW-B). New golden
   format header `a11y-dump/1`.
 - FW-A11Y: private native ABI2→3 (variable-length nodes, text-run positions/widths/word starts, optional delta).
-  `ptah_accessibility_fact` lists ABI3 facts. ABI2 packet fails closed (existing pattern
+  `veyl_accessibility_fact` lists ABI3 facts. ABI2 packet fails closed (existing pattern
   `empty_close_reinstall_and_old_abi_fail_closed`). C3 `accessibility::Snapshot` becomes owned handle (clone/release):
   pre-1.0 internal API break, noted in api-audit.
 
@@ -285,7 +285,7 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
   selection drops, editor actions compare against empty text. Bridge still rejects that shape (`INVALID` →
   `PROVIDER_FAILED`) from any other producer. Tests: `text::gpui_c3_consumer_guard_tests`, bridge `text_run_*` /
   `empty_text_run_*` / `c3_editor_shapes_*` (consumer navigation under 10 s timeout), `custom_editor_semantics`
-  (sibling / nested / trailing empty editors; real bridge `ptah_accessibility_create` accepts each projection).
+  (sibling / nested / trailing empty editors; real bridge `veyl_accessibility_create` accepts each projection).
 - Open: poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
   string into the process before the provider's cap. Upstream PR draft: `docs/upstream/accesskit-setvalue-pr.md`
   (not sent; user decision 2026-11-13: no upstream PR, fix stays vendored).

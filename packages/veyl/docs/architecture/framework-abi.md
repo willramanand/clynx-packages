@@ -4,7 +4,7 @@ Status: split 2026-11-13; engine half (discovery, handles, status, threads/post,
 app core E-A1 step 2, windows/run E-A2 step 4, plugins) = [engine-abi.md](engine-abi.md), which wins on conflict.
 Rescoped 2026-11-13 per engine-abi.md §Edits: this doc keeps only the framework provider half
 (bundle/component/instance, slots, events, batches, models, reload, metadata JSON, generators) behind
-`ptah_get_api(FRAMEWORK)`.
+`veyl_get_api(FRAMEWORK)`.
 Design proposal 2026-11-13 (research lane). Not approved API. Inputs: F1-F15
 ([framework-direction.md](framework-direction.md)), [contract draft](../framework-contract-draft.md) §C ABI, §Store,
 §Bundle, §Reload, §First slice (still the base), [precedents](../research/framework-precedents.md) ABI recs 1-9.
@@ -20,8 +20,8 @@ boundary those layers sit behind.
   writes). F13 needs `READ_ONLY`.
 
 ## Goals / non-goals
-- Goals: stable C boundary (`ptah_get_api` + function tables; engine half in engine-abi.md); checked generational
-  handles; explicit owned/borrowed rules; main-thread rule plus one thread-safe `ptah_post`; callbacks with drop;
+- Goals: stable C boundary (`veyl_get_api` + function tables; engine half in engine-abi.md); checked generational
+  handles; explicit owned/borrowed rules; main-thread rule plus one thread-safe `veyl_post`; callbacks with drop;
   batches; per-type slots; events; two list models; schema hash; reload report; plugins; generators for C, C3, C++.
 - Non-goals: bundle/VM/store implementation (FW-D), language spec (FW-B), AOT (gated on profiling, no ABI hooks),
   C#/Rust/Python veneers (later, same generator), host-supplied GPU devices/surfaces, multi-process isolation.
@@ -60,32 +60,32 @@ Missing:
 
 ## ABI surface
 Engine half moved to [engine-abi.md](engine-abi.md) §C ABI shape (wins on conflict). This doc adds only
-framework provider tables + handle kinds behind `ptah_get_api(FRAMEWORK, ...)`; all entries below are `ptah_`-prefixed.
+framework provider tables + handle kinds behind `veyl_get_api(FRAMEWORK, ...)`; all entries below are `veyl_`-prefixed.
 
-**Discovery.** → engine-abi.md "Discovery" + "Provider registry" (one export `ptah_get_api(api, major, caller_size,
+**Discovery.** → engine-abi.md "Discovery" + "Provider registry" (one export `veyl_get_api(api, major, caller_size,
 out)`; the framework registers its table from `@init` via `abi::provider`).
 
 **Handles.** → engine-abi.md "Handles". Framework kinds BUNDLE, COMPONENT, INSTANCE, MODEL in provider range 16-63.
 
 **Owned / borrowed.** → engine-abi.md "Owned / borrowed" (`_clone` = new handle slot, EA4). Framework: `_load`,
-`_mount` also return owned handles; instance also owned by its window: `ptah_unmount` detaches, window close
+`_mount` also return owned handles; instance also owned by its window: `veyl_unmount` detaches, window close
 unmounts; releasing last host reference does not unmount.
 
-**Status.** → engine-abi.md "Status" (full numbered list, one number space in `ptah.h`, engine-owned; includes the
+**Status.** → engine-abi.md "Status" (full numbered list, one number space in `veyl.h`, engine-owned; includes the
 framework-only values this doc uses, reserved by name there).
 
-**Diagnostics.** → engine-abi.md "Diagnostics" (process ring, one app per process; `PtahDiag` has no slot / event
+**Diagnostics.** → engine-abi.md "Diagnostics" (process ring, one app per process; `VeylDiag` has no slot / event
 fields). Framework slot / component / event ids go in the diag `code` and UTF-8 text via `abi::provider`; messages
 never contain addresses.
 
-**Strings/slices.** → engine-abi.md "Slices / strings" (`PtahStr`, `PtahBytes`, 1 MiB cap, copy-out reads). Framework
-read: `ptah_get_string(inst, slot, char* buf, cap, size_t* len, uint64_t* rev)`. Epoch views later behind capability
+**Strings/slices.** → engine-abi.md "Slices / strings" (`VeylStr`, `VeylBytes`, 1 MiB cap, copy-out reads). Framework
+read: `veyl_get_string(inst, slot, char* buf, cap, size_t* len, uint64_t* rev)`. Epoch views later behind capability
 bit (D5). `f64` finite else `NON_FINITE`.
 
-**Callbacks.** → engine-abi.md "Callbacks" (`PtahCallback`, drop exactly once, D4). Framework addition: non-OK return
+**Callbacks.** → engine-abi.md "Callbacks" (`VeylCallback`, drop exactly once, D4). Framework addition: non-OK return
 discards the dispatch's staged writes (D7); framework extends the drop matrix with unmount / model release.
 
-**Threading.** → engine-abi.md "Threading" + "Re-entrancy" (`ptah_post` / posters are engine entries).
+**Threading.** → engine-abi.md "Threading" + "Re-entrancy" (`veyl_post` / posters are engine entries).
 
 **Lifecycle.** → engine-abi.md "App / window / pump". Framework windows host a framework root `AnyView` through the
 `abi::provider` window-root seam; `app_run` / `app_pump` / `window_create` are engine entries.
@@ -95,9 +95,9 @@ returns it and discards all. Outside a batch each set is its own transaction. Wr
 dispatch's transaction; `batch_begin` there → `REENTRANT`. Equal-value writes neither dirty nor bump revision.
 Evaluation/events run after commit at next update; a set never dispatches synchronously.
 
-**Mount.** `bundle_load(app, PtahBytes)` copies + FW-D validation. `component_find(bundle, PtahStr qualified_name,
-uint64 interface_hash, PtahComponent* out)` → `SCHEMA_MISMATCH` (diag names first differing slot) or `NOT_FOUND`.
-`mount(window, component, const PtahMountDesc*, PtahInstance* out)`; malformed initial mount leaves no partial
+**Mount.** `bundle_load(app, VeylBytes)` copies + FW-D validation. `component_find(bundle, VeylStr qualified_name,
+uint64 interface_hash, VeylComponent* out)` → `SCHEMA_MISMATCH` (diag names first differing slot) or `NOT_FOUND`.
+`mount(window, component, const VeylMountDesc*, VeylInstance* out)`; malformed initial mount leaves no partial
 component. `unmount(inst)` cleanup once; inside the instance's own dispatch → deferred, `QUEUED`.
 
 **Slots.** `uint32` ids from metadata; generated code bakes them, mount hash check makes that safe. Dynamic hosts:
@@ -110,22 +110,22 @@ it mounted), `derived` (set → `READ_ONLY`).
 change events. `@bind` engine owns edit buffer (`text_input` Controller). Host set during active edit/IME composition
 follows binding metadata policy: `queue` (default, D6) → `QUEUED`, latest wins, applied after commit/blur, user
 commit lands first (revision order user then host); `reject` → `EDIT_ACTIVE` + diagnostic.
-`PTAH_EVENT_SLOT_CHANGED{slot, revision, origin}` fires only for `origin=USER` commits; host writes never echo.
+`VEYL_EVENT_SLOT_CHANGED{slot, revision, origin}` fires only for `origin=USER` commits; host writes never echo.
 Unchanged committed value keeps caret/selection.
 
-**Events.** `on(inst, event_id, const PtahCallback*, PtahSub* out)`, `on_change(inst, slot, cb, out)`, `off(sub)`.
-`PtahEvent{struct_size, instance (borrowed), event_id, slot, revision, origin, const PtahValue* args, uint32 n}`;
-`PtahValue{uint32 type; union{u8,i64,f64,PtahStr,PtahHandle}}`. Queued, delivered after commit; nested dispatch →
+**Events.** `on(inst, event_id, const VeylCallback*, VeylSub* out)`, `on_change(inst, slot, cb, out)`, `off(sub)`.
+`VeylEvent{struct_size, instance (borrowed), event_id, slot, revision, origin, const VeylValue* args, uint32 n}`;
+`VeylValue{uint32 type; union{u8,i64,f64,VeylStr,VeylHandle}}`. Queued, delivered after commit; nested dispatch →
 `REENTRANT`.
 
 **List models (F9).**
 - (a) Engine-owned keyed (`list<Record>` slot; ≲1k rows aimed, hard cap 65,536): `list_splice(inst, slot, at,
-  remove_n, const PtahRow* rows, n)`, `list_move(inst, slot, from, n, to)`,
-  `list_update(inst, slot, at, const PtahRow*)`, `list_reset`.
-  `PtahRow{struct_size, const PtahValue* fields, uint32 count}`. Duplicate key rejects whole op. Moves keep node
+  remove_n, const VeylRow* rows, n)`, `list_move(inst, slot, from, n, to)`,
+  `list_update(inst, slot, at, const VeylRow*)`, `list_reset`.
+  `VeylRow{struct_size, const VeylValue* fields, uint32 count}`. Duplicate key rejects whole op. Moves keep node
   identity + focus.
-- (b) Host-pulled virtual: `model_create(app, const PtahModelDesc*{struct_size, row_type, key_type, initial_count,
-  fill, ud1, ud2, drop}, PtahModel*)`, `set_model(inst, slot, model)`. `fill(ud1, ud2, first, n, PtahRowWriter*)` once
+- (b) Host-pulled virtual: `model_create(app, const VeylModelDesc*{struct_size, row_type, key_type, initial_count,
+  fill, ud1, ud2, drop}, VeylModel*)`, `set_model(inst, slot, model)`. `fill(ud1, ud2, first, n, VeylRowWriter*)` once
   per newly visible range, ~2x overscan over `uniform_list` (variable height later via `ui::list::State`). Writer valid
   only inside `fill`; writes outside `[first, first+n)` → `INVALID_ARGUMENT`; every row writes its key. Notifies (main
   thread): `model_inserted(m, at, n, new_count)`, `model_removed(m, at, n, new_count)`, `model_moved(m, from, n, to)`,
@@ -136,10 +136,10 @@ Unchanged committed value keeps caret/selection.
 **Schema hash + reload.** `interface_hash` = 64-bit FNV-1a over canonical metadata JSON (sorted keys, no whitespace)
 of `{component, slots, events, records}` only; `format` + additive keys excluded so metadata minors keep the hash
 (D10; framework-bundle.md B12). Template/style changes leave it unchanged → hot reload never touches
-host code. Detects mismatch only, not authentication. `bundle_reload(app, PtahBytes, flags, PtahReloadReport*)`
+host code. Detects mismatch only, not authentication. `bundle_reload(app, VeylBytes, flags, VeylReloadReport*)`
 validates candidate aside (contract §Reload), counts preserved/reset/dropped slots. Held instance with changed
 interface hash → reload `SCHEMA_MISMATCH` naming slot; dev flag `ALLOW_INTERFACE_CHANGE` instead makes those
-instances return `SCHEMA_MISMATCH` on use and emits `PTAH_EVENT_RELOADED{new_hash}`. Failed reload keeps committed
+instances return `SCHEMA_MISMATCH` on use and emits `VEYL_EVENT_RELOADED{new_hash}`. Failed reload keeps committed
 generation.
 
 **Plugins (F11).** → engine-abi.md "Plugins (F11)" (registry, descriptor, caps, name rules, `BUSY`, drop; D9).
@@ -160,48 +160,48 @@ Counter (hash value illustrative; regenerated in FW-C step 3, framework-bundle.m
  "events":[{"id":0,"name":"clicked","args":[]}],
  "records":[{"name":"demo.Item","fields":[{"name":"id","type":"i64"},{"name":"name","type":"string"}]}]}
 ```
-C (ground truth: engine `include/ptah/ptah.h` + framework `include/ptah/ptah_framework.h` excerpt + generated
-`demo_counter.ptah.h`):
+C (ground truth: engine `include/veyl/veyl.h` + framework `include/veyl/veyl_framework.h` excerpt + generated
+`demo_counter.veyl.h`):
 ```c
-typedef uint64_t PtahHandle; typedef PtahHandle PtahInstance; typedef int32_t PtahStatus;
-typedef struct PtahStr { const char* ptr; size_t len; } PtahStr;
-typedef struct PtahCallback { uint32_t struct_size; PtahStatus (*fn)(void*, void*, const PtahEvent*);
-                              void* ud1; void* ud2; void (*drop)(void*, void*); } PtahCallback;
-PTAH_EXPORT PtahStatus ptah_get_api(uint32_t api, uint32_t major, uint32_t caller_size, const void** out);
+typedef uint64_t VeylHandle; typedef VeylHandle VeylInstance; typedef int32_t VeylStatus;
+typedef struct VeylStr { const char* ptr; size_t len; } VeylStr;
+typedef struct VeylCallback { uint32_t struct_size; VeylStatus (*fn)(void*, void*, const VeylEvent*);
+                              void* ud1; void* ud2; void (*drop)(void*, void*); } VeylCallback;
+VEYL_EXPORT VeylStatus veyl_get_api(uint32_t api, uint32_t major, uint32_t caller_size, const void** out);
 /* generated; hash illustrative, regenerated in FW-C step 3 */
 #define DEMO_COUNTER_HASH 0x5c1fa3d2e8b47706ull
 enum { DEMO_COUNTER_COUNT = 0, DEMO_COUNTER_LABEL = 1, DEMO_COUNTER_EV_CLICKED = 0 };
-static inline PtahStatus demo_counter_set_count(const PtahFrameworkApi* api, PtahInstance i, int64_t v, uint64_t* rev)
+static inline VeylStatus demo_counter_set_count(const VeylFrameworkApi* api, VeylInstance i, int64_t v, uint64_t* rev)
 { return api->set_i64(i, DEMO_COUNTER_COUNT, v, rev); }
 ```
-C3 (generated module over `bindings/c3/ptah.c3`; typed handles, statuses → faults, explicit release, no engine
+C3 (generated module over `bindings/c3/veyl.c3`; typed handles, statuses → faults, explicit release, no engine
 internals):
 ```c3
 module demo::counter;
-import ptah;
+import veyl;
 const ulong HASH = 0x5c1fa3d2e8b47706;
-struct Counter { ptah::Instance inst; }
-fn Counter? mount(ptah::Window w, ptah::Bundle b) { return { ptah::mount(w, b, "demo.Counter", HASH)! }; }
-fn ulong? Counter.set_count(self, long v) => ptah::set_i64(self.inst, 0, v);
-fn String? Counter.label(self, Allocator a) => ptah::get_string(self.inst, 1, a); // derived: no setter emitted
-fn ptah::Sub? Counter.on_clicked(self, ptah::EventFn f, void* ctx, ptah::DropFn drop = null) => ptah::on(self.inst, 0, f, ctx, drop);
+struct Counter { veyl::Instance inst; }
+fn Counter? mount(veyl::Window w, veyl::Bundle b) { return { veyl::mount(w, b, "demo.Counter", HASH)! }; }
+fn ulong? Counter.set_count(self, long v) => veyl::set_i64(self.inst, 0, v);
+fn String? Counter.label(self, Allocator a) => veyl::get_string(self.inst, 1, a); // derived: no setter emitted
+fn veyl::Sub? Counter.on_clicked(self, veyl::EventFn f, void* ctx, veyl::DropFn drop = null) => veyl::on(self.inst, 0, f, ctx, drop);
 fn void? Counter.release(&self) => self.inst.release();
 ```
-C++17 header-only (`bindings/cpp/ptah.hpp` + generated `demo/counter.ptah.hpp`):
+C++17 header-only (`bindings/cpp/veyl.hpp` + generated `demo/counter.veyl.hpp`):
 ```cpp
 namespace demo {
 class Counter {
  public:
-  static ptah::Result<Counter> mount(ptah::Window& w, ptah::Bundle& b);  // checks HASH
-  ptah::Result<uint64_t> set_count(int64_t v) { return inst_.set_i64(0, v); }
-  ptah::Result<std::string> label() const { return inst_.get_string(1); }  // derived: no setter
-  template <class F> ptah::Result<ptah::Subscription> on_clicked(F&& f) { return inst_.on(0, std::forward<F>(f)); }
+  static veyl::Result<Counter> mount(veyl::Window& w, veyl::Bundle& b);  // checks HASH
+  veyl::Result<uint64_t> set_count(int64_t v) { return inst_.set_i64(0, v); }
+  veyl::Result<std::string> label() const { return inst_.get_string(1); }  // derived: no setter
+  template <class F> veyl::Result<veyl::Subscription> on_clicked(F&& f) { return inst_.on(0, std::forward<F>(f)); }
  private:
-  ptah::Instance inst_;  // move-only; dtor -> ptah_handle_release; trampoline catches all -> CALLBACK_FAILED
+  veyl::Instance inst_;  // move-only; dtor -> veyl_handle_release; trampoline catches all -> CALLBACK_FAILED
 };
 }
 ```
-`ptah::Subscription` RAII (dtor → `off`); closure boxed into `ud1`, `drop` deletes box; `std::string_view` in,
+`veyl::Subscription` RAII (dtor → `off`); closure boxed into `ud1`, `drop` deletes box; `std::string_view` in,
 `std::string` out.
 
 ## Versioning / evolution
@@ -240,17 +240,17 @@ framework extends.
     `revision_order_user_then_host`.
 
 ## File map (FW-A lane owns all)
-Engine-owned pieces (export, handle table, status, diag, strings, callbacks, post, app/window, plugins, `ptah.h`)
+Engine-owned pieces (export, handle table, status, diag, strings, callbacks, post, app/window, plugins, `veyl.h`)
 = engine-abi.md §File map; not listed here.
-New: `include/ptah/ptah_framework.h` (hand-written ground truth, D11; same generator as `ptah.h`);
+New: `include/veyl/veyl_framework.h` (hand-written ground truth, D11; same generator as `veyl.h`);
 `framework/abi/*` (provider-side files: api table, bundle/component/instance, batch, slots, events, models, reload;
 no export, registers through `abi::provider`), `types.c3` (generated mirror),
-`runtime_seam.c3` (interface FW-D implements; fixture runtime until then); `bindings/c3/ptah.c3`;
-`bindings/cpp/ptah.hpp`;
+`runtime_seam.c3` (interface FW-D implements; fixture runtime until then); `bindings/c3/veyl.c3`;
+`bindings/cpp/veyl.hpp`;
 `tools/bindgen/{metadata.py,gen_c.py,gen_c3.py,gen_cpp.py,component.schema.json}` (ABI facts come from engine
-`tools/bindings/ptah_abi.py`, which also generates `ptah_framework.abi.json`);
-`tools/build/framework.ps1` (builds into `ptah.dll`, no second DLL; single-dll.md D3b).
-Tests: `tests/abi/ptah_framework_facts.c`,
+`tools/bindings/veyl_abi.py`, which also generates `veyl_framework.abi.json`);
+`tools/build/framework.ps1` (builds into `veyl.dll`, no second DLL; single-dll.md D3b).
+Tests: `tests/abi/veyl_framework_facts.c`,
 `tests/framework/abi/*.c3`, `tests/framework/hosts/{counter_cpp.cpp,counter_c3.c3}` (`negotiate.c` = engine,
 `tests/abi/hosts/`), `tests/tools/test_bindgen.py` + goldens `tests/data/bindgen/`.
 Changed: none engine-side from this doc (post wake + `desktop_host.c3` pump hook = engine-abi.md §File map).
@@ -258,7 +258,7 @@ Lead-only: `config/targets.json`, `tools/build/windows.ps1`, `tests/unit/runner.
 `docs/port-progress.json`.
 
 ## Steps (one session each)
-1. Removed: header, C3 mirror, DLL export spike, `ptah_get_api`, status, handle table → engine-abi.md E-A1 steps 1-2.
+1. Removed: header, C3 mirror, DLL export spike, `veyl_get_api`, status, handle table → engine-abi.md E-A1 steps 1-2.
 2. Removed: thread check, diagnostics ring, strings, callbacks, poster/post + wake → engine-abi.md E-A1 steps 2-3.
 3. Mount only (needs E-A2 provider seam, FW-A ← E-A2): runtime seam + fixture component; mount, unmount, find,
    `slot_find` over the `abi::provider` window-root seam. App / window / run / pump = engine-abi.md E-A2 step 4.
@@ -282,7 +282,7 @@ Lead-only: `config/targets.json`, `tools/build/windows.ps1`, `tests/unit/runner.
 - Every step: focused `-Fast`, then optimized with lifetime checks on, then `check-portable`. New guards shown failing
   on old code.
 - Phase end: frozen suites, `build-prototype --headless --hidden-verify`, DLL + both hosts.
-- Measured, not claimed: FFI crossings per click and per scroll frame, `ptah_post` wake latency (engine-abi.md
+- Measured, not claimed: FFI crossings per click and per scroll frame, `veyl_post` wake latency (engine-abi.md
   measures it).
 
 ## Risks
@@ -293,7 +293,7 @@ Lead-only: `config/targets.json`, `tools/build/windows.ps1`, `tests/unit/runner.
 - GC host holding callbacks past close: drop-at-close + `APP_CLOSED`.
 
 ## Open calls (defaults taken)
-- D1: prefix `ptah_` / `Ptah` / `PTAH_`, DLL `ptah.dll` (K4; was `ui_` / `Ui` / `UI_`, `gpui_c3_ui.dll`; engine-abi.md).
+- D1: prefix `veyl_` / `Veyl` / `VEYL_`, DLL `veyl.dll` (K4; was `ui_` / `Ui` / `UI_`, `gpui_c3_ui.dll`; engine-abi.md).
 - D2: handle split kind 8 / gen 24 / index 32; retire at max generation.
 - D3: one app per process in v1; multi-app later via APP field.
 - D4: callback ownership transfers only on OK.
@@ -304,9 +304,9 @@ Lead-only: `config/targets.json`, `tools/build/windows.ps1`, `tests/unit/runner.
 - D9: plugins statically registered by host; engine never loads a library named by a bundle; v1 behavior-only.
 - D10: 64-bit FNV-1a over canonical JSON; mismatch detection, not authentication.
 - D11: hand-written header is ground truth; C3 mirror + facts generated via clang AST.
-- D12: C++17 `ptah::Result<T>`; no exceptions required; trampolines catch.
+- D12: C++17 `veyl::Result<T>`; no exceptions required; trampolines catch.
 - D13: both blocking `app_run` and host-driven `app_pump`.
-- D14: `ptah_post` shares App wake signal (Win32 wait takes one HANDLE); second handle only if measured costly.
+- D14: `veyl_post` shares App wake signal (Win32 wait takes one HANDLE); second handle only if measured costly.
 - D15: records flattened into field slots in v1.
 - D16: larger `struct_size` accepted only with an all-zero unknown tail, else `UNSUPPORTED` (was "tail ignored";
   engine-abi.md EA5 wins); new fields zero-safe or capability-gated.

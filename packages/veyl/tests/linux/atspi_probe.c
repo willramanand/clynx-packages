@@ -42,7 +42,7 @@ static fn_iter_get_type_t p_iter_type;
 static fn_iter_get_basic_t p_iter_get;
 static fn_iter_append_basic_t p_iter_put;
 
-static const char* TARGET_BUS = "org.ptah.a11y.LumenProbe";
+static const char* TARGET_BUS = "org.veyl.a11y.LumenProbe";
 
 static void* call_method_i32(void* conn, const char* path, const char* iface, const char* method, int has_arg, int arg_i32) {
     void* m = p_new_call(TARGET_BUS, path, iface, method);
@@ -193,7 +193,7 @@ int main(void) {
     }
     free(cur_txt);
 
-    void* r_sd = call_method_i32(conn, root, "org.ptah.Probe", "Shutdown", 0, 0);
+    void* r_sd = call_method_i32(conn, root, "org.veyl.Probe", "Shutdown", 0, 0);
     if (r_sd) p_msg_unref(r_sd);
 
     p_conn_unref(conn);

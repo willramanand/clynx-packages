@@ -3,7 +3,7 @@ module lib;
 pub import a11y::tree::A11yRegistry;
 pub import abi::abi_fuzz_test::p2_abi_fuzz_gate_marker;
 pub import abi::abi_test::p2_abi_gate_marker;
-pub import abi::runtime::ptah_get_api;
+pub import abi::runtime::veyl_get_api;
 pub import a11y::tree::A11ySnapshot;
 pub import a11y::tree::A11ySpec;
 pub import a11y::tree::dump_text;
@@ -374,6 +374,6 @@ pub fn version_packed(): u32 {
     return (VERSION_MAJOR << 16) | (VERSION_MINOR << 8) | VERSION_PATCH;
 }
 
-test "ptah_version_packed" {
+test "veyl_version_packed" {
     assert(version_packed() == 0x0000_0100, "unexpected packed version");
 }

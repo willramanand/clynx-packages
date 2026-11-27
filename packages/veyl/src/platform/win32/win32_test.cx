@@ -126,14 +126,14 @@ fn pack_xy(x: i32, y: i32): isize => (((y & 0xFFFF) << 16) | (x & 0xFFFF)) as is
 @target::os("windows")
 test "win32_hidden_window_lifecycle_events_dpi_and_ime_caret" {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah Win32 Test", 640, 480, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl Win32 Test", 640, 480, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed"); },
     };
     if let w0 = move win_opt {
         var w = move w0;
         assert(w.dpi() >= 96, "DPI >= 96");
-        assert(w.set_title("Ptah Renamed"), "set_title succeeded");
+        assert(w.set_title("Veyl Renamed"), "set_title succeeded");
         assert(w.post_message(WM_CHAR, 65, 0), "post WM_CHAR");
         assert(w.post_message(WM_SIZE, 0, ((300 << 16) | 500) as isize), "post WM_SIZE");
         assert(w.post_message(WM_CLOSE, 0, 0), "post WM_CLOSE");
@@ -171,7 +171,7 @@ test "win32_custom_chrome_nchittest_snap_layouts_and_borders" {
         max_button_h: 28,
     };
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah Chrome", 600, 400, false, chrome) {
+    match Win32Window.create("Veyl Chrome", 600, 400, false, chrome) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "chrome Win32Window.create failed"); },
     };
@@ -195,7 +195,7 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
     if let dw0 = move dw_opt {
         var dw = move dw0;
         var p1 = ShapedParagraph.new();
-        var req1 = ParagraphReq { text: "Hello, Ptah!", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        var req1 = ParagraphReq { text: "Hello, Veyl!", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
         dw.shape_paragraph(&req1, &mut p1);
         assert(p1.width > 20.0 && p1.height > 10.0 && p1.first_baseline > 5.0, "shaped real DirectWrite metrics");
         assert(p1.lines.len() == 1, "single line when nowrap=true");
@@ -214,7 +214,7 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         assert(p_wrap.lines.len() >= 2, "DirectWrite wraps under narrow max_width");
 
         var p_cjk = ShapedParagraph.new();
-        var req_cjk = ParagraphReq { text: "你好世界 Ptah", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
+        var req_cjk = ParagraphReq { text: "你好世界 Veyl", font_id: FontId.default_ui(), font_size: 16.0, max_width: null, nowrap: true };
         dw.shape_paragraph(&req_cjk, &mut p_cjk);
         assert(p_cjk.width > 20.0 && p_cjk.glyphs.len() >= 5, "DirectWrite handles fallback CJK + ASCII");
 
@@ -319,7 +319,7 @@ test "win32_desktop_os_prefs_and_dwm_attributes" {
     assert(summary <= 4, "os preference booleans are well-formed");
 
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah DWM", 320, 240, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl DWM", 320, 240, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed for DWM test"); },
     };
@@ -335,7 +335,7 @@ test "win32_desktop_os_prefs_and_dwm_attributes" {
 @target::os("windows")
 test "win32_desktop_native_menu_bar_lifecycle" {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah Menu", 400, 280, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl Menu", 400, 280, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed for menu test"); },
     };
@@ -383,7 +383,7 @@ test "win32_desktop_native_menu_bar_lifecycle" {
 @target::os("windows")
 test "win32_desktop_tray_icon_add_modify_notify_delete" {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah Tray", 200, 160, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl Tray", 200, 160, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed for tray test"); },
     };
@@ -391,7 +391,7 @@ test "win32_desktop_tray_icon_add_modify_notify_delete" {
         let has_tray = is_shell_tray_available();
         var tray_opt: TrayIcon? = null;
         var failed_cleanly = false;
-        match TrayIcon.create(w.hwnd_raw(), 42, 0x8001, "Ptah Engine") {
+        match TrayIcon.create(w.hwnd_raw(), 42, 0x8001, "Veyl Engine") {
             ok(t) => { tray_opt = move t; },
             err(_) => { failed_cleanly = true; },
         };
@@ -403,8 +403,8 @@ test "win32_desktop_tray_icon_add_modify_notify_delete" {
         }
         if let t0 = move tray_opt {
             var t = move t0;
-            assert(t.set_tooltip("Ptah Engine Updated"), "Shell_NotifyIconW(NIM_MODIFY) tooltip update");
-            assert(t.notify("Ptah", "Desktop integration ready", .info), "Shell_NotifyIconW(NIM_MODIFY) balloon notification");
+            assert(t.set_tooltip("Veyl Engine Updated"), "Shell_NotifyIconW(NIM_MODIFY) tooltip update");
+            assert(t.notify("Veyl", "Desktop integration ready", .info), "Shell_NotifyIconW(NIM_MODIFY) balloon notification");
             t.remove();
             assert(!t.set_tooltip("after remove"), "removed tray icon refuses further updates");
         }
@@ -519,7 +519,7 @@ fn test_must_append(store: &mut NodeStore, parent: NodeId, child: NodeId) {
 @target::os("windows")
 test "win32_uia_provider_tree_properties_patterns_and_actions" {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah UIA", 400, 300, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl UIA", 400, 300, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed"); },
     };
@@ -707,7 +707,7 @@ test "win32_uia_provider_tree_properties_patterns_and_actions" {
 @target::os("windows")
 test "win32_uia_ime_composition_policy_blocks_at_writes" {
     var win_opt: Win32Window? = null;
-    match Win32Window.create("Ptah UIA IME", 320, 200, false, ChromeConfig.none()) {
+    match Win32Window.create("Veyl UIA IME", 320, 200, false, ChromeConfig.none()) {
         ok(w) => { win_opt = move w; },
         err(_) => { assert(false, "Win32Window.create failed"); },
     };

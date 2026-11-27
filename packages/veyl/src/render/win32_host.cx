@@ -430,7 +430,7 @@ pub fn Win32DesktopHost.close(self: Win32DesktopHost<B>) {
 fn run_win32_host_e2e<B: Backend>(inst: &Instance<B>, adapter_idx: usize) {
     var host_opt: Win32DesktopHost<B>? = null;
     match Win32DesktopHost<B>.open(
-        inst, adapter_idx, "Ptah M3 Host", 320, 200, false, true, RendererConfig.defaults()
+        inst, adapter_idx, "Veyl M3 Host", 320, 200, false, true, RendererConfig.defaults()
     ) {
         ok(h) => { host_opt = move h; },
         err(_) => { assert(false, "Win32DesktopHost.open failed"); },

@@ -1,12 +1,12 @@
 @ui 1
 @component vortex.EmberAshShowcase
-@import "../headless/PtButton.uix" as PtButton
-@import "../headless/PtToggle.uix" as PtToggle
-@import "../headless/PtTabs.uix" as PtTabs
-@import "../headless/PtSlider.uix" as PtSlider
-@import "../headless/PtProgressBar.uix" as PtProgressBar
-@import "../headless/PtNotice.uix" as PtNotice
-@import "../headless/PtDialog.uix" as PtDialog
+@import "../headless/VlButton.uix" as VlButton
+@import "../headless/VlToggle.uix" as VlToggle
+@import "../headless/VlTabs.uix" as VlTabs
+@import "../headless/VlSlider.uix" as VlSlider
+@import "../headless/VlProgressBar.uix" as VlProgressBar
+@import "../headless/VlNotice.uix" as VlNotice
+@import "../headless/VlDialog.uix" as VlDialog
 
 @state i64 active_tab = 0
 @state bool show_helmet = true
@@ -22,30 +22,30 @@
   <row class="ea-layout gap-3">
     <column class="ea-glass-card p-3 gap-2">
       <text class="ea-title">Watchman's Anvil</text>
-      <PtTabs active="@active_tab" tab0="Craft" tab1="Temper" tab2="Repair" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
+      <VlTabs active="@active_tab" tab0="Craft" tab1="Temper" tab2="Repair" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
       <column class="ea-well p-3 gap-2">
-        <PtProgressBar label="Health" fill_px="@hp_px" ghost_px="@hp_ghost_px" value_text="@hp_text" tone="hp" />
-        <PtProgressBar label="Stamina" fill_px="140.0" ghost_px="140.0" value_text="140 / 200" tone="stamina" />
-        <PtProgressBar label="Mana" fill_px="96.0" ghost_px="96.0" value_text="96 / 160" tone="mana" />
+        <VlProgressBar label="Health" fill_px="@hp_px" ghost_px="@hp_ghost_px" value_text="@hp_text" tone="hp" />
+        <VlProgressBar label="Stamina" fill_px="140.0" ghost_px="140.0" value_text="140 / 200" tone="stamina" />
+        <VlProgressBar label="Mana" fill_px="96.0" ghost_px="96.0" value_text="96 / 160" tone="mana" />
       </column>
-      <PtNotice title="Bounty active" body="Guards in Brackenwatch recognize your mark" tone="warn" />
+      <VlNotice title="Bounty active" body="Guards in Brackenwatch recognize your mark" tone="warn" />
     </column>
 
     <column class="ea-panel p-4 gap-3">
       <text class="ea-section-lbl">FORGE ORDER</text>
-      <PtToggle label="Equip after craft" checked="@show_helmet" on:toggled="show_helmet = !show_helmet" />
-      <PtSlider label="Ambience" fill_px="@audio_px" value_text="@audio_text" on:step_down="audio_px = clamp(audio_px - 20.0, 0.0, 200.0)" on:step_up="audio_px = clamp(audio_px + 20.0, 0.0, 200.0)" />
+      <VlToggle label="Equip after craft" checked="@show_helmet" on:toggled="show_helmet = !show_helmet" />
+      <VlSlider label="Ambience" fill_px="@audio_px" value_text="@audio_text" on:step_down="audio_px = clamp(audio_px - 20.0, 0.0, 200.0)" on:step_up="audio_px = clamp(audio_px + 20.0, 0.0, 200.0)" />
       <row class="ea-actions gap-2">
-        <PtButton label="Craft x4" primary="true" on:press="crafted = crafted + 4" />
-        <PtButton label="Masterwork" disabled="true" disabled_reason="Needs Smithing 40" />
-        <PtButton label="Dismantle" danger="true" on:press="modal_open = true" />
+        <VlButton label="Craft x4" primary="true" on:press="crafted = crafted + 4" />
+        <VlButton label="Masterwork" disabled="true" disabled_reason="Needs Smithing 40" />
+        <VlButton label="Dismantle" danger="true" on:press="modal_open = true" />
       </row>
     </column>
   </row>
 
-  <PtDialog title="Dismantle Watchman's Longsword?" open="@modal_open" danger="true" confirm_label="Dismantle" cancel_label="Keep" on:confirm="modal_open = false" on:cancel="modal_open = false">
+  <VlDialog title="Dismantle Watchman's Longsword?" open="@modal_open" danger="true" confirm_label="Dismantle" cancel_label="Keep" on:confirm="modal_open = false" on:cancel="modal_open = false">
     <text class="ea-dialog-copy">Returns 2 Steel Ingot. Cannot be undone.</text>
-  </PtDialog>
+  </VlDialog>
 </column>
 
 <style>

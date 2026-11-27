@@ -199,7 +199,7 @@ fn build_publish_diags(uri: StringView, src: StringView): String {
         push_usize(&mut json, sev);
         json.push_str(",\"code\":");
         push_json_str(&mut json, d.code.view());
-        json.push_str(",\"source\":\"ptah\",\"message\":");
+        json.push_str(",\"source\":\"veyl\",\"message\":");
         push_json_str(&mut json, d.message.view());
         json.push('}');
     }
@@ -216,7 +216,7 @@ pub fn lsp_handle_message(payload: StringView): LspAction {
             let id_raw = find_id_raw(payload);
             var rep = String.from("{\"jsonrpc\":\"2.0\",\"id\":");
             rep.push_str(id_raw.view());
-            rep.push_str(",\"result\":{\"capabilities\":{\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"ptah-lsp\",\"version\":\"0.1.0\"}}}");
+            rep.push_str(",\"result\":{\"capabilities\":{\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"veyl-lsp\",\"version\":\"0.1.0\"}}}");
             return { has_reply: true, reply_json: move rep, exit_requested: false };
         }
         if (sv_eq(m, "shutdown")) {

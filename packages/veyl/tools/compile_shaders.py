@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline Slang shader compiler, validator & layout reflection verifier for Ptah (DXIL + SPIR-V)."""
+"""Offline Slang shader compiler, validator & layout reflection verifier for Veyl (DXIL + SPIR-V)."""
 
 from __future__ import annotations
 
@@ -220,7 +220,7 @@ def verify_lock() -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile Ptah Slang shaders to DXIL + SPIR-V")
+    parser = argparse.ArgumentParser(description="Compile Veyl Slang shaders to DXIL + SPIR-V")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--build", action="store_true", help="Compile all shaders to shaders/out and write shaders.lock.json")
     group.add_argument("--check", action="store_true", help="Compile all shaders into a temporary directory and verify lock + byte parity")

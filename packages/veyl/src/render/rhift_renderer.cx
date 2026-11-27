@@ -1,4 +1,4 @@
-// Core Rhift GPU renderer (`RhiftRenderer<B>`) implementing Ptah P3.1-P3.3 + Rhift 2628766
+// Core Rhift GPU renderer (`RhiftRenderer<B>`) implementing Veyl P3.1-P3.3 + Rhift 2628766
 // live swapchain dirty-rect present, Format.r8_unorm sub-rect glyph atlas, unchunked
 // read-only storage buffers, FrameGraph multi-pass layers/blur, and Linux dmabuf/sync_fd interop.
 module render::rhift_renderer;
@@ -1056,7 +1056,7 @@ fn write_blur_uniforms(
 }
 
 fn make_graph_pass_name(idx: u32): String {
-    var out = String.from("ptah_gp_");
+    var out = String.from("veyl_gp_");
     var buf: u8[16] = [0; 16];
     var v = idx;
     var len: usize = 0;

@@ -1,10 +1,10 @@
 module abi::handles;
 
-import abi::types::PTAH_BUDGET_EXHAUSTED;
-import abi::types::PTAH_OK;
-import abi::types::PTAH_STALE_HANDLE;
-import abi::types::PtahHandle;
-import abi::types::PtahStatus;
+import abi::types::VEYL_BUDGET_EXHAUSTED;
+import abi::types::VEYL_OK;
+import abi::types::VEYL_STALE_HANDLE;
+import abi::types::VeylHandle;
+import abi::types::VeylStatus;
 import std::collection::ArrayList;
 
 pub const MAX_HANDLES: usize = 1_000_000;
@@ -33,17 +33,17 @@ pub fn HandleTable.new(): HandleTable {
     };
 }
 
-pub fn pack_handle(kind: u8, gen: u32, index: u32): PtahHandle {
+pub fn pack_handle(kind: u8, gen: u32, index: u32): VeylHandle {
     return ((kind as u64) << 56)
         | (((gen & MAX_GEN24) as u64) << 32)
         | (index as u64);
 }
 
-pub fn handle_kind(h: PtahHandle): u8 => ((h >> 56) & 0xFF) as u8;
-pub fn handle_gen(h: PtahHandle): u32 => ((h >> 32) & (MAX_GEN24 as u64)) as u32;
-pub fn handle_index(h: PtahHandle): u32 => (h & 0xFFFF_FFFF) as u32;
+pub fn handle_kind(h: VeylHandle): u8 => ((h >> 56) & 0xFF) as u8;
+pub fn handle_gen(h: VeylHandle): u32 => ((h >> 32) & (MAX_GEN24 as u64)) as u32;
+pub fn handle_index(h: VeylHandle): u32 => (h & 0xFFFF_FFFF) as u32;
 
-pub fn HandleTable.alloc(self: &mut HandleTable, kind: u8, obj_id: u32): PtahHandle? {
+pub fn HandleTable.alloc(self: &mut HandleTable, kind: u8, obj_id: u32): VeylHandle? {
     if let idx = self.free_slots.pop() {
         let i = idx as usize;
         let g = self.entries[i].gen;
@@ -63,7 +63,7 @@ pub fn HandleTable.alloc(self: &mut HandleTable, kind: u8, obj_id: u32): PtahHan
     return pack_handle(kind, g, idx);
 }
 
-pub fn HandleTable.resolve_any(self: &HandleTable, h: PtahHandle): HandleEntry? {
+pub fn HandleTable.resolve_any(self: &HandleTable, h: VeylHandle): HandleEntry? {
     if (h == 0) {
         return null;
     }
@@ -78,7 +78,7 @@ pub fn HandleTable.resolve_any(self: &HandleTable, h: PtahHandle): HandleEntry? 
     return e;
 }
 
-pub fn HandleTable.resolve_kind(self: &HandleTable, h: PtahHandle, expect_kind: u8): u32? {
+pub fn HandleTable.resolve_kind(self: &HandleTable, h: VeylHandle, expect_kind: u8): u32? {
     if let e = self.resolve_any(h) {
         if (e.kind == expect_kind) {
             return e.obj_id;
@@ -87,7 +87,7 @@ pub fn HandleTable.resolve_kind(self: &HandleTable, h: PtahHandle, expect_kind: 
     return null;
 }
 
-pub fn HandleTable.release(self: &mut HandleTable, h: PtahHandle): HandleEntry? {
+pub fn HandleTable.release(self: &mut HandleTable, h: VeylHandle): HandleEntry? {
     if (h == 0) {
         return null;
     }

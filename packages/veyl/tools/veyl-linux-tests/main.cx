@@ -1,0 +1,230 @@
+@target::os("linux")
+module main;
+
+import a11y::tree::A11yRegistry;
+import a11y::tree::ROLE_BUTTON;
+import a11y::tree::ROLE_TEXT_INPUT;
+import a11y::tree::ROLE_WINDOW;
+import a11y::tree::dump_text;
+import bundle::format::Bundle;
+import framework::store::ComponentInstance;
+import framework::vm::Value;
+import layout::engine::LayoutEngine;
+import layout::engine::NoopMeasurer;
+import platform::linux::atspi::ATSPI_ROLE_FRAME;
+import platform::linux::atspi::ATSPI_ROLE_PUSH_BUTTON;
+import platform::linux::atspi::ATSPI_ROLE_TEXT;
+import platform::linux::atspi::AtspiAdapter;
+import platform::linux::atspi::role_to_atspi;
+import platform::linux::text_f15::BidiRun;
+import platform::linux::text_f15::PortableTextBackend;
+import platform::linux::window::LinuxEvent;
+import platform::linux::window::LinuxWindow;
+import platform::linux::window::SurfaceRole;
+import platform::linux::window::WaylandSession;
+import platform::linux::window::XkbState;
+import platform::linux::window::is_wayland_available;
+import render::backend::FrameReport;
+import render::backend::NullRenderer;
+import render::backend::PaintList;
+import render::backend::SurfaceDesc;
+import render::backend::SurfaceId;
+import std::collection::ArrayList;
+import std::io;
+import std::process;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+import tree::node_store::NodeStore;
+import uix::compiler::compile_uix;
+import uix::diag::sv_eq;
+
+const LUMEN_UIX: StringView = "@ui 1\n@component veryaos.LumenShell\n@state string query = \"\"\n@state bool dnd_mode = false\n@state i64 notif_count = 3\n@state i64 active_app_id = 2\n@derived string badge_label = \"Notifications: \" + str(notif_count)\n@derived bool has_query = query != \"\"\n@derived string active_app = active_app_id == 0 ? \"Files\" : (active_app_id == 1 ? \"Editor\" : \"Terminal\")\n@prop bool dock_visible = true\n@event launch_app(string name)\n@event clear_notifs()\n\n<column class=\"lumen-root p-4 gap-3\">\n  <row class=\"lumen-topbar gap-2\">\n    <text class=\"lumen-brand\">VeryaOS Lumen</text>\n    <text class=\"lumen-status\">@badge_label</text>\n    <button on:click=\"notif_count = 0; emit clear_notifs()\">Clear</button>\n    <button on:click=\"dnd_mode = !dnd_mode\">Focus Mode</button>\n  </row>\n  <row class=\"lumen-launcher gap-2\">\n    <text-input @bind:value=\"query\" aria-label=\"Search applications\"/>\n    @if (has_query) {\n      <text class=\"lumen-hint\">Searching...</text>\n    }\n  </row>\n  <row class=\"lumen-dock gap-2\">\n    <button on:click=\"active_app_id = 0; emit launch_app(active_app)\">Files</button>\n    <button on:click=\"active_app_id = 1; emit launch_app(active_app)\">Editor</button>\n    <button on:click=\"active_app_id = 2; emit launch_app(active_app)\">Terminal</button>\n  </row>\n  <text class=\"lumen-active\">@active_app</text>\n</column>\n\n<style>\n.lumen-root { width: 1280px; height: 720px; background-color: #12151fff; }\n.lumen-topbar { width: 1248px; height: 40px; background-color: #1c2233ff; }\n.lumen-brand { width: 200px; height: 24px; }\n.lumen-status { width: 220px; height: 24px; }\n.lumen-launcher { width: 640px; height: 44px; background-color: #1f273bff; }\n.lumen-hint { width: 120px; height: 24px; }\n.lumen-dock { width: 640px; height: 56px; background-color: #20283eff; }\n.lumen-active { width: 320px; height: 28px; }\n</style>\n";
+
+fn check(cond: bool, msg: StringView) {
+    if (!cond) {
+        discard io::eprintln(msg);
+        process::exit(1);
+    }
+}
+
+fn main() {
+    // 1. P6.1 Portable F15 Text Stack
+    var be_opt: PortableTextBackend? = null;
+    match PortableTextBackend.new("sans-serif") {
+        ok(b) => { be_opt = move b; },
+        err(_) => { check(false, "PortableTextBackend.new failed"); },
+    };
+    if let b0 = move be_opt {
+        var be = move b0;
+        check(be.font_path().bytes().len() > 0, "Fontconfig resolved font");
+
+        var p1 = ShapedParagraph.new();
+        let req1 = ParagraphReq {
+            text: "Hello, Veyl!",
+            font_id: FontId.default_ui(),
+            font_size: 16.0,
+            max_width: null,
+            nowrap: true,
+        };
+        be.shape_paragraph(&req1, &mut p1);
+        check(p1.width > 20.0 && p1.height > 10.0 && p1.first_baseline > 5.0, "HarfBuzz paragraph metrics");
+        check(be.hit_test_point(&req1, 0.0, 4.0) == 0, "hit_test leading");
+        check(be.hit_test_point(&req1, p1.width + 20.0, 4.0) == 12, "hit_test trailing");
+
+        var pw = ShapedParagraph.new();
+        let req_w = ParagraphReq {
+            text: "The quick brown fox jumps over the lazy dog",
+            font_id: FontId.default_ui(),
+            font_size: 16.0,
+            max_width: 110.0,
+            nowrap: false,
+        };
+        be.shape_paragraph(&req_w, &mut pw);
+        check(pw.lines.len() >= 2, "ICU UAX #14 wrapping");
+
+        var runs = ArrayList<BidiRun>.new();
+        be.bidi_runs("Hello مرحبا", &mut runs);
+        var saw_rtl = false;
+        for (var i: usize = 0; i < runs.len(); i += 1) {
+            if (runs[i].is_rtl) { saw_rtl = true; }
+        }
+        check(runs.len() >= 2 && saw_rtl, "ICU BiDi visual runs");
+
+        var atlas = GlyphAtlas.new(256, 256, 4);
+        if let rg = be.rasterize_glyph(p1.glyphs[0].glyph_id, 16.0) {
+            let key = GlyphKey {
+                font_id: FontId.default_ui().raw(),
+                glyph_id: p1.glyphs[0].glyph_id,
+                size_q16: 16 << 16,
+                subpixel_bin: 0,
+                format: ATLAS_FMT_A8,
+            };
+            check(rg.width > 0 && rg.height > 0 && atlas.insert_a8(key, &rg) != null && atlas.page_is_dirty(0), "FreeType A8 raster -> GlyphAtlas page");
+            be.rasterize_paragraph_into_atlas(&p1, 16.0, &mut atlas);
+            check(atlas.glyph_count() >= 5, "FreeType paragraph atlas pack");
+        } else {
+            check(false, "FreeType rasterize_glyph");
+        }
+    }
+
+    // 2. P6.2 XKB + XCB Windowing + Wayland session seam
+    match XkbState.new("us") {
+        ok(xkb) => {
+            check(xkb.translate_keycode(38) == 97, "XKB keycode 38 -> 'a' keysym");
+            check(sv_eq(xkb.translate_utf8(38).view(), "a"), "XKB keycode 38 -> UTF-8 'a'");
+        },
+        err(_) => { check(false, "XkbState.new failed"); },
+    };
+
+    var win_opt: LinuxWindow? = null;
+    match LinuxWindow.create("Veyl Linux", 640, 480, false) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { check(false, "LinuxWindow.create failed under Xvfb"); },
+    };
+    if let w0 = move win_opt {
+        var win = move w0;
+        check(win.window_id() != 0 && win.width() == 640 && win.height() == 480, "LinuxWindow metadata valid");
+        check(win.send_close_event(), "XCB WM_DELETE_WINDOW sent");
+        win.sync();
+        var evs = ArrayList<LinuxEvent>.new();
+        var saw_close = false;
+        for (var tries: u32 = 0; tries < 20 && !saw_close; tries += 1) {
+            win.poll_events(&mut evs);
+            while let ev = evs.pop() {
+                match move ev {
+                    .close_requested => { saw_close = true; },
+                    _ => {},
+                };
+            }
+        }
+        check(saw_close, "LinuxWindow received WM_DELETE_WINDOW");
+    }
+
+    let _shell_role = SurfaceRole.layer_shell { layer: 2, anchor: 15, exclusive_zone: 32 };
+    let _wl_avail = is_wayland_available();
+    match WaylandSession.connect() {
+        ok(wl0) => {
+            var wl = move wl0;
+            let wg = wl.globals();
+            check(wg.total_count > 0 && wg.has_compositor && wg.has_xdg_wm_base, "Live Wayland globals discovered");
+            match wl.create_surface(.toplevel, "Veyl Linux Probe", "org.veyl.probe", 640, 480) {
+                ok(ws0) => {
+                    var ws = move ws0;
+                    check(ws.native_surface() != 0 && ws.is_configured(), "Wayland xdg_toplevel surface configured");
+                    var cfg_bit = "0";
+                    if (ws.is_configured()) { cfg_bit = "1"; }
+                    var msg = String.from("WAYLAND_LIVE_OK globals=");
+                    var nbuf = ArrayList<u8>.new();
+                    let n = wg.total_count;
+                    if (n >= 10) { nbuf.push((48 + ((n / 10) % 10)) as u8); }
+                    nbuf.push((48 + (n % 10)) as u8);
+                    let nstr = String.from_utf8_lossy(nbuf.as_slice());
+                    msg.push_str(nstr.view());
+                    msg.push_str(" configured=");
+                    msg.push_str(cfg_bit);
+                    discard io::println(msg.view());
+                },
+                err(_) => { check(false, "WaylandSession.create_surface failed"); },
+            };
+        },
+        err(_) => {
+            discard io::println("WAYLAND_NO_COMPOSITOR");
+        },
+    };
+
+    // 3. P6.2 VeryaOS Lumen shell headless + AT-SPI2 role & D-Bus publish check
+    check(role_to_atspi(ROLE_WINDOW) == ATSPI_ROLE_FRAME, "ROLE_WINDOW -> AT-SPI Frame");
+    check(role_to_atspi(ROLE_BUTTON) == ATSPI_ROLE_PUSH_BUTTON, "ROLE_BUTTON -> AT-SPI PushButton");
+    check(role_to_atspi(ROLE_TEXT_INPUT) == ATSPI_ROLE_TEXT, "ROLE_TEXT_INPUT -> AT-SPI Text");
+
+    let comp = compile_uix(LUMEN_UIX);
+    check(comp.ok && !comp.diags.has_errors, "LumenShell.uix compiled cleanly");
+    var bun_opt: Bundle? = null;
+    match Bundle.load(comp.uib.as_slice()) { ok(b) => { bun_opt = move b; }, err(_) => { check(false, "Bundle.load Lumen"); }, };
+    var nodes = NodeStore.new(2048);
+    var a11y = A11yRegistry.new(1024);
+    if let bun = move bun_opt {
+        match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+            ok(inst0) => {
+                var inst = move inst0;
+                let empty_args = ArrayList<Value>.new();
+                let ov0 = inst.bundle.onevs[0].site;
+                let ev0 = inst.bundle.onevs[0].event;
+                discard inst.dispatch_event(ov0, ev0, &empty_args, &mut nodes, &mut a11y, 1);
+                check(sv_eq(inst.slot_values[4].as_str_view(), "Notifications: 0"), "Lumen Clear button reactive");
+
+                var layout = LayoutEngine.new();
+                var meas = NoopMeasurer {};
+                layout.compute(&mut nodes, inst.root_node, 1280.0, 720.0, &mut meas);
+                var plist = PaintList.new();
+                plist.build_from_tree(&nodes, inst.root_node, 1280.0, 720.0);
+                var nr = NullRenderer.new(4096);
+                let surf = match nr.create_surface(SurfaceDesc { width: 1280, height: 720 }) { ok(s) => s, err(_) => SurfaceId.from_u32(0), };
+                let rep = match nr.render_frame(surf, &plist) { ok(r) => r, err(_) => FrameReport { quads_submitted: 0, batches: 0, layer_depth_peak: 0, backdrops_used: 0, damage_rects: 0 }, };
+                check(rep.quads_submitted > 0, "NullRenderer validated Lumen shell quads");
+                check(a11y.publish(&nodes, inst.root_node, inst.root_node), "Lumen a11y published");
+                check(dump_text(&a11y.committed).view().find("VeryaOS Lumen") != null, "Lumen a11y-dump/1 verified");
+
+                match AtspiAdapter.connect("") {
+                    ok(a0) => {
+                        var atspi = move a0;
+                        atspi.publish(&a11y.committed);
+                        check(atspi.node_count() >= 5, "AtspiAdapter published Lumen nodes on D-Bus");
+                        atspi.disconnect();
+                    },
+                    err(_) => { check(false, "AtspiAdapter.connect under dbus-run-session failed"); },
+                };
+                inst.unmount(&mut nodes, &mut a11y);
+            },
+            err(_) => { check(false, "Lumen mount failed"); },
+        };
+    }
+
+    discard io::println("VEYL_LINUX_P6_ALL_OK");
+}

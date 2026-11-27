@@ -1,6 +1,6 @@
 # Third-Party Notices & Attributions
 
-Ptah is an independent Crux-native UI engine and framework. Where specific rendering algorithms, data format codecs, or system library interfaces are adapted or dynamically loaded, their respective licenses and attributions are listed below.
+Veyl is an independent Crux-native UI engine and framework. Where specific rendering algorithms, data format codecs, or system library interfaces are adapted or dynamically loaded, their respective licenses and attributions are listed below.
 
 ## Adapted Algorithms & Specifications
 

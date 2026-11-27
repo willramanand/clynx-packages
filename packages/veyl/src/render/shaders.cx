@@ -67,7 +67,7 @@ fn is_valid_spv16(bytes: Slice<u8>): bool {
     return magic == 0x07230203 && version == 0x00010600;
 }
 
-test "embedded_ptah_shader_blobs_valid" {
+test "embedded_veyl_shader_blobs_valid" {
     assert(is_valid_dxil(quad_vs_dxil()) && is_valid_dxil(quad_ps_dxil()), "quad dxil");
     assert(is_valid_spv16(quad_vs_spv()) && is_valid_spv16(quad_ps_spv()), "quad spv");
     assert(is_valid_dxil(path_slug_vs_dxil()) && is_valid_dxil(path_slug_ps_dxil()), "path_slug dxil");

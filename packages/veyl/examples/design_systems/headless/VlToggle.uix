@@ -1,0 +1,15 @@
+@ui 1
+@component ui.VlToggle
+@prop string label = "Setting"
+@prop bool checked = false
+@prop bool disabled = false
+@event toggled(bool next)
+
+<row class="pt-toggle-row">
+  <button class="pt-toggle" class:is-checked="checked" class:is-disabled="disabled" aria-label="@label" on:click="if (!disabled) { emit toggled(!checked) }">
+    <row class="pt-toggle-track" class:is-checked="checked">
+      <box class="pt-toggle-thumb" class:is-checked="checked"/>
+    </row>
+  </button>
+  <text class="pt-toggle-label">@label</text>
+</row>

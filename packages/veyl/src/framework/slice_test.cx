@@ -269,7 +269,7 @@ fn dump_tree_body(d: StringView): StringView from d {
 test "p1_headless_vertical_slice_gate" {
     // 1. App + Window + Clock + Timers
     var app = App.new(AppDesc {});
-    let wid = match app.create_window(WindowDesc { title: "Ptah Slice", width: 400, height: 300 }) {
+    let wid = match app.create_window(WindowDesc { title: "Veyl Slice", width: 400, height: 300 }) {
         ok(id) => id,
         err(_) => WindowId.invalid(),
     };

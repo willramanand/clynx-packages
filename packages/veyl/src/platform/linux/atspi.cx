@@ -385,7 +385,7 @@ extern C fn atspi_dbus_handler(conn: void*, msg: void*, user_data: void*?): i32 
             let st = ctx.cast<AtspiTreeState>();
             if ((*st).detached) { return DBUS_HANDLER_RESULT_NOT_YET_HANDLED; }
 
-            if (is_call(st, msg, "org.ptah.Probe", "Shutdown")) {
+            if (is_call(st, msg, "org.veyl.Probe", "Shutdown")) {
                 (*st).shutdown_requested = true;
                 send_reply_bool(st, msg, true);
                 return DBUS_HANDLER_RESULT_HANDLED;
@@ -497,7 +497,7 @@ extern C fn atspi_dbus_handler(conn: void*, msg: void*, user_data: void*?): i32 
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
-/// Live Linux D-Bus AT-SPI2 adapter exporting the Ptah accessibility tree.
+/// Live Linux D-Bus AT-SPI2 adapter exporting the Veyl accessibility tree.
 @target::os("linux")
 pub struct AtspiAdapter {
     dbus_dll: Library;

@@ -27,36 +27,36 @@ else
   xvfb-run -a dbus-run-session -- "$crux_bin" test --offline --locked --manifest-path "$repo_root/crux.toml"
 fi
 
-work_dir="$(mktemp -d /tmp/ptah_linux_check.XXXXXX)"
+work_dir="$(mktemp -d /tmp/veyl_linux_check.XXXXXX)"
 trap 'rm -rf "$work_dir"' EXIT
 
 printf '[check-linux] building & running P6.1 + P6.2 suite (Debug)\n'
-"$cruxc_bin" build "$repo_root/tools/ptah-linux-tests/main.cx" \
+"$cruxc_bin" build "$repo_root/tools/veyl-linux-tests/main.cx" \
   --module-root "$repo_root/src" \
   --cache-root "$work_dir/cache-dbg" \
-  -o "$work_dir/ptah_linux_dbg"
-xvfb-run -a dbus-run-session -- "$work_dir/ptah_linux_dbg"
+  -o "$work_dir/veyl_linux_dbg"
+xvfb-run -a dbus-run-session -- "$work_dir/veyl_linux_dbg"
 
 printf '[check-linux] building & running P6.1 + P6.2 suite (Release)\n'
-"$cruxc_bin" build "$repo_root/tools/ptah-linux-tests/main.cx" \
+"$cruxc_bin" build "$repo_root/tools/veyl-linux-tests/main.cx" \
   --module-root "$repo_root/src" \
   --cache-root "$work_dir/cache-rel" \
   --release \
-  -o "$work_dir/ptah_linux_rel"
-xvfb-run -a dbus-run-session -- "$work_dir/ptah_linux_rel"
+  -o "$work_dir/veyl_linux_rel"
+xvfb-run -a dbus-run-session -- "$work_dir/veyl_linux_rel"
 
 if [[ -n "${WAYLAND_DISPLAY:-}" && -S "/mnt/wslg/runtime-dir/${WAYLAND_DISPLAY}" ]]; then
   printf '[check-linux] probing live WSLg Wayland compositor (%s)\n' "$WAYLAND_DISPLAY"
-  wl_out="$(XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir xvfb-run -a dbus-run-session -- "$work_dir/ptah_linux_dbg")"
+  wl_out="$(XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir xvfb-run -a dbus-run-session -- "$work_dir/veyl_linux_dbg")"
   printf '%s\n' "$wl_out"
   printf '%s\n' "$wl_out" | grep -q "WAYLAND_LIVE_OK"
 fi
 
 printf '[check-linux] building & running live cross-process D-Bus AT-SPI2 Lumen probe\n'
-"$cruxc_bin" build "$repo_root/tools/ptah-atspi-probe/main.cx" \
+"$cruxc_bin" build "$repo_root/tools/veyl-atspi-probe/main.cx" \
   --module-root "$repo_root/src" \
   --cache-root "$work_dir/cache-probe" \
-  -o "$work_dir/ptah_atspi_probe"
+  -o "$work_dir/veyl_atspi_probe"
 clang -std=c11 -Wall -Wextra -O2 "$repo_root/tests/linux/atspi_probe.c" -o "$work_dir/atspi_probe" -ldl
 
 dbus-run-session -- bash -c '
@@ -77,7 +77,7 @@ dbus-run-session -- bash -c '
     sleep 0.05
   done
   if [[ "$ready" -ne 1 ]]; then
-    echo "FAIL: ptah_atspi_probe did not become ready" >&2
+    echo "FAIL: veyl_atspi_probe did not become ready" >&2
     cat "$srv_out" >&2
     exit 1
   fi
@@ -86,6 +86,6 @@ dbus-run-session -- bash -c '
   wait "$srv_pid"
   grep -q "ATSPI_ACTION:do_action:clear" "$srv_out"
   grep -q "ATSPI_ACTION:set_text:terminal" "$srv_out"
-' _ "$work_dir/ptah_atspi_probe" "$work_dir/atspi_probe"
+' _ "$work_dir/veyl_atspi_probe" "$work_dir/atspi_probe"
 
 printf '[check-linux] ALL PASS\n'

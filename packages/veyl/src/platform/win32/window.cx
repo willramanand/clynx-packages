@@ -486,7 +486,7 @@ fn hit_test_custom_chrome(chrome: ChromeConfig, wr: Rect, sx: i32, sy: i32): isi
 }
 
 @target::os("windows")
-export C fn ptah_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isize): isize {
+export C fn veyl_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isize): isize {
     unsafe {
         if (msg == WM_NCCREATE) {
             let cs_addr = l_param as usize;
@@ -707,7 +707,7 @@ fn to_wide_nul_vec(text: StringView): ArrayList<u16> fails Win32Error {
 @target::os("windows")
 fn make_class_name(id: u64): ArrayList<u16> {
     var out = ArrayList<u16>.new();
-    let prefix = "PtahWin_".bytes();
+    let prefix = "VeylWin_".bytes();
     for (var i: usize = 0; i < prefix.len(); i += 1) {
         out.push(prefix[i] as u16);
     }
@@ -877,7 +877,7 @@ pub fn Win32Window.create(
     let wc = WndClassExW {
         cb_size: memory::size_of<WndClassExW>() as u32,
         style: 0,
-        lpfn_wnd_proc: ptah_win32_wnd_proc,
+        lpfn_wnd_proc: veyl_win32_wnd_proc,
         cb_cls_extra: 0,
         cb_wnd_extra: 0,
         h_instance: hinst,

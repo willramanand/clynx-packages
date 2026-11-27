@@ -11,13 +11,13 @@ import uix::compiler::ProjectCompileOutput;
 import uix::compiler::UixSource;
 import uix::compiler::compile_uix_project;
 
-const PT_BUTTON_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtButton.uix");
-const PT_TOGGLE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtToggle.uix");
-const PT_TABS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtTabs.uix");
-const PT_SLIDER_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtSlider.uix");
-const PT_PROGRESS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtProgressBar.uix");
-const PT_NOTICE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtNotice.uix");
-const PT_DIALOG_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/PtDialog.uix");
+const VL_BUTTON_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlButton.uix");
+const VL_TOGGLE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlToggle.uix");
+const VL_TABS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlTabs.uix");
+const VL_SLIDER_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlSlider.uix");
+const VL_PROGRESS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlProgressBar.uix");
+const VL_NOTICE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlNotice.uix");
+const VL_DIALOG_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlDialog.uix");
 const LUMEN_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_showcase.uix");
 const LUMEN_FULL_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uix");
 const EMBER_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uix");
@@ -32,13 +32,13 @@ const LUMEN_FULL_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_
 const EMBER_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uib");
 
 fn append_headless_sources(out: &mut ArrayList<UixSource>) {
-    out.push(UixSource { path: String.from("headless/PtButton.uix"), src: String.from_utf8_lossy(PT_BUTTON_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtToggle.uix"), src: String.from_utf8_lossy(PT_TOGGLE_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtTabs.uix"), src: String.from_utf8_lossy(PT_TABS_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtSlider.uix"), src: String.from_utf8_lossy(PT_SLIDER_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtProgressBar.uix"), src: String.from_utf8_lossy(PT_PROGRESS_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtNotice.uix"), src: String.from_utf8_lossy(PT_NOTICE_BYTES) });
-    out.push(UixSource { path: String.from("headless/PtDialog.uix"), src: String.from_utf8_lossy(PT_DIALOG_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlButton.uix"), src: String.from_utf8_lossy(VL_BUTTON_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlToggle.uix"), src: String.from_utf8_lossy(VL_TOGGLE_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlTabs.uix"), src: String.from_utf8_lossy(VL_TABS_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlSlider.uix"), src: String.from_utf8_lossy(VL_SLIDER_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlProgressBar.uix"), src: String.from_utf8_lossy(VL_PROGRESS_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlNotice.uix"), src: String.from_utf8_lossy(VL_NOTICE_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlDialog.uix"), src: String.from_utf8_lossy(VL_DIALOG_BYTES) });
 }
 
 /// Compiles the headless control vocabulary styled with the VeryaOS Lumen design system (Light/Dark/Lite).

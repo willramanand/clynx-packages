@@ -6,10 +6,10 @@
 #include <string>
 #include <vector>
 
-#include "ptah/ptah.h"
-#include "ptah/ptah_framework.h"
-#include "ptah.hpp"
-#include "demo_counter.ptah.hpp"
+#include "veyl/veyl.h"
+#include "veyl/veyl_framework.h"
+#include "veyl.hpp"
+#include "demo_counter.veyl.hpp"
 
 static std::vector<uint8_t> read_file_bytes(const char* path) {
     std::ifstream ifs(path, std::ios::binary | std::ios::ate);
@@ -23,28 +23,28 @@ static std::vector<uint8_t> read_file_bytes(const char* path) {
     return out;
 }
 
-extern "C" int ptah_host_entry(void) {
-    const char* uib_path = std::getenv("PTAH_TEST_UIB");
+extern "C" int veyl_host_entry(void) {
+    const char* uib_path = std::getenv("VEYL_TEST_UIB");
     assert(uib_path != nullptr);
     const std::vector<uint8_t> uib_bytes = read_file_bytes(uib_path);
 
     const void* raw_dbg = nullptr;
-    assert(ptah_get_api(PTAH_API_DEBUG, 1u, static_cast<uint32_t>(sizeof(PtahDebugApi)), &raw_dbg) == PTAH_OK);
-    const auto* dbg = static_cast<const PtahDebugApi*>(raw_dbg);
+    assert(veyl_get_api(VEYL_API_DEBUG, 1u, static_cast<uint32_t>(sizeof(VeylDebugApi)), &raw_dbg) == VEYL_OK);
+    const auto* dbg = static_cast<const VeylDebugApi*>(raw_dbg);
     assert(dbg != nullptr);
 
     {
-        auto api_res = ptah::Api::discover(&ptah_get_api);
+        auto api_res = veyl::Api::discover(&veyl_get_api);
         assert(api_res.is_ok());
         const auto api = api_res.value();
 
-        auto app_r = ptah::App::create(api);
+        auto app_r = veyl::App::create(api);
         assert(app_r.is_ok());
         auto app = std::move(app_r).take();
-        auto win_r = ptah::Window::create(app);
+        auto win_r = veyl::Window::create(app);
         assert(win_r.is_ok());
         auto win = std::move(win_r).take();
-        auto bun_r = ptah::Bundle::load(app, uib_bytes.data(), uib_bytes.size());
+        auto bun_r = veyl::Bundle::load(app, uib_bytes.data(), uib_bytes.size());
         assert(bun_r.is_ok());
         auto bun = std::move(bun_r).take();
         auto comp_r = demo::Counter::find(bun);
@@ -58,7 +58,7 @@ extern "C" int ptah_host_entry(void) {
         auto lbl = counter.get_label();
         assert(lbl.is_ok() && lbl.value() == "Count: 100");
 
-        auto sub = counter.on_count_change([](const PtahEvent&) {
+        auto sub = counter.on_count_change([](const VeylEvent&) {
             throw std::runtime_error("host exception trapped before C ABI boundary");
         }).take();
 
@@ -67,7 +67,7 @@ extern "C" int ptah_host_entry(void) {
 
         auto diag_res = app.diagnostic(0);
         assert(diag_res.is_ok());
-        assert(diag_res.value().first.status == PTAH_CALLBACK_FAILED);
+        assert(diag_res.value().first.status == VEYL_CALLBACK_FAILED);
 
         assert(counter.set_theme(1).is_ok());
         (void)sub;
@@ -77,6 +77,6 @@ extern "C" int ptah_host_entry(void) {
     }
 
     uint64_t live = 999;
-    assert(dbg->live_handle_count(&live) == PTAH_OK && live == 0);
+    assert(dbg->live_handle_count(&live) == VEYL_OK && live == 0);
     return 0;
 }

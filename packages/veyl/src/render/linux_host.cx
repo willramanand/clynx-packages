@@ -234,7 +234,7 @@ pub fn LinuxDesktopHost.open(
         match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
         if let ptb = move ptb_opt {
             var atspi_opt: AtspiAdapter? = null;
-            match AtspiAdapter.connect("org.ptah.DesktopHost") {
+            match AtspiAdapter.connect("org.veyl.DesktopHost") {
                 ok(a) => { atspi_opt = move a; },
                 err(_) => {},
             };
@@ -331,7 +331,7 @@ pub fn LinuxDesktopHost.open_wayland(
             match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
             if let ptb = move ptb_opt {
                 var atspi_opt: AtspiAdapter? = null;
-                match AtspiAdapter.connect("org.ptah.DesktopHost") {
+                match AtspiAdapter.connect("org.veyl.DesktopHost") {
                     ok(a) => { atspi_opt = move a; },
                     err(_) => {},
                 };
@@ -613,7 +613,7 @@ test "desktop_host_linux_scene_and_xcb_vulkan" {
 
         // 2. Live XCB + AT-SPI + Vulkan DesktopHost when DISPLAY is active (xvfb-run in check-linux.sh)
         match LinuxDesktopHost<Vulkan>.open(
-            &vk_inst, 0, "Ptah Linux Host", 320, 200, false, true, RendererConfig.defaults()
+            &vk_inst, 0, "Veyl Linux Host", 320, 200, false, true, RendererConfig.defaults()
         ) {
             ok(h0) => {
                 var host = move h0;
@@ -653,7 +653,7 @@ test "desktop_host_linux_wayland_vulkan" {
     match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "Linux Wayland Vk inst"); }, };
     if let vk_inst = move vk_inst_opt {
         match LinuxDesktopHost<Vulkan>.open_wayland(
-            &vk_inst, 0, .toplevel, "Ptah Wayland Host", "org.ptah.wayland", 320, 200, AlphaMode.opaque, true, RendererConfig.defaults()
+            &vk_inst, 0, .toplevel, "Veyl Wayland Host", "org.veyl.wayland", 320, 200, AlphaMode.opaque, true, RendererConfig.defaults()
         ) {
             ok(h0) => {
                 var host = move h0;

@@ -1,5 +1,5 @@
 @ui 1
-@component ptah.Workbench
+@component veyl.Workbench
 @state string filter = ""
 @state i64 exec_count = 0
 @state bool inspector_open = true
