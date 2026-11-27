@@ -1638,6 +1638,7 @@ pub unsafe fn DeviceTable.create_graphics_pipeline(
             cull: cull, front_face: ff, sample_count: 1, push_constant_bytes: desc.push_constant_bytes,
             vertex_bindings: vbs.as_slice(), vertex_attributes: vas.as_slice(),
             bind_groups: bgs, cache: rhift::OptionalResourceKey.none(),
+            ..
         };
         match dev.core.create_graphics_pipeline(&gp_desc) {
             ok(pipe) => { parts_opt = (move pipe).into_raw_parts(); },

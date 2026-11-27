@@ -22,6 +22,7 @@ import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
+import types::ColorSpace;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -38,20 +39,21 @@ import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
+import types::MultiRenderPassDesc;
 import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
-import types::RenderPassDesc;
 import types::ResourceKey;
-import types::SamplerDesc;
+import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
 import types::Submission;
-import types::SwapchainDesc;
-import types::TextureBarrier;
-import types::TextureDesc;
-import types::TextureViewDesc;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TextureCopySubresource;
+import types::TextureExDesc;
+import types::TextureViewExDesc;
 import types::Viewport;
 
 /// Opaque handle to a backend instance; backend implementations synchronize all shared access
@@ -221,10 +223,12 @@ pub interface Backend {
         dev: RawDevice,
         gfx_q: RawQueue,
         window: &NativeWindow,
-        desc: &SwapchainDesc,
+        desc: &SwapchainExDesc,
     ): RawSwapchain fails GpuError;
     unsafe fn swapchain_extent(sc: RawSwapchain): Extent2D;
     unsafe fn swapchain_format(sc: RawSwapchain): Format;
+    unsafe fn swapchain_color_space(sc: RawSwapchain): ColorSpace;
+    unsafe fn swapchain_tearing_enabled(sc: RawSwapchain): bool;
     unsafe fn swapchain_image_count(sc: RawSwapchain): u32;
     unsafe fn swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError;
     unsafe fn swapchain_wait_handle(sc: RawSwapchain): usize?;
@@ -277,7 +281,7 @@ pub interface Backend {
     unsafe fn create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError;
     unsafe fn destroy_heap(dev: RawDevice, slot: u32, generation: u32);
     unsafe fn buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError;
-    unsafe fn texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError;
+    unsafe fn texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError;
     unsafe fn create_buffer_placed(
         dev: RawDevice,
         heap_slot: u32,
@@ -290,21 +294,21 @@ pub interface Backend {
         heap_slot: u32,
         heap_gen: u32,
         offset: u64,
-        desc: &TextureDesc,
+        desc: &TextureExDesc,
     ): RawSlot fails GpuError;
 
-    unsafe fn create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError;
+    unsafe fn create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError;
     unsafe fn destroy_texture(dev: RawDevice, slot: u32, generation: u32);
 
     unsafe fn create_texture_view(
         dev: RawDevice,
         tex_slot: u32,
         tex_gen: u32,
-        desc: &TextureViewDesc,
+        desc: &TextureViewExDesc,
     ): RawSlot fails GpuError;
     unsafe fn destroy_texture_view(dev: RawDevice, slot: u32, generation: u32);
 
-    unsafe fn create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError;
+    unsafe fn create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError;
     unsafe fn destroy_sampler(dev: RawDevice, slot: u32, generation: u32);
 
     unsafe fn create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError;
@@ -329,7 +333,7 @@ pub interface Backend {
 
     unsafe fn cmd_barriers(
         cl: RawCommandList,
-        tex_barriers: Slice<TextureBarrier>,
+        tex_barriers: Slice<SubresourceTextureBarrier>,
         buf_barriers: Slice<BufferBarrier>,
     );
     unsafe fn cmd_copy_buffer(
@@ -348,43 +352,48 @@ pub interface Backend {
         buf_gen: u32,
         tex_slot: u32,
         tex_gen: u32,
-        dst_x: u32,
-        dst_y: u32,
+        dst_sub: TextureCopySubresource,
         width: u32,
         height: u32,
+        depth: u32,
         row_pitch: u32,
+        slice_pitch: u64,
         buffer_offset: u64,
     );
     unsafe fn cmd_copy_texture_to_buffer(
         cl: RawCommandList,
         tex_slot: u32,
         tex_gen: u32,
+        src_sub: TextureCopySubresource,
         buf_slot: u32,
         buf_gen: u32,
         width: u32,
         height: u32,
+        depth: u32,
         row_pitch: u32,
+        slice_pitch: u64,
         buffer_offset: u64,
     );
     unsafe fn cmd_copy_texture_to_texture(
         cl: RawCommandList,
         src_slot: u32,
         src_gen: u32,
-        src_x: u32,
-        src_y: u32,
+        src_sub: TextureCopySubresource,
         dst_slot: u32,
         dst_gen: u32,
-        dst_x: u32,
-        dst_y: u32,
+        dst_sub: TextureCopySubresource,
         width: u32,
         height: u32,
+        depth: u32,
     );
 
-    unsafe fn cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc);
+    unsafe fn cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc);
     unsafe fn cmd_end_render_pass(cl: RawCommandList);
     unsafe fn cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32);
     unsafe fn cmd_set_viewport(cl: RawCommandList, vp: Viewport);
     unsafe fn cmd_set_scissor(cl: RawCommandList, sc: Scissor);
+    unsafe fn cmd_set_stencil_reference(cl: RawCommandList, reference: u32);
+    unsafe fn cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32);
     unsafe fn cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
     unsafe fn cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_set_graphics_bind_group_dynamic(
@@ -449,6 +458,30 @@ pub interface Backend {
     );
     unsafe fn cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
     unsafe fn cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
+    unsafe fn cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
+    unsafe fn cmd_draw_indirect_count(
+        cl: RawCommandList,
+        arg_slot: u32,
+        arg_gen: u32,
+        arg_offset: u64,
+        cnt_slot: u32,
+        cnt_gen: u32,
+        cnt_offset: u64,
+        max_draw_count: u32,
+        stride: u32,
+    );
+    unsafe fn cmd_draw_indexed_indirect_count(
+        cl: RawCommandList,
+        arg_slot: u32,
+        arg_gen: u32,
+        arg_offset: u64,
+        cnt_slot: u32,
+        cnt_gen: u32,
+        cnt_offset: u64,
+        max_draw_count: u32,
+        stride: u32,
+    );
     unsafe fn cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
 
     unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;
@@ -457,7 +490,7 @@ pub interface Backend {
 
     // Step 6: Native handle export and ADOPT interop.
     unsafe fn adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError;
-    unsafe fn adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError;
+    unsafe fn adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError;
     unsafe fn device_native_handle(dev: RawDevice): usize?;
     unsafe fn device_native_instance_handle(dev: RawDevice): usize?;
     unsafe fn device_native_physical_handle(dev: RawDevice): usize?;
@@ -467,7 +500,7 @@ pub interface Backend {
 
     // Priority 3: Linux Vulkan dmabuf / syncobj external interop (returns unsupported on other backends).
     unsafe fn external_interop_caps(dev: RawDevice): ExternalInteropCaps;
-    unsafe fn create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError;
+    unsafe fn create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError;
     unsafe fn import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError;
     unsafe fn queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError;
     unsafe fn queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError;

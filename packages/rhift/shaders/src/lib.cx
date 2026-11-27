@@ -1,8 +1,13 @@
 module lib;
 
+import gen_array_sample;
 import gen_compute_fill;
+import gen_dual_blend_quad;
 import gen_mesh;
+import gen_mrt_quad;
 import gen_ro_storage_quad;
+import gen_shadow_cmp;
+import gen_storage_tex;
 import gen_textured_quad;
 import gen_triangle;
 import std::math;
@@ -25,6 +30,24 @@ pub const RO_STORAGE_QUAD_VS_DXIL: Slice<u8> = @build::embed("../out/ro_storage_
 pub const RO_STORAGE_QUAD_PS_DXIL: Slice<u8> = @build::embed("../out/ro_storage_quad_ps.dxil");
 pub const RO_STORAGE_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/ro_storage_quad_vs.spv");
 pub const RO_STORAGE_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/ro_storage_quad_ps.spv");
+pub const MRT_QUAD_VS_DXIL: Slice<u8> = @build::embed("../out/mrt_quad_vs.dxil");
+pub const MRT_QUAD_PS_DXIL: Slice<u8> = @build::embed("../out/mrt_quad_ps.dxil");
+pub const MRT_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/mrt_quad_vs.spv");
+pub const MRT_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/mrt_quad_ps.spv");
+pub const DUAL_BLEND_QUAD_VS_DXIL: Slice<u8> = @build::embed("../out/dual_blend_quad_vs.dxil");
+pub const DUAL_BLEND_QUAD_PS_DXIL: Slice<u8> = @build::embed("../out/dual_blend_quad_ps.dxil");
+pub const DUAL_BLEND_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/dual_blend_quad_vs.spv");
+pub const DUAL_BLEND_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/dual_blend_quad_ps.spv");
+pub const STORAGE_TEX_CS_DXIL: Slice<u8> = @build::embed("../out/storage_tex_cs.dxil");
+pub const STORAGE_TEX_CS_SPV: Slice<u8> = @build::embed("../out/storage_tex_cs.spv");
+pub const ARRAY_SAMPLE_VS_DXIL: Slice<u8> = @build::embed("../out/array_sample_vs.dxil");
+pub const ARRAY_SAMPLE_PS_DXIL: Slice<u8> = @build::embed("../out/array_sample_ps.dxil");
+pub const ARRAY_SAMPLE_VS_SPV: Slice<u8> = @build::embed("../out/array_sample_vs.spv");
+pub const ARRAY_SAMPLE_PS_SPV: Slice<u8> = @build::embed("../out/array_sample_ps.spv");
+pub const SHADOW_CMP_VS_DXIL: Slice<u8> = @build::embed("../out/shadow_cmp_vs.dxil");
+pub const SHADOW_CMP_PS_DXIL: Slice<u8> = @build::embed("../out/shadow_cmp_ps.dxil");
+pub const SHADOW_CMP_VS_SPV: Slice<u8> = @build::embed("../out/shadow_cmp_vs.spv");
+pub const SHADOW_CMP_PS_SPV: Slice<u8> = @build::embed("../out/shadow_cmp_ps.spv");
 
 pub fn triangle_vs_dxil(): Slice<u8> {
     return TRIANGLE_VS_DXIL;
@@ -68,6 +91,24 @@ pub fn ro_storage_quad_vs_dxil(): Slice<u8> { return RO_STORAGE_QUAD_VS_DXIL; }
 pub fn ro_storage_quad_ps_dxil(): Slice<u8> { return RO_STORAGE_QUAD_PS_DXIL; }
 pub fn ro_storage_quad_vs_spv(): Slice<u8> { return RO_STORAGE_QUAD_VS_SPV; }
 pub fn ro_storage_quad_ps_spv(): Slice<u8> { return RO_STORAGE_QUAD_PS_SPV; }
+pub fn mrt_quad_vs_dxil(): Slice<u8> { return MRT_QUAD_VS_DXIL; }
+pub fn mrt_quad_ps_dxil(): Slice<u8> { return MRT_QUAD_PS_DXIL; }
+pub fn mrt_quad_vs_spv(): Slice<u8> { return MRT_QUAD_VS_SPV; }
+pub fn mrt_quad_ps_spv(): Slice<u8> { return MRT_QUAD_PS_SPV; }
+pub fn dual_blend_quad_vs_dxil(): Slice<u8> { return DUAL_BLEND_QUAD_VS_DXIL; }
+pub fn dual_blend_quad_ps_dxil(): Slice<u8> { return DUAL_BLEND_QUAD_PS_DXIL; }
+pub fn dual_blend_quad_vs_spv(): Slice<u8> { return DUAL_BLEND_QUAD_VS_SPV; }
+pub fn dual_blend_quad_ps_spv(): Slice<u8> { return DUAL_BLEND_QUAD_PS_SPV; }
+pub fn storage_tex_cs_dxil(): Slice<u8> { return STORAGE_TEX_CS_DXIL; }
+pub fn storage_tex_cs_spv(): Slice<u8> { return STORAGE_TEX_CS_SPV; }
+pub fn array_sample_vs_dxil(): Slice<u8> { return ARRAY_SAMPLE_VS_DXIL; }
+pub fn array_sample_ps_dxil(): Slice<u8> { return ARRAY_SAMPLE_PS_DXIL; }
+pub fn array_sample_vs_spv(): Slice<u8> { return ARRAY_SAMPLE_VS_SPV; }
+pub fn array_sample_ps_spv(): Slice<u8> { return ARRAY_SAMPLE_PS_SPV; }
+pub fn shadow_cmp_vs_dxil(): Slice<u8> { return SHADOW_CMP_VS_DXIL; }
+pub fn shadow_cmp_ps_dxil(): Slice<u8> { return SHADOW_CMP_PS_DXIL; }
+pub fn shadow_cmp_vs_spv(): Slice<u8> { return SHADOW_CMP_VS_SPV; }
+pub fn shadow_cmp_ps_spv(): Slice<u8> { return SHADOW_CMP_PS_SPV; }
 
 fn is_valid_dxil(bytes: Slice<u8>): bool {
     if (bytes.len() < 32) {
@@ -145,6 +186,24 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_dxil(ro_storage_quad_ps_dxil()), "ro_storage_quad_ps.dxil invalid DXBC");
     assert(is_valid_spv16(ro_storage_quad_vs_spv()), "ro_storage_quad_vs.spv invalid SPIR-V 1.6");
     assert(is_valid_spv16(ro_storage_quad_ps_spv()), "ro_storage_quad_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(mrt_quad_vs_dxil()), "mrt_quad_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(mrt_quad_ps_dxil()), "mrt_quad_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(mrt_quad_vs_spv()), "mrt_quad_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(mrt_quad_ps_spv()), "mrt_quad_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(dual_blend_quad_vs_dxil()), "dual_blend_quad_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(dual_blend_quad_ps_dxil()), "dual_blend_quad_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(dual_blend_quad_vs_spv()), "dual_blend_quad_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(dual_blend_quad_ps_spv()), "dual_blend_quad_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(storage_tex_cs_dxil()), "storage_tex_cs.dxil invalid DXBC");
+    assert(is_valid_spv16(storage_tex_cs_spv()), "storage_tex_cs.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(array_sample_vs_dxil()), "array_sample_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(array_sample_ps_dxil()), "array_sample_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(array_sample_vs_spv()), "array_sample_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(array_sample_ps_spv()), "array_sample_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(shadow_cmp_vs_dxil()), "shadow_cmp_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(shadow_cmp_ps_dxil()), "shadow_cmp_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(shadow_cmp_vs_spv()), "shadow_cmp_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(shadow_cmp_ps_spv()), "shadow_cmp_ps.spv invalid SPIR-V 1.6");
 }
 
 test "reflected_shader_metadata_valid" {
@@ -176,4 +235,13 @@ test "reflected_shader_metadata_valid" {
     assert(gen_ro_storage_quad::BINDING_MASK_TEX_SLOT == 1 && gen_ro_storage_quad::BINDING_MASK_TEX_KIND == 2, "ro_storage_quad mask_tex");
     assert(gen_ro_storage_quad::BINDING_MASK_SAMP_SLOT == 2 && gen_ro_storage_quad::BINDING_MASK_SAMP_KIND == 3, "ro_storage_quad mask_samp");
     assert(gen_ro_storage_quad::verify_layout(), "ro_storage_quad layout mismatch");
+
+    assert(gen_mrt_quad::PUSH_CONSTANT_BYTES == 0, "mrt_quad push");
+    assert(gen_dual_blend_quad::PUSH_CONSTANT_BYTES == 0, "dual_blend_quad push");
+    assert(gen_storage_tex::PUSH_CONSTANT_BYTES == 32, "storage_tex push");
+    assert(gen_storage_tex::BINDING_OUT_TEX_KIND == 7, "storage_tex out_tex kind 7");
+    assert(gen_array_sample::PUSH_CONSTANT_BYTES == 32, "array_sample push");
+    assert(gen_array_sample::BINDING_COUNT == 4, "array_sample bindings");
+    assert(gen_shadow_cmp::PUSH_CONSTANT_BYTES == 16, "shadow_cmp push");
+    assert(gen_shadow_cmp::BINDING_COUNT == 2, "shadow_cmp bindings");
 }

@@ -51,16 +51,18 @@ import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
-import types::RenderPassDesc;
+import types::ColorSpace;
+import types::MultiRenderPassDesc;
 import types::ResourceState;
-import types::SamplerDesc;
+import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::SubresourceTextureBarrier;
 import types::Submission;
-import types::SwapchainDesc;
-import types::TextureBarrier;
-import types::TextureDesc;
-import types::TextureViewDesc;
+import types::SwapchainExDesc;
+import types::TextureCopySubresource;
+import types::TextureExDesc;
+import types::TextureViewExDesc;
 import types::Viewport;
 
 pub const HAZARD_NONE: u32 = 0;
@@ -85,6 +87,7 @@ struct ValTexSlot {
     state: ResourceState;
     initialized: bool;
     written: bool;
+    subresource_mixed: bool;
     alive: bool;
 }
 
@@ -200,6 +203,7 @@ fn track_tex(shared: &ValidatedShared, slot: RawSlot) {
             state: ResourceState.undefined,
             initialized: false,
             written: false,
+            subresource_mixed: false,
             alive: false,
         }) {
             ok() => {},
@@ -211,6 +215,7 @@ fn track_tex(shared: &ValidatedShared, slot: RawSlot) {
         state: ResourceState.undefined,
         initialized: false,
         written: false,
+        subresource_mixed: false,
         alive: true,
     };
 }
@@ -379,7 +384,7 @@ pub unsafe fn Validated.create_swapchain(
     dev: RawDevice,
     gfx_q: RawQueue,
     window: &NativeWindow,
-    desc: &SwapchainDesc,
+    desc: &SwapchainExDesc,
 ): RawSwapchain fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
@@ -405,6 +410,14 @@ pub unsafe fn Validated.swapchain_extent(sc: RawSwapchain): Extent2D {
 
 pub unsafe fn Validated.swapchain_format(sc: RawSwapchain): Format {
     unsafe { return B.swapchain_format((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+}
+
+pub unsafe fn Validated.swapchain_color_space(sc: RawSwapchain): ColorSpace {
+    unsafe { return B.swapchain_color_space((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+}
+
+pub unsafe fn Validated.swapchain_tearing_enabled(sc: RawSwapchain): bool {
+    unsafe { return B.swapchain_tearing_enabled((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
 }
 
 pub unsafe fn Validated.swapchain_image_count(sc: RawSwapchain): u32 {
@@ -618,7 +631,7 @@ pub unsafe fn Validated.buffer_alloc_requirements(dev: RawDevice, desc: &BufferD
     }
 }
 
-pub unsafe fn Validated.texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+pub unsafe fn Validated.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         return B.texture_alloc_requirements((*vd).inner, desc);
@@ -645,7 +658,7 @@ pub unsafe fn Validated.create_texture_placed(
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
-    desc: &TextureDesc,
+    desc: &TextureExDesc,
 ): RawSlot fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
@@ -655,7 +668,7 @@ pub unsafe fn Validated.create_texture_placed(
     }
 }
 
-pub unsafe fn Validated.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         let slot = try B.create_texture((*vd).inner, desc);
@@ -676,7 +689,7 @@ pub unsafe fn Validated.create_texture_view(
     dev: RawDevice,
     tex_slot: u32,
     tex_gen: u32,
-    desc: &TextureViewDesc,
+    desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
@@ -694,7 +707,7 @@ pub unsafe fn Validated.destroy_texture_view(dev: RawDevice, slot: u32, generati
     }
 }
 
-pub unsafe fn Validated.create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         return B.create_sampler((*vd).inner, desc);
@@ -811,7 +824,7 @@ pub unsafe fn Validated.cmd_fault(cl: RawCommandList, err: GpuError) {
 
 pub unsafe fn Validated.cmd_barriers(
     cl: RawCommandList,
-    tex_barriers: Slice<TextureBarrier>,
+    tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
@@ -824,8 +837,14 @@ pub unsafe fn Validated.cmd_barriers(
                 let tb = tex_barriers[i];
                 let idx = tb.texture.slot as usize;
                 if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == tb.texture.generation) {
-                    if (tb.before != ResourceState.undefined && st.textures[idx].state != tb.before) {
-                        record_hazard(shared, HAZARD_BARRIER_STATE_MISMATCH);
+                    let is_all = (tb.range.base_mip == 0 && tb.range.mip_count == 0 && tb.range.base_layer == 0 && tb.range.layer_count == 0);
+                    if (!is_all) {
+                        st.textures[idx].subresource_mixed = true;
+                    } else {
+                        if (tb.before != ResourceState.undefined && !st.textures[idx].subresource_mixed && st.textures[idx].state != tb.before) {
+                            record_hazard(shared, HAZARD_BARRIER_STATE_MISMATCH);
+                        }
+                        st.textures[idx].subresource_mixed = false;
                     }
                     st.textures[idx].state = tb.after;
                     if (tb.after != ResourceState.undefined) {
@@ -891,11 +910,12 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     unsafe {
@@ -906,14 +926,14 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
             let st = g.get_mut();
             let tidx = tex_slot as usize;
             if (tidx < st.textures.len() && st.textures[tidx].alive && st.textures[tidx].generation == tex_gen) {
-                if (st.textures[tidx].state != ResourceState.copy_dst) {
+                if (!st.textures[tidx].subresource_mixed && st.textures[tidx].state != ResourceState.copy_dst) {
                     record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
                 }
                 st.textures[tidx].initialized = true;
                 st.textures[tidx].written = true;
             }
         }
-        B.cmd_copy_buffer_to_texture((*vcl).inner, buf_slot, buf_gen, tex_slot, tex_gen, dst_x, dst_y, width, height, row_pitch, buffer_offset);
+        B.cmd_copy_buffer_to_texture((*vcl).inner, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset);
     }
 }
 
@@ -921,11 +941,14 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
     cl: RawCommandList,
     tex_slot: u32,
     tex_gen: u32,
+    src_sub: TextureCopySubresource,
     buf_slot: u32,
     buf_gen: u32,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     unsafe {
@@ -936,7 +959,7 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
             let st = g.get_mut();
             let tidx = tex_slot as usize;
             if (tidx < st.textures.len() && st.textures[tidx].alive && st.textures[tidx].generation == tex_gen) {
-                if (!st.textures[tidx].initialized || st.textures[tidx].state != ResourceState.copy_src) {
+                if (!st.textures[tidx].initialized || (!st.textures[tidx].subresource_mixed && st.textures[tidx].state != ResourceState.copy_src)) {
                     record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
                 }
             }
@@ -946,7 +969,7 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
                 st.buffers[bidx].written = true;
             }
         }
-        B.cmd_copy_texture_to_buffer((*vcl).inner, tex_slot, tex_gen, buf_slot, buf_gen, width, height, row_pitch, buffer_offset);
+        B.cmd_copy_texture_to_buffer((*vcl).inner, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset);
     }
 }
 
@@ -954,14 +977,13 @@ pub unsafe fn Validated.cmd_copy_texture_to_texture(
     cl: RawCommandList,
     src_slot: u32,
     src_gen: u32,
-    src_x: u32,
-    src_y: u32,
+    src_sub: TextureCopySubresource,
     dst_slot: u32,
     dst_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
 ) {
     unsafe {
         let vcl = cl.ptr.cast<ValidatedCmdList>();
@@ -971,24 +993,24 @@ pub unsafe fn Validated.cmd_copy_texture_to_texture(
             let st = g.get_mut();
             let sidx = src_slot as usize;
             if (sidx < st.textures.len() && st.textures[sidx].alive && st.textures[sidx].generation == src_gen) {
-                if (!st.textures[sidx].initialized || st.textures[sidx].state != ResourceState.copy_src) {
+                if (!st.textures[sidx].initialized || (!st.textures[sidx].subresource_mixed && st.textures[sidx].state != ResourceState.copy_src)) {
                     record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
                 }
             }
             let didx = dst_slot as usize;
             if (didx < st.textures.len() && st.textures[didx].alive && st.textures[didx].generation == dst_gen) {
-                if (st.textures[didx].state != ResourceState.copy_dst) {
+                if (!st.textures[didx].subresource_mixed && st.textures[didx].state != ResourceState.copy_dst) {
                     record_hazard(shared, HAZARD_COPY_STATE_OR_UNINIT);
                 }
                 st.textures[didx].initialized = true;
                 st.textures[didx].written = true;
             }
         }
-        B.cmd_copy_texture_to_texture((*vcl).inner, src_slot, src_gen, src_x, src_y, dst_slot, dst_gen, dst_x, dst_y, width, height);
+        B.cmd_copy_texture_to_texture((*vcl).inner, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth);
     }
 }
 
-pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {
+pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
     unsafe {
         let vcl = cl.ptr.cast<ValidatedCmdList>();
         let shared = (*vcl).shared.get();
@@ -999,13 +1021,14 @@ pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderP
         {
             var g = shared.store.lock();
             let st = g.get_mut();
-            if let col = desc.color {
+            for (var i: usize = 0; i < desc.colors.len(); i += 1) {
+                let col = desc.colors[i];
                 let vidx = col.view.slot as usize;
                 if (vidx < st.views.len() && st.views[vidx].alive && st.views[vidx].generation == col.view.generation) {
                     let tidx = st.views[vidx].tex_slot as usize;
                     let tgen = st.views[vidx].tex_gen;
                     if (tidx < st.textures.len() && st.textures[tidx].alive && st.textures[tidx].generation == tgen) {
-                        if (st.textures[tidx].state != ResourceState.render_target) {
+                        if (!st.textures[tidx].subresource_mixed && st.textures[tidx].state != ResourceState.render_target) {
                             record_hazard(shared, HAZARD_RENDER_PASS_STATE);
                         }
                         st.textures[tidx].initialized = true;
@@ -1013,13 +1036,13 @@ pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderP
                     }
                 }
             }
-            if let dep = desc.depth {
+            if let dep = desc.depth_stencil {
                 let vidx = dep.view.slot as usize;
                 if (vidx < st.views.len() && st.views[vidx].alive && st.views[vidx].generation == dep.view.generation) {
                     let tidx = st.views[vidx].tex_slot as usize;
                     let tgen = st.views[vidx].tex_gen;
                     if (tidx < st.textures.len() && st.textures[tidx].alive && st.textures[tidx].generation == tgen) {
-                        if (st.textures[tidx].state != ResourceState.depth_write && st.textures[tidx].state != ResourceState.depth_read) {
+                        if (!st.textures[tidx].subresource_mixed && st.textures[tidx].state != ResourceState.depth_write && st.textures[tidx].state != ResourceState.depth_read) {
                             record_hazard(shared, HAZARD_RENDER_PASS_STATE);
                         }
                         st.textures[tidx].initialized = true;
@@ -1052,6 +1075,14 @@ pub unsafe fn Validated.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
 
 pub unsafe fn Validated.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
     unsafe { B.cmd_set_scissor((*cl.ptr.cast<ValidatedCmdList>()).inner, sc); }
+}
+
+pub unsafe fn Validated.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
+    unsafe { B.cmd_set_stencil_reference((*cl.ptr.cast<ValidatedCmdList>()).inner, reference); }
+}
+
+pub unsafe fn Validated.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+    unsafe { B.cmd_set_blend_constants((*cl.ptr.cast<ValidatedCmdList>()).inner, r, g, b, a); }
 }
 
 pub unsafe fn Validated.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
@@ -1192,6 +1223,42 @@ pub unsafe fn Validated.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: 
     unsafe { B.cmd_draw_indexed_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset); }
 }
 
+pub unsafe fn Validated.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset, draw_count, stride); }
+}
+
+pub unsafe fn Validated.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indexed_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset, draw_count, stride); }
+}
+
+pub unsafe fn Validated.cmd_draw_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe { B.cmd_draw_indirect_count((*cl.ptr.cast<ValidatedCmdList>()).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+}
+
+pub unsafe fn Validated.cmd_draw_indexed_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe { B.cmd_draw_indexed_indirect_count((*cl.ptr.cast<ValidatedCmdList>()).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+}
+
 pub unsafe fn Validated.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe { B.cmd_dispatch_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset); }
 }
@@ -1263,7 +1330,7 @@ pub unsafe fn Validated.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fai
     }
 }
 
-pub unsafe fn Validated.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         let slot = try B.adopt_texture((*vd).inner, native_handle, desc);
@@ -1300,7 +1367,7 @@ pub unsafe fn Validated.external_interop_caps(dev: RawDevice): ExternalInteropCa
     unsafe { return B.external_interop_caps((*dev.ptr.cast<ValidatedDevice>()).inner); }
 }
 
-pub unsafe fn Validated.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Validated.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         let exp = try B.create_exportable_dmabuf_texture((*vd).inner, desc);

@@ -49,6 +49,7 @@ import rhift::AdapterKind;
 import rhift::Backend;
 import rhift::BlendState;
 import rhift::ColorAttachment;
+import rhift::ColorTargets;
 import rhift::CommandList;
 import rhift::CullMode;
 import rhift::DebugLevel;
@@ -62,15 +63,20 @@ import rhift::GraphicsPipelineDesc;
 import rhift::Instance;
 import rhift::InstanceDesc;
 import rhift::LoadOp;
+import rhift::MultiRenderPassDesc;
 import rhift::Null;
 import rhift::OptionalResourceKey;
 import rhift::PipelineBindGroups;
 import rhift::QueueKind;
+import rhift::RasterState;
 import rhift::RenderPassDesc;
 import rhift::ResourceState;
 import rhift::Scissor;
+import rhift::StencilState;
 import rhift::StoreOp;
+import rhift::SubresourceTextureBarrier;
 import rhift::TextureDesc;
+import rhift::TextureSubresourceRange;
 import rhift::TextureUsage;
 import rhift::TextureViewDesc;
 import rhift::Topology;
@@ -207,6 +213,9 @@ fn bench_backend<B: Backend>(
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
         cache: OptionalResourceKey.none(),
+        color_targets: ColorTargets.none(),
+        raster: RasterState.defaults(),
+        stencil: StencilState.defaults(),
     };
     let pipe = try dev.core.create_graphics_pipeline(&pdesc);
 
@@ -218,17 +227,26 @@ fn bench_backend<B: Backend>(
         first_instance: 0,
     };
     let push_bytes: u8[40] = [0; 40];
+    let rp_att = ColorAttachment {
+        view: rt_view.key(),
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        resolve_target: OptionalResourceKey.none(),
+    };
     let rp_desc = RenderPassDesc {
-        color: ColorAttachment {
-            view: rt_view.key(),
-            load: LoadOp.clear,
-            store: StoreOp.store,
-            clear_color: [0.0, 0.0, 0.0, 1.0],
-            resolve_target: OptionalResourceKey.none(),
-        },
+        color: rp_att,
         depth: null,
         width: 64,
         height: 64,
+    };
+    let mrp_cols: ColorAttachment[1] = [rp_att];
+    let mrp_desc = MultiRenderPassDesc {
+        colors: (&mrp_cols)[0..1],
+        depth_stencil: null,
+        width: 64,
+        height: 64,
+        layer_count: 1,
     };
 
     var rhift_ns: u64[5] = [0; 5];
@@ -267,14 +285,15 @@ fn bench_backend<B: Backend>(
                 let raw_pool = try B.create_command_pool(raw_dev, QueueKind.graphics);
                 match B.cmd_begin(raw_dev, raw_pool) {
                     ok(raw_cl) => {
-                        let tb: rhift::TextureBarrier[1] = [rhift::TextureBarrier {
+                        let tb: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
                             texture: rt.key(),
                             before: ResourceState.undefined,
                             after: ResourceState.render_target,
+                            range: TextureSubresourceRange { base_mip: 0, mip_count: 1, base_layer: 0, layer_count: 1 },
                         }];
                         let eb: rhift::BufferBarrier[0] = [];
                         B.cmd_barriers(raw_cl, (&tb)[0..1], (&eb)[0..0]);
-                        B.cmd_begin_render_pass(raw_cl, &rp_desc);
+                        B.cmd_begin_render_pass(raw_cl, &mrp_desc);
                         B.cmd_set_graphics_pipeline(raw_cl, pipe.key().slot, pipe.key().generation);
                         B.cmd_set_viewport(raw_cl, Viewport { width: 64.0, height: 64.0, .. });
                         B.cmd_set_scissor(raw_cl, Scissor { width: 64, height: 64, .. });
@@ -356,6 +375,7 @@ import rhift::BufUse;
 import rhift::BufferDesc;
 import rhift::BufferUsage;
 import rhift::ColorAttachment;
+import rhift::ColorTargets;
 import rhift::CommandList;
 import rhift::CullMode;
 import rhift::DebugLevel;
@@ -376,10 +396,12 @@ import rhift::OptionalResourceKey;
 import rhift::PassAccessKind;
 import rhift::PipelineBindGroups;
 import rhift::QueueKind;
+import rhift::RasterState;
 import rhift::RenderPassDesc;
 import rhift::Resolved;
 import rhift::ResourceState;
 import rhift::Scissor;
+import rhift::StencilState;
 import rhift::StoreOp;
 import rhift::TexUse;
 import rhift::TextureDesc;
@@ -451,6 +473,9 @@ fn run_generic_renderer<B: Backend>() fails GpuError {
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
         cache: OptionalResourceKey.none(),
+        color_targets: ColorTargets.none(),
+        raster: RasterState.defaults(),
+        stencil: StencilState.defaults(),
     };
     let pipe = try dev.core.create_graphics_pipeline(&pd);
 

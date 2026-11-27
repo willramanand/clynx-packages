@@ -275,5 +275,16 @@ class TestShaderTrustBoundaries(unittest.TestCase):
             )
 
 
+        self.assertEqual(
+            CS._classify_binding_kind({"kind": "resource", "baseShape": "texture2D", "access": "readWrite"}),
+            7,
+        )
+        self.assertEqual(
+            CS._classify_binding_kind({"kind": "resource", "baseShape": "texture2D", "access": "read"}),
+            2,
+        )
+        self.assertEqual(CS._classify_binding_kind({"kind": "samplerComparisonState"}), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

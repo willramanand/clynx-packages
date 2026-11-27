@@ -337,6 +337,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             push_constant_bytes: 64,
             vertex_bindings: (&vb_bindings)[0..1],
             vertex_attributes: (&va_attrs)[0..2],
+            ..
         };
         let depth_pipe = try dev.core.create_graphics_pipeline(&depth_pipe_desc);
 
@@ -455,6 +456,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             push_constant_bytes: 64,
             vertex_bindings: (&vb_bindings)[0..1],
             vertex_attributes: (&va_attrs)[0..2],
+            ..
         };
         let pipe_cw = try dev.core.create_graphics_pipeline(&pipe_cw_desc);
         let pipe_ccw_desc = GraphicsPipelineDesc {
@@ -471,6 +473,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             push_constant_bytes: 64,
             vertex_bindings: (&vb_bindings)[0..1],
             vertex_attributes: (&va_attrs)[0..2],
+            ..
         };
         let pipe_ccw = try dev.core.create_graphics_pipeline(&pipe_ccw_desc);
 

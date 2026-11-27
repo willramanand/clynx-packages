@@ -146,6 +146,15 @@ pub struct Limits {
     pub max_compute_workgroup_size_z: u32 = 64;
     pub max_bind_groups: u32 = 4;
     pub gpu_upload_heap: bool = false;
+    pub bc_compression: bool = false;
+    pub sampler_anisotropy: bool = false;
+    pub independent_blend: bool = false;
+    pub dual_source_blend: bool = false;
+    pub multi_draw_indirect: bool = false;
+    pub depth_clamp: bool = false;
+    pub wireframe: bool = false;
+    pub hdr_swapchain: bool = false;
+    pub tearing_vrr: bool = false;
 }
 
 pub struct AdapterInfo {
@@ -260,6 +269,23 @@ pub enum Format impl ops::Eq {
     d32_float,
     d24_unorm_s8_uint,
     r8_unorm,
+    rg8_unorm,
+    r16_unorm,
+    r16_float,
+    rg16_float,
+    rgb10a2_unorm,
+    rg11b10_ufloat,
+    r32_uint,
+    r32_sint,
+    d32_float_s8_uint,
+    bc1_rgba_unorm,
+    bc1_rgba_srgb,
+    bc3_rgba_unorm,
+    bc3_rgba_srgb,
+    bc4_r_unorm,
+    bc5_rg_unorm,
+    bc7_rgba_unorm,
+    bc7_rgba_srgb,
 }
 
 pub fn Format.eq(self: &Format, other: &Format): bool {
@@ -281,6 +307,23 @@ pub fn Format.to_u32(self: &Format): u32 {
         .d32_float => 10,
         .d24_unorm_s8_uint => 11,
         .r8_unorm => 12,
+        .rg8_unorm => 13,
+        .r16_unorm => 14,
+        .r16_float => 15,
+        .rg16_float => 16,
+        .rgb10a2_unorm => 17,
+        .rg11b10_ufloat => 18,
+        .r32_uint => 19,
+        .r32_sint => 20,
+        .d32_float_s8_uint => 21,
+        .bc1_rgba_unorm => 22,
+        .bc1_rgba_srgb => 23,
+        .bc3_rgba_unorm => 24,
+        .bc3_rgba_srgb => 25,
+        .bc4_r_unorm => 26,
+        .bc5_rg_unorm => 27,
+        .bc7_rgba_unorm => 28,
+        .bc7_rgba_srgb => 29,
     };
 }
 
@@ -291,6 +334,7 @@ pub fn Format.is_swapchain_compatible(self: &Format): bool {
         .bgra8_unorm => true,
         .bgra8_srgb => true,
         .rgba16_float => true,
+        .rgb10a2_unorm => true,
         _ => false,
     };
 }
@@ -441,6 +485,66 @@ pub fn SwapchainDesc.defaults(): SwapchainDesc {
     };
 }
 
+pub enum ColorSpace impl ops::Eq {
+    srgb,
+    scrgb_linear_f16,
+    hdr10_pq,
+}
+
+pub fn ColorSpace.eq(self: &ColorSpace, other: &ColorSpace): bool {
+    let a: u32 = match *self {
+        .srgb => 0,
+        .scrgb_linear_f16 => 1,
+        .hdr10_pq => 2,
+    };
+    let b: u32 = match *other {
+        .srgb => 0,
+        .scrgb_linear_f16 => 1,
+        .hdr10_pq => 2,
+    };
+    return a == b;
+}
+
+pub struct SwapchainExDesc {
+    pub width: u32 = 640;
+    pub height: u32 = 480;
+    pub format: Format = Format.rgba8_unorm;
+    pub buffer_count: u32 = 2;
+    pub present_mode: PresentMode = PresentMode.fifo;
+    pub alpha_mode: AlphaMode = AlphaMode.opaque;
+    pub waitable: bool = false;
+    pub color_space: ColorSpace = ColorSpace.srgb;
+    pub allow_tearing: bool = false;
+}
+
+pub fn SwapchainExDesc.defaults(): SwapchainExDesc {
+    return SwapchainExDesc {
+        width: 640,
+        height: 480,
+        format: Format.rgba8_unorm,
+        buffer_count: 2,
+        present_mode: PresentMode.fifo,
+        alpha_mode: AlphaMode.opaque,
+        waitable: false,
+        color_space: ColorSpace.srgb,
+        allow_tearing: false,
+    };
+}
+
+pub fn SwapchainExDesc.from_basic(desc: SwapchainDesc): SwapchainExDesc {
+    return SwapchainExDesc {
+        width: desc.width,
+        height: desc.height,
+        format: desc.format,
+        buffer_count: desc.buffer_count,
+        present_mode: desc.present_mode,
+        alpha_mode: desc.alpha_mode,
+        waitable: desc.waitable,
+        color_space: ColorSpace.srgb,
+        allow_tearing: false,
+    };
+}
+
 pub struct ResourceKey impl ops::Eq {
     pub device_id: DeviceId;
     pub slot: u32;
@@ -457,6 +561,40 @@ pub fn Format.is_depth(self: &Format): bool {
     return match *self {
         .d32_float => true,
         .d24_unorm_s8_uint => true,
+        .d32_float_s8_uint => true,
+        _ => false,
+    };
+}
+
+pub fn Format.has_stencil(self: &Format): bool {
+    return match *self {
+        .d24_unorm_s8_uint => true,
+        .d32_float_s8_uint => true,
+        _ => false,
+    };
+}
+
+pub fn Format.is_block_compressed(self: &Format): bool {
+    return match *self {
+        .bc1_rgba_unorm => true,
+        .bc1_rgba_srgb => true,
+        .bc3_rgba_unorm => true,
+        .bc3_rgba_srgb => true,
+        .bc4_r_unorm => true,
+        .bc5_rg_unorm => true,
+        .bc7_rgba_unorm => true,
+        .bc7_rgba_srgb => true,
+        _ => false,
+    };
+}
+
+pub fn Format.is_srgb(self: &Format): bool {
+    return match *self {
+        .rgba8_srgb => true,
+        .bgra8_srgb => true,
+        .bc1_rgba_srgb => true,
+        .bc3_rgba_srgb => true,
+        .bc7_rgba_srgb => true,
         _ => false,
     };
 }
@@ -475,8 +613,64 @@ pub fn Format.byte_size(self: &Format): u32 {
         .d32_float => 4,
         .d24_unorm_s8_uint => 4,
         .r8_unorm => 1,
+        .rg8_unorm => 2,
+        .r16_unorm => 2,
+        .r16_float => 2,
+        .rg16_float => 4,
+        .rgb10a2_unorm => 4,
+        .rg11b10_ufloat => 4,
+        .r32_uint => 4,
+        .r32_sint => 4,
+        .d32_float_s8_uint => 8,
+        .bc1_rgba_unorm => 0,
+        .bc1_rgba_srgb => 0,
+        .bc3_rgba_unorm => 0,
+        .bc3_rgba_srgb => 0,
+        .bc4_r_unorm => 0,
+        .bc5_rg_unorm => 0,
+        .bc7_rgba_unorm => 0,
+        .bc7_rgba_srgb => 0,
         .unknown => 0,
     };
+}
+
+pub fn Format.block_size(self: &Format): u32 {
+    if (self.is_block_compressed()) {
+        return 4;
+    }
+    if (*self == Format.unknown) {
+        return 0;
+    }
+    return 1;
+}
+
+pub fn Format.block_bytes(self: &Format): u32 {
+    return match *self {
+        .bc1_rgba_unorm => 8,
+        .bc1_rgba_srgb => 8,
+        .bc4_r_unorm => 8,
+        .bc3_rgba_unorm => 16,
+        .bc3_rgba_srgb => 16,
+        .bc5_rg_unorm => 16,
+        .bc7_rgba_unorm => 16,
+        .bc7_rgba_srgb => 16,
+        _ => self.byte_size(),
+    };
+}
+
+pub fn Format.row_bytes(self: &Format, width: u32): u64 {
+    if (self.is_block_compressed()) {
+        let blocks_x = ((width as u64) + 3) / 4;
+        return blocks_x * (self.block_bytes() as u64);
+    }
+    return (width as u64) * (self.byte_size() as u64);
+}
+
+pub fn Format.row_count(self: &Format, height: u32): u64 {
+    if (self.is_block_compressed()) {
+        return ((height as u64) + 3) / 4;
+    }
+    return height as u64;
 }
 
 // =========================================================================
@@ -558,6 +752,172 @@ pub fn TextureViewDesc.defaults(): TextureViewDesc {
     };
 }
 
+pub enum TextureDim impl ops::Eq {
+    d2,
+    d2_array,
+    cube,
+    cube_array,
+    d3,
+}
+
+pub fn TextureDim.eq(self: &TextureDim, other: &TextureDim): bool {
+    let a: u32 = match *self { .d2 => 0, .d2_array => 1, .cube => 2, .cube_array => 3, .d3 => 4, };
+    let b: u32 = match *other { .d2 => 0, .d2_array => 1, .cube => 2, .cube_array => 3, .d3 => 4, };
+    return a == b;
+}
+
+pub enum TextureViewDim impl ops::Eq {
+    auto,
+    d2,
+    d2_array,
+    cube,
+    cube_array,
+    d3,
+}
+
+pub fn TextureViewDim.eq(self: &TextureViewDim, other: &TextureViewDim): bool {
+    let a: u32 = match *self { .auto => 0, .d2 => 1, .d2_array => 2, .cube => 3, .cube_array => 4, .d3 => 5, };
+    let b: u32 = match *other { .auto => 0, .d2 => 1, .d2_array => 2, .cube => 3, .cube_array => 4, .d3 => 5, };
+    return a == b;
+}
+
+pub enum TextureAspect impl ops::Eq {
+    auto,
+    color,
+    depth,
+    stencil,
+    depth_stencil,
+}
+
+pub fn TextureAspect.eq(self: &TextureAspect, other: &TextureAspect): bool {
+    let a: u32 = match *self { .auto => 0, .color => 1, .depth => 2, .stencil => 3, .depth_stencil => 4, };
+    let b: u32 = match *other { .auto => 0, .color => 1, .depth => 2, .stencil => 3, .depth_stencil => 4, };
+    return a == b;
+}
+
+pub struct TextureExDesc {
+    pub dim: TextureDim = TextureDim.d2;
+    pub width: u32;
+    pub height: u32;
+    pub depth_or_layers: u32 = 1;
+    pub mip_levels: u32 = 1;
+    pub sample_count: u32 = 1;
+    pub format: Format = Format.rgba8_unorm;
+    pub usage: TextureUsageFlags;
+    pub clear_color: f32[4] = [-1.0, -1.0, -1.0, -1.0];
+    pub clear_depth: f32 = 1.0;
+    pub clear_stencil: u8 = 0;
+}
+
+pub fn TextureExDesc.from_2d(desc: TextureDesc): TextureExDesc {
+    var d_or_l = desc.depth;
+    if (d_or_l == 0) { d_or_l = 1; }
+    return TextureExDesc {
+        dim: TextureDim.d2,
+        width: desc.width,
+        height: desc.height,
+        depth_or_layers: d_or_l,
+        mip_levels: desc.mip_levels,
+        sample_count: desc.sample_count,
+        format: desc.format,
+        usage: desc.usage,
+        clear_color: desc.clear_color,
+        clear_depth: desc.clear_depth,
+        clear_stencil: 0,
+    };
+}
+
+pub fn TextureExDesc.d2(width: u32, height: u32, format: Format, usage: TextureUsageFlags): TextureExDesc {
+    return TextureExDesc {
+        dim: TextureDim.d2,
+        width: width,
+        height: height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        sample_count: 1,
+        format: format,
+        usage: usage,
+        clear_color: [-1.0, -1.0, -1.0, -1.0],
+        clear_depth: 1.0,
+        clear_stencil: 0,
+    };
+}
+
+pub struct TextureViewExDesc {
+    pub format: Format = Format.unknown;
+    pub dim: TextureViewDim = TextureViewDim.auto;
+    pub aspect: TextureAspect = TextureAspect.auto;
+    pub base_mip: u32 = 0;
+    pub mip_count: u32 = 1;
+    pub base_layer: u32 = 0;
+    pub layer_count: u32 = 1;
+}
+
+pub fn TextureViewExDesc.defaults(): TextureViewExDesc {
+    return TextureViewExDesc {
+        format: Format.unknown,
+        dim: TextureViewDim.auto,
+        aspect: TextureAspect.auto,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+    };
+}
+
+pub fn TextureViewExDesc.from_basic(desc: TextureViewDesc): TextureViewExDesc {
+    return TextureViewExDesc {
+        format: desc.format,
+        dim: TextureViewDim.auto,
+        aspect: TextureAspect.auto,
+        base_mip: desc.base_mip,
+        mip_count: desc.mip_count,
+        base_layer: 0,
+        layer_count: 1,
+    };
+}
+
+pub struct TextureSubresourceRange {
+    pub base_mip: u32 = 0;
+    pub mip_count: u32 = 0;
+    pub base_layer: u32 = 0;
+    pub layer_count: u32 = 0;
+}
+
+pub fn TextureSubresourceRange.all(): TextureSubresourceRange {
+    return TextureSubresourceRange {
+        base_mip: 0,
+        mip_count: 0,
+        base_layer: 0,
+        layer_count: 0,
+    };
+}
+
+pub struct SubresourceTextureBarrier {
+    pub texture: ResourceKey;
+    pub before: ResourceState;
+    pub after: ResourceState;
+    pub range: TextureSubresourceRange;
+}
+
+pub struct TextureCopySubresource {
+    pub mip_level: u32 = 0;
+    pub array_layer: u32 = 0;
+    pub x: u32 = 0;
+    pub y: u32 = 0;
+    pub z: u32 = 0;
+}
+
+pub fn TextureCopySubresource.origin(): TextureCopySubresource {
+    return TextureCopySubresource {
+        mip_level: 0,
+        array_layer: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+    };
+}
+
 pub enum FilterMode impl ops::Eq {
     nearest,
     linear,
@@ -573,11 +933,24 @@ pub enum AddressMode impl ops::Eq {
     repeat,
     clamp_to_edge,
     mirrored_repeat,
+    clamp_to_border,
 }
 
 pub fn AddressMode.eq(self: &AddressMode, other: &AddressMode): bool {
-    let a: u32 = match *self { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, };
-    let b: u32 = match *other { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, };
+    let a: u32 = match *self { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, .clamp_to_border => 3, };
+    let b: u32 = match *other { .repeat => 0, .clamp_to_edge => 1, .mirrored_repeat => 2, .clamp_to_border => 3, };
+    return a == b;
+}
+
+pub enum BorderColor impl ops::Eq {
+    transparent_black,
+    opaque_black,
+    opaque_white,
+}
+
+pub fn BorderColor.eq(self: &BorderColor, other: &BorderColor): bool {
+    let a: u32 = match *self { .transparent_black => 0, .opaque_black => 1, .opaque_white => 2, };
+    let b: u32 = match *other { .transparent_black => 0, .opaque_black => 1, .opaque_white => 2, };
     return a == b;
 }
 
@@ -595,6 +968,58 @@ pub fn SamplerDesc.defaults(): SamplerDesc {
         mag_filter: FilterMode.linear,
         address_u: AddressMode.clamp_to_edge,
         address_v: AddressMode.clamp_to_edge,
+    };
+}
+
+pub struct SamplerExDesc {
+    pub min_filter: FilterMode = FilterMode.linear;
+    pub mag_filter: FilterMode = FilterMode.linear;
+    pub mip_filter: FilterMode = FilterMode.linear;
+    pub address_u: AddressMode = AddressMode.clamp_to_edge;
+    pub address_v: AddressMode = AddressMode.clamp_to_edge;
+    pub address_w: AddressMode = AddressMode.clamp_to_edge;
+    pub mip_lod_bias: f32 = 0.0;
+    pub max_anisotropy: u32 = 1;
+    pub compare_enable: bool = false;
+    pub compare_op: CompareOp = CompareOp.always;
+    pub lod_min: f32 = 0.0;
+    pub lod_max: f32 = 3.4028234e38;
+    pub border_color: BorderColor = BorderColor.transparent_black;
+}
+
+pub fn SamplerExDesc.defaults(): SamplerExDesc {
+    return SamplerExDesc {
+        min_filter: FilterMode.linear,
+        mag_filter: FilterMode.linear,
+        mip_filter: FilterMode.linear,
+        address_u: AddressMode.clamp_to_edge,
+        address_v: AddressMode.clamp_to_edge,
+        address_w: AddressMode.clamp_to_edge,
+        mip_lod_bias: 0.0,
+        max_anisotropy: 1,
+        compare_enable: false,
+        compare_op: CompareOp.always,
+        lod_min: 0.0,
+        lod_max: 3.4028234e38,
+        border_color: BorderColor.transparent_black,
+    };
+}
+
+pub fn SamplerExDesc.from_basic(desc: SamplerDesc): SamplerExDesc {
+    return SamplerExDesc {
+        min_filter: desc.min_filter,
+        mag_filter: desc.mag_filter,
+        mip_filter: FilterMode.linear,
+        address_u: desc.address_u,
+        address_v: desc.address_v,
+        address_w: desc.address_u,
+        mip_lod_bias: 0.0,
+        max_anisotropy: 1,
+        compare_enable: false,
+        compare_op: CompareOp.always,
+        lod_min: 0.0,
+        lod_max: 3.4028234e38,
+        border_color: BorderColor.transparent_black,
     };
 }
 
@@ -657,13 +1082,74 @@ pub fn CompareOp.eq(self: &CompareOp, other: &CompareOp): bool {
     return a == b;
 }
 
-pub enum BlendFactor {
+pub enum BlendFactor impl ops::Eq {
     zero,
     one,
     src_alpha,
     one_minus_src_alpha,
     dst_alpha,
     one_minus_dst_alpha,
+    src_color,
+    one_minus_src_color,
+    dst_color,
+    one_minus_dst_color,
+    constant_color,
+    one_minus_constant_color,
+    constant_alpha,
+    one_minus_constant_alpha,
+    src_alpha_saturate,
+    src1_color,
+    one_minus_src1_color,
+    src1_alpha,
+    one_minus_src1_alpha,
+}
+
+pub fn BlendFactor.to_u32(self: &BlendFactor): u32 {
+    return match *self {
+        .zero => 0,
+        .one => 1,
+        .src_alpha => 2,
+        .one_minus_src_alpha => 3,
+        .dst_alpha => 4,
+        .one_minus_dst_alpha => 5,
+        .src_color => 6,
+        .one_minus_src_color => 7,
+        .dst_color => 8,
+        .one_minus_dst_color => 9,
+        .constant_color => 10,
+        .one_minus_constant_color => 11,
+        .constant_alpha => 12,
+        .one_minus_constant_alpha => 13,
+        .src_alpha_saturate => 14,
+        .src1_color => 15,
+        .one_minus_src1_color => 16,
+        .src1_alpha => 17,
+        .one_minus_src1_alpha => 18,
+    };
+}
+
+pub fn BlendFactor.eq(self: &BlendFactor, other: &BlendFactor): bool {
+    return self.to_u32() == other.to_u32();
+}
+
+pub fn BlendFactor.is_dual_source(self: &BlendFactor): bool {
+    return match *self {
+        .src1_color => true,
+        .one_minus_src1_color => true,
+        .src1_alpha => true,
+        .one_minus_src1_alpha => true,
+        _ => false,
+    };
+}
+
+pub fn BlendFactor.uses_constant(self: &BlendFactor): bool {
+    return match *self {
+        .constant_color => true,
+        .one_minus_constant_color => true,
+        .constant_alpha => true,
+        .one_minus_constant_alpha => true,
+        _ => false,
+    };
 }
 
 pub enum BlendOp {
@@ -697,6 +1183,127 @@ pub fn BlendState.defaults(): BlendState {
         alpha_op: BlendOp.add,
         write_mask: 0x0F,
     };
+}
+
+pub enum StencilOp impl ops::Eq {
+    keep,
+    zero,
+    replace,
+    inc_clamp,
+    dec_clamp,
+    invert,
+    inc_wrap,
+    dec_wrap,
+}
+
+pub fn StencilOp.eq(self: &StencilOp, other: &StencilOp): bool {
+    let a: u32 = match *self {
+        .keep => 0, .zero => 1, .replace => 2, .inc_clamp => 3,
+        .dec_clamp => 4, .invert => 5, .inc_wrap => 6, .dec_wrap => 7,
+    };
+    let b: u32 = match *other {
+        .keep => 0, .zero => 1, .replace => 2, .inc_clamp => 3,
+        .dec_clamp => 4, .invert => 5, .inc_wrap => 6, .dec_wrap => 7,
+    };
+    return a == b;
+}
+
+pub struct StencilFaceState {
+    pub fail: StencilOp = StencilOp.keep;
+    pub depth_fail: StencilOp = StencilOp.keep;
+    pub pass: StencilOp = StencilOp.keep;
+    pub compare: CompareOp = CompareOp.always;
+}
+
+pub fn StencilFaceState.defaults(): StencilFaceState {
+    return StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+}
+
+pub struct StencilState {
+    pub enabled: bool = false;
+    pub read_mask: u8 = 0xFF;
+    pub write_mask: u8 = 0xFF;
+    pub front: StencilFaceState = StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+    pub back: StencilFaceState = StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+}
+
+pub fn StencilState.defaults(): StencilState {
+    return StencilState {
+        enabled: false,
+        read_mask: 0xFF,
+        write_mask: 0xFF,
+        front: StencilFaceState.defaults(),
+        back: StencilFaceState.defaults(),
+    };
+}
+
+pub struct RasterState {
+    pub depth_bias: i32 = 0;
+    pub depth_bias_slope_scale: f32 = 0.0;
+    pub depth_bias_clamp: f32 = 0.0;
+    pub depth_clip: bool = true;
+    pub wireframe: bool = false;
+}
+
+pub fn RasterState.defaults(): RasterState {
+    return RasterState {
+        depth_bias: 0,
+        depth_bias_slope_scale: 0.0,
+        depth_bias_clamp: 0.0,
+        depth_clip: true,
+        wireframe: false,
+    };
+}
+
+pub struct ColorTargets {
+    pub count: u32 = 0;
+    pub formats: Format[8] = [Format.unknown; 8];
+    pub blends: BlendState[8] = [BlendState {
+        enabled: false,
+        src_color: BlendFactor.one,
+        dst_color: BlendFactor.zero,
+        color_op: BlendOp.add,
+        src_alpha: BlendFactor.one,
+        dst_alpha: BlendFactor.zero,
+        alpha_op: BlendOp.add,
+        write_mask: 0x0F,
+    }; 8];
+    pub independent_blend: bool = false;
+}
+
+pub fn ColorTargets.none(): ColorTargets {
+    return ColorTargets {
+        count: 0,
+        formats: [Format.unknown; 8],
+        blends: [BlendState.defaults(); 8],
+        independent_blend: false,
+    };
+}
+
+pub fn ColorTargets.push(self: &mut ColorTargets, fmt: Format, blend: BlendState): bool {
+    if (self.count >= 8) {
+        return false;
+    }
+    let idx = self.count as usize;
+    self.formats[idx] = fmt;
+    self.blends[idx] = blend;
+    self.count += 1;
+    return true;
 }
 
 pub struct DepthStencilState {
@@ -739,16 +1346,19 @@ pub enum BindingKind impl ops::Eq {
     read_only_storage_buffer,
     dynamic_uniform_buffer,
     dynamic_storage_buffer,
+    storage_texture,
 }
 
 pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
     let a: u32 = match *self {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
         .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
+        .storage_texture => 7,
     };
     let b: u32 = match *other {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
         .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
+        .storage_texture => 7,
     };
     return a == b;
 }
@@ -874,6 +1484,9 @@ pub ref struct GraphicsPipelineDesc {
     pub vertex_attributes: Slice<VertexAttribute>;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
     pub cache: OptionalResourceKey = OptionalResourceKey { .. };
+    pub color_targets: ColorTargets = ColorTargets { .. };
+    pub raster: RasterState = RasterState { .. };
+    pub stencil: StencilState = StencilState { .. };
 }
 
 pub ref struct ComputePipelineDesc {
@@ -961,6 +1574,40 @@ pub struct RenderPassDesc {
     pub depth: DepthAttachment?;
     pub width: u32;
     pub height: u32;
+}
+
+pub struct DepthStencilAttachment {
+    pub view: ResourceKey;
+    pub depth_load: LoadOp = LoadOp.clear;
+    pub depth_store: StoreOp = StoreOp.store;
+    pub clear_depth: f32 = 1.0;
+    pub depth_read_only: bool = false;
+    pub stencil_load: LoadOp = LoadOp.dont_care;
+    pub stencil_store: StoreOp = StoreOp.dont_care;
+    pub clear_stencil: u8 = 0;
+    pub stencil_read_only: bool = false;
+}
+
+pub fn DepthStencilAttachment.defaults(view: ResourceKey): DepthStencilAttachment {
+    return DepthStencilAttachment {
+        view: view,
+        depth_load: LoadOp.clear,
+        depth_store: StoreOp.store,
+        clear_depth: 1.0,
+        depth_read_only: false,
+        stencil_load: LoadOp.dont_care,
+        stencil_store: StoreOp.dont_care,
+        clear_stencil: 0,
+        stencil_read_only: false,
+    };
+}
+
+pub ref struct MultiRenderPassDesc {
+    pub colors: Slice<ColorAttachment>;
+    pub depth_stencil: DepthStencilAttachment?;
+    pub width: u32;
+    pub height: u32;
+    pub layer_count: u32 = 1;
 }
 
 pub struct Viewport {

@@ -49,6 +49,15 @@ ENTRIES = (
     ("compute_fill_cs", "compute_fill.slang", "cs_main", "compute"),
     ("ro_storage_quad_vs", "ro_storage_quad.slang", "vs_main", "vertex"),
     ("ro_storage_quad_ps", "ro_storage_quad.slang", "ps_main", "fragment"),
+    ("mrt_quad_vs", "mrt_quad.slang", "vs_main", "vertex"),
+    ("mrt_quad_ps", "mrt_quad.slang", "ps_main", "fragment"),
+    ("dual_blend_quad_vs", "dual_blend_quad.slang", "vs_main", "vertex"),
+    ("dual_blend_quad_ps", "dual_blend_quad.slang", "ps_main", "fragment"),
+    ("storage_tex_cs", "storage_tex.slang", "cs_main", "compute"),
+    ("array_sample_vs", "array_sample.slang", "vs_main", "vertex"),
+    ("array_sample_ps", "array_sample.slang", "ps_main", "fragment"),
+    ("shadow_cmp_vs", "shadow_cmp.slang", "vs_main", "vertex"),
+    ("shadow_cmp_ps", "shadow_cmp.slang", "ps_main", "fragment"),
 )
 
 PROGRAMS = (
@@ -57,6 +66,11 @@ PROGRAMS = (
     ("textured_quad", "textured_quad.slang", ("textured_quad_vs", "textured_quad_ps")),
     ("compute_fill", "compute_fill.slang", ("compute_fill_cs",)),
     ("ro_storage_quad", "ro_storage_quad.slang", ("ro_storage_quad_vs", "ro_storage_quad_ps")),
+    ("mrt_quad", "mrt_quad.slang", ("mrt_quad_vs", "mrt_quad_ps")),
+    ("dual_blend_quad", "dual_blend_quad.slang", ("dual_blend_quad_vs", "dual_blend_quad_ps")),
+    ("storage_tex", "storage_tex.slang", ("storage_tex_cs",)),
+    ("array_sample", "array_sample.slang", ("array_sample_vs", "array_sample_ps")),
+    ("shadow_cmp", "shadow_cmp.slang", ("shadow_cmp_vs", "shadow_cmp_ps")),
 )
 
 TRACKED_LOCK_FILES = (
@@ -65,6 +79,11 @@ TRACKED_LOCK_FILES = (
     "shaders/textured_quad.slang",
     "shaders/compute_fill.slang",
     "shaders/ro_storage_quad.slang",
+    "shaders/mrt_quad.slang",
+    "shaders/dual_blend_quad.slang",
+    "shaders/storage_tex.slang",
+    "shaders/array_sample.slang",
+    "shaders/shadow_cmp.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -83,11 +102,34 @@ TRACKED_LOCK_FILES = (
     "shaders/out/ro_storage_quad_ps.dxil",
     "shaders/out/ro_storage_quad_vs.spv",
     "shaders/out/ro_storage_quad_ps.spv",
+    "shaders/out/mrt_quad_vs.dxil",
+    "shaders/out/mrt_quad_ps.dxil",
+    "shaders/out/mrt_quad_vs.spv",
+    "shaders/out/mrt_quad_ps.spv",
+    "shaders/out/dual_blend_quad_vs.dxil",
+    "shaders/out/dual_blend_quad_ps.dxil",
+    "shaders/out/dual_blend_quad_vs.spv",
+    "shaders/out/dual_blend_quad_ps.spv",
+    "shaders/out/storage_tex_cs.dxil",
+    "shaders/out/storage_tex_cs.spv",
+    "shaders/out/array_sample_vs.dxil",
+    "shaders/out/array_sample_ps.dxil",
+    "shaders/out/array_sample_vs.spv",
+    "shaders/out/array_sample_ps.spv",
+    "shaders/out/shadow_cmp_vs.dxil",
+    "shaders/out/shadow_cmp_ps.dxil",
+    "shaders/out/shadow_cmp_vs.spv",
+    "shaders/out/shadow_cmp_ps.spv",
     "shaders/src/gen_triangle.cx",
     "shaders/src/gen_mesh.cx",
     "shaders/src/gen_textured_quad.cx",
     "shaders/src/gen_compute_fill.cx",
     "shaders/src/gen_ro_storage_quad.cx",
+    "shaders/src/gen_mrt_quad.cx",
+    "shaders/src/gen_dual_blend_quad.cx",
+    "shaders/src/gen_storage_tex.cx",
+    "shaders/src/gen_array_sample.cx",
+    "shaders/src/gen_shadow_cmp.cx",
 )
 
 
@@ -283,7 +325,7 @@ def _classify_binding_kind(type_obj: dict) -> int:
     kind = type_obj.get("kind")
     if kind == "constantBuffer":
         return 0  # BindingKind.uniform_buffer
-    if kind == "samplerState":
+    if kind in ("samplerState", "samplerComparisonState"):
         return 3  # BindingKind.sampler
     if kind == "resource":
         shape = type_obj.get("baseShape", "")
@@ -295,6 +337,9 @@ def _classify_binding_kind(type_obj: dict) -> int:
                 return 1  # BindingKind.storage_buffer
             return 4  # BindingKind.read_only_storage_buffer
         if shape.startswith("texture"):
+            access = type_obj.get("access", "read")
+            if access in ("readWrite", "write"):
+                return 7  # BindingKind.storage_texture
             return 2  # BindingKind.sampled_texture
     raise Refused(f"unsupported reflected resource binding type: {type_obj!r}")
 

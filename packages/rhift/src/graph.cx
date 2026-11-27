@@ -13,6 +13,7 @@ import core::CommandList;
 import core::DeviceCore;
 import core::GraphCmdHandle;
 import core::GraphicsPipeline;
+import core::IndirectCountCap;
 import core::Texture;
 import core::TextureView;
 import core::TransientTexPair;
@@ -31,6 +32,7 @@ import std::string::StringView;
 import types::BufferBarrier;
 import types::ColorAttachment;
 import types::DepthAttachment;
+import types::DepthStencilAttachment;
 import types::DeviceId;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
@@ -39,6 +41,7 @@ import types::Format;
 import types::IndexFormat;
 import types::LoadOp;
 import types::MAX_DYNAMIC_OFFSETS;
+import types::MultiRenderPassDesc;
 import types::QueueKind;
 import types::RenderPassDesc;
 import types::ResourceKey;
@@ -47,6 +50,7 @@ import types::Scissor;
 import types::StoreOp;
 import types::Submission;
 import types::TextureBarrier;
+import types::TextureCopySubresource;
 import types::TextureDesc;
 import types::Viewport;
 
@@ -369,6 +373,8 @@ struct PassOps {
     set_pipeline: fn(RawCommandList, DeviceId, &GraphicsPipeline);
     set_viewport: fn(RawCommandList, Viewport);
     set_scissor: fn(RawCommandList, Scissor);
+    set_stencil_ref: fn(RawCommandList, u32);
+    set_blend_constants: fn(RawCommandList, f32[4]);
     set_push_constants: fn(RawCommandList, u32, Slice<u8>);
     set_bind_group: fn(RawCommandList, DeviceId, u32, &BindGroup);
     set_bind_group_dynamic: fn(RawCommandList, DeviceId, u32, &BindGroup, Slice<u32>);
@@ -376,6 +382,10 @@ struct PassOps {
     set_index_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, IndexFormat);
     draw: fn(RawCommandList, DrawArgs);
     draw_indexed: fn(RawCommandList, DrawIndexedArgs);
+    multi_draw_indirect: fn(RawCommandList, DeviceId, &Buffer, u64, u32, u32);
+    multi_draw_indexed_indirect: fn(RawCommandList, DeviceId, &Buffer, u64, u32, u32);
+    draw_indirect_count: fn(RawCommandList, DeviceId, IndirectCountCap, &Buffer, u64, &Buffer, u64, u32, u32);
+    draw_indexed_indirect_count: fn(RawCommandList, DeviceId, IndirectCountCap, &Buffer, u64, &Buffer, u64, u32, u32);
     copy_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, &Buffer, u64, u64);
     copy_texture_to_buffer: fn(RawCommandList, DeviceId, ResourceKey, Format, Extent2D, &Buffer, u32, u32, u32, u64);
     copy_texture_to_texture: fn(RawCommandList, DeviceId, ResourceKey, Format, u32, Extent2D, u32, u32, ResourceKey, Format, u32, Extent2D, u32, u32, u32, u32);
@@ -407,6 +417,16 @@ pub fn GraphPass.set_viewport(self: &mut GraphPass, vp: Viewport) {
 pub fn GraphPass.set_scissor(self: &mut GraphPass, sc: Scissor) {
     if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_scissor)(self.raw, sc);
+}
+
+pub fn GraphPass.set_stencil_reference(self: &mut GraphPass, reference: u32) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_stencil_ref)(self.raw, reference);
+}
+
+pub fn GraphPass.set_blend_constants(self: &mut GraphPass, constants: f32[4]) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_blend_constants)(self.raw, constants);
 }
 
 pub fn GraphPass.set_push_constants(self: &mut GraphPass, offset: u32, data: Slice<u8>) {
@@ -458,6 +478,56 @@ pub fn GraphPass.draw(self: &mut GraphPass, args: DrawArgs) {
 pub fn GraphPass.draw_indexed(self: &mut GraphPass, args: DrawIndexedArgs) {
     if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.draw_indexed)(self.raw, args);
+}
+
+pub fn GraphPass.multi_draw_indirect(
+    self: &mut GraphPass,
+    buf: &Buffer,
+    offset: u64,
+    draw_count: u32,
+    stride: u32,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.multi_draw_indirect)(self.raw, self.dev_id, buf, offset, draw_count, stride);
+}
+
+pub fn GraphPass.multi_draw_indexed_indirect(
+    self: &mut GraphPass,
+    buf: &Buffer,
+    offset: u64,
+    draw_count: u32,
+    stride: u32,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.multi_draw_indexed_indirect)(self.raw, self.dev_id, buf, offset, draw_count, stride);
+}
+
+pub fn GraphPass.draw_indirect_count(
+    self: &mut GraphPass,
+    cap: IndirectCountCap,
+    args_buf: &Buffer,
+    args_offset: u64,
+    count_buf: &Buffer,
+    count_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.draw_indirect_count)(self.raw, self.dev_id, cap, args_buf, args_offset, count_buf, count_offset, max_draw_count, stride);
+}
+
+pub fn GraphPass.draw_indexed_indirect_count(
+    self: &mut GraphPass,
+    cap: IndirectCountCap,
+    args_buf: &Buffer,
+    args_offset: u64,
+    count_buf: &Buffer,
+    count_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.draw_indexed_indirect_count)(self.raw, self.dev_id, cap, args_buf, args_offset, count_buf, count_offset, max_draw_count, stride);
 }
 
 pub fn GraphPass.copy_buffer(
@@ -606,6 +676,12 @@ fn rp_set_viewport<B: Backend>(raw: RawCommandList, vp: Viewport) {
 fn rp_set_scissor<B: Backend>(raw: RawCommandList, sc: Scissor) {
     unsafe { B.cmd_set_scissor(raw, sc); }
 }
+fn rp_set_stencil_ref<B: Backend>(raw: RawCommandList, r: u32) {
+    unsafe { B.cmd_set_stencil_reference(raw, r); }
+}
+fn rp_set_blend_constants<B: Backend>(raw: RawCommandList, c: f32[4]) {
+    unsafe { B.cmd_set_blend_constants(raw, c[0], c[1], c[2], c[3]); }
+}
 fn rp_set_push<B: Backend>(raw: RawCommandList, offset: u32, data: Slice<u8>) {
     unsafe { B.cmd_set_push_constants(raw, offset, data); }
 }
@@ -670,6 +746,81 @@ fn rp_draw<B: Backend>(raw: RawCommandList, args: DrawArgs) {
 fn rp_draw_indexed<B: Backend>(raw: RawCommandList, args: DrawIndexedArgs) {
     unsafe { B.cmd_draw_indexed(raw, args); }
 }
+fn gp_check_indirect(dev_id: DeviceId, buf: &Buffer, offset: u64, count: u32, stride: u32, min_elem: u64): InvalidKind? {
+    if (buf.key().device_id.repr() != dev_id.repr()) { return InvalidKind.device_mismatch; }
+    if (!buf.usage().contains(.indirect)) { return InvalidKind.invalid_state; }
+    if ((offset & 3) != 0 || (stride as u64) < min_elem || (stride & 3) != 0) { return InvalidKind.alignment; }
+    if (offset > buf.size()) { return InvalidKind.out_of_bounds; }
+    if (count > 0) {
+        let span = ((count - 1) as u64) * (stride as u64) + min_elem;
+        if (span > buf.size() - offset) { return InvalidKind.out_of_bounds; }
+    }
+    return null;
+}
+fn rp_multi_draw_indirect<B: Backend>(raw: RawCommandList, dev_id: DeviceId, buf: &Buffer, offset: u64, draw_count: u32, stride: u32) {
+    if let ek = gp_check_indirect(dev_id, buf, offset, draw_count, stride, 16) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: ek }); }
+        return;
+    }
+    let k = buf.key();
+    unsafe { B.cmd_multi_draw_indirect(raw, k.slot, k.generation, offset, draw_count, stride); }
+}
+fn rp_multi_draw_indexed_indirect<B: Backend>(raw: RawCommandList, dev_id: DeviceId, buf: &Buffer, offset: u64, draw_count: u32, stride: u32) {
+    if let ek = gp_check_indirect(dev_id, buf, offset, draw_count, stride, 20) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: ek }); }
+        return;
+    }
+    let k = buf.key();
+    unsafe { B.cmd_multi_draw_indexed_indirect(raw, k.slot, k.generation, offset, draw_count, stride); }
+}
+fn rp_draw_indirect_count<B: Backend>(
+    raw: RawCommandList, dev_id: DeviceId, cap: IndirectCountCap,
+    abuf: &Buffer, aoff: u64, cbuf: &Buffer, coff: u64, max_cnt: u32, stride: u32,
+) {
+    if (cap.device_id().repr() != dev_id.repr() || cbuf.key().device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if let ek = gp_check_indirect(dev_id, abuf, aoff, max_cnt, stride, 16) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: ek }); }
+        return;
+    }
+    if (!cbuf.usage().contains(.indirect)) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if ((coff & 3) != 0 || coff > cbuf.size() || 4 > cbuf.size() - coff) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let ak = abuf.key();
+    let ck = cbuf.key();
+    unsafe { B.cmd_draw_indirect_count(raw, ak.slot, ak.generation, aoff, ck.slot, ck.generation, coff, max_cnt, stride); }
+}
+fn rp_draw_indexed_indirect_count<B: Backend>(
+    raw: RawCommandList, dev_id: DeviceId, cap: IndirectCountCap,
+    abuf: &Buffer, aoff: u64, cbuf: &Buffer, coff: u64, max_cnt: u32, stride: u32,
+) {
+    if (cap.device_id().repr() != dev_id.repr() || cbuf.key().device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if let ek = gp_check_indirect(dev_id, abuf, aoff, max_cnt, stride, 20) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: ek }); }
+        return;
+    }
+    if (!cbuf.usage().contains(.indirect)) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if ((coff & 3) != 0 || coff > cbuf.size() || 4 > cbuf.size() - coff) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let ak = abuf.key();
+    let ck = cbuf.key();
+    unsafe { B.cmd_draw_indexed_indirect_count(raw, ak.slot, ak.generation, aoff, ck.slot, ck.generation, coff, max_cnt, stride); }
+}
 fn cl_copy_buf<B: Backend>(raw: RawCommandList, dev_id: DeviceId, src: &Buffer, so: u64, dst: &Buffer, doff: u64, sz: u64) {
     let sk = src.key();
     let dk = dst.key();
@@ -715,7 +866,22 @@ fn cl_copy_tex<B: Backend>(
         unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
-    unsafe { B.cmd_copy_texture_to_buffer(raw, tk.slot, tk.generation, dk.slot, dk.generation, w, h, rp, bo); }
+    unsafe {
+        B.cmd_copy_texture_to_buffer(
+            raw,
+            tk.slot,
+            tk.generation,
+            TextureCopySubresource.origin(),
+            dk.slot,
+            dk.generation,
+            w,
+            h,
+            1,
+            rp,
+            total,
+            bo,
+        );
+    }
 }
 fn cl_copy_tex_to_tex<B: Backend>(
     raw: RawCommandList,
@@ -752,7 +918,9 @@ fn cl_copy_tex_to_tex<B: Backend>(
         unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
-    unsafe { B.cmd_copy_texture_to_texture(raw, sk.slot, sk.generation, sx, sy, dk.slot, dk.generation, dx, dy, w, h); }
+    let ssub = TextureCopySubresource { mip_level: 0, array_layer: 0, x: sx, y: sy, z: 0 };
+    let dsub = TextureCopySubresource { mip_level: 0, array_layer: 0, x: dx, y: dy, z: 0 };
+    unsafe { B.cmd_copy_texture_to_texture(raw, sk.slot, sk.generation, ssub, dk.slot, dk.generation, dsub, w, h, 1); }
 }
 
 enum PassKind impl ops::Eq {
@@ -992,7 +1160,7 @@ fn FrameGraph.validate_and_push_meta(
         }
         if (u.access == PassAccessKind.color_write) {
             color_att_count += 1;
-            if (color_att_count > 1) { return err(GraphError.conflicting_access); }
+            if (color_att_count > 8) { return err(GraphError.conflicting_access); }
         }
         if (u.access == PassAccessKind.depth_write || u.access == PassAccessKind.depth_read) {
             depth_att_count += 1;
@@ -1528,6 +1696,8 @@ pub fn FrameGraph.execute<B: Backend>(
         set_pipeline: rp_set_pipeline<B>,
         set_viewport: rp_set_viewport<B>,
         set_scissor: rp_set_scissor<B>,
+        set_stencil_ref: rp_set_stencil_ref<B>,
+        set_blend_constants: rp_set_blend_constants<B>,
         set_push_constants: rp_set_push<B>,
         set_bind_group: rp_set_bind_group<B>,
         set_bind_group_dynamic: rp_set_bind_group_dynamic<B>,
@@ -1535,6 +1705,10 @@ pub fn FrameGraph.execute<B: Backend>(
         set_index_buffer: rp_set_ib<B>,
         draw: rp_draw<B>,
         draw_indexed: rp_draw_indexed<B>,
+        multi_draw_indirect: rp_multi_draw_indirect<B>,
+        multi_draw_indexed_indirect: rp_multi_draw_indexed_indirect<B>,
+        draw_indirect_count: rp_draw_indirect_count<B>,
+        draw_indexed_indirect_count: rp_draw_indexed_indirect_count<B>,
         copy_buffer: cl_copy_buf<B>,
         copy_texture_to_buffer: cl_copy_tex<B>,
         copy_texture_to_texture: cl_copy_tex_to_tex<B>,
@@ -1549,8 +1723,9 @@ pub fn FrameGraph.execute<B: Backend>(
         tb_batch.clear();
         bb_batch.clear();
 
-        var color_att: ColorAttachment? = null;
-        var depth_att: DepthAttachment? = null;
+        var color_atts: ColorAttachment[8] = [ColorAttachment { view: zero_key, .. }; 8];
+        var color_count: usize = 0;
+        var depth_att: DepthStencilAttachment? = null;
 
         for (var k: usize = 0; k < pm.tex_count; k += 1) {
             let u = self.tex_uses[pm.tex_start + k];
@@ -1572,21 +1747,27 @@ pub fn FrameGraph.execute<B: Backend>(
             if (u.access.is_write()) {
                 self.textures[tid].was_written = true;
             }
-            if (u.access == PassAccessKind.color_write) {
-                color_att = ColorAttachment {
+            if (u.access == PassAccessKind.color_write && color_count < 8) {
+                color_atts[color_count] = ColorAttachment {
                     view: self.textures[tid].view_key,
                     load: u.load,
                     store: u.store,
                     clear_color: u.clear_color,
                     ..
                 };
+                color_count += 1;
             } else if (u.access == PassAccessKind.depth_write || u.access == PassAccessKind.depth_read) {
-                depth_att = DepthAttachment {
+                let ro = u.access == PassAccessKind.depth_read;
+                depth_att = DepthStencilAttachment {
                     view: self.textures[tid].view_key,
-                    load: u.load,
-                    store: u.store,
+                    depth_load: u.load,
+                    depth_store: u.store,
                     clear_depth: u.clear_depth,
-                    read_only: u.access == PassAccessKind.depth_read,
+                    depth_read_only: ro,
+                    stencil_load: LoadOp.dont_care,
+                    stencil_store: StoreOp.dont_care,
+                    clear_stencil: 0,
+                    stencil_read_only: ro,
                 };
             }
         }
@@ -1616,13 +1797,14 @@ pub fn FrameGraph.execute<B: Backend>(
         }
 
         if (pm.kind == PassKind.render) {
-            let rp_desc = RenderPassDesc {
-                color: color_att,
-                depth: depth_att,
+            let rp_desc = MultiRenderPassDesc {
+                colors: (&color_atts)[0..color_count],
+                depth_stencil: depth_att,
                 width: pm.width,
                 height: pm.height,
+                layer_count: 1,
             };
-            var rp = cl.render(&rp_desc);
+            var rp = cl.render_ex(&rp_desc);
             var gp = GraphPass {
                 raw: cl_h.raw,
                 dev_id: cl_h.dev_id,

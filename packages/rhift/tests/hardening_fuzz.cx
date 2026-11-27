@@ -419,6 +419,7 @@ fn fuzz_shader_containers<B: Backend>(label: StringView, want_sw: bool) {
                             color_format: Format.rgba8_unorm,
                             vertex_bindings: empty_vb.as_slice(),
                             vertex_attributes: empty_va.as_slice(),
+                            ..
                         };
                         match dev.core.create_graphics_pipeline(&pdesc) {
                             ok(p) => {

@@ -46,7 +46,10 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::BufferUsageFlags;
 import types::CacheFingerprint;
+import types::ColorAttachment;
+import types::ColorSpace;
 import types::ComputePipelineDesc;
+import types::DepthStencilAttachment;
 import types::DeviceDesc;
 import types::DeviceId;
 import types::DirtyRect;
@@ -66,9 +69,11 @@ import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
+import types::LoadOp;
 import types::MAX_DIRTY_RECTS;
 import types::MAX_DYNAMIC_OFFSETS;
 import types::MemoryUsage;
+import types::MultiRenderPassDesc;
 import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
@@ -77,14 +82,25 @@ import types::RenderPassDesc;
 import types::ResourceKey;
 import types::ResourceState;
 import types::SamplerDesc;
+import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::StoreOp;
 import types::Submission;
+import types::SubresourceTextureBarrier;
 import types::SwapchainDesc;
+import types::SwapchainExDesc;
+import types::TextureAspect;
 import types::TextureBarrier;
+import types::TextureCopySubresource;
 import types::TextureDesc;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureSubresourceRange;
 import types::TextureUsageFlags;
 import types::TextureViewDesc;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
 import types::Viewport;
 
 // Process-unique monotonic device id (only used to tag tokens against cross-device misuse).
@@ -519,8 +535,10 @@ pub fn Buffer.abandon(self: Buffer) {
 
 pub linear struct Texture {
     res_key: ResourceKey;
+    tex_dim: TextureDim;
     tex_width: u32;
     tex_height: u32;
+    tex_depth_or_layers: u32;
     tex_mip_levels: u32;
     tex_sample_count: u32;
     tex_format: Format;
@@ -532,8 +550,10 @@ pub linear struct Texture {
 }
 
 pub fn Texture.key(self: &Texture): ResourceKey { return self.res_key; }
+pub fn Texture.dim(self: &Texture): TextureDim { return self.tex_dim; }
 pub fn Texture.width(self: &Texture): u32 { return self.tex_width; }
 pub fn Texture.height(self: &Texture): u32 { return self.tex_height; }
+pub fn Texture.depth_or_layers(self: &Texture): u32 { return self.tex_depth_or_layers; }
 pub fn Texture.mip_levels(self: &Texture): u32 { return self.tex_mip_levels; }
 pub fn Texture.sample_count(self: &Texture): u32 { return self.tex_sample_count; }
 pub fn Texture.extent(self: &Texture): Extent2D { return Extent2D { width: self.tex_width, height: self.tex_height }; }
@@ -646,8 +666,10 @@ pub unsafe fn Buffer.from_raw_parts(p: RawBufferParts): Buffer {
 
 pub struct RawTextureParts {
     res_key: ResourceKey;
+    tex_dim: TextureDim;
     tex_width: u32;
     tex_height: u32;
+    tex_depth_or_layers: u32;
     tex_mip_levels: u32;
     tex_sample_count: u32;
     tex_format: Format;
@@ -658,17 +680,19 @@ pub struct RawTextureParts {
     heap_alloc: AllocHandle?;
 }
 pub fn Texture.into_raw_parts(self: Texture): RawTextureParts {
-    let Texture { res_key, tex_width, tex_height, tex_mip_levels, tex_sample_count, tex_format, tex_usage, has_heap, heap_slot, heap_gen, heap_alloc } = move self;
+    let Texture { res_key, tex_dim, tex_width, tex_height, tex_depth_or_layers, tex_mip_levels, tex_sample_count, tex_format, tex_usage, has_heap, heap_slot, heap_gen, heap_alloc } = move self;
     return RawTextureParts {
-        res_key: res_key, tex_width: tex_width, tex_height: tex_height,
-        tex_mip_levels: tex_mip_levels, tex_sample_count: tex_sample_count, tex_format: tex_format, tex_usage: tex_usage,
+        res_key: res_key, tex_dim: tex_dim, tex_width: tex_width, tex_height: tex_height,
+        tex_depth_or_layers: tex_depth_or_layers, tex_mip_levels: tex_mip_levels,
+        tex_sample_count: tex_sample_count, tex_format: tex_format, tex_usage: tex_usage,
         has_heap: has_heap, heap_slot: heap_slot, heap_gen: heap_gen, heap_alloc: heap_alloc,
     };
 }
 pub unsafe fn Texture.from_raw_parts(p: RawTextureParts): Texture {
     return Texture {
-        res_key: p.res_key, tex_width: p.tex_width, tex_height: p.tex_height,
-        tex_mip_levels: p.tex_mip_levels, tex_sample_count: p.tex_sample_count, tex_format: p.tex_format, tex_usage: p.tex_usage,
+        res_key: p.res_key, tex_dim: p.tex_dim, tex_width: p.tex_width, tex_height: p.tex_height,
+        tex_depth_or_layers: p.tex_depth_or_layers, tex_mip_levels: p.tex_mip_levels,
+        tex_sample_count: p.tex_sample_count, tex_format: p.tex_format, tex_usage: p.tex_usage,
         has_heap: p.has_heap, heap_slot: p.heap_slot, heap_gen: p.heap_gen, heap_alloc: p.heap_alloc,
     };
 }
@@ -1041,26 +1065,77 @@ pub fn DeviceCore.create_buffer_in_heap(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+fn validate_texture_ex_desc(desc: &TextureExDesc) fails GpuError {
+    if (desc.width == 0 || desc.height == 0 || desc.depth_or_layers == 0 || desc.mip_levels == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.depth_or_layers > 2048 || desc.mip_levels > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if (desc.format == Format.unknown || desc.usage.raw() == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if ((desc.sample_count != 1 && desc.sample_count != 4)
+        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage) || desc.dim == TextureDim.cube || desc.dim == TextureDim.cube_array || desc.dim == TextureDim.d3 || desc.format.is_block_compressed())))
+    {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    match desc.dim {
+        .d2 => {
+            if (desc.depth_or_layers != 1) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+        },
+        .d2_array => {},
+        .cube => {
+            if (desc.depth_or_layers != 6 || desc.width != desc.height) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        },
+        .cube_array => {
+            if (desc.depth_or_layers < 6 || (desc.depth_or_layers % 6) != 0 || desc.width != desc.height) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        },
+        .d3 => {
+            if (desc.format.is_depth() || desc.usage.contains(.depth_stencil)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        },
+    }
+    if (desc.format.is_block_compressed()) {
+        if (desc.usage.contains(.color_attachment) || desc.usage.contains(.depth_stencil) || desc.usage.contains(.storage)) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if ((desc.width % 4) != 0 || (desc.height % 4) != 0) {
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+    }
+    if (desc.usage.contains(.storage)) {
+        if (desc.format.is_srgb() || desc.format.is_depth() || desc.format.is_block_compressed()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+    }
+    return ok();
+}
+
 pub fn DeviceCore.create_texture_in_heap(
     self: &DeviceCore<B>,
     heap: &GpuHeap,
     desc: TextureDesc,
 ): Texture fails GpuError {
+    return self.create_texture_in_heap_ex(heap, TextureExDesc.from_2d(desc));
+}
+
+pub fn DeviceCore.create_texture_in_heap_ex(
+    self: &DeviceCore<B>,
+    heap: &GpuHeap,
+    desc: TextureExDesc,
+): Texture fails GpuError {
     if (heap.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.width > 16384 || desc.height > 16384 || desc.depth != 1 || desc.mip_levels > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (desc.sample_count != 1) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.usage.raw() == 0) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
+    try validate_texture_ex_desc(&desc);
     let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
     var need_kind = HeapKind.textures;
     if (is_rt_ds) { need_kind = HeapKind.render_targets; }
@@ -1138,8 +1213,10 @@ pub fn DeviceCore.create_texture_in_heap(
                     }
                     return ok(Texture {
                         res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                        tex_dim: desc.dim,
                         tex_width: desc.width,
                         tex_height: desc.height,
+                        tex_depth_or_layers: desc.depth_or_layers,
                         tex_mip_levels: desc.mip_levels,
                         tex_sample_count: desc.sample_count,
                         tex_format: desc.format,
@@ -1287,15 +1364,18 @@ pub fn DeviceCore.create_exportable_dmabuf_texture(
     }
     if let dev = self.raw {
         try self.reserve_retire_slot();
+        let ex = TextureExDesc.from_2d(desc);
         unsafe {
-            match B.create_exportable_dmabuf_texture(dev, &desc) {
+            match B.create_exportable_dmabuf_texture(dev, &ex) {
                 ok(exp) => {
                     self.track_reserved_resource(ResourceKind.texture, exp.slot.slot, exp.slot.generation);
                     return ok(ExportedDmabufTexture {
                         tex: Texture {
                             res_key: ResourceKey { device_id: self.dev_id, slot: exp.slot.slot, generation: exp.slot.generation },
+                            tex_dim: TextureDim.d2,
                             tex_width: desc.width,
                             tex_height: desc.height,
+                            tex_depth_or_layers: 1,
                             tex_mip_levels: desc.mip_levels,
                             tex_sample_count: desc.sample_count,
                             tex_format: desc.format,
@@ -1352,8 +1432,10 @@ pub unsafe fn DeviceCore.import_dmabuf_texture(
                     self.track_reserved_resource(ResourceKind.texture, rs.slot, rs.generation);
                     return ok(Texture {
                         res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                        tex_dim: TextureDim.d2,
                         tex_width: desc.width,
                         tex_height: desc.height,
+                        tex_depth_or_layers: 1,
                         tex_mip_levels: 1,
                         tex_sample_count: 1,
                         tex_format: desc.format,
@@ -1383,23 +1465,20 @@ pub unsafe fn DeviceCore.adopt_texture(
     native_handle: usize,
     desc: TextureDesc,
 ): Texture fails GpuError {
+    unsafe {
+        return self.adopt_texture_ex(native_handle, TextureExDesc.from_2d(desc));
+    }
+}
+
+pub unsafe fn DeviceCore.adopt_texture_ex(
+    self: &DeviceCore<B>,
+    native_handle: usize,
+    desc: TextureExDesc,
+): Texture fails GpuError {
     if (native_handle == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
-    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.width > 16384 || desc.height > 16384 || desc.depth != 1 || desc.mip_levels > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if ((desc.sample_count != 1 && desc.sample_count != 4)
-        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
-    {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.usage.raw() == 0) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
+    try validate_texture_ex_desc(&desc);
     if let dev = self.raw {
         unsafe {
             let rs = try B.adopt_texture(dev, native_handle, &desc);
@@ -1412,8 +1491,10 @@ pub unsafe fn DeviceCore.adopt_texture(
             }
             return ok(Texture {
                 res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                tex_dim: desc.dim,
                 tex_width: desc.width,
                 tex_height: desc.height,
+                tex_depth_or_layers: desc.depth_or_layers,
                 tex_mip_levels: desc.mip_levels,
                 tex_sample_count: desc.sample_count,
                 tex_format: desc.format,
@@ -1429,20 +1510,11 @@ pub unsafe fn DeviceCore.adopt_texture(
 }
 
 pub fn DeviceCore.create_texture(self: &DeviceCore<B>, desc: TextureDesc): Texture fails GpuError {
-    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.width > 16384 || desc.height > 16384 || desc.depth != 1 || desc.mip_levels > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if ((desc.sample_count != 1 && desc.sample_count != 4)
-        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
-    {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.usage.raw() == 0) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
+    return self.create_texture_ex(TextureExDesc.from_2d(desc));
+}
+
+pub fn DeviceCore.create_texture_ex(self: &DeviceCore<B>, desc: TextureExDesc): Texture fails GpuError {
+    try validate_texture_ex_desc(&desc);
     if let dev = self.raw {
         unsafe {
             let rs = try B.create_texture(dev, &desc);
@@ -1455,8 +1527,10 @@ pub fn DeviceCore.create_texture(self: &DeviceCore<B>, desc: TextureDesc): Textu
             }
             return ok(Texture {
                 res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                tex_dim: desc.dim,
                 tex_width: desc.width,
                 tex_height: desc.height,
+                tex_depth_or_layers: desc.depth_or_layers,
                 tex_mip_levels: desc.mip_levels,
                 tex_sample_count: desc.sample_count,
                 tex_format: desc.format,
@@ -1477,18 +1551,67 @@ pub fn DeviceCore.create_texture_view(
     tex: &Texture,
     desc: TextureViewDesc,
 ): TextureView fails GpuError {
+    return self.create_texture_view_ex(tex, TextureViewExDesc.from_basic(desc));
+}
+
+pub fn DeviceCore.create_texture_view_ex(
+    self: &DeviceCore<B>,
+    tex: &Texture,
+    desc: TextureViewExDesc,
+): TextureView fails GpuError {
     if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (desc.mip_count == 0) {
+    if (desc.mip_count == 0 || desc.layer_count == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     if (desc.base_mip >= tex.tex_mip_levels || desc.mip_count > tex.tex_mip_levels - desc.base_mip) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
+    if (tex.tex_dim == TextureDim.d3) {
+        if ((desc.dim != TextureViewDim.auto && desc.dim != TextureViewDim.d3)
+            || desc.base_layer != 0
+            || desc.layer_count != 1)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+    } else {
+        if (desc.base_layer >= tex.tex_depth_or_layers || desc.layer_count > tex.tex_depth_or_layers - desc.base_layer) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if (desc.dim == TextureViewDim.d3) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (desc.dim == TextureViewDim.cube) {
+            if ((tex.tex_dim != TextureDim.cube && tex.tex_dim != TextureDim.cube_array)
+                || desc.layer_count != 6
+                || (desc.base_layer % 6) != 0)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        }
+        if (desc.dim == TextureViewDim.cube_array) {
+            if ((tex.tex_dim != TextureDim.cube && tex.tex_dim != TextureDim.cube_array)
+                || desc.layer_count < 6
+                || (desc.layer_count % 6) != 0
+                || (desc.base_layer % 6) != 0)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        }
+    }
     var fmt = desc.format;
     if (fmt == Format.unknown) {
         fmt = tex.tex_format;
+    }
+    if (desc.aspect == TextureAspect.stencil && !fmt.has_stencil()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if ((desc.aspect == TextureAspect.depth || desc.aspect == TextureAspect.depth_stencil) && !fmt.is_depth()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (desc.aspect == TextureAspect.color && fmt.is_depth()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     if let dev = self.raw {
         unsafe {
@@ -1515,6 +1638,13 @@ pub fn DeviceCore.create_texture_view(
 }
 
 pub fn DeviceCore.create_sampler(self: &DeviceCore<B>, desc: SamplerDesc): Sampler fails GpuError {
+    return self.create_sampler_ex(SamplerExDesc.from_basic(desc));
+}
+
+pub fn DeviceCore.create_sampler_ex(self: &DeviceCore<B>, desc: SamplerExDesc): Sampler fails GpuError {
+    if (desc.max_anisotropy == 0 || desc.max_anisotropy > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
     if let dev = self.raw {
         unsafe {
             let rs = try B.create_sampler(dev, &desc);
@@ -1705,8 +1835,43 @@ pub fn DeviceCore.create_graphics_pipeline(
     if (desc.sample_count != 1 && desc.sample_count != 4) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
-    if (desc.bind_groups.count > 4) {
+    if (desc.bind_groups.count > 4 || desc.color_targets.count > 8) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    var active_rt_count: u32 = 0;
+    var has_dual_src = false;
+    if (desc.color_targets.count > 0) {
+        active_rt_count = desc.color_targets.count;
+        for (var i: u32 = 0; i < active_rt_count; i += 1) {
+            let fmt = desc.color_targets.formats[i as usize];
+            if (fmt == Format.unknown || fmt.is_depth() || fmt.is_block_compressed()) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let bl = desc.color_targets.blends[i as usize];
+            if (bl.enabled
+                && (bl.src_color.is_dual_source() || bl.dst_color.is_dual_source()
+                    || bl.src_alpha.is_dual_source() || bl.dst_alpha.is_dual_source()))
+            {
+                has_dual_src = true;
+            }
+        }
+    } else if (desc.color_format != Format.unknown) {
+        active_rt_count = 1;
+        if (desc.color_format.is_depth() || desc.color_format.is_block_compressed()) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (desc.blend.enabled
+            && (desc.blend.src_color.is_dual_source() || desc.blend.dst_color.is_dual_source()
+                || desc.blend.src_alpha.is_dual_source() || desc.blend.dst_alpha.is_dual_source()))
+        {
+            has_dual_src = true;
+        }
+    }
+    if (has_dual_src && active_rt_count != 1) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (active_rt_count == 0 && !desc.depth_stencil.format.is_depth()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
         if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
@@ -2536,20 +2701,55 @@ pub fn CommandList.resolve_queries(
     }
 }
 
+fn mip_extent(base: u32, mip: u32): u32 {
+    var v = base;
+    var i: u32 = 0;
+    while (i < mip) {
+        v = v / 2;
+        if (v < 1) { v = 1; }
+        i += 1;
+    }
+    return v;
+}
+
 pub fn CommandList.texture_barrier(
     self: &mut CommandList<B>,
     tex: &Texture,
     before: ResourceState,
     after: ResourceState,
 ) {
+    self.texture_subresource_barrier(tex, before, after, TextureSubresourceRange.all());
+}
+
+pub fn CommandList.texture_subresource_barrier(
+    self: &mut CommandList<B>,
+    tex: &Texture,
+    before: ResourceState,
+    after: ResourceState,
+    range: TextureSubresourceRange,
+) {
     if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    let tb: TextureBarrier[1] = [TextureBarrier {
+    if (range.base_mip >= tex.tex_mip_levels || range.mip_count > tex.tex_mip_levels - range.base_mip) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (tex.tex_dim == TextureDim.d3) {
+        if (range.base_layer != 0 || range.layer_count > 1) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+    } else if (range.base_layer >= tex.tex_depth_or_layers || range.layer_count > tex.tex_depth_or_layers - range.base_layer) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let tb: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
         texture: tex.res_key,
         before: before,
         after: after,
+        range: range,
     }];
     let empty_buf: BufferBarrier[1] = [BufferBarrier {
         buffer: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
@@ -2571,10 +2771,11 @@ pub fn CommandList.buffer_barrier(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    let empty_tex: TextureBarrier[1] = [TextureBarrier {
+    let empty_tex: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
         texture: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
         before: ResourceState.common,
         after: ResourceState.common,
+        range: TextureSubresourceRange.all(),
     }];
     let bb: BufferBarrier[1] = [BufferBarrier {
         buffer: buf.res_key,
@@ -2589,6 +2790,67 @@ pub fn CommandList.buffer_barrier(
 pub fn CommandList.barriers(
     self: &mut CommandList<B>,
     tex_barriers: Slice<TextureBarrier>,
+    buf_barriers: Slice<BufferBarrier>,
+) {
+    for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
+        if (tex_barriers[i].texture.device_id.repr() != self.dev_id.repr()) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+            return;
+        }
+    }
+    for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
+        if (buf_barriers[i].buffer.device_id.repr() != self.dev_id.repr()) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+            return;
+        }
+    }
+    if (tex_barriers.len() <= 16) {
+        let zero_stb = SubresourceTextureBarrier {
+            texture: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
+            before: ResourceState.common,
+            after: ResourceState.common,
+            range: TextureSubresourceRange.all(),
+        };
+        var stb: SubresourceTextureBarrier[16] = [zero_stb; 16];
+        for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
+            let tb = tex_barriers[i];
+            stb[i] = SubresourceTextureBarrier {
+                texture: tb.texture,
+                before: tb.before,
+                after: tb.after,
+                range: TextureSubresourceRange.all(),
+            };
+        }
+        unsafe {
+            B.cmd_barriers(self.raw, (&stb)[0..tex_barriers.len()], buf_barriers);
+        }
+        return;
+    }
+    var dyn_stb = ArrayList<SubresourceTextureBarrier>.new();
+    match dyn_stb.try_reserve(tex_barriers.len()) {
+        ok() => {},
+        err(e) => {
+            unsafe { B.cmd_fault(self.raw, GpuError.alloc { cause: e }); }
+            return;
+        },
+    }
+    for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
+        let tb = tex_barriers[i];
+        dyn_stb.push_within_capacity(SubresourceTextureBarrier {
+            texture: tb.texture,
+            before: tb.before,
+            after: tb.after,
+            range: TextureSubresourceRange.all(),
+        });
+    }
+    unsafe {
+        B.cmd_barriers(self.raw, dyn_stb.as_slice(), buf_barriers);
+    }
+}
+
+pub fn CommandList.barriers_ex(
+    self: &mut CommandList<B>,
+    tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
@@ -2642,15 +2904,16 @@ pub fn CommandList.copy_buffer(
     }
 }
 
-pub fn CommandList.copy_buffer_to_texture_region(
+pub fn CommandList.copy_buffer_to_texture_subresource(
     self: &mut CommandList<B>,
     src: &Buffer,
     dst: &Texture,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     if (src.res_key.device_id.repr() != self.dev_id.repr()
@@ -2663,26 +2926,63 @@ pub fn CommandList.copy_buffer_to_texture_region(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
         return;
     }
-    let bpp = dst.tex_format.byte_size();
-    if (width == 0 || height == 0
-        || dst_x > dst.tex_width || width > dst.tex_width - dst_x
-        || dst_y > dst.tex_height || height > dst.tex_height - dst_y
-        || bpp == 0)
+    if (dst_sub.mip_level >= dst.tex_mip_levels) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let mw = mip_extent(dst.tex_width, dst_sub.mip_level);
+    let mh = mip_extent(dst.tex_height, dst_sub.mip_level);
+    var md: u32 = 1;
+    if (dst.tex_dim == TextureDim.d3) {
+        if (dst_sub.array_layer != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+        md = mip_extent(dst.tex_depth_or_layers, dst_sub.mip_level);
+    } else {
+        if (dst_sub.array_layer >= dst.tex_depth_or_layers || depth != 1 || dst_sub.z != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+    }
+    let unit = dst.tex_format.block_bytes();
+    if (width == 0 || height == 0 || depth == 0 || unit == 0
+        || dst_sub.x > mw || width > mw - dst_sub.x
+        || dst_sub.y > mh || height > mh - dst_sub.y
+        || dst_sub.z > md || depth > md - dst_sub.z)
     {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
-    let min_row = (width as u64) * (bpp as u64);
+    if (dst.tex_format.is_block_compressed()) {
+        if ((dst_sub.x & 3) != 0 || (dst_sub.y & 3) != 0
+            || ((width & 3) != 0 && (dst_sub.x + width) != mw)
+            || ((height & 3) != 0 && (dst_sub.y + height) != mh))
+        {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+            return;
+        }
+    }
+    let min_row = dst.tex_format.row_bytes(width);
+    let row_cnt = dst.tex_format.row_count(height);
     if ((row_pitch as u64) < min_row
-        || (row_pitch % bpp) != 0
+        || (row_pitch % unit) != 0
         || (row_pitch % 256) != 0
         || (buffer_offset % 512) != 0
-        || (buffer_offset % (bpp as u64)) != 0)
+        || (buffer_offset % (unit as u64)) != 0)
     {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
         return;
     }
-    let total_bytes = (height as u64) * (row_pitch as u64);
+    let min_slice = row_cnt * (row_pitch as u64);
+    var eff_slice = slice_pitch;
+    if (eff_slice == 0) {
+        eff_slice = min_slice;
+    } else if (eff_slice < min_slice || (eff_slice % (row_pitch as u64)) != 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    let total_bytes = (depth as u64) * eff_slice;
     if (buffer_offset > src.buf_size || total_bytes > src.buf_size - buffer_offset) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
@@ -2694,14 +2994,30 @@ pub fn CommandList.copy_buffer_to_texture_region(
             src.res_key.generation,
             dst.res_key.slot,
             dst.res_key.generation,
-            dst_x,
-            dst_y,
+            dst_sub,
             width,
             height,
+            depth,
             row_pitch,
+            eff_slice,
             buffer_offset,
         );
     }
+}
+
+pub fn CommandList.copy_buffer_to_texture_region(
+    self: &mut CommandList<B>,
+    src: &Buffer,
+    dst: &Texture,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    let sub = TextureCopySubresource { mip_level: 0, array_layer: 0, x: dst_x, y: dst_y, z: 0 };
+    self.copy_buffer_to_texture_subresource(src, dst, sub, width, height, 1, row_pitch, 0, buffer_offset);
 }
 
 pub fn CommandList.copy_buffer_to_texture(
@@ -2716,13 +3032,16 @@ pub fn CommandList.copy_buffer_to_texture(
     self.copy_buffer_to_texture_region(src, dst, 0, 0, width, height, row_pitch, buffer_offset);
 }
 
-pub fn CommandList.copy_texture_to_buffer(
+pub fn CommandList.copy_texture_to_buffer_subresource(
     self: &mut CommandList<B>,
     tex: &Texture,
+    src_sub: TextureCopySubresource,
     dst: &Buffer,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     if (tex.res_key.device_id.repr() != self.dev_id.repr()
@@ -2735,17 +3054,58 @@ pub fn CommandList.copy_texture_to_buffer(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
         return;
     }
-    let bpp = tex.tex_format.byte_size();
-    if (width == 0 || height == 0 || width > tex.tex_width || height > tex.tex_height || bpp == 0) {
+    if (src_sub.mip_level >= tex.tex_mip_levels) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
-    let min_row = (width as u64) * (bpp as u64);
-    if ((row_pitch as u64) < min_row || (row_pitch % bpp) != 0) {
+    let mw = mip_extent(tex.tex_width, src_sub.mip_level);
+    let mh = mip_extent(tex.tex_height, src_sub.mip_level);
+    var md: u32 = 1;
+    if (tex.tex_dim == TextureDim.d3) {
+        if (src_sub.array_layer != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+        md = mip_extent(tex.tex_depth_or_layers, src_sub.mip_level);
+    } else {
+        if (src_sub.array_layer >= tex.tex_depth_or_layers || depth != 1 || src_sub.z != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+    }
+    let unit = tex.tex_format.block_bytes();
+    if (width == 0 || height == 0 || depth == 0 || unit == 0
+        || src_sub.x > mw || width > mw - src_sub.x
+        || src_sub.y > mh || height > mh - src_sub.y
+        || src_sub.z > md || depth > md - src_sub.z)
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (tex.tex_format.is_block_compressed()) {
+        if ((src_sub.x & 3) != 0 || (src_sub.y & 3) != 0
+            || ((width & 3) != 0 && (src_sub.x + width) != mw)
+            || ((height & 3) != 0 && (src_sub.y + height) != mh))
+        {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+            return;
+        }
+    }
+    let min_row = tex.tex_format.row_bytes(width);
+    let row_cnt = tex.tex_format.row_count(height);
+    if ((row_pitch as u64) < min_row || (row_pitch % unit) != 0) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
         return;
     }
-    let total_bytes = (height as u64) * (row_pitch as u64);
+    let min_slice = row_cnt * (row_pitch as u64);
+    var eff_slice = slice_pitch;
+    if (eff_slice == 0) {
+        eff_slice = min_slice;
+    } else if (eff_slice < min_slice || (eff_slice % (row_pitch as u64)) != 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    let total_bytes = (depth as u64) * eff_slice;
     if (buffer_offset > dst.buf_size || total_bytes > dst.buf_size - buffer_offset) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
@@ -2755,12 +3115,104 @@ pub fn CommandList.copy_texture_to_buffer(
             self.raw,
             tex.res_key.slot,
             tex.res_key.generation,
+            src_sub,
             dst.res_key.slot,
             dst.res_key.generation,
             width,
             height,
+            depth,
             row_pitch,
+            eff_slice,
             buffer_offset,
+        );
+    }
+}
+
+pub fn CommandList.copy_texture_to_buffer(
+    self: &mut CommandList<B>,
+    tex: &Texture,
+    dst: &Buffer,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) {
+    self.copy_texture_to_buffer_subresource(tex, TextureCopySubresource.origin(), dst, width, height, 1, row_pitch, 0, buffer_offset);
+}
+
+pub fn CommandList.copy_texture_to_texture_subresource(
+    self: &mut CommandList<B>,
+    src: &Texture,
+    src_sub: TextureCopySubresource,
+    dst: &Texture,
+    dst_sub: TextureCopySubresource,
+    width: u32,
+    height: u32,
+    depth: u32,
+) {
+    if (src.res_key.device_id.repr() != self.dev_id.repr()
+        || dst.res_key.device_id.repr() != self.dev_id.repr())
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (src.tex_sample_count != dst.tex_sample_count || src.tex_format != dst.tex_format) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if (src_sub.mip_level >= src.tex_mip_levels || dst_sub.mip_level >= dst.tex_mip_levels) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    let smw = mip_extent(src.tex_width, src_sub.mip_level);
+    let smh = mip_extent(src.tex_height, src_sub.mip_level);
+    let dmw = mip_extent(dst.tex_width, dst_sub.mip_level);
+    let dmh = mip_extent(dst.tex_height, dst_sub.mip_level);
+    var smd: u32 = 1;
+    var dmd: u32 = 1;
+    if (src.tex_dim == TextureDim.d3) {
+        if (src_sub.array_layer != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+        smd = mip_extent(src.tex_depth_or_layers, src_sub.mip_level);
+    } else if (src_sub.array_layer >= src.tex_depth_or_layers || src_sub.z != 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (dst.tex_dim == TextureDim.d3) {
+        if (dst_sub.array_layer != 0) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+            return;
+        }
+        dmd = mip_extent(dst.tex_depth_or_layers, dst_sub.mip_level);
+    } else if (dst_sub.array_layer >= dst.tex_depth_or_layers || dst_sub.z != 0) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (width == 0 || height == 0 || depth == 0
+        || src_sub.x > smw || width > smw - src_sub.x
+        || src_sub.y > smh || height > smh - src_sub.y
+        || src_sub.z > smd || depth > smd - src_sub.z
+        || dst_sub.x > dmw || width > dmw - dst_sub.x
+        || dst_sub.y > dmh || height > dmh - dst_sub.y
+        || dst_sub.z > dmd || depth > dmd - dst_sub.z)
+    {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_copy_texture_to_texture(
+            self.raw,
+            src.res_key.slot,
+            src.res_key.generation,
+            src_sub,
+            dst.res_key.slot,
+            dst.res_key.generation,
+            dst_sub,
+            width,
+            height,
+            depth,
         );
     }
 }
@@ -2776,40 +3228,9 @@ pub fn CommandList.copy_texture_to_texture(
     width: u32,
     height: u32,
 ) {
-    if (src.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (src.tex_sample_count != dst.tex_sample_count || src.tex_format != dst.tex_format) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if (width == 0 || height == 0
-        || src_x > src.tex_width || width > src.tex_width - src_x
-        || src_y > src.tex_height || height > src.tex_height - src_y
-        || dst_x > dst.tex_width || width > dst.tex_width - dst_x
-        || dst_y > dst.tex_height || height > dst.tex_height - dst_y)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_texture_to_texture(
-            self.raw,
-            src.res_key.slot,
-            src.res_key.generation,
-            src_x,
-            src_y,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            dst_x,
-            dst_y,
-            width,
-            height,
-        );
-    }
+    let ss = TextureCopySubresource { mip_level: 0, array_layer: 0, x: src_x, y: src_y, z: 0 };
+    let ds = TextureCopySubresource { mip_level: 0, array_layer: 0, x: dst_x, y: dst_y, z: 0 };
+    self.copy_texture_to_texture_subresource(src, ss, dst, ds, width, height, 1);
 }
 
 pub fn CommandList.frame_image_barrier(
@@ -2822,10 +3243,11 @@ pub fn CommandList.frame_image_barrier(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    let tb: TextureBarrier[1] = [TextureBarrier {
+    let tb: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
         texture: image.img_tex_key,
         before: before,
         after: after,
+        range: TextureSubresourceRange.all(),
     }];
     let empty_buf: BufferBarrier[1] = [BufferBarrier {
         buffer: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
@@ -2861,19 +3283,19 @@ pub fn CommandList.copy_texture_to_frame_image(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
         return;
     }
+    let orig = TextureCopySubresource.origin();
     unsafe {
         B.cmd_copy_texture_to_texture(
             self.raw,
             src.res_key.slot,
             src.res_key.generation,
-            0,
-            0,
+            orig,
             dst.img_tex_key.slot,
             dst.img_tex_key.generation,
-            0,
-            0,
+            orig,
             width,
             height,
+            1,
         );
     }
 }
@@ -2917,11 +3339,14 @@ pub fn CommandList.copy_frame_image_to_buffer(
             self.raw,
             src.img_tex_key.slot,
             src.img_tex_key.generation,
+            TextureCopySubresource.origin(),
             dst.res_key.slot,
             dst.res_key.generation,
             width,
             height,
+            1,
             row_pitch,
+            total_bytes,
             buffer_offset,
         );
     }
@@ -2943,11 +3368,55 @@ pub fn CommandList.render(
     self: &mut CommandList<B>,
     desc: &RenderPassDesc,
 ): RenderPass<B> from self {
+    let zero_key = ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 };
+    var cols: ColorAttachment[1] = [ColorAttachment { view: zero_key, .. }];
+    var col_cnt: usize = 0;
+    if let ca = desc.color {
+        cols[0] = ca;
+        col_cnt = 1;
+    }
+    var ds_opt: DepthStencilAttachment? = null;
+    if let da = desc.depth {
+        ds_opt = DepthStencilAttachment {
+            view: da.view,
+            depth_load: da.load,
+            depth_store: da.store,
+            clear_depth: da.clear_depth,
+            depth_read_only: da.read_only,
+            stencil_load: LoadOp.dont_care,
+            stencil_store: StoreOp.dont_care,
+            clear_stencil: 0,
+            stencil_read_only: da.read_only,
+        };
+    }
+    let mrp = MultiRenderPassDesc {
+        colors: (&cols)[0..col_cnt],
+        depth_stencil: ds_opt,
+        width: desc.width,
+        height: desc.height,
+        layer_count: 1,
+    };
+    return self.render_ex(&mrp);
+}
+
+pub fn CommandList.render_ex(
+    self: &mut CommandList<B>,
+    desc: &MultiRenderPassDesc,
+): RenderPass<B> from self {
     if (self.cmd_kind != QueueKind.graphics) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.queue_mismatch }); }
         return RenderPass<B> { cl: move self };
     }
-    if let ca = desc.color {
+    if (desc.colors.len() > 8) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return RenderPass<B> { cl: move self };
+    }
+    if (desc.layer_count == 0 || (desc.colors.len() == 0 && desc.depth_stencil == null)) {
+        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return RenderPass<B> { cl: move self };
+    }
+    for (var i: usize = 0; i < desc.colors.len(); i += 1) {
+        let ca = desc.colors[i];
         if (ca.view.device_id.repr() != self.dev_id.repr()) {
             unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
             return RenderPass<B> { cl: move self };
@@ -2963,7 +3432,7 @@ pub fn CommandList.render(
             }
         }
     }
-    if let da = desc.depth {
+    if let da = desc.depth_stencil {
         if (da.view.device_id.repr() != self.dev_id.repr()) {
             unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
             return RenderPass<B> { cl: move self };
@@ -2994,6 +3463,18 @@ pub fn RenderPass.set_viewport(self: &mut RenderPass<B>, vp: Viewport) {
 pub fn RenderPass.set_scissor(self: &mut RenderPass<B>, sc: Scissor) {
     unsafe {
         B.cmd_set_scissor(self.cl.raw, sc);
+    }
+}
+
+pub fn RenderPass.set_stencil_reference(self: &mut RenderPass<B>, reference: u32) {
+    unsafe {
+        B.cmd_set_stencil_reference(self.cl.raw, reference);
+    }
+}
+
+pub fn RenderPass.set_blend_constants(self: &mut RenderPass<B>, constants: f32[4]) {
+    unsafe {
+        B.cmd_set_blend_constants(self.cl.raw, constants[0], constants[1], constants[2], constants[3]);
     }
 }
 
@@ -3133,6 +3614,150 @@ pub fn RenderPass.draw_indexed_indirect(self: &mut RenderPass<B>, buf: &Buffer, 
     }
     unsafe {
         B.cmd_draw_indexed_indirect(self.cl.raw, buf.res_key.slot, buf.res_key.generation, offset);
+    }
+}
+
+fn check_multi_draw_bounds(buf: &Buffer, offset: u64, count: u32, stride: u32, min_elem: u64, dev_id: DeviceId): InvalidKind? {
+    if (buf.res_key.device_id.repr() != dev_id.repr()) {
+        return InvalidKind.device_mismatch;
+    }
+    if (!buf.buf_usage.contains(.indirect)) {
+        return InvalidKind.invalid_state;
+    }
+    if ((offset & 3) != 0 || (stride as u64) < min_elem || (stride & 3) != 0) {
+        return InvalidKind.alignment;
+    }
+    if (offset > buf.buf_size) {
+        return InvalidKind.out_of_bounds;
+    }
+    if (count > 0) {
+        let span = ((count - 1) as u64) * (stride as u64) + min_elem;
+        if (span > buf.buf_size - offset) {
+            return InvalidKind.out_of_bounds;
+        }
+    }
+    return null;
+}
+
+pub fn RenderPass.multi_draw_indirect(
+    self: &mut RenderPass<B>,
+    buf: &Buffer,
+    offset: u64,
+    draw_count: u32,
+    stride: u32,
+) {
+    if let err_k = check_multi_draw_bounds(buf, offset, draw_count, stride, 16, self.cl.dev_id) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
+        return;
+    }
+    unsafe {
+        B.cmd_multi_draw_indirect(self.cl.raw, buf.res_key.slot, buf.res_key.generation, offset, draw_count, stride);
+    }
+}
+
+pub fn RenderPass.multi_draw_indexed_indirect(
+    self: &mut RenderPass<B>,
+    buf: &Buffer,
+    offset: u64,
+    draw_count: u32,
+    stride: u32,
+) {
+    if let err_k = check_multi_draw_bounds(buf, offset, draw_count, stride, 20, self.cl.dev_id) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
+        return;
+    }
+    unsafe {
+        B.cmd_multi_draw_indexed_indirect(self.cl.raw, buf.res_key.slot, buf.res_key.generation, offset, draw_count, stride);
+    }
+}
+
+pub fn RenderPass.draw_indirect_count(
+    self: &mut RenderPass<B>,
+    cap: IndirectCountCap,
+    args_buf: &Buffer,
+    args_offset: u64,
+    count_buf: &Buffer,
+    count_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    if (cap.device.repr() != self.cl.dev_id.repr() || count_buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if let err_k = check_multi_draw_bounds(args_buf, args_offset, max_draw_count, stride, 16, self.cl.dev_id) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
+        return;
+    }
+    if (!count_buf.buf_usage.contains(.indirect)) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if ((count_offset & 3) != 0) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    if (count_offset > count_buf.buf_size || 4 > count_buf.buf_size - count_offset) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_draw_indirect_count(
+            self.cl.raw,
+            args_buf.res_key.slot,
+            args_buf.res_key.generation,
+            args_offset,
+            count_buf.res_key.slot,
+            count_buf.res_key.generation,
+            count_offset,
+            max_draw_count,
+            stride,
+        );
+    }
+}
+
+pub fn RenderPass.draw_indexed_indirect_count(
+    self: &mut RenderPass<B>,
+    cap: IndirectCountCap,
+    args_buf: &Buffer,
+    args_offset: u64,
+    count_buf: &Buffer,
+    count_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    if (cap.device.repr() != self.cl.dev_id.repr() || count_buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if let err_k = check_multi_draw_bounds(args_buf, args_offset, max_draw_count, stride, 20, self.cl.dev_id) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
+        return;
+    }
+    if (!count_buf.buf_usage.contains(.indirect)) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
+        return;
+    }
+    if ((count_offset & 3) != 0) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.alignment }); }
+        return;
+    }
+    if (count_offset > count_buf.buf_size || 4 > count_buf.buf_size - count_offset) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe {
+        B.cmd_draw_indexed_indirect_count(
+            self.cl.raw,
+            args_buf.res_key.slot,
+            args_buf.res_key.generation,
+            args_offset,
+            count_buf.res_key.slot,
+            count_buf.res_key.generation,
+            count_offset,
+            max_draw_count,
+            stride,
+        );
     }
 }
 
@@ -3286,6 +3911,18 @@ pub unsafe fn DeviceCore.create_swapchain(
     window: NativeWindow,
     desc: SwapchainDesc,
 ): Swapchain<B> fails GpuError {
+    unsafe {
+        return self.create_swapchain_ex(cap, q, window, SwapchainExDesc.from_basic(desc));
+    }
+}
+
+pub unsafe fn DeviceCore.create_swapchain_ex(
+    self: &DeviceCore<B>,
+    cap: SwapchainCap,
+    q: &mut Queue<B>,
+    window: NativeWindow,
+    desc: SwapchainExDesc,
+): Swapchain<B> fails GpuError {
     if (cap.device.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
@@ -3376,6 +4013,24 @@ pub fn Swapchain.format(self: &Swapchain<B>): Format {
     }
     unsafe {
         return B.swapchain_format(self.raw);
+    }
+}
+
+pub fn Swapchain.color_space(self: &Swapchain<B>): ColorSpace {
+    if (!self.alive) {
+        return ColorSpace.srgb;
+    }
+    unsafe {
+        return B.swapchain_color_space(self.raw);
+    }
+}
+
+pub fn Swapchain.tearing_enabled(self: &Swapchain<B>): bool {
+    if (!self.alive) {
+        return false;
+    }
+    unsafe {
+        return B.swapchain_tearing_enabled(self.raw);
     }
 }
 

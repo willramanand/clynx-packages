@@ -342,6 +342,7 @@ fn render_offscreen_vortex<B: Backend>(
         push_constant_bytes: 64,
         vertex_bindings: (&vb_bindings)[0..1],
         vertex_attributes: (&va_attrs)[0..2],
+        ..
     };
     let scene_pipe = try dev.core.create_graphics_pipeline(&scene_pipe_desc);
 
@@ -368,6 +369,7 @@ fn render_offscreen_vortex<B: Backend>(
         push_constant_bytes: 64,
         vertex_bindings: (&vb_bindings)[0..1],
         vertex_attributes: (&va_attrs)[0..2],
+        ..
     };
     let hud_pipe = try dev.core.create_graphics_pipeline(&hud_pipe_desc);
 

@@ -66,15 +66,20 @@ import types::Picked;
 import types::PresentMode;
 import types::QueueId;
 import types::QueueKind;
-import types::RenderPassDesc;
-import types::SamplerDesc;
+import types::ColorSpace;
+import types::MultiRenderPassDesc;
+import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::SubresourceTextureBarrier;
 import types::Submission;
-import types::SwapchainDesc;
-import types::TextureBarrier;
-import types::TextureDesc;
-import types::TextureViewDesc;
+import types::SwapchainExDesc;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
 import types::Viewport;
 import types::copy_ascii_name;
 import types::feature_set_t0;
@@ -100,8 +105,12 @@ struct NullBufferSlot {
 struct NullTextureSlot {
     width: u32;
     height: u32;
+    depth_or_layers: u32;
+    mip_levels: u32;
     sample_count: u32;
     format: Format;
+    dim: TextureDim;
+    has_storage: bool;
     generation: u32;
     alive: bool;
 }
@@ -111,6 +120,7 @@ struct NullViewSlot {
     tex_gen: u32;
     sample_count: u32;
     format: Format;
+    dim: TextureViewDim;
     generation: u32;
     alive: bool;
 }
@@ -272,6 +282,8 @@ struct NullSwapchain {
     buffer_count: u32;
     present_mode: PresentMode;
     alpha_mode: AlphaMode;
+    color_space: ColorSpace;
+    tearing_enabled: bool;
     next_image: u32;
     held_image: u32?;
     minimized: bool;
@@ -360,8 +372,12 @@ fn null_sc_alloc_slots(
                         tp.write(NullTextureSlot {
                             width: width,
                             height: height,
+                            depth_or_layers: 1,
+                            mip_levels: 1,
                             sample_count: 1,
                             format: format,
+                            dim: TextureDim.d2,
+                            has_storage: false,
                             generation: gen,
                             alive: true,
                         });
@@ -382,8 +398,12 @@ fn null_sc_alloc_slots(
             match st.textures.try_push(NullTextureSlot {
                 width: width,
                 height: height,
+                depth_or_layers: 1,
+                mip_levels: 1,
                 sample_count: 1,
                 format: format,
+                dim: TextureDim.d2,
+                has_storage: false,
                 generation: 1,
                 alive: true,
             }) {
@@ -438,6 +458,7 @@ fn null_sc_alloc_slots(
                             tex_gen: tslot.generation,
                             sample_count: 1,
                             format: format,
+                            dim: TextureViewDim.d2,
                             generation: gen,
                             alive: true,
                         });
@@ -460,6 +481,7 @@ fn null_sc_alloc_slots(
                 tex_gen: tslot.generation,
                 sample_count: 1,
                 format: format,
+                dim: TextureViewDim.d2,
                 generation: 1,
                 alive: true,
             }) {
@@ -606,7 +628,19 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         name: name0,
         name_len: len0,
         dedicated_video_memory: 8 * 1024 * 1024 * 1024,
-        limits: Limits { gpu_upload_heap: true, .. },
+        limits: Limits {
+            gpu_upload_heap: true,
+            bc_compression: true,
+            sampler_anisotropy: true,
+            independent_blend: true,
+            dual_source_blend: true,
+            multi_draw_indirect: true,
+            depth_clamp: true,
+            wireframe: true,
+            hdr_swapchain: true,
+            tearing_vrr: true,
+            ..
+        },
         supported: full_features,
     });
 
@@ -917,7 +951,7 @@ pub unsafe fn Null.create_swapchain(
     dev: RawDevice,
     gfx_q: RawQueue,
     window: &NativeWindow,
-    desc: &SwapchainDesc,
+    desc: &SwapchainExDesc,
 ): RawSwapchain fails GpuError {
     discard gfx_q;
     discard window;
@@ -956,6 +990,8 @@ pub unsafe fn Null.create_swapchain(
             buffer_count: desc.buffer_count,
             present_mode: desc.present_mode,
             alpha_mode: desc.alpha_mode,
+            color_space: desc.color_space,
+            tearing_enabled: desc.allow_tearing,
             next_image: 0,
             held_image: null,
             minimized: false,
@@ -983,6 +1019,20 @@ pub unsafe fn Null.swapchain_format(sc: RawSwapchain): Format {
     unsafe {
         let s = sc.ptr.cast<NullSwapchain>();
         return (*s).format;
+    }
+}
+
+pub unsafe fn Null.swapchain_color_space(sc: RawSwapchain): ColorSpace {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return (*s).color_space;
+    }
+}
+
+pub unsafe fn Null.swapchain_tearing_enabled(sc: RawSwapchain): bool {
+    unsafe {
+        let s = sc.ptr.cast<NullSwapchain>();
+        return (*s).tearing_enabled;
     }
 }
 
@@ -1500,18 +1550,20 @@ pub unsafe fn Null.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc):
     return ok(AllocRequirements { size: sz, alignment: align });
 }
 
-pub unsafe fn Null.texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+pub unsafe fn Null.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
     discard dev;
-    let bpp = desc.format.byte_size() as u64;
-    if (desc.width == 0 || desc.height == 0 || bpp == 0) {
+    let rb = desc.format.row_bytes(desc.width) as u64;
+    let rc = desc.format.row_count(desc.height) as u64;
+    let dl = desc.depth_or_layers as u64;
+    if (desc.width == 0 || desc.height == 0 || dl == 0 || rb == 0 || rc == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
-    let px = (desc.width as u64) * (desc.height as u64);
+    let slice_sz = rb * rc;
     let align: u64 = 65536;
-    if (px > (0xFFFFFFFFFFFFFFFF - (align - 1)) / bpp) {
+    if (slice_sz > (0xFFFFFFFFFFFFFFFF - (align - 1)) / dl) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
-    let raw_sz = px * bpp;
+    let raw_sz = slice_sz * dl;
     let sz = (raw_sz + (align - 1)) & (~(align - 1));
     return ok(AllocRequirements { size: sz, alignment: align });
 }
@@ -1555,7 +1607,7 @@ pub unsafe fn Null.create_texture_placed(
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
-    desc: &TextureDesc,
+    desc: &TextureExDesc,
 ): RawSlot fails GpuError {
     if (desc.sample_count != 1) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -1590,8 +1642,8 @@ pub unsafe fn Null.create_texture_placed(
     }
 }
 
-pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
-    if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
+pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+    if (desc.width == 0 || desc.height == 0 || desc.depth_or_layers == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     if ((desc.sample_count != 1 && desc.sample_count != 4)
@@ -1614,8 +1666,12 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
                 store.textures[i] = NullTextureSlot {
                     width: desc.width,
                     height: desc.height,
+                    depth_or_layers: desc.depth_or_layers,
+                    mip_levels: desc.mip_levels,
                     sample_count: desc.sample_count,
                     format: desc.format,
+                    dim: desc.dim,
+                    has_storage: desc.usage.contains(.storage),
                     generation: gen,
                     alive: true,
                 };
@@ -1627,8 +1683,12 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
         try store.textures.try_push(NullTextureSlot {
             width: desc.width,
             height: desc.height,
+            depth_or_layers: desc.depth_or_layers,
+            mip_levels: desc.mip_levels,
             sample_count: desc.sample_count,
             format: desc.format,
+            dim: desc.dim,
+            has_storage: desc.usage.contains(.storage),
             generation: 1,
             alive: true,
         });
@@ -1656,7 +1716,7 @@ pub unsafe fn Null.create_texture_view(
     dev: RawDevice,
     tex_slot: u32,
     tex_gen: u32,
-    desc: &TextureViewDesc,
+    desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
@@ -1675,6 +1735,16 @@ pub unsafe fn Null.create_texture_view(
         if (fmt == Format.unknown) {
             fmt = store.textures[tex_slot as usize].format;
         }
+        var vdim = desc.dim;
+        if (vdim == TextureViewDim.auto) {
+            vdim = match store.textures[tex_slot as usize].dim {
+                .d2 => TextureViewDim.d2,
+                .d2_array => TextureViewDim.d2_array,
+                .cube => TextureViewDim.cube,
+                .cube_array => TextureViewDim.cube_array,
+                .d3 => TextureViewDim.d3,
+            };
+        }
         let sc = store.textures[tex_slot as usize].sample_count;
         while let free_i = store.free_views.pop() {
             let i = free_i as usize;
@@ -1686,6 +1756,7 @@ pub unsafe fn Null.create_texture_view(
                     tex_gen: tex_gen,
                     sample_count: sc,
                     format: fmt,
+                    dim: vdim,
                     generation: gen,
                     alive: true,
                 };
@@ -1699,6 +1770,7 @@ pub unsafe fn Null.create_texture_view(
             tex_gen: tex_gen,
             sample_count: sc,
             format: fmt,
+            dim: vdim,
             generation: 1,
             alive: true,
         });
@@ -1759,7 +1831,7 @@ fn free_simple_slot(
     }
 }
 
-pub unsafe fn Null.create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
     discard desc;
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
@@ -1973,12 +2045,23 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                         }
                     },
                     .texture_view { key } => {
-                        if (expected != BindingKind.sampled_texture) {
+                        if (expected != BindingKind.sampled_texture && expected != BindingKind.storage_texture) {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
                         let vi = key.slot as usize;
                         if (vi >= store.views.len() || !store.views[vi].alive || store.views[vi].generation != key.generation) {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (expected == BindingKind.storage_texture) {
+                            let ts = store.views[vi].tex_slot as usize;
+                            if (store.views[vi].format.is_depth()
+                                || ts >= store.textures.len()
+                                || !store.textures[ts].alive
+                                || store.textures[ts].generation != store.views[vi].tex_gen
+                                || !store.textures[ts].has_storage)
+                            {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
                         }
                     },
                     .sampler { key } => {
@@ -2169,7 +2252,7 @@ pub unsafe fn Null.cmd_fault(cl: RawCommandList, err: GpuError) {
 
 pub unsafe fn Null.cmd_barriers(
     cl: RawCommandList,
-    tex_barriers: Slice<TextureBarrier>,
+    tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
@@ -2245,19 +2328,21 @@ pub unsafe fn Null.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     discard buf_slot;
     discard buf_gen;
     discard tex_slot;
     discard tex_gen;
-    discard dst_x;
-    discard dst_y;
+    discard dst_sub;
+    discard depth;
+    discard slice_pitch;
     discard width;
     discard height;
     discard row_pitch;
@@ -2273,20 +2358,26 @@ pub unsafe fn Null.cmd_copy_texture_to_buffer(
     cl: RawCommandList,
     tex_slot: u32,
     tex_gen: u32,
+    src_sub: TextureCopySubresource,
     buf_slot: u32,
     buf_gen: u32,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
     discard tex_slot;
     discard tex_gen;
+    discard src_sub;
     discard buf_slot;
     discard buf_gen;
     discard width;
     discard height;
+    discard depth;
     discard row_pitch;
+    discard slice_pitch;
     discard buffer_offset;
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
@@ -2299,23 +2390,21 @@ pub unsafe fn Null.cmd_copy_texture_to_texture(
     cl: RawCommandList,
     src_slot: u32,
     src_gen: u32,
-    src_x: u32,
-    src_y: u32,
+    src_sub: TextureCopySubresource,
     dst_slot: u32,
     dst_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
 ) {
     discard src_slot;
     discard src_gen;
-    discard src_x;
-    discard src_y;
+    discard src_sub;
     discard dst_slot;
     discard dst_gen;
-    discard dst_x;
-    discard dst_y;
+    discard dst_sub;
+    discard depth;
     discard width;
     discard height;
     unsafe {
@@ -2325,21 +2414,27 @@ pub unsafe fn Null.cmd_copy_texture_to_texture(
     }
 }
 
-pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {
+pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
         if ((*c).fault != null) { return; }
         var color_sc: u32 = 0;
-        if let ca = desc.color {
-            let st = (*c).shared.get();
-            let g = st.store.lock();
-            let store = g.get();
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        for (var i: usize = 0; i < desc.colors.len(); i += 1) {
+            let ca = desc.colors[i];
             let cs = ca.view.slot as usize;
             if (cs >= store.views.len() || !store.views[cs].alive || store.views[cs].generation != ca.view.generation) {
                 (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
                 return;
             }
-            color_sc = store.views[cs].sample_count;
+            if (color_sc == 0) {
+                color_sc = store.views[cs].sample_count;
+            } else if (store.views[cs].sample_count != color_sc) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
             if let rk = ca.resolve_target.as_key() {
                 let rs = rk.slot as usize;
                 if (rs >= store.views.len() || !store.views[rs].alive || store.views[rs].generation != rk.generation
@@ -2351,10 +2446,7 @@ pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDe
                 }
             }
         }
-        if let da = desc.depth {
-            let st = (*c).shared.get();
-            let g = st.store.lock();
-            let store = g.get();
+        if let da = desc.depth_stencil {
             let ds = da.view.slot as usize;
             if (ds >= store.views.len() || !store.views[ds].alive || store.views[ds].generation != da.view.generation) {
                 (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -2389,6 +2481,19 @@ pub unsafe fn Null.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
 pub unsafe fn Null.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
     discard cl;
     discard sc;
+}
+
+pub unsafe fn Null.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
+    discard cl;
+    discard reference;
+}
+
+pub unsafe fn Null.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+    discard cl;
+    discard r;
+    discard g;
+    discard b;
+    discard a;
 }
 
 pub unsafe fn Null.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
@@ -2844,6 +2949,154 @@ pub unsafe fn Null.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, 
     }
 }
 
+pub unsafe fn Null.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        if (draw_count == 0) { return; }
+        var eff_stride: u64 = 16;
+        if (stride != 0) { eff_stride = stride as u64; }
+        let need = ((draw_count - 1) as u64) * eff_stride + 16;
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen
+            || (offset & 3) != 0
+            || (eff_stride & 3) != 0
+            || eff_stride < 16
+            || offset > store.buffers[buf_slot as usize].size
+            || need > store.buffers[buf_slot as usize].size - offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        (*c).draws += draw_count as u64;
+    }
+}
+
+pub unsafe fn Null.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        if (draw_count == 0) { return; }
+        var eff_stride: u64 = 20;
+        if (stride != 0) { eff_stride = stride as u64; }
+        let need = ((draw_count - 1) as u64) * eff_stride + 20;
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen
+            || (offset & 3) != 0
+            || (eff_stride & 3) != 0
+            || eff_stride < 20
+            || offset > store.buffers[buf_slot as usize].size
+            || need > store.buffers[buf_slot as usize].size - offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        (*c).draws += draw_count as u64;
+    }
+}
+
+pub unsafe fn Null.cmd_draw_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        var eff_stride: u64 = 16;
+        if (stride != 0) { eff_stride = stride as u64; }
+        if ((arg_slot as usize) >= store.buffers.len()
+            || !store.buffers[arg_slot as usize].alive
+            || store.buffers[arg_slot as usize].generation != arg_gen
+            || (arg_offset & 3) != 0
+            || (eff_stride & 3) != 0
+            || eff_stride < 16
+            || arg_offset > store.buffers[arg_slot as usize].size
+            || (cnt_slot as usize) >= store.buffers.len()
+            || !store.buffers[cnt_slot as usize].alive
+            || store.buffers[cnt_slot as usize].generation != cnt_gen
+            || (cnt_offset & 3) != 0
+            || cnt_offset > store.buffers[cnt_slot as usize].size
+            || 4 > store.buffers[cnt_slot as usize].size - cnt_offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        if (max_draw_count > 0) {
+            let need = ((max_draw_count - 1) as u64) * eff_stride + 16;
+            if (need > store.buffers[arg_slot as usize].size - arg_offset) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                return;
+            }
+        }
+        (*c).draws += 1;
+    }
+}
+
+pub unsafe fn Null.cmd_draw_indexed_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        var eff_stride: u64 = 20;
+        if (stride != 0) { eff_stride = stride as u64; }
+        if ((arg_slot as usize) >= store.buffers.len()
+            || !store.buffers[arg_slot as usize].alive
+            || store.buffers[arg_slot as usize].generation != arg_gen
+            || (arg_offset & 3) != 0
+            || (eff_stride & 3) != 0
+            || eff_stride < 20
+            || arg_offset > store.buffers[arg_slot as usize].size
+            || (cnt_slot as usize) >= store.buffers.len()
+            || !store.buffers[cnt_slot as usize].alive
+            || store.buffers[cnt_slot as usize].generation != cnt_gen
+            || (cnt_offset & 3) != 0
+            || cnt_offset > store.buffers[cnt_slot as usize].size
+            || 4 > store.buffers[cnt_slot as usize].size - cnt_offset)
+        {
+            (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+            return;
+        }
+        if (max_draw_count > 0) {
+            let need = ((max_draw_count - 1) as u64) * eff_stride + 20;
+            if (need > store.buffers[arg_slot as usize].size - arg_offset) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                return;
+            }
+        }
+        (*c).draws += 1;
+    }
+}
+
 pub unsafe fn Null.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
         let c = cl.ptr.cast<NullCommandList>();
@@ -3001,7 +3254,7 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub unsafe fn Null.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError {
+pub unsafe fn Null.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     if (native_handle == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
@@ -3051,7 +3304,7 @@ pub unsafe fn Null.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
     return ExternalInteropCaps.none();
 }
 
-pub unsafe fn Null.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Null.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     discard dev;
     discard desc;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });

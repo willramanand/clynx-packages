@@ -30,6 +30,7 @@ import types::BindGroupLayoutDesc;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
+import types::ColorSpace;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -44,19 +45,20 @@ import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
+import types::MultiRenderPassDesc;
 import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
 import types::QueueKind;
-import types::RenderPassDesc;
-import types::SamplerDesc;
+import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
 import types::Submission;
-import types::SwapchainDesc;
-import types::TextureBarrier;
-import types::TextureDesc;
-import types::TextureViewDesc;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TextureCopySubresource;
+import types::TextureExDesc;
+import types::TextureViewExDesc;
 import types::Viewport;
 
 pub struct Faulty<B: Backend> impl Backend {}
@@ -256,7 +258,7 @@ pub unsafe fn Faulty.create_swapchain(
     dev: RawDevice,
     gfx_q: RawQueue,
     window: &NativeWindow,
-    desc: &SwapchainDesc,
+    desc: &SwapchainExDesc,
 ): RawSwapchain fails GpuError {
     try check_oom();
     unsafe {
@@ -274,6 +276,14 @@ pub unsafe fn Faulty.swapchain_extent(sc: RawSwapchain): Extent2D {
 
 pub unsafe fn Faulty.swapchain_format(sc: RawSwapchain): Format {
     unsafe { return B.swapchain_format(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_color_space(sc: RawSwapchain): ColorSpace {
+    unsafe { return B.swapchain_color_space(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_tearing_enabled(sc: RawSwapchain): bool {
+    unsafe { return B.swapchain_tearing_enabled(sc); }
 }
 
 pub unsafe fn Faulty.swapchain_image_count(sc: RawSwapchain): u32 {
@@ -441,7 +451,7 @@ pub unsafe fn Faulty.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc
     unsafe { return B.buffer_alloc_requirements((*dev.ptr.cast<FaultyDevice>()).inner, desc); }
 }
 
-pub unsafe fn Faulty.texture_alloc_requirements(dev: RawDevice, desc: &TextureDesc): AllocRequirements fails GpuError {
+pub unsafe fn Faulty.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
     unsafe { return B.texture_alloc_requirements((*dev.ptr.cast<FaultyDevice>()).inner, desc); }
 }
 
@@ -467,7 +477,7 @@ pub unsafe fn Faulty.create_texture_placed(
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
-    desc: &TextureDesc,
+    desc: &TextureExDesc,
 ): RawSlot fails GpuError {
     try check_oom();
     unsafe {
@@ -479,7 +489,7 @@ pub unsafe fn Faulty.create_texture_placed(
     }
 }
 
-pub unsafe fn Faulty.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot fails GpuError {
+pub unsafe fn Faulty.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
     try check_oom();
     unsafe {
         let fd = dev.ptr.cast<FaultyDevice>();
@@ -499,7 +509,7 @@ pub unsafe fn Faulty.create_texture_view(
     dev: RawDevice,
     tex_slot: u32,
     tex_gen: u32,
-    desc: &TextureViewDesc,
+    desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     try check_oom();
     unsafe {
@@ -516,7 +526,7 @@ pub unsafe fn Faulty.destroy_texture_view(dev: RawDevice, slot: u32, generation:
     dec_live();
 }
 
-pub unsafe fn Faulty.create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot fails GpuError {
+pub unsafe fn Faulty.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
     try check_oom();
     unsafe {
         let fd = dev.ptr.cast<FaultyDevice>();
@@ -634,7 +644,7 @@ pub unsafe fn Faulty.cmd_fault(cl: RawCommandList, err: GpuError) {
 
 pub unsafe fn Faulty.cmd_barriers(
     cl: RawCommandList,
-    tex_barriers: Slice<TextureBarrier>,
+    tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); }
@@ -659,47 +669,50 @@ pub unsafe fn Faulty.cmd_copy_buffer_to_texture(
     buf_gen: u32,
     tex_slot: u32,
     tex_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
-    unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_x, dst_y, width, height, row_pitch, buffer_offset); }
+    unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); }
 }
 
 pub unsafe fn Faulty.cmd_copy_texture_to_buffer(
     cl: RawCommandList,
     tex_slot: u32,
     tex_gen: u32,
+    src_sub: TextureCopySubresource,
     buf_slot: u32,
     buf_gen: u32,
     width: u32,
     height: u32,
+    depth: u32,
     row_pitch: u32,
+    slice_pitch: u64,
     buffer_offset: u64,
 ) {
-    unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, buf_slot, buf_gen, width, height, row_pitch, buffer_offset); }
+    unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); }
 }
 
 pub unsafe fn Faulty.cmd_copy_texture_to_texture(
     cl: RawCommandList,
     src_slot: u32,
     src_gen: u32,
-    src_x: u32,
-    src_y: u32,
+    src_sub: TextureCopySubresource,
     dst_slot: u32,
     dst_gen: u32,
-    dst_x: u32,
-    dst_y: u32,
+    dst_sub: TextureCopySubresource,
     width: u32,
     height: u32,
+    depth: u32,
 ) {
-    unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_x, src_y, dst_slot, dst_gen, dst_x, dst_y, width, height); }
+    unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); }
 }
 
-pub unsafe fn Faulty.cmd_begin_render_pass(cl: RawCommandList, desc: &RenderPassDesc) {
+pub unsafe fn Faulty.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
     unsafe { B.cmd_begin_render_pass(cl, desc); }
 }
 
@@ -717,6 +730,14 @@ pub unsafe fn Faulty.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
 
 pub unsafe fn Faulty.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
     unsafe { B.cmd_set_scissor(cl, sc); }
+}
+
+pub unsafe fn Faulty.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
+    unsafe { B.cmd_set_stencil_reference(cl, reference); }
+}
+
+pub unsafe fn Faulty.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+    unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); }
 }
 
 pub unsafe fn Faulty.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
@@ -873,6 +894,42 @@ pub unsafe fn Faulty.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32
     unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); }
 }
 
+pub unsafe fn Faulty.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
+}
+
+pub unsafe fn Faulty.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indexed_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
+}
+
+pub unsafe fn Faulty.cmd_draw_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe { B.cmd_draw_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+}
+
+pub unsafe fn Faulty.cmd_draw_indexed_indirect_count(
+    cl: RawCommandList,
+    arg_slot: u32,
+    arg_gen: u32,
+    arg_offset: u64,
+    cnt_slot: u32,
+    cnt_gen: u32,
+    cnt_offset: u64,
+    max_draw_count: u32,
+    stride: u32,
+) {
+    unsafe { B.cmd_draw_indexed_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+}
+
 pub unsafe fn Faulty.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); }
 }
@@ -939,7 +996,7 @@ pub unsafe fn Faulty.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
     }
 }
 
-pub unsafe fn Faulty.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureDesc): RawSlot fails GpuError {
+pub unsafe fn Faulty.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     try check_oom();
     unsafe {
         let fd = dev.ptr.cast<FaultyDevice>();
@@ -978,7 +1035,7 @@ pub unsafe fn Faulty.external_interop_caps(dev: RawDevice): ExternalInteropCaps 
     unsafe { return B.external_interop_caps((*dev.ptr.cast<FaultyDevice>()).inner); }
 }
 
-pub unsafe fn Faulty.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Faulty.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     try check_oom();
     unsafe {
         let fd = dev.ptr.cast<FaultyDevice>();
