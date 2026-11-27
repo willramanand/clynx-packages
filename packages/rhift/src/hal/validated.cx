@@ -24,6 +24,9 @@ import std::collection::ArrayList;
 import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
 import types::AliasedKind;
@@ -31,6 +34,7 @@ import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
+import types::BlasTriangleGeometry;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
@@ -44,11 +48,13 @@ import types::Extent2D;
 import types::ExternalInteropCaps;
 import types::ExternalSyncKind;
 import types::Format;
+import types::GpuCrashReport;
 import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::MemoryUsage;
+import types::MeshPipelineDesc;
 import types::NativeWindow;
 import types::Picked;
 import types::QueueId;
@@ -59,6 +65,8 @@ import types::ResourceState;
 import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
 import types::SubresourceTextureBarrier;
 import types::Submission;
 import types::SwapchainExDesc;
@@ -1451,6 +1459,102 @@ pub unsafe fn Validated.register_bindless_sampler(dev: RawDevice, samp_slot: u32
 
 pub unsafe fn Validated.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
     unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+}
+
+pub unsafe fn Validated.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+    unsafe { return B.buffer_device_address((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Validated.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_mesh_pipeline((*dev.ptr.cast<ValidatedDevice>()).inner, desc); }
+}
+
+pub unsafe fn Validated.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_mesh_pipeline((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Validated.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if (!(*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_set_mesh_pipeline((*vcl).inner, slot, generation);
+    }
+}
+
+pub unsafe fn Validated.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if (!(*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_draw_mesh_tasks((*vcl).inner, x, y, z);
+    }
+}
+
+pub unsafe fn Validated.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_blas_prebuild_info((*dev.ptr.cast<ValidatedDevice>()).inner, geoms, flags); }
+}
+
+pub unsafe fn Validated.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_tlas_prebuild_info((*dev.ptr.cast<ValidatedDevice>()).inner, instance_count, flags); }
+}
+
+pub unsafe fn Validated.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+    unsafe { return B.create_accel_struct((*dev.ptr.cast<ValidatedDevice>()).inner, kind, size); }
+}
+
+pub unsafe fn Validated.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+    unsafe { return B.accel_struct_device_address((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Validated.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_accel_struct((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Validated.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if ((*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_build_blas((*vcl).inner, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset);
+    }
+}
+
+pub unsafe fn Validated.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if ((*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_build_tlas((*vcl).inner, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset);
+    }
+}
+
+pub unsafe fn Validated.cmd_accel_struct_barrier(cl: RawCommandList) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if ((*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_accel_struct_barrier((*vcl).inner);
+    }
+}
+
+pub unsafe fn Validated.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        if (!(*vcl).in_render_pass && !(*vcl).faulted) {
+            record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
+        }
+        B.cmd_set_shading_rate((*vcl).inner, rate, combiner_prim, combiner_image);
+    }
+}
+
+pub unsafe fn Validated.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+    unsafe { return B.device_query_crash_report((*dev.ptr.cast<ValidatedDevice>()).inner); }
 }
 
 pub unsafe fn Validated.destroy_queue(dev: RawDevice, q: RawQueue) {

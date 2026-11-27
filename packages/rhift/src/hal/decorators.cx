@@ -24,12 +24,16 @@ import std::memory;
 import std::ops;
 import std::string::StringView;
 import std::sync::Mutex;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
 import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
+import types::BlasTriangleGeometry;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
@@ -44,10 +48,12 @@ import types::Extent2D;
 import types::ExternalInteropCaps;
 import types::ExternalSyncKind;
 import types::Format;
+import types::GpuCrashReport;
 import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
+import types::MeshPipelineDesc;
 import types::MultiRenderPassDesc;
 import types::NativeWindow;
 import types::Picked;
@@ -56,6 +62,8 @@ import types::QueueKind;
 import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
 import types::Submission;
 import types::SubresourceTextureBarrier;
 import types::SwapchainExDesc;
@@ -773,6 +781,87 @@ pub unsafe fn Profiled.unregister_bindless_sampler(dev: RawDevice, index: u32, g
     unsafe { B.unregister_bindless_sampler(dev, index, generation); }
 }
 
+pub unsafe fn Profiled.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.buffer_device_address(dev, slot, generation); }
+}
+
+pub unsafe fn Profiled.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe {
+        let r = try B.create_mesh_pipeline(dev, desc);
+        discard PROF_PIPELINES.fetch_add_wrapping(1);
+        return ok(r);
+    }
+}
+
+pub unsafe fn Profiled.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.destroy_mesh_pipeline(dev, slot, generation); }
+}
+
+pub unsafe fn Profiled.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); }
+}
+
+pub unsafe fn Profiled.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    discard PROF_DRAWS.fetch_add_wrapping(1);
+    unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
+}
+
+pub unsafe fn Profiled.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.get_blas_prebuild_info(dev, geoms, flags); }
+}
+
+pub unsafe fn Profiled.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.get_tlas_prebuild_info(dev, instance_count, flags); }
+}
+
+pub unsafe fn Profiled.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.create_accel_struct(dev, kind, size); }
+}
+
+pub unsafe fn Profiled.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.accel_struct_device_address(dev, slot, generation); }
+}
+
+pub unsafe fn Profiled.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.destroy_accel_struct(dev, slot, generation); }
+}
+
+pub unsafe fn Profiled.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+
+pub unsafe fn Profiled.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+
+pub unsafe fn Profiled.cmd_accel_struct_barrier(cl: RawCommandList) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    discard PROF_BARRIERS.fetch_add_wrapping(1);
+    unsafe { B.cmd_accel_struct_barrier(cl); }
+}
+
+pub unsafe fn Profiled.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); }
+}
+
+pub unsafe fn Profiled.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.device_query_crash_report(dev); }
+}
+
 pub unsafe fn Profiled.destroy_queue(dev: RawDevice, q: RawQueue) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_queue(dev, q); }
@@ -1161,6 +1250,24 @@ pub unsafe fn Traced.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf
 pub unsafe fn Traced.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) { unsafe { B.unregister_bindless_buffer(dev, index, generation); } }
 pub unsafe fn Traced.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_sampler(dev, samp_slot, samp_gen); } }
 pub unsafe fn Traced.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) { unsafe { B.unregister_bindless_sampler(dev, index, generation); } }
+pub unsafe fn Traced.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError { unsafe { return B.buffer_device_address(dev, slot, generation); } }
+pub unsafe fn Traced.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError { unsafe { return B.create_mesh_pipeline(dev, desc); } }
+pub unsafe fn Traced.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_mesh_pipeline(dev, slot, generation); } }
+pub unsafe fn Traced.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); } }
+pub unsafe fn Traced.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    record_trace(TraceOp.draw, x as u64, y as u64);
+    unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
+}
+pub unsafe fn Traced.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_blas_prebuild_info(dev, geoms, flags); } }
+pub unsafe fn Traced.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_tlas_prebuild_info(dev, instance_count, flags); } }
+pub unsafe fn Traced.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError { unsafe { return B.create_accel_struct(dev, kind, size); } }
+pub unsafe fn Traced.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 { unsafe { return B.accel_struct_device_address(dev, slot, generation); } }
+pub unsafe fn Traced.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_accel_struct(dev, slot, generation); } }
+pub unsafe fn Traced.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); } }
+pub unsafe fn Traced.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); } }
+pub unsafe fn Traced.cmd_accel_struct_barrier(cl: RawCommandList) { unsafe { B.cmd_accel_struct_barrier(cl); } }
+pub unsafe fn Traced.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) { unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); } }
+pub unsafe fn Traced.device_query_crash_report(dev: RawDevice): GpuCrashReport { unsafe { return B.device_query_crash_report(dev); } }
 pub unsafe fn Traced.destroy_queue(dev: RawDevice, q: RawQueue) { unsafe { B.destroy_queue(dev, q); } }
 pub unsafe fn Traced.destroy_device(dev: RawDevice) { unsafe { B.destroy_device(dev); } }
 pub unsafe fn Traced.destroy_instance(inst: RawInstance) { unsafe { B.destroy_instance(inst); } }
@@ -1657,6 +1764,68 @@ pub unsafe fn Budgeted.register_bindless_sampler(dev: RawDevice, samp_slot: u32,
 }
 pub unsafe fn Budgeted.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
     unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<BudgetDevice>()).inner, index, generation); }
+}
+pub unsafe fn Budgeted.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+    unsafe { return B.buffer_device_address((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+}
+pub unsafe fn Budgeted.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_mesh_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+}
+pub unsafe fn Budgeted.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_mesh_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+}
+pub unsafe fn Budgeted.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); }
+}
+pub unsafe fn Budgeted.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
+}
+pub unsafe fn Budgeted.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_blas_prebuild_info((*dev.ptr.cast<BudgetDevice>()).inner, geoms, flags); }
+}
+pub unsafe fn Budgeted.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_tlas_prebuild_info((*dev.ptr.cast<BudgetDevice>()).inner, instance_count, flags); }
+}
+pub unsafe fn Budgeted.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+    try budget_try_reserve(size);
+    unsafe {
+        let bd = dev.ptr.cast<BudgetDevice>();
+        match B.create_accel_struct((*bd).inner, kind, size) {
+            ok(rs) => {
+                budget_record(&*bd, 3, rs, size);
+                return ok(rs);
+            },
+            err(e) => {
+                budget_release_bytes(size);
+                return err(e);
+            },
+        }
+    }
+}
+pub unsafe fn Budgeted.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+    unsafe { return B.accel_struct_device_address((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+}
+pub unsafe fn Budgeted.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe {
+        let bd = dev.ptr.cast<BudgetDevice>();
+        budget_unrecord(&*bd, 3, slot, generation);
+        B.destroy_accel_struct((*bd).inner, slot, generation);
+    }
+}
+pub unsafe fn Budgeted.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+pub unsafe fn Budgeted.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+pub unsafe fn Budgeted.cmd_accel_struct_barrier(cl: RawCommandList) {
+    unsafe { B.cmd_accel_struct_barrier(cl); }
+}
+pub unsafe fn Budgeted.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+    unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); }
+}
+pub unsafe fn Budgeted.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+    unsafe { return B.device_query_crash_report((*dev.ptr.cast<BudgetDevice>()).inner); }
 }
 pub unsafe fn Budgeted.destroy_queue(dev: RawDevice, q: RawQueue) {
     unsafe { B.destroy_queue((*dev.ptr.cast<BudgetDevice>()).inner, q); }

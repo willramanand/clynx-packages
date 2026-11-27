@@ -2,6 +2,7 @@
 module types;
 
 import std::flags::Flags;
+import std::memory;
 import std::ops;
 import std::string::StringView;
 import std::string::utf8;
@@ -125,6 +126,9 @@ pub enum Feature {
     timeline,
     dynamic_rendering,
     swapchain,
+    mesh_shader,
+    ray_query,
+    vrs,
 }
 
 pub type FeatureSet = Flags<Feature>;
@@ -169,6 +173,18 @@ pub struct Limits {
     pub enhanced_barriers: bool = false;
     pub async_compute_queue: bool = false;
     pub dedicated_copy_queue: bool = false;
+    pub mesh_shader: bool = false;
+    pub task_shader: bool = false;
+    pub max_mesh_workgroup_count_x: u32 = 0;
+    pub max_mesh_workgroup_count_y: u32 = 0;
+    pub max_mesh_workgroup_count_z: u32 = 0;
+    pub ray_query: bool = false;
+    pub accel_struct_scratch_align: u32 = 256;
+    pub wave_ops: bool = false;
+    pub wave_size_min: u32 = 0;
+    pub wave_size_max: u32 = 0;
+    pub shader_f16: bool = false;
+    pub vrs_tier: u32 = 0;
 }
 
 pub struct AdapterInfo {
@@ -384,6 +400,9 @@ pub enum BufferUsage {
     indirect,
     copy_src,
     copy_dst,
+    accel_struct_storage,
+    accel_struct_input,
+    shader_device_address,
 }
 
 pub type BufferUsageFlags = Flags<BufferUsage>;
@@ -1379,18 +1398,19 @@ pub enum BindingKind impl ops::Eq {
     dynamic_uniform_buffer,
     dynamic_storage_buffer,
     storage_texture,
+    accel_struct,
 }
 
 pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
     let a: u32 = match *self {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
         .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
-        .storage_texture => 7,
+        .storage_texture => 7, .accel_struct => 8,
     };
     let b: u32 = match *other {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
         .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
-        .storage_texture => 7,
+        .storage_texture => 7, .accel_struct => 8,
     };
     return a == b;
 }
@@ -1399,6 +1419,8 @@ pub enum ShaderStage {
     vertex,
     fragment,
     compute,
+    task,
+    mesh,
 }
 
 pub type ShaderStageFlags = Flags<ShaderStage>;
@@ -1418,6 +1440,7 @@ pub enum BindResource {
     structured_buffer { pub key: ResourceKey, pub offset: u64, pub size: u64, pub stride: u32 },
     texture_view { pub key: ResourceKey },
     sampler { pub key: ResourceKey },
+    accel_struct { pub key: ResourceKey },
 }
 
 pub struct BindGroupEntry {
@@ -1563,6 +1586,8 @@ pub enum ResourceState impl ops::Eq {
     index_buffer,
     uniform_buffer,
     indirect_argument,
+    accel_struct_read,
+    accel_struct_write,
 }
 
 pub fn ResourceState.eq(self: &ResourceState, other: &ResourceState): bool {
@@ -1570,13 +1595,15 @@ pub fn ResourceState.eq(self: &ResourceState, other: &ResourceState): bool {
         .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
         .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
         .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
-        .uniform_buffer => 12, .indirect_argument => 13,
+        .uniform_buffer => 12, .indirect_argument => 13, .accel_struct_read => 14,
+        .accel_struct_write => 15,
     };
     let b: u32 = match *other {
         .undefined => 0, .common => 1, .render_target => 2, .depth_write => 3,
         .depth_read => 4, .shader_read => 5, .unordered_access => 6, .copy_src => 7,
         .copy_dst => 8, .present => 9, .vertex_buffer => 10, .index_buffer => 11,
-        .uniform_buffer => 12, .indirect_argument => 13,
+        .uniform_buffer => 12, .indirect_argument => 13, .accel_struct_read => 14,
+        .accel_struct_write => 15,
     };
     return a == b;
 }
@@ -1854,6 +1881,211 @@ pub fn ExternalInteropCaps.none(): ExternalInteropCaps {
         sync_fd_import: false,
         opaque_fd_sync: false,
     };
+}
+
+// =========================================================================
+// Phase 4: Tier-3 Next-Gen Types (Mesh Shaders, RayQuery BLAS/TLAS, VRS, Crash Info)
+// =========================================================================
+
+pub ref struct MeshPipelineDesc {
+    pub as_dxil: Slice<u8>;
+    pub ms_dxil: Slice<u8>;
+    pub ps_dxil: Slice<u8>;
+    pub as_spirv: Slice<u8>;
+    pub ms_spirv: Slice<u8>;
+    pub ps_spirv: Slice<u8>;
+    pub color_format: Format = Format.rgba8_unorm;
+    pub depth_stencil: DepthStencilState = DepthStencilState { .. };
+    pub blend: BlendState = BlendState { .. };
+    pub cull: CullMode = CullMode.back;
+    pub front_face: FrontFace = FrontFace.cw;
+    pub sample_count: u32 = 1;
+    pub push_constant_bytes: u32 = 0;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub color_targets: ColorTargets = ColorTargets { .. };
+    pub raster: RasterState = RasterState { .. };
+    pub stencil: StencilState = StencilState { .. };
+}
+
+pub enum AccelStructKind impl ops::Eq {
+    bottom_level,
+    top_level,
+}
+
+pub fn AccelStructKind.eq(self: &AccelStructKind, other: &AccelStructKind): bool {
+    let a: u32 = match *self { .bottom_level => 0, .top_level => 1, };
+    let b: u32 = match *other { .bottom_level => 0, .top_level => 1, };
+    return a == b;
+}
+
+pub enum AccelStructBuildFlag {
+    prefer_fast_trace,
+    prefer_fast_build,
+    allow_update,
+}
+
+pub type AccelStructBuildFlags = Flags<AccelStructBuildFlag>;
+
+pub struct BlasTriangleGeometry {
+    pub vertex_buffer: ResourceKey;
+    pub vertex_offset: u64 = 0;
+    pub vertex_count: u32;
+    pub vertex_stride: u32;
+    pub vertex_format: Format = Format.rgb32_float;
+    pub index_buffer: OptionalResourceKey = OptionalResourceKey { .. };
+    pub index_offset: u64 = 0;
+    pub index_count: u32 = 0;
+    pub index_format: IndexFormat = IndexFormat.u32;
+    pub opaque: bool = true;
+}
+
+pub fn BlasTriangleGeometry.defaults(
+    vertex_buffer: ResourceKey,
+    vertex_count: u32,
+    vertex_stride: u32,
+): BlasTriangleGeometry {
+    return BlasTriangleGeometry {
+        vertex_buffer: vertex_buffer,
+        vertex_offset: 0,
+        vertex_count: vertex_count,
+        vertex_stride: vertex_stride,
+        vertex_format: Format.rgb32_float,
+        index_buffer: OptionalResourceKey.none(),
+        index_offset: 0,
+        index_count: 0,
+        index_format: IndexFormat.u32,
+        opaque: true,
+    };
+}
+
+pub struct AccelStructPrebuildInfo {
+    pub result_size: u64;
+    pub scratch_size: u64;
+    pub update_scratch_size: u64;
+}
+
+pub const TLAS_INSTANCE_BYTES: usize = 64;
+
+pub struct TlasInstance {
+    pub transform: f32[12];
+    pub instance_id: u32 = 0;
+    pub mask: u8 = 0xFF;
+    pub sbt_offset: u32 = 0;
+    pub flags: u8 = 0;
+    pub blas_address: u64 = 0;
+}
+
+pub fn TlasInstance.identity(blas_address: u64, instance_id: u32): TlasInstance {
+    return TlasInstance {
+        transform: [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+        ],
+        instance_id: instance_id,
+        mask: 0xFF,
+        sbt_offset: 0,
+        flags: 0,
+        blas_address: blas_address,
+    };
+}
+
+pub fn TlasInstance.write_bytes(self: &TlasInstance, dst: SliceMut<u8>): bool {
+    if (dst.len() < TLAS_INSTANCE_BYTES) {
+        return false;
+    }
+    for (var i: usize = 0; i < 12; i += 1) {
+        var bits: u32 = 0;
+        unsafe {
+            bits = memory::transmute<u32>(self.transform[i]);
+        }
+        let bs = bits.to_le_bytes();
+        let off = i * 4;
+        dst[off + 0] = bs[0];
+        dst[off + 1] = bs[1];
+        dst[off + 2] = bs[2];
+        dst[off + 3] = bs[3];
+    }
+    let id_mask = (self.instance_id & 0x00FFFFFF) | ((self.mask as u32) << 24);
+    let b_im = id_mask.to_le_bytes();
+    dst[48] = b_im[0];
+    dst[49] = b_im[1];
+    dst[50] = b_im[2];
+    dst[51] = b_im[3];
+    let sbt_flags = (self.sbt_offset & 0x00FFFFFF) | ((self.flags as u32) << 24);
+    let b_sf = sbt_flags.to_le_bytes();
+    dst[52] = b_sf[0];
+    dst[53] = b_sf[1];
+    dst[54] = b_sf[2];
+    dst[55] = b_sf[3];
+    let b_addr = self.blas_address.to_le_bytes();
+    for (var i: usize = 0; i < 8; i += 1) {
+        dst[56 + i] = b_addr[i];
+    }
+    return true;
+}
+
+pub enum ShadingRate impl ops::Eq {
+    r1x1,
+    r1x2,
+    r2x1,
+    r2x2,
+    r2x4,
+    r4x2,
+    r4x4,
+}
+
+pub fn ShadingRate.eq(self: &ShadingRate, other: &ShadingRate): bool {
+    let a: u32 = match *self { .r1x1 => 0, .r1x2 => 1, .r2x1 => 2, .r2x2 => 3, .r2x4 => 4, .r4x2 => 5, .r4x4 => 6, };
+    let b: u32 = match *other { .r1x1 => 0, .r1x2 => 1, .r2x1 => 2, .r2x2 => 3, .r2x4 => 4, .r4x2 => 5, .r4x4 => 6, };
+    return a == b;
+}
+
+pub enum ShadingRateCombiner impl ops::Eq {
+    passthrough,
+    override_rate,
+    min,
+    max,
+    sum,
+}
+
+pub fn ShadingRateCombiner.eq(self: &ShadingRateCombiner, other: &ShadingRateCombiner): bool {
+    let a: u32 = match *self { .passthrough => 0, .override_rate => 1, .min => 2, .max => 3, .sum => 4, };
+    let b: u32 = match *other { .passthrough => 0, .override_rate => 1, .min => 2, .max => 3, .sum => 4, };
+    return a == b;
+}
+
+pub struct GpuCrashReport {
+    pub available: bool = false;
+    pub vendor_code: u32 = 0;
+    pub breadcrumb_count: u32 = 0;
+    pub last_completed_op: u32 = 0;
+    pub page_fault_va: u64 = 0;
+    pub summary: u8[256];
+    pub summary_len: u32 = 0;
+}
+
+pub fn GpuCrashReport.empty(): GpuCrashReport {
+    return GpuCrashReport {
+        available: false,
+        vendor_code: 0,
+        breadcrumb_count: 0,
+        last_completed_op: 0,
+        page_fault_va: 0,
+        summary: [0; 256],
+        summary_len: 0,
+    };
+}
+
+pub fn GpuCrashReport.summary_view(self: &GpuCrashReport): StringView from self {
+    var n = self.summary_len as usize;
+    if (n > 256) {
+        n = 256;
+    }
+    match utf8::view((&self.summary)[0..n]) {
+        ok(v) => { return v; },
+        err(_) => { return ""; },
+    }
 }
 
 test "flags_and_defaults_work" {

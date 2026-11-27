@@ -26,6 +26,8 @@ pub enum ResourceKind impl ops::Eq {
     bindless_tex,
     bindless_buf,
     bindless_samp,
+    mesh_pipeline,
+    accel_struct,
 }
 
 pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
@@ -44,6 +46,8 @@ pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
         .bindless_tex => 11,
         .bindless_buf => 12,
         .bindless_samp => 13,
+        .mesh_pipeline => 14,
+        .accel_struct => 15,
     };
 }
 
@@ -83,7 +87,7 @@ fn empty_parent_pins(): ParentPin[17] {
 
 pub struct RetireQueue {
     entries: ArrayList<RetireEntry>;
-    slot_index: ArrayList<u32>[14];
+    slot_index: ArrayList<u32>[16];
     retired_count: usize;
     reserved: usize;
     index_incomplete: bool;
@@ -96,7 +100,7 @@ pub fn RetireQueue.new(): RetireQueue {
             ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
             ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
             ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
-            ArrayList<u32>.new(), ArrayList<u32>.new(),
+            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
         ],
         retired_count: 0,
         reserved: 0,
@@ -106,7 +110,7 @@ pub fn RetireQueue.new(): RetireQueue {
 
 fn RetireQueue.set_idx_infallible(self: &mut RetireQueue, kind: ResourceKind, slot: u32, val: u32) {
     let k = kind.to_u32() as usize;
-    if (k >= 14 || (slot as usize) > 262144) {
+    if (k >= 16 || (slot as usize) > 262144) {
         self.index_incomplete = true;
         return;
     }
@@ -133,7 +137,7 @@ fn RetireQueue.set_idx_infallible(self: &mut RetireQueue, kind: ResourceKind, sl
 
 fn RetireQueue.clear_idx(self: &mut RetireQueue, kind: ResourceKind, slot: u32) {
     let k = kind.to_u32() as usize;
-    if (k >= 14) { return; }
+    if (k >= 16) { return; }
     unsafe {
         let list = (&raw mut self.slot_index).cast<ArrayList<u32>>().add(k);
         if ((slot as usize) < (*list).len()) {
@@ -151,7 +155,7 @@ fn usize_lo_u32(v: usize): u32 {
 
 fn RetireQueue.find_idx(self: &RetireQueue, kind: ResourceKind, slot: u32, generation: u32): usize? {
     let k = kind.to_u32() as usize;
-    if (k < 14) {
+    if (k < 16) {
         unsafe {
             let list = (&raw self.slot_index).cast<ArrayList<u32>>().add(k);
             if ((slot as usize) < (*list).len()) {
@@ -187,7 +191,7 @@ fn RetireQueue.find_idx(self: &RetireQueue, kind: ResourceKind, slot: u32, gener
 
 pub fn RetireQueue.find_active_gen(self: &RetireQueue, kind: ResourceKind, slot: u32): u32? {
     let k = kind.to_u32() as usize;
-    if (k < 14) {
+    if (k < 16) {
         unsafe {
             let list = (&raw self.slot_index).cast<ArrayList<u32>>().add(k);
             if ((slot as usize) < (*list).len()) {

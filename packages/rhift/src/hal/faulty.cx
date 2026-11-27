@@ -22,12 +22,16 @@ import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::string::StringView;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
 import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
+import types::BlasTriangleGeometry;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
@@ -42,10 +46,12 @@ import types::Extent2D;
 import types::ExternalInteropCaps;
 import types::ExternalSyncKind;
 import types::Format;
+import types::GpuCrashReport;
 import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
 import types::IndexFormat;
 import types::InstanceDesc;
+import types::MeshPipelineDesc;
 import types::MultiRenderPassDesc;
 import types::NativeWindow;
 import types::Picked;
@@ -54,6 +60,8 @@ import types::QueueKind;
 import types::SamplerExDesc;
 import types::Scissor;
 import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
 import types::Submission;
 import types::SubresourceTextureBarrier;
 import types::SwapchainExDesc;
@@ -1129,6 +1137,116 @@ pub unsafe fn Faulty.register_bindless_sampler(dev: RawDevice, samp_slot: u32, s
 pub unsafe fn Faulty.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
     unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<FaultyDevice>()).inner, index, generation); }
     dec_live();
+}
+
+pub unsafe fn Faulty.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.buffer_device_address((*fd).inner, slot, generation);
+    }
+}
+
+pub unsafe fn Faulty.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_mesh_pipeline((*fd).inner, desc);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_mesh_pipeline((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+    unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
+}
+
+pub unsafe fn Faulty.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.get_blas_prebuild_info((*fd).inner, geoms, flags);
+    }
+}
+
+pub unsafe fn Faulty.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.get_tlas_prebuild_info((*fd).inner, instance_count, flags);
+    }
+}
+
+pub unsafe fn Faulty.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.create_accel_struct((*fd).inner, kind, size);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+    unsafe { return B.accel_struct_device_address((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Faulty.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+    unsafe { B.destroy_accel_struct((*dev.ptr.cast<FaultyDevice>()).inner, slot, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+
+pub unsafe fn Faulty.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+    unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); }
+}
+
+pub unsafe fn Faulty.cmd_accel_struct_barrier(cl: RawCommandList) {
+    unsafe { B.cmd_accel_struct_barrier(cl); }
+}
+
+pub unsafe fn Faulty.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+    unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); }
+}
+
+pub unsafe fn Faulty.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        let rep = B.device_query_crash_report((*fd).inner);
+        if (rep.available || (*fd).lost.load() == 0) {
+            return rep;
+        }
+        var sum: u8[256] = [0; 256];
+        let msg = "faulty-injected-crash".bytes();
+        var n = msg.len();
+        if (n > 256) { n = 256; }
+        for (var i: usize = 0; i < n; i += 1) {
+            sum[i] = msg[i];
+        }
+        return GpuCrashReport {
+            available: true,
+            vendor_code: 0xDEAD0001,
+            breadcrumb_count: 1,
+            last_completed_op: 1,
+            page_fault_va: 0xDEAD0000,
+            summary: sum,
+            summary_len: n as u32,
+        };
+    }
 }
 
 pub unsafe fn Faulty.destroy_queue(dev: RawDevice, q: RawQueue) {

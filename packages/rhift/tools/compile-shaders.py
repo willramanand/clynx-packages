@@ -61,7 +61,16 @@ ENTRIES = (
     ("bindless_quad_vs", "bindless_quad.slang", "vs_main", "vertex"),
     ("bindless_quad_ps", "bindless_quad.slang", "ps_main", "fragment"),
     ("bindless_fill_cs", "bindless_fill.slang", "cs_main", "compute"),
+    ("mesh_tri_ms", "mesh_tri.slang", "ms_main", "mesh"),
+    ("mesh_tri_ps", "mesh_tri.slang", "ps_main", "fragment"),
+    ("rayquery_hit_cs", "rayquery_hit.slang", "cs_main", "compute"),
 )
+
+DXIL_PROFILES = {
+    "mesh_tri_ms": "sm_6_5",
+    "mesh_tri_ps": "sm_6_5",
+    "rayquery_hit_cs": "sm_6_5",
+}
 
 PROGRAMS = (
     ("triangle", "triangle.slang", ("triangle_vs", "triangle_ps")),
@@ -76,6 +85,8 @@ PROGRAMS = (
     ("shadow_cmp", "shadow_cmp.slang", ("shadow_cmp_vs", "shadow_cmp_ps")),
     ("bindless_quad", "bindless_quad.slang", ("bindless_quad_vs", "bindless_quad_ps")),
     ("bindless_fill", "bindless_fill.slang", ("bindless_fill_cs",)),
+    ("mesh_tri", "mesh_tri.slang", ("mesh_tri_ms", "mesh_tri_ps")),
+    ("rayquery_hit", "rayquery_hit.slang", ("rayquery_hit_cs",)),
 )
 
 TRACKED_LOCK_FILES = (
@@ -91,6 +102,8 @@ TRACKED_LOCK_FILES = (
     "shaders/shadow_cmp.slang",
     "shaders/bindless_quad.slang",
     "shaders/bindless_fill.slang",
+    "shaders/mesh_tri.slang",
+    "shaders/rayquery_hit.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -133,6 +146,12 @@ TRACKED_LOCK_FILES = (
     "shaders/out/bindless_quad_ps.spv",
     "shaders/out/bindless_fill_cs.dxil",
     "shaders/out/bindless_fill_cs.spv",
+    "shaders/out/mesh_tri_ms.dxil",
+    "shaders/out/mesh_tri_ms.spv",
+    "shaders/out/mesh_tri_ps.dxil",
+    "shaders/out/mesh_tri_ps.spv",
+    "shaders/out/rayquery_hit_cs.dxil",
+    "shaders/out/rayquery_hit_cs.spv",
     "shaders/src/gen_triangle.cx",
     "shaders/src/gen_mesh.cx",
     "shaders/src/gen_textured_quad.cx",
@@ -145,6 +164,8 @@ TRACKED_LOCK_FILES = (
     "shaders/src/gen_shadow_cmp.cx",
     "shaders/src/gen_bindless_quad.cx",
     "shaders/src/gen_bindless_fill.cx",
+    "shaders/src/gen_mesh_tri.cx",
+    "shaders/src/gen_rayquery_hit.cx",
 )
 
 
@@ -355,6 +376,8 @@ def _classify_binding_kind(type_obj: dict) -> int:
             if access in ("readWrite", "write"):
                 return 1  # BindingKind.storage_buffer
             return 4  # BindingKind.read_only_storage_buffer
+        if shape == "accelerationStructure":
+            return 8  # BindingKind.accel_struct
         if shape.startswith("texture"):
             access = type_obj.get("access", "read")
             if access in ("readWrite", "write"):
@@ -546,7 +569,8 @@ def compile_all(work: Path) -> dict[str, bytes]:
         if not src.is_file():
             raise Refused(f"shader source missing: {src}")
 
-        # DXIL (sm_6_0)
+        # DXIL (sm_6_0 default, or per-entry override e.g. sm_6_5 for mesh/rayquery)
+        dxil_profile = DXIL_PROFILES.get(name, "sm_6_0")
         dxil_out = work / f"{name}.dxil"
         dxil_cmd = [
             str(slangc),
@@ -558,7 +582,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
             "-target",
             "dxil",
             "-profile",
-            "sm_6_0",
+            dxil_profile,
             "-warnings-as-errors",
             "all",
             "-dxc-path",

@@ -6,7 +6,9 @@ import gen_bindless_quad;
 import gen_compute_fill;
 import gen_dual_blend_quad;
 import gen_mesh;
+import gen_mesh_tri;
 import gen_mrt_quad;
+import gen_rayquery_hit;
 import gen_ro_storage_quad;
 import gen_shadow_cmp;
 import gen_storage_tex;
@@ -56,6 +58,12 @@ pub const BINDLESS_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/bindless_quad_
 pub const BINDLESS_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/bindless_quad_ps.spv");
 pub const BINDLESS_FILL_CS_DXIL: Slice<u8> = @build::embed("../out/bindless_fill_cs.dxil");
 pub const BINDLESS_FILL_CS_SPV: Slice<u8> = @build::embed("../out/bindless_fill_cs.spv");
+pub const MESH_TRI_MS_DXIL: Slice<u8> = @build::embed("../out/mesh_tri_ms.dxil");
+pub const MESH_TRI_PS_DXIL: Slice<u8> = @build::embed("../out/mesh_tri_ps.dxil");
+pub const MESH_TRI_MS_SPV: Slice<u8> = @build::embed("../out/mesh_tri_ms.spv");
+pub const MESH_TRI_PS_SPV: Slice<u8> = @build::embed("../out/mesh_tri_ps.spv");
+pub const RAYQUERY_HIT_CS_DXIL: Slice<u8> = @build::embed("../out/rayquery_hit_cs.dxil");
+pub const RAYQUERY_HIT_CS_SPV: Slice<u8> = @build::embed("../out/rayquery_hit_cs.spv");
 
 pub fn triangle_vs_dxil(): Slice<u8> {
     return TRIANGLE_VS_DXIL;
@@ -123,6 +131,12 @@ pub fn bindless_quad_vs_spv(): Slice<u8> { return BINDLESS_QUAD_VS_SPV; }
 pub fn bindless_quad_ps_spv(): Slice<u8> { return BINDLESS_QUAD_PS_SPV; }
 pub fn bindless_fill_cs_dxil(): Slice<u8> { return BINDLESS_FILL_CS_DXIL; }
 pub fn bindless_fill_cs_spv(): Slice<u8> { return BINDLESS_FILL_CS_SPV; }
+pub fn mesh_tri_ms_dxil(): Slice<u8> { return MESH_TRI_MS_DXIL; }
+pub fn mesh_tri_ps_dxil(): Slice<u8> { return MESH_TRI_PS_DXIL; }
+pub fn mesh_tri_ms_spv(): Slice<u8> { return MESH_TRI_MS_SPV; }
+pub fn mesh_tri_ps_spv(): Slice<u8> { return MESH_TRI_PS_SPV; }
+pub fn rayquery_hit_cs_dxil(): Slice<u8> { return RAYQUERY_HIT_CS_DXIL; }
+pub fn rayquery_hit_cs_spv(): Slice<u8> { return RAYQUERY_HIT_CS_SPV; }
 
 fn is_valid_dxil(bytes: Slice<u8>): bool {
     if (bytes.len() < 32) {
@@ -224,6 +238,12 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_spv16(bindless_quad_ps_spv()), "bindless_quad_ps.spv invalid SPIR-V 1.6");
     assert(is_valid_dxil(bindless_fill_cs_dxil()), "bindless_fill_cs.dxil invalid DXBC");
     assert(is_valid_spv16(bindless_fill_cs_spv()), "bindless_fill_cs.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(mesh_tri_ms_dxil()), "mesh_tri_ms.dxil invalid DXBC");
+    assert(is_valid_dxil(mesh_tri_ps_dxil()), "mesh_tri_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(mesh_tri_ms_spv()), "mesh_tri_ms.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(mesh_tri_ps_spv()), "mesh_tri_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(rayquery_hit_cs_dxil()), "rayquery_hit_cs.dxil invalid DXBC");
+    assert(is_valid_spv16(rayquery_hit_cs_spv()), "rayquery_hit_cs.spv invalid SPIR-V 1.6");
 }
 
 test "reflected_shader_metadata_valid" {
@@ -271,4 +291,12 @@ test "reflected_shader_metadata_valid" {
     assert(gen_bindless_fill::BINDING_COUNT == 2, "bindless_fill bindings");
     assert(gen_bindless_fill::WORKGROUP_SIZE_X == 64, "bindless_fill workgroup");
     assert(gen_bindless_fill::verify_layout(), "bindless_fill layout mismatch");
+    assert(gen_mesh_tri::PUSH_CONSTANT_BYTES == 16, "mesh_tri push");
+    assert(gen_mesh_tri::BINDING_COUNT == 0, "mesh_tri bindings");
+    assert(gen_mesh_tri::verify_layout(), "mesh_tri layout mismatch");
+    assert(gen_rayquery_hit::PUSH_CONSTANT_BYTES == 0, "rayquery_hit push");
+    assert(gen_rayquery_hit::BINDING_COUNT == 2, "rayquery_hit bindings");
+    assert(gen_rayquery_hit::BINDING_SCENE_SLOT == 0 && gen_rayquery_hit::BINDING_SCENE_KIND == 8, "rayquery_hit scene");
+    assert(gen_rayquery_hit::BINDING_OUT_BUF_SLOT == 1 && gen_rayquery_hit::BINDING_OUT_BUF_KIND == 1, "rayquery_hit out_buf");
+    assert(gen_rayquery_hit::verify_layout(), "rayquery_hit layout mismatch");
 }
