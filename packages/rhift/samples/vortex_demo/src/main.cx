@@ -83,6 +83,49 @@ struct MeshBuffers {
     index_count: u32;
 }
 
+struct MeshVertex {
+    pos: f32[3];
+    color: f32[4];
+}
+
+struct MeshVertexLayout {
+    stride: u32;
+    pos_offset: u32;
+    color_offset: u32;
+}
+
+const fn mesh_stride(): u32 { return memory::size_of<MeshVertex>() as u32; }
+const fn mesh_pos_offset(): u32 { return memory::offset_of<MeshVertex>(.pos) as u32; }
+const fn mesh_color_offset(): u32 { return memory::offset_of<MeshVertex>(.color) as u32; }
+
+const MESH_STRIDE: u32 = mesh_stride();
+const MESH_POS_OFFSET: u32 = mesh_pos_offset();
+const MESH_COLOR_OFFSET: u32 = mesh_color_offset();
+
+const fn compute_mesh_vertex_layout(): MeshVertexLayout {
+    return MeshVertexLayout {
+        stride: MESH_STRIDE,
+        pos_offset: MESH_POS_OFFSET,
+        color_offset: MESH_COLOR_OFFSET,
+    };
+}
+
+const MESH_LAYOUT: MeshVertexLayout = compute_mesh_vertex_layout();
+static_assert(MESH_STRIDE == 28, "MeshVertex stride must equal 28 bytes");
+static_assert(MESH_POS_OFFSET == 0, "MeshVertex.pos must start at offset 0");
+static_assert(MESH_COLOR_OFFSET == 12, "MeshVertex.color must start at offset 12");
+
+const fn mesh_vb_bindings(): VertexBinding[1] {
+    return [VertexBinding { binding: 0, stride: MESH_STRIDE, per_instance: false }];
+}
+
+fn mesh_va_attrs(): VertexAttribute[2] {
+    return [
+        VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: MESH_LAYOUT.pos_offset },
+        VertexAttribute { location: 1, binding: 0, format: Format.rgba32_float, offset: MESH_LAYOUT.color_offset },
+    ];
+}
+
 struct FrameMetrics {
     pixels: ArrayList<u8>;
     executed_passes: u32;
@@ -318,11 +361,8 @@ fn render_offscreen_vortex<B: Backend>(
     let img_bytes = (OFFSCREEN_H as usize) * (OFFSCREEN_PITCH as usize);
     let rb_buf = try dev.core.create_buffer(BufferDesc { size: img_bytes as u64, usage: rb_u, memory: MemoryUsage.readback });
 
-    let vb_bindings: VertexBinding[1] = [VertexBinding { binding: 0, stride: 28, per_instance: false }];
-    let va_attrs: VertexAttribute[2] = [
-        VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: 0 },
-        VertexAttribute { location: 1, binding: 0, format: Format.rgba32_float, offset: 12 },
-    ];
+    let vb_bindings = mesh_vb_bindings();
+    let va_attrs = mesh_va_attrs();
 
     let scene_pipe_desc = GraphicsPipelineDesc {
         vs_dxil: rhift_shaders::mesh_vs_dxil(),
