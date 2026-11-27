@@ -12,6 +12,7 @@ import tempfile
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "docs" / "perf-baselines-p4.json"
 CRUXC = "C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe"
+CRUX = "C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe"
 
 
 def evaluate_perf_gate(measured: dict, bin_sizes: dict, baseline: dict) -> list[str]:
@@ -51,6 +52,40 @@ def evaluate_perf_gate(measured: dict, bin_sizes: dict, baseline: dict) -> list[
         sz_limit = int(bb[key] * 1.5)
         if bin_sizes[key] > sz_limit:
             failures.append(f"{key} size {bin_sizes[key]} > {sz_limit}")
+
+    return failures
+
+
+def evaluate_gpu_perf_gate(gpu_measured: dict, baseline: dict) -> list[str]:
+    """Returns a list of GPU benchmark/parity/validation gate failure reasons."""
+    failures: list[str] = []
+    gm = baseline["gpu_measured"]
+
+    if gpu_measured.get("quads_10k_draw_calls") != 1:
+        failures.append(f"quads_10k_draw_calls {gpu_measured.get('quads_10k_draw_calls')} != 1")
+    if gpu_measured.get("idle_presents") != 0:
+        failures.append(f"idle_presents {gpu_measured.get('idle_presents')} != 0")
+    if gpu_measured.get("idle_skipped", 0) < 20:
+        failures.append(f"idle_skipped {gpu_measured.get('idle_skipped')} < 20")
+    if gpu_measured.get("debug_messages") != 0:
+        failures.append(f"debug_messages {gpu_measured.get('debug_messages')} != 0")
+    if gpu_measured.get("qoi_roundtrip_ok") is not True:
+        failures.append(f"qoi_roundtrip_ok {gpu_measured.get('qoi_roundtrip_ok')} is not True")
+
+    for diff_key in (
+        "d3d12_vs_vk_lumen_light_max_diff",
+        "d3d12_vs_vk_lumen_dark_max_diff",
+        "d3d12_vs_vk_ember_max_diff",
+    ):
+        val = gpu_measured.get(diff_key, 255)
+        if val > 3:
+            failures.append(f"{diff_key} {val} > 3")
+
+    for us_key in ("quads_10k_ssbo_us", "workbench_text_atlas_us", "layers_kawase_blur_us"):
+        limit = max(int(gm[us_key]) * 5, 50000)
+        val = gpu_measured.get(us_key, limit + 1)
+        if val > limit:
+            failures.append(f"{us_key} {val} > {limit}")
 
     return failures
 
@@ -97,8 +132,24 @@ def main() -> int:
             "ptah_cli_exe": cli_exe.stat().st_size,
         }
 
-    failures = evaluate_perf_gate(measured, bin_sizes, baseline)
-    print(json.dumps({"measured": measured, "binaries": bin_sizes, "failures": failures}, indent=2))
+    gpu_manifest = REPO_ROOT / "tools" / "ptah-gpu-bench" / "crux.toml"
+    gpu_build = subprocess.run(
+        [CRUX, "build", "--offline", "--release", "--manifest-path", str(gpu_manifest)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if gpu_build.returncode != 0:
+        raise RuntimeError(f"crux build --release {gpu_manifest} failed:\n{gpu_build.stdout}\n{gpu_build.stderr}")
+    gpu_exe = REPO_ROOT / "tools" / "ptah-gpu-bench" / ".crux" / "build" / "release" / "ptah_gpu_bench.exe"
+    gpu_run = subprocess.run([str(gpu_exe)], capture_output=True, text=True, timeout=60, check=False)
+    if gpu_run.returncode != 0:
+        print(gpu_run.stderr, file=sys.stderr)
+        return 2
+    gpu_measured = json.loads(gpu_run.stdout.strip().splitlines()[-1])
+
+    failures = evaluate_perf_gate(measured, bin_sizes, baseline) + evaluate_gpu_perf_gate(gpu_measured, baseline)
+    print(json.dumps({"measured": measured, "gpu_measured": gpu_measured, "binaries": bin_sizes, "failures": failures}, indent=2))
     if failures:
         return 1
     return 0

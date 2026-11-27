@@ -41,6 +41,7 @@ struct CachedTextureSlot {
     id: u32;
     width: u32;
     height: u32;
+    bpp: u32;
     tex: RawTextureParts;
     view: RawTextureViewParts;
     tex_key: ResourceKey;
@@ -85,6 +86,26 @@ pub fn GpuTextureTable.info(self: &GpuTextureTable, id: u32): CachedTextureInfo?
     return null;
 }
 
+pub fn GpuTextureTable.live_count(self: &GpuTextureTable): usize {
+    var cnt: usize = 0;
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (self.slots[i].alive) {
+            cnt += 1;
+        }
+    }
+    return cnt;
+}
+
+pub fn GpuTextureTable.estimated_bytes(self: &GpuTextureTable): u64 {
+    var total: u64 = 0;
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if (self.slots[i].alive) {
+            total += (self.slots[i].width as u64) * (self.slots[i].height as u64) * (self.slots[i].bpp as u64);
+        }
+    }
+    return total;
+}
+
 pub fn GpuTextureTable.insert<B: Backend>(
     self: &mut GpuTextureTable,
     core: &DeviceCore<B>,
@@ -93,6 +114,7 @@ pub fn GpuTextureTable.insert<B: Backend>(
     view: TextureView,
     initial_state: ResourceState,
     after: Submission,
+    bpp: u32,
 ) fails GpuError {
     if let idx = self.find_index(id) {
         try self.retire_at<B>(core, idx, after);
@@ -107,6 +129,7 @@ pub fn GpuTextureTable.insert<B: Backend>(
         id: id,
         width: w,
         height: h,
+        bpp: bpp,
         tex: tp,
         view: vp,
         tex_key: tk,
@@ -287,7 +310,7 @@ pub fn GpuTextureTable.ensure_rt<B: Backend>(
         err(e) => { step_err = e; },
     }
     if let view = move view_opt {
-        try self.insert<B>(core, id, move tex, move view, ResourceState.undefined, after);
+        try self.insert<B>(core, id, move tex, move view, ResourceState.undefined, after, fmt.byte_size());
         if let info = self.info(id) {
             return ok(info);
         }

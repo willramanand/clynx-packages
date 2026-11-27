@@ -106,12 +106,19 @@ class WorkbenchParityTest(unittest.TestCase):
         self.assertTrue(base_path.exists(), "docs/perf-baselines-p4.json must exist")
         data = json.loads(base_path.read_text(encoding="utf-8"))
         self.assertEqual(data["milestone"], "P4.3")
-        self.assertIn("Rhift G2", data["gpu_status"])
+        self.assertIn("EXECUTED", data["gpu_status"])
+        self.assertIn("Rhift", data["gpu_status"])
         m = data["ptah_crux_measured"]
         self.assertGreater(m["startup_compile_mount_frame_us"], 0)
         self.assertGreater(m["layout_10k_full_us"], m["layout_10k_incremental_us"])
         self.assertEqual(m["idle_events"], 0)
         self.assertGreater(data["comparison"]["working_set_reduction_ratio"], 1.0)
+        g = data["gpu_measured"]
+        self.assertEqual(g["quads_10k_draw_calls"], 1)
+        self.assertEqual(g["idle_presents"], 0)
+        self.assertGreaterEqual(g["idle_skipped"], 20)
+        self.assertEqual(g["debug_messages"], 0)
+        self.assertTrue(g["qoi_roundtrip_ok"])
 
     def test_perf_gate_evaluator_detects_regressions(self) -> None:
         sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -132,6 +139,28 @@ class WorkbenchParityTest(unittest.TestCase):
         bad_failures = check_perf_gate.evaluate_perf_gate(bad_measured, bad_sizes, baseline)
         self.assertTrue(any("peak_working_set_bytes" in f for f in bad_failures))
         self.assertTrue(any("ptah_cli_exe" in f for f in bad_failures))
+
+    def test_gpu_perf_gate_evaluator_detects_regressions(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import check_perf_gate
+
+        baseline = json.loads((REPO_ROOT / "docs" / "perf-baselines-p4.json").read_text(encoding="utf-8"))
+        self.assertEqual(check_perf_gate.evaluate_gpu_perf_gate(baseline["gpu_measured"], baseline), [])
+
+        bad_gpu = dict(baseline["gpu_measured"])
+        bad_gpu["quads_10k_draw_calls"] = 4
+        bad_gpu["idle_presents"] = 2
+        bad_gpu["debug_messages"] = 1
+        bad_gpu["qoi_roundtrip_ok"] = False
+        bad_gpu["d3d12_vs_vk_lumen_light_max_diff"] = 9
+        bad_gpu["quads_10k_ssbo_us"] = 999999
+        failures = check_perf_gate.evaluate_gpu_perf_gate(bad_gpu, baseline)
+        self.assertTrue(any("quads_10k_draw_calls" in f for f in failures))
+        self.assertTrue(any("idle_presents" in f for f in failures))
+        self.assertTrue(any("debug_messages" in f for f in failures))
+        self.assertTrue(any("qoi_roundtrip_ok" in f for f in failures))
+        self.assertTrue(any("d3d12_vs_vk_lumen_light_max_diff" in f for f in failures))
+        self.assertTrue(any("quads_10k_ssbo_us" in f for f in failures))
 
 
 if __name__ == "__main__":

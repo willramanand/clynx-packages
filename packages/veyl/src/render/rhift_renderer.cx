@@ -162,6 +162,21 @@ pub struct RenderFrameResult {
     pub submission: Submission;
 }
 
+pub struct GpuTelemetry {
+    pub total_frames: u64;
+    pub total_presents: u64;
+    pub idle_present_skips: u64;
+    pub cached_image_count: usize;
+    pub cached_image_bytes: u64;
+    pub glyph_atlas_bytes: u64;
+    pub upload_ring_bytes: u64;
+    pub last_dirty_rects_sent: u32;
+    pub last_graph_passes: u32;
+    pub last_graph_culled: u32;
+    pub last_atlas_subrect_uploads: u32;
+    pub debug_messages: u64;
+}
+
 fn empty_submission(queue: QueueId): Submission {
     return Submission { queue: queue, serial: Serial.from_repr(0) };
 }
@@ -1900,6 +1915,7 @@ pub struct RhiftRenderer<B: Backend> {
     res: RendererResources;
     pub cfg: RendererConfig;
     pub damage: DamageTracker;
+    pub total_presents: u64;
     pub idle_present_skips: u64;
     pub last_sub: Submission;
     pub last_dirty_rects_sent: u32;
@@ -2002,6 +2018,7 @@ pub fn RhiftRenderer.from_device(
                             },
                             cfg: cfg,
                             damage: DamageTracker.new(),
+                            total_presents: 0,
                             idle_present_skips: 0,
                             last_sub: init_sub,
                             last_dirty_rects_sent: 0,
@@ -2056,6 +2073,23 @@ pub fn RhiftRenderer.is_device_lost(self: &RhiftRenderer<B>): bool {
 
 pub fn RhiftRenderer.debug_message_count(self: &RhiftRenderer<B>): u64 {
     return self.dev.core.debug_message_count();
+}
+
+pub fn RhiftRenderer.telemetry(self: &RhiftRenderer<B>): GpuTelemetry {
+    return GpuTelemetry {
+        total_frames: self.res.frame_counter,
+        total_presents: self.total_presents,
+        idle_present_skips: self.idle_present_skips,
+        cached_image_count: self.res.images.live_count(),
+        cached_image_bytes: self.res.images.estimated_bytes(),
+        glyph_atlas_bytes: self.res.glyph_atlas.estimated_bytes(),
+        upload_ring_bytes: self.cfg.upload_bytes_per_frame * (self.cfg.frames_in_flight as u64),
+        last_dirty_rects_sent: self.last_dirty_rects_sent,
+        last_graph_passes: self.last_graph_passes,
+        last_graph_culled: self.last_graph_culled,
+        last_atlas_subrect_uploads: self.last_atlas_subrect_uploads,
+        debug_messages: self.dev.core.debug_message_count(),
+    };
 }
 
 pub fn RhiftRenderer.external_interop_caps(self: &RhiftRenderer<B>): ExternalInteropCaps {
@@ -2231,9 +2265,9 @@ fn RhiftRenderer.upload_texture_bytes(
 
             try self.dev.core.retire_buffer(move stage, self.last_sub);
             if (table_kind == 0) {
-                try self.res.images.insert<B>(&self.dev.core, id, move tex, move view, ResourceState.shader_read, self.last_sub);
+                try self.res.images.insert<B>(&self.dev.core, id, move tex, move view, ResourceState.shader_read, self.last_sub, bpp);
             } else {
-                try self.res.glyph_atlas.insert<B>(&self.dev.core, GLYPH_ATLAS_SLOT_ID, move tex, move view, ResourceState.shader_read, self.last_sub);
+                try self.res.glyph_atlas.insert<B>(&self.dev.core, GLYPH_ATLAS_SLOT_ID, move tex, move view, ResourceState.shader_read, self.last_sub, bpp);
             }
             return ok();
         } else {
@@ -3441,6 +3475,7 @@ fn SwapchainBacking.present_acquired<B: Backend>(
     }
 
     if let s = pres_sub {
+        r.total_presents += 1;
         res.presented = true;
         res.submission = s;
         return ok(res);

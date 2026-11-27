@@ -1,6 +1,6 @@
 {
   "milestone": "P4.3",
-  "gpu_status": "UNEXECUTED - blocked on Rhift G2 (headless NullRenderer + Win32 HWND idle loop measured)",
+  "gpu_status": "EXECUTED - Windows D3D12 + Vulkan 1.3 via Rhift 2628766 (0 debug messages)",
   "binaries_release_bytes": {
     "ptah_bench_exe": 587264,
     "ptah_cli_exe": 627200
@@ -42,5 +42,22 @@
   "comparison": {
     "working_set_reduction_ratio": 16.06,
     "private_bytes_reduction_ratio": 48.24
+  },
+  "gpu_measured": {
+    "quads_10k_ssbo_us": 4862,
+    "quads_10k_draw_calls": 1,
+    "workbench_text_atlas_us": 2979,
+    "layers_kawase_blur_us": 5916,
+    "graph_passes": 20,
+    "idle_presents": 0,
+    "idle_skipped": 20,
+    "d3d12_vs_vk_lumen_light_max_diff": 0,
+    "d3d12_vs_vk_lumen_dark_max_diff": 0,
+    "d3d12_vs_vk_ember_max_diff": 0,
+    "qoi_roundtrip_ok": true,
+    "lumen_light_qoi_bytes": 43547,
+    "ember_ash_qoi_bytes": 23740,
+    "vram_tracked_bytes": 8650752,
+    "debug_messages": 0
   }
 }
