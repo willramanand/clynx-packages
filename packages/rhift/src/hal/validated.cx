@@ -12,6 +12,7 @@ import hal::backend::RawAcquired;
 import hal::backend::RawCommandList;
 import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
+import hal::backend::RawExportedDmabuf;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
 import hal::backend::RawSlot;
@@ -33,9 +34,13 @@ import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
 import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
 import types::Format;
 import types::GpuHeapDesc;
 import types::GraphicsPipelineDesc;
@@ -477,12 +482,13 @@ pub unsafe fn Validated.swapchain_present(
     gfx_q: RawQueue,
     sc: RawSwapchain,
     image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         let vsc = sc.ptr.cast<ValidatedSwapchain>();
         untrack_sc_held(&mut *vsc);
-        return B.swapchain_present((*vd).inner, gfx_q, (*vsc).inner, image_index);
+        return B.swapchain_present((*vd).inner, gfx_q, (*vsc).inner, image_index, dirty_rects);
     }
 }
 
@@ -492,6 +498,7 @@ pub unsafe fn Validated.swapchain_submit_present(
     sc: RawSwapchain,
     cl: RawCommandList,
     image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
@@ -512,7 +519,7 @@ pub unsafe fn Validated.swapchain_submit_present(
             }
         }
         untrack_sc_held(&mut *vsc);
-        return B.swapchain_submit_present((*vd).inner, gfx_q, (*vsc).inner, vcl.inner, image_index);
+        return B.swapchain_submit_present((*vd).inner, gfx_q, (*vsc).inner, vcl.inner, image_index, dirty_rects);
     }
 }
 
@@ -1267,6 +1274,36 @@ pub unsafe fn Validated.queue_native_family(q: RawQueue): u32 {
 
 pub unsafe fn Validated.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
     unsafe { return B.texture_native_handle((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+}
+
+pub unsafe fn Validated.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
+    unsafe { return B.external_interop_caps((*dev.ptr.cast<ValidatedDevice>()).inner); }
+}
+
+pub unsafe fn Validated.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError {
+    unsafe {
+        let vd = dev.ptr.cast<ValidatedDevice>();
+        let exp = try B.create_exportable_dmabuf_texture((*vd).inner, desc);
+        track_tex((*vd).shared.get(), exp.slot);
+        return ok(exp);
+    }
+}
+
+pub unsafe fn Validated.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+    unsafe {
+        let vd = dev.ptr.cast<ValidatedDevice>();
+        let slot = try B.import_dmabuf_texture((*vd).inner, desc);
+        track_tex((*vd).shared.get(), slot);
+        return ok(slot);
+    }
+}
+
+pub unsafe fn Validated.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+    unsafe { return B.queue_export_sync_fd((*dev.ptr.cast<ValidatedDevice>()).inner, q, kind); }
+}
+
+pub unsafe fn Validated.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+    unsafe { return B.queue_import_wait_sync_fd((*dev.ptr.cast<ValidatedDevice>()).inner, q, fd, kind); }
 }
 
 pub unsafe fn Validated.destroy_queue(dev: RawDevice, q: RawQueue) {

@@ -27,6 +27,7 @@ pub enum FeatureId {
     timeline,
     dynamic_rendering,
     swapchain,
+    external_interop,
 }
 
 pub enum InvalidKind {

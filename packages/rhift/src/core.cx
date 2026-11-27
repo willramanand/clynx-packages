@@ -21,6 +21,7 @@ import hal::backend::OpenedDevice;
 import hal::backend::RawCommandList;
 import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
+import hal::backend::RawExportedDmabuf;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
 import hal::backend::RawSlot;
@@ -48,9 +49,14 @@ import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DeviceId;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
 import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
 import types::Feature;
 import types::FeatureSet;
 import types::Format;
@@ -60,6 +66,7 @@ import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
+import types::MAX_DIRTY_RECTS;
 import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
@@ -1213,6 +1220,133 @@ pub fn DeviceCore.native_texture_handle(self: &DeviceCore<B>, tex: &Texture): us
         unsafe { return B.texture_native_handle(dev, tex.res_key.slot, tex.res_key.generation); }
     }
     return null;
+}
+
+// Linear owner for a dmabuf-exportable texture and its exported POSIX fd metadata.
+// Caller owns both the texture (consume via `.into_texture()` then retire via `DeviceCore.retire_texture`)
+// and `info().fd` (close or pass to compositor).
+pub linear struct ExportedDmabufTexture {
+    tex: Texture;
+    export_info: DmabufExportInfo;
+}
+
+pub fn ExportedDmabufTexture.info(self: &ExportedDmabufTexture): DmabufExportInfo {
+    return self.export_info;
+}
+
+pub fn ExportedDmabufTexture.into_texture(self: ExportedDmabufTexture): Texture {
+    let ExportedDmabufTexture { tex, export_info: _ } = move self;
+    return move tex;
+}
+
+pub fn ExportedDmabufTexture.abandon(self: ExportedDmabufTexture) {
+    let ExportedDmabufTexture { tex, export_info: _ } = move self;
+    (move tex).abandon();
+}
+
+pub fn DeviceCore.external_interop_caps(self: &DeviceCore<B>): ExternalInteropCaps {
+    if let dev = self.raw {
+        unsafe { return B.external_interop_caps(dev); }
+    }
+    return ExternalInteropCaps.none();
+}
+
+// Creates a linear-tiling texture backed by exportable Linux dmabuf memory and returns
+// both the Rhift `Texture` and the exported `DmabufExportInfo` (POSIX fd + pitch + DRM format/modifier).
+// Returns `GpuError.unsupported` on non-Linux backends or adapters lacking dmabuf support.
+pub fn DeviceCore.create_exportable_dmabuf_texture(
+    self: &DeviceCore<B>,
+    desc: TextureDesc,
+): ExportedDmabufTexture fails GpuError {
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mip_levels == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.depth != 1 || desc.mip_levels != 1 || desc.sample_count != 1) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let exp = try B.create_exportable_dmabuf_texture(dev, &desc);
+            match self.track_resource(ResourceKind.texture, exp.slot.slot, exp.slot.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_texture(dev, exp.slot.slot, exp.slot.generation);
+                    return err(e);
+                },
+            }
+            return ok(ExportedDmabufTexture {
+                tex: Texture {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: exp.slot.slot, generation: exp.slot.generation },
+                    tex_width: desc.width,
+                    tex_height: desc.height,
+                    tex_mip_levels: desc.mip_levels,
+                    tex_sample_count: desc.sample_count,
+                    tex_format: desc.format,
+                    tex_usage: desc.usage,
+                    has_heap: false,
+                    heap_slot: 0,
+                    heap_gen: 0,
+                    heap_alloc: null,
+                },
+                export_info: exp.info,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Imports an external Linux dmabuf fd as a Rhift `Texture`.
+// SAFETY: Caller guarantees `desc.fd` is a valid open dmabuf file descriptor matching
+// `desc.width`, `desc.height`, `desc.format`, `desc.offset`, `desc.row_pitch`, and `desc.size`.
+// Follows Vulkan `VK_KHR_external_memory_fd` ownership rules: on success, ownership of `desc.fd`
+// transfers to the backend (caller must NOT close it); on error, caller retains ownership.
+pub unsafe fn DeviceCore.import_dmabuf_texture(
+    self: &DeviceCore<B>,
+    desc: DmabufImportDesc,
+): Texture fails GpuError {
+    if (desc.fd < 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    if (desc.width == 0 || desc.height == 0 || desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let bpp = desc.format.byte_size();
+    if (bpp == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let min_pitch = (desc.width as u64) * (bpp as u64);
+    if ((desc.row_pitch as u64) < min_pitch) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let rs = try B.import_dmabuf_texture(dev, &desc);
+            match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_texture(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+            return ok(Texture {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                tex_width: desc.width,
+                tex_height: desc.height,
+                tex_mip_levels: 1,
+                tex_sample_count: 1,
+                tex_format: desc.format,
+                tex_usage: desc.usage,
+                has_heap: false,
+                heap_slot: 0,
+                heap_gen: 0,
+                heap_alloc: null,
+            });
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 // Adopts a host-owned native texture (`ID3D12Resource*` / `VkImage`) without taking sole ownership:
@@ -3287,8 +3421,10 @@ pub unsafe fn Queue.present_raw_index(
     if let dev = core.raw {
         if let q = self.raw {
             swap.held_image = null;
+            let dummy_rect = DirtyRect { x: 0, y: 0, width: 0, height: 0 };
             unsafe {
-                let s = try B.swapchain_present(dev, q, swap.raw, image_index);
+                let empty_rects = Slice<DirtyRect>.from_raw_parts(&dummy_rect, &raw dummy_rect, 0);
+                let s = try B.swapchain_present(dev, q, swap.raw, image_index, empty_rects);
                 self.last_serial = s;
                 return ok(Submission { queue: self.queue_id, serial: s });
             }
@@ -3647,6 +3783,22 @@ pub fn Queue.submit_batch(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
+fn validate_dirty_rects(dirty_rects: Slice<DirtyRect>, ext: Extent2D) fails GpuError {
+    if (dirty_rects.len() > MAX_DIRTY_RECTS) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    for (var i: usize = 0; i < dirty_rects.len(); i += 1) {
+        let r = dirty_rects[i];
+        if (r.width == 0 || r.height == 0) {
+            return err(GpuError.invalid { what: InvalidKind.zero_size });
+        }
+        if (r.x > ext.width || r.y > ext.height || r.width > ext.width - r.x || r.height > ext.height - r.y) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+    }
+    return ok();
+}
+
 // Presents an acquired swapchain image (consuming the linear `FrameImage<B>`) and returns the
 // timeline Submission serial for the present.
 pub fn Queue.present(
@@ -3654,7 +3806,20 @@ pub fn Queue.present(
     core: &DeviceCore<B>,
     image: FrameImage<B>,
 ): Submission fails GpuError {
-    let FrameImage { swap, img_index, .. } = move image;
+    let empty_rects: DirtyRect[1] = [DirtyRect { x: 0, y: 0, width: 0, height: 0 }];
+    return self.present_dirty(core, move image, (&empty_rects)[0..0]);
+}
+
+// Presents an acquired swapchain image with optional compositor damage/dirty rectangles
+// (`IDXGISwapChain1::Present1` on D3D12 after initial full present; `VK_KHR_incremental_present`
+// when supported on Vulkan; graceful full-present fallback otherwise).
+pub fn Queue.present_dirty(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    image: FrameImage<B>,
+    dirty_rects: Slice<DirtyRect>,
+): Submission fails GpuError {
+    let FrameImage { swap, img_index, img_extent, .. } = move image;
     if (self.device_id.repr() != core.dev_id.repr() || swap.dev_id.repr() != self.device_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
@@ -3664,15 +3829,12 @@ pub fn Queue.present(
     if (!swap.alive) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
+    try validate_dirty_rects(dirty_rects, img_extent);
     if let dev = core.raw {
         if let q = self.raw {
             swap.held_image = null;
-            // SAFETY: `dev`, `q`, and `swap.raw` belong to the same live device of backend `B`.
-            // Clearing `swap.held_image` here prevents double-skip if `swapchain_present` fails
-            // after consuming the backend's held state; Vulkan keeps its own internal `held_image`
-            // latched until `queue_submit2` actually consumes the acquire semaphore.
             unsafe {
-                let s = try B.swapchain_present(dev, q, swap.raw, img_index);
+                let s = try B.swapchain_present(dev, q, swap.raw, img_index, dirty_rects);
                 self.last_serial = s;
                 return ok(Submission { queue: self.queue_id, serial: s });
             }
@@ -3690,8 +3852,20 @@ pub fn Queue.submit_present(
     cl: CommandList<B>,
     image: FrameImage<B>,
 ): Submission fails GpuError {
+    let empty_rects: DirtyRect[1] = [DirtyRect { x: 0, y: 0, width: 0, height: 0 }];
+    return self.submit_present_dirty(core, move cl, move image, (&empty_rects)[0..0]);
+}
+
+// Submits a recorded `CommandList<B>` and presents `image` with optional compositor dirty rects.
+pub fn Queue.submit_present_dirty(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    cl: CommandList<B>,
+    image: FrameImage<B>,
+    dirty_rects: Slice<DirtyRect>,
+): Submission fails GpuError {
     let CommandList { raw, dev_id, cmd_kind, label_depth } = move cl;
-    let FrameImage { swap, img_index, .. } = move image;
+    let FrameImage { swap, img_index, img_extent, .. } = move image;
     unsafe {
         var i: u32 = 0;
         while (i < label_depth) {
@@ -3714,11 +3888,18 @@ pub fn Queue.submit_present(
         unsafe { B.cmd_abandon(raw); }
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
+    match validate_dirty_rects(dirty_rects, img_extent) {
+        ok() => {},
+        err(e) => {
+            unsafe { B.cmd_abandon(raw); }
+            return err(e);
+        },
+    }
     if let dev = core.raw {
         if let q = self.raw {
             swap.held_image = null;
             unsafe {
-                let s = try B.swapchain_submit_present(dev, q, swap.raw, raw, img_index);
+                let s = try B.swapchain_submit_present(dev, q, swap.raw, raw, img_index, dirty_rects);
                 self.last_serial = s;
                 return ok(Submission { queue: self.queue_id, serial: s });
             }
@@ -3736,6 +3917,65 @@ pub fn Queue.submit_and_present(
     image: FrameImage<B>,
 ): Submission fails GpuError {
     return self.submit_present(core, move cl, move image);
+}
+
+// Convenience alias for `Queue.submit_present_dirty`.
+pub fn Queue.submit_and_present_dirty(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    cl: CommandList<B>,
+    image: FrameImage<B>,
+    dirty_rects: Slice<DirtyRect>,
+): Submission fails GpuError {
+    return self.submit_present_dirty(core, move cl, move image, dirty_rects);
+}
+
+// Exports a Linux sync_file / opaque semaphore fd signaled when all prior work on this queue
+// completes (for Wayland `linux-drm-syncobj` / compositor sync interop).
+// Caller owns the returned POSIX fd and must close it (or transfer it to the compositor).
+pub fn Queue.export_sync_fd(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    kind: ExternalSyncKind,
+): i32 fails GpuError {
+    if (self.device_id.repr() != core.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            unsafe {
+                return B.queue_export_sync_fd(dev, q, kind);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Enqueues a GPU-side wait on an external Linux sync_file / opaque semaphore fd before subsequent
+// submissions on this queue.
+// SAFETY: Caller guarantees `fd` is a valid open POSIX sync/semaphore fd matching `kind`.
+// Follows Vulkan `VK_KHR_external_semaphore_fd` ownership rules: on success, ownership of `fd`
+// transfers to the backend (caller must NOT close it); on error, caller retains ownership.
+pub unsafe fn Queue.import_wait_sync_fd(
+    self: &mut Queue<B>,
+    core: &DeviceCore<B>,
+    fd: i32,
+    kind: ExternalSyncKind,
+) fails GpuError {
+    if (fd < 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    if (self.device_id.repr() != core.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if let dev = core.raw {
+        if let q = self.raw {
+            unsafe {
+                return B.queue_import_wait_sync_fd(dev, q, fd, kind);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 // Skips presenting an acquired swapchain image (e.g. on `.suboptimal` before `resize`), consuming

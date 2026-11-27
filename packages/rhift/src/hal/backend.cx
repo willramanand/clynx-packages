@@ -24,9 +24,14 @@ import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
 import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
 import types::FeatureSet;
 import types::Format;
 import types::GpuHeapDesc;
@@ -96,6 +101,11 @@ pub struct RawAcquired {
     pub height: u32;
     pub tex_slot: RawSlot;
     pub view_slot: RawSlot;
+}
+
+pub struct RawExportedDmabuf {
+    pub slot: RawSlot;
+    pub info: DmabufExportInfo;
 }
 
 pub fn box_raw<T>(val: T): void* fails GpuError {
@@ -237,6 +247,7 @@ pub interface Backend {
         gfx_q: RawQueue,
         sc: RawSwapchain,
         image_index: u32,
+        dirty_rects: Slice<DirtyRect>,
     ): Serial fails GpuError;
     unsafe fn swapchain_submit_present(
         dev: RawDevice,
@@ -244,6 +255,7 @@ pub interface Backend {
         sc: RawSwapchain,
         cl: RawCommandList,
         image_index: u32,
+        dirty_rects: Slice<DirtyRect>,
     ): Serial fails GpuError;
     unsafe fn swapchain_skip(
         dev: RawDevice,
@@ -438,6 +450,13 @@ pub interface Backend {
     unsafe fn queue_native_handle(q: RawQueue): usize?;
     unsafe fn queue_native_family(q: RawQueue): u32;
     unsafe fn texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize?;
+
+    // Priority 3: Linux Vulkan dmabuf / syncobj external interop (returns unsupported on other backends).
+    unsafe fn external_interop_caps(dev: RawDevice): ExternalInteropCaps;
+    unsafe fn create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError;
+    unsafe fn import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError;
+    unsafe fn queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError;
+    unsafe fn queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError;
 
     unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
     unsafe fn destroy_device(dev: RawDevice);

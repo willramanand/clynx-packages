@@ -42,6 +42,7 @@ rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by 
 rhift::hal::d3d12::D3d12.queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::d3d12::D3d12.queue_submit: fixed-size command list submission array bounded by batch len
 rhift::hal::d3d12::D3d12.swapchain_resize: constant DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (64) fits u32
+rhift::hal::d3d12::dxgi_present1_raw: calls DXGI IDXGISwapChain3Vtbl.Present1 COM vtable C function pointer
 rhift::hal::d3d12::dxgi_present_raw: calls DXGI IDXGISwapChain3Vtbl.Present COM vtable C function pointer
 rhift::hal::d3d12::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingleObject C function pointers
 rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
@@ -61,6 +62,7 @@ rhift::retire::RetireQueue.retire: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parent: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parents: loop index bounded by entries.len()
 rhift_d3d12::d3d12::ID3D12Device.GetDeviceRemovedReason: calls D3D12 COM vtable C function pointer
+rhift_d3d12::d3d12::ID3D12Fence.GetCompletedValue: calls D3D12 COM vtable C function pointer
 rhift_d3d12::d3d12::ID3D12GraphicsCommandList.Close: calls D3D12 COM vtable C function pointer
 rhift_d3d12::d3d12::ID3D12GraphicsCommandList.EndEvent: calls D3D12 COM vtable C function pointer
 rhift_d3d12::d3d12::ID3D12InfoQueue.GetNumStoredMessages: calls D3D12 COM vtable C function pointer
@@ -71,6 +73,7 @@ std::collection::array_list::$drop.ArrayList: drop loop bounded by self.len
 std::collection::array_list::ArrayList.index: callers check idx < len before indexing
 std::collection::array_list::ArrayList.index_mut: callers check idx < len before indexing
 std::collection::array_list::ArrayList.push_within_capacity: only called after try_reserve succeeds
+std::collection::array_list::ArrayList.swap_remove: callers check idx < len before swap_remove
 std::collection::array_list::ArrayList.truncate: loop bounded by self.len
 std::collection::array_list::ArrayList.try_reserve: checked capacity growth returns AllocError on overflow/OOM
 std::memory::alloc_ref::$drop.AllocRef: invokes allocator vtable drop function pointer

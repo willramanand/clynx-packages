@@ -520,7 +520,10 @@ pub struct AllocRequirements {
 // Sentinel clear values: negative alpha (`clear_color[3] < 0.0`) or negative depth
 // (`clear_depth < 0.0`) tells D3D12 to pass `pOptimizedClearValue = null`, avoiding
 // `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE` warnings on reusable render targets.
-pub const CLEAR_COLOR_UNSPECIFIED: f32[4] = [-1.0, -1.0, -1.0, -1.0];
+// Exposed via function rather than cross-package `const f32[4]` (Crux E9000 workaround).
+pub fn clear_color_unspecified(): f32[4] {
+    return [-1.0, -1.0, -1.0, -1.0];
+}
 pub const CLEAR_DEPTH_UNSPECIFIED: f32 = -1.0;
 
 pub struct TextureDesc {
@@ -1082,6 +1085,69 @@ pub struct CacheFingerprint {
     pub device_id: u32;
     pub driver_version: u32;
     pub uuid: u8[16];
+}
+
+// =========================================================================
+// Priority 3: Dirty-rect partial present & Linux dmabuf/syncobj interop
+// =========================================================================
+
+pub const MAX_DIRTY_RECTS: usize = 256;
+
+pub struct DirtyRect {
+    pub x: u32;
+    pub y: u32;
+    pub width: u32;
+    pub height: u32;
+}
+
+pub struct DmabufExportInfo {
+    pub fd: i32;
+    pub offset: u64;
+    pub row_pitch: u32;
+    pub size: u64;
+    pub drm_format: u32;
+    pub modifier: u64;
+}
+
+pub struct DmabufImportDesc {
+    pub fd: i32;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+    pub usage: TextureUsageFlags;
+    pub offset: u64;
+    pub row_pitch: u32;
+    pub size: u64;
+    pub modifier: u64;
+}
+
+pub enum ExternalSyncKind impl ops::Eq {
+    sync_fd,
+    opaque_fd,
+}
+
+pub fn ExternalSyncKind.eq(self: &ExternalSyncKind, other: &ExternalSyncKind): bool {
+    let a: u32 = match *self { .sync_fd => 0, .opaque_fd => 1, };
+    let b: u32 = match *other { .sync_fd => 0, .opaque_fd => 1, };
+    return a == b;
+}
+
+pub struct ExternalInteropCaps {
+    pub dmabuf_export: bool;
+    pub dmabuf_import: bool;
+    pub sync_fd_export: bool;
+    pub sync_fd_import: bool;
+    pub opaque_fd_sync: bool;
+}
+
+pub fn ExternalInteropCaps.none(): ExternalInteropCaps {
+    return ExternalInteropCaps {
+        dmabuf_export: false,
+        dmabuf_import: false,
+        sync_fd_export: false,
+        sync_fd_import: false,
+        opaque_fd_sync: false,
+    };
 }
 
 test "flags_and_defaults_work" {

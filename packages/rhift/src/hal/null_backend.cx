@@ -2,6 +2,7 @@
 // Zero GPU or OS window dependency; tracks monotonic timelines, cross-queue waits, and fault injection.
 module hal::null_backend;
 
+import error::FeatureId;
 import error::GpuError;
 import error::InvalidKind;
 import error::LostReason;
@@ -12,6 +13,7 @@ import hal::backend::RawBoxGuard;
 import hal::backend::RawCommandList;
 import hal::backend::RawCommandPool;
 import hal::backend::RawDevice;
+import hal::backend::RawExportedDmabuf;
 import hal::backend::RawInstance;
 import hal::backend::RawQueue;
 import hal::backend::RawSlot;
@@ -41,9 +43,13 @@ import types::CacheFingerprint;
 import types::ComputePipelineDesc;
 import types::DebugLevel;
 import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
 import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
 import types::Feature;
 import types::FeatureSet;
 import types::Format;
@@ -247,6 +253,7 @@ struct NullSwapchain {
     injected_status: Atomic<u32>; // 0=none, 1=suboptimal, 2=out_of_date, 3=occluded
     injected_surface_lost: Atomic<u32>;
     present_count: Atomic<u64>;
+    dirty_present_count: Atomic<u64>;
     skip_count: Atomic<u64>;
     resize_count: Atomic<u64>;
     backstop_skip_count: Atomic<u64>;
@@ -259,18 +266,30 @@ fn null_sc_clear_slots(
 ) {
     var g = shared.store.lock();
     let st = g.get_mut();
-    for (var i: usize = 0; i < view_slots.len(); i += 1) {
-        let s = (*view_slots)[i];
-        let idx = s.slot as usize;
-        if (idx < st.views.len() && st.views[idx].alive && st.views[idx].generation == s.generation) {
-            st.views[idx].alive = false;
+    unsafe {
+        let vs = view_slots.as_slice();
+        let v_dst = st.views.as_mut_slice();
+        for (var i: usize = 0; i < vs.len(); i = i +% 1) {
+            let s = vs.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < v_dst.len()) {
+                let p = v_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    (*p).alive = false;
+                }
+            }
         }
-    }
-    for (var i: usize = 0; i < tex_slots.len(); i += 1) {
-        let s = (*tex_slots)[i];
-        let idx = s.slot as usize;
-        if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == s.generation) {
-            st.textures[idx].alive = false;
+        let ts = tex_slots.as_slice();
+        let t_dst = st.textures.as_mut_slice();
+        for (var i: usize = 0; i < ts.len(); i = i +% 1) {
+            let s = ts.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < t_dst.len()) {
+                let p = t_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    (*p).alive = false;
+                }
+            }
         }
     }
     view_slots.clear();
@@ -294,10 +313,11 @@ fn null_sc_alloc_slots(
     try view_slots.try_reserve(buffer_count as usize);
     var g = shared.store.lock();
     let st = g.get_mut();
-    for (var b: u32 = 0; b < buffer_count; b += 1) {
+    for (var b: u32 = 0; b < buffer_count; b = b +% 1) {
         var tslot = RawSlot { slot: 0, generation: 1 };
         var found_t = false;
-        for (var i: usize = 0; i < st.textures.len(); i += 1) {
+        var ti_u32: u32 = 0;
+        for (var i: usize = 0; i < st.textures.len(); i = i +% 1) {
             if (!st.textures[i].alive) {
                 var gen = st.textures[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
@@ -309,13 +329,14 @@ fn null_sc_alloc_slots(
                     generation: gen,
                     alive: true,
                 };
-                tslot = RawSlot { slot: i as u32, generation: gen };
+                tslot = RawSlot { slot: ti_u32, generation: gen };
                 found_t = true;
                 break;
             }
+            ti_u32 = ti_u32 +% 1;
         }
         if (!found_t) {
-            let idx = st.textures.len() as u32;
+            let idx = ti_u32;
             match st.textures.try_push(NullTextureSlot {
                 width: width,
                 height: height,
@@ -326,10 +347,10 @@ fn null_sc_alloc_slots(
             }) {
                 ok() => { tslot = RawSlot { slot: idx, generation: 1 }; },
                 err(e) => {
-                    for (var k: usize = 0; k < view_slots.len(); k += 1) {
+                    for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
                         st.views[(*view_slots)[k].slot as usize].alive = false;
                     }
-                    for (var k: usize = 0; k < tex_slots.len(); k += 1) {
+                    for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
                         st.textures[(*tex_slots)[k].slot as usize].alive = false;
                     }
                     view_slots.clear();
@@ -342,7 +363,8 @@ fn null_sc_alloc_slots(
 
         var vslot = RawSlot { slot: 0, generation: 1 };
         var found_v = false;
-        for (var i: usize = 0; i < st.views.len(); i += 1) {
+        var vi_u32: u32 = 0;
+        for (var i: usize = 0; i < st.views.len(); i = i +% 1) {
             if (!st.views[i].alive) {
                 var gen = st.views[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
@@ -354,13 +376,14 @@ fn null_sc_alloc_slots(
                     generation: gen,
                     alive: true,
                 };
-                vslot = RawSlot { slot: i as u32, generation: gen };
+                vslot = RawSlot { slot: vi_u32, generation: gen };
                 found_v = true;
                 break;
             }
+            vi_u32 = vi_u32 +% 1;
         }
         if (!found_v) {
-            let idx = st.views.len() as u32;
+            let idx = vi_u32;
             match st.views.try_push(NullViewSlot {
                 tex_slot: tslot.slot,
                 tex_gen: tslot.generation,
@@ -371,10 +394,10 @@ fn null_sc_alloc_slots(
             }) {
                 ok() => { vslot = RawSlot { slot: idx, generation: 1 }; },
                 err(e) => {
-                    for (var k: usize = 0; k < view_slots.len(); k += 1) {
+                    for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
                         st.views[(*view_slots)[k].slot as usize].alive = false;
                     }
-                    for (var k: usize = 0; k < tex_slots.len(); k += 1) {
+                    for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
                         st.textures[(*tex_slots)[k].slot as usize].alive = false;
                     }
                     view_slots.clear();
@@ -843,6 +866,7 @@ pub unsafe fn Null.create_swapchain(
             injected_status: Atomic<u32>.new(0),
             injected_surface_lost: Atomic<u32>.new(0),
             present_count: Atomic<u64>.new(0),
+            dirty_present_count: Atomic<u64>.new(0),
             skip_count: Atomic<u64>.new(0),
             resize_count: Atomic<u64>.new(0),
             backstop_skip_count: Atomic<u64>.new(0),
@@ -1028,6 +1052,7 @@ pub unsafe fn Null.swapchain_present(
     gfx_q: RawQueue,
     sc: RawSwapchain,
     image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
         let s = sc.ptr.cast<NullSwapchain>();
@@ -1041,6 +1066,9 @@ pub unsafe fn Null.swapchain_present(
         let serial = try Null.queue_signal(dev, gfx_q);
         (*s).held_image = null;
         discard (*s).present_count.fetch_add_wrapping(1);
+        if (dirty_rects.len() > 0) {
+            discard (*s).dirty_present_count.fetch_add_wrapping(1);
+        }
         return ok(serial);
     }
 }
@@ -1051,6 +1079,7 @@ pub unsafe fn Null.swapchain_submit_present(
     sc: RawSwapchain,
     cl: RawCommandList,
     image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
         let s = sc.ptr.cast<NullSwapchain>();
@@ -1066,7 +1095,16 @@ pub unsafe fn Null.swapchain_submit_present(
         let serial = try Null.queue_submit(dev, gfx_q, cl);
         (*s).held_image = null;
         discard (*s).present_count.fetch_add_wrapping(1);
+        if (dirty_rects.len() > 0) {
+            discard (*s).dirty_present_count.fetch_add_wrapping(1);
+        }
         return ok(serial);
+    }
+}
+
+pub unsafe fn Null.swapchain_dirty_present_count_raw(sc: RawSwapchain): u64 {
+    unsafe {
+        return (*sc.ptr.cast<NullSwapchain>()).dirty_present_count.load();
     }
 }
 
@@ -2701,6 +2739,38 @@ pub unsafe fn Null.texture_native_handle(dev: RawDevice, slot: u32, generation: 
         }
     }
     return null;
+}
+
+pub unsafe fn Null.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
+    discard dev;
+    return ExternalInteropCaps.none();
+}
+
+pub unsafe fn Null.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureDesc): RawExportedDmabuf fails GpuError {
+    discard dev;
+    discard desc;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn Null.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+    discard dev;
+    discard desc;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn Null.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+    discard dev;
+    discard q;
+    discard kind;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn Null.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+    discard dev;
+    discard q;
+    discard fd;
+    discard kind;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
 pub unsafe fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {

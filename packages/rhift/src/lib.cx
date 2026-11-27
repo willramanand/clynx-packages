@@ -29,6 +29,7 @@ pub import core::DepthCap;
 pub import core::Device;
 pub import core::DeviceCore;
 pub import core::DynamicRenderingCap;
+pub import core::ExportedDmabufTexture;
 pub import core::Features;
 pub import core::FrameImage;
 pub import core::GpuHeap;
@@ -124,8 +125,8 @@ pub import types::BufferBarrier;
 pub import types::BufferDesc;
 pub import types::BufferUsage;
 pub import types::BufferUsageFlags;
-pub import types::CLEAR_COLOR_UNSPECIFIED;
 pub import types::CLEAR_DEPTH_UNSPECIFIED;
+pub import types::clear_color_unspecified;
 pub import types::CacheFingerprint;
 pub import types::ColorAttachment;
 pub import types::CompareOp;
@@ -136,13 +137,18 @@ pub import types::DepthAttachment;
 pub import types::DepthStencilState;
 pub import types::DeviceDesc;
 pub import types::DeviceId;
+pub import types::DirtyRect;
 pub import types::DispatchIndirectArgs;
+pub import types::DmabufExportInfo;
+pub import types::DmabufImportDesc;
 pub import types::DrawArgs;
 pub import types::DrawIndexedArgs;
 pub import types::DrawIndirectArgs;
 pub import types::DrawIndexedIndirectArgs;
 pub import types::Epoch;
 pub import types::Extent2D;
+pub import types::ExternalInteropCaps;
+pub import types::ExternalSyncKind;
 pub import types::FEATURE_SET_T0_BITS;
 pub import types::Feature;
 pub import types::FeatureSet;
@@ -156,6 +162,7 @@ pub import types::IndexFormat;
 pub import types::InstanceDesc;
 pub import types::Limits;
 pub import types::LoadOp;
+pub import types::MAX_DIRTY_RECTS;
 pub import types::MemoryUsage;
 pub import types::NativeWindow;
 pub import types::OptionalResourceKey;
@@ -272,6 +279,15 @@ pub fn null_swapchain_stats(sc: &Swapchain<Null>): NullSwapchainStats {
         resize_count: 0,
         backstop_skip_count: 0,
     };
+}
+
+pub fn null_swapchain_dirty_present_count(sc: &Swapchain<Null>): u64 {
+    unsafe {
+        if let raw = sc.raw_handle() {
+            return Null.swapchain_dirty_present_count_raw(raw);
+        }
+    }
+    return 0;
 }
 
 pub fn null_resource_stats(core: &DeviceCore<Null>): NullResourceStats {
