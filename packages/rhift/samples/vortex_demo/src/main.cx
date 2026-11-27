@@ -335,7 +335,7 @@ fn render_offscreen_vortex<B: Backend>(
             depth_write: true,
             compare: CompareOp.less,
         },
-        blend: BlendState.defaults(),
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.back,
         front_face: FrontFace.ccw,
@@ -352,7 +352,7 @@ fn render_offscreen_vortex<B: Backend>(
         vs_spirv: rhift_shaders::mesh_vs_spv(),
         ps_spirv: rhift_shaders::mesh_ps_spv(),
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
+        depth_stencil: DepthStencilState { .. },
         blend: BlendState {
             enabled: true,
             src_color: BlendFactor.src_alpha,
@@ -587,7 +587,7 @@ fn run_windowed_vortex<B: Backend>(
         var dev = try inst.open(&adapter, DeviceDesc { request: req, frames_in_flight: 2 });
         var sw_cap_opt = dev.features.swapchain;
         if let sw_cap = sw_cap_opt {
-            var sc_desc = SwapchainDesc.defaults();
+            var sc_desc = SwapchainDesc { .. };
             sc_desc.width = win.width();
             sc_desc.height = win.height();
             var sc_opt: rhift::Swapchain<B>? = null;

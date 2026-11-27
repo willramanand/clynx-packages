@@ -279,7 +279,7 @@ fn test_validated_swapchain_render() fails GpuError {
             usage: src_u,
             clear_color: [0.0, 1.0, 0.0, 1.0],
         });
-        let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc.defaults());
+        let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc { .. });
 
         if let sc = &mut sc_opt {
             // Frame 1: Direct render to acquired FrameImage -> 0 hazards.
@@ -524,7 +524,7 @@ fn exercise_gpu_swapchain_render<B: Backend>(
             usage: src_u,
             clear_color: [0.0, 1.0, 0.0, 1.0],
         });
-        let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc.defaults());
+        let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc { .. });
 
         // Readback buffer (128x128, row pitch 512) to verify BOTH copy_texture_to_frame_image (top-left 64x64)
         // AND direct RenderPass clear on FrameImage.view_key() (bottom-right outside 64x64).

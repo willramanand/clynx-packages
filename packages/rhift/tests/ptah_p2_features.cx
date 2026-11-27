@@ -130,8 +130,8 @@ fn test_validated_null_p2(): i32 fails GpuError {
         usage: atlas_u,
         ..
     });
-    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc.defaults());
-    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc { .. });
+    let samp = try dev.core.create_sampler(SamplerDesc { .. });
 
     var rc: i32 = 0;
 
@@ -245,8 +245,8 @@ fn test_validated_null_p2(): i32 fails GpuError {
         vs_spirv: RO_VS_SPV,
         ps_spirv: RO_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.ccw,
@@ -268,7 +268,7 @@ fn test_validated_null_p2(): i32 fails GpuError {
         usage: rt_u,
         ..
     });
-    let dst_view = try dev.core.create_texture_view(&dst_tex, TextureViewDesc.defaults());
+    let dst_view = try dev.core.create_texture_view(&dst_tex, TextureViewDesc { .. });
 
     var sub_final = try dev.graphics.signal(&dev.core);
     if (rc == 0) {
@@ -408,11 +408,11 @@ fn run_p2_faulty_scenario(): i32 fails GpuError {
     }
     if (ferr == null) {
         if let a = &atlas_opt {
-            match dev.core.create_texture_view(a, TextureViewDesc.defaults()) { ok(v) => { view_opt = move v; }, err(e) => { ferr = e; } }
+            match dev.core.create_texture_view(a, TextureViewDesc { .. }) { ok(v) => { view_opt = move v; }, err(e) => { ferr = e; } }
         }
     }
     if (ferr == null) {
-        match dev.core.create_sampler(SamplerDesc.defaults()) { ok(s) => { samp_opt = move s; }, err(e) => { ferr = e; } }
+        match dev.core.create_sampler(SamplerDesc { .. }) { ok(s) => { samp_opt = move s; }, err(e) => { ferr = e; } }
     }
     var vs_ps = Flags<ShaderStage>.empty();
     vs_ps.insert(.vertex);
@@ -544,7 +544,7 @@ fn run_p2_gpu<B: Backend>(
         usage: atlas_u,
         ..
     });
-    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc.defaults());
+    let atlas_view = try dev.core.create_texture_view(&atlas, TextureViewDesc { .. });
     let samp = try dev.core.create_sampler(SamplerDesc {
         min_filter: FilterMode.nearest,
         mag_filter: FilterMode.nearest,
@@ -662,8 +662,8 @@ fn run_p2_gpu<B: Backend>(
         vs_spirv: RO_VS_SPV,
         ps_spirv: RO_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.ccw,
@@ -686,7 +686,7 @@ fn run_p2_gpu<B: Backend>(
         usage: rt_u,
         ..
     });
-    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc.defaults());
+    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc { .. });
 
     let sub_dst_tex = try dev.core.create_texture(TextureDesc {
         width: RT_W,

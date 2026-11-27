@@ -165,7 +165,7 @@ fn test_decorators_null(): i32 fails GpuError {
     // A. Profiled<Null>
     profiled_reset();
     {
-        var idesc = InstanceDesc.defaults();
+        var idesc = InstanceDesc { .. };
         let inst = try Instance<Profiled<Null>>.create(idesc);
         let adapter = inst.adapters()[0];
         var dev = try inst.open(&adapter, DeviceDesc {
@@ -206,7 +206,7 @@ fn test_decorators_null(): i32 fails GpuError {
     traced_clear();
     traced_set_enabled(true);
     {
-        var idesc = InstanceDesc.defaults();
+        var idesc = InstanceDesc { .. };
         let inst = try Instance<Traced<Null>>.create(idesc);
         let adapter = inst.adapters()[0];
         var dev = try inst.open(&adapter, DeviceDesc {
@@ -248,7 +248,7 @@ fn test_decorators_null(): i32 fails GpuError {
     budgeted_reset();
     budgeted_set_limit(65536);
     {
-        var idesc = InstanceDesc.defaults();
+        var idesc = InstanceDesc { .. };
         let inst = try Instance<Budgeted<Null>>.create(idesc);
         let adapter = inst.adapters()[0];
         var dev = try inst.open(&adapter, DeviceDesc {
@@ -311,7 +311,7 @@ fn test_decorators_null(): i32 fails GpuError {
 
 // 2. Validated<Null> test covering Set 3 bindless, FrameGraph aliasing/compute/DOT/JSON, GpuAllocator, TransferBatch
 fn test_validated_null_p3(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     let inst = try Instance<Validated<Null>>.create(idesc);
     let adapter = inst.adapters()[0];
@@ -551,7 +551,7 @@ fn test_validated_null_p3(): i32 fails GpuError {
 
 // 3. Faulty<Null> OOM sweep
 fn run_p3_oom_iter(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     let inst = try Instance<Faulty<Null>>.create(idesc);
     let adapter = inst.adapters()[0];
     var dev = try inst.open(&adapter, DeviceDesc {
@@ -735,8 +735,8 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                 vs_spirv: BQUAD_VS_SPV,
                 ps_spirv: BQUAD_PS_SPV,
                 color_format: Format.rgba8_unorm,
-                depth_stencil: DepthStencilState.defaults(),
-                blend: BlendState.defaults(),
+                depth_stencil: DepthStencilState { .. },
+                blend: BlendState { .. },
                 topology: Topology.triangle_list,
                 cull: CullMode.none,
                 front_face: FrontFace.ccw,
@@ -1195,7 +1195,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
 
 @target::os("windows")
 fn test_d3d12_p3(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.allow_software = true;
     let inst = try Instance<D3d12>.create(idesc);
@@ -1249,7 +1249,7 @@ fn test_d3d12_p3(): i32 fails GpuError {
 }
 
 fn test_vulkan_p3(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.allow_software = true;
     let inst = try Instance<Vulkan>.create(idesc);

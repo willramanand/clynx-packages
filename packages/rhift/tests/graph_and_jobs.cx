@@ -171,7 +171,7 @@ fn test_graph_validation_and_culling(): i32 fails GpuError {
         usage: rt_usage,
         ..
     });
-    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc.defaults());
+    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc { .. });
 
     // 1a. Duplicate pass name must fail with GraphError.duplicate_pass_name.
     {
@@ -377,7 +377,7 @@ fn test_graph_golden_triangle<B: Backend>(
         clear_color: [0.2, 0.4, 0.6, 1.0],
         ..
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     var rb_usage = Flags<BufferUsage>.empty();
     rb_usage.insert(.copy_dst);
@@ -395,8 +395,8 @@ fn test_graph_golden_triangle<B: Backend>(
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.back,
         front_face: FrontFace.cw,
@@ -526,7 +526,7 @@ fn test_jobs_parallel_recording<B: Backend>(
         clear_color: [0.2, 0.4, 0.6, 1.0],
         ..
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     var rb_usage = Flags<BufferUsage>.empty();
     rb_usage.insert(.copy_dst);
@@ -544,8 +544,8 @@ fn test_jobs_parallel_recording<B: Backend>(
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.back,
         front_face: FrontFace.cw,

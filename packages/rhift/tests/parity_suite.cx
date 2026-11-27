@@ -206,7 +206,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
         clear_color: clear_a,
         clear_depth: 1.0,
     });
-    let color_view = try dev.core.create_texture_view(&color_tex, TextureViewDesc.defaults());
+    let color_view = try dev.core.create_texture_view(&color_tex, TextureViewDesc { .. });
 
     var ds_usage = Flags<TextureUsage>.empty();
     ds_usage.insert(.depth_stencil);
@@ -220,7 +220,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
         clear_color: [0.0, 0.0, 0.0, 1.0],
         clear_depth: 1.0,
     });
-    let depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc.defaults());
+    let depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc { .. });
 
     var rb_usage = Flags<BufferUsage>.empty();
     rb_usage.insert(.copy_dst);
@@ -330,7 +330,7 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
                 depth_write: true,
                 compare: CompareOp.less,
             },
-            blend: BlendState.defaults(),
+            blend: BlendState { .. },
             topology: Topology.triangle_list,
             cull: CullMode.back,
             front_face: FrontFace.cw,
@@ -448,8 +448,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             vs_spirv: MESH_VS_SPV,
             ps_spirv: MESH_PS_SPV,
             color_format: Format.rgba8_unorm,
-            depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(),
+            depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. },
             topology: Topology.triangle_list,
             cull: CullMode.back,
             front_face: FrontFace.cw,
@@ -465,8 +465,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             vs_spirv: MESH_VS_SPV,
             ps_spirv: MESH_PS_SPV,
             color_format: Format.rgba8_unorm,
-            depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(),
+            depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. },
             topology: Topology.triangle_list,
             cull: CullMode.back,
             front_face: FrontFace.ccw,
@@ -623,35 +623,35 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
 
         let pd0 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
             blend: blends[0], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         let p0 = try dev.core.create_graphics_pipeline(&pd0);
         let pd1 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
             blend: blends[1], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         let p1 = try dev.core.create_graphics_pipeline(&pd1);
         let pd2 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
             blend: blends[2], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         let p2 = try dev.core.create_graphics_pipeline(&pd2);
         let pd3 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
             blend: blends[3], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         let p3 = try dev.core.create_graphics_pipeline(&pd3);
         let pd4 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
             blend: blends[4], topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
@@ -767,8 +767,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
 
         let pipe_desc = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         let pipe = try dev.core.create_graphics_pipeline(&pipe_desc);
@@ -922,8 +922,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
         // 5. Misaligned / oversized push constants
         let bad_p6 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 6, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         match dev.core.create_graphics_pipeline(&bad_p6) {
@@ -932,8 +932,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
         }
         let bad_p132 = GraphicsPipelineDesc {
             vs_dxil: MESH_VS_DXIL, ps_dxil: MESH_PS_DXIL, vs_spirv: MESH_VS_SPV, ps_spirv: MESH_PS_SPV,
-            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+            color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
             push_constant_bytes: 132, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
         };
         match dev.core.create_graphics_pipeline(&bad_p132) {
@@ -954,8 +954,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
 
             let d_magic = GraphicsPipelineDesc {
                 vs_dxil: (&bad_magic)[0..32], ps_dxil: MESH_PS_DXIL, vs_spirv: (&bad_magic)[0..32], ps_spirv: MESH_PS_SPV,
-                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+                blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
                 push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
             };
             match dev.core.create_graphics_pipeline(&d_magic) {
@@ -964,8 +964,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             }
             let d_unsigned = GraphicsPipelineDesc {
                 vs_dxil: (&unsigned_dxil)[0..36], ps_dxil: MESH_PS_DXIL, vs_spirv: (&unaligned_spv)[0..21], ps_spirv: MESH_PS_SPV,
-                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+                blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
                 push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
             };
             match dev.core.create_graphics_pipeline(&d_unsigned) {
@@ -974,8 +974,8 @@ fn run_parity_suite<B: Backend>(inst: &Instance<B>, adapter_idx: usize, verify_p
             }
             let d_bad_ps = GraphicsPipelineDesc {
                 vs_dxil: MESH_VS_DXIL, ps_dxil: trunc_dxil, vs_spirv: MESH_VS_SPV, ps_spirv: (&bad_magic)[0..24],
-                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState.defaults(),
-                blend: BlendState.defaults(), topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
+                color_format: Format.rgba8_unorm, depth_stencil: DepthStencilState { .. },
+                blend: BlendState { .. }, topology: Topology.triangle_list, cull: CullMode.none, front_face: FrontFace.cw,
                 push_constant_bytes: 64, vertex_bindings: (&vb_bindings)[0..1], vertex_attributes: (&va_attrs)[0..2],
             };
             match dev.core.create_graphics_pipeline(&d_bad_ps) {

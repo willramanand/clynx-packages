@@ -236,15 +236,6 @@ pub struct InstanceDesc {
     pub allow_software: bool = true;
 }
 
-// TEMP WORKAROUND (F-034)
-pub fn InstanceDesc.defaults(): InstanceDesc {
-    return InstanceDesc {
-        debug: DebugLevel.off,
-        gpu_crash_info: false,
-        allow_software: true,
-    };
-}
-
 pub struct QueueRequest {
     pub compute: bool = false;
     pub copy: bool = false;
@@ -264,19 +255,6 @@ pub struct AdoptedDeviceDesc {
     pub graphics_queue_family: u32 = 0;
     pub debug: DebugLevel = DebugLevel.off;
     pub frames_in_flight: u32 = 2;
-}
-
-// TEMP WORKAROUND (F-034)
-pub fn AdoptedDeviceDesc.defaults(): AdoptedDeviceDesc {
-    return AdoptedDeviceDesc {
-        native_instance: 0,
-        native_physical_device: 0,
-        native_device: 0,
-        native_graphics_queue: 0,
-        graphics_queue_family: 0,
-        debug: DebugLevel.off,
-        frames_in_flight: 2,
-    };
 }
 
 // Forward-shared core resource and swapchain types (G2.2 / G2.3).
@@ -501,19 +479,6 @@ pub struct SwapchainDesc {
     pub waitable: bool = false;
 }
 
-// TEMP WORKAROUND (F-034)
-pub fn SwapchainDesc.defaults(): SwapchainDesc {
-    return SwapchainDesc {
-        width: 640,
-        height: 480,
-        format: Format.rgba8_unorm,
-        buffer_count: 2,
-        present_mode: PresentMode.fifo,
-        alpha_mode: AlphaMode.opaque,
-        waitable: false,
-    };
-}
-
 pub enum ColorSpace impl ops::Eq {
     srgb,
     scrgb_linear_f16,
@@ -730,15 +695,6 @@ pub struct GpuHeapDesc {
     pub kind: HeapKind = HeapKind.buffers;
 }
 
-// TEMP WORKAROUND (F-034)
-pub fn GpuHeapDesc.defaults(size: u64): GpuHeapDesc {
-    return GpuHeapDesc {
-        size: size,
-        memory: MemoryUsage.device,
-        kind: HeapKind.buffers,
-    };
-}
-
 pub struct AllocRequirements {
     pub size: u64;
     pub alignment: u64;
@@ -766,16 +722,6 @@ pub struct TextureViewDesc {
     pub format: Format = Format.unknown;
     pub base_mip: u32 = 0;
     pub mip_count: u32 = 1;
-}
-
-// TEMP WORKAROUND (F-034): same-package constructors for structs with enum field defaults,
-// since cross-package `Struct { .. }` lowers defaulted enum fields to 0xFFFFFFFF (-1).
-pub fn TextureViewDesc.defaults(): TextureViewDesc {
-    return TextureViewDesc {
-        format: Format.unknown,
-        base_mip: 0,
-        mip_count: 1,
-    };
 }
 
 pub enum TextureDim impl ops::Eq {
@@ -1005,16 +951,6 @@ pub struct SamplerDesc {
     pub address_v: AddressMode = AddressMode.clamp_to_edge;
 }
 
-// TEMP WORKAROUND (F-034)
-pub fn SamplerDesc.defaults(): SamplerDesc {
-    return SamplerDesc {
-        min_filter: FilterMode.linear,
-        mag_filter: FilterMode.linear,
-        address_u: AddressMode.clamp_to_edge,
-        address_v: AddressMode.clamp_to_edge,
-    };
-}
-
 pub struct SamplerExDesc {
     pub min_filter: FilterMode = FilterMode.linear;
     pub mag_filter: FilterMode = FilterMode.linear;
@@ -1215,20 +1151,6 @@ pub struct BlendState {
     pub write_mask: u8 = 0x0F;
 }
 
-// TEMP WORKAROUND (F-034)
-pub fn BlendState.defaults(): BlendState {
-    return BlendState {
-        enabled: false,
-        src_color: BlendFactor.one,
-        dst_color: BlendFactor.zero,
-        color_op: BlendOp.add,
-        src_alpha: BlendFactor.one,
-        dst_alpha: BlendFactor.zero,
-        alpha_op: BlendOp.add,
-        write_mask: 0x0F,
-    };
-}
-
 pub enum StencilOp impl ops::Eq {
     keep,
     zero,
@@ -1334,7 +1256,7 @@ pub fn ColorTargets.none(): ColorTargets {
     return ColorTargets {
         count: 0,
         formats: [Format.unknown; 8],
-        blends: [BlendState.defaults(); 8],
+        blends: [BlendState { .. }; 8],
         independent_blend: false,
     };
 }
@@ -1355,16 +1277,6 @@ pub struct DepthStencilState {
     pub depth_test: bool = false;
     pub depth_write: bool = false;
     pub compare: CompareOp = CompareOp.less;
-}
-
-// TEMP WORKAROUND (F-034)
-pub fn DepthStencilState.defaults(): DepthStencilState {
-    return DepthStencilState {
-        format: Format.unknown,
-        depth_test: false,
-        depth_write: false,
-        compare: CompareOp.less,
-    };
 }
 
 pub struct VertexAttribute {
@@ -2058,7 +1970,7 @@ test "flags_and_defaults_work" {
     assert(f.contains(.dynamic_rendering), "t0 must include dynamic_rendering");
     assert(!f.contains(.bindless), "t0 must not include bindless");
 
-    let inst_desc = InstanceDesc.defaults();
+    let inst_desc = InstanceDesc { .. };
     assert(inst_desc.debug == DebugLevel.off, "default debug off");
     assert(inst_desc.allow_software, "default allow_software true");
 

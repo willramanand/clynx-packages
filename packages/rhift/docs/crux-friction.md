@@ -387,7 +387,7 @@ fn main() {
 - **What Crux should do**: Have `contains_array()` / `Passing` classification inspect `c union` IR representations (or lower `[N x i8]` leaves) so structs containing `c union` can be passed by value and stored in `ArrayList<T>`.
 
 ## F-034 (G2.3): `Struct { .. }` lowers defaulted enum fields to `0xFFFFFFFF` (-1)
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (dropped the 8 `TEMP WORKAROUND (F-034)` `.defaults()` constructors from `src/types.cx` and switched all callers to `Struct { .. }` including cross-package and `--release`)
 - **Severity**: blocker (silent memory corruption / SIGSEGV in match jump table, also fails under `--release`)
 - **Symptom**: When a struct defines an enum field default (either `.variant` or `Enum.variant`, e.g., `pub struct TextureViewDesc { pub format: Format = Format.unknown; pub base_mip: u32 = 0; pub mip_count: u32 = 1; }` or `pub struct InstanceDesc { pub debug: DebugLevel = DebugLevel.off; ... }`), instantiating `Struct { .. }` emits `movl $0xffffffff` (`-1`) for the defaulted enum field instead of the variant discriminant (`0`), while integer/bool defaults initialize correctly. This occurs both across packages (`tests/`) and in the same module (caught under `--release` in `types::flags_and_defaults_work`). Matching on the corrupted enum value jumps off the end of the switch table and SIGSEGVs / ACCESS_VIOLATIONs on both Windows and Linux.
 - **Minimal repro** (<= 15 lines):

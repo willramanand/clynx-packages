@@ -1405,7 +1405,7 @@ pub fn DeviceTable.create_sampler(
     if (min_o == null || mag_o == null || au_o == null || av_o == null) {
         return RhiftStatus.invalid_arg;
     }
-    var sd = SamplerDesc.defaults();
+    var sd = SamplerDesc { .. };
     if let v = min_o { sd.min_filter = v; }
     if let v = mag_o { sd.mag_filter = v; }
     if let v = au_o { sd.address_u = v; }
@@ -1617,8 +1617,8 @@ pub unsafe fn DeviceTable.create_graphics_pipeline(
     }
 
     var cf = Format.rgba8_unorm;
-    var dss = rhift::DepthStencilState.defaults();
-    var bs = rhift::BlendState.defaults();
+    var dss = rhift::DepthStencilState { .. };
+    var bs = rhift::BlendState { .. };
     var topo = rhift::Topology.triangle_list;
     var cull = rhift::CullMode.back;
     var ff = rhift::FrontFace.cw;

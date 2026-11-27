@@ -165,7 +165,7 @@ fn check_limits_consistency(info: &AdapterInfo): i32 {
 
 // 1. Validated<Null> full Phase 4 API + hazard verification
 fn test_validated_null_p4(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.gpu_crash_info = true;
     let inst = try Instance<Validated<Null>>.create(idesc);
@@ -201,8 +201,8 @@ fn test_validated_null_p4(): i32 fails GpuError {
             ms_spirv: MESH_TRI_MS_SPV,
             ps_spirv: MESH_TRI_PS_SPV,
             color_format: Format.rgba8_unorm,
-            depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(),
+            depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. },
             cull: CullMode.none,
             front_face: FrontFace.ccw,
             sample_count: 1,
@@ -370,7 +370,7 @@ fn test_validated_null_p4(): i32 fails GpuError {
 
 // 2. Faulty<Null> OOM sweep + device_lost crash report
 fn run_p4_oom_iter(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.gpu_crash_info = true;
     let inst = try Instance<Faulty<Null>>.create(idesc);
     let info = inst.adapters()[0];
@@ -399,8 +399,8 @@ fn run_p4_oom_iter(): i32 fails GpuError {
             ms_spirv: MESH_TRI_MS_SPV,
             ps_spirv: MESH_TRI_PS_SPV,
             color_format: Format.rgba8_unorm,
-            depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(),
+            depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. },
             cull: CullMode.none,
             front_face: FrontFace.ccw,
             sample_count: 1,
@@ -615,7 +615,7 @@ fn test_faulty_null_p4(): i32 {
     faulty_reset();
     faulty_arm_device_lost_at_serial(1);
     var dl_rc: i32 = 43;
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.gpu_crash_info = true;
     match Instance<Faulty<Null>>.create(idesc) {
         ok(ok_inst) => {
@@ -703,8 +703,8 @@ fn run_p4_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
             ms_spirv: MESH_TRI_MS_SPV,
             ps_spirv: MESH_TRI_PS_SPV,
             color_format: Format.rgba8_unorm,
-            depth_stencil: DepthStencilState.defaults(),
-            blend: BlendState.defaults(),
+            depth_stencil: DepthStencilState { .. },
+            blend: BlendState { .. },
             cull: CullMode.none,
             front_face: FrontFace.ccw,
             sample_count: 1,
@@ -794,8 +794,8 @@ fn run_p4_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                 vs_spirv: TRI_VS_SPV,
                 ps_spirv: TRI_PS_SPV,
                 color_format: Format.rgba8_unorm,
-                depth_stencil: DepthStencilState.defaults(),
-                blend: BlendState.defaults(),
+                depth_stencil: DepthStencilState { .. },
+                blend: BlendState { .. },
                 topology: Topology.triangle_list,
                 cull: CullMode.none,
                 front_face: FrontFace.ccw,
@@ -1004,7 +1004,7 @@ fn run_p4_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
 
 @target::os("windows")
 fn test_d3d12_p4(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.allow_software = true;
     idesc.gpu_crash_info = true;
@@ -1059,7 +1059,7 @@ fn test_d3d12_p4(): i32 fails GpuError {
 }
 
 fn test_vulkan_p4(): i32 fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.allow_software = true;
     idesc.gpu_crash_info = true;

@@ -50,7 +50,7 @@ import std::string::StringView;
 
 fn smoke_backend<B: Backend>(debug_lvl: DebugLevel, verify_pixels: bool) fails GpuError {
     assert(gen_triangle::verify_layout());
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = debug_lvl;
     idesc.allow_software = true;
     let inst = try Instance<B>.create(idesc);
@@ -75,7 +75,7 @@ fn smoke_backend<B: Backend>(debug_lvl: DebugLevel, verify_pixels: bool) fails G
         clear_color: [0.0, 0.0, 1.0, 1.0],
         clear_depth: 1.0,
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     var rb_use = Flags<BufferUsage>.empty();
     rb_use.insert(.copy_dst);
@@ -93,8 +93,8 @@ fn smoke_backend<B: Backend>(debug_lvl: DebugLevel, verify_pixels: bool) fails G
         vs_spirv: rhift_shaders::triangle_vs_spv(),
         ps_spirv: rhift_shaders::triangle_ps_spv(),
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,

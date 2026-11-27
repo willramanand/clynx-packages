@@ -405,7 +405,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                         } else { return ok(57); }
                     },
                 }
-                match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc.defaults()) {
+                match dev.core.create_swapchain(cap2, &mut dev.graphics, NativeWindow.headless, SwapchainDesc { .. }) {
                     ok(_) => { return ok(17); },
                     err(e) => {
                         if let .invalid { what } = e {
@@ -414,7 +414,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                     },
                 }
                 if let cq = &mut dev.compute {
-                    match dev.core.create_swapchain(cap, cq, NativeWindow.headless, SwapchainDesc.defaults()) {
+                    match dev.core.create_swapchain(cap, cq, NativeWindow.headless, SwapchainDesc { .. }) {
                         ok(_) => { return ok(20); },
                         err(e) => {
                             if let .invalid { what } = e {
@@ -864,7 +864,7 @@ fn test_platform_swapchains(): i32 fails GpuError {
             var dev = try inst.open(&a, DeviceDesc { request: req, .. });
             if let cap = dev.features.swapchain {
                 unsafe {
-                    match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.wayland { display: 0, surface: 0 }, SwapchainDesc.defaults()) {
+                    match dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.wayland { display: 0, surface: 0 }, SwapchainDesc { .. }) {
                         ok(sc) => { (move sc).close(); (move dev).close(); return ok(140); },
                         err(e) => {
                             if let .invalid { what } = e {

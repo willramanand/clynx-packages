@@ -126,9 +126,8 @@ fn test_null_resources_and_commands(): i32 fails GpuError {
         usage: rt_usage,
         ..
     });
-    // TEMP WORKAROUND (F-034): use `.defaults()` constructors for structs with enum defaults.
-    let view = try dev.core.create_texture_view(&tex, TextureViewDesc.defaults());
-    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+    let view = try dev.core.create_texture_view(&tex, TextureViewDesc { .. });
+    let samp = try dev.core.create_sampler(SamplerDesc { .. });
 
     let empty_vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
     let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
@@ -138,14 +137,10 @@ fn test_null_resources_and_commands(): i32 fails GpuError {
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
-        topology: Topology.triangle_list,
-        cull: CullMode.back,
-        front_face: FrontFace.cw,
         push_constant_bytes: 40,
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
+        ..
     };
     let gpipe = try dev.core.create_graphics_pipeline(&gp_desc);
 
@@ -275,8 +270,7 @@ fn render_golden_triangle<B: Backend>(
         clear_color: [0.2, 0.4, 0.6, 1.0],
         ..
     });
-    // TEMP WORKAROUND (F-034): use `.defaults()` constructors for structs with enum defaults.
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     var rb_usage = Flags<BufferUsage>.empty();
     rb_usage.insert(.copy_dst);
@@ -294,14 +288,10 @@ fn render_golden_triangle<B: Backend>(
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
-        topology: Topology.triangle_list,
-        cull: CullMode.back,
-        front_face: FrontFace.cw,
         push_constant_bytes: 40,
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
+        ..
     };
     let pso = try dev.core.create_graphics_pipeline(&pso_desc);
     var pool = try dev.core.create_command_pool(QueueKind.graphics);

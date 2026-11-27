@@ -89,7 +89,7 @@ fn validated_last<B: Backend>(dev: &Device<Validated<B>>): u32 {
 }
 
 fn test_validated_clean_and_hazards<B: Backend>(debug_lvl: DebugLevel) fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = debug_lvl;
     idesc.allow_software = true;
     let inst = try Instance<Validated<B>>.create(idesc);
@@ -110,7 +110,7 @@ fn test_validated_clean_and_hazards<B: Backend>(debug_lvl: DebugLevel) fails Gpu
         clear_color: [0.0, 0.5, 1.0, 1.0],
         clear_depth: 1.0,
     });
-    let view = try dev.core.create_texture_view(&tex, TextureViewDesc.defaults());
+    let view = try dev.core.create_texture_view(&tex, TextureViewDesc { .. });
     var busage = Flags<BufferUsage>.empty();
     busage.insert(.copy_dst);
     let rb = try dev.core.create_buffer(BufferDesc {
@@ -160,7 +160,7 @@ fn test_validated_clean_and_hazards<B: Backend>(debug_lvl: DebugLevel) fails Gpu
             clear_color: [0.0, 0.0, 0.0, 1.0],
             clear_depth: 1.0,
         });
-        let view2 = try dev.core.create_texture_view(&tex2, TextureViewDesc.defaults());
+        let view2 = try dev.core.create_texture_view(&tex2, TextureViewDesc { .. });
 
         // Hazard A: copy from uninitialized texture.
         {
@@ -242,7 +242,7 @@ fn test_validated_clean_and_hazards<B: Backend>(debug_lvl: DebugLevel) fails Gpu
 // Full resource lifecycle workflow exercised under Faulty<Null> OOM sweep.
 // Explicit cleanup on every error path proves linear resources + Device.close leak 0 objects.
 fn run_faulty_workflow() fails GpuError {
-    let inst = try Instance<Faulty<Null>>.create(InstanceDesc.defaults());
+    let inst = try Instance<Faulty<Null>>.create(InstanceDesc { .. });
     let ads = inst.adapters();
     var dev = try inst.open(&ads[0], DeviceDesc { .. });
     let z = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) };
@@ -289,7 +289,7 @@ fn run_faulty_workflow() fails GpuError {
     }
     var view_opt: rhift::TextureView? = null;
     if let tex_ref = &tex_opt {
-        match dev.core.create_texture_view(tex_ref, TextureViewDesc.defaults()) {
+        match dev.core.create_texture_view(tex_ref, TextureViewDesc { .. }) {
             ok(v) => { view_opt = move v; },
             err(e) => {
                 if let t = move tex_opt { discard dev.core.retire_texture(move t, z); }
@@ -301,7 +301,7 @@ fn run_faulty_workflow() fails GpuError {
         }
     }
     var samp_opt: rhift::Sampler? = null;
-    match dev.core.create_sampler(SamplerDesc.defaults()) {
+    match dev.core.create_sampler(SamplerDesc { .. }) {
         ok(s) => { samp_opt = move s; },
         err(e) => {
             if let v = move view_opt { discard dev.core.retire_texture_view(move v, z); }
@@ -443,7 +443,7 @@ fn test_faulty_oom_sweep_and_device_lost() {
     // 3. Inject device_lost at submit serial 2; verify latch + reason + 0 leaks on teardown.
     faulty_reset();
     faulty_arm_device_lost_at_serial(2);
-    match Instance<Faulty<Null>>.create(InstanceDesc.defaults()) {
+    match Instance<Faulty<Null>>.create(InstanceDesc { .. }) {
         ok(inst) => {
             let ads = inst.adapters();
             match inst.open(&ads[0], DeviceDesc { .. }) {

@@ -289,7 +289,7 @@ fn verify_placed_heaps<B: Backend>(dev: &mut Device<B>, label: StringView, is_nu
         clear_color: [0.0, 1.0, 0.0, 1.0],
         ..
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
     let rt_rb = try dev.core.create_buffer(BufferDesc {
         size: 64 * 256,
         usage: rb_usage,
@@ -356,7 +356,7 @@ fn verify_placed_heaps<B: Backend>(dev: &mut Device<B>, label: StringView, is_nu
         try (move bad_ring).retire(&dev.core, sub2);
 
         // Non-64KiB heap size must succeed on Null (rounded up internally, never rejects small sizes).
-        let small_heap = try dev.core.create_heap(GpuHeapDesc.defaults(4096));
+        let small_heap = try dev.core.create_heap(GpuHeapDesc { size: 4096, .. });
         try dev.core.retire_heap(move small_heap, sub2);
         discard try dev.core.collect_retired(dev.graphics.id());
     }

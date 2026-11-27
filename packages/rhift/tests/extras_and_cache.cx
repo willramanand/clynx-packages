@@ -127,8 +127,8 @@ fn verify_extras_and_cache<B: Backend>(
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,
@@ -160,8 +160,8 @@ fn verify_extras_and_cache<B: Backend>(
         vs_spirv: TRI_VS_SPV,
         ps_spirv: TRI_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,
@@ -223,10 +223,10 @@ fn verify_extras_and_cache<B: Backend>(
     rt_usage.insert(.color_attachment);
     rt_usage.insert(.copy_src);
     let rt1 = try dev.core.create_texture(TextureDesc { width: w, height: h, format: Format.rgba8_unorm, usage: rt_usage, .. });
-    let rtv1 = try dev.core.create_texture_view(&rt1, TextureViewDesc.defaults());
+    let rtv1 = try dev.core.create_texture_view(&rt1, TextureViewDesc { .. });
 
     let rt2 = try dev.core.create_texture(TextureDesc { width: w, height: h, format: Format.rgba8_unorm, usage: rt_usage, .. });
-    let rtv2 = try dev.core.create_texture_view(&rt2, TextureViewDesc.defaults());
+    let rtv2 = try dev.core.create_texture_view(&rt2, TextureViewDesc { .. });
 
     var up_usage = Flags<BufferUsage>.empty();
     up_usage.insert(.copy_src);
@@ -280,7 +280,7 @@ fn verify_extras_and_cache<B: Backend>(
         usage: msaa_usage,
         ..
     });
-    let msaa_rtv = try dev.core.create_texture_view(&msaa_rt, TextureViewDesc.defaults());
+    let msaa_rtv = try dev.core.create_texture_view(&msaa_rt, TextureViewDesc { .. });
     let resolve_rt = try dev.core.create_texture(TextureDesc {
         width: w,
         height: h,
@@ -289,7 +289,7 @@ fn verify_extras_and_cache<B: Backend>(
         usage: rt_usage,
         ..
     });
-    let resolve_rtv = try dev.core.create_texture_view(&resolve_rt, TextureViewDesc.defaults());
+    let resolve_rtv = try dev.core.create_texture_view(&resolve_rt, TextureViewDesc { .. });
     let msaa_rb = try dev.core.create_buffer(BufferDesc { size: img_bytes, usage: rb_usage, memory: MemoryUsage.readback });
 
     // ---------------------------------------------------------------------

@@ -116,8 +116,8 @@ fn test_null_bind_group_pinning(): i32 fails GpuError {
         usage: tex_usage,
         ..
     });
-    let view = try dev.core.create_texture_view(&tex, TextureViewDesc.defaults());
-    let samp = try dev.core.create_sampler(SamplerDesc.defaults());
+    let view = try dev.core.create_texture_view(&tex, TextureViewDesc { .. });
+    let samp = try dev.core.create_sampler(SamplerDesc { .. });
 
     var frag_stage = Flags<ShaderStage>.empty();
     frag_stage.insert(.fragment);
@@ -225,7 +225,7 @@ fn verify_textured_quad<B: Backend>(dev: &mut Device<B>, label: StringView): i32
         usage: sampled_usage,
         ..
     });
-    let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc.defaults());
+    let src_view = try dev.core.create_texture_view(&src_tex, TextureViewDesc { .. });
 
     let samp = try dev.core.create_sampler(SamplerDesc {
         min_filter: FilterMode.nearest,
@@ -244,7 +244,7 @@ fn verify_textured_quad<B: Backend>(dev: &mut Device<B>, label: StringView): i32
         usage: rt_usage,
         ..
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     var rb_usage = Flags<BufferUsage>.empty();
     rb_usage.insert(.copy_dst);
@@ -280,8 +280,8 @@ fn verify_textured_quad<B: Backend>(dev: &mut Device<B>, label: StringView): i32
         vs_spirv: TEX_VS_SPV,
         ps_spirv: TEX_PS_SPV,
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,
@@ -580,7 +580,7 @@ fn verify_negative_validation<B: Backend>(dev: &mut Device<B>, label: StringView
         usage: sampled_usage,
         ..
     });
-    let sampled_only_view = try dev.core.create_texture_view(&sampled_only_tex, TextureViewDesc.defaults());
+    let sampled_only_view = try dev.core.create_texture_view(&sampled_only_tex, TextureViewDesc { .. });
 
     var pool = try dev.core.create_command_pool(QueueKind.graphics);
     // 3a. Sampled-only view passed to RenderPass must fault on submit.

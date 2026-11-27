@@ -283,7 +283,7 @@ fn verify_p1_backend<B: Backend>(
     for (var k: u32 = 0; k < churn_iters; k += 1) {
         let tb = try dev.core.create_buffer(BufferDesc { size: 128, usage: u_uni, memory: MemoryUsage.upload });
         let tt = try dev.core.create_texture(TextureDesc { width: 8, height: 8, format: Format.rgba8_unorm, usage: tex_sampled_u, .. });
-        let tv = try dev.core.create_texture_view(&tt, TextureViewDesc.defaults());
+        let tv = try dev.core.create_texture_view(&tt, TextureViewDesc { .. });
         let tbg = try dev.core.create_bind_group(&scale_bg_desc);
         try dev.core.retire_bind_group(move tbg, scale_done);
         try dev.core.retire_texture_view(move tv, scale_done);
@@ -344,18 +344,18 @@ fn verify_p1_backend<B: Backend>(
     u_rt.insert(.copy_src);
     u_rt.insert(.copy_dst);
     let rt_tex = try dev.core.create_texture(TextureDesc { width: RT_W, height: RT_H, format: Format.rgba8_unorm, usage: u_rt, .. });
-    let rt_view = try dev.core.create_texture_view(&rt_tex, TextureViewDesc.defaults());
+    let rt_view = try dev.core.create_texture_view(&rt_tex, TextureViewDesc { .. });
     let fg_dst_tex = try dev.core.create_texture(TextureDesc { width: RT_W, height: RT_H, format: Format.rgba8_unorm, usage: u_rt, .. });
-    let fg_dst_view = try dev.core.create_texture_view(&fg_dst_tex, TextureViewDesc.defaults());
+    let fg_dst_view = try dev.core.create_texture_view(&fg_dst_tex, TextureViewDesc { .. });
 
     let white_tex = try dev.core.create_texture(TextureDesc { width: 4, height: 4, format: Format.rgba8_unorm, usage: tex_sampled_u, .. });
-    let white_view = try dev.core.create_texture_view(&white_tex, TextureViewDesc.defaults());
+    let white_view = try dev.core.create_texture_view(&white_tex, TextureViewDesc { .. });
     var white_stg = try dev.core.create_buffer(BufferDesc { size: 4 * 256, usage: u_src, memory: MemoryUsage.upload });
     var white_px: u8[1024] = [255; 1024];
     try dev.core.write_buffer(&mut white_stg, 0, (&white_px)[0..1024]);
 
     let mask_tex = try dev.core.create_texture(TextureDesc { width: 4, height: 4, format: Format.r8_unorm, usage: tex_sampled_u, .. });
-    let mask_view = try dev.core.create_texture_view(&mask_tex, TextureViewDesc.defaults());
+    let mask_view = try dev.core.create_texture_view(&mask_tex, TextureViewDesc { .. });
     var mask_stg = try dev.core.create_buffer(BufferDesc { size: 4 * 256, usage: u_src, memory: MemoryUsage.upload });
     var mask_px: u8[1024] = [255; 1024];
     try dev.core.write_buffer(&mut mask_stg, 0, (&mask_px)[0..1024]);
@@ -441,8 +441,8 @@ fn verify_p1_backend<B: Backend>(
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.ccw,
-        blend: BlendState.defaults(),
-        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState { .. },
+        depth_stencil: DepthStencilState { .. },
         color_format: Format.rgba8_unorm,
         push_constant_bytes: 0,
         bind_groups: PipelineBindGroups.one(bgl_du.key()),
@@ -458,8 +458,8 @@ fn verify_p1_backend<B: Backend>(
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.ccw,
-        blend: BlendState.defaults(),
-        depth_stencil: DepthStencilState.defaults(),
+        blend: BlendState { .. },
+        depth_stencil: DepthStencilState { .. },
         color_format: Format.rgba8_unorm,
         push_constant_bytes: 0,
         bind_groups: PipelineBindGroups.one(bgl_ds.key()),
@@ -1000,7 +1000,7 @@ fn run_p1_faulty_scenario(): i32 fails GpuError {
     }
     if (ferr == null) {
         if let t = &rt_opt {
-            match dev.core.create_texture_view(t, TextureViewDesc.defaults()) {
+            match dev.core.create_texture_view(t, TextureViewDesc { .. }) {
                 ok(v) => { rtv_opt = move v; },
                 err(e) => { ferr = e; },
             }
@@ -1047,8 +1047,8 @@ fn run_p1_faulty_scenario(): i32 fails GpuError {
                 topology: Topology.triangle_list,
                 cull: CullMode.none,
                 front_face: FrontFace.ccw,
-                blend: BlendState.defaults(),
-                depth_stencil: DepthStencilState.defaults(),
+                blend: BlendState { .. },
+                depth_stencil: DepthStencilState { .. },
                 color_format: Format.rgba8_unorm,
                 push_constant_bytes: 0,
                 bind_groups: PipelineBindGroups.one(l.key()),

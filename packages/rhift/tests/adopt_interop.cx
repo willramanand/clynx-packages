@@ -55,7 +55,7 @@ fn run_adopt_roundtrip<B: Backend>(
     debug_lvl: DebugLevel,
 ) fails GpuError {
     // 1. Null-handle rejection on Device.adopt.
-    let bad_desc = AdoptedDeviceDesc.defaults();
+    let bad_desc = AdoptedDeviceDesc { .. };
     unsafe {
         match Device<B>.adopt(bad_desc) {
             ok(d) => {
@@ -142,7 +142,7 @@ fn run_adopt_roundtrip<B: Backend>(
             atex_opt = try adopted.core.adopt_texture(tex_raw, tex_desc);
         }
         if let atex = move atex_opt {
-            let aview = try adopted.core.create_texture_view(&atex, TextureViewDesc.defaults());
+            let aview = try adopted.core.create_texture_view(&atex, TextureViewDesc { .. });
             var apool = try adopted.core.create_command_pool(QueueKind.graphics);
             var acl = try apool.begin(&adopted.core);
 
@@ -219,7 +219,7 @@ fn run_adopt_roundtrip<B: Backend>(
 
 @target::os("windows")
 fn run_d3d12_adopt() fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     idesc.allow_software = true;
     let inst = try Instance<D3d12>.create(idesc);
@@ -241,7 +241,7 @@ fn run_d3d12_adopt() fails GpuError {
 }
 
 fn main(): i32 {
-    match Instance<Null>.create(InstanceDesc.defaults()) {
+    match Instance<Null>.create(InstanceDesc { .. }) {
         ok(inst) => {
             let ads = inst.adapters();
             match inst.open(&ads[0], DeviceDesc { .. }) {
@@ -264,7 +264,7 @@ fn main(): i32 {
         err(_) => { discard io::eprintln("adopt_interop d3d12 failed"); return 1; },
     }
 
-    var vk_desc = InstanceDesc.defaults();
+    var vk_desc = InstanceDesc { .. };
     vk_desc.debug = DebugLevel.validation;
     vk_desc.allow_software = true;
     match Instance<Vulkan>.create(vk_desc) {

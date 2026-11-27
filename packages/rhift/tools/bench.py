@@ -158,7 +158,7 @@ fn bench_backend<B: Backend>(
     prefer_hw: bool,
     draws_per_round: u32,
 ) fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.off;
     idesc.allow_software = true;
     let inst = try Instance<B>.create(idesc);
@@ -191,7 +191,7 @@ fn bench_backend<B: Backend>(
         clear_color: [0.0, 0.0, 0.0, 1.0],
         clear_depth: 1.0,
     });
-    let rt_view = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rt_view = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
 
     let empty_vb: VertexBinding[0] = [];
     let empty_va: VertexAttribute[0] = [];
@@ -201,8 +201,8 @@ fn bench_backend<B: Backend>(
         vs_spirv: rhift_shaders::triangle_vs_spv(),
         ps_spirv: rhift_shaders::triangle_ps_spv(),
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,
@@ -421,7 +421,7 @@ import std::memory::AllocRef;
 import std::memory::arena::Arena;
 
 fn run_generic_renderer<B: Backend>() fails GpuError {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.off;
     idesc.allow_software = true;
     let inst = try Instance<B>.create(idesc);
@@ -445,7 +445,7 @@ fn run_generic_renderer<B: Backend>() fails GpuError {
         clear_color: [0.1, 0.2, 0.3, 1.0],
         clear_depth: 1.0,
     });
-    let rt_v = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rt_v = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
     var rb_u = Flags<BufferUsage>.empty();
     rb_u.insert(.copy_dst);
     let rb = try dev.core.create_buffer(BufferDesc {
@@ -461,8 +461,8 @@ fn run_generic_renderer<B: Backend>() fails GpuError {
         vs_spirv: rhift_shaders::triangle_vs_spv(),
         ps_spirv: rhift_shaders::triangle_ps_spv(),
         color_format: Format.rgba8_unorm,
-        depth_stencil: DepthStencilState.defaults(),
-        blend: BlendState.defaults(),
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
         topology: Topology.triangle_list,
         cull: CullMode.none,
         front_face: FrontFace.cw,

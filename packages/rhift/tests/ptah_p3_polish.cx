@@ -540,7 +540,7 @@ fn verify_multi_color_clear<B: Backend>(dev: &mut Device<B>, label: StringView):
     let rt = try dev.core.create_texture(TextureDesc {
         width: 32, height: 32, format: Format.rgba8_unorm, usage: rt_u, ..
     });
-    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc.defaults());
+    let rtv = try dev.core.create_texture_view(&rt, TextureViewDesc { .. });
     var rb_u = Flags<BufferUsage>.empty();
     rb_u.insert(.copy_dst);
     let rb = try dev.core.create_buffer(BufferDesc {
@@ -748,7 +748,7 @@ fn verify_linux_dmabuf_sync(dev: &mut Device<Vulkan>): i32 fails GpuError {
             (move texture).abandon();
             return ok(42);
         }
-        let view = try dev.core.create_texture_view(&texture, TextureViewDesc.defaults());
+        let view = try dev.core.create_texture_view(&texture, TextureViewDesc { .. });
         var pool = try dev.core.create_command_pool(QueueKind.graphics);
         var cl = try pool.begin(&dev.core);
         cl.texture_barrier(&texture, ResourceState.undefined, ResourceState.render_target);

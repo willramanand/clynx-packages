@@ -2180,7 +2180,7 @@ pub fn DeviceCore.alloc_graph_transient(
 ): TransientTexPair fails GpuError {
     let tex = try self.create_texture(desc);
     var view_opt: TextureView? = null;
-    match self.create_texture_view(&tex, TextureViewDesc.defaults()) {
+    match self.create_texture_view(&tex, TextureViewDesc { .. }) {
         ok(v) => { view_opt = move v; },
         err(e) => {
             let Texture { res_key, .. } = move tex;
@@ -2219,7 +2219,7 @@ pub fn DeviceCore.alloc_graph_transient_in_heap(
 ): TransientTexPair fails GpuError {
     let tex = try self.create_texture_ex_at_heap_offset(heap, offset, TextureExDesc.from_2d(desc));
     var view_opt: TextureView? = null;
-    match self.create_texture_view(&tex, TextureViewDesc.defaults()) {
+    match self.create_texture_view(&tex, TextureViewDesc { .. }) {
         ok(v) => { view_opt = move v; },
         err(e) => {
             let Texture { res_key, heap_slot, heap_gen, .. } = move tex;
