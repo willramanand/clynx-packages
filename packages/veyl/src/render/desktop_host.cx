@@ -25,6 +25,8 @@ import controls::showcase::compile_lumen_showcase;
 import controls::showcase::ember_ash_showcase_component_name;
 import controls::showcase::lumen_showcase_component_name;
 import framework::store::ComponentInstance;
+import framework::store::INTERACTIVE_CHANGE_LAYOUT;
+import framework::store::INTERACTIVE_CHANGE_PAINT;
 import framework::vm::Value;
 import input::router::ContextStack;
 import input::router::FocusManager;
@@ -102,6 +104,8 @@ struct RegisteredMedia {
     height: u32;
     is_anim: bool;
     used_in_scene: bool;
+    decoded: bool;
+    raw_bytes: ArrayList<u8>;
     static_rgba: ArrayList<u8>;
     anim: AnimatedImage;
     frame_idx: usize;
@@ -283,16 +287,83 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
     };
 }
 
-pub fn SceneHost.take_uia_dirty(self: &mut SceneHost): bool {
+pub fn SceneHost.take_a11y_bridge_dirty(self: &mut SceneHost): bool {
     let was = self.uia_dirty;
     self.uia_dirty = false;
     return was;
 }
 
+pub fn SceneHost.take_uia_dirty(self: &mut SceneHost): bool {
+    return self.take_a11y_bridge_dirty();
+}
+
+fn is_gif_magic(b: Slice<u8>): bool {
+    return b.len() >= 6 && b[0] == 71 && b[1] == 73 && b[2] == 70 && b[3] == 56 && (b[4] == 55 || b[4] == 57) && b[5] == 97;
+}
+
+fn is_supported_image_magic(b: Slice<u8>): bool {
+    if (is_gif_magic(b)) { return true; }
+    if (b.len() >= 8 && b[0] == 137 && b[1] == 80 && b[2] == 78 && b[3] == 71 && b[4] == 13 && b[5] == 10 && b[6] == 26 && b[7] == 10) {
+        return true;
+    }
+    if (b.len() >= 14 && b[0] == 113 && b[1] == 111 && b[2] == 105 && b[3] == 102) {
+        return true;
+    }
+    return false;
+}
+
+fn ensure_media_decoded(m: &mut RegisteredMedia): bool {
+    if (m.decoded) { return true; }
+    if (m.raw_bytes.is_empty()) { return false; }
+    let is_gif = is_gif_magic(m.raw_bytes.as_slice());
+    if (is_gif) {
+        match decode_gif(m.raw_bytes.as_slice()) {
+            ok(an) => {
+                m.width = an.width;
+                m.height = an.height;
+                m.is_anim = an.frames.len() > 1;
+                m.static_rgba.clear();
+                m.anim = move an;
+                m.frame_idx = 0;
+                m.next_frame_ms = 0;
+                m.decoded = true;
+                m.needs_upload = true;
+                m.raw_bytes.clear();
+                return true;
+            },
+            err(_) => {
+                m.decoded = true;
+                m.raw_bytes.clear();
+                return false;
+            },
+        };
+    }
+    match decode_image_auto(m.raw_bytes.as_slice()) {
+        ok(dec) => {
+            m.width = dec.width;
+            m.height = dec.height;
+            m.is_anim = false;
+            m.static_rgba = move dec.rgba;
+            m.anim = AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() };
+            m.frame_idx = 0;
+            m.next_frame_ms = 0;
+            m.decoded = true;
+            m.needs_upload = true;
+            m.raw_bytes.clear();
+            return true;
+        },
+        err(_) => {
+            m.decoded = true;
+            m.raw_bytes.clear();
+            return false;
+        },
+    };
+}
+
 pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, data: Slice<u8>): bool {
     let b = data;
-    if (b.len() < 6) { return false; }
-    let is_gif = b[0] == 71 && b[1] == 73 && b[2] == 70 && b[3] == 56 && (b[4] == 55 || b[4] == 57) && b[5] == 97;
+    if (!is_supported_image_magic(b)) { return false; }
+    let is_gif = is_gif_magic(b);
 
     var existing_idx: usize? = null;
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
@@ -302,74 +373,40 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
         }
     }
 
-    if (is_gif) {
-        match decode_gif(data) {
-            ok(an) => {
-                if let ei = existing_idx {
-                    self.media_items[ei].width = an.width;
-                    self.media_items[ei].height = an.height;
-                    self.media_items[ei].is_anim = an.frames.len() > 1;
-                    self.media_items[ei].static_rgba.clear();
-                    self.media_items[ei].anim = move an;
-                    self.media_items[ei].frame_idx = 0;
-                    self.media_items[ei].next_frame_ms = 0;
-                    self.media_items[ei].needs_upload = true;
-                } else {
-                    let gid = 1000 + (self.media_items.len() as u32);
-                    let w = an.width;
-                    let h = an.height;
-                    let anim_flag = an.frames.len() > 1;
-                    self.media_items.push(RegisteredMedia {
-                        name: String.from(name),
-                        gpu_id: gid,
-                        width: w,
-                        height: h,
-                        is_anim: anim_flag,
-                        used_in_scene: false,
-                        static_rgba: ArrayList<u8>.new(),
-                        anim: move an,
-                        frame_idx: 0,
-                        next_frame_ms: 0,
-                        needs_upload: true,
-                    });
-                }
-                self.needs_paint = true;
-                return true;
-            },
-            err(_) => { return false; },
-        };
-    }
+    var raw_copy = ArrayList<u8>.new();
+    raw_copy.extend_from_slice(b);
 
-    match decode_image_auto(data) {
-        ok(dec) => {
-            if let ei = existing_idx {
-                self.media_items[ei].width = dec.width;
-                self.media_items[ei].height = dec.height;
-                self.media_items[ei].is_anim = false;
-                self.media_items[ei].static_rgba = move dec.rgba;
-                self.media_items[ei].frame_idx = 0;
-                self.media_items[ei].needs_upload = true;
-            } else {
-                let gid = 1000 + (self.media_items.len() as u32);
-                self.media_items.push(RegisteredMedia {
-                    name: String.from(name),
-                    gpu_id: gid,
-                    width: dec.width,
-                    height: dec.height,
-                    is_anim: false,
-                    used_in_scene: false,
-                    static_rgba: move dec.rgba,
-                    anim: AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
-                    frame_idx: 0,
-                    next_frame_ms: 0,
-                    needs_upload: true,
-                });
-            }
-            self.needs_paint = true;
-            return true;
-        },
-        err(_) => { return false; },
-    };
+    if let ei = existing_idx {
+        self.media_items[ei].width = 0;
+        self.media_items[ei].height = 0;
+        self.media_items[ei].is_anim = is_gif;
+        self.media_items[ei].decoded = false;
+        self.media_items[ei].raw_bytes = move raw_copy;
+        self.media_items[ei].static_rgba.clear();
+        self.media_items[ei].anim = AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() };
+        self.media_items[ei].frame_idx = 0;
+        self.media_items[ei].next_frame_ms = 0;
+        self.media_items[ei].needs_upload = false;
+    } else {
+        let gid = 1000 + (self.media_items.len() as u32);
+        self.media_items.push(RegisteredMedia {
+            name: String.from(name),
+            gpu_id: gid,
+            width: 0,
+            height: 0,
+            is_anim: is_gif,
+            used_in_scene: false,
+            decoded: false,
+            raw_bytes: move raw_copy,
+            static_rgba: ArrayList<u8>.new(),
+            anim: AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
+            frame_idx: 0,
+            next_frame_ms: 0,
+            needs_upload: false,
+        });
+    }
+    self.needs_paint = true;
+    return true;
 }
 
 pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
@@ -696,9 +733,54 @@ pub fn SceneHost.has_active_animations(self: &SceneHost): bool {
         || self.has_animated_media();
 }
 
+/// Returns milliseconds until the next animation/caret/GIF/timer wake deadline, or `null` if completely idle.
+pub fn SceneHost.next_wake_delay_ms(self: &SceneHost, now_ms: u64): u32? {
+    if (self.needs_layout || self.needs_paint || self.motion.has_active(&self.store, self.root, now_ms)) {
+        return 0;
+    }
+    var best: u64? = null;
+    if (self.focused_is_text_input()) {
+        var rem_blink: u64 = 530;
+        if (now_ms >= self.caret_blink_anchor_ms) {
+            let phase = (now_ms - self.caret_blink_anchor_ms) % 530;
+            rem_blink = 530 - phase;
+        }
+        best = rem_blink;
+    }
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        let m = &self.media_items[i];
+        if (!m.is_anim || !m.used_in_scene || !m.decoded || m.anim.frames.len() <= 1) { continue; }
+        var d: u64 = 0;
+        if (m.next_frame_ms == 0) {
+            d = 16;
+        } else if (m.next_frame_ms > now_ms) {
+            d = m.next_frame_ms - now_ms;
+        }
+        if let cur = best {
+            if (d < cur) { best = d; }
+        } else {
+            best = d;
+        }
+    }
+    if let due = self.scheduler.next_due_ms() {
+        var d: u64 = 0;
+        if (due > now_ms) { d = due - now_ms; }
+        if let cur = best {
+            if (d < cur) { best = d; }
+        } else {
+            best = d;
+        }
+    }
+    if let b = best {
+        if (b > 0xFFFF_FFFF) { return 0xFFFF_FFFF; }
+        return b as u32;
+    }
+    return null;
+}
+
 fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
     if (!self.has_comp || !self.store.is_alive(self.root)) { return; }
-    let changed = self.comp.update_interactive_states(
+    let kind = self.comp.update_interactive_states_ex(
         self.root,
         self.hovered_node,
         self.captured_node,
@@ -707,8 +789,10 @@ fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
         &mut self.store,
     );
     self.drain_comp_transitions();
-    if (changed) {
+    if (kind == INTERACTIVE_CHANGE_LAYOUT) {
         self.needs_layout = true;
+        self.needs_paint = true;
+    } else if (kind == INTERACTIVE_CHANGE_PAINT) {
         self.needs_paint = true;
     }
 }
@@ -2685,6 +2769,7 @@ fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visible: b
                 if (scene.media_items[mi].name == img_src.view()) {
                     if (vis) {
                         scene.media_items[mi].used_in_scene = true;
+                        discard ensure_media_decoded(&mut scene.media_items[mi]);
                     }
                     found_gid = scene.media_items[mi].gpu_id;
                     mw = scene.media_items[mi].width;
@@ -2882,18 +2967,6 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
     meas: &mut M,
 ) fails GpuError {
     if (scene.width == 0 || scene.height == 0) { return ok(); }
-    for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
-        if (scene.media_items[mi].needs_upload) {
-            let m = &mut scene.media_items[mi];
-            if (!m.anim.frames.is_empty()) {
-                let fi = m.frame_idx % m.anim.frames.len();
-                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.anim.frames[fi].rgba.as_slice());
-            } else if (!m.static_rgba.is_empty()) {
-                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.static_rgba.as_slice());
-            }
-            m.needs_upload = false;
-        }
-    }
     if (!scene.needs_layout && !scene.needs_paint) {
         return ok();
     }
@@ -2918,6 +2991,18 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
             scene.a11y_dirty = false;
             scene.uia_dirty = true;
+        }
+    }
+    for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+        let m = &mut scene.media_items[mi];
+        if (m.needs_upload && m.decoded) {
+            if (!m.anim.frames.is_empty()) {
+                let fi = m.frame_idx % m.anim.frames.len();
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.anim.frames[fi].rgba.as_slice());
+            } else if (!m.static_rgba.is_empty()) {
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.static_rgba.as_slice());
+            }
+            m.needs_upload = false;
         }
     }
     if (scene.store.is_alive(scene.root)) {

@@ -1092,7 +1092,7 @@ test "rhift_renderer_p3_3_layers_blur_validated_null" {
 
             var cfg_rt = RendererConfig.defaults();
             cfg_rt.reduce_transparency = true;
-            r.cfg = cfg_rt;
+            r.cfg = move cfg_rt;
             var ok_red = false;
             match r.render_offscreen_rgba(256, 128, &list, clear, &mut px) {
                 ok(res) => { ok_red = res.layer_passes == 4 && res.backdrop_passes == 0; },

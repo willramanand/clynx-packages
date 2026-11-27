@@ -911,16 +911,13 @@ pub fn DirectWriteBackend.new(default_family: StringView): DirectWriteBackend fa
                     unsafe { com_release(fac); }
                     return err(.factory_failed);
                 }
-                let bf = resolve_font_face_weighted(fac, fam_w.as_slice().as_ptr(), 600, true);
-                let sym_w = to_wide_nul("Segoe UI Symbol");
-                let sf = resolve_font_face_weighted(fac, sym_w.as_slice().as_ptr(), 400, true);
                 return ok(DirectWriteBackend {
                     dwrite_dll: move lib,
                     factory: fac,
                     has_factory5: is_f5,
                     font_face: ff,
-                    bold_face: bf,
-                    symbol_face: sf,
+                    bold_face: null,
+                    symbol_face: null,
                     inmem_loader: null,
                     custom_collection: null,
                     font_blobs: ArrayList<ArrayList<u8>>.new(),

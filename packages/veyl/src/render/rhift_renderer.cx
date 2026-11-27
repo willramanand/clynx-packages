@@ -76,15 +76,18 @@ import rhift::GraphicsPipelineDesc;
 import rhift::Instance;
 import rhift::InvalidKind;
 import rhift::LoadOp;
+import rhift::LoadedPipelineCache;
 import rhift::MAX_DIRTY_RECTS;
 import rhift::MemoryUsage;
 import rhift::NativeWindow;
 import rhift::OptionalResourceKey;
 import rhift::PassAccessKind;
 import rhift::PipelineBindGroups;
+import rhift::PipelineCache;
 import rhift::PresentMode;
 import rhift::QueueId;
 import rhift::QueueRequest;
+import rhift::RawBufferParts;
 import rhift::RenderPassDesc;
 import rhift::Resolved;
 import rhift::ResourceKey;
@@ -135,6 +138,7 @@ pub struct RendererConfig {
     pub waitable_swapchain: bool;
     pub use_dcomp: bool;
     pub reduce_transparency: bool;
+    pub pipeline_cache_path: String;
 }
 
 pub fn RendererConfig.defaults(): RendererConfig {
@@ -146,6 +150,20 @@ pub fn RendererConfig.defaults(): RendererConfig {
         waitable_swapchain: false,
         use_dcomp: false,
         reduce_transparency: false,
+        pipeline_cache_path: String.new(),
+    };
+}
+
+pub fn RendererConfig.clone(self: &RendererConfig): RendererConfig {
+    return RendererConfig {
+        frames_in_flight: self.frames_in_flight,
+        upload_bytes_per_frame: self.upload_bytes_per_frame,
+        target_format: self.target_format,
+        debug: self.debug,
+        waitable_swapchain: self.waitable_swapchain,
+        use_dcomp: self.use_dcomp,
+        reduce_transparency: self.reduce_transparency,
+        pipeline_cache_path: String.from(self.pipeline_cache_path.view()),
     };
 }
 
@@ -262,27 +280,64 @@ fn write_paint_word_bytes(out: &mut ArrayList<u8>, byte_off: usize, pw: &PaintWo
     buf_put_f32(out, byte_off + 12, pw.w);
 }
 
-linear struct FrameGeometryBuf {
-    buf: Buffer;
+struct SsboSlice {
+    key: ResourceKey;
     quad_bytes: u64;
     words_offset: u64;
     word_bytes: u64;
 }
 
-fn FrameGeometryBuf.retire<B: Backend>(
-    self: FrameGeometryBuf,
-    core: &DeviceCore<B>,
-    after: Submission,
-) {
-    let FrameGeometryBuf { buf, .. } = move self;
-    discard core.retire_buffer(move buf, after);
+struct SsboSlot {
+    parts: RawBufferParts?;
+    cap: u64;
 }
 
-fn create_frame_ssbo<B: Backend>(
+struct SsboRing {
+    slots: ArrayList<SsboSlot>;
+    scratch: ArrayList<u8>;
+}
+
+drop fn SsboRing(self: &mut SsboRing) {
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if let p = self.slots[i].parts {
+            self.slots[i].parts = null;
+            self.slots[i].cap = 0;
+            unsafe { Buffer.from_raw_parts(p).abandon(); }
+        }
+    }
+}
+
+fn SsboRing.new(): SsboRing {
+    return SsboRing {
+        slots: ArrayList<SsboSlot>.new(),
+        scratch: ArrayList<u8>.new(),
+    };
+}
+
+fn SsboRing.retire_all<B: Backend>(self: &mut SsboRing, core: &DeviceCore<B>, sub: Submission): u32 {
+    var count: u32 = 0;
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if let p = self.slots[i].parts {
+            self.slots[i].parts = null;
+            self.slots[i].cap = 0;
+            unsafe {
+                let b = Buffer.from_raw_parts(p);
+                discard core.retire_buffer(move b, sub);
+            }
+            count += 1;
+        }
+    }
+    return count;
+}
+
+fn SsboRing.upload<B: Backend>(
+    self: &mut SsboRing,
     core: &DeviceCore<B>,
+    frame_idx: u64,
+    retire_sub: Submission,
     quads: Slice<QuadInstance>,
     words: Slice<PaintWord>,
-): FrameGeometryBuf fails GpuError {
+): SsboSlice fails GpuError {
     var q_cnt = quads.len() as u64;
     if (q_cnt == 0) { q_cnt = 1; }
     let quad_bytes = q_cnt * QUAD_STRIDE_BYTES;
@@ -292,36 +347,89 @@ fn create_frame_ssbo<B: Backend>(
     if (w_cnt == 0) { w_cnt = 1; }
     let word_bytes = w_cnt * WORD_STRIDE_BYTES;
     let total_bytes = words_offset + word_bytes;
+    let need = total_bytes as usize;
 
-    var raw = ArrayList<u8>.new();
-    match raw.try_resize_zeroed(total_bytes as usize) {
-        ok() => {},
-        err(e) => { return err(GpuError.alloc { cause: e }); },
+    if (self.scratch.len() < need) {
+        match self.scratch.try_resize_zeroed(need) {
+            ok() => {},
+            err(e) => { return err(GpuError.alloc { cause: e }); },
+        }
+    } else if (quads.is_empty() || words.is_empty()) {
+        for (var zi: usize = 0; zi < need && zi < 64; zi += 1) {
+            self.scratch[zi] = 0;
+        }
     }
     for (var i: usize = 0; i < quads.len(); i += 1) {
-        write_quad_bytes(&mut raw, i * 64, &quads[i]);
+        write_quad_bytes(&mut self.scratch, i * 64, &quads[i]);
     }
     let w_base = words_offset as usize;
+    if (words.is_empty()) {
+        for (var zi: usize = 0; zi < 16; zi += 1) {
+            self.scratch[w_base + zi] = 0;
+        }
+    }
     for (var i: usize = 0; i < words.len(); i += 1) {
-        write_paint_word_bytes(&mut raw, w_base + i * 16, &words[i]);
+        write_paint_word_bytes(&mut self.scratch, w_base + i * 16, &words[i]);
     }
 
+    let slot_i = (frame_idx % 3) as usize;
+    while (self.slots.len() <= slot_i) {
+        self.slots.push(SsboSlot { parts: null, cap: 0 });
+    }
+
+    if let p = self.slots[slot_i].parts {
+        if (self.slots[slot_i].cap >= total_bytes) {
+            var bkey_opt: ResourceKey? = null;
+            var wr_err: GpuError? = null;
+            unsafe {
+                var cur_b = Buffer.from_raw_parts(p);
+                bkey_opt = cur_b.key();
+                match core.write_buffer(&mut cur_b, 0, self.scratch.as_slice()[0..need]) {
+                    ok() => {},
+                    err(e) => { wr_err = e; },
+                }
+                self.slots[slot_i].parts = (move cur_b).into_raw_parts();
+            }
+            if let e = wr_err { return err(e); }
+            if let bkey = bkey_opt {
+                return ok(SsboSlice {
+                    key: bkey,
+                    quad_bytes: quad_bytes,
+                    words_offset: words_offset,
+                    word_bytes: word_bytes,
+                });
+            }
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        unsafe {
+            let old_b = Buffer.from_raw_parts(p);
+            discard core.retire_buffer(move old_b, retire_sub);
+        }
+        self.slots[slot_i].parts = null;
+        self.slots[slot_i].cap = 0;
+    }
+
+    var new_cap = total_bytes * 2;
+    if (new_cap < 65536) { new_cap = 65536; }
     var bu = Flags<BufferUsage>.empty();
     bu.insert(.storage);
-    var buf = try core.create_buffer(BufferDesc {
-        size: total_bytes,
+    var new_b = try core.create_buffer(BufferDesc {
+        size: new_cap,
         usage: bu,
         memory: MemoryUsage.upload,
     });
-    match core.write_buffer(&mut buf, 0, raw.as_slice()) {
+    match core.write_buffer(&mut new_b, 0, self.scratch.as_slice()[0..need]) {
         ok() => {},
         err(e) => {
-            discard core.retire_buffer(move buf, empty_submission(QueueId.from_repr(0)));
+            discard core.retire_buffer(move new_b, retire_sub);
             return err(e);
         },
     }
-    return ok(FrameGeometryBuf {
-        buf: move buf,
+    let nkey = new_b.key();
+    self.slots[slot_i].parts = (move new_b).into_raw_parts();
+    self.slots[slot_i].cap = new_cap;
+    return ok(SsboSlice {
+        key: nkey,
         quad_bytes: quad_bytes,
         words_offset: words_offset,
         word_bytes: word_bytes,
@@ -392,6 +500,7 @@ fn build_ui_pipeline<B: Backend>(
     color_format: Format,
     blend: BlendState,
     bgl_key: ResourceKey,
+    cache_key: OptionalResourceKey,
 ): GraphicsPipeline fails GpuError {
     let empty_vb: VertexBinding[1] = [VertexBinding { binding: 0, stride: 0, per_instance: false }];
     let empty_va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
@@ -411,7 +520,7 @@ fn build_ui_pipeline<B: Backend>(
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.one(bgl_key),
-        cache: OptionalResourceKey.none(),
+        cache: cache_key,
     };
     return core.create_graphics_pipeline(&pso_desc);
 }
@@ -529,17 +638,18 @@ fn create_pipelines<B: Backend>(
     layouts: &UiLayouts,
     fmt: Format,
     sub: Submission,
+    cache_key: OptionalResourceKey,
 ): UiPipelines fails GpuError {
     let blend_ui = ui_alpha_blend();
     let blend_off = BlendState.defaults();
 
     let quad = try build_ui_pipeline<B>(core, shaders::quad_vs_dxil(), shaders::quad_ps_dxil(),
-        shaders::quad_vs_spv(), shaders::quad_ps_spv(), fmt, blend_ui, layouts.quad.key());
+        shaders::quad_vs_spv(), shaders::quad_ps_spv(), fmt, blend_ui, layouts.quad.key(), cache_key);
 
     var path_opt: GraphicsPipeline? = null;
     var step_err: GpuError? = null;
     match build_ui_pipeline<B>(core, shaders::path_slug_vs_dxil(), shaders::path_slug_ps_dxil(),
-        shaders::path_slug_vs_spv(), shaders::path_slug_ps_spv(), fmt, blend_ui, layouts.path.key())
+        shaders::path_slug_vs_spv(), shaders::path_slug_ps_spv(), fmt, blend_ui, layouts.path.key(), cache_key)
     {
         ok(p) => { path_opt = move p; },
         err(e) => { step_err = e; },
@@ -547,7 +657,7 @@ fn create_pipelines<B: Backend>(
     if let path = move path_opt {
         var comp_opt: GraphicsPipeline? = null;
         match build_ui_pipeline<B>(core, shaders::composite_vs_dxil(), shaders::composite_ps_dxil(),
-            shaders::composite_vs_spv(), shaders::composite_ps_spv(), fmt, blend_off, layouts.comp.key())
+            shaders::composite_vs_spv(), shaders::composite_ps_spv(), fmt, blend_off, layouts.comp.key(), cache_key)
         {
             ok(p) => { comp_opt = move p; },
             err(e) => { step_err = e; },
@@ -555,7 +665,7 @@ fn create_pipelines<B: Backend>(
         if let comp = move comp_opt {
             var down_opt: GraphicsPipeline? = null;
             match build_ui_pipeline<B>(core, shaders::blur_down_vs_dxil(), shaders::blur_down_ps_dxil(),
-                shaders::blur_down_vs_spv(), shaders::blur_down_ps_spv(), fmt, blend_off, layouts.blur.key())
+                shaders::blur_down_vs_spv(), shaders::blur_down_ps_spv(), fmt, blend_off, layouts.blur.key(), cache_key)
             {
                 ok(p) => { down_opt = move p; },
                 err(e) => { step_err = e; },
@@ -563,7 +673,7 @@ fn create_pipelines<B: Backend>(
             if let blur_down = move down_opt {
                 var up_opt: GraphicsPipeline? = null;
                 match build_ui_pipeline<B>(core, shaders::blur_up_vs_dxil(), shaders::blur_up_ps_dxil(),
-                    shaders::blur_up_vs_spv(), shaders::blur_up_ps_spv(), fmt, blend_off, layouts.blur.key())
+                    shaders::blur_up_vs_spv(), shaders::blur_up_ps_spv(), fmt, blend_off, layouts.blur.key(), cache_key)
                 {
                     ok(p) => { up_opt = move p; },
                     err(e) => { step_err = e; },
@@ -719,7 +829,15 @@ struct RendererResources {
     default_view: TextureView;
     images: GpuTextureTable;
     glyph_atlas: GpuTextureTable;
+    pipeline_cache: PipelineCache?;
     frame_counter: u64;
+}
+
+fn RendererResources.pipeline_cache_key(self: &RendererResources): OptionalResourceKey {
+    if let pc = &self.pipeline_cache {
+        return OptionalResourceKey.some(pc.key());
+    }
+    return OptionalResourceKey.none();
 }
 
 fn RendererResources.resolve_atlas_view(self: &RendererResources, quad: &QuadInstance): ResourceKey {
@@ -739,13 +857,13 @@ fn RendererResources.resolve_atlas_view(self: &RendererResources, quad: &QuadIns
 fn create_quad_or_path_bg<B: Backend>(
     core: &DeviceCore<B>,
     gpu: &RendererResources,
-    ssbo: &FrameGeometryBuf,
+    ssbo: SsboSlice,
     frame_ubuf: ResourceKey,
     frame_off: u64,
     is_path: bool,
     tex_view: ResourceKey,
 ): BindGroup fails GpuError {
-    let ssbo_key = ssbo.buf.key();
+    let ssbo_key = ssbo.key;
     if (is_path) {
         let entries: BindGroupEntry[3] = [
             BindGroupEntry { binding: 0, resource: BindResource.buffer { key: frame_ubuf, offset: frame_off, size: UNIFORM_UBO_BYTES } },
@@ -767,10 +885,16 @@ fn create_quad_or_path_bg<B: Backend>(
     }
 }
 
+struct QuadDrawBatch {
+    is_path: bool;
+    bg_slot: usize;
+    count: u32;
+}
+
 fn render_quad_range<B: Backend>(
     core: &DeviceCore<B>,
     gpu: &RendererResources,
-    ssbo: &FrameGeometryBuf,
+    ssbo: SsboSlice,
     cl: &mut CommandList<B>,
     upload: &mut UploadRing,
     bgs: &mut TransientBgPool,
@@ -807,8 +931,8 @@ fn render_quad_range<B: Backend>(
     }
 
     let ubuf_key = upload.buffer().key();
+    var batches = ArrayList<QuadDrawBatch>.new();
     var cur = start_idx;
-    var first_pass = true;
     while (cur < end_idx) {
         let run_start = cur;
         let first_q = &quads[cur];
@@ -834,42 +958,49 @@ fn render_quad_range<B: Backend>(
 
         let bg = try create_quad_or_path_bg<B>(core, gpu, ssbo, ubuf_key, frame_off, is_path, bound_tex_key);
         let bg_slot = try bgs.push(move bg);
+        batches.push(QuadDrawBatch { is_path: is_path, bg_slot: bg_slot, count: q_cnt as u32 });
+    }
 
-        var pass_load = LoadOp.load;
-        if (first_pass && load_op == LoadOp.clear) {
-            pass_load = LoadOp.clear;
-        }
-        first_pass = false;
-
-        let rp_desc = RenderPassDesc {
-            color: ColorAttachment {
-                view: target_view,
-                load: pass_load,
-                store: StoreOp.store,
-                clear_color: clear_color,
-                resolve_target: OptionalResourceKey.none(),
-            },
-            depth: null,
-            width: width,
-            height: height,
-        };
-        {
-            var rp = cl.render(&rp_desc);
-            if (is_path) {
-                rp.set_pipeline(&gpu.pipelines.path);
+    let rp_desc = RenderPassDesc {
+        color: ColorAttachment {
+            view: target_view,
+            load: load_op,
+            store: StoreOp.store,
+            clear_color: clear_color,
+            resolve_target: OptionalResourceKey.none(),
+        },
+        depth: null,
+        width: width,
+        height: height,
+    };
+    {
+        var rp = cl.render(&rp_desc);
+        rp.set_viewport(Viewport {
+            x: 0.0, y: 0.0, width: width as f32, height: height as f32, min_depth: 0.0, max_depth: 1.0,
+        });
+        rp.set_scissor(Scissor { x: 0, y: 0, width: width, height: height });
+        var last_pipe: i32 = -1;
+        for (var bi: usize = 0; bi < batches.len(); bi += 1) {
+            let b = batches[bi];
+            var want_pipe: i32 = 0;
+            if (b.is_path) { want_pipe = 1; }
+            if (want_pipe != last_pipe) {
+                if (b.is_path) {
+                    rp.set_pipeline(&gpu.pipelines.path);
+                } else {
+                    rp.set_pipeline(&gpu.pipelines.quad);
+                }
+                last_pipe = want_pipe;
+            }
+            if (b.is_path) {
                 res.path_batches += 1;
             } else {
-                rp.set_pipeline(&gpu.pipelines.quad);
                 res.quad_batches += 1;
             }
-            rp.set_viewport(Viewport {
-                x: 0.0, y: 0.0, width: width as f32, height: height as f32, min_depth: 0.0, max_depth: 1.0,
-            });
-            rp.set_scissor(Scissor { x: 0, y: 0, width: width, height: height });
-            bgs.bind<B>(bg_slot, 0, &mut rp);
+            bgs.bind<B>(b.bg_slot, 0, &mut rp);
             rp.draw(DrawArgs {
                 vertex_count: 6,
-                instance_count: q_cnt as u32,
+                instance_count: b.count,
                 first_vertex: 0,
                 first_instance: 0,
             });
@@ -1311,7 +1442,7 @@ fn build_quad_run_chain<B: Backend>(
     arena: &Arena,
     core: &DeviceCore<B>,
     gpu: &RendererResources,
-    ssbo: &FrameGeometryBuf,
+    ssbo: SsboSlice,
     ubuf_key: ResourceKey,
     upload: &mut UploadRing,
     bgs: &mut TransientBgPool,
@@ -1358,6 +1489,9 @@ fn build_quad_run_chain<B: Backend>(
 fn render_layered_scene<B: Backend>(
     core: &DeviceCore<B>,
     gpu: &RendererResources,
+    ssbo_ring: &mut SsboRing,
+    frame_slot: u64,
+    retire_sub: Submission,
     reduce_transparency: bool,
     cl: &mut CommandList<B>,
     upload: &mut UploadRing,
@@ -1449,10 +1583,10 @@ fn render_layered_scene<B: Backend>(
         bd_quad_indices.push(q_out_idx);
     }
 
-    let ssbo = try create_frame_ssbo<B>(core, ext_quads.as_slice(), ext_words.as_slice());
+    let ssbo = try ssbo_ring.upload<B>(core, frame_slot, retire_sub, ext_quads.as_slice(), ext_words.as_slice());
     let ubuf_key = upload.buffer().key();
     let frame_time = (gpu.frame_counter as f32) * 0.016;
-    let ssbo_key = ssbo.buf.key();
+    let ssbo_key = ssbo.key;
     let ssbo_qbytes = ssbo.quad_bytes;
     let ssbo_woff = ssbo.words_offset;
     let ssbo_wbytes = ssbo.word_bytes;
@@ -1495,7 +1629,6 @@ fn render_layered_scene<B: Backend>(
     match fg.import_texture(target_tex, target_view, initial_state, final_state) {
         ok(id) => { target_tid = id; },
         err(ge) => {
-            (move ssbo).retire(core, empty_submission(QueueId.from_repr(0)));
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         },
     }
@@ -1573,7 +1706,7 @@ fn render_layered_scene<B: Backend>(
             let stop_q = next_l;
             if (q_cur < stop_q) {
                 match build_quad_run_chain<B>(
-                    &arena, core, gpu, &ssbo, ubuf_key, upload, bgs,
+                    &arena, core, gpu, ssbo, ubuf_key, upload, bgs,
                     eq_slice, q_cur, stop_q, w, h, frame_time, res,
                 ) {
                     ok(pass_head) => {
@@ -1647,7 +1780,7 @@ fn render_layered_scene<B: Backend>(
             let b_idx = next_b;
             if (q_cur < b_idx) {
                 match build_quad_run_chain<B>(
-                    &arena, core, gpu, &ssbo, ubuf_key, upload, bgs,
+                    &arena, core, gpu, ssbo, ubuf_key, upload, bgs,
                     eq_slice, q_cur, b_idx, w, h, frame_time, res,
                 ) {
                     ok(pass_head) => {
@@ -1688,7 +1821,7 @@ fn render_layered_scene<B: Backend>(
                         write_frame_uniforms(&mut ws_f, w, h, bd_qidx, 0, frame_time);
                         let foff = ws_f.gpu_offset();
                         discard move ws_f;
-                        match create_quad_or_path_bg<B>(core, gpu, &ssbo, ubuf_key, foff, false, gpu.default_view.key()) {
+                        match create_quad_or_path_bg<B>(core, gpu, ssbo, ubuf_key, foff, false, gpu.default_view.key()) {
                             ok(bg) => {
                                 match bgs.push(move bg) {
                                     ok(slot) => {
@@ -1807,7 +1940,7 @@ fn render_layered_scene<B: Backend>(
 
     if (setup_err == null && q_cur < total_q) {
         match build_quad_run_chain<B>(
-            &arena, core, gpu, &ssbo, ubuf_key, upload, bgs,
+            &arena, core, gpu, ssbo, ubuf_key, upload, bgs,
             eq_slice, q_cur, total_q, w, h, frame_time, res,
         ) {
             ok(pass_head) => {
@@ -1891,9 +2024,6 @@ fn render_layered_scene<B: Backend>(
     }
     exec_res_opt = move fg_exec_res;
 
-    // SSBO can safely retire at the upcoming submission alongside any dynamic BindGroups/transients.
-    (move ssbo).retire(core, empty_submission(QueueId.from_repr(0)));
-
     if let cb_e = sink.err {
         if (setup_err == null) { setup_err = cb_e; }
     }
@@ -1913,6 +2043,7 @@ pub struct RhiftRenderer<B: Backend> {
     pub dev: Device<B>;
     frame_ring: FrameRing<B>;
     res: RendererResources;
+    ssbo_ring: SsboRing;
     pub cfg: RendererConfig;
     pub damage: DamageTracker;
     pub total_presents: u64;
@@ -1941,7 +2072,7 @@ pub fn RhiftRenderer.new(
         frames_in_flight: cfg.frames_in_flight,
     };
     let dev = try inst.open(&adapters[adapter_idx], dev_desc);
-    return RhiftRenderer<B>.from_device(move dev, cfg);
+    return RhiftRenderer<B>.from_device(move dev, move cfg);
 }
 
 pub unsafe fn RhiftRenderer.open_adopted(
@@ -1951,7 +2082,7 @@ pub unsafe fn RhiftRenderer.open_adopted(
     var dev_opt: Device<B>? = null;
     unsafe { dev_opt = try Device<B>.adopt(desc); }
     if let dev = move dev_opt {
-        return RhiftRenderer<B>.from_device(move dev, cfg);
+        return RhiftRenderer<B>.from_device(move dev, move cfg);
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -1979,10 +2110,24 @@ pub fn RhiftRenderer.from_device(
             err(e) => { step_err = e; },
         }
         if let layouts = move layouts_opt {
+            var pc_opt: PipelineCache? = null;
+            var cache_key = OptionalResourceKey.none();
+            if (!cfg.pipeline_cache_path.view().bytes().is_empty()) {
+                match dev.core.create_pipeline_cache_from_file(cfg.pipeline_cache_path.view()) {
+                    ok(lpc) => {
+                        let pc = (move lpc).into_cache();
+                        cache_key = OptionalResourceKey.some(pc.key());
+                        pc_opt = move pc;
+                    },
+                    err(e) => { step_err = e; },
+                }
+            }
             var pipes_opt: UiPipelines? = null;
-            match create_pipelines<B>(&dev.core, &layouts, cfg.target_format, zsub) {
-                ok(p) => { pipes_opt = move p; },
-                err(e) => { step_err = e; },
+            if (step_err == null) {
+                match create_pipelines<B>(&dev.core, &layouts, cfg.target_format, zsub, cache_key) {
+                    ok(p) => { pipes_opt = move p; },
+                    err(e) => { step_err = e; },
+                }
             }
             if let pipelines = move pipes_opt {
                 var samp_opt: Sampler? = null;
@@ -2014,9 +2159,11 @@ pub fn RhiftRenderer.from_device(
                                 default_view: move dview,
                                 images: GpuTextureTable.new(),
                                 glyph_atlas: GpuTextureTable.new(),
+                                pipeline_cache: move pc_opt,
                                 frame_counter: 0,
                             },
-                            cfg: cfg,
+                            ssbo_ring: SsboRing.new(),
+                            cfg: move cfg,
                             damage: DamageTracker.new(),
                             total_presents: 0,
                             idle_present_skips: 0,
@@ -2029,6 +2176,7 @@ pub fn RhiftRenderer.from_device(
                     } else {
                         discard dev.core.retire_sampler(move sampler, zsub);
                         (move pipelines).retire<B>(&dev.core, zsub);
+                        if let pc = move pc_opt { discard dev.core.retire_pipeline_cache(move pc, zsub); }
                         (move layouts).retire<B>(&dev.core, zsub);
                         discard (move ring).retire(&dev.core, zsub);
                         discard dev.core.collect_retired(dev.graphics.id());
@@ -2038,6 +2186,7 @@ pub fn RhiftRenderer.from_device(
                     }
                 } else {
                     (move pipelines).retire<B>(&dev.core, zsub);
+                    if let pc = move pc_opt { discard dev.core.retire_pipeline_cache(move pc, zsub); }
                     (move layouts).retire<B>(&dev.core, zsub);
                     discard (move ring).retire(&dev.core, zsub);
                     discard dev.core.collect_retired(dev.graphics.id());
@@ -2046,6 +2195,7 @@ pub fn RhiftRenderer.from_device(
                     return err(GpuError.invalid { what: InvalidKind.invalid_state });
                 }
             } else {
+                if let pc = move pc_opt { discard dev.core.retire_pipeline_cache(move pc, zsub); }
                 (move layouts).retire<B>(&dev.core, zsub);
                 discard (move ring).retire(&dev.core, zsub);
                 discard dev.core.collect_retired(dev.graphics.id());
@@ -2135,12 +2285,20 @@ pub fn RhiftRenderer.close(self: RhiftRenderer<B>) {
     var r = move self;
     discard r.dev.wait_idle();
     let sub = Submission { queue: r.dev.graphics.id(), serial: r.dev.graphics.last_submitted() };
-    let RhiftRenderer { dev, frame_ring, res, .. } = move r;
-    let RendererResources { layouts, pipelines, sampler, default_tex, default_view, images, glyph_atlas, .. } = move res;
+    let RhiftRenderer { dev, frame_ring, res, ssbo_ring, cfg, .. } = move r;
+    let RendererResources { layouts, pipelines, sampler, default_tex, default_view, images, glyph_atlas, pipeline_cache, .. } = move res;
     var imgs = move images;
     var glys = move glyph_atlas;
+    var ssbos = move ssbo_ring;
     discard imgs.retire_all<B>(&dev.core, sub);
     discard glys.retire_all<B>(&dev.core, sub);
+    discard ssbos.retire_all<B>(&dev.core, sub);
+    if let pc = move pipeline_cache {
+        if (!cfg.pipeline_cache_path.view().bytes().is_empty()) {
+            discard dev.core.save_pipeline_cache_to_file(&pc, cfg.pipeline_cache_path.view());
+        }
+        discard dev.core.retire_pipeline_cache(move pc, sub);
+    }
     (move pipelines).retire<B>(&dev.core, sub);
     (move layouts).retire<B>(&dev.core, sub);
     discard dev.core.retire_sampler(move sampler, sub);
@@ -2524,7 +2682,6 @@ pub fn RhiftRenderer.render_into_texture(
 
     var bgs = TransientBgPool.new();
     var fg_exec: GraphExecution? = null;
-    var direct_ssbo: FrameGeometryBuf? = null;
     var rec_err: GpuError? = null;
     var got_sub: Submission? = null;
     var began = false;
@@ -2539,6 +2696,9 @@ pub fn RhiftRenderer.render_into_texture(
                     match render_layered_scene<B>(
                         &self.dev.core,
                         &self.res,
+                        &mut self.ssbo_ring,
+                        self.res.frame_counter,
+                        self.last_sub,
                         self.cfg.reduce_transparency,
                         &mut cl,
                         ctx.upload,
@@ -2561,33 +2721,30 @@ pub fn RhiftRenderer.render_into_texture(
                 } else {
                     self.last_graph_passes = 0;
                     self.last_graph_culled = 0;
-                    match create_frame_ssbo<B>(&self.dev.core, list.quads.as_slice(), list.paint_words.as_slice()) {
+                    match self.ssbo_ring.upload<B>(&self.dev.core, self.res.frame_counter, self.last_sub, list.quads.as_slice(), list.paint_words.as_slice()) {
                         ok(sb) => {
-                            direct_ssbo = move sb;
-                            if let sb_ref = &direct_ssbo {
-                                cl.texture_barrier(target_tex, initial_state, ResourceState.render_target);
-                                match render_quad_range<B>(
-                                    &self.dev.core,
-                                    &self.res,
-                                    sb_ref,
-                                    &mut cl,
-                                    ctx.upload,
-                                    &mut bgs,
-                                    list.quads.as_slice(),
-                                    0,
-                                    list.quads.len(),
-                                    target_view.key(),
-                                    w,
-                                    h,
-                                    LoadOp.clear,
-                                    clear_color,
-                                    &mut res,
-                                ) {
-                                    ok() => {
-                                        cl.texture_barrier(target_tex, ResourceState.render_target, final_state);
-                                    },
-                                    err(e) => { draw_err = e; },
-                                }
+                            cl.texture_barrier(target_tex, initial_state, ResourceState.render_target);
+                            match render_quad_range<B>(
+                                &self.dev.core,
+                                &self.res,
+                                sb,
+                                &mut cl,
+                                ctx.upload,
+                                &mut bgs,
+                                list.quads.as_slice(),
+                                0,
+                                list.quads.len(),
+                                target_view.key(),
+                                w,
+                                h,
+                                LoadOp.clear,
+                                clear_color,
+                                &mut res,
+                            ) {
+                                ok() => {
+                                    cl.texture_barrier(target_tex, ResourceState.render_target, final_state);
+                                },
+                                err(e) => { draw_err = e; },
                             }
                         },
                         err(e) => { draw_err = e; },
@@ -2617,9 +2774,6 @@ pub fn RhiftRenderer.render_into_texture(
             self.res.frame_counter += 1;
             res.submission = sub;
             discard self.frame_ring.end(&self.dev.core, sub);
-            if let ds = move direct_ssbo {
-                (move ds).retire(&self.dev.core, sub);
-            }
             if let tr = move fg_exec {
                 match (move tr).retire(&self.dev.core, sub) {
                     ok(st) => {
@@ -2633,9 +2787,6 @@ pub fn RhiftRenderer.render_into_texture(
             if let e = rec_err { return err(e); }
             return ok(res);
         } else {
-            if let ds = move direct_ssbo {
-                (move ds).retire(&self.dev.core, self.last_sub);
-            }
             if let tr = move fg_exec {
                 discard (move tr).abandon();
             }
@@ -2644,9 +2795,6 @@ pub fn RhiftRenderer.render_into_texture(
             if let e = rec_err { return err(e); }
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
-    }
-    if let ds = move direct_ssbo {
-        (move ds).retire(&self.dev.core, self.last_sub);
     }
     if let tr = move fg_exec {
         discard (move tr).abandon();
@@ -2987,7 +3135,7 @@ pub unsafe fn SwapchainSurface.create(
                     &r.dev.core,
                     shaders::composite_vs_dxil(), shaders::composite_ps_dxil(),
                     shaders::composite_vs_spv(), shaders::composite_ps_spv(),
-                    sc_fmt, BlendState.defaults(), r.res.layouts.comp.key(),
+                    sc_fmt, BlendState.defaults(), r.res.layouts.comp.key(), r.res.pipeline_cache_key(),
                 ) {
                     ok(p) => { ppipe_opt = move p; },
                     err(e) => { step_err = e; },
@@ -3150,7 +3298,6 @@ fn SwapchainBacking.present_acquired<B: Backend>(
 
     var bgs = TransientBgPool.new();
     var fg_exec: GraphExecution? = null;
-    var direct_ssbo: FrameGeometryBuf? = null;
     var rec_err: GpuError? = null;
     var pres_sub: Submission? = null;
     var began = false;
@@ -3166,41 +3313,38 @@ fn SwapchainBacking.present_acquired<B: Backend>(
                         var draw_err: GpuError? = null;
                         if (!need_offscreen) {
                             // Direct live swapchain rendering into `FrameImage.view_key()`.
-                            match create_frame_ssbo<B>(&r.dev.core, list.quads.as_slice(), list.paint_words.as_slice()) {
+                            match r.ssbo_ring.upload<B>(&r.dev.core, r.res.frame_counter, r.last_sub, list.quads.as_slice(), list.paint_words.as_slice()) {
                                 ok(sb) => {
-                                    direct_ssbo = move sb;
-                                    if let sb_ref = &direct_ssbo {
-                                        cl.frame_image_barrier(&held_img, ResourceState.undefined, ResourceState.render_target);
-                                        match render_quad_range<B>(
-                                            &r.dev.core,
-                                            &r.res,
-                                            sb_ref,
-                                            &mut cl,
-                                            ctx.upload,
-                                            &mut bgs,
-                                            list.quads.as_slice(),
-                                            0,
-                                            list.quads.len(),
-                                            held_img.view_key(),
-                                            ext.width,
-                                            ext.height,
-                                            LoadOp.clear,
-                                            clear_color,
-                                            &mut res,
-                                        ) {
-                                            ok() => {
-                                                if let rb = &rb_opt {
-                                                    cl.frame_image_barrier(&held_img, ResourceState.render_target, ResourceState.copy_src);
-                                                    cl.buffer_barrier(rb, ResourceState.common, ResourceState.copy_dst);
-                                                    cl.copy_frame_image_to_buffer(&held_img, rb, ext.width, ext.height, rb_pitch, 0);
-                                                    cl.buffer_barrier(rb, ResourceState.copy_dst, ResourceState.common);
-                                                    cl.frame_image_barrier(&held_img, ResourceState.copy_src, ResourceState.present);
-                                                } else {
-                                                    cl.frame_image_barrier(&held_img, ResourceState.render_target, ResourceState.present);
-                                                }
-                                            },
-                                            err(e) => { draw_err = e; },
-                                        }
+                                    cl.frame_image_barrier(&held_img, ResourceState.undefined, ResourceState.render_target);
+                                    match render_quad_range<B>(
+                                        &r.dev.core,
+                                        &r.res,
+                                        sb,
+                                        &mut cl,
+                                        ctx.upload,
+                                        &mut bgs,
+                                        list.quads.as_slice(),
+                                        0,
+                                        list.quads.len(),
+                                        held_img.view_key(),
+                                        ext.width,
+                                        ext.height,
+                                        LoadOp.clear,
+                                        clear_color,
+                                        &mut res,
+                                    ) {
+                                        ok() => {
+                                            if let rb = &rb_opt {
+                                                cl.frame_image_barrier(&held_img, ResourceState.render_target, ResourceState.copy_src);
+                                                cl.buffer_barrier(rb, ResourceState.common, ResourceState.copy_dst);
+                                                cl.copy_frame_image_to_buffer(&held_img, rb, ext.width, ext.height, rb_pitch, 0);
+                                                cl.buffer_barrier(rb, ResourceState.copy_dst, ResourceState.common);
+                                                cl.frame_image_barrier(&held_img, ResourceState.copy_src, ResourceState.present);
+                                            } else {
+                                                cl.frame_image_barrier(&held_img, ResourceState.render_target, ResourceState.present);
+                                            }
+                                        },
+                                        err(e) => { draw_err = e; },
                                     }
                                 },
                                 err(e) => { draw_err = e; },
@@ -3214,6 +3358,9 @@ fn SwapchainBacking.present_acquired<B: Backend>(
                                 match render_layered_scene<B>(
                                     &r.dev.core,
                                     &r.res,
+                                    &mut r.ssbo_ring,
+                                    r.res.frame_counter,
+                                    r.last_sub,
                                     r.cfg.reduce_transparency,
                                     &mut cl,
                                     ctx.upload,
@@ -3234,33 +3381,30 @@ fn SwapchainBacking.present_acquired<B: Backend>(
                                     err(e) => { draw_err = e; },
                                 }
                             } else {
-                                match create_frame_ssbo<B>(&r.dev.core, list.quads.as_slice(), list.paint_words.as_slice()) {
+                                match r.ssbo_ring.upload<B>(&r.dev.core, r.res.frame_counter, r.last_sub, list.quads.as_slice(), list.paint_words.as_slice()) {
                                     ok(sb) => {
-                                        direct_ssbo = move sb;
-                                        if let sb_ref = &direct_ssbo {
-                                            cl.texture_barrier(&self.offscreen_rt, self.offscreen_state, ResourceState.render_target);
-                                            match render_quad_range<B>(
-                                                &r.dev.core,
-                                                &r.res,
-                                                sb_ref,
-                                                &mut cl,
-                                                ctx.upload,
-                                                &mut bgs,
-                                                list.quads.as_slice(),
-                                                0,
-                                                list.quads.len(),
-                                                self.offscreen_view.key(),
-                                                ext.width,
-                                                ext.height,
-                                                LoadOp.clear,
-                                                clear_color,
-                                                &mut res,
-                                            ) {
-                                                ok() => {
-                                                    cl.texture_barrier(&self.offscreen_rt, ResourceState.render_target, off_final);
-                                                },
-                                                err(e) => { draw_err = e; },
-                                            }
+                                        cl.texture_barrier(&self.offscreen_rt, self.offscreen_state, ResourceState.render_target);
+                                        match render_quad_range<B>(
+                                            &r.dev.core,
+                                            &r.res,
+                                            sb,
+                                            &mut cl,
+                                            ctx.upload,
+                                            &mut bgs,
+                                            list.quads.as_slice(),
+                                            0,
+                                            list.quads.len(),
+                                            self.offscreen_view.key(),
+                                            ext.width,
+                                            ext.height,
+                                            LoadOp.clear,
+                                            clear_color,
+                                            &mut res,
+                                        ) {
+                                            ok() => {
+                                                cl.texture_barrier(&self.offscreen_rt, ResourceState.render_target, off_final);
+                                            },
+                                            err(e) => { draw_err = e; },
                                         }
                                     },
                                     err(e) => { draw_err = e; },
@@ -3392,9 +3536,6 @@ fn SwapchainBacking.present_acquired<B: Backend>(
         } else {
             discard r.frame_ring.end(&r.dev.core, empty_submission(r.dev.graphics.id()));
         }
-    }
-    if let ds = move direct_ssbo {
-        (move ds).retire(&r.dev.core, retire_sub);
     }
     if let tr = move fg_exec {
         if (pres_sub != null) {

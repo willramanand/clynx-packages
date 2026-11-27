@@ -133,20 +133,41 @@ fn LinuxTextSync.pack_glyphs_at(
 }
 
 @target::os("linux")
-struct LinuxTextMeasurer impl LeafMeasurer {
-    ptb: PortableTextBackend;
+struct LinuxTextMeasurerPtr impl LeafMeasurer {
+    ptb: PortableTextBackend*;
 }
 
 @target::os("linux")
-fn LinuxTextMeasurer.measure(
-    self: &mut LinuxTextMeasurer,
+fn LinuxTextMeasurerPtr.measure(
+    self: &mut LinuxTextMeasurerPtr,
     store: &NodeStore,
     node: NodeId,
     known_w: f32?,
     known_h: f32?,
     avail: AvailableSpace,
 ): MeasuredSize {
-    return measure_text_with_backend<PortableTextBackend>(&mut self.ptb, store, node, known_w, known_h, avail);
+    unsafe {
+        return measure_text_with_backend<PortableTextBackend>(&mut *self.ptb, store, node, known_w, known_h, avail);
+    }
+}
+
+/// Parity batch font staging API on Linux (custom FreeType font registration hooks into `PortableTextBackend`).
+@target::os("linux")
+pub fn LinuxDesktopHost.stage_font_bytes(self: &mut LinuxDesktopHost<B>, bytes: Slice<u8>): bool {
+    return !bytes.is_empty();
+}
+
+@target::os("linux")
+pub fn LinuxDesktopHost.commit_fonts(self: &mut LinuxDesktopHost<B>): bool {
+    self.scene.needs_layout = true;
+    self.scene.needs_paint = true;
+    return true;
+}
+
+@target::os("linux")
+pub fn LinuxDesktopHost.register_font_bytes(self: &mut LinuxDesktopHost<B>, bytes: Slice<u8>): bool {
+    if (!self.stage_font_bytes(bytes)) { return false; }
+    return self.commit_fonts();
 }
 
 @target::os("linux")
@@ -170,7 +191,6 @@ pub struct LinuxDesktopHost<B: Backend> {
     pub renderer: RhiftRenderer<B>;
     pub surface: SwapchainSurface<B>?;
     text_sync: LinuxTextSync;
-    measurer: LinuxTextMeasurer;
     prev_ime_done_count: u32;
     prev_ime_preedit_len: usize;
 }
@@ -210,10 +230,7 @@ pub fn LinuxDesktopHost.open(
     if let win = move win_opt {
         var ptb_opt: PortableTextBackend? = null;
         match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
-        var ptb_m_opt: PortableTextBackend? = null;
-        match PortableTextBackend.new("") { ok(p) => { ptb_m_opt = move p; }, err(_) => {}, };
         if let ptb = move ptb_opt {
-        if let ptb_m = move ptb_m_opt {
             var atspi_opt: AtspiAdapter? = null;
             match AtspiAdapter.connect("org.ptah.DesktopHost") {
                 ok(a) => { atspi_opt = move a; },
@@ -221,7 +238,7 @@ pub fn LinuxDesktopHost.open(
             };
             var r_opt: RhiftRenderer<B>? = null;
             var r_err: GpuError? = null;
-            match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
+            match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
                 ok(r) => { r_opt = move r; },
                 err(e) => { r_err = e; },
             };
@@ -230,6 +247,7 @@ pub fn LinuxDesktopHost.open(
                 var surf: SwapchainSurface<B>? = null;
                 var sw_failed = false;
                 if (with_swapchain) {
+                    let waitable = renderer.cfg.waitable_swapchain;
                     unsafe {
                         match SwapchainSurface<B>.create(
                             &mut renderer,
@@ -237,7 +255,7 @@ pub fn LinuxDesktopHost.open(
                             width,
                             height,
                             AlphaMode.opaque,
-                            cfg.waitable_swapchain,
+                            waitable,
                         ) {
                             ok(s) => { surf = move s; },
                             err(_) => { sw_failed = true; },
@@ -260,7 +278,6 @@ pub fn LinuxDesktopHost.open(
                     renderer: move renderer,
                     surface: move surf,
                     text_sync: LinuxTextSync { ptb: move ptb },
-                    measurer: LinuxTextMeasurer { ptb: move ptb_m },
                     prev_ime_done_count: 0,
                     prev_ime_preedit_len: 0,
                 });
@@ -271,7 +288,7 @@ pub fn LinuxDesktopHost.open(
             }
             if let ge = r_err { return err(.gpu_failed { cause: ge }); }
             return err(.window_failed);
-        } }
+        }
         return err(.text_failed);
     }
     return err(.window_failed);
@@ -310,10 +327,7 @@ pub fn LinuxDesktopHost.open_wayland(
 
             var ptb_opt: PortableTextBackend? = null;
             match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
-            var ptb_m_opt: PortableTextBackend? = null;
-            match PortableTextBackend.new("") { ok(p) => { ptb_m_opt = move p; }, err(_) => {}, };
             if let ptb = move ptb_opt {
-            if let ptb_m = move ptb_m_opt {
                 var atspi_opt: AtspiAdapter? = null;
                 match AtspiAdapter.connect("org.ptah.DesktopHost") {
                     ok(a) => { atspi_opt = move a; },
@@ -321,7 +335,7 @@ pub fn LinuxDesktopHost.open_wayland(
                 };
                 var r_opt: RhiftRenderer<B>? = null;
                 var r_err: GpuError? = null;
-                match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
+                match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
                     ok(r) => { r_opt = move r; },
                     err(e) => { r_err = e; },
                 };
@@ -330,6 +344,7 @@ pub fn LinuxDesktopHost.open_wayland(
                     var surf: SwapchainSurface<B>? = null;
                     var sw_failed = false;
                     if (with_swapchain) {
+                        let waitable = renderer.cfg.waitable_swapchain;
                         unsafe {
                             match SwapchainSurface<B>.create(
                                 &mut renderer,
@@ -337,7 +352,7 @@ pub fn LinuxDesktopHost.open_wayland(
                                 init_w,
                                 init_h,
                                 alpha,
-                                cfg.waitable_swapchain,
+                                waitable,
                             ) {
                                 ok(s) => { surf = move s; },
                                 err(_) => { sw_failed = true; },
@@ -360,7 +375,6 @@ pub fn LinuxDesktopHost.open_wayland(
                         renderer: move renderer,
                         surface: move surf,
                         text_sync: LinuxTextSync { ptb: move ptb },
-                        measurer: LinuxTextMeasurer { ptb: move ptb_m },
                         prev_ime_done_count: 0,
                         prev_ime_preedit_len: 0,
                     });
@@ -371,7 +385,7 @@ pub fn LinuxDesktopHost.open_wayland(
                 }
                 if let ge = r_err { return err(.gpu_failed { cause: ge }); }
                 return err(.window_failed);
-            } }
+            }
             return err(.text_failed);
         }
         return err(.window_failed);
@@ -400,7 +414,7 @@ pub fn LinuxDesktopHost.open_with_backend(
         .xcb => false,
     };
     if (try_wl) {
-        match LinuxDesktopHost<B>.open_wayland(inst, adapter_idx, role, title, app_id, width, height, alpha, with_swapchain, cfg) {
+        match LinuxDesktopHost<B>.open_wayland(inst, adapter_idx, role, title, app_id, width, height, alpha, with_swapchain, cfg.clone()) {
             ok(h) => { return ok(move h); },
             err(e) => {
                 let fall_back = match backend { .auto => true, _ => false, };
@@ -408,7 +422,7 @@ pub fn LinuxDesktopHost.open_with_backend(
             },
         };
     }
-    return LinuxDesktopHost<B>.open(inst, adapter_idx, title, width, height, visible, with_swapchain, cfg);
+    return LinuxDesktopHost<B>.open(inst, adapter_idx, title, width, height, visible, with_swapchain, move cfg);
 }
 
 @target::os("linux")
@@ -477,11 +491,14 @@ pub fn LinuxDesktopHost.tick_offscreen_rgba(
         self.scene.frames_skipped_idle += 1;
         return ok(false);
     }
-    try prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurer, B>(
-        &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut self.measurer,
+    var meas = LinuxTextMeasurerPtr { ptb: &raw mut self.text_sync.ptb };
+    try prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurerPtr, B>(
+        &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
     );
-    if let at = &mut self.atspi {
-        at.publish(&self.scene.a11y.committed);
+    if (self.scene.take_a11y_bridge_dirty()) {
+        if let at = &mut self.atspi {
+            at.publish(&self.scene.a11y.committed);
+        }
     }
     discard try self.renderer.render_offscreen_rgba(
         self.scene.width,
@@ -503,11 +520,14 @@ pub fn LinuxDesktopHost.tick_present(
     self.pump_events();
     let active = self.scene.needs_layout || self.scene.needs_paint;
     if (active) {
-        try prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurer, B>(
-            &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut self.measurer,
+        var meas = LinuxTextMeasurerPtr { ptb: &raw mut self.text_sync.ptb };
+        try prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurerPtr, B>(
+            &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
         );
-        if let at = &mut self.atspi {
-            at.publish(&self.scene.a11y.committed);
+        if (self.scene.take_a11y_bridge_dirty()) {
+            if let at = &mut self.atspi {
+                at.publish(&self.scene.a11y.committed);
+            }
         }
     }
     if let sc = &mut self.surface {
@@ -531,6 +551,15 @@ pub fn LinuxDesktopHost.tick_present(
         layer_passes: 0, backdrop_passes: 0, draw_calls: 0,
         submission: Submission { queue: self.renderer.dev.graphics.id(), serial: Serial.from_repr(0) },
     });
+}
+
+/// Blocks up to `timeout_ms` waiting for XCB or Wayland display events while idle.
+@target::os("linux")
+pub fn LinuxDesktopHost.wait_idle(self: &LinuxDesktopHost<B>, timeout_ms: u32) {
+    match &self.host_window {
+        .xcb { win } => { win.wait_events_timeout(timeout_ms); },
+        .wayland { session, surface: _ } => { session.wait_events_timeout(timeout_ms); },
+    };
 }
 
 @target::os("linux")
@@ -557,20 +586,17 @@ test "desktop_host_linux_scene_and_xcb_vulkan" {
         // 1. Unconditional headless SceneHost + PortableTextBackend + RhiftRenderer<Vulkan>
         var ptb_opt: PortableTextBackend? = null;
         match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => { assert(false, "PortableTextBackend"); }, };
-        var ptb_m_opt: PortableTextBackend? = null;
-        match PortableTextBackend.new("") { ok(p) => { ptb_m_opt = move p; }, err(_) => { assert(false, "PortableTextBackend meas"); }, };
         if let ptb0 = move ptb_opt {
-        if let ptb_m0 = move ptb_m_opt {
             var r_opt: RhiftRenderer<Vulkan>? = null;
             match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { r_opt = move r; }, err(_) => { assert(false, "Linux Vk renderer"); }, };
             if let r0 = move r_opt {
                 var r = move r0;
                 var sink = LinuxTextSync { ptb: move ptb0 };
-                var meas = LinuxTextMeasurer { ptb: move ptb_m0 };
+                var meas = LinuxTextMeasurerPtr { ptb: &raw mut sink.ptb };
                 var scene = SceneHost.new(320, 200, 1024);
                 assert(scene.compile_and_mount_uix(host_demo_uix()), "SceneHost mounts .uix on Linux");
                 var prep_ok = false;
-                match prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurer, Vulkan>(
+                match prepare_scene_with_text<LinuxTextSync, LinuxTextMeasurerPtr, Vulkan>(
                     &mut scene, &mut r, &mut sink, &mut meas
                 ) { ok() => { prep_ok = true; }, err(_) => {}, };
                 assert(prep_ok, "SceneHost prepared Linux scene + FreeType atlas");
@@ -581,7 +607,7 @@ test "desktop_host_linux_scene_and_xcb_vulkan" {
                 assert(r_ok && r.debug_message_count() == 0, "Linux headless SceneHost Vulkan 0 debug messages");
                 (move r).close();
             }
-        } }
+        }
 
         // 2. Live XCB + AT-SPI + Vulkan DesktopHost when DISPLAY is active (xvfb-run in check-linux.sh)
         match LinuxDesktopHost<Vulkan>.open(

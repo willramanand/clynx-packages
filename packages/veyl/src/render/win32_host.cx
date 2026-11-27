@@ -213,7 +213,7 @@ pub fn Win32DesktopHost.open(
         if let dw = move dw_opt {
             var r_opt: RhiftRenderer<B>? = null;
             var r_err: GpuError? = null;
-            match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
+            match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
                 ok(r) => { r_opt = move r; },
                 err(e) => { r_err = e; },
             };
@@ -222,6 +222,7 @@ pub fn Win32DesktopHost.open(
                 var surf: SwapchainSurface<B>? = null;
                 var sw_failed = false;
                 if (with_swapchain) {
+                    let waitable = renderer.cfg.waitable_swapchain;
                     unsafe {
                         match SwapchainSurface<B>.create(
                             &mut renderer,
@@ -229,7 +230,7 @@ pub fn Win32DesktopHost.open(
                             width,
                             height,
                             AlphaMode.opaque,
-                            cfg.waitable_swapchain,
+                            waitable,
                         ) {
                             ok(s) => { surf = move s; },
                             err(_) => { sw_failed = true; },
@@ -347,7 +348,7 @@ pub fn Win32DesktopHost.tick_offscreen_rgba(
     try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
         &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
     );
-    if (self.scene.take_uia_dirty()) {
+    if (self.scene.take_a11y_bridge_dirty()) {
         self.uia.publish(&self.scene.a11y.committed);
     }
     discard try self.renderer.render_offscreen_rgba(
@@ -374,7 +375,7 @@ pub fn Win32DesktopHost.tick_present(
         try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
             &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
         );
-        if (self.scene.take_uia_dirty()) {
+        if (self.scene.take_a11y_bridge_dirty()) {
             self.uia.publish(&self.scene.a11y.committed);
         }
     }
@@ -403,6 +404,12 @@ pub fn Win32DesktopHost.tick_present(
         layer_passes: 0, backdrop_passes: 0, draw_calls: 0,
         submission: Submission { queue: self.renderer.dev.graphics.id(), serial: Serial.from_repr(0) },
     });
+}
+
+/// Blocks up to `timeout_ms` waiting for OS window input/messages while idle.
+@target::os("windows")
+pub fn Win32DesktopHost.wait_idle(self: &Win32DesktopHost<B>, timeout_ms: u32) {
+    self.window.wait_events_timeout(timeout_ms);
 }
 
 @target::os("windows")

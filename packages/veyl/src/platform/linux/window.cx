@@ -196,6 +196,17 @@ c struct XkbRuleNames {
 }
 
 @target::os("linux")
+c struct PosixPollFd {
+    fd: i32;
+    events: i16;
+    revents: i16;
+}
+@target::os("linux")
+type FnPoll = extern C fn(PosixPollFd*, u64, i32): i32;
+@target::os("linux")
+type FnXcbGetFileDescriptor = extern C fn(void*): i32;
+
+@target::os("linux")
 type FnCFree = extern C fn(void*?);
 @target::os("linux")
 type FnXcbConnect = extern C fn((const u8*)?, i32*?): void*?;
@@ -426,9 +437,11 @@ pub struct LinuxWindow {
     wm_delete_window: u32;
     cur_width: u32;
     cur_height: u32;
+    fd: i32;
     xkb: XkbState?;
 
     fn_free: FnCFree;
+    fn_poll_fd: FnPoll?;
     fn_destroy: FnXcbDestroyWindow;
     fn_disconnect: FnXcbDisconnect;
     fn_intern_atom: FnXcbInternAtom;
@@ -482,9 +495,13 @@ pub fn LinuxWindow.create(
         var f_send: FnXcbSendEvent? = null;
         var f_flush: FnXcbFlush? = null;
         var f_poll: FnXcbPollForEvent? = null;
+        var f_xcb_fd: FnXcbGetFileDescriptor? = null;
+        var f_os_poll: FnPoll? = null;
 
         unsafe {
             match libc.symbol<FnCFree>("free") { ok(s) => { f_free = s.get(); }, err(_) => {}, };
+            match libc.symbol<FnPoll>("poll") { ok(s) => { f_os_poll = s.get(); }, err(_) => {}, };
+            match xcb.symbol<FnXcbGetFileDescriptor>("xcb_get_file_descriptor") { ok(s) => { f_xcb_fd = s.get(); }, err(_) => {}, };
             match xcb.symbol<FnXcbConnect>("xcb_connect") { ok(s) => { f_conn = s.get(); }, err(_) => {}, };
             match xcb.symbol<FnXcbConnHasError>("xcb_connection_has_error") { ok(s) => { f_err = s.get(); }, err(_) => {}, };
             match xcb.symbol<FnXcbDisconnect>("xcb_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => {}, };
@@ -609,6 +626,10 @@ pub fn LinuxWindow.create(
 
                 var xkb_opt: XkbState? = null;
                 match XkbState.new("us") { ok(x) => { xkb_opt = move x; }, err(_) => {}, };
+                var xcb_fd_val: i32 = -1;
+                if let gfd = f_xcb_fd {
+                    unsafe { xcb_fd_val = gfd(conn); }
+                }
 
                 return ok(LinuxWindow {
                     libc: move libc,
@@ -619,8 +640,10 @@ pub fn LinuxWindow.create(
                     wm_delete_window: wm_del,
                     cur_width: width,
                     cur_height: height,
+                    fd: xcb_fd_val,
                     xkb: move xkb_opt,
                     fn_free: free_fn,
+                    fn_poll_fd: f_os_poll,
                     fn_destroy: dest_fn,
                     fn_disconnect: disc_fn,
                     fn_intern_atom: atom_fn,
@@ -658,6 +681,18 @@ pub fn LinuxWindow.height(self: &LinuxWindow): u32 => self.cur_height;
 pub fn LinuxWindow.sync(self: &LinuxWindow) {
     if let conn = self.conn {
         discard xcb_intern(conn, self.fn_intern_atom, self.fn_intern_atom_reply, self.fn_free, "WM_PROTOCOLS");
+    }
+}
+
+/// Blocks up to `timeout_ms` waiting for XCB connection events on Linux.
+@target::os("linux")
+pub fn LinuxWindow.wait_events_timeout(self: &LinuxWindow, timeout_ms: u32) {
+    if (timeout_ms == 0 || self.fd < 0) { return; }
+    var ms = timeout_ms;
+    if (ms > 250) { ms = 250; }
+    if let pf = self.fn_poll_fd {
+        var pfd = PosixPollFd { fd: self.fd, events: 1, revents: 0 };
+        unsafe { discard pf(&raw mut pfd, 1, ms as i32); }
     }
 }
 
@@ -1939,6 +1974,7 @@ pub struct WaylandSession {
     fn_roundtrip: FnWlDisplayRoundtrip;
     fn_dispatch_pending: FnWlDisplayDispatchPending;
     fn_flush: FnWlDisplayFlush;
+    fn_poll: FnPoll?;
     state: WaylandSessionState*?;
     proto: WlProtoTables*?;
 }
@@ -2001,10 +2037,12 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
         var i_kbd: (const WlInterface*)? = null;
         var libc_opt: Library? = null;
         var f_close: FnCClose? = null;
+        var f_poll: FnPoll? = null;
         unsafe {
             match Library.open("libc.so.6") { ok(lc) => { libc_opt = move lc; }, err(_) => {}, };
             if let lc_ref = &libc_opt {
                 match lc_ref.symbol<FnCClose>("close") { ok(s) => { f_close = s.get(); }, err(_) => {}, };
+                match lc_ref.symbol<FnPoll>("poll") { ok(s) => { f_poll = s.get(); }, err(_) => {}, };
             }
             match wl.symbol<FnWlDisplayConnect>("wl_display_connect") { ok(s) => { f_conn = s.get(); }, err(_) => {}, };
             match wl.symbol<FnWlDisplayDisconnect>("wl_display_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => {}, };
@@ -2134,6 +2172,7 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
                         fn_roundtrip: rt_fn,
                         fn_dispatch_pending: dp_fn,
                         fn_flush: fl_fn,
+                        fn_poll: f_poll,
                         state: st,
                         proto: pt,
                     });
@@ -2358,6 +2397,19 @@ pub fn WaylandSession.create_surface(
 
 @target::os("linux")
 pub fn WaylandSession.event_fd(self: &WaylandSession): i32 => self.fd;
+
+/// Flushes pending Wayland requests and blocks up to `timeout_ms` until display events arrive.
+@target::os("linux")
+pub fn WaylandSession.wait_events_timeout(self: &WaylandSession, timeout_ms: u32) {
+    if (timeout_ms == 0 || self.fd < 0) { return; }
+    var ms = timeout_ms;
+    if (ms > 250) { ms = 250; }
+    discard self.flush();
+    if let pf = self.fn_poll {
+        var pfd = PosixPollFd { fd: self.fd, events: 1, revents: 0 };
+        unsafe { discard pf(&raw mut pfd, 1, ms as i32); }
+    }
+}
 
 @target::os("linux")
 pub fn WaylandSession.native_display(self: &WaylandSession): usize {

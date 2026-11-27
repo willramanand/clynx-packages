@@ -167,7 +167,7 @@ pub fn Win32MultiWindowHost.open_pair(
     };
     var r_opt: RhiftRenderer<B>? = null;
     var r_err: GpuError? = null;
-    match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
+    match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
         ok(r) => { r_opt = move r; },
         err(e) => { r_err = e; },
     };

@@ -313,6 +313,102 @@ fn push_kv_us(out: &mut String, key: StringView, us: u64) {
     push_u64(out, us);
 }
 
+fn env_dir_or_empty(name: StringView): String {
+    var out = String.new();
+    match env::var_os(name) {
+        ok(opt) => {
+            if let v = move opt {
+                match v.to_str() {
+                    ok(sv) => { out = String.from(sv); },
+                    err(_) => {},
+                };
+            }
+        },
+        err(_) => {},
+    };
+    return move out;
+}
+
+@target::os("windows")
+fn build_pipeline_cache_path(use_vulkan: bool): String {
+    var base = env_dir_or_empty("LOCALAPPDATA");
+    if (base.is_empty()) { base = env_dir_or_empty("TEMP"); }
+    if (base.is_empty()) { base = String.from("."); }
+    var fname: StringView = "ptah_showcase_d3d12.rhpc";
+    if (use_vulkan) { fname = "ptah_showcase_vulkan.rhpc"; }
+    return join_dir_file(base.view(), fname);
+}
+
+@target::os("linux")
+fn build_pipeline_cache_path(use_vulkan: bool): String {
+    discard use_vulkan;
+    var base = env_dir_or_empty("XDG_CACHE_HOME");
+    if (base.is_empty()) { base = String.from("/tmp"); }
+    return join_dir_file(base.view(), "ptah_showcase_vulkan.rhpc");
+}
+
+fn make_renderer_config(opts: &CliOpts): RendererConfig {
+    var cfg = RendererConfig.defaults();
+    if (!opts.smoke && opts.dump_dir.view().bytes().is_empty()) {
+        cfg.pipeline_cache_path = build_pipeline_cache_path(opts.use_vulkan);
+    }
+    return move cfg;
+}
+
+fn bench_step_interaction(scene: &mut SceneHost, fi: usize) {
+    if (fi == 5) { discard click_a11y_button(scene, "Actions"); }
+    else if (fi == 10) { discard click_a11y_button(scene, "Primary accent button"); }
+    else if (fi == 15) { discard click_a11y_button(scene, "Inputs"); }
+    else if (fi == 22) { discard click_a11y_button(scene, "Overview and Shell"); }
+    scene.dispatch_pointer_move((120 + (fi * 24) % 900) as f32, (160 + (fi * 17) % 480) as f32);
+    scene.needs_paint = true;
+}
+
+fn print_bench_startup(
+    backend: StringView,
+    t_start: u64,
+    t_inst: u64,
+    t_host: u64,
+    t_assets: u64,
+    t_mount: u64,
+    t_first: u64,
+) {
+    var sline = String.from("SHOWCASE_BENCH_STARTUP backend=");
+    sline.push_str(backend);
+    push_kv_us(&mut sline, "instance_us", t_inst - t_start);
+    push_kv_us(&mut sline, "host_open_us", t_host - t_inst);
+    push_kv_us(&mut sline, "fonts_media_us", t_assets - t_host);
+    push_kv_us(&mut sline, "uix_mount_us", t_mount - t_assets);
+    push_kv_us(&mut sline, "first_frame_us", t_first - t_mount);
+    push_kv_us(&mut sline, "total_startup_us", t_first - t_start);
+    discard io::println(sline.view());
+}
+
+fn print_bench_frames(backend: StringView, rendered: u64, ftimes: &mut ArrayList<u64>, total_f_us: u64) {
+    for (var a: usize = 1; a < ftimes.len(); a += 1) {
+        let key = ftimes[a];
+        var b: usize = a;
+        while (b > 0 && ftimes[b - 1] > key) {
+            ftimes[b] = ftimes[b - 1];
+            b -= 1;
+        }
+        ftimes[b] = key;
+    }
+    let avg_us = total_f_us / (ftimes.len() as u64);
+    let min_us = ftimes[0];
+    let p95_idx = (ftimes.len() * 95) / 100;
+    let p95_us = ftimes[p95_idx];
+    let max_us = ftimes[ftimes.len() - 1];
+    var fline = String.from("SHOWCASE_BENCH_FRAMES backend=");
+    fline.push_str(backend);
+    push_kv_us(&mut fline, "frames_total", rendered);
+    push_kv_us(&mut fline, "avg_us", avg_us);
+    push_kv_us(&mut fline, "min_us", min_us);
+    push_kv_us(&mut fline, "p95_us", p95_us);
+    push_kv_us(&mut fline, "max_us", max_us);
+    discard io::println(fline.view());
+}
+
 fn should_enable_validation(opts: &CliOpts): bool {
     return opts.smoke || opts.validate || !opts.dump_dir.view().bytes().is_empty();
 }
@@ -350,7 +446,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             SHOWCASE_H,
             false,
             true,
-            RendererConfig.defaults(),
+            make_renderer_config(opts),
         ) {
             ok(h) => { host_opt = move h; },
             err(_) => {
@@ -447,25 +543,14 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             if (opts.bench) {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 let t_first = monotonic_us();
-                var sline = String.from("SHOWCASE_BENCH_STARTUP backend=");
-                if (opts.use_vulkan) { sline.push_str("vulkan"); } else { sline.push_str("d3d12"); }
-                push_kv_us(&mut sline, "instance_us", t_inst - t_start);
-                push_kv_us(&mut sline, "host_open_us", t_host - t_inst);
-                push_kv_us(&mut sline, "fonts_media_us", t_assets - t_host);
-                push_kv_us(&mut sline, "uix_mount_us", t_mount - t_assets);
-                push_kv_us(&mut sline, "first_frame_us", t_first - t_mount);
-                push_kv_us(&mut sline, "total_startup_us", t_first - t_start);
-                discard io::println(sline.view());
+                var bname: StringView = "d3d12";
+                if (opts.use_vulkan) { bname = "vulkan"; }
+                print_bench_startup(bname, t_start, t_inst, t_host, t_assets, t_mount, t_first);
 
                 var ftimes = ArrayList<u64>.new();
                 var total_f_us: u64 = 0;
                 for (var fi: usize = 0; fi < 30; fi += 1) {
-                    if (fi == 5) { discard click_a11y_button(&mut host.scene, "Actions"); }
-                    else if (fi == 10) { discard click_a11y_button(&mut host.scene, "Primary accent button"); }
-                    else if (fi == 15) { discard click_a11y_button(&mut host.scene, "Inputs"); }
-                    else if (fi == 22) { discard click_a11y_button(&mut host.scene, "Overview and Shell"); }
-                    host.scene.dispatch_pointer_move((120 + (fi * 24) % 900) as f32, (160 + (fi * 17) % 480) as f32);
-                    host.scene.needs_paint = true;
+                    bench_step_interaction(&mut host.scene, fi);
                     let ft0 = monotonic_us();
                     discard host.scene.tick_animations(monotonic_ms());
                     match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
@@ -473,31 +558,9 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                     ftimes.push(dt);
                     total_f_us += dt;
                 }
-                for (var a: usize = 1; a < ftimes.len(); a += 1) {
-                    let key = ftimes[a];
-                    var b: usize = a;
-                    while (b > 0 && ftimes[b - 1] > key) {
-                        ftimes[b] = ftimes[b - 1];
-                        b -= 1;
-                    }
-                    ftimes[b] = key;
-                }
-                let avg_us = total_f_us / (ftimes.len() as u64);
-                let min_us = ftimes[0];
-                let p95_idx = (ftimes.len() * 95) / 100;
-                let p95_us = ftimes[p95_idx];
-                let max_us = ftimes[ftimes.len() - 1];
                 let rendered = host.scene.frames_rendered;
                 (move host).close();
-
-                var fline = String.from("SHOWCASE_BENCH_FRAMES backend=");
-                if (opts.use_vulkan) { fline.push_str("vulkan"); } else { fline.push_str("d3d12"); }
-                push_kv_us(&mut fline, "frames_total", rendered);
-                push_kv_us(&mut fline, "avg_us", avg_us);
-                push_kv_us(&mut fline, "min_us", min_us);
-                push_kv_us(&mut fline, "p95_us", p95_us);
-                push_kv_us(&mut fline, "max_us", max_us);
-                discard io::println(fline.view());
+                print_bench_frames(bname, rendered, &mut ftimes, total_f_us);
                 return 0;
             }
 
@@ -565,7 +628,8 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                             }
                         }
                         if (res.skipped_idle && !host.scene.has_active_animations()) {
-                            thread::sleep(Duration.from_millis(8));
+                            let wait_ms = host.scene.next_wake_delay_ms(monotonic_ms()) ?? 250;
+                            if (wait_ms > 0) { host.wait_idle(wait_ms); }
                         }
                     },
                     err(e) => {
@@ -631,7 +695,7 @@ fn run_platform(opts: &CliOpts): i32 {
             visible,
             AlphaMode.opaque,
             true,
-            RendererConfig.defaults(),
+            make_renderer_config(opts),
         ) {
             ok(h) => { host_opt = move h; },
             err(_) => {
@@ -644,8 +708,9 @@ fn run_platform(opts: &CliOpts): i32 {
         if let h0 = move host_opt {
             var host = move h0;
             for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
-                discard host.register_font_bytes(lumen_font_bytes(fi));
+                discard host.stage_font_bytes(lumen_font_bytes(fi));
             }
+            discard host.commit_fonts();
             discard host.scene.register_image_bytes("lumen_hero.png", lumen_hero_png_bytes());
             discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
             let t_assets = monotonic_us();
@@ -662,24 +727,12 @@ fn run_platform(opts: &CliOpts): i32 {
             if (opts.bench) {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 let t_first = monotonic_us();
-                var sline = String.from("SHOWCASE_BENCH_STARTUP backend=vulkan");
-                push_kv_us(&mut sline, "instance_us", t_inst - t_start);
-                push_kv_us(&mut sline, "host_open_us", t_host - t_inst);
-                push_kv_us(&mut sline, "fonts_media_us", t_assets - t_host);
-                push_kv_us(&mut sline, "uix_mount_us", t_mount - t_assets);
-                push_kv_us(&mut sline, "first_frame_us", t_first - t_mount);
-                push_kv_us(&mut sline, "total_startup_us", t_first - t_start);
-                discard io::println(sline.view());
+                print_bench_startup("vulkan", t_start, t_inst, t_host, t_assets, t_mount, t_first);
 
                 var ftimes = ArrayList<u64>.new();
                 var total_f_us: u64 = 0;
                 for (var fi: usize = 0; fi < 30; fi += 1) {
-                    if (fi == 5) { discard click_a11y_button(&mut host.scene, "Actions"); }
-                    else if (fi == 10) { discard click_a11y_button(&mut host.scene, "Primary accent button"); }
-                    else if (fi == 15) { discard click_a11y_button(&mut host.scene, "Inputs"); }
-                    else if (fi == 22) { discard click_a11y_button(&mut host.scene, "Overview and Shell"); }
-                    host.scene.dispatch_pointer_move((120 + (fi * 24) % 900) as f32, (160 + (fi * 17) % 480) as f32);
-                    host.scene.needs_paint = true;
+                    bench_step_interaction(&mut host.scene, fi);
                     let ft0 = monotonic_us();
                     discard host.scene.tick_animations(monotonic_ms());
                     match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
@@ -687,30 +740,9 @@ fn run_platform(opts: &CliOpts): i32 {
                     ftimes.push(dt);
                     total_f_us += dt;
                 }
-                for (var a: usize = 1; a < ftimes.len(); a += 1) {
-                    let key = ftimes[a];
-                    var b: usize = a;
-                    while (b > 0 && ftimes[b - 1] > key) {
-                        ftimes[b] = ftimes[b - 1];
-                        b -= 1;
-                    }
-                    ftimes[b] = key;
-                }
-                let avg_us = total_f_us / (ftimes.len() as u64);
-                let min_us = ftimes[0];
-                let p95_idx = (ftimes.len() * 95) / 100;
-                let p95_us = ftimes[p95_idx];
-                let max_us = ftimes[ftimes.len() - 1];
                 let rendered = host.scene.frames_rendered;
                 (move host).close();
-
-                var fline = String.from("SHOWCASE_BENCH_FRAMES backend=vulkan");
-                push_kv_us(&mut fline, "frames_total", rendered);
-                push_kv_us(&mut fline, "avg_us", avg_us);
-                push_kv_us(&mut fline, "min_us", min_us);
-                push_kv_us(&mut fline, "p95_us", p95_us);
-                push_kv_us(&mut fline, "max_us", max_us);
-                discard io::println(fline.view());
+                print_bench_frames("vulkan", rendered, &mut ftimes, total_f_us);
                 return 0;
             }
 
@@ -770,7 +802,8 @@ fn run_platform(opts: &CliOpts): i32 {
                             }
                         }
                         if (res.skipped_idle && !host.scene.has_active_animations()) {
-                            thread::sleep(Duration.from_millis(8));
+                            let wait_ms = host.scene.next_wake_delay_ms(monotonic_ms()) ?? 250;
+                            if (wait_ms > 0) { host.wait_idle(wait_ms); }
                         }
                     },
                     err(e) => {

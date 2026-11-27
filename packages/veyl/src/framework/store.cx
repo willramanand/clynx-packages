@@ -2678,6 +2678,189 @@ fn collect_ancestor_chain(store: &NodeStore, root: NodeId, start: NodeId, out: &
     }
 }
 
+/// Interactive state change granularity returned by `ComponentInstance.update_interactive_states_ex`.
+pub const INTERACTIVE_CHANGE_NONE: u8 = 0;
+pub const INTERACTIVE_CHANGE_PAINT: u8 = 1;
+pub const INTERACTIVE_CHANGE_LAYOUT: u8 = 2;
+
+fn prop_affects_layout(prop: u16): bool {
+    return !(prop == PROP_BG_COLOR
+        || prop == PROP_FG_COLOR
+        || prop == PROP_BORDER_RADIUS
+        || prop == PROP_OPACITY
+        || prop == PROP_BORDER_COLOR
+        || prop == PROP_BORDER_DASHED
+        || prop == PROP_SHADOW_BLUR
+        || prop == PROP_SHADOW_COLOR
+        || prop == PROP_BACKDROP_BLUR
+        || prop == PROP_BLEND_MODE
+        || prop == PROP_GRADIENT_END_COLOR
+        || prop == PROP_GRADIENT_ANGLE
+        || prop == PROP_SHADOW_OFFSET_Y
+        || prop == PROP_SHADOW_SPREAD
+        || prop == PROP_BACKDROP_SATURATE
+        || prop == PROP_GRADIENT_RADIAL
+        || prop == PROP_CURSOR
+        || prop == PROP_OUTLINE_WIDTH
+        || prop == PROP_OUTLINE_COLOR
+        || prop == PROP_OUTLINE_OFFSET
+        || prop == PROP_SHADOW2_BLUR
+        || prop == PROP_SHADOW2_SPREAD
+        || prop == PROP_SHADOW2_OFFSET_Y
+        || prop == PROP_SHADOW2_COLOR
+        || prop == PROP_SHADOW_OFFSET_X
+        || prop == PROP_SHADOW2_OFFSET_X
+        || prop == PROP_TRANSFORM_TX
+        || prop == PROP_TRANSFORM_TY
+        || prop == PROP_TRANSFORM_SCALE
+        || prop == PROP_TRANSFORM_ROTATE
+        || prop == PROP_SVG_PATH
+        || prop == PROP_SVG_STROKE_W
+        || prop == PROP_SVG_VIEWBOX
+        || prop == PROP_SVG_FILL_MODE
+        || prop == PROP_IMAGE_SRC
+        || prop == PROP_OBJECT_FIT
+        || prop == PROP_ANIM_NAME
+        || prop == PROP_ANIM_DURATION_MS
+        || prop == PROP_ANIM_FLAGS
+        || prop == PROP_POINTER_EVENTS
+        || prop == PROP_Z_INDEX
+        || prop == PROP_TOP_LAYER
+        || prop == PROP_SHADOW_INSET
+        || prop == PROP_CLIP_PATH
+        || prop == PROP_GRADIENT_EXTRA
+        || prop == PROP_DRAGGABLE
+        || prop == PROP_DRAG_MIME
+        || prop == PROP_DROP_ACCEPT
+        || prop == PROP_KEY_CONTEXT);
+}
+
+fn style_prog_cond_diff_needs_layout(bundle: &Bundle, prog_idx: u32, old_mask: u16, new_mask: u16): bool {
+    let prog = &bundle.style_progs[prog_idx as usize];
+    for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+        let cond = &bundle.style_conds[(prog.cond_first + (ci as u32)) as usize];
+        var req = cond.state_mask;
+        if ((req & STATE_CONTAINER_QUERY) != 0) {
+            req = req & 0x3F;
+            if (req == 0) { continue; }
+        }
+        if (req == 0) { continue; }
+        let was = (old_mask & req) == req;
+        let now = (new_mask & req) == req;
+        if (was != now) {
+            for (var oi: u16 = 0; oi < cond.op_count; oi += 1) {
+                let op = &bundle.style_ops[(cond.op_first + (oi as u32)) as usize];
+                if (prop_affects_layout(op.prop)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+fn apply_interactive_site_batch(
+    comp: &mut ComponentInstance,
+    owner: i32,
+    c_site_first: u32,
+    c_site_count: u32,
+    hov_chain: &ArrayList<NodeId>,
+    act_chain: &ArrayList<NodeId>,
+    foc_chain: &ArrayList<NodeId>,
+    focused: NodeId,
+    focus_visible: bool,
+    store: &mut NodeStore,
+): u8 {
+    var result = INTERACTIVE_CHANGE_NONE;
+    for (var local_s: u32 = 0; local_s < c_site_count; local_s += 1) {
+        var nid = NodeId.invalid();
+        if (owner < 0) {
+            nid = comp.site_nodes[local_s as usize];
+        } else {
+            nid = comp.children[owner as usize].site_nodes[local_s as usize];
+        }
+        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+        var sr_elem: u16 = 0;
+        var sr_style: u32 = NONE_U32;
+        var sr_cond_cnt: u16 = 0;
+        {
+            let sr = &comp.bundle.sites[(c_site_first + local_s) as usize];
+            sr_elem = sr.elem;
+            sr_style = sr.style;
+            if (sr_style != NONE_U32 && (sr_style as usize) < comp.bundle.style_progs.len()) {
+                sr_cond_cnt = comp.bundle.style_progs[sr_style as usize].cond_count;
+            }
+        }
+        var want: u16 = 0;
+        if (node_in_chain(nid, hov_chain)) { want = want | STATE_HOVER; }
+        if (node_in_chain(nid, act_chain)) { want = want | STATE_ACTIVE; }
+        if (node_in_chain(nid, foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
+        if (nid.eq(focused)) {
+            want = want | STATE_FOCUS;
+            if (focus_visible || sr_elem == ELEM_TEXT_INPUT || sr_elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
+        }
+        var prev_st: u16 = 0;
+        if (owner < 0) {
+            if ((local_s as usize) < comp.site_states.len()) { prev_st = comp.site_states[local_s as usize]; }
+        } else {
+            let ci = owner as usize;
+            if ((local_s as usize) < comp.children[ci].site_states.len()) { prev_st = comp.children[ci].site_states[local_s as usize]; }
+        }
+        let next_st = want | (prev_st & 0xFFC0);
+        if (prev_st == next_st) { continue; }
+        if (owner < 0) {
+            if ((local_s as usize) < comp.site_states.len()) { comp.site_states[local_s as usize] = next_st; }
+        } else {
+            let ci = owner as usize;
+            if ((local_s as usize) < comp.children[ci].site_states.len()) { comp.children[ci].site_states[local_s as usize] = next_st; }
+        }
+        if (sr_cond_cnt > 0) {
+            comp.reset_and_reapply_site_style(owner, local_s, nid, 0xFFFF_FFFF, false, true, store);
+            if (style_prog_cond_diff_needs_layout(&comp.bundle, sr_style, prev_st, next_st)) {
+                result = INTERACTIVE_CHANGE_LAYOUT;
+            } else if (result < INTERACTIVE_CHANGE_PAINT) {
+                result = INTERACTIVE_CHANGE_PAINT;
+            }
+        }
+    }
+    return result;
+}
+
+/// Updates `:hover`, `:active`, `:focus`, `:focus-visible`, `:disabled` pseudo-state masks and
+/// returns whether conditional styles require `INTERACTIVE_CHANGE_NONE`, `INTERACTIVE_CHANGE_PAINT`,
+/// or `INTERACTIVE_CHANGE_LAYOUT`.
+pub fn ComponentInstance.update_interactive_states_ex(
+    self: &mut ComponentInstance,
+    root: NodeId,
+    hovered: NodeId,
+    captured: NodeId,
+    focused: NodeId,
+    focus_visible: bool,
+    store: &mut NodeStore,
+): u8 {
+    var hov_chain = ArrayList<NodeId>.new();
+    var act_chain = ArrayList<NodeId>.new();
+    var foc_chain = ArrayList<NodeId>.new();
+    collect_ancestor_chain(&*store, root, hovered, &mut hov_chain);
+    collect_ancestor_chain(&*store, root, captured, &mut act_chain);
+    collect_ancestor_chain(&*store, root, focused, &mut foc_chain);
+
+    let c = self.bundle.comps[self.comp_idx];
+    var best = apply_interactive_site_batch(
+        self, -1, c.site_first, c.site_count,
+        &hov_chain, &act_chain, &foc_chain, focused, focus_visible, store,
+    );
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        let cc = self.bundle.comps[self.children[ci].comp_idx];
+        let ck = apply_interactive_site_batch(
+            self, ci as i32, cc.site_first, cc.site_count,
+            &hov_chain, &act_chain, &foc_chain, focused, focus_visible, store,
+        );
+        if (ck > best) { best = ck; }
+    }
+    return best;
+}
+
 /// Updates `:hover`, `:active`, `:focus`, `:focus-visible`, `:disabled` pseudo-state masks and
 /// re-applies styles only on nodes whose `StyleProg` has conditional blocks.
 pub fn ComponentInstance.update_interactive_states(
@@ -2689,69 +2872,7 @@ pub fn ComponentInstance.update_interactive_states(
     focus_visible: bool,
     store: &mut NodeStore,
 ): bool {
-    var hov_chain = ArrayList<NodeId>.new();
-    var act_chain = ArrayList<NodeId>.new();
-    var foc_chain = ArrayList<NodeId>.new();
-    collect_ancestor_chain(&*store, root, hovered, &mut hov_chain);
-    collect_ancestor_chain(&*store, root, captured, &mut act_chain);
-    collect_ancestor_chain(&*store, root, focused, &mut foc_chain);
-
-    var any_changed = false;
-    let c = self.bundle.comps[self.comp_idx];
-    for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
-        let nid = self.site_nodes[local_s as usize];
-        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
-        let sr = &self.bundle.sites[(c.site_first + local_s) as usize];
-        var want: u16 = 0;
-        if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
-        if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
-        if (node_in_chain(nid, &foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
-        if (nid.eq(focused)) {
-            want = want | STATE_FOCUS;
-            if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
-        }
-        if ((local_s as usize) < self.site_states.len()) {
-            let next_st = want | (self.site_states[local_s as usize] & 0xFFC0);
-            if (self.site_states[local_s as usize] != next_st) {
-                self.site_states[local_s as usize] = next_st;
-                if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-                    if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
-                        self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, true, store);
-                        any_changed = true;
-                    }
-                }
-            }
-        }
-    }
-    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
-        let cc = self.bundle.comps[self.children[ci].comp_idx];
-        for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
-            let nid = self.children[ci].site_nodes[local_s as usize];
-            if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
-            let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
-            var want: u16 = 0;
-            if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
-            if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
-            if (node_in_chain(nid, &foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
-            if (nid.eq(focused)) {
-                want = want | STATE_FOCUS;
-                if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
-            }
-            if ((local_s as usize) < self.children[ci].site_states.len()) {
-                let next_st = want | (self.children[ci].site_states[local_s as usize] & 0xFFC0);
-                if (self.children[ci].site_states[local_s as usize] != next_st) {
-                    self.children[ci].site_states[local_s as usize] = next_st;
-                    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-                        if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
-                            self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, true, store);
-                            any_changed = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    return any_changed;
+    return self.update_interactive_states_ex(root, hovered, captured, focused, focus_visible, store) != INTERACTIVE_CHANGE_NONE;
 }
 
 /// Evaluates `@container (min-width: ...)` rules against laid-out ancestor container widths.

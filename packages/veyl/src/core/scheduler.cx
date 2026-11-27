@@ -85,6 +85,22 @@ pub fn TaskScheduler.status(self: &TaskScheduler, id: TaskId): TaskStatus {
     return self.entries[idx].status;
 }
 
+/// Returns the earliest `due_ms` across all pending scheduled tasks, or `null` if none are pending.
+pub fn TaskScheduler.next_due_ms(self: &TaskScheduler): u64? {
+    var best: u64? = null;
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (match self.entries[i].status { .pending => true, _ => false, }) {
+            let d = self.entries[i].due_ms;
+            if let cur = best {
+                if (d < cur) { best = d; }
+            } else {
+                best = d;
+            }
+        }
+    }
+    return best;
+}
+
 pub fn TaskScheduler.spawn_scoped(
     self: &mut TaskScheduler,
     scope: TaskScopeId,

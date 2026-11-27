@@ -20,6 +20,9 @@ import controls::showcase::ember_ash_showcase_component_name;
 import controls::showcase::lumen_full_showcase_component_name;
 import controls::showcase::lumen_showcase_component_name;
 import framework::store::ComponentInstance;
+import framework::store::INTERACTIVE_CHANGE_LAYOUT;
+import framework::store::INTERACTIVE_CHANGE_NONE;
+import framework::store::INTERACTIVE_CHANGE_PAINT;
 import framework::vm::Value;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
@@ -644,4 +647,32 @@ test "wave_b_uix_grid_auto_fit_z_index_and_top_layer_portal" {
     } else {
         assert(false, "portal PaintExt missing");
     }
+}
+
+test "interactive_state_change_distinguishes_paint_only_vs_layout" {
+    let paint_src = "@ui 1\n@component ptah.PaintHover\n<button class=\"btn\">Hover</button>\n<style>\n.btn { background-color: #222222ff; }\n.btn:hover { background-color: #333333ff; box-shadow: 0 2px 8px #00000040; }\n</style>\n";
+    let co_p = compile_uix(paint_src);
+    assert(co_p.ok && !co_p.diags.has_errors, "paint-only hover compiles");
+    let bun_p = match Bundle.load(co_p.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst_p = match ComponentInstance.mount(move bun_p, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    let btn_p = inst_p.site_nodes[0];
+    let root_p = inst_p.root_node;
+    let ck_paint = inst_p.update_interactive_states_ex(root_p, btn_p, NodeId.invalid(), NodeId.invalid(), false, &mut ns);
+    assert(ck_paint == INTERACTIVE_CHANGE_PAINT, "paint-only hover returns INTERACTIVE_CHANGE_PAINT");
+    let ck_same = inst_p.update_interactive_states_ex(root_p, btn_p, NodeId.invalid(), NodeId.invalid(), false, &mut ns);
+    assert(ck_same == INTERACTIVE_CHANGE_NONE, "unchanged hover returns INTERACTIVE_CHANGE_NONE");
+    inst_p.unmount(&mut ns, &mut a11y);
+
+    let lay_src = "@ui 1\n@component ptah.LayoutHover\n<button class=\"btn\">Hover</button>\n<style>\n.btn { padding: 4px; font-weight: 400; }\n.btn:hover { padding: 8px; font-weight: 700; }\n</style>\n";
+    let co_l = compile_uix(lay_src);
+    assert(co_l.ok && !co_l.diags.has_errors, "layout hover compiles");
+    let bun_l = match Bundle.load(co_l.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var inst_l = match ComponentInstance.mount(move bun_l, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    let btn_l = inst_l.site_nodes[0];
+    let root_l = inst_l.root_node;
+    let ck_lay = inst_l.update_interactive_states_ex(root_l, btn_l, NodeId.invalid(), NodeId.invalid(), false, &mut ns);
+    assert(ck_lay == INTERACTIVE_CHANGE_LAYOUT, "layout-affecting hover returns INTERACTIVE_CHANGE_LAYOUT");
+    inst_l.unmount(&mut ns, &mut a11y);
 }
