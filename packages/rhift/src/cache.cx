@@ -74,17 +74,15 @@ fn rotr32(x: u32, n: u32): u32 {
 }
 
 fn read_u32_be(buf: Slice<u8>, off: usize): u32 {
-    return ((buf[off] as u32) << 24)
-        | ((buf[off + 1] as u32) << 16)
-        | ((buf[off + 2] as u32) << 8)
-        | (buf[off + 3] as u32);
+    return u32.from_be_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
 }
 
 fn write_u32_be(dst: SliceMut<u8>, off: usize, v: u32) {
-    dst[off] = ((v >> 24) & 0xFF) as u8;
-    dst[off + 1] = ((v >> 16) & 0xFF) as u8;
-    dst[off + 2] = ((v >> 8) & 0xFF) as u8;
-    dst[off + 3] = (v & 0xFF) as u8;
+    let bs = v.to_be_bytes();
+    dst[off + 0] = bs[0];
+    dst[off + 1] = bs[1];
+    dst[off + 2] = bs[2];
+    dst[off + 3] = bs[3];
 }
 
 fn write_u32_le(dst: SliceMut<u8>, off: usize, v: u32) {
