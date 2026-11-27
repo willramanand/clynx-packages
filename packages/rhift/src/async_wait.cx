@@ -1,14 +1,16 @@
-// R9 async reactor Operation leaves (`FenceWait`, future `PresentWait`) for `std::task::OsReactor`.
+// R9 async reactor Operation leaves (`FenceWait`, `PresentWait`) for `std::task::OsReactor`.
 // Follows D1091: readiness comes strictly from GPU serial/state, never OS event polarity;
 // OS WaitHandles act solely as edge-wake sources registered on `task::Context`.
 module async_wait;
 
 import core::DeviceCore;
+import core::Swapchain;
 import error::GpuError;
 import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::RawDevice;
+import hal::backend::RawSwapchain;
 import hal::backend::make_manual_wait_event;
 import hal::backend::reset_wait_handle;
 import std::os::wait;
@@ -203,6 +205,111 @@ pub fn FenceWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<GpuEr
                 },
             }
         }
+    }
+    self.registration = null;
+    return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+}
+
+struct FrameWaitResult {
+    ready: bool;
+    fault: GpuError?;
+}
+
+struct FrameRegisterResult {
+    reg: task::Registration?;
+    failed: bool;
+}
+
+fn tr_sc_wait_frame<B: Backend>(sc: RawSwapchain, timeout_ns: u64): FrameWaitResult {
+    unsafe {
+        match B.swapchain_wait_for_frame(sc, timeout_ns) {
+            ok(ready) => { return FrameWaitResult { ready: ready, fault: null }; },
+            err(e) => { return FrameWaitResult { ready: false, fault: e }; },
+        }
+    }
+}
+
+fn tr_sc_register_wait<B: Backend>(sc: RawSwapchain, cx: &mut task::Context): FrameRegisterResult {
+    unsafe {
+        match B.swapchain_register_frame_wait(sc, cx) {
+            ok(reg) => { return FrameRegisterResult { reg: move reg, failed: false }; },
+            err(_) => { return FrameRegisterResult { reg: null, failed: true }; },
+        }
+    }
+}
+
+/// Async `Operation` leaf waiting for a swapchain frame-latency slot to become ready.
+///
+/// Finishes with `null` once a frame slot is ready (or on synchronous backends such as
+/// Vulkan/Null), or with `GpuError` on failure/loss. When polled under an `OsReactor` on a
+/// waitable D3D12 swapchain whose frame-latency semaphore is empty, registers the DXGI
+/// waitable handle with `cx`; note `OsReactor` consumes one semaphore count upon waking.
+///
+/// TEMP WORKAROUND (F-046): Non-generic (backend ops type-erased via monomorphized `fn` pointers)
+/// because `await` on a generic `Operation<B>` hits `E0901` inside `async fn`.
+pub ref struct PresentWait impl task::Operation {
+    alive: &bool;
+    raw: RawSwapchain?;
+    fn_wait_frame: fn(RawSwapchain, u64): FrameWaitResult;
+    fn_register_wait: fn(RawSwapchain, &mut task::Context): FrameRegisterResult;
+    registration: task::Registration?;
+    registered: bool;
+}
+
+/// Output of awaiting `PresentWait`: `null` when ready to acquire, or `GpuError` on error.
+type PresentWait.Output = GpuError?;
+
+/// Constructs an async `PresentWait` operation tied to `&swap`.
+pub fn present_wait<B: Backend>(swap: &Swapchain<B>): PresentWait from swap {
+    var raw_sc: RawSwapchain? = null;
+    unsafe {
+        raw_sc = swap.raw_handle();
+    }
+    return PresentWait {
+        alive: swap.alive_ref(),
+        raw: raw_sc,
+        fn_wait_frame: tr_sc_wait_frame<B>,
+        fn_register_wait: tr_sc_register_wait<B>,
+        registration: null,
+        registered: false,
+    };
+}
+
+/// Advances `PresentWait`: returns ready if woken by the registered waitable handle or if
+/// non-blocking `swapchain_wait_for_frame(0)` succeeds; otherwise registers on `cx` (or
+/// blocks if `cx` has no reactor).
+pub fn PresentWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<GpuError?> {
+    if (self.registered) {
+        self.registration = null;
+        return task::Poll<GpuError?>.ready { value: null };
+    }
+    if (!(*self.alive)) {
+        self.registration = null;
+        return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+    }
+    if let raw_sc = self.raw {
+        let probe = (self.fn_wait_frame)(raw_sc, 0);
+        if let e = probe.fault {
+            self.registration = null;
+            return task::Poll<GpuError?>.ready { value: e };
+        }
+        if (probe.ready) {
+            self.registration = null;
+            return task::Poll<GpuError?>.ready { value: null };
+        }
+        self.registration = null;
+        let reg_res = (self.fn_register_wait)(raw_sc, cx);
+        if (reg_res.failed) {
+            return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+        }
+        if let reg = move reg_res.reg {
+            self.registration = move reg;
+            self.registered = true;
+            return task::Poll<GpuError?>.pending;
+        }
+        // No reactor in Context (e.g. task::block_on): block until a frame slot opens.
+        let blocked = (self.fn_wait_frame)(raw_sc, 0xFFFFFFFFFFFFFFFF);
+        return task::Poll<GpuError?>.ready { value: blocked.fault };
     }
     self.registration = null;
     return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };

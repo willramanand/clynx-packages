@@ -34,10 +34,12 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::dylib::Library;
 import std::flags::Flags;
+import std::io;
 import std::memory;
 import std::os::WaitHandle;
 import std::os::WaitResult;
 import std::os::wait;
+import std::task;
 import std::os::windows::com::Com;
 import std::os::windows::com;
 import std::string::StringView;
@@ -2804,6 +2806,19 @@ pub unsafe fn D3d12.swapchain_wait_handle(sc_raw: RawSwapchain): usize? {
             return wh.as_raw();
         }
         return null;
+    }
+}
+
+pub unsafe fn D3d12.swapchain_register_frame_wait(
+    sc_raw: RawSwapchain,
+    cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe {
+        let sc = sc_raw.ptr.cast<D3d12Swapchain>();
+        if let wh = &(*sc).wait_handle {
+            return cx.register(wh);
+        }
+        return ok(null);
     }
 }
 

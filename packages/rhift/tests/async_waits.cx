@@ -358,6 +358,267 @@ fn main(): i32 {
         discard io::eprintln($"[async_waits] vulkan failed rc={vrc}");
         return vrc;
     }
-    discard io::println("R9 async_waits PASS");
+    match test_async_frame_loops() {
+        ok(frc) => {
+            if (frc != 0) {
+                discard io::eprintln($"[async_waits] frame loop failed rc={frc}");
+                return frc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("[async_waits] frame loop failed with GpuError");
+            return 80;
+        },
+    }
+    discard io::println("R9 async_waits (FenceWait + PresentWait frame loop) PASS");
     return 0;
+}
+
+async fn null_frame_loop_op(
+    dev: &mut rhift::Device<rhift::Null>,
+    sc: &mut rhift::Swapchain<rhift::Null>,
+    frames: u32,
+): i32 {
+    for (var i: u32 = 0; i < frames; i += 1) {
+        let pw_err = await rhift::present_wait(&*sc);
+        if (pw_err != null) { return 81; }
+        var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+        match sc.acquire(&dev.core, &mut dev.graphics, 5000000000) {
+            ok(acq) => {
+                match move acq {
+                    .ready { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 82; },
+                        }
+                    },
+                    .suboptimal { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 83; },
+                        }
+                    },
+                    _ => { return 84; },
+                }
+            },
+            err(_) => { return 84; },
+        }
+        let fw_err = await rhift::fence_wait(&dev.core, sub);
+        if (fw_err != null) { return 85; }
+        let tm_err = await timer::sleep(Duration.from_millis(1));
+        if (tm_err != null) { return 86; }
+    }
+    return 0;
+}
+
+async fn validated_null_frame_loop_op(
+    dev: &mut rhift::Device<rhift::Validated<rhift::Null>>,
+    sc: &mut rhift::Swapchain<rhift::Validated<rhift::Null>>,
+): i32 {
+    for (var i: u32 = 0; i < 2; i += 1) {
+        let pw_err = await rhift::present_wait(&*sc);
+        if (pw_err != null) { return 91; }
+        var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+        match sc.acquire(&dev.core, &mut dev.graphics, 5000000000) {
+            ok(acq) => {
+                match move acq {
+                    .ready { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 92; },
+                        }
+                    },
+                    .suboptimal { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 93; },
+                        }
+                    },
+                    _ => { return 94; },
+                }
+            },
+            err(_) => { return 94; },
+        }
+        let fw_err = await rhift::fence_wait(&dev.core, sub);
+        if (fw_err != null) { return 95; }
+    }
+    return 0;
+}
+
+@target::os("windows")
+async fn d3d12_dcomp_frame_loop_op(
+    dev: &mut rhift::Device<D3d12>,
+    sc: &mut rhift::Swapchain<D3d12>,
+    frames: u32,
+): i32 {
+    for (var i: u32 = 0; i < frames; i += 1) {
+        let pw_err = await rhift::present_wait(&*sc);
+        if (pw_err != null) { return 101; }
+        var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+        var acquired_ok = false;
+        match sc.acquire(&dev.core, &mut dev.graphics, 5000000000) {
+            ok(acq) => {
+                match move acq {
+                    .ready { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => {
+                                sub = s;
+                                acquired_ok = true;
+                            },
+                            err(_) => { return 102; },
+                        }
+                    },
+                    .suboptimal { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => {
+                                sub = s;
+                                acquired_ok = true;
+                            },
+                            err(_) => { return 103; },
+                        }
+                    },
+                    .out_of_date => {
+                        match sc.resize(&dev.core, &mut dev.graphics, 256, 256) {
+                            ok() => {},
+                            err(_) => { return 104; },
+                        }
+                    },
+                    .occluded => {},
+                }
+            },
+            err(_) => { return 104; },
+        }
+        if (acquired_ok && sub.serial.repr() > 0) {
+            let fw_err = await rhift::fence_wait(&dev.core, sub);
+            if (fw_err != null) { return 105; }
+        }
+    }
+    return 0;
+}
+
+fn test_async_frame_loops(): i32 fails rhift::GpuError {
+    var sc_req = rhift::feature_set_t0();
+    sc_req.insert(.swapchain);
+    // 1. Null async multi-frame loop + no-reactor task::block_on fallback check.
+    let inst = try rhift::Instance<rhift::Null>.create(rhift::InstanceDesc { .. });
+    let ad = inst.adapters()[0];
+    var dev = try inst.open(&ad, rhift::DeviceDesc { request: sc_req, .. });
+    if let cap = dev.features.swapchain {
+        var sc: rhift::Swapchain<rhift::Null>? = null;
+        unsafe {
+            sc = try dev.core.create_swapchain(cap, &mut dev.graphics, rhift::NativeWindow.headless, rhift::SwapchainDesc {
+                width: 256,
+                height: 256,
+                format: rhift::Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: rhift::PresentMode.fifo,
+                alpha_mode: rhift::AlphaMode.opaque,
+                waitable: false,
+            });
+        }
+        if let sc_mut = &mut sc {
+            if (task::block_on(rhift::present_wait(&*sc_mut)) != null) { return ok(87); }
+            match OsReactor.new() {
+                ok(reactor) => {
+                    var r = move reactor;
+                    match r.block_on(null_frame_loop_op(&mut dev, sc_mut, 3)) {
+                        ok(rc) => { if (rc != 0) { return ok(rc); } },
+                        err(_) => { return ok(88); },
+                    }
+                    if (r.len() != 0) { return ok(89); }
+                },
+                err(_) => { return ok(88); },
+            }
+        }
+        if let sc_close = move sc { (move sc_close).close(); }
+    } else {
+        return ok(80);
+    }
+    (move dev).close();
+
+    // 2. Validated<Null> swapchain + PresentWait forwarding check.
+    let v_inst = try rhift::Instance<rhift::Validated<rhift::Null>>.create(rhift::InstanceDesc { .. });
+    let v_ad = v_inst.adapters()[0];
+    var v_dev = try v_inst.open(&v_ad, rhift::DeviceDesc { request: sc_req, .. });
+    if let v_cap = v_dev.features.swapchain {
+        var v_sc: rhift::Swapchain<rhift::Validated<rhift::Null>>? = null;
+        unsafe {
+            v_sc = try v_dev.core.create_swapchain(v_cap, &mut v_dev.graphics, rhift::NativeWindow.headless, rhift::SwapchainDesc {
+                width: 256,
+                height: 256,
+                format: rhift::Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: rhift::PresentMode.fifo,
+                alpha_mode: rhift::AlphaMode.opaque,
+                waitable: false,
+            });
+        }
+        if let sc_mut = &mut v_sc {
+            match OsReactor.new() {
+                ok(reactor) => {
+                    var r = move reactor;
+                    match r.block_on(validated_null_frame_loop_op(&mut v_dev, sc_mut)) {
+                        ok(rc) => { if (rc != 0) { return ok(rc); } },
+                        err(_) => { return ok(96); },
+                    }
+                    if (r.len() != 0) { return ok(97); }
+                },
+                err(_) => { return ok(96); },
+            }
+        }
+        if let sc_close = move v_sc { (move sc_close).close(); }
+    }
+    (move v_dev).close();
+
+    // 3. Real GPU waitable DComp swapchain async frame loop on D3D12 (Windows).
+    @target::os("windows") {
+        match rhift::Instance<D3d12>.create(rhift::InstanceDesc { debug: rhift::DebugLevel.validation, .. }) {
+            ok(d_inst) => {
+                let ads = d_inst.adapters();
+                for (var i: usize = 0; i < ads.len(); i += 1) {
+                    var d_dev_opt: rhift::Device<D3d12>? = null;
+                    match d_inst.open(&ads[i], rhift::DeviceDesc { request: sc_req, .. }) {
+                        ok(d) => { d_dev_opt = move d; },
+                        err(_) => { continue; },
+                    }
+                    if let d_dev = &mut d_dev_opt {
+                        if let cap = d_dev.features.swapchain {
+                            var d_sc: rhift::Swapchain<D3d12>? = null;
+                            unsafe {
+                                d_sc = try d_dev.core.create_swapchain(cap, &mut d_dev.graphics, rhift::NativeWindow.dcomp, rhift::SwapchainDesc {
+                                    width: 256,
+                                    height: 256,
+                                    format: rhift::Format.rgba8_unorm,
+                                    buffer_count: 2,
+                                    present_mode: rhift::PresentMode.fifo,
+                                    alpha_mode: rhift::AlphaMode.premultiplied,
+                                    waitable: true,
+                                });
+                            }
+                            if let sc_mut = &mut d_sc {
+                                match OsReactor.new() {
+                                    ok(reactor) => {
+                                        var r = move reactor;
+                                        match r.block_on(d3d12_dcomp_frame_loop_op(d_dev, sc_mut, 3)) {
+                                            ok(rc) => { if (rc != 0) { return ok(rc); } },
+                                            err(_) => { return ok(106); },
+                                        }
+                                        if (r.len() != 0) { return ok(107); }
+                                    },
+                                    err(_) => { return ok(106); },
+                                }
+                            }
+                            try d_dev.wait_idle();
+                            if let sc_close = move d_sc { (move sc_close).close(); }
+                            try d_dev.wait_idle();
+                            if (d_dev.core.debug_message_count() != 0) { return ok(108); }
+                        }
+                    }
+                    if let d_close = move d_dev_opt { (move d_close).close(); }
+                }
+            },
+            err(_) => {},
+        }
+    }
+    return ok(0);
 }

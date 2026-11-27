@@ -5127,6 +5127,10 @@ pub unsafe fn Swapchain.raw_handle(self: &Swapchain<B>): RawSwapchain? {
     return null;
 }
 
+pub fn Swapchain.alive_ref(self: &Swapchain<B>): &bool from self {
+    return &self.alive;
+}
+
 // Raw-index swapchain acquire/present/skip bridge for `rhift_capi` where `FrameImage<B>`'s
 // borrow cannot cross a C ABI boundary. Rejects double-acquire or forged indices explicitly.
 pub unsafe fn Swapchain.acquire_raw_index(

@@ -21,9 +21,11 @@ import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::io;
 import std::os::wait;
 import std::string::StringView;
 import std::sync::AtomicShared;
+import std::task;
 import types::AccelStructBuildFlags;
 import types::AccelStructKind;
 import types::AccelStructPrebuildInfo;
@@ -319,6 +321,10 @@ pub unsafe fn Faulty.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64)
 
 pub unsafe fn Faulty.swapchain_wait_handle(sc: RawSwapchain): usize? {
     unsafe { return B.swapchain_wait_handle(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error {
+    unsafe { return B.swapchain_register_frame_wait(sc, cx); }
 }
 
 pub unsafe fn Faulty.swapchain_native_handle(sc: RawSwapchain): usize? {

@@ -43,6 +43,7 @@ import std::os::wait;
 import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
+import std::task;
 import std::thread;
 import types::AccelStructBuildFlag;
 import types::AccelStructBuildFlags;
@@ -4150,6 +4151,14 @@ pub unsafe fn Vulkan.swapchain_wait_for_frame(sc_raw: RawSwapchain, timeout_ns: 
 pub unsafe fn Vulkan.swapchain_wait_handle(sc_raw: RawSwapchain): usize? {
     discard sc_raw;
     return null;
+}
+
+pub unsafe fn Vulkan.swapchain_register_frame_wait(
+    sc_raw: RawSwapchain,
+    _cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    discard sc_raw;
+    return ok(null);
 }
 
 pub unsafe fn Vulkan.swapchain_native_handle(sc_raw: RawSwapchain): usize? {
