@@ -44,7 +44,8 @@ import rhift::Format;
 import rhift::FrameGraph;
 import rhift::FrontFace;
 import rhift::GpuError;
-import rhift::GraphPass;
+import rhift::GraphCommandPass;
+import rhift::GraphRenderPass;
 import rhift::GraphicsPipelineDesc;
 import rhift::Instance;
 import rhift::InstanceDesc;
@@ -657,7 +658,7 @@ fn verify_p1_backend<B: Backend>(
         }
         let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
         let p1_tex: TexUse[1] = [TexUse.color_clear(g_tmp, [0.0, 0.0, 0.0, 1.0])];
-        let p1_cb = arena.create(fn(gp: &mut GraphPass, _res: &Resolved) {
+        let p1_cb = arena.create(fn(gp: &mut GraphRenderPass, _res: &Resolved) {
             let off_arr: u32[1] = [256];
             gp.set_pipeline(&pipe_du);
             gp.set_viewport(Viewport { x: 0.0, y: 0.0, width: RT_W as f32, height: RT_H as f32, min_depth: 0.0, max_depth: 1.0 });
@@ -672,7 +673,7 @@ fn verify_p1_backend<B: Backend>(
             }
         }
         let p2_tex: TexUse[2] = [TexUse.copy_src(g_tmp), TexUse.copy_dst(g_dst)];
-        let p2_cb = arena.create(fn(gp: &mut GraphPass, res: &Resolved) {
+        let p2_cb = arena.create(fn(gp: &mut GraphCommandPass, res: &Resolved) {
             gp.copy_graph_texture_to_texture(g_tmp, g_dst, res, 0, 0, 0, 0, RT_W, RT_H);
         });
         if (rc == 0) {

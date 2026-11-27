@@ -437,7 +437,7 @@ fn main(): i32 {
 - **What Crux should do**: Check bounds on generic type alias parameters AND substitute generic type parameters inside nested `&Fn(...)` / `fn(...)` signatures when monomorphizing generic structs and methods.
 
 ## F-036 (G2.4): Generic mangling hash collision between two distinct `ArenaList<&Fn(...)>` instantiations
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (split unified `GraphPass` into `GraphRenderPass`, `GraphComputePass`, and `GraphCommandPass` with three separate `ArenaList<RenderPassFn>`, `ArenaList<ComputePassFn>`, `ArenaList<CommandPassFn>` fields on `FrameGraph`)
 - **Severity**: blocker (ICE E9000 when a module instantiates `ArenaList` with two different `&Fn(...)` signatures)
 - **Symptom**: Instantiating `ArenaList<&Fn(&mut A)>` and `ArenaList<&Fn(&mut B)>` in the same module crashes `cruxc` with `E9000: internal error: IR type mismatch: call @crux_fn_std.memory.arena$ArenaList.new$g<same-hash> sret: expected ArenaList<&Fn(&mut A)>, got ArenaList<&Fn(&mut B)>`. Both `&Fn(...)` parameter types hash to the exact same generic specialization symbol hash.
 - **Minimal repro** (<= 15 lines):

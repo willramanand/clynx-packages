@@ -449,9 +449,9 @@ pub fn Resolved.buffer_key(self: &Resolved, id: GraphBufId): ResourceKey? {
 }
 
 // =========================================================================
-// TEMP WORKAROUND (F-035, F-036): single non-generic, non-copyable `GraphPass`
-// handle so `FrameGraph` instantiates only ONE `ArenaList<&Fn(&mut GraphPass, &Resolved)>`.
-// `drop fn GraphPass` makes `GraphPass` non-copyable so pass closures can never
+// TEMP WORKAROUND (F-035): non-generic, non-copyable typed pass handles
+// backed by stack-bound `PassOps` thunks monomorphized once inside execute<B>.
+// `drop fn` makes each handle non-copyable so pass closures can never
 // bitwise-copy `*gp` out of the pass scope (H1).
 // =========================================================================
 
@@ -485,120 +485,123 @@ struct PassOps {
     fault: fn(RawCommandList, GpuError);
 }
 
-pub struct GraphPass {
+pub struct GraphRenderPass {
     raw: RawCommandList;
     dev_id: DeviceId;
-    is_render: bool;
-    is_compute: bool;
     ops: PassOps;
 }
 
-drop fn GraphPass(self: &mut GraphPass) {
+drop fn GraphRenderPass(self: &mut GraphRenderPass) {
     // Non-copyable sentinel (H1): prevents `*gp` bitwise escape from pass closures.
-    self.is_render = false;
-    self.is_compute = false;
+    self.raw = RawCommandList { ptr: self.raw.ptr };
 }
 
-pub fn GraphPass.set_pipeline(self: &mut GraphPass, pipe: &GraphicsPipeline) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub struct GraphComputePass {
+    raw: RawCommandList;
+    dev_id: DeviceId;
+    ops: PassOps;
+}
+
+drop fn GraphComputePass(self: &mut GraphComputePass) {
+    self.raw = RawCommandList { ptr: self.raw.ptr };
+}
+
+pub struct GraphCommandPass {
+    raw: RawCommandList;
+    dev_id: DeviceId;
+    ops: PassOps;
+}
+
+drop fn GraphCommandPass(self: &mut GraphCommandPass) {
+    self.raw = RawCommandList { ptr: self.raw.ptr };
+}
+
+pub fn GraphRenderPass.set_pipeline(self: &mut GraphRenderPass, pipe: &GraphicsPipeline) {
     (self.ops.set_pipeline)(self.raw, self.dev_id, pipe);
 }
 
-pub fn GraphPass.set_viewport(self: &mut GraphPass, vp: Viewport) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_viewport(self: &mut GraphRenderPass, vp: Viewport) {
     (self.ops.set_viewport)(self.raw, vp);
 }
 
-pub fn GraphPass.set_scissor(self: &mut GraphPass, sc: Scissor) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_scissor(self: &mut GraphRenderPass, sc: Scissor) {
     (self.ops.set_scissor)(self.raw, sc);
 }
 
-pub fn GraphPass.set_stencil_reference(self: &mut GraphPass, reference: u32) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_stencil_reference(self: &mut GraphRenderPass, reference: u32) {
     (self.ops.set_stencil_ref)(self.raw, reference);
 }
 
-pub fn GraphPass.set_blend_constants(self: &mut GraphPass, constants: f32[4]) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_blend_constants(self: &mut GraphRenderPass, constants: f32[4]) {
     (self.ops.set_blend_constants)(self.raw, constants);
 }
 
-pub fn GraphPass.set_push_constants(self: &mut GraphPass, offset: u32, data: Slice<u8>) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_push_constants(self: &mut GraphRenderPass, offset: u32, data: Slice<u8>) {
     (self.ops.set_push_constants)(self.raw, offset, data);
 }
 
-pub fn GraphPass.set_bind_group(self: &mut GraphPass, set: u32, group: &BindGroup) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.set_bind_group(self: &mut GraphRenderPass, set: u32, group: &BindGroup) {
     (self.ops.set_bind_group)(self.raw, self.dev_id, set, group);
 }
 
-pub fn GraphPass.set_bind_group_with_offsets(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.set_bind_group_with_offsets(
+    self: &mut GraphRenderPass,
     set: u32,
     group: &BindGroup,
     offsets: Slice<u32>,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_bind_group_dynamic)(self.raw, self.dev_id, set, group, offsets);
 }
 
-pub fn GraphPass.set_vertex_buffer(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.set_vertex_buffer(
+    self: &mut GraphRenderPass,
     binding: u32,
     buf: &Buffer,
     offset: u64,
     stride: u32,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_vertex_buffer)(self.raw, self.dev_id, binding, buf, offset, stride);
 }
 
-pub fn GraphPass.set_index_buffer(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.set_index_buffer(
+    self: &mut GraphRenderPass,
     buf: &Buffer,
     offset: u64,
     format: IndexFormat,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_index_buffer)(self.raw, self.dev_id, buf, offset, format);
 }
 
-pub fn GraphPass.draw(self: &mut GraphPass, args: DrawArgs) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.draw(self: &mut GraphRenderPass, args: DrawArgs) {
     (self.ops.draw)(self.raw, args);
 }
 
-pub fn GraphPass.draw_indexed(self: &mut GraphPass, args: DrawIndexedArgs) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphRenderPass.draw_indexed(self: &mut GraphRenderPass, args: DrawIndexedArgs) {
     (self.ops.draw_indexed)(self.raw, args);
 }
 
-pub fn GraphPass.multi_draw_indirect(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.multi_draw_indirect(
+    self: &mut GraphRenderPass,
     buf: &Buffer,
     offset: u64,
     draw_count: u32,
     stride: u32,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.multi_draw_indirect)(self.raw, self.dev_id, buf, offset, draw_count, stride);
 }
 
-pub fn GraphPass.multi_draw_indexed_indirect(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.multi_draw_indexed_indirect(
+    self: &mut GraphRenderPass,
     buf: &Buffer,
     offset: u64,
     draw_count: u32,
     stride: u32,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.multi_draw_indexed_indirect)(self.raw, self.dev_id, buf, offset, draw_count, stride);
 }
 
-pub fn GraphPass.draw_indirect_count(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.draw_indirect_count(
+    self: &mut GraphRenderPass,
     cap: IndirectCountCap,
     args_buf: &Buffer,
     args_offset: u64,
@@ -607,12 +610,11 @@ pub fn GraphPass.draw_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.draw_indirect_count)(self.raw, self.dev_id, cap, args_buf, args_offset, count_buf, count_offset, max_draw_count, stride);
 }
 
-pub fn GraphPass.draw_indexed_indirect_count(
-    self: &mut GraphPass,
+pub fn GraphRenderPass.draw_indexed_indirect_count(
+    self: &mut GraphRenderPass,
     cap: IndirectCountCap,
     args_buf: &Buffer,
     args_offset: u64,
@@ -621,24 +623,22 @@ pub fn GraphPass.draw_indexed_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.draw_indexed_indirect_count)(self.raw, self.dev_id, cap, args_buf, args_offset, count_buf, count_offset, max_draw_count, stride);
 }
 
-pub fn GraphPass.copy_buffer(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_buffer(
+    self: &mut GraphCommandPass,
     src: &Buffer,
     src_offset: u64,
     dst: &Buffer,
     dst_offset: u64,
     size: u64,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.copy_buffer)(self.raw, self.dev_id, src, src_offset, dst, dst_offset, size);
 }
 
-pub fn GraphPass.copy_texture_to_buffer(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_texture_to_buffer(
+    self: &mut GraphCommandPass,
     tex: &Texture,
     dst: &Buffer,
     width: u32,
@@ -646,7 +646,6 @@ pub fn GraphPass.copy_texture_to_buffer(
     row_pitch: u32,
     buffer_offset: u64,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.copy_texture_to_buffer)(
         self.raw,
         self.dev_id,
@@ -662,8 +661,8 @@ pub fn GraphPass.copy_texture_to_buffer(
 }
 
 // Copies a transient or imported graph texture (resolved via `Resolved`) into `dst` (L5).
-pub fn GraphPass.copy_graph_texture_to_buffer(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_graph_texture_to_buffer(
+    self: &mut GraphCommandPass,
     id: GraphTexId,
     resolved: &Resolved,
     dst: &Buffer,
@@ -672,7 +671,6 @@ pub fn GraphPass.copy_graph_texture_to_buffer(
     row_pitch: u32,
     buffer_offset: u64,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     if let tk = resolved.texture_key(id) {
         if let fmt = resolved.texture_format(id) {
             if let ext = resolved.texture_extent(id) {
@@ -695,8 +693,8 @@ pub fn GraphPass.copy_graph_texture_to_buffer(
     (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub fn GraphPass.copy_texture_to_texture(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_texture_to_texture(
+    self: &mut GraphCommandPass,
     src: &Texture,
     src_x: u32,
     src_y: u32,
@@ -706,7 +704,6 @@ pub fn GraphPass.copy_texture_to_texture(
     width: u32,
     height: u32,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.copy_texture_to_texture)(
         self.raw, self.dev_id,
         src.key(), src.format(), src.sample_count(), src.extent(), src_x, src_y,
@@ -715,8 +712,8 @@ pub fn GraphPass.copy_texture_to_texture(
     );
 }
 
-pub fn GraphPass.copy_graph_texture_to_texture(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_graph_texture_to_texture(
+    self: &mut GraphCommandPass,
     src_id: GraphTexId,
     dst_id: GraphTexId,
     resolved: &Resolved,
@@ -727,7 +724,6 @@ pub fn GraphPass.copy_graph_texture_to_texture(
     width: u32,
     height: u32,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     if let sk = resolved.texture_key(src_id) {
         if let sf = resolved.texture_format(src_id) {
             if let ss = resolved.texture_sample_count(src_id) {
@@ -754,8 +750,8 @@ pub fn GraphPass.copy_graph_texture_to_texture(
     (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub fn GraphPass.copy_graph_buffer_to_buffer(
-    self: &mut GraphPass,
+pub fn GraphCommandPass.copy_graph_buffer_to_buffer(
+    self: &mut GraphCommandPass,
     src_id: GraphBufId,
     src_offset: u64,
     dst_id: GraphBufId,
@@ -763,7 +759,6 @@ pub fn GraphPass.copy_graph_buffer_to_buffer(
     size: u64,
     resolved: &Resolved,
 ) {
-    if (self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     if let sk = resolved.buffer_key(src_id) {
         if let dk = resolved.buffer_key(dst_id) {
             (self.ops.copy_buffer_keys)(self.raw, self.dev_id, sk, dk, src_offset, dst_offset, size);
@@ -773,38 +768,32 @@ pub fn GraphPass.copy_graph_buffer_to_buffer(
     (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub fn GraphPass.set_compute_pipeline(self: &mut GraphPass, pipe: &ComputePipeline) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphComputePass.set_compute_pipeline(self: &mut GraphComputePass, pipe: &ComputePipeline) {
     (self.ops.set_compute_pipeline)(self.raw, self.dev_id, pipe);
 }
 
-pub fn GraphPass.set_compute_bind_group(self: &mut GraphPass, set: u32, group: &BindGroup) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphComputePass.set_compute_bind_group(self: &mut GraphComputePass, set: u32, group: &BindGroup) {
     (self.ops.set_compute_bind_group)(self.raw, self.dev_id, set, group);
 }
 
-pub fn GraphPass.set_compute_bind_group_dynamic(
-    self: &mut GraphPass,
+pub fn GraphComputePass.set_compute_bind_group_dynamic(
+    self: &mut GraphComputePass,
     set: u32,
     group: &BindGroup,
     offsets: Slice<u32>,
 ) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_compute_bind_group_dynamic)(self.raw, self.dev_id, set, group, offsets);
 }
 
-pub fn GraphPass.set_compute_push_constants(self: &mut GraphPass, offset: u32, data: Slice<u8>) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphComputePass.set_compute_push_constants(self: &mut GraphComputePass, offset: u32, data: Slice<u8>) {
     (self.ops.set_compute_push_constants)(self.raw, offset, data);
 }
 
-pub fn GraphPass.dispatch(self: &mut GraphPass, x: u32, y: u32, z: u32) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphComputePass.dispatch(self: &mut GraphComputePass, x: u32, y: u32, z: u32) {
     (self.ops.dispatch)(self.raw, x, y, z);
 }
 
-pub fn GraphPass.dispatch_indirect(self: &mut GraphPass, buf: &Buffer, offset: u64) {
-    if (!self.is_compute) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+pub fn GraphComputePass.dispatch_indirect(self: &mut GraphComputePass, buf: &Buffer, offset: u64) {
     (self.ops.dispatch_indirect)(self.raw, self.dev_id, buf, offset);
 }
 
@@ -1234,10 +1223,14 @@ fn estimate_texture_bytes(desc: &TextureDesc): u64 {
     return (sz + (align - 1)) & (~(align - 1));
 }
 
-pub type GraphPassFn = &Fn(&mut GraphPass, &Resolved);
+pub type RenderPassFn = &Fn(&mut GraphRenderPass, &Resolved);
+pub type ComputePassFn = &Fn(&mut GraphComputePass, &Resolved);
+pub type CommandPassFn = &Fn(&mut GraphCommandPass, &Resolved);
 
 pub ref struct FrameGraph {
-    cbs: ArenaList<GraphPassFn>;
+    render_cbs: ArenaList<RenderPassFn>;
+    compute_cbs: ArenaList<ComputePassFn>;
+    command_cbs: ArenaList<CommandPassFn>;
     name_pool: ArrayList<u8>;
     textures: ArrayList<GraphTexNode>;
     buffers: ArrayList<GraphBufNode>;
@@ -1249,7 +1242,9 @@ pub ref struct FrameGraph {
 
 pub fn FrameGraph.begin(arena: &Arena): FrameGraph from arena {
     return FrameGraph {
-        cbs: ArenaList<GraphPassFn>.new(arena),
+        render_cbs: ArenaList<RenderPassFn>.new(arena),
+        compute_cbs: ArenaList<ComputePassFn>.new(arena),
+        command_cbs: ArenaList<CommandPassFn>.new(arena),
         name_pool: ArrayList<u8>.new(),
         textures: ArrayList<GraphTexNode>.new(),
         buffers: ArrayList<GraphBufNode>.new(),
@@ -1567,7 +1562,7 @@ fn FrameGraph.validate_and_push_meta(
     return ok();
 }
 
-pub fn FrameGraph.add_render_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+pub fn FrameGraph.add_render_pass<ref F: Fn(&mut GraphRenderPass, &Resolved)>(
     self: &mut FrameGraph,
     name: StringView,
     width: u32,
@@ -1576,7 +1571,7 @@ pub fn FrameGraph.add_render_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
     buf_uses: Slice<BufUse>,
     run: &F,
 ) fails GraphError {
-    let cb_idx = self.cbs.len();
+    let cb_idx = self.render_cbs.len();
     try self.validate_and_push_meta(
         name,
         PassKind.render,
@@ -1588,11 +1583,11 @@ pub fn FrameGraph.add_render_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
         tex_uses,
         buf_uses,
     );
-    self.cbs.push(run);
+    self.render_cbs.push(run);
     return ok();
 }
 
-pub fn FrameGraph.add_command_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+pub fn FrameGraph.add_command_pass<ref F: Fn(&mut GraphCommandPass, &Resolved)>(
     self: &mut FrameGraph,
     name: StringView,
     side_effect: bool,
@@ -1600,7 +1595,7 @@ pub fn FrameGraph.add_command_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
     buf_uses: Slice<BufUse>,
     run: &F,
 ) fails GraphError {
-    let cb_idx = self.cbs.len();
+    let cb_idx = self.command_cbs.len();
     try self.validate_and_push_meta(
         name,
         PassKind.command,
@@ -1612,11 +1607,11 @@ pub fn FrameGraph.add_command_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
         tex_uses,
         buf_uses,
     );
-    self.cbs.push(run);
+    self.command_cbs.push(run);
     return ok();
 }
 
-pub fn FrameGraph.add_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+pub fn FrameGraph.add_compute_pass<ref F: Fn(&mut GraphComputePass, &Resolved)>(
     self: &mut FrameGraph,
     name: StringView,
     side_effect: bool,
@@ -1624,7 +1619,7 @@ pub fn FrameGraph.add_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
     buf_uses: Slice<BufUse>,
     run: &F,
 ) fails GraphError {
-    let cb_idx = self.cbs.len();
+    let cb_idx = self.compute_cbs.len();
     try self.validate_and_push_meta(
         name,
         PassKind.compute,
@@ -1636,11 +1631,11 @@ pub fn FrameGraph.add_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
         tex_uses,
         buf_uses,
     );
-    self.cbs.push(run);
+    self.compute_cbs.push(run);
     return ok();
 }
 
-pub fn FrameGraph.add_async_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
+pub fn FrameGraph.add_async_compute_pass<ref F: Fn(&mut GraphComputePass, &Resolved)>(
     self: &mut FrameGraph,
     name: StringView,
     side_effect: bool,
@@ -1648,7 +1643,7 @@ pub fn FrameGraph.add_async_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
     buf_uses: Slice<BufUse>,
     run: &F,
 ) fails GraphError {
-    let cb_idx = self.cbs.len();
+    let cb_idx = self.compute_cbs.len();
     try self.validate_and_push_meta(
         name,
         PassKind.compute,
@@ -1660,7 +1655,7 @@ pub fn FrameGraph.add_async_compute_pass<ref F: Fn(&mut GraphPass, &Resolved)>(
         tex_uses,
         buf_uses,
     );
-    self.cbs.push(run);
+    self.compute_cbs.push(run);
     return ok();
 }
 
@@ -2454,27 +2449,33 @@ fn graph_record_step<B: Backend>(
             layer_count: 1,
         };
         var rp = cl.render_ex(&rp_desc);
-        var gp = GraphPass {
+        var gp = GraphRenderPass {
             raw: cl_h.raw,
             dev_id: cl_h.dev_id,
-            is_render: true,
-            is_compute: false,
             ops: *pass_ops,
         };
-        if let cb = self.cbs.get(pm.cb_index) {
+        if let cb = self.render_cbs.get(pm.cb_index) {
             (*cb)(&mut gp, resolved);
         }
         discard move gp;
         discard move rp;
-    } else {
-        var gp = GraphPass {
+    } else if (pm.kind == PassKind.compute) {
+        var gp = GraphComputePass {
             raw: cl_h.raw,
             dev_id: cl_h.dev_id,
-            is_render: false,
-            is_compute: pm.kind == PassKind.compute,
             ops: *pass_ops,
         };
-        if let cb = self.cbs.get(pm.cb_index) {
+        if let cb = self.compute_cbs.get(pm.cb_index) {
+            (*cb)(&mut gp, resolved);
+        }
+        discard move gp;
+    } else {
+        var gp = GraphCommandPass {
+            raw: cl_h.raw,
+            dev_id: cl_h.dev_id,
+            ops: *pass_ops,
+        };
+        if let cb = self.command_cbs.get(pm.cb_index) {
             (*cb)(&mut gp, resolved);
         }
         discard move gp;
