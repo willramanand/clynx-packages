@@ -143,6 +143,7 @@ import bundle::format::PROP_SVG_PATH;
 import bundle::format::PROP_SVG_STROKE_W;
 import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
+import bundle::format::PROP_FONT_STYLE;
 import bundle::format::PROP_TEXT_ALIGN;
 import bundle::format::PROP_TOP_LAYER;
 import bundle::format::PROP_TRANSFORM_ROTATE;
@@ -1288,6 +1289,8 @@ fn apply_style_op(
         discard store.set_node_font_family(node, bundle.str_at(str_id));
     } else if (op.prop == PROP_TABULAR_NUMS) {
         discard store.set_node_tabular_nums(node, op.value != 0);
+    } else if (op.prop == PROP_FONT_STYLE) {
+        discard store.set_node_font_italic(node, op.value != 0);
     } else if (op.prop == PROP_LINE_HEIGHT && has_f32) {
         discard store.set_node_line_height(node, f32_val);
     } else if (op.prop == PROP_LETTER_SPACING && has_f32) {
@@ -1653,6 +1656,38 @@ fn ComponentInstance.set_owner_site_text(self: &mut ComponentInstance, owner: i3
     else { self.children[owner as usize].site_texts[local_s as usize] = move text; }
 }
 
+fn ComponentInstance.owner_site_state(self: &ComponentInstance, owner: i32, local_s: u32): u16 {
+    if (owner < 0) { return self.site_states[local_s as usize]; }
+    return self.children[owner as usize].site_states[local_s as usize];
+}
+
+fn ComponentInstance.set_owner_site_state(self: &mut ComponentInstance, owner: i32, local_s: u32, st: u16) {
+    if (owner < 0) { self.site_states[local_s as usize] = st; }
+    else { self.children[owner as usize].site_states[local_s as usize] = st; }
+}
+
+fn ComponentInstance.find_next_mounted_sibling(
+    self: &ComponentInstance,
+    owner: i32,
+    after_site: u32,
+    pnode: NodeId,
+    store: &NodeStore,
+): NodeId {
+    let comp_i = self.owner_comp_idx(owner);
+    let site_count = self.bundle.comps[comp_i].site_count;
+    for (var s = after_site + 1; s < site_count; s += 1) {
+        let snid = self.owner_site_node(owner, s);
+        if (!snid.is_valid()) { continue; }
+        match store.parent(snid) {
+            ok(sp) => {
+                if (sp.eq(pnode)) { return snid; }
+            },
+            err(_) => {},
+        };
+    }
+    return NodeId.invalid();
+}
+
 fn ComponentInstance.branch_is_mounted(self: &ComponentInstance, owner: i32, b_start: u32, b_end: u32): bool {
     let comp_i = self.owner_comp_idx(owner);
     let comp = self.bundle.comps[comp_i];
@@ -1765,7 +1800,8 @@ fn ComponentInstance.mount_single_site(
     } else if (srec.parent != NONE_U32) {
         let pnode = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
         if (pnode.is_valid() && !pnode.eq(nid)) {
-            discard store.append_child(pnode, nid);
+            let next_sib = self.find_next_mounted_sibling(owner, local_s, pnode, &*store);
+            discard store.insert_before(pnode, nid, next_sib);
         }
     }
 
@@ -1896,6 +1932,12 @@ fn ComponentInstance.instantiate_and_mount_child(
     self.mount_site_range(child_owner, 0, child_comp.site_count, attach_nid, NONE_U32, store, a11y);
     let child_root = self.owner_root(child_owner);
     self.set_owner_site_node(parent_owner, child_site, child_root);
+    if (attach_nid.is_valid() && child_root.is_valid() && !attach_nid.eq(child_root)) {
+        let next_sib = self.find_next_mounted_sibling(parent_owner, child_site, attach_nid, &*store);
+        if (next_sib.is_valid() && !next_sib.eq(child_root)) {
+            discard store.insert_before(attach_nid, child_root, next_sib);
+        }
+    }
 
     // 2. Project <fill> and unwrapped default children from parent into child's <slot> containers.
     let parent_comp_i = self.owner_comp_idx(parent_owner);
@@ -2194,19 +2236,33 @@ fn ComponentInstance.apply_binding_value_for(
                     var ap = self.bundle.sites[(c.site_first + local_s) as usize].parent;
                     while (ap != NONE_U32) {
                         let aps = &self.bundle.sites[(c.site_first + ap) as usize];
-                        if (aps.kind != SITE_IF && aps.kind != SITE_BRANCH && aps.kind != SITE_EACH) {
-                            anc_mounted = self.owner_site_node(owner, ap).is_valid();
-                            break;
+                        if (aps.kind == SITE_IF) {
+                            if (self.owner_site_state(owner, ap) == 0) {
+                                anc_mounted = false;
+                                break;
+                            }
+                        } else if (aps.kind != SITE_BRANCH && aps.kind != SITE_EACH) {
+                            if (!self.owner_site_node(owner, ap).is_valid()) {
+                                anc_mounted = false;
+                                break;
+                            }
                         }
                         ap = aps.parent;
                     }
+                    var next_if_st: u16 = 0;
+                    if (anc_mounted) { next_if_st = 1; }
+                    self.set_owner_site_state(owner, local_s, next_if_st);
                     if (anc_mounted && !self.branch_is_mounted(owner, b_start, b_end)) {
                         self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
                         try self.apply_bindings_in_range(owner, c.site_first + b_start, c.site_first + b_end, store, a11y, now_ms);
                     }
                 } else {
+                    self.set_owner_site_state(owner, local_s, 0);
                     for (var k = b_start; k < b_end; k += 1) {
                         let ksr = self.bundle.sites[(c.site_first + k) as usize];
+                        if (ksr.kind == SITE_IF) {
+                            self.set_owner_site_state(owner, k, 0);
+                        }
                         if (ksr.kind == SITE_CHILD) {
                             if let ci = self.find_child_at_site(owner, k) {
                                 self.deactivate_child_recursive(ci, a11y);

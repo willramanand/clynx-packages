@@ -517,6 +517,7 @@ pub struct TextExt {
     pub letter_spacing: f32 = 0.0;
     pub nowrap: bool = false;
     pub tabular_nums: bool = false;
+    pub font_italic: bool = false;
     pub align: u8 = 0;
 }
 
@@ -736,6 +737,14 @@ pub fn NodeStore.set_node_tabular_nums(self: &mut NodeStore, id: NodeId, on: boo
     return ok();
 }
 
+pub fn NodeStore.set_node_font_italic(self: &mut NodeStore, id: NodeId, italic: bool) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].font_italic = italic;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
 pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
     if (!self.is_alive(id)) { return; }
     let h = self.exts[id.index() as usize].text;
@@ -748,6 +757,7 @@ pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
     te.line_height = 0.0;
     te.letter_spacing = 0.0;
     te.tabular_nums = false;
+    te.font_italic = false;
     te.align = 0;
 }
 

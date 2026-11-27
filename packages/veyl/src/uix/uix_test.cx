@@ -766,3 +766,101 @@ test "nested_if_in_child_component_does_not_duplicate_nodes_on_prop_update" {
     assert(yes_cnt == 1 && four_after == 0, "prop toggle switches nested @if cleanly without stale or duplicate nodes");
     inst.unmount(&mut ns, &mut a11y);
 }
+
+test "if_branch_preserves_template_sibling_order" {
+    let src = "@ui 1\n"
+        + "@component ptah.OrderTest\n"
+        + "@state bool show_head = true\n"
+        + "<column>\n"
+        + "  @if (show_head) { <text>First</text> }\n"
+        + "  <text>Second</text>\n"
+        + "  <text>Third</text>\n"
+        + "</column>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "order test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+
+    let c0 = match ns.first_child(inst.root_node) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let c1 = match ns.next_sibling(c0) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let c2 = match ns.next_sibling(c1) { ok(id) => id, err(_) => NodeId.invalid(), };
+    assert(c0.is_valid() && c1.is_valid() && c2.is_valid(), "all 3 children present");
+    var ok_0 = false;
+    var ok_1 = false;
+    var ok_2 = false;
+    if let t0 = ns.text_ext_at(c0.index()) { ok_0 = sv_eq(t0.text.view(), "First"); }
+    if let t1 = ns.text_ext_at(c1.index()) { ok_1 = sv_eq(t1.text.view(), "Second"); }
+    if let t2 = ns.text_ext_at(c2.index()) { ok_2 = sv_eq(t2.text.view(), "Third"); }
+    assert(ok_0, "conditional child sits first");
+    assert(ok_1, "unconditional sibling stays second");
+    assert(ok_2, "trailing sibling stays third");
+
+    // Toggle false then true: "First" must re-insert BEFORE "Second", never append at end
+    var txn0 = inst.begin_txn();
+    txn0.set_value(&inst.bundle, 0, .bool_val { v: false });
+    discard inst.commit_txn(move txn0, &mut ns, &mut a11y, 1);
+    var txn1 = inst.begin_txn();
+    txn1.set_value(&inst.bundle, 0, .bool_val { v: true });
+    discard inst.commit_txn(move txn1, &mut ns, &mut a11y, 2);
+    let r0 = match ns.first_child(inst.root_node) { ok(id) => id, err(_) => NodeId.invalid(), };
+    var ok_r0 = false;
+    if let rt0 = ns.text_ext_at(r0.index()) { ok_r0 = sv_eq(rt0.text.view(), "First"); }
+    assert(ok_r0, "remounted @if child restores first position");
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "nested_if_inside_inactive_else_does_not_mount" {
+    let src = "@ui 1\n"
+        + "@component ptah.NestedElseTest\n"
+        + "@state bool flag = true\n"
+        + "@state string sub = \"Inner\"\n"
+        + "<row>\n"
+        + "  @if (flag) { <text>Shown</text> } else {\n"
+        + "    @if (!empty(sub)) { <text>Hidden</text> }\n"
+        + "  }\n"
+        + "</row>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "nested else test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    var texts = ArrayList<String>.new();
+    collect_live_texts(&inst, &ns, &mut texts);
+    assert(texts.len() == 1 && sv_eq(texts[0].view(), "Shown"), "nested @if inside inactive else must not mount");
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .bool_val { v: false });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+    collect_live_texts(&inst, &ns, &mut texts);
+    assert(texts.len() == 1 && sv_eq(texts[0].view(), "Hidden"), "switching to else mounts inner @if");
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "font_style_italic_sets_text_ext_italic" {
+    let src = "@ui 1\n"
+        + "@component ptah.ItalicTest\n"
+        + "<column>\n"
+        + "  <text class=\"lore\">Hollowmere watch</text>\n"
+        + "  <text class=\"plain\">Normal</text>\n"
+        + "</column>\n"
+        + "<style>\n"
+        + ".lore { font-style: italic; font-size: 16px; }\n"
+        + ".plain { font-style: normal; font-size: 16px; }\n"
+        + "</style>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "italic test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    var lore_ok = false;
+    var plain_ok = false;
+    if let lore_te = ns.text_ext_at(inst.site_nodes[1].index()) { lore_ok = lore_te.font_italic; }
+    if let plain_te = ns.text_ext_at(inst.site_nodes[2].index()) { plain_ok = !plain_te.font_italic; }
+    assert(lore_ok, "font-style: italic sets TextExt.font_italic");
+    assert(plain_ok, "font-style: normal leaves TextExt.font_italic false");
+    inst.unmount(&mut ns, &mut a11y);
+}

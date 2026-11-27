@@ -82,6 +82,7 @@ pub ref struct ParagraphReq {
     pub max_width: f32?;
     pub nowrap: bool = false;
     pub tabular_nums: bool = false;
+    pub font_italic: bool = false;
     pub dpi_scale: f32 = 1.0;
     pub fallback_mode: u8 = FALLBACK_SYSTEM;
 }

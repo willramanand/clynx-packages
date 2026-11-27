@@ -238,6 +238,7 @@ pub const PROP_DRAGGABLE: u16 = 101;
 pub const PROP_DRAG_MIME: u16 = 102;
 pub const PROP_DROP_ACCEPT: u16 = 103;
 pub const PROP_KEY_CONTEXT: u16 = 104;
+pub const PROP_FONT_STYLE: u16 = 105;
 
 pub const STATE_HOVER: u16 = 1 << 0;
 pub const STATE_ACTIVE: u16 = 1 << 1;

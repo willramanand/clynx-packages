@@ -666,6 +666,7 @@ struct FormatCacheEntry {
     font_size: f32;
     font_weight: u32;
     nowrap: bool;
+    font_italic: bool;
     fmt: void*;
 }
 
@@ -680,6 +681,7 @@ struct ShapeCacheEntry {
     max_width: f32;
     nowrap: bool;
     tabular_nums: bool;
+    font_italic: bool;
     dpi_scale: f32;
     para: ShapedParagraph;
 }
@@ -1180,6 +1182,7 @@ fn hash_shape_req(req: &ParagraphReq, has_mw: bool, mw: f32): u64 {
     if (has_mw) { flags = flags | 1; }
     if (req.nowrap) { flags = flags | 2; }
     if (req.tabular_nums) { flags = flags | 4; }
+    if (req.font_italic) { flags = flags | 8; }
     h = fnv1a_64_u8(h, flags);
     if (has_mw) {
         h = fnv1a_64_u32(h, quantize_pos_f32(mw));
@@ -1235,10 +1238,11 @@ fn DirectWriteBackend.get_or_create_format(
     sz: f32,
     fw: u32,
     nowrap: bool,
+    font_italic: bool,
 ): void*? {
     for (var i: usize = 0; i < self.format_cache.len(); i += 1) {
         let e = &self.format_cache[i];
-        if (e.font_size == sz && e.font_weight == fw && e.nowrap == nowrap && e.font_family == font_family) {
+        if (e.font_size == sz && e.font_weight == fw && e.nowrap == nowrap && e.font_italic == font_italic && e.font_family == font_family) {
             return e.fmt;
         }
     }
@@ -1246,6 +1250,8 @@ fn DirectWriteBackend.get_or_create_format(
     let coll = rf.coll;
     let fam_w = move rf.family_w;
 
+    var fstyle: u32 = 0; // DWRITE_FONT_STYLE_NORMAL
+    if (font_italic) { fstyle = 2; } // DWRITE_FONT_STYLE_ITALIC
     var fmt_raw: void*? = null;
     var hr: i32 = -1;
     unsafe {
@@ -1255,7 +1261,7 @@ fn DirectWriteBackend.get_or_create_format(
             fam_w.as_slice().as_ptr(),
             coll,
             fw,
-            0, // DWRITE_FONT_STYLE_NORMAL
+            fstyle,
             5, // DWRITE_FONT_STRETCH_NORMAL
             sz,
             self.locale_w.as_slice().as_ptr(),
@@ -1278,6 +1284,7 @@ fn DirectWriteBackend.get_or_create_format(
             font_size: sz,
             font_weight: fw,
             nowrap: nowrap,
+            font_italic: font_italic,
             fmt: fmt,
         });
         return fmt;
@@ -1295,13 +1302,14 @@ fn DirectWriteBackend.make_layout_for_req_cached(
     max_width: f32,
     nowrap: bool,
     tabular_nums: bool,
+    font_italic: bool,
 ): void*? {
     var sz = font_size;
     if (sz < 1.0) { sz = 14.0; }
     var fw: u32 = font_weight as u32;
     if (fw < 100 || fw > 950) { fw = 400; }
 
-    let fmt_opt = self.get_or_create_format(font_family, sz, fw, nowrap);
+    let fmt_opt = self.get_or_create_format(font_family, sz, fw, nowrap, font_italic);
     if let fmt = fmt_opt {
         var lay_raw: void*? = null;
         var lhr: i32 = -1;
@@ -1347,6 +1355,7 @@ fn DirectWriteBackend.make_layout_for_req(
     max_width: f32,
     nowrap: bool,
     tabular_nums: bool,
+    font_italic: bool,
 ): void*? {
     var sz = font_size;
     if (sz < 1.0) { sz = 14.0; }
@@ -1357,6 +1366,8 @@ fn DirectWriteBackend.make_layout_for_req(
     let coll = rf.coll;
     let fam_w = move rf.family_w;
 
+    var fstyle: u32 = 0; // DWRITE_FONT_STYLE_NORMAL
+    if (font_italic) { fstyle = 2; } // DWRITE_FONT_STYLE_ITALIC
     var fmt_raw: void*? = null;
     var hr: i32 = -1;
     unsafe {
@@ -1366,7 +1377,7 @@ fn DirectWriteBackend.make_layout_for_req(
             fam_w.as_slice().as_ptr(),
             coll,
             fw,
-            0, // DWRITE_FONT_STYLE_NORMAL
+            fstyle,
             5, // DWRITE_FONT_STRETCH_NORMAL
             sz,
             self.locale_w.as_slice().as_ptr(),
@@ -1437,6 +1448,7 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
             && ce.font_weight == req.font_weight
             && ce.nowrap == req.nowrap
             && ce.tabular_nums == req.tabular_nums
+            && ce.font_italic == req.font_italic
             && ce.dpi_scale == req.dpi_scale
             && ce.has_max_w == has_mw
             && (!has_mw || ce.max_width == mw)
@@ -1453,7 +1465,7 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
     build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
 
     let lay_opt = self.make_layout_for_req_cached(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
     );
     if let lay = lay_opt {
         var tm = DWriteTextMetrics {
@@ -1580,6 +1592,7 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
         max_width: mw,
         nowrap: req.nowrap,
         tabular_nums: req.tabular_nums,
+        font_italic: req.font_italic,
         dpi_scale: req.dpi_scale,
         para: move cached_p,
     });
@@ -1607,7 +1620,7 @@ pub fn DirectWriteBackend.hit_test_point(self: &DirectWriteBackend, req: &Paragr
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
     let lay_opt = self.make_layout_for_req(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
     );
     if let lay = lay_opt {
         var trailing: i32 = 0;
@@ -1654,7 +1667,7 @@ pub fn DirectWriteBackend.hit_test_text_position(self: &DirectWriteBackend, req:
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
     let lay_opt = self.make_layout_for_req(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
     );
     if let lay = lay_opt {
         var px: f32 = 0.0;

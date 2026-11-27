@@ -140,6 +140,7 @@ import bundle::format::PROP_FLEX_SHRINK;
 import bundle::format::PROP_FLEX_WRAP;
 import bundle::format::PROP_FONT_FAMILY;
 import bundle::format::PROP_FONT_SIZE;
+import bundle::format::PROP_FONT_STYLE;
 import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
@@ -1747,6 +1748,10 @@ fn compile_css_rule_list(
                 var tnum: u32 = 0;
                 if (contains_substr(pv, "tabular-nums")) { tnum = 1; }
                 ops.push(StyleOp { prop: PROP_TABULAR_NUMS, vkind: VKIND_LIT, unit: 0, value: tnum });
+            } else if (sv_eq(pn, "font-style")) {
+                var ital: u32 = 0;
+                if (sv_eq(pv, "italic") || sv_eq(pv, "oblique")) { ital = 1; }
+                ops.push(StyleOp { prop: PROP_FONT_STYLE, vkind: VKIND_LIT, unit: 0, value: ital });
             } else if (sv_eq(pn, "pointer-events")) {
                 var pev: u32 = 0;
                 if (sv_eq(pv, "none")) { pev = 1; }

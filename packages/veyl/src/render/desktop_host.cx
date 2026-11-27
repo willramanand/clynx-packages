@@ -2184,6 +2184,7 @@ pub interface TextSyncSink {
         max_w: f32?,
         nowrap: bool,
         tabular_nums: bool,
+        font_italic: bool,
         dpi_scale: f32,
         out: &mut ShapedParagraph,
     );
@@ -2239,6 +2240,7 @@ pub fn measure_text_with_backend_dpi<T: TextBackend>(
                 max_width: mw,
                 nowrap: te.nowrap,
                 tabular_nums: te.tabular_nums,
+                font_italic: te.font_italic,
                 dpi_scale: dpi_scale,
             };
             backend.shape_paragraph(&req, &mut para);
@@ -2460,6 +2462,7 @@ fn SceneTextPainter.emit_node_text(
                         null,
                         true,
                         te.tabular_nums,
+                        te.font_italic,
                         self.dpi_scale,
                         &mut ppara,
                     );
@@ -2516,6 +2519,7 @@ fn SceneTextPainter.emit_node_text(
                 max_w,
                 use_nowrap,
                 te.tabular_nums,
+                te.font_italic,
                 self.dpi_scale,
                 &mut para,
             );
@@ -3204,6 +3208,7 @@ fn MockSink.shape_text(
     max_w: f32?,
     nowrap: bool,
     tabular_nums: bool,
+    font_italic: bool,
     dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
@@ -3213,6 +3218,7 @@ fn MockSink.shape_text(
     discard max_w;
     discard nowrap;
     discard tabular_nums;
+    discard font_italic;
     discard dpi_scale;
     out.clear();
     let b = text.bytes();
