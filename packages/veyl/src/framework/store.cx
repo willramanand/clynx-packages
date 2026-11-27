@@ -63,6 +63,12 @@ import bundle::format::PROP_BORDER_RADIUS;
 import bundle::format::PROP_BORDER_RIGHT_W;
 import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
+import bundle::format::PROP_CALC_H;
+import bundle::format::PROP_CALC_MAX_W;
+import bundle::format::PROP_CALC_MIN_W;
+import bundle::format::PROP_CALC_W;
+import bundle::format::PROP_CLIP_PATH;
+import bundle::format::PROP_CONTAINER_TYPE;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_DISMISS_OUTSIDE;
@@ -79,7 +85,9 @@ import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
+import bundle::format::PROP_GRADIENT_EXTRA;
 import bundle::format::PROP_GRADIENT_RADIAL;
+import bundle::format::PROP_GRID_TEMPLATE_COLS;
 import bundle::format::PROP_HEIGHT;
 import bundle::format::PROP_IMAGE_SRC;
 import bundle::format::PROP_INSET_BOTTOM;
@@ -119,6 +127,7 @@ import bundle::format::PROP_SHADOW2_OFFSET_Y;
 import bundle::format::PROP_SHADOW2_SPREAD;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
+import bundle::format::PROP_SHADOW_INSET;
 import bundle::format::PROP_SHADOW_OFFSET_X;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
@@ -131,12 +140,15 @@ import bundle::format::PROP_SVG_STROKE_W;
 import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TOP_LAYER;
 import bundle::format::PROP_TRANSFORM_ROTATE;
 import bundle::format::PROP_TRANSFORM_SCALE;
 import bundle::format::PROP_TRANSFORM_TX;
 import bundle::format::PROP_TRANSFORM_TY;
 import bundle::format::PROP_WIDTH;
+import bundle::format::PROP_Z_INDEX;
 import bundle::format::STATE_ACTIVE;
+import bundle::format::STATE_CONTAINER_QUERY;
 import bundle::format::STATE_DISABLED;
 import bundle::format::STATE_FOCUS;
 import bundle::format::STATE_FOCUS_VISIBLE;
@@ -190,9 +202,14 @@ import std::collection::Map;
 import std::memory;
 import std::string::String;
 import std::string::StringView;
+import std::string::utf8;
 import text::edit::BindPolicy;
 import text::edit::BindWriteOutcome;
 import text::edit::EditController;
+import tree::node_store::CLIP_PATH_CIRCLE;
+import tree::node_store::CLIP_PATH_INSET;
+import tree::node_store::CLIP_PATH_NONE;
+import tree::node_store::CalcDim;
 import tree::node_store::DIRTY_OWN_A11Y;
 import tree::node_store::DIRTY_OWN_LAYOUT;
 import tree::node_store::DIRTY_OWN_PAINT;
@@ -202,10 +219,19 @@ import tree::node_store::FLAG_FOCUSABLE;
 import tree::node_store::FLAG_LAYOUT_BOUNDARY;
 import tree::node_store::FLAG_POINTER_NONE;
 import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::GridStyle;
+import tree::node_store::GridTrack;
 import tree::node_store::NodeId;
 import tree::node_store::NodeKey;
 import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_AUTO;
 import tree::node_store::OVERFLOW_SCROLL;
+import tree::node_store::PaintExt;
+import tree::node_store::TRACK_AUTO;
+import tree::node_store::TRACK_FR;
+import tree::node_store::TRACK_MINMAX;
+import tree::node_store::TRACK_PCT;
+import tree::node_store::TRACK_PX;
 import tree::node_store::UNIT_PX;
 import tree::node_store::pack_unit;
 
@@ -572,6 +598,447 @@ fn reads_any_dirty_slot(bundle: &Bundle, code_idx: u32, dirty_slots: &ArrayList<
         }
     }
     return false;
+}
+
+fn store_sv_slice(sv: StringView, start: usize, end: usize): StringView from sv {
+    let total = sv.bytes().len();
+    var e = end;
+    if (e > total) { e = total; }
+    var a = start;
+    if (a > e) { a = e; }
+    return match utf8::view(sv.bytes()[a..e]) {
+        ok(v) => v,
+        err(_) => "",
+    };
+}
+
+fn store_trim_sv(sv: StringView): StringView {
+    let b = sv.bytes();
+    var s: usize = 0;
+    var e = b.len();
+    while (s < e && (b[s] == 32 || b[s] == 9 || b[s] == 10 || b[s] == 13)) { s += 1; }
+    while (e > s && (b[e - 1] == 32 || b[e - 1] == 9 || b[e - 1] == 10 || b[e - 1] == 13)) { e -= 1; }
+    return store_sv_slice(sv, s, e);
+}
+
+fn store_starts_with(sv: StringView, pref: StringView): bool {
+    let a = sv.bytes();
+    let p = pref.bytes();
+    if (a.len() < p.len()) { return false; }
+    for (var i: usize = 0; i < p.len(); i += 1) {
+        if (a[i] != p[i]) { return false; }
+    }
+    return true;
+}
+
+fn store_parse_f32(b: Slice<u8>, pos: &mut usize): f32? {
+    var i = *pos;
+    let n = b.len();
+    while (i < n && (b[i] == 32 || b[i] == 9 || b[i] == 44)) { i += 1; }
+    if (i >= n) { *pos = i; return null; }
+    var sign: f32 = 1.0;
+    if (b[i] == 45) { sign = -1.0; i += 1; }
+    else if (b[i] == 43) { i += 1; }
+    var digits: usize = 0;
+    var int_v: f64 = 0.0;
+    while (i < n && b[i] >= 48 && b[i] <= 57) {
+        int_v = int_v * 10.0 + ((b[i] - 48) as f64);
+        digits += 1;
+        i += 1;
+    }
+    var frac_v: f64 = 0.0;
+    var frac_div: f64 = 1.0;
+    if (i < n && b[i] == 46) {
+        i += 1;
+        while (i < n && b[i] >= 48 && b[i] <= 57) {
+            frac_v = frac_v * 10.0 + ((b[i] - 48) as f64);
+            frac_div *= 10.0;
+            digits += 1;
+            i += 1;
+        }
+    }
+    *pos = i;
+    if (digits == 0) { return null; }
+    return ((int_v + frac_v / frac_div) as f32) * sign;
+}
+
+fn parse_calc_expr_terms(sv: StringView): CalcDim {
+    var out = CalcDim { active: true };
+    let b = sv.bytes();
+    var i: usize = 0;
+    let n = b.len();
+    var op_sign: f32 = 1.0;
+    while (i < n) {
+        while (i < n && (b[i] == 32 || b[i] == 9)) { i += 1; }
+        if (i >= n) { break; }
+        if (b[i] == 43) { op_sign = 1.0; i += 1; continue; }
+        if (b[i] == 45 && (i + 1 >= n || b[i + 1] == 32 || b[i + 1] == 9)) {
+            op_sign = -1.0;
+            i += 1;
+            continue;
+        }
+        var parsed: f32 = 0.0;
+        if let v = store_parse_f32(b, &mut i) {
+            parsed = v * op_sign;
+            op_sign = 1.0;
+        } else {
+            i += 1;
+            continue;
+        }
+        let u_s = i;
+        while (i < n && ((b[i] >= 97 && b[i] <= 122) || (b[i] >= 65 && b[i] <= 90) || b[i] == 37)) {
+            i += 1;
+        }
+        let unit = store_sv_slice(sv, u_s, i);
+        if (store_sv_eq(unit, "%")) { out.pct += parsed; }
+        else if (store_sv_eq(unit, "vw")) { out.vw += parsed; }
+        else if (store_sv_eq(unit, "vh")) { out.vh += parsed; }
+        else if (store_sv_eq(unit, "rem") || store_sv_eq(unit, "em")) { out.rem += parsed; }
+        else { out.px += parsed; }
+    }
+    return out;
+}
+
+fn split_top_level_commas(sv: StringView): ArrayList<String> {
+    var parts = ArrayList<String>.new();
+    let b = sv.bytes();
+    var depth: i32 = 0;
+    var start: usize = 0;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        if (b[i] == 40) { depth += 1; }
+        else if (b[i] == 41 && depth > 0) { depth -= 1; }
+        else if (b[i] == 44 && depth == 0) {
+            parts.push(String.from(store_trim_sv(store_sv_slice(sv, start, i))));
+            start = i + 1;
+        }
+    }
+    if (start <= b.len()) {
+        parts.push(String.from(store_trim_sv(store_sv_slice(sv, start, b.len()))));
+    }
+    return move parts;
+}
+
+fn strip_fn_call(sv: StringView, name: StringView): StringView? from sv {
+    let t = store_trim_sv(sv);
+    if (!store_starts_with(t, name)) { return null; }
+    let tb = t.bytes();
+    let nb = name.bytes().len();
+    if (tb.len() <= nb + 1 || tb[nb] != 40 || tb[tb.len() - 1] != 41) { return null; }
+    return store_sv_slice(t, nb + 1, tb.len() - 1);
+}
+
+fn eval_simple_px(sv: StringView): f32 {
+    let cd = parse_calc_expr_terms(sv);
+    return cd.eval(0.0, 0.0, 0.0, 16.0);
+}
+
+fn parse_calc_dim(sv: StringView): CalcDim {
+    let t = store_trim_sv(sv);
+    if let inner = strip_fn_call(t, "calc") {
+        return parse_calc_expr_terms(inner);
+    }
+    if let inner = strip_fn_call(t, "clamp") {
+        let args = split_top_level_commas(inner);
+        if (args.len() >= 3) {
+            var cd = parse_calc_expr_terms(args[1].view());
+            cd.has_min = true;
+            cd.min_px = eval_simple_px(args[0].view());
+            cd.has_max = true;
+            cd.max_px = eval_simple_px(args[2].view());
+            return cd;
+        }
+    }
+    if let inner = strip_fn_call(t, "min") {
+        let args = split_top_level_commas(inner);
+        if (args.len() >= 2) {
+            var a = parse_calc_expr_terms(args[0].view());
+            let b = eval_simple_px(args[1].view());
+            a.has_max = true;
+            a.max_px = b;
+            return a;
+        }
+    }
+    if let inner = strip_fn_call(t, "max") {
+        let args = split_top_level_commas(inner);
+        if (args.len() >= 2) {
+            var a = parse_calc_expr_terms(args[0].view());
+            let b = eval_simple_px(args[1].view());
+            a.has_min = true;
+            a.min_px = b;
+            return a;
+        }
+    }
+    return parse_calc_expr_terms(t);
+}
+
+fn parse_clip_path(sv: StringView, pe: &mut PaintExt) {
+    let t = store_trim_sv(sv);
+    if (store_sv_eq(t, "none")) {
+        pe.clip_path_kind = CLIP_PATH_NONE;
+        pe.clip_path_insets = [0.0; 4];
+        pe.clip_path_radius = 0.0;
+        return;
+    }
+    if let inner = strip_fn_call(t, "circle") {
+        var idx: usize = 0;
+        if let r = store_parse_f32(inner.bytes(), &mut idx) {
+            pe.clip_path_kind = CLIP_PATH_CIRCLE;
+            pe.clip_path_radius = r;
+        }
+        return;
+    }
+    if let inner = strip_fn_call(t, "inset") {
+        let ib = inner.bytes();
+        var vals: f32[4] = [0.0; 4];
+        var vcount: usize = 0;
+        var round_r: f32 = 0.0;
+        var i: usize = 0;
+        while (i < ib.len()) {
+            while (i < ib.len() && (ib[i] == 32 || ib[i] == 9)) { i += 1; }
+            if (i + 5 <= ib.len() && store_starts_with(store_sv_slice(inner, i, ib.len()), "round")) {
+                i += 5;
+                if let rv = store_parse_f32(ib, &mut i) { round_r = rv; }
+                break;
+            }
+            if let v = store_parse_f32(ib, &mut i) {
+                if (vcount < 4) { vals[vcount] = v; vcount += 1; }
+                while (i < ib.len() && ib[i] != 32 && ib[i] != 9) { i += 1; }
+            } else {
+                i += 1;
+            }
+        }
+        if (vcount == 1) {
+            pe.clip_path_insets = [vals[0], vals[0], vals[0], vals[0]];
+        } else if (vcount == 2) {
+            pe.clip_path_insets = [vals[0], vals[1], vals[0], vals[1]];
+        } else if (vcount == 3) {
+            pe.clip_path_insets = [vals[0], vals[1], vals[2], vals[1]];
+        } else if (vcount >= 4) {
+            pe.clip_path_insets = vals;
+        }
+        pe.clip_path_radius = round_r;
+        pe.clip_path_kind = CLIP_PATH_INSET;
+    }
+}
+
+fn hex_nibble(c: u8): u32? {
+    if (c >= 48 && c <= 57) { return (c - 48) as u32; }
+    if (c >= 97 && c <= 102) { return (c - 87) as u32; }
+    if (c >= 65 && c <= 70) { return (c - 55) as u32; }
+    return null;
+}
+
+fn parse_store_css_color(sv: StringView): u32? {
+    let t = store_trim_sv(sv);
+    let b = t.bytes();
+    if (b.is_empty()) { return null; }
+    if (b[0] == 35) {
+        if (b.len() == 7 || b.len() == 9) {
+            var rgba: u32 = 0;
+            for (var i: usize = 1; i < b.len(); i += 1) {
+                if let d = hex_nibble(b[i]) { rgba = (rgba << 4) | d; }
+                else { return null; }
+            }
+            if (b.len() == 7) { rgba = (rgba << 8) | 0xFF; }
+            return rgba;
+        }
+        if (b.len() == 4) {
+            let r = hex_nibble(b[1]) ?? 0;
+            let g = hex_nibble(b[2]) ?? 0;
+            let bl = hex_nibble(b[3]) ?? 0;
+            return (((r << 4) | r) << 24) | (((g << 4) | g) << 16) | (((bl << 4) | bl) << 8) | 0xFF;
+        }
+    }
+    if let inner = strip_fn_call(t, "rgba") {
+        let parts = split_top_level_commas(inner);
+        if (parts.len() >= 4) {
+            var i0: usize = 0; var i1: usize = 0; var i2: usize = 0; var i3: usize = 0;
+            let r = (store_parse_f32(parts[0].view().bytes(), &mut i0) ?? 0.0) as u32 & 0xFF;
+            let g = (store_parse_f32(parts[1].view().bytes(), &mut i1) ?? 0.0) as u32 & 0xFF;
+            let bl = (store_parse_f32(parts[2].view().bytes(), &mut i2) ?? 0.0) as u32 & 0xFF;
+            let af = store_parse_f32(parts[3].view().bytes(), &mut i3) ?? 1.0;
+            var a = (af * 255.0 + 0.5) as i32;
+            if (a < 0) { a = 0; }
+            if (a > 255) { a = 255; }
+            return (r << 24) | (g << 16) | (bl << 8) | (a as u32);
+        }
+    }
+    if let inner = strip_fn_call(t, "rgb") {
+        let parts = split_top_level_commas(inner);
+        if (parts.len() >= 3) {
+            var i0: usize = 0; var i1: usize = 0; var i2: usize = 0;
+            let r = (store_parse_f32(parts[0].view().bytes(), &mut i0) ?? 0.0) as u32 & 0xFF;
+            let g = (store_parse_f32(parts[1].view().bytes(), &mut i1) ?? 0.0) as u32 & 0xFF;
+            let bl = (store_parse_f32(parts[2].view().bytes(), &mut i2) ?? 0.0) as u32 & 0xFF;
+            return (r << 24) | (g << 16) | (bl << 8) | 0xFF;
+        }
+    }
+    return null;
+}
+
+fn parse_css_gradient(sv: StringView, pe: &mut PaintExt) {
+    let t = store_trim_sv(sv);
+    var is_radial = false;
+    var inner_opt = strip_fn_call(t, "linear-gradient");
+    if (inner_opt == null) {
+        inner_opt = strip_fn_call(t, "radial-gradient");
+        if (inner_opt != null) { is_radial = true; }
+    }
+    var inner = store_sv_slice(sv, 0, 0);
+    if let v = inner_opt { inner = v; }
+    else { return; }
+    let parts = split_top_level_commas(inner);
+    if (parts.len() < 2) { return; }
+    var start_idx: usize = 0;
+    var angle: f32 = 180.0;
+    let first = parts[0].view();
+    if (store_sv_eq(first, "to right")) { angle = 90.0; start_idx = 1; }
+    else if (store_sv_eq(first, "to left")) { angle = 270.0; start_idx = 1; }
+    else if (store_sv_eq(first, "to top")) { angle = 0.0; start_idx = 1; }
+    else if (store_sv_eq(first, "to bottom")) { angle = 180.0; start_idx = 1; }
+    else if (parse_store_css_color(first) == null) {
+        var ai: usize = 0;
+        if let deg = store_parse_f32(first.bytes(), &mut ai) {
+            angle = deg;
+            start_idx = 1;
+        } else if (is_radial) {
+            start_idx = 1;
+        }
+    }
+    var count: usize = 0;
+    var has_pos: bool[8] = [false; 8];
+    for (var pi = start_idx; pi < parts.len() && count < 8; pi += 1) {
+        let seg = store_trim_sv(parts[pi].view());
+        let sb = seg.bytes();
+        var col_end = sb.len();
+        var depth: i32 = 0;
+        for (var k: usize = 0; k < sb.len(); k += 1) {
+            if (sb[k] == 40) { depth += 1; }
+            else if (sb[k] == 41 && depth > 0) { depth -= 1; }
+            else if (depth == 0 && sb[k] == 32 && k > 0) {
+                col_end = k;
+                break;
+            }
+        }
+        let col_sv = store_sv_slice(seg, 0, col_end);
+        if let col = parse_store_css_color(col_sv) {
+            pe.gradient_stops_rgba[count] = col;
+            if (col_end < sb.len()) {
+                var pos_i = col_end;
+                if let pval = store_parse_f32(sb, &mut pos_i) {
+                    pe.gradient_stops_pos[count] = pval * 0.01;
+                    has_pos[count] = true;
+                }
+            }
+            count += 1;
+        }
+    }
+    if (count < 2) { return; }
+    for (var k: usize = 0; k < count; k += 1) {
+        if (!has_pos[k]) {
+            pe.gradient_stops_pos[k] = (k as f32) / ((count - 1) as f32);
+        }
+    }
+    pe.has_gradient = true;
+    pe.gradient_radial = is_radial;
+    pe.gradient_angle_deg = angle;
+    pe.gradient_stop_count = count as u8;
+}
+
+fn parse_single_grid_track(sv: StringView): GridTrack {
+    let t = store_trim_sv(sv);
+    if (store_sv_eq(t, "auto")) { return GridTrack.auto(); }
+    var idx: usize = 0;
+    if let v = store_parse_f32(t.bytes(), &mut idx) {
+        let u = store_sv_slice(t, idx, t.bytes().len());
+        if (store_sv_eq(u, "fr")) { return GridTrack.fr(v); }
+        if (store_sv_eq(u, "%")) { return GridTrack.pct(v); }
+        return GridTrack.px(v);
+    }
+    return GridTrack.auto();
+}
+
+fn parse_grid_template_cols(sv: StringView, node: NodeId, store: &mut NodeStore) {
+    let t = store_trim_sv(sv);
+    if let rep = strip_fn_call(t, "repeat") {
+        let args = split_top_level_commas(rep);
+        if (args.len() >= 2) {
+            let mode = args[0].view();
+            if (store_sv_eq(mode, "auto-fit") || store_sv_eq(mode, "auto-fill")) {
+                var min_px: f32 = 120.0;
+                if let mm = strip_fn_call(args[1].view(), "minmax") {
+                    let margs = split_top_level_commas(mm);
+                    if (!margs.is_empty()) {
+                        var mi: usize = 0;
+                        if let mv = store_parse_f32(margs[0].view().bytes(), &mut mi) {
+                            min_px = mv;
+                        }
+                    }
+                } else {
+                    var mi: usize = 0;
+                    if let mv = store_parse_f32(args[1].view().bytes(), &mut mi) { min_px = mv; }
+                }
+                match store.ensure_style_ext_mut(node) {
+                    ok(se) => {
+                        if (store_sv_eq(mode, "auto-fill")) { se.grid_auto_mode = 2; }
+                        else { se.grid_auto_mode = 1; }
+                        se.grid_auto_min_px = min_px;
+                    },
+                    err(_) => {},
+                };
+                return;
+            }
+            var ri: usize = 0;
+            if let rep_n = store_parse_f32(mode.bytes(), &mut ri) {
+                var cnt = rep_n as usize;
+                if (cnt > 16) { cnt = 16; }
+                var gs = GridStyle.defaults();
+                if let prev = store.grid_at(node.index()) { gs = *prev; }
+                let trk = parse_single_grid_track(args[1].view());
+                for (var k: usize = 0; k < cnt; k += 1) {
+                    gs.cols[k] = trk;
+                }
+                gs.col_count = cnt as u8;
+                discard store.set_grid_style(node, gs);
+                return;
+            }
+        }
+    }
+    var gs = GridStyle.defaults();
+    if let prev = store.grid_at(node.index()) { gs = *prev; }
+    let tb = t.bytes();
+    var pos: usize = 0;
+    var col_n: usize = 0;
+    while (pos < tb.len() && col_n < 16) {
+        while (pos < tb.len() && (tb[pos] == 32 || tb[pos] == 9)) { pos += 1; }
+        if (pos >= tb.len()) { break; }
+        let s = pos;
+        var depth: i32 = 0;
+        while (pos < tb.len() && (depth > 0 || (tb[pos] != 32 && tb[pos] != 9))) {
+            if (tb[pos] == 40) { depth += 1; }
+            else if (tb[pos] == 41 && depth > 0) { depth -= 1; }
+            pos += 1;
+        }
+        gs.cols[col_n] = parse_single_grid_track(store_sv_slice(t, s, pos));
+        col_n += 1;
+    }
+    gs.col_count = col_n as u8;
+    discard store.set_grid_style(node, gs);
+}
+
+fn container_ancestor_width(store: &NodeStore, slot: u32): f32 {
+    var cur = store.link_at(slot).parent;
+    var depth: usize = 0;
+    while (cur != 0xFFFF_FFFF && depth < 64) {
+        if let se = store.style_ext_at(cur) {
+            if (se.container_type != 0) {
+                return store.box_at(cur).w;
+            }
+        }
+        cur = store.link_at(cur).parent;
+        depth += 1;
+    }
+    return 0.0;
 }
 
 fn apply_style_op(
@@ -977,6 +1444,64 @@ fn apply_style_op(
         } else {
             discard store.set_flags(node, cur_f & ~FLAG_POINTER_NONE);
         }
+    } else if (op.prop == PROP_Z_INDEX) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.z_index = memory::bitcast<i32>(op.value); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_TOP_LAYER) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.top_layer = op.value != 0; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW_INSET) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.shadow_inset = op.value != 0; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_CLIP_PATH && has_str) {
+        let c_sv = bundle.str_at(str_id);
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { parse_clip_path(c_sv, pe); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_GRADIENT_EXTRA && has_str) {
+        let g_sv = bundle.str_at(str_id);
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { parse_css_gradient(g_sv, pe); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_CALC_W && has_str) {
+        let cd = parse_calc_dim(bundle.str_at(str_id));
+        match store.ensure_style_ext_mut(node) {
+            ok(se) => { se.calc_w = cd; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_CALC_H && has_str) {
+        let cd = parse_calc_dim(bundle.str_at(str_id));
+        match store.ensure_style_ext_mut(node) {
+            ok(se) => { se.calc_h = cd; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_CALC_MIN_W && has_str) {
+        let cd = parse_calc_dim(bundle.str_at(str_id));
+        match store.ensure_style_ext_mut(node) {
+            ok(se) => { se.calc_min_w = cd; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_CALC_MAX_W && has_str) {
+        let cd = parse_calc_dim(bundle.str_at(str_id));
+        match store.ensure_style_ext_mut(node) {
+            ok(se) => { se.calc_max_w = cd; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_GRID_TEMPLATE_COLS && has_str) {
+        parse_grid_template_cols(bundle.str_at(str_id), node, store);
+    } else if (op.prop == PROP_CONTAINER_TYPE) {
+        match store.ensure_style_ext_mut(node) {
+            ok(se) => { se.container_type = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
     }
     discard store.mark_dirty(node, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
@@ -1948,6 +2473,14 @@ fn ComponentInstance.reset_and_reapply_site_style(
                 pe.transform_ty = 0.0;
                 pe.transform_scale = 1.0;
                 pe.transform_rotate_deg = 0.0;
+                pe.z_index = 0;
+                pe.top_layer = false;
+                pe.shadow_inset = false;
+                pe.clip_path_kind = CLIP_PATH_NONE;
+                pe.clip_path_insets = [0.0; 4];
+                pe.clip_path_radius = 0.0;
+                pe.has_gradient = false;
+                pe.gradient_stop_count = 0;
             },
             err(_) => {},
         };
@@ -2006,7 +2539,7 @@ fn ComponentInstance.reset_and_reapply_site_style(
         }
     }
 
-    // Apply matching pseudo-state conditional blocks (:hover, :focus, :focus-visible, :active, :disabled).
+    // Apply matching pseudo-state and @container conditional blocks.
     var state_mask: u16 = 0;
     if (owner < 0) {
         if ((local_s as usize) < self.site_states.len()) { state_mask = self.site_states[local_s as usize]; }
@@ -2014,11 +2547,23 @@ fn ComponentInstance.reset_and_reapply_site_style(
         let ci = owner as usize;
         if ((local_s as usize) < self.children[ci].site_states.len()) { state_mask = self.children[ci].site_states[local_s as usize]; }
     }
-    if (state_mask != 0 && sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
         let prog = &self.bundle.style_progs[sr.style as usize];
+        var anc_w_cached: f32 = -1.0;
         for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
             let cond = &self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize];
-            if ((state_mask & cond.state_mask) == cond.state_mask) {
+            var matched = false;
+            if ((cond.state_mask & STATE_CONTAINER_QUERY) != 0) {
+                if (anc_w_cached < 0.0) {
+                    anc_w_cached = container_ancestor_width(&*store, slot);
+                }
+                let min_w = (((cond.state_mask >> 7) & 0x1FF) as f32) * 8.0;
+                let pseudo_req = cond.state_mask & 0x3F;
+                matched = anc_w_cached >= min_w && (state_mask & pseudo_req) == pseudo_req;
+            } else {
+                matched = cond.state_mask != 0 && (state_mask & cond.state_mask) == cond.state_mask;
+            }
+            if (matched) {
                 for (var oi: u16 = 0; oi < cond.op_count; oi += 1) {
                     let op = &self.bundle.style_ops[(cond.op_first + (oi as u32)) as usize];
                     apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
@@ -2138,12 +2683,15 @@ pub fn ComponentInstance.update_interactive_states(
             want = want | STATE_FOCUS;
             if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
         }
-        if ((local_s as usize) < self.site_states.len() && self.site_states[local_s as usize] != want) {
-            self.site_states[local_s as usize] = want;
-            if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-                if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
-                    self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, true, store);
-                    any_changed = true;
+        if ((local_s as usize) < self.site_states.len()) {
+            let next_st = want | (self.site_states[local_s as usize] & 0xFFC0);
+            if (self.site_states[local_s as usize] != next_st) {
+                self.site_states[local_s as usize] = next_st;
+                if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+                    if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
+                        self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, true, store);
+                        any_changed = true;
+                    }
                 }
             }
         }
@@ -2162,14 +2710,93 @@ pub fn ComponentInstance.update_interactive_states(
                 want = want | STATE_FOCUS;
                 if (focus_visible || sr.elem == ELEM_TEXT_INPUT || sr.elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
             }
-            if ((local_s as usize) < self.children[ci].site_states.len() && self.children[ci].site_states[local_s as usize] != want) {
-                self.children[ci].site_states[local_s as usize] = want;
-                if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-                    if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
-                        self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, true, store);
-                        any_changed = true;
+            if ((local_s as usize) < self.children[ci].site_states.len()) {
+                let next_st = want | (self.children[ci].site_states[local_s as usize] & 0xFFC0);
+                if (self.children[ci].site_states[local_s as usize] != next_st) {
+                    self.children[ci].site_states[local_s as usize] = next_st;
+                    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+                        if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
+                            self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, true, store);
+                            any_changed = true;
+                        }
                     }
                 }
+            }
+        }
+    }
+    return any_changed;
+}
+
+/// Evaluates `@container (min-width: ...)` rules against laid-out ancestor container widths.
+pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, store: &mut NodeStore): bool {
+    var any_changed = false;
+    let c = self.bundle.comps[self.comp_idx];
+    for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
+        let nid = self.site_nodes[local_s as usize];
+        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+        let sr = &self.bundle.sites[(c.site_first + local_s) as usize];
+        if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) { continue; }
+        let prog = &self.bundle.style_progs[sr.style as usize];
+        var has_cq = false;
+        for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+            if ((self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize].state_mask & STATE_CONTAINER_QUERY) != 0) {
+                has_cq = true;
+                break;
+            }
+        }
+        if (!has_cq) { continue; }
+        let anc_w = container_ancestor_width(&*store, nid.index());
+        var cq_bits: u16 = 0;
+        var cq_idx: u16 = 0;
+        for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+            let sm = self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize].state_mask;
+            if ((sm & STATE_CONTAINER_QUERY) != 0) {
+                let min_w = (((sm >> 7) & 0x1FF) as f32) * 8.0;
+                if (anc_w >= min_w) {
+                    cq_bits = cq_bits | STATE_CONTAINER_QUERY | (1 << (7 + (cq_idx % 9)));
+                }
+                cq_idx += 1;
+            }
+        }
+        if ((local_s as usize) < self.site_states.len() && (self.site_states[local_s as usize] & 0xFFC0) != cq_bits) {
+            self.site_states[local_s as usize] = (self.site_states[local_s as usize] & 0x3F) | cq_bits;
+            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, false, store);
+            any_changed = true;
+        }
+    }
+    for (var ch_i: usize = 0; ch_i < self.children.len(); ch_i += 1) {
+        let cc = self.bundle.comps[self.children[ch_i].comp_idx];
+        for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
+            let nid = self.children[ch_i].site_nodes[local_s as usize];
+            if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+            let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
+            if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) { continue; }
+            let prog = &self.bundle.style_progs[sr.style as usize];
+            var has_cq = false;
+            for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+                if ((self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize].state_mask & STATE_CONTAINER_QUERY) != 0) {
+                    has_cq = true;
+                    break;
+                }
+            }
+            if (!has_cq) { continue; }
+            let anc_w = container_ancestor_width(&*store, nid.index());
+            var cq_bits: u16 = 0;
+            var cq_idx: u16 = 0;
+            for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+                let sm = self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize].state_mask;
+                if ((sm & STATE_CONTAINER_QUERY) != 0) {
+                    let min_w = (((sm >> 7) & 0x1FF) as f32) * 8.0;
+                    if (anc_w >= min_w) {
+                        cq_bits = cq_bits | STATE_CONTAINER_QUERY | (1 << (7 + (cq_idx % 9)));
+                    }
+                    cq_idx += 1;
+                }
+            }
+            if ((local_s as usize) < self.children[ch_i].site_states.len() && (self.children[ch_i].site_states[local_s as usize] & 0xFFC0) != cq_bits) {
+                self.children[ch_i].site_states[local_s as usize] = (self.children[ch_i].site_states[local_s as usize] & 0x3F) | cq_bits;
+                self.reset_and_reapply_site_style(ch_i as i32, local_s, nid, 0xFFFF_FFFF, false, false, store);
+                any_changed = true;
             }
         }
     }

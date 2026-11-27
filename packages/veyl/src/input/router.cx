@@ -13,9 +13,12 @@ import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NONE_SLOT;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_AUTO;
 import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
+import tree::node_store::POS_FIXED;
+import tree::node_store::PaintExt;
 
 pub const MOD_SHIFT: u8 = 1 << 0;
 pub const MOD_CTRL: u8 = 1 << 1;
@@ -162,12 +165,70 @@ pub fn Keymap.resolve(self: &mut Keymap, active_contexts: &ContextStack, stroke:
     return .none;
 }
 
-/// Back-to-front retained hit-testing over NodeStore with clip & scroll handling.
+struct TopLayerHit {
+    slot: u32;
+    ox: f32;
+    oy: f32;
+    z: i32;
+}
+
+struct HitZChild {
+    slot: u32;
+    z: i32;
+}
+
+fn collect_top_layer_hits(store: &NodeStore, slot: u32, ox: f32, oy: f32, out: &mut ArrayList<TopLayerHit>) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    let b = store.box_at(slot);
+    var ax = ox + b.x;
+    var ay = oy + b.y;
+    if (st.position == POS_FIXED) { ax = b.x; ay = b.y; }
+    if let pe = store.paint_ext_at(slot) {
+        if (pe.top_layer) {
+            out.push(TopLayerHit { slot: slot, ox: ax - b.x, oy: ay - b.y, z: pe.z_index });
+            return;
+        }
+    }
+    let cox = ax - b.scroll_x;
+    let coy = ay - b.scroll_y;
+    var ch = link.first_child;
+    while (ch != NONE_SLOT) {
+        collect_top_layer_hits(store, ch, cox, coy, out);
+        ch = store.link_at(ch).next_sibling;
+    }
+}
+
+/// Back-to-front retained hit-testing over NodeStore with clip, z-index, top-layer, & scroll handling.
 pub fn hit_test(store: &NodeStore, root: NodeId, x: f32, y: f32): NodeId {
     if (!store.is_alive(root)) {
         return NodeId.invalid();
     }
-    let hit_slot = hit_test_slot(store, root.index(), 0.0, 0.0, x, y);
+    var tls = ArrayList<TopLayerHit>.new();
+    collect_top_layer_hits(store, root.index(), 0.0, 0.0, &mut tls);
+    if (!tls.is_empty()) {
+        for (var i: usize = 1; i < tls.len(); i += 1) {
+            let key = tls[i];
+            var j = i;
+            while (j > 0 && tls[j - 1].z > key.z) {
+                tls[j] = tls[j - 1];
+                j -= 1;
+            }
+            tls[j] = key;
+        }
+        var ti = tls.len();
+        while (ti > 0) {
+            ti -= 1;
+            let hit_tl = hit_test_slot(store, tls[ti].slot, tls[ti].ox, tls[ti].oy, x, y, true);
+            if (hit_tl != NONE_SLOT) {
+                return store.node_id_at(hit_tl);
+            }
+        }
+    }
+    let hit_slot = hit_test_slot(store, root.index(), 0.0, 0.0, x, y, false);
     if (hit_slot == NONE_SLOT) {
         return NodeId.invalid();
     }
@@ -179,34 +240,79 @@ pub fn surface_hit(store: &NodeStore, root: NodeId, x: f32, y: f32): bool {
     return hit_test(store, root, x, y).is_valid();
 }
 
-fn hit_test_slot(store: &NodeStore, slot: u32, ox: f32, oy: f32, px: f32, py: f32): u32 {
+fn hit_test_slot(store: &NodeStore, slot: u32, ox: f32, oy: f32, px: f32, py: f32, allow_top_layer: bool): u32 {
     let link = store.link_at(slot);
     let st = store.style_at(slot);
     if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
         return NONE_SLOT;
     }
+    if (!allow_top_layer) {
+        if let pe = store.paint_ext_at(slot) {
+            if (pe.top_layer) { return NONE_SLOT; }
+        }
+    }
     let b = store.box_at(slot);
-    let ax = ox + b.x;
-    let ay = oy + b.y;
+    var ax = ox + b.x;
+    var ay = oy + b.y;
+    if (st.position == POS_FIXED) {
+        ax = b.x;
+        ay = b.y;
+    }
     let inside = px >= ax && px < (ax + b.w) && py >= ay && py < (ay + b.h);
 
     let clips = (link.flags & FLAG_CLIP) != 0
-        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL
-        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL;
+        || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL || st.overflow_x == OVERFLOW_AUTO
+        || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO;
     if (clips && !inside) {
         return NONE_SLOT;
     }
 
-    // Walk children back-to-front (last painted child wins).
+    // Walk children back-to-front (fast linked-list walk unless any sibling uses z-index != 0).
     let child_ox = ax - b.scroll_x;
     let child_oy = ay - b.scroll_y;
-    var child = link.last_child;
-    while (child != NONE_SLOT) {
-        let hit = hit_test_slot(store, child, child_ox, child_oy, px, py);
-        if (hit != NONE_SLOT) {
-            return hit;
+    var has_z = false;
+    var scan = link.last_child;
+    while (scan != NONE_SLOT) {
+        if let cpe = store.paint_ext_at(scan) {
+            if (cpe.z_index != 0) { has_z = true; break; }
         }
-        child = store.link_at(child).prev_sibling;
+        scan = store.link_at(scan).prev_sibling;
+    }
+    if (!has_z) {
+        var child = link.last_child;
+        while (child != NONE_SLOT) {
+            let hit = hit_test_slot(store, child, child_ox, child_oy, px, py, allow_top_layer);
+            if (hit != NONE_SLOT) {
+                return hit;
+            }
+            child = store.link_at(child).prev_sibling;
+        }
+    } else {
+        var order = ArrayList<HitZChild>.new();
+        var ch = link.first_child;
+        while (ch != NONE_SLOT) {
+            var cz: i32 = 0;
+            if let cpe = store.paint_ext_at(ch) { cz = cpe.z_index; }
+            order.push(HitZChild { slot: ch, z: cz });
+            ch = store.link_at(ch).next_sibling;
+        }
+        for (var i: usize = 1; i < order.len(); i += 1) {
+            let k = order[i];
+            var j = i;
+            while (j > 0 && order[j - 1].z > k.z) {
+                order[j] = order[j - 1];
+                j -= 1;
+            }
+            order[j] = k;
+        }
+        var i = order.len();
+        while (i > 0) {
+            i -= 1;
+            let hit = hit_test_slot(store, order[i].slot, child_ox, child_oy, px, py, allow_top_layer);
+            if (hit != NONE_SLOT) {
+                return hit;
+            }
+        }
     }
 
     if ((link.flags & FLAG_POINTER_NONE) != 0) {
@@ -480,4 +586,47 @@ test "focus_trap_restore_and_keymap_chords" {
     let r3 = km.resolve(&ctx_other, ctrl_c);
     let act2 = match r3 { .action { id } => id.raw(), _ => 0, };
     assert(act2 == 10, "global ctrl-c resolves action 10");
+}
+
+test "hit_test_z_index_and_top_layer_portal" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let parent = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let low_z = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let high_z = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let portal = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, parent);
+    discard store.append_child(parent, high_z);
+    discard store.append_child(parent, low_z);
+    discard store.append_child(parent, portal);
+
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+    store.style_mut_at(parent.index()).overflow_x = OVERFLOW_HIDDEN;
+    store.style_mut_at(parent.index()).overflow_y = OVERFLOW_HIDDEN;
+    store.box_mut_at(parent.index()).w = 100.0;
+    store.box_mut_at(parent.index()).h = 100.0;
+
+    // Overlapping siblings inside parent: high_z is earlier in DOM but has higher z_index!
+    store.box_mut_at(high_z.index()).w = 80.0;
+    store.box_mut_at(high_z.index()).h = 80.0;
+    var pe_h = PaintExt.defaults();
+    pe_h.z_index = 20;
+    discard store.set_paint_ext(high_z, move pe_h);
+
+    store.box_mut_at(low_z.index()).w = 80.0;
+    store.box_mut_at(low_z.index()).h = 80.0;
+
+    // Top-layer portal positioned outside parent's 100x100 clip bounds!
+    store.box_mut_at(portal.index()).x = 150.0;
+    store.box_mut_at(portal.index()).y = 120.0;
+    store.box_mut_at(portal.index()).w = 90.0;
+    store.box_mut_at(portal.index()).h = 40.0;
+    var pe_p = PaintExt.defaults();
+    pe_p.top_layer = true;
+    pe_p.z_index = 5;
+    discard store.set_paint_ext(portal, move pe_p);
+
+    assert(hit_test(&store, root, 40.0, 40.0).eq(high_z), "reverse z-index hits high_z over later DOM sibling low_z");
+    assert(hit_test(&store, root, 180.0, 140.0).eq(portal), "top-layer portal hit-tests outside parent overflow:hidden clip");
 }

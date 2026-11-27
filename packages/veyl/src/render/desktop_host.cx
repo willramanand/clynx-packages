@@ -59,6 +59,7 @@ import text::backend::ShapedLine;
 import text::backend::ShapedParagraph;
 import text::backend::TextBackend;
 import text::edit::EditController;
+import tree::node_store::CLIP_PATH_INSET;
 import tree::node_store::DIRTY_ALL_OWN;
 import tree::node_store::DIRTY_ALL_SUBTREE;
 import tree::node_store::DISPLAY_NONE;
@@ -68,6 +69,7 @@ import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NONE_SLOT;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_AUTO;
 import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
@@ -168,6 +170,11 @@ pub struct SceneHost {
     internal_clipboard: String;
     media_items: ArrayList<RegisteredMedia>;
     svg_cache: ArrayList<SvgCacheEntry>;
+    active_scroll_node: NodeId;
+    active_scroll_start_y: f32;
+    active_scroll_origin: f32;
+    active_scroll_track_h: f32;
+    active_scroll_max: f32;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -234,6 +241,11 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         internal_clipboard: String.new(),
         media_items: ArrayList<RegisteredMedia>.new(),
         svg_cache: ArrayList<SvgCacheEntry>.new(),
+        active_scroll_node: NodeId.invalid(),
+        active_scroll_start_y: 0.0,
+        active_scroll_origin: 0.0,
+        active_scroll_track_h: 1.0,
+        active_scroll_max: 0.0,
     };
 }
 
@@ -551,6 +563,19 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
     self.pointer_x = x;
     self.pointer_y = y;
     if (!self.store.is_alive(self.root)) { return; }
+    if (self.active_scroll_node.is_valid()) {
+        if (self.store.is_alive(self.active_scroll_node) && self.active_scroll_track_h > 0.0 && self.active_scroll_max > 0.0) {
+            let slot = self.active_scroll_node.index();
+            let dy = y - self.active_scroll_start_y;
+            var ny = self.active_scroll_origin + dy * (self.active_scroll_max / self.active_scroll_track_h);
+            if (ny < 0.0) { ny = 0.0; }
+            if (ny > self.active_scroll_max) { ny = self.active_scroll_max; }
+            self.store.box_mut_at(slot).scroll_y = ny;
+            self.needs_paint = true;
+            return;
+        }
+        self.active_scroll_node = NodeId.invalid();
+    }
     if (self.active_slider_node.is_valid()) {
         let sl_nid = self.active_slider_node;
         if (self.store.is_alive(sl_nid)) {
@@ -577,12 +602,37 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
     }
 }
 
+fn compute_scroll_content_bounds(store: &NodeStore, slot: u32): f32[2] {
+    let b = store.box_at(slot);
+    let st = store.style_at(slot);
+    var max_w = b.content_w;
+    var max_h = b.content_h;
+    var ch = store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        let cb = store.box_at(ch);
+        let rw = cb.x + cb.w + st.pad[1];
+        let rh = cb.y + cb.h + st.pad[2];
+        if (rw > max_w) { max_w = rw; }
+        if (rh > max_h) { max_h = rh; }
+        ch = store.link_at(ch).next_sibling;
+    }
+    return [max_w, max_h];
+}
+
 pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
-    if (!self.store.is_alive(self.root) || delta_y == 0) { return; }
-    if (self.focused_is_multiline() && self.store.is_alive(self.focus.focused)) {
+    let px = self.pointer_x;
+    let py = self.pointer_y;
+    self.dispatch_scroll_at(px, py, 0, delta_y);
+}
+
+pub fn SceneHost.dispatch_scroll_at(self: &mut SceneHost, x: f32, y: f32, delta_x: i32, delta_y: i32) {
+    self.pointer_x = x;
+    self.pointer_y = y;
+    if (!self.store.is_alive(self.root) || (delta_x == 0 && delta_y == 0)) { return; }
+    if (delta_y != 0 && self.focused_is_multiline() && self.store.is_alive(self.focus.focused)) {
         let pos = self.node_screen_pos(self.focus.focused);
-        let tb = self.store.box_at(self.focus.focused.index());
-        if (self.pointer_x >= pos[0] && self.pointer_x <= pos[0] + tb.w && self.pointer_y >= pos[1] && self.pointer_y <= pos[1] + tb.h) {
+        let tb = *self.store.box_at(self.focus.focused.index());
+        if (x >= pos[0] && x <= pos[0] + tb.w && y >= pos[1] && y <= pos[1] + tb.h) {
             var sy = self.text_scroll_y - (delta_y as f32) * 0.25;
             if (sy < 0.0) { sy = 0.0; }
             self.text_scroll_y = sy;
@@ -590,31 +640,100 @@ pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
             return;
         }
     }
-    var cur = hit_test(&self.store, self.root, self.pointer_x, self.pointer_y);
+    var cur = hit_test(&self.store, self.root, x, y);
     while (cur.is_valid() && self.store.is_alive(cur)) {
         let slot = cur.index();
-        let st = self.store.style_at(slot);
-        if (st.overflow_y == OVERFLOW_SCROLL) {
-            var max_y: f32 = 0.0;
-            let parent_h = self.store.box_at(slot).h;
-            var ch = self.store.link_at(slot).first_child;
-            while (ch != NONE_SLOT) {
-                let cb = self.store.box_at(ch);
-                let bot = cb.y + cb.h + st.pad[2];
-                if (bot > max_y) { max_y = bot; }
-                ch = self.store.link_at(ch).next_sibling;
+        let st = *self.store.style_at(slot);
+        let can_y = st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO;
+        let can_x = st.overflow_x == OVERFLOW_SCROLL || st.overflow_x == OVERFLOW_AUTO;
+        if (can_y || can_x) {
+            let bounds = compute_scroll_content_bounds(&self.store, slot);
+            let b = *self.store.box_at(slot);
+            var changed = false;
+            if (can_y && delta_y != 0) {
+                var limit_y = bounds[1] - b.h;
+                if (limit_y < 0.0) { limit_y = 0.0; }
+                if (limit_y > 0.0) {
+                    var ny = b.scroll_y - (delta_y as f32) * 0.35;
+                    if (ny < 0.0) { ny = 0.0; }
+                    if (ny > limit_y) { ny = limit_y; }
+                    if (ny != b.scroll_y) {
+                        self.store.box_mut_at(slot).scroll_y = ny;
+                        changed = true;
+                    }
+                }
             }
-            var limit = max_y - parent_h;
-            if (limit < 0.0) { limit = 0.0; }
-            var ny = self.store.box_at(slot).scroll_y - (delta_y as f32) * 0.35;
-            if (ny < 0.0) { ny = 0.0; }
-            if (ny > limit) { ny = limit; }
-            self.store.box_mut_at(slot).scroll_y = ny;
-            self.needs_paint = true;
-            return;
+            if (can_x && delta_x != 0) {
+                var limit_x = bounds[0] - b.w;
+                if (limit_x < 0.0) { limit_x = 0.0; }
+                if (limit_x > 0.0) {
+                    var nx = b.scroll_x - (delta_x as f32) * 0.35;
+                    if (nx < 0.0) { nx = 0.0; }
+                    if (nx > limit_x) { nx = limit_x; }
+                    if (nx != b.scroll_x) {
+                        self.store.box_mut_at(slot).scroll_x = nx;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                self.needs_paint = true;
+                return;
+            }
         }
         if (cur.eq(self.root)) { break; }
         match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+    }
+}
+
+pub fn SceneHost.scroll_node_into_view(self: &mut SceneHost, target: NodeId) {
+    if (!target.is_valid() || !self.store.is_alive(target) || !self.store.is_alive(self.root)) { return; }
+    var cur = target;
+    let tb = *self.store.box_at(target.index());
+    let tw = tb.w;
+    let th = tb.h;
+    var rx = tb.x;
+    var ry = tb.y;
+    var depth: usize = 0;
+    while (cur.is_valid() && !cur.eq(self.root) && depth < 64) {
+        var par = NodeId.invalid();
+        match self.store.parent(cur) { ok(p) => { par = p; }, err(_) => { break; }, };
+        if (!par.is_valid() || !self.store.is_alive(par)) { break; }
+        let pslot = par.index();
+        let pst = *self.store.style_at(pslot);
+        let pb = *self.store.box_at(pslot);
+        let bounds = compute_scroll_content_bounds(&self.store, pslot);
+        if (pst.overflow_y == OVERFLOW_SCROLL || pst.overflow_y == OVERFLOW_AUTO) {
+            var limit_y = bounds[1] - pb.h;
+            if (limit_y < 0.0) { limit_y = 0.0; }
+            var sy = pb.scroll_y;
+            if (ry + th > sy + pb.h) { sy = ry + th - pb.h; }
+            if (ry < sy) { sy = ry; }
+            if (sy < 0.0) { sy = 0.0; }
+            if (sy > limit_y) { sy = limit_y; }
+            if (sy != pb.scroll_y) {
+                self.store.box_mut_at(pslot).scroll_y = sy;
+                self.needs_paint = true;
+            }
+        }
+        if (pst.overflow_x == OVERFLOW_SCROLL || pst.overflow_x == OVERFLOW_AUTO) {
+            var limit_x = bounds[0] - pb.w;
+            if (limit_x < 0.0) { limit_x = 0.0; }
+            var sx = pb.scroll_x;
+            if (rx + tw > sx + pb.w) { sx = rx + tw - pb.w; }
+            if (rx < sx) { sx = rx; }
+            if (sx < 0.0) { sx = 0.0; }
+            if (sx > limit_x) { sx = limit_x; }
+            if (sx != pb.scroll_x) {
+                self.store.box_mut_at(pslot).scroll_x = sx;
+                self.needs_paint = true;
+            }
+        }
+        let pb_after = *self.store.box_at(pslot);
+        rx += pb_after.x - pb_after.scroll_x;
+        ry += pb_after.y - pb_after.scroll_y;
+        cur = par;
+        depth += 1;
     }
 }
 
@@ -890,8 +1009,49 @@ pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, but
     self.dispatch_pointer_down_at(x, y, button, click_ms);
 }
 
+fn SceneHost.try_begin_scrollbar_drag_rec(self: &mut SceneHost, slot: u32, x: f32, y: f32): bool {
+    let lf = self.store.link_at(slot).flags;
+    let st = *self.store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+        return false;
+    }
+    var ch = self.store.link_at(slot).last_child;
+    while (ch != NONE_SLOT) {
+        if (self.try_begin_scrollbar_drag_rec(ch, x, y)) { return true; }
+        ch = self.store.link_at(ch).prev_sibling;
+    }
+    if (st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO) {
+        let nid = self.store.node_id_at(slot);
+        let sb = *self.store.box_at(slot);
+        let bounds = compute_scroll_content_bounds(&self.store, slot);
+        if (bounds[1] > sb.h + 1.0 && sb.w >= 12.0 && sb.h >= 12.0) {
+            let pos = self.node_screen_pos(nid);
+            if (x >= pos[0] + sb.w - 12.0 && x <= pos[0] + sb.w && y >= pos[1] && y <= pos[1] + sb.h) {
+                var thumb_h = sb.h * (sb.h / bounds[1]);
+                if (thumb_h < 20.0) { thumb_h = 20.0; }
+                if (thumb_h > sb.h - 8.0) { thumb_h = sb.h - 8.0; }
+                var eff_track = (sb.h - 8.0) - thumb_h;
+                if (eff_track < 1.0) { eff_track = 1.0; }
+                self.active_scroll_node = nid;
+                self.active_scroll_start_y = y;
+                self.active_scroll_origin = sb.scroll_y;
+                self.active_scroll_track_h = eff_track;
+                self.active_scroll_max = bounds[1] - sb.h;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, button: u8, click_ms: u64) {
     if (!self.store.is_alive(self.root)) { return; }
+    let root_idx = self.root.index();
+    if (button == 1 && self.try_begin_scrollbar_drag_rec(root_idx, x, y)) {
+        self.captured_node = self.active_scroll_node;
+        self.needs_paint = true;
+        return;
+    }
     self.focus_visible = false;
     self.text_selecting = false;
     let prev_focus = self.focus.focused;
@@ -995,6 +1155,7 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
     discard x;
     discard y;
     discard button;
+    self.active_scroll_node = NodeId.invalid();
     self.active_slider_node = NodeId.invalid();
     self.text_selecting = false;
     self.pending_drag_caret_x = null;
@@ -1429,6 +1590,7 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
         discard self.focus.tab_move(&self.store, self.root, (m & MOD_SHIFT) != 0);
         discard self.a11y.publish(&self.store, self.root, self.focus.focused);
         let next_focus = self.focus.focused;
+        self.scroll_node_into_view(next_focus);
         self.dispatch_focus_change(prev_focus, next_focus);
         self.sync_interactive_states();
         if (self.focused_is_text_input()) {
@@ -2305,6 +2467,9 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
     }
     if (scene.needs_layout && scene.store.is_alive(scene.root)) {
         scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        if (scene.has_comp && scene.comp.update_container_queries(&mut scene.store)) {
+            scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        }
         position_anchored_overlays_rec(&mut scene.store, scene.root.index(), scene.root.index(), scene.width as f32, scene.height as f32);
         scene.needs_layout = false;
     }
@@ -2885,4 +3050,61 @@ test "scene_host_clipboard_ime_drag_and_multiclick_selection" {
 
     sh.dispatch_ime_commit("日本");
     assert(!sh.comp.edit_ctrl.is_composing() && sh.comp.edit_ctrl.equals_str("vortex 日本"), "IME commit flushed final value");
+}
+
+test "scene_host_wave_b_scroll_drag_container_query_and_effects" {
+    let uix = "@ui 1\n"
+        + "@component ptah.WaveBTest\n"
+        + "<box class=\"outer\">\n"
+        + "<box id=\"cq-wrap\" class=\"cq-wrap\">\n"
+        + "  <box id=\"cq-card\" class=\"cq-card\">\n"
+        + "    <text>Card</text>\n"
+        + "  </box>\n"
+        + "  <box id=\"sc\" class=\"scroller\">\n"
+        + "    <box class=\"tall\"><button id=\"btn1\" class=\"item\"><text>One</text></button></box>\n"
+        + "    <box class=\"tall\"><button id=\"btn2\" class=\"item\"><text>Two</text></button></box>\n"
+        + "  </box>\n"
+        + "</box>\n"
+        + "</box>\n"
+        + "<style>\n"
+        + ".outer { width: 500px; height: 300px; }\n"
+        + ".cq-wrap { width: 420px; height: 220px; container-type: inline-size; }\n"
+        + ".cq-card { width: calc(50% + 10px); height: 48px; background-image: linear-gradient(90deg, #ff0000 0%, #00ff00 50%, #0000ff 100%); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5); clip-path: inset(4px round 6px); }\n"
+        + "@container (min-width: 400px) { .cq-card { background-color: #123456; } }\n"
+        + ".scroller { width: 200px; height: 80px; overflow: auto; flex-shrink: 0; }\n"
+        + ".tall { width: 180px; height: 90px; flex-shrink: 0; }\n"
+        + ".item { width: 160px; height: 30px; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(500, 300, 256);
+    assert(sh.compile_and_mount_uix(uix), "compiled Wave B UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 500.0, 300.0, &mut meas);
+    discard sh.comp.update_container_queries(&mut sh.store);
+    sh.layout.compute(&mut sh.store, sh.root, 500.0, 300.0, &mut meas);
+
+    let card = find_node_by_element_id_rec(&sh.store, sh.root.index(), "cq-card");
+    let sc = find_node_by_element_id_rec(&sh.store, sh.root.index(), "sc");
+    let btn2 = find_node_by_element_id_rec(&sh.store, sh.root.index(), "btn2");
+    assert(card.is_valid() && sc.is_valid() && btn2.is_valid(), "Wave B nodes mounted");
+    assert(sh.store.box_at(card.index()).w > 219.0 && sh.store.box_at(card.index()).w < 221.0, "calc(50% + 10px) on 420px parent -> 220px");
+    assert(sh.store.style_at(card.index()).bg_rgba == 0x1234_56FF, "@container (min-width: 400px) applied");
+    if let pe = sh.store.paint_ext_at(card.index()) {
+        assert(pe.has_gradient && pe.gradient_stop_count == 3, "3-stop linear-gradient parsed");
+        assert(pe.shadow_inset && pe.clip_path_kind == CLIP_PATH_INSET, "inset shadow & clip-path applied");
+    } else {
+        assert(false, "PaintExt missing on cq-card");
+    }
+
+    // Wheel scroll + scrollbar thumb drag + scroll_node_into_view
+    let spos = sh.node_screen_pos(sc);
+    sh.dispatch_scroll_at(spos[0] + 50.0, spos[1] + 20.0, 0, -120);
+    assert(sh.store.box_at(sc.index()).scroll_y > 0.0, "wheel scroll advanced OVERFLOW_AUTO");
+    sh.store.box_mut_at(sc.index()).scroll_y = 0.0;
+    sh.dispatch_pointer_down_at(spos[0] + 196.0, spos[1] + 15.0, 1, 100);
+    sh.dispatch_pointer_move(spos[0] + 196.0, spos[1] + 45.0);
+    sh.dispatch_pointer_up(spos[0] + 196.0, spos[1] + 45.0, 1);
+    assert(sh.store.box_at(sc.index()).scroll_y > 10.0, "scrollbar thumb drag updated scroll_y");
+    sh.store.box_mut_at(sc.index()).scroll_y = 0.0;
+    sh.scroll_node_into_view(btn2);
+    assert(sh.store.box_at(sc.index()).scroll_y > 0.0, "scroll_node_into_view scrolled offscreen focusable into view");
 }

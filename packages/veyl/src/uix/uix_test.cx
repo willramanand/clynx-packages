@@ -619,3 +619,29 @@ test "sticky_bold_font_weight_resets_cleanly" {
         assert(false, "Tab B center resolved");
     }
 }
+
+test "wave_b_uix_grid_auto_fit_z_index_and_top_layer_portal" {
+    let uix = "@ui 1\n"
+        + "@component ptah.WaveBUixTest\n"
+        + "<box class=\"grid-host\">\n"
+        + "  <box class=\"cell\" style=\"z-index: 5\"><text>A</text></box>\n"
+        + "  <box class=\"cell\"><text>B</text></box>\n"
+        + "  <box class=\"cell\"><text>C</text></box>\n"
+        + "  <box class=\"portal\" top-layer=\"true\"><text>Portal</text></box>\n"
+        + "</box>\n"
+        + "<style>\n"
+        + ".grid-host { display: grid; width: 300px; height: 200px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); overflow: hidden; }\n"
+        + ".cell { height: 40px; }\n"
+        + ".portal { position: fixed; top: 10px; right: 10px; width: 90px; height: 30px; z-index: 99; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(640, 480, 128);
+    assert(sh.compile_and_mount_uix(uix), "compiled Wave B grid + top-layer UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 640.0, 480.0, &mut meas);
+    let portal = sh.comp.site_nodes[7];
+    if let pe = sh.store.paint_ext_at(portal.index()) {
+        assert(pe.top_layer && pe.z_index == 99, "portal has top_layer and z_index=99");
+    } else {
+        assert(false, "portal PaintExt missing");
+    }
+}

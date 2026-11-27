@@ -223,6 +223,17 @@ pub const PROP_ANCHOR_TARGET: u16 = 86;
 pub const PROP_PLACEMENT: u16 = 87;
 pub const PROP_DISMISS_OUTSIDE: u16 = 88;
 pub const PROP_POINTER_EVENTS: u16 = 89;
+pub const PROP_Z_INDEX: u16 = 90;
+pub const PROP_TOP_LAYER: u16 = 91;
+pub const PROP_SHADOW_INSET: u16 = 92;
+pub const PROP_CLIP_PATH: u16 = 93;
+pub const PROP_GRADIENT_EXTRA: u16 = 94;
+pub const PROP_CALC_W: u16 = 95;
+pub const PROP_CALC_H: u16 = 96;
+pub const PROP_CALC_MIN_W: u16 = 97;
+pub const PROP_CALC_MAX_W: u16 = 98;
+pub const PROP_GRID_TEMPLATE_COLS: u16 = 99;
+pub const PROP_CONTAINER_TYPE: u16 = 100;
 
 pub const STATE_HOVER: u16 = 1 << 0;
 pub const STATE_ACTIVE: u16 = 1 << 1;
@@ -230,6 +241,7 @@ pub const STATE_FOCUS: u16 = 1 << 2;
 pub const STATE_FOCUS_VISIBLE: u16 = 1 << 3;
 pub const STATE_DISABLED: u16 = 1 << 4;
 pub const STATE_FOCUS_WITHIN: u16 = 1 << 5;
+pub const STATE_CONTAINER_QUERY: u16 = 1 << 6;
 
 pub const CURSOR_DEFAULT: u8 = 0;
 pub const CURSOR_POINTER: u8 = 1;
@@ -257,7 +269,14 @@ pub fn prop_is_string(prop: u16): bool {
         || prop == PROP_ANIM_NAME
         || prop == PROP_PLACEHOLDER
         || prop == PROP_ELEMENT_ID
-        || prop == PROP_ANCHOR_TARGET;
+        || prop == PROP_ANCHOR_TARGET
+        || prop == PROP_CLIP_PATH
+        || prop == PROP_GRADIENT_EXTRA
+        || prop == PROP_CALC_W
+        || prop == PROP_CALC_H
+        || prop == PROP_CALC_MIN_W
+        || prop == PROP_CALC_MAX_W
+        || prop == PROP_GRID_TEMPLATE_COLS;
 }
 
 pub const VKIND_LIT: u8 = 0;

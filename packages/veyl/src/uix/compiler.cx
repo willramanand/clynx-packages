@@ -119,6 +119,12 @@ import bundle::format::PROP_BORDER_RADIUS;
 import bundle::format::PROP_BORDER_RIGHT_W;
 import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
+import bundle::format::PROP_CALC_H;
+import bundle::format::PROP_CALC_MAX_W;
+import bundle::format::PROP_CALC_MIN_W;
+import bundle::format::PROP_CALC_W;
+import bundle::format::PROP_CLIP_PATH;
+import bundle::format::PROP_CONTAINER_TYPE;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_DISMISS_OUTSIDE;
@@ -135,7 +141,9 @@ import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
+import bundle::format::PROP_GRADIENT_EXTRA;
 import bundle::format::PROP_GRADIENT_RADIAL;
+import bundle::format::PROP_GRID_TEMPLATE_COLS;
 import bundle::format::PROP_HEIGHT;
 import bundle::format::PROP_IMAGE_SRC;
 import bundle::format::PROP_INSET_BOTTOM;
@@ -175,6 +183,7 @@ import bundle::format::PROP_SHADOW2_OFFSET_Y;
 import bundle::format::PROP_SHADOW2_SPREAD;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
+import bundle::format::PROP_SHADOW_INSET;
 import bundle::format::PROP_SHADOW_OFFSET_X;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
@@ -187,12 +196,15 @@ import bundle::format::PROP_SVG_STROKE_W;
 import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TOP_LAYER;
 import bundle::format::PROP_TRANSFORM_ROTATE;
 import bundle::format::PROP_TRANSFORM_SCALE;
 import bundle::format::PROP_TRANSFORM_TX;
 import bundle::format::PROP_TRANSFORM_TY;
 import bundle::format::PROP_WIDTH;
+import bundle::format::PROP_Z_INDEX;
 import bundle::format::STATE_ACTIVE;
+import bundle::format::STATE_CONTAINER_QUERY;
 import bundle::format::STATE_DISABLED;
 import bundle::format::STATE_FOCUS;
 import bundle::format::STATE_FOCUS_VISIBLE;
@@ -211,12 +223,15 @@ import tree::node_store::JUSTIFY_SPACE_AROUND;
 import tree::node_store::JUSTIFY_SPACE_BETWEEN;
 import tree::node_store::JUSTIFY_SPACE_EVENLY;
 import tree::node_store::JUSTIFY_START;
+import tree::node_store::OVERFLOW_AUTO;
 import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
 import tree::node_store::OVERFLOW_VISIBLE;
 import tree::node_store::POS_ABSOLUTE;
+import tree::node_store::POS_FIXED;
 import tree::node_store::POS_RELATIVE;
+import tree::node_store::POS_STICKY;
 import tree::node_store::WRAP_NONE;
 import tree::node_store::WRAP_REVERSE;
 import tree::node_store::WRAP_WRAP;
@@ -1473,8 +1488,16 @@ fn push_box_shadow_layer(
 ) {
     var toks = ArrayList<String>.new();
     split_top_level_ws(layer_str, &mut toks);
+    var start_i: usize = 0;
+    if (!toks.is_empty() && toks[0] == "inset") {
+        if (layer_idx == 0) {
+            ops.push(StyleOp { prop: PROP_SHADOW_INSET, vkind: VKIND_LIT, unit: 0, value: 1 });
+        }
+        start_i = 1;
+    }
+    let rem = toks.len() - start_i;
     // Expected: <dx> <dy> <blur> [<spread>] <color>
-    if (toks.len() < 3 || toks.len() > 5) {
+    if (rem < 3 || rem > 5) {
         diags.push_error("UI4101", span, "invalid box-shadow layer syntax");
         return;
     }
@@ -1491,20 +1514,20 @@ fn push_box_shadow_layer(
         pc = PROP_SHADOW_COLOR;
     }
 
-    push_numeric_css_op(theme_tbl, px, toks[0].view(), span, diags, ops);
-    push_numeric_css_op(theme_tbl, py, toks[1].view(), span, diags, ops);
-    if (toks.len() == 3) {
+    push_numeric_css_op(theme_tbl, px, toks[start_i].view(), span, diags, ops);
+    push_numeric_css_op(theme_tbl, py, toks[start_i + 1].view(), span, diags, ops);
+    if (rem == 3) {
         ops.push(StyleOp { prop: pb, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
         ops.push(StyleOp { prop: ps, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
-        push_color_css_op(theme_tbl, pc, toks[2].view(), span, diags, ops);
-    } else if (toks.len() == 4) {
-        push_numeric_css_op(theme_tbl, pb, toks[2].view(), span, diags, ops);
+        push_color_css_op(theme_tbl, pc, toks[start_i + 2].view(), span, diags, ops);
+    } else if (rem == 4) {
+        push_numeric_css_op(theme_tbl, pb, toks[start_i + 2].view(), span, diags, ops);
         ops.push(StyleOp { prop: ps, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
-        push_color_css_op(theme_tbl, pc, toks[3].view(), span, diags, ops);
+        push_color_css_op(theme_tbl, pc, toks[start_i + 3].view(), span, diags, ops);
     } else {
-        push_numeric_css_op(theme_tbl, pb, toks[2].view(), span, diags, ops);
-        push_numeric_css_op(theme_tbl, ps, toks[3].view(), span, diags, ops);
-        push_color_css_op(theme_tbl, pc, toks[4].view(), span, diags, ops);
+        push_numeric_css_op(theme_tbl, pb, toks[start_i + 2].view(), span, diags, ops);
+        push_numeric_css_op(theme_tbl, ps, toks[start_i + 3].view(), span, diags, ops);
+        push_color_css_op(theme_tbl, pc, toks[start_i + 4].view(), span, diags, ops);
     }
 }
 
@@ -1632,6 +1655,23 @@ fn compile_css_rule_list(
                 || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "backdrop-saturate")
                 || sv_eq(pn, "gradient-angle") || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
             {
+                if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "min-width") || sv_eq(pn, "max-width")) {
+                    let is_calc = contains_substr(pv, "calc(")
+                        || contains_substr(pv, "min(")
+                        || contains_substr(pv, "max(")
+                        || contains_substr(pv, "clamp(")
+                        || contains_substr(pv, "vw")
+                        || contains_substr(pv, "vh");
+                    if (is_calc) {
+                        var cpid = PROP_CALC_W;
+                        if (sv_eq(pn, "height")) { cpid = PROP_CALC_H; }
+                        else if (sv_eq(pn, "min-width")) { cpid = PROP_CALC_MIN_W; }
+                        else if (sv_eq(pn, "max-width")) { cpid = PROP_CALC_MAX_W; }
+                        let csid = w.intern_str(pv);
+                        ops.push(StyleOp { prop: cpid, vkind: VKIND_LIT, unit: 0, value: csid });
+                        continue;
+                    }
+                }
                 var pid = PROP_WIDTH;
                 if (sv_eq(pn, "height")) { pid = PROP_HEIGHT; }
                 else if (sv_eq(pn, "min-width")) { pid = PROP_MIN_WIDTH; }
@@ -1835,13 +1875,36 @@ fn compile_css_rule_list(
             } else if (sv_eq(pn, "position")) {
                 var pos_v = POS_RELATIVE as u32;
                 if (sv_eq(pv, "absolute")) { pos_v = POS_ABSOLUTE as u32; }
+                else if (sv_eq(pv, "fixed")) { pos_v = POS_FIXED as u32; }
+                else if (sv_eq(pv, "sticky")) { pos_v = POS_STICKY as u32; }
                 ops.push(StyleOp { prop: PROP_POSITION, vkind: VKIND_LIT, unit: 0, value: pos_v });
             } else if (sv_eq(pn, "overflow")) {
                 var ov = OVERFLOW_VISIBLE as u32;
                 if (sv_eq(pv, "hidden")) { ov = OVERFLOW_HIDDEN as u32; }
                 else if (sv_eq(pv, "clip")) { ov = OVERFLOW_CLIP as u32; }
-                else if (sv_eq(pv, "scroll") || sv_eq(pv, "auto")) { ov = OVERFLOW_SCROLL as u32; }
+                else if (sv_eq(pv, "scroll")) { ov = OVERFLOW_SCROLL as u32; }
+                else if (sv_eq(pv, "auto")) { ov = OVERFLOW_AUTO as u32; }
                 ops.push(StyleOp { prop: PROP_OVERFLOW, vkind: VKIND_LIT, unit: 0, value: ov });
+            } else if (sv_eq(pn, "z-index")) {
+                if let zv = parse_f64_lit(pv) {
+                    ops.push(StyleOp { prop: PROP_Z_INDEX, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(zv as i32) });
+                } else {
+                    diags.push_error("UI4101", d.span, "invalid z-index integer");
+                    ok_rule = false;
+                }
+            } else if (sv_eq(pn, "clip-path")) {
+                let csid = w.intern_str(pv);
+                ops.push(StyleOp { prop: PROP_CLIP_PATH, vkind: VKIND_LIT, unit: 0, value: csid });
+            } else if (sv_eq(pn, "background-image")) {
+                let gsid = w.intern_str(pv);
+                ops.push(StyleOp { prop: PROP_GRADIENT_EXTRA, vkind: VKIND_LIT, unit: 0, value: gsid });
+            } else if (sv_eq(pn, "grid-template-columns")) {
+                let gcsid = w.intern_str(pv);
+                ops.push(StyleOp { prop: PROP_GRID_TEMPLATE_COLS, vkind: VKIND_LIT, unit: 0, value: gcsid });
+            } else if (sv_eq(pn, "container-type")) {
+                var ct: u32 = 0;
+                if (sv_eq(pv, "inline-size") || sv_eq(pv, "size")) { ct = 1; }
+                ops.push(StyleOp { prop: PROP_CONTAINER_TYPE, vkind: VKIND_LIT, unit: 0, value: ct });
             } else if (sv_eq(pn, "flex-direction")) {
                 var fd: u32 = 0;
                 if (sv_eq(pv, "column")) { fd = 1; }
@@ -2382,6 +2445,7 @@ fn Compiler.collect_matching_ops_state(
     }
     // Own component <style> rules apply second (class rules before bare tag/pseudo rules).
     for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+        if (self.f.rules[ri].container_min_w > 0.0) { continue; }
         let sel = self.f.rules[ri].selector.view();
         if (!sv_eq(sel, tag) && selector_matches_state(sel, tag, class_str, toggle_cls, want_mask)) {
             for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
@@ -2391,6 +2455,7 @@ fn Compiler.collect_matching_ops_state(
     }
     if (want_mask == 0 && toggle_cls.bytes().is_empty()) {
         for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+            if (self.f.rules[ri].container_min_w > 0.0) { continue; }
             if (self.f.rules[ri].selector == tag) {
                 for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
                     ops.push(self.rule_ops[ri][oi]);
@@ -2434,6 +2499,29 @@ fn Compiler.emit_cond_blocks(
                 op_first: op_first,
             });
             count += 1;
+        }
+    }
+    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+        let cq_min = self.f.rules[ri].container_min_w;
+        if (cq_min <= 0.0) { continue; }
+        let sel = self.f.rules[ri].selector.view();
+        if (selector_matches_state(sel, tag, class_str, "", 0)) {
+            let op_first = self.w.style_ops.len() as u32;
+            let cnt = self.rule_ops[ri].len();
+            if (cnt > 0) {
+                for (var oi: usize = 0; oi < cnt; oi += 1) {
+                    self.w.style_ops.push(self.rule_ops[ri][oi]);
+                }
+                var bucket = ((cq_min / 8.0) + 0.5) as u16;
+                if (bucket == 0) { bucket = 1; }
+                if (bucket > 511) { bucket = 511; }
+                self.w.style_conds.push(StyleCond {
+                    state_mask: STATE_CONTAINER_QUERY | (bucket << 7),
+                    op_count: cnt as u16,
+                    op_first: op_first,
+                });
+                count += 1;
+            }
         }
     }
     *out_count = count;
@@ -2730,6 +2818,7 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     var anchor_str = String.new();
     var placement_str = String.new();
     var dismiss_str = String.new();
+    var top_layer_str = String.new();
     var min_str = String.new();
     var max_str = String.new();
     var step_str = String.new();
@@ -2746,6 +2835,7 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         if (a.kind == ATTR_STATIC && a.name == "anchor") { anchor_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "placement") { placement_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "dismiss-on-outside-click") { dismiss_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "top-layer") { top_layer_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "min") { min_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "max") { max_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "step") { step_str = String.from(a.str_val.view()); }
@@ -2780,6 +2870,11 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         var dcode: u32 = 1;
         if (sv_eq(dismiss_str.view(), "false") || sv_eq(dismiss_str.view(), "0")) { dcode = 2; }
         style_ops.push(StyleOp { prop: PROP_DISMISS_OUTSIDE, vkind: VKIND_LIT, unit: 0, value: dcode });
+    }
+    if (!top_layer_str.is_empty()) {
+        var tlv: u32 = 1;
+        if (sv_eq(top_layer_str.view(), "false") || sv_eq(top_layer_str.view(), "0")) { tlv = 0; }
+        style_ops.push(StyleOp { prop: PROP_TOP_LAYER, vkind: VKIND_LIT, unit: 0, value: tlv });
     }
     if (sv_eq(tag, "slider")) {
         if (!min_str.is_empty()) {

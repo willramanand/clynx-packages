@@ -157,6 +157,7 @@ pub struct CssDecl {
 pub struct CssRule {
     pub selector: String;
     pub decls: ArrayList<CssDecl>;
+    pub container_min_w: f32 = 0.0;
     pub span: Span;
 }
 

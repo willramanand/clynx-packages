@@ -1691,6 +1691,7 @@ fn Parser.parse_style_block(self: &mut Parser) {
         if (self.starts_with("</style") || self.eof()) { break; }
         let sel_sv = trim_sv(sv_slice(self.src.view(), sel_start, self.pos));
         let is_keyframes = sel_sv.bytes().len() >= 10 && String.from(sv_slice(sel_sv, 0, 10)) == "@keyframes";
+        let is_container = sel_sv.bytes().len() >= 10 && String.from(sv_slice(sel_sv, 0, 10)) == "@container";
         let selector = String.from(sel_sv);
         if (self.peek() == 123) { self.pos += 1; }
         if (is_keyframes) {
@@ -1700,6 +1701,50 @@ fn Parser.parse_style_block(self: &mut Parser) {
                 if (c == 123) { depth += 1; }
                 else if (c == 125) { depth -= 1; }
                 self.pos += 1;
+            }
+            continue;
+        }
+        if (is_container) {
+            // Parse @container (min-width: Xpx) { .sel { decls... } ... }
+            var cq_min_w: f32 = 0.0;
+            let sb = sel_sv.bytes();
+            var k: usize = 0;
+            while (k < sb.len() && (sb[k] < 48 || sb[k] > 57)) { k += 1; }
+            while (k < sb.len() && sb[k] >= 48 && sb[k] <= 57) {
+                cq_min_w = cq_min_w * 10.0 + ((sb[k] - 48) as f32);
+                k += 1;
+            }
+            while (!self.eof()) {
+                self.skip_ws_comments();
+                if (self.peek() == 125) { self.pos += 1; break; }
+                if (self.starts_with("</style") || self.eof()) { break; }
+                let isp = self.span_here();
+                let isel_s = self.pos;
+                while (!self.eof() && self.peek() != 123 && self.peek() != 125) { self.pos += 1; }
+                if (self.peek() != 123) { break; }
+                let isel = String.from(trim_sv(sv_slice(self.src.view(), isel_s, self.pos)));
+                self.pos += 1;
+                var idecls = ArrayList<CssDecl>.new();
+                while (!self.eof() && self.peek() != 125) {
+                    self.skip_ws_comments();
+                    if (self.peek() == 125 || self.eof()) { break; }
+                    let dsp = self.span_here();
+                    let p_s = self.pos;
+                    while (!self.eof() && self.peek() != 58 && self.peek() != 125 && self.peek() != 59) { self.pos += 1; }
+                    let iprop = String.from(trim_sv(sv_slice(self.src.view(), p_s, self.pos)));
+                    if (self.peek() == 58) { self.pos += 1; }
+                    let v_s = self.pos;
+                    while (!self.eof() && self.peek() != 59 && self.peek() != 125) { self.pos += 1; }
+                    let ival = trim_sv(sv_slice(self.src.view(), v_s, self.pos));
+                    if (self.peek() == 59) { self.pos += 1; }
+                    if (!iprop.is_empty()) {
+                        idecls.push(CssDecl { prop: move iprop, val: String.from(ival), important: false, span: dsp });
+                    }
+                }
+                if (self.peek() == 125) { self.pos += 1; }
+                if (!isel.is_empty()) {
+                    self.file.rules.push(CssRule { selector: move isel, decls: move idecls, container_min_w: cq_min_w, span: isp });
+                }
             }
             continue;
         }

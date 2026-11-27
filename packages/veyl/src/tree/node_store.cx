@@ -154,12 +154,20 @@ pub const ALIGN_BASELINE: u8 = 5;
 /// Position mode.
 pub const POS_RELATIVE: u8 = 0;
 pub const POS_ABSOLUTE: u8 = 1;
+pub const POS_FIXED: u8 = 2;
+pub const POS_STICKY: u8 = 3;
 
 /// Overflow mode.
 pub const OVERFLOW_VISIBLE: u8 = 0;
 pub const OVERFLOW_HIDDEN: u8 = 1;
 pub const OVERFLOW_CLIP: u8 = 2;
 pub const OVERFLOW_SCROLL: u8 = 3;
+pub const OVERFLOW_AUTO: u8 = 4;
+
+/// Cold clip-path kinds.
+pub const CLIP_PATH_NONE: u8 = 0;
+pub const CLIP_PATH_INSET: u8 = 1;
+pub const CLIP_PATH_CIRCLE: u8 = 2;
 
 /// Compact hot layout + basic visual style: 160 bytes per node.
 /// Cold features (grid tracks, multi-stop gradients, shadows, materials, blend layers,
@@ -419,6 +427,13 @@ pub struct PaintExt {
     pub slider_max: f32 = 100.0;
     pub slider_step: f32 = 1.0;
     pub slider_val: f32 = 0.0;
+    pub z_index: i32 = 0;
+    pub top_layer: bool = false;
+    pub shadow_inset: bool = false;
+    pub clip_path_kind: u8 = CLIP_PATH_NONE;
+    // TEMP WORKAROUND P-007: fixed-array field initialized via PaintExt.defaults().
+    pub clip_path_insets: f32[4]; // top, right, bottom, left
+    pub clip_path_radius: f32 = 0.0;
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -431,6 +446,53 @@ pub fn PaintExt.defaults(): PaintExt {
         anim_name: String.new(),
         element_id: String.new(),
         anchor_target: String.new(),
+        clip_path_insets: [0.0; 4],
+    };
+}
+
+/// Linear combination `px + pct% + vw + vh + rem` with optional `min`/`max` clamp bounds.
+pub struct CalcDim {
+    pub active: bool = false;
+    pub px: f32 = 0.0;
+    pub pct: f32 = 0.0;
+    pub vw: f32 = 0.0;
+    pub vh: f32 = 0.0;
+    pub rem: f32 = 0.0;
+    pub has_min: bool = false;
+    pub min_px: f32 = 0.0;
+    pub has_max: bool = false;
+    pub max_px: f32 = 0.0;
+}
+
+pub fn CalcDim.eval(self: &CalcDim, parent_dim: f32, viewport_w: f32, viewport_h: f32, rem_px: f32): f32 {
+    var v = self.px
+        + (self.pct * 0.01 * parent_dim)
+        + (self.vw * 0.01 * viewport_w)
+        + (self.vh * 0.01 * viewport_h)
+        + (self.rem * rem_px);
+    if (self.has_min && v < self.min_px) { v = self.min_px; }
+    if (self.has_max && v > self.max_px) { v = self.max_px; }
+    if (v < 0.0) { v = 0.0; }
+    return v;
+}
+
+/// Cold style expressions, container-query metadata, and auto-fit grid rules (0B on plain nodes).
+pub struct StyleExt {
+    pub calc_w: CalcDim;
+    pub calc_h: CalcDim;
+    pub calc_min_w: CalcDim;
+    pub calc_max_w: CalcDim;
+    pub container_type: u8 = 0; // 0 = none, 1 = inline-size
+    pub grid_auto_mode: u8 = 0; // 0 = none, 1 = auto-fit, 2 = auto-fill
+    pub grid_auto_min_px: f32 = 0.0;
+}
+
+pub fn StyleExt.defaults(): StyleExt {
+    return {
+        calc_w: CalcDim {},
+        calc_h: CalcDim {},
+        calc_min_w: CalcDim {},
+        calc_max_w: CalcDim {},
     };
 }
 
@@ -479,6 +541,7 @@ pub struct NodeStore {
     grids: ArrayList<GridStyle>;    // cold pool: 1-based handles in exts[slot].grid
     paint_exts: ArrayList<PaintExt>; // cold pool: 1-based handles in exts[slot].paint_ext
     text_exts: ArrayList<TextExt>;   // cold pool: 1-based handles in exts[slot].text
+    style_exts: ArrayList<StyleExt>; // cold pool: 1-based handles in exts[slot].style_ext
     free_list: ArrayList<u32>;
     max_nodes: u32;
     live_nodes: u32;
@@ -496,6 +559,7 @@ pub fn NodeStore.new(max_nodes: u32): NodeStore {
         grids: ArrayList<GridStyle>.new(),
         paint_exts: ArrayList<PaintExt>.new(),
         text_exts: ArrayList<TextExt>.new(),
+        style_exts: ArrayList<StyleExt>.new(),
         free_list: ArrayList<u32>.new(),
         max_nodes: max_nodes,
         live_nodes: 0,
@@ -539,6 +603,26 @@ pub fn NodeStore.text_ext_at(self: &NodeStore, slot: u32): &TextExt? from self {
         return null;
     }
     return &self.text_exts[(h - 1) as usize];
+}
+
+pub fn NodeStore.style_ext_at(self: &NodeStore, slot: u32): &StyleExt? from self {
+    let h = self.exts[slot as usize].style_ext;
+    if (h == 0) {
+        return null;
+    }
+    return &self.style_exts[(h - 1) as usize];
+}
+
+pub fn NodeStore.ensure_style_ext_mut(self: &mut NodeStore, id: NodeId): &mut StyleExt fails TreeError from self {
+    let idx = try self.resolve(id);
+    var h = self.exts[idx].style_ext;
+    if (h == 0) {
+        try self.style_exts.try_push(StyleExt.defaults());
+        h = self.style_exts.len() as u32;
+        self.exts[idx].style_ext = h;
+    }
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok(&mut self.style_exts[(h - 1) as usize]);
 }
 
 pub fn NodeStore.set_paint_ext(self: &mut NodeStore, id: NodeId, pe: PaintExt) fails TreeError {
