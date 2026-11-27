@@ -62,6 +62,8 @@ pub const WM_RBUTTONUP: u32 = 0x0205;
 @target::os("windows")
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
 @target::os("windows")
+pub const WM_DROPFILES: u32 = 0x0233;
+@target::os("windows")
 pub const WM_DPICHANGED: u32 = 0x02E0;
 
 @target::os("windows")
@@ -183,6 +185,7 @@ pub enum Win32Event {
     ime_commit { pub text: String },
     ime_end,
     command { pub id: u32 },
+    files_dropped { pub x: i32, pub y: i32, pub paths: ArrayList<String> },
 }
 
 @target::os("windows")
@@ -306,6 +309,14 @@ type FnGlobalAlloc = extern C fn(u32, usize): void*?;
 type FnGlobalLock = extern C fn(void*?): void*?;
 @target::os("windows")
 type FnGlobalUnlock = extern C fn(void*?): i32;
+@target::os("windows")
+type FnDragAcceptFiles = extern C fn(void*?, i32);
+@target::os("windows")
+type FnDragQueryFileW = extern C fn(void*?, u32, u16*?, u32): u32;
+@target::os("windows")
+type FnDragQueryPoint = extern C fn(void*?, Point*): i32;
+@target::os("windows")
+type FnDragFinish = extern C fn(void*?);
 
 @target::os("windows")
 pub type GetObjectHandlerFn = extern C fn(void*?, usize, isize, void*?): isize;
@@ -353,6 +364,12 @@ static G_IMM_REL_CTX: Atomic<usize> = Atomic<usize>.new(0);
 static G_IMM_GET_STR: Atomic<usize> = Atomic<usize>.new(0);
 @target::os("windows")
 static G_SET_CURSOR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_QUERY_FILE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_QUERY_PT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_FINISH: Atomic<usize> = Atomic<usize>.new(0);
 @target::os("windows")
 static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
 
@@ -624,6 +641,41 @@ export C fn ptah_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param:
                     (*st).events.push(.command { id: (w_param & 0xFFFF) as u32 });
                     return 0;
                 }
+                if (msg == WM_DROPFILES) {
+                    let hdrop = memory::with_exposed_provenance<void>(w_param);
+                    var pt = Point { x: 0, y: 0 };
+                    let qpt_a = G_DRAG_QUERY_PT.load();
+                    if (qpt_a != 0) {
+                        let qpt = memory::transmute<FnDragQueryPoint>(qpt_a);
+                        discard qpt(hdrop, &raw mut pt);
+                    }
+                    var paths = ArrayList<String>.new();
+                    let qf_a = G_DRAG_QUERY_FILE.load();
+                    if (qf_a != 0) {
+                        let qf = memory::transmute<FnDragQueryFileW>(qf_a);
+                        let cnt = qf(hdrop, 0xFFFF_FFFF, null, 0);
+                        var fi: u32 = 0;
+                        while (fi < cnt && fi < 64) {
+                            let nch = qf(hdrop, fi, null, 0);
+                            if (nch > 0 && nch < 4096) {
+                                var buf = ArrayList<u16>.new();
+                                for (var k: u32 = 0; k <= nch; k += 1) { buf.push(0); }
+                                let got = qf(hdrop, fi, buf.as_mut_slice().as_mut_ptr(), nch + 1);
+                                if (got > 0) {
+                                    paths.push(utf16_units_to_string(buf.as_slice()[0..(got as usize)]));
+                                }
+                            }
+                            fi += 1;
+                        }
+                    }
+                    let fin_a = G_DRAG_FINISH.load();
+                    if (fin_a != 0) {
+                        let fin = memory::transmute<FnDragFinish>(fin_a);
+                        fin(hdrop);
+                    }
+                    (*st).events.push(.files_dropped { x: pt.x, y: pt.y, paths: move paths });
+                    return 0;
+                }
             }
         }
 
@@ -677,6 +729,7 @@ pub struct Win32Window {
     user32: Library;
     kernel32: Library;
     imm32: Library;
+    shell32: Library?;
     hwnd: void*;
     hinstance: void*?;
     state: Win32State*;
@@ -731,6 +784,13 @@ pub fn Win32Window.create(
     let user32 = try open_dll("user32.dll");
     let kernel32 = try open_dll("kernel32.dll");
     let imm32 = try open_dll("imm32.dll");
+    var shell32: Library? = null;
+    unsafe {
+        match Library.open("shell32.dll") {
+            ok(lib) => { shell32 = move lib; },
+            err(_) => {},
+        };
+    }
 
     let get_mod = try load_sym<FnGetModuleHandleW>(&kernel32, "GetModuleHandleW");
     let reg_cls = try load_sym<FnRegisterClassExW>(&user32, "RegisterClassExW");
@@ -757,6 +817,16 @@ pub fn Win32Window.create(
     let imm_rctx = try_load_sym<FnImmReleaseContext>(&imm32, "ImmReleaseContext");
     let imm_gstr = try_load_sym<FnImmGetCompositionStringW>(&imm32, "ImmGetCompositionStringW");
     let imm_scomp = try_load_sym<FnImmSetCompositionWindow>(&imm32, "ImmSetCompositionWindow");
+    var drag_accept: FnDragAcceptFiles? = null;
+    var drag_qf: FnDragQueryFileW? = null;
+    var drag_qp: FnDragQueryPoint? = null;
+    var drag_fin: FnDragFinish? = null;
+    if let sh = &shell32 {
+        drag_accept = try_load_sym<FnDragAcceptFiles>(sh, "DragAcceptFiles");
+        drag_qf = try_load_sym<FnDragQueryFileW>(sh, "DragQueryFileW");
+        drag_qp = try_load_sym<FnDragQueryPoint>(sh, "DragQueryPoint");
+        drag_fin = try_load_sym<FnDragFinish>(sh, "DragFinish");
+    }
 
     let open_cb = try load_sym<FnOpenClipboard>(&user32, "OpenClipboard");
     let empty_cb = try load_sym<FnEmptyClipboard>(&user32, "EmptyClipboard");
@@ -776,6 +846,9 @@ pub fn Win32Window.create(
         if let f = imm_gctx { G_IMM_GET_CTX.store(memory::transmute<usize>(f)); }
         if let f = imm_rctx { G_IMM_REL_CTX.store(memory::transmute<usize>(f)); }
         if let f = imm_gstr { G_IMM_GET_STR.store(memory::transmute<usize>(f)); }
+        if let f = drag_qf { G_DRAG_QUERY_FILE.store(memory::transmute<usize>(f)); }
+        if let f = drag_qp { G_DRAG_QUERY_PT.store(memory::transmute<usize>(f)); }
+        if let f = drag_fin { G_DRAG_FINISH.store(memory::transmute<usize>(f)); }
     }
 
     let cls_id = G_NEXT_CLASS_ID.fetch_add_wrapping(1);
@@ -877,6 +950,9 @@ pub fn Win32Window.create(
         if (chrome.enabled) {
             unsafe { discard set_pos(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
         }
+        if let daf = drag_accept {
+            unsafe { daf(hwnd, 1); }
+        }
         if let c = cursor {
             unsafe { (*st_ptr).cursor_handle = c.expose_provenance(); }
         }
@@ -885,6 +961,7 @@ pub fn Win32Window.create(
             user32: move user32,
             kernel32: move kernel32,
             imm32: move imm32,
+            shell32: move shell32,
             hwnd: hwnd,
             hinstance: hinst,
             state: st_ptr,

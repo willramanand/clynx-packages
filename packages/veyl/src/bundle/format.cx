@@ -234,6 +234,9 @@ pub const PROP_CALC_MIN_W: u16 = 97;
 pub const PROP_CALC_MAX_W: u16 = 98;
 pub const PROP_GRID_TEMPLATE_COLS: u16 = 99;
 pub const PROP_CONTAINER_TYPE: u16 = 100;
+pub const PROP_DRAGGABLE: u16 = 101;
+pub const PROP_DRAG_MIME: u16 = 102;
+pub const PROP_DROP_ACCEPT: u16 = 103;
 
 pub const STATE_HOVER: u16 = 1 << 0;
 pub const STATE_ACTIVE: u16 = 1 << 1;
@@ -276,7 +279,9 @@ pub fn prop_is_string(prop: u16): bool {
         || prop == PROP_CALC_H
         || prop == PROP_CALC_MIN_W
         || prop == PROP_CALC_MAX_W
-        || prop == PROP_GRID_TEMPLATE_COLS;
+        || prop == PROP_GRID_TEMPLATE_COLS
+        || prop == PROP_DRAG_MIME
+        || prop == PROP_DROP_ACCEPT;
 }
 
 pub const VKIND_LIT: u8 = 0;

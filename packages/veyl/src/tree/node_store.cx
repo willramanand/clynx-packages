@@ -434,6 +434,9 @@ pub struct PaintExt {
     // TEMP WORKAROUND P-007: fixed-array field initialized via PaintExt.defaults().
     pub clip_path_insets: f32[4]; // top, right, bottom, left
     pub clip_path_radius: f32 = 0.0;
+    pub draggable: bool = false;
+    pub drag_mime: String;
+    pub drop_accept: String;
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -447,6 +450,8 @@ pub fn PaintExt.defaults(): PaintExt {
         element_id: String.new(),
         anchor_target: String.new(),
         clip_path_insets: [0.0; 4],
+        drag_mime: String.new(),
+        drop_accept: String.new(),
     };
 }
 

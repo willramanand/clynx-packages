@@ -5,6 +5,10 @@ import a11y::tree::A11yRegistry;
 import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
 import a11y::tree::ROLE_SLIDER;
 import a11y::tree::ROLE_TEXT_INPUT;
+import behavior::dnd::DndEvent;
+import behavior::dnd::DragDropManager;
+import behavior::dnd::DragPayload;
+import behavior::dnd::DropTargetSpec;
 import behavior::overlay::Placement;
 import behavior::overlay::compute_anchored_rect;
 import behavior::scroll::RectF;
@@ -175,6 +179,9 @@ pub struct SceneHost {
     active_scroll_origin: f32;
     active_scroll_track_h: f32;
     active_scroll_max: f32;
+    pub dnd: DragDropManager;
+    pub dropped_os_files: ArrayList<String>;
+    dnd_drop_hover: NodeId;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -246,6 +253,9 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         active_scroll_origin: 0.0,
         active_scroll_track_h: 1.0,
         active_scroll_max: 0.0,
+        dnd: DragDropManager.new(),
+        dropped_os_files: ArrayList<String>.new(),
+        dnd_drop_hover: NodeId.invalid(),
     };
 }
 
@@ -595,6 +605,14 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
         self.pending_drag_caret_y = rel_y;
         self.needs_paint = true;
     }
+    if (!match self.dnd.phase { .idle => true, _ => false, }) {
+        discard self.dnd.move_pointer(x, y);
+        let next_hover = self.dnd.current_hover();
+        if (!next_hover.eq(self.dnd_drop_hover)) {
+            self.dnd_drop_hover = next_hover;
+        }
+        self.needs_paint = true;
+    }
     let hit = hit_test(&self.store, self.root, x, y);
     if (!hit.eq(self.hovered_node)) {
         self.hovered_node = hit;
@@ -743,12 +761,23 @@ struct ClickTarget {
     event_id: u32;
 }
 
-fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget? {
+fn sv_starts_with_host(sv: StringView, pref: StringView): bool {
+    let a = sv.bytes();
+    let p = pref.bytes();
+    if (a.len() < p.len()) { return false; }
+    for (var i: usize = 0; i < p.len(); i += 1) {
+        if (a[i] != p[i]) { return false; }
+    }
+    return true;
+}
+
+fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: StringView): ClickTarget? {
     if (!self.has_comp) { return null; }
     let comp_i = self.comp.comp_idx;
     if (comp_i >= self.comp.bundle.comps.len()) { return null; }
     let root_sf = self.comp.bundle.comps[comp_i].site_first;
     let root_cnt = self.comp.site_nodes.len() as u32;
+    let any_click = want_event.bytes().is_empty();
 
     var cur = start;
     while (cur.is_valid() && self.store.is_alive(cur)) {
@@ -762,7 +791,12 @@ fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget
                 if (ov.site >= c_sf) {
                     let local_s = ov.site - c_sf;
                     if (local_s < c_cnt && self.comp.children[ci].site_nodes[local_s as usize].eq(cur)) {
-                        return ClickTarget { child_idx: ci as i32, local_site: local_s, event_id: ov.event };
+                        let ev_sv = self.comp.bundle.str_at(ov.event);
+                        let ok_ev = (any_click && !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_starts_with_host(ev_sv, "action."))
+                            || (!any_click && sv_eq(ev_sv, want_event));
+                        if (ok_ev) {
+                            return ClickTarget { child_idx: ci as i32, local_site: local_s, event_id: ov.event };
+                        }
                     }
                 }
             }
@@ -772,7 +806,12 @@ fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget
             if (ov.site >= root_sf) {
                 let local_s = ov.site - root_sf;
                 if (local_s < root_cnt && self.comp.site_nodes[local_s as usize].eq(cur)) {
-                    return ClickTarget { child_idx: -1, local_site: local_s, event_id: ov.event };
+                    let ev_sv = self.comp.bundle.str_at(ov.event);
+                    let ok_ev = (any_click && !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_starts_with_host(ev_sv, "action."))
+                        || (!any_click && sv_eq(ev_sv, want_event));
+                    if (ok_ev) {
+                        return ClickTarget { child_idx: -1, local_site: local_s, event_id: ov.event };
+                    }
                 }
             }
         }
@@ -783,6 +822,93 @@ fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget
         };
     }
     return null;
+}
+
+fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget? {
+    return self.find_event_target(start, "");
+}
+
+fn SceneHost.sync_dnd_targets_rec(self: &mut SceneHost, slot: u32) {
+    let lf = self.store.link_at(slot).flags;
+    let st = self.store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    var accept = String.new();
+    if let pe = self.store.paint_ext_at(slot) {
+        if (!pe.drop_accept.is_empty()) {
+            accept = String.from(pe.drop_accept.view());
+        }
+    }
+    if (!accept.is_empty()) {
+        let nid = self.store.node_id_at(slot);
+        let b = *self.store.box_at(slot);
+        let pos = self.node_screen_pos(nid);
+        self.dnd.register_target(DropTargetSpec {
+            node: nid,
+            bounds: RectF { x: pos[0], y: pos[1], w: b.w, h: b.h },
+            accept_mime: move accept,
+            enabled: true,
+        });
+    }
+    var ch = self.store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        self.sync_dnd_targets_rec(ch);
+        ch = self.store.link_at(ch).next_sibling;
+    }
+}
+
+fn SceneHost.sync_dnd_targets(self: &mut SceneHost) {
+    self.dnd.clear_targets();
+    if (self.store.is_alive(self.root)) {
+        let rslot = self.root.index();
+        self.sync_dnd_targets_rec(rslot);
+    }
+}
+
+fn SceneHost.find_draggable_ancestor(self: &SceneHost, start: NodeId): NodeId {
+    var cur = start;
+    var depth: usize = 0;
+    while (cur.is_valid() && self.store.is_alive(cur) && depth < 32) {
+        if let pe = self.store.paint_ext_at(cur.index()) {
+            if (pe.draggable) { return cur; }
+        }
+        if (cur.eq(self.root)) { break; }
+        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        depth += 1;
+    }
+    return NodeId.invalid();
+}
+
+pub fn SceneHost.dispatch_os_files_dropped(self: &mut SceneHost, x: f32, y: f32, paths: &ArrayList<String>) {
+    self.dropped_os_files.clear();
+    for (var i: usize = 0; i < paths.len(); i += 1) {
+        self.dropped_os_files.push(String.from((*paths)[i].view()));
+    }
+    if (!self.store.is_alive(self.root) || !self.has_comp) { return; }
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (!hit.is_valid()) { return; }
+    if let target = self.find_event_target(hit, "drop") {
+        let empty_args = ArrayList<Value>.new();
+        self.timestamp_ms += 16;
+        if (target.child_idx < 0) {
+            discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+        } else {
+            discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+        }
+        self.drain_comp_transitions();
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.take_dropped_os_files(self: &mut SceneHost): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    for (var i: usize = 0; i < self.dropped_os_files.len(); i += 1) {
+        out.push(String.from(self.dropped_os_files[i].view()));
+    }
+    self.dropped_os_files.clear();
+    return move out;
 }
 
 fn SceneHost.node_screen_pos(self: &SceneHost, id: NodeId): f32[2] {
@@ -1125,6 +1251,21 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
             if (slider_nid.is_valid()) {
                 self.active_slider_node = slider_nid;
                 self.update_slider_from_x(slider_nid, x);
+            } else {
+                let drag_nid = self.find_draggable_ancestor(post_hit);
+                if (drag_nid.is_valid()) {
+                    self.sync_dnd_targets();
+                    var pl = DragPayload.empty();
+                    pl.source = drag_nid;
+                    if let pe = self.store.paint_ext_at(drag_nid.index()) {
+                        if (!pe.drag_mime.is_empty()) { pl.mime = String.from(pe.drag_mime.view()); }
+                        else { pl.mime = String.from("text/plain"); }
+                        pl.label = String.from(pe.element_id.view());
+                    } else {
+                        pl.mime = String.from("text/plain");
+                    }
+                    self.dnd.begin_press(x, y, move pl);
+                }
             }
         }
 
@@ -1152,9 +1293,25 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
 }
 
 pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, button: u8) {
-    discard x;
-    discard y;
-    discard button;
+    if (button == 1) {
+        let dev = self.dnd.release_pointer(x, y);
+        self.dnd_drop_hover = NodeId.invalid();
+        let target_nid = match dev { .dropped { target } => target, _ => NodeId.invalid(), };
+        if (target_nid.is_valid() && self.has_comp) {
+            if let target = self.find_event_target(target_nid, "drop") {
+                let empty_args = ArrayList<Value>.new();
+                self.timestamp_ms += 16;
+                if (target.child_idx < 0) {
+                    discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+                } else {
+                    discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+                }
+                self.drain_comp_transitions();
+                self.needs_layout = true;
+                self.needs_paint = true;
+            }
+        }
+    }
     self.active_scroll_node = NodeId.invalid();
     self.active_slider_node = NodeId.invalid();
     self.text_selecting = false;
@@ -2552,6 +2709,26 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             &mut scene.damage,
             renderer.cfg.reduce_transparency,
         );
+        if (scene.dnd.is_dragging()) {
+            if (scene.dnd_drop_hover.is_valid() && scene.store.is_alive(scene.dnd_drop_hover)) {
+                let hp = scene.node_screen_pos(scene.dnd_drop_hover);
+                let hb = *scene.store.box_at(scene.dnd_drop_hover.index());
+                scene.paint.push_solid_rect(hp[0], hp[1], hb.w, hb.h, 0.0, 0.0, scene.width as f32, scene.height as f32, 0x0606_0606, 0x0EA5_E944, 1.0);
+            }
+            scene.paint.push_solid_rect(
+                scene.dnd.pointer_x + 8.0,
+                scene.dnd.pointer_y + 8.0,
+                140.0,
+                32.0,
+                0.0,
+                0.0,
+                scene.width as f32,
+                scene.height as f32,
+                0x0808_0808,
+                0x0B7A_70B0,
+                0.9,
+            );
+        }
         scene.text_scroll_x = painter.text_scroll_x;
         scene.text_scroll_y = painter.text_scroll_y;
         scene.has_ime_caret = painter.has_ime_caret;
@@ -3107,4 +3284,44 @@ test "scene_host_wave_b_scroll_drag_container_query_and_effects" {
     sh.store.box_mut_at(sc.index()).scroll_y = 0.0;
     sh.scroll_node_into_view(btn2);
     assert(sh.store.box_at(sc.index()).scroll_y > 0.0, "scroll_node_into_view scrolled offscreen focusable into view");
+}
+
+test "scene_host_dnd_and_os_file_drop" {
+    let uix = "@ui 1\n"
+        + "@component ptah.DndHostTest\n"
+        + "@state i64 drops = 0\n"
+        + "<row class=\"root\">\n"
+        + "  <box id=\"src\" class=\"card\" draggable=\"true\" drag-mime=\"text/ptah-card\"><text>Drag</text></box>\n"
+        + "  <box id=\"dst\" class=\"zone\" drop-accept=\"text/ptah-card\" on:drop=\"drops = drops + 1\"><text>Drop</text></box>\n"
+        + "</row>\n"
+        + "<style>\n"
+        + ".root { width: 300px; height: 120px; }\n"
+        + ".card { width: 80px; height: 40px; }\n"
+        + ".zone { width: 120px; height: 80px; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(300, 120, 128);
+    assert(sh.compile_and_mount_uix(uix), "compiled DnD UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 300.0, 120.0, &mut meas);
+
+    let src = find_node_by_element_id_rec(&sh.store, sh.root.index(), "src");
+    let dst = find_node_by_element_id_rec(&sh.store, sh.root.index(), "dst");
+    assert(src.is_valid() && dst.is_valid(), "src and dst mounted");
+    let sp = sh.node_screen_center(src) ?? [20.0, 20.0];
+    let dp = sh.node_screen_center(dst) ?? [140.0, 40.0];
+
+    sh.dispatch_pointer_down_at(sp[0], sp[1], 1, 100);
+    sh.dispatch_pointer_move(sp[0] + 15.0, sp[1]);
+    assert(sh.dnd.is_dragging(), "pointer move past threshold starts drag");
+    sh.dispatch_pointer_move(dp[0], dp[1]);
+    assert(sh.dnd_drop_hover.eq(dst), "hovering drop zone tracks dnd_drop_hover");
+    sh.dispatch_pointer_up(dp[0], dp[1], 1);
+    assert(!sh.dnd.is_dragging() && sh.comp.slot_values[0].as_i64() == 1, "on:drop fired and cleared drag");
+
+    var files = ArrayList<String>.new();
+    files.push(String.from("C:\\tmp\\demo.uix"));
+    sh.dispatch_os_files_dropped(dp[0], dp[1], &files);
+    assert(sh.comp.slot_values[0].as_i64() == 2, "OS file drop fired on:drop");
+    let taken = sh.take_dropped_os_files();
+    assert(taken.len() == 1 && taken[0] == "C:\\tmp\\demo.uix", "dropped OS file paths queued cleanly");
 }

@@ -128,6 +128,9 @@ import bundle::format::PROP_CONTAINER_TYPE;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_DISMISS_OUTSIDE;
+import bundle::format::PROP_DRAGGABLE;
+import bundle::format::PROP_DRAG_MIME;
+import bundle::format::PROP_DROP_ACCEPT;
 import bundle::format::PROP_ELEMENT_ID;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_ANCHOR_TARGET;
@@ -2819,6 +2822,9 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
     var placement_str = String.new();
     var dismiss_str = String.new();
     var top_layer_str = String.new();
+    var draggable_str = String.new();
+    var drag_mime_str = String.new();
+    var drop_accept_str = String.new();
     var min_str = String.new();
     var max_str = String.new();
     var step_str = String.new();
@@ -2836,6 +2842,9 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         if (a.kind == ATTR_STATIC && a.name == "placement") { placement_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "dismiss-on-outside-click") { dismiss_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "top-layer") { top_layer_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "draggable") { draggable_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "drag-mime") { drag_mime_str = String.from(a.str_val.view()); }
+        if (a.kind == ATTR_STATIC && a.name == "drop-accept") { drop_accept_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "min") { min_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "max") { max_str = String.from(a.str_val.view()); }
         if (a.kind == ATTR_STATIC && a.name == "step") { step_str = String.from(a.str_val.view()); }
@@ -2875,6 +2884,19 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
         var tlv: u32 = 1;
         if (sv_eq(top_layer_str.view(), "false") || sv_eq(top_layer_str.view(), "0")) { tlv = 0; }
         style_ops.push(StyleOp { prop: PROP_TOP_LAYER, vkind: VKIND_LIT, unit: 0, value: tlv });
+    }
+    if (!draggable_str.is_empty()) {
+        var dv: u32 = 1;
+        if (sv_eq(draggable_str.view(), "false") || sv_eq(draggable_str.view(), "0")) { dv = 0; }
+        style_ops.push(StyleOp { prop: PROP_DRAGGABLE, vkind: VKIND_LIT, unit: 0, value: dv });
+    }
+    if (!drag_mime_str.is_empty()) {
+        let dsid = self.w.intern_str(drag_mime_str.view());
+        style_ops.push(StyleOp { prop: PROP_DRAG_MIME, vkind: VKIND_LIT, unit: 0, value: dsid });
+    }
+    if (!drop_accept_str.is_empty()) {
+        let asid = self.w.intern_str(drop_accept_str.view());
+        style_ops.push(StyleOp { prop: PROP_DROP_ACCEPT, vkind: VKIND_LIT, unit: 0, value: asid });
     }
     if (sv_eq(tag, "slider")) {
         if (!min_str.is_empty()) {

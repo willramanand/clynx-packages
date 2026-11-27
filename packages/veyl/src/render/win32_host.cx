@@ -310,6 +310,7 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
             .ime_preedit { text, cursor } => { self.scene.dispatch_ime_preedit(text.view(), *cursor); },
             .ime_commit { text } => { self.scene.dispatch_ime_commit(text.view()); },
             .ime_end => { self.scene.dispatch_ime_end(); },
+            .files_dropped { x, y, paths } => { self.scene.dispatch_os_files_dropped((*x) as f32, (*y) as f32, paths); },
             _ => {},
         }
     }

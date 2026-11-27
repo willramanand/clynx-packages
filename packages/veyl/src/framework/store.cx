@@ -72,6 +72,9 @@ import bundle::format::PROP_CONTAINER_TYPE;
 import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_DISMISS_OUTSIDE;
+import bundle::format::PROP_DRAGGABLE;
+import bundle::format::PROP_DRAG_MIME;
+import bundle::format::PROP_DROP_ACCEPT;
 import bundle::format::PROP_ELEMENT_ID;
 import bundle::format::PROP_ANCHOR_TARGET;
 import bundle::format::PROP_FG_COLOR;
@@ -1500,6 +1503,23 @@ fn apply_style_op(
     } else if (op.prop == PROP_CONTAINER_TYPE) {
         match store.ensure_style_ext_mut(node) {
             ok(se) => { se.container_type = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_DRAGGABLE) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.draggable = op.value != 0; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_DRAG_MIME && has_str) {
+        let m_sv = bundle.str_at(str_id);
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.drag_mime = String.from(m_sv); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_DROP_ACCEPT && has_str) {
+        let a_sv = bundle.str_at(str_id);
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.drop_accept = String.from(a_sv); },
             err(_) => {},
         };
     }
