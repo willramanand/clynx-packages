@@ -5,6 +5,8 @@ module controls::showcase;
 import std::collection::ArrayList;
 import std::string::String;
 import std::string::StringView;
+import render::image::decode_gif;
+import render::image::decode_image_auto;
 import uix::compiler::ProjectCompileOutput;
 import uix::compiler::UixSource;
 import uix::compiler::compile_uix_project;
@@ -19,6 +21,13 @@ const PT_DIALOG_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/
 const LUMEN_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_showcase.uix");
 const LUMEN_FULL_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uix");
 const EMBER_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uix");
+const GEIST_REGULAR_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Regular.ttf");
+const GEIST_MEDIUM_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Medium.ttf");
+const GEIST_SEMIBOLD_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-SemiBold.ttf");
+const GEIST_BOLD_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Bold.ttf");
+const GEIST_MONO_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/GeistMono-Regular.ttf");
+const LUMEN_HERO_PNG: Slice<u8> = @build::embed("../../examples/assets/media/lumen_hero.png");
+const LUMEN_ORB_GIF: Slice<u8> = @build::embed("../../examples/assets/media/lumen_orb.gif");
 
 fn append_headless_sources(out: &mut ArrayList<UixSource>) {
     out.push(UixSource { path: String.from("headless/PtButton.uix"), src: String.from_utf8_lossy(PT_BUTTON_BYTES) });
@@ -65,3 +74,33 @@ pub fn compile_ember_ash_showcase(): ProjectCompileOutput {
 pub fn lumen_showcase_component_name(): StringView => "veryaos.LumenShowcase";
 pub fn lumen_full_showcase_component_name(): StringView => "veryaos.LumenFullShowcase";
 pub fn ember_ash_showcase_component_name(): StringView => "vortex.EmberAshShowcase";
+
+pub fn lumen_font_count(): usize => 5;
+
+pub fn lumen_font_bytes(idx: usize): Slice<u8> {
+    if (idx == 0) { return GEIST_REGULAR_TTF; }
+    if (idx == 1) { return GEIST_MEDIUM_TTF; }
+    if (idx == 2) { return GEIST_SEMIBOLD_TTF; }
+    if (idx == 3) { return GEIST_BOLD_TTF; }
+    if (idx == 4) { return GEIST_MONO_TTF; }
+    return GEIST_REGULAR_TTF;
+}
+
+pub fn lumen_hero_png_bytes(): Slice<u8> => LUMEN_HERO_PNG;
+
+pub fn lumen_orb_gif_bytes(): Slice<u8> => LUMEN_ORB_GIF;
+
+test "showcase_embedded_media_assets_decode_cleanly" {
+    match decode_image_auto(lumen_hero_png_bytes()) {
+        ok(png) => { assert(png.width == 320 && png.height == 180, "lumen_hero.png is 320x180"); },
+        err(_) => { assert(false, "lumen_hero.png decoded cleanly"); },
+    };
+
+    match decode_gif(lumen_orb_gif_bytes()) {
+        ok(gif) => {
+            assert(gif.width == 64 && gif.height == 64, "lumen_orb.gif is 64x64");
+            assert(gif.frames.len() == 8, "lumen_orb.gif has 8 animation frames");
+        },
+        err(_) => { assert(false, "lumen_orb.gif decoded cleanly"); },
+    };
+}

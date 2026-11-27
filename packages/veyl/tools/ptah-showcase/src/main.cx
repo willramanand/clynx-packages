@@ -10,7 +10,12 @@ import ptah::compile_lumen_full_showcase;
 import ptah::ember_ash_showcase_component_name;
 import ptah::empty_bundle;
 import ptah::encode_qoi;
+import ptah::lumen_font_bytes;
+import ptah::lumen_font_count;
 import ptah::lumen_full_showcase_component_name;
+import ptah::lumen_hero_png_bytes;
+import ptah::lumen_orb_gif_bytes;
+import ptah::monotonic_ms;
 @target::os("windows")
 import ptah::Win32DesktopHost;
 @target::os("windows")
@@ -181,6 +186,7 @@ fn apply_showcase_mode<B: Backend>(
             }
         }
     }
+    scene.clear_motion();
     scene.force_full_present = true;
     scene.needs_layout = true;
     scene.needs_paint = true;
@@ -307,6 +313,11 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
 
         if let h0 = move host_opt {
             var host = move h0;
+            for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
+                discard host.register_font_bytes(lumen_font_bytes(fi));
+            }
+            discard host.scene.register_image_bytes("lumen_hero.png", lumen_hero_png_bytes());
+            discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
             var cur_mode = opts.mode;
             var has_mounted = false;
             var loaded_is_ember = false;
@@ -414,6 +425,8 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
+                let now_ms = monotonic_ms();
+                discard host.scene.tick_animations(now_ms);
                 match host.tick_present(mode_clear_color(cur_mode)) {
                     ok(res) => {
                         host.scene.take_keys(&mut keys);
@@ -436,8 +449,10 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                                 save_snapshot_qoi<B>(&host.scene, &mut host.renderer, cur_mode);
                             }
                         }
-                        if (res.skipped_idle) {
+                        if (res.skipped_idle && !host.scene.has_active_animations()) {
                             thread::sleep(Duration.from_millis(8));
+                        } else if (host.scene.has_active_animations()) {
+                            thread::sleep(Duration.from_millis(4));
                         }
                     },
                     err(e) => {
@@ -508,6 +523,11 @@ fn run_platform(opts: &CliOpts): i32 {
 
         if let h0 = move host_opt {
             var host = move h0;
+            for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
+                discard host.register_font_bytes(lumen_font_bytes(fi));
+            }
+            discard host.scene.register_image_bytes("lumen_hero.png", lumen_hero_png_bytes());
+            discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
             var cur_mode = opts.mode;
             var has_mounted = false;
             var loaded_is_ember = false;
@@ -548,6 +568,8 @@ fn run_platform(opts: &CliOpts): i32 {
             discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [S] Save QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
+                let now_ms = monotonic_ms();
+                discard host.scene.tick_animations(now_ms);
                 match host.tick_present(mode_clear_color(cur_mode)) {
                     ok(res) => {
                         host.scene.take_keys(&mut keys);
@@ -568,8 +590,10 @@ fn run_platform(opts: &CliOpts): i32 {
                                 save_snapshot_qoi<Vulkan>(&host.scene, &mut host.renderer, cur_mode);
                             }
                         }
-                        if (res.skipped_idle) {
+                        if (res.skipped_idle && !host.scene.has_active_animations()) {
                             thread::sleep(Duration.from_millis(8));
+                        } else if (host.scene.has_active_animations()) {
+                            thread::sleep(Duration.from_millis(4));
                         }
                     },
                     err(e) => {
