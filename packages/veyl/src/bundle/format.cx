@@ -453,7 +453,7 @@ pub fn read_u16_le(bytes: Slice<u8>, off: usize): u16 {
 }
 
 pub fn read_i16_le(bytes: Slice<u8>, off: usize): i16 {
-    return read_u16_le(bytes, off) as i16;
+    return memory::bitcast<i16>(read_u16_le(bytes, off));
 }
 
 pub fn read_u32_le(bytes: Slice<u8>, off: usize): u32 {
@@ -470,7 +470,7 @@ pub fn read_u64_le(bytes: Slice<u8>, off: usize): u64 {
 }
 
 pub fn read_i64_le(bytes: Slice<u8>, off: usize): i64 {
-    return read_u64_le(bytes, off) as i64;
+    return memory::bitcast<i64>(read_u64_le(bytes, off));
 }
 
 pub fn read_f64_le(bytes: Slice<u8>, off: usize): f64 {

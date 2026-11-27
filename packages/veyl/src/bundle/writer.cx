@@ -402,7 +402,7 @@ pub fn BundleWriter.build(self: &mut BundleWriter): ArrayList<u8> {
     {
         var ib = ArrayList<u8>.new();
         for (var i: usize = 0; i < self.i64_consts.len(); i += 1) {
-            push_u64_le(&mut ib, self.i64_consts[i] as u64);
+            push_u64_le(&mut ib, memory::bitcast<u64>(self.i64_consts[i]));
         }
         var fb = ArrayList<u8>.new();
         for (var i: usize = 0; i < self.f64_consts.len(); i += 1) {

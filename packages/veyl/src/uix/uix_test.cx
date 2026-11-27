@@ -676,3 +676,19 @@ test "interactive_state_change_distinguishes_paint_only_vs_layout" {
     assert(ck_lay == INTERACTIVE_CHANGE_LAYOUT, "layout-affecting hover returns INTERACTIVE_CHANGE_LAYOUT");
     inst_l.unmount(&mut ns, &mut a11y);
 }
+
+test "bundle_roundtrip_preserves_negative_i64_constants" {
+    let src = "@ui 1\n@component ptah.NegConst\n@prop i64 qual = -1\n@derived i64 shifted = qual - 5\n<text>@str(shifted)</text>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "negative i64 constant compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    if let te = ns.text_ext_at(inst.root_node.index()) {
+        assert(te.text == "-6", "derived expression recovered negative i64 constants");
+    } else {
+        assert(false, "text_ext missing on mounted root");
+    }
+    inst.unmount(&mut ns, &mut a11y);
+}
