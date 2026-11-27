@@ -2,6 +2,12 @@
 module platform::win32::dwrite;
 
 @target::os("windows")
+import bundle::format::fnv1a_64_step;
+@target::os("windows")
+import bundle::format::fnv1a_64_u32;
+@target::os("windows")
+import bundle::format::fnv1a_64_u8;
+@target::os("windows")
 import std::collection::ArrayList;
 @target::os("windows")
 import std::dylib::Library;
@@ -647,6 +653,37 @@ extern C fn dw_ren_draw_inline(
     return S_OK;
 }
 
+@target::os("windows")
+struct FamilyCacheEntry {
+    query: String;
+    coll_is_custom: bool;
+    family_w: ArrayList<u16>;
+}
+
+@target::os("windows")
+struct FormatCacheEntry {
+    font_family: String;
+    font_size: f32;
+    font_weight: u32;
+    nowrap: bool;
+    fmt: void*;
+}
+
+@target::os("windows")
+struct ShapeCacheEntry {
+    hash: u64;
+    text: String;
+    font_family: String;
+    font_size: f32;
+    font_weight: u16;
+    has_max_w: bool;
+    max_width: f32;
+    nowrap: bool;
+    tabular_nums: bool;
+    dpi_scale: f32;
+    para: ShapedParagraph;
+}
+
 /// Windows DirectWrite COM `TextBackend` supporting in-memory custom fonts (`Geist`/`Geist Mono`),
 /// OpenType `tnum`, full `IDWriteTextRenderer` GPOS glyph shaping, and 4-bin HiDPI rasterization.
 @target::os("windows")
@@ -664,10 +701,33 @@ pub struct DirectWriteBackend impl TextBackend {
     face_table: ArrayList<void*>;
     default_family_w: ArrayList<u16>;
     locale_w: ArrayList<u16>;
+    family_cache: ArrayList<FamilyCacheEntry>;
+    format_cache: ArrayList<FormatCacheEntry>;
+    shape_buckets: ArrayList<i32>;
+    shape_entries: ArrayList<ShapeCacheEntry>;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.clear_format_cache(self: &mut DirectWriteBackend) {
+    for (var i: usize = 0; i < self.format_cache.len(); i += 1) {
+        unsafe { com_release(self.format_cache[i].fmt); }
+    }
+    self.format_cache.clear();
+}
+
+@target::os("windows")
+fn DirectWriteBackend.clear_shape_cache(self: &mut DirectWriteBackend) {
+    self.shape_entries.clear();
+    for (var i: usize = 0; i < self.shape_buckets.len(); i += 1) {
+        self.shape_buckets[i] = -1;
+    }
 }
 
 @target::os("windows")
 drop fn DirectWriteBackend(self: &mut DirectWriteBackend) {
+    self.clear_format_cache();
+    self.family_cache.clear();
+    self.clear_shape_cache();
     if let cc = self.custom_collection {
         unsafe { com_release(cc); }
         self.custom_collection = null;
@@ -868,6 +928,10 @@ pub fn DirectWriteBackend.new(default_family: StringView): DirectWriteBackend fa
                     face_table: ArrayList<void*>.new(),
                     default_family_w: move fam_w,
                     locale_w: to_wide_nul("en-US"),
+                    family_cache: ArrayList<FamilyCacheEntry>.new(),
+                    format_cache: ArrayList<FormatCacheEntry>.new(),
+                    shape_buckets: new_shape_buckets(),
+                    shape_entries: ArrayList<ShapeCacheEntry>.new(),
                 });
             }
             return err(.factory_failed);
@@ -928,9 +992,10 @@ fn DirectWriteBackend.rebuild_custom_collection(self: &mut DirectWriteBackend): 
     return false;
 }
 
-/// Registers an in-memory TTF/OTF font blob (e.g. embedded Geist / Geist Mono) for CSS `font-family` lookup.
+/// Stages an in-memory TTF/OTF font blob without rebuilding the custom collection yet.
+/// Call `commit_custom_fonts()` once after staging a batch of font files.
 @target::os("windows")
-pub fn DirectWriteBackend.register_font_bytes(self: &mut DirectWriteBackend, bytes: Slice<u8>): bool {
+pub fn DirectWriteBackend.stage_font_bytes(self: &mut DirectWriteBackend, bytes: Slice<u8>): bool {
     if (!self.has_factory5 || bytes.is_empty()) { return false; }
     if (self.inmem_loader == null) {
         var ldr_opt: void*? = null;
@@ -967,10 +1032,27 @@ pub fn DirectWriteBackend.register_font_bytes(self: &mut DirectWriteBackend, byt
         if let ffile = ffile_opt {
             self.font_blobs.push(move blob);
             self.custom_font_files.push(ffile);
-            return self.rebuild_custom_collection();
+            return true;
         }
     }
     return false;
+}
+
+/// Rebuilds the custom in-memory DirectWrite font collection for all staged font blobs and invalidates caches.
+@target::os("windows")
+pub fn DirectWriteBackend.commit_custom_fonts(self: &mut DirectWriteBackend): bool {
+    let ok_col = self.rebuild_custom_collection();
+    self.family_cache.clear();
+    self.clear_format_cache();
+    self.clear_shape_cache();
+    return ok_col;
+}
+
+/// Registers an in-memory TTF/OTF font blob (e.g. embedded Geist / Geist Mono) for CSS `font-family` lookup.
+@target::os("windows")
+pub fn DirectWriteBackend.register_font_bytes(self: &mut DirectWriteBackend, bytes: Slice<u8>): bool {
+    if (!self.stage_font_bytes(bytes)) { return false; }
+    return self.commit_custom_fonts();
 }
 
 @target::os("windows")
@@ -1074,6 +1156,191 @@ fn DirectWriteBackend.resolve_family_for_req(
 }
 
 @target::os("windows")
+fn new_shape_buckets(): ArrayList<i32> {
+    var b = ArrayList<i32>.new();
+    for (var i: usize = 0; i < 1024; i += 1) {
+        b.push(-1);
+    }
+    return move b;
+}
+
+@target::os("windows")
+fn quantize_pos_f32(v: f32): u32 {
+    if (v <= 0.0) { return 0; }
+    if (v >= 2_000_000.0) { return 2_000_000_000; }
+    return (v * 1024.0) as u32;
+}
+
+@target::os("windows")
+fn hash_shape_req(req: &ParagraphReq, has_mw: bool, mw: f32): u64 {
+    var h: u64 = 0xcbf29ce484222325;
+    h = fnv1a_64_step(h, req.text.bytes());
+    h = fnv1a_64_u8(h, 0xff);
+    h = fnv1a_64_step(h, req.font_family.bytes());
+    h = fnv1a_64_u32(h, quantize_pos_f32(req.font_size));
+    h = fnv1a_64_u32(h, req.font_weight as u32);
+    var flags: u8 = 0;
+    if (has_mw) { flags = flags | 1; }
+    if (req.nowrap) { flags = flags | 2; }
+    if (req.tabular_nums) { flags = flags | 4; }
+    h = fnv1a_64_u8(h, flags);
+    if (has_mw) {
+        h = fnv1a_64_u32(h, quantize_pos_f32(mw));
+    }
+    h = fnv1a_64_u32(h, quantize_pos_f32(req.dpi_scale));
+    return h;
+}
+
+@target::os("windows")
+fn copy_shaped_paragraph(src: &ShapedParagraph, dst: &mut ShapedParagraph) {
+    dst.clear();
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.first_baseline = src.first_baseline;
+    dst.missing_glyphs = src.missing_glyphs;
+    dst.lines.extend_from_slice(src.lines.as_slice());
+    dst.glyphs.extend_from_slice(src.glyphs.as_slice());
+}
+
+@target::os("windows")
+fn DirectWriteBackend.resolve_family_cached(
+    self: &mut DirectWriteBackend,
+    font_family: StringView,
+): ResolvedFamily {
+    for (var i: usize = 0; i < self.family_cache.len(); i += 1) {
+        if (self.family_cache[i].query == font_family) {
+            var coll: void*? = null;
+            if (self.family_cache[i].coll_is_custom) {
+                coll = self.custom_collection;
+            }
+            var copy_w = ArrayList<u16>.new();
+            copy_w.extend_from_slice(self.family_cache[i].family_w.as_slice());
+            return ResolvedFamily { coll: coll, family_w: move copy_w };
+        }
+    }
+    let rf = self.resolve_family_for_req(font_family);
+    if (self.family_cache.len() < 64) {
+        var cached_w = ArrayList<u16>.new();
+        cached_w.extend_from_slice(rf.family_w.as_slice());
+        self.family_cache.push(FamilyCacheEntry {
+            query: String.from(font_family),
+            coll_is_custom: rf.coll != null,
+            family_w: move cached_w,
+        });
+    }
+    return move rf;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.get_or_create_format(
+    self: &mut DirectWriteBackend,
+    font_family: StringView,
+    sz: f32,
+    fw: u32,
+    nowrap: bool,
+): void*? {
+    for (var i: usize = 0; i < self.format_cache.len(); i += 1) {
+        let e = &self.format_cache[i];
+        if (e.font_size == sz && e.font_weight == fw && e.nowrap == nowrap && e.font_family == font_family) {
+            return e.fmt;
+        }
+    }
+    let rf = self.resolve_family_cached(font_family);
+    let coll = rf.coll;
+    let fam_w = move rf.family_w;
+
+    var fmt_raw: void*? = null;
+    var hr: i32 = -1;
+    unsafe {
+        let create_fmt = com_vtbl_slot<FnCreateTextFormat>(self.factory, SLOT_FACTORY_CREATE_FORMAT);
+        hr = create_fmt(
+            self.factory,
+            fam_w.as_slice().as_ptr(),
+            coll,
+            fw,
+            0, // DWRITE_FONT_STYLE_NORMAL
+            5, // DWRITE_FONT_STRETCH_NORMAL
+            sz,
+            self.locale_w.as_slice().as_ptr(),
+            com::void_slot(&mut fmt_raw),
+        );
+    }
+    if (hr < 0) { return null; }
+    if let fmt = fmt_raw {
+        unsafe {
+            let set_wrap = com_vtbl_slot<FnSetWordWrapping>(fmt, SLOT_FORMAT_SET_WRAPPING);
+            var wrap_mode: u32 = 0; // DWRITE_WORD_WRAPPING_WRAP
+            if (nowrap) { wrap_mode = 1; } // DWRITE_WORD_WRAPPING_NO_WRAP
+            discard set_wrap(fmt, wrap_mode);
+        }
+        if (self.format_cache.len() >= 64) {
+            self.clear_format_cache();
+        }
+        self.format_cache.push(FormatCacheEntry {
+            font_family: String.from(font_family),
+            font_size: sz,
+            font_weight: fw,
+            nowrap: nowrap,
+            fmt: fmt,
+        });
+        return fmt;
+    }
+    return null;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.make_layout_for_req_cached(
+    self: &mut DirectWriteBackend,
+    units: Slice<u16>,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_width: f32,
+    nowrap: bool,
+    tabular_nums: bool,
+): void*? {
+    var sz = font_size;
+    if (sz < 1.0) { sz = 14.0; }
+    var fw: u32 = font_weight as u32;
+    if (fw < 100 || fw > 950) { fw = 400; }
+
+    let fmt_opt = self.get_or_create_format(font_family, sz, fw, nowrap);
+    if let fmt = fmt_opt {
+        var lay_raw: void*? = null;
+        var lhr: i32 = -1;
+        unsafe {
+            let create_lay = com_vtbl_slot<FnCreateTextLayout>(self.factory, SLOT_FACTORY_CREATE_LAYOUT);
+            var empty_u16: u16[1] = [0];
+            var str_ptr = &raw empty_u16[0];
+            if (!units.is_empty()) { str_ptr = units.as_ptr(); }
+            lhr = create_lay(self.factory, str_ptr, units.len() as u32, fmt, max_width, 1_000_000.0, com::void_slot(&mut lay_raw));
+        }
+        if (lhr < 0) { return null; }
+        if (tabular_nums && !units.is_empty()) {
+            if let lay = lay_raw {
+                var typo_opt: void*? = null;
+                unsafe {
+                    let mk_typo = com_vtbl_slot<FnCreateTypography>(self.factory, SLOT_FACTORY_CREATE_TYPOGRAPHY);
+                    if (mk_typo(self.factory, com::void_slot(&mut typo_opt)) >= 0) {
+                        if let typo = typo_opt {
+                            let add_feat = com_vtbl_slot<FnAddFontFeature>(typo, SLOT_TYPO_ADD_FEATURE);
+                            let packed_feat: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_TNUM as u64);
+                            discard add_feat(typo, packed_feat);
+                            let set_typo = com_vtbl_slot<FnSetTypography>(lay, SLOT_LAYOUT_SET_TYPOGRAPHY);
+                            let packed_range: u64 = ((units.len() as u64) << 32) | 0;
+                            discard set_typo(lay, typo, packed_range);
+                            com_release(typo);
+                        }
+                    }
+                }
+            }
+        }
+        return lay_raw;
+    }
+    return null;
+}
+
+@target::os("windows")
 fn DirectWriteBackend.make_layout_for_req(
     self: &DirectWriteBackend,
     units: Slice<u16>,
@@ -1155,13 +1422,40 @@ fn DirectWriteBackend.make_layout_for_req(
 @target::os("windows")
 pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &ParagraphReq, out: &mut ShapedParagraph) {
     out.clear();
+    var has_mw = false;
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width {
+        has_mw = true;
+        mw = w;
+    }
+    let req_h = hash_shape_req(req, has_mw, mw);
+    let bucket_base = (req_h as usize) & 1023;
+    for (var probe: usize = 0; probe < 8; probe += 1) {
+        let bidx = (bucket_base + probe) & 1023;
+        let eidx = self.shape_buckets[bidx];
+        if (eidx < 0) { break; }
+        let ce = &self.shape_entries[eidx as usize];
+        if (ce.hash == req_h
+            && ce.font_size == req.font_size
+            && ce.font_weight == req.font_weight
+            && ce.nowrap == req.nowrap
+            && ce.tabular_nums == req.tabular_nums
+            && ce.dpi_scale == req.dpi_scale
+            && ce.has_max_w == has_mw
+            && (!has_mw || ce.max_width == mw)
+            && ce.font_family == req.font_family
+            && ce.text == req.text)
+        {
+            copy_shaped_paragraph(&ce.para, out);
+            return;
+        }
+    }
+
     var units = ArrayList<u16>.new();
     var u16_to_utf8 = ArrayList<u32>.new();
     build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
 
-    var mw: f32 = 1_000_000.0;
-    if let w = req.max_width { mw = w; }
-    let lay_opt = self.make_layout_for_req(
+    let lay_opt = self.make_layout_for_req_cached(
         units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums,
     );
     if let lay = lay_opt {
@@ -1272,6 +1566,37 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
         }
 
         unsafe { com_release(lay); }
+    }
+    if (self.shape_entries.len() >= 512) {
+        self.clear_shape_cache();
+    }
+    var cached_p = ShapedParagraph.new();
+    copy_shaped_paragraph(&*out, &mut cached_p);
+    let new_idx = self.shape_entries.len() as i32;
+    self.shape_entries.push(ShapeCacheEntry {
+        hash: req_h,
+        text: String.from(req.text),
+        font_family: String.from(req.font_family),
+        font_size: req.font_size,
+        font_weight: req.font_weight,
+        has_max_w: has_mw,
+        max_width: mw,
+        nowrap: req.nowrap,
+        tabular_nums: req.tabular_nums,
+        dpi_scale: req.dpi_scale,
+        para: move cached_p,
+    });
+    var placed = false;
+    for (var probe: usize = 0; probe < 8; probe += 1) {
+        let bidx = (bucket_base + probe) & 1023;
+        if (self.shape_buckets[bidx] < 0) {
+            self.shape_buckets[bidx] = new_idx;
+            placed = true;
+            break;
+        }
+    }
+    if (!placed) {
+        self.shape_buckets[bucket_base] = new_idx;
     }
 }
 

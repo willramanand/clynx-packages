@@ -113,11 +113,56 @@ pub fn FakeClock.advance_ms(self: &mut FakeClock, ms: u64) {
 type FnGetTickCount64 = extern C fn(): u64;
 
 @target::os("windows")
+type FnQueryPerfCounter = extern C fn(i64*): i32;
+
+@target::os("windows")
 static G_TICK64_FN: Atomic<usize> = Atomic<usize>.new(0);
 
-/// Returns OS monotonic wall-clock time in milliseconds (`GetTickCount64` on Windows, `CLOCK_MONOTONIC` on Linux).
 @target::os("windows")
-pub fn monotonic_ms(): u64 {
+static G_QPC_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("windows")
+static G_QPF_HZ: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("windows")
+fn ensure_qpc(): usize {
+    var qpc = G_QPC_FN.load();
+    var hz = G_QPF_HZ.load();
+    if (qpc != 0 && hz != 0) { return qpc; }
+    unsafe {
+        match Library.open("kernel32.dll") {
+            ok(lib) => {
+                if (qpc == 0) {
+                    match lib.symbol<FnQueryPerfCounter>("QueryPerformanceCounter") {
+                        ok(sym) => {
+                            qpc = memory::transmute<usize>(sym.get());
+                            G_QPC_FN.store(qpc);
+                        },
+                        err(_) => {},
+                    };
+                }
+                if (hz == 0) {
+                    match lib.symbol<FnQueryPerfCounter>("QueryPerformanceFrequency") {
+                        ok(sym) => {
+                            let qpf = sym.get();
+                            var f: i64 = 0;
+                            if (qpf(&raw mut f) != 0 && f > 0) {
+                                hz = f as usize;
+                                G_QPF_HZ.store(hz);
+                            }
+                        },
+                        err(_) => {},
+                    };
+                }
+            },
+            err(_) => {},
+        };
+    }
+    return qpc;
+}
+
+@target::os("windows")
+fn tick64_ms(): u64 {
     var addr = G_TICK64_FN.load();
     if (addr == 0) {
         unsafe {
@@ -144,6 +189,32 @@ pub fn monotonic_ms(): u64 {
     return 0;
 }
 
+/// Returns high-resolution OS monotonic time in microseconds (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` on Linux).
+@target::os("windows")
+pub fn monotonic_us(): u64 {
+    let qpc = ensure_qpc();
+    let hz = G_QPF_HZ.load() as u64;
+    if (qpc != 0 && hz > 0) {
+        var ctr: i64 = 0;
+        unsafe {
+            let f = memory::transmute<FnQueryPerfCounter>(qpc);
+            if (f(&raw mut ctr) != 0 && ctr >= 0) {
+                let c = ctr as u64;
+                let q = c / hz;
+                let r = c % hz;
+                return q * 1_000_000 + (r * 1_000_000) / hz;
+            }
+        }
+    }
+    return tick64_ms() * 1000;
+}
+
+/// Returns OS monotonic wall-clock time in milliseconds (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` on Linux).
+@target::os("windows")
+pub fn monotonic_ms(): u64 {
+    return monotonic_us() / 1000;
+}
+
 @target::os("linux")
 c struct PosixTimespec {
     tv_sec: i64;
@@ -155,6 +226,37 @@ type FnClockGettime = extern C fn(i32, PosixTimespec*): i32;
 
 @target::os("linux")
 static G_CLOCK_GETTIME_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("linux")
+pub fn monotonic_us(): u64 {
+    var addr = G_CLOCK_GETTIME_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("libc.so.6") {
+                ok(lib) => {
+                    match lib.symbol<FnClockGettime>("clock_gettime") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_CLOCK_GETTIME_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        var ts = PosixTimespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe {
+            let f = memory::transmute<FnClockGettime>(addr);
+            if (f(1, &raw mut ts) == 0 && ts.tv_sec >= 0) {
+                return (ts.tv_sec as u64) * 1_000_000 + ((ts.tv_nsec as u64) / 1000);
+            }
+        }
+    }
+    return 0;
+}
 
 @target::os("linux")
 pub fn monotonic_ms(): u64 {

@@ -28,6 +28,8 @@ const GEIST_BOLD_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Gei
 const GEIST_MONO_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/GeistMono-Regular.ttf");
 const LUMEN_HERO_PNG: Slice<u8> = @build::embed("../../examples/assets/media/lumen_hero.png");
 const LUMEN_ORB_GIF: Slice<u8> = @build::embed("../../examples/assets/media/lumen_orb.gif");
+const LUMEN_FULL_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uib");
+const EMBER_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uib");
 
 fn append_headless_sources(out: &mut ArrayList<UixSource>) {
     out.push(UixSource { path: String.from("headless/PtButton.uix"), src: String.from_utf8_lossy(PT_BUTTON_BYTES) });
@@ -90,6 +92,10 @@ pub fn lumen_hero_png_bytes(): Slice<u8> => LUMEN_HERO_PNG;
 
 pub fn lumen_orb_gif_bytes(): Slice<u8> => LUMEN_ORB_GIF;
 
+pub fn lumen_full_showcase_uib_bytes(): Slice<u8> => LUMEN_FULL_SHOWCASE_UIB;
+
+pub fn ember_ash_showcase_uib_bytes(): Slice<u8> => EMBER_SHOWCASE_UIB;
+
 test "showcase_embedded_media_assets_decode_cleanly" {
     match decode_image_auto(lumen_hero_png_bytes()) {
         ok(png) => { assert(png.width == 320 && png.height == 180, "lumen_hero.png is 320x180"); },
@@ -103,4 +109,22 @@ test "showcase_embedded_media_assets_decode_cleanly" {
         },
         err(_) => { assert(false, "lumen_orb.gif decoded cleanly"); },
     };
+}
+
+test "showcase_embedded_uib_matches_source" {
+    let lp = compile_lumen_full_showcase();
+    assert(lp.ok && !lp.diags.has_errors, "lumen_full_showcase.uix compiled");
+    let l_uib = lumen_full_showcase_uib_bytes();
+    assert(l_uib.len() == lp.uib.len(), "embedded lumen_full_showcase.uib matches compiled size");
+    for (var i: usize = 0; i < l_uib.len(); i += 1) {
+        assert(l_uib[i] == lp.uib[i], "embedded lumen_full_showcase.uib byte matches source");
+    }
+
+    let ep = compile_ember_ash_showcase();
+    assert(ep.ok && !ep.diags.has_errors, "ember_ash_showcase.uix compiled");
+    let e_uib = ember_ash_showcase_uib_bytes();
+    assert(e_uib.len() == ep.uib.len(), "embedded ember_ash_showcase.uib matches compiled size");
+    for (var i: usize = 0; i < e_uib.len(); i += 1) {
+        assert(e_uib[i] == ep.uib[i], "embedded ember_ash_showcase.uib byte matches source");
+    }
 }

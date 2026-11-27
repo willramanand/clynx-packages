@@ -129,30 +129,47 @@ fn Win32TextSync.pack_glyphs_at(
 }
 
 @target::os("windows")
-struct Win32TextMeasurer impl LeafMeasurer {
-    dw: DirectWriteBackend;
+struct Win32TextMeasurerPtr impl LeafMeasurer {
+    dw: DirectWriteBackend*;
     dpi_scale: f32 = 1.0;
 }
 
 @target::os("windows")
-fn Win32TextMeasurer.measure(
-    self: &mut Win32TextMeasurer,
+fn Win32TextMeasurerPtr.measure(
+    self: &mut Win32TextMeasurerPtr,
     store: &NodeStore,
     node: NodeId,
     known_w: f32?,
     known_h: f32?,
     avail: AvailableSpace,
 ): MeasuredSize {
-    return measure_text_with_backend_dpi<DirectWriteBackend>(&mut self.dw, store, node, known_w, known_h, avail, self.dpi_scale);
+    unsafe {
+        return measure_text_with_backend_dpi<DirectWriteBackend>(&mut *self.dw, store, node, known_w, known_h, avail, self.dpi_scale);
+    }
+}
+
+/// Stages an in-memory TTF/OTF font without rebuilding DirectWrite's collection yet.
+/// Call `commit_fonts()` after staging a batch of font files.
+@target::os("windows")
+pub fn Win32DesktopHost.stage_font_bytes(self: &mut Win32DesktopHost<B>, bytes: Slice<u8>): bool {
+    return self.text_sync.dw.stage_font_bytes(bytes);
+}
+
+/// Rebuilds DirectWrite's custom font collection once for all previously staged fonts.
+@target::os("windows")
+pub fn Win32DesktopHost.commit_fonts(self: &mut Win32DesktopHost<B>): bool {
+    let ok_col = self.text_sync.dw.commit_custom_fonts();
+    self.scene.needs_layout = true;
+    self.scene.needs_paint = true;
+    return ok_col;
 }
 
 @target::os("windows")
 pub fn Win32DesktopHost.register_font_bytes(self: &mut Win32DesktopHost<B>, bytes: Slice<u8>): bool {
-    let a = self.text_sync.dw.register_font_bytes(bytes);
-    let b = self.measurer.dw.register_font_bytes(bytes);
+    let ok_col = self.text_sync.dw.register_font_bytes(bytes);
     self.scene.needs_layout = true;
     self.scene.needs_paint = true;
-    return a && b;
+    return ok_col;
 }
 
 @target::os("windows")
@@ -163,7 +180,7 @@ pub struct Win32DesktopHost<B: Backend> {
     pub renderer: RhiftRenderer<B>;
     pub surface: SwapchainSurface<B>?;
     text_sync: Win32TextSync;
-    measurer: Win32TextMeasurer;
+    pub dpi_scale: f32;
 }
 
 @target::os("windows")
@@ -193,13 +210,7 @@ pub fn Win32DesktopHost.open(
         if (dw_opt == null) {
             match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
         }
-        var dw_m_opt: DirectWriteBackend? = null;
-        match DirectWriteBackend.new("Segoe UI Variable") { ok(d) => { dw_m_opt = move d; }, err(_) => {}, };
-        if (dw_m_opt == null) {
-            match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_m_opt = move d; }, err(_) => {}, };
-        }
         if let dw = move dw_opt {
-        if let dw_m = move dw_m_opt {
             var r_opt: RhiftRenderer<B>? = null;
             var r_err: GpuError? = null;
             match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
@@ -242,13 +253,13 @@ pub fn Win32DesktopHost.open(
                     renderer: move renderer,
                     surface: move surf,
                     text_sync: Win32TextSync { dw: move dw },
-                    measurer: Win32TextMeasurer { dw: move dw_m, dpi_scale: init_dpr },
+                    dpi_scale: init_dpr,
                 });
             }
             uia.uninstall(&mut win);
             if let ge = r_err { return err(.gpu_failed { cause: ge }); }
             return err(.window_failed);
-        } }
+        }
         uia.uninstall(&mut win);
         return err(.text_failed);
         }
@@ -274,7 +285,7 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                 var dpr = ((*dpi) as f32) / 96.0;
                 if (dpr < 0.5) { dpr = 1.0; }
                 self.scene.dpi_scale = dpr;
-                self.measurer.dpi_scale = dpr;
+                self.dpi_scale = dpr;
                 self.scene.atlas.reset_pages();
                 self.scene.needs_layout = true;
                 self.scene.needs_paint = true;
@@ -332,10 +343,13 @@ pub fn Win32DesktopHost.tick_offscreen_rgba(
         self.scene.frames_skipped_idle += 1;
         return ok(false);
     }
-    try prepare_scene_with_text<Win32TextSync, Win32TextMeasurer, B>(
-        &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut self.measurer,
+    var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.dpi_scale };
+    try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
+        &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
     );
-    self.uia.publish(&self.scene.a11y.committed);
+    if (self.scene.take_uia_dirty()) {
+        self.uia.publish(&self.scene.a11y.committed);
+    }
     discard try self.renderer.render_offscreen_rgba(
         self.scene.width,
         self.scene.height,
@@ -356,10 +370,13 @@ pub fn Win32DesktopHost.tick_present(
     self.pump_events();
     let active = self.scene.needs_layout || self.scene.needs_paint;
     if (active) {
-        try prepare_scene_with_text<Win32TextSync, Win32TextMeasurer, B>(
-            &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut self.measurer,
+        var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.dpi_scale };
+        try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
+            &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
         );
-        self.uia.publish(&self.scene.a11y.committed);
+        if (self.scene.take_uia_dirty()) {
+            self.uia.publish(&self.scene.a11y.committed);
+        }
     }
     if let sc = &mut self.surface {
         if (!active) {

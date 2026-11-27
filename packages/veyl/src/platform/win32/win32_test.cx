@@ -278,6 +278,27 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         var dw_diff = p_zero.width - p_one.width;
         if (dw_diff < 0.0) { dw_diff = -dw_diff; }
         assert(dw_diff < 0.001, "tabular-nums Geist digits give identical string width (0x == 1x)");
+
+        var p_zero_cached = ShapedParagraph.new();
+        dw.shape_paragraph(&req_zero, &mut p_zero_cached);
+        assert(p_zero_cached.width == p_zero.width && p_zero_cached.height == p_zero.height
+            && p_zero_cached.glyphs.len() == p_zero.glyphs.len()
+            && p_zero_cached.lines.len() == p_zero.lines.len(),
+            "shape_paragraph cache returns identical paragraph metrics and glyphs");
+
+        var dw_batch_opt: DirectWriteBackend? = null;
+        match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_batch_opt = move d; }, err(_) => {}, };
+        if let dw_batch = move dw_batch_opt {
+            var db = move dw_batch;
+            for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
+                assert(db.stage_font_bytes(lumen_font_bytes(fi)), "staged Geist TTF blob");
+            }
+            assert(db.commit_custom_fonts(), "committed batched Geist fonts in single rebuild");
+            var p_batch = ShapedParagraph.new();
+            db.shape_paragraph(&req_zero, &mut p_batch);
+            assert(p_batch.width > 0.0 && p_batch.glyphs.len() == p_zero.glyphs.len(),
+                "batched font registration shapes identical Geist glyphs");
+        }
         var sub_atlas = GlyphAtlas.new(256, 256, 2);
         dw.rasterize_paragraph_into_atlas_at(&p_zero, 14.0, 1.5, 12.25, &mut sub_atlas);
         assert(sub_atlas.glyph_count() >= 7, "HiDPI subpixel glyphs packed into atlas");

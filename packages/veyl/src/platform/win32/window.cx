@@ -272,6 +272,10 @@ type FnAdjustWindowRectEx = extern C fn(Rect*, u32, i32, u32): i32;
 @target::os("windows")
 type FnSetWindowPos = extern C fn(void*?, void*?, i32, i32, i32, i32, u32): i32;
 @target::os("windows")
+type FnShowWindow = extern C fn(void*?, i32): i32;
+@target::os("windows")
+const SW_SHOW: i32 = 5;
+@target::os("windows")
 type FnPostMessageW = extern C fn(void*?, u32, usize, isize): i32;
 @target::os("windows")
 type FnSendMessageW = extern C fn(void*?, u32, usize, isize): isize;
@@ -744,6 +748,7 @@ pub struct Win32Window {
     fn_set_long: FnSetWindowLongPtrW;
     fn_set_text: FnSetWindowTextW;
     fn_set_pos: FnSetWindowPos;
+    fn_show: FnShowWindow;
     fn_get_dpi: FnGetDpiForWindow?;
     fn_imm_get_ctx: FnImmGetContext?;
     fn_imm_rel_ctx: FnImmReleaseContext?;
@@ -807,6 +812,7 @@ pub fn Win32Window.create(
     let send_msg = try load_sym<FnSendMessageW>(&user32, "SendMessageW");
     let set_text = try load_sym<FnSetWindowTextW>(&user32, "SetWindowTextW");
     let set_pos = try load_sym<FnSetWindowPos>(&user32, "SetWindowPos");
+    let show_win = try load_sym<FnShowWindow>(&user32, "ShowWindow");
     let adj_rect = try load_sym<FnAdjustWindowRectEx>(&user32, "AdjustWindowRectEx");
     let get_win_rect = try load_sym<FnGetWindowRect>(&user32, "GetWindowRect");
     let load_cursor = try load_sym<FnLoadCursorW>(&user32, "LoadCursorW");
@@ -976,6 +982,7 @@ pub fn Win32Window.create(
             fn_set_long: set_long,
             fn_set_text: set_text,
             fn_set_pos: set_pos,
+            fn_show: show_win,
             fn_get_dpi: get_dpi,
             fn_imm_get_ctx: imm_gctx,
             fn_imm_rel_ctx: imm_rctx,
@@ -995,6 +1002,11 @@ pub fn Win32Window.create(
     }
     }
     return err(.window_create_failed);
+}
+
+@target::os("windows")
+pub fn Win32Window.show(self: &Win32Window) {
+    unsafe { discard (self.fn_show)(self.hwnd, SW_SHOW); }
 }
 
 @target::os("windows")

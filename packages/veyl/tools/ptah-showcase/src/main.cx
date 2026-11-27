@@ -8,14 +8,17 @@ import ptah::SceneHost;
 import ptah::compile_ember_ash_showcase;
 import ptah::compile_lumen_full_showcase;
 import ptah::ember_ash_showcase_component_name;
+import ptah::ember_ash_showcase_uib_bytes;
 import ptah::empty_bundle;
 import ptah::encode_qoi;
 import ptah::lumen_font_bytes;
 import ptah::lumen_font_count;
 import ptah::lumen_full_showcase_component_name;
+import ptah::lumen_full_showcase_uib_bytes;
 import ptah::lumen_hero_png_bytes;
 import ptah::lumen_orb_gif_bytes;
 import ptah::monotonic_ms;
+import ptah::monotonic_us;
 @target::os("windows")
 import ptah::Win32DesktopHost;
 @target::os("windows")
@@ -68,6 +71,9 @@ struct CliOpts {
     use_vulkan: bool;
     prefer_warp: bool;
     smoke: bool;
+    bench: bool;
+    validate: bool;
+    emit_uib: bool;
     help: bool;
     dump_dir: String;
 }
@@ -78,6 +84,9 @@ fn parse_opts(): CliOpts {
         use_vulkan: false,
         prefer_warp: false,
         smoke: false,
+        bench: false,
+        validate: false,
+        emit_uib: false,
         help: false,
         dump_dir: String.new(),
     };
@@ -98,6 +107,12 @@ fn parse_opts(): CliOpts {
             opts.prefer_warp = true;
         } else if (sv_equals(v, "--smoke")) {
             opts.smoke = true;
+        } else if (sv_equals(v, "--bench")) {
+            opts.bench = true;
+        } else if (sv_equals(v, "--validate")) {
+            opts.validate = true;
+        } else if (sv_equals(v, "--emit-uib")) {
+            opts.emit_uib = true;
         } else if (sv_equals(v, "--dump-dir") && i + 1 < raw.len()) {
             i += 1;
             match raw[i].to_str() {
@@ -156,9 +171,7 @@ fn apply_showcase_mode<B: Backend>(
     var mounted = *has_mounted;
     if (mode == MODE_EMBER_ASH) {
         if (!*has_mounted || !*loaded_is_ember) {
-            let proj = compile_ember_ash_showcase();
-            if (!proj.ok || proj.diags.has_errors) { return false; }
-            var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+            var bun = match Bundle.load(ember_ash_showcase_uib_bytes()) { ok(b) => move b, err(_) => empty_bundle(), };
             mounted = scene.mount_bundle_component(move bun, ember_ash_showcase_component_name());
             *has_mounted = mounted;
             *loaded_is_ember = true;
@@ -166,9 +179,7 @@ fn apply_showcase_mode<B: Backend>(
         renderer.cfg.reduce_transparency = false;
     } else {
         if (!*has_mounted || *loaded_is_ember) {
-            let proj = compile_lumen_full_showcase();
-            if (!proj.ok || proj.diags.has_errors) { return false; }
-            var bun = match Bundle.load(proj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+            var bun = match Bundle.load(lumen_full_showcase_uib_bytes()) { ok(b) => move b, err(_) => empty_bundle(), };
             mounted = scene.mount_bundle_component(move bun, lumen_full_showcase_component_name());
             *has_mounted = mounted;
             *loaded_is_ember = false;
@@ -275,10 +286,46 @@ fn map_hotkey_mode(k: u32): u32? {
     return null;
 }
 
+fn push_u64(out: &mut String, v: u64) {
+    if (v == 0) {
+        out.push_str("0");
+        return;
+    }
+    var digits = ArrayList<u8>.new();
+    var cur = v;
+    while (cur > 0) {
+        let d = (cur % 10) as u8;
+        digits.push(48 + d);
+        cur /= 10;
+    }
+    var j = digits.len();
+    while (j > 0) {
+        j -= 1;
+        let b: u8[1] = [digits[j]];
+        out.push_str(String.from_utf8_lossy(b[0..1]).view());
+    }
+}
+
+fn push_kv_us(out: &mut String, key: StringView, us: u64) {
+    out.push_str(" ");
+    out.push_str(key);
+    out.push_str("=");
+    push_u64(out, us);
+}
+
+fn should_enable_validation(opts: &CliOpts): bool {
+    return opts.smoke || opts.validate || !opts.dump_dir.view().bytes().is_empty();
+}
+
 @target::os("windows")
 fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
+    let t_start = monotonic_us();
     var idesc = InstanceDesc.defaults();
-    idesc.debug = DebugLevel.validation;
+    if (should_enable_validation(opts)) {
+        idesc.debug = DebugLevel.validation;
+    } else {
+        idesc.debug = DebugLevel.off;
+    }
     idesc.allow_software = true;
 
     var inst_opt: Instance<B>? = null;
@@ -289,10 +336,11 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             return 2;
         },
     };
+    let t_inst = monotonic_us();
 
     if let inst = move inst_opt {
         let adapter_idx = pick_adapter<B>(&inst, opts.prefer_warp);
-        let visible = !opts.smoke && opts.dump_dir.view().bytes().is_empty();
+        let want_window = !opts.smoke && !opts.bench && opts.dump_dir.view().bytes().is_empty();
         var host_opt: Win32DesktopHost<B>? = null;
         match Win32DesktopHost<B>.open(
             &inst,
@@ -300,7 +348,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             mode_title(opts.mode),
             SHOWCASE_W,
             SHOWCASE_H,
-            visible,
+            false,
             true,
             RendererConfig.defaults(),
         ) {
@@ -310,14 +358,17 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 return 2;
             },
         };
+        let t_host = monotonic_us();
 
         if let h0 = move host_opt {
             var host = move h0;
             for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
-                discard host.register_font_bytes(lumen_font_bytes(fi));
+                discard host.stage_font_bytes(lumen_font_bytes(fi));
             }
+            discard host.commit_fonts();
             discard host.scene.register_image_bytes("lumen_hero.png", lumen_hero_png_bytes());
             discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
+            let t_assets = monotonic_us();
             var cur_mode = opts.mode;
             var has_mounted = false;
             var loaded_is_ember = false;
@@ -326,6 +377,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 (move host).close();
                 return 2;
             }
+            let t_mount = monotonic_us();
             discard set_window_dark_mode(host.window.hwnd_raw(), mode_is_dark(cur_mode));
 
             if (!opts.dump_dir.view().bytes().is_empty()) {
@@ -392,6 +444,63 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 return 1;
             }
 
+            if (opts.bench) {
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                let t_first = monotonic_us();
+                var sline = String.from("SHOWCASE_BENCH_STARTUP backend=");
+                if (opts.use_vulkan) { sline.push_str("vulkan"); } else { sline.push_str("d3d12"); }
+                push_kv_us(&mut sline, "instance_us", t_inst - t_start);
+                push_kv_us(&mut sline, "host_open_us", t_host - t_inst);
+                push_kv_us(&mut sline, "fonts_media_us", t_assets - t_host);
+                push_kv_us(&mut sline, "uix_mount_us", t_mount - t_assets);
+                push_kv_us(&mut sline, "first_frame_us", t_first - t_mount);
+                push_kv_us(&mut sline, "total_startup_us", t_first - t_start);
+                discard io::println(sline.view());
+
+                var ftimes = ArrayList<u64>.new();
+                var total_f_us: u64 = 0;
+                for (var fi: usize = 0; fi < 30; fi += 1) {
+                    if (fi == 5) { discard click_a11y_button(&mut host.scene, "Actions"); }
+                    else if (fi == 10) { discard click_a11y_button(&mut host.scene, "Primary accent button"); }
+                    else if (fi == 15) { discard click_a11y_button(&mut host.scene, "Inputs"); }
+                    else if (fi == 22) { discard click_a11y_button(&mut host.scene, "Overview and Shell"); }
+                    host.scene.dispatch_pointer_move((120 + (fi * 24) % 900) as f32, (160 + (fi * 17) % 480) as f32);
+                    host.scene.needs_paint = true;
+                    let ft0 = monotonic_us();
+                    discard host.scene.tick_animations(monotonic_ms());
+                    match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                    let dt = monotonic_us() - ft0;
+                    ftimes.push(dt);
+                    total_f_us += dt;
+                }
+                for (var a: usize = 1; a < ftimes.len(); a += 1) {
+                    let key = ftimes[a];
+                    var b: usize = a;
+                    while (b > 0 && ftimes[b - 1] > key) {
+                        ftimes[b] = ftimes[b - 1];
+                        b -= 1;
+                    }
+                    ftimes[b] = key;
+                }
+                let avg_us = total_f_us / (ftimes.len() as u64);
+                let min_us = ftimes[0];
+                let p95_idx = (ftimes.len() * 95) / 100;
+                let p95_us = ftimes[p95_idx];
+                let max_us = ftimes[ftimes.len() - 1];
+                let rendered = host.scene.frames_rendered;
+                (move host).close();
+
+                var fline = String.from("SHOWCASE_BENCH_FRAMES backend=");
+                if (opts.use_vulkan) { fline.push_str("vulkan"); } else { fline.push_str("d3d12"); }
+                push_kv_us(&mut fline, "frames_total", rendered);
+                push_kv_us(&mut fline, "avg_us", avg_us);
+                push_kv_us(&mut fline, "min_us", min_us);
+                push_kv_us(&mut fline, "p95_us", p95_us);
+                push_kv_us(&mut fline, "max_us", max_us);
+                discard io::println(fline.view());
+                return 0;
+            }
+
             if (opts.smoke) {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 let c1 = click_a11y_button(&mut host.scene, "Actions");
@@ -422,6 +531,10 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 return 1;
             }
 
+            if (want_window) {
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                host.window.show();
+            }
             discard io::println("Ptah Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [F12] Inspector  [S] Save QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
@@ -453,8 +566,6 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                         }
                         if (res.skipped_idle && !host.scene.has_active_animations()) {
                             thread::sleep(Duration.from_millis(8));
-                        } else if (host.scene.has_active_animations()) {
-                            thread::sleep(Duration.from_millis(4));
                         }
                     },
                     err(e) => {
@@ -485,8 +596,13 @@ fn run_platform(opts: &CliOpts): i32 {
 
 @target::os("linux")
 fn run_platform(opts: &CliOpts): i32 {
+    let t_start = monotonic_us();
     var idesc = InstanceDesc.defaults();
-    idesc.debug = DebugLevel.validation;
+    if (should_enable_validation(opts)) {
+        idesc.debug = DebugLevel.validation;
+    } else {
+        idesc.debug = DebugLevel.off;
+    }
     idesc.allow_software = true;
 
     var inst_opt: Instance<Vulkan>? = null;
@@ -497,10 +613,11 @@ fn run_platform(opts: &CliOpts): i32 {
             return 2;
         },
     };
+    let t_inst = monotonic_us();
 
     if let inst = move inst_opt {
         let adapter_idx = pick_adapter<Vulkan>(&inst, opts.prefer_warp);
-        let visible = !opts.smoke && opts.dump_dir.view().bytes().is_empty();
+        let visible = !opts.smoke && !opts.bench && opts.dump_dir.view().bytes().is_empty();
         var host_opt: LinuxDesktopHost<Vulkan>? = null;
         match LinuxDesktopHost<Vulkan>.open_with_backend(
             &inst,
@@ -522,6 +639,7 @@ fn run_platform(opts: &CliOpts): i32 {
                 return 2;
             },
         };
+        let t_host = monotonic_us();
 
         if let h0 = move host_opt {
             var host = move h0;
@@ -530,6 +648,7 @@ fn run_platform(opts: &CliOpts): i32 {
             }
             discard host.scene.register_image_bytes("lumen_hero.png", lumen_hero_png_bytes());
             discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
+            let t_assets = monotonic_us();
             var cur_mode = opts.mode;
             var has_mounted = false;
             var loaded_is_ember = false;
@@ -537,6 +656,62 @@ fn run_platform(opts: &CliOpts): i32 {
                 discard io::eprintln("Failed to compile/mount showcase");
                 (move host).close();
                 return 2;
+            }
+            let t_mount = monotonic_us();
+
+            if (opts.bench) {
+                match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                let t_first = monotonic_us();
+                var sline = String.from("SHOWCASE_BENCH_STARTUP backend=vulkan");
+                push_kv_us(&mut sline, "instance_us", t_inst - t_start);
+                push_kv_us(&mut sline, "host_open_us", t_host - t_inst);
+                push_kv_us(&mut sline, "fonts_media_us", t_assets - t_host);
+                push_kv_us(&mut sline, "uix_mount_us", t_mount - t_assets);
+                push_kv_us(&mut sline, "first_frame_us", t_first - t_mount);
+                push_kv_us(&mut sline, "total_startup_us", t_first - t_start);
+                discard io::println(sline.view());
+
+                var ftimes = ArrayList<u64>.new();
+                var total_f_us: u64 = 0;
+                for (var fi: usize = 0; fi < 30; fi += 1) {
+                    if (fi == 5) { discard click_a11y_button(&mut host.scene, "Actions"); }
+                    else if (fi == 10) { discard click_a11y_button(&mut host.scene, "Primary accent button"); }
+                    else if (fi == 15) { discard click_a11y_button(&mut host.scene, "Inputs"); }
+                    else if (fi == 22) { discard click_a11y_button(&mut host.scene, "Overview and Shell"); }
+                    host.scene.dispatch_pointer_move((120 + (fi * 24) % 900) as f32, (160 + (fi * 17) % 480) as f32);
+                    host.scene.needs_paint = true;
+                    let ft0 = monotonic_us();
+                    discard host.scene.tick_animations(monotonic_ms());
+                    match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
+                    let dt = monotonic_us() - ft0;
+                    ftimes.push(dt);
+                    total_f_us += dt;
+                }
+                for (var a: usize = 1; a < ftimes.len(); a += 1) {
+                    let key = ftimes[a];
+                    var b: usize = a;
+                    while (b > 0 && ftimes[b - 1] > key) {
+                        ftimes[b] = ftimes[b - 1];
+                        b -= 1;
+                    }
+                    ftimes[b] = key;
+                }
+                let avg_us = total_f_us / (ftimes.len() as u64);
+                let min_us = ftimes[0];
+                let p95_idx = (ftimes.len() * 95) / 100;
+                let p95_us = ftimes[p95_idx];
+                let max_us = ftimes[ftimes.len() - 1];
+                let rendered = host.scene.frames_rendered;
+                (move host).close();
+
+                var fline = String.from("SHOWCASE_BENCH_FRAMES backend=vulkan");
+                push_kv_us(&mut fline, "frames_total", rendered);
+                push_kv_us(&mut fline, "avg_us", avg_us);
+                push_kv_us(&mut fline, "min_us", min_us);
+                push_kv_us(&mut fline, "p95_us", p95_us);
+                push_kv_us(&mut fline, "max_us", max_us);
+                discard io::println(fline.view());
+                return 0;
             }
 
             if (opts.smoke) {
@@ -596,8 +771,6 @@ fn run_platform(opts: &CliOpts): i32 {
                         }
                         if (res.skipped_idle && !host.scene.has_active_animations()) {
                             thread::sleep(Duration.from_millis(8));
-                        } else if (host.scene.has_active_animations()) {
-                            thread::sleep(Duration.from_millis(4));
                         }
                     },
                     err(e) => {
@@ -618,8 +791,37 @@ fn run_platform(opts: &CliOpts): i32 {
     return 2;
 }
 
+fn emit_uib_files(): i32 {
+    let lp = compile_lumen_full_showcase();
+    if (!lp.ok || lp.diags.has_errors) {
+        discard io::eprintln("Failed to compile lumen_full_showcase.uix");
+        return 1;
+    }
+    match fs::write_atomic("examples/design_systems/lumen/lumen_full_showcase.uib", lp.uib.as_slice()) {
+        ok() => {},
+        err(_) => {
+            discard io::eprintln("Failed to write examples/design_systems/lumen/lumen_full_showcase.uib");
+            return 1;
+        },
+    };
+    let ep = compile_ember_ash_showcase();
+    if (!ep.ok || ep.diags.has_errors) {
+        discard io::eprintln("Failed to compile ember_ash_showcase.uix");
+        return 1;
+    }
+    match fs::write_atomic("examples/design_systems/ember_ash/ember_ash_showcase.uib", ep.uib.as_slice()) {
+        ok() => {},
+        err(_) => {
+            discard io::eprintln("Failed to write examples/design_systems/ember_ash/ember_ash_showcase.uib");
+            return 1;
+        },
+    };
+    discard io::println("SHOWCASE_EMIT_UIB_OK");
+    return 0;
+}
+
 fn print_help() {
-    discard io::println("Usage: ptah_showcase [--mode lumen-light|lumen-dark|lumen-lite|ember] [--vulkan] [--warp] [--smoke] [--dump-dir DIR]");
+    discard io::println("Usage: ptah_showcase [--mode lumen-light|lumen-dark|lumen-lite|ember] [--vulkan] [--warp] [--smoke] [--bench] [--validate] [--emit-uib] [--dump-dir DIR]");
     discard io::println("Interactive keys: 1=Lumen Light, 2=Lumen Dark, 3=Lumen Lite, 4=Ember & Ash, S=Save QOI, Esc=Quit");
 }
 
@@ -627,6 +829,11 @@ fn main() {
     let opts = parse_opts();
     if (opts.help) {
         print_help();
+        return;
+    }
+    if (opts.emit_uib) {
+        let rc = emit_uib_files();
+        if (rc != 0) { process::exit(rc as i64); }
         return;
     }
     let code = run_platform(&opts);

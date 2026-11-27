@@ -71,6 +71,8 @@ import text::edit::EditController;
 import tree::node_store::CLIP_PATH_INSET;
 import tree::node_store::DIRTY_ALL_OWN;
 import tree::node_store::DIRTY_ALL_SUBTREE;
+import tree::node_store::DIRTY_OWN_A11Y;
+import tree::node_store::DIRTY_SUBTREE_A11Y;
 import tree::node_store::DISPLAY_NONE;
 import tree::node_store::FLAG_CLIP;
 import tree::node_store::FLAG_HIDDEN;
@@ -99,6 +101,7 @@ struct RegisteredMedia {
     width: u32;
     height: u32;
     is_anim: bool;
+    used_in_scene: bool;
     static_rgba: ArrayList<u8>;
     anim: AnimatedImage;
     frame_idx: usize;
@@ -193,6 +196,8 @@ pub struct SceneHost {
     action_names: ArrayList<String>;
     action_reg_names: ArrayList<String>;
     action_reg_ctxs: ArrayList<String>;
+    pub a11y_dirty: bool;
+    pub uia_dirty: bool;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -273,7 +278,15 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         action_names: ArrayList<String>.new(),
         action_reg_names: ArrayList<String>.new(),
         action_reg_ctxs: ArrayList<String>.new(),
+        a11y_dirty: true,
+        uia_dirty: true,
     };
+}
+
+pub fn SceneHost.take_uia_dirty(self: &mut SceneHost): bool {
+    let was = self.uia_dirty;
+    self.uia_dirty = false;
+    return was;
 }
 
 pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, data: Slice<u8>): bool {
@@ -312,6 +325,7 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
                         width: w,
                         height: h,
                         is_anim: anim_flag,
+                        used_in_scene: false,
                         static_rgba: ArrayList<u8>.new(),
                         anim: move an,
                         frame_idx: 0,
@@ -343,6 +357,7 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
                     width: dec.width,
                     height: dec.height,
                     is_anim: false,
+                    used_in_scene: false,
                     static_rgba: move dec.rgba,
                     anim: AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
                     frame_idx: 0,
@@ -359,7 +374,7 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
 
 pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
-        if (self.media_items[i].is_anim) { return true; }
+        if (self.media_items[i].is_anim && self.media_items[i].used_in_scene) { return true; }
     }
     return false;
 }
@@ -368,7 +383,7 @@ pub fn SceneHost.tick_media(self: &mut SceneHost, now_ms: u64): bool {
     var advanced = false;
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
         let m = &mut self.media_items[i];
-        if (!m.is_anim || m.anim.frames.len() <= 1) { continue; }
+        if (!m.is_anim || !m.used_in_scene || m.anim.frames.len() <= 1) { continue; }
         if (m.next_frame_ms == 0) {
             var d = m.anim.frames[m.frame_idx].delay_ms as u64;
             if (d < 20) { d = 100; }
@@ -431,6 +446,8 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
     }
     self.needs_layout = true;
     self.needs_paint = true;
+    self.a11y_dirty = false;
+    self.uia_dirty = true;
     discard self.a11y.publish(&self.store, self.root, self.focus.focused);
 }
 
@@ -1345,6 +1362,8 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
         while (cur.is_valid() && self.store.is_alive(cur)) {
             if (self.focus.focus(&self.store, cur, false)) {
                 did_focus = true;
+                self.a11y_dirty = false;
+                self.uia_dirty = true;
                 discard self.a11y.publish(&self.store, self.root, self.focus.focused);
                 break;
             }
@@ -1356,6 +1375,8 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
         }
         if (!did_focus && self.focus.focused.is_valid()) {
             self.focus.blur();
+            self.a11y_dirty = false;
+            self.uia_dirty = true;
             discard self.a11y.publish(&self.store, self.root, self.focus.focused);
         }
         let next_focus = self.focus.focused;
@@ -1973,6 +1994,8 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
         let prev_focus = self.focus.focused;
         self.focus_visible = true;
         discard self.focus.tab_move(&self.store, self.root, (m & MOD_SHIFT) != 0);
+        self.a11y_dirty = false;
+        self.uia_dirty = true;
         discard self.a11y.publish(&self.store, self.root, self.focus.focused);
         let next_focus = self.focus.focused;
         self.scroll_node_into_view(next_focus);
@@ -2624,7 +2647,8 @@ fn abs_f32_host(v: f32): f32 {
     return v;
 }
 
-fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32) {
+fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visible: bool) {
+    let vis = anc_visible && (scene.store.link_at(slot).flags & FLAG_HIDDEN) == 0;
     let has_pe = scene.store.paint_ext_at(slot) != null;
     if (has_pe) {
         let nid = scene.store.node_id_at(slot);
@@ -2659,6 +2683,9 @@ fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32) {
             var mh: u32 = 0;
             for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
                 if (scene.media_items[mi].name == img_src.view()) {
+                    if (vis) {
+                        scene.media_items[mi].used_in_scene = true;
+                    }
                     found_gid = scene.media_items[mi].gpu_id;
                     mw = scene.media_items[mi].width;
                     mh = scene.media_items[mi].height;
@@ -2766,7 +2793,7 @@ fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32) {
     }
     var ch = scene.store.link_at(slot).first_child;
     while (ch != NONE_SLOT) {
-        resolve_scene_media_and_svgs(scene, ch);
+        resolve_scene_media_and_svgs(scene, ch, vis);
         ch = scene.store.link_at(ch).next_sibling;
     }
 }
@@ -2870,6 +2897,7 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
     if (!scene.needs_layout && !scene.needs_paint) {
         return ok();
     }
+    var layout_ran = false;
     if (scene.needs_layout && scene.store.is_alive(scene.root)) {
         scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
         if (scene.has_comp && scene.comp.update_container_queries(&mut scene.store)) {
@@ -2877,11 +2905,20 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
         }
         position_anchored_overlays_rec(&mut scene.store, scene.root.index(), scene.root.index(), scene.width as f32, scene.height as f32);
         scene.needs_layout = false;
+        layout_ran = true;
     }
     if (scene.store.is_alive(scene.root)) {
+        for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+            scene.media_items[mi].used_in_scene = false;
+        }
         let root_slot = scene.root.index();
-        resolve_scene_media_and_svgs(scene, root_slot);
-        discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
+        resolve_scene_media_and_svgs(scene, root_slot, true);
+        let root_dirty = scene.store.link_at(root_slot).dirty;
+        if (layout_ran || scene.a11y_dirty || (root_dirty & (DIRTY_OWN_A11Y | DIRTY_SUBTREE_A11Y)) != 0) {
+            discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
+            scene.a11y_dirty = false;
+            scene.uia_dirty = true;
+        }
     }
     if (scene.store.is_alive(scene.root)) {
         var fslot: u32 = NONE_SLOT;
@@ -3264,7 +3301,7 @@ test "scene_host_svg_icon_and_image_media_compile_and_emit" {
     var meas = NoopMeasurer {};
     sh.layout.compute(&mut sh.store, sh.root, 200.0, 80.0, &mut meas);
     let rslot = sh.root.index();
-    resolve_scene_media_and_svgs(&mut sh, rslot);
+    resolve_scene_media_and_svgs(&mut sh, rslot, true);
     assert(!sh.svg_cache.is_empty(), "SVG icon cached and compiled");
     var saw_path = false;
     var saw_img = false;
