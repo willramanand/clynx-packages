@@ -51,6 +51,13 @@ pub struct AtlasGlyph {
     pub advance_x: f32;
 }
 
+pub struct AtlasDirtyRect {
+    pub x: u16;
+    pub y: u16;
+    pub w: u16;
+    pub h: u16;
+}
+
 struct Shelf {
     y: u16;
     height: u16;
@@ -62,8 +69,10 @@ struct AtlasPage {
     height: u16;
     next_y: u16;
     dirty: bool;
+    needs_full_upload: bool;
     shelves: ArrayList<Shelf>;
     pixels_a8: ArrayList<u8>;
+    dirty_rects: ArrayList<AtlasDirtyRect>;
 }
 
 fn AtlasPage.new(width: u16, height: u16): AtlasPage {
@@ -75,8 +84,10 @@ fn AtlasPage.new(width: u16, height: u16): AtlasPage {
         height: height,
         next_y: 0,
         dirty: total > 0,
+        needs_full_upload: true,
         shelves: ArrayList<Shelf>.new(),
         pixels_a8: move px,
+        dirty_rects: ArrayList<AtlasDirtyRect>.new(),
     };
 }
 
@@ -174,9 +185,20 @@ pub fn GlyphAtlas.page_is_dirty(self: &GlyphAtlas, page: usize): bool {
     return self.pages[page].dirty;
 }
 
+pub fn GlyphAtlas.page_needs_full_upload(self: &GlyphAtlas, page: usize): bool {
+    if (page >= self.pages.len()) { return false; }
+    return self.pages[page].needs_full_upload;
+}
+
+pub fn GlyphAtlas.page_dirty_rects(self: &GlyphAtlas, page: usize): Slice<AtlasDirtyRect> {
+    return self.pages[page].dirty_rects.as_slice();
+}
+
 pub fn GlyphAtlas.mark_page_clean(self: &mut GlyphAtlas, page: usize) {
     if (page < self.pages.len()) {
         self.pages[page].dirty = false;
+        self.pages[page].needs_full_upload = false;
+        self.pages[page].dirty_rects.clear();
     }
 }
 
@@ -253,6 +275,15 @@ pub fn GlyphAtlas.insert_a8(self: &mut GlyphAtlas, key: GlyphKey, g: &Rasterized
                 }
             }
             self.pages[p].dirty = true;
+            var rx = rect.x;
+            var ry = rect.y;
+            var rw = rect.w + 1;
+            var rh = rect.h + 1;
+            if (rx + rw > self.pages[p].width) { rw = self.pages[p].width - rx; }
+            if (ry + rh > self.pages[p].height) { rh = self.pages[p].height - ry; }
+            if (rw > 0 && rh > 0) {
+                self.pages[p].dirty_rects.push(AtlasDirtyRect { x: rx, y: ry, w: rw, h: rh });
+            }
         }
         let ag = AtlasGlyph {
             rect: rect,
@@ -313,8 +344,20 @@ test "glyph_atlas_a8_pixel_blit_dirty_and_whitespace" {
     assert(ag != null && atlas.page_is_dirty(0), "insert marks page dirty");
     let px = atlas.page_pixels_a8(0);
     assert(px[0] == 10 && px[2] == 30 && px[32] == 40 && px[33] == 255, "alpha pixels blitted into page row stride");
+    assert(atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 1, "first page dirty tracking");
     atlas.mark_page_clean(0);
-    assert(!atlas.page_is_dirty(0), "page marked clean after GPU upload");
+    assert(!atlas.page_is_dirty(0) && !atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 0, "page marked clean after GPU upload");
+
+    // Insert a second glyph -> tracks only incremental sub-rect without full upload
+    var alpha2 = ArrayList<u8>.new();
+    alpha2.push(99); alpha2.push(200);
+    let rg2 = RasterizedGlyph {
+        glyph_id: 43, width: 2, height: 1, bearing_x: 0, bearing_y: 8, advance_x: 6.0, alpha_a8: move alpha2,
+    };
+    let k2 = GlyphKey { font_id: 1, glyph_id: 43, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    assert(atlas.insert_a8(k2, &rg2) != null, "insert second glyph");
+    assert(atlas.page_is_dirty(0) && !atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 1, "incremental sub-rect dirty tracked");
+    atlas.mark_page_clean(0);
 
     // Whitespace 0x0 glyph inserts cleanly
     let ws = RasterizedGlyph {

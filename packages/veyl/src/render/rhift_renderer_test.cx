@@ -43,6 +43,9 @@ import rhift::BufferUsage;
 import rhift::DebugLevel;
 import rhift::Device;
 import rhift::DeviceDesc;
+import rhift::DmabufImportDesc;
+import rhift::ExternalInteropCaps;
+import rhift::ExternalSyncKind;
 import rhift::Faulty;
 import rhift::Format;
 import rhift::FrameGraph;
@@ -2223,5 +2226,700 @@ test "rhift_m4_wic_decode_upload_and_render" {
         }
         }
     }
+    }
+}
+
+// =========================================================================
+// Rhift 2628766 P1-P3 Verification:
+//   - P1: Live SwapchainSurface<B> readback pixels, DamageTracker dirty rects,
+//         FrameGraph effects path over swapchain, resize, idle skip, DComp
+//   - P2: Unchunked StructuredBuffer (1500 quads in 1 draw call),
+//         Format.r8_unorm GlyphAtlas incremental sub-rect uploads (+ WAW barrier)
+//   - P3: Reusable RT multi-color clears (clear_color_unspecified), discard;,
+//         Linux dmabuf / sync_fd interop caps & roundtrip/unsupported semantics
+// =========================================================================
+
+fn make_unchunked_1500_quad_list(): PaintList {
+    var list = PaintList.new();
+    // 50 cols x 30 rows = 1500 quads over a 400x240 target (quad_size = 8x8),
+    // verifying unchunked StructuredBuffer indexing past the legacy 1024-quad limit.
+    let cols: u32 = 50;
+    let rows: u32 = 30;
+    for (var row: u32 = 0; row < rows; row += 1) {
+        for (var col: u32 = 0; col < cols; col += 1) {
+            let x = (col * 8) as f32;
+            let y = (row * 8) as f32;
+            var color: u32 = 0x2080E0FF;
+            if (col == 0 && row == 0) {
+                color = 0xFF3030FF; // Quad #0 top-left: bright red
+            } else if (col == cols - 1 && row == rows - 1) {
+                color = 0x30FF60FF; // Quad #1499 bottom-right: bright green
+            }
+            list.quads.push(QuadInstance {
+                x: x, y: y, w: 8.0, h: 8.0,
+                clip_x: 0.0, clip_y: 0.0, clip_w: 400.0, clip_h: 240.0,
+                radii_packed: 0,
+                color_rgba: color,
+                border_rgba: 0,
+                border_w_packed: 0,
+                uv_x: 0.0, uv_y: 0.0,
+                flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4),
+                payload_offset: 0,
+            });
+        }
+    }
+    list.damage.push(DamageRect { x: 0, y: 0, w: 400, h: 240 });
+    return move list;
+}
+
+fn assert_1500_quad_pixels(px: Slice<u8>) {
+    // Quad #0 center at (4, 4) -> red
+    let q0 = px_at(px, 400, 4, 4);
+    assert(q0[0] >= 240 && q0[1] <= 60 && q0[2] <= 60 && q0[3] == 255, "quad #0 red pixel");
+    // Middle quad (#725) around (200, 120) -> blue
+    let qmid = px_at(px, 400, 200, 120);
+    assert(qmid[0] <= 50 && abs_diff_u8(qmid[1], 128) <= 4 && qmid[2] >= 210 && qmid[3] == 255, "quad #725 blue pixel");
+    // Quad #1499 (past 1024!) at (396, 236) -> green
+    let q_last = px_at(px, 400, 396, 236);
+    assert(q_last[0] <= 60 && q_last[1] >= 240 && q_last[2] <= 110 && q_last[3] == 255, "quad #1499 green pixel");
+}
+
+fn verify_swapchain_live_cycle<B: Backend>(
+    r: &mut RhiftRenderer<B>,
+    sc: &mut SwapchainSurface<B>,
+    m2_list: &PaintList,
+    fx_list: &PaintList,
+) {
+    let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
+    let ext1 = sc.swap.extent();
+    var px1 = ArrayList<u8>.new();
+    var p1_ok = false;
+    match sc.render_and_present_readback(r, m2_list, clear, false, &mut px1) {
+        ok(res) => {
+            p1_ok = res.presented && !res.skipped_idle && res.quad_batches == 1 && res.draw_calls >= 1 && r.last_dirty_rects_sent >= 1;
+        },
+        err(_) => { assert(false, "P1 live swapchain readback 1"); },
+    }
+    assert(p1_ok, "P1 live swapchain presented with dirty rects");
+    assert(px1.len() == (ext1.width * ext1.height * 4) as usize, "P1 swapchain readback size 1");
+    assert_m2_pixels(px1.as_slice(), ext1.width);
+
+    // Resize + render at new extent (resets DXGI invisible-window occlusion latch cleanly;
+    // Vulkan WSI may clamp to OS window client extent).
+    var rsz_ok = false;
+    match sc.resize(r, 200, 140) { ok() => { rsz_ok = true; }, err(_) => {} }
+    assert(rsz_ok, "P1 swapchain resize 200x140");
+    let ext2 = sc.swap.extent();
+    var px2 = ArrayList<u8>.new();
+    var p2_ok = false;
+    match sc.render_and_present_readback(r, m2_list, clear, false, &mut px2) {
+        ok(res) => { p2_ok = res.presented; },
+        err(_) => { assert(false, "P1 live swapchain post-resize"); },
+    }
+    assert(p2_ok, "P1 post-resize present");
+    assert(px2.len() == (ext2.width * ext2.height * 4) as usize, "P1 resized readback size");
+    assert_m2_pixels(px2.as_slice(), ext2.width);
+
+    // Resize to 256x128 and render FrameGraph effects (blend layers + Kawase backdrop) into swapchain
+    var rsz_fx_ok = false;
+    match sc.resize(r, 256, 128) { ok() => { rsz_fx_ok = true; }, err(_) => {} }
+    assert(rsz_fx_ok, "P1 swapchain resize 256x128 for FrameGraph effects");
+    let ext_fx = sc.swap.extent();
+    var px_fx = ArrayList<u8>.new();
+    match sc.render_and_present_readback(r, fx_list, clear, false, &mut px_fx) {
+        ok(res) => {
+            assert(res.presented, "P1 fx swapchain presented");
+            assert(res.layer_passes > 0, "P1 fx swapchain layer_passes > 0");
+            assert(res.backdrop_passes > 0, "P1 fx swapchain backdrop_passes > 0");
+            assert(r.last_graph_passes > 0, "P1 fx swapchain last_graph_passes > 0");
+        },
+        err(_) => { assert(false, "P1 live swapchain effects"); },
+    }
+    assert(px_fx.len() == (ext_fx.width * ext_fx.height * 4) as usize, "P1 fx readback size");
+    // Verify blend normal 0.5 at (32, 28) -> ~(128, 0, 0) directly in live swapchain backbuffer
+    let fx_p0 = px_at(px_fx.as_slice(), ext_fx.width, 32, 28);
+    assert(abs_diff_u8(fx_p0[0], 128) <= 4 && fx_p0[1] <= 4 && fx_p0[2] <= 4, "P1 FrameGraph BLEND_NORMAL live swapchain pixel");
+
+    // Idle frame (empty damage) must zero-present
+    let idle = PaintList.new();
+    var idle_ok = false;
+    let prev_skips = r.idle_present_skips;
+    match sc.render_and_present(r, &idle, clear, false) {
+        ok(res) => { idle_ok = res.skipped_idle && !res.presented && r.idle_present_skips == prev_skips + 1; },
+        err(_) => { assert(false, "P1 swapchain idle"); },
+    }
+    assert(idle_ok, "P1 swapchain idle skip");
+}
+
+test "rhift_p1_and_p2_validated_null_features_and_p3_caps" {
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(InstanceDesc.defaults()) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Validated<Null> inst"); },
+    }
+    if let inst = move inst_opt {
+        var r_opt: RhiftRenderer<Validated<Null>>? = null;
+        match RhiftRenderer<Validated<Null>>.new(&inst, 0, RendererConfig.defaults()) {
+            ok(r) => { r_opt = move r; },
+            err(_) => { assert(false, "Validated<Null> renderer"); },
+        }
+        if let r_init = move r_opt {
+            var r = move r_init;
+            // P2: 1500 quads must emit 1 unchunked draw call
+            let big = make_unchunked_1500_quad_list();
+            var px = ArrayList<u8>.new();
+            var single_draw = false;
+            match r.render_offscreen_rgba(400, 240, &big, [0.0, 0.0, 0.0, 1.0], &mut px) {
+                ok(res) => { single_draw = res.draw_calls == 1 && res.quad_batches == 1; },
+                err(_) => {},
+            }
+            assert(single_draw, "Null 1500 quads in 1 draw call");
+
+            // P1: Live headless swapchain dirty rects + effects FrameGraph
+            var sc_opt: SwapchainSurface<Validated<Null>>? = null;
+            unsafe {
+                match SwapchainSurface<Validated<Null>>.create(&mut r, NativeWindow.headless, 160, 120, AlphaMode.opaque, true) {
+                    ok(s) => { sc_opt = move s; },
+                    err(_) => {},
+                }
+            }
+            if let sc_init = move sc_opt {
+                var sc = move sc_init;
+                let m2 = make_m2_paint_list();
+                var fx = make_m4_layers_and_blur_list();
+                fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
+                var sc_px = ArrayList<u8>.new();
+                var p_ok = false;
+                match sc.render_and_present_readback(&mut r, &m2, [0.04, 0.08, 0.16, 1.0], false, &mut sc_px) {
+                    ok(res) => { p_ok = res.presented && r.last_dirty_rects_sent == 1; },
+                    err(_) => {},
+                }
+                assert(p_ok, "Null swapchain dirty rect readback");
+                var fx_ok = false;
+                match sc.render_and_present(&mut r, &fx, [0.04, 0.08, 0.16, 1.0], false) {
+                    ok(res) => { fx_ok = res.presented && r.last_graph_passes > 0; },
+                    err(_) => {},
+                }
+                assert(fx_ok, "Null swapchain FrameGraph effects");
+                (move sc).close(&mut r);
+            } else {
+                assert(false, "Null swapchain create");
+            }
+
+            // P3: dmabuf / sync_fd caps & unsupported check on Null
+            let caps = r.external_interop_caps();
+            assert(!caps.dmabuf_export && !caps.dmabuf_import && !caps.sync_fd_export && !caps.sync_fd_import, "Null reports no dmabuf/sync_fd");
+            var u_ok = false;
+            var u_usage = Flags<TextureUsage>.empty();
+            u_usage.insert(.sampled);
+            match r.create_exportable_dmabuf(64, 64, u_usage) {
+                ok(exp) => {
+                    (move exp).abandon();
+                },
+                err(e) => {
+                    match e {
+                        .unsupported { feature: _ } => { u_ok = true; },
+                        _ => {},
+                    }
+                },
+            }
+            assert(u_ok, "Null create_exportable_dmabuf returns .unsupported");
+            var sf_ok = false;
+            match r.export_sync_fd(ExternalSyncKind.sync_fd) {
+                ok(_) => {},
+                err(e) => { match e { .unsupported { feature: _ } => { sf_ok = true; }, _ => {}, } },
+            }
+            assert(sf_ok, "Null export_sync_fd returns .unsupported");
+            var sfi_ok = false;
+            unsafe {
+                match r.import_wait_sync_fd(-1, ExternalSyncKind.sync_fd) {
+                    ok() => {},
+                    err(e) => { match e { .unsupported { feature: _ } => { sfi_ok = true; }, _ => {}, } },
+                }
+            }
+            assert(sfi_ok, "Null import_wait_sync_fd returns .unsupported");
+            assert(r.debug_message_count() == 0, "Validated<Null> 0 hazards");
+            (move r).close();
+        }
+    }
+
+    // Faulty<Null> OOM sweep over live SwapchainSurface + FrameGraph effects (must leak 0 HAL objects)
+    var reached_live_ok = false;
+    var fx_oom = make_m4_layers_and_blur_list();
+    fx_oom.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
+    let m2_oom = make_m2_paint_list();
+    var fail_at: u64 = 1;
+    while (fail_at <= 128) {
+        rhift::faulty_reset();
+        rhift::faulty_arm_oom_at(fail_at);
+        match Instance<Faulty<Null>>.create(InstanceDesc.defaults()) {
+            ok(finst) => {
+                match RhiftRenderer<Faulty<Null>>.new(&finst, 0, RendererConfig.defaults()) {
+                    ok(fr_init) => {
+                        var fr = move fr_init;
+                        var fsc_opt: SwapchainSurface<Faulty<Null>>? = null;
+                        unsafe {
+                            match SwapchainSurface<Faulty<Null>>.create(&mut fr, NativeWindow.headless, 160, 120, AlphaMode.opaque, true) {
+                                ok(s) => { fsc_opt = move s; },
+                                err(_) => {},
+                            }
+                        }
+                        if let fsc_init = move fsc_opt {
+                            var fsc = move fsc_init;
+                            var tmp_px = ArrayList<u8>.new();
+                            var ok1 = false;
+                            match fsc.render_and_present_readback(&mut fr, &m2_oom, [0.0, 0.0, 0.0, 1.0], false, &mut tmp_px) {
+                                ok(_) => { ok1 = true; },
+                                err(_) => {},
+                            }
+                            var ok2 = false;
+                            match fsc.render_and_present(&mut fr, &fx_oom, [0.0, 0.0, 0.0, 1.0], false) {
+                                ok(_) => { ok2 = true; },
+                                err(_) => {},
+                            }
+                            if (ok1 && ok2) { reached_live_ok = true; }
+                            (move fsc).close(&mut fr);
+                        }
+                        (move fr).close();
+                    },
+                    err(_) => {},
+                }
+            },
+            err(_) => {},
+        }
+        assert(rhift::faulty_live_objects() == 0, "Faulty<Null> live swapchain+FrameGraph OOM sweep leaves 0 HAL leaks");
+        if (reached_live_ok) { break; }
+        fail_at += 1;
+    }
+    assert(reached_live_ok, "Faulty<Null> live swapchain+FrameGraph OOM sweep reached full success");
+    rhift::faulty_reset();
+}
+
+@target::os("windows")
+fn run_d3d12_p1_p2_p3_suite(allow_sw: bool) {
+    var d_idesc = InstanceDesc.defaults();
+    d_idesc.debug = DebugLevel.validation;
+    d_idesc.allow_software = allow_sw;
+    var d_inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(d_idesc) { ok(i) => { d_inst_opt = move i; }, err(_) => { return; }, }
+    if let d_inst = move d_inst_opt {
+        let ads = d_inst.adapters();
+        var ad_idx: usize? = null;
+        for (var i: usize = 0; i < ads.len(); i += 1) {
+            if (allow_sw && ads[i].kind == AdapterKind.software) { ad_idx = i; break; }
+            if (!allow_sw && ads[i].kind != AdapterKind.software) { ad_idx = i; break; }
+        }
+        if let idx = ad_idx {
+            var dr_opt: RhiftRenderer<D3d12>? = null;
+            match RhiftRenderer<D3d12>.new(&d_inst, idx, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "D3D12 suite renderer"); }, }
+            if let dr_init = move dr_opt {
+                var dr = move dr_init;
+
+                // P2a: Unchunked 1500 quads in 1 draw call
+                let big = make_unchunked_1500_quad_list();
+                var big_px = ArrayList<u8>.new();
+                var single_dc = false;
+                match dr.render_offscreen_rgba(400, 240, &big, [0.0, 0.0, 0.0, 1.0], &mut big_px) {
+                    ok(res) => { single_dc = res.draw_calls == 1 && res.quad_batches == 1; },
+                    err(_) => { assert(false, "D3D12 1500 quads"); },
+                }
+                assert(single_dc, "D3D12 1500 quads == 1 draw_call");
+                assert_1500_quad_pixels(big_px.as_slice());
+
+                // P3a: Varying theme clear colors on reusable RTs emit 0 D3D12 820/821 warnings
+                var empty_scene = PaintList.new();
+                var rt_px = ArrayList<u8>.new();
+                match dr.render_offscreen_rgba(64, 64, &empty_scene, [0.9, 0.1, 0.1, 1.0], &mut rt_px) { ok(_) => {}, err(_) => { assert(false, "RT clear 1"); }, }
+                match dr.render_offscreen_rgba(64, 64, &empty_scene, [0.1, 0.9, 0.2, 1.0], &mut rt_px) { ok(_) => {}, err(_) => { assert(false, "RT clear 2"); }, }
+                match dr.render_offscreen_rgba(64, 64, &empty_scene, [0.1, 0.2, 0.9, 1.0], &mut rt_px) { ok(_) => {}, err(_) => { assert(false, "RT clear 3"); }, }
+                assert(px_at(rt_px.as_slice(), 64, 16, 16)[2] >= 220, "reusable RT updated clear color");
+
+                // P1: Live HWND + waitable swapchain readback + dirty rects + FrameGraph effects
+                let m2 = make_m2_paint_list();
+                var fx = make_m4_layers_and_blur_list();
+                fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
+                var win_opt: Win32Window? = null;
+                match Win32Window.create("Ptah P1 Live Swapchain", 160, 120, false, ChromeConfig.none()) {
+                    ok(w) => { win_opt = move w; },
+                    err(_) => { assert(false, "D3D12 Win32Window"); },
+                }
+                if let win = &win_opt {
+                    var sc_opt: SwapchainSurface<D3d12>? = null;
+                    unsafe {
+                        match SwapchainSurface<D3d12>.create(
+                            &mut dr, NativeWindow.win32 { hwnd: win.native_hwnd(), hinstance: win.native_hinstance() },
+                            160, 120, AlphaMode.opaque, true)
+                        {
+                            ok(s) => { sc_opt = move s; },
+                            err(_) => {},
+                        }
+                    }
+                    if let sc_init = move sc_opt {
+                        var sc = move sc_init;
+                        verify_swapchain_live_cycle(&mut dr, &mut sc, &m2, &fx);
+                        (move sc).close(&mut dr);
+                    } else {
+                        assert(false, "D3D12 HWND live swapchain");
+                    }
+                }
+                discard move win_opt;
+
+                // DComp premultiplied live swapchain readback (waitable + multi-frame Present1 dirty rects + FrameGraph)
+                var dc_opt: SwapchainSurface<D3d12>? = null;
+                unsafe {
+                    match SwapchainSurface<D3d12>.create(&mut dr, NativeWindow.dcomp, 256, 128, AlphaMode.premultiplied, true) {
+                        ok(s) => { dc_opt = move s; },
+                        err(_) => {},
+                    }
+                }
+                if let dc_init = move dc_opt {
+                    var dc = move dc_init;
+                    var dc_px = ArrayList<u8>.new();
+                    var dc_ok = false;
+                    match dc.render_and_present_readback(&mut dr, &m2, [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0], false, &mut dc_px) {
+                        ok(res) => { dc_ok = res.presented && dr.last_dirty_rects_sent >= 1; },
+                        err(_) => { assert(false, "DComp readback 1"); },
+                    }
+                    assert(dc_ok, "DComp live readback presented 1");
+                    assert_m2_pixels(dc_px.as_slice(), 256);
+                    // Frame 2 without resize exercises Present1 dirty_rects (or DXGI_STATUS_OCCLUDED if unattached)
+                    var dc_ok2 = false;
+                    match dc.render_and_present_readback(&mut dr, &m2, [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0], false, &mut dc_px) {
+                        ok(res) => { dc_ok2 = (res.presented && dr.last_dirty_rects_sent >= 1) || res.occluded; },
+                        err(_) => { assert(false, "DComp readback 2"); },
+                    }
+                    assert(dc_ok2, "DComp live readback presented 2 or occluded");
+                    // Resize clears any unattached DXGI occlusion latch -> FrameGraph effects over DComp premultiplied
+                    var dc_rsz = false;
+                    match dc.resize(&mut dr, 256, 128) { ok() => { dc_rsz = true; }, err(_) => {} }
+                    assert(dc_rsz, "DComp resize 256x128");
+                    var dc_fx = false;
+                    match dc.render_and_present_readback(&mut dr, &fx, [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0], false, &mut dc_px) {
+                        ok(res) => { dc_fx = res.presented && res.layer_passes > 0 && res.backdrop_passes > 0 && dr.last_graph_passes > 0; },
+                        err(_) => { assert(false, "DComp readback 3"); },
+                    }
+                    assert(dc_fx, "DComp FrameGraph effects readback");
+                    let dc_fx_p0 = px_at(dc_px.as_slice(), 256, 32, 28);
+                    assert(abs_diff_u8(dc_fx_p0[0], 128) <= 4 && dc_fx_p0[1] <= 4 && dc_fx_p0[2] <= 4, "DComp FrameGraph BLEND_NORMAL pixel");
+                    (move dc).close(&mut dr);
+                } else {
+                    assert(false, "DComp swapchain create");
+                }
+
+                assert(dr.debug_message_count() == 0, "D3D12 P1-P3 0 debug messages");
+                (move dr).close();
+            }
+        }
+    }
+}
+
+@target::os("windows")
+test "rhift_p1_p2_p3_d3d12_warp_and_hw_and_vulkan_swapchain" {
+    // D3D12 WARP + HW (when physical GPU present)
+    run_d3d12_p1_p2_p3_suite(true);
+    run_d3d12_p1_p2_p3_suite(false);
+
+    // Windows Vulkan 1.3 live swapchain readback + unchunked 1500 quads + reusable RT clears
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "Win Vk inst"); }, }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "Win Vk renderer"); }, }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+            let big = make_unchunked_1500_quad_list();
+            var big_px = ArrayList<u8>.new();
+            var single_dc = false;
+            match vr.render_offscreen_rgba(400, 240, &big, [0.0, 0.0, 0.0, 1.0], &mut big_px) {
+                ok(res) => { single_dc = res.draw_calls == 1 && res.quad_batches == 1; },
+                err(_) => { assert(false, "Vk 1500 quads"); },
+            }
+            assert(single_dc, "Win Vk 1500 quads == 1 draw_call");
+            assert_1500_quad_pixels(big_px.as_slice());
+
+            var empty_scene = PaintList.new();
+            var rt_px = ArrayList<u8>.new();
+            match vr.render_offscreen_rgba(64, 64, &empty_scene, [0.8, 0.2, 0.1, 1.0], &mut rt_px) { ok(_) => {}, err(_) => { assert(false, "Vk RT clear 1"); }, }
+            match vr.render_offscreen_rgba(64, 64, &empty_scene, [0.1, 0.8, 0.2, 1.0], &mut rt_px) { ok(_) => {}, err(_) => { assert(false, "Vk RT clear 2"); }, }
+
+            let m2 = make_m2_paint_list();
+            var fx = make_m4_layers_and_blur_list();
+            fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
+            var win_opt: Win32Window? = null;
+            match Win32Window.create("Ptah Win Vk P1", 160, 120, false, ChromeConfig.none()) {
+                ok(w) => { win_opt = move w; },
+                err(_) => { assert(false, "Vk Win32Window"); },
+            }
+            if let win = &win_opt {
+                var sc_opt: SwapchainSurface<Vulkan>? = null;
+                unsafe {
+                    match SwapchainSurface<Vulkan>.create(
+                        &mut vr, NativeWindow.win32 { hwnd: win.native_hwnd(), hinstance: win.native_hinstance() },
+                        160, 120, AlphaMode.opaque, false)
+                    {
+                        ok(s) => { sc_opt = move s; },
+                        err(_) => {},
+                    }
+                }
+                if let sc_init = move sc_opt {
+                    var sc = move sc_init;
+                    verify_swapchain_live_cycle(&mut vr, &mut sc, &m2, &fx);
+                    (move sc).close(&mut vr);
+                } else {
+                    assert(false, "Win Vk swapchain");
+                }
+            }
+            discard move win_opt;
+
+            assert(vr.debug_message_count() == 0, "Win Vk P1-P3 0 validation messages");
+            (move vr).close();
+        }
+    }
+}
+
+@target::os("windows")
+test "rhift_p2_r8_glyph_atlas_incremental_subrect_d3d12_and_vulkan" {
+    var dw_opt: DirectWriteBackend? = null;
+    match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_opt = move d; }, err(_) => { assert(false, "DW init"); }, }
+    if let dw_init = move dw_opt {
+        var dw = move dw_init;
+        var p1 = ShapedParagraph.new();
+        let req1 = ParagraphReq { text: "Pt", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req1, &mut p1);
+        var p2 = ShapedParagraph.new();
+        let req2 = ParagraphReq { text: "Xy", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req2, &mut p2);
+        var p3 = ShapedParagraph.new();
+        let req3 = ParagraphReq { text: "Zq", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+        dw.shape_paragraph(&req3, &mut p3);
+
+        var atlas_d = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas(&p1, 28.0, &mut atlas_d);
+
+        var atlas_v = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas(&p1, 28.0, &mut atlas_v);
+
+        let clear: f32[4] = [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0];
+
+        // Render D3D12: full upload -> add 2 paragraphs (multi sub-rect + WAW barrier) -> sub-rect sync -> render both
+        var d3d_px = ArrayList<u8>.new();
+        var d_idesc = InstanceDesc.defaults();
+        d_idesc.debug = DebugLevel.validation;
+        d_idesc.allow_software = true;
+        var d_inst_opt: Instance<D3d12>? = null;
+        match Instance<D3d12>.create(d_idesc) { ok(i) => { d_inst_opt = move i; }, err(_) => { assert(false, "D3D12 R8 inst"); }, }
+        if let d_inst = move d_inst_opt {
+            var warp_idx: usize = 0;
+            let ads = d_inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) { if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; } }
+            var dr_opt: RhiftRenderer<D3d12>? = null;
+            match RhiftRenderer<D3d12>.new(&d_inst, warp_idx, RendererConfig.defaults()) { ok(r) => { dr_opt = move r; }, err(_) => { assert(false, "D3D12 R8 renderer"); }, }
+            if let dr_init = move dr_opt {
+                var dr = move dr_init;
+                match dr.sync_glyph_atlas(&mut atlas_d) { ok() => {}, err(_) => { assert(false, "D3D12 sync 1"); }, }
+                assert(!atlas_d.page_needs_full_upload(0), "R8 atlas clean after sync 1");
+
+                // Insert p2 & p3 after sync 1 -> must produce >= 2 sub-rect uploads
+                dw.rasterize_paragraph_into_atlas(&p2, 28.0, &mut atlas_d);
+                dw.rasterize_paragraph_into_atlas(&p3, 28.0, &mut atlas_d);
+                assert(atlas_d.page_dirty_rects(0).len() >= 2, "at least 2 sub-rect dirty entries");
+                match dr.sync_glyph_atlas(&mut atlas_d) { ok() => {}, err(_) => { assert(false, "D3D12 sub-rect sync 2"); }, }
+                assert(dr.last_atlas_subrect_uploads >= 2, "D3D12 issued >= 2 sub-rect region copies");
+                assert(!atlas_d.page_is_dirty(0), "R8 atlas clean after sub-rect sync 2");
+
+                var list = PaintList.new();
+                list.push_shaped_paragraph(&p1, 16.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_d);
+                list.push_shaped_paragraph(&p2, 80.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_d);
+                list.push_shaped_paragraph(&p3, 140.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_d);
+                match dr.render_offscreen_rgba(256, 96, &list, clear, &mut d3d_px) { ok(_) => {}, err(_) => { assert(false, "D3D12 R8 sub-rect render"); }, }
+                assert_real_text_pixels(d3d_px.as_slice(), 256, 96);
+                assert(dr.debug_message_count() == 0, "D3D12 R8 sub-rect 0 debug msgs");
+                (move dr).close();
+            }
+        }
+
+        // Same sequence on Vulkan 1.3 (verifies WAW barrier between overlapping copy_buffer_to_texture_region calls!)
+        var vk_px = ArrayList<u8>.new();
+        var v_idesc = InstanceDesc.defaults();
+        v_idesc.debug = DebugLevel.validation;
+        v_idesc.allow_software = true;
+        var v_inst_opt: Instance<Vulkan>? = null;
+        match Instance<Vulkan>.create(v_idesc) { ok(i) => { v_inst_opt = move i; }, err(_) => { assert(false, "Vk R8 inst"); }, }
+        if let v_inst = move v_inst_opt {
+            var vr_opt: RhiftRenderer<Vulkan>? = null;
+            match RhiftRenderer<Vulkan>.new(&v_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "Vk R8 renderer"); }, }
+            if let vr_init = move vr_opt {
+                var vr = move vr_init;
+                match vr.sync_glyph_atlas(&mut atlas_v) { ok() => {}, err(_) => { assert(false, "Vk sync 1"); }, }
+                dw.rasterize_paragraph_into_atlas(&p2, 28.0, &mut atlas_v);
+                dw.rasterize_paragraph_into_atlas(&p3, 28.0, &mut atlas_v);
+                match vr.sync_glyph_atlas(&mut atlas_v) { ok() => {}, err(_) => { assert(false, "Vk sub-rect sync 2"); }, }
+                assert(vr.last_atlas_subrect_uploads >= 2, "Vk issued >= 2 sub-rect region copies");
+
+                var list = PaintList.new();
+                list.push_shaped_paragraph(&p1, 16.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_v);
+                list.push_shaped_paragraph(&p2, 80.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_v);
+                list.push_shaped_paragraph(&p3, 140.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas_v);
+                match vr.render_offscreen_rgba(256, 96, &list, clear, &mut vk_px) { ok(_) => {}, err(_) => { assert(false, "Vk R8 sub-rect render"); }, }
+                assert_real_text_pixels(vk_px.as_slice(), 256, 96);
+                assert(compare_pixels_tol(d3d_px.as_slice(), vk_px.as_slice(), 3) == 0, "R8 sub-rect D3D12 vs Vk parity");
+                assert(vr.debug_message_count() == 0, "Vk R8 sub-rect 0 sync/validation msgs");
+                (move vr).close();
+            }
+        }
+    }
+}
+
+@target::os("linux")
+test "rhift_p1_p2_p3_vulkan_linux_live_swapchain_subrect_and_dmabuf" {
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "Linux Vk P1 inst"); }, }
+    if let vk_inst = move vk_inst_opt {
+        var vr_opt: RhiftRenderer<Vulkan>? = null;
+        match RhiftRenderer<Vulkan>.new(&vk_inst, 0, RendererConfig.defaults()) { ok(r) => { vr_opt = move r; }, err(_) => { assert(false, "Linux Vk P1 renderer"); }, }
+        if let vr_init = move vr_opt {
+            var vr = move vr_init;
+
+            // P2: 1500 unchunked quads
+            let big = make_unchunked_1500_quad_list();
+            var big_px = ArrayList<u8>.new();
+            var single_dc = false;
+            match vr.render_offscreen_rgba(400, 240, &big, [0.0, 0.0, 0.0, 1.0], &mut big_px) {
+                ok(res) => { single_dc = res.draw_calls == 1 && res.quad_batches == 1; },
+                err(_) => { assert(false, "Linux Vk 1500 quads"); },
+            }
+            assert(single_dc, "Linux Vk 1500 quads == 1 draw_call");
+            assert_1500_quad_pixels(big_px.as_slice());
+
+            // P2: R8 sub-rect glyph atlas upload on Linux FreeType
+            match PortableTextBackend.new("") {
+                ok(ptb_init) => {
+                    var ptb = move ptb_init;
+                    var p1 = ShapedParagraph.new();
+                    let req1 = ParagraphReq { text: "Pt", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+                    ptb.shape_paragraph(&req1, &mut p1);
+                    var p2 = ShapedParagraph.new();
+                    let req2 = ParagraphReq { text: "Xy", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+                    ptb.shape_paragraph(&req2, &mut p2);
+                    var p3 = ShapedParagraph.new();
+                    let req3 = ParagraphReq { text: "Zq", font_id: FontId.default_ui(), font_size: 28.0, max_width: null, nowrap: true };
+                    ptb.shape_paragraph(&req3, &mut p3);
+                    var atlas = GlyphAtlas.new(256, 256, 2);
+                    ptb.rasterize_paragraph_into_atlas(&p1, 28.0, &mut atlas);
+                    match vr.sync_glyph_atlas(&mut atlas) { ok() => {}, err(_) => { assert(false, "Linux R8 sync 1"); }, }
+                    ptb.rasterize_paragraph_into_atlas(&p2, 28.0, &mut atlas);
+                    ptb.rasterize_paragraph_into_atlas(&p3, 28.0, &mut atlas);
+                    match vr.sync_glyph_atlas(&mut atlas) { ok() => {}, err(_) => { assert(false, "Linux R8 sub-rect sync 2"); }, }
+                    assert(vr.last_atlas_subrect_uploads >= 2, "Linux R8 issued >= 2 sub-rect uploads");
+                    var tlist = PaintList.new();
+                    tlist.push_shaped_paragraph(&p1, 16.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas);
+                    tlist.push_shaped_paragraph(&p2, 80.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas);
+                    tlist.push_shaped_paragraph(&p3, 140.0, 18.0, 0.0, 0.0, 256.0, 96.0, 28.0, 0xF8FAFCFF, 1.0, &atlas);
+                    var tpx = ArrayList<u8>.new();
+                    match vr.render_offscreen_rgba(256, 96, &tlist, [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0], &mut tpx) { ok(_) => {}, err(_) => { assert(false, "Linux R8 render"); }, }
+                    assert_real_text_pixels(tpx.as_slice(), 256, 96);
+                },
+                err(_) => { assert(false, "Linux PortableTextBackend"); },
+            }
+
+            // P1: Live XCB swapchain readback + dirty rects + effects + resize + idle
+            let m2 = make_m2_paint_list();
+            var fx = make_m4_layers_and_blur_list();
+            fx.damage.push(DamageRect { x: 0, y: 0, w: 160, h: 120 });
+            match LinuxWindow.create("Ptah Linux P1", 160, 120, false) {
+                ok(w_init) => {
+                    var win = move w_init;
+                    var sc_opt: SwapchainSurface<Vulkan>? = null;
+                    unsafe {
+                        match SwapchainSurface<Vulkan>.create(
+                            &mut vr, NativeWindow.xcb { connection: win.native_xcb_connection(), window: win.native_xcb_window() },
+                            160, 120, AlphaMode.opaque, false)
+                        {
+                            ok(s) => { sc_opt = move s; },
+                            err(_) => {},
+                        }
+                    }
+                    if let sc_init = move sc_opt {
+                        var sc = move sc_init;
+                        verify_swapchain_live_cycle(&mut vr, &mut sc, &m2, &fx);
+                        (move sc).close(&mut vr);
+                    } else {
+                        assert(false, "Linux XCB swapchain");
+                    }
+                    discard move win;
+                },
+                err(_) => { assert(false, "LinuxWindow P1"); },
+            }
+
+            // P3: Probe Linux dmabuf / sync_fd interop caps & roundtrip if driver supports it
+            let caps = vr.external_interop_caps();
+            var dm_u = Flags<TextureUsage>.empty();
+            dm_u.insert(.color_attachment);
+            dm_u.insert(.sampled);
+            if (caps.dmabuf_export && caps.dmabuf_import) {
+                match vr.create_exportable_dmabuf(64, 64, dm_u) {
+                    ok(exp) => {
+                        let ei = exp.info();
+                        let imp_desc = DmabufImportDesc {
+                            fd: ei.fd, width: 64, height: 64, format: Format.rgba8_unorm, usage: dm_u,
+                            offset: ei.offset, row_pitch: ei.row_pitch, size: ei.size, modifier: ei.modifier,
+                        };
+                        unsafe {
+                            match vr.import_dmabuf(imp_desc) {
+                                ok(imp_tex) => {
+                                    (move imp_tex).abandon();
+                                },
+                                err(_) => { assert(false, "dmabuf roundtrip import"); },
+                            }
+                        }
+                        (move exp).abandon();
+                    },
+                    err(_) => { assert(false, "create_exportable_dmabuf"); },
+                }
+            } else {
+                var u_ok = false;
+                match vr.create_exportable_dmabuf(64, 64, dm_u) {
+                    ok(exp) => {
+                        (move exp).abandon();
+                    },
+                    err(e) => {
+                        match e {
+                            .unsupported { feature: _ } => { u_ok = true; },
+                            _ => {},
+                        }
+                    },
+                }
+                assert(u_ok, "dmabuf returns .unsupported when driver lacks cap");
+            }
+            if (caps.sync_fd_export && caps.sync_fd_import) {
+                match vr.export_sync_fd(ExternalSyncKind.sync_fd) {
+                    ok(fd) => {
+                        unsafe {
+                            match vr.import_wait_sync_fd(fd, ExternalSyncKind.sync_fd) {
+                                ok() => {},
+                                err(_) => { assert(false, "sync_fd roundtrip wait"); },
+                            }
+                        }
+                    },
+                    err(_) => { assert(false, "export_sync_fd"); },
+                }
+            } else {
+                var sf_u = false;
+                match vr.export_sync_fd(ExternalSyncKind.sync_fd) {
+                    ok(_) => {},
+                    err(e) => { match e { .unsupported { feature: _ } => { sf_u = true; }, _ => {}, } },
+                }
+                assert(sf_u, "sync_fd returns .unsupported when driver lacks cap");
+            }
+
+            assert(vr.debug_message_count() == 0, "Linux Vk P1-P3 0 validation messages");
+            (move vr).close();
+        }
     }
 }

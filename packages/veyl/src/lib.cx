@@ -233,6 +233,7 @@ pub import render::shaders::quad_vs_spv;
 pub import text::atlas::ATLAS_FMT_A8;
 pub import text::atlas::ATLAS_FMT_COLOR_RGBA;
 pub import text::atlas::ATLAS_FMT_SUBPIXEL_RGB;
+pub import text::atlas::AtlasDirtyRect;
 pub import text::atlas::AtlasGlyph;
 pub import text::atlas::AtlasRect;
 pub import text::atlas::GlyphAtlas;

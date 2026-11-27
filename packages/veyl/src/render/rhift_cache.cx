@@ -10,6 +10,7 @@ import rhift::CommandList;
 import rhift::DeviceCore;
 import rhift::Format;
 import rhift::GpuError;
+import rhift::GraphPass;
 import rhift::InvalidKind;
 import rhift::RawBindGroupParts;
 import rhift::RawTextureParts;
@@ -23,6 +24,7 @@ import rhift::TextureDesc;
 import rhift::TextureUsage;
 import rhift::TextureView;
 import rhift::TextureViewDesc;
+import rhift::clear_color_unspecified;
 import std::collection::ArrayList;
 import std::flags::Flags;
 
@@ -152,6 +154,49 @@ pub fn GpuTextureTable.barrier<B: Backend>(
     }
 }
 
+pub fn GpuTextureTable.barrier_same<B: Backend>(
+    self: &mut GpuTextureTable,
+    id: u32,
+    cl: &mut CommandList<B>,
+    state: ResourceState,
+) {
+    if let idx = self.find_index(id) {
+        self.slots[idx].alive = false;
+        unsafe {
+            let t = Texture.from_raw_parts(self.slots[idx].tex);
+            cl.texture_barrier(&t, state, state);
+            self.slots[idx].tex = (move t).into_raw_parts();
+        }
+        self.slots[idx].state = state;
+        self.slots[idx].alive = true;
+    }
+}
+
+pub fn GpuTextureTable.copy_region_from_buffer<B: Backend>(
+    self: &mut GpuTextureTable,
+    id: u32,
+    cl: &mut CommandList<B>,
+    src: &Buffer,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+    row_pitch: u32,
+    buffer_offset: u64,
+) fails GpuError {
+    if let idx = self.find_index(id) {
+        self.slots[idx].alive = false;
+        unsafe {
+            let t = Texture.from_raw_parts(self.slots[idx].tex);
+            cl.copy_buffer_to_texture_region(src, &t, dst_x, dst_y, width, height, row_pitch, buffer_offset);
+            self.slots[idx].tex = (move t).into_raw_parts();
+        }
+        self.slots[idx].alive = true;
+        return ok();
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
 pub fn GpuTextureTable.copy_from_buffer<B: Backend>(
     self: &mut GpuTextureTable,
     id: u32,
@@ -233,7 +278,7 @@ pub fn GpuTextureTable.ensure_rt<B: Backend>(
     u.insert(.copy_src);
     let tex = try core.create_texture(TextureDesc {
         width: width, height: height, depth: 1, mip_levels: 1, sample_count: 1,
-        format: fmt, usage: u, clear_color: [0.0, 0.0, 0.0, 0.0], clear_depth: 1.0,
+        format: fmt, usage: u, clear_color: clear_color_unspecified(), clear_depth: 1.0,
     });
     var view_opt: TextureView? = null;
     var step_err: GpuError? = null;
@@ -322,6 +367,22 @@ pub fn TransientBgPool.bind<B: Backend>(
         let bg = BindGroup.from_raw_parts(self.items[idx]);
         rp.set_bind_group(set, &bg);
         self.items[idx] = (move bg).into_raw_parts();
+    }
+}
+
+pub fn TransientBgPool.bind_graph(
+    self: &TransientBgPool,
+    idx: usize,
+    set: u32,
+    gp: &mut GraphPass,
+) {
+    if (idx >= self.items.len()) {
+        return;
+    }
+    unsafe {
+        let bg = BindGroup.from_raw_parts(self.items[idx]);
+        gp.set_bind_group(set, &bg);
+        discard (move bg).into_raw_parts();
     }
 }
 
