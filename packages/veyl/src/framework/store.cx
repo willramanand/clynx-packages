@@ -5,6 +5,7 @@ import a11y::tree::A11yRegistry;
 import a11y::tree::A11ySpec;
 import a11y::tree::ROLE_BUTTON;
 import a11y::tree::ROLE_GENERIC_CONTAINER;
+import a11y::tree::ROLE_IMAGE;
 import a11y::tree::ROLE_LABEL;
 import a11y::tree::ROLE_LIST;
 import a11y::tree::ROLE_LIST_ITEM;
@@ -29,7 +30,9 @@ import bundle::format::CODE_EXPR;
 import bundle::format::CompRec;
 import bundle::format::ELEM_BOX;
 import bundle::format::ELEM_BUTTON;
+import bundle::format::ELEM_IMAGE;
 import bundle::format::ELEM_LIST_ITEM;
+import bundle::format::ELEM_SVG;
 import bundle::format::ELEM_TEXT;
 import bundle::format::ELEM_TEXT_INPUT;
 import bundle::format::ELEM_VIRTUAL_LIST;
@@ -41,6 +44,9 @@ import bundle::format::OP_RET;
 import bundle::format::OP_SLOT;
 import bundle::format::OP_STR_I;
 import bundle::format::PROP_ALIGN_ITEMS;
+import bundle::format::PROP_ANIM_DURATION_MS;
+import bundle::format::PROP_ANIM_FLAGS;
+import bundle::format::PROP_ANIM_NAME;
 import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BACKDROP_SATURATE;
 import bundle::format::PROP_BG_COLOR;
@@ -53,12 +59,14 @@ import bundle::format::PROP_BORDER_RADIUS;
 import bundle::format::PROP_BORDER_RIGHT_W;
 import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
+import bundle::format::PROP_CURSOR;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
 import bundle::format::PROP_FLEX_GROW;
 import bundle::format::PROP_FLEX_SHRINK;
 import bundle::format::PROP_FLEX_WRAP;
+import bundle::format::PROP_FONT_FAMILY;
 import bundle::format::PROP_FONT_SIZE;
 import bundle::format::PROP_FONT_WEIGHT;
 import bundle::format::PROP_GAP;
@@ -66,11 +74,14 @@ import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
 import bundle::format::PROP_GRADIENT_RADIAL;
 import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_IMAGE_SRC;
 import bundle::format::PROP_INSET_BOTTOM;
 import bundle::format::PROP_INSET_LEFT;
 import bundle::format::PROP_INSET_RIGHT;
 import bundle::format::PROP_INSET_TOP;
 import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_LETTER_SPACING;
+import bundle::format::PROP_LINE_HEIGHT;
 import bundle::format::PROP_MARGIN_BOTTOM;
 import bundle::format::PROP_MARGIN_LEFT;
 import bundle::format::PROP_MARGIN_RIGHT;
@@ -79,21 +90,47 @@ import bundle::format::PROP_MAX_HEIGHT;
 import bundle::format::PROP_MAX_WIDTH;
 import bundle::format::PROP_MIN_HEIGHT;
 import bundle::format::PROP_MIN_WIDTH;
+import bundle::format::PROP_OBJECT_FIT;
 import bundle::format::PROP_OPACITY;
+import bundle::format::PROP_OUTLINE_COLOR;
+import bundle::format::PROP_OUTLINE_OFFSET;
+import bundle::format::PROP_OUTLINE_WIDTH;
 import bundle::format::PROP_OVERFLOW;
 import bundle::format::PROP_PADDING_ALL;
 import bundle::format::PROP_PAD_BOTTOM;
 import bundle::format::PROP_PAD_LEFT;
 import bundle::format::PROP_PAD_RIGHT;
 import bundle::format::PROP_PAD_TOP;
+import bundle::format::PROP_PLACEHOLDER;
 import bundle::format::PROP_POSITION;
+import bundle::format::PROP_SHADOW2_BLUR;
+import bundle::format::PROP_SHADOW2_COLOR;
+import bundle::format::PROP_SHADOW2_OFFSET_X;
+import bundle::format::PROP_SHADOW2_OFFSET_Y;
+import bundle::format::PROP_SHADOW2_SPREAD;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
+import bundle::format::PROP_SHADOW_OFFSET_X;
 import bundle::format::PROP_SHADOW_OFFSET_Y;
 import bundle::format::PROP_SHADOW_SPREAD;
+import bundle::format::PROP_SVG_FILL_MODE;
+import bundle::format::PROP_SVG_PATH;
+import bundle::format::PROP_SVG_STROKE_W;
+import bundle::format::PROP_SVG_VIEWBOX;
+import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TRANSFORM_ROTATE;
+import bundle::format::PROP_TRANSFORM_SCALE;
+import bundle::format::PROP_TRANSFORM_TX;
+import bundle::format::PROP_TRANSFORM_TY;
 import bundle::format::PROP_WIDTH;
+import bundle::format::STATE_ACTIVE;
+import bundle::format::STATE_DISABLED;
+import bundle::format::STATE_FOCUS;
+import bundle::format::STATE_FOCUS_VISIBLE;
+import bundle::format::STATE_HOVER;
 import bundle::format::prop_is_color;
+import bundle::format::prop_is_string;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
 import bundle::format::SITE_EACH;
@@ -110,6 +147,7 @@ import bundle::format::SlotRec;
 import bundle::format::StyleOp;
 import bundle::format::TVAL_COLOR_RGBA;
 import bundle::format::TVAL_F32;
+import bundle::format::TVAL_STRING;
 import bundle::format::TYPE_BOOL;
 import bundle::format::TYPE_F64;
 import bundle::format::TYPE_HANDLE;
@@ -133,6 +171,7 @@ import framework::vm::RecordRow;
 import framework::vm::Value;
 import framework::vm::eval_expr;
 import framework::vm::exec_handler;
+import render::motion::PendingTransition;
 import std::collection::ArrayList;
 import std::collection::Map;
 import std::memory;
@@ -501,6 +540,7 @@ fn role_for_elem(elem: u16): u16 {
     if (elem == ELEM_TEXT_INPUT) { return ROLE_TEXT_INPUT; }
     if (elem == ELEM_VIRTUAL_LIST) { return ROLE_LIST; }
     if (elem == ELEM_LIST_ITEM) { return ROLE_LIST_ITEM; }
+    if (elem == ELEM_IMAGE || elem == ELEM_SVG) { return ROLE_IMAGE; }
     return ROLE_GENERIC_CONTAINER;
 }
 
@@ -529,13 +569,18 @@ fn apply_style_op(
     let slot = node.index();
     var color_val: u32 = 0;
     var f32_val: f32 = 0.0;
+    var str_id: u32 = 0;
     var has_color = false;
     var has_f32 = false;
+    var has_str = false;
 
     if (op.vkind == VKIND_LIT) {
         if (prop_is_color(op.prop)) {
             color_val = op.value;
             has_color = true;
+        } else if (prop_is_string(op.prop)) {
+            str_id = op.value;
+            has_str = true;
         } else {
             f32_val = memory::bitcast<f32>(op.value);
             has_f32 = true;
@@ -554,6 +599,9 @@ fn apply_style_op(
             } else if (tv.vtype == TVAL_F32) {
                 f32_val = memory::bitcast<f32>(tv.a);
                 has_f32 = true;
+            } else if (tv.vtype == TVAL_STRING) {
+                str_id = tv.a;
+                has_str = true;
             }
         }
     }
@@ -749,6 +797,128 @@ fn apply_style_op(
         store.style_mut_at(slot).margin[2] = f32_val;
     } else if (op.prop == PROP_MARGIN_LEFT && has_f32) {
         store.style_mut_at(slot).margin[3] = f32_val;
+    } else if (op.prop == PROP_FONT_FAMILY && has_str) {
+        discard store.set_node_font_family(node, bundle.str_at(str_id));
+    } else if (op.prop == PROP_TABULAR_NUMS) {
+        discard store.set_node_tabular_nums(node, op.value != 0);
+    } else if (op.prop == PROP_LINE_HEIGHT && has_f32) {
+        discard store.set_node_line_height(node, f32_val);
+    } else if (op.prop == PROP_LETTER_SPACING && has_f32) {
+        discard store.set_node_letter_spacing(node, f32_val);
+    } else if (op.prop == PROP_CURSOR) {
+        store.style_mut_at(slot).cursor = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_SHADOW_OFFSET_X && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.has_shadow = true; pe.shadow_dx = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW2_OFFSET_X && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.has_shadow2 = true; pe.shadow2_dx = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW2_OFFSET_Y && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.has_shadow2 = true; pe.shadow2_dy = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW2_BLUR && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.has_shadow2 = f32_val > 0.0 || pe.shadow2_spread > 0.0; pe.shadow2_blur = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW2_SPREAD && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.shadow2_spread = f32_val; if (f32_val > 0.0) { pe.has_shadow2 = true; } },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW2_COLOR && has_color) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.shadow2_rgba = color_val; pe.has_shadow2 = (color_val & 0xFF) != 0; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_OUTLINE_WIDTH && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.outline_width = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_OUTLINE_OFFSET && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.outline_offset = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_OUTLINE_COLOR && has_color) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.outline_rgba = color_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_TRANSFORM_TX && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.transform_tx = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_TRANSFORM_TY && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.transform_ty = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_TRANSFORM_SCALE && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.transform_scale = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_TRANSFORM_ROTATE && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.transform_rotate_deg = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_PLACEHOLDER && has_str) {
+        discard store.set_node_placeholder(node, bundle.str_at(str_id));
+    } else if (op.prop == PROP_SVG_PATH && has_str) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.svg_path = String.from(bundle.str_at(str_id)); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SVG_STROKE_W && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.svg_stroke_w = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SVG_VIEWBOX && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.svg_viewbox = f32_val; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SVG_FILL_MODE) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.svg_fill_mode = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_IMAGE_SRC && has_str) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.image_src = String.from(bundle.str_at(str_id)); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_OBJECT_FIT) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.object_fit = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_ANIM_NAME && has_str) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.anim_name = String.from(bundle.str_at(str_id)); },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_ANIM_DURATION_MS) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.anim_duration_ms = op.value; },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_ANIM_FLAGS) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => { pe.anim_flags = (op.value & 0xFF) as u8; },
+            err(_) => {},
+        };
     }
     discard store.mark_dirty(node, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
@@ -762,6 +932,7 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         list_lens: ArrayList<u64>.new(),
         site_nodes: ArrayList<NodeId>.new(),
         site_texts: ArrayList<String>.new(),
+        site_states: ArrayList<u16>.new(),
         site_key_to_node: Map<u64, NodeId>.new(),
         derived_eval_counts: ArrayList<u64>.new(),
         bind_eval_counts: ArrayList<u64>.new(),
@@ -774,6 +945,8 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         edit_site: NONE_U32,
         two_way_slot: 0,
         has_two_way: false,
+        pending_transitions: ArrayList<PendingTransition>.new(),
+        transitions_armed: false,
     };
 }
 
@@ -787,6 +960,7 @@ pub struct ChildInstance {
     pub list_lens: ArrayList<u64>;
     pub site_nodes: ArrayList<NodeId>;
     pub site_texts: ArrayList<String>;
+    pub site_states: ArrayList<u16>;
     pub derived_eval_counts: ArrayList<u64>;
     pub bind_eval_counts: ArrayList<u64>;
     pub last_bind_values: ArrayList<Value>;
@@ -813,6 +987,7 @@ pub struct ComponentInstance {
     pub list_lens: ArrayList<u64>;
     pub site_nodes: ArrayList<NodeId>;
     pub site_texts: ArrayList<String>;
+    pub site_states: ArrayList<u16>;
     pub site_key_to_node: Map<u64, NodeId>;
     pub derived_eval_counts: ArrayList<u64>;
     pub bind_eval_counts: ArrayList<u64>;
@@ -825,6 +1000,8 @@ pub struct ComponentInstance {
     pub edit_site: u32;
     pub two_way_slot: u16;
     pub has_two_way: bool;
+    pub pending_transitions: ArrayList<PendingTransition>;
+    pub transitions_armed: bool;
 }
 
 fn ComponentInstance.owner_comp_idx(self: &ComponentInstance, owner: i32): usize {
@@ -934,7 +1111,7 @@ fn ComponentInstance.mount_single_site(
         }
     }
 
-    if (srec.elem == ELEM_TEXT_INPUT) {
+    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_BUTTON) {
         discard store.set_flags(nid, FLAG_VISIBLE | FLAG_FOCUSABLE);
     } else if (srec.elem == ELEM_VIRTUAL_LIST) {
         discard store.set_flags(nid, FLAG_VISIBLE | FLAG_CLIP | FLAG_LAYOUT_BOUNDARY);
@@ -957,7 +1134,7 @@ fn ComponentInstance.mount_single_site(
     if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_BUTTON) {
         spec.states = A11Y_FOCUSABLE;
     }
-    if (srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
+    if (srec.text != 0 && srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
         let tv = String.from(self.bundle.str_at(srec.text));
         spec.name = String.from(tv.view());
         discard store.set_node_text(nid, tv.view());
@@ -1020,9 +1197,11 @@ fn ComponentInstance.instantiate_and_mount_child(
     }
     var site_nodes = ArrayList<NodeId>.new();
     var site_texts = ArrayList<String>.new();
+    var site_states = ArrayList<u16>.new();
     for (var i: u32 = 0; i < child_comp.site_count; i += 1) {
         site_nodes.push(NodeId.invalid());
         site_texts.push(String.new());
+        site_states.push(0);
     }
     var bind_eval_counts = ArrayList<u64>.new();
     var last_bind_values = ArrayList<Value>.new();
@@ -1042,6 +1221,7 @@ fn ComponentInstance.instantiate_and_mount_child(
         list_lens: move list_lens,
         site_nodes: move site_nodes,
         site_texts: move site_texts,
+        site_states: move site_states,
         derived_eval_counts: move derived_eval_counts,
         bind_eval_counts: move bind_eval_counts,
         last_bind_values: move last_bind_values,
@@ -1184,9 +1364,11 @@ pub fn ComponentInstance.mount(
 
     var site_nodes = ArrayList<NodeId>.new();
     var site_texts = ArrayList<String>.new();
+    var site_states = ArrayList<u16>.new();
     for (var i: u32 = 0; i < comp.site_count; i += 1) {
         site_nodes.push(NodeId.invalid());
         site_texts.push(String.new());
+        site_states.push(0);
     }
 
     var bind_eval_counts = ArrayList<u64>.new();
@@ -1223,6 +1405,7 @@ pub fn ComponentInstance.mount(
         list_lens: move list_lens,
         site_nodes: move site_nodes,
         site_texts: move site_texts,
+        site_states: move site_states,
         site_key_to_node: Map<u64, NodeId>.new(),
         derived_eval_counts: move derived_eval_counts,
         bind_eval_counts: move bind_eval_counts,
@@ -1235,6 +1418,8 @@ pub fn ComponentInstance.mount(
         edit_site: edit_site,
         two_way_slot: two_way_slot,
         has_two_way: has_two_way,
+        pending_transitions: ArrayList<PendingTransition>.new(),
+        transitions_armed: false,
     };
 
     let site_count = inst.bundle.comps[comp_idx].site_count;
@@ -1245,6 +1430,7 @@ pub fn ComponentInstance.mount(
     var all_dirty = ArrayList<bool>.new();
     for (var si: u32 = 0; si < slot_count; si += 1) { all_dirty.push(true); }
     try inst.propagate_dirty(&mut all_dirty, store, a11y, 0);
+    inst.transitions_armed = true;
     return ok(move inst);
 }
 
@@ -1257,6 +1443,8 @@ fn ComponentInstance.apply_bindings_in_range(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ) fails StoreError {
+    let prev_armed = self.transitions_armed;
+    self.transitions_armed = false;
     var budget = EvalBudget.default();
     var empty_rows = ArrayList<RecordRow>.new();
     let n_binds = self.bundle.binds.len();
@@ -1271,16 +1459,27 @@ fn ComponentInstance.apply_bindings_in_range(
         var next_val: Value = .none_val;
         if (owner < 0) {
             let eres = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            if (match &eres { ok(_) => false, err(_) => true, }) {
+                self.transitions_armed = prev_armed;
+                return err(.vm_failed);
+            }
             next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
         } else {
             let ci = owner as usize;
             let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
+            if (match &eres { ok(_) => false, err(_) => true, }) {
+                self.transitions_armed = prev_armed;
+                return err(.vm_failed);
+            }
             next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
         }
-        try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+        let apply_res = self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+        if (match &apply_res { ok() => false, err(_) => true, }) {
+            self.transitions_armed = prev_armed;
+            return apply_res;
+        }
     }
+    self.transitions_armed = prev_armed;
     return ok();
 }
 
@@ -1373,7 +1572,8 @@ fn ComponentInstance.apply_binding_value_for(
     } else if (br.target_kind == BIND_CLASS_TOGGLE) {
         let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
-            self.reset_and_reapply_site_style(owner, local_s, nid, bi, val.as_bool(), store);
+            let cap = self.transitions_armed;
+            self.reset_and_reapply_site_style(owner, local_s, nid, bi, val.as_bool(), cap, store);
         }
     } else if (br.target_kind == BIND_CHILD_PROP) {
         if let child_idx = self.find_child_at_site(owner, local_s) {
@@ -1564,6 +1764,7 @@ fn ComponentInstance.reset_and_reapply_site_style(
     nid: NodeId,
     override_bi: usize,
     override_bool: bool,
+    capture_transitions: bool,
     store: &mut NodeStore,
 ) {
     let comp_i = self.owner_comp_idx(owner);
@@ -1572,6 +1773,34 @@ fn ComponentInstance.reset_and_reapply_site_style(
     let sr = &self.bundle.sites[abs_site as usize];
 
     let slot = nid.index();
+    var t_count: u16 = 0;
+    var t_first: u32 = 0;
+    if (capture_transitions && self.transitions_armed && sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+        t_count = self.bundle.style_progs[sr.style as usize].trans_count;
+        t_first = self.bundle.style_progs[sr.style as usize].trans_first;
+    }
+
+    var old_bg: u32 = 0;
+    var old_border: u32 = 0;
+    var old_fg: u32 = 0;
+    var old_op: f32 = 1.0;
+    var old_tx: f32 = 0.0;
+    var old_ty: f32 = 0.0;
+    var old_scale: f32 = 1.0;
+    var old_rot: f32 = 0.0;
+    if (t_count > 0) {
+        old_bg = store.style_at(slot).bg_rgba;
+        old_border = store.style_at(slot).border_rgba;
+        old_op = store.style_at(slot).opacity;
+        if let te = store.text_ext_at(slot) { old_fg = te.fg_rgba; }
+        if let pe = store.paint_ext_at(slot) {
+            old_tx = pe.transform_tx;
+            old_ty = pe.transform_ty;
+            old_scale = pe.transform_scale;
+            old_rot = pe.transform_rotate_deg;
+        }
+    }
+
     let st = store.style_mut_at(slot);
     st.bg_rgba = 0;
     st.border_rgba = 0;
@@ -1581,7 +1810,24 @@ fn ComponentInstance.reset_and_reapply_site_style(
     let has_pe = store.paint_ext_at(slot) != null;
     if (has_pe) {
         match store.ensure_paint_ext_mut(nid) {
-            ok(pe) => { pe.dashed_border = false; },
+            ok(pe) => {
+                pe.dashed_border = false;
+                pe.has_shadow = false;
+                pe.shadow_blur = 0.0;
+                pe.shadow_spread = 0.0;
+                pe.shadow_rgba = 0;
+                pe.has_shadow2 = false;
+                pe.shadow2_blur = 0.0;
+                pe.shadow2_spread = 0.0;
+                pe.shadow2_rgba = 0;
+                pe.outline_width = 0.0;
+                pe.outline_offset = 0.0;
+                pe.outline_rgba = 0;
+                pe.transform_tx = 0.0;
+                pe.transform_ty = 0.0;
+                pe.transform_scale = 1.0;
+                pe.transform_rotate_deg = 0.0;
+            },
             err(_) => {},
         };
     }
@@ -1637,7 +1883,171 @@ fn ComponentInstance.reset_and_reapply_site_style(
             }
         }
     }
+
+    // Apply matching pseudo-state conditional blocks (:hover, :focus, :focus-visible, :active, :disabled).
+    var state_mask: u16 = 0;
+    if (owner < 0) {
+        if ((local_s as usize) < self.site_states.len()) { state_mask = self.site_states[local_s as usize]; }
+    } else {
+        let ci = owner as usize;
+        if ((local_s as usize) < self.children[ci].site_states.len()) { state_mask = self.children[ci].site_states[local_s as usize]; }
+    }
+    if (state_mask != 0 && sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+        let prog = &self.bundle.style_progs[sr.style as usize];
+        for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+            let cond = &self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize];
+            if ((state_mask & cond.state_mask) == cond.state_mask) {
+                for (var oi: u16 = 0; oi < cond.op_count; oi += 1) {
+                    let op = &self.bundle.style_ops[(cond.op_first + (oi as u32)) as usize];
+                    apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                }
+            }
+        }
+    }
+
+    if (t_count > 0 && (t_first as usize) + (t_count as usize) <= self.bundle.style_trans.len()) {
+        let new_bg = store.style_at(slot).bg_rgba;
+        let new_border = store.style_at(slot).border_rgba;
+        let new_op = store.style_at(slot).opacity;
+        var new_fg: u32 = 0;
+        if let te = store.text_ext_at(slot) { new_fg = te.fg_rgba; }
+        var new_tx: f32 = 0.0;
+        var new_ty: f32 = 0.0;
+        var new_scale: f32 = 1.0;
+        var new_rot: f32 = 0.0;
+        if let pe = store.paint_ext_at(slot) {
+            new_tx = pe.transform_tx;
+            new_ty = pe.transform_ty;
+            new_scale = pe.transform_scale;
+            new_rot = pe.transform_rotate_deg;
+        }
+        for (var ti: u16 = 0; ti < t_count; ti += 1) {
+            let tr = &self.bundle.style_trans[(t_first + (ti as u32)) as usize];
+            if (tr.duration_ms == 0) { continue; }
+            let dur = tr.duration_ms as u32;
+            let tp = tr.prop;
+            if ((tp == 0 || tp == PROP_BG_COLOR) && old_bg != new_bg) {
+                store.style_mut_at(slot).bg_rgba = old_bg;
+                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_BG_COLOR, is_color: true, from_u32: old_bg, to_u32: new_bg, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+            }
+            if ((tp == 0 || tp == PROP_BORDER_COLOR) && old_border != new_border) {
+                store.style_mut_at(slot).border_rgba = old_border;
+                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_BORDER_COLOR, is_color: true, from_u32: old_border, to_u32: new_border, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+            }
+            if ((tp == 0 || tp == PROP_FG_COLOR) && old_fg != new_fg && old_fg != 0 && new_fg != 0) {
+                discard store.set_node_fg_color(nid, old_fg);
+                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_FG_COLOR, is_color: true, from_u32: old_fg, to_u32: new_fg, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+            }
+            if ((tp == 0 || tp == PROP_OPACITY) && old_op != new_op) {
+                store.style_mut_at(slot).opacity = old_op;
+                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_OPACITY, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_op, to_f32: new_op, dur_ms: dur, easing: tr.easing });
+            }
+            if (tp == 0 || tp == PROP_TRANSFORM_TY) {
+                if (old_tx != new_tx) {
+                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_tx = old_tx; }, err(_) => {}, };
+                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_TX, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_tx, to_f32: new_tx, dur_ms: dur, easing: tr.easing });
+                }
+                if (old_ty != new_ty) {
+                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_ty = old_ty; }, err(_) => {}, };
+                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_TY, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_ty, to_f32: new_ty, dur_ms: dur, easing: tr.easing });
+                }
+                if (old_scale != new_scale) {
+                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_scale = old_scale; }, err(_) => {}, };
+                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_SCALE, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_scale, to_f32: new_scale, dur_ms: dur, easing: tr.easing });
+                }
+                if (old_rot != new_rot) {
+                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_rotate_deg = old_rot; }, err(_) => {}, };
+                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_ROTATE, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_rot, to_f32: new_rot, dur_ms: dur, easing: tr.easing });
+                }
+            }
+        }
+    }
     discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+}
+
+fn node_in_chain(nid: NodeId, chain: &ArrayList<NodeId>): bool {
+    for (var i: usize = 0; i < chain.len(); i += 1) {
+        if (nid.eq((*chain)[i])) { return true; }
+    }
+    return false;
+}
+
+fn collect_ancestor_chain(store: &NodeStore, root: NodeId, start: NodeId, out: &mut ArrayList<NodeId>) {
+    out.clear();
+    var cur = start;
+    var depth: usize = 0;
+    while (cur.is_valid() && store.is_alive(cur) && depth < 64) {
+        out.push(cur);
+        if (cur.eq(root)) { break; }
+        match store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        depth += 1;
+    }
+}
+
+/// Updates `:hover`, `:active`, `:focus`, `:focus-visible`, `:disabled` pseudo-state masks and
+/// re-applies styles only on nodes whose `StyleProg` has conditional blocks.
+pub fn ComponentInstance.update_interactive_states(
+    self: &mut ComponentInstance,
+    root: NodeId,
+    hovered: NodeId,
+    captured: NodeId,
+    focused: NodeId,
+    focus_visible: bool,
+    store: &mut NodeStore,
+): bool {
+    var hov_chain = ArrayList<NodeId>.new();
+    var act_chain = ArrayList<NodeId>.new();
+    collect_ancestor_chain(&*store, root, hovered, &mut hov_chain);
+    collect_ancestor_chain(&*store, root, captured, &mut act_chain);
+
+    var any_changed = false;
+    let c = self.bundle.comps[self.comp_idx];
+    for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
+        let nid = self.site_nodes[local_s as usize];
+        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+        let sr = &self.bundle.sites[(c.site_first + local_s) as usize];
+        var want: u16 = 0;
+        if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
+        if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
+        if (nid.eq(focused)) {
+            want = want | STATE_FOCUS;
+            if (focus_visible || sr.elem == ELEM_TEXT_INPUT) { want = want | STATE_FOCUS_VISIBLE; }
+        }
+        if ((local_s as usize) < self.site_states.len() && self.site_states[local_s as usize] != want) {
+            self.site_states[local_s as usize] = want;
+            if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+                if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
+                    self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, true, store);
+                    any_changed = true;
+                }
+            }
+        }
+    }
+    for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
+        let cc = self.bundle.comps[self.children[ci].comp_idx];
+        for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
+            let nid = self.children[ci].site_nodes[local_s as usize];
+            if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+            let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
+            var want: u16 = 0;
+            if (node_in_chain(nid, &hov_chain)) { want = want | STATE_HOVER; }
+            if (node_in_chain(nid, &act_chain)) { want = want | STATE_ACTIVE; }
+            if (nid.eq(focused)) {
+                want = want | STATE_FOCUS;
+                if (focus_visible || sr.elem == ELEM_TEXT_INPUT) { want = want | STATE_FOCUS_VISIBLE; }
+            }
+            if ((local_s as usize) < self.children[ci].site_states.len() && self.children[ci].site_states[local_s as usize] != want) {
+                self.children[ci].site_states[local_s as usize] = want;
+                if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+                    if (self.bundle.style_progs[sr.style as usize].cond_count > 0) {
+                        self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, true, store);
+                        any_changed = true;
+                    }
+                }
+            }
+        }
+    }
+    return any_changed;
 }
 
 fn site_has_class_toggle(bundle: &Bundle, abs_site: u32): bool {
@@ -1657,6 +2067,7 @@ pub fn ComponentInstance.set_theme(
 ) {
     self.theme_idx = theme_idx;
     self.mode_bits = mode_bits & 7;
+    self.pending_transitions.clear();
     let c = self.bundle.comps[self.comp_idx];
     for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
         let nid = self.site_nodes[local_s as usize];
@@ -1674,7 +2085,7 @@ pub fn ComponentInstance.set_theme(
             }
         }
         if (need) {
-            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, store);
+            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, false, store);
         }
     }
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
@@ -1695,7 +2106,7 @@ pub fn ComponentInstance.set_theme(
                 }
             }
             if (need) {
-                self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, store);
+                self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, false, store);
             }
         }
     }

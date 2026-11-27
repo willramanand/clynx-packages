@@ -1727,7 +1727,7 @@ fn build_rich_node_store_scene<B: Backend>(r: &mut RhiftRenderer<B>, out_list: &
     pe1.gradient_stops_rgba[1] = 0x4060E0FF;
     pe1.gradient_stops_pos[1] = 1.0;
     pe1.dashed_border = true;
-    discard store.set_paint_ext(grad_card, pe1);
+    discard store.set_paint_ext(grad_card, move pe1);
 
     // 2. Textured image node
     let s2 = store.style_mut_at(img_card.index());
@@ -1735,7 +1735,7 @@ fn build_rich_node_store_scene<B: Backend>(r: &mut RhiftRenderer<B>, out_list: &
     s2.set_height_px(48.0);
     var pe2 = PaintExt.defaults();
     pe2.image_id = img_id;
-    discard store.set_paint_ext(img_card, pe2);
+    discard store.set_paint_ext(img_card, move pe2);
 
     // 3. Compiled SVG PathMesh node
     var pb = PathBuilder.new();
@@ -1752,7 +1752,7 @@ fn build_rich_node_store_scene<B: Backend>(r: &mut RhiftRenderer<B>, out_list: &
     var pe3 = PaintExt.defaults();
     pe3.path_id = p_id;
     pe3.path_rgba = 0x30D080FF;
-    discard store.set_paint_ext(vec_badge, pe3);
+    discard store.set_paint_ext(vec_badge, move pe3);
 
     // 4. Translucent frosted glass overlay
     let s4 = store.style_mut_at(glass.index());
@@ -1763,7 +1763,7 @@ fn build_rich_node_store_scene<B: Backend>(r: &mut RhiftRenderer<B>, out_list: &
     pe4.has_backdrop_blur = true;
     pe4.backdrop_blur_radius = 6.0;
     pe4.backdrop_tint_rgba = 0xFFFFFF30;
-    discard store.set_paint_ext(glass, pe4);
+    discard store.set_paint_ext(glass, move pe4);
 
     discard store.mark_dirty(grad_card, DIRTY_OWN_PAINT);
 

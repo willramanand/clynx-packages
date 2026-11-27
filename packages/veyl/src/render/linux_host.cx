@@ -93,27 +93,43 @@ struct LinuxTextSync impl TextSyncSink {
 }
 
 @target::os("linux")
-fn LinuxTextSync.shape_and_pack(
+fn LinuxTextSync.shape_text(
     self: &mut LinuxTextSync,
     text: StringView,
     font_id: FontId,
+    font_family: StringView,
     font_size: f32,
     font_weight: u16,
     max_w: f32?,
     nowrap: bool,
-    atlas: &mut GlyphAtlas,
+    tabular_nums: bool,
+    dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
     let req = ParagraphReq {
         text: text,
         font_id: font_id,
+        font_family: font_family,
         font_size: font_size,
         font_weight: font_weight,
         max_width: max_w,
         nowrap: nowrap,
+        tabular_nums: tabular_nums,
+        dpi_scale: dpi_scale,
     };
     self.ptb.shape_paragraph(&req, out);
-    self.ptb.rasterize_paragraph_into_atlas(&*out, font_size, atlas);
+}
+
+@target::os("linux")
+fn LinuxTextSync.pack_glyphs_at(
+    self: &mut LinuxTextSync,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    self.ptb.rasterize_paragraph_into_atlas_at(para, font_size, dpi_scale, origin_x, atlas);
 }
 
 @target::os("linux")
@@ -405,7 +421,7 @@ pub fn LinuxDesktopHost.pump_events(self: &mut LinuxDesktopHost<B>) {
                 }
             },
             .scale_changed { scale_120 } => {
-                discard wayland_fractional_scale_from_120(*scale_120);
+                self.scene.dpi_scale = wayland_fractional_scale_from_120(*scale_120);
                 self.scene.needs_layout = true;
                 self.scene.needs_paint = true;
             },

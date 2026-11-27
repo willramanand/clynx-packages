@@ -13,6 +13,19 @@ pub fn ImageId.raw(self: ImageId): u32 => self.repr();
 pub const MAX_IMAGE_DIM: u32 = 8192;
 pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_ZLIB_INPUT: usize = 32 * 1024 * 1024;
+pub const MAX_GIF_FRAMES: usize = 256;
+
+pub struct GifFrame {
+    pub delay_ms: u32;
+    pub rgba: ArrayList<u8>;
+}
+
+pub struct AnimatedImage {
+    pub width: u32;
+    pub height: u32;
+    pub loop_count: u16;
+    pub frames: ArrayList<GifFrame>;
+}
 
 pub enum ImageError {
     invalid_header,
@@ -145,6 +158,330 @@ pub fn decode_qoi(data: Slice<u8>): DecodedImage fails ImageError {
     }
 
     return ok(DecodedImage { width: w, height: h, rgba: move out });
+}
+
+fn read_le_u16(data: Slice<u8>, off: usize): u16 {
+    return (data[off] as u16) | ((data[off + 1] as u16) << 8);
+}
+
+fn gif_skip_subblocks(data: Slice<u8>, pos: &mut usize) fails ImageError {
+    while (*pos < data.len()) {
+        let blen = data[*pos] as usize;
+        *pos += 1;
+        if (blen == 0) { return ok(); }
+        if (*pos + blen > data.len()) { return err(.corrupt_data); }
+        *pos += blen;
+    }
+    return err(.corrupt_data);
+}
+
+fn gif_decode_lzw(
+    data: Slice<u8>,
+    pos: &mut usize,
+    min_code_size: u8,
+    pixel_count: usize,
+    out_indices: &mut ArrayList<u8>,
+) fails ImageError {
+    if (min_code_size < 2 || min_code_size > 8) { return err(.unsupported_format); }
+    let clear_code: u32 = 1 << (min_code_size as u32);
+    let eoi_code: u32 = clear_code + 1;
+    var code_size: u32 = (min_code_size as u32) + 1;
+    var next_code: u32 = eoi_code + 1;
+
+    var prefix: u16[4096] = [0; 4096];
+    var suffix: u8[4096] = [0; 4096];
+    var stack: u8[4096] = [0; 4096];
+    for (var i: u32 = 0; i < clear_code; i += 1) {
+        suffix[i as usize] = i as u8;
+    }
+
+    var bit_buf: u32 = 0;
+    var bit_count: u32 = 0;
+    var sub_rem: usize = 0;
+    var old_code: u32 = 0xFFFF_FFFF;
+    var first_char: u8 = 0;
+    out_indices.clear();
+    out_indices.reserve(pixel_count);
+
+    while (out_indices.len() < pixel_count) {
+        let mask: u32 = (1 << code_size) - 1;
+        while (bit_count < code_size) {
+            if (sub_rem == 0) {
+                if (*pos >= data.len()) { return err(.corrupt_data); }
+                sub_rem = data[*pos] as usize;
+                *pos += 1;
+                if (sub_rem == 0) { break; }
+            }
+            if (*pos >= data.len()) { return err(.corrupt_data); }
+            bit_buf |= (data[*pos] as u32) << bit_count;
+            bit_count += 8;
+            *pos += 1;
+            sub_rem -= 1;
+        }
+        if (bit_count < code_size) { break; }
+        let code = bit_buf & mask;
+        bit_buf = bit_buf >> code_size;
+        bit_count -= code_size;
+
+        if (code == clear_code) {
+            code_size = (min_code_size as u32) + 1;
+            next_code = eoi_code + 1;
+            old_code = 0xFFFF_FFFF;
+            continue;
+        }
+        if (code == eoi_code) {
+            break;
+        }
+        if (old_code == 0xFFFF_FFFF) {
+            if (code >= clear_code) { return err(.corrupt_data); }
+            let ch = code as u8;
+            out_indices.push(ch);
+            old_code = code;
+            first_char = ch;
+            continue;
+        }
+
+        var cur = code;
+        var sp: usize = 0;
+        if (cur == next_code) {
+            stack[sp] = first_char;
+            sp += 1;
+            cur = old_code;
+        } else if (cur > next_code) {
+            return err(.corrupt_data);
+        }
+        while (cur >= clear_code && sp < 4096) {
+            stack[sp] = suffix[cur as usize];
+            sp += 1;
+            cur = prefix[cur as usize] as u32;
+        }
+        if (sp >= 4096) { return err(.corrupt_data); }
+        let fc = suffix[cur as usize];
+        stack[sp] = fc;
+        sp += 1;
+        first_char = fc;
+        while (sp > 0 && out_indices.len() < pixel_count) {
+            sp -= 1;
+            out_indices.push(stack[sp]);
+        }
+        if (next_code < 4096) {
+            prefix[next_code as usize] = old_code as u16;
+            suffix[next_code as usize] = first_char;
+            next_code += 1;
+            if (next_code == (1 << code_size) && code_size < 12) {
+                code_size += 1;
+            }
+        }
+        old_code = code;
+    }
+
+    // Drain any remaining sub-blocks up to the 0-length terminator.
+    if (sub_rem > 0) {
+        if (*pos + sub_rem > data.len()) { return err(.corrupt_data); }
+        *pos += sub_rem;
+        try gif_skip_subblocks(data, pos);
+    } else {
+        while (*pos < data.len()) {
+            let blen = data[*pos] as usize;
+            *pos += 1;
+            if (blen == 0) { break; }
+            if (*pos + blen > data.len()) { return err(.corrupt_data); }
+            *pos += blen;
+        }
+    }
+    return ok();
+}
+
+/// Bounded pure-Crux GIF87a / GIF89a animated image decoder into RGBA8 frames.
+pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
+    if (data.len() < 14) { return err(.invalid_header); }
+    let is_87 = data[0] == 71 && data[1] == 73 && data[2] == 70 && data[3] == 56 && data[4] == 55 && data[5] == 97;
+    let is_89 = data[0] == 71 && data[1] == 73 && data[2] == 70 && data[3] == 56 && data[4] == 57 && data[5] == 97;
+    if (!is_87 && !is_89) { return err(.invalid_header); }
+
+    let w = read_le_u16(data, 6) as u32;
+    let h = read_le_u16(data, 8) as u32;
+    try validate_dims(w, h);
+    let packed = data[10];
+    var pos: usize = 13;
+
+    var gct = ArrayList<u8>.new();
+    if ((packed & 0x80) != 0) {
+        let gct_count: usize = 1 << (((packed & 7) + 1) as usize);
+        let gct_bytes = gct_count * 3;
+        if (pos + gct_bytes > data.len()) { return err(.corrupt_data); }
+        for (var i: usize = 0; i < gct_bytes; i += 1) { gct.push(data[pos + i]); }
+        pos += gct_bytes;
+    }
+
+    let canvas_bytes = (w as usize) * (h as usize) * 4;
+    var canvas = ArrayList<u8>.new();
+    for (var i: usize = 0; i < canvas_bytes; i += 1) { canvas.push(0); }
+
+    var frames = ArrayList<GifFrame>.new();
+    var loop_count: u16 = 0;
+    var gce_disposal: u8 = 0;
+    var gce_has_trans = false;
+    var gce_trans_idx: u8 = 0;
+    var gce_delay_ms: u32 = 100;
+    var indices = ArrayList<u8>.new();
+    var lct = ArrayList<u8>.new();
+
+    while (pos < data.len()) {
+        let b = data[pos];
+        pos += 1;
+        if (b == 0x3B) {
+            break;
+        } else if (b == 0x21) {
+            if (pos >= data.len()) { return err(.corrupt_data); }
+            let label = data[pos];
+            pos += 1;
+            if (label == 0xF9) {
+                if (pos + 6 > data.len()) { return err(.corrupt_data); }
+                let bsz = data[pos];
+                pos += 1;
+                if (bsz >= 4 && pos + (bsz as usize) < data.len()) {
+                    let gp = data[pos];
+                    gce_disposal = (gp >> 2) & 7;
+                    gce_has_trans = (gp & 1) != 0;
+                    let dc = read_le_u16(data, pos + 1) as u32;
+                    gce_delay_ms = dc * 10;
+                    if (gce_delay_ms < 20) { gce_delay_ms = 100; }
+                    gce_trans_idx = data[pos + 3];
+                    pos += bsz as usize;
+                    if (pos < data.len() && data[pos] == 0) { pos += 1; }
+                    else { try gif_skip_subblocks(data, &mut pos); }
+                } else {
+                    pos += bsz as usize;
+                    try gif_skip_subblocks(data, &mut pos);
+                }
+            } else if (label == 0xFF) {
+                if (pos >= data.len()) { return err(.corrupt_data); }
+                let asz = data[pos] as usize;
+                pos += 1;
+                if (pos + asz > data.len()) { return err(.corrupt_data); }
+                let is_netscape = asz == 11 && data[pos] == 78 && data[pos + 1] == 69 && data[pos + 2] == 84;
+                pos += asz;
+                if (is_netscape && pos + 4 <= data.len() && data[pos] == 3 && data[pos + 1] == 1) {
+                    loop_count = read_le_u16(data, pos + 2);
+                    pos += 4;
+                    try gif_skip_subblocks(data, &mut pos);
+                } else {
+                    try gif_skip_subblocks(data, &mut pos);
+                }
+            } else {
+                try gif_skip_subblocks(data, &mut pos);
+            }
+        } else if (b == 0x2C) {
+            if (frames.len() >= MAX_GIF_FRAMES) { return err(.dimensions_exceeded); }
+            if (pos + 10 > data.len()) { return err(.corrupt_data); }
+            let fx = read_le_u16(data, pos) as u32;
+            let fy = read_le_u16(data, pos + 2) as u32;
+            let fw = read_le_u16(data, pos + 4) as u32;
+            let fh = read_le_u16(data, pos + 6) as u32;
+            let ip = data[pos + 8];
+            pos += 9;
+            if (fw == 0 || fh == 0 || fx + fw > w || fy + fh > h) {
+                return err(.dimensions_exceeded);
+            }
+            lct.clear();
+            let has_lct = (ip & 0x80) != 0;
+            if (has_lct) {
+                let lcount: usize = 1 << (((ip & 7) + 1) as usize);
+                let lbytes = lcount * 3;
+                if (pos + lbytes > data.len()) { return err(.corrupt_data); }
+                for (var i: usize = 0; i < lbytes; i += 1) { lct.push(data[pos + i]); }
+                pos += lbytes;
+            }
+            if (pos >= data.len()) { return err(.corrupt_data); }
+            let min_lzw = data[pos];
+            pos += 1;
+            try gif_decode_lzw(data, &mut pos, min_lzw, (fw as usize) * (fh as usize), &mut indices);
+
+            var prev_canvas = ArrayList<u8>.new();
+            if (gce_disposal == 3) {
+                prev_canvas.reserve(canvas_bytes);
+                for (var i: usize = 0; i < canvas_bytes; i += 1) { prev_canvas.push(canvas[i]); }
+            }
+
+            var pal = gct.as_slice();
+            if (has_lct) { pal = lct.as_slice(); }
+            let pal_cols = pal.len() / 3;
+            let interlaced = (ip & 0x40) != 0;
+            let starts: u32[4] = [0, 4, 2, 1];
+            let steps: u32[4] = [8, 8, 4, 2];
+
+            var src_row: u32 = 0;
+            if (!interlaced) {
+                for (var ly: u32 = 0; ly < fh; ly += 1) {
+                    let cy = fy + ly;
+                    for (var lx: u32 = 0; lx < fw; lx += 1) {
+                        let pidx = (ly as usize) * (fw as usize) + (lx as usize);
+                        if (pidx >= indices.len()) { break; }
+                        let cidx = indices[pidx];
+                        if (gce_has_trans && cidx == gce_trans_idx) { continue; }
+                        if ((cidx as usize) < pal_cols) {
+                            let ci = (cidx as usize) * 3;
+                            let dst = ((cy as usize) * (w as usize) + ((fx + lx) as usize)) * 4;
+                            canvas[dst] = pal[ci];
+                            canvas[dst + 1] = pal[ci + 1];
+                            canvas[dst + 2] = pal[ci + 2];
+                            canvas[dst + 3] = 255;
+                        }
+                    }
+                }
+            } else {
+                for (var pass: usize = 0; pass < 4; pass += 1) {
+                    var ly = starts[pass];
+                    while (ly < fh) {
+                        let cy = fy + ly;
+                        for (var lx: u32 = 0; lx < fw; lx += 1) {
+                            let pidx = (src_row as usize) * (fw as usize) + (lx as usize);
+                            if (pidx >= indices.len()) { break; }
+                            let cidx = indices[pidx];
+                            if (gce_has_trans && cidx == gce_trans_idx) { continue; }
+                            if ((cidx as usize) < pal_cols) {
+                                let ci = (cidx as usize) * 3;
+                                let dst = ((cy as usize) * (w as usize) + ((fx + lx) as usize)) * 4;
+                                canvas[dst] = pal[ci];
+                                canvas[dst + 1] = pal[ci + 1];
+                                canvas[dst + 2] = pal[ci + 2];
+                                canvas[dst + 3] = 255;
+                            }
+                        }
+                        src_row += 1;
+                        ly += steps[pass];
+                    }
+                }
+            }
+
+            var snap = ArrayList<u8>.new();
+            snap.reserve(canvas_bytes);
+            for (var i: usize = 0; i < canvas_bytes; i += 1) { snap.push(canvas[i]); }
+            frames.push(GifFrame { delay_ms: gce_delay_ms, rgba: move snap });
+
+            if (gce_disposal == 2) {
+                for (var ly: u32 = 0; ly < fh; ly += 1) {
+                    let cy = fy + ly;
+                    for (var lx: u32 = 0; lx < fw; lx += 1) {
+                        let dst = ((cy as usize) * (w as usize) + ((fx + lx) as usize)) * 4;
+                        canvas[dst] = 0;
+                        canvas[dst + 1] = 0;
+                        canvas[dst + 2] = 0;
+                        canvas[dst + 3] = 0;
+                    }
+                }
+            } else if (gce_disposal == 3 && prev_canvas.len() == canvas_bytes) {
+                canvas = move prev_canvas;
+            }
+            gce_disposal = 0;
+            gce_has_trans = false;
+            gce_delay_ms = 100;
+        }
+    }
+
+    if (frames.is_empty()) { return err(.corrupt_data); }
+    return ok(AnimatedImage { width: w, height: h, loop_count: loop_count, frames: move frames });
 }
 
 /// Encodes an RGBA8 image into QOI format.
@@ -788,4 +1125,32 @@ test "image_cache_lru_eviction_and_budget" {
     assert(cache.evictions == 1 && cache.used() == 64, "id2 evicted for id3");
     assert(cache.get(id1) != null && cache.get(id3) != null, "id1 and id3 resident");
     assert(cache.get(id2) == null, "id2 missing after LRU eviction");
+}
+
+test "image_gif89a_animated_disposal_and_delay" {
+    // Valid 2x1 2-frame GIF89a: frame 0 solid red (0), frame 1 index 1 green with 120ms delay after disposal=2.
+    let gif2: u8[85] = [
+        71, 73, 70, 56, 57, 97,
+        2, 0, 1, 0,
+        0x80, 0, 0,             // GCT 2 entries (6 bytes)
+        255, 0, 0,
+        0, 255, 0,
+        0x21, 0xFF, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0,
+        0x21, 0xF9, 4, 0x08, 6, 0, 0, 0, // frame 0 disposal=2, delay=60ms
+        0x2C, 0, 0, 0, 0, 2, 0, 1, 0, 0,
+        2, 2, 0x04, 0x0A, 0,             // codes: 4, 0, 0, 5 -> red, red
+        0x21, 0xF9, 4, 0x04, 12, 0, 0, 0,// frame 1 disposal=1, delay=120ms
+        0x2C, 1, 0, 0, 0, 1, 0, 1, 0, 0, // sub-rect (1,0) 1x1
+        2, 2, 0x4C, 0x01, 0,             // codes: 4(100), 1(001), 5(101)
+        0x3B,
+    ];
+    let anim = match decode_gif(&gif2) {
+        ok(a) => move a,
+        err(_) => AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
+    };
+    assert(anim.width == 2 && anim.height == 1 && anim.frames.len() == 2, "2-frame GIF decoded");
+    assert(anim.frames[0].delay_ms == 60 && anim.frames[1].delay_ms == 120, "GIF frame delays preserved");
+    assert(anim.frames[0].rgba[0] == 255 && anim.frames[0].rgba[4] == 255, "frame 0 red");
+    assert(anim.frames[1].rgba[0] == 0 && anim.frames[1].rgba[3] == 0, "disposal=2 cleared pixel 0 to transparent");
+    assert(anim.frames[1].rgba[5] == 255 && anim.frames[1].rgba[7] == 255, "frame 1 pixel 1 green");
 }

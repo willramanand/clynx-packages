@@ -1028,13 +1028,19 @@ pub fn PortableTextBackend.rasterize_glyph(
 
 /// Rasterizes all missing shaped glyphs in `para` into `atlas` using FreeType A8.
 @target::os("linux")
-pub fn PortableTextBackend.rasterize_paragraph_into_atlas(
+pub fn PortableTextBackend.rasterize_paragraph_into_atlas_at(
     self: &PortableTextBackend,
     para: &ShapedParagraph,
     font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
     atlas: &mut GlyphAtlas,
 ) {
-    let size_q16 = (font_size * 65536.0) as u32;
+    discard origin_x;
+    var dpr = dpi_scale;
+    if (dpr < 0.5) { dpr = 1.0; }
+    let eff_px = font_size * dpr;
+    let size_q16 = (eff_px * 65536.0) as u32;
     for (var i: usize = 0; i < para.glyphs.len(); i += 1) {
         let sg = &para.glyphs[i];
         let key = GlyphKey {
@@ -1045,8 +1051,19 @@ pub fn PortableTextBackend.rasterize_paragraph_into_atlas(
             format: ATLAS_FMT_A8,
         };
         if (atlas.get_glyph(&key) != null) { continue; }
-        if let rg = self.rasterize_glyph(sg.glyph_id, font_size) {
+        if let rg = self.rasterize_glyph(sg.glyph_id, eff_px) {
             discard atlas.insert_a8(key, &rg);
         }
     }
+}
+
+/// Rasterizes all missing shaped glyphs in `para` into `atlas` using FreeType A8.
+@target::os("linux")
+pub fn PortableTextBackend.rasterize_paragraph_into_atlas(
+    self: &PortableTextBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    self.rasterize_paragraph_into_atlas_at(para, font_size, 1.0, 0.0, atlas);
 }

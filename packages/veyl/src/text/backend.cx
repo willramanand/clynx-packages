@@ -75,11 +75,14 @@ pub fn ShapedParagraph.clear(self: &mut ShapedParagraph) {
 pub ref struct ParagraphReq {
     pub text: StringView;
     pub font_id: FontId;
+    pub font_family: StringView = "";
     pub font_size: f32 = 14.0;
     pub font_weight: u16 = 400;
     pub line_height: f32 = 20.0;
     pub max_width: f32?;
     pub nowrap: bool = false;
+    pub tabular_nums: bool = false;
+    pub dpi_scale: f32 = 1.0;
     pub fallback_mode: u8 = FALLBACK_SYSTEM;
 }
 

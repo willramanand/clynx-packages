@@ -7,7 +7,12 @@ import behavior::plugin::PLUGIN_ABI_VERSION;
 import behavior::plugin::PluginEvent;
 import behavior::plugin::PluginOutcome;
 import bundle::format::Bundle;
+import bundle::format::CURSOR_DEFAULT;
+import bundle::format::CURSOR_POINTER;
+import bundle::format::CURSOR_TEXT;
 import bundle::format::empty_bundle;
+import layout::engine::NoopMeasurer;
+import render::desktop_host::SceneHost;
 import controls::showcase::compile_ember_ash_showcase;
 import controls::showcase::compile_lumen_full_showcase;
 import controls::showcase::compile_lumen_showcase;
@@ -20,6 +25,7 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io;
 import std::string::String;
+import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
 import uix::compiler::UixSource;
 import uix::compiler::compile_uix;
@@ -476,4 +482,73 @@ test "lumen_full_showcase_compiles_mounts_and_switches_themes" {
 
     assert(inst.set_theme_by_name("default", 0, &mut nodes), "switched full showcase back to light theme");
     inst.unmount(&mut nodes, &mut a11y);
+}
+
+test "interactive_pseudo_classes_shadows_outline_transform_cursor" {
+    let uix =
+        "@ui 1\n"
+        + "@component demo.DemoBtn\n"
+        + "@state i64 n = 0\n"
+        + "<column class=\"wrap\">\n"
+        + "  <button class=\"btn\" on:click=\"n = n + 1\">Go</button>\n"
+        + "  <text-input class=\"inp\" aria-label=\"Test input\" />\n"
+        + "</column>\n"
+        + "<style>\n"
+        + ".wrap { width: 320px; height: 120px; padding: 12px; background-color: #ffffff; }\n"
+        + ".btn { width: 120px; height: 36px; background-color: #10b981; border-radius: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 1px #059669; }\n"
+        + ".btn:hover { background-color: #059669; transform: translateY(-2px) scale(1.02); }\n"
+        + ".btn:active { background-color: #047857; transform: translateY(1px) scale(0.98); }\n"
+        + ".btn:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 3px; }\n"
+        + ".inp { width: 160px; height: 32px; border: 1px solid #cbd5e1; }\n"
+        + ".inp:focus { border-color: #0ea5e9; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(400, 200, 256);
+    assert(sh.compile_and_mount_uix(uix), "interactive showcase compiles and mounts");
+    var noop_m = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 400.0, 200.0, &mut noop_m);
+    sh.needs_layout = false;
+
+    var btn = NodeId.invalid();
+    var inp = NodeId.invalid();
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) { continue; }
+        let c = sh.store.style_at(nid.index()).cursor;
+        if (c == CURSOR_POINTER && !btn.is_valid()) { btn = nid; }
+        if (c == CURSOR_TEXT && !inp.is_valid()) { inp = nid; }
+    }
+    assert(btn.is_valid(), "button default cursor is pointer");
+    assert(inp.is_valid(), "text-input default cursor is text");
+    if let pe = sh.store.paint_ext_at(btn.index()) {
+        assert(pe.has_shadow && pe.has_shadow2, "two-layer box-shadow parsed and applied");
+    } else {
+        assert(false, "PaintExt present for multi-shadow button");
+    }
+
+    if let center = sh.node_screen_center(btn) {
+        sh.dispatch_pointer_move(center[0], center[1]);
+        assert(sh.current_cursor() == CURSOR_POINTER, "hovering button sets pointer cursor");
+        assert(sh.store.style_at(btn.index()).bg_rgba == 0x0596_69FF, ":hover changes bg color");
+        if let pe = sh.store.paint_ext_at(btn.index()) {
+            assert(pe.transform_ty == -2.0 && pe.transform_scale > 1.01, ":hover transform applies");
+        }
+        sh.dispatch_pointer_down(center[0], center[1], 1);
+        assert(sh.store.style_at(btn.index()).bg_rgba == 0x0478_57FF, ":active changes bg color while pressed");
+        sh.dispatch_pointer_up(center[0], center[1], 1);
+        assert(sh.store.style_at(btn.index()).bg_rgba == 0x0596_69FF, "releasing restores :hover bg");
+    } else {
+        assert(false, "button screen center resolved");
+    }
+
+    sh.dispatch_pointer_move(2.0, 2.0);
+    assert(sh.current_cursor() == CURSOR_DEFAULT, "leaving button restores default cursor");
+    // Click background to clear focus, then Tab into the first focusable element (btn).
+    sh.dispatch_pointer_down(2.0, 2.0, 1);
+    sh.dispatch_pointer_up(2.0, 2.0, 1);
+    sh.dispatch_key_down(9, 0);
+    if let pe = sh.store.paint_ext_at(btn.index()) {
+        assert(pe.outline_width == 2.0 && pe.outline_offset == 3.0 && pe.outline_rgba == 0x0EA5_E9FF, ":focus-visible outline applies on Tab");
+    } else {
+        assert(false, "PaintExt outline applied on :focus-visible");
+    }
 }

@@ -1689,8 +1689,20 @@ fn Parser.parse_style_block(self: &mut Parser) {
             self.pos += 1;
         }
         if (self.starts_with("</style") || self.eof()) { break; }
-        let selector = String.from(trim_sv(sv_slice(self.src.view(), sel_start, self.pos)));
+        let sel_sv = trim_sv(sv_slice(self.src.view(), sel_start, self.pos));
+        let is_keyframes = sel_sv.bytes().len() >= 10 && String.from(sv_slice(sel_sv, 0, 10)) == "@keyframes";
+        let selector = String.from(sel_sv);
         if (self.peek() == 123) { self.pos += 1; }
+        if (is_keyframes) {
+            var depth: i32 = 1;
+            while (!self.eof() && depth > 0) {
+                let c = self.peek();
+                if (c == 123) { depth += 1; }
+                else if (c == 125) { depth -= 1; }
+                self.pos += 1;
+            }
+            continue;
+        }
         var decls = ArrayList<CssDecl>.new();
         while (!self.eof() && self.peek() != 125) {
             self.skip_ws_comments();

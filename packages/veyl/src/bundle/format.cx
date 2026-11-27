@@ -117,6 +117,8 @@ pub const ELEM_BUTTON: u16 = 3;
 pub const ELEM_TEXT_INPUT: u16 = 4;
 pub const ELEM_VIRTUAL_LIST: u16 = 5;
 pub const ELEM_LIST_ITEM: u16 = 6;
+pub const ELEM_SVG: u16 = 7;
+pub const ELEM_IMAGE: u16 = 8;
 
 // Bind targets
 pub const BIND_TEXT: u8 = 1;
@@ -183,13 +185,66 @@ pub const PROP_MARGIN_TOP: u16 = 50;
 pub const PROP_MARGIN_RIGHT: u16 = 51;
 pub const PROP_MARGIN_BOTTOM: u16 = 52;
 pub const PROP_MARGIN_LEFT: u16 = 53;
+pub const PROP_FONT_FAMILY: u16 = 54;
+pub const PROP_TABULAR_NUMS: u16 = 55;
+pub const PROP_CURSOR: u16 = 56;
+pub const PROP_OUTLINE_WIDTH: u16 = 57;
+pub const PROP_OUTLINE_COLOR: u16 = 58;
+pub const PROP_OUTLINE_OFFSET: u16 = 59;
+pub const PROP_SHADOW2_BLUR: u16 = 60;
+pub const PROP_SHADOW2_SPREAD: u16 = 61;
+pub const PROP_SHADOW2_OFFSET_Y: u16 = 62;
+pub const PROP_SHADOW2_COLOR: u16 = 63;
+pub const PROP_SHADOW_OFFSET_X: u16 = 64;
+pub const PROP_SHADOW2_OFFSET_X: u16 = 65;
+pub const PROP_TRANSFORM_TX: u16 = 66;
+pub const PROP_TRANSFORM_TY: u16 = 67;
+pub const PROP_TRANSFORM_SCALE: u16 = 68;
+pub const PROP_TRANSFORM_ROTATE: u16 = 69;
+pub const PROP_SVG_PATH: u16 = 70;
+pub const PROP_SVG_STROKE_W: u16 = 71;
+pub const PROP_SVG_VIEWBOX: u16 = 72;
+pub const PROP_SVG_FILL_MODE: u16 = 73;
+pub const PROP_IMAGE_SRC: u16 = 74;
+pub const PROP_OBJECT_FIT: u16 = 75;
+pub const PROP_ANIM_NAME: u16 = 76;
+pub const PROP_ANIM_DURATION_MS: u16 = 77;
+pub const PROP_ANIM_FLAGS: u16 = 78;
+pub const PROP_LINE_HEIGHT: u16 = 79;
+pub const PROP_LETTER_SPACING: u16 = 80;
+pub const PROP_PLACEHOLDER: u16 = 81;
+
+pub const STATE_HOVER: u16 = 1 << 0;
+pub const STATE_ACTIVE: u16 = 1 << 1;
+pub const STATE_FOCUS: u16 = 1 << 2;
+pub const STATE_FOCUS_VISIBLE: u16 = 1 << 3;
+pub const STATE_DISABLED: u16 = 1 << 4;
+
+pub const CURSOR_DEFAULT: u8 = 0;
+pub const CURSOR_POINTER: u8 = 1;
+pub const CURSOR_TEXT: u8 = 2;
+pub const CURSOR_NOT_ALLOWED: u8 = 3;
+pub const CURSOR_GRAB: u8 = 4;
+pub const CURSOR_GRABBING: u8 = 5;
+pub const CURSOR_EW_RESIZE: u8 = 6;
+pub const CURSOR_NS_RESIZE: u8 = 7;
 
 pub fn prop_is_color(prop: u16): bool {
     return prop == PROP_BG_COLOR
         || prop == PROP_FG_COLOR
         || prop == PROP_BORDER_COLOR
         || prop == PROP_SHADOW_COLOR
-        || prop == PROP_GRADIENT_END_COLOR;
+        || prop == PROP_GRADIENT_END_COLOR
+        || prop == PROP_OUTLINE_COLOR
+        || prop == PROP_SHADOW2_COLOR;
+}
+
+pub fn prop_is_string(prop: u16): bool {
+    return prop == PROP_FONT_FAMILY
+        || prop == PROP_SVG_PATH
+        || prop == PROP_IMAGE_SRC
+        || prop == PROP_ANIM_NAME
+        || prop == PROP_PLACEHOLDER;
 }
 
 pub const VKIND_LIT: u8 = 0;
@@ -595,6 +650,20 @@ pub struct StyleOp {
     pub value: u32;
 }
 
+pub struct StyleCond {
+    pub state_mask: u16;
+    pub op_count: u16;
+    pub op_first: u32;
+}
+
+pub struct StyleTrans {
+    pub prop: u16;
+    pub duration_ms: u16;
+    pub delay_ms: u16;
+    pub easing: u8;
+    pub flags: u8;
+}
+
 pub struct TokenDecl {
     pub name: u32;
     pub type_word: u32;
@@ -646,6 +715,8 @@ pub struct Bundle {
     pub code_bytes: ArrayList<u8>;
     pub onevs: ArrayList<OnevRec>;
     pub style_progs: ArrayList<StyleProg>;
+    pub style_conds: ArrayList<StyleCond>;
+    pub style_trans: ArrayList<StyleTrans>;
     pub style_ops: ArrayList<StyleOp>;
     pub tokens: ArrayList<TokenDecl>;
     pub themes: ArrayList<ThemeDef>;
@@ -750,6 +821,8 @@ pub fn empty_bundle(): Bundle {
         code_bytes: ArrayList<u8>.new(),
         onevs: ArrayList<OnevRec>.new(),
         style_progs: ArrayList<StyleProg>.new(),
+        style_conds: ArrayList<StyleCond>.new(),
+        style_trans: ArrayList<StyleTrans>.new(),
         style_ops: ArrayList<StyleOp>.new(),
         tokens: ArrayList<TokenDecl>.new(),
         themes: ArrayList<ThemeDef>.new(),
@@ -1804,8 +1877,16 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     if (secs[SEC_STYL as usize].present) {
         let subs = try parse_subtables(buf, SEC_STYL, secs[SEC_STYL as usize], 8);
         let ps = &subs[1];
+        let cs = &subs[2];
+        let ts = &subs[3];
         let ops_s = &subs[4];
         try check_sub_rec_size(buf, SEC_STYL, 1, ps, 24);
+        if (cs.present) {
+            try check_sub_rec_size(buf, SEC_STYL, 2, cs, 8);
+        }
+        if (ts.present) {
+            try check_sub_rec_size(buf, SEC_STYL, 3, ts, 8);
+        }
         try check_sub_rec_size(buf, SEC_STYL, 4, ops_s, 8);
         for (var i: usize = 0; i < ps.count; i += 1) {
             let o = ps.offset + i * ps.rec_size;
@@ -1819,6 +1900,28 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
                 trans_count: read_u16_le(buf, o + 18),
                 trans_first: read_u32_le(buf, o + 20),
             });
+        }
+        if (cs.present) {
+            for (var i: usize = 0; i < cs.count; i += 1) {
+                let o = cs.offset + i * cs.rec_size;
+                out.style_conds.push(StyleCond {
+                    state_mask: read_u16_le(buf, o),
+                    op_count: read_u16_le(buf, o + 2),
+                    op_first: read_u32_le(buf, o + 4),
+                });
+            }
+        }
+        if (ts.present) {
+            for (var i: usize = 0; i < ts.count; i += 1) {
+                let o = ts.offset + i * ts.rec_size;
+                out.style_trans.push(StyleTrans {
+                    prop: read_u16_le(buf, o),
+                    duration_ms: read_u16_le(buf, o + 2),
+                    delay_ms: read_u16_le(buf, o + 4),
+                    easing: buf[o + 6],
+                    flags: buf[o + 7],
+                });
+            }
         }
         for (var i: usize = 0; i < ops_s.count; i += 1) {
             let o = ops_s.offset + i * ops_s.rec_size;
@@ -1875,6 +1978,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             };
             if (tv.vtype == TVAL_F32 && !is_finite_f32(memory::bitcast<f32>(tv.a))) {
                 return err(fail_diag(.bundle_invalid, 5122, SEC_THEM, 2, i as u32, 4, "non-finite theme f32"));
+            }
+            if (tv.vtype == TVAL_STRING && (tv.a as usize) >= out.strings.len()) {
+                return err(fail_diag(.bundle_invalid, 5120, SEC_THEM, 2, i as u32, 4, "theme string oob"));
             }
             out.tvals.push(tv);
         }
@@ -1967,11 +2073,23 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         }
     }
 
-    // 12. Validate STYLE ops & progs
+    // 12. Validate STYLE ops, conds, trans & progs
     for (var pi: usize = 0; pi < out.style_progs.len(); pi += 1) {
         let sp = &out.style_progs[pi];
         if (((sp.base_op_first as u64) + (sp.base_op_count as u64)) > (out.style_ops.len() as u64)) {
             return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 0, "style op range oob"));
+        }
+        if (((sp.cond_first as u64) + (sp.cond_count as u64)) > (out.style_conds.len() as u64)) {
+            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 12, "style cond range oob"));
+        }
+        if (((sp.trans_first as u64) + (sp.trans_count as u64)) > (out.style_trans.len() as u64)) {
+            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 20, "style trans range oob"));
+        }
+    }
+    for (var ci: usize = 0; ci < out.style_conds.len(); ci += 1) {
+        let sc = &out.style_conds[ci];
+        if (((sc.op_first as u64) + (sc.op_count as u64)) > (out.style_ops.len() as u64)) {
+            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 2, ci as u32, 4, "style cond op range oob"));
         }
     }
     for (var oi: usize = 0; oi < out.style_ops.len(); oi += 1) {

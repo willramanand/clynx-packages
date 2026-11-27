@@ -56,8 +56,10 @@ import bundle::format::SLOT_DERIVED;
 import bundle::format::SLOT_STATE;
 import bundle::format::SiteRec;
 import bundle::format::SlotRec;
+import bundle::format::StyleCond;
 import bundle::format::StyleOp;
 import bundle::format::StyleProg;
+import bundle::format::StyleTrans;
 import bundle::format::TYPE_I64;
 import bundle::format::TYPE_STRING;
 import bundle::format::ThemeDef;
@@ -238,6 +240,8 @@ pub struct BundleWriter {
     pub code_bytes: ArrayList<u8>;
     pub onevs: ArrayList<OnevRec>;
     pub style_progs: ArrayList<StyleProg>;
+    pub style_conds: ArrayList<StyleCond>;
+    pub style_trans: ArrayList<StyleTrans>;
     pub style_ops: ArrayList<StyleOp>;
     pub tokens: ArrayList<TokenDecl>;
     pub themes: ArrayList<ThemeDef>;
@@ -265,6 +269,8 @@ pub fn BundleWriter.new(): BundleWriter {
         code_bytes: ArrayList<u8>.new(),
         onevs: ArrayList<OnevRec>.new(),
         style_progs: ArrayList<StyleProg>.new(),
+        style_conds: ArrayList<StyleCond>.new(),
+        style_trans: ArrayList<StyleTrans>.new(),
         style_ops: ArrayList<StyleOp>.new(),
         tokens: ArrayList<TokenDecl>.new(),
         themes: ArrayList<ThemeDef>.new(),
@@ -597,6 +603,22 @@ pub fn BundleWriter.build(self: &mut BundleWriter): ArrayList<u8> {
             push_u16_le(&mut pb, p.trans_count);
             push_u32_le(&mut pb, p.trans_first);
         }
+        var cb_cond = ArrayList<u8>.new();
+        for (var i: usize = 0; i < self.style_conds.len(); i += 1) {
+            let c = &self.style_conds[i];
+            push_u16_le(&mut cb_cond, c.state_mask);
+            push_u16_le(&mut cb_cond, c.op_count);
+            push_u32_le(&mut cb_cond, c.op_first);
+        }
+        var tb_tr = ArrayList<u8>.new();
+        for (var i: usize = 0; i < self.style_trans.len(); i += 1) {
+            let t = &self.style_trans[i];
+            push_u16_le(&mut tb_tr, t.prop);
+            push_u16_le(&mut tb_tr, t.duration_ms);
+            push_u16_le(&mut tb_tr, t.delay_ms);
+            tb_tr.push(t.easing);
+            tb_tr.push(t.flags);
+        }
         var ob = ArrayList<u8>.new();
         for (var i: usize = 0; i < self.style_ops.len(); i += 1) {
             let o = &self.style_ops[i];
@@ -607,6 +629,12 @@ pub fn BundleWriter.build(self: &mut BundleWriter): ArrayList<u8> {
         }
         var subs = ArrayList<SubEntry>.new();
         subs.push(SubEntry { id: 1, rec_size: 24, count: self.style_progs.len() as u32, data: move pb });
+        if (!self.style_conds.is_empty()) {
+            subs.push(SubEntry { id: 2, rec_size: 8, count: self.style_conds.len() as u32, data: move cb_cond });
+        }
+        if (!self.style_trans.is_empty()) {
+            subs.push(SubEntry { id: 3, rec_size: 8, count: self.style_trans.len() as u32, data: move tb_tr });
+        }
         subs.push(SubEntry { id: 4, rec_size: 8, count: self.style_ops.len() as u32, data: move ob });
         built.push(BuiltSec { id: SEC_STYL, flags: SEC_FLAG_REQUIRED, payload: encode_section(&mut subs) });
     }

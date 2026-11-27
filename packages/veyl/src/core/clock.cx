@@ -1,5 +1,18 @@
 module core::clock;
 
+@target::os("windows")
+import std::atomic::Atomic;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("linux")
+import std::atomic::Atomic;
+@target::os("linux")
+import std::dylib::Library;
+@target::os("linux")
+import std::memory;
+
 /// Monotonic timestamp in nanoseconds since an arbitrary process epoch.
 pub distinct Instant: u64;
 
@@ -94,6 +107,84 @@ pub fn FakeClock.advance(self: &mut FakeClock, delta: DurationNs) {
 
 pub fn FakeClock.advance_ms(self: &mut FakeClock, ms: u64) {
     self.advance(DurationNs.from_ms(ms));
+}
+
+@target::os("windows")
+type FnGetTickCount64 = extern C fn(): u64;
+
+@target::os("windows")
+static G_TICK64_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+/// Returns OS monotonic wall-clock time in milliseconds (`GetTickCount64` on Windows, `CLOCK_MONOTONIC` on Linux).
+@target::os("windows")
+pub fn monotonic_ms(): u64 {
+    var addr = G_TICK64_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("kernel32.dll") {
+                ok(lib) => {
+                    match lib.symbol<FnGetTickCount64>("GetTickCount64") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_TICK64_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        unsafe {
+            let f = memory::transmute<FnGetTickCount64>(addr);
+            return f();
+        }
+    }
+    return 0;
+}
+
+@target::os("linux")
+c struct PosixTimespec {
+    tv_sec: i64;
+    tv_nsec: i64;
+}
+
+@target::os("linux")
+type FnClockGettime = extern C fn(i32, PosixTimespec*): i32;
+
+@target::os("linux")
+static G_CLOCK_GETTIME_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("linux")
+pub fn monotonic_ms(): u64 {
+    var addr = G_CLOCK_GETTIME_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("libc.so.6") {
+                ok(lib) => {
+                    match lib.symbol<FnClockGettime>("clock_gettime") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_CLOCK_GETTIME_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        var ts = PosixTimespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe {
+            let f = memory::transmute<FnClockGettime>(addr);
+            if (f(1, &raw mut ts) == 0 && ts.tv_sec >= 0) {
+                return (ts.tv_sec as u64) * 1000 + ((ts.tv_nsec as u64) / 1_000_000);
+            }
+        }
+    }
+    return 0;
 }
 
 test "fake_clock_monotonic_and_saturating" {

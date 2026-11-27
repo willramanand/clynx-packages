@@ -1,0 +1,385 @@
+// CSS transitions, @keyframes runner, easing curves & damped springs with zero-present idle rest.
+module render::motion;
+
+import bundle::format::PROP_BG_COLOR;
+import bundle::format::PROP_BORDER_COLOR;
+import bundle::format::PROP_FG_COLOR;
+import bundle::format::PROP_OPACITY;
+import bundle::format::PROP_TRANSFORM_ROTATE;
+import bundle::format::PROP_TRANSFORM_SCALE;
+import bundle::format::PROP_TRANSFORM_TX;
+import bundle::format::PROP_TRANSFORM_TY;
+import std::collection::ArrayList;
+import std::math;
+import std::string::String;
+import tree::node_store::DIRTY_OWN_PAINT;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+pub const EASE_LINEAR: u8 = 0;
+pub const EASE_EASE: u8 = 1;
+pub const EASE_IN: u8 = 2;
+pub const EASE_OUT: u8 = 3;
+pub const EASE_IN_OUT: u8 = 4;
+pub const EASE_SPRING: u8 = 5;
+
+pub struct PendingTransition {
+    pub nid: NodeId;
+    pub prop: u16;
+    pub is_color: bool;
+    pub from_u32: u32;
+    pub to_u32: u32;
+    pub from_f32: f32;
+    pub to_f32: f32;
+    pub dur_ms: u32;
+    pub easing: u8;
+}
+
+struct ActiveTransition {
+    nid: NodeId;
+    prop: u16;
+    is_color: bool;
+    from_u32: u32;
+    to_u32: u32;
+    from_f32: f32;
+    to_f32: f32;
+    start_ms: u64;
+    dur_ms: u32;
+    easing: u8;
+}
+
+pub fn eval_easing(kind: u8, t_in: f32): f32 {
+    var t = t_in;
+    if (t <= 0.0) { return 0.0; }
+    if (t >= 1.0) { return 1.0; }
+    if (kind == EASE_LINEAR) { return t; }
+    if (kind == EASE_IN) { return t * t * t; }
+    if (kind == EASE_OUT) {
+        let inv = 1.0 - t;
+        return 1.0 - inv * inv * inv;
+    }
+    if (kind == EASE_IN_OUT) {
+        if (t < 0.5) { return 4.0 * t * t * t; }
+        let k = -2.0 * t + 2.0;
+        return 1.0 - (k * k * k) * 0.5;
+    }
+    if (kind == EASE_SPRING) {
+        // Underdamped critically tuned UI spring settling cleanly to 1.0 at t=1.
+        let inv = 1.0 - t;
+        let osc = ((t * 9.5) as f64).cos() as f32;
+        return 1.0 - (inv * inv * inv) * osc;
+    }
+    // CSS default `ease`: fast out with smooth settle
+    let inv = 1.0 - t;
+    let cubic = 1.0 - inv * inv * inv;
+    let smooth = t * t * (3.0 - 2.0 * t);
+    return smooth * 0.35 + cubic * 0.65;
+}
+
+fn clamp_u8_f(v: f32): u32 {
+    if (v <= 0.0) { return 0; }
+    if (v >= 255.0) { return 255; }
+    return (v + 0.5) as u32;
+}
+
+/// Linearly interpolates two 0xRRGGBBAA colors without dark RGB fringes across alpha=0 boundaries.
+pub fn lerp_rgba(a_in: u32, b_in: u32, t_in: f32): u32 {
+    var t = t_in;
+    if (t <= 0.0) { return a_in; }
+    if (t >= 1.0) { return b_in; }
+    var a = a_in;
+    var b = b_in;
+    if ((a & 0xFF) == 0 && (b & 0xFF) != 0) { a = b & 0xFFFF_FF00; }
+    else if ((b & 0xFF) == 0 && (a & 0xFF) != 0) { b = a & 0xFFFF_FF00; }
+
+    let r0 = ((a >> 24) & 0xFF) as f32;
+    let g0 = ((a >> 16) & 0xFF) as f32;
+    let b0 = ((a >> 8) & 0xFF) as f32;
+    let a0 = (a & 0xFF) as f32;
+
+    let r1 = ((b >> 24) & 0xFF) as f32;
+    let g1 = ((b >> 16) & 0xFF) as f32;
+    let b1 = ((b >> 8) & 0xFF) as f32;
+    let a1 = (b & 0xFF) as f32;
+
+    let r = clamp_u8_f(r0 + (r1 - r0) * t);
+    let g = clamp_u8_f(g0 + (g1 - g0) * t);
+    let bl = clamp_u8_f(b0 + (b1 - b0) * t);
+    let al = clamp_u8_f(a0 + (a1 - a0) * t);
+    return (r << 24) | (g << 16) | (bl << 8) | al;
+}
+
+pub struct MotionEngine {
+    transitions: ArrayList<ActiveTransition>;
+    epoch_ms: u64;
+}
+
+pub fn MotionEngine.new(): MotionEngine {
+    return {
+        transitions: ArrayList<ActiveTransition>.new(),
+        epoch_ms: 0,
+    };
+}
+
+pub fn MotionEngine.clear(self: &mut MotionEngine) {
+    self.transitions.clear();
+    self.epoch_ms = 0;
+}
+
+fn eval_transition_color(tr: &ActiveTransition, now_ms: u64): u32 {
+    if (tr.dur_ms == 0 || now_ms <= tr.start_ms) { return tr.from_u32; }
+    let elapsed = now_ms - tr.start_ms;
+    if (elapsed >= (tr.dur_ms as u64)) { return tr.to_u32; }
+    let raw_t = (elapsed as f32) / (tr.dur_ms as f32);
+    return lerp_rgba(tr.from_u32, tr.to_u32, eval_easing(tr.easing, raw_t));
+}
+
+fn eval_transition_f32(tr: &ActiveTransition, now_ms: u64): f32 {
+    if (tr.dur_ms == 0 || now_ms <= tr.start_ms) { return tr.from_f32; }
+    let elapsed = now_ms - tr.start_ms;
+    if (elapsed >= (tr.dur_ms as u64)) { return tr.to_f32; }
+    let raw_t = (elapsed as f32) / (tr.dur_ms as f32);
+    let e = eval_easing(tr.easing, raw_t);
+    return tr.from_f32 + (tr.to_f32 - tr.from_f32) * e;
+}
+
+pub fn MotionEngine.start_pending(self: &mut MotionEngine, pt: &PendingTransition, now_ms: u64) {
+    if (pt.dur_ms == 0) { return; }
+    if (self.epoch_ms == 0) { self.epoch_ms = now_ms; }
+    for (var i: usize = 0; i < self.transitions.len(); i += 1) {
+        if (self.transitions[i].nid.eq(pt.nid) && self.transitions[i].prop == pt.prop) {
+            if (pt.is_color) {
+                self.transitions[i].from_u32 = eval_transition_color(&self.transitions[i], now_ms);
+                self.transitions[i].to_u32 = pt.to_u32;
+            } else {
+                self.transitions[i].from_f32 = eval_transition_f32(&self.transitions[i], now_ms);
+                self.transitions[i].to_f32 = pt.to_f32;
+            }
+            self.transitions[i].start_ms = now_ms;
+            self.transitions[i].dur_ms = pt.dur_ms;
+            self.transitions[i].easing = pt.easing;
+            return;
+        }
+    }
+    self.transitions.push(ActiveTransition {
+        nid: pt.nid,
+        prop: pt.prop,
+        is_color: pt.is_color,
+        from_u32: pt.from_u32,
+        to_u32: pt.to_u32,
+        from_f32: pt.from_f32,
+        to_f32: pt.to_f32,
+        start_ms: now_ms,
+        dur_ms: pt.dur_ms,
+        easing: pt.easing,
+    });
+}
+
+fn apply_animated_value(store: &mut NodeStore, nid: NodeId, prop: u16, is_color: bool, col: u32, fv: f32) {
+    if (!store.is_alive(nid)) { return; }
+    let slot = nid.index();
+    if (prop == PROP_BG_COLOR && is_color) {
+        store.style_mut_at(slot).bg_rgba = col;
+    } else if (prop == PROP_BORDER_COLOR && is_color) {
+        store.style_mut_at(slot).border_rgba = col;
+    } else if (prop == PROP_FG_COLOR && is_color) {
+        discard store.set_node_fg_color(nid, col);
+    } else if (prop == PROP_OPACITY && !is_color) {
+        store.style_mut_at(slot).opacity = fv;
+    } else if (prop == PROP_TRANSFORM_TX && !is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_tx = fv; }, err(_) => {}, };
+    } else if (prop == PROP_TRANSFORM_TY && !is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_ty = fv; }, err(_) => {}, };
+    } else if (prop == PROP_TRANSFORM_SCALE && !is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_scale = fv; }, err(_) => {}, };
+    } else if (prop == PROP_TRANSFORM_ROTATE && !is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_rotate_deg = fv; }, err(_) => {}, };
+    }
+    discard store.mark_dirty(nid, DIRTY_OWN_PAINT);
+}
+
+fn step_keyframes_slot(store: &mut NodeStore, slot: u32, elapsed_ms: u64, changed: &mut bool) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    var has_anim = false;
+    var dur: u32 = 0;
+    var flags: u8 = 0;
+    var anim_kind: u8 = 0; // 1=spin, 2=pulse, 3=fade-in, 4=slide-up
+    if let pe = store.paint_ext_at(slot) {
+        if (!pe.anim_name.is_empty() && pe.anim_duration_ms > 0) {
+            has_anim = true;
+            dur = pe.anim_duration_ms;
+            flags = pe.anim_flags;
+            if (pe.anim_name == "spin") { anim_kind = 1; }
+            else if (pe.anim_name == "pulse") { anim_kind = 2; }
+            else if (pe.anim_name == "fade-in") { anim_kind = 3; }
+            else if (pe.anim_name == "slide-up") { anim_kind = 4; }
+        }
+    }
+    if (has_anim && anim_kind != 0) {
+        let inf = (flags & 1) != 0;
+        let ease = (flags >> 1) & 7;
+        let dur_u64 = dur as u64;
+        var raw_t: f32 = 1.0;
+        if (inf) {
+            raw_t = ((elapsed_ms % dur_u64) as f32) / (dur as f32);
+        } else if (elapsed_ms < dur_u64) {
+            raw_t = (elapsed_ms as f32) / (dur as f32);
+        }
+        let e = eval_easing(ease, raw_t);
+        let nid = store.node_id_at(slot);
+        if (anim_kind == 1) {
+            let deg = e * 360.0;
+            match store.ensure_paint_ext_mut(nid) {
+                ok(pe) => { pe.transform_rotate_deg = deg; },
+                err(_) => {},
+            };
+            discard store.mark_dirty(nid, DIRTY_OWN_PAINT);
+            *changed = true;
+        } else if (anim_kind == 2) {
+            let c = (((raw_t as f64) * math::TAU).cos() as f32);
+            let op = 0.45 + 0.55 * (0.5 + 0.5 * c);
+            store.style_mut_at(slot).opacity = op;
+            discard store.mark_dirty(nid, DIRTY_OWN_PAINT);
+            *changed = true;
+        } else if (anim_kind == 3) {
+            store.style_mut_at(slot).opacity = e;
+            discard store.mark_dirty(nid, DIRTY_OWN_PAINT);
+            if (inf || elapsed_ms < dur_u64) { *changed = true; }
+        } else if (anim_kind == 4) {
+            store.style_mut_at(slot).opacity = e;
+            match store.ensure_paint_ext_mut(nid) {
+                ok(pe) => { pe.transform_ty = (1.0 - e) * 8.0; },
+                err(_) => {},
+            };
+            discard store.mark_dirty(nid, DIRTY_OWN_PAINT);
+            if (inf || elapsed_ms < dur_u64) { *changed = true; }
+        }
+    }
+
+    var ch = store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        step_keyframes_slot(store, ch, elapsed_ms, changed);
+        ch = store.link_at(ch).next_sibling;
+    }
+}
+
+fn slot_has_active_anim(store: &NodeStore, slot: u32, elapsed_ms: u64): bool {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return false;
+    }
+    if let pe = store.paint_ext_at(slot) {
+        if (!pe.anim_name.is_empty() && pe.anim_duration_ms > 0) {
+            if ((pe.anim_flags & 1) != 0 || elapsed_ms < (pe.anim_duration_ms as u64)) {
+                return true;
+            }
+        }
+    }
+    var ch = link.first_child;
+    while (ch != NONE_SLOT) {
+        if (slot_has_active_anim(store, ch, elapsed_ms)) { return true; }
+        ch = store.link_at(ch).next_sibling;
+    }
+    return false;
+}
+
+pub fn MotionEngine.step(self: &mut MotionEngine, now_ms: u64, store: &mut NodeStore, root: NodeId): bool {
+    if (self.epoch_ms == 0) { self.epoch_ms = now_ms; }
+    var changed = false;
+
+    var i: usize = 0;
+    while (i < self.transitions.len()) {
+        let tr = self.transitions[i];
+        if (!store.is_alive(tr.nid)) {
+            discard self.transitions.remove(i);
+            continue;
+        }
+        let col = eval_transition_color(&tr, now_ms);
+        let fv = eval_transition_f32(&tr, now_ms);
+        apply_animated_value(store, tr.nid, tr.prop, tr.is_color, col, fv);
+        changed = true;
+        if (now_ms >= tr.start_ms && (now_ms - tr.start_ms) >= (tr.dur_ms as u64)) {
+            discard self.transitions.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+
+    if (store.is_alive(root)) {
+        var elapsed: u64 = 0;
+        if (now_ms >= self.epoch_ms) { elapsed = now_ms - self.epoch_ms; }
+        step_keyframes_slot(store, root.index(), elapsed, &mut changed);
+    }
+    return changed;
+}
+
+pub fn MotionEngine.has_active(self: &MotionEngine, store: &NodeStore, root: NodeId, now_ms: u64): bool {
+    if (!self.transitions.is_empty()) { return true; }
+    if (store.is_alive(root)) {
+        var elapsed: u64 = 0;
+        if (self.epoch_ms != 0 && now_ms >= self.epoch_ms) { elapsed = now_ms - self.epoch_ms; }
+        return slot_has_active_anim(store, root.index(), elapsed);
+    }
+    return false;
+}
+
+test "motion_easing_lerp_transition_settle_and_spin" {
+    assert(eval_easing(EASE_LINEAR, 0.5) == 0.5, "linear midpoint");
+    assert(eval_easing(EASE_OUT, 0.0) == 0.0 && eval_easing(EASE_OUT, 1.0) == 1.0, "ease-out endpoints");
+    assert(eval_easing(EASE_OUT, 0.5) > 0.8, "ease-out accelerates early");
+
+    let mid = lerp_rgba(0x0000_00FF, 0xFF00_00FF, 0.5);
+    let r = (mid >> 24) & 0xFF;
+    assert(r >= 127 && r <= 128 && (mid & 0xFF) == 255, "lerp_rgba midpoint");
+
+    var store = NodeStore.new(32);
+    let nid = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let sp = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    var mot = MotionEngine.new();
+    let pt = PendingTransition {
+        nid: nid,
+        prop: PROP_BG_COLOR,
+        is_color: true,
+        from_u32: 0x0000_00FF,
+        to_u32: 0x00FF_00FF,
+        from_f32: 0.0,
+        to_f32: 0.0,
+        dur_ms: 200,
+        easing: EASE_LINEAR,
+    };
+    mot.start_pending(&pt, 1000);
+    assert(mot.step(1100, &mut store, nid), "transition active at 100ms");
+    let mid_g = (store.style_at(nid.index()).bg_rgba >> 16) & 0xFF;
+    assert(mid_g >= 127 && mid_g <= 128, "bg interpolated halfway");
+    assert(mot.has_active(&store, nid, 1100), "active before end");
+
+    assert(mot.step(1250, &mut store, nid), "final step lands on target");
+    assert(store.style_at(nid.index()).bg_rgba == 0x00FF_00FF, "target reached");
+    assert(!mot.has_active(&store, nid, 1250), "settled -> idle zero present");
+
+    match store.ensure_paint_ext_mut(sp) {
+        ok(pe) => {
+            pe.anim_name = String.from("spin");
+            pe.anim_duration_ms = 1000;
+            pe.anim_flags = 1; // infinite, linear
+        },
+        err(_) => {},
+    };
+    discard store.append_child(nid, sp);
+    discard mot.step(1500, &mut store, nid); // epoch=1000 -> elapsed=500ms => 180 deg
+    if let pe = store.paint_ext_at(sp.index()) {
+        assert(pe.transform_rotate_deg > 179.0 && pe.transform_rotate_deg < 181.0, "infinite spin reaches 180deg at half duration");
+    } else {
+        assert(false, "spinner PaintExt missing");
+    }
+    assert(mot.has_active(&store, nid, 1500), "infinite animation stays active");
+}

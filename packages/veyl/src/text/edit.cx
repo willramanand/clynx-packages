@@ -303,6 +303,23 @@ pub fn EditController.select_all(self: &mut EditController) {
     self.head = self.text.len();
 }
 
+pub fn EditController.set_caret(self: &mut EditController, pos: usize, extend: bool) {
+    var p = pos;
+    let blen = self.text.len();
+    if (p > blen) { p = blen; }
+    self.head = p;
+    if (!extend) { self.anchor = p; }
+}
+
+pub fn EditController.move_home(self: &mut EditController, extend: bool) {
+    self.set_caret(0, extend);
+}
+
+pub fn EditController.move_end(self: &mut EditController, extend: bool) {
+    let end_pos = self.text.len();
+    self.set_caret(end_pos, extend);
+}
+
 pub fn EditController.undo(self: &mut EditController): bool {
     if (self.composing) { return false; }
     if let snap = self.undo_stack.pop() {

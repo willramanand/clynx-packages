@@ -156,6 +156,42 @@ pub fn PaintList.clear(self: &mut PaintList) {
     self.damage.clear();
 }
 
+pub fn PaintList.push_solid_rect(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || w <= 0.0 || h <= 0.0) { return; }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(QuadInstance {
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        clip_x: clip_x,
+        clip_y: clip_y,
+        clip_w: clip_w,
+        clip_h: clip_h,
+        radii_packed: radii,
+        color_rgba: color_rgba,
+        border_rgba: 0,
+        border_w_packed: 0,
+        uv_x: 0.0,
+        uv_y: 0.0,
+        flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+        payload_offset: 0,
+    });
+}
+
 fn rgba_to_word(rgba: u32): PaintWord {
     return PaintWord {
         x: (((rgba >> 24) & 0xFF) as f32) / 255.0,
@@ -343,6 +379,94 @@ pub fn PaintList.push_glyph_quad(
     });
 }
 
+fn floor_f32_scalar(v: f32): f32 {
+    let i = v as i32;
+    let fi = i as f32;
+    if (fi > v) { return (i - 1) as f32; }
+    return fi;
+}
+
+/// Emits positioned A8 glyph quads for every line/glyph in a shaped paragraph from `atlas`,
+/// honoring `dpi_scale` and 4-bin horizontal subpixel glyph positioning.
+pub fn PaintList.push_shaped_paragraph_scaled(
+    self: &mut PaintList,
+    para: &ShapedParagraph,
+    origin_x: f32,
+    origin_y: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    font_size: f32,
+    color_rgba: u32,
+    opacity: f32,
+    dpi_scale: f32,
+    atlas: &GlyphAtlas,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || atlas.page_count() == 0) { return; }
+    let pw = atlas.page_width as f32;
+    let ph = atlas.page_height as f32;
+    if (pw <= 0.0 || ph <= 0.0) { return; }
+    var dpr = dpi_scale;
+    if (dpr < 0.5) { dpr = 1.0; }
+    let inv_dpr = 1.0 / dpr;
+    let size_q16 = (font_size * dpr * 65536.0) as u32;
+
+    var cur_y = origin_y;
+    for (var li: usize = 0; li < para.lines.len(); li += 1) {
+        let line = &para.lines[li];
+        let baseline_y = cur_y + line.ascent;
+        let baseline_px_y = floor_f32_scalar(baseline_y * dpr + 0.5);
+        var pen_x = origin_x;
+        let g0 = line.glyph_start as usize;
+        let g1 = g0 + (line.glyph_count as usize);
+        var gi = g0;
+        while (gi < g1 && gi < para.glyphs.len()) {
+            let sg = &para.glyphs[gi];
+            let exact_px_x = (pen_x + sg.x_offset) * dpr;
+            let floor_px_x = floor_f32_scalar(exact_px_x);
+            let frac_x = exact_px_x - floor_px_x;
+            var bin = (frac_x * 4.0) as i32;
+            if (bin < 0) { bin = 0; }
+            if (bin > 3) { bin = 3; }
+            let key = GlyphKey {
+                font_id: sg.font_id.raw(),
+                glyph_id: sg.glyph_id,
+                size_q16: size_q16,
+                subpixel_bin: bin as u8,
+                format: ATLAS_FMT_A8,
+            };
+            var ag_opt = atlas.get_glyph(&key);
+            if (ag_opt == null && bin != 0) {
+                let fallback_key = GlyphKey {
+                    font_id: sg.font_id.raw(),
+                    glyph_id: sg.glyph_id,
+                    size_q16: size_q16,
+                    subpixel_bin: 0,
+                    format: ATLAS_FMT_A8,
+                };
+                ag_opt = atlas.get_glyph(&fallback_key);
+            }
+            if let ag = ag_opt {
+                if (ag.rect.page == 0 && ag.rect.w > 0 && ag.rect.h > 0) {
+                    let gx = (floor_px_x + (ag.bearing_x as f32)) * inv_dpr;
+                    let gy = (baseline_px_y - (sg.y_offset * dpr) - (ag.bearing_y as f32)) * inv_dpr;
+                    let gw = (ag.rect.w as f32) * inv_dpr;
+                    let gh = (ag.rect.h as f32) * inv_dpr;
+                    let u0 = (ag.rect.x as f32) / pw;
+                    let v0 = (ag.rect.y as f32) / ph;
+                    let u1 = ((ag.rect.x + ag.rect.w) as f32) / pw;
+                    let v1 = ((ag.rect.y + ag.rect.h) as f32) / ph;
+                    self.push_glyph_quad(gx, gy, gw, gh, clip_x, clip_y, clip_w, clip_h, u0, v0, u1, v1, color_rgba, false, opacity);
+                }
+            }
+            pen_x += sg.x_advance;
+            gi += 1;
+        }
+        cur_y += line.line_height;
+    }
+}
+
 /// Emits positioned A8 glyph quads for every line/glyph in a shaped paragraph from `atlas`.
 pub fn PaintList.push_shaped_paragraph(
     self: &mut PaintList,
@@ -358,47 +482,9 @@ pub fn PaintList.push_shaped_paragraph(
     opacity: f32,
     atlas: &GlyphAtlas,
 ) {
-    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || atlas.page_count() == 0) { return; }
-    let pw = atlas.page_width as f32;
-    let ph = atlas.page_height as f32;
-    if (pw <= 0.0 || ph <= 0.0) { return; }
-    let size_q16 = (font_size * 65536.0) as u32;
-
-    var cur_y = origin_y;
-    for (var li: usize = 0; li < para.lines.len(); li += 1) {
-        let line = &para.lines[li];
-        let baseline_y = cur_y + line.ascent;
-        var pen_x = origin_x;
-        let g0 = line.glyph_start as usize;
-        let g1 = g0 + (line.glyph_count as usize);
-        var gi = g0;
-        while (gi < g1 && gi < para.glyphs.len()) {
-            let sg = &para.glyphs[gi];
-            let key = GlyphKey {
-                font_id: sg.font_id.raw(),
-                glyph_id: sg.glyph_id,
-                size_q16: size_q16,
-                subpixel_bin: 0,
-                format: ATLAS_FMT_A8,
-            };
-            if let ag = atlas.get_glyph(&key) {
-                if (ag.rect.page == 0 && ag.rect.w > 0 && ag.rect.h > 0) {
-                    let gx = ((pen_x + sg.x_offset + (ag.bearing_x as f32) + 0.5) as i32) as f32;
-                    let gy = ((baseline_y - sg.y_offset - (ag.bearing_y as f32) + 0.5) as i32) as f32;
-                    let gw = ag.rect.w as f32;
-                    let gh = ag.rect.h as f32;
-                    let u0 = (ag.rect.x as f32) / pw;
-                    let v0 = (ag.rect.y as f32) / ph;
-                    let u1 = ((ag.rect.x + ag.rect.w) as f32) / pw;
-                    let v1 = ((ag.rect.y + ag.rect.h) as f32) / ph;
-                    self.push_glyph_quad(gx, gy, gw, gh, clip_x, clip_y, clip_w, clip_h, u0, v0, u1, v1, color_rgba, false, opacity);
-                }
-            }
-            pen_x += sg.x_advance;
-            gi += 1;
-        }
-        cur_y += line.line_height;
-    }
+    self.push_shaped_paragraph_scaled(
+        para, origin_x, origin_y, clip_x, clip_y, clip_w, clip_h, font_size, color_rgba, opacity, 1.0, atlas,
+    );
 }
 
 /// Emits a textured image quad referencing an uploaded `ImageId` + UV rect.
@@ -888,10 +974,24 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
     if (eff_op <= 0.0) { return; }
 
     let b = store.box_at(slot);
-    let ax = ox + b.x;
-    let ay = oy + b.y;
-    let vis = intersect_clip(ax, ay, b.w, b.h, cx, cy, cw, ch);
+    var ax = ox + b.x;
+    var ay = oy + b.y;
+    var bw = b.w;
+    var bh = b.h;
     let pe_opt = store.paint_ext_at(slot);
+    if let pe = pe_opt {
+        ax += pe.transform_tx;
+        ay += pe.transform_ty;
+        if (pe.transform_scale != 1.0 && pe.transform_scale > 0.01) {
+            let nw = bw * pe.transform_scale;
+            let nh = bh * pe.transform_scale;
+            ax += (bw - nw) * 0.5;
+            ay += (bh - nh) * 0.5;
+            bw = nw;
+            bh = nh;
+        }
+    }
+    let vis = intersect_clip(ax, ay, bw, bh, cx, cy, cw, ch);
 
     if (collect_damage && (link.dirty & (DIRTY_OWN_PAINT | DIRTY_OWN_LAYOUT | DIRTY_OWN_STYLE)) != 0) {
         var pad_l: f32 = 0.0;
@@ -908,11 +1008,25 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                 if (pad_r < s_pad) { pad_r = s_pad; }
                 if (pad_b < s_pad) { pad_b = s_pad; }
             }
+            if (pe.has_shadow2 && (pe.shadow2_rgba & 0xFF) != 0) {
+                let s2_pad = pe.shadow2_blur * 3.0 + pe.shadow2_spread;
+                if (s2_pad > pad_l) { pad_l = s2_pad; }
+                if (s2_pad > pad_t) { pad_t = s2_pad; }
+                if (s2_pad > pad_r) { pad_r = s2_pad; }
+                if (s2_pad > pad_b) { pad_b = s2_pad; }
+            }
+            if (pe.outline_width > 0.0 && (pe.outline_rgba & 0xFF) != 0) {
+                let o_pad = pe.outline_width + pe.outline_offset + 1.0;
+                if (o_pad > pad_l) { pad_l = o_pad; }
+                if (o_pad > pad_t) { pad_t = o_pad; }
+                if (o_pad > pad_r) { pad_r = o_pad; }
+                if (o_pad > pad_b) { pad_b = o_pad; }
+            }
         }
         let x0 = floor_clamp_u32(ax - pad_l);
         let y0 = floor_clamp_u32(ay - pad_t);
-        let x1 = ceil_clamp_u32(ax + b.w + pad_r, vw);
-        let y1 = ceil_clamp_u32(ay + b.h + pad_b, vh);
+        let x1 = ceil_clamp_u32(ax + bw + pad_r, vw);
+        let y1 = ceil_clamp_u32(ay + bh + pad_b, vh);
         if (x1 > x0 && y1 > y0) {
             damage.add_rect(DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         }
@@ -935,11 +1049,23 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
     let has_border = (st.border_rgba & 0xFF) != 0
         && (st.border_w[0] > 0.0 || st.border_w[1] > 0.0 || st.border_w[2] > 0.0 || st.border_w[3] > 0.0);
 
-    // Shadows extend beyond the node box so allow visible check against shadow bounds if present.
+    // Shadows extend beyond the node box so emit outer shadow2 first, then shadow1.
     if let pe = pe_opt {
+        if (pe.has_shadow2 && (pe.shadow2_rgba & 0xFF) != 0) {
+            let sd2 = ShadowDesc {
+                x: ax, y: ay, w: bw, h: bh,
+                corner_radius: st.radii[0],
+                blur_sigma: pe.shadow2_blur,
+                spread: pe.shadow2_spread,
+                offset_x: pe.shadow2_dx,
+                offset_y: pe.shadow2_dy,
+                color_rgba: pe.shadow2_rgba,
+            };
+            self.push_box_shadow(&sd2, cx, cy, cw, ch, eff_op);
+        }
         if (pe.has_shadow && (pe.shadow_rgba & 0xFF) != 0) {
             let sd = ShadowDesc {
-                x: ax, y: ay, w: b.w, h: b.h,
+                x: ax, y: ay, w: bw, h: bh,
                 corner_radius: st.radii[0],
                 blur_sigma: pe.shadow_blur,
                 spread: pe.shadow_spread,
@@ -959,14 +1085,14 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                 var fb_col = st.bg_rgba;
                 if ((fb_col & 0xFF) == 0) { fb_col = pe.backdrop_tint_rgba | 0xFF; }
                 self.push_backdrop(
-                    ax, ay, b.w, b.h, cx, cy, cw, ch, radii,
+                    ax, ay, bw, bh, cx, cy, cw, ch, radii,
                     pe.backdrop_blur_radius, pe.backdrop_saturate, pe.backdrop_tint_rgba,
                     reduce_transparency, fb_col,
                 );
             }
             if (pe.has_gradient && pe.gradient_stop_count >= 2) {
                 has_grad = true;
-                emit_linear_gradient_angle(self, ax, ay, b.w, b.h, cx, cy, cw, ch, radii, pe, eff_op);
+                emit_linear_gradient_angle(self, ax, ay, bw, bh, cx, cy, cw, ch, radii, pe, eff_op);
             }
             dashed = pe.dashed_border;
         }
@@ -977,13 +1103,13 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                 if (dashed) {
                     if let pe = pe_opt {
                         self.push_dashed_border(
-                            ax, ay, b.w, b.h, cx, cy, cw, ch,
+                            ax, ay, bw, bh, cx, cy, cw, ch,
                             st.radii[0], st.border_w[0], pe.dash_len, pe.gap_len, st.border_rgba, eff_op,
                         );
                     }
                 } else {
                     self.quads.push(QuadInstance {
-                        x: ax, y: ay, w: b.w, h: b.h,
+                        x: ax, y: ay, w: bw, h: bh,
                         clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
                         radii_packed: radii,
                         color_rgba: 0,
@@ -998,7 +1124,7 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
         } else if (dashed) {
             if (has_bg) {
                 self.quads.push(QuadInstance {
-                    x: ax, y: ay, w: b.w, h: b.h,
+                    x: ax, y: ay, w: bw, h: bh,
                     clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
                     radii_packed: radii,
                     color_rgba: st.bg_rgba,
@@ -1012,7 +1138,7 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
             if (has_border) {
                 if let pe = pe_opt {
                     self.push_dashed_border(
-                        ax, ay, b.w, b.h, cx, cy, cw, ch,
+                        ax, ay, bw, bh, cx, cy, cw, ch,
                         st.radii[0], st.border_w[0], pe.dash_len, pe.gap_len, st.border_rgba, eff_op,
                     );
                 }
@@ -1021,7 +1147,7 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
             var kind = QUAD_KIND_SOLID;
             if (!has_bg && has_border) { kind = QUAD_KIND_BORDER; }
             self.quads.push(QuadInstance {
-                x: ax, y: ay, w: b.w, h: b.h,
+                x: ax, y: ay, w: bw, h: bh,
                 clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
                 radii_packed: radii,
                 color_rgba: st.bg_rgba,
@@ -1034,9 +1160,28 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
         }
 
         if let pe = pe_opt {
+            if (pe.outline_width > 0.0 && (pe.outline_rgba & 0xFF) != 0) {
+                let ow = pe.outline_width;
+                let oo = pe.outline_offset;
+                let exp = ow + oo;
+                var or0 = st.radii[0];
+                if (or0 > 0.0 && exp > 0.0) { or0 += exp; }
+                let oradii = pack4_u8(or0, or0, or0, or0);
+                self.quads.push(QuadInstance {
+                    x: ax - exp, y: ay - exp, w: bw + exp * 2.0, h: bh + exp * 2.0,
+                    clip_x: cx, clip_y: cy, clip_w: cw, clip_h: ch,
+                    radii_packed: oradii,
+                    color_rgba: 0,
+                    border_rgba: pe.outline_rgba,
+                    border_w_packed: pack4_u8(ow, ow, ow, ow),
+                    uv_x: 0.0, uv_y: 0.0,
+                    flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                    payload_offset: 0,
+                });
+            }
             if (pe.image_id != 0) {
                 self.push_image_quad(
-                    ax, ay, b.w, b.h, cx, cy, cw, ch, radii,
+                    ax, ay, bw, bh, cx, cy, cw, ch, radii,
                     pe.image_uv[0], pe.image_uv[1], pe.image_uv[2], pe.image_uv[3],
                     pe.image_id, pe.image_tint_rgba, eff_op,
                 );
@@ -1045,7 +1190,7 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                 path_src.emit_path(pe.path_id, self, ax, ay, cx, cy, cw, ch, pe.path_rgba, eff_op);
             }
         }
-        text_sink.emit_node_text(store, slot, ax, ay, b.w, b.h, cx, cy, cw, ch, eff_op, self);
+        text_sink.emit_node_text(store, slot, ax, ay, bw, bh, cx, cy, cw, ch, eff_op, self);
     }
 
     let clips = (link.flags & FLAG_CLIP) != 0
@@ -1335,7 +1480,7 @@ test "paint_list_build_from_tree_ex_cold_paint_ext_and_damage" {
     pe_c.gradient_stops_pos[1] = 1.0;
     pe_c.dashed_border = true;
     pe_c.image_id = 3;
-    discard store.set_paint_ext(card, pe_c);
+    discard store.set_paint_ext(card, move pe_c);
 
     // Glass panel with backdrop blur
     let bg = store.box_mut_at(glass.index());
@@ -1344,7 +1489,7 @@ test "paint_list_build_from_tree_ex_cold_paint_ext_and_damage" {
     pe_g.has_backdrop_blur = true;
     pe_g.backdrop_blur_radius = 8.0;
     pe_g.backdrop_tint_rgba = 0xFFFFFF30;
-    discard store.set_paint_ext(glass, pe_g);
+    discard store.set_paint_ext(glass, move pe_g);
 
     discard store.mark_dirty(card, DIRTY_OWN_PAINT);
 

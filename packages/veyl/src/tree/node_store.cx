@@ -370,6 +370,19 @@ pub struct PaintExt {
     pub shadow_blur: f32 = 0.0;
     pub shadow_spread: f32 = 0.0;
     pub shadow_rgba: u32 = 0;
+    pub has_shadow2: bool = false;
+    pub shadow2_dx: f32 = 0.0;
+    pub shadow2_dy: f32 = 0.0;
+    pub shadow2_blur: f32 = 0.0;
+    pub shadow2_spread: f32 = 0.0;
+    pub shadow2_rgba: u32 = 0;
+    pub outline_width: f32 = 0.0;
+    pub outline_offset: f32 = 0.0;
+    pub outline_rgba: u32 = 0;
+    pub transform_tx: f32 = 0.0;
+    pub transform_ty: f32 = 0.0;
+    pub transform_scale: f32 = 1.0;
+    pub transform_rotate_deg: f32 = 0.0;
     pub has_gradient: bool = false;
     pub gradient_radial: bool = false;
     pub gradient_angle_deg: f32 = 180.0;
@@ -379,6 +392,8 @@ pub struct PaintExt {
     pub image_id: u32 = 0;
     pub image_tint_rgba: u32 = 0xFFFF_FFFF;
     pub image_uv: f32[4];
+    pub image_src: String;
+    pub object_fit: u8 = 1;
     pub has_backdrop_blur: bool = false;
     pub backdrop_blur_radius: f32 = 0.0;
     pub backdrop_saturate: f32 = 1.0;
@@ -388,6 +403,13 @@ pub struct PaintExt {
     pub layer_opacity: f32 = 1.0;
     pub path_id: u32 = 0;
     pub path_rgba: u32 = 0;
+    pub svg_path: String;
+    pub svg_stroke_w: f32 = 1.75;
+    pub svg_viewbox: f32 = 24.0;
+    pub svg_fill_mode: u8 = 0;
+    pub anim_name: String;
+    pub anim_duration_ms: u32 = 0;
+    pub anim_flags: u8 = 0;
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -395,24 +417,34 @@ pub fn PaintExt.defaults(): PaintExt {
         gradient_stops_rgba: [0; 8],
         gradient_stops_pos: [0.0; 8],
         image_uv: [0.0, 0.0, 1.0, 1.0],
+        image_src: String.new(),
+        svg_path: String.new(),
+        anim_name: String.new(),
     };
 }
 
 /// Sparse cold text record (stored in NodeStore.text_exts; 0 bytes for non-text nodes).
 pub struct TextExt {
     pub text: String;
+    pub font_family: String;
+    pub placeholder: String;
     pub fg_rgba: u32 = 0xFFFF_FFFF;
+    pub placeholder_rgba: u32 = 0;
     pub font_size: f32 = 14.0;
     pub font_weight: u16 = 400;
     pub font_id: u32 = 1;
     pub line_height: f32 = 0.0;
+    pub letter_spacing: f32 = 0.0;
     pub nowrap: bool = false;
+    pub tabular_nums: bool = false;
     pub align: u8 = 0;
 }
 
 pub fn TextExt.defaults(): TextExt {
     return {
         text: String.new(),
+        font_family: String.new(),
+        placeholder: String.new(),
     };
 }
 
@@ -502,9 +534,9 @@ pub fn NodeStore.set_paint_ext(self: &mut NodeStore, id: NodeId, pe: PaintExt) f
     let idx = try self.resolve(id);
     let h = self.exts[idx].paint_ext;
     if (h != 0) {
-        self.paint_exts[(h - 1) as usize] = pe;
+        self.paint_exts[(h - 1) as usize] = move pe;
     } else {
-        try self.paint_exts.try_push(pe);
+        try self.paint_exts.try_push(move pe);
         self.exts[idx].paint_ext = self.paint_exts.len() as u32;
     }
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
@@ -582,6 +614,46 @@ pub fn NodeStore.set_node_text_align(self: &mut NodeStore, id: NodeId, align: u8
     let idx = try self.resolve(id);
     let tidx = try self.ensure_text_ext_slot(idx);
     self.text_exts[tidx].align = align;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_font_family(self: &mut NodeStore, id: NodeId, fam: StringView) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].font_family = String.from(fam);
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_tabular_nums(self: &mut NodeStore, id: NodeId, on: bool) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].tabular_nums = on;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_line_height(self: &mut NodeStore, id: NodeId, lh: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].line_height = lh;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_letter_spacing(self: &mut NodeStore, id: NodeId, ls: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].letter_spacing = ls;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_placeholder(self: &mut NodeStore, id: NodeId, ph: StringView) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].placeholder = String.from(ph);
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
     return ok();
 }
@@ -1065,7 +1137,7 @@ test "node_store_cold_paint_ext_and_text_ext" {
     pe.has_shadow = true;
     pe.shadow_blur = 8.0;
     pe.shadow_rgba = 0x00000080;
-    discard store.set_paint_ext(styled, pe);
+    discard store.set_paint_ext(styled, move pe);
     assert(store.paint_ext_pool_len() == 1 && store.text_ext_pool_len() == 0, "1 PaintExt, 0 TextExt");
     if let got_pe = store.paint_ext_at(styled.index()) {
         assert(got_pe.dashed_border && got_pe.has_shadow && got_pe.shadow_blur == 8.0, "PaintExt persisted");

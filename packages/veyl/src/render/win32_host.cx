@@ -29,7 +29,7 @@ import render::desktop_host::SceneHost;
 @target::os("windows")
 import render::desktop_host::TextSyncSink;
 @target::os("windows")
-import render::desktop_host::measure_text_with_backend;
+import render::desktop_host::measure_text_with_backend_dpi;
 @target::os("windows")
 import render::desktop_host::prepare_scene_with_text;
 @target::os("windows")
@@ -89,32 +89,49 @@ struct Win32TextSync impl TextSyncSink {
 }
 
 @target::os("windows")
-fn Win32TextSync.shape_and_pack(
+fn Win32TextSync.shape_text(
     self: &mut Win32TextSync,
     text: StringView,
     font_id: FontId,
+    font_family: StringView,
     font_size: f32,
     font_weight: u16,
     max_w: f32?,
     nowrap: bool,
-    atlas: &mut GlyphAtlas,
+    tabular_nums: bool,
+    dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
     let req = ParagraphReq {
         text: text,
         font_id: font_id,
+        font_family: font_family,
         font_size: font_size,
         font_weight: font_weight,
         max_width: max_w,
         nowrap: nowrap,
+        tabular_nums: tabular_nums,
+        dpi_scale: dpi_scale,
     };
     self.dw.shape_paragraph(&req, out);
-    self.dw.rasterize_paragraph_into_atlas(&*out, font_size, atlas);
+}
+
+@target::os("windows")
+fn Win32TextSync.pack_glyphs_at(
+    self: &mut Win32TextSync,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    self.dw.rasterize_paragraph_into_atlas_at(para, font_size, dpi_scale, origin_x, atlas);
 }
 
 @target::os("windows")
 struct Win32TextMeasurer impl LeafMeasurer {
     dw: DirectWriteBackend;
+    dpi_scale: f32 = 1.0;
 }
 
 @target::os("windows")
@@ -126,7 +143,16 @@ fn Win32TextMeasurer.measure(
     known_h: f32?,
     avail: AvailableSpace,
 ): MeasuredSize {
-    return measure_text_with_backend<DirectWriteBackend>(&mut self.dw, store, node, known_w, known_h, avail);
+    return measure_text_with_backend_dpi<DirectWriteBackend>(&mut self.dw, store, node, known_w, known_h, avail, self.dpi_scale);
+}
+
+@target::os("windows")
+pub fn Win32DesktopHost.register_font_bytes(self: &mut Win32DesktopHost<B>, bytes: Slice<u8>): bool {
+    let a = self.text_sync.dw.register_font_bytes(bytes);
+    let b = self.measurer.dw.register_font_bytes(bytes);
+    self.scene.needs_layout = true;
+    self.scene.needs_paint = true;
+    return a && b;
 }
 
 @target::os("windows")
@@ -205,14 +231,18 @@ pub fn Win32DesktopHost.open(
                     uia.uninstall(&mut win);
                     return err(.swapchain_failed);
                 }
+                var init_dpr = (win.dpi() as f32) / 96.0;
+                if (init_dpr < 0.5) { init_dpr = 1.0; }
+                var init_scene = SceneHost.new(width, height, 4096);
+                init_scene.dpi_scale = init_dpr;
                 return ok(Win32DesktopHost<B> {
                     window: move win,
                     uia: move uia,
-                    scene: SceneHost.new(width, height, 4096),
+                    scene: move init_scene,
                     renderer: move renderer,
                     surface: move surf,
                     text_sync: Win32TextSync { dw: move dw },
-                    measurer: Win32TextMeasurer { dw: move dw_m },
+                    measurer: Win32TextMeasurer { dw: move dw_m, dpi_scale: init_dpr },
                 });
             }
             uia.uninstall(&mut win);
@@ -240,7 +270,14 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                 }
             },
             .close_requested => { self.scene.close_requested = true; },
-            .dpi_changed { dpi } => { self.scene.dpi_scale = ((*dpi) as f32) / 96.0; self.scene.needs_layout = true; self.scene.needs_paint = true; },
+            .dpi_changed { dpi } => {
+                var dpr = ((*dpi) as f32) / 96.0;
+                if (dpr < 0.5) { dpr = 1.0; }
+                self.scene.dpi_scale = dpr;
+                self.measurer.dpi_scale = dpr;
+                self.scene.needs_layout = true;
+                self.scene.needs_paint = true;
+            },
             .pointer_move { x, y } => { self.scene.dispatch_pointer_move((*x) as f32, (*y) as f32); },
             .pointer_down { x, y, button } => {
                 // Win32Window emits 0 for left, 1 for right; SceneHost expects 1 for primary left button.
@@ -254,12 +291,18 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                 self.scene.dispatch_pointer_up((*x) as f32, (*y) as f32, mapped_btn);
             },
             .mouse_wheel { delta_y } => { self.scene.dispatch_scroll(*delta_y); },
-            .key_down { vk } => { self.scene.dispatch_key_down(*vk, 0); },
+            .key_down { vk } => {
+                let mods = self.scene.held_mods;
+                self.scene.dispatch_key_down(*vk, mods);
+            },
+            .key_up { vk } => { self.scene.dispatch_key_up(*vk); },
+            .focus_lost => { self.scene.held_mods = 0; },
             .char_input { text } => { self.scene.dispatch_text_str(text.view()); },
             .ime_commit { text } => { self.scene.dispatch_text_str(text.view()); },
             _ => {},
         }
     }
+    self.window.set_cursor_kind(self.scene.current_cursor());
 }
 
 @target::os("windows")
@@ -377,6 +420,7 @@ fn run_win32_host_e2e<B: Backend>(inst: &Instance<B>, adapter_idx: usize) {
         }
         assert(host.scene.last_click_clicks == 1, "synthetic pointer down fired .uix click handler");
 
+        host.scene.dispatch_key_down(9, 0);
         host.scene.dispatch_text_str("Hi");
         assert(host.scene.comp.edit_ctrl.equals_str("Hi"), "Win32DesktopHost two-way edit synced");
 

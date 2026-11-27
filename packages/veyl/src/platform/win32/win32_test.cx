@@ -22,6 +22,10 @@ import a11y::tree::ROLE_TEXT_INPUT;
 @target::os("windows")
 import a11y::tree::ROLE_WINDOW;
 @target::os("windows")
+import controls::showcase::lumen_font_bytes;
+@target::os("windows")
+import controls::showcase::lumen_font_count;
+@target::os("windows")
 import platform::win32::desktop::DwmBackdrop;
 @target::os("windows")
 import platform::win32::desktop::FileDialog;
@@ -241,6 +245,42 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         var atlas = GlyphAtlas.new(256, 256, 2);
         dw.rasterize_paragraph_into_atlas(&p1, 16.0, &mut atlas);
         assert(atlas.glyph_count() >= 5 && atlas.page_is_dirty(0), "paragraph rasterized into GlyphAtlas page buffer");
+
+        for (var fi: usize = 0; fi < lumen_font_count(); fi += 1) {
+            assert(dw.register_font_bytes(lumen_font_bytes(fi)), "registered bundled Geist TTF font");
+        }
+        var p_zero = ShapedParagraph.new();
+        var p_one = ShapedParagraph.new();
+        let req_zero = ParagraphReq {
+            text: "Clicked 0x",
+            font_id: FontId.default_ui(),
+            font_family: "\"Geist\", sans-serif",
+            font_size: 14.0,
+            font_weight: 600,
+            max_width: null,
+            nowrap: true,
+            tabular_nums: true,
+            dpi_scale: 1.5,
+        };
+        let req_one = ParagraphReq {
+            text: "Clicked 1x",
+            font_id: FontId.default_ui(),
+            font_family: "\"Geist\", sans-serif",
+            font_size: 14.0,
+            font_weight: 600,
+            max_width: null,
+            nowrap: true,
+            tabular_nums: true,
+            dpi_scale: 1.5,
+        };
+        dw.shape_paragraph(&req_zero, &mut p_zero);
+        dw.shape_paragraph(&req_one, &mut p_one);
+        var dw_diff = p_zero.width - p_one.width;
+        if (dw_diff < 0.0) { dw_diff = -dw_diff; }
+        assert(dw_diff < 0.001, "tabular-nums Geist digits give identical string width (0x == 1x)");
+        var sub_atlas = GlyphAtlas.new(256, 256, 2);
+        dw.rasterize_paragraph_into_atlas_at(&p_zero, 14.0, 1.5, 12.25, &mut sub_atlas);
+        assert(sub_atlas.glyph_count() >= 7, "HiDPI subpixel glyphs packed into atlas");
     } else {
         assert(false, "DirectWrite backend initialized");
     }

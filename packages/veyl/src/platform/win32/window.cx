@@ -26,6 +26,8 @@ pub const WM_KILLFOCUS: u32 = 0x0008;
 @target::os("windows")
 pub const WM_CLOSE: u32 = 0x0010;
 @target::os("windows")
+pub const WM_SETCURSOR: u32 = 0x0020;
+@target::os("windows")
 pub const WM_GETOBJECT: u32 = 0x003D;
 @target::os("windows")
 pub const WM_NCCREATE: u32 = 0x0081;
@@ -105,6 +107,18 @@ const SWP_FRAMECHANGED: u32 = 0x0020;
 const CW_USEDEFAULT: i32 = -2147483648;
 @target::os("windows")
 const IDC_ARROW: usize = 32512;
+@target::os("windows")
+const IDC_IBEAM: usize = 32513;
+@target::os("windows")
+const IDC_SIZEWE: usize = 32644;
+@target::os("windows")
+const IDC_SIZENS: usize = 32645;
+@target::os("windows")
+const IDC_SIZEALL: usize = 32646;
+@target::os("windows")
+const IDC_NO: usize = 32648;
+@target::os("windows")
+const IDC_HAND: usize = 32649;
 @target::os("windows")
 const CF_UNICODETEXT: u32 = 13;
 @target::os("windows")
@@ -267,6 +281,8 @@ type FnGetDpiForWindow = extern C fn(void*?): u32;
 @target::os("windows")
 type FnLoadCursorW = extern C fn(void*?, (const u16*)?): void*?;
 @target::os("windows")
+type FnSetCursor = extern C fn(void*?): void*?;
+@target::os("windows")
 type FnImmGetContext = extern C fn(void*?): void*?;
 @target::os("windows")
 type FnImmReleaseContext = extern C fn(void*?, void*?): i32;
@@ -303,6 +319,7 @@ struct Win32State {
     events: ArrayList<Win32Event>;
     get_object_cb: GetObjectHandlerFn?;
     get_object_ctx: void*?;
+    cursor_handle: usize;
 }
 
 @target::os("windows")
@@ -315,6 +332,7 @@ fn Win32State.new(w: u32, h: u32, dpi: u32, chrome: ChromeConfig): Win32State {
         events: ArrayList<Win32Event>.new(),
         get_object_cb: null,
         get_object_ctx: null,
+        cursor_handle: 0,
     };
 }
 
@@ -333,6 +351,8 @@ static G_IMM_GET_CTX: Atomic<usize> = Atomic<usize>.new(0);
 static G_IMM_REL_CTX: Atomic<usize> = Atomic<usize>.new(0);
 @target::os("windows")
 static G_IMM_GET_STR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_SET_CURSOR: Atomic<usize> = Atomic<usize>.new(0);
 @target::os("windows")
 static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
 
@@ -515,6 +535,16 @@ export C fn ptah_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param:
                     (*st).events.push(.focus_lost);
                     return 0;
                 }
+                if (msg == WM_SETCURSOR) {
+                    if ((l_param & 0xFFFF) == HTCLIENT && (*st).cursor_handle != 0) {
+                        let sc_addr = G_SET_CURSOR.load();
+                        if (sc_addr != 0) {
+                            let set_cursor_fn = memory::transmute<FnSetCursor>(sc_addr);
+                            discard set_cursor_fn(memory::with_exposed_provenance<void>((*st).cursor_handle));
+                            return 1;
+                        }
+                    }
+                }
                 if (msg == WM_MOUSEMOVE) {
                     let lp = l_param as usize;
                     (*st).events.push(.pointer_move { x: sign_extend_i16(lp), y: sign_extend_i16(lp >> 16) });
@@ -673,6 +703,9 @@ pub struct Win32Window {
     fn_galloc: FnGlobalAlloc;
     fn_glock: FnGlobalLock;
     fn_gunlock: FnGlobalUnlock;
+    fn_load_cursor: FnLoadCursorW;
+    fn_set_cursor: FnSetCursor;
+    cursor_kind: u8;
 }
 
 @target::os("windows")
@@ -717,6 +750,7 @@ pub fn Win32Window.create(
     let adj_rect = try load_sym<FnAdjustWindowRectEx>(&user32, "AdjustWindowRectEx");
     let get_win_rect = try load_sym<FnGetWindowRect>(&user32, "GetWindowRect");
     let load_cursor = try load_sym<FnLoadCursorW>(&user32, "LoadCursorW");
+    let set_cursor = try load_sym<FnSetCursor>(&user32, "SetCursor");
     let get_dpi = try_load_sym<FnGetDpiForWindow>(&user32, "GetDpiForWindow");
 
     let imm_gctx = try_load_sym<FnImmGetContext>(&imm32, "ImmGetContext");
@@ -738,6 +772,7 @@ pub fn Win32Window.create(
         G_GET_LONG_PTR.store(memory::transmute<usize>(get_long));
         G_SET_LONG_PTR.store(memory::transmute<usize>(set_long));
         G_GET_WIN_RECT.store(memory::transmute<usize>(get_win_rect));
+        G_SET_CURSOR.store(memory::transmute<usize>(set_cursor));
         if let f = imm_gctx { G_IMM_GET_CTX.store(memory::transmute<usize>(f)); }
         if let f = imm_rctx { G_IMM_REL_CTX.store(memory::transmute<usize>(f)); }
         if let f = imm_gstr { G_IMM_GET_STR.store(memory::transmute<usize>(f)); }
@@ -842,6 +877,9 @@ pub fn Win32Window.create(
         if (chrome.enabled) {
             unsafe { discard set_pos(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
         }
+        if let c = cursor {
+            unsafe { (*st_ptr).cursor_handle = c.expose_provenance(); }
+        }
 
         return ok(Win32Window {
             user32: move user32,
@@ -873,10 +911,32 @@ pub fn Win32Window.create(
             fn_galloc: galloc,
             fn_glock: glock,
             fn_gunlock: gunlock,
+            fn_load_cursor: load_cursor,
+            fn_set_cursor: set_cursor,
+            cursor_kind: 0,
         });
     }
     }
     return err(.window_create_failed);
+}
+
+@target::os("windows")
+pub fn Win32Window.set_cursor_kind(self: &mut Win32Window, kind: u8) {
+    if (kind == self.cursor_kind) { return; }
+    self.cursor_kind = kind;
+    var idc = IDC_ARROW;
+    if (kind == 1) { idc = IDC_HAND; }
+    else if (kind == 2) { idc = IDC_IBEAM; }
+    else if (kind == 3) { idc = IDC_NO; }
+    else if (kind == 4 || kind == 5) { idc = IDC_SIZEALL; }
+    else if (kind == 6) { idc = IDC_SIZEWE; }
+    else if (kind == 7) { idc = IDC_SIZENS; }
+    unsafe {
+        if let h = (self.fn_load_cursor)(null, memory::with_exposed_provenance<u16>(idc)) {
+            (*self.state).cursor_handle = h.expose_provenance();
+            discard (self.fn_set_cursor)(h);
+        }
+    }
 }
 
 @target::os("windows")

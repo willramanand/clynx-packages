@@ -100,7 +100,10 @@ float4 ps_main(VsOut inp) : SV_Target0 {
         float2 auv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
         float4 tc = g_atlas_tex.Sample(g_linear_sampler, auv);
         float4 gc = unpack_rgba8(q.style.y);
-        float alpha = (kind == QUAD_KIND_GLYPH_A8) ? tc.r : dot(tc.rgb, float3(0.299, 0.587, 0.114));
+        float raw_a = (kind == QUAD_KIND_GLYPH_A8) ? tc.r : dot(tc.rgb, float3(0.299, 0.587, 0.114));
+        float luma = dot(gc.rgb, float3(0.299, 0.587, 0.114));
+        float gamma = lerp(0.76, 1.04, luma);
+        float alpha = pow(saturate(raw_a), gamma);
         return float4(gc.rgb, gc.a * alpha * group_op * clip_mask);
     }
 

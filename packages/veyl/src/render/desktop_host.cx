@@ -16,6 +16,8 @@ import input::router::ContextStack;
 import input::router::FocusManager;
 import input::router::KeyStroke;
 import input::router::Keymap;
+import input::router::MOD_ALT;
+import input::router::MOD_CTRL;
 import input::router::MOD_SHIFT;
 import input::router::hit_test;
 import layout::engine::AVAIL_DEFINITE;
@@ -28,8 +30,16 @@ import render::backend::DamageRect;
 import render::backend::DamageTracker;
 import render::backend::PaintList;
 import render::backend::TextPaintSink;
+import render::image::AnimatedImage;
+import render::image::DecodedImage;
+import render::image::GifFrame;
 import render::image::ImageCache;
+import render::image::decode_gif;
+import render::image::decode_image_auto;
+import render::image::encode_qoi;
+import render::motion::MotionEngine;
 import render::path::PathMeshTable;
+import render::path::compile_svg_icon_mesh;
 import render::rhift_renderer::RhiftRenderer;
 import rhift::Backend;
 import rhift::GpuError;
@@ -39,6 +49,8 @@ import std::string::StringView;
 import text::atlas::GlyphAtlas;
 import text::backend::FontId;
 import text::backend::ParagraphReq;
+import text::backend::ShapedGlyph;
+import text::backend::ShapedLine;
 import text::backend::ShapedParagraph;
 import text::backend::TextBackend;
 import text::edit::EditController;
@@ -63,6 +75,31 @@ pub enum DesktopHostError {
     a11y_failed,
     gpu_failed wraps GpuError,
     swapchain_failed,
+}
+
+struct RegisteredMedia {
+    name: String;
+    gpu_id: u32;
+    width: u32;
+    height: u32;
+    is_anim: bool;
+    static_rgba: ArrayList<u8>;
+    anim: AnimatedImage;
+    frame_idx: usize;
+    next_frame_ms: u64;
+    needs_upload: bool;
+}
+
+struct SvgCacheEntry {
+    slot: u32;
+    path_id: u32;
+    w: f32;
+    h: f32;
+    rot: f32;
+    stroke_w: f32;
+    viewbox: f32;
+    fill_mode: u8;
+    d: String;
 }
 
 /// Cross-platform retained UI scene state shared by `Win32DesktopHost` and `LinuxDesktopHost`.
@@ -93,11 +130,22 @@ pub struct SceneHost {
     pub comp: ComponentInstance;
     pub has_comp: bool;
     pub timestamp_ms: u64;
+    pub now_ms: u64;
+    pub motion: MotionEngine;
     pub last_click_clicks: u64;
     pub recent_keys: ArrayList<u32>;
     pub pointer_x: f32;
     pub pointer_y: f32;
+    pub focus_visible: bool;
     pub force_full_present: bool;
+    pub caret_blink_anchor_ms: u64;
+    pub caret_visible: bool;
+    pub text_scroll_x: f32;
+    pub held_mods: u8;
+    pub edit_bound_slot: u32;
+    pending_click_caret_x: f32?;
+    media_items: ArrayList<RegisteredMedia>;
+    svg_cache: ArrayList<SvgCacheEntry>;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -132,12 +180,135 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         comp: ComponentInstance.empty(),
         has_comp: false,
         timestamp_ms: 1,
+        now_ms: 0,
+        motion: MotionEngine.new(),
         last_click_clicks: 0,
         recent_keys: ArrayList<u32>.new(),
         pointer_x: 0.0,
         pointer_y: 0.0,
+        focus_visible: false,
         force_full_present: true,
+        caret_blink_anchor_ms: 0,
+        caret_visible: true,
+        text_scroll_x: 0.0,
+        held_mods: 0,
+        edit_bound_slot: NONE_SLOT,
+        pending_click_caret_x: null,
+        media_items: ArrayList<RegisteredMedia>.new(),
+        svg_cache: ArrayList<SvgCacheEntry>.new(),
     };
+}
+
+pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, data: Slice<u8>): bool {
+    let b = data;
+    if (b.len() < 6) { return false; }
+    let is_gif = b[0] == 71 && b[1] == 73 && b[2] == 70 && b[3] == 56 && (b[4] == 55 || b[4] == 57) && b[5] == 97;
+
+    var existing_idx: usize? = null;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].name == name) {
+            existing_idx = i;
+            break;
+        }
+    }
+
+    if (is_gif) {
+        match decode_gif(data) {
+            ok(an) => {
+                if let ei = existing_idx {
+                    self.media_items[ei].width = an.width;
+                    self.media_items[ei].height = an.height;
+                    self.media_items[ei].is_anim = an.frames.len() > 1;
+                    self.media_items[ei].static_rgba.clear();
+                    self.media_items[ei].anim = move an;
+                    self.media_items[ei].frame_idx = 0;
+                    self.media_items[ei].next_frame_ms = 0;
+                    self.media_items[ei].needs_upload = true;
+                } else {
+                    let gid = 1000 + (self.media_items.len() as u32);
+                    let w = an.width;
+                    let h = an.height;
+                    let anim_flag = an.frames.len() > 1;
+                    self.media_items.push(RegisteredMedia {
+                        name: String.from(name),
+                        gpu_id: gid,
+                        width: w,
+                        height: h,
+                        is_anim: anim_flag,
+                        static_rgba: ArrayList<u8>.new(),
+                        anim: move an,
+                        frame_idx: 0,
+                        next_frame_ms: 0,
+                        needs_upload: true,
+                    });
+                }
+                self.needs_paint = true;
+                return true;
+            },
+            err(_) => { return false; },
+        };
+    }
+
+    match decode_image_auto(data) {
+        ok(dec) => {
+            if let ei = existing_idx {
+                self.media_items[ei].width = dec.width;
+                self.media_items[ei].height = dec.height;
+                self.media_items[ei].is_anim = false;
+                self.media_items[ei].static_rgba = move dec.rgba;
+                self.media_items[ei].frame_idx = 0;
+                self.media_items[ei].needs_upload = true;
+            } else {
+                let gid = 1000 + (self.media_items.len() as u32);
+                self.media_items.push(RegisteredMedia {
+                    name: String.from(name),
+                    gpu_id: gid,
+                    width: dec.width,
+                    height: dec.height,
+                    is_anim: false,
+                    static_rgba: move dec.rgba,
+                    anim: AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
+                    frame_idx: 0,
+                    next_frame_ms: 0,
+                    needs_upload: true,
+                });
+            }
+            self.needs_paint = true;
+            return true;
+        },
+        err(_) => { return false; },
+    };
+}
+
+pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].is_anim) { return true; }
+    }
+    return false;
+}
+
+pub fn SceneHost.tick_media(self: &mut SceneHost, now_ms: u64): bool {
+    var advanced = false;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        let m = &mut self.media_items[i];
+        if (!m.is_anim || m.anim.frames.len() <= 1) { continue; }
+        if (m.next_frame_ms == 0) {
+            var d = m.anim.frames[m.frame_idx].delay_ms as u64;
+            if (d < 20) { d = 100; }
+            m.next_frame_ms = now_ms + d;
+            continue;
+        }
+        if (now_ms >= m.next_frame_ms) {
+            m.frame_idx = (m.frame_idx + 1) % m.anim.frames.len();
+            var d = m.anim.frames[m.frame_idx].delay_ms as u64;
+            if (d < 20) { d = 100; }
+            m.next_frame_ms = now_ms + d;
+            m.needs_upload = true;
+            self.needs_paint = true;
+            advanced = true;
+        }
+    }
+    return advanced;
 }
 
 pub fn SceneHost.set_root(self: &mut SceneHost, root: NodeId) {
@@ -152,9 +323,18 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
         self.has_comp = false;
     }
     self.focus.blur();
+    self.focus_visible = false;
     self.edit = EditController.new();
+    self.edit_bound_slot = NONE_SLOT;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    self.text_scroll_x = 0.0;
+    self.pending_click_caret_x = null;
     self.hovered_node = NodeId.invalid();
     self.captured_node = NodeId.invalid();
+    self.svg_cache.clear();
+    self.motion.clear();
+    self.paths = PathMeshTable.new();
     self.root = comp.root_node;
     self.comp = move comp;
     self.has_comp = true;
@@ -250,6 +430,82 @@ pub fn SceneHost.node_screen_center(self: &SceneHost, id: NodeId): f32[2]? {
     return [ax, ay];
 }
 
+pub fn SceneHost.clear_motion(self: &mut SceneHost) {
+    self.motion.clear();
+    if (self.has_comp) {
+        self.comp.pending_transitions.clear();
+    }
+    self.needs_paint = true;
+}
+
+fn SceneHost.drain_comp_transitions(self: &mut SceneHost) {
+    if (!self.has_comp || self.comp.pending_transitions.is_empty()) { return; }
+    let t = self.now_ms;
+    for (var i: usize = 0; i < self.comp.pending_transitions.len(); i += 1) {
+        self.motion.start_pending(&self.comp.pending_transitions[i], t);
+    }
+    self.comp.pending_transitions.clear();
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.tick_animations(self: &mut SceneHost, now_ms: u64): bool {
+    self.now_ms = now_ms;
+    self.drain_comp_transitions();
+    var any = false;
+    if (self.motion.step(now_ms, &mut self.store, self.root)) {
+        any = true;
+    }
+    if (self.tick_caret_blink(now_ms)) {
+        any = true;
+    }
+    if (self.tick_media(now_ms)) {
+        any = true;
+    }
+    if (any) {
+        self.needs_paint = true;
+    }
+    return any;
+}
+
+pub fn SceneHost.has_active_animations(self: &SceneHost): bool {
+    return self.motion.has_active(&self.store, self.root, self.now_ms)
+        || self.focused_is_text_input()
+        || self.has_animated_media();
+}
+
+fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
+    if (!self.has_comp || !self.store.is_alive(self.root)) { return; }
+    let changed = self.comp.update_interactive_states(
+        self.root,
+        self.hovered_node,
+        self.captured_node,
+        self.focus.focused,
+        self.focus_visible,
+        &mut self.store,
+    );
+    self.drain_comp_transitions();
+    if (changed) {
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.current_cursor(self: &SceneHost): u8 {
+    if (!self.store.is_alive(self.root)) { return 0; }
+    var cur = self.hovered_node;
+    if (self.captured_node.is_valid()) { cur = self.captured_node; }
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        let c = self.store.style_at(cur.index()).cursor;
+        if (c != 0) { return c; }
+        if (cur.eq(self.root)) { break; }
+        match self.store.parent(cur) {
+            ok(p) => { cur = p; },
+            err(_) => { break; },
+        };
+    }
+    return 0;
+}
+
 pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
     self.pointer_x = x;
     self.pointer_y = y;
@@ -257,6 +513,7 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
     let hit = hit_test(&self.store, self.root, x, y);
     if (!hit.eq(self.hovered_node)) {
         self.hovered_node = hit;
+        self.sync_interactive_states();
     }
 }
 
@@ -338,15 +595,33 @@ fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget
     return null;
 }
 
+fn SceneHost.node_screen_left(self: &SceneHost, id: NodeId): f32 {
+    if (!self.store.is_alive(id)) { return 0.0; }
+    var ax = self.store.box_at(id.index()).x;
+    var cur = id;
+    while (cur.is_valid()) {
+        var p_nid = NodeId.invalid();
+        match self.store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) { break; }
+        let pb = self.store.box_at(p_nid.index());
+        ax += pb.x - pb.scroll_x;
+        cur = p_nid;
+    }
+    return ax;
+}
+
 pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, button: u8) {
     if (!self.store.is_alive(self.root)) { return; }
+    self.focus_visible = false;
     let hit = hit_test(&self.store, self.root, x, y);
     if (hit.is_valid()) {
         discard self.focus.capture_pointer(&self.store, hit);
         self.captured_node = hit;
+        var did_focus = false;
         var cur = hit;
         while (cur.is_valid() && self.store.is_alive(cur)) {
             if (self.focus.focus(&self.store, cur, false)) {
+                did_focus = true;
                 discard self.a11y.publish(&self.store, self.root, self.focus.focused);
                 break;
             }
@@ -355,6 +630,24 @@ pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, but
                 ok(p) => { cur = p; },
                 err(_) => { break; },
             };
+        }
+        if (!did_focus && self.focus.focused.is_valid()) {
+            self.focus.blur();
+            discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+        }
+        self.sync_interactive_states();
+        if (did_focus && self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+            self.ensure_edit_bound();
+            let ax = self.node_screen_left(self.focus.focused);
+            let pad_l = self.store.style_at(self.focus.focused.index()).pad[3];
+            var rel_x = (x - (ax + pad_l)) + self.text_scroll_x;
+            if (rel_x < 0.0) { rel_x = 0.0; }
+            self.pending_click_caret_x = rel_x;
+            var blink_anchor = self.timestamp_ms;
+            if (self.now_ms > 0) { blink_anchor = self.now_ms; }
+            self.caret_blink_anchor_ms = blink_anchor;
+            self.caret_visible = true;
+            self.needs_paint = true;
         }
 
         if (button == 1 && self.has_comp) {
@@ -366,11 +659,16 @@ pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, but
                 } else {
                     discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
                 }
+                self.drain_comp_transitions();
                 self.last_click_clicks += 1;
                 self.needs_layout = true;
                 self.needs_paint = true;
             }
         }
+    } else {
+        self.focus.blur();
+        self.sync_interactive_states();
+        self.needs_paint = true;
     }
 }
 
@@ -380,6 +678,7 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
     discard button;
     self.focus.release_pointer();
     self.captured_node = NodeId.invalid();
+    self.sync_interactive_states();
 }
 
 fn SceneHost.sync_comp_edit_state(self: &mut SceneHost) {
@@ -402,11 +701,58 @@ fn SceneHost.focused_is_text_input(self: &SceneHost): bool {
 
 pub fn SceneHost.is_text_input_focused(self: &SceneHost): bool => self.focused_is_text_input();
 
+fn SceneHost.uses_comp_edit(self: &SceneHost): bool {
+    if (!self.has_comp || !self.comp.has_two_way) { return false; }
+    if (!self.focus.focused.is_valid()) { return true; }
+    if (!self.focused_is_text_input()) { return false; }
+    let es = self.comp.edit_site as usize;
+    if (es >= self.comp.site_nodes.len()) { return true; }
+    return self.comp.site_nodes[es].eq(self.focus.focused);
+}
+
+fn SceneHost.ensure_edit_bound(self: &mut SceneHost) {
+    if (!self.focused_is_text_input() || !self.store.is_alive(self.focus.focused) || self.uses_comp_edit()) {
+        return;
+    }
+    let fslot = self.focus.focused.index();
+    if (self.edit_bound_slot != fslot) {
+        self.edit_bound_slot = fslot;
+        self.text_scroll_x = 0.0;
+        if let te = self.store.text_ext_at(fslot) {
+            discard self.edit.host_set_value(te.text.view());
+        } else {
+            discard self.edit.host_set_value("");
+        }
+    }
+}
+
+pub fn SceneHost.tick_caret_blink(self: &mut SceneHost, now_ms: u64): bool {
+    if (!self.focused_is_text_input()) {
+        if (self.caret_visible) {
+            self.caret_visible = false;
+        }
+        return false;
+    }
+    var elapsed: u64 = 0;
+    if (now_ms >= self.caret_blink_anchor_ms) {
+        elapsed = now_ms - self.caret_blink_anchor_ms;
+    }
+    let vis = ((elapsed / 530) % 2) == 0;
+    if (vis != self.caret_visible) {
+        self.caret_visible = vis;
+        self.needs_paint = true;
+        return true;
+    }
+    return false;
+}
+
 pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
     if (text.bytes().is_empty()) { return; }
     if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) { return; }
     self.timestamp_ms += 8;
-    if (self.has_comp && self.comp.has_two_way && (!self.focus.focused.is_valid() || self.focused_is_text_input())) {
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
         discard self.comp.edit_ctrl.insert_text(text, self.timestamp_ms);
         self.sync_comp_edit_state();
         self.needs_layout = true;
@@ -414,6 +760,7 @@ pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
         return;
     }
     if (self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
         discard self.edit.insert_text(text, self.timestamp_ms);
         discard self.store.set_node_text(self.focus.focused, self.edit.value());
         self.needs_layout = true;
@@ -455,32 +802,111 @@ pub fn SceneHost.take_keys(self: &mut SceneHost, out: &mut ArrayList<u32>) {
     self.recent_keys.clear();
 }
 
+pub fn SceneHost.dispatch_key_up(self: &mut SceneHost, key: u32) {
+    if (key == 0x10 || key == 0xA0 || key == 0xA1 || key == 0xFFE1 || key == 0xFFE2) {
+        self.held_mods = self.held_mods & ~MOD_SHIFT;
+    } else if (key == 0x11 || key == 0xA2 || key == 0xA3 || key == 0xFFE3 || key == 0xFFE4) {
+        self.held_mods = self.held_mods & ~MOD_CTRL;
+    } else if (key == 0x12 || key == 0xA4 || key == 0xA5 || key == 0xFFE9 || key == 0xFFEA) {
+        self.held_mods = self.held_mods & ~MOD_ALT;
+    }
+}
+
+fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
+    let shift = (mods & MOD_SHIFT) != 0;
+    let ctrl = (mods & MOD_CTRL) != 0;
+    let is_bs = key == 8 || key == 0xFF08;
+    let is_del = key == 0x2E || key == 0xFFFF;
+    let is_left = key == 0x25 || key == 0xFF51;
+    let is_right = key == 0x27 || key == 0xFF53;
+    let is_home = key == 0x24 || key == 0xFF50;
+    let is_end = key == 0x23 || key == 0xFF57;
+    let is_ctrl_a = ctrl && (key == 65 || key == 97);
+    let is_ctrl_z = ctrl && (key == 90 || key == 122);
+    let is_ctrl_y = ctrl && (key == 89 || key == 121);
+    if (!is_bs && !is_del && !is_left && !is_right && !is_home && !is_end && !is_ctrl_a && !is_ctrl_z && !is_ctrl_y) {
+        return false;
+    }
+
+    let comp_mode = self.uses_comp_edit();
+    if (!comp_mode && !(self.focused_is_text_input() && self.store.is_alive(self.focus.focused))) {
+        return false;
+    }
+    if (!comp_mode) { self.ensure_edit_bound(); }
+
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    var text_mutated = false;
+
+    if (comp_mode) {
+        if (is_bs) { text_mutated = self.comp.edit_ctrl.backspace(self.timestamp_ms); }
+        else if (is_del) { text_mutated = self.comp.edit_ctrl.delete_forward(self.timestamp_ms); }
+        else if (is_left) {
+            if (ctrl) { self.comp.edit_ctrl.move_word_left(shift); }
+            else { self.comp.edit_ctrl.move_left(shift); }
+        } else if (is_right) {
+            if (ctrl) { self.comp.edit_ctrl.move_word_right(shift); }
+            else { self.comp.edit_ctrl.move_right(shift); }
+        } else if (is_home) { self.comp.edit_ctrl.move_home(shift); }
+        else if (is_end) { self.comp.edit_ctrl.move_end(shift); }
+        else if (is_ctrl_a) { self.comp.edit_ctrl.select_all(); }
+        else if (is_ctrl_z) { text_mutated = self.comp.edit_ctrl.undo(); }
+        else if (is_ctrl_y) { text_mutated = self.comp.edit_ctrl.redo(); }
+        if (text_mutated) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+        }
+    } else {
+        if (is_bs) { text_mutated = self.edit.backspace(self.timestamp_ms); }
+        else if (is_del) { text_mutated = self.edit.delete_forward(self.timestamp_ms); }
+        else if (is_left) {
+            if (ctrl) { self.edit.move_word_left(shift); }
+            else { self.edit.move_left(shift); }
+        } else if (is_right) {
+            if (ctrl) { self.edit.move_word_right(shift); }
+            else { self.edit.move_right(shift); }
+        } else if (is_home) { self.edit.move_home(shift); }
+        else if (is_end) { self.edit.move_end(shift); }
+        else if (is_ctrl_a) { self.edit.select_all(); }
+        else if (is_ctrl_z) { text_mutated = self.edit.undo(); }
+        else if (is_ctrl_y) { text_mutated = self.edit.redo(); }
+        if (text_mutated) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            self.needs_layout = true;
+        }
+    }
+    self.needs_paint = true;
+    return true;
+}
+
 pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
+    if (key == 0x10 || key == 0xA0 || key == 0xA1 || key == 0xFFE1 || key == 0xFFE2) {
+        self.held_mods = self.held_mods | MOD_SHIFT;
+    } else if (key == 0x11 || key == 0xA2 || key == 0xA3 || key == 0xFFE3 || key == 0xFFE4) {
+        self.held_mods = self.held_mods | MOD_CTRL;
+    } else if (key == 0x12 || key == 0xA4 || key == 0xA5 || key == 0xFFE9 || key == 0xFFEA) {
+        self.held_mods = self.held_mods | MOD_ALT;
+    }
+    let m = mods | self.held_mods;
     self.recent_keys.push(key);
     if (key == 9 || key == 0xFF09) {
-        discard self.focus.tab_move(&self.store, self.root, (mods & MOD_SHIFT) != 0);
+        self.focus_visible = true;
+        discard self.focus.tab_move(&self.store, self.root, (m & MOD_SHIFT) != 0);
         discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+        self.sync_interactive_states();
+        if (self.focused_is_text_input()) {
+            self.ensure_edit_bound();
+            self.caret_blink_anchor_ms = self.timestamp_ms;
+            self.caret_visible = true;
+        }
         self.needs_paint = true;
         return;
     }
-    if (key == 8 || key == 0xFF08) {
-        self.timestamp_ms += 8;
-        if (self.has_comp && self.comp.has_two_way && (!self.focus.focused.is_valid() || self.focused_is_text_input())) {
-            discard self.comp.edit_ctrl.backspace(self.timestamp_ms);
-            self.sync_comp_edit_state();
-            self.needs_layout = true;
-            self.needs_paint = true;
-            return;
-        }
-        if (self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
-            discard self.edit.backspace(self.timestamp_ms);
-            discard self.store.set_node_text(self.focus.focused, self.edit.value());
-            self.needs_layout = true;
-            self.needs_paint = true;
-        }
+    if (self.apply_edit_key(key, m)) {
         return;
     }
-    discard self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: mods });
+    discard self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: m });
 }
 
 fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
@@ -509,26 +935,52 @@ fn intersect_clip4(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32
 }
 
 pub interface TextSyncSink {
-    fn shape_and_pack(
+    fn shape_text(
         self: &mut Self,
         text: StringView,
         font_id: FontId,
+        font_family: StringView,
         font_size: f32,
         font_weight: u16,
         max_w: f32?,
         nowrap: bool,
-        atlas: &mut GlyphAtlas,
+        tabular_nums: bool,
+        dpi_scale: f32,
         out: &mut ShapedParagraph,
+    );
+    fn pack_glyphs_at(
+        self: &mut Self,
+        para: &ShapedParagraph,
+        font_size: f32,
+        dpi_scale: f32,
+        origin_x: f32,
+        atlas: &mut GlyphAtlas,
     );
 }
 
-pub fn measure_text_with_backend<T: TextBackend>(
+fn resolve_inherited_font_family(store: &NodeStore, slot: u32): StringView from store {
+    var cur = slot;
+    var depth: usize = 0;
+    while (cur != NONE_SLOT && depth < 64) {
+        if let te = store.text_ext_at(cur) {
+            if (!te.font_family.is_empty()) {
+                return te.font_family.view();
+            }
+        }
+        cur = store.link_at(cur).parent;
+        depth += 1;
+    }
+    return "";
+}
+
+pub fn measure_text_with_backend_dpi<T: TextBackend>(
     backend: &mut T,
     store: &NodeStore,
     node: NodeId,
     known_w: f32?,
     known_h: f32?,
     avail: AvailableSpace,
+    dpi_scale: f32,
 ): MeasuredSize {
     let slot = node.index();
     if let te = store.text_ext_at(slot) {
@@ -541,10 +993,14 @@ pub fn measure_text_with_backend<T: TextBackend>(
             let req = ParagraphReq {
                 text: te.text.view(),
                 font_id: FontId.from_repr(te.font_id),
+                font_family: resolve_inherited_font_family(store, slot),
                 font_size: te.font_size,
                 font_weight: te.font_weight,
+                line_height: te.line_height,
                 max_width: mw,
                 nowrap: te.nowrap,
+                tabular_nums: te.tabular_nums,
+                dpi_scale: dpi_scale,
             };
             backend.shape_paragraph(&req, &mut para);
             var w = para.width + 4.0;
@@ -558,9 +1014,69 @@ pub fn measure_text_with_backend<T: TextBackend>(
     return MeasuredSize { width: known_w ?? 0.0, height: known_h ?? 0.0, baseline: -1.0 };
 }
 
+pub fn measure_text_with_backend<T: TextBackend>(
+    backend: &mut T,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+): MeasuredSize {
+    return measure_text_with_backend_dpi<T>(backend, store, node, known_w, known_h, avail, 1.0);
+}
+
+fn text_offset_x_in_para(para: &ShapedParagraph, byte_off: usize): f32 {
+    if (byte_off == 0 || para.glyphs.is_empty()) { return 0.0; }
+    var pen_x: f32 = 0.0;
+    var g1 = para.glyphs.len();
+    if (!para.lines.is_empty()) {
+        g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
+        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+    }
+    for (var gi: usize = 0; gi < g1; gi += 1) {
+        let sg = &para.glyphs[gi];
+        if ((sg.cluster as usize) >= byte_off) {
+            return pen_x;
+        }
+        pen_x += sg.x_advance;
+    }
+    return pen_x;
+}
+
+fn hit_test_para_x(para: &ShapedParagraph, text: StringView, local_x: f32): usize {
+    let blen = text.bytes().len();
+    if (local_x <= 0.0 || para.glyphs.is_empty() || blen == 0) { return 0; }
+    var pen_x: f32 = 0.0;
+    var g1 = para.glyphs.len();
+    if (!para.lines.is_empty()) {
+        g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
+        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+    }
+    for (var gi: usize = 0; gi < g1; gi += 1) {
+        let sg = &para.glyphs[gi];
+        let mid = pen_x + sg.x_advance * 0.5;
+        if (local_x < mid) {
+            let cl = sg.cluster as usize;
+            if (cl <= blen) { return cl; }
+            return blen;
+        }
+        pen_x += sg.x_advance;
+    }
+    return blen;
+}
+
 struct SceneTextPainter<S: TextSyncSink> impl TextPaintSink {
     atlas: GlyphAtlas*;
     sink: S*;
+    dpi_scale: f32;
+    focused_text_slot: u32;
+    caret_byte: usize;
+    sel_start_byte: usize;
+    sel_end_byte: usize;
+    caret_visible: bool;
+    text_scroll_x: f32;
+    pending_click_x: f32?;
+    clicked_caret_byte: usize?;
 }
 
 fn SceneTextPainter.emit_node_text(
@@ -579,55 +1095,334 @@ fn SceneTextPainter.emit_node_text(
     paint: &mut PaintList,
 ) {
     if let te = store.text_ext_at(slot) {
-        if (!te.text.is_empty() && (te.fg_rgba & 0xFF) != 0) {
-            let st = store.style_at(slot);
-            let px = ax + st.pad[3];
-            let py = ay + st.pad[0];
-            var pw = bw - st.pad[3] - st.pad[1];
-            if (pw < 0.0) { pw = 0.0; }
-            var ph = bh - st.pad[0] - st.pad[2];
-            if (ph < 0.0) { ph = 0.0; }
-            var max_w: f32? = null;
-            if (!te.nowrap && pw > 1.0) { max_w = pw; }
-            var para = ShapedParagraph.new();
-            unsafe {
-                (*self.sink).shape_and_pack(
-                    te.text.view(),
-                    FontId.from_repr(te.font_id),
-                    te.font_size,
-                    te.font_weight,
-                    max_w,
-                    te.nowrap,
-                    &mut *self.atlas,
-                    &mut para,
-                );
+        let is_focused = slot == self.focused_text_slot;
+        let has_placeholder = te.text.is_empty() && !te.placeholder.is_empty();
+        if ((te.fg_rgba & 0xFF) == 0 || (te.text.is_empty() && !has_placeholder && !is_focused)) {
+            return;
+        }
+        let st = store.style_at(slot);
+        let px = ax + st.pad[3];
+        let py = ay + st.pad[0];
+        var pw = bw - st.pad[3] - st.pad[1];
+        if (pw < 0.0) { pw = 0.0; }
+        var ph = bh - st.pad[0] - st.pad[2];
+        if (ph < 0.0) { ph = 0.0; }
+
+        let fam = resolve_inherited_font_family(store, slot);
+        let iclip = intersect_clip4(cx, cy, cw, ch, px, py, pw, ph);
+
+        if (te.text.is_empty()) {
+            var caret_h = te.font_size * 1.25;
+            if (has_placeholder && pw > 0.0 && ph > 0.0) {
+                var ppara = ShapedParagraph.new();
+                unsafe {
+                    (*self.sink).shape_text(
+                        te.placeholder.view(),
+                        FontId.from_repr(te.font_id),
+                        fam,
+                        te.font_size,
+                        te.font_weight,
+                        null,
+                        true,
+                        te.tabular_nums,
+                        self.dpi_scale,
+                        &mut ppara,
+                    );
+                }
+                if (ppara.height > 0.0) { caret_h = ppara.height; }
+                var pty = py;
+                if (ph > ppara.height) { pty = py + (ph - ppara.height) * 0.5; }
+                var ph_rgba = te.placeholder_rgba;
+                if (ph_rgba == 0) { ph_rgba = (te.fg_rgba & 0xFFFF_FF00) | 0x80; }
+                unsafe {
+                    (*self.sink).pack_glyphs_at(&ppara, te.font_size, self.dpi_scale, px, &mut *self.atlas);
+                    paint.push_shaped_paragraph_scaled(
+                        &ppara, px, pty, iclip[0], iclip[1], iclip[2], iclip[3],
+                        te.font_size, ph_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                    );
+                }
             }
-            var tx = px;
+            if (is_focused) {
+                self.text_scroll_x = 0.0;
+                if (self.pending_click_x != null) {
+                    self.clicked_caret_byte = 0;
+                    self.pending_click_x = null;
+                }
+                if (self.caret_visible && caret_h > 0.0) {
+                    var caret_y = py;
+                    if (ph > caret_h) { caret_y = py + (ph - caret_h) * 0.5; }
+                    paint.push_solid_rect(px, caret_y, 2.0, caret_h, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op);
+                }
+            }
+            return;
+        }
+
+        var max_w: f32? = null;
+        if (!te.nowrap && !is_focused && pw > 1.0) { max_w = pw; }
+        var para = ShapedParagraph.new();
+        unsafe {
+            (*self.sink).shape_text(
+                te.text.view(),
+                FontId.from_repr(te.font_id),
+                fam,
+                te.font_size,
+                te.font_weight,
+                max_w,
+                te.nowrap || is_focused,
+                te.tabular_nums,
+                self.dpi_scale,
+                &mut para,
+            );
+        }
+        var tx = px;
+        if (!is_focused) {
             if (te.align == 1 && pw > para.width) {
                 tx = px + (pw - para.width) * 0.5;
             } else if (te.align == 2 && pw > para.width) {
                 tx = px + (pw - para.width);
             }
-            var ty = py;
-            if (ph > para.height && para.lines.len() <= 1) {
-                ty = py + (ph - para.height) * 0.5;
+        }
+        var ty = py;
+        if (ph > para.height && para.lines.len() <= 1) {
+            ty = py + (ph - para.height) * 0.5;
+        }
+
+        if (is_focused) {
+            var cur_caret = self.caret_byte;
+            if let click_x = self.pending_click_x {
+                cur_caret = hit_test_para_x(&para, te.text.view(), click_x);
+                self.clicked_caret_byte = cur_caret;
+                self.pending_click_x = null;
+            }
+            let caret_x = text_offset_x_in_para(&para, cur_caret);
+            var sx = self.text_scroll_x;
+            if (pw > 4.0) {
+                if (caret_x - sx > pw - 2.0) { sx = caret_x - (pw - 2.0); }
+                if (caret_x - sx < 0.0) { sx = caret_x; }
+                if (para.width <= pw - 2.0) { sx = 0.0; }
+                if (sx < 0.0) { sx = 0.0; }
+            } else {
+                sx = 0.0;
+            }
+            self.text_scroll_x = sx;
+            tx = px - sx;
+
+            var line_h = te.font_size * 1.25;
+            if (!para.lines.is_empty() && para.lines[0].line_height > 0.0) {
+                line_h = para.lines[0].line_height;
+            }
+            if (self.sel_start_byte < self.sel_end_byte) {
+                let s0x = text_offset_x_in_para(&para, self.sel_start_byte);
+                let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
+                if (s1x > s0x) {
+                    paint.push_solid_rect(
+                        tx + s0x, ty, s1x - s0x, line_h,
+                        iclip[0], iclip[1], iclip[2], iclip[3],
+                        0, 0x00A8_9640, eff_op,
+                    );
+                }
             }
             unsafe {
-                paint.push_shaped_paragraph(
-                    &para,
-                    tx,
-                    ty,
-                    cx,
-                    cy,
-                    cw,
-                    ch,
-                    te.font_size,
-                    te.fg_rgba,
-                    eff_op,
-                    &*self.atlas,
+                (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+                paint.push_shaped_paragraph_scaled(
+                    &para, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3],
+                    te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
                 );
             }
+            if (self.caret_visible) {
+                paint.push_solid_rect(
+                    tx + caret_x, ty, 2.0, line_h,
+                    iclip[0], iclip[1], iclip[2], iclip[3],
+                    0, 0x00A8_96FF, eff_op,
+                );
+            }
+            return;
         }
+
+        unsafe {
+            (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+            paint.push_shaped_paragraph_scaled(
+                &para,
+                tx,
+                ty,
+                cx,
+                cy,
+                cw,
+                ch,
+                te.font_size,
+                te.fg_rgba,
+                eff_op,
+                self.dpi_scale,
+                &*self.atlas,
+            );
+        }
+    }
+}
+
+fn resolve_inherited_fg_rgba(store: &NodeStore, slot: u32): u32 {
+    var cur = slot;
+    var depth: usize = 0;
+    while (cur != NONE_SLOT && depth < 64) {
+        if let te = store.text_ext_at(cur) {
+            if ((te.fg_rgba & 0xFF) != 0) {
+                return te.fg_rgba;
+            }
+        }
+        cur = store.link_at(cur).parent;
+        depth += 1;
+    }
+    return 0x111A_1CFF;
+}
+
+fn abs_f32_host(v: f32): f32 {
+    if (v < 0.0) { return -v; }
+    return v;
+}
+
+fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32) {
+    let has_pe = scene.store.paint_ext_at(slot) != null;
+    if (has_pe) {
+        let nid = scene.store.node_id_at(slot);
+        let bw = scene.store.box_at(slot).w;
+        let bh = scene.store.box_at(slot).h;
+        let fg = resolve_inherited_fg_rgba(&scene.store, slot);
+
+        var img_src = String.new();
+        var obj_fit: u8 = 1;
+        var svg_d = String.new();
+        var svg_sw: f32 = 1.75;
+        var svg_vb: f32 = 24.0;
+        var svg_fm: u8 = 0;
+        var rot_deg: f32 = 0.0;
+        if let pe = scene.store.paint_ext_at(slot) {
+            if (!pe.image_src.is_empty()) {
+                img_src = String.from(pe.image_src.view());
+                obj_fit = pe.object_fit;
+            }
+            if (!pe.svg_path.is_empty()) {
+                svg_d = String.from(pe.svg_path.view());
+                svg_sw = pe.svg_stroke_w;
+                svg_vb = pe.svg_viewbox;
+                svg_fm = pe.svg_fill_mode;
+                rot_deg = pe.transform_rotate_deg;
+            }
+        }
+
+        if (!img_src.is_empty()) {
+            var found_gid: u32 = 0;
+            var mw: u32 = 0;
+            var mh: u32 = 0;
+            for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+                if (scene.media_items[mi].name == img_src.view()) {
+                    found_gid = scene.media_items[mi].gpu_id;
+                    mw = scene.media_items[mi].width;
+                    mh = scene.media_items[mi].height;
+                    break;
+                }
+            }
+            if (found_gid != 0) {
+                var u0: f32 = 0.0;
+                var v0: f32 = 0.0;
+                var u1: f32 = 1.0;
+                var v1: f32 = 1.0;
+                if (obj_fit == 2 && bw > 0.0 && bh > 0.0 && mw > 0 && mh > 0) {
+                    let bar = bw / bh;
+                    let iar = (mw as f32) / (mh as f32);
+                    if (iar > bar) {
+                        let s = bar / iar;
+                        let d = (1.0 - s) * 0.5;
+                        u0 = d; u1 = 1.0 - d;
+                    } else {
+                        let s = iar / bar;
+                        let d = (1.0 - s) * 0.5;
+                        v0 = d; v1 = 1.0 - d;
+                    }
+                }
+                match scene.store.ensure_paint_ext_mut(nid) {
+                    ok(pe) => {
+                        pe.image_id = found_gid;
+                        pe.image_uv[0] = u0;
+                        pe.image_uv[1] = v0;
+                        pe.image_uv[2] = u1;
+                        pe.image_uv[3] = v1;
+                    },
+                    err(_) => {},
+                };
+            }
+        }
+
+        if (!svg_d.is_empty()) {
+            var tw = bw;
+            var th = bh;
+            if (tw <= 0.0) { tw = svg_vb; }
+            if (th <= 0.0) { th = svg_vb; }
+
+            var cache_pos: usize? = null;
+            var cache_hit = false;
+            var cached_pid: u32 = 0;
+            for (var ci: usize = 0; ci < scene.svg_cache.len(); ci += 1) {
+                let ce = &scene.svg_cache[ci];
+                if (ce.slot == slot) {
+                    cache_pos = ci;
+                    cached_pid = ce.path_id;
+                    if (abs_f32_host(ce.w - tw) < 0.1
+                        && abs_f32_host(ce.h - th) < 0.1
+                        && abs_f32_host(ce.rot - rot_deg) < 0.1
+                        && abs_f32_host(ce.stroke_w - svg_sw) < 0.01
+                        && abs_f32_host(ce.viewbox - svg_vb) < 0.1
+                        && ce.fill_mode == svg_fm
+                        && ce.d == svg_d.view())
+                    {
+                        cache_hit = true;
+                    }
+                    break;
+                }
+            }
+
+            var final_pid = cached_pid;
+            if (!cache_hit) {
+                match compile_svg_icon_mesh(svg_d.view(), svg_vb, tw, th, svg_sw, svg_fm != 0, rot_deg) {
+                    ok(mesh) => {
+                        if let cp = cache_pos {
+                            scene.paths.replace(cached_pid, move mesh);
+                            scene.svg_cache[cp].w = tw;
+                            scene.svg_cache[cp].h = th;
+                            scene.svg_cache[cp].rot = rot_deg;
+                            scene.svg_cache[cp].stroke_w = svg_sw;
+                            scene.svg_cache[cp].viewbox = svg_vb;
+                            scene.svg_cache[cp].fill_mode = svg_fm;
+                            scene.svg_cache[cp].d = String.from(svg_d.view());
+                        } else {
+                            final_pid = scene.paths.add(move mesh);
+                            scene.svg_cache.push(SvgCacheEntry {
+                                slot: slot,
+                                path_id: final_pid,
+                                w: tw,
+                                h: th,
+                                rot: rot_deg,
+                                stroke_w: svg_sw,
+                                viewbox: svg_vb,
+                                fill_mode: svg_fm,
+                                d: move svg_d,
+                            });
+                        }
+                    },
+                    err(_) => {},
+                };
+            }
+            match scene.store.ensure_paint_ext_mut(nid) {
+                ok(pe) => {
+                    pe.path_id = final_pid;
+                    pe.path_rgba = fg;
+                },
+                err(_) => {},
+            };
+        }
+    }
+    var ch = scene.store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        resolve_scene_media_and_svgs(scene, ch);
+        ch = scene.store.link_at(ch).next_sibling;
     }
 }
 
@@ -638,6 +1433,18 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
     meas: &mut M,
 ) fails GpuError {
     if (scene.width == 0 || scene.height == 0) { return ok(); }
+    for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+        if (scene.media_items[mi].needs_upload) {
+            let m = &mut scene.media_items[mi];
+            if (!m.anim.frames.is_empty()) {
+                let fi = m.frame_idx % m.anim.frames.len();
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.anim.frames[fi].rgba.as_slice());
+            } else if (!m.static_rgba.is_empty()) {
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.static_rgba.as_slice());
+            }
+            m.needs_upload = false;
+        }
+    }
     if (!scene.needs_layout && !scene.needs_paint) {
         return ok();
     }
@@ -646,12 +1453,40 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
         scene.needs_layout = false;
     }
     if (scene.store.is_alive(scene.root)) {
+        let root_slot = scene.root.index();
+        resolve_scene_media_and_svgs(scene, root_slot);
         discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
     }
     if (scene.store.is_alive(scene.root)) {
+        var fslot: u32 = NONE_SLOT;
+        var caret_b: usize = 0;
+        var sel_s: usize = 0;
+        var sel_e: usize = 0;
+        if (scene.focused_is_text_input() && scene.store.is_alive(scene.focus.focused)) {
+            fslot = scene.focus.focused.index();
+            if (scene.uses_comp_edit()) {
+                caret_b = scene.comp.edit_ctrl.caret();
+                sel_s = scene.comp.edit_ctrl.sel_start();
+                sel_e = scene.comp.edit_ctrl.sel_end();
+            } else {
+                scene.ensure_edit_bound();
+                caret_b = scene.edit.caret();
+                sel_s = scene.edit.sel_start();
+                sel_e = scene.edit.sel_end();
+            }
+        }
         var painter = SceneTextPainter<S> {
             atlas: &raw mut scene.atlas,
             sink: &raw mut *sink,
+            dpi_scale: scene.dpi_scale,
+            focused_text_slot: fslot,
+            caret_byte: caret_b,
+            sel_start_byte: sel_s,
+            sel_end_byte: sel_e,
+            caret_visible: scene.caret_visible,
+            text_scroll_x: scene.text_scroll_x,
+            pending_click_x: scene.pending_click_caret_x,
+            clicked_caret_byte: null,
         };
         scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
             &scene.store,
@@ -663,6 +1498,15 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             &mut scene.damage,
             renderer.cfg.reduce_transparency,
         );
+        scene.text_scroll_x = painter.text_scroll_x;
+        scene.pending_click_caret_x = null;
+        if let clicked_cb = painter.clicked_caret_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.set_caret(clicked_cb, false);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.set_caret(clicked_cb, false);
+            }
+        }
         if (scene.paint.damage.is_empty() && scene.needs_paint) {
             let full = DamageRect { x: 0, y: 0, w: scene.width, h: scene.height };
             scene.damage.add_rect(full);
@@ -709,4 +1553,200 @@ test "scene_host_child_component_click_and_theme_remount" {
     var ebun = match Bundle.load(eproj.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
     assert(scene.mount_bundle_component(move ebun, ember_ash_showcase_component_name()), "remounted Ember & Ash cleanly");
     assert(scene.store.style_at(scene.root.index()).bg_rgba == 0x0C0A_09FF, "Ember root background active");
+}
+
+struct MockSink impl TextSyncSink {
+    pad: u8;
+}
+
+fn MockSink.shape_text(
+    self: &mut MockSink,
+    text: StringView,
+    font_id: FontId,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_w: f32?,
+    nowrap: bool,
+    tabular_nums: bool,
+    dpi_scale: f32,
+    out: &mut ShapedParagraph,
+) {
+    let _p = self.pad;
+    discard _p;
+    discard font_family;
+    discard max_w;
+    discard nowrap;
+    discard tabular_nums;
+    discard dpi_scale;
+    out.clear();
+    let b = text.bytes();
+    var pen_x: f32 = 0.0;
+    let adv = font_size * 0.5;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        out.glyphs.push(ShapedGlyph {
+            glyph_id: b[i] as u32,
+            font_id: font_id,
+            cluster: i as u32,
+            x_offset: 0.0,
+            y_offset: 0.0,
+            x_advance: adv,
+            is_color: false,
+        });
+        pen_x += adv;
+    }
+    let lh = font_size * 1.25;
+    out.lines.push(ShapedLine {
+        byte_start: 0,
+        byte_end: b.len() as u32,
+        glyph_start: 0,
+        glyph_count: out.glyphs.len() as u32,
+        width: pen_x,
+        ascent: font_size,
+        descent: font_size * 0.25,
+        line_height: lh,
+    });
+    out.width = pen_x;
+    out.height = lh;
+    out.first_baseline = font_size;
+}
+
+fn MockSink.pack_glyphs_at(
+    self: &mut MockSink,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    let _p = self.pad;
+    discard _p;
+    discard para;
+    discard font_size;
+    discard dpi_scale;
+    discard origin_x;
+    let _ap = atlas.page_count();
+    discard _ap;
+}
+
+test "scene_host_text_input_placeholder_caret_selection_nav_and_blink" {
+    let uix = "@ui 1\n"
+        + "@component ptah.InputTest\n"
+        + "@state string query = \"\"\n"
+        + "<column class=\"root\">\n"
+        + "  <text-input class=\"inp\" @bind:value=\"query\" placeholder=\"Search...\" aria-label=\"Search box\" />\n"
+        + "</column>\n"
+        + "<style>\n"
+        + ".root { width: 320px; height: 120px; background-color: #ffffff; padding: 10px; }\n"
+        + ".inp { width: 240px; height: 36px; padding: 0 10px; color: #111a1c; font-size: 14px; background-color: #f8fafc; border: 1px solid #cbd5e1; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(320, 120, 256);
+    assert(sh.compile_and_mount_uix(uix), "input test mounted");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 320.0, 120.0, &mut meas);
+    sh.needs_layout = false;
+
+    let eslot = sh.comp.edit_site as usize;
+    let inp = sh.comp.site_nodes[eslot];
+    if let te = sh.store.text_ext_at(inp.index()) {
+        assert(te.placeholder == "Search...", "placeholder compiled into TextExt");
+    } else {
+        assert(false, "placeholder TextExt missing");
+    }
+
+    if let pt = sh.node_screen_center(inp) {
+        sh.dispatch_pointer_down(pt[0], pt[1], 1);
+        sh.dispatch_pointer_up(pt[0], pt[1], 1);
+    }
+    assert(sh.is_text_input_focused(), "clicked text input became focused");
+
+    sh.dispatch_text_str("hello world");
+    assert(sh.comp.edit_ctrl.equals_str("hello world"), "typed text recorded");
+    sh.dispatch_key_down(0x24, 0); // Home
+    sh.dispatch_key_down(0x2E, 0); // Delete 'h'
+    assert(sh.comp.edit_ctrl.equals_str("ello world"), "Home+Delete removed first char");
+    sh.dispatch_key_down(0x23, 0); // End
+    sh.dispatch_key_down(0x25, MOD_SHIFT); // Shift+Left -> selects 'd'
+    assert(sh.comp.edit_ctrl.has_selection() && sh.comp.edit_ctrl.sel_start() == 9 && sh.comp.edit_ctrl.sel_end() == 10, "Shift+Left selected tail byte");
+    sh.dispatch_key_down(65, MOD_CTRL); // Ctrl+A
+    assert(sh.comp.edit_ctrl.sel_start() == 0 && sh.comp.edit_ctrl.sel_end() == 10, "Ctrl+A selected all");
+    sh.dispatch_key_down(90, MOD_CTRL); // Ctrl+Z
+    assert(sh.comp.edit_ctrl.equals_str("hello world"), "Ctrl+Z undid delete");
+    sh.dispatch_key_down(89, MOD_CTRL); // Ctrl+Y
+    assert(sh.comp.edit_ctrl.equals_str("ello world"), "Ctrl+Y redid delete");
+
+    sh.dispatch_key_down(65, MOD_CTRL); // select all for paint quad inspection
+    var sink = MockSink { pad: 0 };
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: inp.index(),
+        caret_byte: sh.comp.edit_ctrl.caret(),
+        sel_start_byte: sh.comp.edit_ctrl.sel_start(),
+        sel_end_byte: sh.comp.edit_ctrl.sel_end(),
+        caret_visible: sh.caret_visible,
+        text_scroll_x: 0.0,
+        pending_click_x: null,
+        clicked_caret_byte: null,
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store, sh.root, 320.0, 120.0, &sh.paths, &mut painter, &mut sh.damage, false,
+    );
+    var saw_sel = false;
+    var saw_caret = false;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = sh.paint.quads[qi];
+        if (q.color_rgba == 0x00A8_9640) { saw_sel = true; }
+        if (q.color_rgba == 0x00A8_96FF && q.w == 2.0) { saw_caret = true; }
+    }
+    assert(saw_sel && saw_caret, "PaintList emitted Lagoon selection highlight and 2px caret quad");
+
+    let t0 = sh.caret_blink_anchor_ms;
+    assert(sh.caret_visible, "caret starts visible");
+    assert(sh.tick_caret_blink(t0 + 530), "caret flips off at 530ms");
+    assert(!sh.caret_visible, "caret hidden in off half-period");
+    assert(sh.tick_caret_blink(t0 + 1060), "caret flips back on at 1060ms");
+    assert(sh.caret_visible, "caret visible again at 1060ms");
+}
+
+test "scene_host_svg_icon_and_image_media_compile_and_emit" {
+    let uix = "@ui 1\n"
+        + "@component ptah.MediaTest\n"
+        + "<row class=\"wrap gap-2\">\n"
+        + "  <svg class=\"ico\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" aria-hidden=\"true\">\n"
+        + "    <path d=\"M2.5 9a14 14 0 0 1 19 0\"/>\n"
+        + "    <circle cx=\"12\" cy=\"19\" r=\"1\"/>\n"
+        + "  </svg>\n"
+        + "  <img class=\"pic\" src=\"hero.qoi\" alt=\"Hero\" />\n"
+        + "</row>\n"
+        + "<style>\n"
+        + ".wrap { width: 200px; height: 80px; color: #00a896; background-color: #ffffff; }\n"
+        + ".ico { width: 24px; height: 24px; }\n"
+        + ".pic { width: 32px; height: 32px; object-fit: cover; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(200, 80, 256);
+    var px_raw = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 4 * 2 * 4; i += 1) { px_raw.push(200); }
+    match encode_qoi(4, 2, px_raw.as_slice()) {
+        ok(qbytes) => { assert(sh.register_image_bytes("hero.qoi", qbytes.as_slice()), "registered QOI image"); },
+        err(_) => { assert(false, "encode_qoi succeeded"); },
+    };
+    assert(sh.compile_and_mount_uix(uix), "SVG + img UIX compiled and mounted");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 200.0, 80.0, &mut meas);
+    let rslot = sh.root.index();
+    resolve_scene_media_and_svgs(&mut sh, rslot);
+    assert(!sh.svg_cache.is_empty(), "SVG icon cached and compiled");
+    var saw_path = false;
+    var saw_img = false;
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) { continue; }
+        if let pe = sh.store.paint_ext_at(nid.index()) {
+            if (pe.path_id != 0 && pe.path_rgba == 0x00A8_96FF) { saw_path = true; }
+            if (pe.image_id != 0 && pe.image_uv[0] > 0.1) { saw_img = true; }
+        }
+    }
+    assert(saw_path && saw_img, "SVG inherited currentColor + path_id and img resolved cover UVs");
 }
