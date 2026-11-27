@@ -6516,7 +6516,7 @@ pub unsafe fn D3d12.create_graphics_pipeline(
         // Optional PipelineCache lookup -> CachedPSO with clean fallback if stale/mismatched.
         let pso_key = d3d12_hash_gfx_pso(dev, desc);
         var cached_blob = ArrayList<u8>.new();
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let g = dev.store.lock();
             let st = g.get();
             let cs = ck.slot as usize;
@@ -6557,7 +6557,7 @@ pub unsafe fn D3d12.create_graphics_pipeline(
             },
         }
         if let pso = move pso_opt {
-            if let ck = desc.cache.as_key() {
+            if let ck = desc.cache {
                 d3d12_cache_store_pso(dev, ck.slot, ck.generation, pso_key, &pso);
             }
             let pf = D3d12PipeFast {
@@ -6683,7 +6683,7 @@ pub unsafe fn D3d12.create_compute_pipeline(
         };
         let pso_key = d3d12_hash_comp_pso(dev, desc);
         var cached_blob = ArrayList<u8>.new();
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let g = dev.store.lock();
             let st = g.get();
             let cs = ck.slot as usize;
@@ -6723,7 +6723,7 @@ pub unsafe fn D3d12.create_compute_pipeline(
             },
         }
         if let pso = move pso_opt {
-            if let ck = desc.cache.as_key() {
+            if let ck = desc.cache {
                 d3d12_cache_store_pso(dev, ck.slot, ck.generation, pso_key, &pso);
             }
             let pf = D3d12PipeFast {
@@ -7799,7 +7799,7 @@ pub unsafe fn D3d12.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &MultiRe
                     rtv_handles[i] = vf.handle;
                     clear_colors[i] = ca.clear_color;
                     clear_c[i] = ca.load == LoadOp.clear;
-                    if let rk = ca.resolve_target.as_key() {
+                    if let rk = ca.resolve_target {
                         if let rvf = dev.fast_views.get(rk.slot, rk.generation) {
                             if (!rvf.is_depth
                                 && rvf.has_rtv_dsv
@@ -10873,7 +10873,7 @@ fn d3d12_build_geom_descs(
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
         }
-        if let ik = gm.index_buffer.as_key() {
+        if let ik = gm.index_buffer {
             ifmt = match gm.index_format {
                 .u16 => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_UINT,
                 .u32 => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_UINT,

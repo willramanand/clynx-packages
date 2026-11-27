@@ -499,7 +499,7 @@ export C fn unpack(raw: u64): u8 { return ((raw >> 60) & 0xF) as u8; }
 - **What Crux should do**: Support `deny-panic-from` / `panic-allowlist` in `crux check/build` (or `[lib]` in `crux.toml`), fold constant shift-count checks (`literal < bitwidth`) before IR emission, and allow `@target::os(...)` guards or optional entries in panic allowlists.
 
 ## F-041 (Step 4): `T? = null` field default on a struct fails with `E0901` when `T` is a struct
-- **Status**: open
+- **Status**: resolved in cairn `d4207446` (`RF2.d.2` slice 1; deleted `OptionalResourceKey`, using `ResourceKey? = null` directly on `GraphicsPipelineDesc`, `ComputePipelineDesc`, `ColorAttachment`, `BlasTriangleGeometry`)
 - **Severity**: ugly
 - **Symptom**: Declaring an optional struct field with a `null` default (e.g. `pub resolve_target: ResourceKey? = null;` or `pub cache: ResourceKey? = null;`) fails with `E0901: constant requires a scalar constant expression; composite constants are not implemented`, even though `pub s: SubStruct = SubStruct { .. };` works for non-optional struct defaults.
 - **Minimal repro**:

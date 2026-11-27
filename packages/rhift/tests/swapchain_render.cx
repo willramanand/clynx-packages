@@ -26,7 +26,6 @@ import rhift::LoadOp;
 import rhift::MemoryUsage;
 import rhift::NativeWindow;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PresentMode;
 import rhift::QueueKind;
 import rhift::RenderPassDesc;
@@ -295,7 +294,7 @@ fn test_validated_swapchain_render() fails GpuError {
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [1.0, 0.0, 0.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: image.extent().width,
@@ -325,7 +324,7 @@ fn test_validated_swapchain_render() fails GpuError {
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [0.0, 1.0, 0.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: 128,
@@ -358,7 +357,7 @@ fn test_validated_swapchain_render() fails GpuError {
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [0.0, 0.0, 1.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: 128,
@@ -429,7 +428,7 @@ fn run_faulty_swapchain_render_once() fails GpuError {
                                     load: LoadOp.clear,
                                     store: StoreOp.store,
                                     clear_color: [1.0, 0.0, 0.0, 1.0],
-                                    resolve_target: OptionalResourceKey.none(),
+                                    resolve_target: null,
                                 },
                                 depth: null,
                                 width: 64,
@@ -563,7 +562,7 @@ fn exercise_gpu_swapchain_render<B: Backend>(
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [0.0, 1.0, 0.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: 64,
@@ -581,7 +580,7 @@ fn exercise_gpu_swapchain_render<B: Backend>(
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [1.0, 0.0, 0.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: ext.width,
@@ -618,7 +617,7 @@ fn exercise_gpu_swapchain_render<B: Backend>(
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [1.0, 0.0, 0.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: ext.width,
@@ -652,7 +651,7 @@ fn exercise_gpu_swapchain_render<B: Backend>(
                                 load: LoadOp.clear,
                                 store: StoreOp.store,
                                 clear_color: [0.0, 0.0, 1.0, 1.0],
-                                resolve_target: OptionalResourceKey.none(),
+                                resolve_target: null,
                             },
                             depth: null,
                             width: ext.width,

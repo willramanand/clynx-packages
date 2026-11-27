@@ -8066,7 +8066,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
         };
 
         var vk_cache = vk::VkPipelineCache.from_repr(0);
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let g = dev.store.lock();
             let st = g.get();
             let cs = ck.slot as usize;
@@ -8297,7 +8297,7 @@ pub unsafe fn Vulkan.create_compute_pipeline(
             basePipelineIndex: -1,
         };
         var vk_cache = vk::VkPipelineCache.from_repr(0);
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let g = dev.store.lock();
             let st = g.get();
             let cs = ck.slot as usize;
@@ -9155,7 +9155,7 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &MultiR
                 var r_mode = vk::VkResolveModeFlagBits.VK_RESOLVE_MODE_NONE;
                 var r_view = vk::VkImageView.from_repr(0);
                 var r_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED;
-                if let rk = ca.resolve_target.as_key() {
+                if let rk = ca.resolve_target {
                     if let rv = dev.fast_views.get(rk.slot, rk.generation) {
                         if (!rv.is_depth
                             && rv.tex_usage.contains(.color_attachment)
@@ -12959,7 +12959,7 @@ unsafe fn vk_build_blas_geoms(
             }
             var idx_type = vk::VkIndexType.VK_INDEX_TYPE_NONE_KHR;
             var prim_cnt = gm.vertex_count / 3;
-            if let ik = gm.index_buffer.as_key() {
+            if let ik = gm.index_buffer {
                 idx_type = match gm.index_format {
                     .u16 => vk::VkIndexType.VK_INDEX_TYPE_UINT16,
                     .u32 => vk::VkIndexType.VK_INDEX_TYPE_UINT32,

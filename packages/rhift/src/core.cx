@@ -1995,7 +1995,7 @@ pub fn DeviceCore.create_graphics_pipeline(
             return err(GpuError.invalid { what: InvalidKind.device_mismatch });
         }
     }
-    if let ck = desc.cache.as_key() {
+    if let ck = desc.cache {
         if (ck.device_id.repr() != self.dev_id.repr()) {
             return err(GpuError.invalid { what: InvalidKind.device_mismatch });
         }
@@ -2004,7 +2004,7 @@ pub fn DeviceCore.create_graphics_pipeline(
         // Pin referenced bind-group layouts & optional pipeline cache during creation.
         var pinned: u32 = 0;
         var pinned_cache = false;
-        if (desc.bind_groups.count > 0 || desc.cache.has_key) {
+        if (desc.bind_groups.count > 0 || desc.cache != null) {
             var g = self.retire_q.lock();
             for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
                 if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
@@ -2015,7 +2015,7 @@ pub fn DeviceCore.create_graphics_pipeline(
                 }
                 pinned += 1;
             }
-            if let ck = desc.cache.as_key() {
+            if let ck = desc.cache {
                 if (!g.get_mut().pin(ResourceKind.pipeline_cache, ck.slot, ck.generation)) {
                     for (var u: u32 = 0; u < pinned; u += 1) {
                         discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
@@ -2038,7 +2038,7 @@ pub fn DeviceCore.create_graphics_pipeline(
                     discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
                 }
                 if (pinned_cache) {
-                    if let ck = desc.cache.as_key() {
+                    if let ck = desc.cache {
                         discard g.get_mut().unpin(ResourceKind.pipeline_cache, ck.slot, ck.generation);
                     }
                 }
@@ -2086,7 +2086,7 @@ pub fn DeviceCore.create_compute_pipeline(
             return err(GpuError.invalid { what: InvalidKind.device_mismatch });
         }
     }
-    if let ck = desc.cache.as_key() {
+    if let ck = desc.cache {
         if (ck.device_id.repr() != self.dev_id.repr()) {
             return err(GpuError.invalid { what: InvalidKind.device_mismatch });
         }
@@ -2094,7 +2094,7 @@ pub fn DeviceCore.create_compute_pipeline(
     if let dev = self.raw {
         var pinned: u32 = 0;
         var pinned_cache = false;
-        if (desc.bind_groups.count > 0 || desc.cache.has_key) {
+        if (desc.bind_groups.count > 0 || desc.cache != null) {
             var g = self.retire_q.lock();
             for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
                 if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
@@ -2105,7 +2105,7 @@ pub fn DeviceCore.create_compute_pipeline(
                 }
                 pinned += 1;
             }
-            if let ck = desc.cache.as_key() {
+            if let ck = desc.cache {
                 if (!g.get_mut().pin(ResourceKind.pipeline_cache, ck.slot, ck.generation)) {
                     for (var u: u32 = 0; u < pinned; u += 1) {
                         discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
@@ -2128,7 +2128,7 @@ pub fn DeviceCore.create_compute_pipeline(
                     discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
                 }
                 if (pinned_cache) {
-                    if let ck = desc.cache.as_key() {
+                    if let ck = desc.cache {
                         discard g.get_mut().unpin(ResourceKind.pipeline_cache, ck.slot, ck.generation);
                     }
                 }
@@ -2681,7 +2681,7 @@ pub fn DeviceCore.get_blas_prebuild_info(
         if (gm.vertex_count == 0) {
             return err(GpuError.invalid { what: InvalidKind.zero_size });
         }
-        if let ik = gm.index_buffer.as_key() {
+        if let ik = gm.index_buffer {
             if (ik.device_id.repr() != self.dev_id.repr()) {
                 return err(GpuError.invalid { what: InvalidKind.device_mismatch });
             }
@@ -3804,7 +3804,7 @@ pub fn CommandList.build_blas(
             unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
             return;
         }
-        if let ik = geoms[i].index_buffer.as_key() {
+        if let ik = geoms[i].index_buffer {
             if (ik.device_id.repr() != self.dev_id.repr()) {
                 unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
                 return;
@@ -4435,7 +4435,7 @@ pub fn CommandList.render_ex(
             unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
             return RenderPass<B> { cl: move self };
         }
-        if let rk = ca.resolve_target.as_key() {
+        if let rk = ca.resolve_target {
             if (rk.device_id.repr() != self.dev_id.repr()) {
                 unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
                 return RenderPass<B> { cl: move self };

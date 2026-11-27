@@ -65,7 +65,6 @@ import rhift::InstanceDesc;
 import rhift::LoadOp;
 import rhift::MultiRenderPassDesc;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PipelineBindGroups;
 import rhift::QueueKind;
 import rhift::RasterState;
@@ -212,7 +211,7 @@ fn bench_backend<B: Backend>(
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
-        cache: OptionalResourceKey.none(),
+        cache: null,
         color_targets: ColorTargets.none(),
         raster: RasterState.defaults(),
         stencil: StencilState.defaults(),
@@ -232,7 +231,7 @@ fn bench_backend<B: Backend>(
         load: LoadOp.clear,
         store: StoreOp.store,
         clear_color: [0.0, 0.0, 0.0, 1.0],
-        resolve_target: OptionalResourceKey.none(),
+        resolve_target: null,
     };
     let rp_desc = RenderPassDesc {
         color: rp_att,
@@ -472,7 +471,7 @@ fn run_generic_renderer<B: Backend>() fails GpuError {
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
-        cache: OptionalResourceKey.none(),
+        cache: null,
         color_targets: ColorTargets.none(),
         raster: RasterState.defaults(),
         stencil: StencilState.defaults(),

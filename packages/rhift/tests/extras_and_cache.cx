@@ -37,7 +37,6 @@ import rhift::LoadOp;
 import rhift::LoadedPipelineCache;
 import rhift::MemoryUsage;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PIPELINE_CACHE_HEADER_LEN;
 import rhift::PipelineBindGroups;
 import rhift::PipelineCacheStatus;
@@ -138,7 +137,7 @@ fn verify_extras_and_cache<B: Backend>(
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
-        cache: OptionalResourceKey.some(pc_empty.key()),
+        cache: pc_empty.key(),
     };
     let pipe1 = try dev.core.create_graphics_pipeline(&pso_desc);
     try dev.core.save_pipeline_cache_to_file(&pc_empty, cache_path);
@@ -171,7 +170,7 @@ fn verify_extras_and_cache<B: Backend>(
         vertex_bindings: (&empty_vb)[0..0],
         vertex_attributes: (&empty_va)[0..0],
         bind_groups: PipelineBindGroups.none(),
-        cache: OptionalResourceKey.some(pc_reloaded.key()),
+        cache: pc_reloaded.key(),
     };
     let msaa_pipe = try dev.core.create_graphics_pipeline(&msaa_pso_desc);
 
@@ -374,7 +373,7 @@ fn verify_extras_and_cache<B: Backend>(
     cl.texture_barrier(&rt1, ResourceState.undefined, ResourceState.render_target);
     {
         let rp1 = RenderPassDesc {
-            color: ColorAttachment { view: rtv1.key(), load: LoadOp.clear, store: StoreOp.store, clear_color: [0.0, 0.0, 0.0, 1.0], resolve_target: OptionalResourceKey.none() },
+            color: ColorAttachment { view: rtv1.key(), load: LoadOp.clear, store: StoreOp.store, clear_color: [0.0, 0.0, 0.0, 1.0], resolve_target: null },
             depth: null,
             width: w,
             height: h,
@@ -396,7 +395,7 @@ fn verify_extras_and_cache<B: Backend>(
     cl.texture_barrier(&rt2, ResourceState.undefined, ResourceState.render_target);
     {
         let rp2 = RenderPassDesc {
-            color: ColorAttachment { view: rtv2.key(), load: LoadOp.clear, store: StoreOp.store, clear_color: [0.0, 0.0, 0.0, 1.0], resolve_target: OptionalResourceKey.none() },
+            color: ColorAttachment { view: rtv2.key(), load: LoadOp.clear, store: StoreOp.store, clear_color: [0.0, 0.0, 0.0, 1.0], resolve_target: null },
             depth: null,
             width: w,
             height: h,
@@ -425,7 +424,7 @@ fn verify_extras_and_cache<B: Backend>(
                 load: LoadOp.clear,
                 store: StoreOp.store,
                 clear_color: [0.0, 0.0, 0.0, 1.0],
-                resolve_target: OptionalResourceKey.some(resolve_rtv.key()),
+                resolve_target: resolve_rtv.key(),
             },
             depth: null,
             width: w,
@@ -451,7 +450,7 @@ fn verify_extras_and_cache<B: Backend>(
             cs_spirv: COMP_CS_SPV,
             push_constant_bytes: 8,
             bind_groups: PipelineBindGroups.one(bgl.key()),
-            cache: OptionalResourceKey.some(pc_reloaded.key()),
+            cache: pc_reloaded.key(),
         };
         let cp = try dev.core.create_compute_pipeline(cap, &cp_desc);
         var push_b: u8[8] = [0; 8];

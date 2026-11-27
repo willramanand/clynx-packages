@@ -22,7 +22,6 @@ import rhift::InvalidKind;
 import rhift::LoadOp;
 import rhift::MemoryUsage;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::QueueKind;
 import rhift::RenderPassDesc;
 import rhift::ResourceState;
@@ -155,7 +154,7 @@ fn run_adopt_roundtrip<B: Backend>(
                         load: LoadOp.clear,
                         store: StoreOp.store,
                         clear_color: [0.0, 1.0, 0.0, 1.0],
-                        resolve_target: OptionalResourceKey.none(),
+                        resolve_target: null,
                     },
                     depth: null,
                     width: w,

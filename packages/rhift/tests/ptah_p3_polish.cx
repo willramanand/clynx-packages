@@ -33,7 +33,6 @@ import rhift::LoadOp;
 import rhift::MemoryUsage;
 import rhift::NativeWindow;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PresentMode;
 import rhift::QueueKind;
 import rhift::RenderPassDesc;
@@ -432,7 +431,7 @@ fn test_null_and_validated_p3(): i32 fails GpuError {
                             let rpd = RenderPassDesc {
                                 color: ColorAttachment {
                                     view: image.view_key(), load: LoadOp.clear, store: StoreOp.store,
-                                    clear_color: [0.1, 0.2, 0.3, 1.0], resolve_target: OptionalResourceKey.none(),
+                                    clear_color: [0.1, 0.2, 0.3, 1.0], resolve_target: null,
                                 },
                                 depth: null, width: 64, height: 64,
                             };
@@ -557,7 +556,7 @@ fn verify_multi_color_clear<B: Backend>(dev: &mut Device<B>, label: StringView):
             let rpd = RenderPassDesc {
                 color: ColorAttachment {
                     view: rtv.key(), load: LoadOp.clear, store: StoreOp.store,
-                    clear_color: [1.0, 0.0, 0.0, 1.0], resolve_target: OptionalResourceKey.none(),
+                    clear_color: [1.0, 0.0, 0.0, 1.0], resolve_target: null,
                 },
                 depth: null, width: 32, height: 32,
             };
@@ -586,7 +585,7 @@ fn verify_multi_color_clear<B: Backend>(dev: &mut Device<B>, label: StringView):
             let rpd = RenderPassDesc {
                 color: ColorAttachment {
                     view: rtv.key(), load: LoadOp.clear, store: StoreOp.store,
-                    clear_color: [0.0, 0.25, 1.0, 1.0], resolve_target: OptionalResourceKey.none(),
+                    clear_color: [0.0, 0.25, 1.0, 1.0], resolve_target: null,
                 },
                 depth: null, width: 32, height: 32,
             };
@@ -656,7 +655,7 @@ fn verify_dirty_present_swapchain<B: Backend>(
                             let rpd = RenderPassDesc {
                                 color: ColorAttachment {
                                     view: image.view_key(), load: LoadOp.clear, store: StoreOp.store,
-                                    clear_color: [0.1, 0.5, 0.2, 1.0], resolve_target: OptionalResourceKey.none(),
+                                    clear_color: [0.1, 0.5, 0.2, 1.0], resolve_target: null,
                                 },
                                 depth: null, width: ext.width, height: ext.height,
                             };
@@ -685,7 +684,7 @@ fn verify_dirty_present_swapchain<B: Backend>(
                             let rpd = RenderPassDesc {
                                 color: ColorAttachment {
                                     view: image.view_key(), load: LoadOp.clear, store: StoreOp.store,
-                                    clear_color: [0.3, 0.2, 0.8, 1.0], resolve_target: OptionalResourceKey.none(),
+                                    clear_color: [0.3, 0.2, 0.8, 1.0], resolve_target: null,
                                 },
                                 depth: null, width: ext.width, height: ext.height,
                             };
@@ -757,7 +756,7 @@ fn verify_linux_dmabuf_sync(dev: &mut Device<Vulkan>): i32 fails GpuError {
             let rpd = RenderPassDesc {
                 color: ColorAttachment {
                     view: view.key(), load: LoadOp.clear, store: StoreOp.store,
-                    clear_color: [0.25, 0.75, 0.5, 1.0], resolve_target: OptionalResourceKey.none(),
+                    clear_color: [0.25, 0.75, 0.5, 1.0], resolve_target: null,
                 },
                 depth: null, width: 32, height: 32,
             };

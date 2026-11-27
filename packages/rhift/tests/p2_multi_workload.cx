@@ -56,7 +56,6 @@ import rhift::MemoryUsage;
 import rhift::MultiRenderPassDesc;
 import rhift::NativeWindow;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PipelineBindGroups;
 import rhift::PresentMode;
 import rhift::QueueKind;
@@ -206,7 +205,7 @@ fn make_gfx_desc(e: &EmptyGfxSlices): GraphicsPipelineDesc from e {
         vertex_bindings: e.vb,
         vertex_attributes: e.va,
         bind_groups: PipelineBindGroups.none(),
-        cache: OptionalResourceKey.none(),
+        cache: null,
         color_targets: ColorTargets.none(),
         raster: RasterState.defaults(),
         stencil: StencilState.defaults(),
@@ -219,7 +218,7 @@ fn color_clear_att(view: ResourceKey, c: f32[4]): ColorAttachment {
         load: LoadOp.clear,
         store: StoreOp.store,
         clear_color: c,
-        resolve_target: OptionalResourceKey.none(),
+        resolve_target: null,
     };
 }
 
@@ -263,7 +262,7 @@ fn test_validated_null_p2(): i32 fails GpuError {
         load: LoadOp.dont_care,
         store: StoreOp.dont_care,
         clear_color: [0.0, 0.0, 0.0, 0.0],
-        resolve_target: OptionalResourceKey.none(),
+        resolve_target: null,
     }];
     let empty_gfx = EmptyGfxSlices { eb: (&dummy_u8)[0..0], vb: (&dummy_vb)[0..0], va: (&dummy_va)[0..0] };
     let empty_ca = (&dummy_ca)[0..0];
@@ -548,7 +547,7 @@ fn run_p2_gpu<B: Backend>(
         load: LoadOp.dont_care,
         store: StoreOp.dont_care,
         clear_color: [0.0, 0.0, 0.0, 0.0],
-        resolve_target: OptionalResourceKey.none(),
+        resolve_target: null,
     }];
     let empty_gfx = EmptyGfxSlices { eb: (&dummy_u8)[0..0], vb: (&dummy_vb)[0..0], va: (&dummy_va)[0..0] };
     let empty_ca = (&dummy_ca)[0..0];
@@ -727,7 +726,7 @@ fn run_p2_gpu<B: Backend>(
             cs_spirv: STOR_CS_SPV,
             push_constant_bytes: 32,
             bind_groups: PipelineBindGroups.one(st_bgl.key()),
-            cache: OptionalResourceKey.none(),
+            cache: null,
         };
         let st_pipe = try dev.core.create_compute_pipeline(comp_cap, &st_pipe_d);
         var st_push: u8[32] = [0; 32];

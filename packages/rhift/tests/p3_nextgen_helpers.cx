@@ -51,7 +51,6 @@ import rhift::LoadOp;
 import rhift::MemoryUsage;
 import rhift::NativeWindow;
 import rhift::Null;
-import rhift::OptionalResourceKey;
 import rhift::PassAccessKind;
 import rhift::PipelineBindGroups;
 import rhift::Profiled;
@@ -746,7 +745,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                 vertex_bindings: (&vb)[0..0],
                 vertex_attributes: (&va)[0..0],
                 bind_groups: pbg_gfx,
-                cache: OptionalResourceKey.none(),
+                cache: null,
                 color_targets: ColorTargets.none(),
                 raster: RasterState.defaults(),
                 stencil: StencilState.defaults(),
@@ -773,7 +772,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                 cs_spirv: BFILL_CS_SPV,
                 push_constant_bytes: 16,
                 bind_groups: pbg_comp,
-                cache: OptionalResourceKey.none(),
+                cache: null,
             };
             let ccap = dev.features.compute;
             if let comp_cap = ccap {
@@ -800,7 +799,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                             load: LoadOp.clear,
                             store: StoreOp.store,
                             clear_color: [0.0, 0.0, 0.0, 1.0],
-                            resolve_target: OptionalResourceKey.none(),
+                            resolve_target: null,
                         },
                         depth: null,
                         width: 8,
@@ -951,7 +950,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
             cs_spirv: CFILL_CS_SPV,
             push_constant_bytes: 8,
             bind_groups: pbg_c,
-            cache: OptionalResourceKey.none(),
+            cache: null,
         };
         let ccap_b = dev.features.compute;
         if let comp_cap_b = ccap_b {

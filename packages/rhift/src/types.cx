@@ -1502,38 +1502,6 @@ pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): b
     return true;
 }
 
-// TEMP WORKAROUND (F-041): `ResourceKey? = null` field default triggers E0901.
-pub struct OptionalResourceKey {
-    pub has_key: bool = false;
-    pub device_id: u64 = 0;
-    pub slot: u32 = 0;
-    pub generation: u32 = 0;
-}
-
-pub fn OptionalResourceKey.none(): OptionalResourceKey {
-    return OptionalResourceKey { has_key: false, device_id: 0, slot: 0, generation: 0 };
-}
-
-pub fn OptionalResourceKey.some(k: ResourceKey): OptionalResourceKey {
-    return OptionalResourceKey {
-        has_key: true,
-        device_id: k.device_id.repr(),
-        slot: k.slot,
-        generation: k.generation,
-    };
-}
-
-pub fn OptionalResourceKey.as_key(self: &OptionalResourceKey): ResourceKey? {
-    if (!self.has_key) {
-        return null;
-    }
-    return ResourceKey {
-        device_id: DeviceId.from_repr(self.device_id),
-        slot: self.slot,
-        generation: self.generation,
-    };
-}
-
 pub ref struct GraphicsPipelineDesc {
     pub vs_dxil: Slice<u8>;
     pub ps_dxil: Slice<u8>;
@@ -1550,7 +1518,7 @@ pub ref struct GraphicsPipelineDesc {
     pub vertex_bindings: Slice<VertexBinding>;
     pub vertex_attributes: Slice<VertexAttribute>;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
-    pub cache: OptionalResourceKey = OptionalResourceKey { .. };
+    pub cache: ResourceKey? = null;
     pub color_targets: ColorTargets = ColorTargets { .. };
     pub raster: RasterState = RasterState { .. };
     pub stencil: StencilState = StencilState { .. };
@@ -1561,7 +1529,7 @@ pub ref struct ComputePipelineDesc {
     pub cs_spirv: Slice<u8>;
     pub push_constant_bytes: u32 = 0;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
-    pub cache: OptionalResourceKey = OptionalResourceKey { .. };
+    pub cache: ResourceKey? = null;
 }
 
 pub enum ResourceState impl ops::Eq {
@@ -1629,7 +1597,7 @@ pub struct ColorAttachment {
     pub load: LoadOp = LoadOp.clear;
     pub store: StoreOp = StoreOp.store;
     pub clear_color: f32[4] = [0.0, 0.0, 0.0, 1.0];
-    pub resolve_target: OptionalResourceKey = OptionalResourceKey { .. };
+    pub resolve_target: ResourceKey? = null;
 }
 
 pub struct DepthAttachment {
@@ -1925,7 +1893,7 @@ pub struct BlasTriangleGeometry {
     pub vertex_count: u32;
     pub vertex_stride: u32;
     pub vertex_format: Format = Format.rgb32_float;
-    pub index_buffer: OptionalResourceKey = OptionalResourceKey { .. };
+    pub index_buffer: ResourceKey? = null;
     pub index_offset: u64 = 0;
     pub index_count: u32 = 0;
     pub index_format: IndexFormat = IndexFormat.u32;
@@ -1943,7 +1911,7 @@ pub fn BlasTriangleGeometry.defaults(
         vertex_count: vertex_count,
         vertex_stride: vertex_stride,
         vertex_format: Format.rgb32_float,
-        index_buffer: OptionalResourceKey.none(),
+        index_buffer: null,
         index_offset: 0,
         index_count: 0,
         index_format: IndexFormat.u32,

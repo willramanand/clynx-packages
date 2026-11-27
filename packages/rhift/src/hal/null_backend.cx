@@ -2208,7 +2208,7 @@ pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipel
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let cs = ck.slot as usize;
             if (cs >= store.pipeline_caches.len() || !store.pipeline_caches[cs].alive || store.pipeline_caches[cs].generation != ck.generation) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -2242,7 +2242,7 @@ pub unsafe fn Null.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelin
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        if let ck = desc.cache.as_key() {
+        if let ck = desc.cache {
             let cs = ck.slot as usize;
             if (cs >= store.pipeline_caches.len() || !store.pipeline_caches[cs].alive || store.pipeline_caches[cs].generation != ck.generation) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -2514,7 +2514,7 @@ pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderP
                 (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
                 return;
             }
-            if let rk = ca.resolve_target.as_key() {
+            if let rk = ca.resolve_target {
                 let rs = rk.slot as usize;
                 if (rs >= store.views.len() || !store.views[rs].alive || store.views[rs].generation != rk.generation
                     || store.views[cs].sample_count <= 1 || store.views[rs].sample_count != 1

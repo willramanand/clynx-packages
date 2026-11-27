@@ -1637,7 +1637,7 @@ pub unsafe fn DeviceTable.create_graphics_pipeline(
             color_format: cf, depth_stencil: dss, blend: bs, topology: topo,
             cull: cull, front_face: ff, sample_count: 1, push_constant_bytes: desc.push_constant_bytes,
             vertex_bindings: vbs.as_slice(), vertex_attributes: vas.as_slice(),
-            bind_groups: bgs, cache: rhift::OptionalResourceKey.none(),
+            bind_groups: bgs, cache: null,
             ..
         };
         match dev.core.create_graphics_pipeline(&gp_desc) {
@@ -2074,7 +2074,7 @@ pub fn DeviceTable.cmd_begin_render_pass(
                 vk = vw.key();
                 discard (move vw).into_raw_parts();
             }
-            color_att = ColorAttachment { view: vk, load: lo, store: so, clear_color: desc.clear_color, resolve_target: rhift::OptionalResourceKey.none() };
+            color_att = ColorAttachment { view: vk, load: lo, store: so, clear_color: desc.clear_color, resolve_target: null };
             color_vh = desc.color_view;
         }
     }
@@ -3144,7 +3144,7 @@ pub unsafe fn DeviceTable.create_compute_pipeline(
                 cs_spirv: cs_spv.as_slice(),
                 push_constant_bytes: desc.push_constant_bytes,
                 bind_groups: bgs,
-                cache: rhift::OptionalResourceKey.none(),
+                cache: null,
             };
             match dev.core.create_compute_pipeline(cap, &cd) {
                 ok(pipe) => { parts_opt = (move pipe).into_raw_parts(); },

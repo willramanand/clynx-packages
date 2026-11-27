@@ -195,7 +195,6 @@ pub import types::MemoryUsage;
 pub import types::MeshPipelineDesc;
 pub import types::MultiRenderPassDesc;
 pub import types::NativeWindow;
-pub import types::OptionalResourceKey;
 pub import types::Picked;
 pub import types::PipelineBindGroups;
 pub import types::Preference;
