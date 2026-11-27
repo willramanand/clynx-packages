@@ -323,21 +323,29 @@ Rules (Crux team, 2026-11-25):
 - **Wanted**: `bind-c --com` transitive D-C360 taint analysis should traverse `c union` members (including synthesized anonymous inner unions) just like `c struct` fields.
 - **Did instead**: `TEMP WORKAROUND (F-029)` — added `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` and `D3D12_SET_PROGRAM_DESC` to `[[address]]` in `bindings/com-overlay.toml`.
 
-## F-030 (G2.1) — Generic `struct` fields and methods cannot name associated types (`B.Device`) on the struct's type parameter (`E0003`)
+## F-030 (G2.1) — Generic `struct` fields and methods fail cross-module LLVM lowering with associated types (`B.Device` -> `E9000`)
 - **Severity**: `ugly`
-- **Status**: open (found on cairn `e5176310` when implementing `rhift::core` `DeviceCore<B: Backend>`)
+- **Status**: reopened on cairn `d4207446` (single-module `B.Device` in generic struct fields/methods now compiles, **but** multi-module nested generic structs containing `B.Device` crash LLVM lowering with `E9000: internal error: unsupported type reached LLVM lowering` (`src/lowering/types.cpp:252`) when another module passes `&Core<Null>` to a function)
 - **Repro**:
   ```crux
-  interface Backend { type Device; }
-  struct DeviceCore<B: Backend> {
-      raw: B.Device; // E0003: module-qualified types use '::', not '.'
-  }
-  fn DeviceCore.get(self: &DeviceCore<B>): &B.Device from self {
-      return &self.raw; // E0003: module-qualified types use '::', not '.'
-  }
+  // src/core.cx (library module)
+  module core;
+  pub interface Backend { type Device; fn make(): Self.Device; }
+  pub struct NullDevice { pub x: u32; }
+  pub struct Null impl Backend {}
+  type Null.Device = NullDevice;
+  pub fn Null.make(): NullDevice { return NullDevice { x: 42 }; }
+  pub struct Core<B: Backend> { raw: B.Device; }
+  pub struct Dev<B: Backend> { pub core: Core<B>; }
+  pub fn Dev.open(): Dev<B> { return Dev<B> { core: Core<B> { raw: B.make() } }; }
+  // src/main.cx (downstream module -> E9000: unsupported type reached LLVM lowering)
+  module main;
+  import core::Null; import core::Dev; import core::Core;
+  fn inspect(c: &Core<Null>): u32 { discard c; return 42; }
+  fn main(): i32 { let d = Dev<Null>.open(); return (inspect(&d.core) - 42) as i32; }
   ```
-- **Wanted**: Generic struct declarations and their methods should have the struct's generic type parameters in scope for `B.AssocType` associated-type projections (matching generic functions `<B: Backend>`).
-- **Did instead**: `TEMP WORKAROUND (F-030)` — `hal::backend` uses typed 8-byte opaque wrapper structs (`RawInstance`, `RawDevice`, `RawQueue`) backed by `box_raw<T>` / `unbox_raw<T>` inside `hal::*`, preserving 100% static dispatch and the exact `Instance<B>` / `Device<B>` / `Queue<B>` public API.
+- **Wanted**: Cross-module monomorphization and LLVM lowering should resolve nested generic structs whose inner fields hold `B.AssocType` cleanly (including passing `&Core<Null>` across module boundaries). Also see `F-045`.
+- **Did instead**: `TEMP WORKAROUND (F-030)` — `hal::backend` keeps typed 8-byte opaque wrapper structs (`RawInstance`, `RawDevice`, `RawQueue`, `RawSwapchain`, `RawCommandPool`, `RawCommandList`) backed by `box_raw<T>` / `unbox_raw<T>` inside `hal::*`.
 
 ## F-031 (G2.1) — Static method call (`Alias.empty()`) and 3+ chained `|` flag literals fail on a `type` alias to `Flags<E>` (`E0110`/`E0102`)
 - **Severity**: `minor`
@@ -594,3 +602,24 @@ fn main(): i32 {
 ```
 - **Workaround** (`TEMP WORKAROUND (F-044)` in `src/core.cx` + `capi/src/generic_state.cx`): Keep `Raw*Parts` decomposition in `capi/src/generic_state.cx`'s mutex-guarded `DeviceTable<B>`, while adopting `ArrayList<BindGroup>` + `destroy_empty()` directly in `tests/p1_perf_scale.cx`.
 - **What Crux should do**: Either add `<linear T>` support (or linear-slot/slab primitives) to `Mutex<linear T>` / `AtomicShared<linear T>`, or let types with linear fields become non-linear when a `drop fn` consumes all linear fields (`memory::replace(..., null)`).
+
+## F-045 (2026-11 Adoption): Generic associated-type forwarding `type Decor.Assoc = B.Assoc;` (`E0003`) and expression `<B.Assoc>` (`E0003`/`E0004`) fail to parse
+- **Status**: open
+- **Severity**: minor
+- **Symptom**: While refactoring `Backend` decorators (`Validated<B>`, `Faulty<B>`, `Profiled<B>`, `Traced<B>`, `Budgeted<B>`) to associated types:
+  1. Binding a generic decorator's associated type directly to an inner parameter's associated type (`type Decor.Assoc = B.Assoc;`) fails to parse with `E0003: module-qualified types use '::', not '.'` (requiring zero-cost 1-field `struct Fwd<B: Backend> { inner: B.Assoc; }` wrappers).
+  2. Naming `B.Assoc` inside expression-position generic type arguments (`ArrayList<B.Cl?>.new()` -> `E0003`, `cast_ptr<B.Cl>(p)` -> `E0004`) also fails to parse, requiring type-annotated inference (`var xs: ArrayList<B.Cl?> = ArrayList.new();`).
+- **Minimal repro** (<= 15 lines):
+```crux
+interface I { type T; }
+struct W<B: I> impl I {}
+type W.T = B.T; // E0003: module-qualified types use '::', not '.'
+
+fn expr_type_args<B: I>(p: void*) {
+    // let xs = ArrayList<B.T?>.new(); // E0003
+    // let q = cast<B.T>(p);           // E0004: chained comparisons
+    discard p;
+}
+```
+- **Workaround**: Zero-cost 1-field generic wrapper structs (`struct Fwd<B: I> { inner: B.T; }`) for decorator associated-type forwarding, and `var xs: ArrayList<B.T?> = ArrayList.new();` / inferred generic casts.
+- **What Crux should do**: Allow associated-type projections `B.Assoc` on the RHS of `type Struct.Assoc = ...;` and inside `<...>` expression type-argument lists.
