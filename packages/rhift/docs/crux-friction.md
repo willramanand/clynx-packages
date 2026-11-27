@@ -441,7 +441,7 @@ fn main(): i32 {
 - **What Crux should do**: Include the full parameter and return types of `Fn`/`FnMut`/`FnOnce` trait-object types in generic specialization mangling hashes.
 
 ## F-037 (G4): `ArrayList<T>` and `std::memory::replace<T>` do not admit `<linear T>`
-- **Status**: open
+- **Status**: resolved in cairn d4207446 (partially: `ArrayList<linear T>` + `std::memory::replace<linear T>` + `destroy_empty` work and were adopted in `tests/p1_perf_scale.cx`; `capi/src/generic_state.cx` still uses `Raw*Parts` due to **F-044**)
 - **Severity**: ugly
 - **Symptom**: Attempting to store a `linear struct` (or `T?` wrapping a `linear struct`) inside `ArrayList<Slot>` or move it out with `std::memory::replace(&mut slot.item, null)` fails with `E0102: type ... is linear, but 'T' in 'len' / 'replace' does not admit linear types (declare <linear T>)`.
 - **Minimal repro**:
@@ -550,3 +550,30 @@ export C unsafe fn f(p: u32*?, x: u64): u8 { unsafe { if let q = p { *q = 1; } }
 ```
 - **Workaround** (`TEMP WORKAROUND (F-043)` in `tools/check-capi-panic.py`): Keep `tools/check-capi-panic.py` building a schema-2 `--source-plan` and invoking `cruxc check --unsafe-checks=off` against the unified `capi/panic-allowlist.txt` (now using `@target::os(...)`).
 - **What Crux should do**: Skip `P0008` in dev `--deny-panic-from` (or expose `--unsafe-checks=off` / `[lib]` opt-out), resolve `module::fn` and `pkg::module::fn` consistently across multi-CGU `[lib]` builds, and fold `(x & 0xF) as u8` cast bounds before IR emission.
+
+## F-044 (2026-11 Adoption): `std::sync::Mutex<T>` / `AtomicShared<T>` lack `<linear T>`, and `drop fn` structs with linear fields remain linear
+- **Status**: open
+- **Severity**: ugly (keeps `Raw*Parts` in `src/core.cx` and `capi/src/generic_state.cx`)
+- **Symptom**: `ArrayList<linear T>` now compiles and works for local scopes ended with `destroy_empty()`, but storing linear resource tokens (`Buffer?`..`CommandList<B>?`) inside CAPI handle-table slots fails because:
+  1. Neither `std::sync::Mutex<T>` nor `std::sync::AtomicShared<T>` declares `<linear T>`, and `DeviceTable<B>` lives in `AtomicShared<Mutex<DeviceTable<B>>>`.
+  2. Even defining a `drop fn` on a slot struct (e.g. `CmdSlot { cmd: Cmd?; }`) leaves `ArrayList<CmdSlot>` linear and rejected by `Mutex` (`E0102`), while `ArrayList<linear T>` itself cannot be `destroy_empty()`-consumed inside `drop fn` (`&mut self`).
+- **Minimal repro** (<= 15 lines):
+```crux
+import std::collection::ArrayList;
+import std::memory;
+import std::sync::Mutex;
+
+linear struct Cmd { id: u32; }
+fn Cmd.abandon(self: Cmd) { let Cmd { id } = move self; discard id; }
+struct CmdSlot { cmd: Cmd?; }
+drop fn CmdSlot(self: &mut CmdSlot) {
+    if let c = memory::replace(&mut self.cmd, null) { (move c).abandon(); }
+}
+fn main(): i32 {
+    let m = Mutex<ArrayList<CmdSlot>>.new(ArrayList<CmdSlot>.new()); // E0102: ArrayList<CmdSlot> is linear
+    discard m;
+    return 0;
+}
+```
+- **Workaround** (`TEMP WORKAROUND (F-044)` in `src/core.cx` + `capi/src/generic_state.cx`): Keep `Raw*Parts` decomposition in `capi/src/generic_state.cx`'s mutex-guarded `DeviceTable<B>`, while adopting `ArrayList<BindGroup>` + `destroy_empty()` directly in `tests/p1_perf_scale.cx`.
+- **What Crux should do**: Either add `<linear T>` support (or linear-slot/slab primitives) to `Mutex<linear T>` / `AtomicShared<linear T>`, or let types with linear fields become non-linear when a `drop fn` consumes all linear fields (`memory::replace(..., null)`).

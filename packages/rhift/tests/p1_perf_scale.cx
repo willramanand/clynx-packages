@@ -221,10 +221,11 @@ fn verify_p1_backend<B: Backend>(
 
     var live_target: usize = 4;
     if (full_scale) { live_target = 2200; }
-    var live_bgs = ArrayList<rhift::RawBindGroupParts>.new();
+    var live_bgs = ArrayList<rhift::BindGroup>.new();
     match live_bgs.try_reserve(live_target) {
         ok() => {},
         err(_) => {
+            (move live_bgs).destroy_empty();
             try dev.core.retire_bind_group_layout(move bgl_scale, last_sub);
             try dev.core.retire_buffer(move scale_ubo, last_sub);
             try dev.core.retire_buffer(move copy_dst, last_sub);
@@ -235,16 +236,14 @@ fn verify_p1_backend<B: Backend>(
     }
     for (var i: usize = 0; i < live_target; i += 1) {
         match dev.core.create_bind_group(&scale_bg_desc) {
-            ok(bg) => { live_bgs.push_within_capacity((move bg).into_raw_parts()); },
+            ok(bg) => { live_bgs.push_within_capacity(move bg); },
             err(e) => {
                 while (live_bgs.len() > 0) {
-                    if let rp = live_bgs.pop() {
-                        unsafe {
-                            let bg_back = rhift::BindGroup.from_raw_parts(rp);
-                            discard dev.core.retire_bind_group(move bg_back, last_sub);
-                        }
+                    if let bg_back = live_bgs.pop() {
+                        discard dev.core.retire_bind_group(move bg_back, last_sub);
                     }
                 }
+                (move live_bgs).destroy_empty();
                 discard try dev.core.collect_retired(qid);
                 try dev.core.retire_bind_group_layout(move bgl_scale, last_sub);
                 try dev.core.retire_buffer(move scale_ubo, last_sub);
@@ -256,20 +255,51 @@ fn verify_p1_backend<B: Backend>(
         }
     }
     let scale_done = try dev.graphics.signal(&dev.core);
-    discard try dev.core.wait(scale_done, WAIT_NS);
+    match dev.core.wait(scale_done, WAIT_NS) {
+        ok(_) => {},
+        err(e) => {
+            while (live_bgs.len() > 0) {
+                if let bg_back = live_bgs.pop() {
+                    discard dev.core.retire_bind_group(move bg_back, last_sub);
+                }
+            }
+            (move live_bgs).destroy_empty();
+            return err(e);
+        },
+    }
     var drain_i: u32 = 0;
     while (live_bgs.len() > 0) {
-        if let rp = live_bgs.pop() {
-            unsafe {
-                let bg_back = rhift::BindGroup.from_raw_parts(rp);
-                try dev.core.retire_bind_group(move bg_back, scale_done);
+        if let bg_back = live_bgs.pop() {
+            match dev.core.retire_bind_group(move bg_back, scale_done) {
+                ok() => {},
+                err(e) => {
+                    while (live_bgs.len() > 0) {
+                        if let rem = live_bgs.pop() {
+                            discard dev.core.retire_bind_group(move rem, scale_done);
+                        }
+                    }
+                    (move live_bgs).destroy_empty();
+                    return err(e);
+                },
             }
         }
         drain_i += 1;
         if ((drain_i % 256) == 0) {
-            discard try dev.core.collect_retired(qid);
+            match dev.core.collect_retired(qid) {
+                ok(_) => {},
+                err(e) => {
+                    while (live_bgs.len() > 0) {
+                        if let rem = live_bgs.pop() {
+                            discard dev.core.retire_bind_group(move rem, scale_done);
+                        }
+                    }
+                    (move live_bgs).destroy_empty();
+                    return err(e);
+                },
+            }
         }
     }
+    (move live_bgs).destroy_empty();
     discard try dev.core.collect_retired(qid);
 
     // ---------------------------------------------------------------------

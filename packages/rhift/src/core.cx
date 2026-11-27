@@ -744,9 +744,9 @@ pub fn BindGroup.abandon(self: BindGroup) {
     discard res_key;
 }
 
-// TEMP WORKAROUND (F-037): `ArrayList<T>` and `std::memory::replace<T>` do not yet admit
-// `<linear T>`, so `rhift_capi` handle tables store plain non-linear `Raw*Parts` and
-// reconstruct the linear owner tokens when invoking core or retiring them.
+// TEMP WORKAROUND (F-044): `Mutex<T>` / `AtomicShared<T>` do not yet admit `<linear T>`,
+// so `rhift_capi` handle tables store plain non-linear `Raw*Parts` and reconstruct the
+// linear owner tokens when invoking core or retiring them.
 pub struct RawBufferParts {
     res_key: ResourceKey;
     buf_size: u64;
