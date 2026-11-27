@@ -174,10 +174,10 @@ def compile_all(out_dir: pathlib.Path, slangc: str, spirv_val: str | None) -> di
         sizes = _extract_struct_sizes(refl)
         if "g_frame" in sizes and sizes["g_frame"] != 32:
             raise RuntimeError(f"{out_name}: g_frame size {sizes['g_frame']} != 32 bytes")
-        if "g_quads" in sizes and sizes["g_quads"] != 65536:
-            raise RuntimeError(f"{out_name}: g_quads size {sizes['g_quads']} != 65536 bytes")
-        if "g_paint_words" in sizes and sizes["g_paint_words"] != 65536:
-            raise RuntimeError(f"{out_name}: g_paint_words size {sizes['g_paint_words']} != 65536 bytes")
+        if "g_quads" in sizes and sizes["g_quads"] != 64:
+            raise RuntimeError(f"{out_name}: g_quads element size {sizes['g_quads']} != 64 bytes")
+        if "g_paint_words" in sizes and sizes["g_paint_words"] != 16:
+            raise RuntimeError(f"{out_name}: g_paint_words element size {sizes['g_paint_words']} != 16 bytes")
         if "g_layer" in sizes and sizes["g_layer"] != 32:
             raise RuntimeError(f"{out_name}: g_layer size {sizes['g_layer']} != 32 bytes")
         if "g_blur" in sizes and sizes["g_blur"] != 32:

@@ -3,13 +3,13 @@
 // Matches CPU reference `eval_curve_winding` & `0x2E74` root eligibility in `src/render/path.cx`.
 // BindGroup 0 (`space1` on D3D12, set 0 on Vulkan):
 //   binding 0 (b0, space1): FrameUniforms
-//   binding 1 (b1, space1): QuadBatchUbo
-//   binding 2 (b2, space1): PaintWordBatchUbo
+//   binding 1 (t1, space1): StructuredBuffer<QuadInstance> (read-only SSBO)
+//   binding 2 (t2, space1): StructuredBuffer<PaintWord> (read-only SSBO)
 #include "common.slang"
 
 [[vk::binding(0, 0)]] ConstantBuffer<FrameUniforms> g_frame : register(b0, space1);
-[[vk::binding(1, 0)]] ConstantBuffer<QuadBatchUbo> g_quads : register(b1, space1);
-[[vk::binding(2, 0)]] ConstantBuffer<PaintWordBatchUbo> g_paint_words : register(b2, space1);
+[[vk::binding(1, 0)]] StructuredBuffer<QuadInstance> g_quads : register(t1, space1);
+[[vk::binding(2, 0)]] StructuredBuffer<PaintWord> g_paint_words : register(t2, space1);
 
 struct PathVsOut {
     float4 sv_pos : SV_Position;
@@ -27,7 +27,8 @@ PathVsOut vs_main(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID
         float2(1.0, 1.0),
         float2(0.0, 1.0),
     };
-    QuadInstance q = g_quads.quads[instance_id];
+    uint qidx = g_frame.first_quad + instance_id;
+    QuadInstance q = g_quads[qidx];
     float2 corner = CORNERS[vertex_id % 6u];
     float2 pos = q.rect.xy + corner * q.rect.zw;
     float2 ndc = pos * g_frame.inv_viewport * float2(2.0, -2.0) + float2(-1.0, 1.0);
@@ -35,7 +36,7 @@ PathVsOut vs_main(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID
     PathVsOut o;
     o.sv_pos = float4(ndc, 0.0, 1.0);
     o.px_pos = pos;
-    o.tile_idx = instance_id;
+    o.tile_idx = qidx;
     return o;
 }
 
@@ -46,8 +47,8 @@ float eval_tile_coverage(QuadInstance q, float2 pos) {
 
     for (uint i = 0u; i < curve_count; i++) {
         uint word_idx = q.payload_offset + i * 2u;
-        float4 w0 = g_paint_words.words[word_idx].data;
-        float4 w1 = g_paint_words.words[word_idx + 1u].data;
+        float4 w0 = g_paint_words[word_idx].data;
+        float4 w1 = g_paint_words[word_idx + 1u].data;
 
         float2 p0 = w0.xy - pos;
         float2 p1 = w0.zw - pos;
@@ -102,13 +103,13 @@ float eval_tile_coverage(QuadInstance q, float2 pos) {
 
 [shader("fragment")]
 float4 ps_main(PathVsOut inp) : SV_Target0 {
-    QuadInstance q = g_quads.quads[inp.tile_idx];
+    QuadInstance q = g_quads[inp.tile_idx];
     float2 clip_d = max(q.clip.xy - inp.px_pos, inp.px_pos - (q.clip.xy + q.clip.zw));
     float clip_mask = saturate(0.5 - max(clip_d.x, clip_d.y));
-    if (clip_mask <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
+    if (clip_mask <= 0.0) { discard; }
 
     float cov = eval_tile_coverage(q, inp.px_pos);
-    if (cov <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
+    if (cov <= 0.0) { discard; }
 
     float group_op = float((q.flags >> 4) & 0xFFu) / 255.0;
     float4 col = unpack_rgba8(q.style.y);

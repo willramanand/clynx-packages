@@ -1,15 +1,15 @@
 // Primary 64 B QuadInstance UI uber-shader (solid, borders/dashed, gradients, shadows, glyphs, images).
 // BindGroup 0 (`space1` on D3D12, set 0 on Vulkan):
 //   binding 0 (b0, space1): FrameUniforms
-//   binding 1 (b1, space1): QuadBatchUbo (up to 1024 x 64B quads = 65536 B)
-//   binding 2 (b2, space1): PaintWordBatchUbo (up to 4096 x 16B words = 65536 B)
+//   binding 1 (t1, space1): StructuredBuffer<QuadInstance> (read-only SSBO)
+//   binding 2 (t2, space1): StructuredBuffer<PaintWord> (read-only SSBO)
 //   binding 3 (t3, space1): Texture2D<float4> (atlas or sampled image)
 //   binding 4 (s4, space1): SamplerState
 #include "common.slang"
 
 [[vk::binding(0, 0)]] ConstantBuffer<FrameUniforms> g_frame : register(b0, space1);
-[[vk::binding(1, 0)]] ConstantBuffer<QuadBatchUbo> g_quads : register(b1, space1);
-[[vk::binding(2, 0)]] ConstantBuffer<PaintWordBatchUbo> g_paint_words : register(b2, space1);
+[[vk::binding(1, 0)]] StructuredBuffer<QuadInstance> g_quads : register(t1, space1);
+[[vk::binding(2, 0)]] StructuredBuffer<PaintWord> g_paint_words : register(t2, space1);
 [[vk::binding(3, 0)]] Texture2D<float4> g_atlas_tex : register(t3, space1);
 [[vk::binding(4, 0)]] SamplerState g_linear_sampler : register(s4, space1);
 
@@ -29,7 +29,8 @@ VsOut vs_main(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID) {
         float2(1.0, 1.0),
         float2(0.0, 1.0),
     };
-    QuadInstance q = g_quads.quads[instance_id];
+    uint qidx = g_frame.first_quad + instance_id;
+    QuadInstance q = g_quads[qidx];
     float2 corner = CORNERS[vertex_id % 6u];
     float2 pos = q.rect.xy + corner * q.rect.zw;
     float2 ndc = pos * g_frame.inv_viewport * float2(2.0, -2.0) + float2(-1.0, 1.0);
@@ -37,12 +38,12 @@ VsOut vs_main(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID) {
     VsOut o;
     o.sv_pos = float4(ndc, 0.0, 1.0);
     o.px_pos = pos;
-    o.quad_idx = instance_id;
+    o.quad_idx = qidx;
     return o;
 }
 
 float4 sample_gradient(QuadInstance q, float2 pos) {
-    float4 geom = g_paint_words.words[q.payload_offset].data;
+    float4 geom = g_paint_words[q.payload_offset].data;
     uint stop_count = clamp((q.flags >> 16) & 0xFFFFu, 2u, 8u);
     float t = 0.0;
     if ((q.flags & QUAD_FLAG_RADIAL_GRADIENT) != 0u) {
@@ -54,13 +55,13 @@ float4 sample_gradient(QuadInstance q, float2 pos) {
         t = saturate(dot(pos - geom.xy, dir) / len2);
     }
 
-    float prev_off = g_paint_words.words[q.payload_offset + 1u].data.x;
-    float4 prev_col = g_paint_words.words[q.payload_offset + 2u].data;
+    float prev_off = g_paint_words[q.payload_offset + 1u].data.x;
+    float4 prev_col = g_paint_words[q.payload_offset + 2u].data;
     if (t <= prev_off) { return prev_col; }
 
     for (uint i = 1u; i < stop_count; i++) {
-        float cur_off = g_paint_words.words[q.payload_offset + 1u + i * 2u].data.x;
-        float4 cur_col = g_paint_words.words[q.payload_offset + 2u + i * 2u].data;
+        float cur_off = g_paint_words[q.payload_offset + 1u + i * 2u].data.x;
+        float4 cur_col = g_paint_words[q.payload_offset + 2u + i * 2u].data;
         if (t <= cur_off) {
             float u = saturate((t - prev_off) / max(cur_off - prev_off, 1e-4));
             return lerp(prev_col, cur_col, u);
@@ -73,20 +74,20 @@ float4 sample_gradient(QuadInstance q, float2 pos) {
 
 [shader("fragment")]
 float4 ps_main(VsOut inp) : SV_Target0 {
-    QuadInstance q = g_quads.quads[inp.quad_idx];
+    QuadInstance q = g_quads[inp.quad_idx];
 
     // Clip rect anti-aliased edge test.
     float2 clip_d = max(q.clip.xy - inp.px_pos, inp.px_pos - (q.clip.xy + q.clip.zw));
     float clip_mask = saturate(0.5 - max(clip_d.x, clip_d.y));
-    if (clip_mask <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
+    if (clip_mask <= 0.0) { discard; }
 
     uint kind = q.flags & 0xFu;
     float group_op = float((q.flags >> 4) & 0xFFu) / 255.0;
     float4 radii = unpack_4u8(q.style.x);
 
     if (kind == QUAD_KIND_SHADOW) {
-        float4 box_rect = g_paint_words.words[q.payload_offset].data;
-        float2 params = g_paint_words.words[q.payload_offset + 1u].data.xy;
+        float4 box_rect = g_paint_words[q.payload_offset].data;
+        float2 params = g_paint_words[q.payload_offset + 1u].data.xy;
         float cov = eval_rounded_box_shadow(inp.px_pos, box_rect, params.x, params.y);
         float4 sc = unpack_rgba8(q.style.y);
         return float4(sc.rgb, sc.a * cov * group_op * clip_mask);
@@ -95,7 +96,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     float2 local_uv = (inp.px_pos - q.rect.xy) / max(q.rect.zw, float2(1e-4, 1e-4));
 
     if (kind == QUAD_KIND_GLYPH_A8 || kind == QUAD_KIND_GLYPH_SUBPIXEL) {
-        float4 uv_rect = g_paint_words.words[q.payload_offset].data;
+        float4 uv_rect = g_paint_words[q.payload_offset].data;
         float2 auv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
         float4 tc = g_atlas_tex.Sample(g_linear_sampler, auv);
         float4 gc = unpack_rgba8(q.style.y);
@@ -104,7 +105,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     }
 
     if (kind == QUAD_KIND_IMAGE) {
-        float4 uv_rect = g_paint_words.words[q.payload_offset].data;
+        float4 uv_rect = g_paint_words[q.payload_offset].data;
         float2 iuv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
         float4 sample_col = g_atlas_tex.Sample(g_linear_sampler, iuv);
         float4 tint = unpack_rgba8(q.style.y);
@@ -118,7 +119,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     float2 p = inp.px_pos - (q.rect.xy + half_size);
     float d_outer = sd_rounded_box(p, half_size, radii);
     float outer_cov = saturate(0.5 - d_outer);
-    if (outer_cov <= 0.0) { return float4(0.0, 0.0, 0.0, 0.0); }
+    if (outer_cov <= 0.0) { discard; }
 
     float4 fill_col = (kind == QUAD_KIND_GRADIENT) ? sample_gradient(q, inp.px_pos) : unpack_rgba8(q.style.y);
     float4 border_col = unpack_rgba8(q.style.z);
@@ -137,7 +138,7 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     float border_cov = max(outer_cov - inner_cov, 0.0);
 
     if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0u) {
-        float4 dparams = g_paint_words.words[q.payload_offset].data;
+        float4 dparams = g_paint_words[q.payload_offset].data;
         float period = max(dparams.x + dparams.y, 1.0);
         float perim_coord = abs(p.x) + abs(p.y) + 0.125;
         float phase = perim_coord - period * floor(perim_coord / period);

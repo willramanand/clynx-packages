@@ -33,10 +33,10 @@ class ShaderBuildTest(unittest.TestCase):
         self.assertIn("composite_ps", by_name)
         self.assertIn("backdrop_blur_down_ps", by_name)
         self.assertIn("backdrop_blur_up_ps", by_name)
-        self.assertEqual(by_name["quad_vs"]["sizes"].get("g_quads"), 65536)
-        self.assertEqual(by_name["quad_ps"]["sizes"].get("g_paint_words"), 65536)
+        self.assertEqual(by_name["quad_vs"]["sizes"].get("g_quads"), 64)
+        self.assertEqual(by_name["quad_ps"]["sizes"].get("g_paint_words"), 16)
         self.assertEqual(by_name["quad_vs"]["sizes"].get("g_frame"), 32)
-        self.assertEqual(by_name["path_slug_ps"]["sizes"].get("g_quads"), 65536)
+        self.assertEqual(by_name["path_slug_ps"]["sizes"].get("g_quads"), 64)
 
 
 if __name__ == "__main__":
