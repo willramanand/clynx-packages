@@ -28,6 +28,7 @@ pub enum LinuxEvent {
     pointer_up { pub x: i32, pub y: i32, pub button: u8 },
     focus_gained,
     focus_lost,
+    scale_changed { pub scale_120: u32 },
 }
 
 /// Wayland surface role abstraction covering VeryaOS Lumen shell surfaces.
@@ -742,6 +743,8 @@ pub fn LinuxWindow.poll_events(self: &mut LinuxWindow, out: &mut ArrayList<Linux
 const WL_MARSHAL_FLAG_DESTROY: u32 = 1;
 
 @target::os("linux")
+type FnCClose = extern C fn(i32): i32;
+@target::os("linux")
 type FnWlDisplayFlush = extern C fn(void*): i32;
 @target::os("linux")
 type FnWlProxyMarshalArrayFlags = extern C fn(
@@ -758,6 +761,40 @@ type FnWlProxyGetVersion = extern C fn(void*): u32;
 type FnWlRegistryGlobal = extern C fn(void*?, void*, u32, const u8*, u32);
 @target::os("linux")
 type FnWlRegistryGlobalRemove = extern C fn(void*?, void*, u32);
+@target::os("linux")
+type FnWlSeatCapabilities = extern C fn(void*?, void*, u32);
+@target::os("linux")
+type FnWlSeatName = extern C fn(void*?, void*, const u8*);
+@target::os("linux")
+type FnWlPointerEnter = extern C fn(void*?, void*, u32, void*, i32, i32);
+@target::os("linux")
+type FnWlPointerLeave = extern C fn(void*?, void*, u32, void*);
+@target::os("linux")
+type FnWlPointerMotion = extern C fn(void*?, void*, u32, i32, i32);
+@target::os("linux")
+type FnWlPointerButton = extern C fn(void*?, void*, u32, u32, u32, u32);
+@target::os("linux")
+type FnWlPointerAxis = extern C fn(void*?, void*, u32, u32, i32);
+@target::os("linux")
+type FnWlPointerFrame = extern C fn(void*?, void*);
+@target::os("linux")
+type FnWlPointerAxisSource = extern C fn(void*?, void*, u32);
+@target::os("linux")
+type FnWlPointerAxisStop = extern C fn(void*?, void*, u32, u32);
+@target::os("linux")
+type FnWlPointerAxisDiscrete = extern C fn(void*?, void*, u32, i32);
+@target::os("linux")
+type FnWlKeyboardKeymap = extern C fn(void*?, void*, u32, i32, u32);
+@target::os("linux")
+type FnWlKeyboardEnter = extern C fn(void*?, void*, u32, void*, void*?);
+@target::os("linux")
+type FnWlKeyboardLeave = extern C fn(void*?, void*, u32, void*);
+@target::os("linux")
+type FnWlKeyboardKey = extern C fn(void*?, void*, u32, u32, u32, u32);
+@target::os("linux")
+type FnWlKeyboardModifiers = extern C fn(void*?, void*, u32, u32, u32, u32, u32);
+@target::os("linux")
+type FnWlKeyboardRepeatInfo = extern C fn(void*?, void*, i32, i32);
 @target::os("linux")
 type FnXdgWmBasePing = extern C fn(void*?, void*, u32);
 @target::os("linux")
@@ -868,6 +905,8 @@ c struct WlProtoTables {
     wl_compositor_iface: const WlInterface*;
     wl_surface_iface: const WlInterface*;
     wl_seat_iface: const WlInterface*;
+    wl_pointer_iface: (const WlInterface*)?;
+    wl_keyboard_iface: (const WlInterface*)?;
 
     // Custom protocol WlInterface structs (pinned in heap memory)
     xdg_wm_base_iface: WlInterface;
@@ -951,6 +990,8 @@ fn init_proto_tables(
         (*t).wl_compositor_iface = comp_iface;
         (*t).wl_surface_iface = surf_iface;
         (*t).wl_seat_iface = seat_iface;
+        (*t).wl_pointer_iface = null;
+        (*t).wl_keyboard_iface = null;
 
         let s_empty = proto_intern_cstr(t, "");
         let s_destroy = proto_intern_cstr(t, "destroy");
@@ -1171,6 +1212,7 @@ pub struct WaylandImeState {
 @target::os("linux")
 struct WaylandSessionState {
     proto: WlProtoTables*;
+    fn_close: FnCClose?;
     fn_marshal: FnWlProxyMarshalArrayFlags;
     fn_add_listener: FnWlProxyAddListener;
     fn_proxy_destroy: FnWlProxyDestroy;
@@ -1180,6 +1222,8 @@ struct WaylandSessionState {
     compositor: void*?;
     xdg_wm_base: void*?;
     seat: void*?;
+    pointer: void*?;
+    keyboard: void*?;
     layer_shell: void*?;
     frac_scale_mgr: void*?;
     text_input_mgr: void*?;
@@ -1192,8 +1236,16 @@ struct WaylandSessionState {
     frac_scale_ver: u32;
     text_input_ver: u32;
 
+    last_px: i32;
+    last_py: i32;
+    xkb: XkbState?;
+    pending_events: ArrayList<LinuxEvent>;
+
     reg_listener: (void*?)[2];
     wm_base_listener: (void*?)[1];
+    seat_listener: (void*?)[2];
+    pointer_listener: (void*?)[9];
+    keyboard_listener: (void*?)[6];
 }
 
 @target::os("linux")
@@ -1214,6 +1266,7 @@ struct WaylandSurfaceState {
     height: u32;
     configured: bool;
     resize_pending: bool;
+    scale_pending: bool;
     close_requested: bool;
     last_serial: u32;
     scale_120: u32;
@@ -1294,8 +1347,12 @@ extern C fn on_wl_registry_global(data: void*?, reg: void*, name: u32, iface_nam
                 }
             } else if (c_u8_eq(iface_name, "wl_seat") && (*st).seat == null) {
                 let v = min_u32(ver, 5);
-                (*st).seat = bind_wl_global(st, reg, name, (*pt).wl_seat_iface, v);
-                if ((*st).seat != null) { (*st).seat_ver = v; }
+                let seat_p = bind_wl_global(st, reg, name, (*pt).wl_seat_iface, v);
+                (*st).seat = seat_p;
+                if let p_seat = seat_p {
+                    (*st).seat_ver = v;
+                    discard ((*st).fn_add_listener)(p_seat, &raw mut (*st).seat_listener[0], raw);
+                }
             } else if (c_u8_eq(iface_name, "zwlr_layer_shell_v1") && (*st).layer_shell == null) {
                 let v = min_u32(ver, 4);
                 (*st).layer_shell = bind_wl_global(st, reg, name, &raw (*pt).zwlr_layer_shell_iface, v);
@@ -1315,6 +1372,161 @@ extern C fn on_wl_registry_global(data: void*?, reg: void*, name: u32, iface_nam
 
 @target::os("linux")
 extern C fn on_wl_registry_global_remove(_data: void*?, _reg: void*, _name: u32) {}
+
+@target::os("linux")
+extern C fn on_wl_seat_capabilities(data: void*?, seat: void*, caps: u32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            let pt = (*st).proto;
+            let ver = ((*st).fn_proxy_get_version)(seat);
+            if ((caps & 1) != 0 && (*st).pointer == null) {
+                if let ptr_iface = (*pt).wl_pointer_iface {
+                    var args: WlArg[1] = [wl_arg_null()];
+                    let ptr_opt = ((*st).fn_marshal)(seat, 0, ptr_iface, ver, 0, &raw args[0]);
+                    if let p = ptr_opt {
+                        (*st).pointer = p;
+                        discard ((*st).fn_add_listener)(p, &raw mut (*st).pointer_listener[0], raw);
+                    }
+                }
+            }
+            if ((caps & 2) != 0 && (*st).keyboard == null) {
+                if let kbd_iface = (*pt).wl_keyboard_iface {
+                    var args: WlArg[1] = [wl_arg_null()];
+                    let kbd_opt = ((*st).fn_marshal)(seat, 1, kbd_iface, ver, 0, &raw args[0]);
+                    if let k = kbd_opt {
+                        (*st).keyboard = k;
+                        discard ((*st).fn_add_listener)(k, &raw mut (*st).keyboard_listener[0], raw);
+                    }
+                }
+            }
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_seat_name(_data: void*?, _seat: void*, _name: const u8*) {}
+
+@target::os("linux")
+extern C fn on_wl_pointer_enter(data: void*?, _ptr: void*, _serial: u32, _surf: void*, sx: i32, sy: i32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            let px = sx >> 8;
+            let py = sy >> 8;
+            (*st).last_px = px;
+            (*st).last_py = py;
+            (*st).pending_events.push(.pointer_move { x: px, y: py });
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_pointer_leave(_data: void*?, _ptr: void*, _serial: u32, _surf: void*) {}
+
+@target::os("linux")
+extern C fn on_wl_pointer_motion(data: void*?, _ptr: void*, _time: u32, sx: i32, sy: i32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            let px = sx >> 8;
+            let py = sy >> 8;
+            (*st).last_px = px;
+            (*st).last_py = py;
+            (*st).pending_events.push(.pointer_move { x: px, y: py });
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_pointer_button(data: void*?, _ptr: void*, _serial: u32, _time: u32, button: u32, state: u32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            var btn: u8 = 1;
+            if (button == 0x111) { btn = 3; }
+            else if (button == 0x112) { btn = 2; }
+            let px = (*st).last_px;
+            let py = (*st).last_py;
+            if (state != 0) {
+                (*st).pending_events.push(.pointer_down { x: px, y: py, button: btn });
+            } else {
+                (*st).pending_events.push(.pointer_up { x: px, y: py, button: btn });
+            }
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_pointer_axis(_data: void*?, _ptr: void*, _time: u32, _axis: u32, _val: i32) {}
+@target::os("linux")
+extern C fn on_wl_pointer_frame(_data: void*?, _ptr: void*) {}
+@target::os("linux")
+extern C fn on_wl_pointer_axis_source(_data: void*?, _ptr: void*, _src: u32) {}
+@target::os("linux")
+extern C fn on_wl_pointer_axis_stop(_data: void*?, _ptr: void*, _time: u32, _axis: u32) {}
+@target::os("linux")
+extern C fn on_wl_pointer_axis_discrete(_data: void*?, _ptr: void*, _axis: u32, _disc: i32) {}
+
+@target::os("linux")
+extern C fn on_wl_keyboard_keymap(data: void*?, _kbd: void*, _fmt: u32, fd: i32, _size: u32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            if (fd >= 0) {
+                if let close_fn = (*st).fn_close {
+                    discard close_fn(fd);
+                }
+            }
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_keyboard_enter(data: void*?, _kbd: void*, _serial: u32, _surf: void*, _keys: void*?) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            (*st).pending_events.push(.focus_gained);
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_keyboard_leave(data: void*?, _kbd: void*, _serial: u32, _surf: void*) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            (*st).pending_events.push(.focus_lost);
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_keyboard_key(data: void*?, _kbd: void*, _serial: u32, _time: u32, key: u32, state: u32) {
+    if let raw = data {
+        unsafe {
+            let st = raw.cast<WaylandSessionState>();
+            let kc = key + 8;
+            if (state != 0) {
+                var ks: u32 = 0;
+                var txt = String.new();
+                if let ref_xkb = &(*st).xkb {
+                    ks = ref_xkb.translate_keycode(kc);
+                    txt = ref_xkb.translate_utf8(kc);
+                }
+                (*st).pending_events.push(.key_down { keycode: kc, keysym: ks, text: move txt });
+            } else {
+                (*st).pending_events.push(.key_up { keycode: kc });
+            }
+        }
+    }
+}
+
+@target::os("linux")
+extern C fn on_wl_keyboard_modifiers(_data: void*?, _kbd: void*, _ser: u32, _dep: u32, _lat: u32, _lock: u32, _grp: u32) {}
+@target::os("linux")
+extern C fn on_wl_keyboard_repeat_info(_data: void*?, _kbd: void*, _rate: i32, _delay: i32) {}
 
 @target::os("linux")
 extern C fn on_xdg_wm_base_ping(data: void*?, wm_base: void*, serial: u32) {
@@ -1405,6 +1617,7 @@ extern C fn on_wp_fractional_scale_preferred(data: void*?, _fs: void*, scale_120
         unsafe {
             let ss = raw.cast<WaylandSurfaceState>();
             (*ss).scale_120 = scale_120;
+            (*ss).scale_pending = true;
         }
     }
 }
@@ -1704,6 +1917,10 @@ pub fn WaylandSurface.poll_surface_events(self: &mut WaylandSurface, out: &mut A
                 (*ss).resize_pending = false;
                 out.push(.resized { width: (*ss).width, height: (*ss).height });
             }
+            if ((*ss).scale_pending) {
+                (*ss).scale_pending = false;
+                out.push(.scale_changed { scale_120: (*ss).scale_120 });
+            }
             if ((*ss).close_requested) {
                 (*ss).close_requested = false;
                 out.push(.close_requested);
@@ -1715,6 +1932,7 @@ pub fn WaylandSurface.poll_surface_events(self: &mut WaylandSurface, out: &mut A
 @target::os("linux")
 pub struct WaylandSession {
     wl_dll: Library;
+    libc_dll: Library?;
     display: void*?;
     fd: i32;
     fn_disconnect: FnWlDisplayDisconnect;
@@ -1734,6 +1952,8 @@ drop fn WaylandSession(self: &mut WaylandSession) {
             if let ti = (*st).text_input_mgr { d(ti); }
             if let fs = (*st).frac_scale_mgr { d(fs); }
             if let ls = (*st).layer_shell { d(ls); }
+            if let ptr = (*st).pointer { d(ptr); }
+            if let kbd = (*st).keyboard { d(kbd); }
             if let s = (*st).seat { d(s); }
             if let xb = (*st).xdg_wm_base { d(xb); }
             if let comp = (*st).compositor { d(comp); }
@@ -1777,7 +1997,15 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
         var i_comp: (const WlInterface*)? = null;
         var i_surf: (const WlInterface*)? = null;
         var i_seat: (const WlInterface*)? = null;
+        var i_ptr: (const WlInterface*)? = null;
+        var i_kbd: (const WlInterface*)? = null;
+        var libc_opt: Library? = null;
+        var f_close: FnCClose? = null;
         unsafe {
+            match Library.open("libc.so.6") { ok(lc) => { libc_opt = move lc; }, err(_) => {}, };
+            if let lc_ref = &libc_opt {
+                match lc_ref.symbol<FnCClose>("close") { ok(s) => { f_close = s.get(); }, err(_) => {}, };
+            }
             match wl.symbol<FnWlDisplayConnect>("wl_display_connect") { ok(s) => { f_conn = s.get(); }, err(_) => {}, };
             match wl.symbol<FnWlDisplayDisconnect>("wl_display_disconnect") { ok(s) => { f_disc = s.get(); }, err(_) => {}, };
             match wl.symbol<FnWlDisplayRoundtrip>("wl_display_roundtrip") { ok(s) => { f_rt = s.get(); }, err(_) => {}, };
@@ -1792,7 +2020,11 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
             match wl.symbol<const WlInterface*>("wl_compositor_interface") { ok(s) => { i_comp = s.get(); }, err(_) => {}, };
             match wl.symbol<const WlInterface*>("wl_surface_interface") { ok(s) => { i_surf = s.get(); }, err(_) => {}, };
             match wl.symbol<const WlInterface*>("wl_seat_interface") { ok(s) => { i_seat = s.get(); }, err(_) => {}, };
+            match wl.symbol<const WlInterface*>("wl_pointer_interface") { ok(s) => { i_ptr = s.get(); }, err(_) => {}, };
+            match wl.symbol<const WlInterface*>("wl_keyboard_interface") { ok(s) => { i_kbd = s.get(); }, err(_) => {}, };
         }
+        var xkb_opt: XkbState? = null;
+        match XkbState.new("us") { ok(x) => { xkb_opt = move x; }, err(_) => {}, };
         if let conn_fn = f_conn {
         if let disc_fn = f_disc {
         if let rt_fn = f_rt {
@@ -1825,8 +2057,11 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
                     unsafe {
                         zero_proto_tables(pt);
                         init_proto_tables(pt, p_reg, p_comp, p_surf, p_seat);
+                        (*pt).wl_pointer_iface = i_ptr;
+                        (*pt).wl_keyboard_iface = i_kbd;
                         st.write(WaylandSessionState {
                             proto: pt,
+                            fn_close: f_close,
                             fn_marshal: marsh_fn,
                             fn_add_listener: addl_fn,
                             fn_proxy_destroy: pdest_fn,
@@ -1835,6 +2070,8 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
                             compositor: null,
                             xdg_wm_base: null,
                             seat: null,
+                            pointer: null,
+                            keyboard: null,
                             layer_shell: null,
                             frac_scale_mgr: null,
                             text_input_mgr: null,
@@ -1845,12 +2082,39 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
                             layer_shell_ver: 0,
                             frac_scale_ver: 0,
                             text_input_ver: 0,
+                            last_px: 0,
+                            last_py: 0,
+                            xkb: move xkb_opt,
+                            pending_events: ArrayList<LinuxEvent>.new(),
                             reg_listener: [
                                 fn_to_void<FnWlRegistryGlobal>(on_wl_registry_global),
                                 fn_to_void<FnWlRegistryGlobalRemove>(on_wl_registry_global_remove),
                             ],
                             wm_base_listener: [
                                 fn_to_void<FnXdgWmBasePing>(on_xdg_wm_base_ping),
+                            ],
+                            seat_listener: [
+                                fn_to_void<FnWlSeatCapabilities>(on_wl_seat_capabilities),
+                                fn_to_void<FnWlSeatName>(on_wl_seat_name),
+                            ],
+                            pointer_listener: [
+                                fn_to_void<FnWlPointerEnter>(on_wl_pointer_enter),
+                                fn_to_void<FnWlPointerLeave>(on_wl_pointer_leave),
+                                fn_to_void<FnWlPointerMotion>(on_wl_pointer_motion),
+                                fn_to_void<FnWlPointerButton>(on_wl_pointer_button),
+                                fn_to_void<FnWlPointerAxis>(on_wl_pointer_axis),
+                                fn_to_void<FnWlPointerFrame>(on_wl_pointer_frame),
+                                fn_to_void<FnWlPointerAxisSource>(on_wl_pointer_axis_source),
+                                fn_to_void<FnWlPointerAxisStop>(on_wl_pointer_axis_stop),
+                                fn_to_void<FnWlPointerAxisDiscrete>(on_wl_pointer_axis_discrete),
+                            ],
+                            keyboard_listener: [
+                                fn_to_void<FnWlKeyboardKeymap>(on_wl_keyboard_keymap),
+                                fn_to_void<FnWlKeyboardEnter>(on_wl_keyboard_enter),
+                                fn_to_void<FnWlKeyboardLeave>(on_wl_keyboard_leave),
+                                fn_to_void<FnWlKeyboardKey>(on_wl_keyboard_key),
+                                fn_to_void<FnWlKeyboardModifiers>(on_wl_keyboard_modifiers),
+                                fn_to_void<FnWlKeyboardRepeatInfo>(on_wl_keyboard_repeat_info),
                             ],
                         });
                         var get_reg_args: WlArg[1] = [wl_arg_null()];
@@ -1863,6 +2127,7 @@ pub fn WaylandSession.connect(): WaylandSession fails LinuxWindowError {
                     }
                     return ok(WaylandSession {
                         wl_dll: move wl,
+                        libc_dll: move libc_opt,
                         display: d,
                         fd: fd_val,
                         fn_disconnect: disc_fn,
@@ -1960,6 +2225,7 @@ pub fn WaylandSession.create_surface(
                             height: height,
                             configured: false,
                             resize_pending: false,
+                            scale_pending: false,
                             close_requested: false,
                             last_serial: 0,
                             scale_120: 120,
@@ -2128,6 +2394,20 @@ pub fn WaylandSession.dispatch_pending(self: &WaylandSession): i32 {
 @target::os("linux")
 pub fn WaylandSession.poll_events(self: &mut WaylandSession, surface: &mut WaylandSurface, out: &mut ArrayList<LinuxEvent>) {
     discard self.dispatch_pending();
+    if let st = self.state {
+        unsafe {
+            let n = (*st).pending_events.len();
+            if (n > 0) {
+                var drained = ArrayList<LinuxEvent>.new();
+                while let ev = (*st).pending_events.pop() {
+                    drained.push(move ev);
+                }
+                while let ev = drained.pop() {
+                    out.push(move ev);
+                }
+            }
+        }
+    }
     surface.poll_surface_events(out);
 }
 
@@ -2158,12 +2438,17 @@ test "wayland_abi_descriptors_dylib_and_protocol_state" {
         var i_comp: (const WlInterface*)? = null;
         var i_surf: (const WlInterface*)? = null;
         var i_seat: (const WlInterface*)? = null;
+        var i_ptr: (const WlInterface*)? = null;
+        var i_kbd: (const WlInterface*)? = null;
         unsafe {
             match wl.symbol<const WlInterface*>("wl_registry_interface") { ok(s) => { i_reg = s.get(); }, err(_) => {}, };
             match wl.symbol<const WlInterface*>("wl_compositor_interface") { ok(s) => { i_comp = s.get(); }, err(_) => {}, };
             match wl.symbol<const WlInterface*>("wl_surface_interface") { ok(s) => { i_surf = s.get(); }, err(_) => {}, };
             match wl.symbol<const WlInterface*>("wl_seat_interface") { ok(s) => { i_seat = s.get(); }, err(_) => {}, };
+            match wl.symbol<const WlInterface*>("wl_pointer_interface") { ok(s) => { i_ptr = s.get(); }, err(_) => {}, };
+            match wl.symbol<const WlInterface*>("wl_keyboard_interface") { ok(s) => { i_kbd = s.get(); }, err(_) => {}, };
         }
+        assert(i_ptr != null && i_kbd != null, "wl_pointer_interface and wl_keyboard_interface symbols present");
         if let reg = i_reg {
         if let comp = i_comp {
         if let surf = i_surf {
@@ -2217,7 +2502,7 @@ test "wayland_abi_descriptors_dylib_and_protocol_state" {
                 fn_proxy_get_version: dummy_v,
                 wl_surface: null, xdg_surface: null, xdg_toplevel: null, layer_surface: null,
                 fractional_scale: null, text_input: null,
-                width: 800, height: 600, configured: false, resize_pending: false, close_requested: false,
+                width: 800, height: 600, configured: false, resize_pending: false, scale_pending: false, close_requested: false,
                 last_serial: 0, scale_120: 120,
                 ime_entered: false,
                 pending_preedit: String.new(), pending_cbegin: 0, pending_cend: 0,
@@ -2232,7 +2517,8 @@ test "wayland_abi_descriptors_dylib_and_protocol_state" {
                 text_input_listener: [null, null, null, null, null, null],
             });
             on_wp_fractional_scale_preferred(ss.cast<void>(), raw_ss.cast<void>(), 180);
-            assert((*ss).scale_120 == 180 && wayland_fractional_scale_from_120((*ss).scale_120) == 1.5, "fractional scale 180 == 1.5x");
+            assert((*ss).scale_120 == 180 && (*ss).scale_pending && wayland_fractional_scale_from_120((*ss).scale_120) == 1.5, "fractional scale 180 == 1.5x");
+            (*ss).scale_pending = false;
             on_zwp_ti_enter(ss.cast<void>(), raw_ss.cast<void>(), raw_ss.cast<void>());
             let pe = to_c_bytes("nihon");
             on_zwp_ti_preedit(ss.cast<void>(), raw_ss.cast<void>(), pe.as_slice().as_ptr(), 0, 5);

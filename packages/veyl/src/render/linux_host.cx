@@ -17,6 +17,16 @@ import platform::linux::window::LinuxEvent;
 @target::os("linux")
 import platform::linux::window::LinuxWindow;
 @target::os("linux")
+import platform::linux::window::SurfaceRole;
+@target::os("linux")
+import platform::linux::window::WaylandSession;
+@target::os("linux")
+import platform::linux::window::WaylandSurface;
+@target::os("linux")
+import platform::linux::window::is_wayland_available;
+@target::os("linux")
+import platform::linux::window::wayland_fractional_scale_from_120;
+@target::os("linux")
 import render::backend::PaintList;
 @target::os("linux")
 import render::desktop_host::DesktopHostError;
@@ -122,14 +132,43 @@ fn LinuxTextMeasurer.measure(
 }
 
 @target::os("linux")
+pub enum LinuxWindowBackend {
+    auto,
+    xcb,
+    wayland,
+}
+
+@target::os("linux")
+pub enum LinuxHostWindow {
+    xcb { pub win: LinuxWindow },
+    wayland { pub session: WaylandSession, pub surface: WaylandSurface },
+}
+
+@target::os("linux")
 pub struct LinuxDesktopHost<B: Backend> {
-    pub window: LinuxWindow;
+    pub host_window: LinuxHostWindow;
     pub atspi: AtspiAdapter?;
     pub scene: SceneHost;
     pub renderer: RhiftRenderer<B>;
     pub surface: SwapchainSurface<B>?;
     text_sync: LinuxTextSync;
     measurer: LinuxTextMeasurer;
+}
+
+@target::os("linux")
+pub fn LinuxDesktopHost.is_wayland(self: &LinuxDesktopHost<B>): bool {
+    return match &self.host_window {
+        .wayland { session: _, surface: _ } => true,
+        .xcb { win: _ } => false,
+    };
+}
+
+@target::os("linux")
+pub fn LinuxDesktopHost.scale_factor(self: &LinuxDesktopHost<B>): f32 {
+    return match &self.host_window {
+        .wayland { session: _, surface } => surface.scale_factor(),
+        .xcb { win: _ } => 1.0,
+    };
 }
 
 @target::os("linux")
@@ -195,7 +234,7 @@ pub fn LinuxDesktopHost.open(
                     return err(.swapchain_failed);
                 }
                 return ok(LinuxDesktopHost<B> {
-                    window: move win,
+                    host_window: .xcb { win: move win },
                     atspi: move atspi_opt,
                     scene: SceneHost.new(width, height, 4096),
                     renderer: move renderer,
@@ -217,9 +256,144 @@ pub fn LinuxDesktopHost.open(
 }
 
 @target::os("linux")
+pub fn LinuxDesktopHost.open_wayland(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    role: SurfaceRole,
+    title: StringView,
+    app_id: StringView,
+    width: u32,
+    height: u32,
+    alpha: AlphaMode,
+    with_swapchain: bool,
+    cfg: RendererConfig,
+): LinuxDesktopHost<B> fails DesktopHostError {
+    var sess_opt: WaylandSession? = null;
+    match WaylandSession.connect() {
+        ok(s) => { sess_opt = move s; },
+        err(_) => { return err(.window_failed); },
+    };
+    if let sess0 = move sess_opt {
+        var sess = move sess0;
+        var wsurf_opt: WaylandSurface? = null;
+        match sess.create_surface(role, title, app_id, width, height) {
+            ok(ws) => { wsurf_opt = move ws; },
+            err(_) => {},
+        };
+        if let wsurf = move wsurf_opt {
+            var init_w = wsurf.width();
+            var init_h = wsurf.height();
+            if (init_w == 0) { init_w = width; }
+            if (init_h == 0) { init_h = height; }
+
+            var ptb_opt: PortableTextBackend? = null;
+            match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
+            var ptb_m_opt: PortableTextBackend? = null;
+            match PortableTextBackend.new("") { ok(p) => { ptb_m_opt = move p; }, err(_) => {}, };
+            if let ptb = move ptb_opt {
+            if let ptb_m = move ptb_m_opt {
+                var atspi_opt: AtspiAdapter? = null;
+                match AtspiAdapter.connect("org.ptah.DesktopHost") {
+                    ok(a) => { atspi_opt = move a; },
+                    err(_) => {},
+                };
+                var r_opt: RhiftRenderer<B>? = null;
+                var r_err: GpuError? = null;
+                match RhiftRenderer<B>.new(inst, adapter_idx, cfg) {
+                    ok(r) => { r_opt = move r; },
+                    err(e) => { r_err = e; },
+                };
+                if let r_init = move r_opt {
+                    var renderer = move r_init;
+                    var surf: SwapchainSurface<B>? = null;
+                    var sw_failed = false;
+                    if (with_swapchain) {
+                        unsafe {
+                            match SwapchainSurface<B>.create(
+                                &mut renderer,
+                                NativeWindow.wayland { display: sess.native_display(), surface: wsurf.native_surface() },
+                                init_w,
+                                init_h,
+                                alpha,
+                                cfg.waitable_swapchain,
+                            ) {
+                                ok(s) => { surf = move s; },
+                                err(_) => { sw_failed = true; },
+                            };
+                        }
+                    }
+                    if (sw_failed) {
+                        if let s0 = move surf { (move s0).close(&mut renderer); }
+                        (move renderer).close();
+                        if let at = move atspi_opt {
+                            var am = move at;
+                            am.disconnect();
+                        }
+                        return err(.swapchain_failed);
+                    }
+                    return ok(LinuxDesktopHost<B> {
+                        host_window: .wayland { session: move sess, surface: move wsurf },
+                        atspi: move atspi_opt,
+                        scene: SceneHost.new(init_w, init_h, 4096),
+                        renderer: move renderer,
+                        surface: move surf,
+                        text_sync: LinuxTextSync { ptb: move ptb },
+                        measurer: LinuxTextMeasurer { ptb: move ptb_m },
+                    });
+                }
+                if let at = move atspi_opt {
+                    var am = move at;
+                    am.disconnect();
+                }
+                if let ge = r_err { return err(.gpu_failed { cause: ge }); }
+                return err(.window_failed);
+            } }
+            return err(.text_failed);
+        }
+        return err(.window_failed);
+    }
+    return err(.window_failed);
+}
+
+@target::os("linux")
+pub fn LinuxDesktopHost.open_with_backend(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    backend: LinuxWindowBackend,
+    role: SurfaceRole,
+    title: StringView,
+    app_id: StringView,
+    width: u32,
+    height: u32,
+    visible: bool,
+    alpha: AlphaMode,
+    with_swapchain: bool,
+    cfg: RendererConfig,
+): LinuxDesktopHost<B> fails DesktopHostError {
+    let try_wl = match backend {
+        .wayland => true,
+        .auto => true,
+        .xcb => false,
+    };
+    if (try_wl) {
+        match LinuxDesktopHost<B>.open_wayland(inst, adapter_idx, role, title, app_id, width, height, alpha, with_swapchain, cfg) {
+            ok(h) => { return ok(move h); },
+            err(e) => {
+                let fall_back = match backend { .auto => true, _ => false, };
+                if (!fall_back) { return err(e); }
+            },
+        };
+    }
+    return LinuxDesktopHost<B>.open(inst, adapter_idx, title, width, height, visible, with_swapchain, cfg);
+}
+
+@target::os("linux")
 pub fn LinuxDesktopHost.pump_events(self: &mut LinuxDesktopHost<B>) {
     var evs = ArrayList<LinuxEvent>.new();
-    self.window.poll_events(&mut evs);
+    match &mut self.host_window {
+        .xcb { win } => { win.poll_events(&mut evs); },
+        .wayland { session, surface } => { session.poll_events(surface, &mut evs); },
+    };
     for (var i: usize = 0; i < evs.len(); i += 1) {
         match &evs[i] {
             .resized { width, height } => {
@@ -227,6 +401,11 @@ pub fn LinuxDesktopHost.pump_events(self: &mut LinuxDesktopHost<B>) {
                 if let sc = &mut self.surface {
                     discard sc.resize(&mut self.renderer, *width, *height);
                 }
+            },
+            .scale_changed { scale_120 } => {
+                discard wayland_fractional_scale_from_120(*scale_120);
+                self.scene.needs_layout = true;
+                self.scene.needs_paint = true;
             },
             .close_requested => { self.scene.close_requested = true; },
             .pointer_move { x, y } => { self.scene.dispatch_pointer_move((*x) as f32, (*y) as f32); },
@@ -382,6 +561,50 @@ test "desktop_host_linux_scene_and_xcb_vulkan" {
                 (move host).close();
             },
             err(_) => {},
+        };
+    }
+}
+
+@target::os("linux")
+test "desktop_host_linux_wayland_vulkan" {
+    if (!is_wayland_available()) {
+        return;
+    }
+    var vk_idesc = InstanceDesc.defaults();
+    vk_idesc.debug = DebugLevel.validation;
+    vk_idesc.allow_software = true;
+    var vk_inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "Linux Wayland Vk inst"); }, };
+    if let vk_inst = move vk_inst_opt {
+        match LinuxDesktopHost<Vulkan>.open_wayland(
+            &vk_inst, 0, .toplevel, "Ptah Wayland Host", "org.ptah.wayland", 320, 200, AlphaMode.opaque, true, RendererConfig.defaults()
+        ) {
+            ok(h0) => {
+                var host = move h0;
+                assert(host.is_wayland(), "LinuxDesktopHost opened native Wayland backend");
+                assert(host.scene.compile_and_mount_uix(host_demo_uix()), "mount .uix in Wayland LinuxDesktopHost");
+                let clear: f32[4] = [0.06, 0.08, 0.11, 1.0];
+                var px = ArrayList<u8>.new();
+                var drew = false;
+                match host.tick_offscreen_rgba(clear, &mut px) { ok(b) => { drew = b; }, err(_) => {}, };
+                assert(drew && host.scene.frames_rendered == 1, "Wayland LinuxDesktopHost first offscreen tick rendered");
+                host.scene.needs_paint = true;
+                var live_ok = false;
+                match host.tick_present(clear) {
+                    ok(res) => { live_ok = res.presented || res.occluded || res.skipped_idle; },
+                    err(_) => {},
+                };
+                assert(live_ok, "Wayland LinuxDesktopHost live swapchain tick_present succeeded");
+                var idle_ok = false;
+                match host.tick_present(clear) {
+                    ok(res) => { idle_ok = res.skipped_idle; },
+                    err(_) => {},
+                };
+                assert(idle_ok, "Wayland LinuxDesktopHost idle tick_present skipped");
+                assert(host.renderer.debug_message_count() == 0, "Wayland LinuxDesktopHost 0 Vk validation messages");
+                (move host).close();
+            },
+            err(_) => { assert(false, "LinuxDesktopHost<Vulkan>.open_wayland failed with active WAYLAND_DISPLAY"); },
         };
     }
 }
