@@ -1653,6 +1653,45 @@ fn ComponentInstance.set_owner_site_text(self: &mut ComponentInstance, owner: i3
     else { self.children[owner as usize].site_texts[local_s as usize] = move text; }
 }
 
+fn ComponentInstance.branch_is_mounted(self: &ComponentInstance, owner: i32, b_start: u32, b_end: u32): bool {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    var skip_until: u32 = 0;
+    for (var k = b_start; k < b_end; k += 1) {
+        if (k < skip_until) { continue; }
+        let sr = self.bundle.sites[(comp.site_first + k) as usize];
+        if (sr.kind == SITE_BRANCH) {
+            skip_until = sr.end;
+            continue;
+        }
+        if (sr.kind == SITE_IF || sr.kind == SITE_EACH) {
+            continue;
+        }
+        if (self.owner_site_node(owner, k).is_valid()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn ComponentInstance.deactivate_child_recursive(self: &mut ComponentInstance, child_idx: usize, a11y: &mut A11yRegistry) {
+    self.children[child_idx].parent_child_idx = -2;
+    self.children[child_idx].root_node = NodeId.invalid();
+    for (var si: usize = 0; si < self.children[child_idx].site_nodes.len(); si += 1) {
+        let nid = self.children[child_idx].site_nodes[si];
+        if (nid.is_valid()) {
+            a11y.remove_node(nid);
+            self.children[child_idx].site_nodes[si] = NodeId.invalid();
+        }
+    }
+    let ci_i32 = child_idx as i32;
+    for (var j: usize = 0; j < self.children.len(); j += 1) {
+        if (self.children[j].parent_child_idx == ci_i32) {
+            self.deactivate_child_recursive(j, a11y);
+        }
+    }
+}
+
 fn ComponentInstance.find_site_parent_node_ex(
     self: &ComponentInstance,
     owner: i32,
@@ -1943,6 +1982,10 @@ fn ComponentInstance.mount_site_range(
             continue;
         }
         if (sr.kind == SITE_CHILD) {
+            if (self.owner_site_node(owner, local_s).is_valid() || self.find_child_at_site(owner, local_s) != null) {
+                skip_until = sr.end;
+                continue;
+            }
             var attach_nid = NodeId.invalid();
             if (sr.parent != NONE_U32) {
                 attach_nid = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
@@ -1951,6 +1994,9 @@ fn ComponentInstance.mount_site_range(
             }
             discard self.instantiate_and_mount_child(owner, local_s, sr.ref_idx as usize, sr.end, attach_nid, store, a11y);
             skip_until = sr.end;
+            continue;
+        }
+        if (self.owner_site_node(owner, local_s).is_valid()) {
             continue;
         }
         discard self.mount_single_site(owner, local_s, override_root, root_parent_site, store, a11y);
@@ -2098,6 +2144,7 @@ fn ComponentInstance.apply_bindings_in_range(
                 return err(.vm_failed);
             }
             next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            self.bind_eval_counts[bi] += 1;
         } else {
             let ci = owner as usize;
             let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
@@ -2106,6 +2153,7 @@ fn ComponentInstance.apply_bindings_in_range(
                 return err(.vm_failed);
             }
             next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            self.children[ci].bind_eval_counts[bi] += 1;
         }
         let apply_res = self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
         if (match &apply_res { ok() => false, err(_) => true, }) {
@@ -2152,12 +2200,18 @@ fn ComponentInstance.apply_binding_value_for(
                         }
                         ap = aps.parent;
                     }
-                    if (anc_mounted) {
+                    if (anc_mounted && !self.branch_is_mounted(owner, b_start, b_end)) {
                         self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
                         try self.apply_bindings_in_range(owner, c.site_first + b_start, c.site_first + b_end, store, a11y, now_ms);
                     }
                 } else {
                     for (var k = b_start; k < b_end; k += 1) {
+                        let ksr = self.bundle.sites[(c.site_first + k) as usize];
+                        if (ksr.kind == SITE_CHILD) {
+                            if let ci = self.find_child_at_site(owner, k) {
+                                self.deactivate_child_recursive(ci, a11y);
+                            }
+                        }
                         let nid = self.owner_site_node(owner, k);
                         if (nid.is_valid()) {
                             a11y.remove_node(nid);

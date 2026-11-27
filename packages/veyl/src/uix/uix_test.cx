@@ -692,3 +692,77 @@ test "bundle_roundtrip_preserves_negative_i64_constants" {
     }
     inst.unmount(&mut ns, &mut a11y);
 }
+
+fn collect_live_texts(inst: &ComponentInstance, ns: &NodeStore, out: &mut ArrayList<String>) {
+    out.clear();
+    for (var si: usize = 0; si < inst.site_nodes.len(); si += 1) {
+        let nid = inst.site_nodes[si];
+        if (!ns.is_alive(nid)) { continue; }
+        if let te = ns.text_ext_at(nid.index()) {
+            if (!te.text.is_empty()) { out.push(String.from(te.text.view())); }
+        }
+    }
+    for (var ci: usize = 0; ci < inst.children.len(); ci += 1) {
+        for (var si: usize = 0; si < inst.children[ci].site_nodes.len(); si += 1) {
+            let nid = inst.children[ci].site_nodes[si];
+            if (!ns.is_alive(nid)) { continue; }
+            if let te = ns.text_ext_at(nid.index()) {
+                if (!te.text.is_empty()) { out.push(String.from(te.text.view())); }
+            }
+        }
+    }
+}
+
+test "nested_if_in_child_component_does_not_duplicate_nodes_on_prop_update" {
+    var sources = ArrayList<UixSource>.new();
+    sources.push(UixSource {
+        path: String.from("Badge.uix"),
+        src: String.from("@ui 1\n@component ptah.Badge\n@prop string key_label = \"E\"\n<row><text>@key_label</text></row>\n"),
+    });
+    sources.push(UixSource {
+        path: String.from("Card.uix"),
+        src: String.from("@ui 1\n@component ptah.Card\n@import \"./Badge.uix\" as Badge\n@prop i64 current = 1\n@prop bool show_foot = true\n@prop string h0 = \"E\"\n@derived bool d0 = 0 < current\n@derived bool has_h0 = !empty(h0)\n<column>\n  <row>\n    @if (d0) { <text>OK</text> } else { <text>1</text> }\n    @if (current >= 1) { @if (2 < current) { <text>YES</text> } else { <text>4</text> } }\n  </row>\n  @if (show_foot) {\n    <row>@if (has_h0) { <Badge key_label=\"@h0\" /> }</row>\n  }\n</column>\n"),
+    });
+    sources.push(UixSource {
+        path: String.from("Host.uix"),
+        src: String.from("@ui 1\n@component ptah.Host\n@import \"./Card.uix\" as Card\n@state i64 cur = 2\n@state string hk = \"Q\"\n<column><Card current=\"@cur\" h0=\"@hk\" /></column>\n"),
+    });
+    let po = compile_uix_project(sources.as_slice());
+    assert(po.ok && !po.diags.has_errors, "nested @if regression project compiles");
+    let bun = match Bundle.load(po.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    let host_idx = bun.find_component("ptah.Host") ?? 0;
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst = match ComponentInstance.mount(move bun, host_idx, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+
+    var texts = ArrayList<String>.new();
+    collect_live_texts(&inst, &ns, &mut texts);
+    var ok_cnt: i32 = 0;
+    var four_cnt: i32 = 0;
+    var q_cnt: i32 = 0;
+    var e_cnt: i32 = 0;
+    for (var i: usize = 0; i < texts.len(); i += 1) {
+        let tv = texts[i].view();
+        if (sv_eq(tv, "OK")) { ok_cnt += 1; }
+        if (sv_eq(tv, "4")) { four_cnt += 1; }
+        if (sv_eq(tv, "Q")) { q_cnt += 1; }
+        if (sv_eq(tv, "E")) { e_cnt += 1; }
+    }
+    assert(ok_cnt == 1 && four_cnt == 1 && q_cnt == 1 && e_cnt == 0, "no duplicate nodes from initial nested @if mount or prop update");
+    assert(inst.children.len() == 2, "exactly Card and single Badge instantiated");
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .i64_val { v: 3 });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+
+    collect_live_texts(&inst, &ns, &mut texts);
+    var yes_cnt: i32 = 0;
+    var four_after: i32 = 0;
+    for (var i: usize = 0; i < texts.len(); i += 1) {
+        let tv = texts[i].view();
+        if (sv_eq(tv, "YES")) { yes_cnt += 1; }
+        if (sv_eq(tv, "4")) { four_after += 1; }
+    }
+    assert(yes_cnt == 1 && four_after == 0, "prop toggle switches nested @if cleanly without stale or duplicate nodes");
+    inst.unmount(&mut ns, &mut a11y);
+}
