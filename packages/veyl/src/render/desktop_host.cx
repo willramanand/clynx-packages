@@ -219,7 +219,7 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         edit: EditController.new(),
         paint: PaintList.new(),
         damage: DamageTracker.new(),
-        atlas: GlyphAtlas.new(512, 512, 4),
+        atlas: GlyphAtlas.new(2048, 2048, 1),
         images: ImageCache.new(16 * 1024 * 1024),
         paths: PathMeshTable.new(),
         root: NodeId.invalid(),
@@ -3073,6 +3073,7 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             has_ime_caret: false,
             ime_caret_rect: [0.0; 4],
         };
+        let atlas_epoch_before = scene.atlas.epoch;
         scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
             &scene.store,
             scene.root,
@@ -3083,6 +3084,18 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             &mut scene.damage,
             renderer.cfg.reduce_transparency,
         );
+        if (scene.atlas.epoch != atlas_epoch_before) {
+            scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
+                &scene.store,
+                scene.root,
+                scene.width as f32,
+                scene.height as f32,
+                &scene.paths,
+                &mut painter,
+                &mut scene.damage,
+                renderer.cfg.reduce_transparency,
+            );
+        }
         if (scene.dnd.is_dragging()) {
             if (scene.dnd_drop_hover.is_valid() && scene.store.is_alive(scene.dnd_drop_hover)) {
                 let hp = scene.node_screen_pos(scene.dnd_drop_hover);
@@ -3765,4 +3778,12 @@ test "scene_host_wave_d_key_context_actions_and_hot_reload" {
     let rep = sh.hot_reload_uix(uix_v2);
     assert(rep.ok && rep.preserved_states == 2 && rep.reset_states == 1 && rep.restored_focus, "hot reload preserved states and focus");
     assert(sh.comp.slot_values[0].as_i64() == 1 && sh.comp.slot_values[1].as_i64() == 7, "restored @state values verified");
+}
+
+test "scene_host_uses_single_page_2048_glyph_atlas" {
+    let sh = SceneHost.new(320, 200, 64);
+    assert(
+        sh.atlas.page_width == 2048 && sh.atlas.page_height == 2048 && sh.atlas.max_pages == 1,
+        "SceneHost allocates single 2048x2048 atlas page matching page-0 renderer upload",
+    );
 }
