@@ -1,0 +1,379 @@
+// Opt-in coalesced staging uploader (`TransferBatch`): queues multiple buffer writes
+// and whole/sub-rect texture uploads into a single `MemoryUsage.upload` staging buffer and
+// records all barriers + copy commands on one `CommandList` submission.
+module transfer;
+
+import core::Buffer;
+import core::CommandList;
+import core::CommandPool;
+import core::DeviceCore;
+import core::Queue;
+import core::Texture;
+import core::cmd_handle_for_graph;
+import error::GpuError;
+import error::InvalidKind;
+import error::MemoryKind;
+import hal::backend::Backend;
+import hal::backend::RawCommandList;
+import std::collection::ArrayList;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsage;
+import types::Format;
+import types::MemoryUsage;
+import types::ResourceKey;
+import types::ResourceState;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::TextureCopySubresource;
+import types::TextureSubresourceRange;
+
+const TEX_ROW_PITCH_ALIGN: u64 = 256;
+const TEX_OFFSET_ALIGN: u64 = 512;
+
+pub struct TransferStats {
+    pub pending_buffers: u32;
+    pub pending_textures: u32;
+    pub pending_bytes: u64;
+    pub total_flushes: u64;
+    pub total_bytes_uploaded: u64;
+}
+
+struct PendingBufUpload {
+    dst: ResourceKey;
+    dst_offset: u64;
+    src_offset: u64;
+    size: u64;
+    before: ResourceState;
+    after: ResourceState;
+}
+
+struct PendingTexUpload {
+    dst: ResourceKey;
+    dst_x: u32;
+    dst_y: u32;
+    width: u32;
+    height: u32;
+    row_pitch: u32;
+    src_offset: u64;
+    before: ResourceState;
+    after: ResourceState;
+}
+
+pub struct TransferBatch {
+    staging_bytes: ArrayList<u8>;
+    buf_ops: ArrayList<PendingBufUpload>;
+    tex_ops: ArrayList<PendingTexUpload>;
+    total_flushes: u64;
+    total_bytes_uploaded: u64;
+}
+
+fn align_up_u64(v: u64, align: u64): u64? {
+    let mask = align - 1;
+    if (v > 0xFFFFFFFFFFFFFFFF - mask) {
+        return null;
+    }
+    return (v + mask) & (~mask);
+}
+
+pub fn TransferBatch.new(): TransferBatch {
+    return TransferBatch {
+        staging_bytes: ArrayList<u8>.new(),
+        buf_ops: ArrayList<PendingBufUpload>.new(),
+        tex_ops: ArrayList<PendingTexUpload>.new(),
+        total_flushes: 0,
+        total_bytes_uploaded: 0,
+    };
+}
+
+pub fn TransferBatch.stage_buffer(
+    self: &mut TransferBatch,
+    dst: &Buffer,
+    dst_offset: u64,
+    data: Slice<u8>,
+    before: ResourceState,
+    after: ResourceState,
+) fails GpuError {
+    let len = data.len() as u64;
+    if (len == 0) {
+        return ok();
+    }
+    if (dst_offset > dst.size() || len > dst.size() - dst_offset) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let aligned_off = align_up_u64(self.staging_bytes.len() as u64, 4);
+    if let off = aligned_off {
+        let pad = (off - (self.staging_bytes.len() as u64)) as usize;
+        try self.staging_bytes.try_reserve(pad + (len as usize));
+        try self.buf_ops.try_reserve(1);
+        for (var p: usize = 0; p < pad; p += 1) {
+            discard self.staging_bytes.try_push(0);
+        }
+        for (var i: usize = 0; i < data.len(); i += 1) {
+            discard self.staging_bytes.try_push(data[i]);
+        }
+        discard self.buf_ops.try_push(PendingBufUpload {
+            dst: dst.key(),
+            dst_offset: dst_offset,
+            src_offset: off,
+            size: len,
+            before: before,
+            after: after,
+        });
+        return ok();
+    }
+    return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+}
+
+pub fn TransferBatch.stage_texture_region(
+    self: &mut TransferBatch,
+    dst: &Texture,
+    dst_x: u32,
+    dst_y: u32,
+    width: u32,
+    height: u32,
+    format: Format,
+    data: Slice<u8>,
+    before: ResourceState,
+    after: ResourceState,
+) fails GpuError {
+    if (width == 0 || height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (format != dst.format()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let ext = dst.extent();
+    if (dst_x > ext.width || width > ext.width - dst_x || dst_y > ext.height || height > ext.height - dst_y) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let tight_row = format.row_bytes(width);
+    let rows = format.row_count(height);
+    if (tight_row == 0 || rows == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    let need_src = tight_row * rows;
+    if ((data.len() as u64) < need_src) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let pitch_opt = align_up_u64(tight_row, TEX_ROW_PITCH_ALIGN);
+    let off_opt = align_up_u64(self.staging_bytes.len() as u64, TEX_OFFSET_ALIGN);
+    if let pitch = pitch_opt {
+        if let off = off_opt {
+            let pad = (off - (self.staging_bytes.len() as u64)) as usize;
+            let total_tex = (pitch * rows) as usize;
+            try self.staging_bytes.try_reserve(pad + total_tex);
+            try self.tex_ops.try_reserve(1);
+            for (var p: usize = 0; p < pad; p += 1) {
+                discard self.staging_bytes.try_push(0);
+            }
+            let row_pad = (pitch - tight_row) as usize;
+            let row_len = tight_row as usize;
+            for (var r: u64 = 0; r < rows; r += 1) {
+                let src_base = (r as usize) * row_len;
+                for (var c: usize = 0; c < row_len; c += 1) {
+                    discard self.staging_bytes.try_push(data[src_base + c]);
+                }
+                for (var rp: usize = 0; rp < row_pad; rp += 1) {
+                    discard self.staging_bytes.try_push(0);
+                }
+            }
+            discard self.tex_ops.try_push(PendingTexUpload {
+                dst: dst.key(),
+                dst_x: dst_x,
+                dst_y: dst_y,
+                width: width,
+                height: height,
+                row_pitch: pitch as u32,
+                src_offset: off,
+                before: before,
+                after: after,
+            });
+            return ok();
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+}
+
+pub fn TransferBatch.stage_texture(
+    self: &mut TransferBatch,
+    dst: &Texture,
+    width: u32,
+    height: u32,
+    format: Format,
+    data: Slice<u8>,
+    after: ResourceState,
+) fails GpuError {
+    return self.stage_texture_region(dst, 0, 0, width, height, format, data, ResourceState.undefined, after);
+}
+
+pub fn TransferBatch.clear(self: &mut TransferBatch) {
+    self.staging_bytes.clear();
+    self.buf_ops.clear();
+    self.tex_ops.clear();
+}
+
+pub fn TransferBatch.stats(self: &TransferBatch): TransferStats {
+    return TransferStats {
+        pending_buffers: self.buf_ops.len() as u32,
+        pending_textures: self.tex_ops.len() as u32,
+        pending_bytes: self.staging_bytes.len() as u64,
+        total_flushes: self.total_flushes,
+        total_bytes_uploaded: self.total_bytes_uploaded,
+    };
+}
+
+/// Uploads all staged buffers and textures in one staging `Buffer` and one `CommandList` submission.
+/// Returns `null` if no operations are pending.
+pub fn TransferBatch.flush<B: Backend>(
+    self: &mut TransferBatch,
+    core: &DeviceCore<B>,
+    queue: &mut Queue<B>,
+    pool: &mut CommandPool<B>,
+): Submission? fails GpuError {
+    if (self.buf_ops.len() == 0 && self.tex_ops.len() == 0) {
+        return ok(null);
+    }
+    let bytes_len = self.staging_bytes.len() as u64;
+    if (bytes_len == 0) {
+        self.clear();
+        return ok(null);
+    }
+
+    var staging = try core.create_buffer(BufferDesc {
+        size: bytes_len,
+        usage: BufferUsage.copy_src,
+        memory: MemoryUsage.upload,
+    });
+    match core.write_buffer(&mut staging, 0, self.staging_bytes.as_slice()) {
+        ok() => {},
+        err(e) => {
+            (move staging).abandon();
+            return err(e);
+        },
+    }
+
+    var cl_opt: CommandList<B>? = null;
+    match pool.begin(core) {
+        ok(c) => { cl_opt = move c; },
+        err(e) => {
+            (move staging).abandon();
+            return err(e);
+        },
+    }
+    if let cl_val = move cl_opt {
+        var cl = move cl_val;
+        var pre_tex = ArrayList<SubresourceTextureBarrier>.new();
+        var post_tex = ArrayList<SubresourceTextureBarrier>.new();
+        var pre_buf = ArrayList<BufferBarrier>.new();
+        var post_buf = ArrayList<BufferBarrier>.new();
+        let tex_n = self.tex_ops.len();
+        let buf_n = self.buf_ops.len();
+        var prep_ok = true;
+        match pre_tex.try_reserve(tex_n) { ok() => {}, err(_) => { prep_ok = false; } }
+        match post_tex.try_reserve(tex_n) { ok() => {}, err(_) => { prep_ok = false; } }
+        match pre_buf.try_reserve(buf_n) { ok() => {}, err(_) => { prep_ok = false; } }
+        match post_buf.try_reserve(buf_n) { ok() => {}, err(_) => { prep_ok = false; } }
+        if (!prep_ok) {
+            (move cl).abandon();
+            (move staging).abandon();
+            return err(GpuError.out_of_memory { kind: MemoryKind.pool });
+        }
+
+        for (var i: usize = 0; i < tex_n; i += 1) {
+            let op = self.tex_ops[i];
+            discard pre_tex.try_push(SubresourceTextureBarrier {
+                texture: op.dst,
+                before: op.before,
+                after: ResourceState.copy_dst,
+                range: TextureSubresourceRange.all(),
+            });
+            discard post_tex.try_push(SubresourceTextureBarrier {
+                texture: op.dst,
+                before: ResourceState.copy_dst,
+                after: op.after,
+                range: TextureSubresourceRange.all(),
+            });
+        }
+        for (var i: usize = 0; i < buf_n; i += 1) {
+            let op = self.buf_ops[i];
+            discard pre_buf.try_push(BufferBarrier {
+                buffer: op.dst,
+                before: op.before,
+                after: ResourceState.copy_dst,
+            });
+            discard post_buf.try_push(BufferBarrier {
+                buffer: op.dst,
+                before: ResourceState.copy_dst,
+                after: op.after,
+            });
+        }
+
+        let staging_key = staging.key();
+        unsafe {
+            let h = cmd_handle_for_graph(&cl);
+            let raw_cl: RawCommandList = h.raw;
+            B.cmd_barriers(raw_cl, pre_tex.as_slice(), pre_buf.as_slice());
+            for (var i: usize = 0; i < buf_n; i += 1) {
+                let op = self.buf_ops[i];
+                B.cmd_copy_buffer(
+                    raw_cl,
+                    staging_key.slot,
+                    staging_key.generation,
+                    op.src_offset,
+                    op.dst.slot,
+                    op.dst.generation,
+                    op.dst_offset,
+                    op.size,
+                );
+            }
+            for (var i: usize = 0; i < tex_n; i += 1) {
+                let op = self.tex_ops[i];
+                let sub = TextureCopySubresource {
+                    mip_level: 0,
+                    array_layer: 0,
+                    x: op.dst_x,
+                    y: op.dst_y,
+                    z: 0,
+                };
+                B.cmd_copy_buffer_to_texture(
+                    raw_cl,
+                    staging_key.slot,
+                    staging_key.generation,
+                    op.dst.slot,
+                    op.dst.generation,
+                    sub,
+                    op.width,
+                    op.height,
+                    1,
+                    op.row_pitch,
+                    0,
+                    op.src_offset,
+                );
+            }
+            B.cmd_barriers(raw_cl, post_tex.as_slice(), post_buf.as_slice());
+        }
+
+        match queue.submit(core, move cl) {
+            ok(sub) => {
+                match core.retire_buffer(move staging, sub) {
+                    ok() => {},
+                    err(e) => {
+                        self.clear();
+                        return err(e);
+                    },
+                }
+                self.total_flushes += 1;
+                self.total_bytes_uploaded += bytes_len;
+                self.clear();
+                return ok(sub);
+            },
+            err(e) => {
+                (move staging).abandon();
+                return err(e);
+            },
+        }
+    }
+    (move staging).abandon();
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}

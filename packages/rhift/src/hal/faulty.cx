@@ -24,6 +24,7 @@ import std::collection::ArrayList;
 import std::string::StringView;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -650,6 +651,13 @@ pub unsafe fn Faulty.cmd_barriers(
     unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); }
 }
 
+pub unsafe fn Faulty.cmd_aliasing_barriers(
+    cl: RawCommandList,
+    barriers: Slice<AliasingBarrier>,
+) {
+    unsafe { B.cmd_aliasing_barriers(cl, barriers); }
+}
+
 pub unsafe fn Faulty.cmd_copy_buffer(
     cl: RawCommandList,
     src_slot: u32,
@@ -1073,6 +1081,54 @@ pub unsafe fn Faulty.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd_i
         try check_dev_lost(&*fd);
         return B.queue_import_wait_sync_fd((*fd).inner, q, fd_in, kind);
     }
+}
+
+pub unsafe fn Faulty.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.register_bindless_texture((*fd).inner, view_slot, view_gen);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_texture((*dev.ptr.cast<FaultyDevice>()).inner, index, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.register_bindless_buffer((*fd).inner, buf_slot, buf_gen, offset, size, stride);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_buffer((*dev.ptr.cast<FaultyDevice>()).inner, index, generation); }
+    dec_live();
+}
+
+pub unsafe fn Faulty.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+    try check_oom();
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        let s = try B.register_bindless_sampler((*fd).inner, samp_slot, samp_gen);
+        inc_live();
+        return ok(s);
+    }
+}
+
+pub unsafe fn Faulty.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<FaultyDevice>()).inner, index, generation); }
+    dec_live();
 }
 
 pub unsafe fn Faulty.destroy_queue(dev: RawDevice, q: RawQueue) {

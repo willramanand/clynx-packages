@@ -58,6 +58,9 @@ ENTRIES = (
     ("array_sample_ps", "array_sample.slang", "ps_main", "fragment"),
     ("shadow_cmp_vs", "shadow_cmp.slang", "vs_main", "vertex"),
     ("shadow_cmp_ps", "shadow_cmp.slang", "ps_main", "fragment"),
+    ("bindless_quad_vs", "bindless_quad.slang", "vs_main", "vertex"),
+    ("bindless_quad_ps", "bindless_quad.slang", "ps_main", "fragment"),
+    ("bindless_fill_cs", "bindless_fill.slang", "cs_main", "compute"),
 )
 
 PROGRAMS = (
@@ -71,6 +74,8 @@ PROGRAMS = (
     ("storage_tex", "storage_tex.slang", ("storage_tex_cs",)),
     ("array_sample", "array_sample.slang", ("array_sample_vs", "array_sample_ps")),
     ("shadow_cmp", "shadow_cmp.slang", ("shadow_cmp_vs", "shadow_cmp_ps")),
+    ("bindless_quad", "bindless_quad.slang", ("bindless_quad_vs", "bindless_quad_ps")),
+    ("bindless_fill", "bindless_fill.slang", ("bindless_fill_cs",)),
 )
 
 TRACKED_LOCK_FILES = (
@@ -84,6 +89,8 @@ TRACKED_LOCK_FILES = (
     "shaders/storage_tex.slang",
     "shaders/array_sample.slang",
     "shaders/shadow_cmp.slang",
+    "shaders/bindless_quad.slang",
+    "shaders/bindless_fill.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -120,6 +127,12 @@ TRACKED_LOCK_FILES = (
     "shaders/out/shadow_cmp_ps.dxil",
     "shaders/out/shadow_cmp_vs.spv",
     "shaders/out/shadow_cmp_ps.spv",
+    "shaders/out/bindless_quad_vs.dxil",
+    "shaders/out/bindless_quad_ps.dxil",
+    "shaders/out/bindless_quad_vs.spv",
+    "shaders/out/bindless_quad_ps.spv",
+    "shaders/out/bindless_fill_cs.dxil",
+    "shaders/out/bindless_fill_cs.spv",
     "shaders/src/gen_triangle.cx",
     "shaders/src/gen_mesh.cx",
     "shaders/src/gen_textured_quad.cx",
@@ -130,6 +143,8 @@ TRACKED_LOCK_FILES = (
     "shaders/src/gen_storage_tex.cx",
     "shaders/src/gen_array_sample.cx",
     "shaders/src/gen_shadow_cmp.cx",
+    "shaders/src/gen_bindless_quad.cx",
+    "shaders/src/gen_bindless_fill.cx",
 )
 
 
@@ -323,6 +338,10 @@ def _extract_param_bindings(param: dict) -> list[dict]:
 
 def _classify_binding_kind(type_obj: dict) -> int:
     kind = type_obj.get("kind")
+    if kind == "array":
+        elem = type_obj.get("elementType", {})
+        if isinstance(elem, dict):
+            return _classify_binding_kind(elem)
     if kind == "constantBuffer":
         return 0  # BindingKind.uniform_buffer
     if kind in ("samplerState", "samplerComparisonState"):
@@ -577,6 +596,7 @@ def compile_all(work: Path) -> dict[str, bytes]:
             "-profile",
             "spirv_1_6",
             "-fvk-use-entrypoint-name",
+            "-Wno-41012",
             "-warnings-as-errors",
             "all",
             "-reflection-json",

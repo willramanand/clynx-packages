@@ -26,6 +26,8 @@ import std::sync::AtomicShared;
 import std::sync::Mutex;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
+import types::AliasedKind;
+import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -872,6 +874,40 @@ pub unsafe fn Validated.cmd_barriers(
     }
 }
 
+pub unsafe fn Validated.cmd_aliasing_barriers(
+    cl: RawCommandList,
+    barriers: Slice<AliasingBarrier>,
+) {
+    unsafe {
+        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let shared = (*vcl).shared.get();
+        {
+            var g = shared.store.lock();
+            let st = g.get_mut();
+            for (var i: usize = 0; i < barriers.len(); i += 1) {
+                let ab = barriers[i];
+                let idx = ab.after.slot as usize;
+                match ab.after_kind {
+                    .texture => {
+                        if (idx < st.textures.len() && st.textures[idx].alive && st.textures[idx].generation == ab.after.generation) {
+                            st.textures[idx].state = ResourceState.undefined;
+                            st.textures[idx].written = false;
+                            st.textures[idx].subresource_mixed = false;
+                        }
+                    },
+                    .buffer => {
+                        if (idx < st.buffers.len() && st.buffers[idx].alive && st.buffers[idx].generation == ab.after.generation) {
+                            st.buffers[idx].state = ResourceState.undefined;
+                            st.buffers[idx].written = false;
+                        }
+                    },
+                }
+            }
+        }
+        B.cmd_aliasing_barriers((*vcl).inner, barriers);
+    }
+}
+
 pub unsafe fn Validated.cmd_copy_buffer(
     cl: RawCommandList,
     src_slot: u32,
@@ -1391,6 +1427,30 @@ pub unsafe fn Validated.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: 
 
 pub unsafe fn Validated.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
     unsafe { return B.queue_import_wait_sync_fd((*dev.ptr.cast<ValidatedDevice>()).inner, q, fd, kind); }
+}
+
+pub unsafe fn Validated.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_texture((*dev.ptr.cast<ValidatedDevice>()).inner, view_slot, view_gen); }
+}
+
+pub unsafe fn Validated.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_texture((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+}
+
+pub unsafe fn Validated.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_buffer((*dev.ptr.cast<ValidatedDevice>()).inner, buf_slot, buf_gen, offset, size, stride); }
+}
+
+pub unsafe fn Validated.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_buffer((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+}
+
+pub unsafe fn Validated.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_sampler((*dev.ptr.cast<ValidatedDevice>()).inner, samp_slot, samp_gen); }
+}
+
+pub unsafe fn Validated.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
 }
 
 pub unsafe fn Validated.destroy_queue(dev: RawDevice, q: RawQueue) {

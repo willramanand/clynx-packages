@@ -1,6 +1,8 @@
 module lib;
 
 import gen_array_sample;
+import gen_bindless_fill;
+import gen_bindless_quad;
 import gen_compute_fill;
 import gen_dual_blend_quad;
 import gen_mesh;
@@ -48,6 +50,12 @@ pub const SHADOW_CMP_VS_DXIL: Slice<u8> = @build::embed("../out/shadow_cmp_vs.dx
 pub const SHADOW_CMP_PS_DXIL: Slice<u8> = @build::embed("../out/shadow_cmp_ps.dxil");
 pub const SHADOW_CMP_VS_SPV: Slice<u8> = @build::embed("../out/shadow_cmp_vs.spv");
 pub const SHADOW_CMP_PS_SPV: Slice<u8> = @build::embed("../out/shadow_cmp_ps.spv");
+pub const BINDLESS_QUAD_VS_DXIL: Slice<u8> = @build::embed("../out/bindless_quad_vs.dxil");
+pub const BINDLESS_QUAD_PS_DXIL: Slice<u8> = @build::embed("../out/bindless_quad_ps.dxil");
+pub const BINDLESS_QUAD_VS_SPV: Slice<u8> = @build::embed("../out/bindless_quad_vs.spv");
+pub const BINDLESS_QUAD_PS_SPV: Slice<u8> = @build::embed("../out/bindless_quad_ps.spv");
+pub const BINDLESS_FILL_CS_DXIL: Slice<u8> = @build::embed("../out/bindless_fill_cs.dxil");
+pub const BINDLESS_FILL_CS_SPV: Slice<u8> = @build::embed("../out/bindless_fill_cs.spv");
 
 pub fn triangle_vs_dxil(): Slice<u8> {
     return TRIANGLE_VS_DXIL;
@@ -109,6 +117,12 @@ pub fn shadow_cmp_vs_dxil(): Slice<u8> { return SHADOW_CMP_VS_DXIL; }
 pub fn shadow_cmp_ps_dxil(): Slice<u8> { return SHADOW_CMP_PS_DXIL; }
 pub fn shadow_cmp_vs_spv(): Slice<u8> { return SHADOW_CMP_VS_SPV; }
 pub fn shadow_cmp_ps_spv(): Slice<u8> { return SHADOW_CMP_PS_SPV; }
+pub fn bindless_quad_vs_dxil(): Slice<u8> { return BINDLESS_QUAD_VS_DXIL; }
+pub fn bindless_quad_ps_dxil(): Slice<u8> { return BINDLESS_QUAD_PS_DXIL; }
+pub fn bindless_quad_vs_spv(): Slice<u8> { return BINDLESS_QUAD_VS_SPV; }
+pub fn bindless_quad_ps_spv(): Slice<u8> { return BINDLESS_QUAD_PS_SPV; }
+pub fn bindless_fill_cs_dxil(): Slice<u8> { return BINDLESS_FILL_CS_DXIL; }
+pub fn bindless_fill_cs_spv(): Slice<u8> { return BINDLESS_FILL_CS_SPV; }
 
 fn is_valid_dxil(bytes: Slice<u8>): bool {
     if (bytes.len() < 32) {
@@ -204,6 +218,12 @@ test "embedded_shader_blobs_valid" {
     assert(is_valid_dxil(shadow_cmp_ps_dxil()), "shadow_cmp_ps.dxil invalid DXBC");
     assert(is_valid_spv16(shadow_cmp_vs_spv()), "shadow_cmp_vs.spv invalid SPIR-V 1.6");
     assert(is_valid_spv16(shadow_cmp_ps_spv()), "shadow_cmp_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(bindless_quad_vs_dxil()), "bindless_quad_vs.dxil invalid DXBC");
+    assert(is_valid_dxil(bindless_quad_ps_dxil()), "bindless_quad_ps.dxil invalid DXBC");
+    assert(is_valid_spv16(bindless_quad_vs_spv()), "bindless_quad_vs.spv invalid SPIR-V 1.6");
+    assert(is_valid_spv16(bindless_quad_ps_spv()), "bindless_quad_ps.spv invalid SPIR-V 1.6");
+    assert(is_valid_dxil(bindless_fill_cs_dxil()), "bindless_fill_cs.dxil invalid DXBC");
+    assert(is_valid_spv16(bindless_fill_cs_spv()), "bindless_fill_cs.spv invalid SPIR-V 1.6");
 }
 
 test "reflected_shader_metadata_valid" {
@@ -244,4 +264,11 @@ test "reflected_shader_metadata_valid" {
     assert(gen_array_sample::BINDING_COUNT == 4, "array_sample bindings");
     assert(gen_shadow_cmp::PUSH_CONSTANT_BYTES == 16, "shadow_cmp push");
     assert(gen_shadow_cmp::BINDING_COUNT == 2, "shadow_cmp bindings");
+    assert(gen_bindless_quad::PUSH_CONSTANT_BYTES == 16, "bindless_quad push");
+    assert(gen_bindless_quad::BINDING_COUNT == 3, "bindless_quad bindings");
+    assert(gen_bindless_quad::verify_layout(), "bindless_quad layout mismatch");
+    assert(gen_bindless_fill::PUSH_CONSTANT_BYTES == 16, "bindless_fill push");
+    assert(gen_bindless_fill::BINDING_COUNT == 2, "bindless_fill bindings");
+    assert(gen_bindless_fill::WORKGROUP_SIZE_X == 64, "bindless_fill workgroup");
+    assert(gen_bindless_fill::verify_layout(), "bindless_fill layout mismatch");
 }

@@ -103,6 +103,14 @@ pub distinct QueueId: u32;
 pub distinct Serial: u64;
 pub distinct DeviceId: u64;
 pub distinct Epoch: u64;
+pub distinct BindlessTextureId: u32;
+pub distinct BindlessBufferId: u32;
+pub distinct BindlessSamplerId: u32;
+
+pub const BINDLESS_MAX_TEXTURES: u32 = 4096;
+pub const BINDLESS_MAX_BUFFERS: u32 = 4096;
+pub const BINDLESS_MAX_SAMPLERS: u32 = 256;
+pub const BINDLESS_INVALID_INDEX: u32 = 0xFFFFFFFF;
 
 pub struct Submission {
     pub queue: QueueId;
@@ -155,6 +163,12 @@ pub struct Limits {
     pub wireframe: bool = false;
     pub hdr_swapchain: bool = false;
     pub tearing_vrr: bool = false;
+    pub max_bindless_textures: u32 = 0;
+    pub max_bindless_buffers: u32 = 0;
+    pub max_bindless_samplers: u32 = 0;
+    pub enhanced_barriers: bool = false;
+    pub async_compute_queue: bool = false;
+    pub dedicated_copy_queue: bool = false;
 }
 
 pub struct AdapterInfo {
@@ -900,6 +914,24 @@ pub struct SubresourceTextureBarrier {
     pub range: TextureSubresourceRange;
 }
 
+pub enum AliasedKind impl ops::Eq {
+    buffer,
+    texture,
+}
+
+pub fn AliasedKind.eq(self: &AliasedKind, other: &AliasedKind): bool {
+    let a: u32 = match *self { .buffer => 0, .texture => 1, };
+    let b: u32 = match *other { .buffer => 0, .texture => 1, };
+    return a == b;
+}
+
+pub struct AliasingBarrier {
+    pub before_kind: AliasedKind;
+    pub before: ResourceKey?;
+    pub after_kind: AliasedKind;
+    pub after: ResourceKey;
+}
+
 pub struct TextureCopySubresource {
     pub mip_level: u32 = 0;
     pub array_layer: u32 = 0;
@@ -1403,6 +1435,7 @@ pub struct PipelineBindGroups {
     pub dev_ids: u64[4] = [0; 4];
     pub slots: u32[4] = [0; 4];
     pub gens: u32[4] = [0; 4];
+    pub bindless: bool = false;
 }
 
 pub fn PipelineBindGroups.none(): PipelineBindGroups {
@@ -1411,6 +1444,17 @@ pub fn PipelineBindGroups.none(): PipelineBindGroups {
         dev_ids: [0, 0, 0, 0],
         slots: [0, 0, 0, 0],
         gens: [0, 0, 0, 0],
+        bindless: false,
+    };
+}
+
+pub fn PipelineBindGroups.none_bindless(): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 0,
+        dev_ids: [0, 0, 0, 0],
+        slots: [0, 0, 0, 0],
+        gens: [0, 0, 0, 0],
+        bindless: true,
     };
 }
 
@@ -1420,7 +1464,14 @@ pub fn PipelineBindGroups.one(l0: ResourceKey): PipelineBindGroups {
         dev_ids: [l0.device_id.repr(), 0, 0, 0],
         slots: [l0.slot, 0, 0, 0],
         gens: [l0.generation, 0, 0, 0],
+        bindless: false,
     };
+}
+
+pub fn PipelineBindGroups.with_bindless(self: PipelineBindGroups): PipelineBindGroups {
+    var out = self;
+    out.bindless = true;
+    return out;
 }
 
 pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): bool {

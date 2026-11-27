@@ -16,6 +16,7 @@ import std::string::StringView;
 import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
@@ -336,6 +337,10 @@ pub interface Backend {
         tex_barriers: Slice<SubresourceTextureBarrier>,
         buf_barriers: Slice<BufferBarrier>,
     );
+    unsafe fn cmd_aliasing_barriers(
+        cl: RawCommandList,
+        barriers: Slice<AliasingBarrier>,
+    );
     unsafe fn cmd_copy_buffer(
         cl: RawCommandList,
         src_slot: u32,
@@ -504,6 +509,14 @@ pub interface Backend {
     unsafe fn import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError;
     unsafe fn queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError;
     unsafe fn queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError;
+
+    // Phase 3: Bindless descriptor table (Set 3) registration/unregistration.
+    unsafe fn register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32);
+    unsafe fn register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32);
+    unsafe fn register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32);
 
     unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
     unsafe fn destroy_device(dev: RawDevice);

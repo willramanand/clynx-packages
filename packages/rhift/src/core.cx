@@ -38,10 +38,15 @@ import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
 import types::AdoptedDeviceDesc;
+import types::AliasedKind;
+import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BindResource;
+import types::BindlessBufferId;
+import types::BindlessSamplerId;
+import types::BindlessTextureId;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::BufferUsageFlags;
@@ -297,6 +302,7 @@ pub fn Instance.open(
                 dev_id: dev_id,
                 adapter: actual,
                 max_frames: desc.frames_in_flight,
+                granted: opened.granted,
                 epoch: Atomic<u64>.new(1),
                 retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
                 heaps: Mutex<ArrayList<CoreHeapSlot>>.new(ArrayList<CoreHeapSlot>.new()),
@@ -334,6 +340,7 @@ pub struct DeviceCore<B: Backend> {
     dev_id: DeviceId;
     adapter: AdapterInfo;
     max_frames: u32;
+    granted: FeatureSet;
     epoch: Atomic<u64>;
     retire_q: Mutex<RetireQueue>;
     heaps: Mutex<ArrayList<CoreHeapSlot>>;
@@ -426,6 +433,19 @@ pub fn DeviceCore.track_resource(
     return g.get_mut().track(kind, slot, generation);
 }
 
+fn DeviceCore.track_child_resource(
+    self: &DeviceCore<B>,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    parent_kind: ResourceKind,
+    parent_slot: u32,
+    parent_gen: u32,
+) fails GpuError {
+    var g = self.retire_q.lock();
+    return g.get_mut().track_child(kind, slot, generation, parent_kind, parent_slot, parent_gen);
+}
+
 fn DeviceCore.reserve_retire_slot(self: &DeviceCore<B>) fails GpuError {
     var g = self.retire_q.lock();
     return g.get_mut().reserve_slot();
@@ -511,6 +531,11 @@ pub fn GpuHeap.kind(self: &GpuHeap): HeapKind { return self.heap_kind; }
 pub fn GpuHeap.abandon(self: GpuHeap) {
     let GpuHeap { res_key, .. } = move self;
     discard res_key;
+}
+
+pub fn GpuHeap.into_key_for_graph(self: GpuHeap): ResourceKey {
+    let GpuHeap { res_key, .. } = move self;
+    return res_key;
 }
 
 pub linear struct Buffer {
@@ -1835,8 +1860,11 @@ pub fn DeviceCore.create_graphics_pipeline(
     if (desc.sample_count != 1 && desc.sample_count != 4) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
-    if (desc.bind_groups.count > 4 || desc.color_targets.count > 8) {
+    if (desc.bind_groups.count > 4 || (desc.bind_groups.bindless && desc.bind_groups.count > 3) || desc.color_targets.count > 8) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if (desc.bind_groups.bindless && !self.granted.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
     }
     var active_rt_count: u32 = 0;
     var has_dual_src = false;
@@ -1958,8 +1986,11 @@ pub fn DeviceCore.create_compute_pipeline(
     if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
         return err(GpuError.invalid { what: InvalidKind.alignment });
     }
-    if (desc.bind_groups.count > 4) {
+    if (desc.bind_groups.count > 4 || (desc.bind_groups.bindless && desc.bind_groups.count > 3)) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if (desc.bind_groups.bindless && !self.granted.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
     }
     for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
         if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
@@ -2034,13 +2065,24 @@ pub fn DeviceCore.create_compute_pipeline(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-// Internal helper for `rhift::graph` transient resource allocation/retirement (not re-exported in `lib.cx`).
+// Internal helpers for `rhift::graph` transient resource allocation/retirement (not re-exported in `lib.cx`).
 pub struct TransientTexPair {
     pub tex_key: ResourceKey;
     pub view_key: ResourceKey;
     pub width: u32;
     pub height: u32;
     pub format: Format;
+    pub has_heap: bool;
+    pub heap_slot: u32;
+    pub heap_gen: u32;
+}
+
+pub struct TransientBufItem {
+    pub buf_key: ResourceKey;
+    pub size: u64;
+    pub has_heap: bool;
+    pub heap_slot: u32;
+    pub heap_gen: u32;
 }
 
 pub fn DeviceCore.alloc_graph_transient(
@@ -2072,9 +2114,72 @@ pub fn DeviceCore.alloc_graph_transient(
             width: tex_width,
             height: tex_height,
             format: tex_format,
+            has_heap: false,
+            heap_slot: 0,
+            heap_gen: 0,
         });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.alloc_graph_transient_in_heap(
+    self: &DeviceCore<B>,
+    heap: &GpuHeap,
+    offset: u64,
+    desc: TextureDesc,
+): TransientTexPair fails GpuError {
+    let tex = try self.create_texture_ex_at_heap_offset(heap, offset, TextureExDesc.from_2d(desc));
+    var view_opt: TextureView? = null;
+    match self.create_texture_view(&tex, TextureViewDesc.defaults()) {
+        ok(v) => { view_opt = move v; },
+        err(e) => {
+            let Texture { res_key, heap_slot, heap_gen, .. } = move tex;
+            var g = self.retire_q.lock();
+            discard g.get_mut().retire_with_parent(
+                ResourceKind.texture,
+                res_key.slot,
+                res_key.generation,
+                QueueId.from_repr(0),
+                Serial.from_repr(0),
+                ResourceKind.heap,
+                heap_slot,
+                heap_gen,
+            );
+            return err(e);
+        },
+    }
+    let Texture { res_key: tex_key, tex_width, tex_height, tex_format, heap_slot, heap_gen, .. } = move tex;
+    if let v = move view_opt {
+        let TextureView { res_key: view_key, .. } = move v;
+        return ok(TransientTexPair {
+            tex_key: tex_key,
+            view_key: view_key,
+            width: tex_width,
+            height: tex_height,
+            format: tex_format,
+            has_heap: true,
+            heap_slot: heap_slot,
+            heap_gen: heap_gen,
+        });
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.alloc_graph_transient_buf_in_heap(
+    self: &DeviceCore<B>,
+    heap: &GpuHeap,
+    offset: u64,
+    desc: BufferDesc,
+): TransientBufItem fails GpuError {
+    let buf = try self.create_buffer_at_heap_offset(heap, offset, desc);
+    let Buffer { res_key, buf_size, heap_slot, heap_gen, .. } = move buf;
+    return ok(TransientBufItem {
+        buf_key: res_key,
+        size: buf_size,
+        has_heap: true,
+        heap_slot: heap_slot,
+        heap_gen: heap_gen,
+    });
 }
 
 pub fn DeviceCore.retire_graph_transient(
@@ -2087,7 +2192,6 @@ pub fn DeviceCore.retire_graph_transient(
     {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    // Retire child view (with parent unpin, R-G27) and parent texture under one lock (L4).
     var g = self.retire_q.lock();
     let rq = g.get_mut();
     try rq.retire_with_parent(
@@ -2100,6 +2204,18 @@ pub fn DeviceCore.retire_graph_transient(
         pair.tex_key.slot,
         pair.tex_key.generation,
     );
+    if (pair.has_heap) {
+        return rq.retire_with_parent(
+            ResourceKind.texture,
+            pair.tex_key.slot,
+            pair.tex_key.generation,
+            after.queue,
+            after.serial,
+            ResourceKind.heap,
+            pair.heap_slot,
+            pair.heap_gen,
+        );
+    }
     return rq.retire(
         ResourceKind.texture,
         pair.tex_key.slot,
@@ -2109,10 +2225,64 @@ pub fn DeviceCore.retire_graph_transient(
     );
 }
 
+pub fn DeviceCore.retire_graph_transient_buf(
+    self: &DeviceCore<B>,
+    item: TransientBufItem,
+    after: Submission,
+) fails GpuError {
+    if (item.buf_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    let rq = g.get_mut();
+    if (item.has_heap) {
+        return rq.retire_with_parent(
+            ResourceKind.buffer,
+            item.buf_key.slot,
+            item.buf_key.generation,
+            after.queue,
+            after.serial,
+            ResourceKind.heap,
+            item.heap_slot,
+            item.heap_gen,
+        );
+    }
+    return rq.retire(
+        ResourceKind.buffer,
+        item.buf_key.slot,
+        item.buf_key.generation,
+        after.queue,
+        after.serial,
+    );
+}
+
+pub fn DeviceCore.retire_graph_heap(
+    self: &DeviceCore<B>,
+    heap_key: ResourceKey,
+    after: Submission,
+) fails GpuError {
+    if (heap_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    return self.enqueue_retire(ResourceKind.heap, heap_key.slot, heap_key.generation, after.queue, after.serial);
+}
+
 // Rollback helper for never-submitted graph transients when allocation fails mid-execute (H3).
 pub fn DeviceCore.rollback_graph_transient(self: &DeviceCore<B>, pair: TransientTexPair) {
     let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
     discard self.retire_graph_transient(pair, zero_sub);
+    discard self.collect_retired(QueueId.from_repr(0));
+}
+
+pub fn DeviceCore.rollback_graph_transient_buf(self: &DeviceCore<B>, item: TransientBufItem) {
+    let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+    discard self.retire_graph_transient_buf(item, zero_sub);
+    discard self.collect_retired(QueueId.from_repr(0));
+}
+
+pub fn DeviceCore.rollback_graph_heap(self: &DeviceCore<B>, heap_key: ResourceKey) {
+    let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+    discard self.retire_graph_heap(heap_key, zero_sub);
     discard self.collect_retired(QueueId.from_repr(0));
 }
 
@@ -2254,8 +2424,388 @@ fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
             .heap => { B.destroy_heap(dev, e.slot, e.generation); },
             .query_pool => { B.destroy_query_pool(dev, e.slot, e.generation); },
             .pipeline_cache => { B.destroy_pipeline_cache(dev, e.slot, e.generation); },
+            .bindless_tex => { B.unregister_bindless_texture(dev, e.slot, e.generation); },
+            .bindless_buf => { B.unregister_bindless_buffer(dev, e.slot, e.generation); },
+            .bindless_samp => { B.unregister_bindless_sampler(dev, e.slot, e.generation); },
         }
     }
+}
+
+pub fn DeviceCore.buffer_alloc_requirements(self: &DeviceCore<B>, desc: BufferDesc): AllocRequirements fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if let dev = self.raw {
+        unsafe { return B.buffer_alloc_requirements(dev, &desc); }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.texture_alloc_requirements(self: &DeviceCore<B>, desc: TextureDesc): AllocRequirements fails GpuError {
+    return self.texture_alloc_requirements_ex(TextureExDesc.from_2d(desc));
+}
+
+pub fn DeviceCore.texture_alloc_requirements_ex(self: &DeviceCore<B>, desc: TextureExDesc): AllocRequirements fails GpuError {
+    try validate_texture_ex_desc(&desc);
+    if let dev = self.raw {
+        unsafe { return B.texture_alloc_requirements(dev, &desc); }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_buffer_at_heap_key(
+    self: &DeviceCore<B>,
+    heap_key: ResourceKey,
+    heap_size: u64,
+    heap_memory: MemoryUsage,
+    heap_kind: HeapKind,
+    offset: u64,
+    desc: BufferDesc,
+): Buffer fails GpuError {
+    if (heap_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (heap_kind != HeapKind.buffers || heap_memory != desc.memory) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let req = try B.buffer_alloc_requirements(dev, &desc);
+            if (req.alignment > 0 && (offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > heap_size || req.size > heap_size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if (!self.pin_resource(ResourceKind.heap, heap_key.slot, heap_key.generation)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.create_buffer_placed(dev, heap_key.slot, heap_key.generation, offset, &desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    var rq = self.retire_q.lock();
+                    discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_resource(ResourceKind.buffer, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.destroy_buffer(dev, rs.slot, rs.generation);
+                        var rq = self.retire_q.lock();
+                        discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                        return err(e);
+                    },
+                }
+                return ok(Buffer {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                    buf_size: desc.size,
+                    buf_usage: desc.usage,
+                    buf_memory: desc.memory,
+                    has_heap: true,
+                    heap_slot: heap_key.slot,
+                    heap_gen: heap_key.generation,
+                    heap_alloc: null,
+                });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_buffer_at_heap_offset(
+    self: &DeviceCore<B>,
+    heap: &GpuHeap,
+    offset: u64,
+    desc: BufferDesc,
+): Buffer fails GpuError {
+    return self.create_buffer_at_heap_key(
+        heap.res_key,
+        heap.heap_size,
+        heap.heap_memory,
+        heap.heap_kind,
+        offset,
+        desc,
+    );
+}
+
+pub fn DeviceCore.create_texture_ex_at_heap_key(
+    self: &DeviceCore<B>,
+    heap_key: ResourceKey,
+    heap_size: u64,
+    heap_memory: MemoryUsage,
+    heap_kind: HeapKind,
+    offset: u64,
+    desc: TextureExDesc,
+): Texture fails GpuError {
+    if (heap_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    try validate_texture_ex_desc(&desc);
+    let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    if (heap_memory != MemoryUsage.device || heap_kind != need_kind) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if let dev = self.raw {
+        unsafe {
+            let req = try B.texture_alloc_requirements(dev, &desc);
+            if (req.alignment > 0 && (offset % req.alignment) != 0) {
+                return err(GpuError.invalid { what: InvalidKind.alignment });
+            }
+            if (offset > heap_size || req.size > heap_size - offset) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            if (!self.pin_resource(ResourceKind.heap, heap_key.slot, heap_key.generation)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.create_texture_placed(dev, heap_key.slot, heap_key.generation, offset, &desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    var rq = self.retire_q.lock();
+                    discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.destroy_texture(dev, rs.slot, rs.generation);
+                        var rq = self.retire_q.lock();
+                        discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                        return err(e);
+                    },
+                }
+                return ok(Texture {
+                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                    tex_dim: desc.dim,
+                    tex_width: desc.width,
+                    tex_height: desc.height,
+                    tex_depth_or_layers: desc.depth_or_layers,
+                    tex_mip_levels: desc.mip_levels,
+                    tex_sample_count: desc.sample_count,
+                    tex_format: desc.format,
+                    tex_usage: desc.usage,
+                    has_heap: true,
+                    heap_slot: heap_key.slot,
+                    heap_gen: heap_key.generation,
+                    heap_alloc: null,
+                });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.create_texture_ex_at_heap_offset(
+    self: &DeviceCore<B>,
+    heap: &GpuHeap,
+    offset: u64,
+    desc: TextureExDesc,
+): Texture fails GpuError {
+    return self.create_texture_ex_at_heap_key(
+        heap.res_key,
+        heap.heap_size,
+        heap.heap_memory,
+        heap.heap_kind,
+        offset,
+        desc,
+    );
+}
+
+pub fn DeviceCore.register_bindless_texture(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    view: &TextureView,
+): BindlessTextureId fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr() || view.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (!self.granted.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
+    }
+    if let dev = self.raw {
+        unsafe {
+            if (!self.pin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.register_bindless_texture(dev, view.res_key.slot, view.res_key.generation) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    discard self.unpin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_child_resource(ResourceKind.bindless_tex, rs.slot, rs.generation, ResourceKind.view, view.res_key.slot, view.res_key.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.unregister_bindless_texture(dev, rs.slot, rs.generation);
+                        discard self.unpin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation);
+                        return err(e);
+                    },
+                }
+                return ok(BindlessTextureId.from_repr(rs.slot));
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.retire_bindless_texture(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    id: BindlessTextureId,
+    after: Submission,
+) fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    let gen_opt = g.get().find_active_gen(ResourceKind.bindless_tex, id.repr());
+    if let gen = gen_opt {
+        return g.get_mut().retire(ResourceKind.bindless_tex, id.repr(), gen, after.queue, after.serial);
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.register_bindless_buffer(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    buf: &Buffer,
+    offset: u64,
+    size: u64,
+): BindlessBufferId fails GpuError {
+    return self.register_bindless_structured_buffer(cap, buf, offset, size, 0);
+}
+
+pub fn DeviceCore.register_bindless_structured_buffer(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    buf: &Buffer,
+    offset: u64,
+    size: u64,
+    stride: u32,
+): BindlessBufferId fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr() || buf.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (!self.granted.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
+    }
+    if (offset > buf.buf_size || size > buf.buf_size - offset || size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if let dev = self.raw {
+        unsafe {
+            if (!self.pin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.register_bindless_buffer(dev, buf.res_key.slot, buf.res_key.generation, offset, size, stride) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    discard self.unpin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_child_resource(ResourceKind.bindless_buf, rs.slot, rs.generation, ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.unregister_bindless_buffer(dev, rs.slot, rs.generation);
+                        discard self.unpin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation);
+                        return err(e);
+                    },
+                }
+                return ok(BindlessBufferId.from_repr(rs.slot));
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.retire_bindless_buffer(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    id: BindlessBufferId,
+    after: Submission,
+) fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    let gen_opt = g.get().find_active_gen(ResourceKind.bindless_buf, id.repr());
+    if let gen = gen_opt {
+        return g.get_mut().retire(ResourceKind.bindless_buf, id.repr(), gen, after.queue, after.serial);
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.register_bindless_sampler(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    samp: &Sampler,
+): BindlessSamplerId fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr() || samp.res_key.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (!self.granted.contains(.bindless)) {
+        return err(GpuError.unsupported { feature: FeatureId.bindless });
+    }
+    if let dev = self.raw {
+        unsafe {
+            if (!self.pin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation)) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.register_bindless_sampler(dev, samp.res_key.slot, samp.res_key.generation) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    discard self.unpin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                match self.track_child_resource(ResourceKind.bindless_samp, rs.slot, rs.generation, ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation) {
+                    ok() => {},
+                    err(e) => {
+                        B.unregister_bindless_sampler(dev, rs.slot, rs.generation);
+                        discard self.unpin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation);
+                        return err(e);
+                    },
+                }
+                return ok(BindlessSamplerId.from_repr(rs.slot));
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn DeviceCore.retire_bindless_sampler(
+    self: &DeviceCore<B>,
+    cap: &BindlessCap,
+    id: BindlessSamplerId,
+    after: Submission,
+) fails GpuError {
+    if (cap.device.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    var g = self.retire_q.lock();
+    let gen_opt = g.get().find_active_gen(ResourceKind.bindless_samp, id.repr());
+    if let gen = gen_opt {
+        return g.get_mut().retire(ResourceKind.bindless_samp, id.repr(), gen, after.queue, after.serial);
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
 // =========================================================================
@@ -2868,6 +3418,35 @@ pub fn CommandList.barriers_ex(
     unsafe {
         B.cmd_barriers(self.raw, tex_barriers, buf_barriers);
     }
+}
+
+pub fn CommandList.aliasing_barriers(
+    self: &mut CommandList<B>,
+    barriers: Slice<AliasingBarrier>,
+) {
+    for (var i: usize = 0; i < barriers.len(); i += 1) {
+        if (barriers[i].after.device_id.repr() != self.dev_id.repr()) {
+            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+            return;
+        }
+        if let bk = barriers[i].before {
+            if (bk.device_id.repr() != self.dev_id.repr()) {
+                unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+                return;
+            }
+        }
+    }
+    unsafe {
+        B.cmd_aliasing_barriers(self.raw, barriers);
+    }
+}
+
+pub fn CommandList.aliasing_barrier(
+    self: &mut CommandList<B>,
+    barrier: AliasingBarrier,
+) {
+    let arr: AliasingBarrier[1] = [barrier];
+    self.aliasing_barriers((&arr)[0..1]);
 }
 
 pub fn CommandList.copy_buffer(
@@ -4378,6 +4957,10 @@ pub fn Queue.id(self: &Queue<B>): QueueId {
     return self.queue_id;
 }
 
+pub fn Queue.owner_device(self: &Queue<B>): DeviceId {
+    return self.device_id;
+}
+
 pub fn Queue.kind(self: &Queue<B>): QueueKind {
     return self.queue_kind;
 }
@@ -4779,6 +5362,7 @@ pub unsafe fn Device.adopt(desc: AdoptedDeviceDesc): Device<B> fails GpuError {
                 dev_id: dev_id,
                 adapter: adopted_adapter,
                 max_frames: desc.frames_in_flight,
+                granted: opened.granted,
                 epoch: Atomic<u64>.new(1),
                 retire_q: Mutex<RetireQueue>.new(RetireQueue.new()),
                 heaps: Mutex<ArrayList<CoreHeapSlot>>.new(ArrayList<CoreHeapSlot>.new()),
@@ -4822,7 +5406,15 @@ fn teardown_device<B: Backend>(dev: &mut Device<B>) {
                 discard g.get_mut().drain_all(&mut drained);
             }
             B.device_reap_completed(raw_dev);
-            // Destroy groups -> views -> buffers/textures -> heaps/remaining so child/parent teardown order is clean.
+            // Destroy bindless -> groups -> views -> buffers/textures -> heaps/remaining so child/parent teardown order is clean.
+            for (var i: usize = 0; i < drained.len(); i += 1) {
+                if (drained[i].kind == ResourceKind.bindless_tex
+                    || drained[i].kind == ResourceKind.bindless_buf
+                    || drained[i].kind == ResourceKind.bindless_samp)
+                {
+                    destroy_retired_entry<B>(raw_dev, drained[i]);
+                }
+            }
             for (var i: usize = 0; i < drained.len(); i += 1) {
                 if (drained[i].kind == ResourceKind.group) {
                     destroy_retired_entry<B>(raw_dev, drained[i]);
@@ -4836,7 +5428,10 @@ fn teardown_device<B: Backend>(dev: &mut Device<B>) {
             for (var i: usize = 0; i < drained.len(); i += 1) {
                 if (drained[i].kind != ResourceKind.group
                     && drained[i].kind != ResourceKind.view
-                    && drained[i].kind != ResourceKind.heap)
+                    && drained[i].kind != ResourceKind.heap
+                    && drained[i].kind != ResourceKind.bindless_tex
+                    && drained[i].kind != ResourceKind.bindless_buf
+                    && drained[i].kind != ResourceKind.bindless_samp)
                 {
                     destroy_retired_entry<B>(raw_dev, drained[i]);
                 }

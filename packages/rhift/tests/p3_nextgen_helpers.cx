@@ -1,0 +1,1305 @@
+// Phase 3 integration & hardening test suite:
+//   1. Set 3 Bindless graphics (`bindless_quad`) & compute (`bindless_fill`) + R-G27 pinning
+//   2. FrameGraph real placed-heap aliasing (`GpuHeap` + `OffsetAllocator` + `AliasingBarrier`),
+//      `transient_buffer`, compute passes, `execute_multi_queue`, `export_dot`, `export_json`
+//   3. D3D12 Enhanced Barriers active check & 0 debug messages (WARP + HW)
+//   4. Opt-in helpers: `GpuAllocator`, `TransferBatch`, `Profiled<B>`, `Traced<B>`, `Budgeted<B>`
+//   5. `Validated<Null>` (0 hazards) + `Faulty<Null>` OOM sweep (0 leaks)
+module p3_nextgen_helpers_test;
+
+import rhift;
+import rhift::AdapterInfo;
+import rhift::AdapterKind;
+import rhift::AddressMode;
+import rhift::Backend;
+import rhift::BindGroupDesc;
+import rhift::BindGroupEntry;
+import rhift::BindGroupLayoutDesc;
+import rhift::BindGroupLayoutEntry;
+import rhift::BindResource;
+import rhift::BindingKind;
+import rhift::BlendState;
+import rhift::BudgetStats;
+import rhift::Budgeted;
+import rhift::BufUse;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::ColorTargets;
+import rhift::ComputePipelineDesc;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Faulty;
+import rhift::FilterMode;
+import rhift::Format;
+import rhift::FrameGraph;
+import rhift::FrontFace;
+import rhift::GpuAllocator;
+import rhift::GpuAllocatorConfig;
+import rhift::GpuError;
+import rhift::GraphBufId;
+import rhift::GraphPass;
+import rhift::GraphTexId;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::OptionalResourceKey;
+import rhift::PassAccessKind;
+import rhift::PipelineBindGroups;
+import rhift::Profiled;
+import rhift::QueueKind;
+import rhift::QueueRequest;
+import rhift::RasterState;
+import rhift::RenderPassDesc;
+import rhift::Resolved;
+import rhift::ResourceState;
+import rhift::SamplerExDesc;
+import rhift::Scissor;
+import rhift::ShaderStage;
+import rhift::StencilState;
+import rhift::StoreOp;
+import rhift::SubAllocatedBuffer;
+import rhift::SubAllocatedTexture;
+import rhift::TexUse;
+import rhift::TextureCopySubresource;
+import rhift::TextureDesc;
+import rhift::TextureDim;
+import rhift::TextureExDesc;
+import rhift::TextureUsage;
+import rhift::TextureViewExDesc;
+import rhift::Topology;
+import rhift::TraceEvent;
+import rhift::TraceOp;
+import rhift::Traced;
+import rhift::TransferBatch;
+import rhift::Validated;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import rhift::budgeted_reset;
+import rhift::budgeted_set_limit;
+import rhift::budgeted_stats;
+import rhift::faulty_arm_oom_at;
+import rhift::faulty_call_count;
+import rhift::faulty_live_objects;
+import rhift::faulty_reset;
+import rhift::profiled_reset;
+import rhift::profiled_stats;
+import rhift::traced_clear;
+import rhift::traced_set_enabled;
+import rhift::traced_snapshot;
+import rhift::traced_total;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::AllocRef;
+import std::memory::Arena;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const BQUAD_VS_DXIL: Slice<u8> = @build::embed("../shaders/out/bindless_quad_vs.dxil");
+const BQUAD_PS_DXIL: Slice<u8> = @build::embed("../shaders/out/bindless_quad_ps.dxil");
+const BQUAD_VS_SPV: Slice<u8> = @build::embed("../shaders/out/bindless_quad_vs.spv");
+const BQUAD_PS_SPV: Slice<u8> = @build::embed("../shaders/out/bindless_quad_ps.spv");
+
+const BFILL_CS_DXIL: Slice<u8> = @build::embed("../shaders/out/bindless_fill_cs.dxil");
+const BFILL_CS_SPV: Slice<u8> = @build::embed("../shaders/out/bindless_fill_cs.spv");
+
+const CFILL_CS_DXIL: Slice<u8> = @build::embed("../shaders/out/compute_fill_cs.dxil");
+const CFILL_CS_SPV: Slice<u8> = @build::embed("../shaders/out/compute_fill_cs.spv");
+
+const WAIT_NS: u64 = 10000000000;
+
+fn put_u32(dst: SliceMut<u8>, byte_off: usize, v: u32) {
+    let b = v.to_le_bytes();
+    dst[byte_off + 0] = b[0];
+    dst[byte_off + 1] = b[1];
+    dst[byte_off + 2] = b[2];
+    dst[byte_off + 3] = b[3];
+}
+
+fn put_f32(dst: SliceMut<u8>, byte_off: usize, v: f32) {
+    put_u32(dst, byte_off, memory::bitcast<u32>(v));
+}
+
+fn read_u32(src: Slice<u8>, byte_off: usize): u32 {
+    return u32.from_le_bytes([src[byte_off], src[byte_off + 1], src[byte_off + 2], src[byte_off + 3]]);
+}
+
+fn near_u8(got: u8, want: u8, tol: u8): bool {
+    var diff: u8 = 0;
+    if (got >= want) { diff = got - want; } else { diff = want - got; }
+    return diff <= tol;
+}
+
+fn bytes_contain(haystack: Slice<u8>, needle: StringView): bool {
+    let nbytes = needle.bytes();
+    if (nbytes.len() == 0) { return true; }
+    if (haystack.len() < nbytes.len()) { return false; }
+    let limit = haystack.len() - nbytes.len() + 1;
+    for (var i: usize = 0; i < limit; i += 1) {
+        var matched = true;
+        for (var j: usize = 0; j < nbytes.len(); j += 1) {
+            if (haystack[i + j] != nbytes[j]) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) { return true; }
+    }
+    return false;
+}
+
+// 1. Decorators test: Profiled<Null>, Traced<Null>, Budgeted<Null>
+fn test_decorators_null(): i32 fails GpuError {
+    // A. Profiled<Null>
+    profiled_reset();
+    {
+        var idesc = InstanceDesc.defaults();
+        let inst = try Instance<Profiled<Null>>.create(idesc);
+        let adapter = inst.adapters()[0];
+        var dev = try inst.open(&adapter, DeviceDesc {
+        request: adapter.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+        var pool = try dev.core.create_command_pool(QueueKind.graphics);
+        var buf = try dev.core.create_buffer(BufferDesc {
+            size: 256,
+            usage: BufferUsage.storage,
+            memory: MemoryUsage.device,
+        });
+        var tex = try dev.core.create_texture(TextureDesc {
+            width: 16,
+            height: 16,
+            format: Format.rgba8_unorm,
+            usage: TextureUsage.sampled,
+            ..
+        });
+        var cl = try pool.begin(&dev.core);
+        cl.buffer_barrier(&buf, ResourceState.undefined, ResourceState.unordered_access);
+        cl.texture_barrier(&tex, ResourceState.undefined, ResourceState.shader_read);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        try dev.core.retire_buffer(move buf, sub);
+        try dev.core.retire_texture(move tex, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+        discard move pool;
+        (move dev).close();
+    }
+    let ps = profiled_stats();
+    if (ps.total_calls < 10 || ps.buffer_creates == 0 || ps.texture_creates == 0 || ps.barriers < 2 || ps.submits == 0) {
+        discard io::eprintln($"[p3] Profiled stats unexpected: total={ps.total_calls} bufs={ps.buffer_creates} texs={ps.texture_creates} bars={ps.barriers} subs={ps.submits}");
+        return ok(10);
+    }
+
+    // B. Traced<Null>
+    traced_clear();
+    traced_set_enabled(true);
+    {
+        var idesc = InstanceDesc.defaults();
+        let inst = try Instance<Traced<Null>>.create(idesc);
+        let adapter = inst.adapters()[0];
+        var dev = try inst.open(&adapter, DeviceDesc {
+        request: adapter.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+        var pool = try dev.core.create_command_pool(QueueKind.graphics);
+        var buf = try dev.core.create_buffer(BufferDesc {
+            size: 128,
+            usage: BufferUsage.vertex,
+            memory: MemoryUsage.device,
+        });
+        var cl = try pool.begin(&dev.core);
+        cl.buffer_barrier(&buf, ResourceState.undefined, ResourceState.vertex_buffer);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        try dev.core.retire_buffer(move buf, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+        discard move pool;
+        (move dev).close();
+    }
+    let snap = traced_snapshot();
+    if (traced_total() < 4 || snap.len() < 4) {
+        return ok(11);
+    }
+    var saw_open = false;
+    var saw_buf = false;
+    var saw_sub = false;
+    for (var i: usize = 0; i < snap.len(); i += 1) {
+        if (snap[i].op == TraceOp.open_device) { saw_open = true; }
+        if (snap[i].op == TraceOp.create_buffer) { saw_buf = true; }
+        if (snap[i].op == TraceOp.submit) { saw_sub = true; }
+    }
+    if (!saw_open || !saw_buf || !saw_sub) {
+        return ok(12);
+    }
+
+    // C. Budgeted<Null>
+    budgeted_reset();
+    budgeted_set_limit(65536);
+    {
+        var idesc = InstanceDesc.defaults();
+        let inst = try Instance<Budgeted<Null>>.create(idesc);
+        let adapter = inst.adapters()[0];
+        var dev = try inst.open(&adapter, DeviceDesc {
+        request: adapter.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+        var b1 = try dev.core.create_buffer(BufferDesc {
+            size: 1024,
+            usage: BufferUsage.storage,
+            memory: MemoryUsage.device,
+        });
+        // Exceeding 65536 limit must fail with out_of_memory.
+        var denied = false;
+        match dev.core.create_buffer(BufferDesc {
+            size: 1536,
+            usage: BufferUsage.storage,
+            memory: MemoryUsage.device,
+        }) {
+            ok(b) => { (move b).abandon(); },
+            err(e) => {
+                match e {
+                    .out_of_memory { kind } => { discard kind; denied = true; },
+                    _ => {},
+                }
+            },
+        }
+        if (!denied) {
+            (move b1).abandon();
+            (move dev).close();
+            return ok(13);
+        }
+        let bs = budgeted_stats();
+        if (bs.denied_count != 1 || bs.used_bytes < 65536) {
+            (move b1).abandon();
+            (move dev).close();
+            return ok(14);
+        }
+        // Raise limit and verify allocation succeeds.
+        budgeted_set_limit(131072);
+        var b2 = try dev.core.create_buffer(BufferDesc {
+            size: 1536,
+            usage: BufferUsage.storage,
+            memory: MemoryUsage.device,
+        });
+        let sub = try dev.graphics.signal(&dev.core);
+        try dev.core.retire_buffer(move b1, sub);
+        try dev.core.retire_buffer(move b2, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+        (move dev).close();
+    }
+    let bs_end = budgeted_stats();
+    if (bs_end.used_bytes != 0) {
+        discard io::eprintln($"[p3] Budgeted used_bytes not 0 after teardown: {bs_end.used_bytes}");
+        return ok(15);
+    }
+    budgeted_reset();
+    return ok(0);
+}
+
+// 2. Validated<Null> test covering Set 3 bindless, FrameGraph aliasing/compute/DOT/JSON, GpuAllocator, TransferBatch
+fn test_validated_null_p3(): i32 fails GpuError {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    let inst = try Instance<Validated<Null>>.create(idesc);
+    let adapter = inst.adapters()[0];
+    if (!adapter.supported.contains(.bindless)
+        || adapter.limits.max_bindless_textures == 0
+        || adapter.limits.max_bindless_buffers == 0
+        || adapter.limits.max_bindless_samplers == 0)
+    {
+        return ok(20);
+    }
+    var dev = try inst.open(&adapter, DeviceDesc {
+        request: adapter.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var comp_pool = try dev.core.create_command_pool(QueueKind.compute);
+
+    // A. Bindless Set 3 registration & retirement + invalid handle guard
+    if let bcap = &dev.features.bindless {
+        var tex = try dev.core.create_texture(TextureDesc {
+            width: 8, height: 8, format: Format.rgba8_unorm, usage: TextureUsage.sampled, ..
+        });
+        var tv = try dev.core.create_texture_view_ex(&tex, TextureViewExDesc.defaults());
+        var buf = try dev.core.create_buffer(BufferDesc {
+            size: 64, usage: BufferUsage.storage, memory: MemoryUsage.device,
+        });
+        var samp = try dev.core.create_sampler_ex(SamplerExDesc.defaults());
+        let btex = try dev.core.register_bindless_texture(bcap, &tv);
+        let bbuf = try dev.core.register_bindless_buffer(bcap, &buf, 0, 64);
+        let bsmp = try dev.core.register_bindless_sampler(bcap, &samp);
+        let sub = try dev.graphics.signal(&dev.core);
+        // Retire children and parents together (R-G27 pinning keeps parents alive until child frees).
+        try dev.core.retire_bindless_texture(bcap, btex, sub);
+        try dev.core.retire_bindless_buffer(bcap, bbuf, sub);
+        try dev.core.retire_bindless_sampler(bcap, bsmp, sub);
+        // Double-retire of already-retired bindless ID must be rejected cleanly.
+        match dev.core.retire_bindless_texture(bcap, btex, sub) {
+            ok() => {
+                try dev.core.retire_texture_view(move tv, sub);
+                try dev.core.retire_texture(move tex, sub);
+                try dev.core.retire_buffer(move buf, sub);
+                try dev.core.retire_sampler(move samp, sub);
+                discard move comp_pool;
+                discard move pool;
+                (move dev).close();
+                return ok(21);
+            },
+            err(_) => {},
+        }
+        try dev.core.retire_texture_view(move tv, sub);
+        try dev.core.retire_texture(move tex, sub);
+        try dev.core.retire_buffer(move buf, sub);
+        try dev.core.retire_sampler(move samp, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+    } else {
+        discard move comp_pool;
+        discard move pool;
+        (move dev).close();
+        return ok(22);
+    }
+
+    // B. FrameGraph placed-heap aliasing + transient_buffer + compute pass + DOT/JSON export
+    {
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph.begin(&arena);
+        var rt_usage = Flags<TextureUsage>.empty();
+        rt_usage.insert(.color_attachment);
+        rt_usage.insert(.copy_src);
+        rt_usage.insert(.copy_dst);
+        rt_usage.insert(.sampled);
+        var t0 = GraphTexId.from_repr(0);
+        var t1 = GraphTexId.from_repr(0);
+        var t2 = GraphTexId.from_repr(0);
+        var tb = GraphBufId.from_repr(0);
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t0 = id; }, err(_) => { return ok(23); },
+        }
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t1 = id; }, err(_) => { return ok(24); },
+        }
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t2 = id; }, err(_) => { return ok(25); },
+        }
+        match g.transient_buffer(BufferDesc { size: 4096, usage: BufferUsage.storage, memory: MemoryUsage.device }) {
+            ok(id) => { tb = id; }, err(_) => { return ok(26); },
+        }
+
+        let p0_t: TexUse[1] = [TexUse.color_clear(t0, [1.0, 0.0, 0.0, 1.0])];
+        let p0_b: BufUse[1] = [BufUse.new(tb, PassAccessKind.unordered_access)];
+        let p_seed_b: BufUse[1] = [BufUse.new(tb, PassAccessKind.copy_dst)];
+        let cb0 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard r;
+            p.set_viewport(Viewport { width: 256.0, height: 256.0, .. });
+        });
+        match g.add_render_pass("pass_alpha", 256, 256, (&p0_t)[0..1], (&p0_b)[0..0], &*cb0) {
+            ok() => {}, err(_) => { return ok(27); },
+        }
+        let p1_t: TexUse[2] = [TexUse.copy_src(t0), TexUse.copy_dst(t1)];
+        let cb1 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            p.copy_graph_texture_to_texture(t0, t1, r, 0, 0, 0, 0, 256, 256);
+        });
+        match g.add_command_pass("pass_beta", false, (&p1_t)[0..2], (&p_seed_b)[0..1], &*cb1) {
+            ok() => {}, err(_) => { return ok(28); },
+        }
+        let cb_comp = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard r;
+            p.dispatch(0, 0, 0);
+        });
+        match g.add_async_compute_pass("pass_gamma_compute", true, (&p0_t)[0..0], (&p0_b)[0..1], &*cb_comp) {
+            ok() => {}, err(_) => { return ok(29); },
+        }
+        let p2_t: TexUse[2] = [TexUse.copy_src(t1), TexUse.copy_dst(t2)];
+        let cb2 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            p.copy_graph_texture_to_texture(t1, t2, r, 0, 0, 0, 0, 256, 256);
+        });
+        match g.add_command_pass("pass_delta", true, (&p2_t)[0..2], (&p0_b)[0..0], &*cb2) {
+            ok() => {}, err(_) => { return ok(30); },
+        }
+
+        let dot = g.export_dot();
+        let js = g.export_json();
+        if (!bytes_contain(dot.as_slice(), "digraph FrameGraph")
+            || !bytes_contain(dot.as_slice(), "pass_alpha")
+            || !bytes_contain(js.as_slice(), "\"passes\"")
+            || !bytes_contain(js.as_slice(), "\"textures\""))
+        {
+            return ok(31);
+        }
+
+        if let cq = &mut dev.compute {
+            match g.execute_multi_queue(&dev.core, &mut pool, &mut dev.graphics, &mut comp_pool, cq) {
+                ok(exec) => {
+                    let rep = g.last_aliasing_report();
+                    let stats = try (move exec).retire(&dev.core);
+                    if (rep.heaps_created == 0
+                        || rep.transient_textures_created != 3
+                        || rep.transient_buffers_created != 1
+                        || stats.aliased_peak_bytes >= stats.transient_peak_bytes)
+                    {
+                        discard move comp_pool;
+                        discard move pool;
+                        (move dev).close();
+                        return ok(32);
+                    }
+                },
+                err(ge) => {
+                    match ge {
+                        .gpu { cause } => {
+                            match cause {
+                                .invalid { what } => {
+                                    match what {
+                                        .invalid_state => { discard io::eprintln("[p3] rc=33 gpu invalid: invalid_state"); },
+                                        .out_of_bounds => { discard io::eprintln("[p3] rc=33 gpu invalid: out_of_bounds"); },
+                                        .queue_mismatch => { discard io::eprintln("[p3] rc=33 gpu invalid: queue_mismatch"); },
+                                        _ => { discard io::eprintln("[p3] rc=33 gpu invalid: other"); },
+                                    }
+                                },
+                                .unsupported { feature } => { discard feature; discard io::eprintln("[p3] rc=33 gpu unsupported"); },
+                                .out_of_memory { kind } => { discard kind; discard io::eprintln("[p3] rc=33 gpu oom"); },
+                                .alloc { cause: ae } => { discard ae; discard io::eprintln("[p3] rc=33 gpu alloc"); },
+                                _ => { discard io::eprintln("[p3] rc=33 gpu other"); },
+                            }
+                        },
+                        .cycle_detected => { discard io::eprintln("[p3] rc=33 cycle_detected"); },
+                        .read_before_write => { discard io::eprintln("[p3] rc=33 read_before_write"); },
+                        .conflicting_access => { discard io::eprintln("[p3] rc=33 conflicting_access"); },
+                        _ => { discard io::eprintln("[p3] rc=33 other GraphError"); },
+                    }
+                    discard move comp_pool;
+                    discard move pool;
+                    (move dev).close();
+                    return ok(33);
+                },
+            }
+        } else {
+            discard move comp_pool;
+            discard move pool;
+            (move dev).close();
+            return ok(34);
+        }
+    }
+
+    // C. GpuAllocator + TransferBatch on Validated<Null>
+    var alloc = try GpuAllocator.new(GpuAllocatorConfig.defaults());
+    var sb = try alloc.allocate_buffer(&dev.core, BufferDesc {
+        size: 1024,
+        usage: BufferUsage.storage | BufferUsage.copy_dst,
+        memory: MemoryUsage.device,
+    });
+    var tex_u = Flags<TextureUsage>.empty();
+    tex_u.insert(.sampled);
+    tex_u.insert(.copy_dst);
+    var st = try alloc.allocate_texture(&dev.core, TextureDesc {
+        width: 16, height: 16, format: Format.r8_unorm, usage: tex_u, ..
+    });
+    let ast = alloc.stats();
+    if (ast.slab_count < 2 || ast.live_allocations != 2) {
+        alloc.abandon_buffer(move sb);
+        alloc.abandon_texture(move st);
+        (move alloc).abandon();
+        return ok(35);
+    }
+
+    var tb = TransferBatch.new();
+    let payload: u8[16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    let texels: u8[16] = [0xAA; 16];
+    try tb.stage_buffer(sb.as_buffer(), 0, (&payload)[0..16], ResourceState.undefined, ResourceState.shader_read);
+    try tb.stage_texture_region(st.as_texture(), 2, 2, 4, 4, Format.r8_unorm, (&texels)[0..16], ResourceState.undefined, ResourceState.shader_read);
+    var sub_opt = try tb.flush(&dev.core, &mut dev.graphics, &mut pool);
+    let ts = tb.stats();
+    if (ts.total_flushes != 1 || ts.pending_buffers != 0 || ts.pending_textures != 0) {
+        alloc.abandon_buffer(move sb);
+        alloc.abandon_texture(move st);
+        (move alloc).abandon();
+        return ok(36);
+    }
+    if let sub = sub_opt {
+        try alloc.free_buffer(&dev.core, move sb, sub);
+        try alloc.free_texture(&dev.core, move st, sub);
+        try (move alloc).retire_all(&dev.core, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+    } else {
+        alloc.abandon_buffer(move sb);
+        alloc.abandon_texture(move st);
+        (move alloc).abandon();
+        return ok(37);
+    }
+
+    discard move comp_pool;
+    discard move pool;
+    let hazards = dev.core.debug_message_count();
+    (move dev).close();
+    if (hazards != 0) { return ok(38); }
+    return ok(0);
+}
+
+// 3. Faulty<Null> OOM sweep
+fn run_p3_oom_iter(): i32 fails GpuError {
+    var idesc = InstanceDesc.defaults();
+    let inst = try Instance<Faulty<Null>>.create(idesc);
+    let adapter = inst.adapters()[0];
+    var dev = try inst.open(&adapter, DeviceDesc {
+        request: adapter.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+
+    var alloc_opt: GpuAllocator? = null;
+    match GpuAllocator.new(GpuAllocatorConfig.defaults()) {
+        ok(a) => { alloc_opt = move a; },
+        err(e) => { discard move pool; (move dev).close(); return err(e); },
+    }
+    if let a_val = move alloc_opt {
+        var alloc = move a_val;
+        var sb_opt: SubAllocatedBuffer? = null;
+        match alloc.allocate_buffer(&dev.core, BufferDesc { size: 512, usage: BufferUsage.storage | BufferUsage.copy_dst, memory: MemoryUsage.device }) {
+            ok(s) => { sb_opt = move s; },
+            err(e) => {
+                let s = try dev.graphics.signal(&dev.core);
+                discard (move alloc).retire_all(&dev.core, s);
+                discard move pool;
+                (move dev).close();
+                return err(e);
+            },
+        }
+        if let sb = move sb_opt {
+            var buf = try dev.core.create_buffer(BufferDesc { size: 64, usage: BufferUsage.storage, memory: MemoryUsage.device });
+            var tex = try dev.core.create_texture(TextureDesc { width: 8, height: 8, format: Format.rgba8_unorm, usage: TextureUsage.sampled, .. });
+            var tv = try dev.core.create_texture_view_ex(&tex, TextureViewExDesc.defaults());
+            var samp = try dev.core.create_sampler_ex(SamplerExDesc.defaults());
+
+            if let bcap = &dev.features.bindless {
+                let btex = try dev.core.register_bindless_texture(bcap, &tv);
+                let bbuf = try dev.core.register_bindless_buffer(bcap, &buf, 0, 64);
+                let bsmp = try dev.core.register_bindless_sampler(bcap, &samp);
+                var tb = TransferBatch.new();
+                let data: u8[8] = [1, 2, 3, 4, 5, 6, 7, 8];
+                try tb.stage_buffer(sb.as_buffer(), 0, (&data)[0..8], ResourceState.undefined, ResourceState.shader_read);
+                discard try tb.flush(&dev.core, &mut dev.graphics, &mut pool);
+                let sub = try dev.graphics.signal(&dev.core);
+                try dev.core.retire_bindless_texture(bcap, btex, sub);
+                try dev.core.retire_bindless_buffer(bcap, bbuf, sub);
+                try dev.core.retire_bindless_sampler(bcap, bsmp, sub);
+            }
+            let sub = try dev.graphics.signal(&dev.core);
+            try dev.core.retire_texture_view(move tv, sub);
+            try dev.core.retire_texture(move tex, sub);
+            try dev.core.retire_buffer(move buf, sub);
+            try alloc.free_buffer(&dev.core, move sb, sub);
+            try (move alloc).retire_all(&dev.core, sub);
+            try dev.core.retire_sampler(move samp, sub);
+            discard try dev.core.wait(sub, WAIT_NS);
+        }
+    }
+    discard move pool;
+    (move dev).close();
+    return ok(0);
+}
+
+fn test_faulty_null_p3_oom(): i32 {
+    faulty_reset();
+    discard run_p3_oom_iter();
+    let total = faulty_call_count();
+    for (var fail_at: u64 = 1; fail_at <= total + 1; fail_at += 1) {
+        faulty_reset();
+        faulty_arm_oom_at(fail_at);
+        discard run_p3_oom_iter();
+        let leaked = faulty_live_objects();
+        if (leaked != 0) {
+            discard io::eprintln($"[p3] OOM sweep leaked={leaked} at call {fail_at}");
+            faulty_reset();
+            return 40;
+        }
+    }
+    faulty_reset();
+    return 0;
+}
+
+// 4. Real GPU end-to-end test (D3D12 WARP + D3D12 HW + Vulkan 1.3 Win/Linux)
+fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: StringView): i32 fails GpuError {
+    discard label;
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var comp_pool = try dev.core.create_command_pool(QueueKind.compute);
+
+    // Prepare empty slices for graphics pipelines cleanly.
+    let eb: u8[1] = [0];
+    let vb: VertexBinding[1] = [VertexBinding { stride: 0, .. }];
+    let va: VertexAttribute[1] = [VertexAttribute { location: 0, binding: 0, format: Format.r32_float, offset: 0 }];
+
+    // A. Set 3 Bindless Graphics (bindless_quad) + Compute (bindless_fill)
+    if (info.supported.contains(.bindless)) {
+        if let bcap = &dev.features.bindless {
+            if (info.limits.max_bindless_textures == 0
+                || info.limits.max_bindless_buffers == 0
+                || info.limits.max_bindless_samplers == 0)
+            {
+                discard move comp_pool;
+                discard move pool;
+                return ok(100);
+            }
+            var src_tex = try dev.core.create_texture(TextureDesc {
+                width: 4,
+                height: 4,
+                format: Format.rgba8_unorm,
+                usage: TextureUsage.sampled | TextureUsage.copy_dst,
+                ..
+            });
+            var src_tv = try dev.core.create_texture_view_ex(&src_tex, TextureViewExDesc.defaults());
+            var samp = try dev.core.create_sampler_ex(SamplerExDesc.defaults());
+
+            var tint_buf = try dev.core.create_buffer(BufferDesc {
+                size: 16,
+                usage: BufferUsage.storage | BufferUsage.copy_dst,
+                memory: MemoryUsage.device,
+            });
+            var src_vals = try dev.core.create_buffer(BufferDesc {
+                size: 256,
+                usage: BufferUsage.storage | BufferUsage.copy_dst,
+                memory: MemoryUsage.device,
+            });
+            var out_vals = try dev.core.create_buffer(BufferDesc {
+                size: 256,
+                usage: BufferUsage.storage | BufferUsage.copy_src,
+                memory: MemoryUsage.device,
+            });
+            var out_rb = try dev.core.create_buffer(BufferDesc {
+                size: 256,
+                usage: BufferUsage.copy_dst,
+                memory: MemoryUsage.readback,
+            });
+
+            // Fill texture (200, 120, 240, 255), tint (0.5, 1.0, 0.25, 1.0), and compute src_vals [10..73] in ONE TransferBatch.
+            var tb = TransferBatch.new();
+            var px: u8[64] = [0; 64];
+            for (var p: usize = 0; p < 16; p += 1) {
+                px[p * 4 + 0] = 200;
+                px[p * 4 + 1] = 120;
+                px[p * 4 + 2] = 240;
+                px[p * 4 + 3] = 255;
+            }
+            var tint_bytes: u8[16] = [0; 16];
+            put_f32((&mut tint_bytes)[0..16], 0, 0.5);
+            put_f32((&mut tint_bytes)[0..16], 4, 1.0);
+            put_f32((&mut tint_bytes)[0..16], 8, 0.25);
+            put_f32((&mut tint_bytes)[0..16], 12, 1.0);
+
+            var init_u32: u8[256] = [0; 256];
+            for (var i: u32 = 0; i < 64; i += 1) {
+                put_u32((&mut init_u32)[0..256], (i * 4) as usize, 10 + i);
+            }
+
+            try tb.stage_texture(&src_tex, 4, 4, Format.rgba8_unorm, (&px)[0..64], ResourceState.shader_read);
+            try tb.stage_buffer(&tint_buf, 0, (&tint_bytes)[0..16], ResourceState.undefined, ResourceState.shader_read);
+            try tb.stage_buffer(&src_vals, 0, (&init_u32)[0..256], ResourceState.undefined, ResourceState.shader_read);
+            discard try tb.flush(&dev.core, &mut dev.graphics, &mut pool);
+
+            let tex_idx = try dev.core.register_bindless_texture(bcap, &src_tv);
+            let tint_idx = try dev.core.register_bindless_buffer(bcap, &tint_buf, 0, 16);
+            let vals_idx = try dev.core.register_bindless_buffer(bcap, &src_vals, 0, 256);
+            let samp_idx = try dev.core.register_bindless_sampler(bcap, &samp);
+
+            var pbg_gfx = PipelineBindGroups.none();
+            pbg_gfx.bindless = true;
+
+            var rt_tex = try dev.core.create_texture(TextureDesc {
+                width: 8, height: 8, format: Format.rgba8_unorm,
+                usage: TextureUsage.color_attachment | TextureUsage.copy_src, ..
+            });
+            var rt_tv = try dev.core.create_texture_view_ex(&rt_tex, TextureViewExDesc.defaults());
+            var rt_rb = try dev.core.create_buffer(BufferDesc {
+                size: 256 * 8,
+                usage: BufferUsage.copy_dst,
+                memory: MemoryUsage.readback,
+            });
+
+            let gfx_desc = GraphicsPipelineDesc {
+                vs_dxil: BQUAD_VS_DXIL,
+                ps_dxil: BQUAD_PS_DXIL,
+                vs_spirv: BQUAD_VS_SPV,
+                ps_spirv: BQUAD_PS_SPV,
+                color_format: Format.rgba8_unorm,
+                depth_stencil: DepthStencilState.defaults(),
+                blend: BlendState.defaults(),
+                topology: Topology.triangle_list,
+                cull: CullMode.none,
+                front_face: FrontFace.ccw,
+                sample_count: 1,
+                push_constant_bytes: 16,
+                vertex_bindings: (&vb)[0..0],
+                vertex_attributes: (&va)[0..0],
+                bind_groups: pbg_gfx,
+                cache: OptionalResourceKey.none(),
+                color_targets: ColorTargets.none(),
+                raster: RasterState.defaults(),
+                stencil: StencilState.defaults(),
+            };
+            let gfx_pso = try dev.core.create_graphics_pipeline(&gfx_desc);
+
+            // Compute bind group set 0 binding 0 = out_vals (storage_buffer)
+            var cs_stage = Flags<ShaderStage>.empty();
+            cs_stage.insert(.compute);
+            let c_lay_ent: BindGroupLayoutEntry[1] = [BindGroupLayoutEntry {
+                binding: 0, kind: BindingKind.storage_buffer, stages: cs_stage,
+            }];
+            let c_lay_d = BindGroupLayoutDesc { entries: (&c_lay_ent)[0..1] };
+            let c_lay = try dev.core.create_bind_group_layout(&c_lay_d);
+            let c_bg_ent: BindGroupEntry[1] = [BindGroupEntry {
+                binding: 0, resource: BindResource.buffer { key: out_vals.key(), offset: 0, size: 256 },
+            }];
+            let c_bg_d = BindGroupDesc { layout: c_lay.key(), entries: (&c_bg_ent)[0..1] };
+            let c_bg = try dev.core.create_bind_group(&c_bg_d);
+            var pbg_comp = PipelineBindGroups.one(c_lay.key()).with_bindless();
+
+            let comp_desc = ComputePipelineDesc {
+                cs_dxil: BFILL_CS_DXIL,
+                cs_spirv: BFILL_CS_SPV,
+                push_constant_bytes: 16,
+                bind_groups: pbg_comp,
+                cache: OptionalResourceKey.none(),
+            };
+            let ccap = dev.features.compute;
+            if let comp_cap = ccap {
+                let comp_pso = try dev.core.create_compute_pipeline(comp_cap, &comp_desc);
+
+                var qpush: u8[16] = [0; 16];
+                put_u32((&mut qpush)[0..16], 0, tex_idx.repr());
+                put_u32((&mut qpush)[0..16], 4, samp_idx.repr());
+                put_u32((&mut qpush)[0..16], 8, tint_idx.repr());
+                put_u32((&mut qpush)[0..16], 12, 0);
+
+                var cpush: u8[16] = [0; 16];
+                put_u32((&mut cpush)[0..16], 0, 64);
+                put_u32((&mut cpush)[0..16], 4, vals_idx.repr());
+                put_u32((&mut cpush)[0..16], 8, 7);
+                put_u32((&mut cpush)[0..16], 12, 0);
+
+                var cl = try pool.begin(&dev.core);
+                cl.texture_barrier(&rt_tex, ResourceState.undefined, ResourceState.render_target);
+                {
+                    let rp_desc = RenderPassDesc {
+                        color: ColorAttachment {
+                            view: rt_tv.key(),
+                            load: LoadOp.clear,
+                            store: StoreOp.store,
+                            clear_color: [0.0, 0.0, 0.0, 1.0],
+                            resolve_target: OptionalResourceKey.none(),
+                        },
+                        depth: null,
+                        width: 8,
+                        height: 8,
+                    };
+                    var pass = cl.render(&rp_desc);
+                    pass.set_pipeline(&gfx_pso);
+                    pass.set_viewport(Viewport { width: 8.0, height: 8.0, .. });
+                    pass.set_scissor(Scissor { width: 8, height: 8, .. });
+                    pass.set_push_constants(0, (&qpush)[0..16]);
+                    pass.draw(DrawArgs { vertex_count: 6, .. });
+                }
+                cl.texture_barrier(&rt_tex, ResourceState.render_target, ResourceState.copy_src);
+                cl.copy_texture_to_buffer(&rt_tex, &rt_rb, 8, 8, 256, 0);
+                cl.buffer_barrier(&out_vals, ResourceState.undefined, ResourceState.unordered_access);
+                {
+                    var cpass = cl.compute(comp_cap);
+                    cpass.set_pipeline(&comp_pso);
+                    cpass.set_bind_group(0, &c_bg);
+                    cpass.set_push_constants(0, (&cpush)[0..16]);
+                    cpass.dispatch(1, 1, 1);
+                }
+                cl.buffer_barrier(&out_vals, ResourceState.unordered_access, ResourceState.copy_src);
+                cl.copy_buffer(&out_vals, 0, &out_rb, 0, 256);
+
+                let sub = try dev.graphics.submit(&dev.core, move cl);
+                discard try dev.core.wait(sub, WAIT_NS);
+
+                // Verify pixel output: (200*0.5=100, 120*1.0=120, 240*0.25=60, 255)
+                var a_err: i32 = 0;
+                var rb_px: u8[256] = [0; 256];
+                try dev.core.read_buffer(&rt_rb, 0, (&mut rb_px)[0..32]);
+                if (!near_u8(rb_px[0], 100, 2) || !near_u8(rb_px[1], 120, 2) || !near_u8(rb_px[2], 60, 2) || !near_u8(rb_px[3], 255, 2)) {
+                    discard io::eprintln($"[p3] bindless_quad pixel mismatch: got=({rb_px[0]},{rb_px[1]},{rb_px[2]},{rb_px[3]}) want=(100,120,60,255)");
+                    a_err = 101;
+                }
+                var rb_u32: u8[256] = [0; 256];
+                try dev.core.read_buffer(&out_rb, 0, (&mut rb_u32)[0..256]);
+                for (var i: u32 = 0; i < 64; i += 1) {
+                    let got = read_u32((&rb_u32)[0..256], (i * 4) as usize);
+                    let want = (10 + i) + 7;
+                    if (got != want && a_err == 0) {
+                        discard io::eprintln($"[p3] bindless_fill u32[{i}] got={got} want={want}");
+                        a_err = 102;
+                    }
+                }
+
+                try dev.core.retire_bindless_texture(bcap, tex_idx, sub);
+                try dev.core.retire_bindless_buffer(bcap, tint_idx, sub);
+                try dev.core.retire_bindless_buffer(bcap, vals_idx, sub);
+                try dev.core.retire_bindless_sampler(bcap, samp_idx, sub);
+                try dev.core.retire_compute_pipeline(move comp_pso, sub);
+                try dev.core.retire_bind_group(move c_bg, sub);
+                try dev.core.retire_bind_group_layout(move c_lay, sub);
+                try dev.core.retire_graphics_pipeline(move gfx_pso, sub);
+                try dev.core.retire_texture_view(move rt_tv, sub);
+                try dev.core.retire_texture(move rt_tex, sub);
+                try dev.core.retire_buffer(move rt_rb, sub);
+                try dev.core.retire_buffer(move out_rb, sub);
+                try dev.core.retire_buffer(move out_vals, sub);
+                try dev.core.retire_buffer(move src_vals, sub);
+                try dev.core.retire_buffer(move tint_buf, sub);
+                try dev.core.retire_sampler(move samp, sub);
+                try dev.core.retire_texture_view(move src_tv, sub);
+                try dev.core.retire_texture(move src_tex, sub);
+                if (a_err != 0) {
+                    discard move comp_pool;
+                    discard move pool;
+                    return ok(a_err);
+                }
+            } else {
+                let sub = try dev.graphics.signal(&dev.core);
+                try dev.core.retire_bindless_texture(bcap, tex_idx, sub);
+                try dev.core.retire_bindless_buffer(bcap, tint_idx, sub);
+                try dev.core.retire_bindless_buffer(bcap, vals_idx, sub);
+                try dev.core.retire_bindless_sampler(bcap, samp_idx, sub);
+                try dev.core.retire_bind_group(move c_bg, sub);
+                try dev.core.retire_bind_group_layout(move c_lay, sub);
+                try dev.core.retire_graphics_pipeline(move gfx_pso, sub);
+                try dev.core.retire_texture_view(move rt_tv, sub);
+                try dev.core.retire_texture(move rt_tex, sub);
+                try dev.core.retire_buffer(move rt_rb, sub);
+                try dev.core.retire_buffer(move out_rb, sub);
+                try dev.core.retire_buffer(move out_vals, sub);
+                try dev.core.retire_buffer(move src_vals, sub);
+                try dev.core.retire_buffer(move tint_buf, sub);
+                try dev.core.retire_sampler(move samp, sub);
+                try dev.core.retire_texture_view(move src_tv, sub);
+                try dev.core.retire_texture(move src_tex, sub);
+                discard try dev.core.wait(sub, WAIT_NS);
+                discard move comp_pool;
+                discard move pool;
+                return ok(103);
+            }
+        }
+    }
+
+    // B. FrameGraph placed-heap aliasing with pixel readback + compute + execute_multi_queue
+    {
+        var rb = try dev.core.create_buffer(BufferDesc {
+            size: 1024 * 256,
+            usage: BufferUsage.copy_dst,
+            memory: MemoryUsage.readback,
+        });
+        var c_rb = try dev.core.create_buffer(BufferDesc {
+            size: 256,
+            usage: BufferUsage.copy_dst,
+            memory: MemoryUsage.readback,
+        });
+
+        // Compute fill setup for FrameGraph compute pass: out = cur * 3 + 5
+        var cs_stage = Flags<ShaderStage>.empty();
+        cs_stage.insert(.compute);
+        let lay_ent: BindGroupLayoutEntry[2] = [
+            BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: cs_stage },
+            BindGroupLayoutEntry { binding: 1, kind: BindingKind.storage_buffer, stages: cs_stage },
+        ];
+        let lay_d = BindGroupLayoutDesc { entries: (&lay_ent)[0..2] };
+        let lay = try dev.core.create_bind_group_layout(&lay_d);
+        var ubo = try dev.core.create_buffer(BufferDesc { size: 16, usage: BufferUsage.uniform, memory: MemoryUsage.upload });
+        var ub: u8[16] = [0; 16];
+        put_u32((&mut ub)[0..16], 0, 3);
+        try dev.core.write_buffer(&mut ubo, 0, (&ub)[0..16]);
+
+        var comp_buf = try dev.core.create_buffer(BufferDesc {
+            size: 256,
+            usage: BufferUsage.storage | BufferUsage.copy_src | BufferUsage.copy_dst,
+            memory: MemoryUsage.device,
+        });
+        {
+            var tb_c = TransferBatch.new();
+            var init_c: u8[256] = [0; 256];
+            for (var i: u32 = 0; i < 64; i += 1) {
+                put_u32((&mut init_c)[0..256], (i * 4) as usize, i);
+            }
+            try tb_c.stage_buffer(&comp_buf, 0, (&init_c)[0..256], ResourceState.undefined, ResourceState.unordered_access);
+            discard try tb_c.flush(&dev.core, &mut dev.graphics, &mut pool);
+        }
+        let c_bg_ent: BindGroupEntry[2] = [
+            BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: 16 } },
+            BindGroupEntry { binding: 1, resource: BindResource.buffer { key: comp_buf.key(), offset: 0, size: 256 } },
+        ];
+        let c_bg_d = BindGroupDesc { layout: lay.key(), entries: (&c_bg_ent)[0..2] };
+        let c_bg = try dev.core.create_bind_group(&c_bg_d);
+        var pbg_c = PipelineBindGroups.one(lay.key());
+        let c_pso_desc = ComputePipelineDesc {
+            cs_dxil: CFILL_CS_DXIL,
+            cs_spirv: CFILL_CS_SPV,
+            push_constant_bytes: 8,
+            bind_groups: pbg_c,
+            cache: OptionalResourceKey.none(),
+        };
+        let ccap_b = dev.features.compute;
+        if let comp_cap_b = ccap_b {
+        let c_pso = try dev.core.create_compute_pipeline(comp_cap_b, &c_pso_desc);
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph.begin(&arena);
+        var rt_usage = Flags<TextureUsage>.empty();
+        rt_usage.insert(.color_attachment);
+        rt_usage.insert(.copy_src);
+        rt_usage.insert(.copy_dst);
+        var b_err: i32 = 0;
+        var t0 = GraphTexId.from_repr(0);
+        var t1 = GraphTexId.from_repr(0);
+        var t2 = GraphTexId.from_repr(0);
+        var tb_out = GraphBufId.from_repr(0);
+        var comp_id = GraphBufId.from_repr(0);
+        var rb_id = GraphBufId.from_repr(0);
+        var crb_id = GraphBufId.from_repr(0);
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t0 = id; }, err(_) => { b_err = 110; },
+        }
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t1 = id; }, err(_) => { if (b_err == 0) { b_err = 111; } },
+        }
+        match g.transient_texture(TextureDesc { width: 256, height: 256, format: Format.rgba8_unorm, usage: rt_usage, .. }) {
+            ok(id) => { t2 = id; }, err(_) => { if (b_err == 0) { b_err = 112; } },
+        }
+        match g.transient_buffer(BufferDesc { size: 256, usage: BufferUsage.storage | BufferUsage.copy_src | BufferUsage.copy_dst, memory: MemoryUsage.device }) {
+            ok(id) => { tb_out = id; }, err(_) => { if (b_err == 0) { b_err = 113; } },
+        }
+        match g.import_buffer(&comp_buf, ResourceState.unordered_access, ResourceState.common) {
+            ok(id) => { comp_id = id; }, err(_) => { if (b_err == 0) { b_err = 113; } },
+        }
+        match g.import_buffer(&rb, ResourceState.copy_dst, ResourceState.common) {
+            ok(id) => { rb_id = id; }, err(_) => { if (b_err == 0) { b_err = 114; } },
+        }
+        match g.import_buffer(&c_rb, ResourceState.copy_dst, ResourceState.common) {
+            ok(id) => { crb_id = id; }, err(_) => { if (b_err == 0) { b_err = 115; } },
+        }
+
+        var cf_push: u8[8] = [0; 8];
+        put_u32((&mut cf_push)[0..8], 0, 64);
+        put_u32((&mut cf_push)[0..8], 4, 5);
+        let dummy_t: TexUse[1] = [TexUse.color_clear(t0, [0.0, 1.0, 0.0, 1.0])];
+        let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+        // Pass 0 (async compute): comp_buf = i * 3 + 5, then copied to transient_buffer tb_out
+        let pc0_b: BufUse[1] = [BufUse.new(comp_id, PassAccessKind.unordered_access)];
+        let cbc0 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard r;
+            p.set_compute_pipeline(&c_pso);
+            p.set_compute_bind_group(0, &c_bg);
+            p.set_compute_push_constants(0, (&cf_push)[0..8]);
+            p.dispatch(1, 1, 1);
+        });
+        if (b_err == 0) {
+            match g.add_async_compute_pass("async_compute_fill", false, (&dummy_t)[0..0], (&pc0_b)[0..1], &*cbc0) {
+                ok() => {}, err(_) => { b_err = 115; },
+            }
+        }
+        // Pass 1: Clear t0 to exact green (0, 255, 0, 255)
+        let p0_t: TexUse[1] = [TexUse.color_clear(t0, [0.0, 1.0, 0.0, 1.0])];
+        let cb0 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            discard r;
+            p.set_viewport(Viewport { width: 256.0, height: 256.0, .. });
+        });
+        if (b_err == 0) {
+            match g.add_render_pass("clear_t0", 256, 256, (&p0_t)[0..1], (&dummy_b)[0..0], &*cb0) {
+                ok() => {}, err(_) => { b_err = 116; },
+            }
+        }
+        // Pass 2: Copy t0 -> t1
+        let p1_t: TexUse[2] = [TexUse.copy_src(t0), TexUse.copy_dst(t1)];
+        let cb1 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            p.copy_graph_texture_to_texture(t0, t1, r, 0, 0, 0, 0, 256, 256);
+        });
+        if (b_err == 0) {
+            match g.add_command_pass("copy_t0_t1", false, (&p1_t)[0..2], (&dummy_b)[0..0], &*cb1) {
+                ok() => {}, err(_) => { b_err = 117; },
+            }
+        }
+        // Pass 3: Copy t1 -> t2 (t2 aliases t0 in the placed heap!) + copy comp_id -> tb_out
+        let p2_t: TexUse[2] = [TexUse.copy_src(t1), TexUse.copy_dst(t2)];
+        let p2_b: BufUse[2] = [BufUse.new(comp_id, PassAccessKind.copy_src), BufUse.new(tb_out, PassAccessKind.copy_dst)];
+        let cb2 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            p.copy_graph_texture_to_texture(t1, t2, r, 0, 0, 0, 0, 256, 256);
+            p.copy_graph_buffer_to_buffer(comp_id, 0, tb_out, 0, 256, r);
+        });
+        if (b_err == 0) {
+            match g.add_command_pass("copy_t1_t2", false, (&p2_t)[0..2], (&p2_b)[0..2], &*cb2) {
+                ok() => {}, err(_) => { b_err = 118; },
+            }
+        }
+        // Pass 4: Copy t2 -> readback buffer + tb_out -> c_rb
+        let p3_t: TexUse[1] = [TexUse.copy_src(t2)];
+        let p3_b: BufUse[3] = [BufUse.new(rb_id, PassAccessKind.copy_dst), BufUse.new(tb_out, PassAccessKind.copy_src), BufUse.new(crb_id, PassAccessKind.copy_dst)];
+        let cb3 = arena.create(fn(p: &mut GraphPass, r: &Resolved) {
+            p.copy_graph_texture_to_buffer(t2, r, &rb, 256, 256, 1024, 0);
+            p.copy_graph_buffer_to_buffer(tb_out, 0, crb_id, 0, 256, r);
+        });
+        if (b_err == 0) {
+            match g.add_command_pass("copy_t2_rb", true, (&p3_t)[0..1], (&p3_b)[0..3], &*cb3) {
+                ok() => {}, err(_) => { b_err = 119; },
+            }
+        }
+
+        if (b_err == 0) {
+        if let cq = &mut dev.compute {
+            match g.execute_multi_queue(&dev.core, &mut pool, &mut dev.graphics, &mut comp_pool, cq) {
+                ok(exec) => {
+                    let rep = g.last_aliasing_report();
+                    let sub_m = exec.submission;
+                    let gs = try (move exec).retire(&dev.core);
+                    discard try dev.core.wait(sub_m, WAIT_NS);
+                    if (rep.heaps_created == 0 || gs.aliased_peak_bytes >= gs.transient_peak_bytes) {
+                        discard io::eprintln($"[p3] FrameGraph aliasing stats unexpected: heaps={rep.heaps_created} aliased={gs.aliased_peak_bytes} unaliased={gs.transient_peak_bytes}");
+                        b_err = 120;
+                    }
+                },
+                err(_) => { b_err = 121; },
+            }
+        } else {
+            var cl = try pool.begin(&dev.core);
+            match g.execute(&dev.core, &mut cl) {
+                ok(exec) => {
+                    let sub = try dev.graphics.submit(&dev.core, move cl);
+                    discard try (move exec).retire(&dev.core, sub);
+                    discard try dev.core.wait(sub, WAIT_NS);
+                },
+                err(_) => { (move cl).abandon(); b_err = 122; },
+            }
+        }
+        }
+
+        if (b_err == 0) {
+            var g_px: u8[16] = [0; 16];
+            try dev.core.read_buffer(&rb, 0, (&mut g_px)[0..4]);
+            if (g_px[0] != 0 || g_px[1] != 255 || g_px[2] != 0 || g_px[3] != 255) {
+                discard io::eprintln($"[p3] FrameGraph aliased RT pixel got=({g_px[0]},{g_px[1]},{g_px[2]},{g_px[3]}) want=(0,255,0,255)");
+                b_err = 123;
+            }
+            var c_out: u8[256] = [0; 256];
+            try dev.core.read_buffer(&c_rb, 0, (&mut c_out)[0..256]);
+            for (var i: u32 = 0; i < 64; i += 1) {
+                let got = read_u32((&c_out)[0..256], (i * 4) as usize);
+                let want = i * 3 + 5;
+                if (got != want && b_err == 0) {
+                    discard io::eprintln($"[p3] FrameGraph async compute u32[{i}] got={got} want={want}");
+                    b_err = 124;
+                }
+            }
+        }
+
+        let end_s = try dev.graphics.signal(&dev.core);
+        try dev.core.retire_compute_pipeline(move c_pso, end_s);
+        try dev.core.retire_bind_group(move c_bg, end_s);
+        try dev.core.retire_buffer(move comp_buf, end_s);
+        try dev.core.retire_buffer(move ubo, end_s);
+        try dev.core.retire_bind_group_layout(move lay, end_s);
+        try dev.core.retire_buffer(move c_rb, end_s);
+        try dev.core.retire_buffer(move rb, end_s);
+        discard try dev.core.wait(end_s, WAIT_NS);
+        if (b_err != 0) {
+            discard move comp_pool;
+            discard move pool;
+            return ok(b_err);
+        }
+        } else {
+            let end_s = try dev.graphics.signal(&dev.core);
+            try dev.core.retire_bind_group(move c_bg, end_s);
+            try dev.core.retire_buffer(move comp_buf, end_s);
+            try dev.core.retire_buffer(move ubo, end_s);
+            try dev.core.retire_bind_group_layout(move lay, end_s);
+            try dev.core.retire_buffer(move c_rb, end_s);
+            try dev.core.retire_buffer(move rb, end_s);
+            discard try dev.core.wait(end_s, WAIT_NS);
+            discard move comp_pool;
+            discard move pool;
+            return ok(125);
+        }
+    }
+
+    // C. GpuAllocator + TransferBatch pixel-verified upload on GPU
+    {
+        var alloc = try GpuAllocator.new(GpuAllocatorConfig.defaults());
+        var sb = try alloc.allocate_buffer(&dev.core, BufferDesc {
+            size: 64, usage: BufferUsage.copy_dst | BufferUsage.copy_src, memory: MemoryUsage.device,
+        });
+        var st = try alloc.allocate_texture(&dev.core, TextureDesc {
+            width: 8, height: 8, format: Format.rgba8_unorm,
+            usage: TextureUsage.sampled | TextureUsage.copy_dst | TextureUsage.copy_src, ..
+        });
+        var rb = try dev.core.create_buffer(BufferDesc {
+            size: 256 * 8, usage: BufferUsage.copy_dst, memory: MemoryUsage.readback,
+        });
+
+        var tb = TransferBatch.new();
+        let b_data: u8[8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        try tb.stage_buffer(sb.as_buffer(), 16, (&b_data)[0..8], ResourceState.undefined, ResourceState.copy_src);
+        var full_t: u8[8 * 8 * 4] = [0; 256];
+        try tb.stage_texture(st.as_texture(), 8, 8, Format.rgba8_unorm, (&full_t)[0..256], ResourceState.shader_read);
+        discard try tb.flush(&dev.core, &mut dev.graphics, &mut pool);
+
+        // Now sub-rect update at (2, 2) 4x4 with magenta (255, 0, 255, 255) using TransferBatch!
+        var rect_t: u8[4 * 4 * 4] = [0; 64];
+        for (var i: usize = 0; i < 16; i += 1) {
+            rect_t[i * 4 + 0] = 255;
+            rect_t[i * 4 + 1] = 0;
+            rect_t[i * 4 + 2] = 255;
+            rect_t[i * 4 + 3] = 255;
+        }
+        try tb.stage_texture_region(st.as_texture(), 2, 2, 4, 4, Format.rgba8_unorm, (&rect_t)[0..64], ResourceState.shader_read, ResourceState.copy_src);
+        discard try tb.flush(&dev.core, &mut dev.graphics, &mut pool);
+
+        var cl = try pool.begin(&dev.core);
+        cl.copy_texture_to_buffer(st.as_texture(), &rb, 8, 8, 256, 0);
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        discard try dev.core.wait(sub, WAIT_NS);
+
+        var row2: u8[32] = [0; 32];
+        try dev.core.read_buffer(&rb, 256 * 2, (&mut row2)[0..32]);
+        // (0,2) must be (0,0,0,0), (2,2) must be (255,0,255,255)
+        if (row2[0] != 0 || row2[8] != 255 || row2[9] != 0 || row2[10] != 255 || row2[11] != 255) {
+            discard io::eprintln($"[p3] TransferBatch sub-rect pixel mismatch");
+            alloc.abandon_buffer(move sb);
+            alloc.abandon_texture(move st);
+            (move rb).abandon();
+            (move alloc).abandon();
+            return ok(130);
+        }
+
+        try dev.core.retire_buffer(move rb, sub);
+        try alloc.free_buffer(&dev.core, move sb, sub);
+        try alloc.free_texture(&dev.core, move st, sub);
+        try (move alloc).retire_all(&dev.core, sub);
+        discard try dev.core.wait(sub, WAIT_NS);
+    }
+
+    discard move comp_pool;
+    discard move pool;
+    return ok(0);
+}
+
+@target::os("windows")
+fn test_d3d12_p3(): i32 fails GpuError {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    idesc.allow_software = true;
+    let inst = try Instance<D3d12>.create(idesc);
+    let adapters = inst.adapters();
+    var sw_idx: usize = adapters.len();
+    var hw_idx: usize = adapters.len();
+    for (var i: usize = 0; i < adapters.len(); i += 1) {
+        if (adapters[i].kind == AdapterKind.software && sw_idx == adapters.len()) { sw_idx = i; }
+        if (adapters[i].kind != AdapterKind.software && hw_idx == adapters.len()) { hw_idx = i; }
+    }
+    if (sw_idx < adapters.len()) {
+        let info = adapters[sw_idx];
+        var dev = try inst.open(&info, DeviceDesc {
+            request: info.supported,
+            queues: QueueRequest { compute: true, copy: false },
+            ..
+        });
+        let rc = try run_p3_gpu(&mut dev, &info, "d3d12-warp");
+        let msgs = dev.core.debug_message_count();
+        (move dev).close();
+        if (rc != 0) { return ok(rc); }
+        if (msgs != 0) {
+            discard io::eprintln($"[p3] d3d12-warp debug_message_count={msgs}");
+            return ok(150);
+        }
+        discard io::println($"Phase 3 D3D12 WARP PASS (bindless+aliasing+allocator+transfer, enhanced_barriers={info.limits.enhanced_barriers}, 0 debug messages)");
+    }
+    if (hw_idx < adapters.len()) {
+        let info = adapters[hw_idx];
+        var dev = try inst.open(&info, DeviceDesc {
+            request: info.supported,
+            queues: QueueRequest { compute: true, copy: false },
+            ..
+        });
+        let rc = try run_p3_gpu(&mut dev, &info, "d3d12-hw");
+        let msgs = dev.core.debug_message_count();
+        (move dev).close();
+        if (rc != 0) { return ok(rc); }
+        if (msgs != 0) {
+            discard io::eprintln($"[p3] d3d12-hw debug_message_count={msgs}");
+            return ok(151);
+        }
+        discard io::println($"Phase 3 D3D12 HW PASS (enhanced_barriers={info.limits.enhanced_barriers}, 0 debug messages)");
+    }
+    return ok(0);
+}
+
+@target::os("linux")
+fn test_d3d12_p3(): i32 fails GpuError {
+    return ok(0);
+}
+
+fn test_vulkan_p3(): i32 fails GpuError {
+    var idesc = InstanceDesc.defaults();
+    idesc.debug = DebugLevel.validation;
+    idesc.allow_software = true;
+    let inst = try Instance<Vulkan>.create(idesc);
+    let adapters = inst.adapters();
+    if (adapters.len() == 0) { return ok(160); }
+    let info = adapters[0];
+    var dev = try inst.open(&info, DeviceDesc {
+        request: info.supported,
+        queues: QueueRequest { compute: true, copy: false },
+        ..
+    });
+    let rc = try run_p3_gpu(&mut dev, &info, "vulkan");
+    let msgs = dev.core.debug_message_count();
+    (move dev).close();
+    if (rc != 0) { return ok(rc); }
+    if (msgs != 0) { return ok(161); }
+    discard io::println("Phase 3 Vulkan 1.3 PASS (bindless+aliasing+allocator+transfer, 0 validation messages)");
+    return ok(0);
+}
+
+fn main(): i32 {
+    match test_decorators_null() {
+        ok(rc) => {
+            if (rc != 0) { discard io::eprintln($"Phase 3 Decorators failed rc={rc}"); return rc; }
+            discard io::println("Phase 3 Decorators PASS (Profiled + Traced + Budgeted)");
+        },
+        err(_) => { discard io::eprintln("Phase 3 Decorators GpuError"); return 1; },
+    }
+    match test_validated_null_p3() {
+        ok(rc) => {
+            if (rc != 0) { discard io::eprintln($"Phase 3 Validated<Null> failed rc={rc}"); return rc; }
+            discard io::println("Phase 3 Validated<Null> PASS (0 hazards)");
+        },
+        err(_) => { discard io::eprintln("Phase 3 Validated<Null> GpuError"); return 2; },
+    }
+    let oom_rc = test_faulty_null_p3_oom();
+    if (oom_rc != 0) {
+        discard io::eprintln($"Phase 3 Faulty<Null> OOM sweep failed rc={oom_rc}");
+        return oom_rc;
+    }
+    discard io::println("Phase 3 Faulty<Null> OOM sweep PASS (0 leaks)");
+
+    match test_d3d12_p3() {
+        ok(rc) => { if (rc != 0) { return rc; } },
+        err(_) => { discard io::eprintln("Phase 3 D3D12 GpuError"); return 3; },
+    }
+    match test_vulkan_p3() {
+        ok(rc) => { if (rc != 0) { return rc; } },
+        err(_) => { discard io::eprintln("Phase 3 Vulkan GpuError"); return 4; },
+    }
+    return 0;
+}

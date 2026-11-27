@@ -1,0 +1,401 @@
+// Opt-in pooled multi-slab GPU sub-allocator (`GpuAllocator`) over `GpuHeap` + `OffsetAllocator`.
+// Partitions allocations by `(MemoryUsage, HeapKind)` bucket, enforces alignment/tier rules
+// via `DeviceCore`, and tracks retired frees by GPU `Submission` serial for safe slab reuse.
+module gpu_alloc;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import core::Buffer;
+import core::DeviceCore;
+import core::Texture;
+import error::GpuError;
+import error::InvalidKind;
+import error::MemoryKind;
+import hal::backend::Backend;
+import std::collection::ArrayList;
+import types::BufferDesc;
+import types::GpuHeapDesc;
+import types::HeapKind;
+import types::MemoryUsage;
+import types::QueueId;
+import types::ResourceKey;
+import types::Serial;
+import types::Submission;
+import types::TextureDesc;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+
+pub struct GpuAllocatorConfig {
+    pub default_slab_bytes: u64 = 16 * 1024 * 1024;
+    pub max_allocs_per_slab: u32 = 1024;
+    pub max_slabs: u32 = 32;
+}
+
+pub fn GpuAllocatorConfig.defaults(): GpuAllocatorConfig {
+    return GpuAllocatorConfig {
+        default_slab_bytes: 16 * 1024 * 1024,
+        max_allocs_per_slab: 1024,
+        max_slabs: 32,
+    };
+}
+
+pub struct GpuAllocatorStats {
+    pub slab_count: u32;
+    pub total_heap_bytes: u64;
+    pub used_bytes: u64;
+    pub live_allocations: u32;
+    pub pending_frees: u32;
+}
+
+struct SlabMeta {
+    alive: bool;
+    heap_key: ResourceKey;
+    memory: MemoryUsage;
+    kind: HeapKind;
+    size: u64;
+    alloc: OffsetAllocator;
+}
+
+struct PendingSlabFree {
+    slab_index: u32;
+    handle: AllocHandle;
+    queue: QueueId;
+    serial: Serial;
+}
+
+struct AcquiredSlot {
+    slab_index: u32;
+    handle: AllocHandle;
+}
+
+pub linear struct SubAllocatedBuffer {
+    pub buffer: Buffer;
+    slab_index: u32;
+    handle: AllocHandle;
+}
+
+pub fn SubAllocatedBuffer.as_buffer(self: &SubAllocatedBuffer): &Buffer {
+    return &self.buffer;
+}
+
+pub linear struct SubAllocatedTexture {
+    pub texture: Texture;
+    slab_index: u32;
+    handle: AllocHandle;
+}
+
+pub fn SubAllocatedTexture.as_texture(self: &SubAllocatedTexture): &Texture {
+    return &self.texture;
+}
+
+// `GpuAllocator` owns pooled `GpuHeap` slabs across `(MemoryUsage, HeapKind)` buckets.
+// Call `retire_all` before closing the device, or `abandon` if teardown already ran.
+pub linear struct GpuAllocator {
+    config: GpuAllocatorConfig;
+    metas: ArrayList<SlabMeta>;
+    pending_frees: ArrayList<PendingSlabFree>;
+}
+
+pub fn GpuAllocator.new(config: GpuAllocatorConfig): GpuAllocator fails GpuError {
+    if (config.default_slab_bytes == 0 || config.max_allocs_per_slab == 0 || config.max_slabs == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    return ok(GpuAllocator {
+        config: config,
+        metas: ArrayList<SlabMeta>.new(),
+        pending_frees: ArrayList<PendingSlabFree>.new(),
+    });
+}
+
+fn GpuAllocator.reclaim_inner<B: Backend>(self: &mut GpuAllocator, core: &DeviceCore<B>) {
+    var keep: usize = 0;
+    let n = self.pending_frees.len();
+    for (var i: usize = 0; i < n; i += 1) {
+        let pf = self.pending_frees[i];
+        let done = core.completed(pf.queue);
+        if (done.repr() >= pf.serial.repr()) {
+            let si = pf.slab_index as usize;
+            if (si < self.metas.len() && self.metas[si].alive) {
+                discard self.metas[si].alloc.free(pf.handle);
+            }
+        } else {
+            self.pending_frees[keep] = pf;
+            keep += 1;
+        }
+    }
+    self.pending_frees.truncate(keep);
+}
+
+/// Reclaims completed GPU frees back into slab `OffsetAllocator`s for reuse.
+pub fn GpuAllocator.reclaim<B: Backend>(self: &mut GpuAllocator, core: &DeviceCore<B>) {
+    self.reclaim_inner(core);
+}
+
+fn GpuAllocator.acquire_slot<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    memory: MemoryUsage,
+    kind: HeapKind,
+    req_size: u64,
+    req_align: u64,
+): AcquiredSlot fails GpuError {
+    self.reclaim_inner(core);
+
+    var align = req_align;
+    if (align == 0) {
+        align = 1;
+    }
+    // Search existing matching slabs first.
+    let n = self.metas.len();
+    for (var i: usize = 0; i < n; i += 1) {
+        if (self.metas[i].alive && self.metas[i].memory == memory && self.metas[i].kind == kind) {
+            match self.metas[i].alloc.allocate(req_size, align) {
+                ok(h) => {
+                    return ok(AcquiredSlot { slab_index: i as u32, handle: h });
+                },
+                err(_) => {},
+            }
+        }
+    }
+
+    // Create a new slab if capacity permits.
+    if (n >= (self.config.max_slabs as usize)) {
+        return err(GpuError.out_of_memory { kind: MemoryKind.pool });
+    }
+    var slab_bytes = self.config.default_slab_bytes;
+    if (req_size > slab_bytes) {
+        slab_bytes = req_size;
+    }
+    let heap_align: u64 = 65536;
+    if (slab_bytes > 0xFFFFFFFFFFFFFFFF - (heap_align - 1)) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let aligned_slab = (slab_bytes + (heap_align - 1)) & (~(heap_align - 1));
+
+    var oa = try OffsetAllocator.new(aligned_slab, self.config.max_allocs_per_slab);
+    let h = try oa.allocate(req_size, align);
+    try self.metas.try_reserve(1);
+
+    let heap = try core.create_heap(GpuHeapDesc {
+        size: aligned_slab,
+        memory: memory,
+        kind: kind,
+    });
+    let heap_key = (move heap).into_key_for_graph();
+    let idx = self.metas.len();
+    discard self.metas.try_push(SlabMeta {
+        alive: true,
+        heap_key: heap_key,
+        memory: memory,
+        kind: kind,
+        size: aligned_slab,
+        alloc: move oa,
+    });
+    return ok(AcquiredSlot { slab_index: idx as u32, handle: h });
+}
+
+pub fn GpuAllocator.allocate_buffer<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    desc: BufferDesc,
+): SubAllocatedBuffer fails GpuError {
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    let req = try core.buffer_alloc_requirements(desc);
+    let acq = try self.acquire_slot(core, desc.memory, HeapKind.buffers, req.size, req.alignment);
+    let slab_idx = acq.slab_index;
+    let handle = acq.handle;
+    let si = slab_idx as usize;
+    let hk = self.metas[si].heap_key;
+    let hs = self.metas[si].size;
+    let hm = self.metas[si].memory;
+    let hkind = self.metas[si].kind;
+    match core.create_buffer_at_heap_key(hk, hs, hm, hkind, handle.offset, desc) {
+        ok(buf) => {
+            return ok(SubAllocatedBuffer {
+                buffer: move buf,
+                slab_index: slab_idx,
+                handle: handle,
+            });
+        },
+        err(e) => {
+            discard self.metas[si].alloc.free(handle);
+            return err(e);
+        },
+    }
+}
+
+pub fn GpuAllocator.allocate_texture<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    desc: TextureDesc,
+): SubAllocatedTexture fails GpuError {
+    let ex = TextureExDesc {
+        dim: TextureDim.d2,
+        width: desc.width,
+        height: desc.height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        sample_count: 1,
+        format: desc.format,
+        usage: desc.usage,
+        clear_color: desc.clear_color,
+    };
+    return self.allocate_texture_ex(core, ex);
+}
+
+pub fn GpuAllocator.allocate_texture_ex<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    desc: TextureExDesc,
+): SubAllocatedTexture fails GpuError {
+    let req = try core.texture_alloc_requirements_ex(desc);
+    let is_rt_ds = desc.format.is_depth()
+        || desc.usage.contains(TextureUsage.depth_stencil)
+        || desc.usage.contains(TextureUsage.color_attachment);
+    var kind = HeapKind.textures;
+    if (is_rt_ds) {
+        kind = HeapKind.render_targets;
+    }
+    let acq = try self.acquire_slot(core, MemoryUsage.device, kind, req.size, req.alignment);
+    let slab_idx = acq.slab_index;
+    let handle = acq.handle;
+    let si = slab_idx as usize;
+    let hk = self.metas[si].heap_key;
+    let hs = self.metas[si].size;
+    let hm = self.metas[si].memory;
+    let hkind = self.metas[si].kind;
+    match core.create_texture_ex_at_heap_key(hk, hs, hm, hkind, handle.offset, desc) {
+        ok(tex) => {
+            return ok(SubAllocatedTexture {
+                texture: move tex,
+                slab_index: slab_idx,
+                handle: handle,
+            });
+        },
+        err(e) => {
+            discard self.metas[si].alloc.free(handle);
+            return err(e);
+        },
+    }
+}
+
+pub fn GpuAllocator.free_buffer<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    sb: SubAllocatedBuffer,
+    after: Submission,
+) fails GpuError {
+    let SubAllocatedBuffer { buffer, slab_index, handle } = move sb;
+    try core.retire_buffer(move buffer, after);
+    match self.pending_frees.try_push(PendingSlabFree {
+        slab_index: slab_index,
+        handle: handle,
+        queue: after.queue,
+        serial: after.serial,
+    }) {
+        ok() => {},
+        err(_) => {},
+    }
+    self.reclaim_inner(core);
+    return ok();
+}
+
+pub fn GpuAllocator.free_texture<B: Backend>(
+    self: &mut GpuAllocator,
+    core: &DeviceCore<B>,
+    st: SubAllocatedTexture,
+    after: Submission,
+) fails GpuError {
+    let SubAllocatedTexture { texture, slab_index, handle } = move st;
+    try core.retire_texture(move texture, after);
+    match self.pending_frees.try_push(PendingSlabFree {
+        slab_index: slab_index,
+        handle: handle,
+        queue: after.queue,
+        serial: after.serial,
+    }) {
+        ok() => {},
+        err(_) => {},
+    }
+    self.reclaim_inner(core);
+    return ok();
+}
+
+pub fn GpuAllocator.abandon_buffer(self: &mut GpuAllocator, sb: SubAllocatedBuffer) {
+    let SubAllocatedBuffer { buffer, slab_index, handle } = move sb;
+    (move buffer).abandon();
+    let si = slab_index as usize;
+    if (si < self.metas.len() && self.metas[si].alive) {
+        discard self.metas[si].alloc.free(handle);
+    }
+}
+
+pub fn GpuAllocator.abandon_texture(self: &mut GpuAllocator, st: SubAllocatedTexture) {
+    let SubAllocatedTexture { texture, slab_index, handle } = move st;
+    (move texture).abandon();
+    let si = slab_index as usize;
+    if (si < self.metas.len() && self.metas[si].alive) {
+        discard self.metas[si].alloc.free(handle);
+    }
+}
+
+pub fn GpuAllocator.stats(self: &GpuAllocator): GpuAllocatorStats {
+    var slab_cnt: u32 = 0;
+    var total_heap: u64 = 0;
+    var used: u64 = 0;
+    var live: u32 = 0;
+    for (var i: usize = 0; i < self.metas.len(); i += 1) {
+        if (self.metas[i].alive) {
+            slab_cnt += 1;
+            total_heap += self.metas[i].size;
+            let st = self.metas[i].alloc.stats();
+            used += st.used_bytes;
+            live += st.live_allocations;
+        }
+    }
+    return GpuAllocatorStats {
+        slab_count: slab_cnt,
+        total_heap_bytes: total_heap,
+        used_bytes: used,
+        live_allocations: live,
+        pending_frees: self.pending_frees.len() as u32,
+    };
+}
+
+/// Retires all owned `GpuHeap` slabs after `after`; caller must retire sub-allocated resources first or with `after`.
+pub fn GpuAllocator.retire_all<B: Backend>(
+    self: GpuAllocator,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    let GpuAllocator { config, metas, pending_frees } = move self;
+    discard config;
+    discard move pending_frees;
+    var first_err: GpuError? = null;
+    for (var i: usize = 0; i < metas.len(); i += 1) {
+        if (metas[i].alive) {
+            match core.retire_graph_heap(metas[i].heap_key, after) {
+                ok() => {},
+                err(e) => {
+                    if (first_err == null) {
+                        first_err = e;
+                    }
+                },
+            }
+        }
+    }
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn GpuAllocator.abandon(self: GpuAllocator) {
+    let GpuAllocator { config, metas, pending_frees } = move self;
+    discard config;
+    discard move metas;
+    discard move pending_frees;
+}

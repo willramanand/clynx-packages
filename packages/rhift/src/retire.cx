@@ -23,6 +23,9 @@ pub enum ResourceKind impl ops::Eq {
     heap,
     query_pool,
     pipeline_cache,
+    bindless_tex,
+    bindless_buf,
+    bindless_samp,
 }
 
 pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
@@ -38,6 +41,9 @@ pub fn ResourceKind.to_u32(self: &ResourceKind): u32 {
         .heap => 8,
         .query_pool => 9,
         .pipeline_cache => 10,
+        .bindless_tex => 11,
+        .bindless_buf => 12,
+        .bindless_samp => 13,
     };
 }
 
@@ -77,7 +83,7 @@ fn empty_parent_pins(): ParentPin[17] {
 
 pub struct RetireQueue {
     entries: ArrayList<RetireEntry>;
-    slot_index: ArrayList<u32>[11];
+    slot_index: ArrayList<u32>[14];
     retired_count: usize;
     reserved: usize;
     index_incomplete: bool;
@@ -89,7 +95,8 @@ pub fn RetireQueue.new(): RetireQueue {
         slot_index: [
             ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
             ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
-            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
+            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
+            ArrayList<u32>.new(), ArrayList<u32>.new(),
         ],
         retired_count: 0,
         reserved: 0,
@@ -99,7 +106,7 @@ pub fn RetireQueue.new(): RetireQueue {
 
 fn RetireQueue.set_idx_infallible(self: &mut RetireQueue, kind: ResourceKind, slot: u32, val: u32) {
     let k = kind.to_u32() as usize;
-    if (k >= 11 || (slot as usize) > 262144) {
+    if (k >= 14 || (slot as usize) > 262144) {
         self.index_incomplete = true;
         return;
     }
@@ -126,7 +133,7 @@ fn RetireQueue.set_idx_infallible(self: &mut RetireQueue, kind: ResourceKind, sl
 
 fn RetireQueue.clear_idx(self: &mut RetireQueue, kind: ResourceKind, slot: u32) {
     let k = kind.to_u32() as usize;
-    if (k >= 11) { return; }
+    if (k >= 14) { return; }
     unsafe {
         let list = (&raw mut self.slot_index).cast<ArrayList<u32>>().add(k);
         if ((slot as usize) < (*list).len()) {
@@ -144,7 +151,7 @@ fn usize_lo_u32(v: usize): u32 {
 
 fn RetireQueue.find_idx(self: &RetireQueue, kind: ResourceKind, slot: u32, generation: u32): usize? {
     let k = kind.to_u32() as usize;
-    if (k < 11) {
+    if (k < 14) {
         unsafe {
             let list = (&raw self.slot_index).cast<ArrayList<u32>>().add(k);
             if ((slot as usize) < (*list).len()) {
@@ -170,6 +177,42 @@ fn RetireQueue.find_idx(self: &RetireQueue, kind: ResourceKind, slot: u32, gener
                 let e = ep.add(i).read();
                 if (e.kind == kind && e.slot == slot && e.generation == generation) {
                     return i;
+                }
+                i = i +% 1;
+            }
+        }
+    }
+    return null;
+}
+
+pub fn RetireQueue.find_active_gen(self: &RetireQueue, kind: ResourceKind, slot: u32): u32? {
+    let k = kind.to_u32() as usize;
+    if (k < 14) {
+        unsafe {
+            let list = (&raw self.slot_index).cast<ArrayList<u32>>().add(k);
+            if ((slot as usize) < (*list).len()) {
+                let raw_i = (*list).as_slice().as_ptr().add(slot as usize).read();
+                if (raw_i != 0xFFFFFFFF) {
+                    let ui = raw_i as usize;
+                    if (ui < self.entries.len()) {
+                        let e = self.entries.as_slice().as_ptr().add(ui).read();
+                        if (e.kind == kind && e.slot == slot && !e.retired) {
+                            return e.generation;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (self.index_incomplete) {
+        var i: usize = 0;
+        let n = self.entries.len();
+        unsafe {
+            let ep = self.entries.as_slice().as_ptr();
+            while (i < n) {
+                let e = ep.add(i).read();
+                if (e.kind == kind && e.slot == slot && !e.retired) {
+                    return e.generation;
                 }
                 i = i +% 1;
             }
@@ -228,6 +271,45 @@ pub fn RetireQueue.track_reserved(
 
 pub fn RetireQueue.pending_count(self: &RetireQueue): usize {
     return self.retired_count;
+}
+
+// Registers a live child resource entry pinned to its parent (`has_parent = true`).
+// Preserves the parent link when `retire()` is later called by the owner.
+pub fn RetireQueue.track_child(
+    self: &mut RetireQueue,
+    kind: ResourceKind,
+    slot: u32,
+    generation: u32,
+    parent_kind: ResourceKind,
+    parent_slot: u32,
+    parent_gen: u32,
+) fails GpuError {
+    if (self.find_idx(kind, slot, generation) != null) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let idx = self.entries.len();
+    try self.entries.try_push(RetireEntry {
+        kind: kind,
+        slot: slot,
+        generation: generation,
+        queue: QueueId.from_repr(0),
+        serial: Serial.from_repr(0),
+        pins: 0,
+        retired: false,
+        has_parent: true,
+        parent_kind: parent_kind,
+        parent_slot: parent_slot,
+        parent_gen: parent_gen,
+        heap_alloc: null,
+        extra_parent_count: 0,
+        extra_parents: empty_parent_pins(),
+    });
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
+    return ok();
 }
 
 // Registers a live resource entry that can be pinned by derived children before retirement.

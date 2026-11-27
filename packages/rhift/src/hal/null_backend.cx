@@ -30,8 +30,12 @@ import types::AcquireStatus;
 import types::AdapterInfo;
 import types::AdapterKind;
 import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
 import types::BindGroupDesc;
 import types::BindGroupLayoutDesc;
 import types::BindResource;
@@ -195,6 +199,12 @@ struct NullResourceStore {
     free_query_pools: ArrayList<u32>;
     pipeline_caches: ArrayList<NullPipelineCacheSlot>;
     free_pipeline_caches: ArrayList<u32>;
+    bindless_textures: ArrayList<NullSimpleSlot>;
+    free_bindless_textures: ArrayList<u32>;
+    bindless_buffers: ArrayList<NullSimpleSlot>;
+    free_bindless_buffers: ArrayList<u32>;
+    bindless_samplers: ArrayList<NullSimpleSlot>;
+    free_bindless_samplers: ArrayList<u32>;
 }
 
 pub struct NullResourceStats {
@@ -228,6 +238,7 @@ struct NullSharedState {
     live_layouts: Atomic<u64>;
     live_groups: Atomic<u64>;
     live_pipelines: Atomic<u64>;
+    live_bindless: Atomic<u64>;
     draw_count: Atomic<u64>;
     dispatch_count: Atomic<u64>;
     barrier_count: Atomic<u64>;
@@ -639,6 +650,12 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             wireframe: true,
             hdr_swapchain: true,
             tearing_vrr: true,
+            max_bindless_textures: BINDLESS_MAX_TEXTURES,
+            max_bindless_buffers: BINDLESS_MAX_BUFFERS,
+            max_bindless_samplers: BINDLESS_MAX_SAMPLERS,
+            enhanced_barriers: true,
+            async_compute_queue: true,
+            dedicated_copy_queue: true,
             ..
         },
         supported: full_features,
@@ -717,6 +734,7 @@ pub unsafe fn Null.open_device(
             live_layouts: Atomic<u64>.new(0),
             live_groups: Atomic<u64>.new(0),
             live_pipelines: Atomic<u64>.new(0),
+            live_bindless: Atomic<u64>.new(0),
             draw_count: Atomic<u64>.new(0),
             dispatch_count: Atomic<u64>.new(0),
             barrier_count: Atomic<u64>.new(0),
@@ -747,6 +765,12 @@ pub unsafe fn Null.open_device(
                 free_query_pools: ArrayList<u32>.new(),
                 pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
                 free_pipeline_caches: ArrayList<u32>.new(),
+                bindless_textures: ArrayList<NullSimpleSlot>.new(),
+                free_bindless_textures: ArrayList<u32>.new(),
+                bindless_buffers: ArrayList<NullSimpleSlot>.new(),
+                free_bindless_buffers: ArrayList<u32>.new(),
+                bindless_samplers: ArrayList<NullSimpleSlot>.new(),
+                free_bindless_samplers: ArrayList<u32>.new(),
             }),
         });
 
@@ -2262,6 +2286,17 @@ pub unsafe fn Null.cmd_barriers(
     }
 }
 
+pub unsafe fn Null.cmd_aliasing_barriers(
+    cl: RawCommandList,
+    barriers: Slice<AliasingBarrier>,
+) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        (*c).barriers += barriers.len() as u64;
+    }
+}
+
 pub unsafe fn Null.cmd_copy_buffer(
     cl: RawCommandList,
     src_slot: u32,
@@ -3196,6 +3231,7 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
         live_layouts: Atomic<u64>.new(0),
         live_groups: Atomic<u64>.new(0),
         live_pipelines: Atomic<u64>.new(0),
+        live_bindless: Atomic<u64>.new(0),
         draw_count: Atomic<u64>.new(0),
         dispatch_count: Atomic<u64>.new(0),
         barrier_count: Atomic<u64>.new(0),
@@ -3226,6 +3262,12 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
             free_query_pools: ArrayList<u32>.new(),
             pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
             free_pipeline_caches: ArrayList<u32>.new(),
+            bindless_textures: ArrayList<NullSimpleSlot>.new(),
+            free_bindless_textures: ArrayList<u32>.new(),
+            bindless_buffers: ArrayList<NullSimpleSlot>.new(),
+            free_bindless_buffers: ArrayList<u32>.new(),
+            bindless_samplers: ArrayList<NullSimpleSlot>.new(),
+            free_bindless_samplers: ArrayList<u32>.new(),
         }),
     });
     var dev_guard = try RawBoxGuard<NullDevice>.new(NullDevice {
@@ -3329,6 +3371,117 @@ pub unsafe fn Null.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i3
     discard fd;
     discard kind;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+fn alloc_bounded_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+    max_cap: u32,
+): RawSlot fails GpuError {
+    while let free_i = free_list.pop() {
+        let i = free_i as usize;
+        if (i < list.len() && !list[i].alive) {
+            var gen = list[i].generation +% 1;
+            if (gen == 0) { gen = 1; }
+            list[i] = NullSimpleSlot { generation: gen, alive: true };
+            discard counter.fetch_add_wrapping(1);
+            return ok(RawSlot { slot: free_i, generation: gen });
+        }
+    }
+    if ((list.len() as u32) >= max_cap) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let slot = list.len() as u32;
+    try list.try_push(NullSimpleSlot { generation: 1, alive: true });
+    discard counter.fetch_add_wrapping(1);
+    return ok(RawSlot { slot: slot, generation: 1 });
+}
+
+pub unsafe fn Null.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((view_slot as usize) >= store.views.len()
+            || !store.views[view_slot as usize].alive
+            || store.views[view_slot as usize].generation != view_gen)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        return alloc_bounded_simple_slot(&mut store.bindless_textures, &mut store.free_bindless_textures, &st.live_bindless, BINDLESS_MAX_TEXTURES);
+    }
+}
+
+pub unsafe fn Null.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        free_simple_slot(&mut store.bindless_textures, &mut store.free_bindless_textures, &st.live_bindless, index, generation);
+    }
+}
+
+pub unsafe fn Null.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+    discard stride;
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((buf_slot as usize) >= store.buffers.len()
+            || !store.buffers[buf_slot as usize].alive
+            || store.buffers[buf_slot as usize].generation != buf_gen)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        let bsz = store.buffers[buf_slot as usize].size;
+        if (offset > bsz || size > bsz - offset) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        return alloc_bounded_simple_slot(&mut store.bindless_buffers, &mut store.free_bindless_buffers, &st.live_bindless, BINDLESS_MAX_BUFFERS);
+    }
+}
+
+pub unsafe fn Null.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        free_simple_slot(&mut store.bindless_buffers, &mut store.free_bindless_buffers, &st.live_bindless, index, generation);
+    }
+}
+
+pub unsafe fn Null.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var g = st.store.lock();
+        let store = g.get_mut();
+        if ((samp_slot as usize) >= store.samplers.len()
+            || !store.samplers[samp_slot as usize].alive
+            || store.samplers[samp_slot as usize].generation != samp_gen)
+        {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        return alloc_bounded_simple_slot(&mut store.bindless_samplers, &mut store.free_bindless_samplers, &st.live_bindless, BINDLESS_MAX_SAMPLERS);
+    }
+}
+
+pub unsafe fn Null.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
+    unsafe {
+        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        var g = st.store.lock();
+        let store = g.get_mut();
+        free_simple_slot(&mut store.bindless_samplers, &mut store.free_bindless_samplers, &st.live_bindless, index, generation);
+    }
 }
 
 pub unsafe fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
