@@ -67,6 +67,7 @@ import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
 import types::MAX_DIRTY_RECTS;
+import types::MAX_DYNAMIC_OFFSETS;
 import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
@@ -819,7 +820,7 @@ pub fn DeviceCore.map_buffer_raw(self: &DeviceCore<B>, buf: &mut Buffer): (u8*)?
     if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (buf.buf_memory != MemoryUsage.upload) {
+    if (buf.buf_memory != MemoryUsage.upload && buf.buf_memory != MemoryUsage.gpu_upload) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     if let dev = self.raw {
@@ -839,7 +840,7 @@ pub fn DeviceCore.flush_buffer(
     if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (buf.buf_memory != MemoryUsage.upload) {
+    if (buf.buf_memory != MemoryUsage.upload && buf.buf_memory != MemoryUsage.gpu_upload) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     if (offset > buf.buf_size || size > buf.buf_size - offset) {
@@ -1172,7 +1173,7 @@ pub fn DeviceCore.write_buffer(
     if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (buf.buf_memory != MemoryUsage.upload) {
+    if (buf.buf_memory != MemoryUsage.upload && buf.buf_memory != MemoryUsage.gpu_upload) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     let len = data.len() as u64;
@@ -2507,7 +2508,7 @@ pub fn CommandList.resolve_queries(
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
         return;
     }
-    if (!dst.buf_usage.contains(.copy_dst) || dst.buf_memory == MemoryUsage.upload) {
+    if (!dst.buf_usage.contains(.copy_dst) || dst.buf_memory == MemoryUsage.upload || dst.buf_memory == MemoryUsage.gpu_upload) {
         unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
         return;
     }
@@ -3016,6 +3017,25 @@ pub fn RenderPass.set_bind_group(self: &mut RenderPass<B>, set: u32, group: &Bin
     }
 }
 
+pub fn RenderPass.set_bind_group_with_offsets(
+    self: &mut RenderPass<B>,
+    set: u32,
+    group: &BindGroup,
+    dynamic_offsets: Slice<u32>,
+) {
+    if (set >= 4 || dynamic_offsets.len() > MAX_DYNAMIC_OFFSETS) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (group.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    unsafe {
+        B.cmd_set_graphics_bind_group_dynamic(self.cl.raw, set, group.res_key.slot, group.res_key.generation, dynamic_offsets);
+    }
+}
+
 pub fn RenderPass.set_vertex_buffer(
     self: &mut RenderPass<B>,
     binding: u32,
@@ -3160,6 +3180,25 @@ pub fn ComputePass.set_bind_group(self: &mut ComputePass<B>, set: u32, group: &B
     }
     unsafe {
         B.cmd_set_compute_bind_group(self.cl.raw, set, group.res_key.slot, group.res_key.generation);
+    }
+}
+
+pub fn ComputePass.set_bind_group_with_offsets(
+    self: &mut ComputePass<B>,
+    set: u32,
+    group: &BindGroup,
+    dynamic_offsets: Slice<u32>,
+) {
+    if (set >= 4 || dynamic_offsets.len() > MAX_DYNAMIC_OFFSETS) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    if (group.res_key.device_id.repr() != self.cl.dev_id.repr()) {
+        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    unsafe {
+        B.cmd_set_compute_bind_group_dynamic(self.cl.raw, set, group.res_key.slot, group.res_key.generation, dynamic_offsets);
     }
 }
 

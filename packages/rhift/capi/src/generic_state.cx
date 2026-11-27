@@ -2968,7 +2968,7 @@ pub unsafe fn DeviceTable.create_bind_group(
                 for (var i: usize = 0; i < (desc.entry_count as usize); i += 1) {
                     let e = *ep.add(i);
                     let kr = e.kind.raw();
-                    if (kr == 0 || kr == 1 || kr == 4) {
+                    if (kr == 0 || kr == 1 || kr == 4 || kr == 5 || kr == 6) {
                         let bl = self.resolve_buf(dev_h.raw, e.buffer);
                         if (bl.status.raw() != 0) { return bl.status; }
                         if let bp = self.buffers[bl.idx].parts {

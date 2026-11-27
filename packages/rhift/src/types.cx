@@ -145,6 +145,7 @@ pub struct Limits {
     pub max_compute_workgroup_size_y: u32 = 1024;
     pub max_compute_workgroup_size_z: u32 = 64;
     pub max_bind_groups: u32 = 4;
+    pub gpu_upload_heap: bool = false;
 }
 
 pub struct AdapterInfo {
@@ -298,6 +299,7 @@ pub enum MemoryUsage impl ops::Eq {
     device,
     upload,
     readback,
+    gpu_upload,
 }
 
 pub fn MemoryUsage.eq(self: &MemoryUsage, other: &MemoryUsage): bool {
@@ -305,11 +307,13 @@ pub fn MemoryUsage.eq(self: &MemoryUsage, other: &MemoryUsage): bool {
         .device => 0,
         .upload => 1,
         .readback => 2,
+        .gpu_upload => 3,
     };
     let b: u32 = match *other {
         .device => 0,
         .upload => 1,
         .readback => 2,
+        .gpu_upload => 3,
     };
     return a == b;
 }
@@ -725,22 +729,26 @@ pub struct VertexBinding {
     pub per_instance: bool = false;
 }
 
+pub const MAX_DYNAMIC_OFFSETS: usize = 8;
+
 pub enum BindingKind impl ops::Eq {
     uniform_buffer,
     storage_buffer,
     sampled_texture,
     sampler,
     read_only_storage_buffer,
+    dynamic_uniform_buffer,
+    dynamic_storage_buffer,
 }
 
 pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
     let a: u32 = match *self {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
-        .read_only_storage_buffer => 4,
+        .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
     };
     let b: u32 = match *other {
         .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
-        .read_only_storage_buffer => 4,
+        .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
     };
     return a == b;
 }

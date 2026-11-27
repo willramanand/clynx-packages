@@ -38,6 +38,7 @@ import types::Extent2D;
 import types::Format;
 import types::IndexFormat;
 import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
 import types::QueueKind;
 import types::RenderPassDesc;
 import types::ResourceKey;
@@ -370,6 +371,7 @@ struct PassOps {
     set_scissor: fn(RawCommandList, Scissor);
     set_push_constants: fn(RawCommandList, u32, Slice<u8>);
     set_bind_group: fn(RawCommandList, DeviceId, u32, &BindGroup);
+    set_bind_group_dynamic: fn(RawCommandList, DeviceId, u32, &BindGroup, Slice<u32>);
     set_vertex_buffer: fn(RawCommandList, DeviceId, u32, &Buffer, u64, u32);
     set_index_buffer: fn(RawCommandList, DeviceId, &Buffer, u64, IndexFormat);
     draw: fn(RawCommandList, DrawArgs);
@@ -415,6 +417,16 @@ pub fn GraphPass.set_push_constants(self: &mut GraphPass, offset: u32, data: Sli
 pub fn GraphPass.set_bind_group(self: &mut GraphPass, set: u32, group: &BindGroup) {
     if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
     (self.ops.set_bind_group)(self.raw, self.dev_id, set, group);
+}
+
+pub fn GraphPass.set_bind_group_with_offsets(
+    self: &mut GraphPass,
+    set: u32,
+    group: &BindGroup,
+    offsets: Slice<u32>,
+) {
+    if (!self.is_render) { (self.ops.fault)(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); return; }
+    (self.ops.set_bind_group_dynamic)(self.raw, self.dev_id, set, group, offsets);
 }
 
 pub fn GraphPass.set_vertex_buffer(
@@ -608,6 +620,25 @@ fn rp_set_bind_group<B: Backend>(raw: RawCommandList, dev_id: DeviceId, set: u32
         return;
     }
     unsafe { B.cmd_set_graphics_bind_group(raw, set, k.slot, k.generation); }
+}
+
+fn rp_set_bind_group_dynamic<B: Backend>(
+    raw: RawCommandList,
+    dev_id: DeviceId,
+    set: u32,
+    group: &BindGroup,
+    offsets: Slice<u32>,
+) {
+    let k = group.key();
+    if (k.device_id.repr() != dev_id.repr()) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
+        return;
+    }
+    if (set >= 4 || offsets.len() > MAX_DYNAMIC_OFFSETS) {
+        unsafe { B.cmd_fault(raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
+        return;
+    }
+    unsafe { B.cmd_set_graphics_bind_group_dynamic(raw, set, k.slot, k.generation, offsets); }
 }
 fn rp_set_vb<B: Backend>(raw: RawCommandList, dev_id: DeviceId, binding: u32, buf: &Buffer, offset: u64, stride: u32) {
     let k = buf.key();
@@ -1499,6 +1530,7 @@ pub fn FrameGraph.execute<B: Backend>(
         set_scissor: rp_set_scissor<B>,
         set_push_constants: rp_set_push<B>,
         set_bind_group: rp_set_bind_group<B>,
+        set_bind_group_dynamic: rp_set_bind_group_dynamic<B>,
         set_vertex_buffer: rp_set_vb<B>,
         set_index_buffer: rp_set_ib<B>,
         draw: rp_draw<B>,

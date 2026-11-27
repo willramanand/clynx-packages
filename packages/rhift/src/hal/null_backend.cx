@@ -59,6 +59,7 @@ import types::HeapKind;
 import types::IndexFormat;
 import types::InstanceDesc;
 import types::Limits;
+import types::MAX_DYNAMIC_OFFSETS;
 import types::MemoryUsage;
 import types::NativeWindow;
 import types::Picked;
@@ -123,6 +124,19 @@ struct NullLayoutSlot {
     count: u32;
     bindings: u32[16];
     kinds: BindingKind[16];
+    dynamic_count: u32;
+    dynamic_bindings: u32[MAX_DYNAMIC_OFFSETS];
+    dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    generation: u32;
+    alive: bool;
+}
+
+struct NullGroupSlot {
+    dynamic_count: u32;
+    dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    dynamic_offsets: u64[MAX_DYNAMIC_OFFSETS];
+    dynamic_sizes: u64[MAX_DYNAMIC_OFFSETS];
+    dynamic_buf_sizes: u64[MAX_DYNAMIC_OFFSETS];
     generation: u32;
     alive: bool;
 }
@@ -150,16 +164,27 @@ struct NullPipelineCacheSlot {
 
 struct NullResourceStore {
     heaps: ArrayList<NullHeapSlot>;
+    free_heaps: ArrayList<u32>;
     buffers: ArrayList<NullBufferSlot>;
+    free_buffers: ArrayList<u32>;
     textures: ArrayList<NullTextureSlot>;
+    free_textures: ArrayList<u32>;
     views: ArrayList<NullViewSlot>;
+    free_views: ArrayList<u32>;
     samplers: ArrayList<NullSimpleSlot>;
+    free_samplers: ArrayList<u32>;
     layouts: ArrayList<NullLayoutSlot>;
-    groups: ArrayList<NullSimpleSlot>;
+    free_layouts: ArrayList<u32>;
+    groups: ArrayList<NullGroupSlot>;
+    free_groups: ArrayList<u32>;
     gfx_pipelines: ArrayList<NullSimpleSlot>;
+    free_gfx_pipelines: ArrayList<u32>;
     compute_pipelines: ArrayList<NullSimpleSlot>;
+    free_compute_pipelines: ArrayList<u32>;
     query_pools: ArrayList<NullQueryPoolSlot>;
+    free_query_pools: ArrayList<u32>;
     pipeline_caches: ArrayList<NullPipelineCacheSlot>;
+    free_pipeline_caches: ArrayList<u32>;
 }
 
 pub struct NullResourceStats {
@@ -276,6 +301,7 @@ fn null_sc_clear_slots(
                 let p = v_dst.as_mut_ptr().add(idx);
                 if ((*p).alive && (*p).generation == s.generation) {
                     (*p).alive = false;
+                    discard st.free_views.try_push(s.slot);
                 }
             }
         }
@@ -288,6 +314,7 @@ fn null_sc_clear_slots(
                 let p = t_dst.as_mut_ptr().add(idx);
                 if ((*p).alive && (*p).generation == s.generation) {
                     (*p).alive = false;
+                    discard st.free_textures.try_push(s.slot);
                 }
             }
         }
@@ -316,27 +343,42 @@ fn null_sc_alloc_slots(
     for (var b: u32 = 0; b < buffer_count; b = b +% 1) {
         var tslot = RawSlot { slot: 0, generation: 1 };
         var found_t = false;
-        var ti_u32: u32 = 0;
-        for (var i: usize = 0; i < st.textures.len(); i = i +% 1) {
-            if (!st.textures[i].alive) {
-                var gen = st.textures[i].generation +% 1;
-                if (gen == 0) { gen = 1; }
-                st.textures[i] = NullTextureSlot {
-                    width: width,
-                    height: height,
-                    sample_count: 1,
-                    format: format,
-                    generation: gen,
-                    alive: true,
-                };
-                tslot = RawSlot { slot: ti_u32, generation: gen };
-                found_t = true;
-                break;
+        while (st.free_textures.len() > 0) {
+            let fn_t = st.free_textures.len() -% 1;
+            var free_ti: u32 = 0;
+            unsafe {
+                free_ti = st.free_textures.as_slice().as_ptr().add(fn_t).read();
             }
-            ti_u32 = ti_u32 +% 1;
+            st.free_textures.truncate(fn_t);
+            let i = free_ti as usize;
+            unsafe {
+                if (i < st.textures.len()) {
+                    let tp = st.textures.as_mut_slice().as_mut_ptr().add(i);
+                    if (!(*tp).alive) {
+                        var gen = (*tp).generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        tp.write(NullTextureSlot {
+                            width: width,
+                            height: height,
+                            sample_count: 1,
+                            format: format,
+                            generation: gen,
+                            alive: true,
+                        });
+                        tslot = RawSlot { slot: free_ti, generation: gen };
+                        found_t = true;
+                        break;
+                    }
+                }
+            }
         }
         if (!found_t) {
-            let idx = ti_u32;
+            let tlen = st.textures.len();
+            if (tlen > 0xFFFFFFFF) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            var idx: u32 = 0;
+            unsafe { idx = (&raw tlen).cast<u32>().read(); }
             match st.textures.try_push(NullTextureSlot {
                 width: width,
                 height: height,
@@ -347,11 +389,25 @@ fn null_sc_alloc_slots(
             }) {
                 ok() => { tslot = RawSlot { slot: idx, generation: 1 }; },
                 err(e) => {
-                    for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
-                        st.views[(*view_slots)[k].slot as usize].alive = false;
-                    }
-                    for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
-                        st.textures[(*tex_slots)[k].slot as usize].alive = false;
+                    unsafe {
+                        let vp = view_slots.as_slice().as_ptr();
+                        let vbase = st.views.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
+                            let s = (*vp.add(k)).slot;
+                            if ((s as usize) < st.views.len()) {
+                                (*vbase.add(s as usize)).alive = false;
+                                discard st.free_views.try_push(s);
+                            }
+                        }
+                        let tp = tex_slots.as_slice().as_ptr();
+                        let tbase = st.textures.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
+                            let s = (*tp.add(k)).slot;
+                            if ((s as usize) < st.textures.len()) {
+                                (*tbase.add(s as usize)).alive = false;
+                                discard st.free_textures.try_push(s);
+                            }
+                        }
                     }
                     view_slots.clear();
                     tex_slots.clear();
@@ -363,27 +419,42 @@ fn null_sc_alloc_slots(
 
         var vslot = RawSlot { slot: 0, generation: 1 };
         var found_v = false;
-        var vi_u32: u32 = 0;
-        for (var i: usize = 0; i < st.views.len(); i = i +% 1) {
-            if (!st.views[i].alive) {
-                var gen = st.views[i].generation +% 1;
-                if (gen == 0) { gen = 1; }
-                st.views[i] = NullViewSlot {
-                    tex_slot: tslot.slot,
-                    tex_gen: tslot.generation,
-                    sample_count: 1,
-                    format: format,
-                    generation: gen,
-                    alive: true,
-                };
-                vslot = RawSlot { slot: vi_u32, generation: gen };
-                found_v = true;
-                break;
+        while (st.free_views.len() > 0) {
+            let fn_v = st.free_views.len() -% 1;
+            var free_vi: u32 = 0;
+            unsafe {
+                free_vi = st.free_views.as_slice().as_ptr().add(fn_v).read();
             }
-            vi_u32 = vi_u32 +% 1;
+            st.free_views.truncate(fn_v);
+            let i = free_vi as usize;
+            unsafe {
+                if (i < st.views.len()) {
+                    let vp = st.views.as_mut_slice().as_mut_ptr().add(i);
+                    if (!(*vp).alive) {
+                        var gen = (*vp).generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        vp.write(NullViewSlot {
+                            tex_slot: tslot.slot,
+                            tex_gen: tslot.generation,
+                            sample_count: 1,
+                            format: format,
+                            generation: gen,
+                            alive: true,
+                        });
+                        vslot = RawSlot { slot: free_vi, generation: gen };
+                        found_v = true;
+                        break;
+                    }
+                }
+            }
         }
         if (!found_v) {
-            let idx = vi_u32;
+            let vlen = st.views.len();
+            if (vlen > 0xFFFFFFFF) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            var idx: u32 = 0;
+            unsafe { idx = (&raw vlen).cast<u32>().read(); }
             match st.views.try_push(NullViewSlot {
                 tex_slot: tslot.slot,
                 tex_gen: tslot.generation,
@@ -394,11 +465,25 @@ fn null_sc_alloc_slots(
             }) {
                 ok() => { vslot = RawSlot { slot: idx, generation: 1 }; },
                 err(e) => {
-                    for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
-                        st.views[(*view_slots)[k].slot as usize].alive = false;
-                    }
-                    for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
-                        st.textures[(*tex_slots)[k].slot as usize].alive = false;
+                    unsafe {
+                        let vp = view_slots.as_slice().as_ptr();
+                        let vbase = st.views.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
+                            let s = (*vp.add(k)).slot;
+                            if ((s as usize) < st.views.len()) {
+                                (*vbase.add(s as usize)).alive = false;
+                                discard st.free_views.try_push(s);
+                            }
+                        }
+                        let tp = tex_slots.as_slice().as_ptr();
+                        let tbase = st.textures.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
+                            let s = (*tp.add(k)).slot;
+                            if ((s as usize) < st.textures.len()) {
+                                (*tbase.add(s as usize)).alive = false;
+                                discard st.free_textures.try_push(s);
+                            }
+                        }
                     }
                     view_slots.clear();
                     tex_slots.clear();
@@ -521,7 +606,7 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         name: name0,
         name_len: len0,
         dedicated_video_memory: 8 * 1024 * 1024 * 1024,
-        limits: Limits { .. },
+        limits: Limits { gpu_upload_heap: true, .. },
         supported: full_features,
     });
 
@@ -541,7 +626,7 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             name: name1,
             name_len: len1,
             dedicated_video_memory: 0,
-            limits: Limits { max_texture_2d: 4096, .. },
+            limits: Limits { max_texture_2d: 4096, gpu_upload_heap: true, .. },
             supported: sw_features,
         });
     }
@@ -607,16 +692,27 @@ pub unsafe fn Null.open_device(
             timestamp_counter: Atomic<u64>.new(1),
             store: Mutex<NullResourceStore>.new(NullResourceStore {
                 heaps: ArrayList<NullHeapSlot>.new(),
+                free_heaps: ArrayList<u32>.new(),
                 buffers: ArrayList<NullBufferSlot>.new(),
+                free_buffers: ArrayList<u32>.new(),
                 textures: ArrayList<NullTextureSlot>.new(),
+                free_textures: ArrayList<u32>.new(),
                 views: ArrayList<NullViewSlot>.new(),
+                free_views: ArrayList<u32>.new(),
                 samplers: ArrayList<NullSimpleSlot>.new(),
+                free_samplers: ArrayList<u32>.new(),
                 layouts: ArrayList<NullLayoutSlot>.new(),
-                groups: ArrayList<NullSimpleSlot>.new(),
+                free_layouts: ArrayList<u32>.new(),
+                groups: ArrayList<NullGroupSlot>.new(),
+                free_groups: ArrayList<u32>.new(),
                 gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
+                free_gfx_pipelines: ArrayList<u32>.new(),
                 compute_pipelines: ArrayList<NullSimpleSlot>.new(),
+                free_compute_pipelines: ArrayList<u32>.new(),
                 query_pools: ArrayList<NullQueryPoolSlot>.new(),
+                free_query_pools: ArrayList<u32>.new(),
                 pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
+                free_pipeline_caches: ArrayList<u32>.new(),
             }),
         });
 
@@ -1167,8 +1263,9 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.buffers.len(); i += 1) {
-            if (!store.buffers[i].alive) {
+        while let free_i = store.free_buffers.pop() {
+            let i = free_i as usize;
+            if (i < store.buffers.len() && !store.buffers[i].alive) {
                 var gen = store.buffers[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.buffers[i] = NullBufferSlot {
@@ -1180,7 +1277,7 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
                     alive: true,
                 };
                 discard st.live_buffers.fetch_add_wrapping(1);
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.buffers.len() as u32;
@@ -1206,6 +1303,7 @@ pub unsafe fn Null.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
             if (store.buffers[slot as usize].alive && store.buffers[slot as usize].generation == generation) {
                 store.buffers[slot as usize].alive = false;
                 store.buffers[slot as usize].data.clear();
+                discard store.free_buffers.try_push(slot);
                 discard st.live_buffers.fetch_sub_wrapping(1);
             }
         }
@@ -1230,7 +1328,7 @@ pub unsafe fn Null.write_buffer(
         if (!b.alive || b.generation != generation) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
-        if (b.memory != MemoryUsage.upload) {
+        if (b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         let len = data.len() as u64;
@@ -1291,7 +1389,7 @@ pub unsafe fn Null.map_buffer(
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         let b = &mut store.buffers[slot as usize];
-        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+        if (!b.alive || b.generation != generation || (b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload)) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         if (b.data.len() == 0) {
@@ -1316,7 +1414,7 @@ pub unsafe fn Null.flush_buffer(
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         let b = &store.buffers[slot as usize];
-        if (!b.alive || b.generation != generation || b.memory != MemoryUsage.upload) {
+        if (!b.alive || b.generation != generation || (b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload)) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         if (offset > b.size || size > b.size - offset) {
@@ -1345,8 +1443,9 @@ pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fail
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.heaps.len(); i += 1) {
-            if (!store.heaps[i].alive) {
+        while let free_i = store.free_heaps.pop() {
+            let i = free_i as usize;
+            if (i < store.heaps.len() && !store.heaps[i].alive) {
                 var gen = store.heaps[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.heaps[i] = NullHeapSlot {
@@ -1357,7 +1456,7 @@ pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fail
                     alive: true,
                 };
                 discard st.live_heaps.fetch_add_wrapping(1);
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.heaps.len() as u32;
@@ -1381,6 +1480,7 @@ pub unsafe fn Null.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
         if ((slot as usize) < store.heaps.len()) {
             if (store.heaps[slot as usize].alive && store.heaps[slot as usize].generation == generation) {
                 store.heaps[slot as usize].alive = false;
+                discard store.free_heaps.try_push(slot);
                 discard st.live_heaps.fetch_sub_wrapping(1);
             }
         }
@@ -1506,8 +1606,9 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.textures.len(); i += 1) {
-            if (!store.textures[i].alive) {
+        while let free_i = store.free_textures.pop() {
+            let i = free_i as usize;
+            if (i < store.textures.len() && !store.textures[i].alive) {
                 var gen = store.textures[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.textures[i] = NullTextureSlot {
@@ -1519,7 +1620,7 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureDesc): RawSlot f
                     alive: true,
                 };
                 discard st.live_textures.fetch_add_wrapping(1);
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.textures.len() as u32;
@@ -1544,6 +1645,7 @@ pub unsafe fn Null.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
         if ((slot as usize) < store.textures.len()) {
             if (store.textures[slot as usize].alive && store.textures[slot as usize].generation == generation) {
                 store.textures[slot as usize].alive = false;
+                discard store.free_textures.try_push(slot);
                 discard st.live_textures.fetch_sub_wrapping(1);
             }
         }
@@ -1574,8 +1676,9 @@ pub unsafe fn Null.create_texture_view(
             fmt = store.textures[tex_slot as usize].format;
         }
         let sc = store.textures[tex_slot as usize].sample_count;
-        for (var i: usize = 0; i < store.views.len(); i += 1) {
-            if (!store.views[i].alive) {
+        while let free_i = store.free_views.pop() {
+            let i = free_i as usize;
+            if (i < store.views.len() && !store.views[i].alive) {
                 var gen = store.views[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.views[i] = NullViewSlot {
@@ -1587,7 +1690,7 @@ pub unsafe fn Null.create_texture_view(
                     alive: true,
                 };
                 discard st.live_views.fetch_add_wrapping(1);
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.views.len() as u32;
@@ -1612,20 +1715,26 @@ pub unsafe fn Null.destroy_texture_view(dev: RawDevice, slot: u32, generation: u
         if ((slot as usize) < store.views.len()) {
             if (store.views[slot as usize].alive && store.views[slot as usize].generation == generation) {
                 store.views[slot as usize].alive = false;
+                discard store.free_views.try_push(slot);
                 discard st.live_views.fetch_sub_wrapping(1);
             }
         }
     }
 }
 
-fn alloc_simple_slot(list: &mut ArrayList<NullSimpleSlot>, counter: &Atomic<u64>): RawSlot fails GpuError {
-    for (var i: usize = 0; i < list.len(); i += 1) {
-        if (!(*list)[i].alive) {
+fn alloc_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+): RawSlot fails GpuError {
+    while let free_i = free_list.pop() {
+        let i = free_i as usize;
+        if (i < list.len() && !(*list)[i].alive) {
             var gen = (*list)[i].generation +% 1;
             if (gen == 0) { gen = 1; }
             (*list)[i] = NullSimpleSlot { generation: gen, alive: true };
             discard counter.fetch_add_wrapping(1);
-            return ok(RawSlot { slot: i as u32, generation: gen });
+            return ok(RawSlot { slot: free_i, generation: gen });
         }
     }
     let slot = list.len() as u32;
@@ -1634,10 +1743,17 @@ fn alloc_simple_slot(list: &mut ArrayList<NullSimpleSlot>, counter: &Atomic<u64>
     return ok(RawSlot { slot: slot, generation: 1 });
 }
 
-fn free_simple_slot(list: &mut ArrayList<NullSimpleSlot>, counter: &Atomic<u64>, slot: u32, generation: u32) {
+fn free_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+    slot: u32,
+    generation: u32,
+) {
     if ((slot as usize) < list.len()) {
         if ((*list)[slot as usize].alive && (*list)[slot as usize].generation == generation) {
             (*list)[slot as usize].alive = false;
+            discard free_list.try_push(slot);
             discard counter.fetch_sub_wrapping(1);
         }
     }
@@ -1651,7 +1767,8 @@ pub unsafe fn Null.create_sampler(dev: RawDevice, desc: &SamplerDesc): RawSlot f
             return err(GpuError.device_lost { reason: reason });
         }
         var g = st.store.lock();
-        return alloc_simple_slot(&mut g.get_mut().samplers, &st.live_samplers);
+        let store = g.get_mut();
+        return alloc_simple_slot(&mut store.samplers, &mut store.free_samplers, &st.live_samplers);
     }
 }
 
@@ -1659,7 +1776,8 @@ pub unsafe fn Null.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         var g = st.store.lock();
-        free_simple_slot(&mut g.get_mut().samplers, &st.live_samplers, slot, generation);
+        let store = g.get_mut();
+        free_simple_slot(&mut store.samplers, &mut store.free_samplers, &st.live_samplers, slot, generation);
     }
 }
 
@@ -1674,25 +1792,55 @@ pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayo
         }
         var bindings: u32[16] = [0; 16];
         var kinds: BindingKind[16] = [BindingKind.uniform_buffer; 16];
+        var dyn_count: u32 = 0;
+        var dyn_bindings: u32[MAX_DYNAMIC_OFFSETS] = [0; MAX_DYNAMIC_OFFSETS];
+        var dyn_kinds: BindingKind[MAX_DYNAMIC_OFFSETS] = [BindingKind.dynamic_uniform_buffer; MAX_DYNAMIC_OFFSETS];
         for (var i: usize = 0; i < desc.entries.len(); i += 1) {
-            bindings[i] = desc.entries[i].binding;
-            kinds[i] = desc.entries[i].kind;
+            let b = desc.entries[i].binding;
+            let k = desc.entries[i].kind;
+            bindings[i] = b;
+            kinds[i] = k;
+            if (k == BindingKind.dynamic_uniform_buffer || k == BindingKind.dynamic_storage_buffer) {
+                if ((dyn_count as usize) >= MAX_DYNAMIC_OFFSETS) {
+                    return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                }
+                dyn_bindings[dyn_count as usize] = b;
+                dyn_kinds[dyn_count as usize] = k;
+                dyn_count += 1;
+            }
+        }
+        // Sort dynamic bindings by ascending binding index for backend-uniform offset ordering.
+        for (var i: u32 = 1; i < dyn_count; i += 1) {
+            let kb = dyn_bindings[i as usize];
+            let kk = dyn_kinds[i as usize];
+            var j = i;
+            while (j > 0 && dyn_bindings[(j - 1) as usize] > kb) {
+                dyn_bindings[j as usize] = dyn_bindings[(j - 1) as usize];
+                dyn_kinds[j as usize] = dyn_kinds[(j - 1) as usize];
+                j -= 1;
+            }
+            dyn_bindings[j as usize] = kb;
+            dyn_kinds[j as usize] = kk;
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.layouts.len(); i += 1) {
-            if (!store.layouts[i].alive) {
+        while let free_i = store.free_layouts.pop() {
+            let i = free_i as usize;
+            if (i < store.layouts.len() && !store.layouts[i].alive) {
                 var gen = store.layouts[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.layouts[i] = NullLayoutSlot {
                     count: desc.entries.len() as u32,
                     bindings: bindings,
                     kinds: kinds,
+                    dynamic_count: dyn_count,
+                    dynamic_bindings: dyn_bindings,
+                    dynamic_kinds: dyn_kinds,
                     generation: gen,
                     alive: true,
                 };
                 discard st.live_layouts.fetch_add_wrapping(1);
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.layouts.len() as u32;
@@ -1700,6 +1848,9 @@ pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayo
             count: desc.entries.len() as u32,
             bindings: bindings,
             kinds: kinds,
+            dynamic_count: dyn_count,
+            dynamic_bindings: dyn_bindings,
+            dynamic_kinds: dyn_kinds,
             generation: 1,
             alive: true,
         });
@@ -1716,6 +1867,7 @@ pub unsafe fn Null.destroy_bind_group_layout(dev: RawDevice, slot: u32, generati
         if ((slot as usize) < store.layouts.len()) {
             if (store.layouts[slot as usize].alive && store.layouts[slot as usize].generation == generation) {
                 store.layouts[slot as usize].alive = false;
+                discard store.free_layouts.try_push(slot);
                 discard st.live_layouts.fetch_sub_wrapping(1);
             }
         }
@@ -1735,6 +1887,11 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         let lay_count = store.layouts[ls].count as usize;
+        let dyn_count = store.layouts[ls].dynamic_count;
+        var dyn_kinds: BindingKind[MAX_DYNAMIC_OFFSETS] = [BindingKind.dynamic_uniform_buffer; MAX_DYNAMIC_OFFSETS];
+        var dyn_offsets: u64[MAX_DYNAMIC_OFFSETS] = [0; MAX_DYNAMIC_OFFSETS];
+        var dyn_sizes: u64[MAX_DYNAMIC_OFFSETS] = [0; MAX_DYNAMIC_OFFSETS];
+        var dyn_buf_sizes: u64[MAX_DYNAMIC_OFFSETS] = [0; MAX_DYNAMIC_OFFSETS];
         if (desc.entries.len() != lay_count) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
@@ -1744,6 +1901,13 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
             for (var k: usize = 0; k < lay_count; k += 1) {
                 if (store.layouts[ls].bindings[k] == ent.binding) {
                     found_kind = store.layouts[ls].kinds[k];
+                    break;
+                }
+            }
+            var dyn_idx: usize = MAX_DYNAMIC_OFFSETS;
+            for (var dk: u32 = 0; dk < dyn_count; dk += 1) {
+                if (store.layouts[ls].dynamic_bindings[dk as usize] == ent.binding) {
+                    dyn_idx = dk as usize;
                     break;
                 }
             }
@@ -1763,20 +1927,26 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                         if (eff == 0 || eff > b.size - offset) {
                             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
-                        if (expected == BindingKind.uniform_buffer) {
+                        if (expected == BindingKind.uniform_buffer || expected == BindingKind.dynamic_uniform_buffer) {
                             if (!b.usage.contains(.uniform)) { return err(GpuError.invalid { what: InvalidKind.invalid_state }); }
                         } else if (expected == BindingKind.storage_buffer) {
                             if (!b.usage.contains(.storage) || b.memory != MemoryUsage.device) { return err(GpuError.invalid { what: InvalidKind.invalid_state }); }
-                        } else if (expected == BindingKind.read_only_storage_buffer) {
-                            if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload)) {
+                        } else if (expected == BindingKind.read_only_storage_buffer || expected == BindingKind.dynamic_storage_buffer) {
+                            if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload)) {
                                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
                             }
                         } else {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
+                        if (dyn_idx < (dyn_count as usize)) {
+                            dyn_kinds[dyn_idx] = expected;
+                            dyn_offsets[dyn_idx] = offset;
+                            dyn_sizes[dyn_idx] = eff;
+                            dyn_buf_sizes[dyn_idx] = b.size;
+                        }
                     },
                     .structured_buffer { key, offset, size, stride } => {
-                        if (expected != BindingKind.read_only_storage_buffer || stride == 0) {
+                        if ((expected != BindingKind.read_only_storage_buffer && expected != BindingKind.dynamic_storage_buffer) || stride == 0) {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
                         }
                         let bi = key.slot as usize;
@@ -1792,8 +1962,14 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                         if (eff == 0 || eff > b.size - offset) {
                             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
                         }
-                        if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload)) {
+                        if (!b.usage.contains(.storage) || (b.memory != MemoryUsage.device && b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload)) {
                             return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (dyn_idx < (dyn_count as usize)) {
+                            dyn_kinds[dyn_idx] = expected;
+                            dyn_offsets[dyn_idx] = offset;
+                            dyn_sizes[dyn_idx] = eff;
+                            dyn_buf_sizes[dyn_idx] = b.size;
                         }
                     },
                     .texture_view { key } => {
@@ -1819,7 +1995,36 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
         }
-        return alloc_simple_slot(&mut store.groups, &st.live_groups);
+        while let free_i = store.free_groups.pop() {
+            let i = free_i as usize;
+            if (i < store.groups.len() && !store.groups[i].alive) {
+                var gen = store.groups[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                store.groups[i] = NullGroupSlot {
+                    dynamic_count: dyn_count,
+                    dynamic_kinds: dyn_kinds,
+                    dynamic_offsets: dyn_offsets,
+                    dynamic_sizes: dyn_sizes,
+                    dynamic_buf_sizes: dyn_buf_sizes,
+                    generation: gen,
+                    alive: true,
+                };
+                discard st.live_groups.fetch_add_wrapping(1);
+                return ok(RawSlot { slot: free_i, generation: gen });
+            }
+        }
+        let slot = store.groups.len() as u32;
+        try store.groups.try_push(NullGroupSlot {
+            dynamic_count: dyn_count,
+            dynamic_kinds: dyn_kinds,
+            dynamic_offsets: dyn_offsets,
+            dynamic_sizes: dyn_sizes,
+            dynamic_buf_sizes: dyn_buf_sizes,
+            generation: 1,
+            alive: true,
+        });
+        discard st.live_groups.fetch_add_wrapping(1);
+        return ok(RawSlot { slot: slot, generation: 1 });
     }
 }
 
@@ -1827,7 +2032,14 @@ pub unsafe fn Null.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         var g = st.store.lock();
-        free_simple_slot(&mut g.get_mut().groups, &st.live_groups, slot, generation);
+        let store = g.get_mut();
+        if ((slot as usize) < store.groups.len()) {
+            if (store.groups[slot as usize].alive && store.groups[slot as usize].generation == generation) {
+                store.groups[slot as usize].alive = false;
+                discard store.free_groups.try_push(slot);
+                discard st.live_groups.fetch_sub_wrapping(1);
+            }
+        }
     }
 }
 
@@ -1855,7 +2067,7 @@ pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipel
                 try store.pipeline_caches[cs].data.try_extend_from_slice((&tag)[0..4]);
             }
         }
-        return alloc_simple_slot(&mut store.gfx_pipelines, &st.live_pipelines);
+        return alloc_simple_slot(&mut store.gfx_pipelines, &mut store.free_gfx_pipelines, &st.live_pipelines);
     }
 }
 
@@ -1863,7 +2075,8 @@ pub unsafe fn Null.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generati
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         var g = st.store.lock();
-        free_simple_slot(&mut g.get_mut().gfx_pipelines, &st.live_pipelines, slot, generation);
+        let store = g.get_mut();
+        free_simple_slot(&mut store.gfx_pipelines, &mut store.free_gfx_pipelines, &st.live_pipelines, slot, generation);
     }
 }
 
@@ -1888,7 +2101,7 @@ pub unsafe fn Null.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelin
                 try store.pipeline_caches[cs].data.try_extend_from_slice((&tag)[0..4]);
             }
         }
-        return alloc_simple_slot(&mut store.compute_pipelines, &st.live_pipelines);
+        return alloc_simple_slot(&mut store.compute_pipelines, &mut store.free_compute_pipelines, &st.live_pipelines);
     }
 }
 
@@ -1896,7 +2109,8 @@ pub unsafe fn Null.destroy_compute_pipeline(dev: RawDevice, slot: u32, generatio
     unsafe {
         let st = (*dev.ptr.cast<NullDevice>()).shared.get();
         var g = st.store.lock();
-        free_simple_slot(&mut g.get_mut().compute_pipelines, &st.live_pipelines, slot, generation);
+        let store = g.get_mut();
+        free_simple_slot(&mut store.compute_pipelines, &mut store.free_compute_pipelines, &st.live_pipelines, slot, generation);
     }
 }
 
@@ -2199,11 +2413,67 @@ pub unsafe fn Null.cmd_set_vertex_buffer(
     discard stride;
 }
 
+fn null_validate_bind_group_dynamic(
+    cl: RawCommandList,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    unsafe {
+        let c = cl.ptr.cast<NullCommandList>();
+        if ((*c).fault != null) { return; }
+        let st = (*c).shared.get();
+        let g = st.store.lock();
+        let store = g.get();
+        let gi = slot as usize;
+        if (gi >= store.groups.len() || !store.groups[gi].alive || store.groups[gi].generation != generation) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let grp = &store.groups[gi];
+        if (offsets.len() != (grp.dynamic_count as usize)) {
+            (*c).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        for (var i: usize = 0; i < offsets.len(); i += 1) {
+            let off = offsets[i] as u64;
+            if (grp.dynamic_kinds[i] == BindingKind.dynamic_uniform_buffer) {
+                if ((off & 255) != 0) {
+                    (*c).fault = GpuError.invalid { what: InvalidKind.alignment };
+                    return;
+                }
+            } else {
+                if ((off & 15) != 0) {
+                    (*c).fault = GpuError.invalid { what: InvalidKind.alignment };
+                    return;
+                }
+            }
+            let base = grp.dynamic_offsets[i];
+            let sz = grp.dynamic_sizes[i];
+            let bsz = grp.dynamic_buf_sizes[i];
+            if (base > bsz || off > bsz - base || sz > bsz - base - off) {
+                (*c).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                return;
+            }
+        }
+    }
+}
+
 pub unsafe fn Null.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
-    discard cl;
     discard set;
-    discard slot;
-    discard generation;
+    let empty: u32[1] = [0];
+    null_validate_bind_group_dynamic(cl, slot, generation, (&empty)[0..0]);
+}
+
+pub unsafe fn Null.cmd_set_graphics_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    discard set;
+    null_validate_bind_group_dynamic(cl, slot, generation, offsets);
 }
 
 pub unsafe fn Null.cmd_set_index_buffer(
@@ -2251,10 +2521,20 @@ pub unsafe fn Null.cmd_set_compute_push_constants(cl: RawCommandList, offset: u3
 }
 
 pub unsafe fn Null.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
-    discard cl;
     discard set;
-    discard slot;
-    discard generation;
+    let empty: u32[1] = [0];
+    null_validate_bind_group_dynamic(cl, slot, generation, (&empty)[0..0]);
+}
+
+pub unsafe fn Null.cmd_set_compute_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    discard set;
+    null_validate_bind_group_dynamic(cl, slot, generation, offsets);
 }
 
 pub unsafe fn Null.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
@@ -2297,8 +2577,9 @@ pub unsafe fn Null.create_query_pool(dev: RawDevice, count: u32): RawSlot fails 
         try ts.try_resize_zeroed(count as usize);
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.query_pools.len(); i += 1) {
-            if (!store.query_pools[i].alive) {
+        while let free_i = store.free_query_pools.pop() {
+            let i = free_i as usize;
+            if (i < store.query_pools.len() && !store.query_pools[i].alive) {
                 var gen = store.query_pools[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.query_pools[i] = NullQueryPoolSlot {
@@ -2307,7 +2588,7 @@ pub unsafe fn Null.create_query_pool(dev: RawDevice, count: u32): RawSlot fails 
                     generation: gen,
                     alive: true,
                 };
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.query_pools.len() as u32;
@@ -2330,6 +2611,7 @@ pub unsafe fn Null.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32
             if (store.query_pools[slot as usize].alive && store.query_pools[slot as usize].generation == generation) {
                 store.query_pools[slot as usize].alive = false;
                 store.query_pools[slot as usize].timestamps.clear();
+                discard store.free_query_pools.try_push(slot);
             }
         }
     }
@@ -2347,8 +2629,9 @@ pub unsafe fn Null.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>
         }
         var g = st.store.lock();
         let store = g.get_mut();
-        for (var i: usize = 0; i < store.pipeline_caches.len(); i += 1) {
-            if (!store.pipeline_caches[i].alive) {
+        while let free_i = store.free_pipeline_caches.pop() {
+            let i = free_i as usize;
+            if (i < store.pipeline_caches.len() && !store.pipeline_caches[i].alive) {
                 var gen = store.pipeline_caches[i].generation +% 1;
                 if (gen == 0) { gen = 1; }
                 store.pipeline_caches[i] = NullPipelineCacheSlot {
@@ -2356,7 +2639,7 @@ pub unsafe fn Null.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>
                     generation: gen,
                     alive: true,
                 };
-                return ok(RawSlot { slot: i as u32, generation: gen });
+                return ok(RawSlot { slot: free_i, generation: gen });
             }
         }
         let slot = store.pipeline_caches.len() as u32;
@@ -2395,6 +2678,7 @@ pub unsafe fn Null.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation:
             if (store.pipeline_caches[slot as usize].alive && store.pipeline_caches[slot as usize].generation == generation) {
                 store.pipeline_caches[slot as usize].alive = false;
                 store.pipeline_caches[slot as usize].data.clear();
+                discard store.free_pipeline_caches.try_push(slot);
             }
         }
     }
@@ -2668,16 +2952,27 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
         timestamp_counter: Atomic<u64>.new(1000),
         store: Mutex<NullResourceStore>.new(NullResourceStore {
             heaps: ArrayList<NullHeapSlot>.new(),
+            free_heaps: ArrayList<u32>.new(),
             buffers: ArrayList<NullBufferSlot>.new(),
+            free_buffers: ArrayList<u32>.new(),
             textures: ArrayList<NullTextureSlot>.new(),
+            free_textures: ArrayList<u32>.new(),
             views: ArrayList<NullViewSlot>.new(),
+            free_views: ArrayList<u32>.new(),
             samplers: ArrayList<NullSimpleSlot>.new(),
+            free_samplers: ArrayList<u32>.new(),
             layouts: ArrayList<NullLayoutSlot>.new(),
-            groups: ArrayList<NullSimpleSlot>.new(),
+            free_layouts: ArrayList<u32>.new(),
+            groups: ArrayList<NullGroupSlot>.new(),
+            free_groups: ArrayList<u32>.new(),
             gfx_pipelines: ArrayList<NullSimpleSlot>.new(),
+            free_gfx_pipelines: ArrayList<u32>.new(),
             compute_pipelines: ArrayList<NullSimpleSlot>.new(),
+            free_compute_pipelines: ArrayList<u32>.new(),
             query_pools: ArrayList<NullQueryPoolSlot>.new(),
+            free_query_pools: ArrayList<u32>.new(),
             pipeline_caches: ArrayList<NullPipelineCacheSlot>.new(),
+            free_pipeline_caches: ArrayList<u32>.new(),
         }),
     });
     var dev_guard = try RawBoxGuard<NullDevice>.new(NullDevice {

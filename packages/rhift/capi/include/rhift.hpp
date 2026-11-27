@@ -78,6 +78,7 @@ enum class MemoryUsage : uint32_t {
     Device = RhiftMemoryUsage_device,
     Upload = RhiftMemoryUsage_upload,
     Readback = RhiftMemoryUsage_readback,
+    GpuUpload = RhiftMemoryUsage_gpu_upload,
 };
 
 enum class BufferUsage : uint32_t {
@@ -218,6 +219,8 @@ enum class BindingKind : uint32_t {
     SampledTexture = RhiftBindingKind_sampled_texture,
     Sampler = RhiftBindingKind_sampler,
     ReadOnlyStorageBuffer = RhiftBindingKind_read_only_storage_buffer,
+    DynamicUniformBuffer = RhiftBindingKind_dynamic_uniform_buffer,
+    DynamicStorageBuffer = RhiftBindingKind_dynamic_storage_buffer,
 };
 
 enum class ShaderStage : uint32_t {

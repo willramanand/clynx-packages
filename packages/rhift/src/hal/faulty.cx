@@ -727,6 +727,16 @@ pub unsafe fn Faulty.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, s
     unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); }
 }
 
+pub unsafe fn Faulty.cmd_set_graphics_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); }
+}
+
 pub unsafe fn Faulty.cmd_set_vertex_buffer(
     cl: RawCommandList,
     binding: u32,
@@ -766,6 +776,16 @@ pub unsafe fn Faulty.cmd_set_compute_push_constants(cl: RawCommandList, offset: 
 
 pub unsafe fn Faulty.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
     unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); }
+}
+
+pub unsafe fn Faulty.cmd_set_compute_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); }
 }
 
 pub unsafe fn Faulty.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {

@@ -163,6 +163,7 @@ pub import types::InstanceDesc;
 pub import types::Limits;
 pub import types::LoadOp;
 pub import types::MAX_DIRTY_RECTS;
+pub import types::MAX_DYNAMIC_OFFSETS;
 pub import types::MemoryUsage;
 pub import types::NativeWindow;
 pub import types::OptionalResourceKey;

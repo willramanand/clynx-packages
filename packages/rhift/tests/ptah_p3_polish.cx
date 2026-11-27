@@ -884,15 +884,20 @@ fn test_d3d12_p3(): i32 fails GpuError {
         var dev = try inst.open(&adapters[hi], DeviceDesc { request: req, frames_in_flight: 2 });
         let rc_clr = try verify_multi_color_clear(&mut dev, "d3d12-hw");
         let rc_dc = try verify_dirty_present_swapchain(&mut dev, NativeWindow.dcomp, AlphaMode.premultiplied, true, "d3d12-hw-dcomp");
+        var rc_hw: i32 = 0;
+        if let win = open_test_window(128, 128) {
+            rc_hw = try verify_dirty_present_swapchain(&mut dev, win.native(), AlphaMode.opaque, false, "d3d12-hw-hwnd");
+        }
         let msgs = dev.core.debug_message_count();
         (move dev).close();
         if (rc_clr != 0) { return ok(rc_clr); }
         if (rc_dc != 0) { return ok(rc_dc); }
+        if (rc_hw != 0) { return ok(rc_hw); }
         if (msgs != 0) {
             discard io::eprintln($"[p3] d3d12-hw debug_message_count={msgs}");
             return ok(51);
         }
-        discard io::println("Ptah P3 D3D12 HW PASS (Present1 dirty rects DComp + multi-color clear, 0 debug messages)");
+        discard io::println("Ptah P3 D3D12 HW PASS (Present1 dirty rects HWND+DComp + multi-color clear, 0 debug messages)");
     }
     return ok(0);
 }

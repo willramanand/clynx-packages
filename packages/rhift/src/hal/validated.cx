@@ -171,7 +171,7 @@ fn track_buf(shared: &ValidatedShared, slot: RawSlot, mem: MemoryUsage) {
             err(_) => { return; },
         }
     }
-    let init = mem == MemoryUsage.upload;
+    let init = mem == MemoryUsage.upload || mem == MemoryUsage.gpu_upload;
     st.buffers[idx] = ValBufSlot {
         generation: slot.generation,
         state: ResourceState.common,
@@ -1062,6 +1062,16 @@ pub unsafe fn Validated.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32
     unsafe { B.cmd_set_graphics_bind_group((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation); }
 }
 
+pub unsafe fn Validated.cmd_set_graphics_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    unsafe { B.cmd_set_graphics_bind_group_dynamic((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation, offsets); }
+}
+
 pub unsafe fn Validated.cmd_set_vertex_buffer(
     cl: RawCommandList,
     binding: u32,
@@ -1101,6 +1111,16 @@ pub unsafe fn Validated.cmd_set_compute_push_constants(cl: RawCommandList, offse
 
 pub unsafe fn Validated.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
     unsafe { B.cmd_set_compute_bind_group((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation); }
+}
+
+pub unsafe fn Validated.cmd_set_compute_bind_group_dynamic(
+    cl: RawCommandList,
+    set: u32,
+    slot: u32,
+    generation: u32,
+    offsets: Slice<u32>,
+) {
+    unsafe { B.cmd_set_compute_bind_group_dynamic((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation, offsets); }
 }
 
 pub unsafe fn Validated.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {

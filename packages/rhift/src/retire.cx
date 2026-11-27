@@ -77,28 +77,119 @@ fn empty_parent_pins(): ParentPin[17] {
 
 pub struct RetireQueue {
     entries: ArrayList<RetireEntry>;
+    slot_index: ArrayList<u32>[11];
+    retired_count: usize;
     reserved: usize;
+    index_incomplete: bool;
 }
 
 pub fn RetireQueue.new(): RetireQueue {
     return RetireQueue {
         entries: ArrayList<RetireEntry>.new(),
+        slot_index: [
+            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
+            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
+            ArrayList<u32>.new(), ArrayList<u32>.new(), ArrayList<u32>.new(),
+        ],
+        retired_count: 0,
         reserved: 0,
+        index_incomplete: false,
     };
+}
+
+fn RetireQueue.set_idx_infallible(self: &mut RetireQueue, kind: ResourceKind, slot: u32, val: u32) {
+    let k = kind.to_u32() as usize;
+    if (k >= 11 || (slot as usize) > 262144) {
+        self.index_incomplete = true;
+        return;
+    }
+    let need_len = (slot as usize) +% 1;
+    unsafe {
+        let list = (&raw mut self.slot_index).cast<ArrayList<u32>>().add(k);
+        if ((*list).len() < need_len) {
+            match (*list).try_reserve(need_len -% (*list).len()) {
+                ok() => {
+                    while ((*list).len() < need_len) {
+                        (*list).push_within_capacity(0xFFFFFFFF);
+                    }
+                },
+                err(_) => {
+                    self.index_incomplete = true;
+                    return;
+                },
+            }
+        }
+        let p = (*list).as_mut_slice().as_mut_ptr().add(slot as usize);
+        p.write(val);
+    }
+}
+
+fn RetireQueue.clear_idx(self: &mut RetireQueue, kind: ResourceKind, slot: u32) {
+    let k = kind.to_u32() as usize;
+    if (k >= 11) { return; }
+    unsafe {
+        let list = (&raw mut self.slot_index).cast<ArrayList<u32>>().add(k);
+        if ((slot as usize) < (*list).len()) {
+            let p = (*list).as_mut_slice().as_mut_ptr().add(slot as usize);
+            p.write(0xFFFFFFFF);
+        }
+    }
+}
+
+fn usize_lo_u32(v: usize): u32 {
+    unsafe {
+        return (&raw v).cast<u32>().read();
+    }
+}
+
+fn RetireQueue.find_idx(self: &RetireQueue, kind: ResourceKind, slot: u32, generation: u32): usize? {
+    let k = kind.to_u32() as usize;
+    if (k < 11) {
+        unsafe {
+            let list = (&raw self.slot_index).cast<ArrayList<u32>>().add(k);
+            if ((slot as usize) < (*list).len()) {
+                let raw_i = (*list).as_slice().as_ptr().add(slot as usize).read();
+                if (raw_i != 0xFFFFFFFF) {
+                    let ui = raw_i as usize;
+                    if (ui < self.entries.len()) {
+                        let e = self.entries.as_slice().as_ptr().add(ui).read();
+                        if (e.kind == kind && e.slot == slot && e.generation == generation) {
+                            return ui;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (self.index_incomplete) {
+        var i: usize = 0;
+        let n = self.entries.len();
+        unsafe {
+            let ep = self.entries.as_slice().as_ptr();
+            while (i < n) {
+                let e = ep.add(i).read();
+                if (e.kind == kind && e.slot == slot && e.generation == generation) {
+                    return i;
+                }
+                i = i +% 1;
+            }
+        }
+    }
+    return null;
 }
 
 // Atomically reserves capacity for one future `track_reserved` entry so infallible post-creation
 // tracking can never fail after a backend resource (e.g. imported/exported POSIX fd) is created.
 pub fn RetireQueue.reserve_slot(self: &mut RetireQueue) fails GpuError {
-    let need = self.entries.len() + self.reserved + 1;
+    let need = self.reserved +% 1;
     try self.entries.try_reserve(need);
-    self.reserved += 1;
+    self.reserved = self.reserved +% 1;
     return ok();
 }
 
 pub fn RetireQueue.unreserve_slot(self: &mut RetireQueue) {
     if (self.reserved > 0) {
-        self.reserved -= 1;
+        self.reserved = self.reserved -% 1;
     }
 }
 
@@ -109,8 +200,9 @@ pub fn RetireQueue.track_reserved(
     generation: u32,
 ) {
     if (self.reserved > 0) {
-        self.reserved -= 1;
+        self.reserved = self.reserved -% 1;
     }
+    let idx = self.entries.len();
     self.entries.push_within_capacity(RetireEntry {
         kind: kind,
         slot: slot,
@@ -127,19 +219,15 @@ pub fn RetireQueue.track_reserved(
         extra_parent_count: 0,
         extra_parents: empty_parent_pins(),
     });
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
 }
 
 pub fn RetireQueue.pending_count(self: &RetireQueue): usize {
-    var count: usize = 0;
-    var i: usize = 0;
-    let n = self.entries.len();
-    while (i < n) {
-        if (self.entries[i].retired) {
-            count = count +% 1;
-        }
-        i = i +% 1;
-    }
-    return count;
+    return self.retired_count;
 }
 
 // Registers a live resource entry that can be pinned by derived children before retirement.
@@ -149,14 +237,10 @@ pub fn RetireQueue.track(
     slot: u32,
     generation: u32,
 ) fails GpuError {
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
+    if (self.find_idx(kind, slot, generation) != null) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
+    let idx = self.entries.len();
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -173,6 +257,11 @@ pub fn RetireQueue.track(
         extra_parent_count: 0,
         extra_parents: empty_parent_pins(),
     });
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
     return ok();
 }
 
@@ -182,17 +271,12 @@ pub fn RetireQueue.pin(
     slot: u32,
     generation: u32,
 ): bool {
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].pins == 0xFFFFFFFF) {
-                return false;
-            }
-            self.entries[i].pins += 1;
-            return true;
+    if let i = self.find_idx(kind, slot, generation) {
+        if (self.entries[i].pins == 0xFFFFFFFF) {
+            return false;
         }
+        self.entries[i].pins = self.entries[i].pins +% 1;
+        return true;
     }
     return false;
 }
@@ -203,16 +287,11 @@ pub fn RetireQueue.unpin(
     slot: u32,
     generation: u32,
 ): bool {
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].pins > 0) {
-                self.entries[i].pins -= 1;
-            }
-            return true;
+    if let i = self.find_idx(kind, slot, generation) {
+        if (self.entries[i].pins > 0) {
+            self.entries[i].pins = self.entries[i].pins -% 1;
         }
+        return true;
     }
     return false;
 }
@@ -226,20 +305,17 @@ pub fn RetireQueue.retire(
     queue: QueueId,
     serial: Serial,
 ) fails GpuError {
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].retired) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            self.entries[i].retired = true;
-            self.entries[i].queue = queue;
-            self.entries[i].serial = serial;
-            return ok();
+    if let i = self.find_idx(kind, slot, generation) {
+        if (self.entries[i].retired) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
+        self.entries[i].retired = true;
+        self.entries[i].queue = queue;
+        self.entries[i].serial = serial;
+        self.retired_count = self.retired_count +% 1;
+        return ok();
     }
+    let idx = self.entries.len();
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -256,6 +332,12 @@ pub fn RetireQueue.retire(
         extra_parent_count: 0,
         extra_parents: empty_parent_pins(),
     });
+    self.retired_count = self.retired_count +% 1;
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
     return ok();
 }
 
@@ -272,24 +354,21 @@ pub fn RetireQueue.retire_with_parent(
     parent_slot: u32,
     parent_gen: u32,
 ) fails GpuError {
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].retired) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            self.entries[i].retired = true;
-            self.entries[i].queue = queue;
-            self.entries[i].serial = serial;
-            self.entries[i].has_parent = true;
-            self.entries[i].parent_kind = parent_kind;
-            self.entries[i].parent_slot = parent_slot;
-            self.entries[i].parent_gen = parent_gen;
-            return ok();
+    if let i = self.find_idx(kind, slot, generation) {
+        if (self.entries[i].retired) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
+        self.entries[i].retired = true;
+        self.entries[i].queue = queue;
+        self.entries[i].serial = serial;
+        self.entries[i].has_parent = true;
+        self.entries[i].parent_kind = parent_kind;
+        self.entries[i].parent_slot = parent_slot;
+        self.entries[i].parent_gen = parent_gen;
+        self.retired_count = self.retired_count +% 1;
+        return ok();
     }
+    let idx = self.entries.len();
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -306,6 +385,12 @@ pub fn RetireQueue.retire_with_parent(
         extra_parent_count: 0,
         extra_parents: empty_parent_pins(),
     });
+    self.retired_count = self.retired_count +% 1;
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
     return ok();
 }
 
@@ -322,28 +407,25 @@ pub fn RetireQueue.retire_with_heap_alloc(
     heap_gen: u32,
     alloc_handle: AllocHandle?,
 ) fails GpuError {
-    var i: usize = 0;
-    let n = self.entries.len();
-    while (i < n) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].retired) {
+    if let i = self.find_idx(kind, slot, generation) {
+        unsafe {
+            let p = self.entries.as_mut_slice().as_mut_ptr().add(i);
+            if ((*p).retired) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
-            self.entries[i].retired = true;
-            self.entries[i].queue = queue;
-            self.entries[i].serial = serial;
-            self.entries[i].has_parent = true;
-            self.entries[i].parent_kind = ResourceKind.heap;
-            self.entries[i].parent_slot = heap_slot;
-            self.entries[i].parent_gen = heap_gen;
-            self.entries[i].heap_alloc = alloc_handle;
+            (*p).retired = true;
+            (*p).queue = queue;
+            (*p).serial = serial;
+            (*p).has_parent = true;
+            (*p).parent_kind = ResourceKind.heap;
+            (*p).parent_slot = heap_slot;
+            (*p).parent_gen = heap_gen;
+            (*p).heap_alloc = alloc_handle;
+            self.retired_count = self.retired_count +% 1;
             return ok();
         }
-        i = i +% 1;
     }
+    let idx = self.entries.len();
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -360,6 +442,12 @@ pub fn RetireQueue.retire_with_heap_alloc(
         extra_parent_count: 0,
         extra_parents: empty_parent_pins(),
     });
+    self.retired_count = self.retired_count +% 1;
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
     return ok();
 }
 
@@ -378,25 +466,29 @@ pub fn RetireQueue.retire_with_parents(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     var arr = empty_parent_pins();
-    for (var k: usize = 0; k < parents.len(); k += 1) {
-        arr[k] = parents[k];
-    }
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (self.entries[i].kind == kind
-            && self.entries[i].slot == slot
-            && self.entries[i].generation == generation)
-        {
-            if (self.entries[i].retired) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            self.entries[i].retired = true;
-            self.entries[i].queue = queue;
-            self.entries[i].serial = serial;
-            self.entries[i].extra_parent_count = parents.len() as u8;
-            self.entries[i].extra_parents = arr;
-            return ok();
+    unsafe {
+        let dst_p = (&raw mut arr).cast<ParentPin>();
+        let src_p = parents.as_ptr();
+        var k: usize = 0;
+        while (k < parents.len()) {
+            dst_p.add(k).write(src_p.add(k).read());
+            k = k +% 1;
         }
     }
+    let pcnt = parents.len() as u8;
+    if let i = self.find_idx(kind, slot, generation) {
+        if (self.entries[i].retired) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        self.entries[i].retired = true;
+        self.entries[i].queue = queue;
+        self.entries[i].serial = serial;
+        self.entries[i].extra_parent_count = pcnt;
+        self.entries[i].extra_parents = arr;
+        self.retired_count = self.retired_count +% 1;
+        return ok();
+    }
+    let idx = self.entries.len();
     try self.entries.try_push(RetireEntry {
         kind: kind,
         slot: slot,
@@ -410,9 +502,15 @@ pub fn RetireQueue.retire_with_parents(
         parent_slot: 0,
         parent_gen: 0,
         heap_alloc: null,
-        extra_parent_count: parents.len() as u8,
+        extra_parent_count: pcnt,
         extra_parents: arr,
     });
+    self.retired_count = self.retired_count +% 1;
+    if (idx <= 0x7FFFFFFF) {
+        self.set_idx_infallible(kind, slot, usize_lo_u32(idx));
+    } else {
+        self.index_incomplete = true;
+    }
     return ok();
 }
 
@@ -424,16 +522,22 @@ pub fn RetireQueue.collect_ready(
     completed_serial: Serial,
     ready_out: &mut ArrayList<RetireEntry>,
 ) fails GpuError {
+    if (self.retired_count == 0) {
+        return ok();
+    }
     var ready_count: usize = 0;
-    for (var j: usize = 0; j < self.entries.len(); j += 1) {
+    var j: usize = 0;
+    let total = self.entries.len();
+    while (j < total) {
         let e = self.entries[j];
         if (e.retired
             && e.pins == 0
             && e.queue.repr() == queue.repr()
             && e.serial.repr() <= completed_serial.repr())
         {
-            ready_count += 1;
+            ready_count = ready_count +% 1;
         }
+        j = j +% 1;
     }
     if (ready_count == 0) {
         return ok();
@@ -448,9 +552,18 @@ pub fn RetireQueue.collect_ready(
             && e.serial.repr() <= completed_serial.repr())
         {
             ready_out.push_within_capacity(e);
+            if (self.retired_count > 0) {
+                self.retired_count = self.retired_count -% 1;
+            }
             discard self.entries.swap_remove(i);
+            // Clear removed entry's slot_index, unless another entry with the same (kind, slot) swapped in.
+            self.clear_idx(e.kind, e.slot);
+            if (i < self.entries.len() && i <= 0x7FFFFFFF) {
+                let moved = self.entries[i];
+                self.set_idx_infallible(moved.kind, moved.slot, usize_lo_u32(i));
+            }
         } else {
-            i += 1;
+            i = i +% 1;
         }
     }
     return ok();
@@ -462,10 +575,17 @@ pub fn RetireQueue.drain_all(
     out: &mut ArrayList<RetireEntry>,
 ) fails GpuError {
     try out.try_reserve(self.entries.len());
-    for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        out.push_within_capacity(self.entries[i]);
+    var i: usize = 0;
+    let n = self.entries.len();
+    while (i < n) {
+        let e = self.entries[i];
+        out.push_within_capacity(e);
+        self.clear_idx(e.kind, e.slot);
+        i = i +% 1;
     }
     self.entries.clear();
+    self.retired_count = 0;
+    self.index_incomplete = false;
     return ok();
 }
 

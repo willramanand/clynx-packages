@@ -387,6 +387,13 @@ pub interface Backend {
     unsafe fn cmd_set_scissor(cl: RawCommandList, sc: Scissor);
     unsafe fn cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
     unsafe fn cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
+    unsafe fn cmd_set_graphics_bind_group_dynamic(
+        cl: RawCommandList,
+        set: u32,
+        slot: u32,
+        generation: u32,
+        dynamic_offsets: Slice<u32>,
+    );
     unsafe fn cmd_set_vertex_buffer(
         cl: RawCommandList,
         binding: u32,
@@ -408,6 +415,13 @@ pub interface Backend {
     unsafe fn cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32);
     unsafe fn cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
     unsafe fn cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
+    unsafe fn cmd_set_compute_bind_group_dynamic(
+        cl: RawCommandList,
+        set: u32,
+        slot: u32,
+        generation: u32,
+        dynamic_offsets: Slice<u32>,
+    );
     unsafe fn cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32);
 
     // Step 4: Debug labels, timestamp queries, indirect draw/dispatch, and pipeline cache.

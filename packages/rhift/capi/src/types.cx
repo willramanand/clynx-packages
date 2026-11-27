@@ -127,6 +127,7 @@ pub c enum RhiftMemoryUsage : u32 {
     device = 0,
     upload = 1,
     readback = 2,
+    gpu_upload = 3,
 }
 
 /// Primitive assembly topology.
@@ -236,6 +237,8 @@ pub c enum RhiftBindingKind : u32 {
     sampled_texture = 2,
     sampler = 3,
     read_only_storage_buffer = 4,
+    dynamic_uniform_buffer = 5,
+    dynamic_storage_buffer = 6,
 }
 
 /// Attachment load operation.
@@ -691,6 +694,7 @@ pub fn conv_memory(v: RhiftMemoryUsage): MemoryUsage? {
     if (r == 0) { return MemoryUsage.device; }
     if (r == 1) { return MemoryUsage.upload; }
     if (r == 2) { return MemoryUsage.readback; }
+    if (r == 3) { return MemoryUsage.gpu_upload; }
     return null;
 }
 
@@ -883,6 +887,8 @@ pub fn conv_binding_kind(v: RhiftBindingKind): BindingKind? {
     if (r == 2) { return BindingKind.sampled_texture; }
     if (r == 3) { return BindingKind.sampler; }
     if (r == 4) { return BindingKind.read_only_storage_buffer; }
+    if (r == 5) { return BindingKind.dynamic_uniform_buffer; }
+    if (r == 6) { return BindingKind.dynamic_storage_buffer; }
     return null;
 }
 
