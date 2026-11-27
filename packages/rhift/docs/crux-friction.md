@@ -370,7 +370,7 @@ Rules (Crux team, 2026-11-25):
 - **What Crux should do**: Either return `Result<com::HResult, com::HResult>` / `com::HResult` for methods annotated with positive status codes in the COM overlay (e.g. `status = true`), or provide a `Present_raw` / `com::status(hr)` option in `bind-c --com`.
 
 ## F-033 (G2.3): Compiler ICE `no leaves for [16 x i8]` passing struct containing `c union` by value
-- **Status**: open
+- **Status**: resolved in cairn `d4207446` (`RF2.d.1` `f53d83d4`, `RF2.d.4` `c6782901`; `D3d12.cmd_barriers` and `cmd_aliasing_barriers` now batch `D3D12_RESOURCE_BARRIER` by value in `ArrayList<d3d::D3D12_RESOURCE_BARRIER>`)
 - **Severity**: blocker (worked around by avoiding by-value pass)
 - **Symptom**: Passing a `<= 32`-byte C struct that contains a `c union` (such as `D3D12_RESOURCE_BARRIER` from `bind-c`) by value into a generic method like `ArrayList<D3D12_RESOURCE_BARRIER>.push_within_capacity(barrier)` crashes `cruxc` with `E9000: internal error: IR type mismatch: no leaves for [16 x i8]` (`lowering/abi.cpp:12` / `builder.cpp:561`). The ABI classifier appears to treat `c union` payload arrays (`[N x i8]`) as `Passing::Direct` instead of `Passing::Indirect`.
 - **Minimal repro** (<= 15 lines):
