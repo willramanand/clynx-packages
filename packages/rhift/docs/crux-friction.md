@@ -339,21 +339,23 @@ Rules (Crux team, 2026-11-25):
 - **Wanted**: Generic struct declarations and their methods should have the struct's generic type parameters in scope for `B.AssocType` associated-type projections (matching generic functions `<B: Backend>`).
 - **Did instead**: `TEMP WORKAROUND (F-030)` — `hal::backend` uses typed 8-byte opaque wrapper structs (`RawInstance`, `RawDevice`, `RawQueue`) backed by `box_raw<T>` / `unbox_raw<T>` inside `hal::*`, preserving 100% static dispatch and the exact `Instance<B>` / `Device<B>` / `Queue<B>` public API.
 
-## F-031 (G2.1) — Static method call (`Alias.empty()`) and `|` flag literals fail on a `type` alias to `Flags<E>` (`E0110`/`E0102`)
+## F-031 (G2.1) — Static method call (`Alias.empty()`) and 3+ chained `|` flag literals fail on a `type` alias to `Flags<E>` (`E0110`/`E0102`)
 - **Severity**: `minor`
-- **Status**: open (found on cairn `e5176310` with `pub type FeatureSet = Flags<Feature>;`)
+- **Status**: reopened on cairn `d4207446` (`RF2.d.2` slice 1 fixed 2-operand `.a | .b` and `main`-module `Alias.empty()`, but non-`main` `FeatureSet.empty()` still fails `E0110` and 3+ chained `.a | .b | .c` still fails `E0102`)
 - **Repro**:
   ```crux
+  module sub;
   import std::flags::Flags;
-  enum Feature { depth, compute }
+  enum Feature { depth, compute, timeline }
   pub type FeatureSet = Flags<Feature>;
   fn t0(): FeatureSet {
-      let a: FeatureSet = .depth | .compute; // E0102: contextual enum variant requires expected enum type
-      return FeatureSet.empty();             // E0110: unknown module alias 'FeatureSet'
+      let ok2: FeatureSet = .depth | .compute; // works
+      let bad3: FeatureSet = .depth | .compute | .timeline; // E0102: a contextual enum variant requires an expected enum type
+      return FeatureSet.empty(); // E0110: unknown module qualification 'sub::Feature'; '::' selects modules and '.' selects type members
   }
   ```
-- **Wanted**: Both `FeatureSet.empty()` and `let a: FeatureSet = .depth | .compute;` should work identically through a transparent `type FeatureSet = Flags<Feature>;` alias.
-- **Did instead**: `TEMP WORKAROUND (F-031)` — used `Flags<Feature>.empty()` and `.insert(.depth)` in `src/types.cx` and `src/hal/null_backend.cx`.
+- **Wanted**: Both `FeatureSet.empty()` in any module (incl. non-`main` library modules) and arbitrarily chained `.a | .b | .c` should work transparently through `pub type FeatureSet = Flags<Feature>;`.
+- **Did instead**: Partially adopted 2-operand `.a | .b`; kept `TEMP WORKAROUND (F-031)` `let base: FeatureSet = .a | .b; base | .c` in `src/types.cx` (`feature_set_t0`) and `src/hal/null_backend.cx`.
 
 ## F-032: `bind-c --com` swallows positive non-error `HRESULT` status codes (G2.2)
 - **Status**: resolved in cairn `d4207446` (`RF2.d.4` `74b2ef4c`; added `[[status]]` entries for `IDXGISwapChain.Present` and `IDXGISwapChain1.Present1` in `bindings/com-overlay.toml` and replaced `dxgi_present_raw`/`dxgi_present1_raw` in `src/hal/d3d12.cx`)

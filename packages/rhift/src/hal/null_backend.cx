@@ -696,10 +696,9 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
     if (desc.allow_software) {
         var name1: u8[128] = [0; 128];
         let len1 = copy_ascii_name("Rhift Null Software Adapter".bytes(), &mut name1);
-        var sw_features = Flags<Feature>.empty();
-        sw_features.insert(.depth);
-        sw_features.insert(.timeline);
-        sw_features.insert(.dynamic_rendering);
+        // TEMP WORKAROUND (F-031): bind 2-operand `FeatureSet` before chaining 3rd variant.
+        let sw_base: FeatureSet = .depth | .timeline;
+        let sw_features: FeatureSet = sw_base | .dynamic_rendering;
         try adapters_list.try_push(AdapterInfo {
             index: 1,
             vendor: 0x1414,
