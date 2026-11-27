@@ -1302,7 +1302,16 @@ fn Parser.parse_element(self: &mut Parser, depth: usize): u32 {
                 span: asp,
             });
         } else if (kind == ATTR_CLASS_TOGGLE || kind == ATTR_STYLE_BIND) {
-            let eid = self.transfer_sub_expr(raw_val.view());
+            var inner = raw_val.view();
+            let vb = inner.bytes();
+            if (vb.len() >= 2 && vb[0] == 64 && vb[1] != 64) {
+                if (vb.len() >= 3 && vb[1] == 40 && vb[vb.len() - 1] == 41) {
+                    inner = sv_slice(inner, 2, vb.len() - 1);
+                } else {
+                    inner = sv_slice(inner, 1, vb.len());
+                }
+            }
+            let eid = self.transfer_sub_expr(inner);
             attr_list.push(AttrNode {
                 kind: kind,
                 name: move sub_name,

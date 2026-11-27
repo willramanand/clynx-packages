@@ -15,6 +15,7 @@ import behavior::plugin::PluginEvent;
 import behavior::plugin::PluginOutcome;
 import bundle::format::BIND_A11Y;
 import bundle::format::BIND_CHILD_PROP;
+import bundle::format::BIND_CLASS_TOGGLE;
 import bundle::format::BIND_DERIVED;
 import bundle::format::BIND_IF_COND;
 import bundle::format::BIND_POLICY_REJECT;
@@ -39,26 +40,45 @@ import bundle::format::OP_PUSH_I;
 import bundle::format::OP_RET;
 import bundle::format::OP_SLOT;
 import bundle::format::OP_STR_I;
+import bundle::format::PROP_ALIGN_ITEMS;
 import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_BOTTOM_W;
 import bundle::format::PROP_BORDER_COLOR;
 import bundle::format::PROP_BORDER_DASHED;
+import bundle::format::PROP_BORDER_LEFT_W;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_RIGHT_W;
+import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
+import bundle::format::PROP_FLEX_GROW;
+import bundle::format::PROP_FLEX_SHRINK;
 import bundle::format::PROP_FONT_SIZE;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
 import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_MAX_HEIGHT;
+import bundle::format::PROP_MAX_WIDTH;
+import bundle::format::PROP_MIN_HEIGHT;
+import bundle::format::PROP_MIN_WIDTH;
 import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_PADDING_ALL;
+import bundle::format::PROP_PAD_BOTTOM;
+import bundle::format::PROP_PAD_LEFT;
+import bundle::format::PROP_PAD_RIGHT;
+import bundle::format::PROP_PAD_TOP;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
+import bundle::format::PROP_SHADOW_OFFSET_Y;
+import bundle::format::PROP_SHADOW_SPREAD;
 import bundle::format::PROP_WIDTH;
+import bundle::format::prop_is_color;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
 import bundle::format::SITE_EACH;
@@ -498,9 +518,7 @@ fn apply_style_op(
     var has_f32 = false;
 
     if (op.vkind == VKIND_LIT) {
-        if (op.prop == PROP_BG_COLOR || op.prop == PROP_FG_COLOR || op.prop == PROP_BORDER_COLOR
-            || op.prop == PROP_SHADOW_COLOR || op.prop == PROP_GRADIENT_END_COLOR)
-        {
+        if (prop_is_color(op.prop)) {
             color_val = op.value;
             has_color = true;
         } else {
@@ -613,6 +631,61 @@ fn apply_style_op(
         match store.ensure_paint_ext_mut(node) {
             ok(pe) => {
                 pe.gradient_angle_deg = f32_val;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_MIN_WIDTH && has_f32) {
+        let st = store.style_mut_at(slot);
+        st.min_w = f32_val;
+        st.dim_units = pack_unit(st.dim_units, 2, UNIT_PX);
+    } else if (op.prop == PROP_MIN_HEIGHT && has_f32) {
+        let st = store.style_mut_at(slot);
+        st.min_h = f32_val;
+        st.dim_units = pack_unit(st.dim_units, 3, UNIT_PX);
+    } else if (op.prop == PROP_MAX_WIDTH && has_f32) {
+        let st = store.style_mut_at(slot);
+        st.max_w = f32_val;
+        st.dim_units = pack_unit(st.dim_units, 4, UNIT_PX);
+    } else if (op.prop == PROP_MAX_HEIGHT && has_f32) {
+        let st = store.style_mut_at(slot);
+        st.max_h = f32_val;
+        st.dim_units = pack_unit(st.dim_units, 5, UNIT_PX);
+    } else if (op.prop == PROP_PAD_TOP && has_f32) {
+        store.style_mut_at(slot).pad[0] = f32_val;
+    } else if (op.prop == PROP_PAD_RIGHT && has_f32) {
+        store.style_mut_at(slot).pad[1] = f32_val;
+    } else if (op.prop == PROP_PAD_BOTTOM && has_f32) {
+        store.style_mut_at(slot).pad[2] = f32_val;
+    } else if (op.prop == PROP_PAD_LEFT && has_f32) {
+        store.style_mut_at(slot).pad[3] = f32_val;
+    } else if (op.prop == PROP_BORDER_TOP_W && has_f32) {
+        store.style_mut_at(slot).border_w[0] = f32_val;
+    } else if (op.prop == PROP_BORDER_RIGHT_W && has_f32) {
+        store.style_mut_at(slot).border_w[1] = f32_val;
+    } else if (op.prop == PROP_BORDER_BOTTOM_W && has_f32) {
+        store.style_mut_at(slot).border_w[2] = f32_val;
+    } else if (op.prop == PROP_BORDER_LEFT_W && has_f32) {
+        store.style_mut_at(slot).border_w[3] = f32_val;
+    } else if (op.prop == PROP_JUSTIFY_CONTENT) {
+        store.style_mut_at(slot).justify = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_ALIGN_ITEMS) {
+        store.style_mut_at(slot).align_items = (op.value & 0xFF) as u8;
+    } else if (op.prop == PROP_FLEX_GROW && has_f32) {
+        store.style_mut_at(slot).flex_grow = f32_val;
+    } else if (op.prop == PROP_FLEX_SHRINK && has_f32) {
+        store.style_mut_at(slot).flex_shrink = f32_val;
+    } else if (op.prop == PROP_SHADOW_OFFSET_Y && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.has_shadow = true;
+                pe.shadow_dy = f32_val;
+            },
+            err(_) => {},
+        };
+    } else if (op.prop == PROP_SHADOW_SPREAD && has_f32) {
+        match store.ensure_paint_ext_mut(node) {
+            ok(pe) => {
+                pe.shadow_spread = f32_val;
             },
             err(_) => {},
         };
@@ -1182,11 +1255,13 @@ fn ComponentInstance.apply_binding_value_for(
         let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             let fv = val.as_f32();
-            let st = store.style_mut_at(nid.index());
-            if (br.prop == PROP_WIDTH) { st.width = fv; st.dim_units = pack_unit(st.dim_units, 0, UNIT_PX); }
-            else if (br.prop == PROP_HEIGHT) { st.height = fv; st.dim_units = pack_unit(st.dim_units, 1, UNIT_PX); }
-            else if (br.prop == PROP_OPACITY) { st.opacity = fv; }
-            discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+            let op = StyleOp { prop: br.prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) };
+            apply_style_op(&self.bundle, &op, self.theme_idx, self.mode_bits, nid, store);
+        }
+    } else if (br.target_kind == BIND_CLASS_TOGGLE) {
+        let nid = self.owner_site_node(owner, local_s);
+        if (nid.is_valid()) {
+            self.reset_and_reapply_site_style(owner, local_s, nid, bi, val.as_bool(), store);
         }
     } else if (br.target_kind == BIND_CHILD_PROP) {
         if let child_idx = self.find_child_at_site(owner, local_s) {
@@ -1370,6 +1445,90 @@ pub fn ComponentInstance.commit_txn(
     return ok();
 }
 
+fn ComponentInstance.reset_and_reapply_site_style(
+    self: &mut ComponentInstance,
+    owner: i32,
+    local_s: u32,
+    nid: NodeId,
+    override_bi: usize,
+    override_bool: bool,
+    store: &mut NodeStore,
+) {
+    let comp_i = self.owner_comp_idx(owner);
+    let c = &self.bundle.comps[comp_i];
+    let abs_site = c.site_first + local_s;
+    let sr = &self.bundle.sites[abs_site as usize];
+
+    let slot = nid.index();
+    let st = store.style_mut_at(slot);
+    st.bg_rgba = 0;
+    st.border_rgba = 0;
+    st.border_w = [0.0; 4];
+    st.radii = [0.0; 4];
+    st.opacity = 1.0;
+
+    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+        let prog = &self.bundle.style_progs[sr.style as usize];
+        for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+            let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+            apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+        }
+    }
+
+    for (var bi: usize = 0; bi < self.bundle.binds.len(); bi += 1) {
+        let br = &self.bundle.binds[bi];
+        if (br.site != abs_site) { continue; }
+        if (br.target_kind == BIND_CLASS_TOGGLE) {
+            var active = false;
+            if (bi == override_bi) {
+                active = override_bool;
+            } else if (owner < 0) {
+                if (self.bind_eval_counts[bi] > 0) { active = self.last_bind_values[bi].as_bool(); }
+            } else {
+                let ci = owner as usize;
+                if (self.children[ci].bind_eval_counts[bi] > 0) {
+                    active = self.children[ci].last_bind_values[bi].as_bool();
+                }
+            }
+            if (active && (br.prop as usize) < self.bundle.style_progs.len()) {
+                let prog = &self.bundle.style_progs[br.prop as usize];
+                for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+                    let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+                    apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                }
+            }
+        } else if (br.target_kind == BIND_STYLE_NUM) {
+            var has_val = false;
+            var fv: f32 = 0.0;
+            if (owner < 0) {
+                if (self.bind_eval_counts[bi] > 0) {
+                    fv = self.last_bind_values[bi].as_f32();
+                    has_val = true;
+                }
+            } else {
+                let ci = owner as usize;
+                if (self.children[ci].bind_eval_counts[bi] > 0) {
+                    fv = self.children[ci].last_bind_values[bi].as_f32();
+                    has_val = true;
+                }
+            }
+            if (has_val) {
+                let op = StyleOp { prop: br.prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) };
+                apply_style_op(&self.bundle, &op, self.theme_idx, self.mode_bits, nid, store);
+            }
+        }
+    }
+    discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+}
+
+fn site_has_class_toggle(bundle: &Bundle, abs_site: u32): bool {
+    for (var bi: usize = 0; bi < bundle.binds.len(); bi += 1) {
+        let br = &bundle.binds[bi];
+        if (br.site == abs_site && br.target_kind == BIND_CLASS_TOGGLE) { return true; }
+    }
+    return false;
+}
+
 /// O(1) theme/mode switch: updates ONLY token-bound style properties (zero expression evals!).
 pub fn ComponentInstance.set_theme(
     self: &mut ComponentInstance,
@@ -1379,38 +1538,65 @@ pub fn ComponentInstance.set_theme(
 ) {
     self.theme_idx = theme_idx;
     self.mode_bits = mode_bits & 7;
-    let c = &self.bundle.comps[self.comp_idx];
+    let c = self.bundle.comps[self.comp_idx];
     for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
         let nid = self.site_nodes[local_s as usize];
         if (!nid.is_valid()) { continue; }
-        let sr = &self.bundle.sites[(c.site_first + local_s) as usize];
-        if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-            let prog = &self.bundle.style_progs[sr.style as usize];
+        let abs_site = c.site_first + local_s;
+        let sr_style = self.bundle.sites[abs_site as usize].style;
+        var need = site_has_class_toggle(&self.bundle, abs_site);
+        if (!need && sr_style != NONE_U32 && (sr_style as usize) < self.bundle.style_progs.len()) {
+            let prog = &self.bundle.style_progs[sr_style as usize];
             for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
-                let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-                if (op.vkind == VKIND_TOKEN) {
-                    apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                if (self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize].vkind == VKIND_TOKEN) {
+                    need = true;
+                    break;
                 }
             }
+        }
+        if (need) {
+            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, store);
         }
     }
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
-        let cc = &self.bundle.comps[self.children[ci].comp_idx];
+        let cc = self.bundle.comps[self.children[ci].comp_idx];
         for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
             let nid = self.children[ci].site_nodes[local_s as usize];
             if (!nid.is_valid()) { continue; }
-            let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
-            if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
-                let prog = &self.bundle.style_progs[sr.style as usize];
+            let abs_site = cc.site_first + local_s;
+            let sr_style = self.bundle.sites[abs_site as usize].style;
+            var need = site_has_class_toggle(&self.bundle, abs_site);
+            if (!need && sr_style != NONE_U32 && (sr_style as usize) < self.bundle.style_progs.len()) {
+                let prog = &self.bundle.style_progs[sr_style as usize];
                 for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
-                    let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-                    if (op.vkind == VKIND_TOKEN) {
-                        apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                    if (self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize].vkind == VKIND_TOKEN) {
+                        need = true;
+                        break;
                     }
                 }
             }
+            if (need) {
+                self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, store);
+            }
         }
     }
+}
+
+/// Switches theme by declared theme name (e.g. "default", "dark", "lite", "ember") in O(1).
+pub fn ComponentInstance.set_theme_by_name(
+    self: &mut ComponentInstance,
+    theme_name: StringView,
+    mode_bits: u8,
+    store: &mut NodeStore,
+): bool {
+    for (var i: usize = 0; i < self.bundle.themes.len(); i += 1) {
+        let name_id = self.bundle.themes[i].name as usize;
+        if (name_id < self.bundle.strings.len() && self.bundle.strings[name_id] == theme_name) {
+            self.set_theme(i, mode_bits, store);
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Executes matching ONEV event handler(s), atomically committing resulting STORE effects.

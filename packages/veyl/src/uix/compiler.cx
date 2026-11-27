@@ -2,8 +2,11 @@ module uix::compiler;
 
 import bundle::format::A11ySiteRec;
 import bundle::format::AttrRec;
+import bundle::format::BIND_A11Y;
 import bundle::format::BIND_CHILD_PROP;
+import bundle::format::BIND_CLASS_TOGGLE;
 import bundle::format::BIND_IF_COND;
+import bundle::format::BIND_STYLE_NUM;
 import bundle::format::BIND_TEXT;
 import bundle::format::BIND_TWO_WAY_VALUE;
 import bundle::format::BUILTIN_ABS_F;
@@ -88,26 +91,55 @@ import bundle::format::OP_SUB_F;
 import bundle::format::OP_SUB_I;
 import bundle::format::OP_WRAP;
 import bundle::format::OnevRec;
+import bundle::format::PROP_ALIGN_ITEMS;
 import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_BOTTOM_W;
 import bundle::format::PROP_BORDER_COLOR;
 import bundle::format::PROP_BORDER_DASHED;
+import bundle::format::PROP_BORDER_LEFT_W;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_RIGHT_W;
+import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_DISPLAY;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_FLEX_DIR;
+import bundle::format::PROP_FLEX_GROW;
+import bundle::format::PROP_FLEX_SHRINK;
 import bundle::format::PROP_FONT_SIZE;
 import bundle::format::PROP_GAP;
 import bundle::format::PROP_GRADIENT_ANGLE;
 import bundle::format::PROP_GRADIENT_END_COLOR;
 import bundle::format::PROP_HEIGHT;
+import bundle::format::PROP_JUSTIFY_CONTENT;
+import bundle::format::PROP_MAX_HEIGHT;
+import bundle::format::PROP_MAX_WIDTH;
+import bundle::format::PROP_MIN_HEIGHT;
+import bundle::format::PROP_MIN_WIDTH;
 import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_PADDING_ALL;
+import bundle::format::PROP_PAD_BOTTOM;
+import bundle::format::PROP_PAD_LEFT;
+import bundle::format::PROP_PAD_RIGHT;
+import bundle::format::PROP_PAD_TOP;
 import bundle::format::PROP_SHADOW_BLUR;
 import bundle::format::PROP_SHADOW_COLOR;
+import bundle::format::PROP_SHADOW_OFFSET_Y;
+import bundle::format::PROP_SHADOW_SPREAD;
 import bundle::format::PROP_WIDTH;
+import tree::node_store::ALIGN_BASELINE;
+import tree::node_store::ALIGN_CENTER;
+import tree::node_store::ALIGN_END;
+import tree::node_store::ALIGN_START;
+import tree::node_store::ALIGN_STRETCH;
+import tree::node_store::JUSTIFY_CENTER;
+import tree::node_store::JUSTIFY_END;
+import tree::node_store::JUSTIFY_SPACE_AROUND;
+import tree::node_store::JUSTIFY_SPACE_BETWEEN;
+import tree::node_store::JUSTIFY_SPACE_EVENLY;
+import tree::node_store::JUSTIFY_START;
 import bundle::format::SITE_BRANCH;
 import bundle::format::SITE_CHILD;
 import bundle::format::SITE_EACH;
@@ -125,6 +157,7 @@ import bundle::format::SlotRec;
 import bundle::format::StyleOp;
 import bundle::format::StyleProg;
 import bundle::format::TVAL_COLOR_RGBA;
+import bundle::format::TVAL_F32;
 import bundle::format::TYPE_BOOL;
 import bundle::format::TYPE_F64;
 import bundle::format::TYPE_I64;
@@ -328,17 +361,48 @@ struct CompImportBinding {
     sig_idx: usize;
 }
 
+struct SharedCssRule {
+    src_idx: usize;
+    selector: String;
+    ops: ArrayList<StyleOp>;
+}
+
+struct ThemeTable {
+    token_names: ArrayList<String>;
+    token_is_color: ArrayList<bool>;
+    theme_names: ArrayList<String>;
+    raw_vals: ArrayList<ArrayList<String>>;
+    raw_set: ArrayList<ArrayList<bool>>;
+    vals: ArrayList<ArrayList<ThemeVal>>;
+    valid: ArrayList<ArrayList<bool>>;
+}
+
+fn ThemeTable.new(): ThemeTable {
+    return {
+        token_names: ArrayList<String>.new(),
+        token_is_color: ArrayList<bool>.new(),
+        theme_names: ArrayList<String>.new(),
+        raw_vals: ArrayList<ArrayList<String>>.new(),
+        raw_set: ArrayList<ArrayList<bool>>.new(),
+        vals: ArrayList<ArrayList<ThemeVal>>.new(),
+        valid: ArrayList<ArrayList<bool>>.new(),
+    };
+}
+
 struct Compiler {
     f: UixFile;
     diags: DiagBag;
     w: BundleWriter;
     comp_idx: u32;
+    src_idx: usize;
     site_first: u32;
     slot_tys: ArrayList<Ty>;
     slot_derived_reads: ArrayList<ArrayList<u32>>;
     expr_tys: ArrayList<Ty>;
     rule_valid: ArrayList<bool>;
     rule_ops: ArrayList<ArrayList<StyleOp>>;
+    shared_rules: ArrayList<SharedCssRule>;
+    theme_tbl: ThemeTable;
     comp_sigs: ArrayList<CompSig>;
     imp_bindings: ArrayList<CompImportBinding>;
     site_key_seq: u64;
@@ -349,6 +413,9 @@ fn Compiler.new(
     diags: DiagBag,
     w: BundleWriter,
     comp_idx: u32,
+    src_idx: usize,
+    shared_rules: ArrayList<SharedCssRule>,
+    theme_tbl: ThemeTable,
     comp_sigs: ArrayList<CompSig>,
     imp_bindings: ArrayList<CompImportBinding>,
     site_key_seed: u64,
@@ -363,12 +430,15 @@ fn Compiler.new(
         diags: move diags,
         w: move w,
         comp_idx: comp_idx,
+        src_idx: src_idx,
         site_first: sf,
         slot_tys: ArrayList<Ty>.new(),
         slot_derived_reads: ArrayList<ArrayList<u32>>.new(),
         expr_tys: move etys,
         rule_valid: ArrayList<bool>.new(),
         rule_ops: ArrayList<ArrayList<StyleOp>>.new(),
+        shared_rules: move shared_rules,
+        theme_tbl: move theme_tbl,
         comp_sigs: move comp_sigs,
         imp_bindings: move imp_bindings,
         site_key_seq: site_key_seed,
@@ -743,23 +813,39 @@ fn Compiler.emit_expr_as_str(self: &mut Compiler, eid: u32, cb: &mut CodeBuilder
     else if (ty.base == TYPE_F64) { cb.op0(OP_STR_F, 1, 1); }
 }
 
-// ---------- CSS validation & compilation ----------
+// ---------- CSS validation, tokens, themes & compilation ----------
+
+fn trim_css(s: StringView): StringView {
+    let b = s.bytes();
+    var start: usize = 0;
+    var end = b.len();
+    while (start < end && (b[start] == 32 || b[start] == 9 || b[start] == 10 || b[start] == 13)) { start += 1; }
+    while (end > start && (b[end - 1] == 32 || b[end - 1] == 9 || b[end - 1] == 10 || b[end - 1] == 13)) { end -= 1; }
+    return sv_slice(s, start, end);
+}
 
 fn parse_css_px(raw: StringView): f32? {
-    let b = raw.bytes();
+    let s = trim_css(raw);
+    let b = s.bytes();
     if (b.len() > 2 && b[b.len() - 2] == 112 && b[b.len() - 1] == 120) {
-        if let v = parse_f64_lit(sv_slice(raw, 0, b.len() - 2)) {
+        if let v = parse_f64_lit(sv_slice(s, 0, b.len() - 2)) {
             return v as f32;
         }
     }
-    if let v = parse_f64_lit(raw) {
+    if (b.len() > 2 && b[b.len() - 2] == 101 && b[b.len() - 1] == 109) {
+        if let v = parse_f64_lit(sv_slice(s, 0, b.len() - 2)) {
+            return (v * 14.0) as f32;
+        }
+    }
+    if let v = parse_f64_lit(s) {
         return v as f32;
     }
     return null;
 }
 
 fn parse_hex_color(raw: StringView): u32? {
-    let b = raw.bytes();
+    let s = trim_css(raw);
+    let b = s.bytes();
     if (b.is_empty() || b[0] != 35) { return null; }
     var acc: u32 = 0;
     for (var i: usize = 1; i < b.len(); i += 1) {
@@ -776,48 +862,480 @@ fn parse_hex_color(raw: StringView): u32? {
     return null;
 }
 
-fn Compiler.check_styles(self: &mut Compiler) {
-    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
-        let rule = &self.f.rules[ri];
+fn clamp_u8_f64(v: f64): u32 {
+    if (v <= 0.0) { return 0; }
+    if (v >= 255.0) { return 255; }
+    return (v + 0.5) as u32;
+}
+
+fn parse_css_color(raw: StringView): u32? {
+    let s = trim_css(raw);
+    if (sv_eq(s, "transparent")) { return 0x0000_0000; }
+    if let hc = parse_hex_color(s) { return hc; }
+    let b = s.bytes();
+    var is_rgba = false;
+    var start: usize = 0;
+    if (b.len() >= 6 && sv_eq(sv_slice(s, 0, 5), "rgba(") && b[b.len() - 1] == 41) {
+        is_rgba = true;
+        start = 5;
+    } else if (b.len() >= 5 && sv_eq(sv_slice(s, 0, 4), "rgb(") && b[b.len() - 1] == 41) {
+        start = 4;
+    } else {
+        return null;
+    }
+    let inner = sv_slice(s, start, b.len() - 1);
+    let ib = inner.bytes();
+    var parts: StringView[4] = [""; 4];
+    var pc: usize = 0;
+    var cur: usize = 0;
+    for (var i: usize = 0; i <= ib.len(); i += 1) {
+        if (i == ib.len() || ib[i] == 44) {
+            if (pc >= 4) { return null; }
+            parts[pc] = trim_css(sv_slice(inner, cur, i));
+            pc += 1;
+            cur = i + 1;
+        }
+    }
+    if ((is_rgba && pc != 4) || (!is_rgba && pc != 3)) { return null; }
+    var rf: f64 = 0.0;
+    if let v = parse_f64_lit(parts[0]) { rf = v; } else { return null; }
+    var gf: f64 = 0.0;
+    if let v = parse_f64_lit(parts[1]) { gf = v; } else { return null; }
+    var bf: f64 = 0.0;
+    if let v = parse_f64_lit(parts[2]) { bf = v; } else { return null; }
+    var af: f64 = 1.0;
+    if (is_rgba) {
+        if let v = parse_f64_lit(parts[3]) { af = v; } else { return null; }
+    }
+    var a_val = af;
+    if (a_val < 0.0) { a_val = 0.0; }
+    if (a_val > 1.0) { a_val = 1.0; }
+    let r = clamp_u8_f64(rf);
+    let g = clamp_u8_f64(gf);
+    let bl = clamp_u8_f64(bf);
+    let a = clamp_u8_f64(a_val * 255.0);
+    return (r << 24) | (g << 16) | (bl << 8) | a;
+}
+
+struct VarCall {
+    matched: bool;
+    name: String;
+    fallback: String;
+}
+
+fn parse_var_call(raw: StringView): VarCall {
+    let s = trim_css(raw);
+    let b = s.bytes();
+    if (b.len() < 7 || !sv_eq(sv_slice(s, 0, 4), "var(") || b[b.len() - 1] != 41) {
+        return VarCall { matched: false, name: String.new(), fallback: String.new() };
+    }
+    let inner = sv_slice(s, 4, b.len() - 1);
+    let ib = inner.bytes();
+    var depth: i32 = 0;
+    var split: usize = ib.len();
+    for (var i: usize = 0; i < ib.len(); i += 1) {
+        if (ib[i] == 40) { depth += 1; }
+        else if (ib[i] == 41 && depth > 0) { depth -= 1; }
+        else if (ib[i] == 44 && depth == 0) {
+            split = i;
+            break;
+        }
+    }
+    if (split < ib.len()) {
+        return VarCall {
+            matched: true,
+            name: String.from(trim_css(sv_slice(inner, 0, split))),
+            fallback: String.from(trim_css(sv_slice(inner, split + 1, ib.len()))),
+        };
+    }
+    return VarCall { matched: true, name: String.from(trim_css(inner)), fallback: String.new() };
+}
+
+fn ThemeTable.ensure_theme(self: &mut ThemeTable, name: StringView): usize {
+    for (var i: usize = 0; i < self.theme_names.len(); i += 1) {
+        if (self.theme_names[i] == name) { return i; }
+    }
+    let idx = self.theme_names.len();
+    self.theme_names.push(String.from(name));
+    var rvs = ArrayList<String>.new();
+    var rss = ArrayList<bool>.new();
+    var tvs = ArrayList<ThemeVal>.new();
+    var vds = ArrayList<bool>.new();
+    for (var k: usize = 0; k < self.token_names.len(); k += 1) {
+        rvs.push(String.new());
+        rss.push(false);
+        tvs.push(ThemeVal { vtype: 0, unit: 0, n: 0, a: 0, b: 0, c: 0 });
+        vds.push(false);
+    }
+    self.raw_vals.push(move rvs);
+    self.raw_set.push(move rss);
+    self.vals.push(move tvs);
+    self.valid.push(move vds);
+    return idx;
+}
+
+fn ThemeTable.ensure_token(self: &mut ThemeTable, name: StringView): usize {
+    for (var i: usize = 0; i < self.token_names.len(); i += 1) {
+        if (self.token_names[i] == name) { return i; }
+    }
+    let idx = self.token_names.len();
+    self.token_names.push(String.from(name));
+    self.token_is_color.push(false);
+    for (var ti: usize = 0; ti < self.theme_names.len(); ti += 1) {
+        self.raw_vals[ti].push(String.new());
+        self.raw_set[ti].push(false);
+        self.vals[ti].push(ThemeVal { vtype: 0, unit: 0, n: 0, a: 0, b: 0, c: 0 });
+        self.valid[ti].push(false);
+    }
+    return idx;
+}
+
+fn ThemeTable.find_token(self: &ThemeTable, name: StringView): u32? {
+    for (var i: usize = 0; i < self.token_names.len(); i += 1) {
+        if (self.token_names[i] == name) { return i as u32; }
+    }
+    return null;
+}
+
+fn ThemeTable.clone(self: &ThemeTable): ThemeTable {
+    var tnames = ArrayList<String>.new();
+    var tcol = ArrayList<bool>.new();
+    for (var i: usize = 0; i < self.token_names.len(); i += 1) {
+        tnames.push(String.from(self.token_names[i].view()));
+        tcol.push(self.token_is_color[i]);
+    }
+    var thnames = ArrayList<String>.new();
+    var rvs = ArrayList<ArrayList<String>>.new();
+    var rss = ArrayList<ArrayList<bool>>.new();
+    var tvs = ArrayList<ArrayList<ThemeVal>>.new();
+    var vds = ArrayList<ArrayList<bool>>.new();
+    for (var ti: usize = 0; ti < self.theme_names.len(); ti += 1) {
+        thnames.push(String.from(self.theme_names[ti].view()));
+        var r = ArrayList<String>.new();
+        var rs = ArrayList<bool>.new();
+        var tv = ArrayList<ThemeVal>.new();
+        var vd = ArrayList<bool>.new();
+        for (var k: usize = 0; k < self.token_names.len(); k += 1) {
+            r.push(String.from(self.raw_vals[ti][k].view()));
+            rs.push(self.raw_set[ti][k]);
+            tv.push(self.vals[ti][k]);
+            vd.push(self.valid[ti][k]);
+        }
+        rvs.push(move r);
+        rss.push(move rs);
+        tvs.push(move tv);
+        vds.push(move vd);
+    }
+    return {
+        token_names: move tnames,
+        token_is_color: move tcol,
+        theme_names: move thnames,
+        raw_vals: move rvs,
+        raw_set: move rss,
+        vals: move tvs,
+        valid: move vds,
+    };
+}
+
+fn selector_theme_names(sel: StringView, out: &mut ArrayList<String>): bool {
+    out.clear();
+    let b = sel.bytes();
+    var cur: usize = 0;
+    for (var i: usize = 0; i <= b.len(); i += 1) {
+        if (i == b.len() || b[i] == 44) {
+            let part = trim_css(sv_slice(sel, cur, i));
+            cur = i + 1;
+            if (part.bytes().is_empty()) { return false; }
+            if (sv_eq(part, ":root")) {
+                out.push(String.from("default"));
+            } else {
+                let pb = part.bytes();
+                let prefix = "[data-theme=";
+                if (pb.len() >= 15 && sv_eq(sv_slice(part, 0, 12), prefix) && pb[pb.len() - 1] == 93) {
+                    var inner = trim_css(sv_slice(part, 12, pb.len() - 1));
+                    let ib = inner.bytes();
+                    if (ib.len() >= 2 && ((ib[0] == 34 && ib[ib.len() - 1] == 34) || (ib[0] == 39 && ib[ib.len() - 1] == 39))) {
+                        inner = sv_slice(inner, 1, ib.len() - 1);
+                    }
+                    if (inner.bytes().is_empty()) { return false; }
+                    out.push(String.from(inner));
+                } else {
+                    return false;
+                }
+            }
+        }
+    }
+    return !out.is_empty();
+}
+
+fn ThemeTable.ingest_file_rules(self: &mut ThemeTable, f: &UixFile) {
+    var names = ArrayList<String>.new();
+    for (var ri: usize = 0; ri < f.rules.len(); ri += 1) {
+        let rule = &f.rules[ri];
+        if (!selector_theme_names(rule.selector.view(), &mut names)) {
+            continue;
+        }
+        discard self.ensure_theme("default");
+        for (var ni: usize = 0; ni < names.len(); ni += 1) {
+            let ti = self.ensure_theme(names[ni].view());
+            for (var di: usize = 0; di < rule.decls.len(); di += 1) {
+                let d = &rule.decls[di];
+                let pn = d.prop.view();
+                if (pn.bytes().len() >= 3 && sv_eq(sv_slice(pn, 0, 2), "--")) {
+                    let tok_i = self.ensure_token(pn);
+                    self.raw_vals[ti][tok_i] = String.from(trim_css(d.val.view()));
+                    self.raw_set[ti][tok_i] = true;
+                }
+            }
+        }
+    }
+}
+
+fn ThemeTable.finalize(self: &mut ThemeTable) {
+    if (self.token_names.is_empty()) { return; }
+    discard self.ensure_theme("default");
+    let nt = self.theme_names.len();
+    let nk = self.token_names.len();
+    for (var ti: usize = 0; ti < nt; ti += 1) {
+        for (var ki: usize = 0; ki < nk; ki += 1) {
+            var cur_str = String.new();
+            if (self.raw_set[ti][ki]) {
+                cur_str = String.from(self.raw_vals[ti][ki].view());
+            } else if (self.raw_set[0][ki]) {
+                cur_str = String.from(self.raw_vals[0][ki].view());
+            } else {
+                continue;
+            }
+            // Chase var(--other) aliases up to 4 hops.
+            for (var hop: usize = 0; hop < 4; hop += 1) {
+                let vc = parse_var_call(cur_str.view());
+                if (!vc.matched) { break; }
+                var next_s = String.from(vc.fallback.view());
+                if let ref_tok = self.find_token(vc.name.view()) {
+                    let rk = ref_tok as usize;
+                    if (self.raw_set[ti][rk]) { next_s = String.from(self.raw_vals[ti][rk].view()); }
+                    else if (self.raw_set[0][rk]) { next_s = String.from(self.raw_vals[0][rk].view()); }
+                }
+                cur_str = move next_s;
+            }
+            if let col = parse_css_color(cur_str.view()) {
+                self.vals[ti][ki] = ThemeVal { vtype: TVAL_COLOR_RGBA, unit: 0, n: 0, a: col, b: 0, c: 0 };
+                self.valid[ti][ki] = true;
+                self.token_is_color[ki] = true;
+            } else if let fv = parse_css_px(cur_str.view()) {
+                self.vals[ti][ki] = ThemeVal { vtype: TVAL_F32, unit: 0, n: 0, a: memory::bitcast<u32>(fv), b: 0, c: 0 };
+                self.valid[ti][ki] = true;
+            }
+        }
+    }
+}
+
+fn ThemeTable.emit_into_writer(self: &ThemeTable, w: &mut BundleWriter) {
+    if (self.token_names.is_empty() || self.theme_names.is_empty()) { return; }
+    for (var ki: usize = 0; ki < self.token_names.len(); ki += 1) {
+        let nm = w.intern_str(self.token_names[ki].view());
+        w.tokens.push(TokenDecl { name: nm, type_word: type_word(TYPE_I64, 0, false), flags: 0 });
+    }
+    for (var ti: usize = 0; ti < self.theme_names.len(); ti += 1) {
+        let th_name = w.intern_str(self.theme_names[ti].view());
+        let vfirst = w.tvals.len() as u32;
+        w.themes.push(ThemeDef { name: th_name, value_first: vfirst, flags: 0 });
+        for (var mode: u32 = 0; mode < CAP_THEM_MODES; mode += 1) {
+            for (var ki: usize = 0; ki < self.token_names.len(); ki += 1) {
+                if (self.valid[ti][ki]) {
+                    w.tvals.push(self.vals[ti][ki]);
+                } else {
+                    w.tvals.push(self.vals[0][ki]);
+                }
+            }
+        }
+    }
+}
+
+fn push_numeric_css_op(
+    theme_tbl: &ThemeTable,
+    pid: u16,
+    pv: StringView,
+    span: Span,
+    diags: &mut DiagBag,
+    ops: &mut ArrayList<StyleOp>,
+) {
+    let vc = parse_var_call(pv);
+    if (vc.matched) {
+        if let ti = theme_tbl.find_token(vc.name.view()) {
+            ops.push(StyleOp { prop: pid, vkind: VKIND_TOKEN, unit: 0, value: ti });
+            return;
+        }
+        if (!vc.fallback.is_empty()) {
+            if let fv = parse_css_px(vc.fallback.view()) {
+                ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
+                return;
+            }
+        }
+        diags.push_error("UI4101", span, "unknown numeric design token in var()");
+        return;
+    }
+    if let fv = parse_css_px(pv) {
+        ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
+    } else {
+        diags.push_error("UI4101", span, "invalid numeric length/value in style");
+    }
+}
+
+fn push_color_css_op(
+    theme_tbl: &ThemeTable,
+    pid: u16,
+    pv: StringView,
+    span: Span,
+    diags: &mut DiagBag,
+    ops: &mut ArrayList<StyleOp>,
+) {
+    let vc = parse_var_call(pv);
+    if (vc.matched) {
+        if let ti = theme_tbl.find_token(vc.name.view()) {
+            ops.push(StyleOp { prop: pid, vkind: VKIND_TOKEN, unit: 0, value: ti });
+            return;
+        }
+        if (!vc.fallback.is_empty()) {
+            if let cv = parse_css_color(vc.fallback.view()) {
+                ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: cv });
+                return;
+            }
+        }
+        diags.push_error("UI4101", span, "unknown color design token in var()");
+        return;
+    }
+    if let cv = parse_css_color(pv) {
+        ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: cv });
+    } else {
+        diags.push_error("UI4101", span, "invalid color value in style");
+    }
+}
+
+fn split_top_level_ws(s: StringView, out: &mut ArrayList<String>) {
+    out.clear();
+    let trimmed = trim_css(s);
+    let b = trimmed.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        while (i < b.len() && (b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13)) { i += 1; }
+        let start = i;
+        var depth: i32 = 0;
+        while (i < b.len()) {
+            if (b[i] == 40) { depth += 1; }
+            else if (b[i] == 41 && depth > 0) { depth -= 1; }
+            else if (depth == 0 && (b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13)) { break; }
+            i += 1;
+        }
+        if (i > start) {
+            out.push(String.from(sv_slice(trimmed, start, i)));
+        }
+    }
+}
+
+fn compile_css_rule_list(
+    rules: &ArrayList<CssRule>,
+    theme_tbl: &ThemeTable,
+    diags: &mut DiagBag,
+    out_valid: &mut ArrayList<bool>,
+    out_ops: &mut ArrayList<ArrayList<StyleOp>>,
+) {
+    var theme_names = ArrayList<String>.new();
+    var ws_parts = ArrayList<String>.new();
+    for (var ri: usize = 0; ri < rules.len(); ri += 1) {
+        let rule = &(*rules)[ri];
         let sel = rule.selector.view();
         var ops = ArrayList<StyleOp>.new();
         var ok_rule = true;
 
+        if (selector_theme_names(sel, &mut theme_names)) {
+            out_valid.push(true);
+            out_ops.push(move ops);
+            continue;
+        }
+
         if (contains_substr(sel, "#") || contains_substr(sel, "*") || contains_substr(sel, ":not") || contains_substr(sel, "::")) {
-            self.diags.push_error("UI4102", rule.span, "unsupported CSS selector");
+            diags.push_error("UI4102", rule.span, "unsupported CSS selector");
             ok_rule = false;
         }
 
         for (var di: usize = 0; di < rule.decls.len(); di += 1) {
             let d = &rule.decls[di];
             if (d.important) {
-                self.diags.push_error("UI4102", d.span, "'!important' is forbidden in .uix styles");
+                diags.push_error("UI4102", d.span, "'!important' is forbidden in .uix styles");
                 ok_rule = false;
                 continue;
             }
             let pn = d.prop.view();
-            let pv = d.val.view();
-            if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "padding") || sv_eq(pn, "gap")
-                || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity") || sv_eq(pn, "border-width")
-                || sv_eq(pn, "font-size") || sv_eq(pn, "shadow-blur") || sv_eq(pn, "backdrop-blur")
-                || sv_eq(pn, "gradient-angle"))
+            let pv = trim_css(d.val.view());
+            if (pn.bytes().len() >= 3 && sv_eq(sv_slice(pn, 0, 2), "--")) {
+                // Local custom property ignored without error.
+                continue;
+            } else if (sv_eq(pn, "padding")) {
+                split_top_level_ws(pv, &mut ws_parts);
+                if (ws_parts.len() == 2) {
+                    push_numeric_css_op(theme_tbl, PROP_PAD_TOP, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_BOTTOM, ws_parts[0].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_LEFT, ws_parts[1].view(), d.span, diags, &mut ops);
+                    push_numeric_css_op(theme_tbl, PROP_PAD_RIGHT, ws_parts[1].view(), d.span, diags, &mut ops);
+                } else {
+                    push_numeric_css_op(theme_tbl, PROP_PADDING_ALL, pv, d.span, diags, &mut ops);
+                }
+            } else if (sv_eq(pn, "border") || sv_eq(pn, "border-top")) {
+                var w_prop = PROP_BORDER_WIDTH;
+                if (sv_eq(pn, "border-top")) { w_prop = PROP_BORDER_TOP_W; }
+                split_top_level_ws(pv, &mut ws_parts);
+                if (ws_parts.len() == 1 && ws_parts[0] == "none") {
+                    ops.push(StyleOp { prop: w_prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
+                } else if (ws_parts.len() >= 3) {
+                    push_numeric_css_op(theme_tbl, w_prop, ws_parts[0].view(), d.span, diags, &mut ops);
+                    if (ws_parts[1] == "dashed") {
+                        ops.push(StyleOp { prop: PROP_BORDER_DASHED, vkind: VKIND_LIT, unit: 0, value: 1 });
+                    }
+                    push_color_css_op(theme_tbl, PROP_BORDER_COLOR, ws_parts[2].view(), d.span, diags, &mut ops);
+                } else {
+                    diags.push_error("UI4101", d.span, "invalid border shorthand");
+                    ok_rule = false;
+                }
+            } else if (sv_eq(pn, "width") || sv_eq(pn, "height")
+                || sv_eq(pn, "min-width") || sv_eq(pn, "min-height")
+                || sv_eq(pn, "max-width") || sv_eq(pn, "max-height")
+                || sv_eq(pn, "padding-top") || sv_eq(pn, "padding-right")
+                || sv_eq(pn, "padding-bottom") || sv_eq(pn, "padding-left")
+                || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")
+                || sv_eq(pn, "border-width") || sv_eq(pn, "border-top-width")
+                || sv_eq(pn, "border-right-width") || sv_eq(pn, "border-bottom-width") || sv_eq(pn, "border-left-width")
+                || sv_eq(pn, "font-size") || sv_eq(pn, "shadow-blur") || sv_eq(pn, "shadow-offset-y")
+                || sv_eq(pn, "shadow-spread") || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "gradient-angle")
+                || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
             {
                 var pid = PROP_WIDTH;
                 if (sv_eq(pn, "height")) { pid = PROP_HEIGHT; }
-                else if (sv_eq(pn, "padding")) { pid = PROP_PADDING_ALL; }
+                else if (sv_eq(pn, "min-width")) { pid = PROP_MIN_WIDTH; }
+                else if (sv_eq(pn, "min-height")) { pid = PROP_MIN_HEIGHT; }
+                else if (sv_eq(pn, "max-width")) { pid = PROP_MAX_WIDTH; }
+                else if (sv_eq(pn, "max-height")) { pid = PROP_MAX_HEIGHT; }
+                else if (sv_eq(pn, "padding-top")) { pid = PROP_PAD_TOP; }
+                else if (sv_eq(pn, "padding-right")) { pid = PROP_PAD_RIGHT; }
+                else if (sv_eq(pn, "padding-bottom")) { pid = PROP_PAD_BOTTOM; }
+                else if (sv_eq(pn, "padding-left")) { pid = PROP_PAD_LEFT; }
                 else if (sv_eq(pn, "gap")) { pid = PROP_GAP; }
                 else if (sv_eq(pn, "border-radius")) { pid = PROP_BORDER_RADIUS; }
                 else if (sv_eq(pn, "opacity")) { pid = PROP_OPACITY; }
                 else if (sv_eq(pn, "border-width")) { pid = PROP_BORDER_WIDTH; }
+                else if (sv_eq(pn, "border-top-width")) { pid = PROP_BORDER_TOP_W; }
+                else if (sv_eq(pn, "border-right-width")) { pid = PROP_BORDER_RIGHT_W; }
+                else if (sv_eq(pn, "border-bottom-width")) { pid = PROP_BORDER_BOTTOM_W; }
+                else if (sv_eq(pn, "border-left-width")) { pid = PROP_BORDER_LEFT_W; }
                 else if (sv_eq(pn, "font-size")) { pid = PROP_FONT_SIZE; }
                 else if (sv_eq(pn, "shadow-blur")) { pid = PROP_SHADOW_BLUR; }
+                else if (sv_eq(pn, "shadow-offset-y")) { pid = PROP_SHADOW_OFFSET_Y; }
+                else if (sv_eq(pn, "shadow-spread")) { pid = PROP_SHADOW_SPREAD; }
                 else if (sv_eq(pn, "backdrop-blur")) { pid = PROP_BACKDROP_BLUR; }
                 else if (sv_eq(pn, "gradient-angle")) { pid = PROP_GRADIENT_ANGLE; }
-                if let fv = parse_css_px(pv) {
-                    ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
-                } else {
-                    self.diags.push_error("UI4101", d.span, "invalid numeric length/value in style");
-                }
+                else if (sv_eq(pn, "flex-grow")) { pid = PROP_FLEX_GROW; }
+                else if (sv_eq(pn, "flex-shrink")) { pid = PROP_FLEX_SHRINK; }
+                push_numeric_css_op(theme_tbl, pid, pv, d.span, diags, &mut ops);
             } else if (sv_eq(pn, "background-color") || sv_eq(pn, "color") || sv_eq(pn, "border-color")
                 || sv_eq(pn, "shadow-color") || sv_eq(pn, "gradient-end-color"))
             {
@@ -826,11 +1344,7 @@ fn Compiler.check_styles(self: &mut Compiler) {
                 else if (sv_eq(pn, "border-color")) { pid = PROP_BORDER_COLOR; }
                 else if (sv_eq(pn, "shadow-color")) { pid = PROP_SHADOW_COLOR; }
                 else if (sv_eq(pn, "gradient-end-color")) { pid = PROP_GRADIENT_END_COLOR; }
-                if let cv = parse_hex_color(pv) {
-                    ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: cv });
-                } else {
-                    self.diags.push_error("UI4101", d.span, "invalid hex color value in style");
-                }
+                push_color_css_op(theme_tbl, pid, pv, d.span, diags, &mut ops);
             } else if (sv_eq(pn, "border-style")) {
                 var dashed: u32 = 0;
                 if (sv_eq(pv, "dashed")) { dashed = 1; }
@@ -838,13 +1352,9 @@ fn Compiler.check_styles(self: &mut Compiler) {
             } else if (sv_eq(pn, "backdrop-filter")) {
                 let b = pv.bytes();
                 if (b.len() > 6 && sv_eq(sv_slice(pv, 0, 5), "blur(") && b[b.len() - 1] == 41) {
-                    if let fv = parse_css_px(sv_slice(pv, 5, b.len() - 1)) {
-                        ops.push(StyleOp { prop: PROP_BACKDROP_BLUR, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
-                    } else {
-                        self.diags.push_error("UI4101", d.span, "invalid backdrop-filter blur radius");
-                    }
+                    push_numeric_css_op(theme_tbl, PROP_BACKDROP_BLUR, sv_slice(pv, 5, b.len() - 1), d.span, diags, &mut ops);
                 } else {
-                    self.diags.push_error("UI4101", d.span, "unsupported backdrop-filter (expected blur(Npx))");
+                    diags.push_error("UI4101", d.span, "unsupported backdrop-filter (expected blur(Npx))");
                 }
             } else if (sv_eq(pn, "mix-blend-mode")) {
                 var bm: u32 = 0;
@@ -870,14 +1380,33 @@ fn Compiler.check_styles(self: &mut Compiler) {
                 var fd: u32 = 0;
                 if (sv_eq(pv, "column")) { fd = 1; }
                 ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: fd });
+            } else if (sv_eq(pn, "justify-content")) {
+                var jc = JUSTIFY_START as u32;
+                if (sv_eq(pv, "center")) { jc = JUSTIFY_CENTER as u32; }
+                else if (sv_eq(pv, "flex-end") || sv_eq(pv, "end")) { jc = JUSTIFY_END as u32; }
+                else if (sv_eq(pv, "space-between")) { jc = JUSTIFY_SPACE_BETWEEN as u32; }
+                else if (sv_eq(pv, "space-around")) { jc = JUSTIFY_SPACE_AROUND as u32; }
+                else if (sv_eq(pv, "space-evenly")) { jc = JUSTIFY_SPACE_EVENLY as u32; }
+                ops.push(StyleOp { prop: PROP_JUSTIFY_CONTENT, vkind: VKIND_LIT, unit: 0, value: jc });
+            } else if (sv_eq(pn, "align-items")) {
+                var ai = ALIGN_STRETCH as u32;
+                if (sv_eq(pv, "flex-start") || sv_eq(pv, "start")) { ai = ALIGN_START as u32; }
+                else if (sv_eq(pv, "center")) { ai = ALIGN_CENTER as u32; }
+                else if (sv_eq(pv, "flex-end") || sv_eq(pv, "end")) { ai = ALIGN_END as u32; }
+                else if (sv_eq(pv, "baseline")) { ai = ALIGN_BASELINE as u32; }
+                ops.push(StyleOp { prop: PROP_ALIGN_ITEMS, vkind: VKIND_LIT, unit: 0, value: ai });
             } else {
-                self.diags.push_error("UI4101", d.span, "unsupported CSS property");
+                diags.push_error("UI4101", d.span, "unsupported CSS property");
                 ok_rule = false;
             }
         }
-        self.rule_valid.push(ok_rule);
-        self.rule_ops.push(move ops);
+        out_valid.push(ok_rule);
+        out_ops.push(move ops);
     }
+}
+
+fn Compiler.check_styles(self: &mut Compiler) {
+    compile_css_rule_list(&self.f.rules, &self.theme_tbl, &mut self.diags, &mut self.rule_valid, &mut self.rule_ops);
 }
 
 // ---------- Handler check & lowering ----------
@@ -1018,6 +1547,132 @@ fn has_token(hay: StringView, tok: StringView): bool {
     return false;
 }
 
+fn single_selector_matches(sel: StringView, tag: StringView, class_str: StringView, toggle_cls: StringView): bool {
+    let sb = sel.bytes();
+    if (sb.is_empty()) { return false; }
+    if (toggle_cls.bytes().is_empty()) {
+        if (sv_eq(sel, tag)) { return true; }
+        if (sb[0] != 46) { return false; }
+        var pos: usize = 0;
+        var matched_any = false;
+        while (pos < sb.len()) {
+            if (sb[pos] == 46) { pos += 1; continue; }
+            let start = pos;
+            while (pos < sb.len() && sb[pos] != 46) { pos += 1; }
+            let part = sv_slice(sel, start, pos);
+            if (!has_token(class_str, part)) { return false; }
+            matched_any = true;
+        }
+        return matched_any;
+    }
+    if (sb[0] != 46) { return false; }
+    var pos: usize = 0;
+    var saw_toggle = false;
+    while (pos < sb.len()) {
+        if (sb[pos] == 46) { pos += 1; continue; }
+        let start = pos;
+        while (pos < sb.len() && sb[pos] != 46) { pos += 1; }
+        let part = sv_slice(sel, start, pos);
+        if (sv_eq(part, toggle_cls)) {
+            saw_toggle = true;
+        } else if (!has_token(class_str, part)) {
+            return false;
+        }
+    }
+    return saw_toggle;
+}
+
+fn selector_matches(sel_list: StringView, tag: StringView, class_str: StringView, toggle_cls: StringView): bool {
+    let b = sel_list.bytes();
+    var cur: usize = 0;
+    for (var i: usize = 0; i <= b.len(); i += 1) {
+        if (i == b.len() || b[i] == 44) {
+            let part = trim_css(sv_slice(sel_list, cur, i));
+            if (single_selector_matches(part, tag, class_str, toggle_cls)) {
+                return true;
+            }
+            cur = i + 1;
+        }
+    }
+    return false;
+}
+
+fn push_style_prog_from_ops(w: &mut BundleWriter, ops: &ArrayList<StyleOp>): u32 {
+    if (ops.is_empty()) { return NONE_U32; }
+    let op_first = w.style_ops.len() as u32;
+    for (var oi: usize = 0; oi < ops.len(); oi += 1) {
+        w.style_ops.push((*ops)[oi]);
+    }
+    let sid = w.style_progs.len() as u32;
+    w.style_progs.push(StyleProg {
+        base_op_first: op_first,
+        base_op_count: ops.len() as u16,
+        entry_count: 0,
+        entry_first: 0,
+        cond_first: 0,
+        cond_count: 0,
+        trans_count: 0,
+        trans_first: 0,
+    });
+    return sid;
+}
+
+fn Compiler.collect_matching_ops(
+    self: &Compiler,
+    tag: StringView,
+    class_str: StringView,
+    toggle_cls: StringView,
+    ops: &mut ArrayList<StyleOp>,
+) {
+    // Shared rules from other project files (e.g., design system theme rules) apply first.
+    for (var si: usize = 0; si < self.shared_rules.len(); si += 1) {
+        if (self.shared_rules[si].src_idx == self.src_idx) { continue; }
+        if (selector_matches(self.shared_rules[si].selector.view(), tag, class_str, toggle_cls)) {
+            for (var oi: usize = 0; oi < self.shared_rules[si].ops.len(); oi += 1) {
+                ops.push(self.shared_rules[si].ops[oi]);
+            }
+        }
+    }
+    // Own component <style> rules apply second (class rules, then tag rules for utility preservation).
+    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+        let sel = self.f.rules[ri].selector.view();
+        if (!sv_eq(sel, tag) && selector_matches(sel, tag, class_str, toggle_cls)) {
+            for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
+                ops.push(self.rule_ops[ri][oi]);
+            }
+        }
+    }
+    if (toggle_cls.bytes().is_empty()) {
+        for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
+            if (self.f.rules[ri].selector == tag) {
+                for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
+                    ops.push(self.rule_ops[ri][oi]);
+                }
+            }
+        }
+    }
+}
+
+fn css_prop_id_for_style_bind(pn: StringView): u16? {
+    if (sv_eq(pn, "width")) { return PROP_WIDTH; }
+    if (sv_eq(pn, "height")) { return PROP_HEIGHT; }
+    if (sv_eq(pn, "min-width")) { return PROP_MIN_WIDTH; }
+    if (sv_eq(pn, "min-height")) { return PROP_MIN_HEIGHT; }
+    if (sv_eq(pn, "max-width")) { return PROP_MAX_WIDTH; }
+    if (sv_eq(pn, "max-height")) { return PROP_MAX_HEIGHT; }
+    if (sv_eq(pn, "opacity")) { return PROP_OPACITY; }
+    if (sv_eq(pn, "gap")) { return PROP_GAP; }
+    if (sv_eq(pn, "padding")) { return PROP_PADDING_ALL; }
+    if (sv_eq(pn, "border-radius")) { return PROP_BORDER_RADIUS; }
+    if (sv_eq(pn, "border-width")) { return PROP_BORDER_WIDTH; }
+    if (sv_eq(pn, "font-size")) { return PROP_FONT_SIZE; }
+    if (sv_eq(pn, "shadow-blur")) { return PROP_SHADOW_BLUR; }
+    if (sv_eq(pn, "backdrop-blur")) { return PROP_BACKDROP_BLUR; }
+    if (sv_eq(pn, "flex-grow")) { return PROP_FLEX_GROW; }
+    if (sv_eq(pn, "flex-shrink")) { return PROP_FLEX_SHRINK; }
+    return null;
+}
+
 fn Compiler.apply_styles_for_elem(self: &mut Compiler, tag: StringView, class_str: StringView, ops: &mut ArrayList<StyleOp>) {
     if (sv_eq(tag, "row")) {
         ops.push(StyleOp { prop: PROP_FLEX_DIR, vkind: VKIND_LIT, unit: 0, value: 0 });
@@ -1048,26 +1703,9 @@ fn Compiler.apply_styles_for_elem(self: &mut Compiler, tag: StringView, class_st
                     ops.push(StyleOp { prop: PROP_PADDING_ALL, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>((n * 4.0) as f32) });
                 }
             }
-            // Match `<style>` `.class` selectors
-            for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
-                let sel = self.f.rules[ri].selector.view();
-                let sb = sel.bytes();
-                if (sb.len() > 1 && sb[0] == 46 && sv_eq(sv_slice(sel, 1, sb.len()), cls)) {
-                    for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
-                        ops.push(self.rule_ops[ri][oi]);
-                    }
-                }
-            }
         }
     }
-    // Match `<style>` element tag rules
-    for (var ri: usize = 0; ri < self.f.rules.len(); ri += 1) {
-        if (self.f.rules[ri].selector == tag) {
-            for (var oi: usize = 0; oi < self.rule_ops[ri].len(); oi += 1) {
-                ops.push(self.rule_ops[ri][oi]);
-            }
-        }
-    }
+    self.collect_matching_ops(tag, class_str, "", ops);
 }
 
 fn Compiler.elem_has_text_descendant(self: &Compiler, child_first: u32, child_count: u32): bool {
@@ -1575,8 +2213,70 @@ fn Compiler.lower_node(self: &mut Compiler, nid: u32, parent_site: u32) {
             } else {
                 self.diags.push_error("UI2301", aspan, "@bind refers to unknown slot");
             }
-        } else if (akind == ATTR_EXPR || akind == ATTR_CLASS_TOGGLE || akind == ATTR_STYLE_BIND) {
-            discard self.check_expr(aexpr, &mut dum);
+        } else if (akind == ATTR_CLASS_TOGGLE) {
+            let ct = self.check_expr(aexpr, &mut dum);
+            if (!ct.is_err() && (ct.optional || ct.base != TYPE_BOOL)) {
+                self.diags.push_error("UI2101", aspan, "class:* toggle expression must be bool");
+            } else if (!ct.is_err()) {
+                var t_ops = ArrayList<StyleOp>.new();
+                self.collect_matching_ops(tag, class_str.view(), aname_s.view(), &mut t_ops);
+                let toggle_sid = push_style_prog_from_ops(&mut self.w, &t_ops);
+                if (toggle_sid != NONE_U32) {
+                    var ccb = CodeBuilder.new();
+                    self.emit_expr(aexpr, &mut ccb);
+                    ccb.op0(OP_RET, 1, 0);
+                    if ((ccb.instrs as usize) > CAP_CODE_INSTRS || (ccb.max_stack as usize) > CAP_STACK) {
+                        self.diags.push_error("UI2501", aspan, "class toggle binding exceeds static VM cost limit");
+                    }
+                    let cid = self.w.add_code(self.comp_idx, CODE_EXPR, 0, type_word(TYPE_BOOL, 0, false), NONE_U32, &mut ccb);
+                    self.w.binds.push(BindRec {
+                        target_kind: BIND_CLASS_TOGGLE,
+                        scope: 0,
+                        prop: toggle_sid as u16,
+                        site: abs_site,
+                        code: cid,
+                        extra: style_id,
+                    });
+                }
+            }
+        } else if (akind == ATTR_STYLE_BIND) {
+            let st = self.check_expr(aexpr, &mut dum);
+            if let pid = css_prop_id_for_style_bind(aname_s.view()) {
+                if (!st.is_err() && !st.optional && (st.base == TYPE_I64 || st.base == TYPE_F64)) {
+                    var scb = CodeBuilder.new();
+                    self.emit_expr(aexpr, &mut scb);
+                    scb.op0(OP_RET, 1, 0);
+                    let cid = self.w.add_code(self.comp_idx, CODE_EXPR, 0, st.word(), NONE_U32, &mut scb);
+                    self.w.binds.push(BindRec {
+                        target_kind: BIND_STYLE_NUM,
+                        scope: 0,
+                        prop: pid,
+                        site: abs_site,
+                        code: cid,
+                        extra: 0,
+                    });
+                } else if (!st.is_err()) {
+                    self.diags.push_error("UI2101", aspan, "style:* binding expression must be numeric");
+                }
+            } else {
+                self.diags.push_error("UI4101", aspan, "unsupported CSS property in style:* binding");
+            }
+        } else if (akind == ATTR_EXPR) {
+            let et = self.check_expr(aexpr, &mut dum);
+            if ((aname_s == "aria-label" || aname_s == "aria-labelledby") && !et.is_err() && et.base == TYPE_STRING && !et.optional) {
+                var acb = CodeBuilder.new();
+                self.emit_expr_as_str(aexpr, &mut acb);
+                acb.op0(OP_RET, 1, 0);
+                let cid = self.w.add_code(self.comp_idx, CODE_EXPR, 0, type_word(TYPE_STRING, 0, false), NONE_U32, &mut acb);
+                self.w.binds.push(BindRec {
+                    target_kind: BIND_A11Y,
+                    scope: 0,
+                    prop: 0,
+                    site: abs_site,
+                    code: cid,
+                    extra: 0,
+                });
+            }
         }
     }
 
@@ -1658,11 +2358,25 @@ fn compile_one_into_writer(
     in_diags: DiagBag,
     w_in: BundleWriter,
     comp_idx: u32,
+    src_idx: usize,
+    shared_rules: ArrayList<SharedCssRule>,
+    theme_tbl: ThemeTable,
     comp_sigs: ArrayList<CompSig>,
     imp_bindings: ArrayList<CompImportBinding>,
     site_key_seed: u64,
 ): CompiledCompResult {
-    var c = Compiler.new(move file, move in_diags, move w_in, comp_idx, move comp_sigs, move imp_bindings, site_key_seed);
+    var c = Compiler.new(
+        move file,
+        move in_diags,
+        move w_in,
+        comp_idx,
+        src_idx,
+        move shared_rules,
+        move theme_tbl,
+        move comp_sigs,
+        move imp_bindings,
+        site_key_seed,
+    );
 
     if (c.f.component.is_empty()) {
         c.diags.push_error("UI1002", c.f.component_span, "missing '@component' declaration");
@@ -1932,10 +2646,18 @@ fn build_meta_json_parts(
 
 fn strip_dot_slash(s: StringView): StringView {
     let b = s.bytes();
-    if (b.len() >= 2 && b[0] == 46 && (b[1] == 47 || b[1] == 92)) {
-        return sv_slice(s, 2, b.len());
+    var start: usize = 0;
+    while (true) {
+        let rem = b.len() - start;
+        if (rem >= 2 && b[start] == 46 && (b[start + 1] == 47 || b[start + 1] == 92)) {
+            start += 2;
+        } else if (rem >= 3 && b[start] == 46 && b[start + 1] == 46 && (b[start + 2] == 47 || b[start + 2] == 92)) {
+            start += 3;
+        } else {
+            break;
+        }
     }
-    return s;
+    return sv_slice(s, start, b.len());
 }
 
 fn ends_with_sv(hay: StringView, suf: StringView): bool {
@@ -1984,13 +2706,37 @@ fn merge_diags(dst: &mut DiagBag, src: &DiagBag) {
     }
 }
 
+fn clone_shared_rules(src: &ArrayList<SharedCssRule>): ArrayList<SharedCssRule> {
+    var out = ArrayList<SharedCssRule>.new();
+    for (var i: usize = 0; i < src.len(); i += 1) {
+        var ops = ArrayList<StyleOp>.new();
+        for (var oi: usize = 0; oi < (*src)[i].ops.len(); oi += 1) {
+            ops.push((*src)[i].ops[oi]);
+        }
+        out.push(SharedCssRule {
+            src_idx: (*src)[i].src_idx,
+            selector: String.from((*src)[i].selector.view()),
+            ops: move ops,
+        });
+    }
+    return move out;
+}
+
 pub fn compile_uix(src: StringView): CompileOutput {
     let parsed = parse_uix(src);
+    var theme_tbl = ThemeTable.new();
+    theme_tbl.ingest_file_rules(&parsed.file);
+    theme_tbl.finalize();
+    var w0 = BundleWriter.new();
+    theme_tbl.emit_into_writer(&mut w0);
     let res = compile_one_into_writer(
         move parsed.file,
         move parsed.diags,
-        BundleWriter.new(),
+        move w0,
         0,
+        0,
+        ArrayList<SharedCssRule>.new(),
+        move theme_tbl,
         ArrayList<CompSig>.new(),
         ArrayList<CompImportBinding>.new(),
         0x1000,
@@ -2143,7 +2889,40 @@ pub fn compile_uix_project(sources: Slice<UixSource>): ProjectCompileOutput {
     var src_to_sig = ArrayList<usize>.new();
     for (var i: usize = 0; i < n; i += 1) { src_to_sig.push(0); }
 
+    // Pre-pass across all project files: collect theme tokens (`:root`, `[data-theme="..."]`) and shared rules.
+    var theme_tbl = ThemeTable.new();
+    for (var i: usize = 0; i < n; i += 1) {
+        if let f_ref = &file_slots[i] {
+            theme_tbl.ingest_file_rules(f_ref);
+        }
+    }
+    theme_tbl.finalize();
+
+    var shared_rules = ArrayList<SharedCssRule>.new();
+    for (var i: usize = 0; i < n; i += 1) {
+        if let f_ref = &file_slots[i] {
+            var tmp_diags = DiagBag.new();
+            var r_valid = ArrayList<bool>.new();
+            var r_ops = ArrayList<ArrayList<StyleOp>>.new();
+            compile_css_rule_list(&f_ref.rules, &theme_tbl, &mut tmp_diags, &mut r_valid, &mut r_ops);
+            for (var ri: usize = 0; ri < f_ref.rules.len(); ri += 1) {
+                if (!r_ops[ri].is_empty()) {
+                    var c_ops = ArrayList<StyleOp>.new();
+                    for (var oi: usize = 0; oi < r_ops[ri].len(); oi += 1) {
+                        c_ops.push(r_ops[ri][oi]);
+                    }
+                    shared_rules.push(SharedCssRule {
+                        src_idx: i,
+                        selector: String.from(f_ref.rules[ri].selector.view()),
+                        ops: move c_ops,
+                    });
+                }
+            }
+        }
+    }
+
     var w = BundleWriter.new();
+    theme_tbl.emit_into_writer(&mut w);
     var sigs = ArrayList<CompSig>.new();
     var meta_names = ArrayList<String>.new();
     var meta_skinds = ArrayList<ArrayList<u8>>.new();
@@ -2211,6 +2990,9 @@ pub fn compile_uix_project(sources: Slice<UixSource>): ProjectCompileOutput {
             move d_take,
             move w,
             ti as u32,
+            src_i,
+            clone_shared_rules(&shared_rules),
+            theme_tbl.clone(),
             move sig_copies,
             move bindings,
             site_key_seq + 0x1000,

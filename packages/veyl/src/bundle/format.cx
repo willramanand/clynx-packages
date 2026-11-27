@@ -150,6 +150,32 @@ pub const PROP_BACKDROP_BLUR: u16 = 17;
 pub const PROP_BLEND_MODE: u16 = 18;
 pub const PROP_GRADIENT_END_COLOR: u16 = 19;
 pub const PROP_GRADIENT_ANGLE: u16 = 20;
+pub const PROP_MIN_WIDTH: u16 = 21;
+pub const PROP_MIN_HEIGHT: u16 = 22;
+pub const PROP_MAX_WIDTH: u16 = 23;
+pub const PROP_MAX_HEIGHT: u16 = 24;
+pub const PROP_PAD_TOP: u16 = 25;
+pub const PROP_PAD_RIGHT: u16 = 26;
+pub const PROP_PAD_BOTTOM: u16 = 27;
+pub const PROP_PAD_LEFT: u16 = 28;
+pub const PROP_BORDER_TOP_W: u16 = 29;
+pub const PROP_BORDER_RIGHT_W: u16 = 30;
+pub const PROP_BORDER_BOTTOM_W: u16 = 31;
+pub const PROP_BORDER_LEFT_W: u16 = 32;
+pub const PROP_JUSTIFY_CONTENT: u16 = 33;
+pub const PROP_ALIGN_ITEMS: u16 = 34;
+pub const PROP_FLEX_GROW: u16 = 35;
+pub const PROP_FLEX_SHRINK: u16 = 36;
+pub const PROP_SHADOW_OFFSET_Y: u16 = 37;
+pub const PROP_SHADOW_SPREAD: u16 = 38;
+
+pub fn prop_is_color(prop: u16): bool {
+    return prop == PROP_BG_COLOR
+        || prop == PROP_FG_COLOR
+        || prop == PROP_BORDER_COLOR
+        || prop == PROP_SHADOW_COLOR
+        || prop == PROP_GRADIENT_END_COLOR;
+}
 
 pub const VKIND_LIT: u8 = 0;
 pub const VKIND_TOKEN: u8 = 1;
