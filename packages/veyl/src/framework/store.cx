@@ -1648,9 +1648,26 @@ fn ComponentInstance.apply_binding_value_for(
                     ok(pe) => { pe.slider_val = sv; },
                     err(_) => {},
                 };
-                var spec = A11ySpec.new(ROLE_SLIDER);
-                spec.states = A11Y_FOCUSABLE;
-                a11y.set_spec(nid, move spec);
+                let iv = (sv + 0.5) as i64;
+                var iv_s = String.new();
+                if (iv == 0) {
+                    iv_s.push_str("0");
+                } else {
+                    var tmp_v = iv;
+                    if (tmp_v < 0) { iv_s.push_str("-"); tmp_v = -tmp_v; }
+                    var digits = ArrayList<u8>.new();
+                    while (tmp_v > 0) {
+                        digits.push((48 + (tmp_v % 10)) as u8);
+                        tmp_v = tmp_v / 10;
+                    }
+                    var di = digits.len();
+                    while (di > 0) {
+                        di -= 1;
+                        let ds = String.from_utf8_lossy((&digits.as_slice()[di..di + 1]));
+                        iv_s.push_str(ds.view());
+                    }
+                }
+                a11y.update_value(nid, ROLE_SLIDER, iv_s.view());
                 discard store.mark_dirty(nid, DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
             }
         } else {
@@ -1662,10 +1679,7 @@ fn ComponentInstance.apply_binding_value_for(
                 var disp = txt_sv;
                 if (local_s == self.edit_site) { disp = self.edit_ctrl.value(); }
                 discard store.set_node_text(nid, disp);
-                var spec = A11ySpec.new(role_for_elem(sr_elem));
-                spec.states = A11Y_FOCUSABLE;
-                spec.value = String.from(disp);
-                a11y.set_spec(nid, move spec);
+                a11y.update_value(nid, role_for_elem(sr_elem), disp);
                 discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
             }
         }

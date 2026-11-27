@@ -146,12 +146,26 @@ pub struct SceneHost {
     pub caret_blink_anchor_ms: u64;
     pub caret_visible: bool;
     pub text_scroll_x: f32;
+    pub text_scroll_y: f32;
+    pub text_selecting: bool;
     pub held_mods: u8;
     pub edit_bound_slot: u32;
     pub active_slider_node: NodeId;
     pub last_escape_dismissed: bool;
     pending_click_caret_x: f32?;
     pending_click_caret_y: f32?;
+    pending_drag_caret_x: f32?;
+    pending_drag_caret_y: f32?;
+    pending_click_streak: u8;
+    last_text_click_ms: u64;
+    last_text_click_x: f32;
+    last_text_click_y: f32;
+    has_ime_caret: bool;
+    // TEMP WORKAROUND P-007: fixed array field initialized via SceneHost.new().
+    ime_caret_rect: f32[4];
+    pending_clipboard_write: String?;
+    pub paste_pending: bool;
+    internal_clipboard: String;
     media_items: ArrayList<RegisteredMedia>;
     svg_cache: ArrayList<SvgCacheEntry>;
 }
@@ -199,12 +213,25 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         caret_blink_anchor_ms: 0,
         caret_visible: true,
         text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        text_selecting: false,
         held_mods: 0,
         edit_bound_slot: NONE_SLOT,
         active_slider_node: NodeId.invalid(),
         last_escape_dismissed: false,
         pending_click_caret_x: null,
         pending_click_caret_y: null,
+        pending_drag_caret_x: null,
+        pending_drag_caret_y: null,
+        pending_click_streak: 1,
+        last_text_click_ms: 0,
+        last_text_click_x: 0.0,
+        last_text_click_y: 0.0,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+        pending_clipboard_write: null,
+        paste_pending: false,
+        internal_clipboard: String.new(),
         media_items: ArrayList<RegisteredMedia>.new(),
         svg_cache: ArrayList<SvgCacheEntry>.new(),
     };
@@ -532,6 +559,17 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
             self.active_slider_node = NodeId.invalid();
         }
     }
+    if (self.text_selecting && self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+        let pos = self.node_screen_pos(self.focus.focused);
+        let pad = self.store.style_at(self.focus.focused.index()).pad;
+        var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
+        if (rel_x < 0.0) { rel_x = 0.0; }
+        var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
+        if (rel_y < 0.0) { rel_y = 0.0; }
+        self.pending_drag_caret_x = rel_x;
+        self.pending_drag_caret_y = rel_y;
+        self.needs_paint = true;
+    }
     let hit = hit_test(&self.store, self.root, x, y);
     if (!hit.eq(self.hovered_node)) {
         self.hovered_node = hit;
@@ -541,6 +579,17 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
 
 pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
     if (!self.store.is_alive(self.root) || delta_y == 0) { return; }
+    if (self.focused_is_multiline() && self.store.is_alive(self.focus.focused)) {
+        let pos = self.node_screen_pos(self.focus.focused);
+        let tb = self.store.box_at(self.focus.focused.index());
+        if (self.pointer_x >= pos[0] && self.pointer_x <= pos[0] + tb.w && self.pointer_y >= pos[1] && self.pointer_y <= pos[1] + tb.h) {
+            var sy = self.text_scroll_y - (delta_y as f32) * 0.25;
+            if (sy < 0.0) { sy = 0.0; }
+            self.text_scroll_y = sy;
+            self.needs_paint = true;
+            return;
+        }
+    }
     var cur = hit_test(&self.store, self.root, self.pointer_x, self.pointer_y);
     while (cur.is_valid() && self.store.is_alive(cur)) {
         let slot = cur.index();
@@ -674,6 +723,10 @@ pub fn SceneHost.take_escape_dismissed(self: &mut SceneHost): bool {
 fn SceneHost.dispatch_focus_change(self: &mut SceneHost, prev_focus: NodeId, new_focus: NodeId) {
     if (prev_focus.eq(new_focus)) { return; }
     self.edit_bound_slot = NONE_SLOT;
+    self.text_scroll_x = 0.0;
+    self.text_scroll_y = 0.0;
+    self.text_selecting = false;
+    self.has_ime_caret = false;
     discard self.edit.end_edit_and_flush();
     if (!self.has_comp) { return; }
     discard self.comp.edit_ctrl.end_edit_and_flush();
@@ -832,8 +885,15 @@ fn SceneHost.update_slider_from_x(self: &mut SceneHost, slider_nid: NodeId, scre
 }
 
 pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, button: u8) {
+    var click_ms = self.timestamp_ms;
+    if (self.now_ms > click_ms) { click_ms = self.now_ms; }
+    self.dispatch_pointer_down_at(x, y, button, click_ms);
+}
+
+pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, button: u8, click_ms: u64) {
     if (!self.store.is_alive(self.root)) { return; }
     self.focus_visible = false;
+    self.text_selecting = false;
     let prev_focus = self.focus.focused;
     let hit = hit_test(&self.store, self.root, x, y);
     if (button == 1) {
@@ -870,10 +930,29 @@ pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, but
             let pad = self.store.style_at(self.focus.focused.index()).pad;
             var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
             if (rel_x < 0.0) { rel_x = 0.0; }
-            var rel_y = y - (pos[1] + pad[0]);
+            var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
             if (rel_y < 0.0) { rel_y = 0.0; }
+            var streak: u8 = 1;
+            let dx = x - self.last_text_click_x;
+            let dy = y - self.last_text_click_y;
+            if (prev_focus.eq(self.focus.focused)
+                && click_ms >= self.last_text_click_ms
+                && (click_ms - self.last_text_click_ms) <= 450
+                && (dx * dx + dy * dy) <= 36.0)
+            {
+                if (self.pending_click_streak == 1) { streak = 2; }
+                else if (self.pending_click_streak == 2) { streak = 3; }
+                else { streak = 1; }
+            }
+            self.last_text_click_ms = click_ms;
+            self.last_text_click_x = x;
+            self.last_text_click_y = y;
+            self.pending_click_streak = streak;
             self.pending_click_caret_x = rel_x;
             self.pending_click_caret_y = rel_y;
+            self.pending_drag_caret_x = null;
+            self.pending_drag_caret_y = null;
+            if (button == 1 && streak == 1) { self.text_selecting = true; }
             var blink_anchor = self.timestamp_ms;
             if (self.now_ms > 0) { blink_anchor = self.now_ms; }
             self.caret_blink_anchor_ms = blink_anchor;
@@ -917,6 +996,9 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
     discard y;
     discard button;
     self.active_slider_node = NodeId.invalid();
+    self.text_selecting = false;
+    self.pending_drag_caret_x = null;
+    self.pending_drag_caret_y = null;
     self.focus.release_pointer();
     self.captured_node = NodeId.invalid();
     self.sync_interactive_states();
@@ -1036,6 +1118,154 @@ pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
     }
 }
 
+pub fn SceneHost.copy_focused_selection(self: &mut SceneHost): String? {
+    if (!self.focused_is_text_input()) { return null; }
+    var out = String.new();
+    if (self.uses_comp_edit()) {
+        out = self.comp.edit_ctrl.selected_text();
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        out = self.edit.selected_text();
+    }
+    if (out.is_empty()) { return null; }
+    self.internal_clipboard = String.from(out.view());
+    self.pending_clipboard_write = String.from(out.view());
+    return move out;
+}
+
+pub fn SceneHost.cut_focused_selection(self: &mut SceneHost): String? {
+    if (!self.focused_is_text_input()) { return null; }
+    self.timestamp_ms += 8;
+    var out = String.new();
+    if (self.uses_comp_edit()) {
+        out = self.comp.edit_ctrl.cut(self.timestamp_ms);
+        if (!out.is_empty()) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        out = self.edit.cut(self.timestamp_ms);
+        if (!out.is_empty()) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            if (self.has_comp) {
+                discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+            }
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    }
+    if (out.is_empty()) { return null; }
+    self.internal_clipboard = String.from(out.view());
+    self.pending_clipboard_write = String.from(out.view());
+    return move out;
+}
+
+pub fn SceneHost.paste_text(self: &mut SceneHost, text: StringView): bool {
+    if (!self.focused_is_text_input() || text.bytes().is_empty()) { return false; }
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
+        if (self.comp.edit_ctrl.insert_text(text, self.timestamp_ms)) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return true;
+        }
+        return false;
+    }
+    if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        if (self.edit.insert_text(text, self.timestamp_ms)) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            if (self.has_comp) {
+                discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+            }
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.paste_internal_clipboard(self: &mut SceneHost): bool {
+    let cb = String.from(self.internal_clipboard.view());
+    return self.paste_text(cb.view());
+}
+
+pub fn SceneHost.take_clipboard_write(self: &mut SceneHost): String? {
+    var out: String? = null;
+    if let pending = &self.pending_clipboard_write {
+        out = String.from(pending.view());
+    }
+    self.pending_clipboard_write = null;
+    return move out;
+}
+
+pub fn SceneHost.take_paste_pending(self: &mut SceneHost): bool {
+    let p = self.paste_pending;
+    self.paste_pending = false;
+    return p;
+}
+
+pub fn SceneHost.dispatch_ime_start(self: &mut SceneHost) {
+    if (!self.focused_is_text_input()) { return; }
+    self.dispatch_ime_preedit("", 0);
+}
+
+pub fn SceneHost.dispatch_ime_preedit(self: &mut SceneHost, preview: StringView, cursor: usize) {
+    if (!self.focused_is_text_input()) { return; }
+    if (self.uses_comp_edit()) {
+        self.comp.edit_ctrl.ime_update(preview, cursor);
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        self.edit.ime_update(preview, cursor);
+    }
+    self.caret_visible = true;
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.dispatch_ime_commit(self: &mut SceneHost, committed: StringView) {
+    if (!self.focused_is_text_input()) { return; }
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
+        discard self.comp.edit_ctrl.ime_commit(committed, self.timestamp_ms);
+        self.sync_comp_edit_state();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return;
+    }
+    if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        discard self.edit.ime_commit(committed, self.timestamp_ms);
+        discard self.store.set_node_text(self.focus.focused, self.edit.value());
+        if (self.has_comp) {
+            discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+        }
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.dispatch_ime_end(self: &mut SceneHost) {
+    if (self.uses_comp_edit()) {
+        self.comp.edit_ctrl.ime_cancel();
+    } else {
+        self.edit.ime_cancel();
+    }
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.ime_caret_screen_rect(self: &SceneHost): f32[4]? {
+    if (!self.has_ime_caret) { return null; }
+    return self.ime_caret_rect;
+}
+
 pub fn SceneHost.dispatch_char(self: &mut SceneHost, ch: u32) {
     if (ch < 32 || ch == 127) { return; }
     var buf: u8[4] = [0; 4];
@@ -1094,9 +1324,12 @@ fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
     let is_home = key == 0x24 || key == 0xFF50;
     let is_end = key == 0x23 || key == 0xFF57;
     let is_ctrl_a = ctrl && (key == 65 || key == 97);
+    let is_ctrl_c = ctrl && (key == 67 || key == 99);
+    let is_ctrl_x = ctrl && (key == 88 || key == 120);
+    let is_ctrl_v = ctrl && (key == 86 || key == 118);
     let is_ctrl_z = ctrl && (key == 90 || key == 122);
     let is_ctrl_y = ctrl && (key == 89 || key == 121);
-    if (!is_bs && !is_del && !is_left && !is_right && !is_up && !is_down && !is_enter && !is_home && !is_end && !is_ctrl_a && !is_ctrl_z && !is_ctrl_y) {
+    if (!is_bs && !is_del && !is_left && !is_right && !is_up && !is_down && !is_enter && !is_home && !is_end && !is_ctrl_a && !is_ctrl_c && !is_ctrl_x && !is_ctrl_v && !is_ctrl_z && !is_ctrl_y) {
         return false;
     }
 
@@ -1105,6 +1338,19 @@ fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
         return false;
     }
     if (!comp_mode) { self.ensure_edit_bound(); }
+
+    if (is_ctrl_c) {
+        discard self.copy_focused_selection();
+        return true;
+    }
+    if (is_ctrl_x) {
+        discard self.cut_focused_selection();
+        return true;
+    }
+    if (is_ctrl_v) {
+        self.paste_pending = true;
+        return true;
+    }
 
     self.timestamp_ms += 8;
     self.caret_blink_anchor_ms = self.timestamp_ms;
@@ -1467,14 +1713,27 @@ struct SceneTextPainter<S: TextSyncSink> impl TextPaintSink {
     dpi_scale: f32;
     focused_text_slot: u32;
     is_multiline: bool;
+    is_composing: bool;
+    comp_start_byte: usize;
+    comp_len_byte: usize;
+    focused_override_text: String;
     caret_byte: usize;
     sel_start_byte: usize;
     sel_end_byte: usize;
     caret_visible: bool;
     text_scroll_x: f32;
+    text_scroll_y: f32;
+    click_streak: u8;
     pending_click_x: f32?;
     pending_click_y: f32?;
+    pending_drag_x: f32?;
+    pending_drag_y: f32?;
     clicked_caret_byte: usize?;
+    drag_caret_byte: usize?;
+    word_sel_byte: usize?;
+    line_sel_byte: usize?;
+    has_ime_caret: bool;
+    ime_caret_rect: f32[4];
 }
 
 fn SceneTextPainter.emit_node_text(
@@ -1494,8 +1753,12 @@ fn SceneTextPainter.emit_node_text(
 ) {
     if let te = store.text_ext_at(slot) {
         let is_focused = slot == self.focused_text_slot;
-        let has_placeholder = te.text.is_empty() && !te.placeholder.is_empty();
-        if ((te.fg_rgba & 0xFF) == 0 || (te.text.is_empty() && !has_placeholder && !is_focused)) {
+        var display_sv = te.text.view();
+        if (is_focused && self.is_composing && !self.focused_override_text.is_empty()) {
+            display_sv = self.focused_override_text.view();
+        }
+        let has_placeholder = display_sv.bytes().is_empty() && !te.placeholder.is_empty();
+        if ((te.fg_rgba & 0xFF) == 0 || (display_sv.bytes().is_empty() && !has_placeholder && !is_focused)) {
             return;
         }
         let st = store.style_at(slot);
@@ -1509,7 +1772,7 @@ fn SceneTextPainter.emit_node_text(
         let fam = resolve_inherited_font_family(store, slot);
         let iclip = intersect_clip4(cx, cy, cw, ch, px, py, pw, ph);
 
-        if (te.text.is_empty()) {
+        if (display_sv.bytes().is_empty()) {
             var caret_h = te.font_size * 1.25;
             if (has_placeholder && pw > 0.0 && ph > 0.0) {
                 var ppara = ShapedParagraph.new();
@@ -1542,14 +1805,22 @@ fn SceneTextPainter.emit_node_text(
             }
             if (is_focused) {
                 self.text_scroll_x = 0.0;
+                self.text_scroll_y = 0.0;
                 if (self.pending_click_x != null) {
                     self.clicked_caret_byte = 0;
                     self.pending_click_x = null;
                     self.pending_click_y = null;
                 }
+                if (self.pending_drag_x != null) {
+                    self.drag_caret_byte = 0;
+                    self.pending_drag_x = null;
+                    self.pending_drag_y = null;
+                }
+                var caret_y = py;
+                if (!self.is_multiline && ph > caret_h) { caret_y = py + (ph - caret_h) * 0.5; }
+                self.has_ime_caret = true;
+                self.ime_caret_rect = [px, caret_y, 2.0, caret_h];
                 if (self.caret_visible && caret_h > 0.0) {
-                    var caret_y = py;
-                    if (!self.is_multiline && ph > caret_h) { caret_y = py + (ph - caret_h) * 0.5; }
                     paint.push_solid_rect(px, caret_y, 2.0, caret_h, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op);
                 }
             }
@@ -1563,7 +1834,7 @@ fn SceneTextPainter.emit_node_text(
         var para = ShapedParagraph.new();
         unsafe {
             (*self.sink).shape_text(
-                te.text.view(),
+                display_sv,
                 FontId.from_repr(te.font_id),
                 fam,
                 te.font_size,
@@ -1594,31 +1865,55 @@ fn SceneTextPainter.emit_node_text(
             if let click_x = self.pending_click_x {
                 if (self.is_multiline) {
                     let click_y = self.pending_click_y ?? 0.0;
-                    cur_caret = hit_test_para_xy(&para, te.text.view(), click_x, click_y, def_lh);
+                    cur_caret = hit_test_para_xy(&para, display_sv, click_x, click_y, def_lh);
                 } else {
-                    cur_caret = hit_test_para_x(&para, te.text.view(), click_x);
+                    cur_caret = hit_test_para_x(&para, display_sv, click_x);
                 }
-                self.clicked_caret_byte = cur_caret;
+                if (self.click_streak == 2) { self.word_sel_byte = cur_caret; }
+                else if (self.click_streak == 3) { self.line_sel_byte = cur_caret; }
+                else { self.clicked_caret_byte = cur_caret; }
                 self.pending_click_x = null;
                 self.pending_click_y = null;
+            }
+            if let drag_x = self.pending_drag_x {
+                if (self.is_multiline) {
+                    let drag_y = self.pending_drag_y ?? 0.0;
+                    cur_caret = hit_test_para_xy(&para, display_sv, drag_x, drag_y, def_lh);
+                } else {
+                    cur_caret = hit_test_para_x(&para, display_sv, drag_x);
+                }
+                self.drag_caret_byte = cur_caret;
+                self.pending_drag_x = null;
+                self.pending_drag_y = null;
             }
             if (self.is_multiline) {
                 self.text_scroll_x = 0.0;
                 tx = px;
-                let cxy = caret_xy_in_para(&para, te.text.view(), cur_caret, def_lh);
+                let cxy = caret_xy_in_para(&para, display_sv, cur_caret, def_lh);
+                var sy = self.text_scroll_y;
+                if (ph > 4.0) {
+                    if (cxy[1] + cxy[2] - sy > ph) { sy = cxy[1] + cxy[2] - ph; }
+                    if (cxy[1] - sy < 0.0) { sy = cxy[1]; }
+                    if (para.height <= ph) { sy = 0.0; }
+                    if (sy < 0.0) { sy = 0.0; }
+                } else {
+                    sy = 0.0;
+                }
+                self.text_scroll_y = sy;
+                let draw_ty = ty - sy;
                 if (self.sel_start_byte < self.sel_end_byte) {
                     if (para.lines.is_empty()) {
                         let s0x = text_offset_x_in_para(&para, self.sel_start_byte);
                         let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
                         if (s1x > s0x) {
-                            paint.push_solid_rect(tx + s0x, ty, s1x - s0x, def_lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                            paint.push_solid_rect(tx + s0x, draw_ty, s1x - s0x, def_lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
                         }
                     } else {
                         var ly: f32 = 0.0;
                         for (var li: usize = 0; li < para.lines.len(); li += 1) {
                             let ln = &para.lines[li];
                             var lh = def_lh;
-        if (ln.line_height > 0.0) { lh = ln.line_height; }
+                            if (ln.line_height > 0.0) { lh = ln.line_height; }
                             let b0 = ln.byte_start as usize;
                             let b1 = ln.byte_end as usize;
                             var a0 = b0;
@@ -1626,26 +1921,38 @@ fn SceneTextPainter.emit_node_text(
                             var a1 = b1;
                             if (self.sel_end_byte < b1) { a1 = self.sel_end_byte; }
                             if (a1 > a0) {
-                                let x0 = caret_xy_in_para(&para, te.text.view(), a0, def_lh)[0];
-                                let x1 = caret_xy_in_para(&para, te.text.view(), a1, def_lh)[0];
+                                let x0 = caret_xy_in_para(&para, display_sv, a0, def_lh)[0];
+                                let x1 = caret_xy_in_para(&para, display_sv, a1, def_lh)[0];
                                 if (x1 > x0) {
-                                    paint.push_solid_rect(tx + x0, ty + ly, x1 - x0, lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                                    paint.push_solid_rect(tx + x0, draw_ty + ly, x1 - x0, lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
                                 }
                             }
                             ly += lh;
                         }
                     }
                 }
+                if (self.is_composing && self.comp_len_byte > 0) {
+                    let im0 = caret_xy_in_para(&para, display_sv, self.comp_start_byte, def_lh);
+                    let im1 = caret_xy_in_para(&para, display_sv, self.comp_start_byte + self.comp_len_byte, def_lh);
+                    if (im1[0] > im0[0]) {
+                        paint.push_solid_rect(
+                            tx + im0[0], draw_ty + im0[1] + im0[2] - 1.5, im1[0] - im0[0], 1.5,
+                            iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op,
+                        );
+                    }
+                }
                 unsafe {
                     (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
                     paint.push_shaped_paragraph_scaled(
-                        &para, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3],
+                        &para, tx, draw_ty, iclip[0], iclip[1], iclip[2], iclip[3],
                         te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
                     );
                 }
+                self.has_ime_caret = true;
+                self.ime_caret_rect = [tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2]];
                 if (self.caret_visible) {
                     paint.push_solid_rect(
-                        tx + cxy[0], ty + cxy[1], 2.0, cxy[2],
+                        tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2],
                         iclip[0], iclip[1], iclip[2], iclip[3],
                         0, 0x00A8_96FF, eff_op,
                     );
@@ -1680,6 +1987,17 @@ fn SceneTextPainter.emit_node_text(
                     );
                 }
             }
+            if (self.is_composing && self.comp_len_byte > 0) {
+                let u0x = text_offset_x_in_para(&para, self.comp_start_byte);
+                let u1x = text_offset_x_in_para(&para, self.comp_start_byte + self.comp_len_byte);
+                if (u1x > u0x) {
+                    paint.push_solid_rect(
+                        tx + u0x, ty + line_h - 1.5, u1x - u0x, 1.5,
+                        iclip[0], iclip[1], iclip[2], iclip[3],
+                        0, 0x00A8_96FF, eff_op,
+                    );
+                }
+            }
             unsafe {
                 (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
                 paint.push_shaped_paragraph_scaled(
@@ -1687,6 +2005,8 @@ fn SceneTextPainter.emit_node_text(
                     te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
                 );
             }
+            self.has_ime_caret = true;
+            self.ime_caret_rect = [tx + caret_x, ty, 2.0, line_h];
             if (self.caret_visible) {
                 paint.push_solid_rect(
                     tx + caret_x, ty, 2.0, line_h,
@@ -1999,6 +2319,10 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
         var sel_s: usize = 0;
         var sel_e: usize = 0;
         var is_ml = false;
+        var is_comp = false;
+        var c_start: usize = 0;
+        var c_len: usize = 0;
+        var disp_str = String.new();
         if (scene.focused_is_text_input() && scene.store.is_alive(scene.focus.focused)) {
             fslot = scene.focus.focused.index();
             is_ml = scene.focused_is_multiline();
@@ -2006,11 +2330,23 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
                 caret_b = scene.comp.edit_ctrl.caret();
                 sel_s = scene.comp.edit_ctrl.sel_start();
                 sel_e = scene.comp.edit_ctrl.sel_end();
+                is_comp = scene.comp.edit_ctrl.is_composing();
+                if (is_comp) {
+                    c_start = scene.comp.edit_ctrl.comp_start_byte();
+                    c_len = scene.comp.edit_ctrl.comp_preview_bytes();
+                    disp_str = scene.comp.edit_ctrl.displayed_text();
+                }
             } else {
                 scene.ensure_edit_bound();
                 caret_b = scene.edit.caret();
                 sel_s = scene.edit.sel_start();
                 sel_e = scene.edit.sel_end();
+                is_comp = scene.edit.is_composing();
+                if (is_comp) {
+                    c_start = scene.edit.comp_start_byte();
+                    c_len = scene.edit.comp_preview_bytes();
+                    disp_str = scene.edit.displayed_text();
+                }
             }
         }
         var painter = SceneTextPainter<S> {
@@ -2019,14 +2355,27 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             dpi_scale: scene.dpi_scale,
             focused_text_slot: fslot,
             is_multiline: is_ml,
+            is_composing: is_comp,
+            comp_start_byte: c_start,
+            comp_len_byte: c_len,
+            focused_override_text: move disp_str,
             caret_byte: caret_b,
             sel_start_byte: sel_s,
             sel_end_byte: sel_e,
             caret_visible: scene.caret_visible,
             text_scroll_x: scene.text_scroll_x,
+            text_scroll_y: scene.text_scroll_y,
+            click_streak: scene.pending_click_streak,
             pending_click_x: scene.pending_click_caret_x,
             pending_click_y: scene.pending_click_caret_y,
+            pending_drag_x: scene.pending_drag_caret_x,
+            pending_drag_y: scene.pending_drag_caret_y,
             clicked_caret_byte: null,
+            drag_caret_byte: null,
+            word_sel_byte: null,
+            line_sel_byte: null,
+            has_ime_caret: false,
+            ime_caret_rect: [0.0; 4],
         };
         scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
             &scene.store,
@@ -2039,13 +2388,39 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             renderer.cfg.reduce_transparency,
         );
         scene.text_scroll_x = painter.text_scroll_x;
+        scene.text_scroll_y = painter.text_scroll_y;
+        scene.has_ime_caret = painter.has_ime_caret;
+        scene.ime_caret_rect = painter.ime_caret_rect;
         scene.pending_click_caret_x = null;
         scene.pending_click_caret_y = null;
+        scene.pending_drag_caret_x = null;
+        scene.pending_drag_caret_y = null;
         if let clicked_cb = painter.clicked_caret_byte {
             if (scene.uses_comp_edit()) {
                 scene.comp.edit_ctrl.set_caret(clicked_cb, false);
             } else if (fslot != NONE_SLOT) {
                 scene.edit.set_caret(clicked_cb, false);
+            }
+        }
+        if let drag_cb = painter.drag_caret_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.set_caret(drag_cb, true);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.set_caret(drag_cb, true);
+            }
+        }
+        if let wsb = painter.word_sel_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.select_word_at(wsb);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.select_word_at(wsb);
+            }
+        }
+        if let lsb = painter.line_sel_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.select_line_at(lsb);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.select_line_at(lsb);
             }
         }
         if (scene.paint.damage.is_empty() && scene.needs_paint) {
@@ -2228,10 +2603,23 @@ test "scene_host_text_input_placeholder_caret_selection_nav_and_blink" {
         sel_end_byte: sh.comp.edit_ctrl.sel_end(),
         caret_visible: sh.caret_visible,
         text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
         is_multiline: false,
+        is_composing: false,
+        comp_start_byte: 0,
+        comp_len_byte: 0,
+        focused_override_text: String.new(),
+        click_streak: 1,
         pending_click_x: null,
         pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
         clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
     };
     sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
         &sh.store, sh.root, 320.0, 120.0, &sh.paths, &mut painter, &mut sh.damage, false,
@@ -2409,4 +2797,92 @@ test "scene_host_slider_textarea_focus_within_anchored_and_dismiss" {
     // 5. Escape dismisses remaining sticky overlay cleanly
     sh.dispatch_key_down(27, 0);
     assert(sh.take_escape_dismissed() && !sh.comp.slot_values[5].as_bool(), "Escape dismissed sticky overlay");
+}
+
+test "scene_host_clipboard_ime_drag_and_multiclick_selection" {
+    let uix = "@ui 1\n"
+        + "@component ptah.ClipboardImeTest\n"
+        + "@state string val = \"hello world\"\n"
+        + "<column class=\"root\">\n"
+        + "  <text-input class=\"inp\" @bind:value=\"val\" aria-label=\"Clip\"/>\n"
+        + "</column>\n"
+        + "<style>\n"
+        + ".root { width: 320px; height: 100px; background-color: #ffffff; }\n"
+        + ".inp { width: 240px; height: 36px; color: #111a1c; font-size: 14px; }\n"
+        + "</style>\n";
+    var sh = SceneHost.new(320, 100, 256);
+    assert(sh.compile_and_mount_uix(uix), "compile clipboard/IME test");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 320.0, 100.0, &mut meas);
+    sh.needs_layout = false;
+
+    let inp = sh.comp.site_nodes[1];
+    let p = sh.node_screen_pos(inp);
+    // Double-click via dispatch_pointer_down_at inside "hello"
+    sh.dispatch_pointer_down_at(p[0] + 10.0, p[1] + 10.0, 1, 100);
+    sh.dispatch_pointer_up(p[0] + 10.0, p[1] + 10.0, 1);
+    sh.dispatch_pointer_down_at(p[0] + 10.0, p[1] + 10.0, 1, 200);
+    sh.dispatch_pointer_up(p[0] + 10.0, p[1] + 10.0, 1);
+    assert(sh.pending_click_streak == 2, "double click recorded streak=2");
+
+    // Ctrl+A, Ctrl+X, paste_text
+    sh.dispatch_key_down(65, MOD_CTRL);
+    sh.dispatch_key_down(88, MOD_CTRL);
+    if let cut_s = sh.take_clipboard_write() {
+        assert(cut_s == "hello world", "cut copied entire selection");
+    } else {
+        assert(false, "Ctrl+X produced pending clipboard payload");
+    }
+    assert(sh.comp.edit_ctrl.equals_str(""), "Ctrl+X cleared input");
+    assert(sh.paste_text("vortex "), "paste_text inserted");
+
+    // Live IME preedit + underline paint + caret rect + commit
+    sh.dispatch_ime_start();
+    sh.dispatch_ime_preedit("にほん", 9);
+    assert(sh.comp.edit_ctrl.is_composing() && sh.comp.edit_ctrl.displayed_text() == "vortex にほん", "IME preedit active");
+
+    var sink = MockSink { pad: 0 };
+    let disp_sv = sh.comp.edit_ctrl.displayed_text();
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: inp.index(),
+        caret_byte: sh.comp.edit_ctrl.caret(),
+        sel_start_byte: sh.comp.edit_ctrl.sel_start(),
+        sel_end_byte: sh.comp.edit_ctrl.sel_end(),
+        caret_visible: true,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        is_multiline: false,
+        is_composing: true,
+        comp_start_byte: sh.comp.edit_ctrl.comp_start_byte(),
+        comp_len_byte: sh.comp.edit_ctrl.comp_preview_bytes(),
+        focused_override_text: move disp_sv,
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store, sh.root, 320.0, 100.0, &sh.paths, &mut painter, &mut sh.damage, false,
+    );
+    sh.has_ime_caret = painter.has_ime_caret;
+    sh.ime_caret_rect = painter.ime_caret_rect;
+    var saw_underline = false;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = sh.paint.quads[qi];
+        if (q.color_rgba == 0x00A8_96FF && q.h == 1.5) { saw_underline = true; }
+    }
+    assert(saw_underline && sh.ime_caret_screen_rect() != null, "IME preedit emitted 1.5px underline quad & caret rect");
+
+    sh.dispatch_ime_commit("日本");
+    assert(!sh.comp.edit_ctrl.is_composing() && sh.comp.edit_ctrl.equals_str("vortex 日本"), "IME commit flushed final value");
 }

@@ -88,6 +88,8 @@ pub fn EditController.new(): EditController {
 
 pub fn EditController.value(self: &EditController): StringView from self => self.text.view();
 pub fn EditController.is_composing(self: &EditController): bool => self.composing;
+pub fn EditController.comp_start_byte(self: &EditController): usize => self.comp_start;
+pub fn EditController.comp_preview_bytes(self: &EditController): usize => self.comp_preview.len();
 pub fn EditController.caret(self: &EditController): usize => self.head;
 pub fn EditController.anchor_pos(self: &EditController): usize => self.anchor;
 
@@ -102,6 +104,26 @@ pub fn EditController.sel_end(self: &EditController): usize {
 }
 
 pub fn EditController.has_selection(self: &EditController): bool => self.anchor != self.head;
+
+pub fn EditController.selected_text(self: &EditController): String {
+    let s = self.sel_start();
+    let e = self.sel_end();
+    if (s >= e || e > self.text.len()) { return String.new(); }
+    return String.from(self.text.view()[s..e]);
+}
+
+pub fn EditController.cut(self: &mut EditController, now_ms: u64): String {
+    if (self.composing || !self.has_selection()) { return String.new(); }
+    let out = self.selected_text();
+    let s = self.sel_start();
+    let e = self.sel_end();
+    self.editing_active = true;
+    self.push_undo(now_ms, 2);
+    self.replace_range_internal(s, e, "");
+    self.revision += 1;
+    self.last_origin = .user;
+    return move out;
+}
 
 /// Returns the text displayed to the user (committed buffer + live IME composition preview).
 pub fn EditController.displayed_text(self: &EditController): String {
@@ -301,6 +323,52 @@ pub fn EditController.move_word_right(self: &mut EditController, extend: bool) {
 pub fn EditController.select_all(self: &mut EditController) {
     self.anchor = 0;
     self.head = self.text.len();
+}
+
+pub fn EditController.select_word_at(self: &mut EditController, byte_pos: usize) {
+    let bytes = self.text.view().bytes();
+    if (bytes.is_empty()) {
+        self.anchor = 0;
+        self.head = 0;
+        return;
+    }
+    var p = byte_pos;
+    if (p >= bytes.len()) { p = prev_scalar_boundary(bytes, bytes.len()); }
+    while (p > 0 && (bytes[p] & 0xC0) == 0x80) { p -= 1; }
+    let cp0 = decode_utf8_at(bytes, p)[0];
+    let want_word = is_word_scalar(cp0);
+    var s = p;
+    while (s > 0) {
+        let prev = prev_scalar_boundary(bytes, s);
+        let cp = decode_utf8_at(bytes, prev)[0];
+        if (is_word_scalar(cp) != want_word) { break; }
+        s = prev;
+    }
+    var e = next_scalar_boundary(bytes, p);
+    while (e < bytes.len()) {
+        let cp = decode_utf8_at(bytes, e)[0];
+        if (is_word_scalar(cp) != want_word) { break; }
+        e = next_scalar_boundary(bytes, e);
+    }
+    self.anchor = s;
+    self.head = e;
+}
+
+pub fn EditController.select_line_at(self: &mut EditController, byte_pos: usize) {
+    let bytes = self.text.view().bytes();
+    var p = byte_pos;
+    if (p > bytes.len()) { p = bytes.len(); }
+    var s = p;
+    while (s > 0 && bytes[s - 1] != 10) {
+        s -= 1;
+    }
+    var e = p;
+    while (e < bytes.len() && bytes[e] != 10) {
+        e += 1;
+    }
+    if (e < bytes.len() && bytes[e] == 10) { e += 1; }
+    self.anchor = s;
+    self.head = e;
 }
 
 pub fn EditController.set_caret(self: &mut EditController, pos: usize, extend: bool) {
@@ -568,4 +636,17 @@ test "edit_ime_composition_and_f12_bind_rules" {
     let rej = ed.host_set_value("blocked");
     let is_rej = match rej { .rejected_edit_active => true, _ => false, };
     assert(is_rej && ed.equals_str("latest-host"), "reject policy returns EDIT_ACTIVE");
+}
+
+test "edit_clipboard_and_word_line_selection" {
+    var ed = EditController.new();
+    assert(ed.insert_text("hello world\nsecond line", 10), "seed multiline");
+    ed.select_word_at(2);
+    assert(ed.selected_text() == "hello", "double-click selects whole word");
+    let cut_s = ed.cut(20);
+    assert(cut_s == "hello" && ed.equals_str(" world\nsecond line"), "cut removes selection and returns text");
+    assert(ed.undo(), "undo restores cut text");
+    assert(ed.equals_str("hello world\nsecond line"), "undo after cut");
+    ed.select_line_at(14);
+    assert(ed.selected_text() == "second line", "triple-click selects line");
 }

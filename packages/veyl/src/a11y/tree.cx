@@ -136,6 +136,18 @@ pub fn A11yRegistry.set_spec(self: &mut A11yRegistry, node: NodeId, spec: A11ySp
     discard self.specs.insert(k, move spec);
 }
 
+pub fn A11yRegistry.update_value(self: &mut A11yRegistry, node: NodeId, role_fallback: u16, value: StringView) {
+    let k = node.repr();
+    if let existing = self.specs.get_mut(&k) {
+        existing.value = String.from(value);
+        return;
+    }
+    var spec = A11ySpec.new(role_fallback);
+    spec.states = A11Y_FOCUSABLE;
+    spec.value = String.from(value);
+    self.set_spec(node, move spec);
+}
+
 pub fn A11yRegistry.remove_node(self: &mut A11yRegistry, node: NodeId) {
     let k = node.repr();
     discard self.specs.remove(&k);

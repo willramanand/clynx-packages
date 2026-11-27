@@ -1,0 +1,411 @@
+// Cross-platform BiDi/RTL run resolution, multi-span rich text, and OpenType variable font axes.
+module text::rich;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import text::backend::decode_utf8_at;
+
+pub enum TextDirection {
+    ltr,
+    rtl,
+    auto,
+}
+
+pub struct RichBidiRun {
+    pub byte_start: usize;
+    pub byte_end: usize;
+    pub visual_order: usize;
+    pub level: u8;
+    pub is_rtl: bool;
+}
+
+const DIR_L: u8 = 0;
+const DIR_R: u8 = 1;
+const DIR_N: u8 = 2;  // neutral / whitespace
+const DIR_EN: u8 = 3; // European digits (weak LTR inside RTL)
+
+fn classify_bidi_scalar(cp: u32): u8 {
+    // Strong RTL blocks: Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, Arabic Presentation Forms, Adlam.
+    if ((cp >= 0x0590 && cp <= 0x08FF)
+        || (cp >= 0xFB1D && cp <= 0xFDFF)
+        || (cp >= 0xFE70 && cp <= 0xFEFF)
+        || (cp >= 0x10800 && cp <= 0x10FFF)
+        || (cp >= 0x1E800 && cp <= 0x1EFFF)
+        || cp == 0x200F || cp == 0x202B || cp == 0x202E || cp == 0x2067)
+    {
+        return DIR_R;
+    }
+    if ((cp >= 48 && cp <= 57) || (cp >= 0x0660 && cp <= 0x0669) || (cp >= 0x06F0 && cp <= 0x06F9)) {
+        return DIR_EN;
+    }
+    if (cp <= 32 || cp == 9 || cp == 10 || cp == 13
+        || (cp >= 33 && cp <= 47) || (cp >= 58 && cp <= 64)
+        || (cp >= 91 && cp <= 96) || (cp >= 123 && cp <= 126)
+        || cp == 0x00A0 || cp == 0x2068 || cp == 0x2069)
+    {
+        return DIR_N;
+    }
+    if (cp == 0x200E || cp == 0x202A || cp == 0x202D || cp == 0x2066) {
+        return DIR_L;
+    }
+    return DIR_L;
+}
+
+pub fn detect_paragraph_rtl(text: StringView, dir: TextDirection): bool {
+    match dir {
+        .ltr => { return false; },
+        .rtl => { return true; },
+        .auto => {
+            let bytes = text.bytes();
+            var i: usize = 0;
+            while (i < bytes.len()) {
+                let d = decode_utf8_at(bytes, i);
+                let cls = classify_bidi_scalar(d[0]);
+                if (cls == DIR_R) { return true; }
+                if (cls == DIR_L) { return false; }
+                let step = d[1] as usize;
+                if (step == 0) { i += 1; } else { i += step; }
+            }
+            return false;
+        },
+    };
+    return false;
+}
+
+/// Resolves logical UTF-8 text into visually ordered BiDi runs (UAX #9 subset + L2 reversal).
+pub fn resolve_bidi_runs(text: StringView, base_dir: TextDirection): ArrayList<RichBidiRun> {
+    var out = ArrayList<RichBidiRun>.new();
+    let bytes = text.bytes();
+    if (bytes.is_empty()) { return move out; }
+
+    let para_rtl = detect_paragraph_rtl(text, base_dir);
+    var base_level: u8 = 0;
+    if (para_rtl) { base_level = 1; }
+
+    var start_bytes = ArrayList<usize>.new();
+    var end_bytes = ArrayList<usize>.new();
+    var classes = ArrayList<u8>.new();
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let d = decode_utf8_at(bytes, i);
+        let step = d[1] as usize;
+        var adv = step;
+        if (adv == 0) { adv = 1; }
+        start_bytes.push(i);
+        end_bytes.push(i + adv);
+        classes.push(classify_bidi_scalar(d[0]));
+        i += adv;
+    }
+
+    let n = classes.len();
+    var levels = ArrayList<u8>.new();
+    for (var k: usize = 0; k < n; k += 1) {
+        let c = classes[k];
+        if (c == DIR_R) {
+            levels.push(1);
+        } else if (c == DIR_EN) {
+            if (para_rtl) { levels.push(2); } else { levels.push(0); }
+        } else if (c == DIR_L) {
+            if (para_rtl) { levels.push(2); } else { levels.push(0); }
+        } else {
+            levels.push(base_level);
+        }
+    }
+
+    // Resolve neutral characters bounded by identical directionality, otherwise fall back to base_level.
+    for (var k: usize = 0; k < n; k += 1) {
+        if (classes[k] != DIR_N) { continue; }
+        var prev_dir: u8 = base_level;
+        var p = k;
+        while (p > 0) {
+            p -= 1;
+            if (classes[p] != DIR_N) {
+                if (classes[p] == DIR_R) { prev_dir = 1; } else { prev_dir = 0; }
+                break;
+            }
+        }
+        var next_dir: u8 = base_level;
+        var q = k + 1;
+        while (q < n) {
+            if (classes[q] != DIR_N) {
+                if (classes[q] == DIR_R) { next_dir = 1; } else { next_dir = 0; }
+                break;
+            }
+            q += 1;
+        }
+        var resolved = base_level;
+        if (prev_dir == next_dir) { resolved = prev_dir; }
+        if (resolved == 1) { levels[k] = 1; }
+        else if (para_rtl) { levels[k] = 2; }
+        else { levels[k] = 0; }
+    }
+
+    // Group adjacent scalars sharing an embedding level into logical runs.
+    var logical = ArrayList<RichBidiRun>.new();
+    var run_start_idx: usize = 0;
+    for (var k: usize = 1; k <= n; k += 1) {
+        if (k == n || levels[k] != levels[run_start_idx]) {
+            let lv = levels[run_start_idx];
+            let vo = logical.len();
+            logical.push(RichBidiRun {
+                byte_start: start_bytes[run_start_idx],
+                byte_end: end_bytes[k - 1],
+                visual_order: vo,
+                level: lv,
+                is_rtl: (lv % 2) == 1,
+            });
+            run_start_idx = k;
+        }
+    }
+
+    // L2 reversal for runs up to max level.
+    let rc = logical.len();
+    var max_lv: u8 = 0;
+    for (var r: usize = 0; r < rc; r += 1) {
+        if (logical[r].level > max_lv) { max_lv = logical[r].level; }
+    }
+    var order = ArrayList<usize>.new();
+    for (var r: usize = 0; r < rc; r += 1) { order.push(r); }
+
+    var cur_lv = max_lv;
+    while (cur_lv >= 1) {
+        var idx: usize = 0;
+        while (idx < rc) {
+            if (logical[order[idx]].level >= cur_lv) {
+                var end_idx = idx;
+                while (end_idx + 1 < rc && logical[order[end_idx + 1]].level >= cur_lv) {
+                    end_idx += 1;
+                }
+                var a = idx;
+                var b = end_idx;
+                while (a < b) {
+                    let tmp = order[a];
+                    order[a] = order[b];
+                    order[b] = tmp;
+                    a += 1;
+                    b -= 1;
+                }
+                idx = end_idx + 1;
+            } else {
+                idx += 1;
+            }
+        }
+        if (cur_lv == 1) { break; }
+        cur_lv -= 1;
+    }
+
+    for (var v: usize = 0; v < rc; v += 1) {
+        var r = logical[order[v]];
+        r.visual_order = v;
+        out.push(r);
+    }
+    return move out;
+}
+
+/// Multi-span inline rich text styling descriptor.
+pub struct RichSpan {
+    pub byte_start: usize;
+    pub byte_end: usize;
+    pub fg_rgba: u32;
+    pub bg_rgba: u32;
+    pub font_weight: u16;
+    pub italic: bool;
+    pub underline: bool;
+    pub strikethrough: bool;
+    pub link_id: u32; // 0 = not a hyperlink
+}
+
+pub fn RichSpan.plain(byte_start: usize, byte_end: usize, fg_rgba: u32): RichSpan {
+    return {
+        byte_start: byte_start,
+        byte_end: byte_end,
+        fg_rgba: fg_rgba,
+        bg_rgba: 0,
+        font_weight: 400,
+        italic: false,
+        underline: false,
+        strikethrough: false,
+        link_id: 0,
+    };
+}
+
+pub struct RichTextDoc {
+    pub text: String;
+    pub base_dir: TextDirection;
+    pub spans: ArrayList<RichSpan>;
+}
+
+pub fn RichTextDoc.new(base_dir: TextDirection): RichTextDoc {
+    return {
+        text: String.new(),
+        base_dir: base_dir,
+        spans: ArrayList<RichSpan>.new(),
+    };
+}
+
+pub fn RichTextDoc.push_span(
+    self: &mut RichTextDoc,
+    segment: StringView,
+    fg_rgba: u32,
+    bg_rgba: u32,
+    font_weight: u16,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+    link_id: u32,
+) {
+    let s0 = self.text.len();
+    self.text.push_str(segment);
+    let s1 = self.text.len();
+    if (s1 > s0) {
+        self.spans.push(RichSpan {
+            byte_start: s0,
+            byte_end: s1,
+            fg_rgba: fg_rgba,
+            bg_rgba: bg_rgba,
+            font_weight: font_weight,
+            italic: italic,
+            underline: underline,
+            strikethrough: strikethrough,
+            link_id: link_id,
+        });
+    }
+}
+
+pub fn RichTextDoc.hit_test_link(self: &RichTextDoc, byte_offset: usize): u32 {
+    for (var i: usize = 0; i < self.spans.len(); i += 1) {
+        let sp = self.spans[i];
+        if (sp.link_id != 0 && byte_offset >= sp.byte_start && byte_offset < sp.byte_end) {
+            return sp.link_id;
+        }
+    }
+    return 0;
+}
+
+/// Splits spans across resolved BiDi runs in visual order.
+pub fn RichTextDoc.visual_styled_runs(self: &RichTextDoc): ArrayList<RichSpan> {
+    var out = ArrayList<RichSpan>.new();
+    let bidi = resolve_bidi_runs(self.text.view(), self.base_dir);
+    for (var bi: usize = 0; bi < bidi.len(); bi += 1) {
+        let br = bidi[bi];
+        var covered = br.byte_start;
+        for (var si: usize = 0; si < self.spans.len(); si += 1) {
+            let sp = self.spans[si];
+            var a = br.byte_start;
+            if (sp.byte_start > a) { a = sp.byte_start; }
+            var b = br.byte_end;
+            if (sp.byte_end < b) { b = sp.byte_end; }
+            if (a < b) {
+                var clipped = sp;
+                clipped.byte_start = a;
+                clipped.byte_end = b;
+                out.push(clipped);
+                covered = b;
+            }
+        }
+        if (covered < br.byte_end && self.spans.is_empty()) {
+            out.push(RichSpan.plain(br.byte_start, br.byte_end, 0x111A_1CFF));
+        }
+    }
+    return move out;
+}
+
+/// OpenType 4-byte variation axis tags (`wght`, `wdth`, `opsz`, `slnt`, `ital`).
+pub const AXIS_WGHT: u32 = 0x7767_6874;
+pub const AXIS_WDTH: u32 = 0x7764_7468;
+pub const AXIS_OPSZ: u32 = 0x6F70_737A;
+pub const AXIS_SLNT: u32 = 0x736C_6E74;
+pub const AXIS_ITAL: u32 = 0x6974_616C;
+
+pub struct FontAxis {
+    pub tag: u32;
+    pub value: f32;
+}
+
+pub fn font_axis_clamp(tag: u32, value: f32): f32 {
+    if (tag == AXIS_WGHT) {
+        if (value < 1.0) { return 1.0; }
+        if (value > 1000.0) { return 1000.0; }
+        return value;
+    }
+    if (tag == AXIS_WDTH) {
+        if (value < 25.0) { return 25.0; }
+        if (value > 200.0) { return 200.0; }
+        return value;
+    }
+    if (tag == AXIS_SLNT) {
+        if (value < -90.0) { return -90.0; }
+        if (value > 90.0) { return 90.0; }
+        return value;
+    }
+    if (tag == AXIS_ITAL) {
+        if (value < 0.0) { return 0.0; }
+        if (value > 1.0) { return 1.0; }
+        return value;
+    }
+    if (tag == AXIS_OPSZ) {
+        if (value < 6.0) { return 6.0; }
+        if (value > 144.0) { return 144.0; }
+        return value;
+    }
+    return value;
+}
+
+pub struct FontVariationSet {
+    pub axes: ArrayList<FontAxis>;
+}
+
+pub fn FontVariationSet.new(): FontVariationSet {
+    return { axes: ArrayList<FontAxis>.new() };
+}
+
+pub fn FontVariationSet.set_axis(self: &mut FontVariationSet, tag: u32, value: f32) {
+    let clamped = font_axis_clamp(tag, value);
+    for (var i: usize = 0; i < self.axes.len(); i += 1) {
+        if (self.axes[i].tag == tag) {
+            self.axes[i].value = clamped;
+            return;
+        }
+    }
+    self.axes.push(FontAxis { tag: tag, value: clamped });
+}
+
+pub fn FontVariationSet.get_axis(self: &FontVariationSet, tag: u32): f32? {
+    for (var i: usize = 0; i < self.axes.len(); i += 1) {
+        if (self.axes[i].tag == tag) {
+            return self.axes[i].value;
+        }
+    }
+    return null;
+}
+
+test "rich_text_bidi_spans_and_variable_axes" {
+    // Mixed LTR + Hebrew RTL run inside an RTL paragraph reverses visuals cleanly
+    let runs = resolve_bidi_runs("שלום hello", .auto);
+    assert(runs.len() == 2, "two directional runs split");
+    assert(!runs[0].is_rtl && runs[1].is_rtl, "RTL paragraph places LTR run to left of RTL run visually");
+
+    var doc = RichTextDoc.new(.ltr);
+    doc.push_span("Click ", 0x111A_1CFF, 0, 400, false, false, false, 0);
+    doc.push_span("docs", 0x0B7A_70FF, 0, 600, false, true, false, 42);
+    doc.push_span(" now", 0x111A_1CFF, 0, 400, false, false, false, 0);
+    assert(doc.hit_test_link(7) == 42, "byte inside link span resolves link_id=42");
+    assert(doc.hit_test_link(1) == 0, "byte outside link span returns 0");
+    let vruns = doc.visual_styled_runs();
+    assert(vruns.len() == 3 && vruns[1].font_weight == 600 && vruns[1].underline, "visual styled runs preserved weights and underline");
+
+    var vars = FontVariationSet.new();
+    vars.set_axis(AXIS_WGHT, 1500.0);
+    vars.set_axis(AXIS_SLNT, -12.0);
+    if let w = vars.get_axis(AXIS_WGHT) {
+        assert(w == 1000.0, "wght clamped to OpenType 1000 max");
+    } else {
+        assert(false, "wght present");
+    }
+    if let sl = vars.get_axis(AXIS_SLNT) {
+        assert(sl == -12.0, "slnt preserved");
+    } else {
+        assert(false, "slnt present");
+    }
+}

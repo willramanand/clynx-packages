@@ -294,15 +294,29 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
             .key_down { vk } => {
                 let mods = self.scene.held_mods;
                 self.scene.dispatch_key_down(*vk, mods);
+                if (self.scene.take_paste_pending()) {
+                    if let cb_txt = self.window.clipboard_get_text() {
+                        discard self.scene.paste_text(cb_txt.view());
+                    }
+                }
+                if let copy_txt = self.scene.take_clipboard_write() {
+                    discard self.window.clipboard_set_text(copy_txt.view());
+                }
             },
             .key_up { vk } => { self.scene.dispatch_key_up(*vk); },
             .focus_lost => { self.scene.held_mods = 0; },
             .char_input { text } => { self.scene.dispatch_text_str(text.view()); },
-            .ime_commit { text } => { self.scene.dispatch_text_str(text.view()); },
+            .ime_start => { self.scene.dispatch_ime_start(); },
+            .ime_preedit { text, cursor } => { self.scene.dispatch_ime_preedit(text.view(), *cursor); },
+            .ime_commit { text } => { self.scene.dispatch_ime_commit(text.view()); },
+            .ime_end => { self.scene.dispatch_ime_end(); },
             _ => {},
         }
     }
     self.window.set_cursor_kind(self.scene.current_cursor());
+    if let ime_r = self.scene.ime_caret_screen_rect() {
+        discard self.window.set_ime_caret_rect(ime_r[0] as i32, ime_r[1] as i32, ime_r[3] as i32);
+    }
 }
 
 @target::os("windows")
