@@ -408,16 +408,33 @@ fn main(): i32 {
 - **What Crux should do**: Serialize/resolve enum variant discriminants properly in cross-package struct field default metadata (and never silently lower an unresolved default to `-1`).
 
 ## F-035 (G2.4): `E0901: function pointer types over generic parameters are not implemented`
-- **Status**: open
+- **Status**: reopened on cairn d4207446 (`pub type GraphPassFn<B: Backend>` -> `E0901: bounds on generic alias parameters are not checked yet`; unbounded `GraphPassFn<B>` -> `E0414`; inlining `ArenaList<&Fn(&mut GraphPass<B>, &Resolved)>` in `ref struct FrameGraph<B: Backend>` hits `E9000: internal error: IR type mismatch` in `FrameGraph<Null>.begin` — generic `<T>` not substituted inside `&Fn(&mut Pass<T>)`)
 - **Severity**: ugly (worked around via non-generic callback adapter)
-- **Symptom**: Declaring a generic closure/fn-type alias or `ArenaList` element type whose parameter mentions a generic type parameter `B` (such as `pub type RenderPassFn<B> = &Fn(&mut RenderPass<B>, &Resolved);` for a generic `FrameGraph<B>`) fails with `E0901: function pointer types over generic parameters are not implemented`.
+- **Symptom**:
+  1. `pub type GraphPassFn<B: Backend> = &Fn(&mut GraphPass<B>, &Resolved);` fails with `E0901: bounds on generic alias parameters are not checked yet` (and removing `: Backend` fails `E0414`).
+  2. Even without the alias, instantiating `ArenaList<&Fn(&mut Pass<T>)>.new(arena)` inside a generic `ref struct Graph<T: Tag>` crashes `cruxc` during monomorphization with `E9000: internal error: IR type mismatch: call @...ArenaList.new... sret: expected ArenaList<&Fn(&mut Pass<A>)>, got ArenaList<&Fn(&mut Pass<T>)>`.
 - **Minimal repro** (<= 15 lines):
 ```crux
-struct Boxed<T> { x: T; }
-type Callback<T> = &Fn(&mut Boxed<T>); // E0901: function pointer types over generic parameters are not implemented
+import std::memory::AllocRef;
+import std::memory::arena::{Arena, ArenaList};
+interface Tag { fn id(): u32; }
+struct A impl Tag {}
+fn A.id(): u32 { return 1; }
+struct Pass<T: Tag> { val: u32; }
+ref struct Graph<T: Tag> { cbs: ArenaList<&Fn(&mut Pass<T>)>; }
+fn Graph.begin(arena: &Arena): Graph<T> from arena {
+    let cbs: ArenaList<&Fn(&mut Pass<T>)> = ArenaList.new(arena);
+    return Graph<T> { cbs: cbs };
+}
+fn main(): i32 {
+    var arena = Arena.new(AllocRef.heap());
+    let g = Graph<A>.begin(&arena); // E9000: ArenaList<&Fn(&mut Pass<T>)> != <&Fn(&mut Pass<A>)>
+    discard move g;
+    return 0;
+}
 ```
-- **Workaround** (`TEMP WORKAROUND (F-035)` in `src/graph.cx`): Make `FrameGraph` non-generic with concrete `GraphRenderPass` / `GraphCmdList` handles (backed by stack-bound function-pointer thunks monomorphized once inside `FrameGraph.execute<B>`) so pass closures store directly in `ArenaList<&Fn(&mut GraphRenderPass, &Resolved)>`.
-- **What Crux should do**: Support generic type parameters inside `fn(...)` and `&Fn(...)` / `&mut FnMut(...)` types and generic type aliases (including bounds on alias parameters).
+- **Workaround** (`TEMP WORKAROUND (F-035)` in `src/graph.cx`): Make `FrameGraph` non-generic with non-generic pass handles (`GraphRenderPass` / `GraphComputePass` / `GraphCommandPass`) backed by stack-bound `PassOps` function-pointer thunks monomorphized once inside `FrameGraph.execute<B>`.
+- **What Crux should do**: Check bounds on generic type alias parameters AND substitute generic type parameters inside nested `&Fn(...)` / `fn(...)` signatures when monomorphizing generic structs and methods.
 
 ## F-036 (G2.4): Generic mangling hash collision between two distinct `ArenaList<&Fn(...)>` instantiations
 - **Status**: open
