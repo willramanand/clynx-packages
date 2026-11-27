@@ -1,0 +1,209 @@
+// R9 async reactor Operation leaves (`FenceWait`, future `PresentWait`) for `std::task::OsReactor`.
+// Follows D1091: readiness comes strictly from GPU serial/state, never OS event polarity;
+// OS WaitHandles act solely as edge-wake sources registered on `task::Context`.
+module async_wait;
+
+import core::DeviceCore;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import hal::backend::Backend;
+import hal::backend::RawDevice;
+import hal::backend::make_manual_wait_event;
+import hal::backend::reset_wait_handle;
+import std::os::wait;
+import std::sync::AtomicShared;
+import std::task;
+import types::AdapterInfo;
+import types::QueueId;
+import types::Serial;
+import types::Submission;
+
+struct FenceArmResult {
+    done: bool;
+    fault: GpuError?;
+}
+
+struct FenceSyncResult {
+    fault: GpuError?;
+}
+
+fn tr_is_lost<B: Backend>(dev: RawDevice): bool {
+    unsafe {
+        return B.device_is_lost(dev);
+    }
+}
+
+fn tr_lost_reason<B: Backend>(dev: RawDevice): LostReason? {
+    unsafe {
+        return B.device_lost_reason(dev);
+    }
+}
+
+fn tr_completed<B: Backend>(dev: RawDevice, q_id: QueueId): Serial {
+    unsafe {
+        return B.queue_completed_serial(dev, q_id);
+    }
+}
+
+fn tr_arm_event<B: Backend>(
+    dev: RawDevice,
+    sub: Submission,
+    ev: &AtomicShared<wait::WaitHandle>,
+): FenceArmResult {
+    unsafe {
+        match B.device_arm_fence_event(dev, sub, ev) {
+            ok(done) => {
+                return FenceArmResult { done: done, fault: null };
+            },
+            err(e) => {
+                return FenceArmResult { done: false, fault: e };
+            },
+        }
+    }
+}
+
+fn tr_wait_sync<B: Backend>(dev: RawDevice, sub: Submission): FenceSyncResult {
+    unsafe {
+        match B.device_wait_serial(dev, sub, 0xFFFFFFFFFFFFFFFF) {
+            ok(_) => {
+                return FenceSyncResult { fault: null };
+            },
+            err(e) => {
+                return FenceSyncResult { fault: e };
+            },
+        }
+    }
+}
+
+/// Async `Operation` leaf waiting for GPU `sub.serial` on `sub.queue` to reach completion.
+///
+/// Finishes with `null` once completed, or with `GpuError` explaining failure/loss. When
+/// polled under an `OsReactor` context, registers the backend's wait handle without blocking
+/// any OS thread; without a reactor (`std::task::block_on`), blocks synchronously.
+///
+/// TEMP WORKAROUND (F-046): Non-generic (backend ops type-erased via monomorphized `fn` pointers)
+/// because `await` on a generic `Operation<B>` hits `E0901` inside `async fn`.
+pub ref struct FenceWait impl task::Operation {
+    pin: &AdapterInfo;
+    raw: RawDevice?;
+    sub: Submission;
+    fn_is_lost: fn(RawDevice): bool;
+    fn_lost_reason: fn(RawDevice): LostReason?;
+    fn_completed: fn(RawDevice, QueueId): Serial;
+    fn_arm_event: fn(RawDevice, Submission, &AtomicShared<wait::WaitHandle>): FenceArmResult;
+    fn_wait_sync: fn(RawDevice, Submission): FenceSyncResult;
+    event: AtomicShared<wait::WaitHandle>?;
+    registration: task::Registration?;
+    armed: bool;
+}
+
+/// Output of awaiting `FenceWait`: `null` on completion, or `GpuError` on failure/loss.
+type FenceWait.Output = GpuError?;
+
+/// Constructs an async `FenceWait` operation tied to `&dev` for `sub`.
+pub fn fence_wait<B: Backend>(dev: &DeviceCore<B>, sub: Submission): FenceWait from dev {
+    var raw_dev: RawDevice? = null;
+    unsafe {
+        raw_dev = dev.raw_handle();
+    }
+    return FenceWait {
+        pin: dev.adapter_info(),
+        raw: raw_dev,
+        sub: sub,
+        fn_is_lost: tr_is_lost<B>,
+        fn_lost_reason: tr_lost_reason<B>,
+        fn_completed: tr_completed<B>,
+        fn_arm_event: tr_arm_event<B>,
+        fn_wait_sync: tr_wait_sync<B>,
+        event: null,
+        registration: null,
+        armed: false,
+    };
+}
+
+fn fence_lost_error(fn_lost_reason: fn(RawDevice): LostReason?, raw_dev: RawDevice): GpuError {
+    var reason = LostReason.unknown;
+    if let r = fn_lost_reason(raw_dev) {
+        reason = r;
+    }
+    return GpuError.device_lost { reason: reason };
+}
+
+/// Advances `FenceWait`: checks device-lost and completed GPU serial first; if still pending,
+/// arms the backend event handle, re-checks (D1091), and registers it with `cx`.
+pub fn FenceWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<GpuError?> {
+    discard self.pin;
+    if let raw_dev = self.raw {
+        if ((self.fn_is_lost)(raw_dev)) {
+            self.registration = null;
+            return task::Poll<GpuError?>.ready { value: fence_lost_error(self.fn_lost_reason, raw_dev) };
+        }
+        if ((self.fn_completed)(raw_dev, self.sub.queue).repr() >= self.sub.serial.repr()) {
+            self.registration = null;
+            return task::Poll<GpuError?>.ready { value: null };
+        }
+        if (self.event == null) {
+            match make_manual_wait_event() {
+                ok(ev) => {
+                    self.event = AtomicShared<wait::WaitHandle>.new(move ev);
+                },
+                err(e) => {
+                    self.registration = null;
+                    return task::Poll<GpuError?>.ready { value: e };
+                },
+            }
+        }
+        if let ev = &self.event {
+            if (self.armed) {
+                // Reset any prior wake signal before re-checking serial and re-arming (D1091).
+                reset_wait_handle(ev.get());
+                if ((self.fn_is_lost)(raw_dev)) {
+                    self.registration = null;
+                    return task::Poll<GpuError?>.ready { value: fence_lost_error(self.fn_lost_reason, raw_dev) };
+                }
+                if ((self.fn_completed)(raw_dev, self.sub.queue).repr() >= self.sub.serial.repr()) {
+                    self.registration = null;
+                    return task::Poll<GpuError?>.ready { value: null };
+                }
+            }
+            let armed = (self.fn_arm_event)(raw_dev, self.sub, ev);
+            if let e = armed.fault {
+                self.registration = null;
+                return task::Poll<GpuError?>.ready { value: e };
+            }
+            if (armed.done) {
+                self.registration = null;
+                return task::Poll<GpuError?>.ready { value: null };
+            }
+            self.armed = true;
+            // Re-check counter/lost after arming so an early signal cannot strand the waiter.
+            if ((self.fn_is_lost)(raw_dev)) {
+                self.registration = null;
+                return task::Poll<GpuError?>.ready { value: fence_lost_error(self.fn_lost_reason, raw_dev) };
+            }
+            if ((self.fn_completed)(raw_dev, self.sub.queue).repr() >= self.sub.serial.repr()) {
+                self.registration = null;
+                return task::Poll<GpuError?>.ready { value: null };
+            }
+            // Drop previous registration before re-registering (required on epoll; keeps count clean).
+            self.registration = null;
+            match cx.register(ev.get()) {
+                ok(reg) => {
+                    if (reg == null) {
+                        // No reactor in Context: synchronously block on the HAL timeline wait.
+                        let res = (self.fn_wait_sync)(raw_dev, self.sub);
+                        return task::Poll<GpuError?>.ready { value: res.fault };
+                    }
+                    self.registration = move reg;
+                    return task::Poll<GpuError?>.pending;
+                },
+                err(_) => {
+                    return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+                },
+            }
+        }
+    }
+    self.registration = null;
+    return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+}

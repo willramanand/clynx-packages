@@ -6,6 +6,7 @@ import error::FeatureId;
 import error::GpuError;
 import error::InvalidKind;
 import error::LostReason;
+import error::MemoryKind;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
@@ -19,10 +20,12 @@ import hal::backend::RawQueue;
 import hal::backend::RawSlot;
 import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::flags::Flags;
+import std::os::wait;
 import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
@@ -240,6 +243,12 @@ pub struct NullResourceStats {
     pub submit_count: u64;
 }
 
+struct NullFenceWaiter {
+    queue: QueueId;
+    target: u64;
+    event: AtomicShared<wait::WaitHandle>;
+}
+
 struct NullSharedState {
     completed_gfx: Atomic<u64>;
     completed_compute: Atomic<u64>;
@@ -266,6 +275,7 @@ struct NullSharedState {
     submit_count: Atomic<u64>;
     label_count: Atomic<u64>;
     timestamp_counter: Atomic<u64>;
+    fence_waiters: Mutex<ArrayList<NullFenceWaiter>>;
     store: Mutex<NullResourceStore>;
 }
 
@@ -601,7 +611,8 @@ pub unsafe fn Null.set_auto_complete_raw(dev: RawDevice, on: bool) {
 pub unsafe fn Null.advance_completed_raw(dev: RawDevice, q_id: QueueId, serial: Serial) {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
-        let slot = completed_atomic_for((*d).shared.get(), q_id);
+        let st = (*d).shared.get();
+        let slot = completed_atomic_for(st, q_id);
         let target = serial.repr();
         while (true) {
             let cur = slot.load();
@@ -615,14 +626,32 @@ pub unsafe fn Null.advance_completed_raw(dev: RawDevice, q_id: QueueId, serial: 
                 err(_) => {},
             }
         }
+        var wg = st.fence_waiters.lock();
+        let waiters = wg.get_mut();
+        var i: usize = 0;
+        while (i < waiters.len()) {
+            if ((*waiters)[i].queue.repr() == q_id.repr() && (*waiters)[i].target <= target) {
+                signal_wait_handle((*waiters)[i].event.get());
+                discard waiters.swap_remove(i);
+            } else {
+                i += 1;
+            }
+        }
     }
 }
 
 pub unsafe fn Null.inject_device_lost_raw(dev: RawDevice, reason: LostReason) {
     unsafe {
         let d = dev.ptr.cast<NullDevice>();
+        let st = (*d).shared.get();
         let code = lost_reason_to_code(reason);
-        discard (*d).shared.get().lost_code.compare_exchange(0, code);
+        discard st.lost_code.compare_exchange(0, code);
+        var wg = st.fence_waiters.lock();
+        let waiters = wg.get_mut();
+        for (var i: usize = 0; i < waiters.len(); i += 1) {
+            signal_wait_handle((*waiters)[i].event.get());
+        }
+        waiters.clear();
     }
 }
 
@@ -773,6 +802,7 @@ pub unsafe fn Null.open_device(
             submit_count: Atomic<u64>.new(0),
             label_count: Atomic<u64>.new(0),
             timestamp_counter: Atomic<u64>.new(1),
+            fence_waiters: Mutex<ArrayList<NullFenceWaiter>>.new(ArrayList<NullFenceWaiter>.new()),
             store: Mutex<NullResourceStore>.new(NullResourceStore {
                 heaps: ArrayList<NullHeapSlot>.new(),
                 free_heaps: ArrayList<u32>.new(),
@@ -932,6 +962,48 @@ pub unsafe fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_n
         discard st.wait_count.fetch_add_wrapping(1);
         let cur = completed_atomic_for(st, sub.queue).load();
         return ok(cur >= sub.serial.repr());
+    }
+}
+
+pub unsafe fn Null.device_arm_fence_event(
+    dev: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let d = dev.ptr.cast<NullDevice>();
+        let st = (*d).shared.get();
+        if let reason = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let target = sub.serial.repr();
+        if (target == 0) {
+            return ok(true);
+        }
+        var wg = st.fence_waiters.lock();
+        if let reason2 = lost_reason_from_code(st.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason2 });
+        }
+        let cur = completed_atomic_for(st, sub.queue).load();
+        if (cur >= target) {
+            return ok(true);
+        }
+        let waiters = wg.get_mut();
+        for (var i: usize = 0; i < waiters.len(); i += 1) {
+            if (AtomicShared<wait::WaitHandle>.ptr_eq(&(*waiters)[i].event, event)) {
+                (*waiters)[i].queue = sub.queue;
+                (*waiters)[i].target = target;
+                return ok(false);
+            }
+        }
+        match waiters.try_push(NullFenceWaiter {
+            queue: sub.queue,
+            target: target,
+            event: event.clone(),
+        }) {
+            ok() => { return ok(false); },
+            err(_) => { return err(GpuError.out_of_memory { kind: MemoryKind.host }); },
+        }
     }
 }
 
@@ -3283,6 +3355,7 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
         submit_count: Atomic<u64>.new(0),
         label_count: Atomic<u64>.new(0),
         timestamp_counter: Atomic<u64>.new(1000),
+        fence_waiters: Mutex<ArrayList<NullFenceWaiter>>.new(ArrayList<NullFenceWaiter>.new()),
         store: Mutex<NullResourceStore>.new(NullResourceStore {
             heaps: ArrayList<NullHeapSlot>.new(),
             free_heaps: ArrayList<u32>.new(),

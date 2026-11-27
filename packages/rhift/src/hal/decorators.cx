@@ -22,7 +22,9 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::memory;
 import std::ops;
+import std::os::wait;
 import std::string::StringView;
+import std::sync::AtomicShared;
 import std::sync::Mutex;
 import types::AccelStructBuildFlags;
 import types::AccelStructKind;
@@ -174,6 +176,15 @@ pub unsafe fn Profiled.queue_completed_serial(dev: RawDevice, q_id: QueueId): Se
 pub unsafe fn Profiled.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_wait_serial(dev, sub, timeout_ns); }
+}
+
+pub unsafe fn Profiled.device_arm_fence_event(
+    dev: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.device_arm_fence_event(dev, sub, event); }
 }
 
 pub unsafe fn Profiled.device_wait_idle(dev: RawDevice) fails GpuError {
@@ -1056,6 +1067,7 @@ pub unsafe fn Traced.queue_signal(dev: RawDevice, q: RawQueue): Serial fails Gpu
 pub unsafe fn Traced.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError { unsafe { return B.queue_wait_for(dev, q, wait_on); } }
 pub unsafe fn Traced.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial { unsafe { return B.queue_completed_serial(dev, q_id); } }
 pub unsafe fn Traced.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError { unsafe { return B.device_wait_serial(dev, sub, timeout_ns); } }
+pub unsafe fn Traced.device_arm_fence_event(dev: RawDevice, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError { unsafe { return B.device_arm_fence_event(dev, sub, event); } }
 pub unsafe fn Traced.device_wait_idle(dev: RawDevice) fails GpuError { unsafe { return B.device_wait_idle(dev); } }
 pub unsafe fn Traced.device_debug_messages(dev: RawDevice): u64 { unsafe { return B.device_debug_messages(dev); } }
 pub unsafe fn Traced.device_is_lost(dev: RawDevice): bool { unsafe { return B.device_is_lost(dev); } }
@@ -1428,6 +1440,9 @@ pub unsafe fn Budgeted.queue_completed_serial(dev: RawDevice, q_id: QueueId): Se
 }
 pub unsafe fn Budgeted.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
     unsafe { return B.device_wait_serial((*dev.ptr.cast<BudgetDevice>()).inner, sub, timeout_ns); }
+}
+pub unsafe fn Budgeted.device_arm_fence_event(dev: RawDevice, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError {
+    unsafe { return B.device_arm_fence_event((*dev.ptr.cast<BudgetDevice>()).inner, sub, event); }
 }
 pub unsafe fn Budgeted.device_wait_idle(dev: RawDevice) fails GpuError {
     unsafe { return B.device_wait_idle((*dev.ptr.cast<BudgetDevice>()).inner); }

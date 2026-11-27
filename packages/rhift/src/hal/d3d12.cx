@@ -37,6 +37,7 @@ import std::flags::Flags;
 import std::memory;
 import std::os::WaitHandle;
 import std::os::WaitResult;
+import std::os::wait;
 import std::os::windows::com::Com;
 import std::os::windows::com;
 import std::string::StringView;
@@ -210,10 +211,16 @@ pub struct D3d12Instance {
 }
 
 // `wait_event` declared BEFORE `fence` so reverse drop order releases ID3D12Fence BEFORE CloseHandle.
+struct PendingFenceEvent {
+    target: u64;
+    event: AtomicShared<WaitHandle>;
+}
+
 struct FenceSlot {
     wait_event: Mutex<WaitHandle>;
     fence: Com<d3d::ID3D12Fence>;
     last_signaled: Atomic<u64>;
+    pending_events: Mutex<ArrayList<PendingFenceEvent>>;
 }
 
 struct D3d12HeapSlot {
@@ -872,6 +879,7 @@ fn make_fence_slot(
                     wait_event: Mutex<WaitHandle>.new(WaitHandle.from_raw(raw_handle)),
                     fence: move fence,
                     last_signaled: Atomic<u64>.new(0),
+                    pending_events: Mutex<ArrayList<PendingFenceEvent>>.new(ArrayList<PendingFenceEvent>.new()),
                 });
             }
         }
@@ -2013,6 +2021,65 @@ pub unsafe fn D3d12.device_wait_serial(dev_raw: RawDevice, sub: Submission, time
         }
         if let slot = fence_slot_for(dev, sub.queue) {
             return wait_fence_slot(dev, slot, sub.serial.repr(), timeout_ns);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn D3d12.device_arm_fence_event(
+    dev_raw: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr.cast<D3d12Device>()).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let target = sub.serial.repr();
+        if (target == 0) {
+            return ok(true);
+        }
+        if let slot = fence_slot_for(dev, sub.queue) {
+            let cur = slot.fence.get().GetCompletedValue();
+            if (cur == FENCE_DEVICE_REMOVED) {
+                latch_lost_from_hr(dev, 0);
+                return err(device_lost_err_for(dev));
+            }
+            if (cur >= target) {
+                return ok(true);
+            }
+            var g = slot.pending_events.lock();
+            let list = g.get_mut();
+            var i: usize = 0;
+            var already = false;
+            while (i < list.len()) {
+                if ((*list)[i].target <= cur) {
+                    discard list.swap_remove(i);
+                } else {
+                    if (AtomicShared<wait::WaitHandle>.ptr_eq(&(*list)[i].event, event)) {
+                        if ((*list)[i].target < target) {
+                            (*list)[i].target = target;
+                        }
+                        already = true;
+                    }
+                    i += 1;
+                }
+            }
+            if (!already) {
+                match list.try_push(PendingFenceEvent { target: target, event: event.clone() }) {
+                    ok() => {},
+                    err(_) => { return err(GpuError.out_of_memory { kind: MemoryKind.host }); },
+                }
+            }
+            let ev_ptr = memory::with_exposed_provenance<void>(event.get().as_raw());
+            match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
+                ok() => { return ok(false); },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 24));
+                },
+            }
         }
     }
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });

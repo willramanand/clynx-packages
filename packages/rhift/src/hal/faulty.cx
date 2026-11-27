@@ -21,7 +21,9 @@ import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::os::wait;
 import std::string::StringView;
+import std::sync::AtomicShared;
 import types::AccelStructBuildFlags;
 import types::AccelStructKind;
 import types::AccelStructPrebuildInfo;
@@ -226,6 +228,18 @@ pub unsafe fn Faulty.device_wait_serial(dev: RawDevice, sub: Submission, timeout
         let fd = dev.ptr.cast<FaultyDevice>();
         try check_dev_lost(&*fd);
         return B.device_wait_serial((*fd).inner, sub, timeout_ns);
+    }
+}
+
+pub unsafe fn Faulty.device_arm_fence_event(
+    dev: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let fd = dev.ptr.cast<FaultyDevice>();
+        try check_dev_lost(&*fd);
+        return B.device_arm_fence_event((*fd).inner, sub, event);
     }
 }
 

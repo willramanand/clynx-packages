@@ -623,3 +623,26 @@ fn expr_type_args<B: I>(p: void*) {
 ```
 - **Workaround**: Zero-cost 1-field generic wrapper structs (`struct Fwd<B: I> { inner: B.T; }`) for decorator associated-type forwarding, and `var xs: ArrayList<B.T?> = ArrayList.new();` / inferred generic casts.
 - **What Crux should do**: Allow associated-type projections `B.Assoc` on the RHS of `type Struct.Assoc = ...;` and inside `<...>` expression type-argument lists.
+
+## F-046 (2026-11 Adoption): Awaiting a generic Operation<T> inside async fn fails E0901
+- **Status**: open
+- **Severity**: minor
+- **Symptom**: Implementing `pub ref struct FenceWait<B: Backend> impl task::Operation` compiles, and `OsReactor.block_on(fence_wait(...))` compiles when invoked directly, but `await`ing a generic operation leaf inside any `async fn` fails with `error E0901: awaiting an instance of a generic operation type is not implemented yet (R9: bind it in a non-generic leaf)`.
+- **Minimal repro** (13 lines):
+```crux
+module m;
+import std::task;
+struct Tag {}
+pub ref struct GenOp<T> impl task::Operation { tag: &T; }
+type GenOp.Output = i32;
+pub fn GenOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+    discard cx;
+    return task::Poll<i32>.ready { value: 0 };
+}
+async fn run(t: &Tag): i32 {
+    return await GenOp<Tag> { tag: t };
+}
+fn main(): i32 { return 0; }
+```
+- **Workaround** (`TEMP WORKAROUND (F-046)` in `src/async_wait.cx`): Keep `FenceWait` (and `PresentWait`) non-generic by type-erasing backend dispatch into 5 monomorphized `fn` pointers constructed by `fence_wait<B>(&dev.core, sub)` while holding `&AdapterInfo` for `from dev` borrow tracking.
+- **What Crux should do**: Support monomorphizing/lowering `await` over generic `Operation` structs (`GenOp<ConcreteType>`) inside `async fn` state machines.

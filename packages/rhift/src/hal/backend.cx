@@ -8,11 +8,14 @@
 module hal::backend;
 
 import error::GpuError;
+import error::InvalidKind;
 import error::LostReason;
 import error::MemoryKind;
 import std::collection::ArrayList;
 import std::memory;
+import std::os::wait;
 import std::string::StringView;
+import std::sync::AtomicShared;
 import types::AcquireStatus;
 import types::AccelStructBuildFlags;
 import types::AccelStructKind;
@@ -151,6 +154,79 @@ pub unsafe fn unbox_raw<T>(ptr: void*): T {
     }
 }
 
+@target::os("windows")
+extern C fn CreateEventW(attributes: usize, manual: i32, initial: i32, name: usize): usize;
+@target::os("windows")
+extern C fn ResetEvent(event: usize): i32;
+@target::os("windows")
+extern C fn SetEvent(event: usize): i32;
+
+@target::family("posix")
+extern C fn eventfd(initial: u32, flags: i32): i32;
+@target::family("posix")
+extern C fn read(fd: i32, buffer: u8*, count: usize): isize;
+@target::family("posix")
+extern C fn write(fd: i32, buffer: const u8*, count: usize): isize;
+
+/// Creates a non-signalled manual-reset OS wait handle for async reactor leaves.
+pub fn make_manual_wait_event(): wait::WaitHandle fails GpuError {
+    @target::os("windows") {
+        // SAFETY: Win32 CreateEventW with manual_reset = 1, initial_state = 0; WaitHandle owns handle.
+        unsafe {
+            let raw = CreateEventW(0, 1, 0, 0);
+            if (raw == 0) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            return ok(wait::WaitHandle.from_raw(raw));
+        }
+    }
+    @target::family("posix") {
+        // EFD_NONBLOCK (0x800) | EFD_CLOEXEC (0x80000)
+        // SAFETY: Linux eventfd descriptor; WaitHandle owns fd.
+        unsafe {
+            let fd = eventfd(0, 0x800 | 0x80000);
+            if (fd < 0) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            return ok(wait::WaitHandle.from_raw(fd));
+        }
+    }
+}
+
+/// Clears a manual-reset OS wait handle back to non-signalled before re-arming (D1091).
+pub fn reset_wait_handle(ev: &wait::WaitHandle) {
+    @target::os("windows") {
+        // SAFETY: `ev` holds a live Win32 event handle.
+        unsafe {
+            discard ResetEvent(ev.as_raw());
+        }
+    }
+    @target::family("posix") {
+        var buf: u64 = 0;
+        // SAFETY: non-blocking 8-byte drain on live eventfd.
+        unsafe {
+            discard read(ev.as_raw(), (&raw mut buf).cast<u8>(), 8);
+        }
+    }
+}
+
+/// Signals an OS wait handle so any reactor watching it wakes up.
+pub fn signal_wait_handle(ev: &wait::WaitHandle) {
+    @target::os("windows") {
+        // SAFETY: `ev` holds a live Win32 event handle.
+        unsafe {
+            discard SetEvent(ev.as_raw());
+        }
+    }
+    @target::family("posix") {
+        var one: u64 = 1;
+        // SAFETY: 8-byte increment on live eventfd.
+        unsafe {
+            discard write(ev.as_raw(), (&raw one).cast_const(), 8);
+        }
+    }
+}
+
 // RAII guard for heap-boxed backend structs during multi-step initialization so any
 // partial-failure error exit frees previously boxed objects with zero leaks.
 pub struct RawBoxGuard<T> {
@@ -216,6 +292,14 @@ pub interface Backend {
     // Blocks until `sub.serial` completes on `sub.queue` or `timeout_ns` expires.
     // Returns `true` if completed, `false` on timeout.
     unsafe fn device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError;
+
+    // Arms `event` to be signalled when `sub.serial` completes on `sub.queue` (or device is lost).
+    // Returns `true` if already completed without arming, `false` once armed.
+    unsafe fn device_arm_fence_event(
+        dev: RawDevice,
+        sub: Submission,
+        event: &AtomicShared<wait::WaitHandle>,
+    ): bool fails GpuError;
 
     // Drains all queues on the device. Must only be called when no queue is concurrently submitting.
     unsafe fn device_wait_idle(dev: RawDevice) fails GpuError;

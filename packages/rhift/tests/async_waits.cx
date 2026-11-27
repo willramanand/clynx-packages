@@ -1,0 +1,363 @@
+// R9 async reactor integration tests for `FenceWait<B>` + `std::task::reactor::OsReactor`.
+module async_waits_test;
+
+import rhift;
+import std::io;
+import std::task;
+import std::task::reactor::OsReactor;
+import std::task::timer;
+import std::thread;
+import std::time::Duration;
+
+@target::os("windows")
+import rhift::D3d12;
+
+async fn null_auto_and_timer_op(dev: &mut rhift::Device<rhift::Null>): i32 {
+    var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+    match dev.graphics.signal(&dev.core) {
+        ok(s) => { sub = s; },
+        err(_) => { return 11; },
+    }
+    let f_err = await rhift::fence_wait(&dev.core, sub);
+    if (f_err != null) {
+        return 12;
+    }
+    if (dev.core.completed(sub.queue).repr() < sub.serial.repr()) {
+        return 13;
+    }
+    let t_err = await timer::sleep(Duration.from_millis(2));
+    if (t_err != null) {
+        return 14;
+    }
+    return 0;
+}
+
+async fn validated_null_wait_op(dev: &mut rhift::Device<rhift::Validated<rhift::Null>>): i32 {
+    var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+    match dev.graphics.signal(&dev.core) {
+        ok(s) => { sub = s; },
+        err(_) => { return 21; },
+    }
+    let f_err = await rhift::fence_wait(&dev.core, sub);
+    if (f_err != null) {
+        return 22;
+    }
+    return 0;
+}
+
+async fn core_fence_wait_op_null(core: &rhift::DeviceCore<rhift::Null>, sub: rhift::Submission): i32 {
+    let f_err = await rhift::fence_wait(core, sub);
+    if (f_err != null) {
+        return 31;
+    }
+    return 0;
+}
+
+async fn core_fence_wait_expect_lost_null(core: &rhift::DeviceCore<rhift::Null>, sub: rhift::Submission): i32 {
+    let f_err = await rhift::fence_wait(core, sub);
+    if let e = f_err {
+        if let .device_lost { reason } = e {
+            match reason {
+                .hung => { return 0; },
+                _ => { return 42; },
+            }
+        }
+        return 43;
+    }
+    return 44;
+}
+
+@target::os("windows")
+async fn d3d12_fence_wait_op(dev: &mut rhift::Device<D3d12>): i32 {
+    var pool_opt: rhift::CommandPool<D3d12>? = null;
+    match dev.core.create_command_pool(rhift::QueueKind.graphics) {
+        ok(p) => { pool_opt = move p; },
+        err(_) => { return 51; },
+    }
+    if let pool = &mut pool_opt {
+        var cl_opt: rhift::CommandList<D3d12>? = null;
+        match pool.begin(&dev.core) {
+            ok(cl) => { cl_opt = move cl; },
+            err(_) => { return 52; },
+        }
+        if let cl = move cl_opt {
+            var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+            match dev.graphics.submit(&dev.core, move cl) {
+                ok(s) => { sub = s; },
+                err(_) => { return 55; },
+            }
+            let f_err = await rhift::fence_wait(&dev.core, sub);
+            if (f_err != null) {
+                return 56;
+            }
+            if (dev.core.completed(sub.queue).repr() < sub.serial.repr()) {
+                return 57;
+            }
+        }
+    }
+    pool_opt = null;
+    return 0;
+}
+
+async fn vulkan_fence_wait_op(dev: &mut rhift::Device<rhift::Vulkan>): i32 {
+    var pool_opt: rhift::CommandPool<rhift::Vulkan>? = null;
+    match dev.core.create_command_pool(rhift::QueueKind.graphics) {
+        ok(p) => { pool_opt = move p; },
+        err(_) => { return 61; },
+    }
+    if let pool = &mut pool_opt {
+        var cl_opt: rhift::CommandList<rhift::Vulkan>? = null;
+        match pool.begin(&dev.core) {
+            ok(cl) => { cl_opt = move cl; },
+            err(_) => { return 62; },
+        }
+        if let cl = move cl_opt {
+            var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+            match dev.graphics.submit(&dev.core, move cl) {
+                ok(s) => { sub = s; },
+                err(_) => { return 65; },
+            }
+            let f_err = await rhift::fence_wait(&dev.core, sub);
+            if (f_err != null) {
+                return 66;
+            }
+            if (dev.core.completed(sub.queue).repr() < sub.serial.repr()) {
+                return 67;
+            }
+        }
+    }
+    pool_opt = null;
+    return 0;
+}
+
+fn test_null_async_waits(): i32 fails rhift::GpuError {
+    let inst = try rhift::Instance<rhift::Null>.create(rhift::InstanceDesc { .. });
+    let ad = inst.adapters()[0];
+    var dev = try inst.open(&ad, rhift::DeviceDesc { .. });
+
+    match OsReactor.new() {
+        ok(reactor) => {
+            var r = move reactor;
+            // 1. Auto-complete + timer::sleep under OsReactor.
+            match r.block_on(null_auto_and_timer_op(&mut dev)) {
+                ok(rc) => {
+                    if (rc != 0) { return ok(rc); }
+                },
+                err(_) => { return ok(15); },
+            }
+            if (r.len() != 0) { return ok(16); }
+
+            // 2. Manual-advance from background OS thread proves genuine `.pending` -> OS event wake.
+            rhift::null_set_auto_complete(&dev.core, false);
+            let sub2 = try dev.graphics.signal(&dev.core);
+            var ran_manual = false;
+            unsafe {
+                if let raw_dev = dev.core.raw_handle() {
+                    ran_manual = true;
+                    let q_id = sub2.queue;
+                    let s_val = sub2.serial;
+                    let completer = thread::start(fn [move raw_dev, move q_id, move s_val](): i32 {
+                        thread::sleep(Duration.from_millis(12));
+                        unsafe {
+                            rhift::Null.advance_completed_raw(raw_dev, q_id, s_val);
+                        }
+                        return 0;
+                    });
+                    match r.block_on(core_fence_wait_op_null(&dev.core, sub2)) {
+                        ok(rc) => {
+                            discard (move completer).join();
+                            if (rc != 0) { return ok(rc); }
+                        },
+                        err(_) => {
+                            discard (move completer).join();
+                            return ok(33);
+                        },
+                    }
+                }
+            }
+            if (!ran_manual) { return ok(32); }
+            if (r.len() != 0 || dev.core.completed(sub2.queue).repr() < sub2.serial.repr()) {
+                return ok(34);
+            }
+
+            // 3. Cancellation (dropping FenceWait mid-flight deregisters cleanly from OsReactor).
+            let sub_cancel = try dev.graphics.signal(&dev.core);
+            let waker = r.waker();
+            {
+                var pending_wait = rhift::fence_wait(&dev.core, sub_cancel);
+                var cx = task::Context.with_reactor(&waker, &mut r);
+                match pending_wait.poll(&mut cx) {
+                    .pending => {},
+                    .ready { value } => {
+                        discard value;
+                        return ok(35);
+                    },
+                }
+                if (r.len() != 1) { return ok(36); }
+            }
+            // Dropping `pending_wait` must remove its Registration immediately.
+            if (r.len() != 0) { return ok(37); }
+            rhift::null_advance_completed(&dev.core, sub_cancel.queue, sub_cancel.serial);
+
+            // 4. Device-lost injection from background thread wakes FenceWait with LostReason.hung.
+            let sub_lost = try dev.graphics.signal(&dev.core);
+            var ran_lost = false;
+            unsafe {
+                if let raw_dev = dev.core.raw_handle() {
+                    ran_lost = true;
+                    let killer = thread::start(fn [move raw_dev](): i32 {
+                        thread::sleep(Duration.from_millis(12));
+                        unsafe {
+                            rhift::Null.inject_device_lost_raw(raw_dev, rhift::LostReason.hung);
+                        }
+                        return 0;
+                    });
+                    match r.block_on(core_fence_wait_expect_lost_null(&dev.core, sub_lost)) {
+                        ok(rc) => {
+                            discard (move killer).join();
+                            if (rc != 0) { return ok(rc); }
+                        },
+                        err(_) => {
+                            discard (move killer).join();
+                            return ok(45);
+                        },
+                    }
+                }
+            }
+            if (!ran_lost) { return ok(45); }
+            if (r.len() != 0) { return ok(46); }
+        },
+        err(_) => { return ok(10); },
+    }
+    (move dev).close();
+
+    // 5. Validated<Null> wrapper forwarding check.
+    let v_inst = try rhift::Instance<rhift::Validated<rhift::Null>>.create(rhift::InstanceDesc { .. });
+    let v_ad = v_inst.adapters()[0];
+    var v_dev = try v_inst.open(&v_ad, rhift::DeviceDesc { .. });
+    match OsReactor.new() {
+        ok(reactor) => {
+            var r = move reactor;
+            match r.block_on(validated_null_wait_op(&mut v_dev)) {
+                ok(rc) => {
+                    if (rc != 0) { return ok(rc); }
+                },
+                err(_) => { return ok(23); },
+            }
+            if (r.len() != 0) { return ok(24); }
+        },
+        err(_) => { return ok(25); },
+    }
+    (move v_dev).close();
+    return ok(0);
+}
+
+@target::os("windows")
+fn test_d3d12_async_wait(): i32 {
+    match rhift::Instance<D3d12>.create(rhift::InstanceDesc { debug: rhift::DebugLevel.validation, .. }) {
+        ok(inst) => {
+            let ads = inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) {
+                var dev_opt: rhift::Device<D3d12>? = null;
+                match inst.open(&ads[i], rhift::DeviceDesc { .. }) {
+                    ok(d) => { dev_opt = move d; },
+                    err(_) => { continue; },
+                }
+                if let dev = &mut dev_opt {
+                    match OsReactor.new() {
+                        ok(reactor) => {
+                            var r = move reactor;
+                            match r.block_on(d3d12_fence_wait_op(dev)) {
+                                ok(rc) => {
+                                    if (rc != 0) { return rc; }
+                                },
+                                err(_) => { return 58; },
+                            }
+                            if (r.len() != 0) { return 59; }
+                        },
+                        err(_) => { return 50; },
+                    }
+                    let msgs = dev.core.debug_message_count();
+                    if (msgs != 0) {
+                        discard io::eprintln($"[async_waits] d3d12 debug messages = {msgs}");
+                        return 70;
+                    }
+                }
+                if let d = move dev_opt {
+                    (move d).close();
+                }
+            }
+            return 0;
+        },
+        err(_) => { return 0; },
+    }
+}
+
+fn test_vulkan_async_wait(): i32 {
+    match rhift::Instance<rhift::Vulkan>.create(rhift::InstanceDesc { debug: rhift::DebugLevel.validation, .. }) {
+        ok(inst) => {
+            let ads = inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) {
+                var dev_opt: rhift::Device<rhift::Vulkan>? = null;
+                match inst.open(&ads[i], rhift::DeviceDesc { .. }) {
+                    ok(d) => { dev_opt = move d; },
+                    err(_) => { continue; },
+                }
+                if let dev = &mut dev_opt {
+                    match OsReactor.new() {
+                        ok(reactor) => {
+                            var r = move reactor;
+                            match r.block_on(vulkan_fence_wait_op(dev)) {
+                                ok(rc) => {
+                                    if (rc != 0) { return rc; }
+                                },
+                                err(_) => { return 68; },
+                            }
+                            if (r.len() != 0) { return 69; }
+                        },
+                        err(_) => { return 60; },
+                    }
+                    let msgs = dev.core.debug_message_count();
+                    if (msgs != 0) {
+                        discard io::eprintln($"[async_waits] vulkan debug messages = {msgs}");
+                        return 71;
+                    }
+                }
+                if let d = move dev_opt {
+                    (move d).close();
+                }
+            }
+            return 0;
+        },
+        err(_) => { return 0; },
+    }
+}
+
+fn main(): i32 {
+    match test_null_async_waits() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"[async_waits] null failed rc={rc}");
+                return rc;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("[async_waits] null failed with GpuError");
+            return 1;
+        },
+    }
+    @target::os("windows") {
+        let rc = test_d3d12_async_wait();
+        if (rc != 0) {
+            discard io::eprintln($"[async_waits] d3d12 failed rc={rc}");
+            return rc;
+        }
+    }
+    let vrc = test_vulkan_async_wait();
+    if (vrc != 0) {
+        discard io::eprintln($"[async_waits] vulkan failed rc={vrc}");
+        return vrc;
+    }
+    discard io::println("R9 async_waits PASS");
+    return 0;
+}

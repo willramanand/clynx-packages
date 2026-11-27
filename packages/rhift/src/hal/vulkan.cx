@@ -29,6 +29,7 @@ import hal::backend::RawQueue;
 import hal::backend::RawSlot;
 import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
@@ -38,9 +39,11 @@ import std::flags::Flags;
 import std::io;
 import std::memory;
 import std::memory::Uninit;
+import std::os::wait;
 import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
+import std::thread;
 import types::AccelStructBuildFlag;
 import types::AccelStructBuildFlags;
 import types::AccelStructKind;
@@ -504,6 +507,11 @@ struct VkInstanceShared {
     adopted: bool;
 }
 
+/// Share invariant: Vulkan instance handles and loader tables are immutable once initialized.
+VkInstanceShared impl unsafe Share;
+/// Transfer invariant: last AtomicShared holder destroys the instance once.
+VkInstanceShared impl unsafe Transfer;
+
 drop fn VkInstanceShared(self: &mut VkInstanceShared) {
     unsafe {
         if (self.messenger.repr() != 0) {
@@ -923,6 +931,11 @@ pub struct VkDeviceShared {
     fast_accels: ChunkedSlots<VkAccelFast>;
     store: Mutex<VkResourceStore>;
 }
+
+/// Share invariant: VkDeviceShared synchronizes mutable stores via Mutex/Atomic and timeline waits via Vulkan 1.3.
+VkDeviceShared impl unsafe Share;
+/// Transfer invariant: last AtomicShared<VkDeviceShared> reference destroys the device after queues drain.
+VkDeviceShared impl unsafe Transfer;
 
 drop fn VkDeviceShared(self: &mut VkDeviceShared) {
     unsafe {
@@ -3175,6 +3188,44 @@ pub unsafe fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, tim
                 return err(GpuError.device_lost { reason: LostReason.unknown });
             }
             return err(map_vk(r, 122));
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn Vulkan.device_arm_fence_event(
+    dev_raw: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let dev_shared = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.clone();
+        let dev = dev_shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let target = sub.serial.repr();
+        if (target == 0) {
+            return ok(true);
+        }
+        if let sem = timeline_for(dev, sub.queue) {
+            var cur: u64 = 0;
+            let r = (dev.vkd.get_semaphore_counter_value)(dev.device, sem, &raw mut cur);
+            if (r == vk::VkResult.VK_ERROR_DEVICE_LOST) {
+                dev.lost_code.store(1);
+                return err(GpuError.device_lost { reason: LostReason.unknown });
+            }
+            if (r == vk::VkResult.VK_SUCCESS && cur >= target) {
+                return ok(true);
+            }
+            let ev_shared = event.clone();
+            let jh = thread::start(fn [move dev_shared, move ev_shared, move sem, move target](): i32 {
+                discard vk_wait_timeline_value(dev_shared.get(), sem, target, 0xFFFFFFFFFFFFFFFF);
+                signal_wait_handle(ev_shared.get());
+                return 0;
+            });
+            discard move jh;
+            return ok(false);
         }
     }
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });

@@ -21,6 +21,7 @@ import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::os::wait;
 import std::string::StringView;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
@@ -359,6 +360,17 @@ pub unsafe fn Validated.device_wait_serial(dev: RawDevice, sub: Submission, time
     unsafe {
         let vd = dev.ptr.cast<ValidatedDevice>();
         return B.device_wait_serial((*vd).inner, sub, timeout_ns);
+    }
+}
+
+pub unsafe fn Validated.device_arm_fence_event(
+    dev: RawDevice,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let vd = dev.ptr.cast<ValidatedDevice>();
+        return B.device_arm_fence_event((*vd).inner, sub, event);
     }
 }
 
