@@ -13,14 +13,6 @@ type = "D3D12_GPU_DESCRIPTOR_HANDLE"
 [[address]]
 type = "D3D12_GPU_VIRTUAL_ADDRESS"
 
-# TEMP WORKAROUND (F-029): bind-c --com does not yet propagate [[address]] / raw-pointer taint
-# transitively through synthesized anonymous inner unions (RF1.e).
-[[address]]
-type = "D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS"
-
-[[address]]
-type = "D3D12_SET_PROGRAM_DESC"
-
 # D-C362: COM aggregation outers are retained without AddRef.
 [[unsafe]]
 interface = "IClassFactory"

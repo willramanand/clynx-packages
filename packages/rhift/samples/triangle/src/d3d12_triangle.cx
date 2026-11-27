@@ -364,13 +364,15 @@ fn create_committed_rt(
             Color: [0.2, 0.4, 0.6, 1.0],
         },
     };
-    return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
-        &rt_heap,
-        d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
-        &rt_desc,
-        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-        &opt_clear,
-    );
+    unsafe {
+        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+            &rt_heap,
+            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+            &rt_desc,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+            &raw opt_clear,
+        );
+    }
 }
 
 fn create_readback_buf(
@@ -396,13 +398,15 @@ fn create_readback_buf(
         Layout: d3d::D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         Flags: d3d::D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE,
     };
-    return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
-        &rb_heap,
-        d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
-        &rb_desc,
-        d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
-        null,
-    );
+    unsafe {
+        return device.get().CreateCommittedResource<d3d::ID3D12Resource>(
+            &rb_heap,
+            d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
+            &rb_desc,
+            d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+            null,
+        );
+    }
 }
 
 fn create_swapchain_hwnd(

@@ -317,7 +317,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-029 (G2.0) — `crux bind-c --com` does not propagate D-C360 `[[address]]` / raw-pointer taint through synthesized anonymous inner `c union`s
 - **Severity**: `ugly`
-- **Status**: open (found on cairn `e5176310` after `RF1.e` landed)
+- **Status**: resolved in cairn `d4207446` (`RF2.d.4` `e1cd1f8b`; removed manual `[[address]]` union entries from `bindings/com-overlay.toml`, `GetRaytracingAccelerationStructurePrebuildInfo` and `SetProgram` remain `pub unsafe fn`)
 - **Repro**:
   Regenerating `bindings/d3d12/src/d3d12.cx` with `RF1.e` binds `D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS` (containing synthesized `c union D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0` with `InstanceDescs: D3D12_GPU_VIRTUAL_ADDRESS` and raw pointers `pGeometryDescs`) and `D3D12_SET_PROGRAM_DESC` (containing `D3D12_SET_PROGRAM_DESC_0` with `D3D12_GPU_VIRTUAL_ADDRESS_RANGE`). `bind-c --com` emits `ID3D12Device5..14.GetRaytracingAccelerationStructurePrebuildInfo` and `ID3D12GraphicsCommandList10.SetProgram` as safe `pub fn` instead of `pub unsafe fn`, violating D-C360.
 - **Wanted**: `bind-c --com` transitive D-C360 taint analysis should traverse `c union` members (including synthesized anonymous inner unions) just like `c struct` fields.

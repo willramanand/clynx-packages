@@ -2219,7 +2219,7 @@ fn populate_swapchain_rtvs(
                         ptr: base_handle.ptr + (hs as u64) * (st.rtv_stride as u64),
                     };
                     unsafe {
-                        shared.device.get().CreateRenderTargetView(res.get(), &rtv_desc, handle);
+                        shared.device.get().CreateRenderTargetView(res.get(), &raw rtv_desc, handle);
                     }
                     let res_raw = res.as_raw();
                     // Register texture slot.
@@ -4133,7 +4133,7 @@ pub unsafe fn D3d12.create_texture_placed(
                     offset,
                     &rdesc,
                     d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-                    &clear_val,
+                    &raw clear_val,
                 ) {
                     ok(r) => { res_opt = move r; },
                     err(hr) => { latch_lost_from_hr(dev, hr.code()); return err(map_hr(hr, 86)); },
@@ -4150,7 +4150,7 @@ pub unsafe fn D3d12.create_texture_placed(
                     offset,
                     &rdesc,
                     d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-                    &clear_val,
+                    &raw clear_val,
                 ) {
                     ok(r) => { res_opt = move r; },
                     err(hr) => { latch_lost_from_hr(dev, hr.code()); return err(map_hr(hr, 86)); },
@@ -4297,7 +4297,7 @@ pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureExDesc): Ra
                 d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
                 &rdesc,
                 d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-                &clear_val,
+                &raw clear_val,
             ) {
                 ok(r) => { res_opt = move r; },
                 err(hr) => {
@@ -4317,7 +4317,7 @@ pub unsafe fn D3d12.create_texture(dev_raw: RawDevice, desc: &TextureExDesc): Ra
                 d3d::D3D12_HEAP_FLAGS.D3D12_HEAP_FLAG_NONE,
                 &rdesc,
                 d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
-                &clear_val,
+                &raw clear_val,
             ) {
                 ok(r) => { res_opt = move r; },
                 err(hr) => {
@@ -4556,7 +4556,7 @@ pub unsafe fn D3d12.create_texture_view(
                             },
                         };
                     }
-                    dev.device.get().CreateDepthStencilView(res.get(), &dsv_desc, handle);
+                    dev.device.get().CreateDepthStencilView(res.get(), &raw dsv_desc, handle);
                 }
                 if (!has_rtv_dsv) {
                     return err(GpuError.out_of_memory { kind: MemoryKind.descriptor });
@@ -4623,7 +4623,7 @@ pub unsafe fn D3d12.create_texture_view(
                             },
                         };
                     }
-                    dev.device.get().CreateRenderTargetView(res.get(), &rtv_desc, handle);
+                    dev.device.get().CreateRenderTargetView(res.get(), &raw rtv_desc, handle);
                 }
                 if (!has_rtv_dsv) {
                     return err(GpuError.out_of_memory { kind: MemoryKind.descriptor });
@@ -5345,7 +5345,7 @@ pub unsafe fn D3d12.create_bind_group(
                                 let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                     ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                                 };
-                                dev.device.get().CreateUnorderedAccessView(r.get(), null, &uav_desc, cpu_h);
+                                dev.device.get().CreateUnorderedAccessView(r.get(), null, &raw uav_desc, cpu_h);
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
                                     err(_) => {},
@@ -5379,7 +5379,7 @@ pub unsafe fn D3d12.create_bind_group(
                                 let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                     ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                                 };
-                                dev.device.get().CreateShaderResourceView(r.get(), &srv_desc, cpu_h);
+                                dev.device.get().CreateShaderResourceView(r.get(), &raw srv_desc, cpu_h);
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
                                     err(_) => {},
@@ -5409,7 +5409,7 @@ pub unsafe fn D3d12.create_bind_group(
                                 let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                     ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                                 };
-                                dev.device.get().CreateShaderResourceView(r.get(), &srv_desc, cpu_h);
+                                dev.device.get().CreateShaderResourceView(r.get(), &raw srv_desc, cpu_h);
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
                                     err(_) => {},
@@ -5526,7 +5526,7 @@ pub unsafe fn D3d12.create_bind_group(
                                 let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                     ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                                 };
-                                dev.device.get().CreateShaderResourceView(r.get(), &srv_desc, cpu_h);
+                                dev.device.get().CreateShaderResourceView(r.get(), &raw srv_desc, cpu_h);
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
                                     err(_) => {},
@@ -5581,7 +5581,7 @@ pub unsafe fn D3d12.create_bind_group(
                                 let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                     ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                                 };
-                                dev.device.get().CreateUnorderedAccessView(r.get(), null, &uav_desc, cpu_h);
+                                dev.device.get().CreateUnorderedAccessView(r.get(), null, &raw uav_desc, cpu_h);
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
                                     err(_) => {},
@@ -5646,7 +5646,7 @@ pub unsafe fn D3d12.create_bind_group(
                             let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                                 ptr: res_cpu_base + res_i * (st.cbv_srv_uav_stride as u64),
                             };
-                            dev.device.get().CreateShaderResourceView(null, &srv_desc, cpu_h);
+                            dev.device.get().CreateShaderResourceView(null, &raw srv_desc, cpu_h);
                             if let r = &acc.res {
                                 match r.cast<d3d::IUnknown>() {
                                     ok(u) => { retained.push_within_capacity(move u); },
@@ -10180,7 +10180,7 @@ pub unsafe fn D3d12.register_bindless_texture(dev_raw: RawDevice, view_slot: u32
             let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                 ptr: dev.bindless_tex_base + (rs.slot as u64) * (st.cbv_srv_uav_stride as u64),
             };
-            dev.device.get().CreateShaderResourceView(r.get(), &srv_desc, cpu_h);
+            dev.device.get().CreateShaderResourceView(r.get(), &raw srv_desc, cpu_h);
         }
         return ok(rs);
     }
@@ -10247,7 +10247,7 @@ pub unsafe fn D3d12.register_bindless_buffer(dev_raw: RawDevice, buf_slot: u32, 
             let cpu_h = d3d::D3D12_CPU_DESCRIPTOR_HANDLE {
                 ptr: dev.bindless_buf_base + (rs.slot as u64) * (st.cbv_srv_uav_stride as u64),
             };
-            dev.device.get().CreateShaderResourceView(r.get(), &srv_desc, cpu_h);
+            dev.device.get().CreateShaderResourceView(r.get(), &raw srv_desc, cpu_h);
         }
         return ok(rs);
     }
