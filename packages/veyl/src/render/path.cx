@@ -665,8 +665,10 @@ pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): Pa
     var first = true;
     for (var i: usize = 0; i < builder.curves.len(); i += 1) {
         let c = builder.curves[i];
-        // Cull strictly horizontal segments which never cross horizontal +X rays.
-        if (abs_f32(c.p0y - c.p1y) < 1e-6 && abs_f32(c.p1y - c.p2y) < 1e-6) {
+        // Cull only zero-length degenerate curves; preserve horizontal segments for 2D (+X and +Y) coverage rays.
+        if (abs_f32(c.p0x - c.p1x) < 1e-6 && abs_f32(c.p1x - c.p2x) < 1e-6
+            && abs_f32(c.p0y - c.p1y) < 1e-6 && abs_f32(c.p1y - c.p2y) < 1e-6)
+        {
             continue;
         }
         let cmin_x = min_f32(c.p0x, min_f32(c.p1x, c.p2x));
@@ -688,8 +690,12 @@ pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): Pa
 
     if (mesh.curves.is_empty()) { return ok(move mesh); }
 
-    let w = max_f32(1.0, mesh.max_x - mesh.min_x);
-    let h = max_f32(1.0, mesh.max_y - mesh.min_y);
+    let pad_min_x = mesh.min_x - 1.0;
+    let pad_min_y = mesh.min_y - 1.0;
+    let pad_max_x = mesh.max_x + 1.0;
+    let pad_max_y = mesh.max_y + 1.0;
+    let w = max_f32(1.0, pad_max_x - pad_min_x);
+    let h = max_f32(1.0, pad_max_y - pad_min_y);
     var nx = (w / tile_size).ceil() as u32;
     var ny = (h / tile_size).ceil() as u32;
     if (nx == 0) { nx = 1; }
@@ -701,10 +707,11 @@ pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): Pa
     let th = h / (ny as f32);
 
     for (var ty: u32 = 0; ty < ny; ty += 1) {
-        let tile_y0 = mesh.min_y + (ty as f32) * th;
+        let tile_y0 = pad_min_y + (ty as f32) * th;
         let tile_y1 = tile_y0 + th;
         for (var tx: u32 = 0; tx < nx; tx += 1) {
-            let tile_x0 = mesh.min_x + (tx as f32) * tw;
+            let tile_x0 = pad_min_x + (tx as f32) * tw;
+            let tile_x1 = tile_x0 + tw;
             var tile = PathTile {
                 x: tile_x0,
                 y: tile_y0,
@@ -712,14 +719,16 @@ pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): Pa
                 h: th,
                 curve_indices: ArrayList<u32>.new(),
             };
-            // Bin every curve whose Y band overlaps tile Y and is to the right of tile_x0
-            // (since rays cast +X from inside the tile, curves entirely to the left can never intersect).
+            // Bin every curve that can intersect either a +X ray or a +Y ray cast from inside the tile.
             for (var ci: usize = 0; ci < mesh.curves.len(); ci += 1) {
                 let c = &mesh.curves[ci];
+                let cmin_x = min_f32((*c).p0x, min_f32((*c).p1x, (*c).p2x));
                 let cmax_x = max_f32((*c).p0x, max_f32((*c).p1x, (*c).p2x));
                 let cmin_y = min_f32((*c).p0y, min_f32((*c).p1y, (*c).p2y));
                 let cmax_y = max_f32((*c).p0y, max_f32((*c).p1y, (*c).p2y));
-                if (cmax_x >= tile_x0 - 1.0 && cmax_y >= tile_y0 - 1.0 && cmin_y <= tile_y1 + 1.0) {
+                let hit_x = cmax_x >= tile_x0 - 1.0 && cmax_y >= tile_y0 - 1.0 && cmin_y <= tile_y1 + 1.0;
+                let hit_y = cmax_y >= tile_y0 - 1.0 && cmax_x >= tile_x0 - 1.0 && cmin_x <= tile_x1 + 1.0;
+                if (hit_x || hit_y) {
                     tile.curve_indices.push(ci as u32);
                 }
             }
@@ -851,20 +860,113 @@ fn transform_pt(x: f32, y: f32, sx: f32, sy: f32, ox: f32, oy: f32, cos_r: f32, 
 
 fn emit_disc_polygon(out: &mut PathBuilder, cx: f32, cy: f32, r: f32) fails PathError {
     let d = r * 0.70710678;
+    let b = r * 0.41421356;
     out.move_to(cx + r, cy);
-    try out.line_to(cx + d, cy + d);
-    try out.line_to(cx, cy + r);
-    try out.line_to(cx - d, cy + d);
-    try out.line_to(cx - r, cy);
-    try out.line_to(cx - d, cy - d);
-    try out.line_to(cx, cy - r);
-    try out.line_to(cx + d, cy - d);
+    try out.quad_to(cx + r, cy - b, cx + d, cy - d);
+    try out.quad_to(cx + b, cy - r, cx, cy - r);
+    try out.quad_to(cx - b, cy - r, cx - d, cy - d);
+    try out.quad_to(cx - r, cy - b, cx - r, cy);
+    try out.quad_to(cx - r, cy + b, cx - d, cy + d);
+    try out.quad_to(cx - b, cy + r, cx, cy + r);
+    try out.quad_to(cx + b, cy + r, cx + d, cy + d);
+    try out.quad_to(cx + r, cy + b, cx + r, cy);
     try out.close();
+    return ok();
+}
+
+fn emit_closed_ring_contours(out: &mut PathBuilder, clean: &ArrayList<PathPoint>, r: f32) fails PathError {
+    let n = clean.len();
+    var left_pts = ArrayList<PathPoint>.new();
+    var right_pts = ArrayList<PathPoint>.new();
+    for (var i: usize = 0; i < n; i += 1) {
+        let p_prev = clean[(i + n - 1) % n];
+        let p_cur = clean[i];
+        let p_next = clean[(i + 1) % n];
+        let dx0 = p_cur.x - p_prev.x;
+        let dy0 = p_cur.y - p_prev.y;
+        let d0 = (dx0 * dx0 + dy0 * dy0).sqrt();
+        let dx1 = p_next.x - p_cur.x;
+        let dy1 = p_next.y - p_cur.y;
+        let d1 = (dx1 * dx1 + dy1 * dy1).sqrt();
+        if (d0 < 1e-4 || d1 < 1e-4) {
+            left_pts.push(p_cur);
+            right_pts.push(p_cur);
+            continue;
+        }
+        let n0x = -dy0 / d0;
+        let n0y = dx0 / d0;
+        let n1x = -dy1 / d1;
+        let n1y = dx1 / d1;
+        let dot_n = n0x * n1x + n0y * n1y;
+        if (dot_n >= -0.5) {
+            let scale = r / (1.0 + dot_n);
+            let mx = (n0x + n1x) * scale;
+            let my = (n0y + n1y) * scale;
+            left_pts.push(PathPoint { x: p_cur.x + mx, y: p_cur.y + my });
+            right_pts.push(PathPoint { x: p_cur.x - mx, y: p_cur.y - my });
+        } else {
+            left_pts.push(PathPoint { x: p_cur.x + n0x * r, y: p_cur.y + n0y * r });
+            left_pts.push(PathPoint { x: p_cur.x + n1x * r, y: p_cur.y + n1y * r });
+            right_pts.push(PathPoint { x: p_cur.x - n0x * r, y: p_cur.y - n0y * r });
+            right_pts.push(PathPoint { x: p_cur.x - n1x * r, y: p_cur.y - n1y * r });
+        }
+    }
+    if (!left_pts.is_empty()) {
+        out.move_to(left_pts[0].x, left_pts[0].y);
+        for (var i: usize = 1; i < left_pts.len(); i += 1) {
+            try out.line_to(left_pts[i].x, left_pts[i].y);
+        }
+        try out.close();
+    }
+    if (!right_pts.is_empty()) {
+        let last = right_pts.len() - 1;
+        out.move_to(right_pts[last].x, right_pts[last].y);
+        var ri = last;
+        while (ri > 0) {
+            ri -= 1;
+            try out.line_to(right_pts[ri].x, right_pts[ri].y);
+        }
+        try out.close();
+    }
     return ok();
 }
 
 fn stroke_polyline(out: &mut PathBuilder, pts: &ArrayList<PathPoint>, r: f32) fails PathError {
     if (pts.is_empty()) { return ok(); }
+    var clean = ArrayList<PathPoint>.new();
+    clean.push(pts[0]);
+    for (var i: usize = 1; i < pts.len(); i += 1) {
+        let prev = clean[clean.len() - 1];
+        let dx = pts[i].x - prev.x;
+        let dy = pts[i].y - prev.y;
+        if (dx * dx + dy * dy > 1e-4) {
+            clean.push(pts[i]);
+        }
+    }
+    if (clean.len() >= 3) {
+        let first = clean[0];
+        let last = clean[clean.len() - 1];
+        let cdx = first.x - last.x;
+        let cdy = first.y - last.y;
+        if (cdx * cdx + cdy * cdy < 1e-2) {
+            discard clean.pop();
+            if (clean.len() >= 3) {
+                var min_x = clean[0].x;
+                var max_x = clean[0].x;
+                var min_y = clean[0].y;
+                var max_y = clean[0].y;
+                for (var i: usize = 1; i < clean.len(); i += 1) {
+                    min_x = min_f32(min_x, clean[i].x);
+                    max_x = max_f32(max_x, clean[i].x);
+                    min_y = min_f32(min_y, clean[i].y);
+                    max_y = max_f32(max_y, clean[i].y);
+                }
+                if ((max_x - min_x) > 2.2 * r && (max_y - min_y) > 2.2 * r) {
+                    return emit_closed_ring_contours(out, &clean, r);
+                }
+            }
+        }
+    }
     var total_len: f32 = 0.0;
     for (var i: usize = 1; i < pts.len(); i += 1) {
         let dx = pts[i].x - pts[i - 1].x;
@@ -942,8 +1044,8 @@ pub fn PathBuilder.build_stroked_mesh(
         if (cross < 0.02) {
             pts.push(tp2);
         } else {
-            for (var s: usize = 1; s <= 4; s += 1) {
-                let t = (s as f32) * 0.25;
+            for (var s: usize = 1; s <= 8; s += 1) {
+                let t = (s as f32) * 0.125;
                 let omt = 1.0 - t;
                 let qx = omt * omt * tp0.x + 2.0 * omt * t * tp1.x + t * t * tp2.x;
                 let qy = omt * omt * tp0.y + 2.0 * omt * t * tp1.y + t * t * tp2.y;
@@ -1081,5 +1183,21 @@ test "path_svg_arc_compact_flags_and_stroked_wifi_icon" {
     };
     assert(!mesh.curves.is_empty() && !mesh.tiles.is_empty(), "stroked wifi icon compiled with arcs and dot");
     assert(mesh.contains(12.0, 19.5), "wifi dot (h.01) rendered as round dot");
-    assert(!mesh.contains(12.0, 10.5), "stroke interior hole stays empty");
+    assert(mesh.contains(12.0, 9.93), "middle wifi arc apex is filled without pinhole");
+    assert(!mesh.contains(12.0, 7.6), "gap between top and middle wifi arcs stays empty");
+    assert(!mesh.contains(12.0, 12.2), "gap between middle and bottom wifi arcs stays empty");
+}
+
+test "path_stroked_circle_clean_ring_and_padded_tiles" {
+    let circle_d = "M 1.75 8 A 6.25 6.25 0 1 0 14.25 8 A 6.25 6.25 0 1 0 1.75 8 Z";
+    let mesh = match compile_svg_icon_mesh(circle_d, 16.0, 14.0, 14.0, 1.5, false, 0.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+    assert(!mesh.curves.is_empty() && !mesh.tiles.is_empty(), "stroked circle compiled");
+    assert(!mesh.contains(7.0, 7.0), "circle interior stays hollow");
+    assert(mesh.contains(7.0, 1.53), "top of ring has unit winding");
+    assert(mesh.contains(12.47, 7.0), "right of ring has unit winding");
+    assert(mesh.eval_winding(7.0, 1.53) == 1 || mesh.eval_winding(7.0, 1.53) == -1, "single non-overlapping ring winding");
+    assert(mesh.tiles[0].x < mesh.min_x && mesh.tiles[0].y < mesh.min_y, "tile bounds padded for 1px AA");
 }

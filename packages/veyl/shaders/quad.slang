@@ -143,9 +143,26 @@ float4 ps_main(VsOut inp) : SV_Target0 {
     if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0u) {
         float4 dparams = g_paint_words[q.payload_offset].data;
         float period = max(dparams.x + dparams.y, 1.0);
-        float perim_coord = abs(p.x) + abs(p.y) + 0.125;
-        float phase = perim_coord - period * floor(perim_coord / period);
-        border_cov *= step(phase, dparams.x);
+        bool is_circle = (abs(half_size.x - half_size.y) < 0.5) && (radii.x >= half_size.x - 0.5);
+        float adj_period = period;
+        float dash_len = dparams.x;
+        float phase = 0.0;
+        if (is_circle) {
+            float r_mid = max(half_size.x - 0.5 * max_b, 1.0);
+            float circ = 6.2831853 * r_mid;
+            float n_dashes = max(round(circ / period), 4.0);
+            adj_period = circ / n_dashes;
+            dash_len = adj_period * (dparams.x / period);
+            float perim = (atan2(p.y, p.x) + 3.14159265) * r_mid;
+            phase = perim - adj_period * floor(perim / adj_period);
+        } else {
+            float perim_coord = abs(p.x) + abs(p.y) + 0.125;
+            phase = perim_coord - adj_period * floor(perim_coord / adj_period);
+        }
+        float signed_d = (phase <= dash_len)
+            ? min(phase, dash_len - phase)
+            : -min(phase - dash_len, adj_period - phase);
+        border_cov *= saturate(signed_d + 0.5);
     }
 
     float4 out_col = float4(
