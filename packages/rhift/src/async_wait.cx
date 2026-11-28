@@ -9,7 +9,6 @@ import error::GpuError;
 import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
-import hal::backend::RawDevice;
 import hal::backend::make_manual_wait_event;
 import hal::backend::reset_wait_handle;
 import std::os::wait;
@@ -44,7 +43,7 @@ pub fn fence_wait<B: Backend>(dev: &DeviceCore<B>, sub: Submission): FenceWait<B
     };
 }
 
-unsafe fn fence_lost_error<B: Backend>(raw_dev: RawDevice): GpuError {
+unsafe fn fence_lost_error<B: Backend>(raw_dev: B.Device): GpuError {
     var reason = LostReason.unknown;
     unsafe {
         if let r = B.device_lost_reason(raw_dev) {

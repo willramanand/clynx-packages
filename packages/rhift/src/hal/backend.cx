@@ -2,9 +2,10 @@
 // Backends implement `Backend` directly with receiver-less functions so `Instance<B>`,
 // `Device<B>`, and `Queue<B>` monomorphize with zero vtable overhead.
 //
-// All raw-handle Backend operations are `unsafe fn` because `RawInstance`/`RawDevice`/`RawQueue`
-// are opaque untyped pointers (TEMP WORKAROUND F-049; F-030/F-045 resolved in cairn a97fc7f1/49a1b98e) whose concrete backend type and liveness
-// are guaranteed by the safe `rhift::core` wrappers (`Instance<B>`, `Device<B>`, `Queue<B>`).
+// All HAL handle operations are `unsafe fn` because `Backend`'s associated handle types
+// (`Instance`, `Device`, `Queue`, `Swapchain`, `CommandPool`, `CommandList`) carry no
+// lifetime parameters; their backend identity and live lifetime are enforced by `rhift::core`
+// wrappers (`Instance<B>`, `Device<B>`, `Queue<B>`, `Swapchain<B>`, `CommandPool<B>`, `CommandList<B>`).
 module hal::backend;
 
 import error::GpuError;
@@ -70,41 +71,6 @@ import types::TextureExDesc;
 import types::TextureViewExDesc;
 import types::Viewport;
 
-/// Opaque handle to a backend instance; backend implementations synchronize all shared access
-/// internally or via immutable adapter state, and ownership transfers only via `Instance<B>`.
-pub struct RawInstance impl unsafe Share, unsafe Transfer {
-    pub ptr: void*;
-}
-
-/// Opaque handle to a backend device; backend implementations use thread-safe native handles
-/// (`ID3D12Device` / `VkDevice`) and atomic state, and `Device<B>` guarantees live lifetime.
-pub struct RawDevice impl unsafe Share, unsafe Transfer {
-    pub ptr: void*;
-}
-
-/// Opaque handle to a backend queue; `Queue<B>` enforces single-owner / `&mut` submission
-/// (matching Vulkan external-synchronization rules) so transferring ownership across threads is safe.
-pub struct RawQueue impl unsafe Transfer {
-    pub ptr: void*;
-}
-
-/// Opaque handle to a backend swapchain; `Swapchain<B>` enforces single-owner / `&mut` access for
-/// acquire/resize/present and holds an internal reference-counted handle to its backend device.
-pub struct RawSwapchain impl unsafe Transfer {
-    pub ptr: void*;
-}
-
-/// Opaque handle to a backend command pool; `CommandPool<B>` enforces single-owner / `&mut` access.
-pub struct RawCommandPool impl unsafe Transfer {
-    pub ptr: void*;
-}
-
-/// Opaque handle to a backend command list owning its own native allocator + command buffer;
-/// `CommandList<B>` enforces single-owner / `&mut` recording so transferring across threads is safe.
-pub struct RawCommandList impl unsafe Transfer {
-    pub ptr: void*;
-}
-
 pub struct RawSlot {
     pub slot: u32;
     pub generation: u32;
@@ -124,7 +90,7 @@ pub struct RawExportedDmabuf {
     pub info: DmabufExportInfo;
 }
 
-pub fn box_raw<T>(val: T): void* fails GpuError {
+pub fn box_raw<T>(val: T): T* fails GpuError {
     let sz = memory::size_of<T>();
     let al = memory::align_of<T>();
     var alloc_sz = sz;
@@ -135,13 +101,13 @@ pub fn box_raw<T>(val: T): void* fails GpuError {
         if let raw = memory::alloc(alloc_sz, al) {
             let typed = raw.cast<T>();
             typed.write(move val);
-            return ok(raw.cast<void>());
+            return ok(typed);
         }
     }
     return err(GpuError.out_of_memory { kind: MemoryKind.host });
 }
 
-pub unsafe fn unbox_raw<T>(ptr: void*): T {
+pub unsafe fn unbox_raw<T>(ptr: T*): T {
     let sz = memory::size_of<T>();
     let al = memory::align_of<T>();
     var alloc_sz = sz;
@@ -149,8 +115,7 @@ pub unsafe fn unbox_raw<T>(ptr: void*): T {
         alloc_sz = 1;
     }
     unsafe {
-        let typed = ptr.cast<T>();
-        let val = typed.read();
+        let val = ptr.read();
         memory::free(ptr.cast<u8>(), alloc_sz, al);
         return move val;
     }
@@ -232,7 +197,7 @@ pub fn signal_wait_handle(ev: &wait::WaitHandle) {
 // RAII guard for heap-boxed backend structs during multi-step initialization so any
 // partial-failure error exit frees previously boxed objects with zero leaks.
 pub struct RawBoxGuard<T> {
-    ptr: void*?;
+    ptr: T*?;
 }
 
 drop fn RawBoxGuard(self: &mut RawBoxGuard<T>) {
@@ -253,191 +218,198 @@ pub fn RawBoxGuard.empty(): RawBoxGuard<T> {
     return RawBoxGuard<T> { ptr: null };
 }
 
-pub fn RawBoxGuard.take_ptr(self: &mut RawBoxGuard<T>): void*? {
+pub fn RawBoxGuard.take_ptr(self: &mut RawBoxGuard<T>): T*? {
     let p = self.ptr;
     self.ptr = null;
     return p;
 }
 
-pub struct OpenedDevice {
-    pub device: RawDevice;
-    pub graphics: RawQueue;
-    pub compute: RawQueue?;
-    pub copy: RawQueue?;
+pub struct OpenedDevice<D, Q> {
+    pub device: D;
+    pub graphics: Q;
+    pub compute: Q?;
+    pub copy: Q?;
     pub granted: FeatureSet;
 }
 
 pub interface Backend {
+    type Instance: Copy + Share + Transfer;
+    type Device: Copy + Share + Transfer;
+    type Queue: Copy + Transfer;
+    type Swapchain: Copy + Transfer;
+    type CommandPool: Copy + Transfer;
+    type CommandList: Copy + Transfer;
+
     fn kind(): Picked;
 
-    fn create_instance(desc: &InstanceDesc): RawInstance fails GpuError;
-    unsafe fn adapters(inst: &RawInstance): Slice<AdapterInfo> from inst;
+    fn create_instance(desc: &InstanceDesc): Self.Instance fails GpuError;
+    unsafe fn adapters(inst: &Self.Instance): Slice<AdapterInfo> from inst;
 
     unsafe fn open_device(
-        inst: RawInstance,
+        inst: Self.Instance,
         adapter_index: u32,
         desc: &DeviceDesc,
-    ): OpenedDevice fails GpuError;
+    ): OpenedDevice<Self.Device, Self.Queue> fails GpuError;
 
-    unsafe fn queue_id(q: RawQueue): QueueId;
-    unsafe fn queue_kind(q: RawQueue): QueueKind;
+    unsafe fn queue_id(q: Self.Queue): QueueId;
+    unsafe fn queue_kind(q: Self.Queue): QueueKind;
 
     // Signals the queue's timeline fence/semaphore with the next monotonic serial and returns it.
-    unsafe fn queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError;
+    unsafe fn queue_signal(dev: Self.Device, q: Self.Queue): Serial fails GpuError;
 
     // Records a GPU-side cross-queue timeline wait on `wait_on` before subsequent work on `q`.
-    unsafe fn queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError;
+    unsafe fn queue_wait_for(dev: Self.Device, q: Self.Queue, wait_on: Submission) fails GpuError;
 
     // Non-blocking query of the latest completed GPU serial on `q_id`.
-    unsafe fn queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial;
+    unsafe fn queue_completed_serial(dev: Self.Device, q_id: QueueId): Serial;
 
     // Blocks until `sub.serial` completes on `sub.queue` or `timeout_ns` expires.
     // Returns `true` if completed, `false` on timeout.
-    unsafe fn device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError;
+    unsafe fn device_wait_serial(dev: Self.Device, sub: Submission, timeout_ns: u64): bool fails GpuError;
 
     // Arms `event` to be signalled when `sub.serial` completes on `sub.queue` (or device is lost).
     // Returns `true` if already completed without arming, `false` once armed.
     unsafe fn device_arm_fence_event(
-        dev: RawDevice,
+        dev: Self.Device,
         sub: Submission,
         event: &AtomicShared<wait::WaitHandle>,
     ): bool fails GpuError;
 
     // Drains all queues on the device. Must only be called when no queue is concurrently submitting.
-    unsafe fn device_wait_idle(dev: RawDevice) fails GpuError;
+    unsafe fn device_wait_idle(dev: Self.Device) fails GpuError;
 
     // Returns accumulated backend debug/validation warning+error message count (0 when off).
-    unsafe fn device_debug_messages(dev: RawDevice): u64;
+    unsafe fn device_debug_messages(dev: Self.Device): u64;
 
     // Device-lost latch status.
-    unsafe fn device_is_lost(dev: RawDevice): bool;
-    unsafe fn device_lost_reason(dev: RawDevice): LostReason?;
+    unsafe fn device_is_lost(dev: Self.Device): bool;
+    unsafe fn device_lost_reason(dev: Self.Device): LostReason?;
 
     // Swapchain & presentation (G2.2).
     unsafe fn create_swapchain(
-        dev: RawDevice,
-        gfx_q: RawQueue,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
         window: &NativeWindow,
         desc: &SwapchainExDesc,
-    ): RawSwapchain fails GpuError;
-    unsafe fn swapchain_extent(sc: RawSwapchain): Extent2D;
-    unsafe fn swapchain_format(sc: RawSwapchain): Format;
-    unsafe fn swapchain_color_space(sc: RawSwapchain): ColorSpace;
-    unsafe fn swapchain_tearing_enabled(sc: RawSwapchain): bool;
-    unsafe fn swapchain_image_count(sc: RawSwapchain): u32;
-    unsafe fn swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError;
-    unsafe fn swapchain_wait_handle(sc: RawSwapchain): usize?;
-    unsafe fn swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error;
-    unsafe fn swapchain_native_handle(sc: RawSwapchain): usize?;
+    ): Self.Swapchain fails GpuError;
+    unsafe fn swapchain_extent(sc: Self.Swapchain): Extent2D;
+    unsafe fn swapchain_format(sc: Self.Swapchain): Format;
+    unsafe fn swapchain_color_space(sc: Self.Swapchain): ColorSpace;
+    unsafe fn swapchain_tearing_enabled(sc: Self.Swapchain): bool;
+    unsafe fn swapchain_image_count(sc: Self.Swapchain): u32;
+    unsafe fn swapchain_wait_for_frame(sc: Self.Swapchain, timeout_ns: u64): bool fails GpuError;
+    unsafe fn swapchain_wait_handle(sc: Self.Swapchain): usize?;
+    unsafe fn swapchain_register_frame_wait(sc: Self.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error;
+    unsafe fn swapchain_native_handle(sc: Self.Swapchain): usize?;
     unsafe fn swapchain_resize(
-        dev: RawDevice,
-        gfx_q: RawQueue,
-        sc: RawSwapchain,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
         width: u32,
         height: u32,
     ) fails GpuError;
     unsafe fn swapchain_acquire(
-        dev: RawDevice,
-        gfx_q: RawQueue,
-        sc: RawSwapchain,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
         timeout_ns: u64,
     ): RawAcquired fails GpuError;
     unsafe fn swapchain_present(
-        dev: RawDevice,
-        gfx_q: RawQueue,
-        sc: RawSwapchain,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
         image_index: u32,
         dirty_rects: Slice<DirtyRect>,
     ): Serial fails GpuError;
     unsafe fn swapchain_submit_present(
-        dev: RawDevice,
-        gfx_q: RawQueue,
-        sc: RawSwapchain,
-        cl: RawCommandList,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
+        cl: Self.CommandList,
         image_index: u32,
         dirty_rects: Slice<DirtyRect>,
     ): Serial fails GpuError;
     unsafe fn swapchain_skip(
-        dev: RawDevice,
-        gfx_q: RawQueue,
-        sc: RawSwapchain,
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
         image_index: u32,
     ) fails GpuError;
-    unsafe fn destroy_swapchain(sc: RawSwapchain);
+    unsafe fn destroy_swapchain(sc: Self.Swapchain);
 
     // G2.3 Resources, Views, Samplers, Pipelines.
-    unsafe fn create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError;
-    unsafe fn destroy_buffer(dev: RawDevice, slot: u32, generation: u32);
-    unsafe fn write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError;
-    unsafe fn read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError;
-    unsafe fn map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError;
-    unsafe fn flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError;
+    unsafe fn create_buffer(dev: Self.Device, desc: &BufferDesc): RawSlot fails GpuError;
+    unsafe fn destroy_buffer(dev: Self.Device, slot: u32, generation: u32);
+    unsafe fn write_buffer(dev: Self.Device, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError;
+    unsafe fn read_buffer(dev: Self.Device, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError;
+    unsafe fn map_buffer(dev: Self.Device, slot: u32, generation: u32): (u8*)? fails GpuError;
+    unsafe fn flush_buffer(dev: Self.Device, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError;
 
     // Step 3 Placed GPU Heaps & Sub-allocation.
-    unsafe fn create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError;
-    unsafe fn destroy_heap(dev: RawDevice, slot: u32, generation: u32);
-    unsafe fn buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError;
-    unsafe fn texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError;
+    unsafe fn create_heap(dev: Self.Device, desc: &GpuHeapDesc): RawSlot fails GpuError;
+    unsafe fn destroy_heap(dev: Self.Device, slot: u32, generation: u32);
+    unsafe fn buffer_alloc_requirements(dev: Self.Device, desc: &BufferDesc): AllocRequirements fails GpuError;
+    unsafe fn texture_alloc_requirements(dev: Self.Device, desc: &TextureExDesc): AllocRequirements fails GpuError;
     unsafe fn create_buffer_placed(
-        dev: RawDevice,
+        dev: Self.Device,
         heap_slot: u32,
         heap_gen: u32,
         offset: u64,
         desc: &BufferDesc,
     ): RawSlot fails GpuError;
     unsafe fn create_texture_placed(
-        dev: RawDevice,
+        dev: Self.Device,
         heap_slot: u32,
         heap_gen: u32,
         offset: u64,
         desc: &TextureExDesc,
     ): RawSlot fails GpuError;
 
-    unsafe fn create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError;
-    unsafe fn destroy_texture(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_texture(dev: Self.Device, desc: &TextureExDesc): RawSlot fails GpuError;
+    unsafe fn destroy_texture(dev: Self.Device, slot: u32, generation: u32);
 
     unsafe fn create_texture_view(
-        dev: RawDevice,
+        dev: Self.Device,
         tex_slot: u32,
         tex_gen: u32,
         desc: &TextureViewExDesc,
     ): RawSlot fails GpuError;
-    unsafe fn destroy_texture_view(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn destroy_texture_view(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError;
-    unsafe fn destroy_sampler(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_sampler(dev: Self.Device, desc: &SamplerExDesc): RawSlot fails GpuError;
+    unsafe fn destroy_sampler(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError;
-    unsafe fn destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_bind_group_layout(dev: Self.Device, desc: &BindGroupLayoutDesc): RawSlot fails GpuError;
+    unsafe fn destroy_bind_group_layout(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError;
-    unsafe fn destroy_bind_group(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_bind_group(dev: Self.Device, desc: &BindGroupDesc): RawSlot fails GpuError;
+    unsafe fn destroy_bind_group(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError;
-    unsafe fn destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_graphics_pipeline(dev: Self.Device, desc: &GraphicsPipelineDesc): RawSlot fails GpuError;
+    unsafe fn destroy_graphics_pipeline(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError;
-    unsafe fn destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn create_compute_pipeline(dev: Self.Device, desc: &ComputePipelineDesc): RawSlot fails GpuError;
+    unsafe fn destroy_compute_pipeline(dev: Self.Device, slot: u32, generation: u32);
 
     // G2.3 Safe Command Recording & Submission.
-    unsafe fn create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError;
-    unsafe fn destroy_command_pool(pool: RawCommandPool);
+    unsafe fn create_command_pool(dev: Self.Device, kind: QueueKind): Self.CommandPool fails GpuError;
+    unsafe fn destroy_command_pool(pool: Self.CommandPool);
 
-    unsafe fn cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError;
-    unsafe fn cmd_abandon(cl: RawCommandList);
-    unsafe fn cmd_fault(cl: RawCommandList, err: GpuError);
+    unsafe fn cmd_begin(dev: Self.Device, pool: Self.CommandPool): Self.CommandList fails GpuError;
+    unsafe fn cmd_abandon(cl: Self.CommandList);
+    unsafe fn cmd_fault(cl: Self.CommandList, err: GpuError);
 
     unsafe fn cmd_barriers(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         tex_barriers: Slice<SubresourceTextureBarrier>,
         buf_barriers: Slice<BufferBarrier>,
     );
     unsafe fn cmd_aliasing_barriers(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         barriers: Slice<AliasingBarrier>,
     );
     unsafe fn cmd_copy_buffer(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         src_slot: u32,
         src_gen: u32,
         src_offset: u64,
@@ -447,7 +419,7 @@ pub interface Backend {
         size: u64,
     );
     unsafe fn cmd_copy_buffer_to_texture(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         buf_slot: u32,
         buf_gen: u32,
         tex_slot: u32,
@@ -461,7 +433,7 @@ pub interface Backend {
         buffer_offset: u64,
     );
     unsafe fn cmd_copy_texture_to_buffer(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         tex_slot: u32,
         tex_gen: u32,
         src_sub: TextureCopySubresource,
@@ -475,7 +447,7 @@ pub interface Backend {
         buffer_offset: u64,
     );
     unsafe fn cmd_copy_texture_to_texture(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         src_slot: u32,
         src_gen: u32,
         src_sub: TextureCopySubresource,
@@ -487,24 +459,24 @@ pub interface Backend {
         depth: u32,
     );
 
-    unsafe fn cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc);
-    unsafe fn cmd_end_render_pass(cl: RawCommandList);
-    unsafe fn cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32);
-    unsafe fn cmd_set_viewport(cl: RawCommandList, vp: Viewport);
-    unsafe fn cmd_set_scissor(cl: RawCommandList, sc: Scissor);
-    unsafe fn cmd_set_stencil_reference(cl: RawCommandList, reference: u32);
-    unsafe fn cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32);
-    unsafe fn cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
-    unsafe fn cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
+    unsafe fn cmd_begin_render_pass(cl: Self.CommandList, desc: &MultiRenderPassDesc);
+    unsafe fn cmd_end_render_pass(cl: Self.CommandList);
+    unsafe fn cmd_set_graphics_pipeline(cl: Self.CommandList, slot: u32, generation: u32);
+    unsafe fn cmd_set_viewport(cl: Self.CommandList, vp: Viewport);
+    unsafe fn cmd_set_scissor(cl: Self.CommandList, sc: Scissor);
+    unsafe fn cmd_set_stencil_reference(cl: Self.CommandList, reference: u32);
+    unsafe fn cmd_set_blend_constants(cl: Self.CommandList, r: f32, g: f32, b: f32, a: f32);
+    unsafe fn cmd_set_push_constants(cl: Self.CommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_set_graphics_bind_group(cl: Self.CommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_set_graphics_bind_group_dynamic(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         set: u32,
         slot: u32,
         generation: u32,
         dynamic_offsets: Slice<u32>,
     );
     unsafe fn cmd_set_vertex_buffer(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         binding: u32,
         slot: u32,
         generation: u32,
@@ -512,42 +484,42 @@ pub interface Backend {
         stride: u32,
     );
     unsafe fn cmd_set_index_buffer(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         slot: u32,
         generation: u32,
         offset: u64,
         format: IndexFormat,
     );
-    unsafe fn cmd_draw(cl: RawCommandList, args: DrawArgs);
-    unsafe fn cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs);
+    unsafe fn cmd_draw(cl: Self.CommandList, args: DrawArgs);
+    unsafe fn cmd_draw_indexed(cl: Self.CommandList, args: DrawIndexedArgs);
 
-    unsafe fn cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32);
-    unsafe fn cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>);
-    unsafe fn cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32);
+    unsafe fn cmd_set_compute_pipeline(cl: Self.CommandList, slot: u32, generation: u32);
+    unsafe fn cmd_set_compute_push_constants(cl: Self.CommandList, offset: u32, data: Slice<u8>);
+    unsafe fn cmd_set_compute_bind_group(cl: Self.CommandList, set: u32, slot: u32, generation: u32);
     unsafe fn cmd_set_compute_bind_group_dynamic(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         set: u32,
         slot: u32,
         generation: u32,
         dynamic_offsets: Slice<u32>,
     );
-    unsafe fn cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32);
+    unsafe fn cmd_dispatch(cl: Self.CommandList, x: u32, y: u32, z: u32);
 
     // Step 4: Debug labels, timestamp queries, indirect draw/dispatch, and pipeline cache.
-    unsafe fn device_timestamp_period_ns(dev: RawDevice): f64;
-    unsafe fn device_cache_fingerprint(dev: RawDevice): CacheFingerprint;
-    unsafe fn create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError;
-    unsafe fn destroy_query_pool(dev: RawDevice, slot: u32, generation: u32);
-    unsafe fn create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError;
-    unsafe fn export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError;
-    unsafe fn destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32);
+    unsafe fn device_timestamp_period_ns(dev: Self.Device): f64;
+    unsafe fn device_cache_fingerprint(dev: Self.Device): CacheFingerprint;
+    unsafe fn create_query_pool(dev: Self.Device, count: u32): RawSlot fails GpuError;
+    unsafe fn destroy_query_pool(dev: Self.Device, slot: u32, generation: u32);
+    unsafe fn create_pipeline_cache(dev: Self.Device, initial_data: Slice<u8>): RawSlot fails GpuError;
+    unsafe fn export_pipeline_cache(dev: Self.Device, slot: u32, generation: u32): ArrayList<u8> fails GpuError;
+    unsafe fn destroy_pipeline_cache(dev: Self.Device, slot: u32, generation: u32);
 
-    unsafe fn cmd_push_label(cl: RawCommandList, name: StringView);
-    unsafe fn cmd_pop_label(cl: RawCommandList);
-    unsafe fn cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32);
-    unsafe fn cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32);
+    unsafe fn cmd_push_label(cl: Self.CommandList, name: StringView);
+    unsafe fn cmd_pop_label(cl: Self.CommandList);
+    unsafe fn cmd_reset_query_pool(cl: Self.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32);
+    unsafe fn cmd_write_timestamp(cl: Self.CommandList, pool_slot: u32, pool_gen: u32, index: u32);
     unsafe fn cmd_resolve_queries(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         pool_slot: u32,
         pool_gen: u32,
         first: u32,
@@ -556,12 +528,12 @@ pub interface Backend {
         dst_gen: u32,
         dst_offset: u64,
     );
-    unsafe fn cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
-    unsafe fn cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
-    unsafe fn cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
-    unsafe fn cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
+    unsafe fn cmd_draw_indirect(cl: Self.CommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_draw_indexed_indirect(cl: Self.CommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_multi_draw_indirect(cl: Self.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
+    unsafe fn cmd_multi_draw_indexed_indirect(cl: Self.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32);
     unsafe fn cmd_draw_indirect_count(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         arg_slot: u32,
         arg_gen: u32,
         arg_offset: u64,
@@ -572,7 +544,7 @@ pub interface Backend {
         stride: u32,
     );
     unsafe fn cmd_draw_indexed_indirect_count(
-        cl: RawCommandList,
+        cl: Self.CommandList,
         arg_slot: u32,
         arg_gen: u32,
         arg_offset: u64,
@@ -582,55 +554,55 @@ pub interface Backend {
         max_draw_count: u32,
         stride: u32,
     );
-    unsafe fn cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64);
+    unsafe fn cmd_dispatch_indirect(cl: Self.CommandList, buf_slot: u32, buf_gen: u32, offset: u64);
 
-    unsafe fn queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError;
-    unsafe fn queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError;
-    unsafe fn device_reap_completed(dev: RawDevice);
+    unsafe fn queue_submit(dev: Self.Device, q: Self.Queue, cl: Self.CommandList): Serial fails GpuError;
+    unsafe fn queue_submit_batch(dev: Self.Device, q: Self.Queue, lists: Slice<Self.CommandList>): Serial fails GpuError;
+    unsafe fn device_reap_completed(dev: Self.Device);
 
     // Step 6: Native handle export and ADOPT interop.
-    unsafe fn adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError;
-    unsafe fn adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError;
-    unsafe fn device_native_handle(dev: RawDevice): usize?;
-    unsafe fn device_native_instance_handle(dev: RawDevice): usize?;
-    unsafe fn device_native_physical_handle(dev: RawDevice): usize?;
-    unsafe fn queue_native_handle(q: RawQueue): usize?;
-    unsafe fn queue_native_family(q: RawQueue): u32;
-    unsafe fn texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize?;
+    unsafe fn adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<Self.Device, Self.Queue> fails GpuError;
+    unsafe fn adopt_texture(dev: Self.Device, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError;
+    unsafe fn device_native_handle(dev: Self.Device): usize?;
+    unsafe fn device_native_instance_handle(dev: Self.Device): usize?;
+    unsafe fn device_native_physical_handle(dev: Self.Device): usize?;
+    unsafe fn queue_native_handle(q: Self.Queue): usize?;
+    unsafe fn queue_native_family(q: Self.Queue): u32;
+    unsafe fn texture_native_handle(dev: Self.Device, slot: u32, generation: u32): usize?;
 
     // Priority 3: Linux Vulkan dmabuf / syncobj external interop (returns unsupported on other backends).
-    unsafe fn external_interop_caps(dev: RawDevice): ExternalInteropCaps;
-    unsafe fn create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError;
-    unsafe fn import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError;
-    unsafe fn queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError;
-    unsafe fn queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError;
+    unsafe fn external_interop_caps(dev: Self.Device): ExternalInteropCaps;
+    unsafe fn create_exportable_dmabuf_texture(dev: Self.Device, desc: &TextureExDesc): RawExportedDmabuf fails GpuError;
+    unsafe fn import_dmabuf_texture(dev: Self.Device, desc: &DmabufImportDesc): RawSlot fails GpuError;
+    unsafe fn queue_export_sync_fd(dev: Self.Device, q: Self.Queue, kind: ExternalSyncKind): i32 fails GpuError;
+    unsafe fn queue_import_wait_sync_fd(dev: Self.Device, q: Self.Queue, fd: i32, kind: ExternalSyncKind) fails GpuError;
 
     // Phase 3: Bindless descriptor table (Set 3) registration/unregistration.
-    unsafe fn register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError;
-    unsafe fn unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32);
-    unsafe fn register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError;
-    unsafe fn unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32);
-    unsafe fn register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError;
-    unsafe fn unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32);
+    unsafe fn register_bindless_texture(dev: Self.Device, view_slot: u32, view_gen: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_texture(dev: Self.Device, index: u32, generation: u32);
+    unsafe fn register_bindless_buffer(dev: Self.Device, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_buffer(dev: Self.Device, index: u32, generation: u32);
+    unsafe fn register_bindless_sampler(dev: Self.Device, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError;
+    unsafe fn unregister_bindless_sampler(dev: Self.Device, index: u32, generation: u32);
 
     // Phase 4: Tier-3 Next-Gen (Mesh/Task shaders, RayQuery BLAS/TLAS, VRS, GPU Crash Diagnostics).
-    unsafe fn buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError;
-    unsafe fn create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError;
-    unsafe fn destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32);
-    unsafe fn cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32);
-    unsafe fn cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32);
-    unsafe fn get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError;
-    unsafe fn get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError;
-    unsafe fn create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError;
-    unsafe fn accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64;
-    unsafe fn destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32);
-    unsafe fn cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64);
-    unsafe fn cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64);
-    unsafe fn cmd_accel_struct_barrier(cl: RawCommandList);
-    unsafe fn cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner);
-    unsafe fn device_query_crash_report(dev: RawDevice): GpuCrashReport;
+    unsafe fn buffer_device_address(dev: Self.Device, slot: u32, generation: u32): u64 fails GpuError;
+    unsafe fn create_mesh_pipeline(dev: Self.Device, desc: &MeshPipelineDesc): RawSlot fails GpuError;
+    unsafe fn destroy_mesh_pipeline(dev: Self.Device, slot: u32, generation: u32);
+    unsafe fn cmd_set_mesh_pipeline(cl: Self.CommandList, slot: u32, generation: u32);
+    unsafe fn cmd_draw_mesh_tasks(cl: Self.CommandList, x: u32, y: u32, z: u32);
+    unsafe fn get_blas_prebuild_info(dev: Self.Device, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError;
+    unsafe fn get_tlas_prebuild_info(dev: Self.Device, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError;
+    unsafe fn create_accel_struct(dev: Self.Device, kind: AccelStructKind, size: u64): RawSlot fails GpuError;
+    unsafe fn accel_struct_device_address(dev: Self.Device, slot: u32, generation: u32): u64;
+    unsafe fn destroy_accel_struct(dev: Self.Device, slot: u32, generation: u32);
+    unsafe fn cmd_build_blas(cl: Self.CommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64);
+    unsafe fn cmd_build_tlas(cl: Self.CommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64);
+    unsafe fn cmd_accel_struct_barrier(cl: Self.CommandList);
+    unsafe fn cmd_set_shading_rate(cl: Self.CommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner);
+    unsafe fn device_query_crash_report(dev: Self.Device): GpuCrashReport;
 
-    unsafe fn destroy_queue(dev: RawDevice, q: RawQueue);
-    unsafe fn destroy_device(dev: RawDevice);
-    unsafe fn destroy_instance(inst: RawInstance);
+    unsafe fn destroy_queue(dev: Self.Device, q: Self.Queue);
+    unsafe fn destroy_device(dev: Self.Device);
+    unsafe fn destroy_instance(inst: Self.Instance);
 }

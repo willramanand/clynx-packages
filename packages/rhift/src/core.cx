@@ -18,14 +18,8 @@ import error::InvalidKind;
 import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
-import hal::backend::RawCommandList;
-import hal::backend::RawCommandPool;
-import hal::backend::RawDevice;
 import hal::backend::RawExportedDmabuf;
-import hal::backend::RawInstance;
-import hal::backend::RawQueue;
 import hal::backend::RawSlot;
-import hal::backend::RawSwapchain;
 import retire::ParentPin;
 import retire::ResourceKind;
 import retire::RetireEntry;
@@ -264,7 +258,7 @@ fn mint_features(dev_id: DeviceId, granted: FeatureSet): Features {
 // =========================================================================
 
 pub struct Instance<B: Backend> {
-    raw: RawInstance;
+    raw: B.Instance;
     alive: bool;
 }
 
@@ -390,7 +384,7 @@ pub struct DeviceCore<B: Backend> {
     epoch: Atomic<u64>;
     retire_q: Mutex<RetireQueue>;
     heaps: Mutex<ArrayList<CoreHeapSlot>>;
-    raw: RawDevice?;
+    raw: B.Device?;
 }
 
 pub fn DeviceCore.id(self: &DeviceCore<B>): DeviceId {
@@ -472,8 +466,8 @@ pub fn DeviceCore.query_crash_report(self: &DeviceCore<B>): GpuCrashReport {
     return GpuCrashReport.empty();
 }
 
-// Escape hatch (Principle 12): returns the untyped HAL handle; caller must never destroy or alias wrong backend.
-pub unsafe fn DeviceCore.raw_handle(self: &DeviceCore<B>): RawDevice? {
+// Escape hatch (Principle 12): returns the backend device handle; caller must never destroy or alias wrong backend.
+pub unsafe fn DeviceCore.raw_handle(self: &DeviceCore<B>): B.Device? {
     return self.raw;
 }
 
@@ -2354,7 +2348,7 @@ pub fn DeviceCore.retire_bind_group(
     );
 }
 
-fn destroy_retired_entry<B: Backend>(dev: RawDevice, e: RetireEntry) {
+fn destroy_retired_entry<B: Backend>(dev: B.Device, e: RetireEntry) {
     unsafe {
         match e.kind {
             .buffer => { B.destroy_buffer(dev, e.slot, e.generation); },
@@ -3264,7 +3258,7 @@ pub fn DeviceCore.create_command_pool(
 }
 
 pub struct CommandPool<B: Backend> {
-    raw: RawCommandPool;
+    raw: B.CommandPool;
     dev_id: DeviceId;
     pool_kind: QueueKind;
     alive: bool;
@@ -3310,7 +3304,7 @@ pub fn CommandPool.begin(
 // `CommandList<B>` holds a backend-refcounted shared device handle (H1), so recording
 // or calling `abandon()` after `Device.close()` is memory-safe in 100% safe Crux.
 pub linear struct CommandList<B: Backend> {
-    raw: RawCommandList;
+    raw: B.CommandList;
     dev_id: DeviceId;
     cmd_kind: QueueKind;
     label_depth: u32;
@@ -3321,14 +3315,14 @@ pub fn CommandList.kind(self: &CommandList<B>): QueueKind {
 }
 
 // Package-internal accessor for `rhift::graph` (not re-exported in `lib.cx`).
-// SAFETY: caller must guarantee the returned `RawCommandList` never outlives `&CommandList<B>` (H1).
-pub struct GraphCmdHandle {
-    pub raw: RawCommandList;
+// SAFETY: caller must guarantee the returned `B.CommandList` never outlives `&CommandList<B>` (H1).
+pub struct GraphCmdHandle<B: Backend> {
+    pub raw: B.CommandList;
     pub dev_id: DeviceId;
 }
 
-pub unsafe fn cmd_handle_for_graph<B: Backend>(cl: &CommandList<B>): GraphCmdHandle {
-    return GraphCmdHandle { raw: cl.raw, dev_id: cl.dev_id };
+pub unsafe fn cmd_handle_for_graph<B: Backend>(cl: &CommandList<B>): GraphCmdHandle<B> {
+    return GraphCmdHandle<B> { raw: cl.raw, dev_id: cl.dev_id };
 }
 
 pub fn CommandList.abandon(self: CommandList<B>) {
@@ -4787,7 +4781,7 @@ pub fn ComputePass.dispatch_indirect(self: &mut ComputePass<B>, buf: &Buffer, of
 pub struct CommandBatch<B: Backend> {
     dev_id: DeviceId;
     batch_kind: QueueKind;
-    lists: ArrayList<RawCommandList>;
+    lists: ArrayList<B.CommandList>;
 }
 
 drop fn CommandBatch(self: &mut CommandBatch<B>) {
@@ -4803,7 +4797,7 @@ pub fn Queue.batch(self: &Queue<B>): CommandBatch<B> {
     return CommandBatch<B> {
         dev_id: self.device_id,
         batch_kind: self.queue_kind,
-        lists: ArrayList<RawCommandList>.new(),
+        lists: ArrayList<B.CommandList>.new(),
     };
 }
 
@@ -4896,7 +4890,7 @@ pub unsafe fn DeviceCore.create_swapchain_ex(
 // =========================================================================
 
 pub struct Swapchain<B: Backend> {
-    raw: RawSwapchain;
+    raw: B.Swapchain;
     dev_id: DeviceId;
     gfx_queue_id: QueueId;
     alive: bool;
@@ -5002,7 +4996,7 @@ pub fn Swapchain.native_handle(self: &Swapchain<B>): usize? {
     }
 }
 
-pub unsafe fn Swapchain.raw_handle(self: &Swapchain<B>): RawSwapchain? {
+pub unsafe fn Swapchain.raw_handle(self: &Swapchain<B>): B.Swapchain? {
     if (self.alive) {
         return self.raw;
     }
@@ -5306,7 +5300,7 @@ pub struct Queue<B: Backend> {
     device_id: DeviceId;
     queue_id: QueueId;
     queue_kind: QueueKind;
-    raw: RawQueue?;
+    raw: B.Queue?;
     last_serial: Serial;
 }
 
@@ -5326,7 +5320,7 @@ pub fn Queue.last_submitted(self: &Queue<B>): Serial {
     return self.last_serial;
 }
 
-pub unsafe fn Queue.raw_handle(self: &Queue<B>): RawQueue? {
+pub unsafe fn Queue.raw_handle(self: &Queue<B>): B.Queue? {
     return self.raw;
 }
 
@@ -5434,7 +5428,7 @@ pub fn Queue.submit_batch(
             let sl = b.lists.as_slice();
             unsafe {
                 let res = B.queue_submit_batch(dev, q, sl);
-                // Ownership of every RawCommandList transferred to `queue_submit_batch` (even on error).
+                // Ownership of every `B.CommandList` handle transferred to `queue_submit_batch` (even on error).
                 b.lists.clear();
                 let s = try res;
                 self.last_serial = s;

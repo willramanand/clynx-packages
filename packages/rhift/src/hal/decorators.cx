@@ -8,14 +8,8 @@ import error::MemoryKind;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
-import hal::backend::RawCommandList;
-import hal::backend::RawCommandPool;
-import hal::backend::RawDevice;
 import hal::backend::RawExportedDmabuf;
-import hal::backend::RawInstance;
-import hal::backend::RawQueue;
 import hal::backend::RawSlot;
-import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
@@ -130,58 +124,65 @@ pub fn profiled_stats(): ProfiledStats {
 
 pub struct Profiled<B: Backend> impl Backend {}
 
+type Profiled.Instance = B.Instance;
+type Profiled.Device = B.Device;
+type Profiled.Queue = B.Queue;
+type Profiled.Swapchain = B.Swapchain;
+type Profiled.CommandPool = B.CommandPool;
+type Profiled.CommandList = B.CommandList;
+
 pub fn Profiled.kind(): Picked {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     return B.kind();
 }
 
-pub fn Profiled.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+pub fn Profiled.create_instance(desc: &InstanceDesc): B.Instance fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     return B.create_instance(desc);
 }
 
-pub unsafe fn Profiled.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+pub unsafe fn Profiled.adapters(inst: &B.Instance): Slice<AdapterInfo> from inst {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.adapters(inst); }
 }
 
-pub unsafe fn Profiled.open_device(inst: RawInstance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Profiled.open_device(inst: B.Instance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice<B.Device, B.Queue> fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.open_device(inst, adapter_index, desc); }
 }
 
-pub unsafe fn Profiled.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Profiled.queue_id(q: B.Queue): QueueId {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_id(q); }
 }
 
-pub unsafe fn Profiled.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Profiled.queue_kind(q: B.Queue): QueueKind {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_kind(q); }
 }
 
-pub unsafe fn Profiled.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+pub unsafe fn Profiled.queue_signal(dev: B.Device, q: B.Queue): Serial fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_signal(dev, q); }
 }
 
-pub unsafe fn Profiled.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Profiled.queue_wait_for(dev: B.Device, q: B.Queue, wait_on: Submission) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_wait_for(dev, q, wait_on); }
 }
 
-pub unsafe fn Profiled.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Profiled.queue_completed_serial(dev: B.Device, q_id: QueueId): Serial {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_completed_serial(dev, q_id); }
 }
 
-pub unsafe fn Profiled.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Profiled.device_wait_serial(dev: B.Device, sub: Submission, timeout_ns: u64): bool fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_wait_serial(dev, sub, timeout_ns); }
 }
 
 pub unsafe fn Profiled.device_arm_fence_event(
-    dev: RawDevice,
+    dev: B.Device,
     sub: Submission,
     event: &AtomicShared<wait::WaitHandle>,
 ): bool fails GpuError {
@@ -189,622 +190,622 @@ pub unsafe fn Profiled.device_arm_fence_event(
     unsafe { return B.device_arm_fence_event(dev, sub, event); }
 }
 
-pub unsafe fn Profiled.device_wait_idle(dev: RawDevice) fails GpuError {
+pub unsafe fn Profiled.device_wait_idle(dev: B.Device) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_wait_idle(dev); }
 }
 
-pub unsafe fn Profiled.device_debug_messages(dev: RawDevice): u64 {
+pub unsafe fn Profiled.device_debug_messages(dev: B.Device): u64 {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_debug_messages(dev); }
 }
 
-pub unsafe fn Profiled.device_is_lost(dev: RawDevice): bool {
+pub unsafe fn Profiled.device_is_lost(dev: B.Device): bool {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_is_lost(dev); }
 }
 
-pub unsafe fn Profiled.device_lost_reason(dev: RawDevice): LostReason? {
+pub unsafe fn Profiled.device_lost_reason(dev: B.Device): LostReason? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_lost_reason(dev); }
 }
 
-pub unsafe fn Profiled.create_swapchain(dev: RawDevice, gfx_q: RawQueue, window: &NativeWindow, desc: &SwapchainExDesc): RawSwapchain fails GpuError {
+pub unsafe fn Profiled.create_swapchain(dev: B.Device, gfx_q: B.Queue, window: &NativeWindow, desc: &SwapchainExDesc): B.Swapchain fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_swapchain(dev, gfx_q, window, desc); }
 }
 
-pub unsafe fn Profiled.swapchain_extent(sc: RawSwapchain): Extent2D {
+pub unsafe fn Profiled.swapchain_extent(sc: B.Swapchain): Extent2D {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_extent(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_format(sc: RawSwapchain): Format {
+pub unsafe fn Profiled.swapchain_format(sc: B.Swapchain): Format {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_format(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_color_space(sc: RawSwapchain): ColorSpace {
+pub unsafe fn Profiled.swapchain_color_space(sc: B.Swapchain): ColorSpace {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_color_space(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_tearing_enabled(sc: RawSwapchain): bool {
+pub unsafe fn Profiled.swapchain_tearing_enabled(sc: B.Swapchain): bool {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_tearing_enabled(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_image_count(sc: RawSwapchain): u32 {
+pub unsafe fn Profiled.swapchain_image_count(sc: B.Swapchain): u32 {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_image_count(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Profiled.swapchain_wait_for_frame(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); }
 }
 
-pub unsafe fn Profiled.swapchain_wait_handle(sc: RawSwapchain): usize? {
+pub unsafe fn Profiled.swapchain_wait_handle(sc: B.Swapchain): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_wait_handle(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error {
+pub unsafe fn Profiled.swapchain_register_frame_wait(sc: B.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_register_frame_wait(sc, cx); }
 }
 
-pub unsafe fn Profiled.swapchain_native_handle(sc: RawSwapchain): usize? {
+pub unsafe fn Profiled.swapchain_native_handle(sc: B.Swapchain): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_native_handle(sc); }
 }
 
-pub unsafe fn Profiled.swapchain_resize(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, width: u32, height: u32) fails GpuError {
+pub unsafe fn Profiled.swapchain_resize(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, width: u32, height: u32) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_resize(dev, gfx_q, sc, width, height); }
 }
 
-pub unsafe fn Profiled.swapchain_acquire(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, timeout_ns: u64): RawAcquired fails GpuError {
+pub unsafe fn Profiled.swapchain_acquire(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, timeout_ns: u64): RawAcquired fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_acquire(dev, gfx_q, sc, timeout_ns); }
 }
 
-pub unsafe fn Profiled.swapchain_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+pub unsafe fn Profiled.swapchain_present(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_present(dev, gfx_q, sc, image_index, dirty_rects); }
 }
 
-pub unsafe fn Profiled.swapchain_submit_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, cl: RawCommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+pub unsafe fn Profiled.swapchain_submit_present(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, cl: B.CommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_SUBMITS.fetch_add_wrapping(1);
     unsafe { return B.swapchain_submit_present(dev, gfx_q, sc, cl, image_index, dirty_rects); }
 }
 
-pub unsafe fn Profiled.swapchain_skip(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32) fails GpuError {
+pub unsafe fn Profiled.swapchain_skip(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_skip(dev, gfx_q, sc, image_index); }
 }
 
-pub unsafe fn Profiled.destroy_swapchain(sc: RawSwapchain) {
+pub unsafe fn Profiled.destroy_swapchain(sc: B.Swapchain) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_swapchain(sc); }
 }
 
-pub unsafe fn Profiled.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_buffer(dev: B.Device, desc: &BufferDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_BUFFERS.fetch_add_wrapping(1);
     unsafe { return B.create_buffer(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_buffer(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_buffer(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
+pub unsafe fn Profiled.write_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.write_buffer(dev, slot, generation, offset, data); }
 }
 
-pub unsafe fn Profiled.read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
+pub unsafe fn Profiled.read_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.read_buffer(dev, slot, generation, offset, dst); }
 }
 
-pub unsafe fn Profiled.map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+pub unsafe fn Profiled.map_buffer(dev: B.Device, slot: u32, generation: u32): (u8*)? fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.map_buffer(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
+pub unsafe fn Profiled.flush_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.flush_buffer(dev, slot, generation, offset, size); }
 }
 
-pub unsafe fn Profiled.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_heap(dev: B.Device, desc: &GpuHeapDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_heap(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_heap(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_heap(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+pub unsafe fn Profiled.buffer_alloc_requirements(dev: B.Device, desc: &BufferDesc): AllocRequirements fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.buffer_alloc_requirements(dev, desc); }
 }
 
-pub unsafe fn Profiled.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
+pub unsafe fn Profiled.texture_alloc_requirements(dev: B.Device, desc: &TextureExDesc): AllocRequirements fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.texture_alloc_requirements(dev, desc); }
 }
 
-pub unsafe fn Profiled.create_buffer_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_buffer_placed(dev: B.Device, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_BUFFERS.fetch_add_wrapping(1);
     unsafe { return B.create_buffer_placed(dev, heap_slot, heap_gen, offset, desc); }
 }
 
-pub unsafe fn Profiled.create_texture_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_texture_placed(dev: B.Device, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_TEXTURES.fetch_add_wrapping(1);
     unsafe { return B.create_texture_placed(dev, heap_slot, heap_gen, offset, desc); }
 }
 
-pub unsafe fn Profiled.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_texture(dev: B.Device, desc: &TextureExDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_TEXTURES.fetch_add_wrapping(1);
     unsafe { return B.create_texture(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_texture(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_texture(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_texture_view(dev: RawDevice, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_texture_view(dev: B.Device, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_texture_view(dev, tex_slot, tex_gen, desc); }
 }
 
-pub unsafe fn Profiled.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_texture_view(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_texture_view(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_sampler(dev: B.Device, desc: &SamplerExDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_sampler(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_sampler(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_sampler(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_bind_group_layout(dev: B.Device, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_bind_group_layout(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_bind_group_layout(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_bind_group_layout(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_bind_group(dev: B.Device, desc: &BindGroupDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_GROUPS.fetch_add_wrapping(1);
     unsafe { return B.create_bind_group(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_bind_group(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_bind_group(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_graphics_pipeline(dev: B.Device, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_PIPELINES.fetch_add_wrapping(1);
     unsafe { return B.create_graphics_pipeline(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_graphics_pipeline(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_graphics_pipeline(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_compute_pipeline(dev: B.Device, desc: &ComputePipelineDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_PIPELINES.fetch_add_wrapping(1);
     unsafe { return B.create_compute_pipeline(dev, desc); }
 }
 
-pub unsafe fn Profiled.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_compute_pipeline(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_compute_pipeline(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+pub unsafe fn Profiled.create_command_pool(dev: B.Device, kind: QueueKind): B.CommandPool fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_command_pool(dev, kind); }
 }
 
-pub unsafe fn Profiled.destroy_command_pool(pool: RawCommandPool) {
+pub unsafe fn Profiled.destroy_command_pool(pool: B.CommandPool) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_command_pool(pool); }
 }
 
-pub unsafe fn Profiled.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError {
+pub unsafe fn Profiled.cmd_begin(dev: B.Device, pool: B.CommandPool): B.CommandList fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.cmd_begin(dev, pool); }
 }
 
-pub unsafe fn Profiled.cmd_abandon(cl: RawCommandList) {
+pub unsafe fn Profiled.cmd_abandon(cl: B.CommandList) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_abandon(cl); }
 }
 
-pub unsafe fn Profiled.cmd_fault(cl: RawCommandList, err: GpuError) {
+pub unsafe fn Profiled.cmd_fault(cl: B.CommandList, err: GpuError) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_fault(cl, err); }
 }
 
-pub unsafe fn Profiled.cmd_barriers(cl: RawCommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) {
+pub unsafe fn Profiled.cmd_barriers(cl: B.CommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_BARRIERS.fetch_add_wrapping((tex_barriers.len() + buf_barriers.len()) as u64);
     unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); }
 }
 
-pub unsafe fn Profiled.cmd_aliasing_barriers(cl: RawCommandList, barriers: Slice<AliasingBarrier>) {
+pub unsafe fn Profiled.cmd_aliasing_barriers(cl: B.CommandList, barriers: Slice<AliasingBarrier>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_BARRIERS.fetch_add_wrapping(barriers.len() as u64);
     unsafe { B.cmd_aliasing_barriers(cl, barriers); }
 }
 
-pub unsafe fn Profiled.cmd_copy_buffer(cl: RawCommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) {
+pub unsafe fn Profiled.cmd_copy_buffer(cl: B.CommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); }
 }
 
-pub unsafe fn Profiled.cmd_copy_buffer_to_texture(cl: RawCommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) {
+pub unsafe fn Profiled.cmd_copy_buffer_to_texture(cl: B.CommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); }
 }
 
-pub unsafe fn Profiled.cmd_copy_texture_to_buffer(cl: RawCommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) {
+pub unsafe fn Profiled.cmd_copy_texture_to_buffer(cl: B.CommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); }
 }
 
-pub unsafe fn Profiled.cmd_copy_texture_to_texture(cl: RawCommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) {
+pub unsafe fn Profiled.cmd_copy_texture_to_texture(cl: B.CommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); }
 }
 
-pub unsafe fn Profiled.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
+pub unsafe fn Profiled.cmd_begin_render_pass(cl: B.CommandList, desc: &MultiRenderPassDesc) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_begin_render_pass(cl, desc); }
 }
 
-pub unsafe fn Profiled.cmd_end_render_pass(cl: RawCommandList) {
+pub unsafe fn Profiled.cmd_end_render_pass(cl: B.CommandList) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_end_render_pass(cl); }
 }
 
-pub unsafe fn Profiled.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Profiled.cmd_set_graphics_pipeline(cl: B.CommandList, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
+pub unsafe fn Profiled.cmd_set_viewport(cl: B.CommandList, vp: Viewport) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_viewport(cl, vp); }
 }
 
-pub unsafe fn Profiled.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
+pub unsafe fn Profiled.cmd_set_scissor(cl: B.CommandList, sc: Scissor) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_scissor(cl, sc); }
 }
 
-pub unsafe fn Profiled.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
+pub unsafe fn Profiled.cmd_set_stencil_reference(cl: B.CommandList, reference: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_stencil_reference(cl, reference); }
 }
 
-pub unsafe fn Profiled.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+pub unsafe fn Profiled.cmd_set_blend_constants(cl: B.CommandList, r: f32, g: f32, b: f32, a: f32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); }
 }
 
-pub unsafe fn Profiled.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+pub unsafe fn Profiled.cmd_set_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_push_constants(cl, offset, data); }
 }
 
-pub unsafe fn Profiled.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+pub unsafe fn Profiled.cmd_set_graphics_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_set_graphics_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) {
+pub unsafe fn Profiled.cmd_set_graphics_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); }
 }
 
-pub unsafe fn Profiled.cmd_set_vertex_buffer(cl: RawCommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) {
+pub unsafe fn Profiled.cmd_set_vertex_buffer(cl: B.CommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); }
 }
 
-pub unsafe fn Profiled.cmd_set_index_buffer(cl: RawCommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) {
+pub unsafe fn Profiled.cmd_set_index_buffer(cl: B.CommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); }
 }
 
-pub unsafe fn Profiled.cmd_draw(cl: RawCommandList, args: DrawArgs) {
+pub unsafe fn Profiled.cmd_draw(cl: B.CommandList, args: DrawArgs) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw(cl, args); }
 }
 
-pub unsafe fn Profiled.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) {
+pub unsafe fn Profiled.cmd_draw_indexed(cl: B.CommandList, args: DrawIndexedArgs) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_indexed(cl, args); }
 }
 
-pub unsafe fn Profiled.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Profiled.cmd_set_compute_pipeline(cl: B.CommandList, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+pub unsafe fn Profiled.cmd_set_compute_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_compute_push_constants(cl, offset, data); }
 }
 
-pub unsafe fn Profiled.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+pub unsafe fn Profiled.cmd_set_compute_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_set_compute_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) {
+pub unsafe fn Profiled.cmd_set_compute_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); }
 }
 
-pub unsafe fn Profiled.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Profiled.cmd_dispatch(cl: B.CommandList, x: u32, y: u32, z: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DISPATCHES.fetch_add_wrapping(1);
     unsafe { B.cmd_dispatch(cl, x, y, z); }
 }
 
-pub unsafe fn Profiled.device_timestamp_period_ns(dev: RawDevice): f64 {
+pub unsafe fn Profiled.device_timestamp_period_ns(dev: B.Device): f64 {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_timestamp_period_ns(dev); }
 }
 
-pub unsafe fn Profiled.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
+pub unsafe fn Profiled.device_cache_fingerprint(dev: B.Device): CacheFingerprint {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_cache_fingerprint(dev); }
 }
 
-pub unsafe fn Profiled.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_query_pool(dev: B.Device, count: u32): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_query_pool(dev, count); }
 }
 
-pub unsafe fn Profiled.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_query_pool(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_query_pool(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_pipeline_cache(dev: B.Device, initial_data: Slice<u8>): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_pipeline_cache(dev, initial_data); }
 }
 
-pub unsafe fn Profiled.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+pub unsafe fn Profiled.export_pipeline_cache(dev: B.Device, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.export_pipeline_cache(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_pipeline_cache(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_pipeline_cache(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_push_label(cl: RawCommandList, name: StringView) {
+pub unsafe fn Profiled.cmd_push_label(cl: B.CommandList, name: StringView) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_push_label(cl, name); }
 }
 
-pub unsafe fn Profiled.cmd_pop_label(cl: RawCommandList) {
+pub unsafe fn Profiled.cmd_pop_label(cl: B.CommandList) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_pop_label(cl); }
 }
 
-pub unsafe fn Profiled.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+pub unsafe fn Profiled.cmd_reset_query_pool(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); }
 }
 
-pub unsafe fn Profiled.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
+pub unsafe fn Profiled.cmd_write_timestamp(cl: B.CommandList, pool_slot: u32, pool_gen: u32, index: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); }
 }
 
-pub unsafe fn Profiled.cmd_resolve_queries(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) {
+pub unsafe fn Profiled.cmd_resolve_queries(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); }
 }
 
-pub unsafe fn Profiled.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Profiled.cmd_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_indirect(cl, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Profiled.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Profiled.cmd_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Profiled.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Profiled.cmd_multi_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_multi_draw_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
 }
 
-pub unsafe fn Profiled.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Profiled.cmd_multi_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_multi_draw_indexed_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
 }
 
-pub unsafe fn Profiled.cmd_draw_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
+pub unsafe fn Profiled.cmd_draw_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
 
-pub unsafe fn Profiled.cmd_draw_indexed_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
+pub unsafe fn Profiled.cmd_draw_indexed_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_indexed_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
 
-pub unsafe fn Profiled.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Profiled.cmd_dispatch_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DISPATCHES.fetch_add_wrapping(1);
     unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Profiled.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
+pub unsafe fn Profiled.queue_submit(dev: B.Device, q: B.Queue, cl: B.CommandList): Serial fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_SUBMITS.fetch_add_wrapping(1);
     unsafe { return B.queue_submit(dev, q, cl); }
 }
 
-pub unsafe fn Profiled.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError {
+pub unsafe fn Profiled.queue_submit_batch(dev: B.Device, q: B.Queue, lists: Slice<B.CommandList>): Serial fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_SUBMITS.fetch_add_wrapping(1);
     unsafe { return B.queue_submit_batch(dev, q, lists); }
 }
 
-pub unsafe fn Profiled.device_reap_completed(dev: RawDevice) {
+pub unsafe fn Profiled.device_reap_completed(dev: B.Device) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.device_reap_completed(dev); }
 }
 
-pub unsafe fn Profiled.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Profiled.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<B.Device, B.Queue> fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.adopt_device(desc); }
 }
 
-pub unsafe fn Profiled.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.adopt_texture(dev: B.Device, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_TEXTURES.fetch_add_wrapping(1);
     unsafe { return B.adopt_texture(dev, native_handle, desc); }
 }
 
-pub unsafe fn Profiled.device_native_handle(dev: RawDevice): usize? {
+pub unsafe fn Profiled.device_native_handle(dev: B.Device): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_native_handle(dev); }
 }
 
-pub unsafe fn Profiled.device_native_instance_handle(dev: RawDevice): usize? {
+pub unsafe fn Profiled.device_native_instance_handle(dev: B.Device): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_native_instance_handle(dev); }
 }
 
-pub unsafe fn Profiled.device_native_physical_handle(dev: RawDevice): usize? {
+pub unsafe fn Profiled.device_native_physical_handle(dev: B.Device): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_native_physical_handle(dev); }
 }
 
-pub unsafe fn Profiled.queue_native_handle(q: RawQueue): usize? {
+pub unsafe fn Profiled.queue_native_handle(q: B.Queue): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_native_handle(q); }
 }
 
-pub unsafe fn Profiled.queue_native_family(q: RawQueue): u32 {
+pub unsafe fn Profiled.queue_native_family(q: B.Queue): u32 {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_native_family(q); }
 }
 
-pub unsafe fn Profiled.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
+pub unsafe fn Profiled.texture_native_handle(dev: B.Device, slot: u32, generation: u32): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.texture_native_handle(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
+pub unsafe fn Profiled.external_interop_caps(dev: B.Device): ExternalInteropCaps {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.external_interop_caps(dev); }
 }
 
-pub unsafe fn Profiled.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Profiled.create_exportable_dmabuf_texture(dev: B.Device, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_TEXTURES.fetch_add_wrapping(1);
     unsafe { return B.create_exportable_dmabuf_texture(dev, desc); }
 }
 
-pub unsafe fn Profiled.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.import_dmabuf_texture(dev: B.Device, desc: &DmabufImportDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_TEXTURES.fetch_add_wrapping(1);
     unsafe { return B.import_dmabuf_texture(dev, desc); }
 }
 
-pub unsafe fn Profiled.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+pub unsafe fn Profiled.queue_export_sync_fd(dev: B.Device, q: B.Queue, kind: ExternalSyncKind): i32 fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_export_sync_fd(dev, q, kind); }
 }
 
-pub unsafe fn Profiled.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd_in: i32, kind: ExternalSyncKind) fails GpuError {
+pub unsafe fn Profiled.queue_import_wait_sync_fd(dev: B.Device, q: B.Queue, fd_in: i32, kind: ExternalSyncKind) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.queue_import_wait_sync_fd(dev, q, fd_in, kind); }
 }
 
-pub unsafe fn Profiled.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Profiled.register_bindless_texture(dev: B.Device, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.register_bindless_texture(dev, view_slot, view_gen); }
 }
 
-pub unsafe fn Profiled.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Profiled.unregister_bindless_texture(dev: B.Device, index: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.unregister_bindless_texture(dev, index, generation); }
 }
 
-pub unsafe fn Profiled.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+pub unsafe fn Profiled.register_bindless_buffer(dev: B.Device, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.register_bindless_buffer(dev, buf_slot, buf_gen, offset, size, stride); }
 }
 
-pub unsafe fn Profiled.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Profiled.unregister_bindless_buffer(dev: B.Device, index: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.unregister_bindless_buffer(dev, index, generation); }
 }
 
-pub unsafe fn Profiled.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Profiled.register_bindless_sampler(dev: B.Device, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.register_bindless_sampler(dev, samp_slot, samp_gen); }
 }
 
-pub unsafe fn Profiled.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Profiled.unregister_bindless_sampler(dev: B.Device, index: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.unregister_bindless_sampler(dev, index, generation); }
 }
 
-pub unsafe fn Profiled.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+pub unsafe fn Profiled.buffer_device_address(dev: B.Device, slot: u32, generation: u32): u64 fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.buffer_device_address(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_mesh_pipeline(dev: B.Device, desc: &MeshPipelineDesc): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe {
         let r = try B.create_mesh_pipeline(dev, desc);
@@ -813,84 +814,84 @@ pub unsafe fn Profiled.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineD
     }
 }
 
-pub unsafe fn Profiled.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_mesh_pipeline(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_mesh_pipeline(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Profiled.cmd_set_mesh_pipeline(cl: B.CommandList, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Profiled.cmd_draw_mesh_tasks(cl: B.CommandList, x: u32, y: u32, z: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_DRAWS.fetch_add_wrapping(1);
     unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
 }
 
-pub unsafe fn Profiled.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+pub unsafe fn Profiled.get_blas_prebuild_info(dev: B.Device, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.get_blas_prebuild_info(dev, geoms, flags); }
 }
 
-pub unsafe fn Profiled.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+pub unsafe fn Profiled.get_tlas_prebuild_info(dev: B.Device, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.get_tlas_prebuild_info(dev, instance_count, flags); }
 }
 
-pub unsafe fn Profiled.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+pub unsafe fn Profiled.create_accel_struct(dev: B.Device, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.create_accel_struct(dev, kind, size); }
 }
 
-pub unsafe fn Profiled.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+pub unsafe fn Profiled.accel_struct_device_address(dev: B.Device, slot: u32, generation: u32): u64 {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.accel_struct_device_address(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Profiled.destroy_accel_struct(dev: B.Device, slot: u32, generation: u32) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_accel_struct(dev, slot, generation); }
 }
 
-pub unsafe fn Profiled.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Profiled.cmd_build_blas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); }
 }
 
-pub unsafe fn Profiled.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Profiled.cmd_build_tlas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); }
 }
 
-pub unsafe fn Profiled.cmd_accel_struct_barrier(cl: RawCommandList) {
+pub unsafe fn Profiled.cmd_accel_struct_barrier(cl: B.CommandList) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     discard PROF_BARRIERS.fetch_add_wrapping(1);
     unsafe { B.cmd_accel_struct_barrier(cl); }
 }
 
-pub unsafe fn Profiled.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+pub unsafe fn Profiled.cmd_set_shading_rate(cl: B.CommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); }
 }
 
-pub unsafe fn Profiled.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+pub unsafe fn Profiled.device_query_crash_report(dev: B.Device): GpuCrashReport {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.device_query_crash_report(dev); }
 }
 
-pub unsafe fn Profiled.destroy_queue(dev: RawDevice, q: RawQueue) {
+pub unsafe fn Profiled.destroy_queue(dev: B.Device, q: B.Queue) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_queue(dev, q); }
 }
 
-pub unsafe fn Profiled.destroy_device(dev: RawDevice) {
+pub unsafe fn Profiled.destroy_device(dev: B.Device) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_device(dev); }
 }
 
-pub unsafe fn Profiled.destroy_instance(inst: RawInstance) {
+pub unsafe fn Profiled.destroy_instance(inst: B.Instance) {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { B.destroy_instance(inst); }
 }
@@ -1061,236 +1062,243 @@ pub fn traced_snapshot(): ArrayList<TraceEvent> {
 
 pub struct Traced<B: Backend> impl Backend {}
 
+type Traced.Instance = B.Instance;
+type Traced.Device = B.Device;
+type Traced.Queue = B.Queue;
+type Traced.Swapchain = B.Swapchain;
+type Traced.CommandPool = B.CommandPool;
+type Traced.CommandList = B.CommandList;
+
 pub fn Traced.kind(): Picked { return B.kind(); }
-pub fn Traced.create_instance(desc: &InstanceDesc): RawInstance fails GpuError { return B.create_instance(desc); }
-pub unsafe fn Traced.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst { unsafe { return B.adapters(inst); } }
-pub unsafe fn Traced.open_device(inst: RawInstance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice fails GpuError {
+pub fn Traced.create_instance(desc: &InstanceDesc): B.Instance fails GpuError { return B.create_instance(desc); }
+pub unsafe fn Traced.adapters(inst: &B.Instance): Slice<AdapterInfo> from inst { unsafe { return B.adapters(inst); } }
+pub unsafe fn Traced.open_device(inst: B.Instance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice<B.Device, B.Queue> fails GpuError {
     record_trace(TraceOp.open_device, adapter_index as u64, 0);
     unsafe { return B.open_device(inst, adapter_index, desc); }
 }
-pub unsafe fn Traced.queue_id(q: RawQueue): QueueId { unsafe { return B.queue_id(q); } }
-pub unsafe fn Traced.queue_kind(q: RawQueue): QueueKind { unsafe { return B.queue_kind(q); } }
-pub unsafe fn Traced.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError { unsafe { return B.queue_signal(dev, q); } }
-pub unsafe fn Traced.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError { unsafe { return B.queue_wait_for(dev, q, wait_on); } }
-pub unsafe fn Traced.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial { unsafe { return B.queue_completed_serial(dev, q_id); } }
-pub unsafe fn Traced.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError { unsafe { return B.device_wait_serial(dev, sub, timeout_ns); } }
-pub unsafe fn Traced.device_arm_fence_event(dev: RawDevice, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError { unsafe { return B.device_arm_fence_event(dev, sub, event); } }
-pub unsafe fn Traced.device_wait_idle(dev: RawDevice) fails GpuError { unsafe { return B.device_wait_idle(dev); } }
-pub unsafe fn Traced.device_debug_messages(dev: RawDevice): u64 { unsafe { return B.device_debug_messages(dev); } }
-pub unsafe fn Traced.device_is_lost(dev: RawDevice): bool { unsafe { return B.device_is_lost(dev); } }
-pub unsafe fn Traced.device_lost_reason(dev: RawDevice): LostReason? { unsafe { return B.device_lost_reason(dev); } }
-pub unsafe fn Traced.create_swapchain(dev: RawDevice, gfx_q: RawQueue, window: &NativeWindow, desc: &SwapchainExDesc): RawSwapchain fails GpuError { unsafe { return B.create_swapchain(dev, gfx_q, window, desc); } }
-pub unsafe fn Traced.swapchain_extent(sc: RawSwapchain): Extent2D { unsafe { return B.swapchain_extent(sc); } }
-pub unsafe fn Traced.swapchain_format(sc: RawSwapchain): Format { unsafe { return B.swapchain_format(sc); } }
-pub unsafe fn Traced.swapchain_color_space(sc: RawSwapchain): ColorSpace { unsafe { return B.swapchain_color_space(sc); } }
-pub unsafe fn Traced.swapchain_tearing_enabled(sc: RawSwapchain): bool { unsafe { return B.swapchain_tearing_enabled(sc); } }
-pub unsafe fn Traced.swapchain_image_count(sc: RawSwapchain): u32 { unsafe { return B.swapchain_image_count(sc); } }
-pub unsafe fn Traced.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError { unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); } }
-pub unsafe fn Traced.swapchain_wait_handle(sc: RawSwapchain): usize? { unsafe { return B.swapchain_wait_handle(sc); } }
-pub unsafe fn Traced.swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error { unsafe { return B.swapchain_register_frame_wait(sc, cx); } }
-pub unsafe fn Traced.swapchain_native_handle(sc: RawSwapchain): usize? { unsafe { return B.swapchain_native_handle(sc); } }
-pub unsafe fn Traced.swapchain_resize(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, width: u32, height: u32) fails GpuError { unsafe { return B.swapchain_resize(dev, gfx_q, sc, width, height); } }
-pub unsafe fn Traced.swapchain_acquire(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, timeout_ns: u64): RawAcquired fails GpuError { unsafe { return B.swapchain_acquire(dev, gfx_q, sc, timeout_ns); } }
-pub unsafe fn Traced.swapchain_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+pub unsafe fn Traced.queue_id(q: B.Queue): QueueId { unsafe { return B.queue_id(q); } }
+pub unsafe fn Traced.queue_kind(q: B.Queue): QueueKind { unsafe { return B.queue_kind(q); } }
+pub unsafe fn Traced.queue_signal(dev: B.Device, q: B.Queue): Serial fails GpuError { unsafe { return B.queue_signal(dev, q); } }
+pub unsafe fn Traced.queue_wait_for(dev: B.Device, q: B.Queue, wait_on: Submission) fails GpuError { unsafe { return B.queue_wait_for(dev, q, wait_on); } }
+pub unsafe fn Traced.queue_completed_serial(dev: B.Device, q_id: QueueId): Serial { unsafe { return B.queue_completed_serial(dev, q_id); } }
+pub unsafe fn Traced.device_wait_serial(dev: B.Device, sub: Submission, timeout_ns: u64): bool fails GpuError { unsafe { return B.device_wait_serial(dev, sub, timeout_ns); } }
+pub unsafe fn Traced.device_arm_fence_event(dev: B.Device, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError { unsafe { return B.device_arm_fence_event(dev, sub, event); } }
+pub unsafe fn Traced.device_wait_idle(dev: B.Device) fails GpuError { unsafe { return B.device_wait_idle(dev); } }
+pub unsafe fn Traced.device_debug_messages(dev: B.Device): u64 { unsafe { return B.device_debug_messages(dev); } }
+pub unsafe fn Traced.device_is_lost(dev: B.Device): bool { unsafe { return B.device_is_lost(dev); } }
+pub unsafe fn Traced.device_lost_reason(dev: B.Device): LostReason? { unsafe { return B.device_lost_reason(dev); } }
+pub unsafe fn Traced.create_swapchain(dev: B.Device, gfx_q: B.Queue, window: &NativeWindow, desc: &SwapchainExDesc): B.Swapchain fails GpuError { unsafe { return B.create_swapchain(dev, gfx_q, window, desc); } }
+pub unsafe fn Traced.swapchain_extent(sc: B.Swapchain): Extent2D { unsafe { return B.swapchain_extent(sc); } }
+pub unsafe fn Traced.swapchain_format(sc: B.Swapchain): Format { unsafe { return B.swapchain_format(sc); } }
+pub unsafe fn Traced.swapchain_color_space(sc: B.Swapchain): ColorSpace { unsafe { return B.swapchain_color_space(sc); } }
+pub unsafe fn Traced.swapchain_tearing_enabled(sc: B.Swapchain): bool { unsafe { return B.swapchain_tearing_enabled(sc); } }
+pub unsafe fn Traced.swapchain_image_count(sc: B.Swapchain): u32 { unsafe { return B.swapchain_image_count(sc); } }
+pub unsafe fn Traced.swapchain_wait_for_frame(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError { unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); } }
+pub unsafe fn Traced.swapchain_wait_handle(sc: B.Swapchain): usize? { unsafe { return B.swapchain_wait_handle(sc); } }
+pub unsafe fn Traced.swapchain_register_frame_wait(sc: B.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error { unsafe { return B.swapchain_register_frame_wait(sc, cx); } }
+pub unsafe fn Traced.swapchain_native_handle(sc: B.Swapchain): usize? { unsafe { return B.swapchain_native_handle(sc); } }
+pub unsafe fn Traced.swapchain_resize(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, width: u32, height: u32) fails GpuError { unsafe { return B.swapchain_resize(dev, gfx_q, sc, width, height); } }
+pub unsafe fn Traced.swapchain_acquire(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, timeout_ns: u64): RawAcquired fails GpuError { unsafe { return B.swapchain_acquire(dev, gfx_q, sc, timeout_ns); } }
+pub unsafe fn Traced.swapchain_present(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
     record_trace(TraceOp.present, image_index as u64, dirty_rects.len() as u64);
     unsafe { return B.swapchain_present(dev, gfx_q, sc, image_index, dirty_rects); }
 }
-pub unsafe fn Traced.swapchain_submit_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, cl: RawCommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+pub unsafe fn Traced.swapchain_submit_present(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, cl: B.CommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
     record_trace(TraceOp.present, image_index as u64, dirty_rects.len() as u64);
     unsafe { return B.swapchain_submit_present(dev, gfx_q, sc, cl, image_index, dirty_rects); }
 }
-pub unsafe fn Traced.swapchain_skip(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32) fails GpuError { unsafe { return B.swapchain_skip(dev, gfx_q, sc, image_index); } }
-pub unsafe fn Traced.destroy_swapchain(sc: RawSwapchain) { unsafe { B.destroy_swapchain(sc); } }
-pub unsafe fn Traced.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.swapchain_skip(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32) fails GpuError { unsafe { return B.swapchain_skip(dev, gfx_q, sc, image_index); } }
+pub unsafe fn Traced.destroy_swapchain(sc: B.Swapchain) { unsafe { B.destroy_swapchain(sc); } }
+pub unsafe fn Traced.create_buffer(dev: B.Device, desc: &BufferDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_buffer, (*desc).size, 0);
     unsafe { return B.create_buffer(dev, desc); }
 }
-pub unsafe fn Traced.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_buffer(dev, slot, generation); } }
-pub unsafe fn Traced.write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError { unsafe { return B.write_buffer(dev, slot, generation, offset, data); } }
-pub unsafe fn Traced.read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError { unsafe { return B.read_buffer(dev, slot, generation, offset, dst); } }
-pub unsafe fn Traced.map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError { unsafe { return B.map_buffer(dev, slot, generation); } }
-pub unsafe fn Traced.flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError { unsafe { return B.flush_buffer(dev, slot, generation, offset, size); } }
-pub unsafe fn Traced.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.destroy_buffer(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_buffer(dev, slot, generation); } }
+pub unsafe fn Traced.write_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError { unsafe { return B.write_buffer(dev, slot, generation, offset, data); } }
+pub unsafe fn Traced.read_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError { unsafe { return B.read_buffer(dev, slot, generation, offset, dst); } }
+pub unsafe fn Traced.map_buffer(dev: B.Device, slot: u32, generation: u32): (u8*)? fails GpuError { unsafe { return B.map_buffer(dev, slot, generation); } }
+pub unsafe fn Traced.flush_buffer(dev: B.Device, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError { unsafe { return B.flush_buffer(dev, slot, generation, offset, size); } }
+pub unsafe fn Traced.create_heap(dev: B.Device, desc: &GpuHeapDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_heap, (*desc).size, 0);
     unsafe { return B.create_heap(dev, desc); }
 }
-pub unsafe fn Traced.destroy_heap(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_heap(dev, slot, generation); } }
-pub unsafe fn Traced.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError { unsafe { return B.buffer_alloc_requirements(dev, desc); } }
-pub unsafe fn Traced.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError { unsafe { return B.texture_alloc_requirements(dev, desc); } }
-pub unsafe fn Traced.create_buffer_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.destroy_heap(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_heap(dev, slot, generation); } }
+pub unsafe fn Traced.buffer_alloc_requirements(dev: B.Device, desc: &BufferDesc): AllocRequirements fails GpuError { unsafe { return B.buffer_alloc_requirements(dev, desc); } }
+pub unsafe fn Traced.texture_alloc_requirements(dev: B.Device, desc: &TextureExDesc): AllocRequirements fails GpuError { unsafe { return B.texture_alloc_requirements(dev, desc); } }
+pub unsafe fn Traced.create_buffer_placed(dev: B.Device, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_buffer, (*desc).size, offset);
     unsafe { return B.create_buffer_placed(dev, heap_slot, heap_gen, offset, desc); }
 }
-pub unsafe fn Traced.create_texture_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.create_texture_placed(dev: B.Device, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_texture, (*desc).width as u64, (*desc).height as u64);
     unsafe { return B.create_texture_placed(dev, heap_slot, heap_gen, offset, desc); }
 }
-pub unsafe fn Traced.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.create_texture(dev: B.Device, desc: &TextureExDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_texture, (*desc).width as u64, (*desc).height as u64);
     unsafe { return B.create_texture(dev, desc); }
 }
-pub unsafe fn Traced.destroy_texture(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_texture(dev, slot, generation); } }
-pub unsafe fn Traced.create_texture_view(dev: RawDevice, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError { unsafe { return B.create_texture_view(dev, tex_slot, tex_gen, desc); } }
-pub unsafe fn Traced.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_texture_view(dev, slot, generation); } }
-pub unsafe fn Traced.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError { unsafe { return B.create_sampler(dev, desc); } }
-pub unsafe fn Traced.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_sampler(dev, slot, generation); } }
-pub unsafe fn Traced.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError { unsafe { return B.create_bind_group_layout(dev, desc); } }
-pub unsafe fn Traced.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_bind_group_layout(dev, slot, generation); } }
-pub unsafe fn Traced.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError { unsafe { return B.create_bind_group(dev, desc); } }
-pub unsafe fn Traced.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_bind_group(dev, slot, generation); } }
-pub unsafe fn Traced.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.destroy_texture(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_texture(dev, slot, generation); } }
+pub unsafe fn Traced.create_texture_view(dev: B.Device, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError { unsafe { return B.create_texture_view(dev, tex_slot, tex_gen, desc); } }
+pub unsafe fn Traced.destroy_texture_view(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_texture_view(dev, slot, generation); } }
+pub unsafe fn Traced.create_sampler(dev: B.Device, desc: &SamplerExDesc): RawSlot fails GpuError { unsafe { return B.create_sampler(dev, desc); } }
+pub unsafe fn Traced.destroy_sampler(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_sampler(dev, slot, generation); } }
+pub unsafe fn Traced.create_bind_group_layout(dev: B.Device, desc: &BindGroupLayoutDesc): RawSlot fails GpuError { unsafe { return B.create_bind_group_layout(dev, desc); } }
+pub unsafe fn Traced.destroy_bind_group_layout(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_bind_group_layout(dev, slot, generation); } }
+pub unsafe fn Traced.create_bind_group(dev: B.Device, desc: &BindGroupDesc): RawSlot fails GpuError { unsafe { return B.create_bind_group(dev, desc); } }
+pub unsafe fn Traced.destroy_bind_group(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_bind_group(dev, slot, generation); } }
+pub unsafe fn Traced.create_graphics_pipeline(dev: B.Device, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_pipeline, 0, 0);
     unsafe { return B.create_graphics_pipeline(dev, desc); }
 }
-pub unsafe fn Traced.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_graphics_pipeline(dev, slot, generation); } }
-pub unsafe fn Traced.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Traced.destroy_graphics_pipeline(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_graphics_pipeline(dev, slot, generation); } }
+pub unsafe fn Traced.create_compute_pipeline(dev: B.Device, desc: &ComputePipelineDesc): RawSlot fails GpuError {
     record_trace(TraceOp.create_pipeline, 1, 0);
     unsafe { return B.create_compute_pipeline(dev, desc); }
 }
-pub unsafe fn Traced.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_compute_pipeline(dev, slot, generation); } }
-pub unsafe fn Traced.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError { unsafe { return B.create_command_pool(dev, kind); } }
-pub unsafe fn Traced.destroy_command_pool(pool: RawCommandPool) { unsafe { B.destroy_command_pool(pool); } }
-pub unsafe fn Traced.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError { unsafe { return B.cmd_begin(dev, pool); } }
-pub unsafe fn Traced.cmd_abandon(cl: RawCommandList) { unsafe { B.cmd_abandon(cl); } }
-pub unsafe fn Traced.cmd_fault(cl: RawCommandList, err: GpuError) { unsafe { B.cmd_fault(cl, err); } }
-pub unsafe fn Traced.cmd_barriers(cl: RawCommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) {
+pub unsafe fn Traced.destroy_compute_pipeline(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_compute_pipeline(dev, slot, generation); } }
+pub unsafe fn Traced.create_command_pool(dev: B.Device, kind: QueueKind): B.CommandPool fails GpuError { unsafe { return B.create_command_pool(dev, kind); } }
+pub unsafe fn Traced.destroy_command_pool(pool: B.CommandPool) { unsafe { B.destroy_command_pool(pool); } }
+pub unsafe fn Traced.cmd_begin(dev: B.Device, pool: B.CommandPool): B.CommandList fails GpuError { unsafe { return B.cmd_begin(dev, pool); } }
+pub unsafe fn Traced.cmd_abandon(cl: B.CommandList) { unsafe { B.cmd_abandon(cl); } }
+pub unsafe fn Traced.cmd_fault(cl: B.CommandList, err: GpuError) { unsafe { B.cmd_fault(cl, err); } }
+pub unsafe fn Traced.cmd_barriers(cl: B.CommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) {
     record_trace(TraceOp.cmd_barriers, tex_barriers.len() as u64, buf_barriers.len() as u64);
     unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); }
 }
-pub unsafe fn Traced.cmd_aliasing_barriers(cl: RawCommandList, barriers: Slice<AliasingBarrier>) {
+pub unsafe fn Traced.cmd_aliasing_barriers(cl: B.CommandList, barriers: Slice<AliasingBarrier>) {
     record_trace(TraceOp.cmd_aliasing_barriers, barriers.len() as u64, 0);
     unsafe { B.cmd_aliasing_barriers(cl, barriers); }
 }
-pub unsafe fn Traced.cmd_copy_buffer(cl: RawCommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) { unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); } }
-pub unsafe fn Traced.cmd_copy_buffer_to_texture(cl: RawCommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
-pub unsafe fn Traced.cmd_copy_texture_to_buffer(cl: RawCommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
-pub unsafe fn Traced.cmd_copy_texture_to_texture(cl: RawCommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) { unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); } }
-pub unsafe fn Traced.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) { unsafe { B.cmd_begin_render_pass(cl, desc); } }
-pub unsafe fn Traced.cmd_end_render_pass(cl: RawCommandList) { unsafe { B.cmd_end_render_pass(cl); } }
-pub unsafe fn Traced.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); } }
-pub unsafe fn Traced.cmd_set_viewport(cl: RawCommandList, vp: Viewport) { unsafe { B.cmd_set_viewport(cl, vp); } }
-pub unsafe fn Traced.cmd_set_scissor(cl: RawCommandList, sc: Scissor) { unsafe { B.cmd_set_scissor(cl, sc); } }
-pub unsafe fn Traced.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) { unsafe { B.cmd_set_stencil_reference(cl, reference); } }
-pub unsafe fn Traced.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) { unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); } }
-pub unsafe fn Traced.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_push_constants(cl, offset, data); } }
-pub unsafe fn Traced.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); } }
-pub unsafe fn Traced.cmd_set_graphics_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); } }
-pub unsafe fn Traced.cmd_set_vertex_buffer(cl: RawCommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) { unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); } }
-pub unsafe fn Traced.cmd_set_index_buffer(cl: RawCommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) { unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); } }
-pub unsafe fn Traced.cmd_draw(cl: RawCommandList, args: DrawArgs) {
+pub unsafe fn Traced.cmd_copy_buffer(cl: B.CommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) { unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); } }
+pub unsafe fn Traced.cmd_copy_buffer_to_texture(cl: B.CommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
+pub unsafe fn Traced.cmd_copy_texture_to_buffer(cl: B.CommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
+pub unsafe fn Traced.cmd_copy_texture_to_texture(cl: B.CommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) { unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); } }
+pub unsafe fn Traced.cmd_begin_render_pass(cl: B.CommandList, desc: &MultiRenderPassDesc) { unsafe { B.cmd_begin_render_pass(cl, desc); } }
+pub unsafe fn Traced.cmd_end_render_pass(cl: B.CommandList) { unsafe { B.cmd_end_render_pass(cl); } }
+pub unsafe fn Traced.cmd_set_graphics_pipeline(cl: B.CommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); } }
+pub unsafe fn Traced.cmd_set_viewport(cl: B.CommandList, vp: Viewport) { unsafe { B.cmd_set_viewport(cl, vp); } }
+pub unsafe fn Traced.cmd_set_scissor(cl: B.CommandList, sc: Scissor) { unsafe { B.cmd_set_scissor(cl, sc); } }
+pub unsafe fn Traced.cmd_set_stencil_reference(cl: B.CommandList, reference: u32) { unsafe { B.cmd_set_stencil_reference(cl, reference); } }
+pub unsafe fn Traced.cmd_set_blend_constants(cl: B.CommandList, r: f32, g: f32, b: f32, a: f32) { unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); } }
+pub unsafe fn Traced.cmd_set_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_push_constants(cl, offset, data); } }
+pub unsafe fn Traced.cmd_set_graphics_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); } }
+pub unsafe fn Traced.cmd_set_graphics_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); } }
+pub unsafe fn Traced.cmd_set_vertex_buffer(cl: B.CommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) { unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); } }
+pub unsafe fn Traced.cmd_set_index_buffer(cl: B.CommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) { unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); } }
+pub unsafe fn Traced.cmd_draw(cl: B.CommandList, args: DrawArgs) {
     record_trace(TraceOp.draw, args.vertex_count as u64, args.instance_count as u64);
     unsafe { B.cmd_draw(cl, args); }
 }
-pub unsafe fn Traced.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) {
+pub unsafe fn Traced.cmd_draw_indexed(cl: B.CommandList, args: DrawIndexedArgs) {
     record_trace(TraceOp.draw, args.index_count as u64, args.instance_count as u64);
     unsafe { B.cmd_draw_indexed(cl, args); }
 }
-pub unsafe fn Traced.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); } }
-pub unsafe fn Traced.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_compute_push_constants(cl, offset, data); } }
-pub unsafe fn Traced.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); } }
-pub unsafe fn Traced.cmd_set_compute_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); } }
-pub unsafe fn Traced.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Traced.cmd_set_compute_pipeline(cl: B.CommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); } }
+pub unsafe fn Traced.cmd_set_compute_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_compute_push_constants(cl, offset, data); } }
+pub unsafe fn Traced.cmd_set_compute_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); } }
+pub unsafe fn Traced.cmd_set_compute_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); } }
+pub unsafe fn Traced.cmd_dispatch(cl: B.CommandList, x: u32, y: u32, z: u32) {
     record_trace(TraceOp.dispatch, x as u64, y as u64);
     unsafe { B.cmd_dispatch(cl, x, y, z); }
 }
-pub unsafe fn Traced.device_timestamp_period_ns(dev: RawDevice): f64 { unsafe { return B.device_timestamp_period_ns(dev); } }
-pub unsafe fn Traced.device_cache_fingerprint(dev: RawDevice): CacheFingerprint { unsafe { return B.device_cache_fingerprint(dev); } }
-pub unsafe fn Traced.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError { unsafe { return B.create_query_pool(dev, count); } }
-pub unsafe fn Traced.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_query_pool(dev, slot, generation); } }
-pub unsafe fn Traced.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError { unsafe { return B.create_pipeline_cache(dev, initial_data); } }
-pub unsafe fn Traced.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError { unsafe { return B.export_pipeline_cache(dev, slot, generation); } }
-pub unsafe fn Traced.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_pipeline_cache(dev, slot, generation); } }
-pub unsafe fn Traced.cmd_push_label(cl: RawCommandList, name: StringView) { unsafe { B.cmd_push_label(cl, name); } }
-pub unsafe fn Traced.cmd_pop_label(cl: RawCommandList) { unsafe { B.cmd_pop_label(cl); } }
-pub unsafe fn Traced.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) { unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); } }
-pub unsafe fn Traced.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) { unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); } }
-pub unsafe fn Traced.cmd_resolve_queries(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) { unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); } }
-pub unsafe fn Traced.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Traced.device_timestamp_period_ns(dev: B.Device): f64 { unsafe { return B.device_timestamp_period_ns(dev); } }
+pub unsafe fn Traced.device_cache_fingerprint(dev: B.Device): CacheFingerprint { unsafe { return B.device_cache_fingerprint(dev); } }
+pub unsafe fn Traced.create_query_pool(dev: B.Device, count: u32): RawSlot fails GpuError { unsafe { return B.create_query_pool(dev, count); } }
+pub unsafe fn Traced.destroy_query_pool(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_query_pool(dev, slot, generation); } }
+pub unsafe fn Traced.create_pipeline_cache(dev: B.Device, initial_data: Slice<u8>): RawSlot fails GpuError { unsafe { return B.create_pipeline_cache(dev, initial_data); } }
+pub unsafe fn Traced.export_pipeline_cache(dev: B.Device, slot: u32, generation: u32): ArrayList<u8> fails GpuError { unsafe { return B.export_pipeline_cache(dev, slot, generation); } }
+pub unsafe fn Traced.destroy_pipeline_cache(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_pipeline_cache(dev, slot, generation); } }
+pub unsafe fn Traced.cmd_push_label(cl: B.CommandList, name: StringView) { unsafe { B.cmd_push_label(cl, name); } }
+pub unsafe fn Traced.cmd_pop_label(cl: B.CommandList) { unsafe { B.cmd_pop_label(cl); } }
+pub unsafe fn Traced.cmd_reset_query_pool(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) { unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); } }
+pub unsafe fn Traced.cmd_write_timestamp(cl: B.CommandList, pool_slot: u32, pool_gen: u32, index: u32) { unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); } }
+pub unsafe fn Traced.cmd_resolve_queries(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) { unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); } }
+pub unsafe fn Traced.cmd_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     record_trace(TraceOp.draw, offset, 0);
     unsafe { B.cmd_draw_indirect(cl, buf_slot, buf_gen, offset); }
 }
-pub unsafe fn Traced.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Traced.cmd_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     record_trace(TraceOp.draw, offset, 1);
     unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); }
 }
-pub unsafe fn Traced.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Traced.cmd_multi_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     record_trace(TraceOp.draw, draw_count as u64, offset);
     unsafe { B.cmd_multi_draw_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
 }
-pub unsafe fn Traced.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Traced.cmd_multi_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     record_trace(TraceOp.draw, draw_count as u64, offset);
     unsafe { B.cmd_multi_draw_indexed_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); }
 }
-pub unsafe fn Traced.cmd_draw_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
+pub unsafe fn Traced.cmd_draw_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
     record_trace(TraceOp.draw, max_draw_count as u64, arg_offset);
     unsafe { B.cmd_draw_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
-pub unsafe fn Traced.cmd_draw_indexed_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
+pub unsafe fn Traced.cmd_draw_indexed_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) {
     record_trace(TraceOp.draw, max_draw_count as u64, arg_offset);
     unsafe { B.cmd_draw_indexed_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
-pub unsafe fn Traced.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Traced.cmd_dispatch_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
     record_trace(TraceOp.dispatch, offset, 0);
     unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); }
 }
-pub unsafe fn Traced.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
+pub unsafe fn Traced.queue_submit(dev: B.Device, q: B.Queue, cl: B.CommandList): Serial fails GpuError {
     unsafe {
         let s = try B.queue_submit(dev, q, cl);
         record_trace(TraceOp.submit, s.repr(), 1);
         return ok(s);
     }
 }
-pub unsafe fn Traced.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError {
+pub unsafe fn Traced.queue_submit_batch(dev: B.Device, q: B.Queue, lists: Slice<B.CommandList>): Serial fails GpuError {
     unsafe {
         let s = try B.queue_submit_batch(dev, q, lists);
         record_trace(TraceOp.submit, s.repr(), lists.len() as u64);
         return ok(s);
     }
 }
-pub unsafe fn Traced.device_reap_completed(dev: RawDevice) { unsafe { B.device_reap_completed(dev); } }
-pub unsafe fn Traced.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Traced.device_reap_completed(dev: B.Device) { unsafe { B.device_reap_completed(dev); } }
+pub unsafe fn Traced.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<B.Device, B.Queue> fails GpuError {
     record_trace(TraceOp.open_device, 1, 0);
     unsafe { return B.adopt_device(desc); }
 }
-pub unsafe fn Traced.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError { unsafe { return B.adopt_texture(dev, native_handle, desc); } }
-pub unsafe fn Traced.device_native_handle(dev: RawDevice): usize? { unsafe { return B.device_native_handle(dev); } }
-pub unsafe fn Traced.device_native_instance_handle(dev: RawDevice): usize? { unsafe { return B.device_native_instance_handle(dev); } }
-pub unsafe fn Traced.device_native_physical_handle(dev: RawDevice): usize? { unsafe { return B.device_native_physical_handle(dev); } }
-pub unsafe fn Traced.queue_native_handle(q: RawQueue): usize? { unsafe { return B.queue_native_handle(q); } }
-pub unsafe fn Traced.queue_native_family(q: RawQueue): u32 { unsafe { return B.queue_native_family(q); } }
-pub unsafe fn Traced.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? { unsafe { return B.texture_native_handle(dev, slot, generation); } }
-pub unsafe fn Traced.external_interop_caps(dev: RawDevice): ExternalInteropCaps { unsafe { return B.external_interop_caps(dev); } }
-pub unsafe fn Traced.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError { unsafe { return B.create_exportable_dmabuf_texture(dev, desc); } }
-pub unsafe fn Traced.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError { unsafe { return B.import_dmabuf_texture(dev, desc); } }
-pub unsafe fn Traced.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError { unsafe { return B.queue_export_sync_fd(dev, q, kind); } }
-pub unsafe fn Traced.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd_in: i32, kind: ExternalSyncKind) fails GpuError { unsafe { return B.queue_import_wait_sync_fd(dev, q, fd_in, kind); } }
-pub unsafe fn Traced.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_texture(dev, view_slot, view_gen); } }
-pub unsafe fn Traced.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) { unsafe { B.unregister_bindless_texture(dev, index, generation); } }
-pub unsafe fn Traced.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_buffer(dev, buf_slot, buf_gen, offset, size, stride); } }
-pub unsafe fn Traced.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) { unsafe { B.unregister_bindless_buffer(dev, index, generation); } }
-pub unsafe fn Traced.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_sampler(dev, samp_slot, samp_gen); } }
-pub unsafe fn Traced.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) { unsafe { B.unregister_bindless_sampler(dev, index, generation); } }
-pub unsafe fn Traced.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError { unsafe { return B.buffer_device_address(dev, slot, generation); } }
-pub unsafe fn Traced.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError { unsafe { return B.create_mesh_pipeline(dev, desc); } }
-pub unsafe fn Traced.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_mesh_pipeline(dev, slot, generation); } }
-pub unsafe fn Traced.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); } }
-pub unsafe fn Traced.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Traced.adopt_texture(dev: B.Device, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError { unsafe { return B.adopt_texture(dev, native_handle, desc); } }
+pub unsafe fn Traced.device_native_handle(dev: B.Device): usize? { unsafe { return B.device_native_handle(dev); } }
+pub unsafe fn Traced.device_native_instance_handle(dev: B.Device): usize? { unsafe { return B.device_native_instance_handle(dev); } }
+pub unsafe fn Traced.device_native_physical_handle(dev: B.Device): usize? { unsafe { return B.device_native_physical_handle(dev); } }
+pub unsafe fn Traced.queue_native_handle(q: B.Queue): usize? { unsafe { return B.queue_native_handle(q); } }
+pub unsafe fn Traced.queue_native_family(q: B.Queue): u32 { unsafe { return B.queue_native_family(q); } }
+pub unsafe fn Traced.texture_native_handle(dev: B.Device, slot: u32, generation: u32): usize? { unsafe { return B.texture_native_handle(dev, slot, generation); } }
+pub unsafe fn Traced.external_interop_caps(dev: B.Device): ExternalInteropCaps { unsafe { return B.external_interop_caps(dev); } }
+pub unsafe fn Traced.create_exportable_dmabuf_texture(dev: B.Device, desc: &TextureExDesc): RawExportedDmabuf fails GpuError { unsafe { return B.create_exportable_dmabuf_texture(dev, desc); } }
+pub unsafe fn Traced.import_dmabuf_texture(dev: B.Device, desc: &DmabufImportDesc): RawSlot fails GpuError { unsafe { return B.import_dmabuf_texture(dev, desc); } }
+pub unsafe fn Traced.queue_export_sync_fd(dev: B.Device, q: B.Queue, kind: ExternalSyncKind): i32 fails GpuError { unsafe { return B.queue_export_sync_fd(dev, q, kind); } }
+pub unsafe fn Traced.queue_import_wait_sync_fd(dev: B.Device, q: B.Queue, fd_in: i32, kind: ExternalSyncKind) fails GpuError { unsafe { return B.queue_import_wait_sync_fd(dev, q, fd_in, kind); } }
+pub unsafe fn Traced.register_bindless_texture(dev: B.Device, view_slot: u32, view_gen: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_texture(dev, view_slot, view_gen); } }
+pub unsafe fn Traced.unregister_bindless_texture(dev: B.Device, index: u32, generation: u32) { unsafe { B.unregister_bindless_texture(dev, index, generation); } }
+pub unsafe fn Traced.register_bindless_buffer(dev: B.Device, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_buffer(dev, buf_slot, buf_gen, offset, size, stride); } }
+pub unsafe fn Traced.unregister_bindless_buffer(dev: B.Device, index: u32, generation: u32) { unsafe { B.unregister_bindless_buffer(dev, index, generation); } }
+pub unsafe fn Traced.register_bindless_sampler(dev: B.Device, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError { unsafe { return B.register_bindless_sampler(dev, samp_slot, samp_gen); } }
+pub unsafe fn Traced.unregister_bindless_sampler(dev: B.Device, index: u32, generation: u32) { unsafe { B.unregister_bindless_sampler(dev, index, generation); } }
+pub unsafe fn Traced.buffer_device_address(dev: B.Device, slot: u32, generation: u32): u64 fails GpuError { unsafe { return B.buffer_device_address(dev, slot, generation); } }
+pub unsafe fn Traced.create_mesh_pipeline(dev: B.Device, desc: &MeshPipelineDesc): RawSlot fails GpuError { unsafe { return B.create_mesh_pipeline(dev, desc); } }
+pub unsafe fn Traced.destroy_mesh_pipeline(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_mesh_pipeline(dev, slot, generation); } }
+pub unsafe fn Traced.cmd_set_mesh_pipeline(cl: B.CommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); } }
+pub unsafe fn Traced.cmd_draw_mesh_tasks(cl: B.CommandList, x: u32, y: u32, z: u32) {
     record_trace(TraceOp.draw, x as u64, y as u64);
     unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
 }
-pub unsafe fn Traced.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_blas_prebuild_info(dev, geoms, flags); } }
-pub unsafe fn Traced.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_tlas_prebuild_info(dev, instance_count, flags); } }
-pub unsafe fn Traced.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError { unsafe { return B.create_accel_struct(dev, kind, size); } }
-pub unsafe fn Traced.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 { unsafe { return B.accel_struct_device_address(dev, slot, generation); } }
-pub unsafe fn Traced.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) { unsafe { B.destroy_accel_struct(dev, slot, generation); } }
-pub unsafe fn Traced.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); } }
-pub unsafe fn Traced.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); } }
-pub unsafe fn Traced.cmd_accel_struct_barrier(cl: RawCommandList) { unsafe { B.cmd_accel_struct_barrier(cl); } }
-pub unsafe fn Traced.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) { unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); } }
-pub unsafe fn Traced.device_query_crash_report(dev: RawDevice): GpuCrashReport { unsafe { return B.device_query_crash_report(dev); } }
-pub unsafe fn Traced.destroy_queue(dev: RawDevice, q: RawQueue) { unsafe { B.destroy_queue(dev, q); } }
-pub unsafe fn Traced.destroy_device(dev: RawDevice) { unsafe { B.destroy_device(dev); } }
-pub unsafe fn Traced.destroy_instance(inst: RawInstance) { unsafe { B.destroy_instance(inst); } }
+pub unsafe fn Traced.get_blas_prebuild_info(dev: B.Device, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_blas_prebuild_info(dev, geoms, flags); } }
+pub unsafe fn Traced.get_tlas_prebuild_info(dev: B.Device, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError { unsafe { return B.get_tlas_prebuild_info(dev, instance_count, flags); } }
+pub unsafe fn Traced.create_accel_struct(dev: B.Device, kind: AccelStructKind, size: u64): RawSlot fails GpuError { unsafe { return B.create_accel_struct(dev, kind, size); } }
+pub unsafe fn Traced.accel_struct_device_address(dev: B.Device, slot: u32, generation: u32): u64 { unsafe { return B.accel_struct_device_address(dev, slot, generation); } }
+pub unsafe fn Traced.destroy_accel_struct(dev: B.Device, slot: u32, generation: u32) { unsafe { B.destroy_accel_struct(dev, slot, generation); } }
+pub unsafe fn Traced.cmd_build_blas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); } }
+pub unsafe fn Traced.cmd_build_tlas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) { unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); } }
+pub unsafe fn Traced.cmd_accel_struct_barrier(cl: B.CommandList) { unsafe { B.cmd_accel_struct_barrier(cl); } }
+pub unsafe fn Traced.cmd_set_shading_rate(cl: B.CommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) { unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); } }
+pub unsafe fn Traced.device_query_crash_report(dev: B.Device): GpuCrashReport { unsafe { return B.device_query_crash_report(dev); } }
+pub unsafe fn Traced.destroy_queue(dev: B.Device, q: B.Queue) { unsafe { B.destroy_queue(dev, q); } }
+pub unsafe fn Traced.destroy_device(dev: B.Device) { unsafe { B.destroy_device(dev); } }
+pub unsafe fn Traced.destroy_instance(inst: B.Instance) { unsafe { B.destroy_instance(inst); } }
 
 // =========================================================================
 // Budgeted<B> — Soft GPU VRAM/allocation budget cap decorator
@@ -1316,9 +1324,14 @@ struct BudgetEntry {
     bytes: u64;
 }
 
-struct BudgetDevice {
-    inner: RawDevice;
+pub struct BudgetDevice<B: Backend> {
+    inner: B.Device;
     entries: Mutex<ArrayList<BudgetEntry>>;
+}
+
+/// Typed wrapper for a Budgeted device; internal `entries` mutex and inner `B.Device` live handle are safe to share/transfer via `Device<Budgeted<B>>`.
+pub struct BudgetDeviceRef<B: Backend> impl unsafe Share, unsafe Transfer {
+    ptr: BudgetDevice<B>*;
 }
 
 pub fn budgeted_set_limit(bytes: u64) {
@@ -1371,7 +1384,7 @@ fn budget_release_bytes(bytes: u64) {
     BUDGET_SPIN.store(0);
 }
 
-fn budget_record(bd: &BudgetDevice, kind: u8, rs: RawSlot, bytes: u64) {
+fn budget_record<B: Backend>(bd: &BudgetDevice<B>, kind: u8, rs: RawSlot, bytes: u64) {
     var g = bd.entries.lock();
     discard g.get_mut().try_push(BudgetEntry {
         kind: kind,
@@ -1381,7 +1394,7 @@ fn budget_record(bd: &BudgetDevice, kind: u8, rs: RawSlot, bytes: u64) {
     });
 }
 
-fn budget_unrecord(bd: &BudgetDevice, kind: u8, slot: u32, generation: u32) {
+fn budget_unrecord<B: Backend>(bd: &BudgetDevice<B>, kind: u8, slot: u32, generation: u32) {
     var bytes: u64 = 0;
     {
         var g = bd.entries.lock();
@@ -1404,20 +1417,27 @@ fn budget_unrecord(bd: &BudgetDevice, kind: u8, slot: u32, generation: u32) {
 
 pub struct Budgeted<B: Backend> impl Backend {}
 
-pub fn Budgeted.kind(): Picked { return B.kind(); }
-pub fn Budgeted.create_instance(desc: &InstanceDesc): RawInstance fails GpuError { return B.create_instance(desc); }
-pub unsafe fn Budgeted.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst { unsafe { return B.adapters(inst); } }
+type Budgeted.Instance = B.Instance;
+type Budgeted.Device = BudgetDeviceRef<B>;
+type Budgeted.Queue = B.Queue;
+type Budgeted.Swapchain = B.Swapchain;
+type Budgeted.CommandPool = B.CommandPool;
+type Budgeted.CommandList = B.CommandList;
 
-pub unsafe fn Budgeted.open_device(inst: RawInstance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice fails GpuError {
+pub fn Budgeted.kind(): Picked { return B.kind(); }
+pub fn Budgeted.create_instance(desc: &InstanceDesc): B.Instance fails GpuError { return B.create_instance(desc); }
+pub unsafe fn Budgeted.adapters(inst: &B.Instance): Slice<AdapterInfo> from inst { unsafe { return B.adapters(inst); } }
+
+pub unsafe fn Budgeted.open_device(inst: B.Instance, adapter_index: u32, desc: &DeviceDesc): OpenedDevice<BudgetDeviceRef<B>, B.Queue> fails GpuError {
     unsafe {
         let opened = try B.open_device(inst, adapter_index, desc);
-        match box_raw<BudgetDevice>(BudgetDevice {
+        match box_raw<BudgetDevice<B>>(BudgetDevice<B> {
             inner: opened.device,
             entries: Mutex<ArrayList<BudgetEntry>>.new(ArrayList<BudgetEntry>.new()),
         }) {
             ok(ptr) => {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: ptr },
+                return ok(OpenedDevice<BudgetDeviceRef<B>, B.Queue> {
+                    device: BudgetDeviceRef<B> { ptr: ptr },
                     graphics: opened.graphics,
                     compute: opened.compute,
                     copy: opened.copy,
@@ -1435,67 +1455,67 @@ pub unsafe fn Budgeted.open_device(inst: RawInstance, adapter_index: u32, desc: 
     }
 }
 
-pub unsafe fn Budgeted.queue_id(q: RawQueue): QueueId { unsafe { return B.queue_id(q); } }
-pub unsafe fn Budgeted.queue_kind(q: RawQueue): QueueKind { unsafe { return B.queue_kind(q); } }
-pub unsafe fn Budgeted.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
-    unsafe { return B.queue_signal((*dev.ptr.cast<BudgetDevice>()).inner, q); }
+pub unsafe fn Budgeted.queue_id(q: B.Queue): QueueId { unsafe { return B.queue_id(q); } }
+pub unsafe fn Budgeted.queue_kind(q: B.Queue): QueueKind { unsafe { return B.queue_kind(q); } }
+pub unsafe fn Budgeted.queue_signal(dev: BudgetDeviceRef<B>, q: B.Queue): Serial fails GpuError {
+    unsafe { return B.queue_signal((*dev.ptr).inner, q); }
 }
-pub unsafe fn Budgeted.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
-    unsafe { return B.queue_wait_for((*dev.ptr.cast<BudgetDevice>()).inner, q, wait_on); }
+pub unsafe fn Budgeted.queue_wait_for(dev: BudgetDeviceRef<B>, q: B.Queue, wait_on: Submission) fails GpuError {
+    unsafe { return B.queue_wait_for((*dev.ptr).inner, q, wait_on); }
 }
-pub unsafe fn Budgeted.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
-    unsafe { return B.queue_completed_serial((*dev.ptr.cast<BudgetDevice>()).inner, q_id); }
+pub unsafe fn Budgeted.queue_completed_serial(dev: BudgetDeviceRef<B>, q_id: QueueId): Serial {
+    unsafe { return B.queue_completed_serial((*dev.ptr).inner, q_id); }
 }
-pub unsafe fn Budgeted.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
-    unsafe { return B.device_wait_serial((*dev.ptr.cast<BudgetDevice>()).inner, sub, timeout_ns); }
+pub unsafe fn Budgeted.device_wait_serial(dev: BudgetDeviceRef<B>, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    unsafe { return B.device_wait_serial((*dev.ptr).inner, sub, timeout_ns); }
 }
-pub unsafe fn Budgeted.device_arm_fence_event(dev: RawDevice, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError {
-    unsafe { return B.device_arm_fence_event((*dev.ptr.cast<BudgetDevice>()).inner, sub, event); }
+pub unsafe fn Budgeted.device_arm_fence_event(dev: BudgetDeviceRef<B>, sub: Submission, event: &AtomicShared<wait::WaitHandle>): bool fails GpuError {
+    unsafe { return B.device_arm_fence_event((*dev.ptr).inner, sub, event); }
 }
-pub unsafe fn Budgeted.device_wait_idle(dev: RawDevice) fails GpuError {
-    unsafe { return B.device_wait_idle((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_wait_idle(dev: BudgetDeviceRef<B>) fails GpuError {
+    unsafe { return B.device_wait_idle((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.device_debug_messages(dev: RawDevice): u64 {
-    unsafe { return B.device_debug_messages((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_debug_messages(dev: BudgetDeviceRef<B>): u64 {
+    unsafe { return B.device_debug_messages((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.device_is_lost(dev: RawDevice): bool {
-    unsafe { return B.device_is_lost((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_is_lost(dev: BudgetDeviceRef<B>): bool {
+    unsafe { return B.device_is_lost((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.device_lost_reason(dev: RawDevice): LostReason? {
-    unsafe { return B.device_lost_reason((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_lost_reason(dev: BudgetDeviceRef<B>): LostReason? {
+    unsafe { return B.device_lost_reason((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.create_swapchain(dev: RawDevice, gfx_q: RawQueue, window: &NativeWindow, desc: &SwapchainExDesc): RawSwapchain fails GpuError {
-    unsafe { return B.create_swapchain((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, window, desc); }
+pub unsafe fn Budgeted.create_swapchain(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, window: &NativeWindow, desc: &SwapchainExDesc): B.Swapchain fails GpuError {
+    unsafe { return B.create_swapchain((*dev.ptr).inner, gfx_q, window, desc); }
 }
-pub unsafe fn Budgeted.swapchain_extent(sc: RawSwapchain): Extent2D { unsafe { return B.swapchain_extent(sc); } }
-pub unsafe fn Budgeted.swapchain_format(sc: RawSwapchain): Format { unsafe { return B.swapchain_format(sc); } }
-pub unsafe fn Budgeted.swapchain_color_space(sc: RawSwapchain): ColorSpace { unsafe { return B.swapchain_color_space(sc); } }
-pub unsafe fn Budgeted.swapchain_tearing_enabled(sc: RawSwapchain): bool { unsafe { return B.swapchain_tearing_enabled(sc); } }
-pub unsafe fn Budgeted.swapchain_image_count(sc: RawSwapchain): u32 { unsafe { return B.swapchain_image_count(sc); } }
-pub unsafe fn Budgeted.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError { unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); } }
-pub unsafe fn Budgeted.swapchain_wait_handle(sc: RawSwapchain): usize? { unsafe { return B.swapchain_wait_handle(sc); } }
-pub unsafe fn Budgeted.swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error { unsafe { return B.swapchain_register_frame_wait(sc, cx); } }
-pub unsafe fn Budgeted.swapchain_native_handle(sc: RawSwapchain): usize? { unsafe { return B.swapchain_native_handle(sc); } }
-pub unsafe fn Budgeted.swapchain_resize(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, width: u32, height: u32) fails GpuError {
-    unsafe { return B.swapchain_resize((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, sc, width, height); }
+pub unsafe fn Budgeted.swapchain_extent(sc: B.Swapchain): Extent2D { unsafe { return B.swapchain_extent(sc); } }
+pub unsafe fn Budgeted.swapchain_format(sc: B.Swapchain): Format { unsafe { return B.swapchain_format(sc); } }
+pub unsafe fn Budgeted.swapchain_color_space(sc: B.Swapchain): ColorSpace { unsafe { return B.swapchain_color_space(sc); } }
+pub unsafe fn Budgeted.swapchain_tearing_enabled(sc: B.Swapchain): bool { unsafe { return B.swapchain_tearing_enabled(sc); } }
+pub unsafe fn Budgeted.swapchain_image_count(sc: B.Swapchain): u32 { unsafe { return B.swapchain_image_count(sc); } }
+pub unsafe fn Budgeted.swapchain_wait_for_frame(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError { unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); } }
+pub unsafe fn Budgeted.swapchain_wait_handle(sc: B.Swapchain): usize? { unsafe { return B.swapchain_wait_handle(sc); } }
+pub unsafe fn Budgeted.swapchain_register_frame_wait(sc: B.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error { unsafe { return B.swapchain_register_frame_wait(sc, cx); } }
+pub unsafe fn Budgeted.swapchain_native_handle(sc: B.Swapchain): usize? { unsafe { return B.swapchain_native_handle(sc); } }
+pub unsafe fn Budgeted.swapchain_resize(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, width: u32, height: u32) fails GpuError {
+    unsafe { return B.swapchain_resize((*dev.ptr).inner, gfx_q, sc, width, height); }
 }
-pub unsafe fn Budgeted.swapchain_acquire(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, timeout_ns: u64): RawAcquired fails GpuError {
-    unsafe { return B.swapchain_acquire((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, sc, timeout_ns); }
+pub unsafe fn Budgeted.swapchain_acquire(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, timeout_ns: u64): RawAcquired fails GpuError {
+    unsafe { return B.swapchain_acquire((*dev.ptr).inner, gfx_q, sc, timeout_ns); }
 }
-pub unsafe fn Budgeted.swapchain_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
-    unsafe { return B.swapchain_present((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, sc, image_index, dirty_rects); }
+pub unsafe fn Budgeted.swapchain_present(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+    unsafe { return B.swapchain_present((*dev.ptr).inner, gfx_q, sc, image_index, dirty_rects); }
 }
-pub unsafe fn Budgeted.swapchain_submit_present(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, cl: RawCommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
-    unsafe { return B.swapchain_submit_present((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, sc, cl, image_index, dirty_rects); }
+pub unsafe fn Budgeted.swapchain_submit_present(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, cl: B.CommandList, image_index: u32, dirty_rects: Slice<DirtyRect>): Serial fails GpuError {
+    unsafe { return B.swapchain_submit_present((*dev.ptr).inner, gfx_q, sc, cl, image_index, dirty_rects); }
 }
-pub unsafe fn Budgeted.swapchain_skip(dev: RawDevice, gfx_q: RawQueue, sc: RawSwapchain, image_index: u32) fails GpuError {
-    unsafe { return B.swapchain_skip((*dev.ptr.cast<BudgetDevice>()).inner, gfx_q, sc, image_index); }
+pub unsafe fn Budgeted.swapchain_skip(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, image_index: u32) fails GpuError {
+    unsafe { return B.swapchain_skip((*dev.ptr).inner, gfx_q, sc, image_index); }
 }
-pub unsafe fn Budgeted.destroy_swapchain(sc: RawSwapchain) { unsafe { B.destroy_swapchain(sc); } }
+pub unsafe fn Budgeted.destroy_swapchain(sc: B.Swapchain) { unsafe { B.destroy_swapchain(sc); } }
 
-pub unsafe fn Budgeted.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Budgeted.create_buffer(dev: BudgetDeviceRef<B>, desc: &BufferDesc): RawSlot fails GpuError {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         var sz = (*desc).size;
         match B.buffer_alloc_requirements((*bd).inner, desc) {
             ok(r) => { if (r.size > sz) { sz = r.size; } },
@@ -1515,30 +1535,30 @@ pub unsafe fn Budgeted.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot
     }
 }
 
-pub unsafe fn Budgeted.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Budgeted.destroy_buffer(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         budget_unrecord(&*bd, 0, slot, generation);
         B.destroy_buffer((*bd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Budgeted.write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
-    unsafe { return B.write_buffer((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation, offset, data); }
+pub unsafe fn Budgeted.write_buffer(dev: BudgetDeviceRef<B>, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
+    unsafe { return B.write_buffer((*dev.ptr).inner, slot, generation, offset, data); }
 }
-pub unsafe fn Budgeted.read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
-    unsafe { return B.read_buffer((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation, offset, dst); }
+pub unsafe fn Budgeted.read_buffer(dev: BudgetDeviceRef<B>, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
+    unsafe { return B.read_buffer((*dev.ptr).inner, slot, generation, offset, dst); }
 }
-pub unsafe fn Budgeted.map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
-    unsafe { return B.map_buffer((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.map_buffer(dev: BudgetDeviceRef<B>, slot: u32, generation: u32): (u8*)? fails GpuError {
+    unsafe { return B.map_buffer((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
-    unsafe { return B.flush_buffer((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation, offset, size); }
+pub unsafe fn Budgeted.flush_buffer(dev: BudgetDeviceRef<B>, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
+    unsafe { return B.flush_buffer((*dev.ptr).inner, slot, generation, offset, size); }
 }
 
-pub unsafe fn Budgeted.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Budgeted.create_heap(dev: BudgetDeviceRef<B>, desc: &GpuHeapDesc): RawSlot fails GpuError {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         let sz = (*desc).size;
         try budget_try_reserve(sz);
         match B.create_heap((*bd).inner, desc) {
@@ -1554,30 +1574,30 @@ pub unsafe fn Budgeted.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot 
     }
 }
 
-pub unsafe fn Budgeted.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Budgeted.destroy_heap(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         budget_unrecord(&*bd, 2, slot, generation);
         B.destroy_heap((*bd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Budgeted.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
-    unsafe { return B.buffer_alloc_requirements((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.buffer_alloc_requirements(dev: BudgetDeviceRef<B>, desc: &BufferDesc): AllocRequirements fails GpuError {
+    unsafe { return B.buffer_alloc_requirements((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
-    unsafe { return B.texture_alloc_requirements((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.texture_alloc_requirements(dev: BudgetDeviceRef<B>, desc: &TextureExDesc): AllocRequirements fails GpuError {
+    unsafe { return B.texture_alloc_requirements((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.create_buffer_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
-    unsafe { return B.create_buffer_placed((*dev.ptr.cast<BudgetDevice>()).inner, heap_slot, heap_gen, offset, desc); }
+pub unsafe fn Budgeted.create_buffer_placed(dev: BudgetDeviceRef<B>, heap_slot: u32, heap_gen: u32, offset: u64, desc: &BufferDesc): RawSlot fails GpuError {
+    unsafe { return B.create_buffer_placed((*dev.ptr).inner, heap_slot, heap_gen, offset, desc); }
 }
-pub unsafe fn Budgeted.create_texture_placed(dev: RawDevice, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
-    unsafe { return B.create_texture_placed((*dev.ptr.cast<BudgetDevice>()).inner, heap_slot, heap_gen, offset, desc); }
+pub unsafe fn Budgeted.create_texture_placed(dev: BudgetDeviceRef<B>, heap_slot: u32, heap_gen: u32, offset: u64, desc: &TextureExDesc): RawSlot fails GpuError {
+    unsafe { return B.create_texture_placed((*dev.ptr).inner, heap_slot, heap_gen, offset, desc); }
 }
 
-pub unsafe fn Budgeted.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Budgeted.create_texture(dev: BudgetDeviceRef<B>, desc: &TextureExDesc): RawSlot fails GpuError {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         var sz: u64 = 4096;
         match B.texture_alloc_requirements((*bd).inner, desc) {
             ok(r) => { if (r.size > 0) { sz = r.size; } },
@@ -1597,132 +1617,132 @@ pub unsafe fn Budgeted.create_texture(dev: RawDevice, desc: &TextureExDesc): Raw
     }
 }
 
-pub unsafe fn Budgeted.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Budgeted.destroy_texture(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         budget_unrecord(&*bd, 1, slot, generation);
         B.destroy_texture((*bd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Budgeted.create_texture_view(dev: RawDevice, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError {
-    unsafe { return B.create_texture_view((*dev.ptr.cast<BudgetDevice>()).inner, tex_slot, tex_gen, desc); }
+pub unsafe fn Budgeted.create_texture_view(dev: BudgetDeviceRef<B>, tex_slot: u32, tex_gen: u32, desc: &TextureViewExDesc): RawSlot fails GpuError {
+    unsafe { return B.create_texture_view((*dev.ptr).inner, tex_slot, tex_gen, desc); }
 }
-pub unsafe fn Budgeted.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_texture_view((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_texture_view(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_texture_view((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
-    unsafe { return B.create_sampler((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_sampler(dev: BudgetDeviceRef<B>, desc: &SamplerExDesc): RawSlot fails GpuError {
+    unsafe { return B.create_sampler((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_sampler((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_sampler(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_sampler((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
-    unsafe { return B.create_bind_group_layout((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_bind_group_layout(dev: BudgetDeviceRef<B>, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+    unsafe { return B.create_bind_group_layout((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_bind_group_layout((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_bind_group_layout(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_bind_group_layout((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
-    unsafe { return B.create_bind_group((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_bind_group(dev: BudgetDeviceRef<B>, desc: &BindGroupDesc): RawSlot fails GpuError {
+    unsafe { return B.create_bind_group((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_bind_group((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_bind_group(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_bind_group((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
-    unsafe { return B.create_graphics_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_graphics_pipeline(dev: BudgetDeviceRef<B>, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_graphics_pipeline((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_graphics_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_graphics_pipeline(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_graphics_pipeline((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
-    unsafe { return B.create_compute_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_compute_pipeline(dev: BudgetDeviceRef<B>, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_compute_pipeline((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_compute_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_compute_pipeline(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_compute_pipeline((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
-    unsafe { return B.create_command_pool((*dev.ptr.cast<BudgetDevice>()).inner, kind); }
+pub unsafe fn Budgeted.create_command_pool(dev: BudgetDeviceRef<B>, kind: QueueKind): B.CommandPool fails GpuError {
+    unsafe { return B.create_command_pool((*dev.ptr).inner, kind); }
 }
-pub unsafe fn Budgeted.destroy_command_pool(pool: RawCommandPool) { unsafe { B.destroy_command_pool(pool); } }
-pub unsafe fn Budgeted.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError {
-    unsafe { return B.cmd_begin((*dev.ptr.cast<BudgetDevice>()).inner, pool); }
+pub unsafe fn Budgeted.destroy_command_pool(pool: B.CommandPool) { unsafe { B.destroy_command_pool(pool); } }
+pub unsafe fn Budgeted.cmd_begin(dev: BudgetDeviceRef<B>, pool: B.CommandPool): B.CommandList fails GpuError {
+    unsafe { return B.cmd_begin((*dev.ptr).inner, pool); }
 }
-pub unsafe fn Budgeted.cmd_abandon(cl: RawCommandList) { unsafe { B.cmd_abandon(cl); } }
-pub unsafe fn Budgeted.cmd_fault(cl: RawCommandList, err: GpuError) { unsafe { B.cmd_fault(cl, err); } }
-pub unsafe fn Budgeted.cmd_barriers(cl: RawCommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) { unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); } }
-pub unsafe fn Budgeted.cmd_aliasing_barriers(cl: RawCommandList, barriers: Slice<AliasingBarrier>) { unsafe { B.cmd_aliasing_barriers(cl, barriers); } }
-pub unsafe fn Budgeted.cmd_copy_buffer(cl: RawCommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) { unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); } }
-pub unsafe fn Budgeted.cmd_copy_buffer_to_texture(cl: RawCommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
-pub unsafe fn Budgeted.cmd_copy_texture_to_buffer(cl: RawCommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
-pub unsafe fn Budgeted.cmd_copy_texture_to_texture(cl: RawCommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) { unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); } }
-pub unsafe fn Budgeted.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) { unsafe { B.cmd_begin_render_pass(cl, desc); } }
-pub unsafe fn Budgeted.cmd_end_render_pass(cl: RawCommandList) { unsafe { B.cmd_end_render_pass(cl); } }
-pub unsafe fn Budgeted.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); } }
-pub unsafe fn Budgeted.cmd_set_viewport(cl: RawCommandList, vp: Viewport) { unsafe { B.cmd_set_viewport(cl, vp); } }
-pub unsafe fn Budgeted.cmd_set_scissor(cl: RawCommandList, sc: Scissor) { unsafe { B.cmd_set_scissor(cl, sc); } }
-pub unsafe fn Budgeted.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) { unsafe { B.cmd_set_stencil_reference(cl, reference); } }
-pub unsafe fn Budgeted.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) { unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); } }
-pub unsafe fn Budgeted.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_push_constants(cl, offset, data); } }
-pub unsafe fn Budgeted.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); } }
-pub unsafe fn Budgeted.cmd_set_graphics_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); } }
-pub unsafe fn Budgeted.cmd_set_vertex_buffer(cl: RawCommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) { unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); } }
-pub unsafe fn Budgeted.cmd_set_index_buffer(cl: RawCommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) { unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); } }
-pub unsafe fn Budgeted.cmd_draw(cl: RawCommandList, args: DrawArgs) { unsafe { B.cmd_draw(cl, args); } }
-pub unsafe fn Budgeted.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) { unsafe { B.cmd_draw_indexed(cl, args); } }
-pub unsafe fn Budgeted.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); } }
-pub unsafe fn Budgeted.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_compute_push_constants(cl, offset, data); } }
-pub unsafe fn Budgeted.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); } }
-pub unsafe fn Budgeted.cmd_set_compute_bind_group_dynamic(cl: RawCommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); } }
-pub unsafe fn Budgeted.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) { unsafe { B.cmd_dispatch(cl, x, y, z); } }
-pub unsafe fn Budgeted.device_timestamp_period_ns(dev: RawDevice): f64 { unsafe { return B.device_timestamp_period_ns((*dev.ptr.cast<BudgetDevice>()).inner); } }
-pub unsafe fn Budgeted.device_cache_fingerprint(dev: RawDevice): CacheFingerprint { unsafe { return B.device_cache_fingerprint((*dev.ptr.cast<BudgetDevice>()).inner); } }
-pub unsafe fn Budgeted.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
-    unsafe { return B.create_query_pool((*dev.ptr.cast<BudgetDevice>()).inner, count); }
+pub unsafe fn Budgeted.cmd_abandon(cl: B.CommandList) { unsafe { B.cmd_abandon(cl); } }
+pub unsafe fn Budgeted.cmd_fault(cl: B.CommandList, err: GpuError) { unsafe { B.cmd_fault(cl, err); } }
+pub unsafe fn Budgeted.cmd_barriers(cl: B.CommandList, tex_barriers: Slice<SubresourceTextureBarrier>, buf_barriers: Slice<BufferBarrier>) { unsafe { B.cmd_barriers(cl, tex_barriers, buf_barriers); } }
+pub unsafe fn Budgeted.cmd_aliasing_barriers(cl: B.CommandList, barriers: Slice<AliasingBarrier>) { unsafe { B.cmd_aliasing_barriers(cl, barriers); } }
+pub unsafe fn Budgeted.cmd_copy_buffer(cl: B.CommandList, src_slot: u32, src_gen: u32, src_offset: u64, dst_slot: u32, dst_gen: u32, dst_offset: u64, size: u64) { unsafe { B.cmd_copy_buffer(cl, src_slot, src_gen, src_offset, dst_slot, dst_gen, dst_offset, size); } }
+pub unsafe fn Budgeted.cmd_copy_buffer_to_texture(cl: B.CommandList, buf_slot: u32, buf_gen: u32, tex_slot: u32, tex_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_buffer_to_texture(cl, buf_slot, buf_gen, tex_slot, tex_gen, dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
+pub unsafe fn Budgeted.cmd_copy_texture_to_buffer(cl: B.CommandList, tex_slot: u32, tex_gen: u32, src_sub: TextureCopySubresource, buf_slot: u32, buf_gen: u32, width: u32, height: u32, depth: u32, row_pitch: u32, slice_pitch: u64, buffer_offset: u64) { unsafe { B.cmd_copy_texture_to_buffer(cl, tex_slot, tex_gen, src_sub, buf_slot, buf_gen, width, height, depth, row_pitch, slice_pitch, buffer_offset); } }
+pub unsafe fn Budgeted.cmd_copy_texture_to_texture(cl: B.CommandList, src_slot: u32, src_gen: u32, src_sub: TextureCopySubresource, dst_slot: u32, dst_gen: u32, dst_sub: TextureCopySubresource, width: u32, height: u32, depth: u32) { unsafe { B.cmd_copy_texture_to_texture(cl, src_slot, src_gen, src_sub, dst_slot, dst_gen, dst_sub, width, height, depth); } }
+pub unsafe fn Budgeted.cmd_begin_render_pass(cl: B.CommandList, desc: &MultiRenderPassDesc) { unsafe { B.cmd_begin_render_pass(cl, desc); } }
+pub unsafe fn Budgeted.cmd_end_render_pass(cl: B.CommandList) { unsafe { B.cmd_end_render_pass(cl); } }
+pub unsafe fn Budgeted.cmd_set_graphics_pipeline(cl: B.CommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_pipeline(cl, slot, generation); } }
+pub unsafe fn Budgeted.cmd_set_viewport(cl: B.CommandList, vp: Viewport) { unsafe { B.cmd_set_viewport(cl, vp); } }
+pub unsafe fn Budgeted.cmd_set_scissor(cl: B.CommandList, sc: Scissor) { unsafe { B.cmd_set_scissor(cl, sc); } }
+pub unsafe fn Budgeted.cmd_set_stencil_reference(cl: B.CommandList, reference: u32) { unsafe { B.cmd_set_stencil_reference(cl, reference); } }
+pub unsafe fn Budgeted.cmd_set_blend_constants(cl: B.CommandList, r: f32, g: f32, b: f32, a: f32) { unsafe { B.cmd_set_blend_constants(cl, r, g, b, a); } }
+pub unsafe fn Budgeted.cmd_set_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_push_constants(cl, offset, data); } }
+pub unsafe fn Budgeted.cmd_set_graphics_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_graphics_bind_group(cl, set, slot, generation); } }
+pub unsafe fn Budgeted.cmd_set_graphics_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_graphics_bind_group_dynamic(cl, set, slot, generation, offsets); } }
+pub unsafe fn Budgeted.cmd_set_vertex_buffer(cl: B.CommandList, binding: u32, slot: u32, generation: u32, offset: u64, stride: u32) { unsafe { B.cmd_set_vertex_buffer(cl, binding, slot, generation, offset, stride); } }
+pub unsafe fn Budgeted.cmd_set_index_buffer(cl: B.CommandList, slot: u32, generation: u32, offset: u64, format: IndexFormat) { unsafe { B.cmd_set_index_buffer(cl, slot, generation, offset, format); } }
+pub unsafe fn Budgeted.cmd_draw(cl: B.CommandList, args: DrawArgs) { unsafe { B.cmd_draw(cl, args); } }
+pub unsafe fn Budgeted.cmd_draw_indexed(cl: B.CommandList, args: DrawIndexedArgs) { unsafe { B.cmd_draw_indexed(cl, args); } }
+pub unsafe fn Budgeted.cmd_set_compute_pipeline(cl: B.CommandList, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_pipeline(cl, slot, generation); } }
+pub unsafe fn Budgeted.cmd_set_compute_push_constants(cl: B.CommandList, offset: u32, data: Slice<u8>) { unsafe { B.cmd_set_compute_push_constants(cl, offset, data); } }
+pub unsafe fn Budgeted.cmd_set_compute_bind_group(cl: B.CommandList, set: u32, slot: u32, generation: u32) { unsafe { B.cmd_set_compute_bind_group(cl, set, slot, generation); } }
+pub unsafe fn Budgeted.cmd_set_compute_bind_group_dynamic(cl: B.CommandList, set: u32, slot: u32, generation: u32, offsets: Slice<u32>) { unsafe { B.cmd_set_compute_bind_group_dynamic(cl, set, slot, generation, offsets); } }
+pub unsafe fn Budgeted.cmd_dispatch(cl: B.CommandList, x: u32, y: u32, z: u32) { unsafe { B.cmd_dispatch(cl, x, y, z); } }
+pub unsafe fn Budgeted.device_timestamp_period_ns(dev: BudgetDeviceRef<B>): f64 { unsafe { return B.device_timestamp_period_ns((*dev.ptr).inner); } }
+pub unsafe fn Budgeted.device_cache_fingerprint(dev: BudgetDeviceRef<B>): CacheFingerprint { unsafe { return B.device_cache_fingerprint((*dev.ptr).inner); } }
+pub unsafe fn Budgeted.create_query_pool(dev: BudgetDeviceRef<B>, count: u32): RawSlot fails GpuError {
+    unsafe { return B.create_query_pool((*dev.ptr).inner, count); }
 }
-pub unsafe fn Budgeted.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_query_pool((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_query_pool(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_query_pool((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
-    unsafe { return B.create_pipeline_cache((*dev.ptr.cast<BudgetDevice>()).inner, initial_data); }
+pub unsafe fn Budgeted.create_pipeline_cache(dev: BudgetDeviceRef<B>, initial_data: Slice<u8>): RawSlot fails GpuError {
+    unsafe { return B.create_pipeline_cache((*dev.ptr).inner, initial_data); }
 }
-pub unsafe fn Budgeted.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
-    unsafe { return B.export_pipeline_cache((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.export_pipeline_cache(dev: BudgetDeviceRef<B>, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+    unsafe { return B.export_pipeline_cache((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_pipeline_cache((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_pipeline_cache(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_pipeline_cache((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.cmd_push_label(cl: RawCommandList, name: StringView) { unsafe { B.cmd_push_label(cl, name); } }
-pub unsafe fn Budgeted.cmd_pop_label(cl: RawCommandList) { unsafe { B.cmd_pop_label(cl); } }
-pub unsafe fn Budgeted.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) { unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); } }
-pub unsafe fn Budgeted.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) { unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); } }
-pub unsafe fn Budgeted.cmd_resolve_queries(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) { unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); } }
-pub unsafe fn Budgeted.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_draw_indirect(cl, buf_slot, buf_gen, offset); } }
-pub unsafe fn Budgeted.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); } }
-pub unsafe fn Budgeted.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) { unsafe { B.cmd_multi_draw_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); } }
-pub unsafe fn Budgeted.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) { unsafe { B.cmd_multi_draw_indexed_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); } }
-pub unsafe fn Budgeted.cmd_draw_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) { unsafe { B.cmd_draw_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); } }
-pub unsafe fn Budgeted.cmd_draw_indexed_indirect_count(cl: RawCommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) { unsafe { B.cmd_draw_indexed_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); } }
-pub unsafe fn Budgeted.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); } }
-pub unsafe fn Budgeted.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
-    unsafe { return B.queue_submit((*dev.ptr.cast<BudgetDevice>()).inner, q, cl); }
+pub unsafe fn Budgeted.cmd_push_label(cl: B.CommandList, name: StringView) { unsafe { B.cmd_push_label(cl, name); } }
+pub unsafe fn Budgeted.cmd_pop_label(cl: B.CommandList) { unsafe { B.cmd_pop_label(cl); } }
+pub unsafe fn Budgeted.cmd_reset_query_pool(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) { unsafe { B.cmd_reset_query_pool(cl, pool_slot, pool_gen, first, count); } }
+pub unsafe fn Budgeted.cmd_write_timestamp(cl: B.CommandList, pool_slot: u32, pool_gen: u32, index: u32) { unsafe { B.cmd_write_timestamp(cl, pool_slot, pool_gen, index); } }
+pub unsafe fn Budgeted.cmd_resolve_queries(cl: B.CommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32, dst_slot: u32, dst_gen: u32, dst_offset: u64) { unsafe { B.cmd_resolve_queries(cl, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); } }
+pub unsafe fn Budgeted.cmd_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_draw_indirect(cl, buf_slot, buf_gen, offset); } }
+pub unsafe fn Budgeted.cmd_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_draw_indexed_indirect(cl, buf_slot, buf_gen, offset); } }
+pub unsafe fn Budgeted.cmd_multi_draw_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) { unsafe { B.cmd_multi_draw_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); } }
+pub unsafe fn Budgeted.cmd_multi_draw_indexed_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) { unsafe { B.cmd_multi_draw_indexed_indirect(cl, buf_slot, buf_gen, offset, draw_count, stride); } }
+pub unsafe fn Budgeted.cmd_draw_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) { unsafe { B.cmd_draw_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); } }
+pub unsafe fn Budgeted.cmd_draw_indexed_indirect_count(cl: B.CommandList, arg_slot: u32, arg_gen: u32, arg_offset: u64, cnt_slot: u32, cnt_gen: u32, cnt_offset: u64, max_draw_count: u32, stride: u32) { unsafe { B.cmd_draw_indexed_indirect_count(cl, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); } }
+pub unsafe fn Budgeted.cmd_dispatch_indirect(cl: B.CommandList, buf_slot: u32, buf_gen: u32, offset: u64) { unsafe { B.cmd_dispatch_indirect(cl, buf_slot, buf_gen, offset); } }
+pub unsafe fn Budgeted.queue_submit(dev: BudgetDeviceRef<B>, q: B.Queue, cl: B.CommandList): Serial fails GpuError {
+    unsafe { return B.queue_submit((*dev.ptr).inner, q, cl); }
 }
-pub unsafe fn Budgeted.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError {
-    unsafe { return B.queue_submit_batch((*dev.ptr.cast<BudgetDevice>()).inner, q, lists); }
+pub unsafe fn Budgeted.queue_submit_batch(dev: BudgetDeviceRef<B>, q: B.Queue, lists: Slice<B.CommandList>): Serial fails GpuError {
+    unsafe { return B.queue_submit_batch((*dev.ptr).inner, q, lists); }
 }
-pub unsafe fn Budgeted.device_reap_completed(dev: RawDevice) {
-    unsafe { B.device_reap_completed((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_reap_completed(dev: BudgetDeviceRef<B>) {
+    unsafe { B.device_reap_completed((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Budgeted.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<BudgetDeviceRef<B>, B.Queue> fails GpuError {
     unsafe {
         let opened = try B.adopt_device(desc);
-        match box_raw<BudgetDevice>(BudgetDevice {
+        match box_raw<BudgetDevice<B>>(BudgetDevice<B> {
             inner: opened.device,
             entries: Mutex<ArrayList<BudgetEntry>>.new(ArrayList<BudgetEntry>.new()),
         }) {
             ok(ptr) => {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: ptr },
+                return ok(OpenedDevice<BudgetDeviceRef<B>, B.Queue> {
+                    device: BudgetDeviceRef<B> { ptr: ptr },
                     graphics: opened.graphics,
                     compute: opened.compute,
                     copy: opened.copy,
@@ -1739,81 +1759,81 @@ pub unsafe fn Budgeted.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fail
         }
     }
 }
-pub unsafe fn Budgeted.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
-    unsafe { return B.adopt_texture((*dev.ptr.cast<BudgetDevice>()).inner, native_handle, desc); }
+pub unsafe fn Budgeted.adopt_texture(dev: BudgetDeviceRef<B>, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+    unsafe { return B.adopt_texture((*dev.ptr).inner, native_handle, desc); }
 }
-pub unsafe fn Budgeted.device_native_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_handle((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_native_handle(dev: BudgetDeviceRef<B>): usize? {
+    unsafe { return B.device_native_handle((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.device_native_instance_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_instance_handle((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_native_instance_handle(dev: BudgetDeviceRef<B>): usize? {
+    unsafe { return B.device_native_instance_handle((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.device_native_physical_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_physical_handle((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_native_physical_handle(dev: BudgetDeviceRef<B>): usize? {
+    unsafe { return B.device_native_physical_handle((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.queue_native_handle(q: RawQueue): usize? { unsafe { return B.queue_native_handle(q); } }
-pub unsafe fn Budgeted.queue_native_family(q: RawQueue): u32 { unsafe { return B.queue_native_family(q); } }
-pub unsafe fn Budgeted.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
-    unsafe { return B.texture_native_handle((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.queue_native_handle(q: B.Queue): usize? { unsafe { return B.queue_native_handle(q); } }
+pub unsafe fn Budgeted.queue_native_family(q: B.Queue): u32 { unsafe { return B.queue_native_family(q); } }
+pub unsafe fn Budgeted.texture_native_handle(dev: BudgetDeviceRef<B>, slot: u32, generation: u32): usize? {
+    unsafe { return B.texture_native_handle((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
-    unsafe { return B.external_interop_caps((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.external_interop_caps(dev: BudgetDeviceRef<B>): ExternalInteropCaps {
+    unsafe { return B.external_interop_caps((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
-    unsafe { return B.create_exportable_dmabuf_texture((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_exportable_dmabuf_texture(dev: BudgetDeviceRef<B>, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+    unsafe { return B.create_exportable_dmabuf_texture((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
-    unsafe { return B.import_dmabuf_texture((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.import_dmabuf_texture(dev: BudgetDeviceRef<B>, desc: &DmabufImportDesc): RawSlot fails GpuError {
+    unsafe { return B.import_dmabuf_texture((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
-    unsafe { return B.queue_export_sync_fd((*dev.ptr.cast<BudgetDevice>()).inner, q, kind); }
+pub unsafe fn Budgeted.queue_export_sync_fd(dev: BudgetDeviceRef<B>, q: B.Queue, kind: ExternalSyncKind): i32 fails GpuError {
+    unsafe { return B.queue_export_sync_fd((*dev.ptr).inner, q, kind); }
 }
-pub unsafe fn Budgeted.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd_in: i32, kind: ExternalSyncKind) fails GpuError {
-    unsafe { return B.queue_import_wait_sync_fd((*dev.ptr.cast<BudgetDevice>()).inner, q, fd_in, kind); }
+pub unsafe fn Budgeted.queue_import_wait_sync_fd(dev: BudgetDeviceRef<B>, q: B.Queue, fd_in: i32, kind: ExternalSyncKind) fails GpuError {
+    unsafe { return B.queue_import_wait_sync_fd((*dev.ptr).inner, q, fd_in, kind); }
 }
-pub unsafe fn Budgeted.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_texture((*dev.ptr.cast<BudgetDevice>()).inner, view_slot, view_gen); }
+pub unsafe fn Budgeted.register_bindless_texture(dev: BudgetDeviceRef<B>, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_texture((*dev.ptr).inner, view_slot, view_gen); }
 }
-pub unsafe fn Budgeted.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_texture((*dev.ptr.cast<BudgetDevice>()).inner, index, generation); }
+pub unsafe fn Budgeted.unregister_bindless_texture(dev: BudgetDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_texture((*dev.ptr).inner, index, generation); }
 }
-pub unsafe fn Budgeted.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_buffer((*dev.ptr.cast<BudgetDevice>()).inner, buf_slot, buf_gen, offset, size, stride); }
+pub unsafe fn Budgeted.register_bindless_buffer(dev: BudgetDeviceRef<B>, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_buffer((*dev.ptr).inner, buf_slot, buf_gen, offset, size, stride); }
 }
-pub unsafe fn Budgeted.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_buffer((*dev.ptr.cast<BudgetDevice>()).inner, index, generation); }
+pub unsafe fn Budgeted.unregister_bindless_buffer(dev: BudgetDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_buffer((*dev.ptr).inner, index, generation); }
 }
-pub unsafe fn Budgeted.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_sampler((*dev.ptr.cast<BudgetDevice>()).inner, samp_slot, samp_gen); }
+pub unsafe fn Budgeted.register_bindless_sampler(dev: BudgetDeviceRef<B>, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_sampler((*dev.ptr).inner, samp_slot, samp_gen); }
 }
-pub unsafe fn Budgeted.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<BudgetDevice>()).inner, index, generation); }
+pub unsafe fn Budgeted.unregister_bindless_sampler(dev: BudgetDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_sampler((*dev.ptr).inner, index, generation); }
 }
-pub unsafe fn Budgeted.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
-    unsafe { return B.buffer_device_address((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.buffer_device_address(dev: BudgetDeviceRef<B>, slot: u32, generation: u32): u64 fails GpuError {
+    unsafe { return B.buffer_device_address((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
-    unsafe { return B.create_mesh_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, desc); }
+pub unsafe fn Budgeted.create_mesh_pipeline(dev: BudgetDeviceRef<B>, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_mesh_pipeline((*dev.ptr).inner, desc); }
 }
-pub unsafe fn Budgeted.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_mesh_pipeline((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.destroy_mesh_pipeline(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_mesh_pipeline((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Budgeted.cmd_set_mesh_pipeline(cl: B.CommandList, slot: u32, generation: u32) {
     unsafe { B.cmd_set_mesh_pipeline(cl, slot, generation); }
 }
-pub unsafe fn Budgeted.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Budgeted.cmd_draw_mesh_tasks(cl: B.CommandList, x: u32, y: u32, z: u32) {
     unsafe { B.cmd_draw_mesh_tasks(cl, x, y, z); }
 }
-pub unsafe fn Budgeted.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
-    unsafe { return B.get_blas_prebuild_info((*dev.ptr.cast<BudgetDevice>()).inner, geoms, flags); }
+pub unsafe fn Budgeted.get_blas_prebuild_info(dev: BudgetDeviceRef<B>, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_blas_prebuild_info((*dev.ptr).inner, geoms, flags); }
 }
-pub unsafe fn Budgeted.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
-    unsafe { return B.get_tlas_prebuild_info((*dev.ptr.cast<BudgetDevice>()).inner, instance_count, flags); }
+pub unsafe fn Budgeted.get_tlas_prebuild_info(dev: BudgetDeviceRef<B>, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_tlas_prebuild_info((*dev.ptr).inner, instance_count, flags); }
 }
-pub unsafe fn Budgeted.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+pub unsafe fn Budgeted.create_accel_struct(dev: BudgetDeviceRef<B>, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
     try budget_try_reserve(size);
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         match B.create_accel_struct((*bd).inner, kind, size) {
             ok(rs) => {
                 budget_record(&*bd, 3, rs, size);
@@ -1826,37 +1846,37 @@ pub unsafe fn Budgeted.create_accel_struct(dev: RawDevice, kind: AccelStructKind
         }
     }
 }
-pub unsafe fn Budgeted.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
-    unsafe { return B.accel_struct_device_address((*dev.ptr.cast<BudgetDevice>()).inner, slot, generation); }
+pub unsafe fn Budgeted.accel_struct_device_address(dev: BudgetDeviceRef<B>, slot: u32, generation: u32): u64 {
+    unsafe { return B.accel_struct_device_address((*dev.ptr).inner, slot, generation); }
 }
-pub unsafe fn Budgeted.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Budgeted.destroy_accel_struct(dev: BudgetDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let bd = dev.ptr.cast<BudgetDevice>();
+        let bd = dev.ptr;
         budget_unrecord(&*bd, 3, slot, generation);
         B.destroy_accel_struct((*bd).inner, slot, generation);
     }
 }
-pub unsafe fn Budgeted.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Budgeted.cmd_build_blas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     unsafe { B.cmd_build_blas(cl, dst_slot, dst_gen, geoms, flags, scratch_slot, scratch_gen, scratch_offset); }
 }
-pub unsafe fn Budgeted.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Budgeted.cmd_build_tlas(cl: B.CommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     unsafe { B.cmd_build_tlas(cl, dst_slot, dst_gen, inst_slot, inst_gen, inst_offset, instance_count, flags, scratch_slot, scratch_gen, scratch_offset); }
 }
-pub unsafe fn Budgeted.cmd_accel_struct_barrier(cl: RawCommandList) {
+pub unsafe fn Budgeted.cmd_accel_struct_barrier(cl: B.CommandList) {
     unsafe { B.cmd_accel_struct_barrier(cl); }
 }
-pub unsafe fn Budgeted.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+pub unsafe fn Budgeted.cmd_set_shading_rate(cl: B.CommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
     unsafe { B.cmd_set_shading_rate(cl, rate, combiner_prim, combiner_image); }
 }
-pub unsafe fn Budgeted.device_query_crash_report(dev: RawDevice): GpuCrashReport {
-    unsafe { return B.device_query_crash_report((*dev.ptr.cast<BudgetDevice>()).inner); }
+pub unsafe fn Budgeted.device_query_crash_report(dev: BudgetDeviceRef<B>): GpuCrashReport {
+    unsafe { return B.device_query_crash_report((*dev.ptr).inner); }
 }
-pub unsafe fn Budgeted.destroy_queue(dev: RawDevice, q: RawQueue) {
-    unsafe { B.destroy_queue((*dev.ptr.cast<BudgetDevice>()).inner, q); }
+pub unsafe fn Budgeted.destroy_queue(dev: BudgetDeviceRef<B>, q: B.Queue) {
+    unsafe { B.destroy_queue((*dev.ptr).inner, q); }
 }
-pub unsafe fn Budgeted.destroy_device(dev: RawDevice) {
+pub unsafe fn Budgeted.destroy_device(dev: BudgetDeviceRef<B>) {
     unsafe {
-        let bd = unbox_raw<BudgetDevice>(dev.ptr);
+        let bd = unbox_raw<BudgetDevice<B>>(dev.ptr);
         {
             var g = bd.entries.lock();
             let list = g.get_mut();
@@ -1870,4 +1890,4 @@ pub unsafe fn Budgeted.destroy_device(dev: RawDevice) {
         B.destroy_device(bd.inner);
     }
 }
-pub unsafe fn Budgeted.destroy_instance(inst: RawInstance) { unsafe { B.destroy_instance(inst); } }
+pub unsafe fn Budgeted.destroy_instance(inst: B.Instance) { unsafe { B.destroy_instance(inst); } }

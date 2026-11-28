@@ -20,14 +20,8 @@ import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
 import hal::backend::RawBoxGuard;
-import hal::backend::RawCommandList;
-import hal::backend::RawCommandPool;
-import hal::backend::RawDevice;
 import hal::backend::RawExportedDmabuf;
-import hal::backend::RawInstance;
-import hal::backend::RawQueue;
 import hal::backend::RawSlot;
-import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::signal_wait_handle;
 import hal::backend::unbox_raw;
@@ -140,6 +134,26 @@ const DEFAULT_FENCE_TIMEOUT_NS: u64 = 10000000000;
 const MAX_RECYCLED_VK_CMDS_PER_QUEUE: usize = 64;
 
 pub struct Vulkan impl Backend {}
+
+/// Typed Vulkan instance handle; immutable adapters/state, safe to share and transfer via `Instance<Vulkan>`.
+pub struct VulkanInstanceRef impl unsafe Share, unsafe Transfer { ptr: VkInstanceHandle*; }
+/// Typed Vulkan device handle; synchronized device state guarded and kept live by `Device<Vulkan>`.
+pub struct VulkanDeviceRef impl unsafe Share, unsafe Transfer { ptr: VkDeviceHandle*; }
+/// Typed Vulkan queue handle; `Queue<Vulkan>` enforces single-owner / `&mut` submission across threads.
+pub struct VulkanQueueRef impl unsafe Transfer { ptr: VkQueueHandle*; }
+/// Typed Vulkan swapchain handle; `Swapchain<Vulkan>` enforces single-owner access with refcounted device state.
+pub struct VulkanSwapchainRef impl unsafe Transfer { ptr: VkSwapchain*; }
+/// Typed Vulkan command pool handle; `CommandPool<Vulkan>` enforces single-owner access.
+pub struct VulkanCommandPoolRef impl unsafe Transfer { ptr: VkCommandPoolHandle*; }
+/// Typed Vulkan command list handle; owns command recording state with single-owner transfer to submit.
+pub struct VulkanCommandListRef impl unsafe Transfer { ptr: VkCommandListHandle*; }
+
+type Vulkan.Instance = VulkanInstanceRef;
+type Vulkan.Device = VulkanDeviceRef;
+type Vulkan.Queue = VulkanQueueRef;
+type Vulkan.Swapchain = VulkanSwapchainRef;
+type Vulkan.CommandPool = VulkanCommandPoolRef;
+type Vulkan.CommandList = VulkanCommandListRef;
 
 struct VkInstanceInitGuard {
     inst: vk::VkInstance?;
@@ -828,12 +842,12 @@ struct VkResourceStore {
     free_bindless_samp: ArrayList<u32>;
 }
 
-struct VkCommandPoolHandle {
+pub struct VkCommandPoolHandle {
     kind: QueueKind;
     family: u32;
 }
 
-struct VkCommandListHandle {
+pub struct VkCommandListHandle {
     dev: AtomicShared<VkDeviceShared>;
     pool: vk::VkCommandPool;
     cb: vk::VkCommandBuffer?;
@@ -1153,7 +1167,7 @@ pub struct VkQueueHandle {
     pending_waits: ArrayList<PendingWait>;
 }
 
-struct VkSwapchain {
+pub struct VkSwapchain {
     // Declared FIRST so `dev` (holding VkDevice + VkInstance + Library) drops LAST.
     dev: AtomicShared<VkDeviceShared>;
     present_queue: vk::VkQueue;
@@ -1611,7 +1625,7 @@ pub fn Vulkan.kind(): Picked {
     return Picked.vulkan;
 }
 
-pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+pub fn Vulkan.create_instance(desc: &InstanceDesc): VulkanInstanceRef fails GpuError {
     let lib = try open_vulkan_lib();
     let gipa = try load_gipa(&lib);
 
@@ -2207,7 +2221,7 @@ pub fn Vulkan.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
             entries: move entries,
             infos: move infos,
         });
-        return ok(RawInstance { ptr: raw });
+        return ok(VulkanInstanceRef { ptr: raw });
     }
     return err(native_err(BACKEND_VULKAN, -3, 110));
 }
@@ -2240,21 +2254,21 @@ fn create_vk_desc_pool_slab(vkd: &VkDevFns, device: vk::VkDevice, has_ray_query:
     return ok(desc_pool);
 }
 
-pub unsafe fn Vulkan.adapters(inst_raw: &RawInstance): Slice<AdapterInfo> from inst_raw {
+pub unsafe fn Vulkan.adapters(inst_raw: &VulkanInstanceRef): Slice<AdapterInfo> from inst_raw {
     unsafe {
-        let inst = inst_raw.ptr.cast<VkInstanceHandle>();
+        let inst = inst_raw.ptr;
         let sl = (*inst).infos.as_slice();
         return Slice<AdapterInfo>.from_raw_parts(inst_raw, sl.as_ptr(), sl.len());
     }
 }
 
 pub unsafe fn Vulkan.open_device(
-    inst_raw: RawInstance,
+    inst_raw: VulkanInstanceRef,
     adapter_index: u32,
     desc: &DeviceDesc,
-): OpenedDevice fails GpuError {
+): OpenedDevice<VulkanDeviceRef, VulkanQueueRef> fails GpuError {
     unsafe {
-        let inst = inst_raw.ptr.cast<VkInstanceHandle>();
+        let inst = inst_raw.ptr;
         if ((adapter_index as usize) >= (*inst).entries.len()) {
             return err(GpuError.invalid { what: InvalidKind.adapter_index });
         }
@@ -2930,17 +2944,17 @@ pub unsafe fn Vulkan.open_device(
                     pending_waits: ArrayList<PendingWait>.new(),
                 });
 
-                var comp_q: RawQueue? = null;
-                if let cp = comp_guard.take_ptr() { comp_q = RawQueue { ptr: cp }; }
-                var copy_q: RawQueue? = null;
-                if let xp = copy_guard.take_ptr() { copy_q = RawQueue { ptr: xp }; }
+                var comp_q: VulkanQueueRef? = null;
+                if let cp = comp_guard.take_ptr() { comp_q = VulkanQueueRef { ptr: cp }; }
+                var copy_q: VulkanQueueRef? = null;
+                if let xp = copy_guard.take_ptr() { copy_q = VulkanQueueRef { ptr: xp }; }
 
                 let granted = desc.request & entry.info.supported;
                 if let dev_ptr = dev_guard.take_ptr() {
                     if let gfx_ptr = gfx_guard.take_ptr() {
-                        return ok(OpenedDevice {
-                            device: RawDevice { ptr: dev_ptr },
-                            graphics: RawQueue { ptr: gfx_ptr },
+                        return ok(OpenedDevice<VulkanDeviceRef, VulkanQueueRef> {
+                            device: VulkanDeviceRef { ptr: dev_ptr },
+                            graphics: VulkanQueueRef { ptr: gfx_ptr },
                             compute: comp_q,
                             copy: copy_q,
                             granted: granted,
@@ -2953,15 +2967,15 @@ pub unsafe fn Vulkan.open_device(
     return err(native_err(BACKEND_VULKAN, -3, 112));
 }
 
-pub unsafe fn Vulkan.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Vulkan.queue_id(q: VulkanQueueRef): QueueId {
     unsafe {
-        return (*q.ptr.cast<VkQueueHandle>()).id;
+        return (*q.ptr).id;
     }
 }
 
-pub unsafe fn Vulkan.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Vulkan.queue_kind(q: VulkanQueueRef): QueueKind {
     unsafe {
-        return (*q.ptr.cast<VkQueueHandle>()).kind;
+        return (*q.ptr).kind;
     }
 }
 
@@ -3030,10 +3044,10 @@ fn vk_retire_pending_waits(dev: &VkDeviceShared, q: &mut VkQueueHandle, target: 
     q.pending_waits.clear();
 }
 
-pub unsafe fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial fails GpuError {
+pub unsafe fn Vulkan.queue_signal(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef): Serial fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -3117,10 +3131,10 @@ pub unsafe fn Vulkan.queue_signal(dev_raw: RawDevice, q_raw: RawQueue): Serial f
     }
 }
 
-pub unsafe fn Vulkan.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Vulkan.queue_wait_for(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef, wait_on: Submission) fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -3139,9 +3153,9 @@ pub unsafe fn Vulkan.queue_wait_for(dev_raw: RawDevice, q_raw: RawQueue, wait_on
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub unsafe fn Vulkan.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Vulkan.queue_completed_serial(dev_raw: VulkanDeviceRef, q_id: QueueId): Serial {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if let sem = timeline_for(dev, q_id) {
             var val: u64 = 0;
             let r = (dev.vkd.get_semaphore_counter_value)(dev.device, sem, &raw mut val);
@@ -3157,9 +3171,9 @@ pub unsafe fn Vulkan.queue_completed_serial(dev_raw: RawDevice, q_id: QueueId): 
     return Serial.from_repr(0);
 }
 
-pub unsafe fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Vulkan.device_wait_serial(dev_raw: VulkanDeviceRef, sub: Submission, timeout_ns: u64): bool fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -3195,12 +3209,12 @@ pub unsafe fn Vulkan.device_wait_serial(dev_raw: RawDevice, sub: Submission, tim
 }
 
 pub unsafe fn Vulkan.device_arm_fence_event(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     sub: Submission,
     event: &AtomicShared<wait::WaitHandle>,
 ): bool fails GpuError {
     unsafe {
-        let dev_shared = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.clone();
+        let dev_shared = (*dev_raw.ptr).shared.clone();
         let dev = dev_shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
@@ -3232,9 +3246,9 @@ pub unsafe fn Vulkan.device_arm_fence_event(
     return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
 }
 
-pub unsafe fn Vulkan.device_wait_idle(dev_raw: RawDevice) fails GpuError {
+pub unsafe fn Vulkan.device_wait_idle(dev_raw: VulkanDeviceRef) fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -3257,23 +3271,23 @@ pub unsafe fn Vulkan.device_wait_idle(dev_raw: RawDevice) fails GpuError {
     return ok();
 }
 
-pub unsafe fn Vulkan.device_debug_messages(dev_raw: RawDevice): u64 {
+pub unsafe fn Vulkan.device_debug_messages(dev_raw: VulkanDeviceRef): u64 {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         return dev.inst.get().counters.validation_messages.load();
     }
 }
 
-pub unsafe fn Vulkan.device_is_lost(dev_raw: RawDevice): bool {
+pub unsafe fn Vulkan.device_is_lost(dev_raw: VulkanDeviceRef): bool {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         return dev.lost_code.load() != 0;
     }
 }
 
-pub unsafe fn Vulkan.device_lost_reason(dev_raw: RawDevice): LostReason? {
+pub unsafe fn Vulkan.device_lost_reason(dev_raw: VulkanDeviceRef): LostReason? {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return LostReason.unknown;
         }
@@ -4002,11 +4016,11 @@ fn vk_wait_timeline_value(dev: &VkDeviceShared, sem: vk::VkSemaphore, value: u64
 }
 
 pub unsafe fn Vulkan.create_swapchain(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
     window: &NativeWindow,
     desc: &SwapchainExDesc,
-): RawSwapchain fails GpuError {
+): VulkanSwapchainRef fails GpuError {
     if (desc.width == 0 || desc.height == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
@@ -4014,9 +4028,9 @@ pub unsafe fn Vulkan.create_swapchain(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let dev_box = dev_raw.ptr.cast<VkDeviceHandle>();
+        let dev_box = dev_raw.ptr;
         let dev = (*dev_box).shared.get();
-        let present_q = (*gfx_q_raw.ptr.cast<VkQueueHandle>()).queue;
+        let present_q = (*gfx_q_raw.ptr).queue;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -4108,71 +4122,71 @@ pub unsafe fn Vulkan.create_swapchain(
 
         try vk_rebuild_swapchain(&mut sc, null, desc.width, desc.height);
         let ptr = try box_raw<VkSwapchain>(move sc);
-        return ok(RawSwapchain { ptr: ptr });
+        return ok(VulkanSwapchainRef { ptr: ptr });
     }
 }
 
-pub unsafe fn Vulkan.swapchain_extent(sc_raw: RawSwapchain): Extent2D {
+pub unsafe fn Vulkan.swapchain_extent(sc_raw: VulkanSwapchainRef): Extent2D {
     unsafe {
-        return (*sc_raw.ptr.cast<VkSwapchain>()).extent;
+        return (*sc_raw.ptr).extent;
     }
 }
 
-pub unsafe fn Vulkan.swapchain_format(sc_raw: RawSwapchain): Format {
+pub unsafe fn Vulkan.swapchain_format(sc_raw: VulkanSwapchainRef): Format {
     unsafe {
-        return (*sc_raw.ptr.cast<VkSwapchain>()).rhift_format;
+        return (*sc_raw.ptr).rhift_format;
     }
 }
 
-pub unsafe fn Vulkan.swapchain_color_space(sc_raw: RawSwapchain): ColorSpace {
+pub unsafe fn Vulkan.swapchain_color_space(sc_raw: VulkanSwapchainRef): ColorSpace {
     unsafe {
-        return (*sc_raw.ptr.cast<VkSwapchain>()).color_space;
+        return (*sc_raw.ptr).color_space;
     }
 }
 
-pub unsafe fn Vulkan.swapchain_tearing_enabled(sc_raw: RawSwapchain): bool {
+pub unsafe fn Vulkan.swapchain_tearing_enabled(sc_raw: VulkanSwapchainRef): bool {
     unsafe {
-        return (*sc_raw.ptr.cast<VkSwapchain>()).tearing_enabled;
+        return (*sc_raw.ptr).tearing_enabled;
     }
 }
 
-pub unsafe fn Vulkan.swapchain_image_count(sc_raw: RawSwapchain): u32 {
+pub unsafe fn Vulkan.swapchain_image_count(sc_raw: VulkanSwapchainRef): u32 {
     unsafe {
-        return (*sc_raw.ptr.cast<VkSwapchain>()).images.len() as u32;
+        return (*sc_raw.ptr).images.len() as u32;
     }
 }
 
-pub unsafe fn Vulkan.swapchain_wait_for_frame(sc_raw: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Vulkan.swapchain_wait_for_frame(sc_raw: VulkanSwapchainRef, timeout_ns: u64): bool fails GpuError {
     discard sc_raw;
     discard timeout_ns;
     return ok(true);
 }
 
-pub unsafe fn Vulkan.swapchain_wait_handle(sc_raw: RawSwapchain): usize? {
+pub unsafe fn Vulkan.swapchain_wait_handle(sc_raw: VulkanSwapchainRef): usize? {
     discard sc_raw;
     return null;
 }
 
 pub unsafe fn Vulkan.swapchain_register_frame_wait(
-    sc_raw: RawSwapchain,
+    sc_raw: VulkanSwapchainRef,
     _cx: &mut task::Context,
 ): task::Registration? fails io::Error {
     discard sc_raw;
     return ok(null);
 }
 
-pub unsafe fn Vulkan.swapchain_native_handle(sc_raw: RawSwapchain): usize? {
+pub unsafe fn Vulkan.swapchain_native_handle(sc_raw: VulkanSwapchainRef): usize? {
     unsafe {
-        let r = (*sc_raw.ptr.cast<VkSwapchain>()).swapchain.repr();
+        let r = (*sc_raw.ptr).swapchain.repr();
         if (r == 0) { return null; }
         return r as usize;
     }
 }
 
 pub unsafe fn Vulkan.swapchain_resize(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
-    sc_raw: RawSwapchain,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
     width: u32,
     height: u32,
 ) fails GpuError {
@@ -4181,8 +4195,8 @@ pub unsafe fn Vulkan.swapchain_resize(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
-        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let q = gfx_q_raw.ptr;
+        let sc = sc_raw.ptr;
         if ((*sc).dev.get().lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -4191,14 +4205,14 @@ pub unsafe fn Vulkan.swapchain_resize(
 }
 
 pub unsafe fn Vulkan.swapchain_acquire(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
-    sc_raw: RawSwapchain,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
     timeout_ns: u64,
 ): RawAcquired fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let sc = sc_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -4213,7 +4227,7 @@ pub unsafe fn Vulkan.swapchain_acquire(
                 view_slot: zero_slot,
             });
         }
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
+        let q = gfx_q_raw.ptr;
         // Backstop if caller abandoned a held image without presenting/skipping.
         if let held = (*sc).held_image {
             try Vulkan.swapchain_skip(dev_raw, gfx_q_raw, sc_raw, held);
@@ -4400,16 +4414,16 @@ fn vk_queue_present_with_dirty(
 }
 
 pub unsafe fn Vulkan.swapchain_present(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
-    sc_raw: RawSwapchain,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
-        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = gfx_q_raw.ptr;
+        let sc = sc_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -4575,17 +4589,17 @@ pub unsafe fn Vulkan.swapchain_present(
 }
 
 pub unsafe fn Vulkan.swapchain_submit_present(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
-    sc_raw: RawSwapchain,
-    cl_raw: RawCommandList,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
+    cl_raw: VulkanCommandListRef,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
-        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = gfx_q_raw.ptr;
+        let sc = sc_raw.ptr;
         let cmd = unbox_raw<VkCommandListHandle>(cl_raw.ptr);
 
         if (dev.lost_code.load() != 0) {
@@ -4759,16 +4773,16 @@ pub unsafe fn Vulkan.swapchain_submit_present(
 }
 
 pub unsafe fn Vulkan.swapchain_skip(
-    dev_raw: RawDevice,
-    gfx_q_raw: RawQueue,
-    sc_raw: RawSwapchain,
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
     image_index: u32,
 ) fails GpuError {
     discard image_index;
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = gfx_q_raw.ptr.cast<VkQueueHandle>();
-        let sc = sc_raw.ptr.cast<VkSwapchain>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = gfx_q_raw.ptr;
+        let sc = sc_raw.ptr;
         if (dev.lost_code.load() != 0) {
             (*sc).held_image = null;
             return err(GpuError.device_lost { reason: LostReason.unknown });
@@ -4831,7 +4845,7 @@ pub unsafe fn Vulkan.swapchain_skip(
     }
 }
 
-pub unsafe fn Vulkan.destroy_swapchain(sc_raw: RawSwapchain) {
+pub unsafe fn Vulkan.destroy_swapchain(sc_raw: VulkanSwapchainRef) {
     unsafe {
         discard unbox_raw<VkSwapchain>(sc_raw.ptr);
     }
@@ -5297,12 +5311,12 @@ fn vk_active_families(dev: &VkDeviceShared, out: &mut u32[3]): u32 {
     return n;
 }
 
-pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_buffer(dev_raw: VulkanDeviceRef, desc: &BufferDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -5497,9 +5511,9 @@ pub unsafe fn Vulkan.create_buffer(dev_raw: RawDevice, desc: &BufferDesc): RawSl
     return err(GpuError.out_of_memory { kind: MemoryKind.device });
 }
 
-pub unsafe fn Vulkan.destroy_buffer(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_buffer(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var buf = vk::VkBuffer.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
         var was_mapped = false;
@@ -5572,14 +5586,14 @@ fn vk_mapped_range(
 }
 
 pub unsafe fn Vulkan.write_buffer(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     slot: u32,
     generation: u32,
     offset: u64,
     data: Slice<u8>,
 ) fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var mem = vk::VkDeviceMemory.from_repr(0);
         var mapped_opt: void*? = null;
         var coherent = true;
@@ -5621,14 +5635,14 @@ pub unsafe fn Vulkan.write_buffer(
 }
 
 pub unsafe fn Vulkan.read_buffer(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     slot: u32,
     generation: u32,
     offset: u64,
     dst: SliceMut<u8>,
 ) fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var mem = vk::VkDeviceMemory.from_repr(0);
         var mapped_opt: void*? = null;
         var coherent = true;
@@ -5669,9 +5683,9 @@ pub unsafe fn Vulkan.read_buffer(
     }
 }
 
-pub unsafe fn Vulkan.map_buffer(dev_raw: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+pub unsafe fn Vulkan.map_buffer(dev_raw: VulkanDeviceRef, slot: u32, generation: u32): (u8*)? fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -5692,14 +5706,14 @@ pub unsafe fn Vulkan.map_buffer(dev_raw: RawDevice, slot: u32, generation: u32):
 }
 
 pub unsafe fn Vulkan.flush_buffer(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     slot: u32,
     generation: u32,
     offset: u64,
     size: u64,
 ) fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -5736,7 +5750,7 @@ pub unsafe fn Vulkan.flush_buffer(
     }
 }
 
-pub unsafe fn Vulkan.create_heap(dev_raw: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_heap(dev_raw: VulkanDeviceRef, desc: &GpuHeapDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
@@ -5749,7 +5763,7 @@ pub unsafe fn Vulkan.create_heap(dev_raw: RawDevice, desc: &GpuHeapDesc): RawSlo
     }
     let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -5954,9 +5968,9 @@ pub unsafe fn Vulkan.create_heap(dev_raw: RawDevice, desc: &GpuHeapDesc): RawSlo
     }
 }
 
-pub unsafe fn Vulkan.destroy_heap(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_heap(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var mem = vk::VkDeviceMemory.from_repr(0);
         var was_mapped = false;
         {
@@ -5979,12 +5993,12 @@ pub unsafe fn Vulkan.destroy_heap(dev_raw: RawDevice, slot: u32, generation: u32
     }
 }
 
-pub unsafe fn Vulkan.buffer_alloc_requirements(dev_raw: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+pub unsafe fn Vulkan.buffer_alloc_requirements(dev_raw: VulkanDeviceRef, desc: &BufferDesc): AllocRequirements fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6032,13 +6046,13 @@ pub unsafe fn Vulkan.buffer_alloc_requirements(dev_raw: RawDevice, desc: &Buffer
     }
 }
 
-pub unsafe fn Vulkan.texture_alloc_requirements(dev_raw: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
+pub unsafe fn Vulkan.texture_alloc_requirements(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): AllocRequirements fails GpuError {
     let vk_fmt = vk_format_all(desc.format);
     if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6089,7 +6103,7 @@ pub unsafe fn Vulkan.texture_alloc_requirements(dev_raw: RawDevice, desc: &Textu
 }
 
 pub unsafe fn Vulkan.create_buffer_placed(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
@@ -6099,7 +6113,7 @@ pub unsafe fn Vulkan.create_buffer_placed(
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6252,7 +6266,7 @@ pub unsafe fn Vulkan.create_buffer_placed(
 }
 
 pub unsafe fn Vulkan.create_texture_placed(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
@@ -6270,7 +6284,7 @@ pub unsafe fn Vulkan.create_texture_placed(
     var need_kind = HeapKind.textures;
     if (is_rt_ds) { need_kind = HeapKind.render_targets; }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6439,7 +6453,7 @@ pub unsafe fn Vulkan.create_texture_placed(
     }
 }
 
-pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_texture(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): RawSlot fails GpuError {
     if ((desc.sample_count != 1 && desc.sample_count != 4)
         || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
     {
@@ -6450,7 +6464,7 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureExDesc): R
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6624,9 +6638,9 @@ pub unsafe fn Vulkan.create_texture(dev_raw: RawDevice, desc: &TextureExDesc): R
     return err(GpuError.out_of_memory { kind: MemoryKind.device });
 }
 
-pub unsafe fn Vulkan.destroy_texture(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_texture(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var img = vk::VkImage.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
         var owns_mem = false;
@@ -6655,13 +6669,13 @@ pub unsafe fn Vulkan.destroy_texture(dev_raw: RawDevice, slot: u32, generation: 
 }
 
 pub unsafe fn Vulkan.create_texture_view(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     tex_slot: u32,
     tex_gen: u32,
     desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6905,9 +6919,9 @@ pub unsafe fn Vulkan.create_texture_view(
     }
 }
 
-pub unsafe fn Vulkan.destroy_texture_view(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_texture_view(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var iv = vk::VkImageView.from_repr(0);
         var aiv = vk::VkImageView.from_repr(0);
         {
@@ -6933,9 +6947,9 @@ pub unsafe fn Vulkan.destroy_texture_view(dev_raw: RawDevice, slot: u32, generat
     }
 }
 
-pub unsafe fn Vulkan.create_sampler(dev_raw: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_sampler(dev_raw: VulkanDeviceRef, desc: &SamplerExDesc): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -6995,9 +7009,9 @@ pub unsafe fn Vulkan.create_sampler(dev_raw: RawDevice, desc: &SamplerExDesc): R
     }
 }
 
-pub unsafe fn Vulkan.destroy_sampler(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_sampler(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var samp = vk::VkSampler.from_repr(0);
         {
             var g = dev.store.lock();
@@ -7031,11 +7045,11 @@ fn vk_descriptor_type(k: BindingKind): vk::VkDescriptorType {
 }
 
 pub unsafe fn Vulkan.create_bind_group_layout(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     desc: &BindGroupLayoutDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -7151,9 +7165,9 @@ pub unsafe fn Vulkan.create_bind_group_layout(
     }
 }
 
-pub unsafe fn Vulkan.destroy_bind_group_layout(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_bind_group_layout(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var dsl = vk::VkDescriptorSetLayout.from_repr(0);
         {
             var g = dev.store.lock();
@@ -7177,7 +7191,7 @@ pub unsafe fn Vulkan.destroy_bind_group_layout(dev_raw: RawDevice, slot: u32, ge
 }
 
 pub unsafe fn Vulkan.create_bind_group(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     desc: &BindGroupDesc,
 ): RawSlot fails GpuError {
     if (desc.entries.len() > 16) {
@@ -7192,7 +7206,7 @@ pub unsafe fn Vulkan.create_bind_group(
         }
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -7586,9 +7600,9 @@ pub unsafe fn Vulkan.create_bind_group(
     }
 }
 
-pub unsafe fn Vulkan.destroy_bind_group(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_bind_group(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var g = dev.store.lock();
         let st = g.get_mut();
         if ((slot as usize) < st.groups.len()
@@ -7694,7 +7708,7 @@ fn copy_vk_entry_name(name: StringView, out: &mut u8[65]): bool {
 }
 
 pub unsafe fn Vulkan.create_graphics_pipeline(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     desc: &GraphicsPipelineDesc,
 ): RawSlot fails GpuError {
     var att_count: u32 = desc.color_targets.count;
@@ -7791,7 +7805,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -8257,9 +8271,9 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
     }
 }
 
-pub unsafe fn Vulkan.destroy_graphics_pipeline(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_graphics_pipeline(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var pso = vk::VkPipeline.from_repr(0);
         var layout = vk::VkPipelineLayout.from_repr(0);
         {
@@ -8284,7 +8298,7 @@ pub unsafe fn Vulkan.destroy_graphics_pipeline(dev_raw: RawDevice, slot: u32, ge
 }
 
 pub unsafe fn Vulkan.create_compute_pipeline(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     desc: &ComputePipelineDesc,
 ): RawSlot fails GpuError {
     if (!validate_spirv_container(desc.cs_spirv)) {
@@ -8295,7 +8309,7 @@ pub unsafe fn Vulkan.create_compute_pipeline(
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -8489,9 +8503,9 @@ pub unsafe fn Vulkan.create_compute_pipeline(
     }
 }
 
-pub unsafe fn Vulkan.destroy_compute_pipeline(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_compute_pipeline(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var pso = vk::VkPipeline.from_repr(0);
         var layout = vk::VkPipelineLayout.from_repr(0);
         {
@@ -8515,9 +8529,9 @@ pub unsafe fn Vulkan.destroy_compute_pipeline(dev_raw: RawDevice, slot: u32, gen
     }
 }
 
-pub unsafe fn Vulkan.create_command_pool(dev_raw: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+pub unsafe fn Vulkan.create_command_pool(dev_raw: VulkanDeviceRef, kind: QueueKind): VulkanCommandPoolRef fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var fam = dev.gfx_family;
         if (kind == QueueKind.compute) {
             if let cf = dev.compute_family { fam = cf; }
@@ -8526,24 +8540,24 @@ pub unsafe fn Vulkan.create_command_pool(dev_raw: RawDevice, kind: QueueKind): R
             if let xf = dev.copy_family { fam = xf; }
         }
         let ptr = try box_raw<VkCommandPoolHandle>(VkCommandPoolHandle { kind: kind, family: fam });
-        return ok(RawCommandPool { ptr: ptr });
+        return ok(VulkanCommandPoolRef { ptr: ptr });
     }
 }
 
-pub unsafe fn Vulkan.destroy_command_pool(pool: RawCommandPool) {
+pub unsafe fn Vulkan.destroy_command_pool(pool: VulkanCommandPoolRef) {
     unsafe {
         discard unbox_raw<VkCommandPoolHandle>(pool.ptr);
     }
 }
 
-pub unsafe fn Vulkan.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): RawCommandList fails GpuError {
+pub unsafe fn Vulkan.cmd_begin(dev_raw: VulkanDeviceRef, pool_raw: VulkanCommandPoolRef): VulkanCommandListRef fails GpuError {
     unsafe {
-        let dev_box = dev_raw.ptr.cast<VkDeviceHandle>();
+        let dev_box = dev_raw.ptr;
         let dev = (*dev_box).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
-        let pool_h = pool_raw.ptr.cast<VkCommandPoolHandle>();
+        let pool_h = pool_raw.ptr;
         let qkind = (*pool_h).kind;
         let bci = vk::VkCommandBufferBeginInfo {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -8673,7 +8687,7 @@ pub unsafe fn Vulkan.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): Ra
             closed: false,
             fault: null,
         }) {
-            ok(ptr) => { return ok(RawCommandList { ptr: ptr }); },
+            ok(ptr) => { return ok(VulkanCommandListRef { ptr: ptr }); },
             err(e) => {
                 (dev.vkd.destroy_command_pool)(dev.device, vk_pool, null);
                 return err(e);
@@ -8682,7 +8696,7 @@ pub unsafe fn Vulkan.cmd_begin(dev_raw: RawDevice, pool_raw: RawCommandPool): Ra
     }
 }
 
-pub unsafe fn Vulkan.cmd_abandon(cl_raw: RawCommandList) {
+pub unsafe fn Vulkan.cmd_abandon(cl_raw: VulkanCommandListRef) {
     unsafe {
         let cmd = unbox_raw<VkCommandListHandle>(cl_raw.ptr);
         if (cmd.pool.repr() != 0) {
@@ -8700,9 +8714,9 @@ pub unsafe fn Vulkan.cmd_abandon(cl_raw: RawCommandList) {
     }
 }
 
-pub unsafe fn Vulkan.cmd_fault(cl_raw: RawCommandList, err: GpuError) {
+pub unsafe fn Vulkan.cmd_fault(cl_raw: VulkanCommandListRef, err: GpuError) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).fault == null) {
             (*cl).fault = err;
         }
@@ -8710,12 +8724,12 @@ pub unsafe fn Vulkan.cmd_fault(cl_raw: RawCommandList, err: GpuError) {
 }
 
 pub unsafe fn Vulkan.cmd_barriers(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (tex_barriers.len() == 0 && buf_barriers.len() == 0) { return; }
@@ -8830,11 +8844,11 @@ pub unsafe fn Vulkan.cmd_barriers(
 }
 
 pub unsafe fn Vulkan.cmd_aliasing_barriers(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     barriers: Slice<AliasingBarrier>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null || barriers.len() == 0) { return; }
         let dev = (*cl).dev.get();
         let mb = vk::VkMemoryBarrier2 {
@@ -8863,7 +8877,7 @@ pub unsafe fn Vulkan.cmd_aliasing_barriers(
 }
 
 pub unsafe fn Vulkan.cmd_copy_buffer(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     src_slot: u32,
     src_gen: u32,
     src_offset: u64,
@@ -8873,7 +8887,7 @@ pub unsafe fn Vulkan.cmd_copy_buffer(
     size: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null || size == 0) { return; }
         let dev = (*cl).dev.get();
         var sb = vk::VkBuffer.from_repr(0);
@@ -8902,7 +8916,7 @@ pub unsafe fn Vulkan.cmd_copy_buffer(
 }
 
 pub unsafe fn Vulkan.cmd_copy_buffer_to_texture(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     buf_slot: u32,
     buf_gen: u32,
     tex_slot: u32,
@@ -8916,7 +8930,7 @@ pub unsafe fn Vulkan.cmd_copy_buffer_to_texture(
     buffer_offset: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         var img = vk::VkImage.from_repr(0);
@@ -8987,7 +9001,7 @@ pub unsafe fn Vulkan.cmd_copy_buffer_to_texture(
 }
 
 pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     tex_slot: u32,
     tex_gen: u32,
     src_sub: TextureCopySubresource,
@@ -9001,7 +9015,7 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
     buffer_offset: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         var img = vk::VkImage.from_repr(0);
@@ -9072,7 +9086,7 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_buffer(
 }
 
 pub unsafe fn Vulkan.cmd_copy_texture_to_texture(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     src_slot: u32,
     src_gen: u32,
     src_sub: TextureCopySubresource,
@@ -9084,7 +9098,7 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_texture(
     depth: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         var src_img = vk::VkImage.from_repr(0);
@@ -9196,9 +9210,9 @@ pub unsafe fn Vulkan.cmd_copy_texture_to_texture(
     }
 }
 
-pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &MultiRenderPassDesc) {
+pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: VulkanCommandListRef, desc: &MultiRenderPassDesc) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (desc.colors.len() > 8 || desc.layer_count == 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
@@ -9397,9 +9411,9 @@ pub unsafe fn Vulkan.cmd_begin_render_pass(cl_raw: RawCommandList, desc: &MultiR
     }
 }
 
-pub unsafe fn Vulkan.cmd_end_render_pass(cl_raw: RawCommandList) {
+pub unsafe fn Vulkan.cmd_end_render_pass(cl_raw: VulkanCommandListRef) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         // M6: close an active dynamic rendering pass even if a mid-pass command latched a fault.
         if ((*cl).closed || !(*cl).in_render_pass) { return; }
         (*cl).in_render_pass = false;
@@ -9411,12 +9425,12 @@ pub unsafe fn Vulkan.cmd_end_render_pass(cl_raw: RawCommandList) {
 }
 
 pub unsafe fn Vulkan.cmd_set_graphics_pipeline(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     slot: u32,
     generation: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_gfx_pipe_valid && (*cl).cache_gfx_pipe_slot == slot && (*cl).cache_gfx_pipe_gen == generation) {
             return;
@@ -9482,9 +9496,9 @@ pub unsafe fn Vulkan.cmd_set_graphics_pipeline(
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_viewport(cl_raw: RawCommandList, vp: Viewport) {
+pub unsafe fn Vulkan.cmd_set_viewport(cl_raw: VulkanCommandListRef, vp: Viewport) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_vp_valid
             && (*cl).cache_vp.x == vp.x
@@ -9514,9 +9528,9 @@ pub unsafe fn Vulkan.cmd_set_viewport(cl_raw: RawCommandList, vp: Viewport) {
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_scissor(cl_raw: RawCommandList, sc: Scissor) {
+pub unsafe fn Vulkan.cmd_set_scissor(cl_raw: VulkanCommandListRef, sc: Scissor) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_sc_valid
             && (*cl).cache_sc.x == sc.x
@@ -9540,12 +9554,12 @@ pub unsafe fn Vulkan.cmd_set_scissor(cl_raw: RawCommandList, sc: Scissor) {
 }
 
 pub unsafe fn Vulkan.cmd_set_push_constants(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     offset: u32,
     data: Slice<u8>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
         if ((offset % 4) != 0 || (data.len() % 4) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
@@ -9572,7 +9586,7 @@ pub unsafe fn Vulkan.cmd_set_push_constants(
 }
 
 pub unsafe fn Vulkan.cmd_set_graphics_bind_group(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     set: u32,
     slot: u32,
     generation: u32,
@@ -9584,14 +9598,14 @@ pub unsafe fn Vulkan.cmd_set_graphics_bind_group(
 }
 
 pub unsafe fn Vulkan.cmd_set_graphics_bind_group_dynamic(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     set: u32,
     slot: u32,
     generation: u32,
     dynamic_offsets: Slice<u32>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).bound_gfx_layout.repr() == 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -9675,7 +9689,7 @@ pub unsafe fn Vulkan.cmd_set_graphics_bind_group_dynamic(
 }
 
 pub unsafe fn Vulkan.cmd_set_vertex_buffer(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     binding: u32,
     slot: u32,
     generation: u32,
@@ -9684,7 +9698,7 @@ pub unsafe fn Vulkan.cmd_set_vertex_buffer(
 ) {
     discard stride;
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let bf = dev.fast_buffers.get(slot, generation) {
@@ -9700,14 +9714,14 @@ pub unsafe fn Vulkan.cmd_set_vertex_buffer(
 }
 
 pub unsafe fn Vulkan.cmd_set_index_buffer(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     slot: u32,
     generation: u32,
     offset: u64,
     format: IndexFormat,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_ib_valid
             && (*cl).cache_ib_slot == slot
@@ -9737,9 +9751,9 @@ pub unsafe fn Vulkan.cmd_set_index_buffer(
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw(cl_raw: RawCommandList, args: DrawArgs) {
+pub unsafe fn Vulkan.cmd_draw(cl_raw: VulkanCommandListRef, args: DrawArgs) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -9748,9 +9762,9 @@ pub unsafe fn Vulkan.cmd_draw(cl_raw: RawCommandList, args: DrawArgs) {
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw_indexed(cl_raw: RawCommandList, args: DrawIndexedArgs) {
+pub unsafe fn Vulkan.cmd_draw_indexed(cl_raw: VulkanCommandListRef, args: DrawIndexedArgs) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -9767,12 +9781,12 @@ pub unsafe fn Vulkan.cmd_draw_indexed(cl_raw: RawCommandList, args: DrawIndexedA
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_pipeline(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     slot: u32,
     generation: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_comp_pipe_valid && (*cl).cache_comp_pipe_slot == slot && (*cl).cache_comp_pipe_gen == generation) {
             return;
@@ -9813,12 +9827,12 @@ pub unsafe fn Vulkan.cmd_set_compute_pipeline(
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_push_constants(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     offset: u32,
     data: Slice<u8>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null || data.len() == 0) { return; }
         if ((offset % 4) != 0 || (data.len() % 4) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.alignment };
@@ -9845,7 +9859,7 @@ pub unsafe fn Vulkan.cmd_set_compute_push_constants(
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_bind_group(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     set: u32,
     slot: u32,
     generation: u32,
@@ -9857,14 +9871,14 @@ pub unsafe fn Vulkan.cmd_set_compute_bind_group(
 }
 
 pub unsafe fn Vulkan.cmd_set_compute_bind_group_dynamic(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     set: u32,
     slot: u32,
     generation: u32,
     dynamic_offsets: Slice<u32>,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).bound_comp_layout.repr() == 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -9947,9 +9961,9 @@ pub unsafe fn Vulkan.cmd_set_compute_bind_group_dynamic(
     }
 }
 
-pub unsafe fn Vulkan.cmd_dispatch(cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Vulkan.cmd_dispatch(cl_raw: VulkanCommandListRef, x: u32, y: u32, z: u32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -9958,24 +9972,24 @@ pub unsafe fn Vulkan.cmd_dispatch(cl_raw: RawCommandList, x: u32, y: u32, z: u32
     }
 }
 
-pub unsafe fn Vulkan.device_timestamp_period_ns(dev_raw: RawDevice): f64 {
+pub unsafe fn Vulkan.device_timestamp_period_ns(dev_raw: VulkanDeviceRef): f64 {
     unsafe {
-        return (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get().timestamp_period_ns;
+        return (*dev_raw.ptr).shared.get().timestamp_period_ns;
     }
 }
 
-pub unsafe fn Vulkan.device_cache_fingerprint(dev_raw: RawDevice): CacheFingerprint {
+pub unsafe fn Vulkan.device_cache_fingerprint(dev_raw: VulkanDeviceRef): CacheFingerprint {
     unsafe {
-        return (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get().cache_fp;
+        return (*dev_raw.ptr).shared.get().cache_fp;
     }
 }
 
-pub unsafe fn Vulkan.create_query_pool(dev_raw: RawDevice, count: u32): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_query_pool(dev_raw: VulkanDeviceRef, count: u32): RawSlot fails GpuError {
     if (count == 0 || count > 65536) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -10023,9 +10037,9 @@ pub unsafe fn Vulkan.create_query_pool(dev_raw: RawDevice, count: u32): RawSlot 
     }
 }
 
-pub unsafe fn Vulkan.destroy_query_pool(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_query_pool(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var qp = vk::VkQueryPool.from_repr(0);
         {
             var g = dev.store.lock();
@@ -10046,9 +10060,9 @@ pub unsafe fn Vulkan.destroy_query_pool(dev_raw: RawDevice, slot: u32, generatio
     }
 }
 
-pub unsafe fn Vulkan.create_pipeline_cache(dev_raw: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
+pub unsafe fn Vulkan.create_pipeline_cache(dev_raw: VulkanDeviceRef, initial_data: Slice<u8>): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -10097,9 +10111,9 @@ pub unsafe fn Vulkan.create_pipeline_cache(dev_raw: RawDevice, initial_data: Sli
     }
 }
 
-pub unsafe fn Vulkan.export_pipeline_cache(dev_raw: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+pub unsafe fn Vulkan.export_pipeline_cache(dev_raw: VulkanDeviceRef, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var pc = vk::VkPipelineCache.from_repr(0);
         {
             let g = dev.store.lock();
@@ -10146,9 +10160,9 @@ pub unsafe fn Vulkan.export_pipeline_cache(dev_raw: RawDevice, slot: u32, genera
     }
 }
 
-pub unsafe fn Vulkan.destroy_pipeline_cache(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_pipeline_cache(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var pc = vk::VkPipelineCache.from_repr(0);
         {
             var g = dev.store.lock();
@@ -10169,9 +10183,9 @@ pub unsafe fn Vulkan.destroy_pipeline_cache(dev_raw: RawDevice, slot: u32, gener
     }
 }
 
-pub unsafe fn Vulkan.cmd_push_label(cl_raw: RawCommandList, name: StringView) {
+pub unsafe fn Vulkan.cmd_push_label(cl_raw: VulkanCommandListRef, name: StringView) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (!dev.inst.get().debug_enabled) { return; }
@@ -10199,9 +10213,9 @@ pub unsafe fn Vulkan.cmd_push_label(cl_raw: RawCommandList, name: StringView) {
     }
 }
 
-pub unsafe fn Vulkan.cmd_pop_label(cl_raw: RawCommandList) {
+pub unsafe fn Vulkan.cmd_pop_label(cl_raw: VulkanCommandListRef) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (!dev.inst.get().debug_enabled) { return; }
@@ -10213,9 +10227,9 @@ pub unsafe fn Vulkan.cmd_pop_label(cl_raw: RawCommandList) {
     }
 }
 
-pub unsafe fn Vulkan.cmd_reset_query_pool(cl_raw: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+pub unsafe fn Vulkan.cmd_reset_query_pool(cl_raw: VulkanCommandListRef, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).in_render_pass || (*cl).kind == QueueKind.copy) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.queue_mismatch };
@@ -10248,9 +10262,9 @@ pub unsafe fn Vulkan.cmd_reset_query_pool(cl_raw: RawCommandList, pool_slot: u32
     }
 }
 
-pub unsafe fn Vulkan.cmd_write_timestamp(cl_raw: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
+pub unsafe fn Vulkan.cmd_write_timestamp(cl_raw: VulkanCommandListRef, pool_slot: u32, pool_gen: u32, index: u32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).kind == QueueKind.copy) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.queue_mismatch };
@@ -10281,7 +10295,7 @@ pub unsafe fn Vulkan.cmd_write_timestamp(cl_raw: RawCommandList, pool_slot: u32,
 }
 
 pub unsafe fn Vulkan.cmd_resolve_queries(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     pool_slot: u32,
     pool_gen: u32,
     first: u32,
@@ -10291,7 +10305,7 @@ pub unsafe fn Vulkan.cmd_resolve_queries(
     dst_offset: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).in_render_pass || (*cl).kind == QueueKind.copy) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.queue_mismatch };
@@ -10337,9 +10351,9 @@ pub unsafe fn Vulkan.cmd_resolve_queries(
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_stencil_reference(cl_raw: RawCommandList, reference: u32) {
+pub unsafe fn Vulkan.cmd_set_stencil_reference(cl_raw: VulkanCommandListRef, reference: u32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -10353,9 +10367,9 @@ pub unsafe fn Vulkan.cmd_set_stencil_reference(cl_raw: RawCommandList, reference
     }
 }
 
-pub unsafe fn Vulkan.cmd_set_blend_constants(cl_raw: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+pub unsafe fn Vulkan.cmd_set_blend_constants(cl_raw: VulkanCommandListRef, r: f32, g: f32, b: f32, a: f32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -10366,9 +10380,9 @@ pub unsafe fn Vulkan.cmd_set_blend_constants(cl_raw: RawCommandList, r: f32, g: 
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw_indirect(cl_raw: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Vulkan.cmd_draw_indirect(cl_raw: VulkanCommandListRef, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let bf = dev.fast_buffers.get(buf_slot, buf_gen) {
@@ -10385,9 +10399,9 @@ pub unsafe fn Vulkan.cmd_draw_indirect(cl_raw: RawCommandList, buf_slot: u32, bu
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw_indexed_indirect(cl_raw: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Vulkan.cmd_draw_indexed_indirect(cl_raw: VulkanCommandListRef, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let bf = dev.fast_buffers.get(buf_slot, buf_gen) {
@@ -10405,7 +10419,7 @@ pub unsafe fn Vulkan.cmd_draw_indexed_indirect(cl_raw: RawCommandList, buf_slot:
 }
 
 pub unsafe fn Vulkan.cmd_multi_draw_indirect(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     buf_slot: u32,
     buf_gen: u32,
     offset: u64,
@@ -10413,7 +10427,7 @@ pub unsafe fn Vulkan.cmd_multi_draw_indirect(
     stride: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (stride < 16 || (stride & 3) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -10442,7 +10456,7 @@ pub unsafe fn Vulkan.cmd_multi_draw_indirect(
 }
 
 pub unsafe fn Vulkan.cmd_multi_draw_indexed_indirect(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     buf_slot: u32,
     buf_gen: u32,
     offset: u64,
@@ -10450,7 +10464,7 @@ pub unsafe fn Vulkan.cmd_multi_draw_indexed_indirect(
     stride: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (stride < 20 || (stride & 3) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -10479,7 +10493,7 @@ pub unsafe fn Vulkan.cmd_multi_draw_indexed_indirect(
 }
 
 pub unsafe fn Vulkan.cmd_draw_indirect_count(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -10490,7 +10504,7 @@ pub unsafe fn Vulkan.cmd_draw_indirect_count(
     stride: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (stride < 16 || (stride & 3) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -10525,7 +10539,7 @@ pub unsafe fn Vulkan.cmd_draw_indirect_count(
 }
 
 pub unsafe fn Vulkan.cmd_draw_indexed_indirect_count(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -10536,7 +10550,7 @@ pub unsafe fn Vulkan.cmd_draw_indexed_indirect_count(
     stride: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (stride < 20 || (stride & 3) != 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
@@ -10570,9 +10584,9 @@ pub unsafe fn Vulkan.cmd_draw_indexed_indirect_count(
     }
 }
 
-pub unsafe fn Vulkan.cmd_dispatch_indirect(cl_raw: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Vulkan.cmd_dispatch_indirect(cl_raw: VulkanCommandListRef, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let bf = dev.fast_buffers.get(buf_slot, buf_gen) {
@@ -10590,24 +10604,24 @@ pub unsafe fn Vulkan.cmd_dispatch_indirect(cl_raw: RawCommandList, buf_slot: u32
 }
 
 pub unsafe fn Vulkan.queue_submit(
-    dev_raw: RawDevice,
-    q_raw: RawQueue,
-    cl_raw: RawCommandList,
+    dev_raw: VulkanDeviceRef,
+    q_raw: VulkanQueueRef,
+    cl_raw: VulkanCommandListRef,
 ): Serial fails GpuError {
-    let arr: RawCommandList[1] = [cl_raw];
+    let arr: VulkanCommandListRef[1] = [cl_raw];
     unsafe {
         return Vulkan.queue_submit_batch(dev_raw, q_raw, (&arr)[0..1]);
     }
 }
 
 pub unsafe fn Vulkan.queue_submit_batch(
-    dev_raw: RawDevice,
-    q_raw: RawQueue,
-    lists: Slice<RawCommandList>,
+    dev_raw: VulkanDeviceRef,
+    q_raw: VulkanQueueRef,
+    lists: Slice<VulkanCommandListRef>,
 ): Serial fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
         let qkind = (*q).kind;
 
         var pools = ArrayList<vk::VkCommandPool>.new();
@@ -10802,9 +10816,9 @@ pub unsafe fn Vulkan.queue_submit_batch(
     }
 }
 
-pub unsafe fn Vulkan.device_reap_completed(dev_raw: RawDevice) {
+pub unsafe fn Vulkan.device_reap_completed(dev_raw: VulkanDeviceRef) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         vk_reap_store(dev);
     }
 }
@@ -10839,7 +10853,7 @@ fn probe_adopted_wayland_surface(gipa: vk::PFN_vkGetInstanceProcAddr, inst: vk::
     }
 }
 
-pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<VulkanDeviceRef, VulkanQueueRef> fails GpuError {
     if (desc.native_instance == 0
         || desc.native_physical_device == 0
         || desc.native_device == 0
@@ -11209,9 +11223,9 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
         if (sc_enabled) { granted.insert(.swapchain); }
         if let dev_ptr = dev_guard.take_ptr() {
             if let gfx_ptr = gfx_guard.take_ptr() {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: dev_ptr },
-                    graphics: RawQueue { ptr: gfx_ptr },
+                return ok(OpenedDevice<VulkanDeviceRef, VulkanQueueRef> {
+                    device: VulkanDeviceRef { ptr: dev_ptr },
+                    graphics: VulkanQueueRef { ptr: gfx_ptr },
                     compute: null,
                     copy: null,
                     granted: granted,
@@ -11222,7 +11236,7 @@ pub unsafe fn Vulkan.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails 
     return err(native_err(BACKEND_VULKAN, -3, 271));
 }
 
-pub unsafe fn Vulkan.adopt_texture(dev_raw: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.adopt_texture(dev_raw: VulkanDeviceRef, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     if (native_handle == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
@@ -11238,7 +11252,7 @@ pub unsafe fn Vulkan.adopt_texture(dev_raw: RawDevice, native_handle: usize, des
     let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
     let img = vk::VkImage.from_repr(native_handle as u64);
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -11315,44 +11329,44 @@ pub unsafe fn Vulkan.adopt_texture(dev_raw: RawDevice, native_handle: usize, des
     }
 }
 
-pub unsafe fn Vulkan.device_native_handle(dev_raw: RawDevice): usize? {
+pub unsafe fn Vulkan.device_native_handle(dev_raw: VulkanDeviceRef): usize? {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         return memory::transmute<usize>(dev.device);
     }
 }
 
-pub unsafe fn Vulkan.device_native_instance_handle(dev_raw: RawDevice): usize? {
+pub unsafe fn Vulkan.device_native_instance_handle(dev_raw: VulkanDeviceRef): usize? {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         return memory::transmute<usize>(dev.inst.get().instance);
     }
 }
 
-pub unsafe fn Vulkan.device_native_physical_handle(dev_raw: RawDevice): usize? {
+pub unsafe fn Vulkan.device_native_physical_handle(dev_raw: VulkanDeviceRef): usize? {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         return memory::transmute<usize>(dev.physical);
     }
 }
 
-pub unsafe fn Vulkan.queue_native_handle(q_raw: RawQueue): usize? {
+pub unsafe fn Vulkan.queue_native_handle(q_raw: VulkanQueueRef): usize? {
     unsafe {
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let q = q_raw.ptr;
         return memory::transmute<usize>((*q).queue);
     }
 }
 
-pub unsafe fn Vulkan.queue_native_family(q_raw: RawQueue): u32 {
+pub unsafe fn Vulkan.queue_native_family(q_raw: VulkanQueueRef): u32 {
     unsafe {
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let q = q_raw.ptr;
         return (*q).family;
     }
 }
 
-pub unsafe fn Vulkan.texture_native_handle(dev_raw: RawDevice, slot: u32, generation: u32): usize? {
+pub unsafe fn Vulkan.texture_native_handle(dev_raw: VulkanDeviceRef, slot: u32, generation: u32): usize? {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         let g = dev.store.lock();
         let st = g.get();
         if ((slot as usize) < st.textures.len()
@@ -11386,28 +11400,28 @@ fn drm_fourcc_for_format(fmt: Format): u32 {
     };
 }
 
-pub unsafe fn Vulkan.external_interop_caps(dev_raw: RawDevice): ExternalInteropCaps {
+pub unsafe fn Vulkan.external_interop_caps(dev_raw: VulkanDeviceRef): ExternalInteropCaps {
     unsafe {
-        return (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get().interop_caps;
+        return (*dev_raw.ptr).shared.get().interop_caps;
     }
 }
 
 @target::os("windows")
-pub unsafe fn Vulkan.create_exportable_dmabuf_texture(dev_raw: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Vulkan.create_exportable_dmabuf_texture(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     discard dev_raw;
     discard desc;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
 @target::os("windows")
-pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: VulkanDeviceRef, desc: &DmabufImportDesc): RawSlot fails GpuError {
     discard dev_raw;
     discard desc;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
 @target::os("windows")
-pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef, kind: ExternalSyncKind): i32 fails GpuError {
     discard dev_raw;
     discard q_raw;
     discard kind;
@@ -11415,7 +11429,7 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
 }
 
 @target::os("windows")
-pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef, fd: i32, kind: ExternalSyncKind) fails GpuError {
     discard dev_raw;
     discard q_raw;
     discard fd;
@@ -11424,14 +11438,14 @@ pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQue
 }
 
 @target::os("linux")
-pub unsafe fn Vulkan.create_exportable_dmabuf_texture(dev_raw: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Vulkan.create_exportable_dmabuf_texture(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     let vk_fmt = vk_format_all(desc.format);
     let drm_fmt = drm_fourcc_for_format(desc.format);
     if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED || drm_fmt == 0 || desc.format.is_depth()) {
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -11658,7 +11672,7 @@ pub unsafe fn Vulkan.create_exportable_dmabuf_texture(dev_raw: RawDevice, desc: 
 }
 
 @target::os("linux")
-pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: VulkanDeviceRef, desc: &DmabufImportDesc): RawSlot fails GpuError {
     if (desc.fd < 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
@@ -11671,7 +11685,7 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -11902,10 +11916,10 @@ pub unsafe fn Vulkan.import_dmabuf_texture(dev_raw: RawDevice, desc: &DmabufImpo
 }
 
 @target::os("linux")
-pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef, kind: ExternalSyncKind): i32 fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12045,7 +12059,7 @@ pub unsafe fn Vulkan.queue_export_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, k
 }
 
 @target::os("linux")
-pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef, fd: i32, kind: ExternalSyncKind) fails GpuError {
     if (kind == ExternalSyncKind.sync_fd) {
         if (fd < -1) {
             return err(GpuError.invalid { what: InvalidKind.null_handle });
@@ -12054,8 +12068,8 @@ pub unsafe fn Vulkan.queue_import_wait_sync_fd(dev_raw: RawDevice, q_raw: RawQue
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
-        let q = q_raw.ptr.cast<VkQueueHandle>();
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12157,9 +12171,9 @@ fn vk_free_bindless_slot(
     }
 }
 
-pub unsafe fn Vulkan.register_bindless_texture(dev_raw: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Vulkan.register_bindless_texture(dev_raw: VulkanDeviceRef, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12202,19 +12216,19 @@ pub unsafe fn Vulkan.register_bindless_texture(dev_raw: RawDevice, view_slot: u3
     }
 }
 
-pub unsafe fn Vulkan.unregister_bindless_texture(dev_raw: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Vulkan.unregister_bindless_texture(dev_raw: VulkanDeviceRef, index: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var g = dev.store.lock();
         let st = g.get_mut();
         vk_free_bindless_slot(&mut st.bindless_tex_slots, &mut st.free_bindless_tex, index, generation);
     }
 }
 
-pub unsafe fn Vulkan.register_bindless_buffer(dev_raw: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+pub unsafe fn Vulkan.register_bindless_buffer(dev_raw: VulkanDeviceRef, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
     discard stride;
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12261,18 +12275,18 @@ pub unsafe fn Vulkan.register_bindless_buffer(dev_raw: RawDevice, buf_slot: u32,
     }
 }
 
-pub unsafe fn Vulkan.unregister_bindless_buffer(dev_raw: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Vulkan.unregister_bindless_buffer(dev_raw: VulkanDeviceRef, index: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var g = dev.store.lock();
         let st = g.get_mut();
         vk_free_bindless_slot(&mut st.bindless_buf_slots, &mut st.free_bindless_buf, index, generation);
     }
 }
 
-pub unsafe fn Vulkan.register_bindless_sampler(dev_raw: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Vulkan.register_bindless_sampler(dev_raw: VulkanDeviceRef, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12315,18 +12329,18 @@ pub unsafe fn Vulkan.register_bindless_sampler(dev_raw: RawDevice, samp_slot: u3
     }
 }
 
-pub unsafe fn Vulkan.unregister_bindless_sampler(dev_raw: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Vulkan.unregister_bindless_sampler(dev_raw: VulkanDeviceRef, index: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var g = dev.store.lock();
         let st = g.get_mut();
         vk_free_bindless_slot(&mut st.bindless_samp_slots, &mut st.free_bindless_samp, index, generation);
     }
 }
 
-pub unsafe fn Vulkan.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
+pub unsafe fn Vulkan.destroy_queue(dev_raw: VulkanDeviceRef, q_raw: VulkanQueueRef) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         let q = unbox_raw<VkQueueHandle>(q_raw.ptr);
         for (var i: usize = 0; i < q.pending_waits.len(); i += 1) {
             if (q.pending_waits[i].owned && q.pending_waits[i].sem.repr() != 0) {
@@ -12336,13 +12350,13 @@ pub unsafe fn Vulkan.destroy_queue(dev_raw: RawDevice, q_raw: RawQueue) {
     }
 }
 
-pub unsafe fn Vulkan.destroy_device(dev_raw: RawDevice) {
+pub unsafe fn Vulkan.destroy_device(dev_raw: VulkanDeviceRef) {
     unsafe {
         discard unbox_raw<VkDeviceHandle>(dev_raw.ptr);
     }
 }
 
-pub unsafe fn Vulkan.destroy_instance(inst_raw: RawInstance) {
+pub unsafe fn Vulkan.destroy_instance(inst_raw: VulkanInstanceRef) {
     unsafe {
         discard unbox_raw<VkInstanceHandle>(inst_raw.ptr);
     }
@@ -12352,9 +12366,9 @@ pub unsafe fn Vulkan.destroy_instance(inst_raw: RawInstance) {
 // Phase 4: Tier-3 Next-Gen (Mesh/Task, RayQuery BLAS/TLAS, VRS, Device Fault)
 // =========================================================================
 
-pub unsafe fn Vulkan.buffer_device_address(dev_raw: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+pub unsafe fn Vulkan.buffer_device_address(dev_raw: VulkanDeviceRef, slot: u32, generation: u32): u64 fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12377,7 +12391,7 @@ pub unsafe fn Vulkan.buffer_device_address(dev_raw: RawDevice, slot: u32, genera
 }
 
 pub unsafe fn Vulkan.create_mesh_pipeline(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     desc: &MeshPipelineDesc,
 ): RawSlot fails GpuError {
     var att_count: u32 = 0;
@@ -12474,7 +12488,7 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
     }
 
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -12878,9 +12892,9 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
     }
 }
 
-pub unsafe fn Vulkan.destroy_mesh_pipeline(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_mesh_pipeline(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var p = vk::VkPipeline.from_repr(0);
         var l = vk::VkPipelineLayout.from_repr(0);
         {
@@ -12905,12 +12919,12 @@ pub unsafe fn Vulkan.destroy_mesh_pipeline(dev_raw: RawDevice, slot: u32, genera
 }
 
 pub unsafe fn Vulkan.cmd_set_mesh_pipeline(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     slot: u32,
     generation: u32,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if ((*cl).cache_mesh_pipe_valid && (*cl).cache_mesh_pipe_slot == slot && (*cl).cache_mesh_pipe_gen == generation) {
             return;
@@ -12976,9 +12990,9 @@ pub unsafe fn Vulkan.cmd_set_mesh_pipeline(
     }
 }
 
-pub unsafe fn Vulkan.cmd_draw_mesh_tasks(cl_raw: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Vulkan.cmd_draw_mesh_tasks(cl_raw: VulkanCommandListRef, x: u32, y: u32, z: u32) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         if (x == 0 || y == 0 || z == 0) {
             (*cl).fault = GpuError.invalid { what: InvalidKind.zero_size };
@@ -13115,7 +13129,7 @@ unsafe fn vk_build_blas_geoms(
 }
 
 pub unsafe fn Vulkan.get_blas_prebuild_info(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     geoms: Slice<BlasTriangleGeometry>,
     flags: AccelStructBuildFlags,
 ): AccelStructPrebuildInfo fails GpuError {
@@ -13123,7 +13137,7 @@ pub unsafe fn Vulkan.get_blas_prebuild_info(
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -13165,12 +13179,12 @@ pub unsafe fn Vulkan.get_blas_prebuild_info(
 }
 
 pub unsafe fn Vulkan.get_tlas_prebuild_info(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     instance_count: u32,
     flags: AccelStructBuildFlags,
 ): AccelStructPrebuildInfo fails GpuError {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -13226,7 +13240,7 @@ pub unsafe fn Vulkan.get_tlas_prebuild_info(
 }
 
 pub unsafe fn Vulkan.create_accel_struct(
-    dev_raw: RawDevice,
+    dev_raw: VulkanDeviceRef,
     kind: AccelStructKind,
     size: u64,
 ): RawSlot fails GpuError {
@@ -13234,7 +13248,7 @@ pub unsafe fn Vulkan.create_accel_struct(
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (dev.lost_code.load() != 0) {
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
@@ -13414,9 +13428,9 @@ pub unsafe fn Vulkan.create_accel_struct(
     return err(GpuError.unsupported { feature: FeatureId.ray_query });
 }
 
-pub unsafe fn Vulkan.accel_struct_device_address(dev_raw: RawDevice, slot: u32, generation: u32): u64 {
+pub unsafe fn Vulkan.accel_struct_device_address(dev_raw: VulkanDeviceRef, slot: u32, generation: u32): u64 {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if let af = dev.fast_accels.get(slot, generation) {
             return af.device_address;
         }
@@ -13424,9 +13438,9 @@ pub unsafe fn Vulkan.accel_struct_device_address(dev_raw: RawDevice, slot: u32, 
     }
 }
 
-pub unsafe fn Vulkan.destroy_accel_struct(dev_raw: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Vulkan.destroy_accel_struct(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         var accel = vk::VkAccelerationStructureKHR.from_repr(0);
         var buf = vk::VkBuffer.from_repr(0);
         var mem = vk::VkDeviceMemory.from_repr(0);
@@ -13459,7 +13473,7 @@ pub unsafe fn Vulkan.destroy_accel_struct(dev_raw: RawDevice, slot: u32, generat
 }
 
 pub unsafe fn Vulkan.cmd_build_blas(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     dst_slot: u32,
     dst_gen: u32,
     geoms: Slice<BlasTriangleGeometry>,
@@ -13469,7 +13483,7 @@ pub unsafe fn Vulkan.cmd_build_blas(
     scratch_offset: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (!dev.has_ray_query) {
@@ -13557,7 +13571,7 @@ pub unsafe fn Vulkan.cmd_build_blas(
 }
 
 pub unsafe fn Vulkan.cmd_build_tlas(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     dst_slot: u32,
     dst_gen: u32,
     inst_slot: u32,
@@ -13570,7 +13584,7 @@ pub unsafe fn Vulkan.cmd_build_tlas(
     scratch_offset: u64,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (!dev.has_ray_query) {
@@ -13671,9 +13685,9 @@ pub unsafe fn Vulkan.cmd_build_tlas(
     }
 }
 
-pub unsafe fn Vulkan.cmd_accel_struct_barrier(cl_raw: RawCommandList) {
+pub unsafe fn Vulkan.cmd_accel_struct_barrier(cl_raw: VulkanCommandListRef) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if let cb = (*cl).cb {
@@ -13714,13 +13728,13 @@ fn vk_shading_combiner(c: ShadingRateCombiner): vk::VkFragmentShadingRateCombine
 }
 
 pub unsafe fn Vulkan.cmd_set_shading_rate(
-    cl_raw: RawCommandList,
+    cl_raw: VulkanCommandListRef,
     rate: ShadingRate,
     combiner_prim: ShadingRateCombiner,
     combiner_image: ShadingRateCombiner,
 ) {
     unsafe {
-        let cl = cl_raw.ptr.cast<VkCommandListHandle>();
+        let cl = cl_raw.ptr;
         if ((*cl).closed || (*cl).fault != null) { return; }
         let dev = (*cl).dev.get();
         if (!dev.has_vrs) {
@@ -13751,10 +13765,10 @@ pub unsafe fn Vulkan.cmd_set_shading_rate(
     }
 }
 
-pub unsafe fn Vulkan.device_query_crash_report(dev_raw: RawDevice): GpuCrashReport {
+pub unsafe fn Vulkan.device_query_crash_report(dev_raw: VulkanDeviceRef): GpuCrashReport {
     var report = GpuCrashReport.empty();
     unsafe {
-        let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
+        let dev = (*dev_raw.ptr).shared.get();
         if (!dev.has_device_fault || dev.lost_code.load() == 0) {
             return report;
         }

@@ -14,7 +14,6 @@ import error::GpuError;
 import error::InvalidKind;
 import error::MemoryKind;
 import hal::backend::Backend;
-import hal::backend::RawCommandList;
 import std::collection::ArrayList;
 import types::BufferBarrier;
 import types::BufferDesc;
@@ -312,7 +311,7 @@ pub fn TransferBatch.flush<B: Backend>(
         let staging_key = staging.key();
         unsafe {
             let h = cmd_handle_for_graph(&cl);
-            let raw_cl: RawCommandList = h.raw;
+            let raw_cl = h.raw;
             B.cmd_barriers(raw_cl, pre_tex.as_slice(), pre_buf.as_slice());
             for (var i: usize = 0; i < buf_n; i += 1) {
                 let op = self.buf_ops[i];

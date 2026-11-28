@@ -9,14 +9,8 @@ import error::LostReason;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
-import hal::backend::RawCommandList;
-import hal::backend::RawCommandPool;
-import hal::backend::RawDevice;
 import hal::backend::RawExportedDmabuf;
-import hal::backend::RawInstance;
-import hal::backend::RawQueue;
 import hal::backend::RawSlot;
-import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
@@ -87,6 +81,13 @@ pub const HAZARD_WRITE_WITHOUT_BARRIER: u32 = 5;
 
 pub struct Validated<B: Backend> impl Backend {}
 
+type Validated.Instance = B.Instance;
+type Validated.Device = ValidatedDeviceRef<B>;
+type Validated.Queue = B.Queue;
+type Validated.Swapchain = ValidatedSwapchainRef<B>;
+type Validated.CommandPool = B.CommandPool;
+type Validated.CommandList = ValidatedCmdListRef<B>;
+
 struct ValBufSlot {
     generation: u32;
     state: ResourceState;
@@ -123,26 +124,41 @@ struct ValidatedShared {
     store: Mutex<ValidatedStore>;
 }
 
-struct ValidatedDevice {
-    inner: RawDevice;
+pub struct ValidatedDevice<B: Backend> {
+    inner: B.Device;
     shared: AtomicShared<ValidatedShared>;
 }
 
-struct ValidatedCmdList {
-    inner: RawCommandList;
+/// Typed wrapper for a Validated device; `AtomicShared<ValidatedShared>` and inner `B.Device` are safe to share/transfer via `Device<Validated<B>>`.
+pub struct ValidatedDeviceRef<B: Backend> impl unsafe Share, unsafe Transfer {
+    ptr: ValidatedDevice<B>*;
+}
+
+pub struct ValidatedCmdList<B: Backend> {
+    inner: B.CommandList;
     shared: AtomicShared<ValidatedShared>;
     in_render_pass: bool;
     faulted: bool;
 }
 
-struct ValidatedSwapchain {
-    inner: RawSwapchain;
+/// Typed wrapper for a Validated command list; single-owner until transfer to `submit`, with `AtomicShared` hazard tracker.
+pub struct ValidatedCmdListRef<B: Backend> impl unsafe Transfer {
+    ptr: ValidatedCmdList<B>*;
+}
+
+pub struct ValidatedSwapchain<B: Backend> {
+    inner: B.Swapchain;
     shared: AtomicShared<ValidatedShared>;
     held_tex: RawSlot?;
     held_view: RawSlot?;
 }
 
-fn untrack_sc_held(vsc: &mut ValidatedSwapchain) {
+/// Typed wrapper for a Validated swapchain; `Swapchain<Validated<B>>` enforces single-owner access with `AtomicShared` tracker.
+pub struct ValidatedSwapchainRef<B: Backend> impl unsafe Transfer {
+    ptr: ValidatedSwapchain<B>*;
+}
+
+fn untrack_sc_held<B: Backend>(vsc: &mut ValidatedSwapchain<B>) {
     let sh = vsc.shared.get();
     if let v = vsc.held_view {
         untrack_view(sh, v.slot, v.generation);
@@ -274,15 +290,15 @@ fn untrack_view(shared: &ValidatedShared, slot: u32, generation: u32) {
     }
 }
 
-pub unsafe fn validated_hazard_count_raw(dev: RawDevice): u64 {
+pub unsafe fn validated_hazard_count_raw<B: Backend>(dev: ValidatedDeviceRef<B>): u64 {
     unsafe {
-        return (*dev.ptr.cast<ValidatedDevice>()).shared.get().hazards.load();
+        return (*dev.ptr).shared.get().hazards.load();
     }
 }
 
-pub unsafe fn validated_last_hazard_raw(dev: RawDevice): u32 {
+pub unsafe fn validated_last_hazard_raw<B: Backend>(dev: ValidatedDeviceRef<B>): u32 {
     unsafe {
-        return (*dev.ptr.cast<ValidatedDevice>()).shared.get().last_hazard.load();
+        return (*dev.ptr).shared.get().last_hazard.load();
     }
 }
 
@@ -290,28 +306,28 @@ pub fn Validated.kind(): Picked {
     return B.kind();
 }
 
-pub fn Validated.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+pub fn Validated.create_instance(desc: &InstanceDesc): B.Instance fails GpuError {
     return B.create_instance(desc);
 }
 
-pub unsafe fn Validated.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+pub unsafe fn Validated.adapters(inst: &B.Instance): Slice<AdapterInfo> from inst {
     unsafe { return B.adapters(inst); }
 }
 
 pub unsafe fn Validated.open_device(
-    inst: RawInstance,
+    inst: B.Instance,
     adapter_index: u32,
     desc: &DeviceDesc,
-): OpenedDevice fails GpuError {
+): OpenedDevice<ValidatedDeviceRef<B>, B.Queue> fails GpuError {
     unsafe {
         let opened = try B.open_device(inst, adapter_index, desc);
-        match box_raw<ValidatedDevice>(ValidatedDevice {
+        match box_raw<ValidatedDevice<B>>(ValidatedDevice<B> {
             inner: opened.device,
             shared: new_validated_shared(),
         }) {
             ok(ptr) => {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: ptr },
+                return ok(OpenedDevice<ValidatedDeviceRef<B>, B.Queue> {
+                    device: ValidatedDeviceRef<B> { ptr: ptr },
                     graphics: opened.graphics,
                     compute: opened.compute,
                     copy: opened.copy,
@@ -329,97 +345,97 @@ pub unsafe fn Validated.open_device(
     }
 }
 
-pub unsafe fn Validated.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Validated.queue_id(q: B.Queue): QueueId {
     unsafe { return B.queue_id(q); }
 }
 
-pub unsafe fn Validated.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Validated.queue_kind(q: B.Queue): QueueKind {
     unsafe { return B.queue_kind(q); }
 }
 
-pub unsafe fn Validated.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+pub unsafe fn Validated.queue_signal(dev: ValidatedDeviceRef<B>, q: B.Queue): Serial fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.queue_signal((*vd).inner, q);
     }
 }
 
-pub unsafe fn Validated.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Validated.queue_wait_for(dev: ValidatedDeviceRef<B>, q: B.Queue, wait_on: Submission) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.queue_wait_for((*vd).inner, q, wait_on);
     }
 }
 
-pub unsafe fn Validated.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Validated.queue_completed_serial(dev: ValidatedDeviceRef<B>, q_id: QueueId): Serial {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.queue_completed_serial((*vd).inner, q_id);
     }
 }
 
-pub unsafe fn Validated.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Validated.device_wait_serial(dev: ValidatedDeviceRef<B>, sub: Submission, timeout_ns: u64): bool fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_wait_serial((*vd).inner, sub, timeout_ns);
     }
 }
 
 pub unsafe fn Validated.device_arm_fence_event(
-    dev: RawDevice,
+    dev: ValidatedDeviceRef<B>,
     sub: Submission,
     event: &AtomicShared<wait::WaitHandle>,
 ): bool fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_arm_fence_event((*vd).inner, sub, event);
     }
 }
 
-pub unsafe fn Validated.device_wait_idle(dev: RawDevice) fails GpuError {
+pub unsafe fn Validated.device_wait_idle(dev: ValidatedDeviceRef<B>) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_wait_idle((*vd).inner);
     }
 }
 
-pub unsafe fn Validated.device_debug_messages(dev: RawDevice): u64 {
+pub unsafe fn Validated.device_debug_messages(dev: ValidatedDeviceRef<B>): u64 {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_debug_messages((*vd).inner) +% (*vd).shared.get().hazards.load();
     }
 }
 
-pub unsafe fn Validated.device_is_lost(dev: RawDevice): bool {
+pub unsafe fn Validated.device_is_lost(dev: ValidatedDeviceRef<B>): bool {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_is_lost((*vd).inner);
     }
 }
 
-pub unsafe fn Validated.device_lost_reason(dev: RawDevice): LostReason? {
+pub unsafe fn Validated.device_lost_reason(dev: ValidatedDeviceRef<B>): LostReason? {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.device_lost_reason((*vd).inner);
     }
 }
 
 pub unsafe fn Validated.create_swapchain(
-    dev: RawDevice,
-    gfx_q: RawQueue,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
     window: &NativeWindow,
     desc: &SwapchainExDesc,
-): RawSwapchain fails GpuError {
+): ValidatedSwapchainRef<B> fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let inner = try B.create_swapchain((*vd).inner, gfx_q, window, desc);
-        match box_raw<ValidatedSwapchain>(ValidatedSwapchain {
+        match box_raw<ValidatedSwapchain<B>>(ValidatedSwapchain<B> {
             inner: inner,
             shared: (*vd).shared.clone(),
             held_tex: null,
             held_view: null,
         }) {
-            ok(ptr) => { return ok(RawSwapchain { ptr: ptr }); },
+            ok(ptr) => { return ok(ValidatedSwapchainRef<B> { ptr: ptr }); },
             err(e) => {
                 B.destroy_swapchain(inner);
                 return err(e);
@@ -428,66 +444,66 @@ pub unsafe fn Validated.create_swapchain(
     }
 }
 
-pub unsafe fn Validated.swapchain_extent(sc: RawSwapchain): Extent2D {
-    unsafe { return B.swapchain_extent((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_extent(sc: ValidatedSwapchainRef<B>): Extent2D {
+    unsafe { return B.swapchain_extent((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_format(sc: RawSwapchain): Format {
-    unsafe { return B.swapchain_format((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_format(sc: ValidatedSwapchainRef<B>): Format {
+    unsafe { return B.swapchain_format((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_color_space(sc: RawSwapchain): ColorSpace {
-    unsafe { return B.swapchain_color_space((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_color_space(sc: ValidatedSwapchainRef<B>): ColorSpace {
+    unsafe { return B.swapchain_color_space((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_tearing_enabled(sc: RawSwapchain): bool {
-    unsafe { return B.swapchain_tearing_enabled((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_tearing_enabled(sc: ValidatedSwapchainRef<B>): bool {
+    unsafe { return B.swapchain_tearing_enabled((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_image_count(sc: RawSwapchain): u32 {
-    unsafe { return B.swapchain_image_count((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_image_count(sc: ValidatedSwapchainRef<B>): u32 {
+    unsafe { return B.swapchain_image_count((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
-    unsafe { return B.swapchain_wait_for_frame((*sc.ptr.cast<ValidatedSwapchain>()).inner, timeout_ns); }
+pub unsafe fn Validated.swapchain_wait_for_frame(sc: ValidatedSwapchainRef<B>, timeout_ns: u64): bool fails GpuError {
+    unsafe { return B.swapchain_wait_for_frame((*sc.ptr).inner, timeout_ns); }
 }
 
-pub unsafe fn Validated.swapchain_wait_handle(sc: RawSwapchain): usize? {
-    unsafe { return B.swapchain_wait_handle((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_wait_handle(sc: ValidatedSwapchainRef<B>): usize? {
+    unsafe { return B.swapchain_wait_handle((*sc.ptr).inner); }
 }
 
-pub unsafe fn Validated.swapchain_register_frame_wait(sc: RawSwapchain, cx: &mut task::Context): task::Registration? fails io::Error {
-    unsafe { return B.swapchain_register_frame_wait((*sc.ptr.cast<ValidatedSwapchain>()).inner, cx); }
+pub unsafe fn Validated.swapchain_register_frame_wait(sc: ValidatedSwapchainRef<B>, cx: &mut task::Context): task::Registration? fails io::Error {
+    unsafe { return B.swapchain_register_frame_wait((*sc.ptr).inner, cx); }
 }
 
-pub unsafe fn Validated.swapchain_native_handle(sc: RawSwapchain): usize? {
-    unsafe { return B.swapchain_native_handle((*sc.ptr.cast<ValidatedSwapchain>()).inner); }
+pub unsafe fn Validated.swapchain_native_handle(sc: ValidatedSwapchainRef<B>): usize? {
+    unsafe { return B.swapchain_native_handle((*sc.ptr).inner); }
 }
 
 pub unsafe fn Validated.swapchain_resize(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
     width: u32,
     height: u32,
 ) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
         untrack_sc_held(&mut *vsc);
         return B.swapchain_resize((*vd).inner, gfx_q, (*vsc).inner, width, height);
     }
 }
 
 pub unsafe fn Validated.swapchain_acquire(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
     timeout_ns: u64,
 ): RawAcquired fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
         untrack_sc_held(&mut *vsc);
         let acq = try B.swapchain_acquire((*vd).inner, gfx_q, (*vsc).inner, timeout_ns);
         match acq.status {
@@ -519,32 +535,32 @@ pub unsafe fn Validated.swapchain_acquire(
 }
 
 pub unsafe fn Validated.swapchain_present(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
         untrack_sc_held(&mut *vsc);
         return B.swapchain_present((*vd).inner, gfx_q, (*vsc).inner, image_index, dirty_rects);
     }
 }
 
 pub unsafe fn Validated.swapchain_submit_present(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
-    cl: RawCommandList,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
+    cl: ValidatedCmdListRef<B>,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vsc = sc.ptr.cast<ValidatedSwapchain>();
-        let vcl = unbox_raw<ValidatedCmdList>(cl.ptr);
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
+        let vcl = unbox_raw<ValidatedCmdList<B>>(cl.ptr);
         let shared = (*vd).shared.get();
         if (vcl.in_render_pass) {
             record_hazard(shared, HAZARD_UNCLOSED_RENDER_PASS);
@@ -565,47 +581,47 @@ pub unsafe fn Validated.swapchain_submit_present(
 }
 
 pub unsafe fn Validated.swapchain_skip(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
     image_index: u32,
 ) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vsc = sc.ptr.cast<ValidatedSwapchain>();
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
         untrack_sc_held(&mut *vsc);
         return B.swapchain_skip((*vd).inner, gfx_q, (*vsc).inner, image_index);
     }
 }
 
-pub unsafe fn Validated.destroy_swapchain(sc: RawSwapchain) {
+pub unsafe fn Validated.destroy_swapchain(sc: ValidatedSwapchainRef<B>) {
     unsafe {
-        var vsc = unbox_raw<ValidatedSwapchain>(sc.ptr);
+        var vsc = unbox_raw<ValidatedSwapchain<B>>(sc.ptr);
         untrack_sc_held(&mut vsc);
         B.destroy_swapchain(vsc.inner);
     }
 }
 
-pub unsafe fn Validated.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_buffer(dev: ValidatedDeviceRef<B>, desc: &BufferDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.create_buffer((*vd).inner, desc);
         track_buf((*vd).shared.get(), slot, desc.memory);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_buffer(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         untrack_buf((*vd).shared.get(), slot, generation);
         B.destroy_buffer((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.write_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
+pub unsafe fn Validated.write_buffer(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32, offset: u64, data: Slice<u8>) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         try B.write_buffer((*vd).inner, slot, generation, offset, data);
         var g = (*vd).shared.get().store.lock();
         let st = g.get_mut();
@@ -617,64 +633,64 @@ pub unsafe fn Validated.write_buffer(dev: RawDevice, slot: u32, generation: u32,
     }
 }
 
-pub unsafe fn Validated.read_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
+pub unsafe fn Validated.read_buffer(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32, offset: u64, dst: SliceMut<u8>) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.read_buffer((*vd).inner, slot, generation, offset, dst);
     }
 }
 
-pub unsafe fn Validated.map_buffer(dev: RawDevice, slot: u32, generation: u32): (u8*)? fails GpuError {
+pub unsafe fn Validated.map_buffer(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32): (u8*)? fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.map_buffer((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.flush_buffer(dev: RawDevice, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
+pub unsafe fn Validated.flush_buffer(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32, offset: u64, size: u64) fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.flush_buffer((*vd).inner, slot, generation, offset, size);
     }
 }
 
-pub unsafe fn Validated.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_heap(dev: ValidatedDeviceRef<B>, desc: &GpuHeapDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_heap((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_heap(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_heap((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+pub unsafe fn Validated.buffer_alloc_requirements(dev: ValidatedDeviceRef<B>, desc: &BufferDesc): AllocRequirements fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.buffer_alloc_requirements((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
+pub unsafe fn Validated.texture_alloc_requirements(dev: ValidatedDeviceRef<B>, desc: &TextureExDesc): AllocRequirements fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.texture_alloc_requirements((*vd).inner, desc);
     }
 }
 
 pub unsafe fn Validated.create_buffer_placed(
-    dev: RawDevice,
+    dev: ValidatedDeviceRef<B>,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
     desc: &BufferDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.create_buffer_placed((*vd).inner, heap_slot, heap_gen, offset, desc);
         track_buf((*vd).shared.get(), slot, desc.memory);
         return ok(slot);
@@ -682,151 +698,151 @@ pub unsafe fn Validated.create_buffer_placed(
 }
 
 pub unsafe fn Validated.create_texture_placed(
-    dev: RawDevice,
+    dev: ValidatedDeviceRef<B>,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
     desc: &TextureExDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.create_texture_placed((*vd).inner, heap_slot, heap_gen, offset, desc);
         track_tex((*vd).shared.get(), slot);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_texture(dev: ValidatedDeviceRef<B>, desc: &TextureExDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.create_texture((*vd).inner, desc);
         track_tex((*vd).shared.get(), slot);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_texture(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         untrack_tex((*vd).shared.get(), slot, generation);
         B.destroy_texture((*vd).inner, slot, generation);
     }
 }
 
 pub unsafe fn Validated.create_texture_view(
-    dev: RawDevice,
+    dev: ValidatedDeviceRef<B>,
     tex_slot: u32,
     tex_gen: u32,
     desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.create_texture_view((*vd).inner, tex_slot, tex_gen, desc);
         track_view((*vd).shared.get(), slot, tex_slot, tex_gen);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_texture_view(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         untrack_view((*vd).shared.get(), slot, generation);
         B.destroy_texture_view((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_sampler(dev: ValidatedDeviceRef<B>, desc: &SamplerExDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_sampler((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_sampler(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_sampler((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_bind_group_layout(dev: ValidatedDeviceRef<B>, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_bind_group_layout((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_bind_group_layout(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_bind_group_layout((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_bind_group(dev: ValidatedDeviceRef<B>, desc: &BindGroupDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_bind_group((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_bind_group(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_bind_group((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_graphics_pipeline(dev: ValidatedDeviceRef<B>, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_graphics_pipeline((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_graphics_pipeline(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_graphics_pipeline((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.create_compute_pipeline(dev: ValidatedDeviceRef<B>, desc: &ComputePipelineDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_compute_pipeline((*vd).inner, desc);
     }
 }
 
-pub unsafe fn Validated.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Validated.destroy_compute_pipeline(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         B.destroy_compute_pipeline((*vd).inner, slot, generation);
     }
 }
 
-pub unsafe fn Validated.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+pub unsafe fn Validated.create_command_pool(dev: ValidatedDeviceRef<B>, kind: QueueKind): B.CommandPool fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         return B.create_command_pool((*vd).inner, kind);
     }
 }
 
-pub unsafe fn Validated.destroy_command_pool(pool: RawCommandPool) {
+pub unsafe fn Validated.destroy_command_pool(pool: B.CommandPool) {
     unsafe { B.destroy_command_pool(pool); }
 }
 
-pub unsafe fn Validated.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError {
+pub unsafe fn Validated.cmd_begin(dev: ValidatedDeviceRef<B>, pool: B.CommandPool): ValidatedCmdListRef<B> fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let inner_cl = try B.cmd_begin((*vd).inner, pool);
-        match box_raw<ValidatedCmdList>(ValidatedCmdList {
+        match box_raw<ValidatedCmdList<B>>(ValidatedCmdList<B> {
             inner: inner_cl,
             shared: (*vd).shared.clone(),
             in_render_pass: false,
             faulted: false,
         }) {
-            ok(ptr) => { return ok(RawCommandList { ptr: ptr }); },
+            ok(ptr) => { return ok(ValidatedCmdListRef<B> { ptr: ptr }); },
             err(e) => {
                 B.cmd_abandon(inner_cl);
                 return err(e);
@@ -835,28 +851,28 @@ pub unsafe fn Validated.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawComm
     }
 }
 
-pub unsafe fn Validated.cmd_abandon(cl: RawCommandList) {
+pub unsafe fn Validated.cmd_abandon(cl: ValidatedCmdListRef<B>) {
     unsafe {
-        let vcl = unbox_raw<ValidatedCmdList>(cl.ptr);
+        let vcl = unbox_raw<ValidatedCmdList<B>>(cl.ptr);
         B.cmd_abandon(vcl.inner);
     }
 }
 
-pub unsafe fn Validated.cmd_fault(cl: RawCommandList, err: GpuError) {
+pub unsafe fn Validated.cmd_fault(cl: ValidatedCmdListRef<B>, err: GpuError) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         (*vcl).faulted = true;
         B.cmd_fault((*vcl).inner, err);
     }
 }
 
 pub unsafe fn Validated.cmd_barriers(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -901,11 +917,11 @@ pub unsafe fn Validated.cmd_barriers(
 }
 
 pub unsafe fn Validated.cmd_aliasing_barriers(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     barriers: Slice<AliasingBarrier>,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -935,7 +951,7 @@ pub unsafe fn Validated.cmd_aliasing_barriers(
 }
 
 pub unsafe fn Validated.cmd_copy_buffer(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     src_slot: u32,
     src_gen: u32,
     src_offset: u64,
@@ -945,7 +961,7 @@ pub unsafe fn Validated.cmd_copy_buffer(
     size: u64,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -967,7 +983,7 @@ pub unsafe fn Validated.cmd_copy_buffer(
 }
 
 pub unsafe fn Validated.cmd_copy_buffer_to_texture(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     buf_slot: u32,
     buf_gen: u32,
     tex_slot: u32,
@@ -981,7 +997,7 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
     buffer_offset: u64,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -1000,7 +1016,7 @@ pub unsafe fn Validated.cmd_copy_buffer_to_texture(
 }
 
 pub unsafe fn Validated.cmd_copy_texture_to_buffer(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     tex_slot: u32,
     tex_gen: u32,
     src_sub: TextureCopySubresource,
@@ -1014,7 +1030,7 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
     buffer_offset: u64,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -1036,7 +1052,7 @@ pub unsafe fn Validated.cmd_copy_texture_to_buffer(
 }
 
 pub unsafe fn Validated.cmd_copy_texture_to_texture(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     src_slot: u32,
     src_gen: u32,
     src_sub: TextureCopySubresource,
@@ -1048,7 +1064,7 @@ pub unsafe fn Validated.cmd_copy_texture_to_texture(
     depth: u32,
 ) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         {
             var g = shared.store.lock();
@@ -1072,9 +1088,9 @@ pub unsafe fn Validated.cmd_copy_texture_to_texture(
     }
 }
 
-pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
+pub unsafe fn Validated.cmd_begin_render_pass(cl: ValidatedCmdListRef<B>, desc: &MultiRenderPassDesc) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         let shared = (*vcl).shared.get();
         if ((*vcl).in_render_pass) {
             record_hazard(shared, HAZARD_UNCLOSED_RENDER_PASS);
@@ -1116,9 +1132,9 @@ pub unsafe fn Validated.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRe
     }
 }
 
-pub unsafe fn Validated.cmd_end_render_pass(cl: RawCommandList) {
+pub unsafe fn Validated.cmd_end_render_pass(cl: ValidatedCmdListRef<B>) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if (!(*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_UNCLOSED_RENDER_PASS);
         }
@@ -1127,145 +1143,145 @@ pub unsafe fn Validated.cmd_end_render_pass(cl: RawCommandList) {
     }
 }
 
-pub unsafe fn Validated.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
-    unsafe { B.cmd_set_graphics_pipeline((*cl.ptr.cast<ValidatedCmdList>()).inner, slot, generation); }
+pub unsafe fn Validated.cmd_set_graphics_pipeline(cl: ValidatedCmdListRef<B>, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_graphics_pipeline((*cl.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
-    unsafe { B.cmd_set_viewport((*cl.ptr.cast<ValidatedCmdList>()).inner, vp); }
+pub unsafe fn Validated.cmd_set_viewport(cl: ValidatedCmdListRef<B>, vp: Viewport) {
+    unsafe { B.cmd_set_viewport((*cl.ptr).inner, vp); }
 }
 
-pub unsafe fn Validated.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
-    unsafe { B.cmd_set_scissor((*cl.ptr.cast<ValidatedCmdList>()).inner, sc); }
+pub unsafe fn Validated.cmd_set_scissor(cl: ValidatedCmdListRef<B>, sc: Scissor) {
+    unsafe { B.cmd_set_scissor((*cl.ptr).inner, sc); }
 }
 
-pub unsafe fn Validated.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
-    unsafe { B.cmd_set_stencil_reference((*cl.ptr.cast<ValidatedCmdList>()).inner, reference); }
+pub unsafe fn Validated.cmd_set_stencil_reference(cl: ValidatedCmdListRef<B>, reference: u32) {
+    unsafe { B.cmd_set_stencil_reference((*cl.ptr).inner, reference); }
 }
 
-pub unsafe fn Validated.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
-    unsafe { B.cmd_set_blend_constants((*cl.ptr.cast<ValidatedCmdList>()).inner, r, g, b, a); }
+pub unsafe fn Validated.cmd_set_blend_constants(cl: ValidatedCmdListRef<B>, r: f32, g: f32, b: f32, a: f32) {
+    unsafe { B.cmd_set_blend_constants((*cl.ptr).inner, r, g, b, a); }
 }
 
-pub unsafe fn Validated.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
-    unsafe { B.cmd_set_push_constants((*cl.ptr.cast<ValidatedCmdList>()).inner, offset, data); }
+pub unsafe fn Validated.cmd_set_push_constants(cl: ValidatedCmdListRef<B>, offset: u32, data: Slice<u8>) {
+    unsafe { B.cmd_set_push_constants((*cl.ptr).inner, offset, data); }
 }
 
-pub unsafe fn Validated.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
-    unsafe { B.cmd_set_graphics_bind_group((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation); }
+pub unsafe fn Validated.cmd_set_graphics_bind_group(cl: ValidatedCmdListRef<B>, set: u32, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_graphics_bind_group((*cl.ptr).inner, set, slot, generation); }
 }
 
 pub unsafe fn Validated.cmd_set_graphics_bind_group_dynamic(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     set: u32,
     slot: u32,
     generation: u32,
     offsets: Slice<u32>,
 ) {
-    unsafe { B.cmd_set_graphics_bind_group_dynamic((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation, offsets); }
+    unsafe { B.cmd_set_graphics_bind_group_dynamic((*cl.ptr).inner, set, slot, generation, offsets); }
 }
 
 pub unsafe fn Validated.cmd_set_vertex_buffer(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     binding: u32,
     slot: u32,
     generation: u32,
     offset: u64,
     stride: u32,
 ) {
-    unsafe { B.cmd_set_vertex_buffer((*cl.ptr.cast<ValidatedCmdList>()).inner, binding, slot, generation, offset, stride); }
+    unsafe { B.cmd_set_vertex_buffer((*cl.ptr).inner, binding, slot, generation, offset, stride); }
 }
 
 pub unsafe fn Validated.cmd_set_index_buffer(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     slot: u32,
     generation: u32,
     offset: u64,
     format: IndexFormat,
 ) {
-    unsafe { B.cmd_set_index_buffer((*cl.ptr.cast<ValidatedCmdList>()).inner, slot, generation, offset, format); }
+    unsafe { B.cmd_set_index_buffer((*cl.ptr).inner, slot, generation, offset, format); }
 }
 
-pub unsafe fn Validated.cmd_draw(cl: RawCommandList, args: DrawArgs) {
-    unsafe { B.cmd_draw((*cl.ptr.cast<ValidatedCmdList>()).inner, args); }
+pub unsafe fn Validated.cmd_draw(cl: ValidatedCmdListRef<B>, args: DrawArgs) {
+    unsafe { B.cmd_draw((*cl.ptr).inner, args); }
 }
 
-pub unsafe fn Validated.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) {
-    unsafe { B.cmd_draw_indexed((*cl.ptr.cast<ValidatedCmdList>()).inner, args); }
+pub unsafe fn Validated.cmd_draw_indexed(cl: ValidatedCmdListRef<B>, args: DrawIndexedArgs) {
+    unsafe { B.cmd_draw_indexed((*cl.ptr).inner, args); }
 }
 
-pub unsafe fn Validated.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
-    unsafe { B.cmd_set_compute_pipeline((*cl.ptr.cast<ValidatedCmdList>()).inner, slot, generation); }
+pub unsafe fn Validated.cmd_set_compute_pipeline(cl: ValidatedCmdListRef<B>, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_compute_pipeline((*cl.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
-    unsafe { B.cmd_set_compute_push_constants((*cl.ptr.cast<ValidatedCmdList>()).inner, offset, data); }
+pub unsafe fn Validated.cmd_set_compute_push_constants(cl: ValidatedCmdListRef<B>, offset: u32, data: Slice<u8>) {
+    unsafe { B.cmd_set_compute_push_constants((*cl.ptr).inner, offset, data); }
 }
 
-pub unsafe fn Validated.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
-    unsafe { B.cmd_set_compute_bind_group((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation); }
+pub unsafe fn Validated.cmd_set_compute_bind_group(cl: ValidatedCmdListRef<B>, set: u32, slot: u32, generation: u32) {
+    unsafe { B.cmd_set_compute_bind_group((*cl.ptr).inner, set, slot, generation); }
 }
 
 pub unsafe fn Validated.cmd_set_compute_bind_group_dynamic(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     set: u32,
     slot: u32,
     generation: u32,
     offsets: Slice<u32>,
 ) {
-    unsafe { B.cmd_set_compute_bind_group_dynamic((*cl.ptr.cast<ValidatedCmdList>()).inner, set, slot, generation, offsets); }
+    unsafe { B.cmd_set_compute_bind_group_dynamic((*cl.ptr).inner, set, slot, generation, offsets); }
 }
 
-pub unsafe fn Validated.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
-    unsafe { B.cmd_dispatch((*cl.ptr.cast<ValidatedCmdList>()).inner, x, y, z); }
+pub unsafe fn Validated.cmd_dispatch(cl: ValidatedCmdListRef<B>, x: u32, y: u32, z: u32) {
+    unsafe { B.cmd_dispatch((*cl.ptr).inner, x, y, z); }
 }
 
-pub unsafe fn Validated.device_timestamp_period_ns(dev: RawDevice): f64 {
-    unsafe { return B.device_timestamp_period_ns((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_timestamp_period_ns(dev: ValidatedDeviceRef<B>): f64 {
+    unsafe { return B.device_timestamp_period_ns((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
-    unsafe { return B.device_cache_fingerprint((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_cache_fingerprint(dev: ValidatedDeviceRef<B>): CacheFingerprint {
+    unsafe { return B.device_cache_fingerprint((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
-    unsafe { return B.create_query_pool((*dev.ptr.cast<ValidatedDevice>()).inner, count); }
+pub unsafe fn Validated.create_query_pool(dev: ValidatedDeviceRef<B>, count: u32): RawSlot fails GpuError {
+    unsafe { return B.create_query_pool((*dev.ptr).inner, count); }
 }
 
-pub unsafe fn Validated.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_query_pool((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.destroy_query_pool(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_query_pool((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
-    unsafe { return B.create_pipeline_cache((*dev.ptr.cast<ValidatedDevice>()).inner, initial_data); }
+pub unsafe fn Validated.create_pipeline_cache(dev: ValidatedDeviceRef<B>, initial_data: Slice<u8>): RawSlot fails GpuError {
+    unsafe { return B.create_pipeline_cache((*dev.ptr).inner, initial_data); }
 }
 
-pub unsafe fn Validated.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
-    unsafe { return B.export_pipeline_cache((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.export_pipeline_cache(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+    unsafe { return B.export_pipeline_cache((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_pipeline_cache((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.destroy_pipeline_cache(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_pipeline_cache((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.cmd_push_label(cl: RawCommandList, name: StringView) {
-    unsafe { B.cmd_push_label((*cl.ptr.cast<ValidatedCmdList>()).inner, name); }
+pub unsafe fn Validated.cmd_push_label(cl: ValidatedCmdListRef<B>, name: StringView) {
+    unsafe { B.cmd_push_label((*cl.ptr).inner, name); }
 }
 
-pub unsafe fn Validated.cmd_pop_label(cl: RawCommandList) {
-    unsafe { B.cmd_pop_label((*cl.ptr.cast<ValidatedCmdList>()).inner); }
+pub unsafe fn Validated.cmd_pop_label(cl: ValidatedCmdListRef<B>) {
+    unsafe { B.cmd_pop_label((*cl.ptr).inner); }
 }
 
-pub unsafe fn Validated.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
-    unsafe { B.cmd_reset_query_pool((*cl.ptr.cast<ValidatedCmdList>()).inner, pool_slot, pool_gen, first, count); }
+pub unsafe fn Validated.cmd_reset_query_pool(cl: ValidatedCmdListRef<B>, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+    unsafe { B.cmd_reset_query_pool((*cl.ptr).inner, pool_slot, pool_gen, first, count); }
 }
 
-pub unsafe fn Validated.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
-    unsafe { B.cmd_write_timestamp((*cl.ptr.cast<ValidatedCmdList>()).inner, pool_slot, pool_gen, index); }
+pub unsafe fn Validated.cmd_write_timestamp(cl: ValidatedCmdListRef<B>, pool_slot: u32, pool_gen: u32, index: u32) {
+    unsafe { B.cmd_write_timestamp((*cl.ptr).inner, pool_slot, pool_gen, index); }
 }
 
 pub unsafe fn Validated.cmd_resolve_queries(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     pool_slot: u32,
     pool_gen: u32,
     first: u32,
@@ -1274,27 +1290,27 @@ pub unsafe fn Validated.cmd_resolve_queries(
     dst_gen: u32,
     dst_offset: u64,
 ) {
-    unsafe { B.cmd_resolve_queries((*cl.ptr.cast<ValidatedCmdList>()).inner, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); }
+    unsafe { B.cmd_resolve_queries((*cl.ptr).inner, pool_slot, pool_gen, first, count, dst_slot, dst_gen, dst_offset); }
 }
 
-pub unsafe fn Validated.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
-    unsafe { B.cmd_draw_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset); }
+pub unsafe fn Validated.cmd_draw_indirect(cl: ValidatedCmdListRef<B>, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_draw_indirect((*cl.ptr).inner, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Validated.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
-    unsafe { B.cmd_draw_indexed_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset); }
+pub unsafe fn Validated.cmd_draw_indexed_indirect(cl: ValidatedCmdListRef<B>, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_draw_indexed_indirect((*cl.ptr).inner, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Validated.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
-    unsafe { B.cmd_multi_draw_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset, draw_count, stride); }
+pub unsafe fn Validated.cmd_multi_draw_indirect(cl: ValidatedCmdListRef<B>, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indirect((*cl.ptr).inner, buf_slot, buf_gen, offset, draw_count, stride); }
 }
 
-pub unsafe fn Validated.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
-    unsafe { B.cmd_multi_draw_indexed_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset, draw_count, stride); }
+pub unsafe fn Validated.cmd_multi_draw_indexed_indirect(cl: ValidatedCmdListRef<B>, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+    unsafe { B.cmd_multi_draw_indexed_indirect((*cl.ptr).inner, buf_slot, buf_gen, offset, draw_count, stride); }
 }
 
 pub unsafe fn Validated.cmd_draw_indirect_count(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -1304,11 +1320,11 @@ pub unsafe fn Validated.cmd_draw_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    unsafe { B.cmd_draw_indirect_count((*cl.ptr.cast<ValidatedCmdList>()).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+    unsafe { B.cmd_draw_indirect_count((*cl.ptr).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
 
 pub unsafe fn Validated.cmd_draw_indexed_indirect_count(
-    cl: RawCommandList,
+    cl: ValidatedCmdListRef<B>,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -1318,17 +1334,17 @@ pub unsafe fn Validated.cmd_draw_indexed_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    unsafe { B.cmd_draw_indexed_indirect_count((*cl.ptr.cast<ValidatedCmdList>()).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
+    unsafe { B.cmd_draw_indexed_indirect_count((*cl.ptr).inner, arg_slot, arg_gen, arg_offset, cnt_slot, cnt_gen, cnt_offset, max_draw_count, stride); }
 }
 
-pub unsafe fn Validated.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
-    unsafe { B.cmd_dispatch_indirect((*cl.ptr.cast<ValidatedCmdList>()).inner, buf_slot, buf_gen, offset); }
+pub unsafe fn Validated.cmd_dispatch_indirect(cl: ValidatedCmdListRef<B>, buf_slot: u32, buf_gen: u32, offset: u64) {
+    unsafe { B.cmd_dispatch_indirect((*cl.ptr).inner, buf_slot, buf_gen, offset); }
 }
 
-pub unsafe fn Validated.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
+pub unsafe fn Validated.queue_submit(dev: ValidatedDeviceRef<B>, q: B.Queue, cl: ValidatedCmdListRef<B>): Serial fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        let vcl = unbox_raw<ValidatedCmdList>(cl.ptr);
+        let vd = dev.ptr;
+        let vcl = unbox_raw<ValidatedCmdList<B>>(cl.ptr);
         if (vcl.in_render_pass) {
             record_hazard((*vd).shared.get(), HAZARD_UNCLOSED_RENDER_PASS);
         }
@@ -1336,22 +1352,22 @@ pub unsafe fn Validated.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommand
     }
 }
 
-pub unsafe fn Validated.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: Slice<RawCommandList>): Serial fails GpuError {
+pub unsafe fn Validated.queue_submit_batch(dev: ValidatedDeviceRef<B>, q: B.Queue, lists: Slice<ValidatedCmdListRef<B>>): Serial fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
-        var inner_lists = ArrayList<RawCommandList>.new();
+        let vd = dev.ptr;
+        var inner_lists = ArrayList<B.CommandList>.new();
         match inner_lists.try_reserve(lists.len()) {
             ok() => {},
             err(e) => {
                 for (var i: usize = 0; i < lists.len(); i += 1) {
-                    let vcl = unbox_raw<ValidatedCmdList>(lists[i].ptr);
+                    let vcl = unbox_raw<ValidatedCmdList<B>>(lists[i].ptr);
                     B.cmd_abandon(vcl.inner);
                 }
                 return err(GpuError.alloc { cause: e });
             },
         }
         for (var i: usize = 0; i < lists.len(); i += 1) {
-            let vcl = unbox_raw<ValidatedCmdList>(lists[i].ptr);
+            let vcl = unbox_raw<ValidatedCmdList<B>>(lists[i].ptr);
             if (vcl.in_render_pass) {
                 record_hazard((*vd).shared.get(), HAZARD_UNCLOSED_RENDER_PASS);
             }
@@ -1361,20 +1377,20 @@ pub unsafe fn Validated.queue_submit_batch(dev: RawDevice, q: RawQueue, lists: S
     }
 }
 
-pub unsafe fn Validated.device_reap_completed(dev: RawDevice) {
-    unsafe { B.device_reap_completed((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_reap_completed(dev: ValidatedDeviceRef<B>) {
+    unsafe { B.device_reap_completed((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Validated.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<ValidatedDeviceRef<B>, B.Queue> fails GpuError {
     unsafe {
         let opened = try B.adopt_device(desc);
-        match box_raw<ValidatedDevice>(ValidatedDevice {
+        match box_raw<ValidatedDevice<B>>(ValidatedDevice<B> {
             inner: opened.device,
             shared: new_validated_shared(),
         }) {
             ok(ptr) => {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: ptr },
+                return ok(OpenedDevice<ValidatedDeviceRef<B>, B.Queue> {
+                    device: ValidatedDeviceRef<B> { ptr: ptr },
                     graphics: opened.graphics,
                     compute: opened.compute,
                     copy: opened.copy,
@@ -1392,108 +1408,108 @@ pub unsafe fn Validated.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fai
     }
 }
 
-pub unsafe fn Validated.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.adopt_texture(dev: ValidatedDeviceRef<B>, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.adopt_texture((*vd).inner, native_handle, desc);
         track_tex((*vd).shared.get(), slot);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.device_native_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_handle((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_native_handle(dev: ValidatedDeviceRef<B>): usize? {
+    unsafe { return B.device_native_handle((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.device_native_instance_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_instance_handle((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_native_instance_handle(dev: ValidatedDeviceRef<B>): usize? {
+    unsafe { return B.device_native_instance_handle((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.device_native_physical_handle(dev: RawDevice): usize? {
-    unsafe { return B.device_native_physical_handle((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_native_physical_handle(dev: ValidatedDeviceRef<B>): usize? {
+    unsafe { return B.device_native_physical_handle((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.queue_native_handle(q: RawQueue): usize? {
+pub unsafe fn Validated.queue_native_handle(q: B.Queue): usize? {
     unsafe { return B.queue_native_handle(q); }
 }
 
-pub unsafe fn Validated.queue_native_family(q: RawQueue): u32 {
+pub unsafe fn Validated.queue_native_family(q: B.Queue): u32 {
     unsafe { return B.queue_native_family(q); }
 }
 
-pub unsafe fn Validated.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
-    unsafe { return B.texture_native_handle((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.texture_native_handle(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32): usize? {
+    unsafe { return B.texture_native_handle((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
-    unsafe { return B.external_interop_caps((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.external_interop_caps(dev: ValidatedDeviceRef<B>): ExternalInteropCaps {
+    unsafe { return B.external_interop_caps((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Validated.create_exportable_dmabuf_texture(dev: ValidatedDeviceRef<B>, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let exp = try B.create_exportable_dmabuf_texture((*vd).inner, desc);
         track_tex((*vd).shared.get(), exp.slot);
         return ok(exp);
     }
 }
 
-pub unsafe fn Validated.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+pub unsafe fn Validated.import_dmabuf_texture(dev: ValidatedDeviceRef<B>, desc: &DmabufImportDesc): RawSlot fails GpuError {
     unsafe {
-        let vd = dev.ptr.cast<ValidatedDevice>();
+        let vd = dev.ptr;
         let slot = try B.import_dmabuf_texture((*vd).inner, desc);
         track_tex((*vd).shared.get(), slot);
         return ok(slot);
     }
 }
 
-pub unsafe fn Validated.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
-    unsafe { return B.queue_export_sync_fd((*dev.ptr.cast<ValidatedDevice>()).inner, q, kind); }
+pub unsafe fn Validated.queue_export_sync_fd(dev: ValidatedDeviceRef<B>, q: B.Queue, kind: ExternalSyncKind): i32 fails GpuError {
+    unsafe { return B.queue_export_sync_fd((*dev.ptr).inner, q, kind); }
 }
 
-pub unsafe fn Validated.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
-    unsafe { return B.queue_import_wait_sync_fd((*dev.ptr.cast<ValidatedDevice>()).inner, q, fd, kind); }
+pub unsafe fn Validated.queue_import_wait_sync_fd(dev: ValidatedDeviceRef<B>, q: B.Queue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+    unsafe { return B.queue_import_wait_sync_fd((*dev.ptr).inner, q, fd, kind); }
 }
 
-pub unsafe fn Validated.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_texture((*dev.ptr.cast<ValidatedDevice>()).inner, view_slot, view_gen); }
+pub unsafe fn Validated.register_bindless_texture(dev: ValidatedDeviceRef<B>, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_texture((*dev.ptr).inner, view_slot, view_gen); }
 }
 
-pub unsafe fn Validated.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_texture((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+pub unsafe fn Validated.unregister_bindless_texture(dev: ValidatedDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_texture((*dev.ptr).inner, index, generation); }
 }
 
-pub unsafe fn Validated.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_buffer((*dev.ptr.cast<ValidatedDevice>()).inner, buf_slot, buf_gen, offset, size, stride); }
+pub unsafe fn Validated.register_bindless_buffer(dev: ValidatedDeviceRef<B>, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_buffer((*dev.ptr).inner, buf_slot, buf_gen, offset, size, stride); }
 }
 
-pub unsafe fn Validated.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_buffer((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+pub unsafe fn Validated.unregister_bindless_buffer(dev: ValidatedDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_buffer((*dev.ptr).inner, index, generation); }
 }
 
-pub unsafe fn Validated.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
-    unsafe { return B.register_bindless_sampler((*dev.ptr.cast<ValidatedDevice>()).inner, samp_slot, samp_gen); }
+pub unsafe fn Validated.register_bindless_sampler(dev: ValidatedDeviceRef<B>, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+    unsafe { return B.register_bindless_sampler((*dev.ptr).inner, samp_slot, samp_gen); }
 }
 
-pub unsafe fn Validated.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
-    unsafe { B.unregister_bindless_sampler((*dev.ptr.cast<ValidatedDevice>()).inner, index, generation); }
+pub unsafe fn Validated.unregister_bindless_sampler(dev: ValidatedDeviceRef<B>, index: u32, generation: u32) {
+    unsafe { B.unregister_bindless_sampler((*dev.ptr).inner, index, generation); }
 }
 
-pub unsafe fn Validated.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
-    unsafe { return B.buffer_device_address((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.buffer_device_address(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32): u64 fails GpuError {
+    unsafe { return B.buffer_device_address((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
-    unsafe { return B.create_mesh_pipeline((*dev.ptr.cast<ValidatedDevice>()).inner, desc); }
+pub unsafe fn Validated.create_mesh_pipeline(dev: ValidatedDeviceRef<B>, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+    unsafe { return B.create_mesh_pipeline((*dev.ptr).inner, desc); }
 }
 
-pub unsafe fn Validated.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_mesh_pipeline((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.destroy_mesh_pipeline(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_mesh_pipeline((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Validated.cmd_set_mesh_pipeline(cl: ValidatedCmdListRef<B>, slot: u32, generation: u32) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if (!(*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1501,9 +1517,9 @@ pub unsafe fn Validated.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, gen
     }
 }
 
-pub unsafe fn Validated.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Validated.cmd_draw_mesh_tasks(cl: ValidatedCmdListRef<B>, x: u32, y: u32, z: u32) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if (!(*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1511,29 +1527,29 @@ pub unsafe fn Validated.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, 
     }
 }
 
-pub unsafe fn Validated.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
-    unsafe { return B.get_blas_prebuild_info((*dev.ptr.cast<ValidatedDevice>()).inner, geoms, flags); }
+pub unsafe fn Validated.get_blas_prebuild_info(dev: ValidatedDeviceRef<B>, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_blas_prebuild_info((*dev.ptr).inner, geoms, flags); }
 }
 
-pub unsafe fn Validated.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
-    unsafe { return B.get_tlas_prebuild_info((*dev.ptr.cast<ValidatedDevice>()).inner, instance_count, flags); }
+pub unsafe fn Validated.get_tlas_prebuild_info(dev: ValidatedDeviceRef<B>, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+    unsafe { return B.get_tlas_prebuild_info((*dev.ptr).inner, instance_count, flags); }
 }
 
-pub unsafe fn Validated.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
-    unsafe { return B.create_accel_struct((*dev.ptr.cast<ValidatedDevice>()).inner, kind, size); }
+pub unsafe fn Validated.create_accel_struct(dev: ValidatedDeviceRef<B>, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+    unsafe { return B.create_accel_struct((*dev.ptr).inner, kind, size); }
 }
 
-pub unsafe fn Validated.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
-    unsafe { return B.accel_struct_device_address((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.accel_struct_device_address(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32): u64 {
+    unsafe { return B.accel_struct_device_address((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
-    unsafe { B.destroy_accel_struct((*dev.ptr.cast<ValidatedDevice>()).inner, slot, generation); }
+pub unsafe fn Validated.destroy_accel_struct(dev: ValidatedDeviceRef<B>, slot: u32, generation: u32) {
+    unsafe { B.destroy_accel_struct((*dev.ptr).inner, slot, generation); }
 }
 
-pub unsafe fn Validated.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Validated.cmd_build_blas(cl: ValidatedCmdListRef<B>, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if ((*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1541,9 +1557,9 @@ pub unsafe fn Validated.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_ge
     }
 }
 
-pub unsafe fn Validated.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Validated.cmd_build_tlas(cl: ValidatedCmdListRef<B>, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if ((*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1551,9 +1567,9 @@ pub unsafe fn Validated.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_ge
     }
 }
 
-pub unsafe fn Validated.cmd_accel_struct_barrier(cl: RawCommandList) {
+pub unsafe fn Validated.cmd_accel_struct_barrier(cl: ValidatedCmdListRef<B>) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if ((*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1561,9 +1577,9 @@ pub unsafe fn Validated.cmd_accel_struct_barrier(cl: RawCommandList) {
     }
 }
 
-pub unsafe fn Validated.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+pub unsafe fn Validated.cmd_set_shading_rate(cl: ValidatedCmdListRef<B>, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
     unsafe {
-        let vcl = cl.ptr.cast<ValidatedCmdList>();
+        let vcl = cl.ptr;
         if (!(*vcl).in_render_pass && !(*vcl).faulted) {
             record_hazard((*vcl).shared.get(), HAZARD_RENDER_PASS_STATE);
         }
@@ -1571,21 +1587,21 @@ pub unsafe fn Validated.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRa
     }
 }
 
-pub unsafe fn Validated.device_query_crash_report(dev: RawDevice): GpuCrashReport {
-    unsafe { return B.device_query_crash_report((*dev.ptr.cast<ValidatedDevice>()).inner); }
+pub unsafe fn Validated.device_query_crash_report(dev: ValidatedDeviceRef<B>): GpuCrashReport {
+    unsafe { return B.device_query_crash_report((*dev.ptr).inner); }
 }
 
-pub unsafe fn Validated.destroy_queue(dev: RawDevice, q: RawQueue) {
-    unsafe { B.destroy_queue((*dev.ptr.cast<ValidatedDevice>()).inner, q); }
+pub unsafe fn Validated.destroy_queue(dev: ValidatedDeviceRef<B>, q: B.Queue) {
+    unsafe { B.destroy_queue((*dev.ptr).inner, q); }
 }
 
-pub unsafe fn Validated.destroy_device(dev: RawDevice) {
+pub unsafe fn Validated.destroy_device(dev: ValidatedDeviceRef<B>) {
     unsafe {
-        let vd = unbox_raw<ValidatedDevice>(dev.ptr);
+        let vd = unbox_raw<ValidatedDevice<B>>(dev.ptr);
         B.destroy_device(vd.inner);
     }
 }
 
-pub unsafe fn Validated.destroy_instance(inst: RawInstance) {
+pub unsafe fn Validated.destroy_instance(inst: B.Instance) {
     unsafe { B.destroy_instance(inst); }
 }

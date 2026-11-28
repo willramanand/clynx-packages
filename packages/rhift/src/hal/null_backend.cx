@@ -11,14 +11,8 @@ import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
 import hal::backend::RawBoxGuard;
-import hal::backend::RawCommandList;
-import hal::backend::RawCommandPool;
-import hal::backend::RawDevice;
 import hal::backend::RawExportedDmabuf;
-import hal::backend::RawInstance;
-import hal::backend::RawQueue;
 import hal::backend::RawSlot;
-import hal::backend::RawSwapchain;
 import hal::backend::box_raw;
 import hal::backend::signal_wait_handle;
 import hal::backend::unbox_raw;
@@ -105,7 +99,27 @@ const MAX_SERIAL: u64 = 0xFFFFFFFFFFFFFFFE;
 
 pub struct Null impl Backend {}
 
-struct NullInstance {
+/// Typed Null instance handle; immutable adapters/state, safe to share and transfer via `Instance<Null>`.
+pub struct NullInstanceHandle impl unsafe Share, unsafe Transfer { ptr: NullInstance*; }
+/// Typed Null device handle; synchronized device state guarded and kept live by `Device<Null>`.
+pub struct NullDeviceHandle impl unsafe Share, unsafe Transfer { ptr: NullDevice*; }
+/// Typed Null queue handle; `Queue<Null>` enforces single-owner / `&mut` submission across threads.
+pub struct NullQueueHandle impl unsafe Transfer { ptr: NullQueue*; }
+/// Typed Null swapchain handle; `Swapchain<Null>` enforces single-owner access with refcounted device state.
+pub struct NullSwapchainHandle impl unsafe Transfer { ptr: NullSwapchain*; }
+/// Typed Null command pool handle; `CommandPool<Null>` enforces single-owner access.
+pub struct NullCommandPoolHandle impl unsafe Transfer { ptr: NullCommandPool*; }
+/// Typed Null command list handle; owns command recording state with single-owner transfer to submit.
+pub struct NullCommandListHandle impl unsafe Transfer { ptr: NullCommandList*; }
+
+type Null.Instance = NullInstanceHandle;
+type Null.Device = NullDeviceHandle;
+type Null.Queue = NullQueueHandle;
+type Null.Swapchain = NullSwapchainHandle;
+type Null.CommandPool = NullCommandPoolHandle;
+type Null.CommandList = NullCommandListHandle;
+
+pub struct NullInstance {
     adapters_list: ArrayList<AdapterInfo>;
     debug_enabled: bool;
 }
@@ -281,11 +295,11 @@ struct NullSharedState {
     store: Mutex<NullResourceStore>;
 }
 
-struct NullCommandPool {
+pub struct NullCommandPool {
     kind: QueueKind;
 }
 
-struct NullCommandList {
+pub struct NullCommandList {
     shared: AtomicShared<NullSharedState>;
     draws: u64;
     dispatches: u64;
@@ -295,13 +309,13 @@ struct NullCommandList {
     fault: GpuError?;
 }
 
-struct NullDevice {
+pub struct NullDevice {
     shared: AtomicShared<NullSharedState>;
     adapter_index: u32;
     debug_enabled: bool;
 }
 
-struct NullQueue {
+pub struct NullQueue {
     id: QueueId;
     kind: QueueKind;
     next_serial: u64;
@@ -315,7 +329,7 @@ pub struct NullSwapchainStats {
     pub backstop_skip_count: u64;
 }
 
-struct NullSwapchain {
+pub struct NullSwapchain {
     shared: AtomicShared<NullSharedState>;
     tex_slots: ArrayList<RawSlot>;
     view_slots: ArrayList<RawSlot>;
@@ -599,9 +613,9 @@ fn completed_atomic_for(st: &NullSharedState, q_id: QueueId): &Atomic<u64> {
 }
 
 // Unsafe low-level hooks (wrapped safely by typed `rhift::null_*(&DeviceCore<Null>)` in lib.cx).
-pub unsafe fn Null.set_auto_complete_raw(dev: RawDevice, on: bool) {
+pub unsafe fn Null.set_auto_complete_raw(dev: NullDeviceHandle, on: bool) {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         if (on) {
             (*d).shared.get().auto_complete.store(1);
         } else {
@@ -610,9 +624,9 @@ pub unsafe fn Null.set_auto_complete_raw(dev: RawDevice, on: bool) {
     }
 }
 
-pub unsafe fn Null.advance_completed_raw(dev: RawDevice, q_id: QueueId, serial: Serial) {
+pub unsafe fn Null.advance_completed_raw(dev: NullDeviceHandle, q_id: QueueId, serial: Serial) {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         let slot = completed_atomic_for(st, q_id);
         let target = serial.repr();
@@ -642,9 +656,9 @@ pub unsafe fn Null.advance_completed_raw(dev: RawDevice, q_id: QueueId, serial: 
     }
 }
 
-pub unsafe fn Null.inject_device_lost_raw(dev: RawDevice, reason: LostReason) {
+pub unsafe fn Null.inject_device_lost_raw(dev: NullDeviceHandle, reason: LostReason) {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         let code = lost_reason_to_code(reason);
         discard st.lost_code.compare_exchange(0, code);
@@ -657,16 +671,16 @@ pub unsafe fn Null.inject_device_lost_raw(dev: RawDevice, reason: LostReason) {
     }
 }
 
-pub unsafe fn Null.signal_count_raw(dev: RawDevice): u64 {
+pub unsafe fn Null.signal_count_raw(dev: NullDeviceHandle): u64 {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         return (*d).shared.get().signal_count.load();
     }
 }
 
-pub unsafe fn Null.cross_wait_count_raw(dev: RawDevice): u64 {
+pub unsafe fn Null.cross_wait_count_raw(dev: NullDeviceHandle): u64 {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         return (*d).shared.get().cross_wait_count.load();
     }
 }
@@ -675,7 +689,7 @@ pub fn Null.kind(): Picked {
     return Picked.null_backend;
 }
 
-pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
+pub fn Null.create_instance(desc: &InstanceDesc): NullInstanceHandle fails GpuError {
     var adapters_list = ArrayList<AdapterInfo>.new();
 
     var name0: u8[128] = [0; 128];
@@ -752,24 +766,24 @@ pub fn Null.create_instance(desc: &InstanceDesc): RawInstance fails GpuError {
         adapters_list: move adapters_list,
         debug_enabled: dbg,
     });
-    return ok(RawInstance { ptr: raw });
+    return ok(NullInstanceHandle { ptr: raw });
 }
 
-pub unsafe fn Null.adapters(inst: &RawInstance): Slice<AdapterInfo> from inst {
+pub unsafe fn Null.adapters(inst: &NullInstanceHandle): Slice<AdapterInfo> from inst {
     unsafe {
-        let p = inst.ptr.cast<NullInstance>();
+        let p = inst.ptr;
         let sl = (*p).adapters_list.as_slice();
         return Slice<AdapterInfo>.from_raw_parts(inst, sl.as_ptr(), sl.len());
     }
 }
 
 pub unsafe fn Null.open_device(
-    inst: RawInstance,
+    inst: NullInstanceHandle,
     adapter_index: u32,
     desc: &DeviceDesc,
-): OpenedDevice fails GpuError {
+): OpenedDevice<NullDeviceHandle, NullQueueHandle> fails GpuError {
     unsafe {
-        let ip = inst.ptr.cast<NullInstance>();
+        let ip = inst.ptr;
         if ((adapter_index as usize) >= (*ip).adapters_list.len()) {
             return err(GpuError.invalid { what: InvalidKind.adapter_index });
         }
@@ -872,19 +886,19 @@ pub unsafe fn Null.open_device(
             });
         }
 
-        var comp_q: RawQueue? = null;
+        var comp_q: NullQueueHandle? = null;
         if let cp = comp_guard.take_ptr() {
-            comp_q = RawQueue { ptr: cp };
+            comp_q = NullQueueHandle { ptr: cp };
         }
-        var copy_q: RawQueue? = null;
+        var copy_q: NullQueueHandle? = null;
         if let xp = copy_guard.take_ptr() {
-            copy_q = RawQueue { ptr: xp };
+            copy_q = NullQueueHandle { ptr: xp };
         }
         if let dev_ptr = dev_guard.take_ptr() {
             if let gfx_ptr = gfx_guard.take_ptr() {
-                return ok(OpenedDevice {
-                    device: RawDevice { ptr: dev_ptr },
-                    graphics: RawQueue { ptr: gfx_ptr },
+                return ok(OpenedDevice<NullDeviceHandle, NullQueueHandle> {
+                    device: NullDeviceHandle { ptr: dev_ptr },
+                    graphics: NullQueueHandle { ptr: gfx_ptr },
                     compute: comp_q,
                     copy: copy_q,
                     granted: granted,
@@ -895,22 +909,22 @@ pub unsafe fn Null.open_device(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub unsafe fn Null.queue_id(q: RawQueue): QueueId {
+pub unsafe fn Null.queue_id(q: NullQueueHandle): QueueId {
     unsafe {
-        return (*q.ptr.cast<NullQueue>()).id;
+        return (*q.ptr).id;
     }
 }
 
-pub unsafe fn Null.queue_kind(q: RawQueue): QueueKind {
+pub unsafe fn Null.queue_kind(q: NullQueueHandle): QueueKind {
     unsafe {
-        return (*q.ptr.cast<NullQueue>()).kind;
+        return (*q.ptr).kind;
     }
 }
 
-pub unsafe fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuError {
+pub unsafe fn Null.queue_signal(dev: NullDeviceHandle, q: NullQueueHandle): Serial fails GpuError {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
-        let qp = q.ptr.cast<NullQueue>();
+        let d = dev.ptr;
+        let qp = q.ptr;
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -929,9 +943,9 @@ pub unsafe fn Null.queue_signal(dev: RawDevice, q: RawQueue): Serial fails GpuEr
     }
 }
 
-pub unsafe fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submission) fails GpuError {
+pub unsafe fn Null.queue_wait_for(dev: NullDeviceHandle, q: NullQueueHandle, wait_on: Submission) fails GpuError {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -943,18 +957,18 @@ pub unsafe fn Null.queue_wait_for(dev: RawDevice, q: RawQueue, wait_on: Submissi
     }
 }
 
-pub unsafe fn Null.queue_completed_serial(dev: RawDevice, q_id: QueueId): Serial {
+pub unsafe fn Null.queue_completed_serial(dev: NullDeviceHandle, q_id: QueueId): Serial {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let v = completed_atomic_for((*d).shared.get(), q_id).load();
         return Serial.from_repr(v);
     }
 }
 
-pub unsafe fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Null.device_wait_serial(dev: NullDeviceHandle, sub: Submission, timeout_ns: u64): bool fails GpuError {
     discard timeout_ns;
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -966,12 +980,12 @@ pub unsafe fn Null.device_wait_serial(dev: RawDevice, sub: Submission, timeout_n
 }
 
 pub unsafe fn Null.device_arm_fence_event(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     sub: Submission,
     event: &AtomicShared<wait::WaitHandle>,
 ): bool fails GpuError {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -1007,9 +1021,9 @@ pub unsafe fn Null.device_arm_fence_event(
     }
 }
 
-pub unsafe fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
+pub unsafe fn Null.device_wait_idle(dev: NullDeviceHandle) fails GpuError {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         let st = (*d).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -1018,30 +1032,30 @@ pub unsafe fn Null.device_wait_idle(dev: RawDevice) fails GpuError {
     }
 }
 
-pub unsafe fn Null.device_debug_messages(dev: RawDevice): u64 {
+pub unsafe fn Null.device_debug_messages(dev: NullDeviceHandle): u64 {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         return (*d).shared.get().debug_messages.load();
     }
 }
 
-pub unsafe fn Null.device_is_lost(dev: RawDevice): bool {
+pub unsafe fn Null.device_is_lost(dev: NullDeviceHandle): bool {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         return (*d).shared.get().lost_code.load() != 0;
     }
 }
 
-pub unsafe fn Null.device_lost_reason(dev: RawDevice): LostReason? {
+pub unsafe fn Null.device_lost_reason(dev: NullDeviceHandle): LostReason? {
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         return lost_reason_from_code((*d).shared.get().lost_code.load());
     }
 }
 
-pub unsafe fn Null.swapchain_inject_status_raw(sc: RawSwapchain, status: AcquireStatus?) {
+pub unsafe fn Null.swapchain_inject_status_raw(sc: NullSwapchainHandle, status: AcquireStatus?) {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         var code: u32 = 0;
         if let st = status {
             code = match st {
@@ -1055,9 +1069,9 @@ pub unsafe fn Null.swapchain_inject_status_raw(sc: RawSwapchain, status: Acquire
     }
 }
 
-pub unsafe fn Null.swapchain_inject_surface_lost_raw(sc: RawSwapchain, lost: bool) {
+pub unsafe fn Null.swapchain_inject_surface_lost_raw(sc: NullSwapchainHandle, lost: bool) {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if (lost) {
             (*s).injected_surface_lost.store(1);
         } else {
@@ -1066,9 +1080,9 @@ pub unsafe fn Null.swapchain_inject_surface_lost_raw(sc: RawSwapchain, lost: boo
     }
 }
 
-pub unsafe fn Null.swapchain_stats_raw(sc: RawSwapchain): NullSwapchainStats {
+pub unsafe fn Null.swapchain_stats_raw(sc: NullSwapchainHandle): NullSwapchainStats {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return NullSwapchainStats {
             present_count: (*s).present_count.load(),
             skip_count: (*s).skip_count.load(),
@@ -1079,11 +1093,11 @@ pub unsafe fn Null.swapchain_stats_raw(sc: RawSwapchain): NullSwapchainStats {
 }
 
 pub unsafe fn Null.create_swapchain(
-    dev: RawDevice,
-    gfx_q: RawQueue,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
     window: &NativeWindow,
     desc: &SwapchainExDesc,
-): RawSwapchain fails GpuError {
+): NullSwapchainHandle fails GpuError {
     discard gfx_q;
     discard window;
     if (desc.width == 0 || desc.height == 0) {
@@ -1096,7 +1110,7 @@ pub unsafe fn Null.create_swapchain(
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1135,49 +1149,49 @@ pub unsafe fn Null.create_swapchain(
             backstop_skip_count: Atomic<u64>.new(0),
         };
         let ptr = try box_raw<NullSwapchain>(move sc);
-        return ok(RawSwapchain { ptr: ptr });
+        return ok(NullSwapchainHandle { ptr: ptr });
     }
 }
 
-pub unsafe fn Null.swapchain_extent(sc: RawSwapchain): Extent2D {
+pub unsafe fn Null.swapchain_extent(sc: NullSwapchainHandle): Extent2D {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return Extent2D { width: (*s).width, height: (*s).height };
     }
 }
 
-pub unsafe fn Null.swapchain_format(sc: RawSwapchain): Format {
+pub unsafe fn Null.swapchain_format(sc: NullSwapchainHandle): Format {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return (*s).format;
     }
 }
 
-pub unsafe fn Null.swapchain_color_space(sc: RawSwapchain): ColorSpace {
+pub unsafe fn Null.swapchain_color_space(sc: NullSwapchainHandle): ColorSpace {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return (*s).color_space;
     }
 }
 
-pub unsafe fn Null.swapchain_tearing_enabled(sc: RawSwapchain): bool {
+pub unsafe fn Null.swapchain_tearing_enabled(sc: NullSwapchainHandle): bool {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return (*s).tearing_enabled;
     }
 }
 
-pub unsafe fn Null.swapchain_image_count(sc: RawSwapchain): u32 {
+pub unsafe fn Null.swapchain_image_count(sc: NullSwapchainHandle): u32 {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         return (*s).buffer_count;
     }
 }
 
-pub unsafe fn Null.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): bool fails GpuError {
+pub unsafe fn Null.swapchain_wait_for_frame(sc: NullSwapchainHandle, timeout_ns: u64): bool fails GpuError {
     discard timeout_ns;
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if ((*s).injected_surface_lost.load() != 0) {
             return err(GpuError.surface_lost);
         }
@@ -1185,28 +1199,28 @@ pub unsafe fn Null.swapchain_wait_for_frame(sc: RawSwapchain, timeout_ns: u64): 
     }
 }
 
-pub unsafe fn Null.swapchain_wait_handle(sc: RawSwapchain): usize? {
+pub unsafe fn Null.swapchain_wait_handle(sc: NullSwapchainHandle): usize? {
     discard sc;
     return null;
 }
 
 pub unsafe fn Null.swapchain_register_frame_wait(
-    sc: RawSwapchain,
+    sc: NullSwapchainHandle,
     _cx: &mut task::Context,
 ): task::Registration? fails io::Error {
     discard sc;
     return ok(null);
 }
 
-pub unsafe fn Null.swapchain_native_handle(sc: RawSwapchain): usize? {
+pub unsafe fn Null.swapchain_native_handle(sc: NullSwapchainHandle): usize? {
     discard sc;
     return null;
 }
 
 pub unsafe fn Null.swapchain_resize(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
     width: u32,
     height: u32,
 ) fails GpuError {
@@ -1215,11 +1229,11 @@ pub unsafe fn Null.swapchain_resize(
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if ((*s).injected_surface_lost.load() != 0) {
             return err(GpuError.surface_lost);
         }
@@ -1254,19 +1268,19 @@ pub unsafe fn Null.swapchain_resize(
 }
 
 pub unsafe fn Null.swapchain_acquire(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
     timeout_ns: u64,
 ): RawAcquired fails GpuError {
     discard gfx_q;
     discard timeout_ns;
     unsafe {
-        let d = dev.ptr.cast<NullDevice>();
+        let d = dev.ptr;
         if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if ((*s).injected_surface_lost.load() != 0) {
             return err(GpuError.surface_lost);
         }
@@ -1333,14 +1347,14 @@ pub unsafe fn Null.swapchain_acquire(
 }
 
 pub unsafe fn Null.swapchain_present(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if (image_index >= (*s).buffer_count) {
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
@@ -1359,15 +1373,15 @@ pub unsafe fn Null.swapchain_present(
 }
 
 pub unsafe fn Null.swapchain_submit_present(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
-    cl: RawCommandList,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    cl: NullCommandListHandle,
     image_index: u32,
     dirty_rects: Slice<DirtyRect>,
 ): Serial fails GpuError {
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if (image_index >= (*s).buffer_count) {
             Null.cmd_abandon(cl);
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
@@ -1387,22 +1401,22 @@ pub unsafe fn Null.swapchain_submit_present(
     }
 }
 
-pub unsafe fn Null.swapchain_dirty_present_count_raw(sc: RawSwapchain): u64 {
+pub unsafe fn Null.swapchain_dirty_present_count_raw(sc: NullSwapchainHandle): u64 {
     unsafe {
-        return (*sc.ptr.cast<NullSwapchain>()).dirty_present_count.load();
+        return (*sc.ptr).dirty_present_count.load();
     }
 }
 
 pub unsafe fn Null.swapchain_skip(
-    dev: RawDevice,
-    gfx_q: RawQueue,
-    sc: RawSwapchain,
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
     image_index: u32,
 ) fails GpuError {
     discard dev;
     discard gfx_q;
     unsafe {
-        let s = sc.ptr.cast<NullSwapchain>();
+        let s = sc.ptr;
         if (image_index >= (*s).buffer_count) {
             return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
         }
@@ -1412,15 +1426,15 @@ pub unsafe fn Null.swapchain_skip(
     }
 }
 
-pub unsafe fn Null.destroy_swapchain(sc: RawSwapchain) {
+pub unsafe fn Null.destroy_swapchain(sc: NullSwapchainHandle) {
     unsafe {
         discard unbox_raw<NullSwapchain>(sc.ptr);
     }
 }
 
-pub unsafe fn Null.resource_stats_raw(dev: RawDevice): NullResourceStats {
+pub unsafe fn Null.resource_stats_raw(dev: NullDeviceHandle): NullResourceStats {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         return NullResourceStats {
             live_buffers: st.live_buffers.load(),
             live_textures: st.live_textures.load(),
@@ -1436,12 +1450,12 @@ pub unsafe fn Null.resource_stats_raw(dev: RawDevice): NullResourceStats {
     }
 }
 
-pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_buffer(dev: NullDeviceHandle, desc: &BufferDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1483,9 +1497,9 @@ pub unsafe fn Null.create_buffer(dev: RawDevice, desc: &BufferDesc): RawSlot fai
     }
 }
 
-pub unsafe fn Null.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_buffer(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.buffers.len()) {
@@ -1500,14 +1514,14 @@ pub unsafe fn Null.destroy_buffer(dev: RawDevice, slot: u32, generation: u32) {
 }
 
 pub unsafe fn Null.write_buffer(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     slot: u32,
     generation: u32,
     offset: u64,
     data: Slice<u8>,
 ) fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) >= store.buffers.len()) {
@@ -1533,14 +1547,14 @@ pub unsafe fn Null.write_buffer(
 }
 
 pub unsafe fn Null.read_buffer(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     slot: u32,
     generation: u32,
     offset: u64,
     dst: SliceMut<u8>,
 ) fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) >= store.buffers.len()) {
@@ -1566,12 +1580,12 @@ pub unsafe fn Null.read_buffer(
 }
 
 pub unsafe fn Null.map_buffer(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     slot: u32,
     generation: u32,
 ): (u8*)? fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) >= store.buffers.len()) {
@@ -1589,14 +1603,14 @@ pub unsafe fn Null.map_buffer(
 }
 
 pub unsafe fn Null.flush_buffer(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     slot: u32,
     generation: u32,
     offset: u64,
     size: u64,
 ) fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         let g = st.store.lock();
         let store = g.get();
         if ((slot as usize) >= store.buffers.len()) {
@@ -1613,7 +1627,7 @@ pub unsafe fn Null.flush_buffer(
     }
 }
 
-pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_heap(dev: NullDeviceHandle, desc: &GpuHeapDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
@@ -1626,7 +1640,7 @@ pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fail
     }
     let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1661,9 +1675,9 @@ pub unsafe fn Null.create_heap(dev: RawDevice, desc: &GpuHeapDesc): RawSlot fail
     }
 }
 
-pub unsafe fn Null.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_heap(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.heaps.len()) {
@@ -1676,7 +1690,7 @@ pub unsafe fn Null.destroy_heap(dev: RawDevice, slot: u32, generation: u32) {
     }
 }
 
-pub unsafe fn Null.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc): AllocRequirements fails GpuError {
+pub unsafe fn Null.buffer_alloc_requirements(dev: NullDeviceHandle, desc: &BufferDesc): AllocRequirements fails GpuError {
     discard dev;
     if (desc.size == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
@@ -1689,7 +1703,7 @@ pub unsafe fn Null.buffer_alloc_requirements(dev: RawDevice, desc: &BufferDesc):
     return ok(AllocRequirements { size: sz, alignment: align });
 }
 
-pub unsafe fn Null.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDesc): AllocRequirements fails GpuError {
+pub unsafe fn Null.texture_alloc_requirements(dev: NullDeviceHandle, desc: &TextureExDesc): AllocRequirements fails GpuError {
     discard dev;
     let rb = desc.format.row_bytes(desc.width) as u64;
     let rc = desc.format.row_count(desc.height) as u64;
@@ -1708,7 +1722,7 @@ pub unsafe fn Null.texture_alloc_requirements(dev: RawDevice, desc: &TextureExDe
 }
 
 pub unsafe fn Null.create_buffer_placed(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
@@ -1716,7 +1730,7 @@ pub unsafe fn Null.create_buffer_placed(
 ): RawSlot fails GpuError {
     unsafe {
         let req = try Null.buffer_alloc_requirements(dev, desc);
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         {
             let g = st.store.lock();
             let store = g.get();
@@ -1742,7 +1756,7 @@ pub unsafe fn Null.create_buffer_placed(
 }
 
 pub unsafe fn Null.create_texture_placed(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     heap_slot: u32,
     heap_gen: u32,
     offset: u64,
@@ -1753,7 +1767,7 @@ pub unsafe fn Null.create_texture_placed(
     }
     unsafe {
         let req = try Null.texture_alloc_requirements(dev, desc);
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         {
             let g = st.store.lock();
             let store = g.get();
@@ -1781,7 +1795,7 @@ pub unsafe fn Null.create_texture_placed(
     }
 }
 
-pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_texture(dev: NullDeviceHandle, desc: &TextureExDesc): RawSlot fails GpuError {
     if (desc.width == 0 || desc.height == 0 || desc.depth_or_layers == 0) {
         return err(GpuError.invalid { what: InvalidKind.zero_size });
     }
@@ -1791,7 +1805,7 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1836,9 +1850,9 @@ pub unsafe fn Null.create_texture(dev: RawDevice, desc: &TextureExDesc): RawSlot
     }
 }
 
-pub unsafe fn Null.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_texture(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.textures.len()) {
@@ -1852,13 +1866,13 @@ pub unsafe fn Null.destroy_texture(dev: RawDevice, slot: u32, generation: u32) {
 }
 
 pub unsafe fn Null.create_texture_view(
-    dev: RawDevice,
+    dev: NullDeviceHandle,
     tex_slot: u32,
     tex_gen: u32,
     desc: &TextureViewExDesc,
 ): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1918,9 +1932,9 @@ pub unsafe fn Null.create_texture_view(
     }
 }
 
-pub unsafe fn Null.destroy_texture_view(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_texture_view(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.views.len()) {
@@ -1970,10 +1984,10 @@ fn free_simple_slot(
     }
 }
 
-pub unsafe fn Null.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_sampler(dev: NullDeviceHandle, desc: &SamplerExDesc): RawSlot fails GpuError {
     discard desc;
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -1983,21 +1997,21 @@ pub unsafe fn Null.create_sampler(dev: RawDevice, desc: &SamplerExDesc): RawSlot
     }
 }
 
-pub unsafe fn Null.destroy_sampler(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_sampler(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.samplers, &mut store.free_samplers, &st.live_samplers, slot, generation);
     }
 }
 
-pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_bind_group_layout(dev: NullDeviceHandle, desc: &BindGroupLayoutDesc): RawSlot fails GpuError {
     if (desc.entries.len() > 16) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2070,9 +2084,9 @@ pub unsafe fn Null.create_bind_group_layout(dev: RawDevice, desc: &BindGroupLayo
     }
 }
 
-pub unsafe fn Null.destroy_bind_group_layout(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_bind_group_layout(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.layouts.len()) {
@@ -2085,9 +2099,9 @@ pub unsafe fn Null.destroy_bind_group_layout(dev: RawDevice, slot: u32, generati
     }
 }
 
-pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_bind_group(dev: NullDeviceHandle, desc: &BindGroupDesc): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2259,9 +2273,9 @@ pub unsafe fn Null.create_bind_group(dev: RawDevice, desc: &BindGroupDesc): RawS
     }
 }
 
-pub unsafe fn Null.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_bind_group(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.groups.len()) {
@@ -2274,7 +2288,7 @@ pub unsafe fn Null.destroy_bind_group(dev: RawDevice, slot: u32, generation: u32
     }
 }
 
-pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_graphics_pipeline(dev: NullDeviceHandle, desc: &GraphicsPipelineDesc): RawSlot fails GpuError {
     if (desc.push_constant_bytes > 128) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
@@ -2282,7 +2296,7 @@ pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipel
         return err(GpuError.invalid { what: InvalidKind.invalid_state });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2302,21 +2316,21 @@ pub unsafe fn Null.create_graphics_pipeline(dev: RawDevice, desc: &GraphicsPipel
     }
 }
 
-pub unsafe fn Null.destroy_graphics_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_graphics_pipeline(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.gfx_pipelines, &mut store.free_gfx_pipelines, &st.live_pipelines, slot, generation);
     }
 }
 
-pub unsafe fn Null.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_compute_pipeline(dev: NullDeviceHandle, desc: &ComputePipelineDesc): RawSlot fails GpuError {
     if (desc.push_constant_bytes > 128) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2336,36 +2350,36 @@ pub unsafe fn Null.create_compute_pipeline(dev: RawDevice, desc: &ComputePipelin
     }
 }
 
-pub unsafe fn Null.destroy_compute_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_compute_pipeline(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.compute_pipelines, &mut store.free_compute_pipelines, &st.live_pipelines, slot, generation);
     }
 }
 
-pub unsafe fn Null.create_command_pool(dev: RawDevice, kind: QueueKind): RawCommandPool fails GpuError {
+pub unsafe fn Null.create_command_pool(dev: NullDeviceHandle, kind: QueueKind): NullCommandPoolHandle fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
     }
     let ptr = try box_raw<NullCommandPool>(NullCommandPool { kind: kind });
-    return ok(RawCommandPool { ptr: ptr });
+    return ok(NullCommandPoolHandle { ptr: ptr });
 }
 
-pub unsafe fn Null.destroy_command_pool(pool: RawCommandPool) {
+pub unsafe fn Null.destroy_command_pool(pool: NullCommandPoolHandle) {
     unsafe {
         discard unbox_raw<NullCommandPool>(pool.ptr);
     }
 }
 
-pub unsafe fn Null.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandList fails GpuError {
+pub unsafe fn Null.cmd_begin(dev: NullDeviceHandle, pool: NullCommandPoolHandle): NullCommandListHandle fails GpuError {
     discard pool;
     unsafe {
-        let nd = dev.ptr.cast<NullDevice>();
+        let nd = dev.ptr;
         let st = (*nd).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
@@ -2379,19 +2393,19 @@ pub unsafe fn Null.cmd_begin(dev: RawDevice, pool: RawCommandPool): RawCommandLi
             in_render_pass: false,
             fault: null,
         });
-        return ok(RawCommandList { ptr: ptr });
+        return ok(NullCommandListHandle { ptr: ptr });
     }
 }
 
-pub unsafe fn Null.cmd_abandon(cl: RawCommandList) {
+pub unsafe fn Null.cmd_abandon(cl: NullCommandListHandle) {
     unsafe {
         discard unbox_raw<NullCommandList>(cl.ptr);
     }
 }
 
-pub unsafe fn Null.cmd_fault(cl: RawCommandList, err: GpuError) {
+pub unsafe fn Null.cmd_fault(cl: NullCommandListHandle, err: GpuError) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault == null) {
             (*c).fault = err;
         }
@@ -2399,30 +2413,30 @@ pub unsafe fn Null.cmd_fault(cl: RawCommandList, err: GpuError) {
 }
 
 pub unsafe fn Null.cmd_barriers(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).barriers += (tex_barriers.len() + buf_barriers.len()) as u64;
     }
 }
 
 pub unsafe fn Null.cmd_aliasing_barriers(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     barriers: Slice<AliasingBarrier>,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).barriers += barriers.len() as u64;
     }
 }
 
 pub unsafe fn Null.cmd_copy_buffer(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     src_slot: u32,
     src_gen: u32,
     src_offset: u64,
@@ -2432,7 +2446,7 @@ pub unsafe fn Null.cmd_copy_buffer(
     size: u64,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).copies += 1;
         let st = (*c).shared.get();
@@ -2482,7 +2496,7 @@ pub unsafe fn Null.cmd_copy_buffer(
 }
 
 pub unsafe fn Null.cmd_copy_buffer_to_texture(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     buf_slot: u32,
     buf_gen: u32,
     tex_slot: u32,
@@ -2507,14 +2521,14 @@ pub unsafe fn Null.cmd_copy_buffer_to_texture(
     discard row_pitch;
     discard buffer_offset;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).copies += 1;
     }
 }
 
 pub unsafe fn Null.cmd_copy_texture_to_buffer(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     tex_slot: u32,
     tex_gen: u32,
     src_sub: TextureCopySubresource,
@@ -2539,14 +2553,14 @@ pub unsafe fn Null.cmd_copy_texture_to_buffer(
     discard slice_pitch;
     discard buffer_offset;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).copies += 1;
     }
 }
 
 pub unsafe fn Null.cmd_copy_texture_to_texture(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     src_slot: u32,
     src_gen: u32,
     src_sub: TextureCopySubresource,
@@ -2567,15 +2581,15 @@ pub unsafe fn Null.cmd_copy_texture_to_texture(
     discard width;
     discard height;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).copies += 1;
     }
 }
 
-pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderPassDesc) {
+pub unsafe fn Null.cmd_begin_render_pass(cl: NullCommandListHandle, desc: &MultiRenderPassDesc) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         var color_sc: u32 = 0;
         let st = (*c).shared.get();
@@ -2620,34 +2634,34 @@ pub unsafe fn Null.cmd_begin_render_pass(cl: RawCommandList, desc: &MultiRenderP
     }
 }
 
-pub unsafe fn Null.cmd_end_render_pass(cl: RawCommandList) {
+pub unsafe fn Null.cmd_end_render_pass(cl: NullCommandListHandle) {
     unsafe {
-        (*cl.ptr.cast<NullCommandList>()).in_render_pass = false;
+        (*cl.ptr).in_render_pass = false;
     }
 }
 
-pub unsafe fn Null.cmd_set_graphics_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Null.cmd_set_graphics_pipeline(cl: NullCommandListHandle, slot: u32, generation: u32) {
     discard cl;
     discard slot;
     discard generation;
 }
 
-pub unsafe fn Null.cmd_set_viewport(cl: RawCommandList, vp: Viewport) {
+pub unsafe fn Null.cmd_set_viewport(cl: NullCommandListHandle, vp: Viewport) {
     discard cl;
     discard vp;
 }
 
-pub unsafe fn Null.cmd_set_scissor(cl: RawCommandList, sc: Scissor) {
+pub unsafe fn Null.cmd_set_scissor(cl: NullCommandListHandle, sc: Scissor) {
     discard cl;
     discard sc;
 }
 
-pub unsafe fn Null.cmd_set_stencil_reference(cl: RawCommandList, reference: u32) {
+pub unsafe fn Null.cmd_set_stencil_reference(cl: NullCommandListHandle, reference: u32) {
     discard cl;
     discard reference;
 }
 
-pub unsafe fn Null.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b: f32, a: f32) {
+pub unsafe fn Null.cmd_set_blend_constants(cl: NullCommandListHandle, r: f32, g: f32, b: f32, a: f32) {
     discard cl;
     discard r;
     discard g;
@@ -2655,14 +2669,14 @@ pub unsafe fn Null.cmd_set_blend_constants(cl: RawCommandList, r: f32, g: f32, b
     discard a;
 }
 
-pub unsafe fn Null.cmd_set_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+pub unsafe fn Null.cmd_set_push_constants(cl: NullCommandListHandle, offset: u32, data: Slice<u8>) {
     discard cl;
     discard offset;
     discard data;
 }
 
 pub unsafe fn Null.cmd_set_vertex_buffer(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     binding: u32,
     slot: u32,
     generation: u32,
@@ -2678,13 +2692,13 @@ pub unsafe fn Null.cmd_set_vertex_buffer(
 }
 
 fn null_validate_bind_group_dynamic(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     slot: u32,
     generation: u32,
     offsets: Slice<u32>,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -2723,14 +2737,14 @@ fn null_validate_bind_group_dynamic(
     }
 }
 
-pub unsafe fn Null.cmd_set_graphics_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+pub unsafe fn Null.cmd_set_graphics_bind_group(cl: NullCommandListHandle, set: u32, slot: u32, generation: u32) {
     discard set;
     let empty: u32[1] = [0];
     null_validate_bind_group_dynamic(cl, slot, generation, (&empty)[0..0]);
 }
 
 pub unsafe fn Null.cmd_set_graphics_bind_group_dynamic(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     set: u32,
     slot: u32,
     generation: u32,
@@ -2741,7 +2755,7 @@ pub unsafe fn Null.cmd_set_graphics_bind_group_dynamic(
 }
 
 pub unsafe fn Null.cmd_set_index_buffer(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     slot: u32,
     generation: u32,
     offset: u64,
@@ -2754,44 +2768,44 @@ pub unsafe fn Null.cmd_set_index_buffer(
     discard format;
 }
 
-pub unsafe fn Null.cmd_draw(cl: RawCommandList, args: DrawArgs) {
+pub unsafe fn Null.cmd_draw(cl: NullCommandListHandle, args: DrawArgs) {
     discard args;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).draws += 1;
     }
 }
 
-pub unsafe fn Null.cmd_draw_indexed(cl: RawCommandList, args: DrawIndexedArgs) {
+pub unsafe fn Null.cmd_draw_indexed(cl: NullCommandListHandle, args: DrawIndexedArgs) {
     discard args;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).draws += 1;
     }
 }
 
-pub unsafe fn Null.cmd_set_compute_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Null.cmd_set_compute_pipeline(cl: NullCommandListHandle, slot: u32, generation: u32) {
     discard cl;
     discard slot;
     discard generation;
 }
 
-pub unsafe fn Null.cmd_set_compute_push_constants(cl: RawCommandList, offset: u32, data: Slice<u8>) {
+pub unsafe fn Null.cmd_set_compute_push_constants(cl: NullCommandListHandle, offset: u32, data: Slice<u8>) {
     discard cl;
     discard offset;
     discard data;
 }
 
-pub unsafe fn Null.cmd_set_compute_bind_group(cl: RawCommandList, set: u32, slot: u32, generation: u32) {
+pub unsafe fn Null.cmd_set_compute_bind_group(cl: NullCommandListHandle, set: u32, slot: u32, generation: u32) {
     discard set;
     let empty: u32[1] = [0];
     null_validate_bind_group_dynamic(cl, slot, generation, (&empty)[0..0]);
 }
 
 pub unsafe fn Null.cmd_set_compute_bind_group_dynamic(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     set: u32,
     slot: u32,
     generation: u32,
@@ -2801,23 +2815,23 @@ pub unsafe fn Null.cmd_set_compute_bind_group_dynamic(
     null_validate_bind_group_dynamic(cl, slot, generation, offsets);
 }
 
-pub unsafe fn Null.cmd_dispatch(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Null.cmd_dispatch(cl: NullCommandListHandle, x: u32, y: u32, z: u32) {
     discard x;
     discard y;
     discard z;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).dispatches += 1;
     }
 }
 
-pub unsafe fn Null.device_timestamp_period_ns(dev: RawDevice): f64 {
+pub unsafe fn Null.device_timestamp_period_ns(dev: NullDeviceHandle): f64 {
     discard dev;
     return 1.0;
 }
 
-pub unsafe fn Null.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
+pub unsafe fn Null.device_cache_fingerprint(dev: NullDeviceHandle): CacheFingerprint {
     discard dev;
     return CacheFingerprint {
         backend_id: 0,
@@ -2828,12 +2842,12 @@ pub unsafe fn Null.device_cache_fingerprint(dev: RawDevice): CacheFingerprint {
     };
 }
 
-pub unsafe fn Null.create_query_pool(dev: RawDevice, count: u32): RawSlot fails GpuError {
+pub unsafe fn Null.create_query_pool(dev: NullDeviceHandle, count: u32): RawSlot fails GpuError {
     if (count == 0 || count > 65536) {
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2866,9 +2880,9 @@ pub unsafe fn Null.create_query_pool(dev: RawDevice, count: u32): RawSlot fails 
     }
 }
 
-pub unsafe fn Null.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_query_pool(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.query_pools.len()) {
@@ -2881,9 +2895,9 @@ pub unsafe fn Null.destroy_query_pool(dev: RawDevice, slot: u32, generation: u32
     }
 }
 
-pub unsafe fn Null.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>): RawSlot fails GpuError {
+pub unsafe fn Null.create_pipeline_cache(dev: NullDeviceHandle, initial_data: Slice<u8>): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -2916,9 +2930,9 @@ pub unsafe fn Null.create_pipeline_cache(dev: RawDevice, initial_data: Slice<u8>
     }
 }
 
-pub unsafe fn Null.export_pipeline_cache(dev: RawDevice, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
+pub unsafe fn Null.export_pipeline_cache(dev: NullDeviceHandle, slot: u32, generation: u32): ArrayList<u8> fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         let g = st.store.lock();
         let store = g.get();
         if ((slot as usize) >= store.pipeline_caches.len()
@@ -2933,9 +2947,9 @@ pub unsafe fn Null.export_pipeline_cache(dev: RawDevice, slot: u32, generation: 
     }
 }
 
-pub unsafe fn Null.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_pipeline_cache(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         if ((slot as usize) < store.pipeline_caches.len()) {
@@ -2948,22 +2962,22 @@ pub unsafe fn Null.destroy_pipeline_cache(dev: RawDevice, slot: u32, generation:
     }
 }
 
-pub unsafe fn Null.cmd_push_label(cl: RawCommandList, name: StringView) {
+pub unsafe fn Null.cmd_push_label(cl: NullCommandListHandle, name: StringView) {
     discard name;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         discard (*c).shared.get().label_count.fetch_add_wrapping(1);
     }
 }
 
-pub unsafe fn Null.cmd_pop_label(cl: RawCommandList) {
+pub unsafe fn Null.cmd_pop_label(cl: NullCommandListHandle) {
     discard cl;
 }
 
-pub unsafe fn Null.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
+pub unsafe fn Null.cmd_reset_query_pool(cl: NullCommandListHandle, pool_slot: u32, pool_gen: u32, first: u32, count: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         var g = st.store.lock();
@@ -2986,9 +3000,9 @@ pub unsafe fn Null.cmd_reset_query_pool(cl: RawCommandList, pool_slot: u32, pool
     }
 }
 
-pub unsafe fn Null.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_gen: u32, index: u32) {
+pub unsafe fn Null.cmd_write_timestamp(cl: NullCommandListHandle, pool_slot: u32, pool_gen: u32, index: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let tick = st.timestamp_counter.fetch_add_wrapping(1) * 1000;
@@ -3011,7 +3025,7 @@ pub unsafe fn Null.cmd_write_timestamp(cl: RawCommandList, pool_slot: u32, pool_
 }
 
 pub unsafe fn Null.cmd_resolve_queries(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     pool_slot: u32,
     pool_gen: u32,
     first: u32,
@@ -3022,7 +3036,7 @@ pub unsafe fn Null.cmd_resolve_queries(
 ) {
     if (count == 0) { return; }
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         var g = st.store.lock();
@@ -3066,9 +3080,9 @@ pub unsafe fn Null.cmd_resolve_queries(
     }
 }
 
-pub unsafe fn Null.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Null.cmd_draw_indirect(cl: NullCommandListHandle, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3087,9 +3101,9 @@ pub unsafe fn Null.cmd_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen:
     }
 }
 
-pub unsafe fn Null.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Null.cmd_draw_indexed_indirect(cl: NullCommandListHandle, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3108,9 +3122,9 @@ pub unsafe fn Null.cmd_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, 
     }
 }
 
-pub unsafe fn Null.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Null.cmd_multi_draw_indirect(cl: NullCommandListHandle, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         if (draw_count == 0) { return; }
         var eff_stride: u64 = 16;
@@ -3135,9 +3149,9 @@ pub unsafe fn Null.cmd_multi_draw_indirect(cl: RawCommandList, buf_slot: u32, bu
     }
 }
 
-pub unsafe fn Null.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
+pub unsafe fn Null.cmd_multi_draw_indexed_indirect(cl: NullCommandListHandle, buf_slot: u32, buf_gen: u32, offset: u64, draw_count: u32, stride: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         if (draw_count == 0) { return; }
         var eff_stride: u64 = 20;
@@ -3163,7 +3177,7 @@ pub unsafe fn Null.cmd_multi_draw_indexed_indirect(cl: RawCommandList, buf_slot:
 }
 
 pub unsafe fn Null.cmd_draw_indirect_count(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -3174,7 +3188,7 @@ pub unsafe fn Null.cmd_draw_indirect_count(
     stride: u32,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3210,7 +3224,7 @@ pub unsafe fn Null.cmd_draw_indirect_count(
 }
 
 pub unsafe fn Null.cmd_draw_indexed_indirect_count(
-    cl: RawCommandList,
+    cl: NullCommandListHandle,
     arg_slot: u32,
     arg_gen: u32,
     arg_offset: u64,
@@ -3221,7 +3235,7 @@ pub unsafe fn Null.cmd_draw_indexed_indirect_count(
     stride: u32,
 ) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3256,9 +3270,9 @@ pub unsafe fn Null.cmd_draw_indexed_indirect_count(
     }
 }
 
-pub unsafe fn Null.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_gen: u32, offset: u64) {
+pub unsafe fn Null.cmd_dispatch_indirect(cl: NullCommandListHandle, buf_slot: u32, buf_gen: u32, offset: u64) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3277,13 +3291,13 @@ pub unsafe fn Null.cmd_dispatch_indirect(cl: RawCommandList, buf_slot: u32, buf_
     }
 }
 
-pub unsafe fn Null.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList): Serial fails GpuError {
+pub unsafe fn Null.queue_submit(dev: NullDeviceHandle, q: NullQueueHandle, cl: NullCommandListHandle): Serial fails GpuError {
     unsafe {
         let cmd = unbox_raw<NullCommandList>(cl.ptr);
         if let f = cmd.fault {
             return err(f);
         }
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         let s = try Null.queue_signal(dev, q);
         discard st.draw_count.fetch_add_wrapping(cmd.draws);
         discard st.dispatch_count.fetch_add_wrapping(cmd.dispatches);
@@ -3295,12 +3309,12 @@ pub unsafe fn Null.queue_submit(dev: RawDevice, q: RawQueue, cl: RawCommandList)
 }
 
 pub unsafe fn Null.queue_submit_batch(
-    dev: RawDevice,
-    q: RawQueue,
-    lists: Slice<RawCommandList>,
+    dev: NullDeviceHandle,
+    q: NullQueueHandle,
+    lists: Slice<NullCommandListHandle>,
 ): Serial fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var total_draws: u64 = 0;
         var total_dispatches: u64 = 0;
         var total_barriers: u64 = 0;
@@ -3329,11 +3343,11 @@ pub unsafe fn Null.queue_submit_batch(
     }
 }
 
-pub unsafe fn Null.device_reap_completed(dev: RawDevice) {
+pub unsafe fn Null.device_reap_completed(dev: NullDeviceHandle) {
     discard dev;
 }
 
-pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails GpuError {
+pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<NullDeviceHandle, NullQueueHandle> fails GpuError {
     if (desc.native_device == 0 || desc.native_graphics_queue == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
@@ -3413,9 +3427,9 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
     let granted: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
     if let dp = dev_guard.take_ptr() {
         if let gp = gfx_guard.take_ptr() {
-            return ok(OpenedDevice {
-                device: RawDevice { ptr: dp },
-                graphics: RawQueue { ptr: gp },
+            return ok(OpenedDevice<NullDeviceHandle, NullQueueHandle> {
+                device: NullDeviceHandle { ptr: dp },
+                graphics: NullQueueHandle { ptr: gp },
                 compute: null,
                 copy: null,
                 granted: granted,
@@ -3425,7 +3439,7 @@ pub unsafe fn Null.adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice fails Gp
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-pub unsafe fn Null.adopt_texture(dev: RawDevice, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+pub unsafe fn Null.adopt_texture(dev: NullDeviceHandle, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
     if (native_handle == 0) {
         return err(GpuError.invalid { what: InvalidKind.null_handle });
     }
@@ -3434,30 +3448,30 @@ pub unsafe fn Null.adopt_texture(dev: RawDevice, native_handle: usize, desc: &Te
     }
 }
 
-pub unsafe fn Null.device_native_handle(dev: RawDevice): usize? {
+pub unsafe fn Null.device_native_handle(dev: NullDeviceHandle): usize? {
     return dev.ptr.expose_provenance();
 }
 
-pub unsafe fn Null.device_native_instance_handle(dev: RawDevice): usize? {
+pub unsafe fn Null.device_native_instance_handle(dev: NullDeviceHandle): usize? {
     return dev.ptr.expose_provenance();
 }
 
-pub unsafe fn Null.device_native_physical_handle(dev: RawDevice): usize? {
+pub unsafe fn Null.device_native_physical_handle(dev: NullDeviceHandle): usize? {
     return dev.ptr.expose_provenance();
 }
 
-pub unsafe fn Null.queue_native_handle(q: RawQueue): usize? {
+pub unsafe fn Null.queue_native_handle(q: NullQueueHandle): usize? {
     return q.ptr.expose_provenance();
 }
 
-pub unsafe fn Null.queue_native_family(q: RawQueue): u32 {
+pub unsafe fn Null.queue_native_family(q: NullQueueHandle): u32 {
     discard q;
     return 0;
 }
 
-pub unsafe fn Null.texture_native_handle(dev: RawDevice, slot: u32, generation: u32): usize? {
+pub unsafe fn Null.texture_native_handle(dev: NullDeviceHandle, slot: u32, generation: u32): usize? {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         let g = st.store.lock();
         let store = g.get();
         if ((slot as usize) < store.textures.len()
@@ -3470,31 +3484,31 @@ pub unsafe fn Null.texture_native_handle(dev: RawDevice, slot: u32, generation: 
     return null;
 }
 
-pub unsafe fn Null.external_interop_caps(dev: RawDevice): ExternalInteropCaps {
+pub unsafe fn Null.external_interop_caps(dev: NullDeviceHandle): ExternalInteropCaps {
     discard dev;
     return ExternalInteropCaps.none();
 }
 
-pub unsafe fn Null.create_exportable_dmabuf_texture(dev: RawDevice, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+pub unsafe fn Null.create_exportable_dmabuf_texture(dev: NullDeviceHandle, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
     discard dev;
     discard desc;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
-pub unsafe fn Null.import_dmabuf_texture(dev: RawDevice, desc: &DmabufImportDesc): RawSlot fails GpuError {
+pub unsafe fn Null.import_dmabuf_texture(dev: NullDeviceHandle, desc: &DmabufImportDesc): RawSlot fails GpuError {
     discard dev;
     discard desc;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
-pub unsafe fn Null.queue_export_sync_fd(dev: RawDevice, q: RawQueue, kind: ExternalSyncKind): i32 fails GpuError {
+pub unsafe fn Null.queue_export_sync_fd(dev: NullDeviceHandle, q: NullQueueHandle, kind: ExternalSyncKind): i32 fails GpuError {
     discard dev;
     discard q;
     discard kind;
     return err(GpuError.unsupported { feature: FeatureId.external_interop });
 }
 
-pub unsafe fn Null.queue_import_wait_sync_fd(dev: RawDevice, q: RawQueue, fd: i32, kind: ExternalSyncKind) fails GpuError {
+pub unsafe fn Null.queue_import_wait_sync_fd(dev: NullDeviceHandle, q: NullQueueHandle, fd: i32, kind: ExternalSyncKind) fails GpuError {
     discard dev;
     discard q;
     discard fd;
@@ -3527,9 +3541,9 @@ fn alloc_bounded_simple_slot(
     return ok(RawSlot { slot: slot, generation: 1 });
 }
 
-pub unsafe fn Null.register_bindless_texture(dev: RawDevice, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Null.register_bindless_texture(dev: NullDeviceHandle, view_slot: u32, view_gen: u32): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3545,19 +3559,19 @@ pub unsafe fn Null.register_bindless_texture(dev: RawDevice, view_slot: u32, vie
     }
 }
 
-pub unsafe fn Null.unregister_bindless_texture(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Null.unregister_bindless_texture(dev: NullDeviceHandle, index: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.bindless_textures, &mut store.free_bindless_textures, &st.live_bindless, index, generation);
     }
 }
 
-pub unsafe fn Null.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
+pub unsafe fn Null.register_bindless_buffer(dev: NullDeviceHandle, buf_slot: u32, buf_gen: u32, offset: u64, size: u64, stride: u32): RawSlot fails GpuError {
     discard stride;
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3577,18 +3591,18 @@ pub unsafe fn Null.register_bindless_buffer(dev: RawDevice, buf_slot: u32, buf_g
     }
 }
 
-pub unsafe fn Null.unregister_bindless_buffer(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Null.unregister_bindless_buffer(dev: NullDeviceHandle, index: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.bindless_buffers, &mut store.free_bindless_buffers, &st.live_bindless, index, generation);
     }
 }
 
-pub unsafe fn Null.register_bindless_sampler(dev: RawDevice, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
+pub unsafe fn Null.register_bindless_sampler(dev: NullDeviceHandle, samp_slot: u32, samp_gen: u32): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3604,18 +3618,18 @@ pub unsafe fn Null.register_bindless_sampler(dev: RawDevice, samp_slot: u32, sam
     }
 }
 
-pub unsafe fn Null.unregister_bindless_sampler(dev: RawDevice, index: u32, generation: u32) {
+pub unsafe fn Null.unregister_bindless_sampler(dev: NullDeviceHandle, index: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.bindless_samplers, &mut store.free_bindless_samplers, &st.live_bindless, index, generation);
     }
 }
 
-pub unsafe fn Null.buffer_device_address(dev: RawDevice, slot: u32, generation: u32): u64 fails GpuError {
+pub unsafe fn Null.buffer_device_address(dev: NullDeviceHandle, slot: u32, generation: u32): u64 fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3629,10 +3643,10 @@ pub unsafe fn Null.buffer_device_address(dev: RawDevice, slot: u32, generation: 
     }
 }
 
-pub unsafe fn Null.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc): RawSlot fails GpuError {
+pub unsafe fn Null.create_mesh_pipeline(dev: NullDeviceHandle, desc: &MeshPipelineDesc): RawSlot fails GpuError {
     discard desc;
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3642,18 +3656,18 @@ pub unsafe fn Null.create_mesh_pipeline(dev: RawDevice, desc: &MeshPipelineDesc)
     }
 }
 
-pub unsafe fn Null.destroy_mesh_pipeline(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_mesh_pipeline(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         free_simple_slot(&mut store.mesh_pipelines, &mut store.free_mesh_pipelines, &st.live_pipelines, slot, generation);
     }
 }
 
-pub unsafe fn Null.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generation: u32) {
+pub unsafe fn Null.cmd_set_mesh_pipeline(cl: NullCommandListHandle, slot: u32, generation: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3665,9 +3679,9 @@ pub unsafe fn Null.cmd_set_mesh_pipeline(cl: RawCommandList, slot: u32, generati
     }
 }
 
-pub unsafe fn Null.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u32) {
+pub unsafe fn Null.cmd_draw_mesh_tasks(cl: NullCommandListHandle, x: u32, y: u32, z: u32) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         if (x == 0 || y == 0 || z == 0) {
             (*c).fault = GpuError.invalid { what: InvalidKind.zero_size };
@@ -3678,10 +3692,10 @@ pub unsafe fn Null.cmd_draw_mesh_tasks(cl: RawCommandList, x: u32, y: u32, z: u3
     }
 }
 
-pub unsafe fn Null.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+pub unsafe fn Null.get_blas_prebuild_info(dev: NullDeviceHandle, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
     discard flags;
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3695,10 +3709,10 @@ pub unsafe fn Null.get_blas_prebuild_info(dev: RawDevice, geoms: Slice<BlasTrian
     }
 }
 
-pub unsafe fn Null.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
+pub unsafe fn Null.get_tlas_prebuild_info(dev: NullDeviceHandle, instance_count: u32, flags: AccelStructBuildFlags): AccelStructPrebuildInfo fails GpuError {
     discard flags;
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3709,9 +3723,9 @@ pub unsafe fn Null.get_tlas_prebuild_info(dev: RawDevice, instance_count: u32, f
     }
 }
 
-pub unsafe fn Null.create_accel_struct(dev: RawDevice, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
+pub unsafe fn Null.create_accel_struct(dev: NullDeviceHandle, kind: AccelStructKind, size: u64): RawSlot fails GpuError {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if let reason = lost_reason_from_code(st.lost_code.load()) {
             return err(GpuError.device_lost { reason: reason });
         }
@@ -3736,9 +3750,9 @@ pub unsafe fn Null.create_accel_struct(dev: RawDevice, kind: AccelStructKind, si
     }
 }
 
-pub unsafe fn Null.accel_struct_device_address(dev: RawDevice, slot: u32, generation: u32): u64 {
+pub unsafe fn Null.accel_struct_device_address(dev: NullDeviceHandle, slot: u32, generation: u32): u64 {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         let g = st.store.lock();
         let store = g.get();
         let i = slot as usize;
@@ -3749,9 +3763,9 @@ pub unsafe fn Null.accel_struct_device_address(dev: RawDevice, slot: u32, genera
     }
 }
 
-pub unsafe fn Null.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u32) {
+pub unsafe fn Null.destroy_accel_struct(dev: NullDeviceHandle, slot: u32, generation: u32) {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         var g = st.store.lock();
         let store = g.get_mut();
         let i = slot as usize;
@@ -3763,10 +3777,10 @@ pub unsafe fn Null.destroy_accel_struct(dev: RawDevice, slot: u32, generation: u
     }
 }
 
-pub unsafe fn Null.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Null.cmd_build_blas(cl: NullCommandListHandle, dst_slot: u32, dst_gen: u32, geoms: Slice<BlasTriangleGeometry>, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     discard geoms; discard flags; discard scratch_offset;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3783,10 +3797,10 @@ pub unsafe fn Null.cmd_build_blas(cl: RawCommandList, dst_slot: u32, dst_gen: u3
     }
 }
 
-pub unsafe fn Null.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
+pub unsafe fn Null.cmd_build_tlas(cl: NullCommandListHandle, dst_slot: u32, dst_gen: u32, inst_slot: u32, inst_gen: u32, inst_offset: u64, instance_count: u32, flags: AccelStructBuildFlags, scratch_slot: u32, scratch_gen: u32, scratch_offset: u64) {
     discard inst_offset; discard instance_count; discard flags; discard scratch_offset;
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         let st = (*c).shared.get();
         let g = st.store.lock();
@@ -3805,22 +3819,22 @@ pub unsafe fn Null.cmd_build_tlas(cl: RawCommandList, dst_slot: u32, dst_gen: u3
     }
 }
 
-pub unsafe fn Null.cmd_accel_struct_barrier(cl: RawCommandList) {
+pub unsafe fn Null.cmd_accel_struct_barrier(cl: NullCommandListHandle) {
     unsafe {
-        let c = cl.ptr.cast<NullCommandList>();
+        let c = cl.ptr;
         if ((*c).fault != null) { return; }
         (*c).barriers += 1;
         discard (*c).shared.get().barrier_count.fetch_add_wrapping(1);
     }
 }
 
-pub unsafe fn Null.cmd_set_shading_rate(cl: RawCommandList, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
+pub unsafe fn Null.cmd_set_shading_rate(cl: NullCommandListHandle, rate: ShadingRate, combiner_prim: ShadingRateCombiner, combiner_image: ShadingRateCombiner) {
     discard cl; discard rate; discard combiner_prim; discard combiner_image;
 }
 
-pub unsafe fn Null.device_query_crash_report(dev: RawDevice): GpuCrashReport {
+pub unsafe fn Null.device_query_crash_report(dev: NullDeviceHandle): GpuCrashReport {
     unsafe {
-        let st = (*dev.ptr.cast<NullDevice>()).shared.get();
+        let st = (*dev.ptr).shared.get();
         if (lost_reason_from_code(st.lost_code.load()) == null) {
             return GpuCrashReport.empty();
         }
@@ -3843,20 +3857,20 @@ pub unsafe fn Null.device_query_crash_report(dev: RawDevice): GpuCrashReport {
     }
 }
 
-pub unsafe fn Null.destroy_queue(dev: RawDevice, q: RawQueue) {
+pub unsafe fn Null.destroy_queue(dev: NullDeviceHandle, q: NullQueueHandle) {
     discard dev;
     unsafe {
         discard unbox_raw<NullQueue>(q.ptr);
     }
 }
 
-pub unsafe fn Null.destroy_device(dev: RawDevice) {
+pub unsafe fn Null.destroy_device(dev: NullDeviceHandle) {
     unsafe {
         discard unbox_raw<NullDevice>(dev.ptr);
     }
 }
 
-pub unsafe fn Null.destroy_instance(inst: RawInstance) {
+pub unsafe fn Null.destroy_instance(inst: NullInstanceHandle) {
     unsafe {
         discard unbox_raw<NullInstance>(inst.ptr);
     }

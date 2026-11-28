@@ -26,7 +26,6 @@ import core::cmd_handle_for_graph;
 import error::GpuError;
 import error::InvalidKind;
 import hal::backend::Backend;
-import hal::backend::RawCommandList;
 import std::collection::ArrayList;
 import std::memory;
 import std::memory::arena::Arena;
@@ -456,31 +455,31 @@ pub fn Resolved.buffer_key(self: &Resolved, id: GraphBufId): ResourceKey? {
 // =========================================================================
 
 pub struct GraphRenderPass<B: Backend> {
-    raw: RawCommandList;
+    raw: B.CommandList;
     dev_id: DeviceId;
 }
 
 drop fn GraphRenderPass(self: &mut GraphRenderPass<B>) {
     // Non-copyable sentinel (H1): prevents `*gp` bitwise escape from pass closures.
-    self.raw = RawCommandList { ptr: self.raw.ptr };
+    discard self.dev_id;
 }
 
 pub struct GraphComputePass<B: Backend> {
-    raw: RawCommandList;
+    raw: B.CommandList;
     dev_id: DeviceId;
 }
 
 drop fn GraphComputePass(self: &mut GraphComputePass<B>) {
-    self.raw = RawCommandList { ptr: self.raw.ptr };
+    discard self.dev_id;
 }
 
 pub struct GraphCommandPass<B: Backend> {
-    raw: RawCommandList;
+    raw: B.CommandList;
     dev_id: DeviceId;
 }
 
 drop fn GraphCommandPass(self: &mut GraphCommandPass<B>) {
-    self.raw = RawCommandList { ptr: self.raw.ptr };
+    discard self.dev_id;
 }
 
 fn gp_check_indirect(dev_id: DeviceId, buf: &Buffer, offset: u64, count: u32, stride: u32, min_elem: u64): InvalidKind? {
@@ -496,7 +495,7 @@ fn gp_check_indirect(dev_id: DeviceId, buf: &Buffer, offset: u64, count: u32, st
 }
 
 fn cmd_copy_tex_to_buf<B: Backend>(
-    raw: RawCommandList,
+    raw: B.CommandList,
     dev_id: DeviceId,
     tk: ResourceKey,
     fmt: Format,
@@ -546,7 +545,7 @@ fn cmd_copy_tex_to_buf<B: Backend>(
 }
 
 fn cmd_copy_tex_to_tex<B: Backend>(
-    raw: RawCommandList,
+    raw: B.CommandList,
     dev_id: DeviceId,
     sk: ResourceKey,
     sfmt: Format,
@@ -2157,7 +2156,7 @@ fn graph_record_step<B: Backend>(
     p: usize,
     step: usize,
     cl: &mut CommandList<B>,
-    cl_h: &GraphCmdHandle,
+    cl_h: &GraphCmdHandle<B>,
     resolved: &Resolved,
     tb_batch: &mut ArrayList<TextureBarrier>,
     bb_batch: &mut ArrayList<BufferBarrier>,
@@ -2373,7 +2372,7 @@ pub fn FrameGraph.execute(
     core: &DeviceCore<B>,
     cl: &mut CommandList<B>,
 ): GraphExecution fails GraphError {
-    var cl_h_slot: GraphCmdHandle? = null;
+    var cl_h_slot: GraphCmdHandle<B>? = null;
     unsafe { cl_h_slot = cmd_handle_for_graph<B>(&*cl); }
     let cl_h = try cl_h_slot.ok_or(GraphError.gpu { cause: GpuError.invalid { what: InvalidKind.invalid_state } });
     if (cl_h.dev_id.repr() != core.id().repr()) {
@@ -2627,7 +2626,7 @@ pub fn FrameGraph.execute_multi_queue(
             }
         }
         if let cl_ref = &mut cur_cl_opt {
-            var cl_h_slot: GraphCmdHandle? = null;
+            var cl_h_slot: GraphCmdHandle<B>? = null;
             unsafe { cl_h_slot = cmd_handle_for_graph<B>(&*cl_ref); }
             if let cl_h = cl_h_slot {
                 graph_record_step(
