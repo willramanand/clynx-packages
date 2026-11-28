@@ -137,9 +137,7 @@ pub type FeatureSet = Flags<Feature>;
 pub const FEATURE_SET_T0_BITS: u32 = 0x33;
 
 pub fn feature_set_t0(): FeatureSet {
-    // TEMP WORKAROUND (F-031): 3+ chained `.a | .b | .c` (`E0102`) and non-`main` `FeatureSet.empty()` (`E0110`) still fail on d4207446.
-    let base: FeatureSet = .depth | .compute;
-    return base | .timeline | .dynamic_rendering;
+    return .depth | .compute | .timeline | .dynamic_rendering;
 }
 
 pub struct Limits {

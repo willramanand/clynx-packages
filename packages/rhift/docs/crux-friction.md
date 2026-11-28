@@ -177,7 +177,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-015 (G1.2–G1.5) — Control-flow & `unsafe` expression nitpicks (`err(_)`, block-arm `match`, statement-only `unsafe`)
 - **Severity**: `minor`
-- **Status**: partially resolved in cairn `e5176310` (`RF1.j`; `err(_)` wildcard landed and adopted across `samples/`); block-arm `match` as a value and expression `unsafe { .. }` remain rejected (Crux team 2026-11-25: implicit tail values go against Crux's explicit-`return` rule).
+- **Status**: closed (by design): `err(_)` wildcard fixed in cairn `3b0c10c2` (adopted across `samples/`); block-arm `match` as a value and expression `unsafe { .. }` rejected by design (cairn `79bc6dda`: implicit tail values go against Crux's explicit-`return` rule).
 - **Repro**:
   ```crux
   match res { ok() => {}, err(_) => {} }          // accepted (RF1): currently requires named binder `err(e)`
@@ -349,7 +349,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-031 (G2.1) — Static method call (`Alias.empty()`) and 3+ chained `|` flag literals fail on a `type` alias to `Flags<E>` (`E0110`/`E0102`)
 - **Severity**: `minor`
-- **Status**: reopened on cairn `d4207446` (`RF2.d.2` slice 1 fixed 2-operand `.a | .b` and `main`-module `Alias.empty()`, but non-`main` `FeatureSet.empty()` still fails `E0110` and 3+ chained `.a | .b | .c` still fails `E0102`)
+- **Status**: partially resolved in cairn `7161e9c2` (3+ chained `.a | .b | .c` fixed and workarounds dropped in `src/types.cx` and `src/hal/null_backend.cx`; row kept open because `FeatureSet.empty()` in a module importing only the alias still hits `E0100` unless `import std::flags::Flags;` is also present)
 - **Repro**:
   ```crux
   module sub;
@@ -357,13 +357,13 @@ Rules (Crux team, 2026-11-25):
   enum Feature { depth, compute, timeline }
   pub type FeatureSet = Flags<Feature>;
   fn t0(): FeatureSet {
-      let ok2: FeatureSet = .depth | .compute; // works
-      let bad3: FeatureSet = .depth | .compute | .timeline; // E0102: a contextual enum variant requires an expected enum type
-      return FeatureSet.empty(); // E0110: unknown module qualification 'sub::Feature'; '::' selects modules and '.' selects type members
+      return .depth | .compute | .timeline; // works in cairn 7161e9c2
   }
+  // In a downstream module importing only `FeatureSet` (without `import std::flags::Flags`):
+  // let f = FeatureSet.empty(); // E0100: requires `import std::flags::Flags`
   ```
-- **Wanted**: Both `FeatureSet.empty()` in any module (incl. non-`main` library modules) and arbitrarily chained `.a | .b | .c` should work transparently through `pub type FeatureSet = Flags<Feature>;`.
-- **Did instead**: Partially adopted 2-operand `.a | .b`; kept `TEMP WORKAROUND (F-031)` `let base: FeatureSet = .a | .b; base | .c` in `src/types.cx` (`feature_set_t0`) and `src/hal/null_backend.cx`.
+- **Wanted**: `FeatureSet.empty()` should work in downstream modules importing only `FeatureSet` (without also importing `std::flags::Flags`).
+- **Did instead**: Dropped the 3+ chained `|` workarounds in `src/types.cx` (`feature_set_t0`) and `src/hal/null_backend.cx`; kept `import std::flags::Flags;` in any file calling `FeatureSet.empty()`.
 
 ## F-032: `bind-c --com` swallows positive non-error `HRESULT` status codes (G2.2)
 - **Status**: resolved in cairn `d4207446` (`RF2.d.4` `74b2ef4c`; added `[[status]]` entries for `IDXGISwapChain.Present` and `IDXGISwapChain1.Present1` in `bindings/com-overlay.toml` and replaced `dxgi_present_raw`/`dxgi_present1_raw` in `src/hal/d3d12.cx`)
