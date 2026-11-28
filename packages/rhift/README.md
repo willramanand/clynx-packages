@@ -41,7 +41,11 @@ crux test --offline --locked --manifest-path samples/tutorials/crux.toml
 # Run the full Windows verification suite (bindings, shaders, 19 GPU tests, samples, C11/C++20/C++23 C ABI)
 pwsh -NoProfile -File tools/check.ps1 -SkipLinux
 
-# Run the windowed/offscreen 3D multi-pass demo
+# Run the windowed 3D cube & mesh point-light shadow demo (opens a live 800x600 window)
+crux build --offline --locked --manifest-path samples/lit_shadow_3d/crux.toml
+.\samples\lit_shadow_3d\.crux\build\dev\lit_shadow_3d.exe
+
+# Run the windowed/offscreen 3D multi-pass FrameGraph demo
 crux build --offline --locked --manifest-path samples/vortex_demo/crux.toml
 .\samples\vortex_demo\.crux\build\dev\vortex_demo.exe --window
 ```
@@ -59,6 +63,7 @@ Follow the guides in order alongside the runnable tutorials in [`samples/tutoria
 | [03. Frames, Swapchains & Async](docs/guide/03-frames-swapchains-and-async.md) | `FrameRing` + `WriteSlice`, swapchain resize/occlusion/dirty rects, Crux R9 `await fence_wait` / `present_wait` | [`04_async_frame_loop.cx`](samples/tutorials/tests/04_async_frame_loop.cx), [`tests/swapchain_render.cx`](tests/swapchain_render.cx) |
 | [04. FrameGraph & Opt-In Helpers](docs/guide/04-frame-graph-and-helpers.md) | `FrameGraph`, `TransferBatch`, `GpuAllocator`, `PipelineCache`, HAL decorators (`Validated`, `Faulty`, `Profiled`, `Traced`, `Budgeted`) | [`03_frame_graph_and_uploads.cx`](samples/tutorials/tests/03_frame_graph_and_uploads.cx), [`samples/vortex_demo/src/main.cx`](samples/vortex_demo/src/main.cx) |
 | [05. Shaders, C11/C++ & Debugging](docs/guide/05-shaders-c-cpp-and-debugging.md) | Slang workflow & reflection, `rhift.h` (C11) & `rhift.hpp` (C++20/23), validation & crash diagnostics | [`capi/tests/test_c11.c`](capi/tests/test_c11.c), [`capi/tests/test_cpp.cpp`](capi/tests/test_cpp.cpp) |
+| [06. 3D Lighting, Shadows & Camera](docs/guide/06-3d-lighting-shadows-and-camera.md) | Live windowed 3D cube & crystal mesh, moving point light, `d32_float` 3x3 PCF shadow mapping, orbiting camera & resize | [`samples/lit_shadow_3d/src/main.cx`](samples/lit_shadow_3d/src/main.cx), [`shaders/lit_shadow.slang`](shaders/lit_shadow.slang) |
 
 ---
 
@@ -67,7 +72,7 @@ Follow the guides in order alongside the runnable tutorials in [`samples/tutoria
 - [`src/`](src/) — Core Crux library (`lib.cx`, `core.cx`, `types.cx`, `error.cx`, `frame.cx`, `graph.cx`, `transfer.cx`, `gpu_alloc.cx`, `cache.cx`, `async_wait.cx`, `retire.cx`, and [`src/hal/`](src/hal/)).
 - [`shaders/`](shaders/) — Precompiled Slang DXIL/SPIR-V shaders (`out/`), Crux reflection modules (`src/gen_*.cx`), and lockfile (`shaders.lock.json`).
 - [`bindings/`](bindings/) — Generated `rhift_d3d12` (`bind-c --com`) and `rhift_vulkan` bindings plus COM overlay TOML.
-- [`samples/`](samples/) — Runnable samples: [`tutorials/`](samples/tutorials/), [`consumer_smoke/`](samples/consumer_smoke/), [`triangle/`](samples/triangle/), [`vortex_demo/`](samples/vortex_demo/), and windowing/golden helpers in [`common/`](samples/common/).
+- [`samples/`](samples/) — Runnable samples: [`tutorials/`](samples/tutorials/), [`lit_shadow_3d/`](samples/lit_shadow_3d/), [`consumer_smoke/`](samples/consumer_smoke/), [`triangle/`](samples/triangle/), [`vortex_demo/`](samples/vortex_demo/), and windowing/golden helpers in [`common/`](samples/common/).
 - [`capi/`](capi/) — Shared library (`rhift.dll` / `librhift.so`), C11 header (`include/rhift.h`), C++20/23 RAII header (`include/rhift.hpp`), panic allowlist, and C/C++/fuzz tests.
 - [`tests/`](tests/) — Integration tests across Null, D3D12 (WARP + HW), and Vulkan 1.3, plus compile-fail fixtures in [`tests/reject/`](tests/reject/).
 - [`tools/`](tools/) — Verification scripts (`check.ps1`, `check-linux.sh`), shader compiler (`compile-shaders.py`), bindings generator (`gen-bindings.py`), and benchmarks (`bench.py`).
