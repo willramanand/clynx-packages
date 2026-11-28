@@ -18,7 +18,7 @@ Follow along with:
 1. **Create an `Arena` and begin the graph**:
    ```crux
    var arena = Arena.new(AllocRef.heap());
-   var fg = FrameGraph.begin(&arena);
+   var fg = FrameGraph<B>.begin(&arena);
    ```
 2. **Declare resources**:
    - **Transient textures/buffers** (allocated & aliased automatically during `execute`):
@@ -33,15 +33,15 @@ Follow along with:
      let tex_id = fg.import_texture(&tex, &view, ResourceState.undefined, ResourceState.present);
      ```
 3. **Add typed passes with arena-allocated closures**:
-   Notice `FrameGraph` uses three separate pass lists (due to `F-035` / `F-036`):
-   - `fg.add_render_pass(name, w, h, tex_uses, buf_uses, &*cb)` -> `GraphRenderPass`
-   - `fg.add_compute_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphComputePass`
-   - `fg.add_async_compute_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphComputePass` (dispatched on dedicated compute queue via `execute_multi_queue`!)
-   - `fg.add_command_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphCommandPass` (copies)
+   `FrameGraph<B>` uses three typed pass lists (parameterized by `<B: Backend>` for static dispatch):
+   - `fg.add_render_pass(name, w, h, tex_uses, buf_uses, &*cb)` -> `GraphRenderPass<B>`
+   - `fg.add_compute_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphComputePass<B>`
+   - `fg.add_async_compute_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphComputePass<B>` (dispatched on dedicated compute queue via `execute_multi_queue`!)
+   - `fg.add_command_pass(name, side_effect, tex_uses, buf_uses, &*cb)` -> `GraphCommandPass<B>` (copies)
 
-   Inside a `GraphCommandPass`, access transient resources by ID through `resolved: &Resolved`:
+   Inside a `GraphCommandPass<B>`, access transient resources by ID through `resolved: &Resolved`:
    ```crux
-   let p_copy = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+   let p_copy = arena.create(fn(p: &mut GraphCommandPass<B>, r: &Resolved) {
        p.copy_graph_texture_to_buffer(rt_id, r, &readback, 64, 64, 256, 0);
    });
    discard fg.add_command_pass("copy", true, (&c_tex)[0..1], (&c_buf)[0..1], &*p_copy);

@@ -283,7 +283,7 @@ fn test_frame_graph_hardening() fails GpuError {
     let v2 = try dev.core.create_texture_view(&t2, TextureViewDesc { format: Format.unknown, base_mip: 0, mip_count: 1 });
 
     let arena = Arena.new(AllocRef.heap());
-    var g = FrameGraph.begin(&arena);
+    var g = FrameGraph<Null>.begin(&arena);
     // H3: huge transient texture dimensions must be rejected at transient_texture() without u64 overflow.
     match g.transient_texture(TextureDesc {
         width: 0xFFFFFFFF, height: 0xFFFFFFFF, format: Format.rgba8_unorm,

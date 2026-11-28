@@ -379,7 +379,7 @@ fn test_validated_null_p3(): i32 fails GpuError {
     // B. FrameGraph placed-heap aliasing + transient_buffer + compute pass + DOT/JSON export
     {
         var arena = Arena.new(AllocRef.heap());
-        var g = FrameGraph.begin(&arena);
+        var g = FrameGraph<Validated<Null>>.begin(&arena);
         var rt_usage = Flags<TextureUsage>.empty();
         rt_usage.insert(.color_attachment);
         rt_usage.insert(.copy_src);
@@ -405,7 +405,7 @@ fn test_validated_null_p3(): i32 fails GpuError {
         let p0_t: TexUse[1] = [TexUse.color_clear(t0, [1.0, 0.0, 0.0, 1.0])];
         let p0_b: BufUse[1] = [BufUse.new(tb, PassAccessKind.unordered_access)];
         let p_seed_b: BufUse[1] = [BufUse.new(tb, PassAccessKind.copy_dst)];
-        let cb0 = arena.create(fn(p: &mut GraphRenderPass, r: &Resolved) {
+        let cb0 = arena.create(fn(p: &mut GraphRenderPass<Validated<Null>>, r: &Resolved) {
             discard r;
             p.set_viewport(Viewport { width: 256.0, height: 256.0, .. });
         });
@@ -413,13 +413,13 @@ fn test_validated_null_p3(): i32 fails GpuError {
             ok() => {}, err(_) => { return ok(27); },
         }
         let p1_t: TexUse[2] = [TexUse.copy_src(t0), TexUse.copy_dst(t1)];
-        let cb1 = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+        let cb1 = arena.create(fn(p: &mut GraphCommandPass<Validated<Null>>, r: &Resolved) {
             p.copy_graph_texture_to_texture(t0, t1, r, 0, 0, 0, 0, 256, 256);
         });
         match g.add_command_pass("pass_beta", false, (&p1_t)[0..2], (&p_seed_b)[0..1], &*cb1) {
             ok() => {}, err(_) => { return ok(28); },
         }
-        let cb_comp = arena.create(fn(p: &mut GraphComputePass, r: &Resolved) {
+        let cb_comp = arena.create(fn(p: &mut GraphComputePass<Validated<Null>>, r: &Resolved) {
             discard r;
             p.dispatch(0, 0, 0);
         });
@@ -427,7 +427,7 @@ fn test_validated_null_p3(): i32 fails GpuError {
             ok() => {}, err(_) => { return ok(29); },
         }
         let p2_t: TexUse[2] = [TexUse.copy_src(t1), TexUse.copy_dst(t2)];
-        let cb2 = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+        let cb2 = arena.create(fn(p: &mut GraphCommandPass<Validated<Null>>, r: &Resolved) {
             p.copy_graph_texture_to_texture(t1, t2, r, 0, 0, 0, 0, 256, 256);
         });
         match g.add_command_pass("pass_delta", true, (&p2_t)[0..2], (&p0_b)[0..0], &*cb2) {
@@ -957,13 +957,14 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         let ccap_b = dev.features.compute;
         if let comp_cap_b = ccap_b {
         let c_pso = try dev.core.create_compute_pipeline(comp_cap_b, &c_pso_desc);
+        var b_err: i32 = 0;
+        {
         var arena = Arena.new(AllocRef.heap());
-        var g = FrameGraph.begin(&arena);
+        var g = FrameGraph<B>.begin(&arena);
         var rt_usage = Flags<TextureUsage>.empty();
         rt_usage.insert(.color_attachment);
         rt_usage.insert(.copy_src);
         rt_usage.insert(.copy_dst);
-        var b_err: i32 = 0;
         var t0 = GraphTexId.from_repr(0);
         var t1 = GraphTexId.from_repr(0);
         var t2 = GraphTexId.from_repr(0);
@@ -1000,7 +1001,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
         // Pass 0 (async compute): comp_buf = i * 3 + 5, then copied to transient_buffer tb_out
         let pc0_b: BufUse[1] = [BufUse.new(comp_id, PassAccessKind.unordered_access)];
-        let cbc0 = arena.create(fn(p: &mut GraphComputePass, r: &Resolved) {
+        let cbc0 = arena.create(fn(p: &mut GraphComputePass<B>, r: &Resolved) {
             discard r;
             p.set_compute_pipeline(&c_pso);
             p.set_compute_bind_group(0, &c_bg);
@@ -1014,9 +1015,10 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         }
         // Pass 1: Clear t0 to exact green (0, 255, 0, 255)
         let p0_t: TexUse[1] = [TexUse.color_clear(t0, [0.0, 1.0, 0.0, 1.0])];
-        let cb0 = arena.create(fn(p: &mut GraphRenderPass, r: &Resolved) {
+        let vp_w: f32 = 256.0;
+        let cb0 = arena.create(fn(p: &mut GraphRenderPass<B>, r: &Resolved) {
             discard r;
-            p.set_viewport(Viewport { width: 256.0, height: 256.0, .. });
+            p.set_viewport(Viewport { width: vp_w, height: vp_w, .. });
         });
         if (b_err == 0) {
             match g.add_render_pass("clear_t0", 256, 256, (&p0_t)[0..1], (&dummy_b)[0..0], &*cb0) {
@@ -1025,7 +1027,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         }
         // Pass 2: Copy t0 -> t1
         let p1_t: TexUse[2] = [TexUse.copy_src(t0), TexUse.copy_dst(t1)];
-        let cb1 = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+        let cb1 = arena.create(fn(p: &mut GraphCommandPass<B>, r: &Resolved) {
             p.copy_graph_texture_to_texture(t0, t1, r, 0, 0, 0, 0, 256, 256);
         });
         if (b_err == 0) {
@@ -1036,7 +1038,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         // Pass 3: Copy t1 -> t2 (t2 aliases t0 in the placed heap!) + copy comp_id -> tb_out
         let p2_t: TexUse[2] = [TexUse.copy_src(t1), TexUse.copy_dst(t2)];
         let p2_b: BufUse[2] = [BufUse.new(comp_id, PassAccessKind.copy_src), BufUse.new(tb_out, PassAccessKind.copy_dst)];
-        let cb2 = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+        let cb2 = arena.create(fn(p: &mut GraphCommandPass<B>, r: &Resolved) {
             p.copy_graph_texture_to_texture(t1, t2, r, 0, 0, 0, 0, 256, 256);
             p.copy_graph_buffer_to_buffer(comp_id, 0, tb_out, 0, 256, r);
         });
@@ -1048,7 +1050,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
         // Pass 4: Copy t2 -> readback buffer + tb_out -> c_rb
         let p3_t: TexUse[1] = [TexUse.copy_src(t2)];
         let p3_b: BufUse[3] = [BufUse.new(rb_id, PassAccessKind.copy_dst), BufUse.new(tb_out, PassAccessKind.copy_src), BufUse.new(crb_id, PassAccessKind.copy_dst)];
-        let cb3 = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+        let cb3 = arena.create(fn(p: &mut GraphCommandPass<B>, r: &Resolved) {
             p.copy_graph_texture_to_buffer(t2, r, &rb, 256, 256, 1024, 0);
             p.copy_graph_buffer_to_buffer(tb_out, 0, crb_id, 0, 256, r);
         });
@@ -1083,6 +1085,7 @@ fn run_p3_gpu<B: Backend>(dev: &mut Device<B>, info: &AdapterInfo, label: String
                 },
                 err(_) => { (move cl).abandon(); b_err = 122; },
             }
+        }
         }
         }
 

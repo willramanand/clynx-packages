@@ -433,7 +433,7 @@ fn render_offscreen_vortex<B: Backend>(
         let hud_ic = hud_mesh.index_count;
 
         var arena = Arena.new(AllocRef.heap());
-        var g = FrameGraph.begin(&arena);
+        var g = FrameGraph<B>.begin(&arena);
         var color_id_opt: rhift::GraphTexId? = null;
         match g.transient_texture(TextureDesc {
             width: OFFSCREEN_W,
@@ -480,7 +480,7 @@ fn render_offscreen_vortex<B: Backend>(
             TexUse.depth_clear(depth_id, 1.0),
         ];
         let empty_buf: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
-        let p1_cb = arena.create(fn(p: &mut GraphRenderPass, _res: &Resolved) {
+        let p1_cb = arena.create(fn(p: &mut GraphRenderPass<B>, _res: &Resolved) {
             p.set_viewport(Viewport { x: 0.0, y: 0.0, width: 128.0, height: 128.0, min_depth: 0.0, max_depth: 1.0 });
             p.set_scissor(Scissor { x: 0, y: 0, width: 128, height: 128 });
             p.set_pipeline(&scene_pipe);
@@ -502,7 +502,7 @@ fn render_offscreen_vortex<B: Backend>(
 
         // Pass 2: Alpha-blended HUD overlay (LoadOp.load on transient color)
         let p2_tex: TexUse[1] = [TexUse.color_load(color_id)];
-        let p2_cb = arena.create(fn(p: &mut GraphRenderPass, _res: &Resolved) {
+        let p2_cb = arena.create(fn(p: &mut GraphRenderPass<B>, _res: &Resolved) {
             p.set_viewport(Viewport { x: 0.0, y: 0.0, width: 128.0, height: 128.0, min_depth: 0.0, max_depth: 1.0 });
             p.set_scissor(Scissor { x: 0, y: 0, width: 128, height: 128 });
             p.set_pipeline(&hud_pipe);
@@ -525,7 +525,7 @@ fn render_offscreen_vortex<B: Backend>(
         // Pass 3: Readback copy (side_effect = true so graph retains the chain)
         let p3_tex: TexUse[1] = [TexUse.copy_src(color_id)];
         let p3_buf: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
-        let p3_cb = arena.create(fn(p: &mut GraphCommandPass, res: &Resolved) {
+        let p3_cb = arena.create(fn(p: &mut GraphCommandPass<B>, res: &Resolved) {
             p.copy_graph_texture_to_buffer(color_id, res, &rb_buf, OFFSCREEN_W, OFFSCREEN_H, OFFSCREEN_PITCH, 0);
         });
         match g.add_command_pass("readback", true, (&p3_tex)[0..1], (&p3_buf)[0..1], &*p3_cb) {

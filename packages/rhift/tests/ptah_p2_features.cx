@@ -274,7 +274,7 @@ fn test_validated_null_p2(): i32 fails GpuError {
     var sub_final = try dev.graphics.signal(&dev.core);
     if (rc == 0) {
         var arena = Arena.new(AllocRef.heap());
-        var fg = FrameGraph.begin(&arena);
+        var fg = FrameGraph<Validated<Null>>.begin(&arena);
         var g_tmp = rhift::GraphTexId.from_repr(0);
         var g_dst = rhift::GraphTexId.from_repr(0);
         match fg.transient_texture(TextureDesc {
@@ -293,7 +293,7 @@ fn test_validated_null_p2(): i32 fails GpuError {
 
         let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
         let p1_tex: TexUse[1] = [TexUse.color_clear(g_tmp, [0.2, 0.0, 0.8, 1.0])];
-        let p1_cb = arena.create(fn(gp: &mut GraphRenderPass, _res: &Resolved) {
+        let p1_cb = arena.create(fn(gp: &mut GraphRenderPass<Validated<Null>>, _res: &Resolved) {
             gp.set_pipeline(&pipe);
             gp.set_viewport(Viewport { x: 0.0, y: 0.0, width: RT_W as f32, height: RT_H as f32, min_depth: 0.0, max_depth: 1.0 });
             gp.set_scissor(Scissor { x: 0, y: 0, width: RT_W, height: RT_H });
@@ -308,7 +308,7 @@ fn test_validated_null_p2(): i32 fails GpuError {
         }
 
         let p2_tex: TexUse[2] = [TexUse.copy_src(g_tmp), TexUse.copy_dst(g_dst)];
-        let p2_cb = arena.create(fn(gp: &mut GraphCommandPass, res: &Resolved) {
+        let p2_cb = arena.create(fn(gp: &mut GraphCommandPass<Validated<Null>>, res: &Resolved) {
             gp.copy_graph_texture_to_texture(g_tmp, g_dst, res, 0, 0, 0, 0, RT_W, RT_H);
         });
         if (rc == 0) {
@@ -741,7 +741,7 @@ fn run_p2_gpu<B: Backend>(
     var sub_fg = try dev.graphics.signal(&dev.core);
     {
         var arena = Arena.new(AllocRef.heap());
-        var fg = FrameGraph.begin(&arena);
+        var fg = FrameGraph<B>.begin(&arena);
         var g_tmp = rhift::GraphTexId.from_repr(0);
         var g_out = rhift::GraphTexId.from_repr(0);
         var g_rb = rhift::GraphBufId.from_repr(0);
@@ -768,7 +768,7 @@ fn run_p2_gpu<B: Backend>(
         let dummy_b: BufUse[1] = [BufUse.new(g_rb, PassAccessKind.copy_dst)];
         // Clear color: (0.2, 0.0, 0.8, 1.0) -> RGBA ~(51, 0, 204, 255)
         let p1_tex: TexUse[1] = [TexUse.color_clear(g_tmp, [0.2, 0.0, 0.8, 1.0])];
-        let p1_cb = arena.create(fn(gp: &mut GraphRenderPass, _res: &Resolved) {
+        let p1_cb = arena.create(fn(gp: &mut GraphRenderPass<B>, _res: &Resolved) {
             gp.set_pipeline(&pipe);
             gp.set_viewport(Viewport { x: 0.0, y: 0.0, width: RT_W as f32, height: RT_H as f32, min_depth: 0.0, max_depth: 1.0 });
             gp.set_scissor(Scissor { x: 0, y: 0, width: RT_W, height: RT_H });
@@ -783,7 +783,7 @@ fn run_p2_gpu<B: Backend>(
         }
 
         let p2_tex: TexUse[2] = [TexUse.copy_src(g_tmp), TexUse.copy_dst(g_out)];
-        let p2_cb = arena.create(fn(gp: &mut GraphCommandPass, res: &Resolved) {
+        let p2_cb = arena.create(fn(gp: &mut GraphCommandPass<B>, res: &Resolved) {
             gp.copy_graph_texture_to_texture(g_tmp, g_out, res, 0, 0, 0, 0, RT_W, RT_H);
         });
         if (pixel_err == 0) {
@@ -794,7 +794,7 @@ fn run_p2_gpu<B: Backend>(
         }
 
         let p3_tex: TexUse[1] = [TexUse.copy_src(g_out)];
-        let p3_cb = arena.create(fn(gp: &mut GraphCommandPass, res: &Resolved) {
+        let p3_cb = arena.create(fn(gp: &mut GraphCommandPass<B>, res: &Resolved) {
             gp.copy_graph_texture_to_buffer(g_out, res, &rb, RT_W, RT_H, RT_PITCH, 0);
         });
         if (pixel_err == 0) {

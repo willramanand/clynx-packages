@@ -416,7 +416,7 @@ fn main(): i32 {
 - **What Crux should do**: Serialize/resolve enum variant discriminants properly in cross-package struct field default metadata (and never silently lower an unresolved default to `-1`).
 
 ## F-035 (G2.4): `E0901: function pointer types over generic parameters are not implemented`
-- **Status**: reopened on cairn d4207446 (`pub type GraphPassFn<B: Backend>` -> `E0901: bounds on generic alias parameters are not checked yet`; unbounded `GraphPassFn<B>` -> `E0414`; inlining `ArenaList<&Fn(&mut GraphPass<B>, &Resolved)>` in `ref struct FrameGraph<B: Backend>` hits `E9000: internal error: IR type mismatch` in `FrameGraph<Null>.begin` — generic `<T>` not substituted inside `&Fn(&mut Pass<T>)`)
+- **Status**: resolved in cairn `71dfcb39` / `255f9dc9` (deleted `PassOps` and thunk wrappers in `src/graph.cx`; `FrameGraph<B>`, `GraphRenderPass<B>`, `GraphComputePass<B>`, `GraphCommandPass<B>`, and `RenderPassFn<B>`/`ComputePassFn<B>`/`CommandPassFn<B>` are now generic over `B: Backend`)
 - **Severity**: ugly (worked around via non-generic callback adapter)
 - **Symptom**:
   1. `pub type GraphPassFn<B: Backend> = &Fn(&mut GraphPass<B>, &Resolved);` fails with `E0901: bounds on generic alias parameters are not checked yet` (and removing `: Backend` fails `E0414`).
