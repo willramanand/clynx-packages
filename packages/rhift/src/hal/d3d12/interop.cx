@@ -1,0 +1,409 @@
+// Native handle queries and texture adoption for D3D12.
+@target::os("windows")
+module hal::d3d12::interop;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import cache::sha256_hash;
+import slot_table::ChunkedSlots;
+import error::BACKEND_D3D12;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import rhift_d3d12::d3d12 as d3d;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::os::WaitHandle;
+import std::os::WaitResult;
+import std::os::wait;
+import std::task;
+import std::os::windows::com::Com;
+import std::os::windows::com;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::time::Duration;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasedKind;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BlendState;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::ColorTargets;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DepthStencilAttachment;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PipelineBindGroups;
+import types::RasterState;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureSubresourceRange;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShaderStage;
+import types::ShaderStageFlags;
+import types::StencilFaceState;
+import types::StencilOp;
+import types::StencilState;
+import types::SubresourceTextureBarrier;
+import types::Submission;
+import types::SwapchainExDesc;
+import types::Topology;
+import types::Viewport;
+import types::feature_set_t0;
+import hal::d3d12::state::AdapterEntry;
+import hal::d3d12::state::CBV_SRV_UAV_HEAP_CAPACITY;
+import hal::d3d12::state::D3D12_CACHE_MAX_TOTAL_BYTES;
+import hal::d3d12::state::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+import hal::d3d12::state::D3d12AccelFast;
+import hal::d3d12::state::D3d12AccelSlot;
+import hal::d3d12::state::D3d12BindlessSlot;
+import hal::d3d12::state::D3d12BufFast;
+import hal::d3d12::state::D3d12BufferSlot;
+import hal::d3d12::state::D3d12CachedPsoEntry;
+import hal::d3d12::state::D3d12CommandList;
+import hal::d3d12::state::D3d12CommandListRef;
+import hal::d3d12::state::D3d12CommandPool;
+import hal::d3d12::state::D3d12CommandPoolRef;
+import hal::d3d12::state::D3d12CustomSig;
+import hal::d3d12::state::D3d12Device;
+import hal::d3d12::state::D3d12DeviceRef;
+import hal::d3d12::state::D3d12DeviceShared;
+import hal::d3d12::state::D3d12Dlls;
+import hal::d3d12::state::D3d12GroupFast;
+import hal::d3d12::state::D3d12GroupSlot;
+import hal::d3d12::state::D3d12HeapSlot;
+import hal::d3d12::state::D3d12InFlightCmd;
+import hal::d3d12::state::D3d12Instance;
+import hal::d3d12::state::D3d12InstanceRef;
+import hal::d3d12::state::D3d12LayoutSlot;
+import hal::d3d12::state::D3d12P4Caps;
+import hal::d3d12::state::D3d12PipeFast;
+import hal::d3d12::state::D3d12PipelineCacheSlot;
+import hal::d3d12::state::D3d12PipelineSlot;
+import hal::d3d12::state::D3d12QueryPoolSlot;
+import hal::d3d12::state::D3d12Queue;
+import hal::d3d12::state::D3d12QueueRef;
+import hal::d3d12::state::D3d12RecycledCmd;
+import hal::d3d12::state::D3d12RootSigResult;
+import hal::d3d12::state::D3d12SamplerSlot;
+import hal::d3d12::state::D3d12Store;
+import hal::d3d12::state::D3d12SwapFormats;
+import hal::d3d12::state::D3d12Swapchain;
+import hal::d3d12::state::D3d12SwapchainRef;
+import hal::d3d12::state::D3d12TexFast;
+import hal::d3d12::state::D3d12TextureSlot;
+import hal::d3d12::state::D3d12ViewFast;
+import hal::d3d12::state::D3d12ViewSlot;
+import hal::d3d12::state::DSV_HEAP_CAPACITY;
+import hal::d3d12::state::DXGI_ADAPTER_FLAG_SOFTWARE;
+import hal::d3d12::state::DXGI_CREATE_FACTORY_DEBUG;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_HUNG;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_REMOVED;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_RESET;
+import hal::d3d12::state::DXGI_ERROR_DRIVER_INTERNAL;
+import hal::d3d12::state::DXGI_MWA_NO_ALT_ENTER;
+import hal::d3d12::state::DXGI_PRESENT_TEST;
+import hal::d3d12::state::DXGI_STATUS_OCCLUDED;
+import hal::d3d12::state::DXGI_USAGE_RENDER_TARGET_OUTPUT;
+import hal::d3d12::state::E_OUTOFMEMORY;
+import hal::d3d12::state::FENCE_DEVICE_REMOVED;
+import hal::d3d12::state::FenceSlot;
+import hal::d3d12::state::FnCreateDXGIFactory2;
+import hal::d3d12::state::FnCreateEventW;
+import hal::d3d12::state::FnD3D12CreateDevice;
+import hal::d3d12::state::FnD3D12GetDebugInterface;
+import hal::d3d12::state::FnD3D12SerializeRootSignature;
+import hal::d3d12::state::FnD3D12SerializeVersionedRootSignature;
+import hal::d3d12::state::FnResetEvent;
+import hal::d3d12::state::MAX_RECYCLED_CMDS_PER_QUEUE;
+import hal::d3d12::state::PendingFenceEvent;
+import hal::d3d12::state::RTV_HEAP_CAPACITY;
+import hal::d3d12::state::SAMPLER_HEAP_CAPACITY;
+import hal::d3d12::state::SUBRESOURCE_ALL;
+import hal::d3d12::state::adopt_com_ref;
+import hal::d3d12::state::code_from_removed_hr;
+import hal::d3d12::state::copy_wide_adapter_name;
+import hal::d3d12::state::d3d12_address_mode;
+import hal::d3d12::state::d3d12_alloc_bindless_slot;
+import hal::d3d12::state::d3d12_alloc_dsv_slot;
+import hal::d3d12::state::d3d12_alloc_rtv_slot;
+import hal::d3d12::state::d3d12_blend_factor;
+import hal::d3d12::state::d3d12_blend_op;
+import hal::d3d12::state::d3d12_clear_swapchain_slots;
+import hal::d3d12::state::d3d12_cmd_list_type;
+import hal::d3d12::state::d3d12_compare_op;
+import hal::d3d12::state::d3d12_depth_resource_format;
+import hal::d3d12::state::d3d12_depth_srv_format;
+import hal::d3d12::state::d3d12_eb_access;
+import hal::d3d12::state::d3d12_eb_layout;
+import hal::d3d12::state::d3d12_eb_sync;
+import hal::d3d12::state::d3d12_filter;
+import hal::d3d12::state::d3d12_format;
+import hal::d3d12::state::d3d12_free_bindless_slot;
+import hal::d3d12::state::d3d12_probe_enhanced_barriers;
+import hal::d3d12::state::d3d12_probe_gpu_upload;
+import hal::d3d12::state::d3d12_probe_p4;
+import hal::d3d12::state::d3d12_reap_store;
+import hal::d3d12::state::d3d12_recycle_cmd;
+import hal::d3d12::state::d3d12_retain;
+import hal::d3d12::state::d3d12_retain_swapchain_tex;
+import hal::d3d12::state::d3d12_retain_swapchain_view;
+import hal::d3d12::state::d3d12_state;
+import hal::d3d12::state::d3d12_stencil_op;
+import hal::d3d12::state::device_lost_err_for;
+import hal::d3d12::state::fence_slot_for;
+import hal::d3d12::state::latch_lost_from_hr;
+import hal::d3d12::state::load_sym;
+import hal::d3d12::state::lost_reason_from_code;
+import hal::d3d12::state::make_fence_slot;
+import hal::d3d12::state::map_hr;
+import hal::d3d12::state::open_dll;
+import hal::d3d12::state::validate_dxil_container;
+import hal::d3d12::state::wait_fence_slot;
+
+
+pub unsafe fn d3d12_adopt_texture(dev_raw: D3d12DeviceRef, native_handle: usize, desc: &TextureExDesc): RawSlot fails GpuError {
+    if (native_handle == 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    if ((desc.sample_count != 1 && desc.sample_count != 4)
+        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
+    {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let dxgi_fmt = d3d12_format(desc.format);
+    let res_dxgi_fmt = d3d12_depth_resource_format(desc.format, desc.usage.contains(.sampled));
+    if (dxgi_fmt == d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let res = adopt_com_ref<d3d::ID3D12Resource>(native_handle);
+        let tf = D3d12TexFast {
+            res_raw: res.as_raw(),
+            width: desc.width,
+            height: desc.height,
+            depth_or_layers: desc.depth_or_layers,
+            mip_levels: desc.mip_levels,
+            sample_count: desc.sample_count,
+            format: desc.format,
+            dxgi_format: dxgi_fmt,
+            dim: desc.dim,
+            is_depth: is_depth,
+            is_swapchain: false,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while let free_i = st.free_textures.pop() {
+            let i = free_i as usize;
+            if (i < st.textures.len() && !st.textures[i].alive) {
+                var gen = st.textures[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                try dev.fast_textures.publish(free_i, gen, tf);
+                st.textures[i] = D3d12TextureSlot {
+                    res: move res,
+                    width: desc.width,
+                    height: desc.height,
+                    depth_or_layers: desc.depth_or_layers,
+                    mip_levels: desc.mip_levels,
+                    sample_count: desc.sample_count,
+                    format: desc.format,
+                    dxgi_format: dxgi_fmt,
+                    resource_dxgi_format: res_dxgi_fmt,
+                    dim: desc.dim,
+                    usage: desc.usage,
+                    is_depth: is_depth,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: free_i, generation: gen });
+            }
+        }
+        let slot = st.textures.len() as u32;
+        try st.textures.try_reserve(1);
+        try dev.fast_textures.publish(slot, 1, tf);
+        st.textures.push_within_capacity(D3d12TextureSlot {
+            res: move res,
+            width: desc.width,
+            height: desc.height,
+            depth_or_layers: desc.depth_or_layers,
+            mip_levels: desc.mip_levels,
+            sample_count: desc.sample_count,
+            format: desc.format,
+            dxgi_format: dxgi_fmt,
+            resource_dxgi_format: res_dxgi_fmt,
+            dim: desc.dim,
+            usage: desc.usage,
+            is_depth: is_depth,
+            generation: 1,
+            alive: true,
+        });
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
+
+pub unsafe fn d3d12_device_native_handle(dev_raw: D3d12DeviceRef): usize? {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        return memory::transmute<usize>(dev.device.as_raw());
+    }
+}
+
+pub unsafe fn d3d12_device_native_instance_handle(dev_raw: D3d12DeviceRef): usize? {
+    discard dev_raw;
+    return null;
+}
+
+pub unsafe fn d3d12_device_native_physical_handle(dev_raw: D3d12DeviceRef): usize? {
+    discard dev_raw;
+    return null;
+}
+
+pub unsafe fn d3d12_queue_native_handle(q_raw: D3d12QueueRef): usize? {
+    unsafe {
+        let q = q_raw.ptr;
+        return memory::transmute<usize>((*q).queue.as_raw());
+    }
+}
+
+pub unsafe fn d3d12_queue_native_family(q_raw: D3d12QueueRef): u32 {
+    discard q_raw;
+    return 0;
+}
+
+pub unsafe fn d3d12_texture_native_handle(dev_raw: D3d12DeviceRef, slot: u32, generation: u32): usize? {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        let g = dev.store.lock();
+        let st = g.get();
+        if ((slot as usize) < st.textures.len()
+            && st.textures[slot as usize].alive
+            && st.textures[slot as usize].generation == generation)
+        {
+            if let r = &st.textures[slot as usize].res {
+                return memory::transmute<usize>(r.as_raw());
+            }
+        }
+        return null;
+    }
+}
+
+pub unsafe fn d3d12_external_interop_caps(dev_raw: D3d12DeviceRef): ExternalInteropCaps {
+    discard dev_raw;
+    return ExternalInteropCaps.none();
+}
+
+pub unsafe fn d3d12_create_exportable_dmabuf_texture(dev_raw: D3d12DeviceRef, desc: &TextureExDesc): RawExportedDmabuf fails GpuError {
+    discard dev_raw;
+    discard desc;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn d3d12_import_dmabuf_texture(dev_raw: D3d12DeviceRef, desc: &DmabufImportDesc): RawSlot fails GpuError {
+    discard dev_raw;
+    discard desc;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn d3d12_queue_export_sync_fd(dev_raw: D3d12DeviceRef, q_raw: D3d12QueueRef, kind: ExternalSyncKind): i32 fails GpuError {
+    discard dev_raw;
+    discard q_raw;
+    discard kind;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}
+
+pub unsafe fn d3d12_queue_import_wait_sync_fd(dev_raw: D3d12DeviceRef, q_raw: D3d12QueueRef, fd: i32, kind: ExternalSyncKind) fails GpuError {
+    discard dev_raw;
+    discard q_raw;
+    discard fd;
+    discard kind;
+    return err(GpuError.unsupported { feature: FeatureId.external_interop });
+}

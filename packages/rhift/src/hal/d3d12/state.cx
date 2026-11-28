@@ -1,0 +1,1683 @@
+// Shared types, handles, DXGI/D3D12 translation helpers, and timeline state for D3D12.
+@target::os("windows")
+module hal::d3d12::state;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import cache::sha256_hash;
+import slot_table::ChunkedSlots;
+import error::BACKEND_D3D12;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import rhift_d3d12::d3d12 as d3d;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::os::WaitHandle;
+import std::os::WaitResult;
+import std::os::wait;
+import std::task;
+import std::os::windows::com::Com;
+import std::os::windows::com;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::time::Duration;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasedKind;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BlendState;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::ColorTargets;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DepthStencilAttachment;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PipelineBindGroups;
+import types::RasterState;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureSubresourceRange;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShaderStage;
+import types::ShaderStageFlags;
+import types::StencilFaceState;
+import types::StencilOp;
+import types::StencilState;
+import types::SubresourceTextureBarrier;
+import types::Submission;
+import types::SwapchainExDesc;
+import types::Topology;
+import types::Viewport;
+import types::feature_set_t0;
+
+pub const DXGI_CREATE_FACTORY_DEBUG: u32 = 1;
+pub const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
+pub const DXGI_USAGE_RENDER_TARGET_OUTPUT: u32 = 0x20;
+pub const DXGI_MWA_NO_ALT_ENTER: u32 = 0x2;
+pub const DXGI_PRESENT_TEST: u32 = 0x1;
+pub const DXGI_STATUS_OCCLUDED: i32 = 0x087A0001;
+pub const SUBRESOURCE_ALL: u32 = 0xFFFFFFFF;
+pub const RTV_HEAP_CAPACITY: usize = 1024;
+pub const DSV_HEAP_CAPACITY: usize = 256;
+pub const CBV_SRV_UAV_HEAP_CAPACITY: u64 = 65536;
+pub const SAMPLER_HEAP_CAPACITY: u64 = 2048;
+pub const MAX_RECYCLED_CMDS_PER_QUEUE: usize = 64;
+pub const D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING: u32 = 5768;
+pub const FENCE_DEVICE_REMOVED: u64 = 0xFFFFFFFFFFFFFFFF;
+pub const DXGI_ERROR_DEVICE_REMOVED: i32 = -2005270523; // 0x887A0005
+pub const DXGI_ERROR_DEVICE_HUNG: i32 = -2005270522;    // 0x887A0006
+pub const DXGI_ERROR_DEVICE_RESET: i32 = -2005270521;   // 0x887A0007
+pub const DXGI_ERROR_DRIVER_INTERNAL: i32 = -2005270496;// 0x887A0020
+pub const E_OUTOFMEMORY: i32 = -2147024882;             // 0x8007000E
+
+pub type FnCreateDXGIFactory2 = extern C fn(u32, const com::Guid*, void**?): i32;
+pub type FnD3D12GetDebugInterface = extern C fn(const com::Guid*, void**?): i32;
+pub type FnD3D12CreateDevice = extern C fn(
+    d3d::IUnknown*?, d3d::D3D_FEATURE_LEVEL, const com::Guid*, void**?
+): i32;
+pub type FnD3D12SerializeRootSignature = extern C fn(
+    const d3d::D3D12_ROOT_SIGNATURE_DESC*,
+    d3d::D3D_ROOT_SIGNATURE_VERSION,
+    void**?,
+    void**?,
+): i32;
+pub type FnD3D12SerializeVersionedRootSignature = extern C fn(
+    const d3d::D3D12_VERSIONED_ROOT_SIGNATURE_DESC*,
+    void**?,
+    void**?,
+): i32;
+pub type FnCreateEventW = extern C fn(void*?, i32, i32, (const u16*)?): void*?;
+pub type FnResetEvent = extern C fn(void*): i32;
+
+/// Typed D3d12 instance handle; immutable adapters/state, safe to share and transfer via `Instance<D3d12>`.
+pub struct D3d12InstanceRef impl unsafe Share, unsafe Transfer { pub ptr: D3d12Instance*; }
+/// Typed D3d12 device handle; synchronized device state guarded and kept live by `Device<D3d12>`.
+pub struct D3d12DeviceRef impl unsafe Share, unsafe Transfer { pub ptr: D3d12Device*; }
+/// Typed D3d12 queue handle; `Queue<D3d12>` enforces single-owner / `&mut` submission across threads.
+pub struct D3d12QueueRef impl unsafe Transfer { pub ptr: D3d12Queue*; }
+/// Typed D3d12 swapchain handle; `Swapchain<D3d12>` enforces single-owner access with refcounted device state.
+pub struct D3d12SwapchainRef impl unsafe Transfer { pub ptr: D3d12Swapchain*; }
+/// Typed D3d12 command pool handle; `CommandPool<D3d12>` enforces single-owner access.
+pub struct D3d12CommandPoolRef impl unsafe Transfer { pub ptr: D3d12CommandPool*; }
+/// Typed D3d12 command list handle; owns command recording state with single-owner transfer to submit.
+pub struct D3d12CommandListRef impl unsafe Transfer { pub ptr: D3d12CommandList*; }
+
+pub struct D3d12Dlls {
+    pub d3d12_dll: Library;
+    pub dxgi_dll: Library;
+    pub kernel32_dll: Library;
+    pub fn_create_dev: FnD3D12CreateDevice;
+    pub fn_serialize_rs: FnD3D12SerializeRootSignature;
+    pub fn_serialize_ver_rs: FnD3D12SerializeVersionedRootSignature;
+    pub fn_create_event: FnCreateEventW;
+    pub fn_reset_event: FnResetEvent;
+}
+
+pub struct AdapterEntry {
+    pub info: AdapterInfo;
+    pub subsys_id: u32;
+    pub revision: u32;
+    pub is_warp: bool;
+    pub dxgi_index: u32;
+}
+
+pub struct D3d12Instance {
+    pub dlls: AtomicShared<D3d12Dlls>;
+    pub factory: Com<d3d::IDXGIFactory4>;
+    pub entries: ArrayList<AdapterEntry>;
+    pub infos: ArrayList<AdapterInfo>;
+    pub debug_enabled: bool;
+    pub crash_info_enabled: bool;
+}
+
+// `wait_event` declared BEFORE `fence` so reverse drop order releases ID3D12Fence BEFORE CloseHandle.
+pub struct PendingFenceEvent {
+    pub target: u64;
+    pub event: AtomicShared<WaitHandle>;
+}
+
+pub struct FenceSlot {
+    pub wait_event: Mutex<WaitHandle>;
+    pub fence: Com<d3d::ID3D12Fence>;
+    pub last_signaled: Atomic<u64>;
+    pub pending_events: Mutex<ArrayList<PendingFenceEvent>>;
+}
+
+pub struct D3d12HeapSlot {
+    pub heap: Com<d3d::ID3D12Heap>?;
+    pub size: u64;
+    pub memory: MemoryUsage;
+    pub kind: HeapKind;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12BufferSlot {
+    pub res: Com<d3d::ID3D12Resource>?;
+    pub mapped: void*?;
+    pub size: u64;
+    pub alloc_size: u64;
+    pub usage: BufferUsageFlags;
+    pub memory: MemoryUsage;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12CustomSig {
+    pub stride: u32;
+    pub indexed: bool;
+    pub sig: Com<d3d::ID3D12CommandSignature>;
+}
+
+pub struct D3d12TextureSlot {
+    pub res: Com<d3d::ID3D12Resource>?;
+    pub width: u32;
+    pub height: u32;
+    pub depth_or_layers: u32;
+    pub mip_levels: u32;
+    pub sample_count: u32;
+    pub format: Format;
+    pub dxgi_format: d3d::DXGI_FORMAT;
+    pub resource_dxgi_format: d3d::DXGI_FORMAT;
+    pub dim: TextureDim;
+    pub usage: TextureUsageFlags;
+    pub is_depth: bool;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12ViewSlot {
+    pub res: Com<d3d::ID3D12Resource>?;
+    pub heap_slot: u32;
+    pub width: u32;
+    pub height: u32;
+    pub sample_count: u32;
+    pub is_depth: bool;
+    pub has_rtv_dsv: bool;
+    pub dxgi_format: d3d::DXGI_FORMAT;
+    pub srv_dxgi_format: d3d::DXGI_FORMAT;
+    pub uav_dxgi_format: d3d::DXGI_FORMAT;
+    pub dim: TextureViewDim;
+    pub aspect: TextureAspect;
+    pub base_mip: u32;
+    pub mip_count: u32;
+    pub base_layer: u32;
+    pub layer_count: u32;
+    pub tex_depth_or_layers: u32;
+    pub tex_mip_levels: u32;
+    pub tex_usage: TextureUsageFlags;
+    pub handle: d3d::D3D12_CPU_DESCRIPTOR_HANDLE;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12SamplerSlot {
+    pub desc: SamplerExDesc;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12BindlessSlot {
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12LayoutSlot {
+    pub entries: BindGroupLayoutEntry[16];
+    pub entry_count: u32;
+    pub res_count: u32;
+    pub samp_count: u32;
+    pub dynamic_count: u32;
+    pub dynamic_bindings: u32[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12GroupSlot {
+    pub layout_slot: u32;
+    pub layout_gen: u32;
+    pub res_alloc: AllocHandle?;
+    pub res_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub samp_alloc: AllocHandle?;
+    pub samp_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub retained: ArrayList<Com<d3d::IUnknown>>;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12PipelineSlot {
+    pub root_sig: Com<d3d::ID3D12RootSignature>?;
+    pub pso: Com<d3d::ID3D12PipelineState>?;
+    pub topology: d3d::D3D_PRIMITIVE_TOPOLOGY;
+    pub push_dwords: u32;
+    pub set_count: u32;
+    pub layout_slots: u32[4];
+    pub layout_gens: u32[4];
+    pub res_root_param: i32[4];
+    pub samp_root_param: i32[4];
+    pub dyn_count: u32[4];
+    pub dyn_root_param: i32[32];
+    pub bindless_tex_param: i32;
+    pub bindless_buf_param: i32;
+    pub bindless_samp_param: i32;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12QueryPoolSlot {
+    pub heap: Com<d3d::ID3D12QueryHeap>?;
+    pub count: u32;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12CachedPsoEntry {
+    pub key_hash: u8[32];
+    pub blob: ArrayList<u8>;
+}
+
+pub struct D3d12PipelineCacheSlot {
+    pub entries: ArrayList<D3d12CachedPsoEntry>;
+    pub total_bytes: usize;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12BufFast {
+    pub res_raw: d3d::ID3D12Resource*;
+    pub gpu_va: u64;
+    pub size: u64;
+    pub alloc_size: u64;
+    pub is_upload_heap: bool;
+}
+
+pub struct D3d12TexFast {
+    pub res_raw: d3d::ID3D12Resource*;
+    pub width: u32;
+    pub height: u32;
+    pub depth_or_layers: u32;
+    pub mip_levels: u32;
+    pub sample_count: u32;
+    pub format: Format;
+    pub dxgi_format: d3d::DXGI_FORMAT;
+    pub dim: TextureDim;
+    pub is_depth: bool;
+    pub is_swapchain: bool;
+}
+
+pub struct D3d12ViewFast {
+    pub res_raw: d3d::ID3D12Resource*;
+    pub handle: d3d::D3D12_CPU_DESCRIPTOR_HANDLE;
+    pub width: u32;
+    pub height: u32;
+    pub sample_count: u32;
+    pub is_depth: bool;
+    pub has_rtv_dsv: bool;
+    pub has_color_att: bool;
+    pub base_mip: u32;
+    pub base_layer: u32;
+    pub tex_mip_levels: u32;
+    pub dxgi_format: d3d::DXGI_FORMAT;
+    pub is_swapchain: bool;
+}
+
+pub struct D3d12GroupFast {
+    pub layout_slot: u32;
+    pub layout_gen: u32;
+    pub has_res: bool;
+    pub res_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub has_samp: bool;
+    pub samp_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub dynamic_count: u32;
+    pub dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_gpu_va: u64[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_avail: u64[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_bound_size: u64[MAX_DYNAMIC_OFFSETS];
+}
+
+pub struct D3d12PipeFast {
+    pub rs_raw: d3d::ID3D12RootSignature*;
+    pub pso_raw: d3d::ID3D12PipelineState*;
+    pub topology: d3d::D3D_PRIMITIVE_TOPOLOGY;
+    pub push_dwords: u32;
+    pub set_count: u32;
+    pub layout_slots: u32[4];
+    pub layout_gens: u32[4];
+    pub res_root_param: i32[4];
+    pub samp_root_param: i32[4];
+    pub dyn_count: u32[4];
+    pub dyn_root_param: i32[32];
+    pub bindless_tex_param: i32;
+    pub bindless_buf_param: i32;
+    pub bindless_samp_param: i32;
+}
+
+pub struct D3d12RecycledCmd {
+    pub allocator: Com<d3d::ID3D12CommandAllocator>;
+    pub list: Com<d3d::ID3D12GraphicsCommandList>;
+    pub list4: Com<d3d::ID3D12GraphicsCommandList4>?;
+    pub list5: Com<d3d::ID3D12GraphicsCommandList5>?;
+    pub list6: Com<d3d::ID3D12GraphicsCommandList6>?;
+    pub list7: Com<d3d::ID3D12GraphicsCommandList7>?;
+}
+
+pub struct D3d12AccelSlot {
+    pub res: Com<d3d::ID3D12Resource>?;
+    pub gpu_va: u64;
+    pub size: u64;
+    pub kind: AccelStructKind;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct D3d12AccelFast {
+    pub res_raw: d3d::ID3D12Resource*;
+    pub gpu_va: u64;
+    pub size: u64;
+    pub kind: AccelStructKind;
+}
+
+// H1 + D-C363: `dev` declared FIRST, `retained` SECOND so reverse field drop releases
+// `list -> allocator -> retained -> dev` (DLLs never unload before COM interfaces release).
+pub struct D3d12CommandList {
+    pub dev: AtomicShared<D3d12DeviceShared>;
+    pub retained: ArrayList<Com<d3d::IUnknown>>;
+    pub resolve_count: u32;
+    pub resolve_src: (Com<d3d::ID3D12Resource>?)[8];
+    pub resolve_dst: (Com<d3d::ID3D12Resource>?)[8];
+    pub resolve_fmt: d3d::DXGI_FORMAT[8];
+    pub resolve_src_sub: u32[8];
+    pub resolve_dst_sub: u32[8];
+    pub allocator: Com<d3d::ID3D12CommandAllocator>;
+    pub list: Com<d3d::ID3D12GraphicsCommandList>;
+    pub list4: Com<d3d::ID3D12GraphicsCommandList4>?;
+    pub list5: Com<d3d::ID3D12GraphicsCommandList5>?;
+    pub list6: Com<d3d::ID3D12GraphicsCommandList6>?;
+    pub list7: Com<d3d::ID3D12GraphicsCommandList7>?;
+    pub kind: QueueKind;
+    pub bound_gfx_push_bytes: u32;
+    pub bound_comp_push_bytes: u32;
+    pub bound_gfx_set_count: u32;
+    pub bound_gfx_layout_slots: u32[4];
+    pub bound_gfx_layout_gens: u32[4];
+    pub bound_gfx_res_param: i32[4];
+    pub bound_gfx_samp_param: i32[4];
+    pub bound_gfx_dyn_count: u32[4];
+    pub bound_gfx_dyn_param: i32[32];
+    pub bound_comp_set_count: u32;
+    pub bound_comp_layout_slots: u32[4];
+    pub bound_comp_layout_gens: u32[4];
+    pub bound_comp_res_param: i32[4];
+    pub bound_comp_samp_param: i32[4];
+    pub bound_comp_dyn_count: u32[4];
+    pub bound_comp_dyn_param: i32[32];
+    pub cache_gfx_pipe_valid: bool;
+    pub cache_gfx_pipe_slot: u32;
+    pub cache_gfx_pipe_gen: u32;
+    pub cache_gfx_rs_addr: usize;
+    pub cache_gfx_pso_addr: usize;
+    pub cache_topo_valid: bool;
+    pub cache_topo: d3d::D3D_PRIMITIVE_TOPOLOGY;
+    pub cache_comp_pipe_valid: bool;
+    pub cache_comp_pipe_slot: u32;
+    pub cache_comp_pipe_gen: u32;
+    pub cache_comp_rs_addr: usize;
+    pub cache_comp_pso_addr: usize;
+    pub cache_vp_valid: bool;
+    pub cache_vp: Viewport;
+    pub cache_sc_valid: bool;
+    pub cache_sc: Scissor;
+    pub cache_ib_valid: bool;
+    pub cache_ib_slot: u32;
+    pub cache_ib_gen: u32;
+    pub cache_ib_offset: u64;
+    pub cache_ib_fmt: IndexFormat;
+    pub cache_gfx_res_gpu: u64[4];
+    pub cache_gfx_samp_gpu: u64[4];
+    pub cache_comp_res_gpu: u64[4];
+    pub cache_comp_samp_gpu: u64[4];
+    pub cache_mesh_pipe_valid: bool;
+    pub cache_mesh_pipe_slot: u32;
+    pub cache_mesh_pipe_gen: u32;
+    pub closed: bool;
+    pub fault: GpuError?;
+}
+
+pub struct D3d12CommandPool {
+    pub kind: QueueKind;
+}
+
+pub struct D3d12InFlightCmd {
+    pub cmd: D3d12CommandList;
+    pub queue: QueueId;
+    pub serial: u64;
+}
+
+pub struct D3d12Store {
+    pub rtv_heap: Com<d3d::ID3D12DescriptorHeap>;
+    pub dsv_heap: Com<d3d::ID3D12DescriptorHeap>;
+    pub cbv_srv_uav_heap: Com<d3d::ID3D12DescriptorHeap>;
+    pub sampler_heap: Com<d3d::ID3D12DescriptorHeap>;
+    pub rtv_stride: u32;
+    pub dsv_stride: u32;
+    pub cbv_srv_uav_stride: u32;
+    pub sampler_stride: u32;
+    pub rtv_used: bool[1024];
+    pub dsv_used: bool[256];
+    pub rtv_cursor: usize;
+    pub dsv_cursor: usize;
+    pub free_rtv_slots: ArrayList<u32>;
+    pub free_dsv_slots: ArrayList<u32>;
+    pub cbv_srv_uav_alloc: OffsetAllocator;
+    pub sampler_alloc: OffsetAllocator;
+    pub heaps: ArrayList<D3d12HeapSlot>;
+    pub free_heaps: ArrayList<u32>;
+    pub buffers: ArrayList<D3d12BufferSlot>;
+    pub free_buffers: ArrayList<u32>;
+    pub textures: ArrayList<D3d12TextureSlot>;
+    pub free_textures: ArrayList<u32>;
+    pub views: ArrayList<D3d12ViewSlot>;
+    pub free_views: ArrayList<u32>;
+    pub samplers: ArrayList<D3d12SamplerSlot>;
+    pub free_samplers: ArrayList<u32>;
+    pub layouts: ArrayList<D3d12LayoutSlot>;
+    pub free_layouts: ArrayList<u32>;
+    pub groups: ArrayList<D3d12GroupSlot>;
+    pub free_groups: ArrayList<u32>;
+    pub gfx_pipelines: ArrayList<D3d12PipelineSlot>;
+    pub free_gfx_pipelines: ArrayList<u32>;
+    pub compute_pipelines: ArrayList<D3d12PipelineSlot>;
+    pub free_compute_pipelines: ArrayList<u32>;
+    pub mesh_pipelines: ArrayList<D3d12PipelineSlot>;
+    pub free_mesh_pipelines: ArrayList<u32>;
+    pub accels: ArrayList<D3d12AccelSlot>;
+    pub free_accels: ArrayList<u32>;
+    pub query_pools: ArrayList<D3d12QueryPoolSlot>;
+    pub free_query_pools: ArrayList<u32>;
+    pub pipeline_caches: ArrayList<D3d12PipelineCacheSlot>;
+    pub free_pipeline_caches: ArrayList<u32>;
+    pub in_flight: ArrayList<D3d12InFlightCmd>;
+    pub in_flight_reserved: usize;
+    pub free_gfx_cmds: ArrayList<D3d12RecycledCmd>;
+    pub free_comp_cmds: ArrayList<D3d12RecycledCmd>;
+    pub free_copy_cmds: ArrayList<D3d12RecycledCmd>;
+    pub custom_draw_sigs: ArrayList<D3d12CustomSig>;
+    pub bindless_tex_slots: ArrayList<D3d12BindlessSlot>;
+    pub free_bindless_tex: ArrayList<u32>;
+    pub bindless_buf_slots: ArrayList<D3d12BindlessSlot>;
+    pub free_bindless_buf: ArrayList<u32>;
+    pub bindless_samp_slots: ArrayList<D3d12BindlessSlot>;
+    pub free_bindless_samp: ArrayList<u32>;
+}
+
+pub struct D3d12DeviceShared {
+    // Declared before COM interfaces so DLLs unload LAST (reverse drop order);
+    // `store` declared LAST so all resources & in-flight command lists drop BEFORE device/fences.
+    pub dlls: AtomicShared<D3d12Dlls>;
+    pub factory: Com<d3d::IDXGIFactory4>;
+    pub device: Com<d3d::ID3D12Device>;
+    pub sig_draw: Com<d3d::ID3D12CommandSignature>;
+    pub sig_draw_indexed: Com<d3d::ID3D12CommandSignature>;
+    pub sig_dispatch: Com<d3d::ID3D12CommandSignature>;
+    pub csu_heap_raw: d3d::ID3D12DescriptorHeap*;
+    pub smp_heap_raw: d3d::ID3D12DescriptorHeap*;
+    pub bindless_tex_base: u64;
+    pub bindless_buf_base: u64;
+    pub bindless_samp_base: u64;
+    pub bindless_tex_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub bindless_buf_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub bindless_samp_gpu: d3d::D3D12_GPU_DESCRIPTOR_HANDLE;
+    pub gpu_upload_supported: bool;
+    pub enhanced_barriers_supported: bool;
+    pub mesh_shader_supported: bool;
+    pub ray_query_supported: bool;
+    pub vrs_tier: u32;
+    pub timestamp_period_ns: f64;
+    pub cache_fp: CacheFingerprint;
+    pub gfx_fence: FenceSlot;
+    pub compute_fence: FenceSlot?;
+    pub copy_fence: FenceSlot?;
+    pub debug_enabled: bool;
+    pub crash_info_enabled: bool;
+    pub lost_code: Atomic<u32>;
+    pub fast_buffers: ChunkedSlots<D3d12BufFast>;
+    pub fast_textures: ChunkedSlots<D3d12TexFast>;
+    pub fast_views: ChunkedSlots<D3d12ViewFast>;
+    pub fast_groups: ChunkedSlots<D3d12GroupFast>;
+    pub fast_gfx_pipelines: ChunkedSlots<D3d12PipeFast>;
+    pub fast_comp_pipelines: ChunkedSlots<D3d12PipeFast>;
+    pub fast_mesh_pipelines: ChunkedSlots<D3d12PipeFast>;
+    pub fast_accels: ChunkedSlots<D3d12AccelFast>;
+    pub store: Mutex<D3d12Store>;
+}
+
+pub struct D3d12Device {
+    pub shared: AtomicShared<D3d12DeviceShared>;
+}
+
+pub struct D3d12Queue {
+    pub id: QueueId;
+    pub kind: QueueKind;
+    pub queue: Com<d3d::ID3D12CommandQueue>;
+    pub next_serial: u64;
+}
+
+pub struct D3d12Swapchain {
+    // Declared FIRST so `dev` (holding ID3D12Device + DLLs) drops LAST after swapchain + buffers.
+    pub dev: AtomicShared<D3d12DeviceShared>;
+    pub wait_handle: WaitHandle?;
+    pub swapchain: Com<d3d::IDXGISwapChain3>;
+    pub buffers: ArrayList<Com<d3d::ID3D12Resource>>;
+    pub tex_slots: ArrayList<RawSlot>;
+    pub view_slots: ArrayList<RawSlot>;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+    pub dxgi_format: d3d::DXGI_FORMAT;
+    pub rtv_format: d3d::DXGI_FORMAT;
+    pub buffer_count: u32;
+    pub present_mode: PresentMode;
+    pub color_space: ColorSpace;
+    pub waitable: bool;
+    pub tearing_enabled: bool;
+    pub is_dcomp: bool;
+    pub minimized: bool;
+    pub occluded: bool;
+    pub presented_since_resize: bool;
+    pub held_image: u32?;
+}
+
+pub fn d3d12_clear_swapchain_slots(
+    shared: &D3d12DeviceShared,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) {
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    unsafe {
+        let vs = view_slots.as_slice();
+        let v_dst = st.views.as_mut_slice();
+        let rtv_ptr = (&raw mut st.rtv_used).cast<bool>();
+        for (var i: usize = 0; i < vs.len(); i = i +% 1) {
+            let s = vs.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < v_dst.len()) {
+                let p = v_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    let hs = (*p).heap_slot as usize;
+                    let has_r = (*p).has_rtv_dsv;
+                    let is_d = (*p).is_depth;
+                    (*p).alive = false;
+                    (*p).res = null;
+                    shared.fast_views.clear(s.slot);
+                    discard st.free_views.try_push(s.slot);
+                    if (has_r && !is_d && hs < RTV_HEAP_CAPACITY) {
+                        rtv_ptr.add(hs).write(false);
+                        discard st.free_rtv_slots.try_push((*p).heap_slot);
+                    }
+                }
+            }
+        }
+        let ts = tex_slots.as_slice();
+        let t_dst = st.textures.as_mut_slice();
+        for (var i: usize = 0; i < ts.len(); i = i +% 1) {
+            let s = ts.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < t_dst.len()) {
+                let p = t_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    (*p).alive = false;
+                    (*p).res = null;
+                    shared.fast_textures.clear(s.slot);
+                    discard st.free_textures.try_push(s.slot);
+                }
+            }
+        }
+    }
+    view_slots.clear();
+    tex_slots.clear();
+}
+
+drop fn D3d12Swapchain(self: &mut D3d12Swapchain) {
+    // Wait for any in-flight graphics queue work referencing backbuffers before releasing them.
+    let shared = self.dev.get();
+    let last = shared.gfx_fence.last_signaled.load();
+    if (last > 0 && shared.lost_code.load() == 0) {
+        discard wait_fence_slot(shared, &shared.gfx_fence, last, 0xFFFFFFFFFFFFFFFF);
+    }
+    d3d12_reap_store(shared);
+    d3d12_clear_swapchain_slots(shared, &mut self.tex_slots, &mut self.view_slots);
+    self.buffers.clear();
+}
+
+// Escape hatch accessors for G2.2/G2.3/G4 interop.
+pub fn D3d12Device.raw_device(self: &D3d12Device): &Com<d3d::ID3D12Device> from self {
+    return &self.shared.get().device;
+}
+
+pub fn D3d12Device.raw_factory(self: &D3d12Device): &Com<d3d::IDXGIFactory4> from self {
+    return &self.shared.get().factory;
+}
+
+pub fn D3d12Queue.raw_queue(self: &D3d12Queue): &Com<d3d::ID3D12CommandQueue> from self {
+    return &self.queue;
+}
+
+pub fn open_dll(name: StringView): Library fails GpuError {
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => {
+                return ok(move lib);
+            },
+            err(_) => {
+                return err(GpuError.library_unavailable);
+            },
+        }
+    }
+}
+
+pub fn load_sym<F>(lib: &Library, name: StringView): F fails GpuError {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => {
+                return ok(s.get());
+            },
+            err(_) => {
+                return err(GpuError.library_unavailable);
+            },
+        }
+    }
+}
+
+pub fn map_hr(hr: com::HResult, site: u32): GpuError {
+    let c = hr.code();
+    if (c == DXGI_ERROR_DEVICE_HUNG) {
+        return GpuError.device_lost { reason: LostReason.hung };
+    }
+    if (c == DXGI_ERROR_DEVICE_RESET) {
+        return GpuError.device_lost { reason: LostReason.reset };
+    }
+    if (c == DXGI_ERROR_DRIVER_INTERNAL) {
+        return GpuError.device_lost { reason: LostReason.driver_internal };
+    }
+    if (c == DXGI_ERROR_DEVICE_REMOVED) {
+        return GpuError.device_lost { reason: LostReason.unknown };
+    }
+    if (c == E_OUTOFMEMORY) {
+        return GpuError.out_of_memory { kind: MemoryKind.device };
+    }
+    return native_err(BACKEND_D3D12, c, site);
+}
+
+pub fn lost_reason_from_code(code: u32): LostReason? {
+    return match code {
+        0 => null,
+        1 => LostReason.unknown,
+        2 => LostReason.hung,
+        3 => LostReason.reset,
+        4 => LostReason.oom,
+        5 => LostReason.driver_internal,
+        _ => LostReason.unknown,
+    };
+}
+
+pub fn code_from_removed_hr(hr_code: i32): u32 {
+    if (hr_code == DXGI_ERROR_DEVICE_HUNG) { return 2; }
+    if (hr_code == DXGI_ERROR_DEVICE_RESET) { return 3; }
+    if (hr_code == E_OUTOFMEMORY) { return 4; }
+    if (hr_code == DXGI_ERROR_DRIVER_INTERNAL) { return 5; }
+    return 1;
+}
+
+pub fn latch_lost_from_hr(dev: &D3d12DeviceShared, hr_code: i32) {
+    if (hr_code == DXGI_ERROR_DEVICE_REMOVED
+        || hr_code == DXGI_ERROR_DEVICE_HUNG
+        || hr_code == DXGI_ERROR_DEVICE_RESET
+        || hr_code == DXGI_ERROR_DRIVER_INTERNAL
+        || hr_code == 0)
+    {
+        var eff = hr_code;
+        if (eff == DXGI_ERROR_DEVICE_REMOVED || eff == 0) {
+            match dev.device.get().GetDeviceRemovedReason() {
+                ok() => {},
+                err(reason_hr) => {
+                    eff = reason_hr.code();
+                },
+            }
+        }
+        let code = code_from_removed_hr(eff);
+        discard dev.lost_code.compare_exchange(0, code);
+    }
+}
+
+pub fn device_lost_err_for(dev: &D3d12DeviceShared): GpuError {
+    if let reason = lost_reason_from_code(dev.lost_code.load()) {
+        return GpuError.device_lost { reason: reason };
+    }
+    return GpuError.device_lost { reason: LostReason.unknown };
+}
+
+pub fn copy_wide_adapter_name(wide: &u16[128], dst: &mut u8[128]): u32 {
+    var len: u32 = 0;
+    for (var i: usize = 0; i < 128; i += 1) {
+        let u = (*wide)[i];
+        if (u == 0) {
+            break;
+        }
+        if (u >= 32 && u <= 126) {
+            (*dst)[i] = u as u8;
+        } else {
+            (*dst)[i] = 63; // '?'
+        }
+        len = (i + 1) as u32;
+    }
+    return len;
+}
+
+pub fn make_fence_slot(
+    device: &Com<d3d::ID3D12Device>,
+    fn_create_event: FnCreateEventW,
+): FenceSlot fails GpuError {
+    var fence_opt: Com<d3d::ID3D12Fence>? = null;
+    match device.get().CreateFence<d3d::ID3D12Fence>(
+        0,
+        d3d::D3D12_FENCE_FLAGS.D3D12_FENCE_FLAG_NONE,
+    ) {
+        ok(f) => {
+            fence_opt = move f;
+        },
+        err(hr) => {
+            return err(map_hr(hr, 10));
+        },
+    }
+    if let fence = move fence_opt {
+        unsafe {
+            if let ev = fn_create_event(null, 0, 0, null) {
+                let raw_handle = memory::transmute<usize>(ev);
+                return ok(FenceSlot {
+                    wait_event: Mutex<WaitHandle>.new(WaitHandle.from_raw(raw_handle)),
+                    fence: move fence,
+                    last_signaled: Atomic<u64>.new(0),
+                    pending_events: Mutex<ArrayList<PendingFenceEvent>>.new(ArrayList<PendingFenceEvent>.new()),
+                });
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 11));
+}
+
+pub fn fence_slot_for(dev: &D3d12DeviceShared, q_id: QueueId): (&FenceSlot)? from dev {
+    if (q_id.repr() == 0) {
+        return &dev.gfx_fence;
+    }
+    if (q_id.repr() == 1) {
+        if let cf = &dev.compute_fence {
+            return cf;
+        }
+        return null;
+    }
+    if (q_id.repr() == 2) {
+        if let xf = &dev.copy_fence {
+            return xf;
+        }
+        return null;
+    }
+    return null;
+}
+
+pub fn wait_fence_slot(dev: &D3d12DeviceShared, slot: &FenceSlot, target: u64, timeout_ns: u64): bool fails GpuError {
+    let initial = slot.fence.get().GetCompletedValue();
+    if (initial == FENCE_DEVICE_REMOVED) {
+        latch_lost_from_hr(dev, 0);
+        return err(device_lost_err_for(dev));
+    }
+    if (initial >= target) {
+        return ok(true);
+    }
+    if (timeout_ns == 0) {
+        return ok(false);
+    }
+    let fn_reset_event = dev.dlls.get().fn_reset_event;
+    let infinite = timeout_ns == 0xFFFFFFFFFFFFFFFF;
+    let guard = slot.wait_event.lock();
+    let raw_ev = guard.get().as_raw();
+
+    var stale_retries: u32 = 0;
+    while (true) {
+        let cur = slot.fence.get().GetCompletedValue();
+        if (cur == FENCE_DEVICE_REMOVED) {
+            latch_lost_from_hr(dev, 0);
+            return err(device_lost_err_for(dev));
+        }
+        if (cur >= target) {
+            return ok(true);
+        }
+        // Reset stale auto-reset signal from any previously timed-out wait before re-arming.
+        unsafe {
+            let ev_ptr = memory::with_exposed_provenance<void>(raw_ev);
+            discard fn_reset_event(ev_ptr);
+            match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 20));
+                },
+            }
+        }
+        var signalled = false;
+        if (infinite) {
+            match guard.get().wait_forever() {
+                ok() => {
+                    signalled = true;
+                },
+                err(_) => {
+                    return err(native_err(BACKEND_D3D12, com::E_FAIL, 21));
+                },
+            }
+        } else {
+            match guard.get().wait(Duration.from_nanos(timeout_ns)) {
+                ok(res) => {
+                    signalled = res == WaitResult.signalled;
+                },
+                err(_) => {
+                    return err(native_err(BACKEND_D3D12, com::E_FAIL, 22));
+                },
+            }
+        }
+        let after = slot.fence.get().GetCompletedValue();
+        if (after == FENCE_DEVICE_REMOVED) {
+            latch_lost_from_hr(dev, 0);
+            return err(device_lost_err_for(dev));
+        }
+        if (after >= target) {
+            return ok(true);
+        }
+        if (!infinite) {
+            if (!signalled || stale_retries >= 4) {
+                return ok(false);
+            }
+            stale_retries += 1;
+        }
+    }
+    return ok(false);
+}
+
+pub fn d3d12_probe_gpu_upload(dev: &Com<d3d::ID3D12Device>): bool {
+    var opt16 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS16>();
+    unsafe {
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS16,
+            (&raw mut opt16).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS16>() as u32,
+        ) {
+            ok() => { return opt16.GPUUploadHeapSupported != 0; },
+            err(_) => { return false; },
+        }
+    }
+}
+
+pub fn d3d12_probe_enhanced_barriers(dev: &Com<d3d::ID3D12Device>): bool {
+    var opt12 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS12>();
+    unsafe {
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS12,
+            (&raw mut opt12).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS12>() as u32,
+        ) {
+            ok() => { return opt12.EnhancedBarriersSupported != 0; },
+            err(_) => { return false; },
+        }
+    }
+}
+
+pub struct D3d12P4Caps {
+    pub wave_ops: bool;
+    pub wave_size_min: u32;
+    pub wave_size_max: u32;
+    pub shader_f16: bool;
+    pub ray_query: bool;
+    pub vrs_tier: u32;
+    pub vrs_tile_size: u32;
+    pub mesh_shader: bool;
+}
+
+pub fn d3d12_probe_p4(dev: &Com<d3d::ID3D12Device>): D3d12P4Caps {
+    var caps = D3d12P4Caps {
+        wave_ops: false,
+        wave_size_min: 0,
+        wave_size_max: 0,
+        shader_f16: false,
+        ray_query: false,
+        vrs_tier: 0,
+        vrs_tile_size: 0,
+        mesh_shader: false,
+    };
+    unsafe {
+        var opt1 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS1>();
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS1,
+            (&raw mut opt1).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS1>() as u32,
+        ) {
+            ok() => {
+                caps.wave_ops = opt1.WaveOps != 0;
+                caps.wave_size_min = opt1.WaveLaneCountMin;
+                caps.wave_size_max = opt1.WaveLaneCountMax;
+            },
+            err(_) => {},
+        }
+        var opt4 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS4>();
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS4,
+            (&raw mut opt4).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS4>() as u32,
+        ) {
+            ok() => { caps.shader_f16 = opt4.Native16BitShaderOpsSupported != 0; },
+            err(_) => {},
+        }
+        var opt5 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS5>();
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut opt5).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS5>() as u32,
+        ) {
+            ok() => {
+                caps.ray_query = opt5.RaytracingTier.raw() >= d3d::D3D12_RAYTRACING_TIER.D3D12_RAYTRACING_TIER_1_1.raw();
+            },
+            err(_) => {},
+        }
+        var opt6 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS6>();
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS6,
+            (&raw mut opt6).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS6>() as u32,
+        ) {
+            ok() => {
+                caps.vrs_tier = opt6.VariableShadingRateTier.raw() as u32;
+                caps.vrs_tile_size = opt6.ShadingRateImageTileSize;
+            },
+            err(_) => {},
+        }
+        var opt7 = memory::c_zeroed<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS7>();
+        match dev.get().CheckFeatureSupport(
+            d3d::D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS7,
+            (&raw mut opt7).cast<void>(),
+            memory::size_of<d3d::D3D12_FEATURE_DATA_D3D12_OPTIONS7>() as u32,
+        ) {
+            ok() => {
+                caps.mesh_shader = opt7.MeshShaderTier.raw() >= d3d::D3D12_MESH_SHADER_TIER.D3D12_MESH_SHADER_TIER_1.raw();
+            },
+            err(_) => {},
+        }
+    }
+    return caps;
+}
+
+pub struct D3d12SwapFormats {
+    pub buf: d3d::DXGI_FORMAT;
+    pub rtv: d3d::DXGI_FORMAT;
+}
+
+pub fn d3d12_alloc_rtv_slot(st: &mut D3d12Store): u32? {
+    while let s = st.free_rtv_slots.pop() {
+        let idx = s as usize;
+        if (idx < RTV_HEAP_CAPACITY && !st.rtv_used[idx]) {
+            st.rtv_used[idx] = true;
+            return s;
+        }
+    }
+    if (st.rtv_cursor < RTV_HEAP_CAPACITY) {
+        let idx = st.rtv_cursor;
+        st.rtv_cursor = st.rtv_cursor +% 1;
+        if (!st.rtv_used[idx]) {
+            st.rtv_used[idx] = true;
+            return idx as u32;
+        }
+    }
+    for (var s: usize = 0; s < RTV_HEAP_CAPACITY; s += 1) {
+        if (!st.rtv_used[s]) {
+            st.rtv_used[s] = true;
+            return s as u32;
+        }
+    }
+    return null;
+}
+
+pub fn d3d12_alloc_dsv_slot(st: &mut D3d12Store): u32? {
+    while let s = st.free_dsv_slots.pop() {
+        let idx = s as usize;
+        if (idx < DSV_HEAP_CAPACITY && !st.dsv_used[idx]) {
+            st.dsv_used[idx] = true;
+            return s;
+        }
+    }
+    if (st.dsv_cursor < DSV_HEAP_CAPACITY) {
+        let idx = st.dsv_cursor;
+        st.dsv_cursor = st.dsv_cursor +% 1;
+        if (!st.dsv_used[idx]) {
+            st.dsv_used[idx] = true;
+            return idx as u32;
+        }
+    }
+    for (var s: usize = 0; s < DSV_HEAP_CAPACITY; s += 1) {
+        if (!st.dsv_used[s]) {
+            st.dsv_used[s] = true;
+            return s as u32;
+        }
+    }
+    return null;
+}
+
+// =========================================================================
+// G2.3 D3D12 Resources, Views, Samplers, Pipelines, and D-C363 Command Lists
+// =========================================================================
+
+pub fn d3d12_format(fmt: Format): d3d::DXGI_FORMAT {
+    return match fmt {
+        .rgba8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        .rgba8_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        .bgra8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+        .bgra8_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+        .rgba16_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
+        .r32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT,
+        .rg32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT,
+        .rgb32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32B32_FLOAT,
+        .rgba32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT,
+        .d32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT,
+        .d24_unorm_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_D24_UNORM_S8_UINT,
+        .r8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R8_UNORM,
+        .rg8_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM,
+        .r16_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_UNORM,
+        .r16_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT,
+        .rg16_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT,
+        .rgb10a2_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_R10G10B10A2_UNORM,
+        .rg11b10_ufloat => d3d::DXGI_FORMAT.DXGI_FORMAT_R11G11B10_FLOAT,
+        .r32_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
+        .r32_sint => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_SINT,
+        .d32_float_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+        .bc1_rgba_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_BC1_UNORM,
+        .bc1_rgba_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_BC1_UNORM_SRGB,
+        .bc3_rgba_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM,
+        .bc3_rgba_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM_SRGB,
+        .bc4_r_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_BC4_UNORM,
+        .bc5_rg_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_BC5_UNORM,
+        .bc7_rgba_unorm => d3d::DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM,
+        .bc7_rgba_srgb => d3d::DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB,
+        .unknown => d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+    };
+}
+
+pub fn d3d12_depth_resource_format(fmt: Format, sampled: bool): d3d::DXGI_FORMAT {
+    if (sampled && fmt.is_depth()) {
+        return match fmt {
+            .d32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
+            .d24_unorm_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_R24G8_TYPELESS,
+            .d32_float_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_R32G8X24_TYPELESS,
+            _ => d3d12_format(fmt),
+        };
+    }
+    return d3d12_format(fmt);
+}
+
+pub fn d3d12_depth_srv_format(fmt: Format, aspect: TextureAspect): d3d::DXGI_FORMAT {
+    if (aspect == TextureAspect.stencil) {
+        return match fmt {
+            .d24_unorm_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_X24_TYPELESS_G8_UINT,
+            .d32_float_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_X32_TYPELESS_G8X24_UINT,
+            _ => d3d::DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+        };
+    }
+    return match fmt {
+        .d32_float => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT,
+        .d24_unorm_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+        .d32_float_s8_uint => d3d::DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
+        _ => d3d12_format(fmt),
+    };
+}
+
+pub fn d3d12_state(st: ResourceState, kind: QueueKind): d3d::D3D12_RESOURCE_STATES {
+    if (st == ResourceState.shader_read) {
+        if (kind == QueueKind.graphics) {
+            let bits = (d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.raw() as u32)
+                | (d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.raw() as u32);
+            return d3d::D3D12_RESOURCE_STATES.from_raw(bits as i32);
+        }
+        return d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    }
+    if (st == ResourceState.indirect_argument && kind == QueueKind.copy) {
+        return d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+    }
+    return match st {
+        .undefined => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        .common => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+        .render_target => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        .depth_write => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+        .depth_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ,
+        .shader_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+        .unordered_access => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        .copy_src => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE,
+        .copy_dst => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+        .present => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+        .vertex_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+        .index_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDEX_BUFFER,
+        .uniform_buffer => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+        .indirect_argument => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,
+        .accel_struct_read => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+        .accel_struct_write => d3d::D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+    };
+}
+
+pub fn d3d12_eb_layout(st: ResourceState, kind: QueueKind): d3d::D3D12_BARRIER_LAYOUT {
+    if (st == ResourceState.undefined) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_UNDEFINED; }
+    if (st == ResourceState.common) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON; }
+    if (st == ResourceState.present) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_PRESENT; }
+    if (st == ResourceState.copy_src) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COPY_SOURCE; }
+    if (st == ResourceState.copy_dst) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COPY_DEST; }
+    if (kind == QueueKind.copy) { return d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON; }
+    return match st {
+        .render_target => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+        .depth_write => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
+        .depth_read => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ,
+        .shader_read => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
+        .unordered_access => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS,
+        .undefined => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_UNDEFINED,
+        .common => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON,
+        .present => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_PRESENT,
+        .copy_src => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COPY_SOURCE,
+        .copy_dst => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COPY_DEST,
+        .vertex_buffer => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON,
+        .index_buffer => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON,
+        .uniform_buffer => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON,
+        .indirect_argument => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_COMMON,
+        .accel_struct_read => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_UNDEFINED,
+        .accel_struct_write => d3d::D3D12_BARRIER_LAYOUT.D3D12_BARRIER_LAYOUT_UNDEFINED,
+    };
+}
+
+pub fn d3d12_eb_sync(st: ResourceState, kind: QueueKind): d3d::D3D12_BARRIER_SYNC {
+    if (st == ResourceState.undefined || st == ResourceState.present) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_NONE;
+    }
+    if (st == ResourceState.common) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_ALL;
+    }
+    if (st == ResourceState.copy_src || st == ResourceState.copy_dst) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_COPY;
+    }
+    if (st == ResourceState.accel_struct_write) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE;
+    }
+    if (st == ResourceState.accel_struct_read) {
+        if (kind == QueueKind.compute) { return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_COMPUTE_SHADING; }
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_ALL_SHADING;
+    }
+    if (kind == QueueKind.copy) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_ALL;
+    }
+    if (st == ResourceState.render_target) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_RENDER_TARGET;
+    }
+    if (st == ResourceState.depth_write || st == ResourceState.depth_read) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_DEPTH_STENCIL;
+    }
+    if (st == ResourceState.index_buffer) {
+        if (kind == QueueKind.compute) { return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_ALL; }
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_INDEX_INPUT;
+    }
+    if (st == ResourceState.indirect_argument) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_EXECUTE_INDIRECT;
+    }
+    if (st == ResourceState.vertex_buffer) {
+        if (kind == QueueKind.compute) { return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_COMPUTE_SHADING; }
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_VERTEX_SHADING;
+    }
+    if (kind == QueueKind.compute) {
+        return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_COMPUTE_SHADING;
+    }
+    return d3d::D3D12_BARRIER_SYNC.D3D12_BARRIER_SYNC_ALL_SHADING;
+}
+
+pub fn d3d12_eb_access(st: ResourceState, kind: QueueKind): d3d::D3D12_BARRIER_ACCESS {
+    if (st == ResourceState.undefined || st == ResourceState.present) {
+        return d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_NO_ACCESS;
+    }
+    if (st == ResourceState.common) {
+        return d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COMMON;
+    }
+    if (st == ResourceState.copy_src) {
+        return d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COPY_SOURCE;
+    }
+    if (st == ResourceState.copy_dst) {
+        return d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COPY_DEST;
+    }
+    if (kind == QueueKind.copy) {
+        return d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COMMON;
+    }
+    return match st {
+        .undefined => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_NO_ACCESS,
+        .common => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COMMON,
+        .render_target => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_RENDER_TARGET,
+        .depth_write => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE,
+        .depth_read => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ,
+        .shader_read => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_SHADER_RESOURCE,
+        .unordered_access => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_UNORDERED_ACCESS,
+        .copy_src => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COPY_SOURCE,
+        .copy_dst => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_COPY_DEST,
+        .present => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_NO_ACCESS,
+        .vertex_buffer => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_VERTEX_BUFFER,
+        .index_buffer => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_INDEX_BUFFER,
+        .uniform_buffer => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_CONSTANT_BUFFER,
+        .indirect_argument => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT,
+        .accel_struct_read => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_READ,
+        .accel_struct_write => d3d::D3D12_BARRIER_ACCESS.D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE,
+    };
+}
+
+pub fn d3d12_blend_factor(f: BlendFactor): d3d::D3D12_BLEND {
+    return match f {
+        .zero => d3d::D3D12_BLEND.D3D12_BLEND_ZERO,
+        .one => d3d::D3D12_BLEND.D3D12_BLEND_ONE,
+        .src_color => d3d::D3D12_BLEND.D3D12_BLEND_SRC_COLOR,
+        .one_minus_src_color => d3d::D3D12_BLEND.D3D12_BLEND_INV_SRC_COLOR,
+        .dst_color => d3d::D3D12_BLEND.D3D12_BLEND_DEST_COLOR,
+        .one_minus_dst_color => d3d::D3D12_BLEND.D3D12_BLEND_INV_DEST_COLOR,
+        .src_alpha => d3d::D3D12_BLEND.D3D12_BLEND_SRC_ALPHA,
+        .one_minus_src_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA,
+        .dst_alpha => d3d::D3D12_BLEND.D3D12_BLEND_DEST_ALPHA,
+        .one_minus_dst_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_DEST_ALPHA,
+        .src_alpha_saturate => d3d::D3D12_BLEND.D3D12_BLEND_SRC_ALPHA_SAT,
+        .constant_color => d3d::D3D12_BLEND.D3D12_BLEND_BLEND_FACTOR,
+        .one_minus_constant_color => d3d::D3D12_BLEND.D3D12_BLEND_INV_BLEND_FACTOR,
+        .constant_alpha => d3d::D3D12_BLEND.D3D12_BLEND_BLEND_FACTOR,
+        .one_minus_constant_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_BLEND_FACTOR,
+        .src1_color => d3d::D3D12_BLEND.D3D12_BLEND_SRC1_COLOR,
+        .one_minus_src1_color => d3d::D3D12_BLEND.D3D12_BLEND_INV_SRC1_COLOR,
+        .src1_alpha => d3d::D3D12_BLEND.D3D12_BLEND_SRC1_ALPHA,
+        .one_minus_src1_alpha => d3d::D3D12_BLEND.D3D12_BLEND_INV_SRC1_ALPHA,
+    };
+}
+
+pub fn d3d12_stencil_op(op: StencilOp): d3d::D3D12_STENCIL_OP {
+    return match op {
+        .keep => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_KEEP,
+        .zero => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_ZERO,
+        .replace => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_REPLACE,
+        .inc_clamp => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_INCR_SAT,
+        .dec_clamp => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_DECR_SAT,
+        .invert => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_INVERT,
+        .inc_wrap => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_INCR,
+        .dec_wrap => d3d::D3D12_STENCIL_OP.D3D12_STENCIL_OP_DECR,
+    };
+}
+
+pub fn d3d12_blend_op(op: BlendOp): d3d::D3D12_BLEND_OP {
+    return match op {
+        .add => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+        .subtract => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_SUBTRACT,
+        .reverse_subtract => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_REV_SUBTRACT,
+        .min => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_MIN,
+        .max => d3d::D3D12_BLEND_OP.D3D12_BLEND_OP_MAX,
+    };
+}
+
+pub fn d3d12_compare_op(op: CompareOp): d3d::D3D12_COMPARISON_FUNC {
+    return match op {
+        .never => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NEVER,
+        .less => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS,
+        .equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_EQUAL,
+        .less_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS_EQUAL,
+        .greater => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_GREATER,
+        .not_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NOT_EQUAL,
+        .greater_equal => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_GREATER_EQUAL,
+        .always => d3d::D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
+    };
+}
+
+pub fn d3d12_cmd_list_type(kind: QueueKind): d3d::D3D12_COMMAND_LIST_TYPE {
+    return match kind {
+        .graphics => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+        .compute => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE,
+        .copy => d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COPY,
+    };
+}
+
+pub fn d3d12_retain<T: com::Interface>(cl: &mut D3d12CommandList, obj: &Com<T>) {
+    match obj.cast<d3d::IUnknown>() {
+        ok(u) => {
+            match cl.retained.try_push(move u) {
+                ok() => {},
+                err(e) => {
+                    if (cl.fault == null) {
+                        cl.fault = GpuError.alloc { cause: e };
+                    }
+                },
+            }
+        },
+        err(hr) => {
+            if (cl.fault == null) {
+                cl.fault = map_hr(hr, 60);
+            }
+        },
+    }
+}
+
+pub fn d3d12_recycle_cmd(dev: &D3d12DeviceShared, st: &mut D3d12Store, cmd: D3d12CommandList) {
+    if (dev.lost_code.load() != 0) {
+        return;
+    }
+    var c = move cmd;
+    c.retained.clear();
+    c.resolve_count = 0;
+    c.resolve_src = [null, null, null, null, null, null, null, null];
+    c.resolve_dst = [null, null, null, null, null, null, null, null];
+    let rec = D3d12RecycledCmd {
+        allocator: move c.allocator,
+        list: move c.list,
+        list4: move c.list4,
+        list5: move c.list5,
+        list6: move c.list6,
+        list7: move c.list7,
+    };
+    if (c.kind == QueueKind.graphics) {
+        if (st.free_gfx_cmds.len() < MAX_RECYCLED_CMDS_PER_QUEUE) {
+            discard st.free_gfx_cmds.try_push(move rec);
+        }
+    } else if (c.kind == QueueKind.compute) {
+        if (st.free_comp_cmds.len() < MAX_RECYCLED_CMDS_PER_QUEUE) {
+            discard st.free_comp_cmds.try_push(move rec);
+        }
+    } else {
+        if (st.free_copy_cmds.len() < MAX_RECYCLED_CMDS_PER_QUEUE) {
+            discard st.free_copy_cmds.try_push(move rec);
+        }
+    }
+}
+
+pub fn d3d12_reap_store(dev: &D3d12DeviceShared) {
+    let gfx_done = dev.gfx_fence.fence.get().GetCompletedValue();
+    if (gfx_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
+    var comp_done: u64 = 0;
+    if let cf = &dev.compute_fence {
+        comp_done = cf.fence.get().GetCompletedValue();
+        if (comp_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
+    }
+    var copy_done: u64 = 0;
+    if let xf = &dev.copy_fence {
+        copy_done = xf.fence.get().GetCompletedValue();
+        if (copy_done == FENCE_DEVICE_REMOVED) { latch_lost_from_hr(dev, 0); }
+    }
+    var g = dev.store.lock();
+    let st = g.get_mut();
+    var i: usize = 0;
+    while (i < st.in_flight.len()) {
+        var q_repr: u32 = 0;
+        var seq: u64 = 0;
+        unsafe {
+            let p = st.in_flight.as_slice().as_ptr().add(i);
+            q_repr = (*p).queue.repr();
+            seq = (*p).serial;
+        }
+        var done = gfx_done;
+        if (q_repr == 1) { done = comp_done; }
+        if (q_repr == 2) { done = copy_done; }
+        if (done != FENCE_DEVICE_REMOVED && seq <= done) {
+            let done_cmd = st.in_flight.swap_remove(i);
+            d3d12_recycle_cmd(dev, st, move done_cmd.cmd);
+        } else {
+            i = i +% 1;
+        }
+    }
+}
+
+pub fn d3d12_filter(sd: &SamplerExDesc): d3d::D3D12_FILTER {
+    var raw: u32 = 0;
+    if (sd.max_anisotropy > 1) {
+        raw = 84;
+        if (sd.mip_filter == FilterMode.linear) { raw = 85; }
+    } else {
+        if (sd.min_filter == FilterMode.linear) { raw += 16; }
+        if (sd.mag_filter == FilterMode.linear) { raw += 4; }
+        if (sd.mip_filter == FilterMode.linear) { raw += 1; }
+    }
+    if (sd.compare_enable) {
+        raw += 128;
+    }
+    return d3d::D3D12_FILTER.from_raw(raw as i32);
+}
+
+pub fn d3d12_address_mode(m: AddressMode): d3d::D3D12_TEXTURE_ADDRESS_MODE {
+    return match m {
+        .repeat => d3d::D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+        .clamp_to_edge => d3d::D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+        .mirrored_repeat => d3d::D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_MIRROR,
+        .clamp_to_border => d3d::D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+    };
+}
+
+pub struct D3d12RootSigResult {
+    pub root_sig: Com<d3d::ID3D12RootSignature>;
+    pub res_root_param: i32[4];
+    pub samp_root_param: i32[4];
+    pub dyn_count: u32[4];
+    pub dyn_root_param: i32[32];
+    pub bindless_tex_param: i32;
+    pub bindless_buf_param: i32;
+    pub bindless_samp_param: i32;
+}
+
+pub fn validate_dxil_container(blob: Slice<u8>): bool {
+    let max_blob: usize = 16 * 1024 * 1024;
+    if (blob.len() < 32 || blob.len() > max_blob) {
+        return false;
+    }
+    if (blob[0] != 0x44 || blob[1] != 0x58 || blob[2] != 0x42 || blob[3] != 0x43) {
+        return false;
+    }
+    var nonzero = false;
+    for (var i: usize = 4; i < 20; i += 1) {
+        if (blob[i] != 0) {
+            nonzero = true;
+            break;
+        }
+    }
+    if (!nonzero) {
+        return false;
+    }
+    let version = u32.from_le_bytes([blob[20], blob[21], blob[22], blob[23]]);
+    if (version != 1) {
+        return false;
+    }
+    let len_u64 = blob.len() as u64;
+    let header_size = u32.from_le_bytes([blob[24], blob[25], blob[26], blob[27]]) as u64;
+    if (header_size != len_u64) {
+        return false;
+    }
+    let part_count = u32.from_le_bytes([blob[28], blob[29], blob[30], blob[31]]) as u64;
+    if (part_count == 0 || part_count > 64) {
+        return false;
+    }
+    let table_end: u64 = 32 + part_count * 4;
+    if (table_end > len_u64) {
+        return false;
+    }
+    var min_next_off: u64 = table_end;
+    var has_shader_part = false;
+    for (var i: u64 = 0; i < part_count; i += 1) {
+        let pos = (32 + i * 4) as usize;
+        let off = u32.from_le_bytes([blob[pos], blob[pos + 1], blob[pos + 2], blob[pos + 3]]) as u64;
+        if (off < min_next_off || off + 8 > len_u64) {
+            return false;
+        }
+        let p = off as usize;
+        let part_size = u32.from_le_bytes([blob[p + 4], blob[p + 5], blob[p + 6], blob[p + 7]]) as u64;
+        if (part_size > len_u64 - (off + 8)) {
+            return false;
+        }
+        min_next_off = off + 8 + part_size;
+        // Require at least one DXIL / SHDR / SHEX bytecode chunk.
+        let b0 = blob[p];
+        let b1 = blob[p + 1];
+        let b2 = blob[p + 2];
+        let b3 = blob[p + 3];
+        let is_dxil = (b0 == 0x44 && b1 == 0x58 && b2 == 0x49 && b3 == 0x4C);
+        let is_shdr = (b0 == 0x53 && b1 == 0x48 && b2 == 0x44 && b3 == 0x52);
+        let is_shex = (b0 == 0x53 && b1 == 0x48 && b2 == 0x45 && b3 == 0x58);
+        if ((is_dxil || is_shdr || is_shex) && part_size >= 4) {
+            has_shader_part = true;
+        }
+    }
+    return has_shader_part;
+}
+
+pub fn d3d12_retain_swapchain_tex(dev: &D3d12DeviceShared, cl: &mut D3d12CommandList, slot: u32, gen: u32) {
+    let g = dev.store.lock();
+    let st = g.get();
+    if ((slot as usize) < st.textures.len() && st.textures[slot as usize].alive && st.textures[slot as usize].generation == gen) {
+        if let r = &st.textures[slot as usize].res {
+            d3d12_retain<d3d::ID3D12Resource>(cl, r);
+        }
+    }
+}
+
+pub fn d3d12_retain_swapchain_view(dev: &D3d12DeviceShared, cl: &mut D3d12CommandList, slot: u32, gen: u32) {
+    let g = dev.store.lock();
+    let st = g.get();
+    if ((slot as usize) < st.views.len() && st.views[slot as usize].alive && st.views[slot as usize].generation == gen) {
+        if let r = &st.views[slot as usize].res {
+            d3d12_retain<d3d::ID3D12Resource>(cl, r);
+        }
+    }
+}
+
+pub const D3D12_CACHE_MAX_TOTAL_BYTES: usize = 60 * 1024 * 1024;
+
+pub unsafe fn adopt_com_ref<T: com::Interface>(raw_addr: usize): Com<T> {
+    unsafe {
+        let raw_ptr = memory::with_exposed_provenance<void>(raw_addr).cast<T>();
+        let tmp = Com<T>.from_raw(raw_ptr);
+        let cloned = tmp.clone();
+        discard (move tmp).into_raw();
+        return move cloned;
+    }
+}
+
+pub fn d3d12_alloc_bindless_slot(
+    slots: &mut ArrayList<D3d12BindlessSlot>,
+    free_list: &mut ArrayList<u32>,
+    max_cap: u32,
+): RawSlot fails GpuError {
+    while let fi = free_list.pop() {
+        let i = fi as usize;
+        if (i < slots.len() && !slots[i].alive) {
+            var gen = slots[i].generation +% 1;
+            if (gen == 0) { gen = 1; }
+            slots[i] = D3d12BindlessSlot { generation: gen, alive: true };
+            return ok(RawSlot { slot: fi, generation: gen });
+        }
+    }
+    if ((slots.len() as u32) >= max_cap) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let slot = slots.len() as u32;
+    try slots.try_push(D3d12BindlessSlot { generation: 1, alive: true });
+    return ok(RawSlot { slot: slot, generation: 1 });
+}
+
+pub fn d3d12_free_bindless_slot(
+    slots: &mut ArrayList<D3d12BindlessSlot>,
+    free_list: &mut ArrayList<u32>,
+    index: u32,
+    generation: u32,
+) {
+    let i = index as usize;
+    if (i < slots.len() && slots[i].alive && slots[i].generation == generation) {
+        slots[i].alive = false;
+        discard free_list.try_push(index);
+    }
+}

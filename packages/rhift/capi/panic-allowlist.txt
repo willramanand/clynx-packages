@@ -36,10 +36,10 @@ rhift::core::DeviceCore.collect_retired: loop index bounded by retired entry cou
 rhift::core::DeviceCore.retire_bind_group: parent_count bounded by 17-element parents array
 rhift::core::teardown_device: teardown loops bounded by drained.len()
 rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by live handle wrapper
-@target::os(windows) rhift::hal::d3d12::D3d12.queue_signal: monotonic u64 serial increment guarded against u64 overflow
-@target::os(windows) rhift::hal::d3d12::D3d12.queue_submit: fixed-size command list submission array bounded by batch len
-@target::os(windows) rhift::hal::d3d12::D3d12.swapchain_resize: constant DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (64) fits u32
-@target::os(windows) rhift::hal::d3d12::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingleObject C function pointers
+@target::os(windows) rhift::hal::d3d12::device::d3d12_queue_signal: monotonic u64 serial increment guarded against u64 overflow
+@target::os(windows) rhift::hal::d3d12::submit::d3d12_queue_submit: fixed-size command list submission array bounded by batch len
+@target::os(windows) rhift::hal::d3d12::swapchain::d3d12_swapchain_resize: constant DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (64) fits u32
+@target::os(windows) rhift::hal::d3d12::state::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingleObject C function pointers
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present: calls generated DXGI Present COM vtable C function pointer
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present1: calls generated DXGI Present1 COM vtable C function pointer
 rhift::hal::null_backend::device::null_queue_signal: monotonic u64 serial increment guarded against u64 overflow

@@ -1,0 +1,1760 @@
+// Instance, adapter discovery, device creation/adoption, and fence sync for D3D12.
+@target::os("windows")
+module hal::d3d12::device;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import cache::sha256_hash;
+import slot_table::ChunkedSlots;
+import error::BACKEND_D3D12;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::unbox_raw;
+import rhift_d3d12::d3d12 as d3d;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::os::WaitHandle;
+import std::os::WaitResult;
+import std::os::wait;
+import std::task;
+import std::os::windows::com::Com;
+import std::os::windows::com;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::time::Duration;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasedKind;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BlendState;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::ColorTargets;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DepthStencilAttachment;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PipelineBindGroups;
+import types::RasterState;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureSubresourceRange;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShaderStage;
+import types::ShaderStageFlags;
+import types::StencilFaceState;
+import types::StencilOp;
+import types::StencilState;
+import types::SubresourceTextureBarrier;
+import types::Submission;
+import types::SwapchainExDesc;
+import types::Topology;
+import types::Viewport;
+import types::feature_set_t0;
+import hal::d3d12::state::AdapterEntry;
+import hal::d3d12::state::CBV_SRV_UAV_HEAP_CAPACITY;
+import hal::d3d12::state::D3D12_CACHE_MAX_TOTAL_BYTES;
+import hal::d3d12::state::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+import hal::d3d12::state::D3d12AccelFast;
+import hal::d3d12::state::D3d12AccelSlot;
+import hal::d3d12::state::D3d12BindlessSlot;
+import hal::d3d12::state::D3d12BufFast;
+import hal::d3d12::state::D3d12BufferSlot;
+import hal::d3d12::state::D3d12CachedPsoEntry;
+import hal::d3d12::state::D3d12CommandList;
+import hal::d3d12::state::D3d12CommandListRef;
+import hal::d3d12::state::D3d12CommandPool;
+import hal::d3d12::state::D3d12CommandPoolRef;
+import hal::d3d12::state::D3d12CustomSig;
+import hal::d3d12::state::D3d12Device;
+import hal::d3d12::state::D3d12DeviceRef;
+import hal::d3d12::state::D3d12DeviceShared;
+import hal::d3d12::state::D3d12Dlls;
+import hal::d3d12::state::D3d12GroupFast;
+import hal::d3d12::state::D3d12GroupSlot;
+import hal::d3d12::state::D3d12HeapSlot;
+import hal::d3d12::state::D3d12InFlightCmd;
+import hal::d3d12::state::D3d12Instance;
+import hal::d3d12::state::D3d12InstanceRef;
+import hal::d3d12::state::D3d12LayoutSlot;
+import hal::d3d12::state::D3d12P4Caps;
+import hal::d3d12::state::D3d12PipeFast;
+import hal::d3d12::state::D3d12PipelineCacheSlot;
+import hal::d3d12::state::D3d12PipelineSlot;
+import hal::d3d12::state::D3d12QueryPoolSlot;
+import hal::d3d12::state::D3d12Queue;
+import hal::d3d12::state::D3d12QueueRef;
+import hal::d3d12::state::D3d12RecycledCmd;
+import hal::d3d12::state::D3d12RootSigResult;
+import hal::d3d12::state::D3d12SamplerSlot;
+import hal::d3d12::state::D3d12Store;
+import hal::d3d12::state::D3d12SwapFormats;
+import hal::d3d12::state::D3d12Swapchain;
+import hal::d3d12::state::D3d12SwapchainRef;
+import hal::d3d12::state::D3d12TexFast;
+import hal::d3d12::state::D3d12TextureSlot;
+import hal::d3d12::state::D3d12ViewFast;
+import hal::d3d12::state::D3d12ViewSlot;
+import hal::d3d12::state::DSV_HEAP_CAPACITY;
+import hal::d3d12::state::DXGI_ADAPTER_FLAG_SOFTWARE;
+import hal::d3d12::state::DXGI_CREATE_FACTORY_DEBUG;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_HUNG;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_REMOVED;
+import hal::d3d12::state::DXGI_ERROR_DEVICE_RESET;
+import hal::d3d12::state::DXGI_ERROR_DRIVER_INTERNAL;
+import hal::d3d12::state::DXGI_MWA_NO_ALT_ENTER;
+import hal::d3d12::state::DXGI_PRESENT_TEST;
+import hal::d3d12::state::DXGI_STATUS_OCCLUDED;
+import hal::d3d12::state::DXGI_USAGE_RENDER_TARGET_OUTPUT;
+import hal::d3d12::state::E_OUTOFMEMORY;
+import hal::d3d12::state::FENCE_DEVICE_REMOVED;
+import hal::d3d12::state::FenceSlot;
+import hal::d3d12::state::FnCreateDXGIFactory2;
+import hal::d3d12::state::FnCreateEventW;
+import hal::d3d12::state::FnD3D12CreateDevice;
+import hal::d3d12::state::FnD3D12GetDebugInterface;
+import hal::d3d12::state::FnD3D12SerializeRootSignature;
+import hal::d3d12::state::FnD3D12SerializeVersionedRootSignature;
+import hal::d3d12::state::FnResetEvent;
+import hal::d3d12::state::MAX_RECYCLED_CMDS_PER_QUEUE;
+import hal::d3d12::state::PendingFenceEvent;
+import hal::d3d12::state::RTV_HEAP_CAPACITY;
+import hal::d3d12::state::SAMPLER_HEAP_CAPACITY;
+import hal::d3d12::state::SUBRESOURCE_ALL;
+import hal::d3d12::state::adopt_com_ref;
+import hal::d3d12::state::code_from_removed_hr;
+import hal::d3d12::state::copy_wide_adapter_name;
+import hal::d3d12::state::d3d12_address_mode;
+import hal::d3d12::state::d3d12_alloc_bindless_slot;
+import hal::d3d12::state::d3d12_alloc_dsv_slot;
+import hal::d3d12::state::d3d12_alloc_rtv_slot;
+import hal::d3d12::state::d3d12_blend_factor;
+import hal::d3d12::state::d3d12_blend_op;
+import hal::d3d12::state::d3d12_clear_swapchain_slots;
+import hal::d3d12::state::d3d12_cmd_list_type;
+import hal::d3d12::state::d3d12_compare_op;
+import hal::d3d12::state::d3d12_depth_resource_format;
+import hal::d3d12::state::d3d12_depth_srv_format;
+import hal::d3d12::state::d3d12_eb_access;
+import hal::d3d12::state::d3d12_eb_layout;
+import hal::d3d12::state::d3d12_eb_sync;
+import hal::d3d12::state::d3d12_filter;
+import hal::d3d12::state::d3d12_format;
+import hal::d3d12::state::d3d12_free_bindless_slot;
+import hal::d3d12::state::d3d12_probe_enhanced_barriers;
+import hal::d3d12::state::d3d12_probe_gpu_upload;
+import hal::d3d12::state::d3d12_probe_p4;
+import hal::d3d12::state::d3d12_reap_store;
+import hal::d3d12::state::d3d12_recycle_cmd;
+import hal::d3d12::state::d3d12_retain;
+import hal::d3d12::state::d3d12_retain_swapchain_tex;
+import hal::d3d12::state::d3d12_retain_swapchain_view;
+import hal::d3d12::state::d3d12_state;
+import hal::d3d12::state::d3d12_stencil_op;
+import hal::d3d12::state::device_lost_err_for;
+import hal::d3d12::state::fence_slot_for;
+import hal::d3d12::state::latch_lost_from_hr;
+import hal::d3d12::state::load_sym;
+import hal::d3d12::state::lost_reason_from_code;
+import hal::d3d12::state::make_fence_slot;
+import hal::d3d12::state::map_hr;
+import hal::d3d12::state::open_dll;
+import hal::d3d12::state::validate_dxil_container;
+import hal::d3d12::state::wait_fence_slot;
+
+
+pub fn d3d12_kind(): Picked {
+    return Picked.d3d12;
+}
+
+pub fn d3d12_create_instance(desc: &InstanceDesc): D3d12InstanceRef fails GpuError {
+    let d3d12_dll = try open_dll("d3d12.dll");
+    let dxgi_dll = try open_dll("dxgi.dll");
+    let kernel32_dll = try open_dll("kernel32.dll");
+
+    let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
+    let fn_debug = try load_sym<FnD3D12GetDebugInterface>(&d3d12_dll, "D3D12GetDebugInterface");
+    let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
+    let fn_serialize_rs = try load_sym<FnD3D12SerializeRootSignature>(&d3d12_dll, "D3D12SerializeRootSignature");
+    let fn_serialize_ver_rs = try load_sym<FnD3D12SerializeVersionedRootSignature>(&d3d12_dll, "D3D12SerializeVersionedRootSignature");
+    let fn_create_event = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
+    let fn_reset_event = try load_sym<FnResetEvent>(&kernel32_dll, "ResetEvent");
+
+    let debug_enabled = match desc.debug {
+        .off => false,
+        .validation => true,
+        .gpu_validation => true,
+    };
+    let gpu_val = desc.debug == DebugLevel.gpu_validation;
+    let crash_info_enabled = desc.gpu_crash_info;
+
+    if (crash_info_enabled) {
+        var dred_out: void*? = null;
+        let dred_iid = d3d::ID3D12DeviceRemovedExtendedDataSettings.iid();
+        var dred_hr: i32 = 0;
+        unsafe {
+            dred_hr = fn_debug(&raw dred_iid, com::void_slot(&mut dred_out));
+            match Com<d3d::ID3D12DeviceRemovedExtendedDataSettings>.adopt_out(dred_hr, dred_out) {
+                ok(dred) => {
+                    dred.get().SetAutoBreadcrumbsEnablement(d3d::D3D12_DRED_ENABLEMENT.D3D12_DRED_ENABLEMENT_FORCED_ON);
+                    dred.get().SetPageFaultEnablement(d3d::D3D12_DRED_ENABLEMENT.D3D12_DRED_ENABLEMENT_FORCED_ON);
+                },
+                err(_) => {},
+            }
+        }
+    }
+
+    var factory_flags: u32 = 0;
+    if (debug_enabled) {
+        var dbg_out: void*? = null;
+        let dbg_iid = d3d::ID3D12Debug.iid();
+        var dbg_hr: i32 = 0;
+        unsafe {
+            dbg_hr = fn_debug(&raw dbg_iid, com::void_slot(&mut dbg_out));
+        }
+        unsafe {
+            match Com<d3d::ID3D12Debug>.adopt_out(dbg_hr, dbg_out) {
+                ok(dbg) => {
+                    dbg.get().EnableDebugLayer();
+                    if (gpu_val) {
+                        match dbg.cast<d3d::ID3D12Debug1>() {
+                            ok(dbg1) => {
+                                dbg1.get().SetEnableGPUBasedValidation(1);
+                            },
+                            err(_) => {},
+                        }
+                    }
+                },
+                err(_) => {
+                    return err(GpuError.validation_unavailable);
+                },
+            }
+        }
+        factory_flags = DXGI_CREATE_FACTORY_DEBUG;
+    }
+
+    var fac_out: void*? = null;
+    let fac_iid = d3d::IDXGIFactory4.iid();
+    var fac_hr: i32 = 0;
+    unsafe {
+        fac_hr = fn_factory(factory_flags, &raw fac_iid, com::void_slot(&mut fac_out));
+    }
+    var factory_opt: Com<d3d::IDXGIFactory4>? = null;
+    unsafe {
+        match Com<d3d::IDXGIFactory4>.adopt_out(fac_hr, fac_out) {
+            ok(f) => {
+                factory_opt = move f;
+            },
+            err(hr) => {
+                return err(map_hr(hr, 1));
+            },
+        }
+    }
+    if let factory = move factory_opt {
+        var tearing_supported = false;
+        match factory.cast<d3d::IDXGIFactory5>() {
+            ok(fac5) => {
+                var allow_t: u32 = 0;
+                unsafe {
+                    match fac5.get().CheckFeatureSupport(
+                        d3d::DXGI_FEATURE.DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                        (&raw mut allow_t).cast<void>(),
+                        4,
+                    ) {
+                        ok() => { tearing_supported = allow_t != 0; },
+                        err(_) => {},
+                    }
+                }
+            },
+            err(_) => {},
+        }
+        var entries = ArrayList<AdapterEntry>.new();
+        var infos = ArrayList<AdapterInfo>.new();
+        let dev_iid = d3d::ID3D12Device.iid();
+        let supported_base: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
+
+        var dxgi_idx: u32 = 0;
+        while (dxgi_idx < 32) {
+            match factory.get().EnumAdapters1(dxgi_idx) {
+                ok(adapter) => {
+                    var adesc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
+                    match adapter.get().GetDesc1(&mut adesc) {
+                        ok() => {
+                            let is_sw = (adesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+                            if (!is_sw) {
+                                match adapter.cast<d3d::IUnknown>() {
+                                    ok(unk) => {
+                                        var probe: i32 = -1;
+                                        unsafe {
+                                            probe = fn_create_dev(
+                                                unk.as_raw(),
+                                                d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                                                &raw dev_iid,
+                                                null,
+                                            );
+                                        }
+                                        if (probe >= 0) {
+                                            var has_gpu_upload = false;
+                                            var has_enhanced = false;
+                                            var p4 = D3d12P4Caps {
+                                                wave_ops: false,
+                                                wave_size_min: 0,
+                                                wave_size_max: 0,
+                                                shader_f16: false,
+                                                ray_query: false,
+                                                vrs_tier: 0,
+                                                vrs_tile_size: 0,
+                                                mesh_shader: false,
+                                            };
+                                            var probe_out: void*? = null;
+                                            var probe_hr: i32 = -1;
+                                            unsafe {
+                                                probe_hr = fn_create_dev(
+                                                    unk.as_raw(),
+                                                    d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                                                    &raw dev_iid,
+                                                    com::void_slot(&mut probe_out),
+                                                );
+                                                if (probe_hr >= 0 && probe_out != null) {
+                                                    match Com<d3d::ID3D12Device>.adopt_out(probe_hr, probe_out) {
+                                                        ok(pdev) => {
+                                                            has_gpu_upload = d3d12_probe_gpu_upload(&pdev);
+                                                            has_enhanced = d3d12_probe_enhanced_barriers(&pdev);
+                                                            p4 = d3d12_probe_p4(&pdev);
+                                                        },
+                                                        err(_) => {},
+                                                    }
+                                                }
+                                            }
+                                            var hw_sup = supported_base;
+                                            if (p4.mesh_shader) { hw_sup.insert(.mesh_shader); }
+                                            if (p4.ray_query) { hw_sup.insert(.ray_query); }
+                                            if (p4.vrs_tier > 0) { hw_sup.insert(.vrs); }
+                                            var name_buf: u8[128] = [0; 128];
+                                            let name_len = copy_wide_adapter_name(&adesc.Description, &mut name_buf);
+                                            let luid_val: u64 = (adesc.AdapterLuid.LowPart as u64)
+                                                | ((adesc.AdapterLuid.HighPart as u32 as u64) << 32);
+                                            var akind = AdapterKind.discrete;
+                                            if (adesc.DedicatedVideoMemory < 512 * 1024 * 1024) {
+                                                akind = AdapterKind.integrated;
+                                            }
+                                            var hw_mesh_wgc: u32 = 0;
+                                            if (p4.mesh_shader) { hw_mesh_wgc = 65535; }
+                                            let info = AdapterInfo {
+                                                index: infos.len() as u32,
+                                                vendor: adesc.VendorId,
+                                                device: adesc.DeviceId,
+                                                luid: luid_val,
+                                                kind: akind,
+                                                name: name_buf,
+                                                name_len: name_len,
+                                                dedicated_video_memory: adesc.DedicatedVideoMemory,
+                                                limits: Limits {
+                                                    max_texture_2d: 16384,
+                                                    max_color_attachments: 8,
+                                                    max_push_constant_bytes: 128,
+                                                    max_uniform_buffer_range: 65536,
+                                                    min_uniform_buffer_align: 256,
+                                                    min_storage_buffer_align: 32,
+                                                    max_compute_workgroup_size_x: 1024,
+                                                    max_compute_workgroup_size_y: 1024,
+                                                    max_compute_workgroup_size_z: 64,
+                                                    max_bind_groups: 4,
+                                                    gpu_upload_heap: has_gpu_upload,
+                                                    bc_compression: true,
+                                                    sampler_anisotropy: true,
+                                                    independent_blend: true,
+                                                    dual_source_blend: true,
+                                                    multi_draw_indirect: true,
+                                                    depth_clamp: true,
+                                                    wireframe: true,
+                                                    hdr_swapchain: true,
+                                                    tearing_vrr: tearing_supported,
+                                                    max_bindless_textures: BINDLESS_MAX_TEXTURES,
+                                                    max_bindless_buffers: BINDLESS_MAX_BUFFERS,
+                                                    max_bindless_samplers: BINDLESS_MAX_SAMPLERS,
+                                                    enhanced_barriers: has_enhanced,
+                                                    async_compute_queue: true,
+                                                    dedicated_copy_queue: true,
+                                                    mesh_shader: p4.mesh_shader,
+                                                    task_shader: p4.mesh_shader,
+                                                    max_mesh_workgroup_count_x: hw_mesh_wgc,
+                                                    max_mesh_workgroup_count_y: hw_mesh_wgc,
+                                                    max_mesh_workgroup_count_z: hw_mesh_wgc,
+                                                    ray_query: p4.ray_query,
+                                                    accel_struct_scratch_align: 256,
+                                                    wave_ops: p4.wave_ops,
+                                                    wave_size_min: p4.wave_size_min,
+                                                    wave_size_max: p4.wave_size_max,
+                                                    shader_f16: p4.shader_f16,
+                                                    vrs_tier: p4.vrs_tier,
+                                                },
+                                                supported: hw_sup,
+                                            };
+                                            try infos.try_push(info);
+                                            try entries.try_push(AdapterEntry {
+                                                info: info,
+                                                subsys_id: adesc.SubSysId,
+                                                revision: adesc.Revision,
+                                                is_warp: false,
+                                                dxgi_index: dxgi_idx,
+                                            });
+                                        }
+                                    },
+                                    err(_) => {},
+                                }
+                            }
+                        },
+                        err(_) => {},
+                    }
+                },
+                err(_) => {
+                    break;
+                },
+            }
+            dxgi_idx += 1;
+        }
+
+        if (desc.allow_software) {
+            match factory.get().EnumWarpAdapter<d3d::IDXGIAdapter1>() {
+                ok(warp) => {
+                    var adesc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
+                    var name_buf: u8[128] = [0; 128];
+                    var name_len: u32 = 0;
+                    var vendor: u32 = 0x1414;
+                    var dev_id: u32 = 0x008C;
+                    var luid_opt: u64? = null;
+                    match warp.get().GetDesc1(&mut adesc) {
+                        ok() => {
+                            name_len = copy_wide_adapter_name(&adesc.Description, &mut name_buf);
+                            vendor = adesc.VendorId;
+                            dev_id = adesc.DeviceId;
+                            luid_opt = (adesc.AdapterLuid.LowPart as u64)
+                                | ((adesc.AdapterLuid.HighPart as u32 as u64) << 32);
+                        },
+                        err(_) => {},
+                    }
+                    var warp_enhanced = false;
+                    var warp_p4 = D3d12P4Caps {
+                        wave_ops: false,
+                        wave_size_min: 0,
+                        wave_size_max: 0,
+                        shader_f16: false,
+                        ray_query: false,
+                        vrs_tier: 0,
+                        vrs_tile_size: 0,
+                        mesh_shader: false,
+                    };
+                    match warp.cast<d3d::IUnknown>() {
+                        ok(wunk) => {
+                            var wp_out: void*? = null;
+                            var wp_hr: i32 = -1;
+                            unsafe {
+                                wp_hr = fn_create_dev(
+                                    wunk.as_raw(),
+                                    d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                                    &raw dev_iid,
+                                    com::void_slot(&mut wp_out),
+                                );
+                                if (wp_hr >= 0 && wp_out != null) {
+                                    match Com<d3d::ID3D12Device>.adopt_out(wp_hr, wp_out) {
+                                        ok(wpdev) => {
+                                            warp_enhanced = d3d12_probe_enhanced_barriers(&wpdev);
+                                            warp_p4 = d3d12_probe_p4(&wpdev);
+                                        },
+                                        err(_) => {},
+                                    }
+                                }
+                            }
+                        },
+                        err(_) => {},
+                    }
+                    var warp_sup = supported_base;
+                    if (warp_p4.mesh_shader) { warp_sup.insert(.mesh_shader); }
+                    if (warp_p4.ray_query) { warp_sup.insert(.ray_query); }
+                    if (warp_p4.vrs_tier > 0) { warp_sup.insert(.vrs); }
+                    var warp_mesh_wgc: u32 = 0;
+                    if (warp_p4.mesh_shader) { warp_mesh_wgc = 65535; }
+                    let info = AdapterInfo {
+                        index: infos.len() as u32,
+                        vendor: vendor,
+                        device: dev_id,
+                        luid: luid_opt,
+                        kind: AdapterKind.software,
+                        name: name_buf,
+                        name_len: name_len,
+                        dedicated_video_memory: 0,
+                        limits: Limits {
+                            max_texture_2d: 16384,
+                            bc_compression: true,
+                            sampler_anisotropy: true,
+                            independent_blend: true,
+                            dual_source_blend: true,
+                            multi_draw_indirect: true,
+                            depth_clamp: true,
+                            wireframe: true,
+                            hdr_swapchain: true,
+                            tearing_vrr: tearing_supported,
+                            max_bindless_textures: BINDLESS_MAX_TEXTURES,
+                            max_bindless_buffers: BINDLESS_MAX_BUFFERS,
+                            max_bindless_samplers: BINDLESS_MAX_SAMPLERS,
+                            enhanced_barriers: warp_enhanced,
+                            async_compute_queue: true,
+                            dedicated_copy_queue: true,
+                            mesh_shader: warp_p4.mesh_shader,
+                            task_shader: warp_p4.mesh_shader,
+                            max_mesh_workgroup_count_x: warp_mesh_wgc,
+                            max_mesh_workgroup_count_y: warp_mesh_wgc,
+                            max_mesh_workgroup_count_z: warp_mesh_wgc,
+                            ray_query: warp_p4.ray_query,
+                            accel_struct_scratch_align: 256,
+                            wave_ops: warp_p4.wave_ops,
+                            wave_size_min: warp_p4.wave_size_min,
+                            wave_size_max: warp_p4.wave_size_max,
+                            shader_f16: warp_p4.shader_f16,
+                            vrs_tier: warp_p4.vrs_tier,
+                            ..
+                        },
+                        supported: warp_sup,
+                    };
+                    try infos.try_push(info);
+                    try entries.try_push(AdapterEntry {
+                        info: info,
+                        subsys_id: adesc.SubSysId,
+                        revision: adesc.Revision,
+                        is_warp: true,
+                        dxgi_index: 0,
+                    });
+                },
+                err(_) => {},
+            }
+        }
+
+        if (infos.len() == 0) {
+            return err(GpuError.no_suitable_adapter);
+        }
+
+        let dlls = AtomicShared<D3d12Dlls>.new(D3d12Dlls {
+            d3d12_dll: move d3d12_dll,
+            dxgi_dll: move dxgi_dll,
+            kernel32_dll: move kernel32_dll,
+            fn_create_dev: fn_create_dev,
+            fn_serialize_rs: fn_serialize_rs,
+            fn_serialize_ver_rs: fn_serialize_ver_rs,
+            fn_create_event: fn_create_event,
+            fn_reset_event: fn_reset_event,
+        });
+
+        let raw = try box_raw<D3d12Instance>(D3d12Instance {
+            dlls: move dlls,
+            factory: move factory,
+            entries: move entries,
+            infos: move infos,
+            debug_enabled: debug_enabled,
+            crash_info_enabled: crash_info_enabled,
+        });
+        return ok(D3d12InstanceRef { ptr: raw });
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 2));
+}
+
+pub unsafe fn d3d12_adapters(inst: &D3d12InstanceRef): Slice<AdapterInfo> from inst {
+    unsafe {
+        let ip = inst.ptr;
+        let sl = (*ip).infos.as_slice();
+        return Slice<AdapterInfo>.from_raw_parts(inst, sl.as_ptr(), sl.len());
+    }
+}
+
+pub unsafe fn d3d12_open_device(
+    inst_raw: D3d12InstanceRef,
+    adapter_index: u32,
+    desc: &DeviceDesc,
+): OpenedDevice<D3d12DeviceRef, D3d12QueueRef> fails GpuError {
+    unsafe {
+        let inst = inst_raw.ptr;
+        if ((adapter_index as usize) >= (*inst).entries.len()) {
+            return err(GpuError.invalid { what: InvalidKind.adapter_index });
+        }
+        let entry = (*inst).entries[adapter_index as usize];
+        let dlls = (*inst).dlls.clone();
+        let fn_create_dev = dlls.get().fn_create_dev;
+        let fn_create_event = dlls.get().fn_create_event;
+
+        var adapter_unk_opt: Com<d3d::IUnknown>? = null;
+        if (entry.is_warp) {
+            match (*inst).factory.get().EnumWarpAdapter<d3d::IDXGIAdapter>() {
+                ok(warp) => {
+                    match warp.cast<d3d::IUnknown>() {
+                        ok(u) => { adapter_unk_opt = move u; },
+                        err(hr) => { return err(map_hr(hr, 3)); },
+                    }
+                },
+                err(hr) => { return err(map_hr(hr, 4)); },
+            }
+        } else {
+            match (*inst).factory.get().EnumAdapters1(entry.dxgi_index) {
+                ok(hw) => {
+                    match hw.cast<d3d::IUnknown>() {
+                        ok(u) => { adapter_unk_opt = move u; },
+                        err(hr) => { return err(map_hr(hr, 5)); },
+                    }
+                },
+                err(hr) => { return err(map_hr(hr, 6)); },
+            }
+        }
+
+        var dev_opt: Com<d3d::ID3D12Device>? = null;
+        if let adapter_unk = move adapter_unk_opt {
+            var dev_out: void*? = null;
+            let dev_iid = d3d::ID3D12Device.iid();
+            let hr = fn_create_dev(
+                adapter_unk.as_raw(),
+                d3d::D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0,
+                &raw dev_iid,
+                com::void_slot(&mut dev_out),
+            );
+            match Com<d3d::ID3D12Device>.adopt_out(hr, dev_out) {
+                ok(d) => { dev_opt = move d; },
+                err(hre) => { return err(map_hr(hre, 7)); },
+            }
+        }
+
+        if let device = move dev_opt {
+            if ((*inst).debug_enabled) {
+                match device.cast<d3d::ID3D12InfoQueue>() {
+                    ok(iq) => {
+                        var deny_ids: d3d::D3D12_MESSAGE_ID[2] = [
+                            d3d::D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
+                            d3d::D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE,
+                        ];
+                        var flt = memory::c_zeroed<d3d::D3D12_INFO_QUEUE_FILTER>();
+                        flt.DenyList.NumIDs = 2;
+                        flt.DenyList.pIDList = &raw mut deny_ids[0];
+                        match iq.get().AddStorageFilterEntries(&raw mut flt) {
+                            ok() => {},
+                            err(_) => {},
+                        }
+                    },
+                    err(_) => {},
+                }
+            }
+            let gfx_q_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+                Priority: 0,
+                Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                NodeMask: 0,
+            };
+            var gfx_com_opt: Com<d3d::ID3D12CommandQueue>? = null;
+            match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&gfx_q_desc) {
+                ok(q) => {
+                    gfx_com_opt = move q;
+                },
+                err(hr) => {
+                    return err(map_hr(hr, 8));
+                },
+            }
+            if let gfx_com = move gfx_com_opt {
+                let gfx_fence = try make_fence_slot(&device, fn_create_event);
+
+                var comp_guard = RawBoxGuard<D3d12Queue>.empty();
+                var compute_fence: FenceSlot? = null;
+                if (desc.queues.compute) {
+                    let cq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                        Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE,
+                        Priority: 0,
+                        Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                        NodeMask: 0,
+                    };
+                    match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&cq_desc) {
+                        ok(q) => {
+                            compute_fence = try make_fence_slot(&device, fn_create_event);
+                            comp_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
+                                id: QueueId.from_repr(1),
+                                kind: QueueKind.compute,
+                                queue: move q,
+                                next_serial: 1,
+                            });
+                        },
+                        err(hr) => { return err(map_hr(hr, 9)); },
+                    }
+                }
+
+                var copy_guard = RawBoxGuard<D3d12Queue>.empty();
+                var copy_fence: FenceSlot? = null;
+                if (desc.queues.copy) {
+                    let xq_desc = d3d::D3D12_COMMAND_QUEUE_DESC {
+                        Type: d3d::D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COPY,
+                        Priority: 0,
+                        Flags: d3d::D3D12_COMMAND_QUEUE_FLAGS.D3D12_COMMAND_QUEUE_FLAG_NONE,
+                        NodeMask: 0,
+                    };
+                    match device.get().CreateCommandQueue<d3d::ID3D12CommandQueue>(&xq_desc) {
+                        ok(q) => {
+                            copy_fence = try make_fence_slot(&device, fn_create_event);
+                            copy_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
+                                id: QueueId.from_repr(2),
+                                kind: QueueKind.copy,
+                                queue: move q,
+                                next_serial: 1,
+                            });
+                        },
+                        err(hr) => { return err(map_hr(hr, 12)); },
+                    }
+                }
+
+                let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                    NumDescriptors: RTV_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                };
+                var rtv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc) {
+                    ok(h) => { rtv_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 14)); },
+                }
+                let dsv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                    NumDescriptors: DSV_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                };
+                var dsv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&dsv_heap_desc) {
+                    ok(h) => { dsv_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 15)); },
+                }
+                let csu_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: CBV_SRV_UAV_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                };
+                var csu_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&csu_heap_desc) {
+                    ok(h) => { csu_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 16)); },
+                }
+                let smp_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                    NumDescriptors: SAMPLER_HEAP_CAPACITY as u32,
+                    Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                };
+                var smp_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+                match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&smp_heap_desc) {
+                    ok(h) => { smp_heap_opt = move h; },
+                    err(hr) => { return err(map_hr(hr, 17)); },
+                }
+                if let rtv_heap = move rtv_heap_opt {
+                    if let dsv_heap = move dsv_heap_opt {
+                        if let cbv_srv_uav_heap = move csu_heap_opt {
+                            if let sampler_heap = move smp_heap_opt {
+                                let rtv_stride = device.get().GetDescriptorHandleIncrementSize(
+                                    d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                                );
+                                let dsv_stride = device.get().GetDescriptorHandleIncrementSize(
+                                    d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                                );
+                                let csu_stride = device.get().GetDescriptorHandleIncrementSize(
+                                    d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                                );
+                                let smp_stride = device.get().GetDescriptorHandleIncrementSize(
+                                    d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                                );
+                                var mut_csu_alloc = try OffsetAllocator.new(CBV_SRV_UAV_HEAP_CAPACITY, 16384);
+                                var mut_smp_alloc = try OffsetAllocator.new(SAMPLER_HEAP_CAPACITY, 2048);
+                                let btex_ah = try mut_csu_alloc.allocate(BINDLESS_MAX_TEXTURES as u64, 1);
+                                let bbuf_ah = try mut_csu_alloc.allocate(BINDLESS_MAX_BUFFERS as u64, 1);
+                                let bsmp_ah = try mut_smp_alloc.allocate(BINDLESS_MAX_SAMPLERS as u64, 1);
+                                let csu_alloc = move mut_csu_alloc;
+                                let smp_alloc = move mut_smp_alloc;
+                                let bindless_tex_base = cbv_srv_uav_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + btex_ah.offset * (csu_stride as u64);
+                                let bindless_buf_base = cbv_srv_uav_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + bbuf_ah.offset * (csu_stride as u64);
+                                let bindless_samp_base = sampler_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + bsmp_ah.offset * (smp_stride as u64);
+                                let bindless_tex_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                    ptr: cbv_srv_uav_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + btex_ah.offset * (csu_stride as u64),
+                                };
+                                let bindless_buf_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                    ptr: cbv_srv_uav_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + bbuf_ah.offset * (csu_stride as u64),
+                                };
+                                let bindless_samp_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                    ptr: sampler_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + bsmp_ah.offset * (smp_stride as u64),
+                                };
+                                let csu_heap_raw = cbv_srv_uav_heap.as_raw();
+                                let smp_heap_raw = sampler_heap.as_raw();
+                                let gpu_upload_ok = d3d12_probe_gpu_upload(&device);
+                                let enhanced_barriers_ok = d3d12_probe_enhanced_barriers(&device);
+                                let p4 = d3d12_probe_p4(&device);
+
+                                var ts_freq: u64 = 0;
+                                var ts_period: f64 = 1.0;
+                                match gfx_com.get().GetTimestampFrequency(&mut ts_freq) {
+                                    ok() => {
+                                        if (ts_freq > 0) {
+                                            ts_period = 1000000000.0 / (ts_freq as f64);
+                                        }
+                                    },
+                                    err(_) => {},
+                                }
+
+                                var draw_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                                draw_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+                                let draw_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                    ByteStride: 16,
+                                    NumArgumentDescs: 1,
+                                    pArgumentDescs: &raw draw_arg,
+                                    NodeMask: 0,
+                                };
+                                var sig_draw_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                                match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw draw_sig_desc, null) {
+                                    ok(s) => { sig_draw_opt = move s; },
+                                    err(hr) => { return err(map_hr(hr, 18)); },
+                                }
+
+                                var idx_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                                idx_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+                                let idx_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                    ByteStride: 20,
+                                    NumArgumentDescs: 1,
+                                    pArgumentDescs: &raw idx_arg,
+                                    NodeMask: 0,
+                                };
+                                var sig_idx_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                                match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw idx_sig_desc, null) {
+                                    ok(s) => { sig_idx_opt = move s; },
+                                    err(hr) => { return err(map_hr(hr, 18)); },
+                                }
+
+                                var disp_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                                disp_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+                                let disp_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                    ByteStride: 12,
+                                    NumArgumentDescs: 1,
+                                    pArgumentDescs: &raw disp_arg,
+                                    NodeMask: 0,
+                                };
+                                var sig_disp_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                                match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw disp_sig_desc, null) {
+                                    ok(s) => { sig_disp_opt = move s; },
+                                    err(hr) => { return err(map_hr(hr, 18)); },
+                                }
+
+                                // Bind D3D12 cache fingerprint to stable hardware identity (VendorId, DeviceId,
+                                // SubSysId, Revision) rather than ephemeral per-boot AdapterLuid (Step 4 review #7).
+                                var fp_uuid: u8[16] = [0; 16];
+                                let vb = entry.info.vendor.to_le_bytes();
+                                let db = entry.info.device.to_le_bytes();
+                                let sb = entry.subsys_id.to_le_bytes();
+                                let rb = entry.revision.to_le_bytes();
+                                for (var bi: usize = 0; bi < 4; bi += 1) {
+                                    fp_uuid[0 + bi] = vb[bi];
+                                    fp_uuid[4 + bi] = db[bi];
+                                    fp_uuid[8 + bi] = sb[bi];
+                                    fp_uuid[12 + bi] = rb[bi];
+                                }
+                                let cache_fp = CacheFingerprint {
+                                    backend_id: BACKEND_D3D12,
+                                    vendor_id: entry.info.vendor,
+                                    device_id: entry.info.device,
+                                    driver_version: (entry.subsys_id ^ (entry.revision << 16)),
+                                    uuid: fp_uuid,
+                                };
+
+                                if let sig_draw = move sig_draw_opt {
+                                    if let sig_draw_indexed = move sig_idx_opt {
+                                        if let sig_dispatch = move sig_disp_opt {
+                                            var open_vrs_tier: u32 = 0;
+                                            if (desc.request.contains(.vrs)) { open_vrs_tier = p4.vrs_tier; }
+                                            let dev_shared = AtomicShared<D3d12DeviceShared>.new(D3d12DeviceShared {
+                                                dlls: move dlls,
+                                                factory: (*inst).factory.clone(),
+                                                device: move device,
+                                                sig_draw: move sig_draw,
+                                                sig_draw_indexed: move sig_draw_indexed,
+                                                sig_dispatch: move sig_dispatch,
+                                                csu_heap_raw: csu_heap_raw,
+                                                smp_heap_raw: smp_heap_raw,
+                                                bindless_tex_base: bindless_tex_base,
+                                                bindless_buf_base: bindless_buf_base,
+                                                bindless_samp_base: bindless_samp_base,
+                                                bindless_tex_gpu: bindless_tex_gpu,
+                                                bindless_buf_gpu: bindless_buf_gpu,
+                                                bindless_samp_gpu: bindless_samp_gpu,
+                                                gpu_upload_supported: gpu_upload_ok,
+                                                enhanced_barriers_supported: enhanced_barriers_ok,
+                                                mesh_shader_supported: p4.mesh_shader && desc.request.contains(.mesh_shader),
+                                                ray_query_supported: p4.ray_query && desc.request.contains(.ray_query),
+                                                vrs_tier: open_vrs_tier,
+                                                timestamp_period_ns: ts_period,
+                                                cache_fp: cache_fp,
+                                                gfx_fence: move gfx_fence,
+                                                compute_fence: move compute_fence,
+                                                copy_fence: move copy_fence,
+                                                debug_enabled: (*inst).debug_enabled,
+                                                crash_info_enabled: (*inst).crash_info_enabled,
+                                                lost_code: Atomic<u32>.new(0),
+                                                fast_buffers: ChunkedSlots<D3d12BufFast>.new(),
+                                                fast_textures: ChunkedSlots<D3d12TexFast>.new(),
+                                                fast_views: ChunkedSlots<D3d12ViewFast>.new(),
+                                                fast_groups: ChunkedSlots<D3d12GroupFast>.new(),
+                                                fast_gfx_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                                fast_comp_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                                fast_mesh_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                                fast_accels: ChunkedSlots<D3d12AccelFast>.new(),
+                                                store: Mutex<D3d12Store>.new(D3d12Store {
+                                                    rtv_heap: move rtv_heap,
+                                                    dsv_heap: move dsv_heap,
+                                                    cbv_srv_uav_heap: move cbv_srv_uav_heap,
+                                                    sampler_heap: move sampler_heap,
+                                                    rtv_stride: rtv_stride,
+                                                    dsv_stride: dsv_stride,
+                                                    cbv_srv_uav_stride: csu_stride,
+                                                    sampler_stride: smp_stride,
+                                                    rtv_used: [false; 1024],
+                                                    dsv_used: [false; 256],
+                                                    rtv_cursor: 0,
+                                                    dsv_cursor: 0,
+                                                    free_rtv_slots: ArrayList<u32>.new(),
+                                                    free_dsv_slots: ArrayList<u32>.new(),
+                                                    cbv_srv_uav_alloc: move csu_alloc,
+                                                    sampler_alloc: move smp_alloc,
+                                                    heaps: ArrayList<D3d12HeapSlot>.new(),
+                                                    free_heaps: ArrayList<u32>.new(),
+                                                    buffers: ArrayList<D3d12BufferSlot>.new(),
+                                                    free_buffers: ArrayList<u32>.new(),
+                                                    textures: ArrayList<D3d12TextureSlot>.new(),
+                                                    free_textures: ArrayList<u32>.new(),
+                                                    views: ArrayList<D3d12ViewSlot>.new(),
+                                                    free_views: ArrayList<u32>.new(),
+                                                    samplers: ArrayList<D3d12SamplerSlot>.new(),
+                                                    free_samplers: ArrayList<u32>.new(),
+                                                    layouts: ArrayList<D3d12LayoutSlot>.new(),
+                                                    free_layouts: ArrayList<u32>.new(),
+                                                    groups: ArrayList<D3d12GroupSlot>.new(),
+                                                    free_groups: ArrayList<u32>.new(),
+                                                    gfx_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                    free_gfx_pipelines: ArrayList<u32>.new(),
+                                                    compute_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                    free_compute_pipelines: ArrayList<u32>.new(),
+                                                    mesh_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                    free_mesh_pipelines: ArrayList<u32>.new(),
+                                                    accels: ArrayList<D3d12AccelSlot>.new(),
+                                                    free_accels: ArrayList<u32>.new(),
+                                                    query_pools: ArrayList<D3d12QueryPoolSlot>.new(),
+                                                    free_query_pools: ArrayList<u32>.new(),
+                                                    pipeline_caches: ArrayList<D3d12PipelineCacheSlot>.new(),
+                                                    free_pipeline_caches: ArrayList<u32>.new(),
+                                                    in_flight: ArrayList<D3d12InFlightCmd>.new(),
+                                                    in_flight_reserved: 0,
+                                                    free_gfx_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                    free_comp_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                    free_copy_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                    custom_draw_sigs: ArrayList<D3d12CustomSig>.new(),
+                                                    bindless_tex_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                    free_bindless_tex: ArrayList<u32>.new(),
+                                                    bindless_buf_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                    free_bindless_buf: ArrayList<u32>.new(),
+                                                    bindless_samp_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                    free_bindless_samp: ArrayList<u32>.new(),
+                                                }),
+                                            });
+                                            var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
+                                                shared: move dev_shared,
+                                            });
+                                            var gfx_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
+                                                id: QueueId.from_repr(0),
+                                                kind: QueueKind.graphics,
+                                                queue: move gfx_com,
+                                                next_serial: 1,
+                                            });
+
+                                            var compute_q: D3d12QueueRef? = null;
+                                            if let cp = comp_guard.take_ptr() { compute_q = D3d12QueueRef { ptr: cp }; }
+                                            var copy_q: D3d12QueueRef? = null;
+                                            if let xp = copy_guard.take_ptr() { copy_q = D3d12QueueRef { ptr: xp }; }
+
+                                            let granted = desc.request & entry.info.supported;
+                                            if let dev_ptr = dev_guard.take_ptr() {
+                                                if let gfx_ptr = gfx_guard.take_ptr() {
+                                                    return ok(OpenedDevice<D3d12DeviceRef, D3d12QueueRef> {
+                                                        device: D3d12DeviceRef { ptr: dev_ptr },
+                                                        graphics: D3d12QueueRef { ptr: gfx_ptr },
+                                                        compute: compute_q,
+                                                        copy: copy_q,
+                                                        granted: granted,
+                                                    });
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 13));
+}
+
+pub unsafe fn d3d12_queue_id(q: D3d12QueueRef): QueueId {
+    unsafe {
+        return (*q.ptr).id;
+    }
+}
+
+pub unsafe fn d3d12_queue_kind(q: D3d12QueueRef): QueueKind {
+    unsafe {
+        return (*q.ptr).kind;
+    }
+}
+
+pub unsafe fn d3d12_queue_signal(dev_raw: D3d12DeviceRef, q_raw: D3d12QueueRef): Serial fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if ((*q).next_serial >= FENCE_DEVICE_REMOVED - 1) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if let slot = fence_slot_for(dev, (*q).id) {
+            let target = (*q).next_serial;
+            match (*q).queue.get().Signal(slot.fence.as_raw(), target) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 30));
+                },
+            }
+            (*q).next_serial += 1;
+            slot.last_signaled.store(target);
+            return ok(Serial.from_repr(target));
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn d3d12_queue_wait_for(dev_raw: D3d12DeviceRef, q_raw: D3d12QueueRef, wait_on: Submission) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if (wait_on.serial.repr() == 0) {
+            return ok();
+        }
+        if let src_slot = fence_slot_for(dev, wait_on.queue) {
+            match (*q).queue.get().Wait(src_slot.fence.as_raw(), wait_on.serial.repr()) {
+                ok() => {
+                    return ok();
+                },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 31));
+                },
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn d3d12_queue_completed_serial(dev_raw: D3d12DeviceRef, q_id: QueueId): Serial {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let slot = fence_slot_for(dev, q_id) {
+            let v = slot.fence.get().GetCompletedValue();
+            if (v == FENCE_DEVICE_REMOVED) {
+                latch_lost_from_hr(dev, 0);
+                return Serial.from_repr(0);
+            }
+            return Serial.from_repr(v);
+        }
+    }
+    return Serial.from_repr(0);
+}
+
+pub unsafe fn d3d12_device_wait_serial(dev_raw: D3d12DeviceRef, sub: Submission, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if (sub.serial.repr() == 0) {
+            return ok(true);
+        }
+        if let slot = fence_slot_for(dev, sub.queue) {
+            return wait_fence_slot(dev, slot, sub.serial.repr(), timeout_ns);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn d3d12_device_arm_fence_event(
+    dev_raw: D3d12DeviceRef,
+    sub: Submission,
+    event: &AtomicShared<wait::WaitHandle>,
+): bool fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let target = sub.serial.repr();
+        if (target == 0) {
+            return ok(true);
+        }
+        if let slot = fence_slot_for(dev, sub.queue) {
+            let cur = slot.fence.get().GetCompletedValue();
+            if (cur == FENCE_DEVICE_REMOVED) {
+                latch_lost_from_hr(dev, 0);
+                return err(device_lost_err_for(dev));
+            }
+            if (cur >= target) {
+                return ok(true);
+            }
+            var g = slot.pending_events.lock();
+            let list = g.get_mut();
+            var i: usize = 0;
+            var already = false;
+            while (i < list.len()) {
+                if ((*list)[i].target <= cur) {
+                    discard list.swap_remove(i);
+                } else {
+                    if (AtomicShared<wait::WaitHandle>.ptr_eq(&(*list)[i].event, event)) {
+                        if ((*list)[i].target < target) {
+                            (*list)[i].target = target;
+                        }
+                        already = true;
+                    }
+                    i += 1;
+                }
+            }
+            if (!already) {
+                match list.try_push(PendingFenceEvent { target: target, event: event.clone() }) {
+                    ok() => {},
+                    err(_) => { return err(GpuError.out_of_memory { kind: MemoryKind.host }); },
+                }
+            }
+            let ev_ptr = memory::with_exposed_provenance<void>(event.get().as_raw());
+            match slot.fence.get().SetEventOnCompletion(target, ev_ptr) {
+                ok() => { return ok(false); },
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 24));
+                },
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+}
+
+pub unsafe fn d3d12_device_wait_idle(dev_raw: D3d12DeviceRef) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let gfx_last = dev.gfx_fence.last_signaled.load();
+        if (gfx_last > 0) {
+            if (!(try wait_fence_slot(dev, &dev.gfx_fence, gfx_last, 0xFFFFFFFFFFFFFFFF))) {
+                return err(GpuError.timeout);
+            }
+        }
+        if let cf = &dev.compute_fence {
+            let last = cf.last_signaled.load();
+            if (last > 0) {
+                if (!(try wait_fence_slot(dev, cf, last, 0xFFFFFFFFFFFFFFFF))) {
+                    return err(GpuError.timeout);
+                }
+            }
+        }
+        if let xf = &dev.copy_fence {
+            let last = xf.last_signaled.load();
+            if (last > 0) {
+                if (!(try wait_fence_slot(dev, xf, last, 0xFFFFFFFFFFFFFFFF))) {
+                    return err(GpuError.timeout);
+                }
+            }
+        }
+    }
+    return ok();
+}
+
+pub unsafe fn d3d12_device_debug_messages(dev_raw: D3d12DeviceRef): u64 {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (!dev.debug_enabled) {
+            return 0;
+        }
+        match dev.device.cast<d3d::ID3D12InfoQueue>() {
+            ok(iq) => {
+                return iq.get().GetNumStoredMessages();
+            },
+            err(_) => {
+                return 0;
+            },
+        }
+    }
+}
+
+pub unsafe fn d3d12_device_is_lost(dev_raw: D3d12DeviceRef): bool {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        return dev.lost_code.load() != 0;
+    }
+}
+
+pub unsafe fn d3d12_device_lost_reason(dev_raw: D3d12DeviceRef): LostReason? {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        return lost_reason_from_code(dev.lost_code.load());
+    }
+}
+
+pub unsafe fn d3d12_device_timestamp_period_ns(dev_raw: D3d12DeviceRef): f64 {
+    unsafe {
+        return (*dev_raw.ptr).shared.get().timestamp_period_ns;
+    }
+}
+
+pub unsafe fn d3d12_device_cache_fingerprint(dev_raw: D3d12DeviceRef): CacheFingerprint {
+    unsafe {
+        return (*dev_raw.ptr).shared.get().cache_fp;
+    }
+}
+
+pub unsafe fn d3d12_device_reap_completed(dev_raw: D3d12DeviceRef) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        d3d12_reap_store(dev);
+    }
+}
+
+pub unsafe fn d3d12_adopt_device(desc: &AdoptedDeviceDesc): OpenedDevice<D3d12DeviceRef, D3d12QueueRef> fails GpuError {
+    if (desc.native_device == 0 || desc.native_graphics_queue == 0) {
+        return err(GpuError.invalid { what: InvalidKind.null_handle });
+    }
+    let d3d12_dll = try open_dll("d3d12.dll");
+    let dxgi_dll = try open_dll("dxgi.dll");
+    let kernel32_dll = try open_dll("kernel32.dll");
+
+    let fn_factory = try load_sym<FnCreateDXGIFactory2>(&dxgi_dll, "CreateDXGIFactory2");
+    let fn_create_dev = try load_sym<FnD3D12CreateDevice>(&d3d12_dll, "D3D12CreateDevice");
+    let fn_serialize_rs = try load_sym<FnD3D12SerializeRootSignature>(&d3d12_dll, "D3D12SerializeRootSignature");
+    let fn_serialize_ver_rs = try load_sym<FnD3D12SerializeVersionedRootSignature>(&d3d12_dll, "D3D12SerializeVersionedRootSignature");
+    let fn_create_event = try load_sym<FnCreateEventW>(&kernel32_dll, "CreateEventW");
+    let fn_reset_event = try load_sym<FnResetEvent>(&kernel32_dll, "ResetEvent");
+
+    let debug_enabled = desc.debug != DebugLevel.off;
+    var factory_flags: u32 = 0;
+    if (debug_enabled) {
+        factory_flags = DXGI_CREATE_FACTORY_DEBUG;
+    }
+    var fac_out: void*? = null;
+    let fac_iid = d3d::IDXGIFactory4.iid();
+    var fac_hr: i32 = 0;
+    unsafe {
+        fac_hr = fn_factory(factory_flags, &raw fac_iid, com::void_slot(&mut fac_out));
+    }
+    var factory_opt: Com<d3d::IDXGIFactory4>? = null;
+    unsafe {
+        match Com<d3d::IDXGIFactory4>.adopt_out(fac_hr, fac_out) {
+            ok(f) => { factory_opt = move f; },
+            err(hr) => { return err(map_hr(hr, 90)); },
+        }
+    }
+    if let factory = move factory_opt {
+        unsafe {
+            let device = adopt_com_ref<d3d::ID3D12Device>(desc.native_device);
+            let gfx_com = adopt_com_ref<d3d::ID3D12CommandQueue>(desc.native_graphics_queue);
+            let gfx_fence = try make_fence_slot(&device, fn_create_event);
+
+            let rtv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                NumDescriptors: RTV_HEAP_CAPACITY as u32,
+                Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                NodeMask: 0,
+            };
+            var rtv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+            match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&rtv_heap_desc) {
+                ok(h) => { rtv_heap_opt = move h; },
+                err(hr) => { return err(map_hr(hr, 91)); },
+            }
+            let dsv_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                NumDescriptors: DSV_HEAP_CAPACITY as u32,
+                Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                NodeMask: 0,
+            };
+            var dsv_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+            match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&dsv_heap_desc) {
+                ok(h) => { dsv_heap_opt = move h; },
+                err(hr) => { return err(map_hr(hr, 92)); },
+            }
+            let csu_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                NumDescriptors: CBV_SRV_UAV_HEAP_CAPACITY as u32,
+                Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                NodeMask: 0,
+            };
+            var csu_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+            match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&csu_heap_desc) {
+                ok(h) => { csu_heap_opt = move h; },
+                err(hr) => { return err(map_hr(hr, 93)); },
+            }
+            let smp_heap_desc = d3d::D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                NumDescriptors: SAMPLER_HEAP_CAPACITY as u32,
+                Flags: d3d::D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                NodeMask: 0,
+            };
+            var smp_heap_opt: Com<d3d::ID3D12DescriptorHeap>? = null;
+            match device.get().CreateDescriptorHeap<d3d::ID3D12DescriptorHeap>(&smp_heap_desc) {
+                ok(h) => { smp_heap_opt = move h; },
+                err(hr) => { return err(map_hr(hr, 94)); },
+            }
+
+            if let rtv_heap = move rtv_heap_opt {
+                if let dsv_heap = move dsv_heap_opt {
+                    if let cbv_srv_uav_heap = move csu_heap_opt {
+                        if let sampler_heap = move smp_heap_opt {
+                            let rtv_stride = device.get().GetDescriptorHandleIncrementSize(
+                                d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                            );
+                            let dsv_stride = device.get().GetDescriptorHandleIncrementSize(
+                                d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                            );
+                            let csu_stride = device.get().GetDescriptorHandleIncrementSize(
+                                d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                            );
+                            let smp_stride = device.get().GetDescriptorHandleIncrementSize(
+                                d3d::D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                            );
+                            var mut_csu_alloc = try OffsetAllocator.new(CBV_SRV_UAV_HEAP_CAPACITY, 16384);
+                            var mut_smp_alloc = try OffsetAllocator.new(SAMPLER_HEAP_CAPACITY, 2048);
+                            let btex_ah = try mut_csu_alloc.allocate(BINDLESS_MAX_TEXTURES as u64, 1);
+                            let bbuf_ah = try mut_csu_alloc.allocate(BINDLESS_MAX_BUFFERS as u64, 1);
+                            let bsmp_ah = try mut_smp_alloc.allocate(BINDLESS_MAX_SAMPLERS as u64, 1);
+                            let csu_alloc = move mut_csu_alloc;
+                            let smp_alloc = move mut_smp_alloc;
+                            let bindless_tex_base = cbv_srv_uav_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + btex_ah.offset * (csu_stride as u64);
+                            let bindless_buf_base = cbv_srv_uav_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + bbuf_ah.offset * (csu_stride as u64);
+                            let bindless_samp_base = sampler_heap.get().GetCPUDescriptorHandleForHeapStart().ptr + bsmp_ah.offset * (smp_stride as u64);
+                            let bindless_tex_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                ptr: cbv_srv_uav_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + btex_ah.offset * (csu_stride as u64),
+                            };
+                            let bindless_buf_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                ptr: cbv_srv_uav_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + bbuf_ah.offset * (csu_stride as u64),
+                            };
+                            let bindless_samp_gpu = d3d::D3D12_GPU_DESCRIPTOR_HANDLE {
+                                ptr: sampler_heap.get().GetGPUDescriptorHandleForHeapStart().ptr + bsmp_ah.offset * (smp_stride as u64),
+                            };
+                            let csu_heap_raw = cbv_srv_uav_heap.as_raw();
+                            let smp_heap_raw = sampler_heap.as_raw();
+                            let gpu_upload_ok = d3d12_probe_gpu_upload(&device);
+                            let enhanced_barriers_ok = d3d12_probe_enhanced_barriers(&device);
+                            let p4 = d3d12_probe_p4(&device);
+
+                            var ts_freq: u64 = 0;
+                            var ts_period: f64 = 1.0;
+                            match gfx_com.get().GetTimestampFrequency(&mut ts_freq) {
+                                ok() => {
+                                    if (ts_freq > 0) {
+                                        ts_period = 1000000000.0 / (ts_freq as f64);
+                                    }
+                                },
+                                err(_) => {},
+                            }
+
+                            var draw_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                            draw_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+                            let draw_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                ByteStride: 16,
+                                NumArgumentDescs: 1,
+                                pArgumentDescs: &raw draw_arg,
+                                NodeMask: 0,
+                            };
+                            var sig_draw_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                            match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw draw_sig_desc, null) {
+                                ok(s) => { sig_draw_opt = move s; },
+                                err(hr) => { return err(map_hr(hr, 95)); },
+                            }
+                            var idx_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                            idx_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+                            let idx_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                ByteStride: 20,
+                                NumArgumentDescs: 1,
+                                pArgumentDescs: &raw idx_arg,
+                                NodeMask: 0,
+                            };
+                            var sig_idx_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                            match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw idx_sig_desc, null) {
+                                ok(s) => { sig_idx_opt = move s; },
+                                err(hr) => { return err(map_hr(hr, 95)); },
+                            }
+                            var disp_arg = memory::c_zeroed<d3d::D3D12_INDIRECT_ARGUMENT_DESC>();
+                            disp_arg.Type = d3d::D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+                            let disp_sig_desc = d3d::D3D12_COMMAND_SIGNATURE_DESC {
+                                ByteStride: 12,
+                                NumArgumentDescs: 1,
+                                pArgumentDescs: &raw disp_arg,
+                                NodeMask: 0,
+                            };
+                            var sig_disp_opt: Com<d3d::ID3D12CommandSignature>? = null;
+                            match device.get().CreateCommandSignature<d3d::ID3D12CommandSignature>(&raw disp_sig_desc, null) {
+                                ok(s) => { sig_disp_opt = move s; },
+                                err(hr) => { return err(map_hr(hr, 95)); },
+                            }
+
+                            if let sig_draw = move sig_draw_opt {
+                                if let sig_draw_indexed = move sig_idx_opt {
+                                    if let sig_dispatch = move sig_disp_opt {
+                                        let dlls = AtomicShared<D3d12Dlls>.new(D3d12Dlls {
+                                            d3d12_dll: move d3d12_dll,
+                                            dxgi_dll: move dxgi_dll,
+                                            kernel32_dll: move kernel32_dll,
+                                            fn_create_dev: fn_create_dev,
+                                            fn_serialize_rs: fn_serialize_rs,
+                                            fn_serialize_ver_rs: fn_serialize_ver_rs,
+                                            fn_create_event: fn_create_event,
+                                            fn_reset_event: fn_reset_event,
+                                        });
+                                        var fp_vendor: u32 = 0;
+                                        var fp_device: u32 = 0;
+                                        var fp_drv: u32 = 0;
+                                        var fp_uuid: u8[16] = [0; 16];
+                                        let luid = device.get().GetAdapterLuid();
+                                        match factory.get().EnumAdapterByLuid<d3d::IDXGIAdapter1>(luid) {
+                                            ok(adp) => {
+                                                var adesc = memory::c_zeroed<d3d::DXGI_ADAPTER_DESC1>();
+                                                match adp.get().GetDesc1(&mut adesc) {
+                                                    ok() => {
+                                                        fp_vendor = adesc.VendorId;
+                                                        fp_device = adesc.DeviceId;
+                                                        fp_drv = adesc.SubSysId ^ (adesc.Revision << 16);
+                                                        let vb = adesc.VendorId.to_le_bytes();
+                                                        let db = adesc.DeviceId.to_le_bytes();
+                                                        let sb = adesc.SubSysId.to_le_bytes();
+                                                        let rb = adesc.Revision.to_le_bytes();
+                                                        for (var bi: usize = 0; bi < 4; bi += 1) {
+                                                            fp_uuid[0 + bi] = vb[bi];
+                                                            fp_uuid[4 + bi] = db[bi];
+                                                            fp_uuid[8 + bi] = sb[bi];
+                                                            fp_uuid[12 + bi] = rb[bi];
+                                                        }
+                                                    },
+                                                    err(_) => {},
+                                                }
+                                            },
+                                            err(_) => {},
+                                        }
+                                        let cache_fp = CacheFingerprint {
+                                            backend_id: BACKEND_D3D12,
+                                            vendor_id: fp_vendor,
+                                            device_id: fp_device,
+                                            driver_version: fp_drv,
+                                            uuid: fp_uuid,
+                                        };
+                                        let dev_shared = AtomicShared<D3d12DeviceShared>.new(D3d12DeviceShared {
+                                            dlls: move dlls,
+                                            factory: move factory,
+                                            device: move device,
+                                            sig_draw: move sig_draw,
+                                            sig_draw_indexed: move sig_draw_indexed,
+                                            sig_dispatch: move sig_dispatch,
+                                            csu_heap_raw: csu_heap_raw,
+                                            smp_heap_raw: smp_heap_raw,
+                                            bindless_tex_base: bindless_tex_base,
+                                            bindless_buf_base: bindless_buf_base,
+                                            bindless_samp_base: bindless_samp_base,
+                                            bindless_tex_gpu: bindless_tex_gpu,
+                                            bindless_buf_gpu: bindless_buf_gpu,
+                                            bindless_samp_gpu: bindless_samp_gpu,
+                                            gpu_upload_supported: gpu_upload_ok,
+                                            enhanced_barriers_supported: enhanced_barriers_ok,
+                                            mesh_shader_supported: p4.mesh_shader,
+                                            ray_query_supported: p4.ray_query,
+                                            vrs_tier: p4.vrs_tier,
+                                            timestamp_period_ns: ts_period,
+                                            cache_fp: cache_fp,
+                                            gfx_fence: move gfx_fence,
+                                            compute_fence: null,
+                                            copy_fence: null,
+                                            debug_enabled: debug_enabled,
+                                            crash_info_enabled: false,
+                                            lost_code: Atomic<u32>.new(0),
+                                            fast_buffers: ChunkedSlots<D3d12BufFast>.new(),
+                                            fast_textures: ChunkedSlots<D3d12TexFast>.new(),
+                                            fast_views: ChunkedSlots<D3d12ViewFast>.new(),
+                                            fast_groups: ChunkedSlots<D3d12GroupFast>.new(),
+                                            fast_gfx_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                            fast_comp_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                            fast_mesh_pipelines: ChunkedSlots<D3d12PipeFast>.new(),
+                                            fast_accels: ChunkedSlots<D3d12AccelFast>.new(),
+                                            store: Mutex<D3d12Store>.new(D3d12Store {
+                                                rtv_heap: move rtv_heap,
+                                                dsv_heap: move dsv_heap,
+                                                cbv_srv_uav_heap: move cbv_srv_uav_heap,
+                                                sampler_heap: move sampler_heap,
+                                                rtv_stride: rtv_stride,
+                                                dsv_stride: dsv_stride,
+                                                cbv_srv_uav_stride: csu_stride,
+                                                sampler_stride: smp_stride,
+                                                rtv_used: [false; 1024],
+                                                dsv_used: [false; 256],
+                                                rtv_cursor: 0,
+                                                dsv_cursor: 0,
+                                                free_rtv_slots: ArrayList<u32>.new(),
+                                                free_dsv_slots: ArrayList<u32>.new(),
+                                                cbv_srv_uav_alloc: move csu_alloc,
+                                                sampler_alloc: move smp_alloc,
+                                                heaps: ArrayList<D3d12HeapSlot>.new(),
+                                                free_heaps: ArrayList<u32>.new(),
+                                                buffers: ArrayList<D3d12BufferSlot>.new(),
+                                                free_buffers: ArrayList<u32>.new(),
+                                                textures: ArrayList<D3d12TextureSlot>.new(),
+                                                free_textures: ArrayList<u32>.new(),
+                                                views: ArrayList<D3d12ViewSlot>.new(),
+                                                free_views: ArrayList<u32>.new(),
+                                                samplers: ArrayList<D3d12SamplerSlot>.new(),
+                                                free_samplers: ArrayList<u32>.new(),
+                                                layouts: ArrayList<D3d12LayoutSlot>.new(),
+                                                free_layouts: ArrayList<u32>.new(),
+                                                groups: ArrayList<D3d12GroupSlot>.new(),
+                                                free_groups: ArrayList<u32>.new(),
+                                                gfx_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                free_gfx_pipelines: ArrayList<u32>.new(),
+                                                compute_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                free_compute_pipelines: ArrayList<u32>.new(),
+                                                mesh_pipelines: ArrayList<D3d12PipelineSlot>.new(),
+                                                free_mesh_pipelines: ArrayList<u32>.new(),
+                                                accels: ArrayList<D3d12AccelSlot>.new(),
+                                                free_accels: ArrayList<u32>.new(),
+                                                query_pools: ArrayList<D3d12QueryPoolSlot>.new(),
+                                                free_query_pools: ArrayList<u32>.new(),
+                                                pipeline_caches: ArrayList<D3d12PipelineCacheSlot>.new(),
+                                                free_pipeline_caches: ArrayList<u32>.new(),
+                                                in_flight: ArrayList<D3d12InFlightCmd>.new(),
+                                                in_flight_reserved: 0,
+                                                free_gfx_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                free_comp_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                free_copy_cmds: ArrayList<D3d12RecycledCmd>.new(),
+                                                custom_draw_sigs: ArrayList<D3d12CustomSig>.new(),
+                                                bindless_tex_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                free_bindless_tex: ArrayList<u32>.new(),
+                                                bindless_buf_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                free_bindless_buf: ArrayList<u32>.new(),
+                                                bindless_samp_slots: ArrayList<D3d12BindlessSlot>.new(),
+                                                free_bindless_samp: ArrayList<u32>.new(),
+                                            }),
+                                        });
+                                        var dev_guard = try RawBoxGuard<D3d12Device>.new(D3d12Device {
+                                            shared: move dev_shared,
+                                        });
+                                        var gfx_guard = try RawBoxGuard<D3d12Queue>.new(D3d12Queue {
+                                            id: QueueId.from_repr(0),
+                                            kind: QueueKind.graphics,
+                                            queue: move gfx_com,
+                                            next_serial: 1,
+                                        });
+                                        var granted: FeatureSet = feature_set_t0() | .indirect_count | .bindless | .swapchain;
+                                        if (p4.mesh_shader) { granted.insert(.mesh_shader); }
+                                        if (p4.ray_query) { granted.insert(.ray_query); }
+                                        if (p4.vrs_tier > 0) { granted.insert(.vrs); }
+                                        if let dev_ptr = dev_guard.take_ptr() {
+                                            if let gfx_ptr = gfx_guard.take_ptr() {
+                                                return ok(OpenedDevice<D3d12DeviceRef, D3d12QueueRef> {
+                                                    device: D3d12DeviceRef { ptr: dev_ptr },
+                                                    graphics: D3d12QueueRef { ptr: gfx_ptr },
+                                                    compute: null,
+                                                    copy: null,
+                                                    granted: granted,
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return err(native_err(BACKEND_D3D12, com::E_FAIL, 96));
+}
+
+pub unsafe fn d3d12_destroy_queue(dev_raw: D3d12DeviceRef, q_raw: D3d12QueueRef) {
+    discard dev_raw;
+    unsafe {
+        discard unbox_raw<D3d12Queue>(q_raw.ptr);
+    }
+}
+
+pub unsafe fn d3d12_destroy_device(dev_raw: D3d12DeviceRef) {
+    unsafe {
+        discard unbox_raw<D3d12Device>(dev_raw.ptr);
+    }
+}
+
+pub unsafe fn d3d12_destroy_instance(inst_raw: D3d12InstanceRef) {
+    unsafe {
+        discard unbox_raw<D3d12Instance>(inst_raw.ptr);
+    }
+}
+
+pub unsafe fn d3d12_device_query_crash_report(dev_raw: D3d12DeviceRef): GpuCrashReport {
+    var report = GpuCrashReport.empty();
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (!dev.crash_info_enabled) {
+            return report;
+        }
+        var is_lost = dev.lost_code.load() != 0;
+        var reason_hr: u32 = 0;
+        match dev.device.get().GetDeviceRemovedReason() {
+            ok() => {},
+            err(hr) => {
+                is_lost = true;
+                reason_hr = hr.code() as u32;
+            },
+        }
+        if (!is_lost) {
+            return report;
+        }
+        match dev.device.cast<d3d::ID3D12DeviceRemovedExtendedData>() {
+            ok(dred) => {
+                report.available = true;
+                report.vendor_code = reason_hr;
+                var bc_out = memory::c_zeroed<d3d::D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT>();
+                match dred.get().GetAutoBreadcrumbsOutput(&raw mut bc_out) {
+                    ok() => {
+                        var node_opt = bc_out.pHeadAutoBreadcrumbNode;
+                        var guard_iter: u32 = 0;
+                        while let node_ptr = node_opt {
+                            if (guard_iter >= 64) { break; }
+                            guard_iter += 1;
+                            let n = *node_ptr;
+                            report.breadcrumb_count += n.BreadcrumbCount;
+                            if let last_ptr = n.pLastBreadcrumbValue {
+                                let completed = *last_ptr;
+                                if (completed > 0 && completed <= n.BreadcrumbCount) {
+                                    if let hist = n.pCommandHistory {
+                                        report.last_completed_op = (*hist.add((completed - 1) as usize)).raw() as u32;
+                                    }
+                                }
+                            }
+                            node_opt = n.pNext;
+                        }
+                    },
+                    err(_) => {},
+                }
+                var pf_out = memory::c_zeroed<d3d::D3D12_DRED_PAGE_FAULT_OUTPUT>();
+                match dred.get().GetPageFaultAllocationOutput(&raw mut pf_out) {
+                    ok() => {
+                        report.page_fault_va = pf_out.PageFaultVA;
+                    },
+                    err(_) => {},
+                }
+                let tag: StringView = "D3D12 DRED";
+                let bytes = tag.bytes();
+                let n = bytes.len();
+                for (var i: usize = 0; i < n; i += 1) {
+                    report.summary[i] = bytes[i];
+                }
+                report.summary_len = n as u32;
+            },
+            err(_) => {},
+        }
+    }
+    return report;
+}
