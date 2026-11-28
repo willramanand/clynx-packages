@@ -1,0 +1,413 @@
+// Placed GPU heap slot metadata and OffsetAllocator suballocation helpers for `core`.
+module core::heaps;
+
+import allocator::AllocHandle;
+import allocator::AllocStats;
+import allocator::OffsetAllocator;
+import core::validation::validate_texture_ex_desc;
+import error::GpuError;
+import error::InvalidKind;
+import hal::backend::Backend;
+import hal::backend::RawSlot;
+import retire::ResourceKind;
+import retire::RetireQueue;
+import std::collection::ArrayList;
+import std::sync::Mutex;
+import types::BufferDesc;
+import types::DeviceId;
+import types::GpuHeapDesc;
+import types::HeapKind;
+import types::MemoryUsage;
+import types::ResourceKey;
+import types::TextureExDesc;
+
+pub struct CoreHeapSlot {
+    pub alloc: OffsetAllocator;
+    pub size: u64;
+    pub memory: MemoryUsage;
+    pub kind: HeapKind;
+    pub slot: u32;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub fn free_heap_alloc(
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    heap_slot: u32,
+    heap_gen: u32,
+    ah: AllocHandle,
+) {
+    var g = heaps.lock();
+    let list = g.get_mut();
+    for (var i: usize = 0; i < list.len(); i += 1) {
+        if (list[i].alive && list[i].slot == heap_slot && list[i].generation == heap_gen) {
+            discard list[i].alloc.free(ah);
+            return;
+        }
+    }
+}
+
+pub fn alloc_in_heap_slot(
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    heap_slot: u32,
+    heap_gen: u32,
+    size: u64,
+    alignment: u64,
+): AllocHandle? fails GpuError {
+    var g = heaps.lock();
+    let list = g.get_mut();
+    for (var i: usize = 0; i < list.len(); i += 1) {
+        if (list[i].alive && list[i].slot == heap_slot && list[i].generation == heap_gen) {
+            return ok(try list[i].alloc.allocate(size, alignment));
+        }
+    }
+    return ok(null);
+}
+
+pub fn core_heap_stats(
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    heap_slot: u32,
+    heap_gen: u32,
+): AllocStats fails GpuError {
+    let g = heaps.lock();
+    let list = g.get();
+    for (var i: usize = 0; i < list.len(); i += 1) {
+        if (list[i].alive && list[i].slot == heap_slot && list[i].generation == heap_gen) {
+            return ok(list[i].alloc.stats());
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn core_create_heap_raw<B: Backend>(
+    dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    desc: GpuHeapDesc,
+    aligned_size: u64,
+): RawSlot fails GpuError {
+    let oa = try OffsetAllocator.new(aligned_size, 4096);
+    {
+        var g = heaps.lock();
+        try g.get_mut().try_reserve(1);
+    }
+    unsafe {
+        let rs = try B.create_heap(dev, &desc);
+        {
+            var rq = retire_q.lock();
+            match rq.get_mut().track(ResourceKind.heap, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_heap(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
+            }
+        }
+        var g = heaps.lock();
+        let list = g.get_mut();
+        var free_idx: usize? = null;
+        for (var i: usize = 0; i < list.len(); i += 1) {
+            if (!list[i].alive) {
+                free_idx = i;
+                break;
+            }
+        }
+        if let idx = free_idx {
+            list[idx] = CoreHeapSlot {
+                alloc: move oa,
+                size: aligned_size,
+                memory: desc.memory,
+                kind: desc.kind,
+                slot: rs.slot,
+                generation: rs.generation,
+                alive: true,
+            };
+        } else {
+            list.push_within_capacity(CoreHeapSlot {
+                alloc: move oa,
+                size: aligned_size,
+                memory: desc.memory,
+                kind: desc.kind,
+                slot: rs.slot,
+                generation: rs.generation,
+                alive: true,
+            });
+        }
+        return ok(rs);
+    }
+}
+
+pub fn rollback_placed_pin(
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    retire_q: &Mutex<RetireQueue>,
+    heap_slot: u32,
+    heap_gen: u32,
+    ah: AllocHandle?,
+) {
+    if let h = ah {
+        free_heap_alloc(heaps, heap_slot, heap_gen, h);
+    }
+    var rq = retire_q.lock();
+    discard rq.get_mut().unpin(ResourceKind.heap, heap_slot, heap_gen);
+}
+
+pub struct PlacedAllocResult {
+    pub slot: RawSlot;
+    pub alloc: AllocHandle;
+}
+
+pub fn core_create_buffer_in_heap_raw<B: Backend>(
+    dev_id: DeviceId,
+    dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    heap_key: ResourceKey,
+    heap_kind: HeapKind,
+    heap_memory: MemoryUsage,
+    desc: &BufferDesc,
+): PlacedAllocResult fails GpuError {
+    if (heap_key.device_id.repr() != dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (heap_kind != HeapKind.buffers || heap_memory != desc.memory) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let req = try B.buffer_alloc_requirements(dev, desc);
+        let ah_opt = try alloc_in_heap_slot(heaps, heap_key.slot, heap_key.generation, req.size, req.alignment);
+        if let ah = ah_opt {
+            var pinned = false;
+            {
+                var rq = retire_q.lock();
+                pinned = rq.get_mut().pin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+            }
+            if (!pinned) {
+                free_heap_alloc(heaps, heap_key.slot, heap_key.generation, ah);
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.create_buffer_placed(dev, heap_key.slot, heap_key.generation, ah.offset, desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    rollback_placed_pin(heaps, retire_q, heap_key.slot, heap_key.generation, ah);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                var track_err: GpuError? = null;
+                {
+                    var rq = retire_q.lock();
+                    match rq.get_mut().track(ResourceKind.buffer, rs.slot, rs.generation) {
+                        ok() => {},
+                        err(e) => { track_err = e; },
+                    }
+                }
+                if let e = track_err {
+                    B.destroy_buffer(dev, rs.slot, rs.generation);
+                    rollback_placed_pin(heaps, retire_q, heap_key.slot, heap_key.generation, ah);
+                    return err(e);
+                }
+                return ok(PlacedAllocResult { slot: rs, alloc: ah });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn core_create_texture_in_heap_raw<B: Backend>(
+    dev_id: DeviceId,
+    dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+    heap_key: ResourceKey,
+    heap_kind: HeapKind,
+    heap_memory: MemoryUsage,
+    desc: &TextureExDesc,
+): PlacedAllocResult fails GpuError {
+    if (heap_key.device_id.repr() != dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    try validate_texture_ex_desc(desc);
+    let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    if (heap_memory != MemoryUsage.device || heap_kind != need_kind) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let req = try B.texture_alloc_requirements(dev, desc);
+        let ah_opt = try alloc_in_heap_slot(heaps, heap_key.slot, heap_key.generation, req.size, req.alignment);
+        if let ah = ah_opt {
+            var pinned = false;
+            {
+                var rq = retire_q.lock();
+                pinned = rq.get_mut().pin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+            }
+            if (!pinned) {
+                free_heap_alloc(heaps, heap_key.slot, heap_key.generation, ah);
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            var rs_opt: RawSlot? = null;
+            match B.create_texture_placed(dev, heap_key.slot, heap_key.generation, ah.offset, desc) {
+                ok(r) => { rs_opt = r; },
+                err(e) => {
+                    rollback_placed_pin(heaps, retire_q, heap_key.slot, heap_key.generation, ah);
+                    return err(e);
+                },
+            }
+            if let rs = rs_opt {
+                var track_err: GpuError? = null;
+                {
+                    var rq = retire_q.lock();
+                    match rq.get_mut().track(ResourceKind.texture, rs.slot, rs.generation) {
+                        ok() => {},
+                        err(e) => { track_err = e; },
+                    }
+                }
+                if let e = track_err {
+                    B.destroy_texture(dev, rs.slot, rs.generation);
+                    rollback_placed_pin(heaps, retire_q, heap_key.slot, heap_key.generation, ah);
+                    return err(e);
+                }
+                return ok(PlacedAllocResult { slot: rs, alloc: ah });
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn core_create_buffer_at_heap_key_raw<B: Backend>(
+    dev_id: DeviceId,
+    dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+    heap_key: ResourceKey,
+    heap_size: u64,
+    heap_memory: MemoryUsage,
+    heap_kind: HeapKind,
+    offset: u64,
+    desc: &BufferDesc,
+): RawSlot fails GpuError {
+    if (heap_key.device_id.repr() != dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (desc.size == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (heap_kind != HeapKind.buffers || heap_memory != desc.memory) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let req = try B.buffer_alloc_requirements(dev, desc);
+        if (req.alignment > 0 && (offset % req.alignment) != 0) {
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+        if (offset > heap_size || req.size > heap_size - offset) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        var pinned = false;
+        {
+            var rq = retire_q.lock();
+            pinned = rq.get_mut().pin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+        }
+        if (!pinned) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        var rs_opt: RawSlot? = null;
+        match B.create_buffer_placed(dev, heap_key.slot, heap_key.generation, offset, desc) {
+            ok(r) => { rs_opt = r; },
+            err(e) => {
+                var rq = retire_q.lock();
+                discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                return err(e);
+            },
+        }
+        if let rs = rs_opt {
+            var track_err: GpuError? = null;
+            {
+                var rq = retire_q.lock();
+                match rq.get_mut().track(ResourceKind.buffer, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => { track_err = e; },
+                }
+            }
+            if let e = track_err {
+                B.destroy_buffer(dev, rs.slot, rs.generation);
+                var rq = retire_q.lock();
+                discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                return err(e);
+            }
+            return ok(rs);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+pub fn core_create_texture_at_heap_key_raw<B: Backend>(
+    dev_id: DeviceId,
+    dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+    heap_key: ResourceKey,
+    heap_size: u64,
+    heap_memory: MemoryUsage,
+    heap_kind: HeapKind,
+    offset: u64,
+    desc: &TextureExDesc,
+): RawSlot fails GpuError {
+    if (heap_key.device_id.repr() != dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    try validate_texture_ex_desc(desc);
+    let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    if (heap_memory != MemoryUsage.device || heap_kind != need_kind) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let req = try B.texture_alloc_requirements(dev, desc);
+        if (req.alignment > 0 && (offset % req.alignment) != 0) {
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+        if (offset > heap_size || req.size > heap_size - offset) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        var pinned = false;
+        {
+            var rq = retire_q.lock();
+            pinned = rq.get_mut().pin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+        }
+        if (!pinned) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        var rs_opt: RawSlot? = null;
+        match B.create_texture_placed(dev, heap_key.slot, heap_key.generation, offset, desc) {
+            ok(r) => { rs_opt = r; },
+            err(e) => {
+                var rq = retire_q.lock();
+                discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                return err(e);
+            },
+        }
+        if let rs = rs_opt {
+            var track_err: GpuError? = null;
+            {
+                var rq = retire_q.lock();
+                match rq.get_mut().track(ResourceKind.texture, rs.slot, rs.generation) {
+                    ok() => {},
+                    err(e) => { track_err = e; },
+                }
+            }
+            if let e = track_err {
+                B.destroy_texture(dev, rs.slot, rs.generation);
+                var rq = retire_q.lock();
+                discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
+                return err(e);
+            }
+            return ok(rs);
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}

@@ -12,6 +12,48 @@ import cache::PIPELINE_CACHE_MAX_BYTES;
 import cache::PipelineCacheStatus;
 import cache::load_cache_file;
 import cache::save_cache_file;
+import core::cmd_ops::cmd_aliasing_barriers_impl;
+import core::cmd_ops::cmd_barriers_ex_impl;
+import core::cmd_ops::cmd_barriers_impl;
+import core::cmd_ops::cmd_buffer_barrier_impl;
+import core::cmd_ops::cmd_build_blas_impl;
+import core::cmd_ops::cmd_build_tlas_impl;
+import core::cmd_ops::cmd_copy_buffer_impl;
+import core::cmd_ops::cmd_copy_buffer_to_texture_sub_impl;
+import core::cmd_ops::cmd_copy_frame_image_to_buffer_impl;
+import core::cmd_ops::cmd_copy_texture_to_buffer_sub_impl;
+import core::cmd_ops::cmd_copy_texture_to_frame_image_impl;
+import core::cmd_ops::cmd_copy_texture_to_texture_sub_impl;
+import core::cmd_ops::cmd_render_ex_validate;
+import core::cmd_ops::cmd_resolve_queries_impl;
+import core::cmd_ops::cmd_texture_subresource_barrier_impl;
+import core::cmd_ops::rp_draw_indirect_count_impl;
+import core::heaps::CoreHeapSlot;
+import core::heaps::core_create_buffer_at_heap_key_raw;
+import core::heaps::core_create_buffer_in_heap_raw;
+import core::heaps::core_create_heap_raw;
+import core::heaps::core_create_texture_at_heap_key_raw;
+import core::heaps::core_create_texture_in_heap_raw;
+import core::heaps::core_heap_stats;
+import core::resource_ops::core_create_bind_group_raw;
+import core::resource_ops::core_register_bindless_buffer_raw;
+import core::resource_ops::core_register_bindless_sampler_raw;
+import core::resource_ops::core_register_bindless_texture_raw;
+import core::retire_ops::collect_retired_batch;
+import core::retire_ops::drain_and_destroy_all_resources;
+import core::retire_ops::pin_pipeline_deps;
+import core::retire_ops::unpin_pipeline_deps;
+import core::validation::check_multi_draw_bounds_raw;
+import core::validation::check_requested_features;
+import core::validation::validate_bgl_desc;
+import core::validation::validate_blas_geoms;
+import core::validation::validate_compute_pipeline_desc;
+import core::validation::validate_dirty_rects;
+import core::validation::validate_graphics_pipeline_desc;
+import core::validation::validate_import_dmabuf_desc;
+import core::validation::validate_mesh_pipeline_desc;
+import core::validation::validate_texture_ex_desc;
+import core::validation::validate_texture_view_ex;
 import error::FeatureId;
 import error::GpuError;
 import error::InvalidKind;
@@ -184,39 +226,7 @@ pub struct Features {
     pub vrs: VrsCap?;
 }
 
-fn check_requested_features(req: FeatureSet, supported: FeatureSet) fails GpuError {
-    if (req.contains(.depth) && !supported.contains(.depth)) {
-        return err(GpuError.unsupported { feature: FeatureId.depth });
-    }
-    if (req.contains(.compute) && !supported.contains(.compute)) {
-        return err(GpuError.unsupported { feature: FeatureId.compute });
-    }
-    if (req.contains(.indirect_count) && !supported.contains(.indirect_count)) {
-        return err(GpuError.unsupported { feature: FeatureId.indirect_count });
-    }
-    if (req.contains(.bindless) && !supported.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
-    if (req.contains(.timeline) && !supported.contains(.timeline)) {
-        return err(GpuError.unsupported { feature: FeatureId.timeline });
-    }
-    if (req.contains(.dynamic_rendering) && !supported.contains(.dynamic_rendering)) {
-        return err(GpuError.unsupported { feature: FeatureId.dynamic_rendering });
-    }
-    if (req.contains(.swapchain) && !supported.contains(.swapchain)) {
-        return err(GpuError.unsupported { feature: FeatureId.swapchain });
-    }
-    if (req.contains(.mesh_shader) && !supported.contains(.mesh_shader)) {
-        return err(GpuError.unsupported { feature: FeatureId.mesh_shader });
-    }
-    if (req.contains(.ray_query) && !supported.contains(.ray_query)) {
-        return err(GpuError.unsupported { feature: FeatureId.ray_query });
-    }
-    if (req.contains(.vrs) && !supported.contains(.vrs)) {
-        return err(GpuError.unsupported { feature: FeatureId.vrs });
-    }
-    return ok();
-}
+// `check_requested_features` lives in `core::validation`.
 
 fn mint_features(dev_id: DeviceId, granted: FeatureSet): Features {
     var depth: DepthCap? = null;
@@ -366,15 +376,7 @@ pub fn Instance.open(
 // DeviceCore<B> (Share + Transfer: usable concurrently across worker threads)
 // =========================================================================
 
-struct CoreHeapSlot {
-    alloc: OffsetAllocator;
-    size: u64;
-    memory: MemoryUsage;
-    kind: HeapKind;
-    slot: u32;
-    generation: u32;
-    alive: bool;
-}
+// `CoreHeapSlot` lives in `core::heaps`.
 
 pub struct DeviceCore<B: Backend> {
     dev_id: DeviceId;
@@ -838,62 +840,14 @@ pub fn DeviceCore.create_heap(self: &DeviceCore<B>, desc: GpuHeapDesc): GpuHeap 
         return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
     }
     let aligned_size = (desc.size + (align - 1)) & (~(align - 1));
-    let oa = try OffsetAllocator.new(aligned_size, 4096);
     if let dev = self.raw {
-        // Pre-reserve heap metadata slot BEFORE creating native heap or tracking in `retire_q`
-        // so insertion is infallible and partial failure never leaks a tracked entry (Step 3 review #2).
-        {
-            var g = self.heaps.lock();
-            try g.get_mut().try_reserve(1);
-        }
-        unsafe {
-            let rs = try B.create_heap(dev, &desc);
-            match self.track_resource(ResourceKind.heap, rs.slot, rs.generation) {
-                ok() => {},
-                err(e) => {
-                    B.destroy_heap(dev, rs.slot, rs.generation);
-                    return err(e);
-                },
-            }
-            {
-                var g = self.heaps.lock();
-                let list = g.get_mut();
-                var free_idx: usize? = null;
-                for (var i: usize = 0; i < list.len(); i += 1) {
-                    if (!list[i].alive) {
-                        free_idx = i;
-                        break;
-                    }
-                }
-                if let idx = free_idx {
-                    list[idx] = CoreHeapSlot {
-                        alloc: move oa,
-                        size: aligned_size,
-                        memory: desc.memory,
-                        kind: desc.kind,
-                        slot: rs.slot,
-                        generation: rs.generation,
-                        alive: true,
-                    };
-                } else {
-                    list.push_within_capacity(CoreHeapSlot {
-                        alloc: move oa,
-                        size: aligned_size,
-                        memory: desc.memory,
-                        kind: desc.kind,
-                        slot: rs.slot,
-                        generation: rs.generation,
-                        alive: true,
-                    });
-                }
-            }
-            return ok(GpuHeap {
-                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                heap_size: aligned_size,
-                heap_memory: desc.memory,
-                heap_kind: desc.kind,
-            });
-        }
+        let rs = try core_create_heap_raw<B>(dev, &self.retire_q, &self.heaps, desc, aligned_size);
+        return ok(GpuHeap {
+            res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+            heap_size: aligned_size,
+            heap_memory: desc.memory,
+            heap_kind: desc.kind,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -902,14 +856,7 @@ pub fn DeviceCore.heap_stats(self: &DeviceCore<B>, heap: &GpuHeap): AllocStats f
     if (heap.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    let g = self.heaps.lock();
-    let list = g.get();
-    for (var i: usize = 0; i < list.len(); i += 1) {
-        if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-            return ok(list[i].alloc.stats());
-        }
-    }
-    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    return core_heap_stats(&self.heaps, heap.res_key.slot, heap.res_key.generation);
 }
 
 pub fn DeviceCore.create_buffer_in_heap(
@@ -917,153 +864,23 @@ pub fn DeviceCore.create_buffer_in_heap(
     heap: &GpuHeap,
     desc: BufferDesc,
 ): Buffer fails GpuError {
-    if (heap.res_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (desc.size == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (heap.heap_kind != HeapKind.buffers || heap.heap_memory != desc.memory) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
     if let dev = self.raw {
-        unsafe {
-            let req = try B.buffer_alloc_requirements(dev, &desc);
-            var ah_opt: AllocHandle? = null;
-            {
-                var g = self.heaps.lock();
-                let list = g.get_mut();
-                for (var i: usize = 0; i < list.len(); i += 1) {
-                    if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                        ah_opt = try list[i].alloc.allocate(req.size, req.alignment);
-                        break;
-                    }
-                }
-            }
-            if let ah = ah_opt {
-                if (!self.pin_resource(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation)) {
-                    var g = self.heaps.lock();
-                    let list = g.get_mut();
-                    for (var i: usize = 0; i < list.len(); i += 1) {
-                        if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                            discard list[i].alloc.free(ah);
-                            break;
-                        }
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                var rs_opt: RawSlot? = null;
-                match B.create_buffer_placed(dev, heap.res_key.slot, heap.res_key.generation, ah.offset, &desc) {
-                    ok(r) => { rs_opt = r; },
-                    err(e) => {
-                        {
-                            var g = self.heaps.lock();
-                            let list = g.get_mut();
-                            for (var i: usize = 0; i < list.len(); i += 1) {
-                                if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                                    discard list[i].alloc.free(ah);
-                                    break;
-                                }
-                            }
-                        }
-                        {
-                            var rq = self.retire_q.lock();
-                            discard rq.get_mut().unpin(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation);
-                        }
-                        return err(e);
-                    },
-                }
-                if let rs = rs_opt {
-                    match self.track_resource(ResourceKind.buffer, rs.slot, rs.generation) {
-                        ok() => {},
-                        err(e) => {
-                            B.destroy_buffer(dev, rs.slot, rs.generation);
-                            {
-                                var g = self.heaps.lock();
-                                let list = g.get_mut();
-                                for (var i: usize = 0; i < list.len(); i += 1) {
-                                    if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                                        discard list[i].alloc.free(ah);
-                                        break;
-                                    }
-                                }
-                            }
-                            {
-                                var rq = self.retire_q.lock();
-                                discard rq.get_mut().unpin(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation);
-                            }
-                            return err(e);
-                        },
-                    }
-                    return ok(Buffer {
-                        res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                        buf_size: desc.size,
-                        buf_usage: desc.usage,
-                        buf_memory: desc.memory,
-                        has_heap: true,
-                        heap_slot: heap.res_key.slot,
-                        heap_gen: heap.res_key.generation,
-                        heap_alloc: ah,
-                    });
-                }
-            }
-        }
+        let placed = try core_create_buffer_in_heap_raw<B>(
+            self.dev_id, dev, &self.retire_q, &self.heaps,
+            heap.res_key, heap.heap_kind, heap.heap_memory, &desc,
+        );
+        return ok(Buffer {
+            res_key: ResourceKey { device_id: self.dev_id, slot: placed.slot.slot, generation: placed.slot.generation },
+            buf_size: desc.size,
+            buf_usage: desc.usage,
+            buf_memory: desc.memory,
+            has_heap: true,
+            heap_slot: heap.res_key.slot,
+            heap_gen: heap.res_key.generation,
+            heap_alloc: placed.alloc,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
-}
-
-fn validate_texture_ex_desc(desc: &TextureExDesc) fails GpuError {
-    if (desc.width == 0 || desc.height == 0 || desc.depth_or_layers == 0 || desc.mip_levels == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.width > 16384 || desc.height > 16384 || desc.depth_or_layers > 2048 || desc.mip_levels > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (desc.format == Format.unknown || desc.usage.raw() == 0) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if ((desc.sample_count != 1 && desc.sample_count != 4)
-        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage) || desc.dim == TextureDim.cube || desc.dim == TextureDim.cube_array || desc.dim == TextureDim.d3 || desc.format.is_block_compressed())))
-    {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    match desc.dim {
-        .d2 => {
-            if (desc.depth_or_layers != 1) {
-                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-            }
-        },
-        .d2_array => {},
-        .cube => {
-            if (desc.depth_or_layers != 6 || desc.width != desc.height) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        },
-        .cube_array => {
-            if (desc.depth_or_layers < 6 || (desc.depth_or_layers % 6) != 0 || desc.width != desc.height) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        },
-        .d3 => {
-            if (desc.format.is_depth() || desc.usage.contains(.depth_stencil)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        },
-    }
-    if (desc.format.is_block_compressed()) {
-        if (desc.usage.contains(.color_attachment) || desc.usage.contains(.depth_stencil) || desc.usage.contains(.storage)) {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
-        if ((desc.width % 4) != 0 || (desc.height % 4) != 0) {
-            return err(GpuError.invalid { what: InvalidKind.alignment });
-        }
-    }
-    if (desc.usage.contains(.storage)) {
-        if (desc.format.is_srgb() || desc.format.is_depth() || desc.format.is_block_compressed()) {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
-    }
-    return ok();
 }
 
 pub fn DeviceCore.create_texture_in_heap(
@@ -1079,103 +896,26 @@ pub fn DeviceCore.create_texture_in_heap_ex(
     heap: &GpuHeap,
     desc: TextureExDesc,
 ): Texture fails GpuError {
-    if (heap.res_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    try validate_texture_ex_desc(&desc);
-    let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
-    var need_kind = HeapKind.textures;
-    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
-    if (heap.heap_memory != MemoryUsage.device || heap.heap_kind != need_kind) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
     if let dev = self.raw {
-        unsafe {
-            let req = try B.texture_alloc_requirements(dev, &desc);
-            var ah_opt: AllocHandle? = null;
-            {
-                var g = self.heaps.lock();
-                let list = g.get_mut();
-                for (var i: usize = 0; i < list.len(); i += 1) {
-                    if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                        ah_opt = try list[i].alloc.allocate(req.size, req.alignment);
-                        break;
-                    }
-                }
-            }
-            if let ah = ah_opt {
-                if (!self.pin_resource(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation)) {
-                    var g = self.heaps.lock();
-                    let list = g.get_mut();
-                    for (var i: usize = 0; i < list.len(); i += 1) {
-                        if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                            discard list[i].alloc.free(ah);
-                            break;
-                        }
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                var rs_opt: RawSlot? = null;
-                match B.create_texture_placed(dev, heap.res_key.slot, heap.res_key.generation, ah.offset, &desc) {
-                    ok(r) => { rs_opt = r; },
-                    err(e) => {
-                        {
-                            var g = self.heaps.lock();
-                            let list = g.get_mut();
-                            for (var i: usize = 0; i < list.len(); i += 1) {
-                                if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                                    discard list[i].alloc.free(ah);
-                                    break;
-                                }
-                            }
-                        }
-                        {
-                            var rq = self.retire_q.lock();
-                            discard rq.get_mut().unpin(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation);
-                        }
-                        return err(e);
-                    },
-                }
-                if let rs = rs_opt {
-                    match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
-                        ok() => {},
-                        err(e) => {
-                            B.destroy_texture(dev, rs.slot, rs.generation);
-                            {
-                                var g = self.heaps.lock();
-                                let list = g.get_mut();
-                                for (var i: usize = 0; i < list.len(); i += 1) {
-                                    if (list[i].alive && list[i].slot == heap.res_key.slot && list[i].generation == heap.res_key.generation) {
-                                        discard list[i].alloc.free(ah);
-                                        break;
-                                    }
-                                }
-                            }
-                            {
-                                var rq = self.retire_q.lock();
-                                discard rq.get_mut().unpin(ResourceKind.heap, heap.res_key.slot, heap.res_key.generation);
-                            }
-                            return err(e);
-                        },
-                    }
-                    return ok(Texture {
-                        res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                        tex_dim: desc.dim,
-                        tex_width: desc.width,
-                        tex_height: desc.height,
-                        tex_depth_or_layers: desc.depth_or_layers,
-                        tex_mip_levels: desc.mip_levels,
-                        tex_sample_count: desc.sample_count,
-                        tex_format: desc.format,
-                        tex_usage: desc.usage,
-                        has_heap: true,
-                        heap_slot: heap.res_key.slot,
-                        heap_gen: heap.res_key.generation,
-                        heap_alloc: ah,
-                    });
-                }
-            }
-        }
+        let placed = try core_create_texture_in_heap_raw<B>(
+            self.dev_id, dev, &self.retire_q, &self.heaps,
+            heap.res_key, heap.heap_kind, heap.heap_memory, &desc,
+        );
+        return ok(Texture {
+            res_key: ResourceKey { device_id: self.dev_id, slot: placed.slot.slot, generation: placed.slot.generation },
+            tex_dim: desc.dim,
+            tex_width: desc.width,
+            tex_height: desc.height,
+            tex_depth_or_layers: desc.depth_or_layers,
+            tex_mip_levels: desc.mip_levels,
+            tex_sample_count: desc.sample_count,
+            tex_format: desc.format,
+            tex_usage: desc.usage,
+            has_heap: true,
+            heap_slot: heap.res_key.slot,
+            heap_gen: heap.res_key.generation,
+            heap_alloc: placed.alloc,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -1354,23 +1094,7 @@ pub unsafe fn DeviceCore.import_dmabuf_texture(
     self: &DeviceCore<B>,
     desc: DmabufImportDesc,
 ): Texture fails GpuError {
-    if (desc.fd < 0) {
-        return err(GpuError.invalid { what: InvalidKind.null_handle });
-    }
-    if (desc.width == 0 || desc.height == 0 || desc.size == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.width > 16384 || desc.height > 16384) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    let bpp = desc.format.byte_size();
-    if (bpp == 0) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    let min_pitch = (desc.width as u64) * (bpp as u64);
-    if ((desc.row_pitch as u64) < min_pitch) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
+    try validate_import_dmabuf_desc(&desc);
     if let dev = self.raw {
         try self.reserve_retire_slot();
         unsafe {
@@ -1509,57 +1233,9 @@ pub fn DeviceCore.create_texture_view_ex(
     if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
         return err(GpuError.invalid { what: InvalidKind.device_mismatch });
     }
-    if (desc.mip_count == 0 || desc.layer_count == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (desc.base_mip >= tex.tex_mip_levels || desc.mip_count > tex.tex_mip_levels - desc.base_mip) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (tex.tex_dim == TextureDim.d3) {
-        if ((desc.dim != TextureViewDim.auto && desc.dim != TextureViewDim.d3)
-            || desc.base_layer != 0
-            || desc.layer_count != 1)
-        {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
-    } else {
-        if (desc.base_layer >= tex.tex_depth_or_layers || desc.layer_count > tex.tex_depth_or_layers - desc.base_layer) {
-            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-        }
-        if (desc.dim == TextureViewDim.d3) {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
-        if (desc.dim == TextureViewDim.cube) {
-            if ((tex.tex_dim != TextureDim.cube && tex.tex_dim != TextureDim.cube_array)
-                || desc.layer_count != 6
-                || (desc.base_layer % 6) != 0)
-            {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        }
-        if (desc.dim == TextureViewDim.cube_array) {
-            if ((tex.tex_dim != TextureDim.cube && tex.tex_dim != TextureDim.cube_array)
-                || desc.layer_count < 6
-                || (desc.layer_count % 6) != 0
-                || (desc.base_layer % 6) != 0)
-            {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        }
-    }
-    var fmt = desc.format;
-    if (fmt == Format.unknown) {
-        fmt = tex.tex_format;
-    }
-    if (desc.aspect == TextureAspect.stencil && !fmt.has_stencil()) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if ((desc.aspect == TextureAspect.depth || desc.aspect == TextureAspect.depth_stencil) && !fmt.is_depth()) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.aspect == TextureAspect.color && fmt.is_depth()) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
+    let fmt = try validate_texture_view_ex(
+        tex.tex_dim, tex.tex_mip_levels, tex.tex_depth_or_layers, tex.tex_format, &desc,
+    );
     if let dev = self.raw {
         unsafe {
             let rs = try B.create_texture_view(dev, tex.res_key.slot, tex.res_key.generation, &desc);
@@ -1614,23 +1290,7 @@ pub fn DeviceCore.create_bind_group_layout(
     self: &DeviceCore<B>,
     desc: &BindGroupLayoutDesc,
 ): BindGroupLayout fails GpuError {
-    if (desc.entries.len() > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    // Reject empty stage masks, out-of-range bindings, and duplicate binding numbers within a layout.
-    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
-        if (desc.entries[i].binding >= 16) {
-            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-        }
-        if (desc.entries[i].stages.raw() == 0) {
-            return err(GpuError.invalid { what: InvalidKind.invalid_state });
-        }
-        for (var j: usize = i + 1; j < desc.entries.len(); j += 1) {
-            if (desc.entries[i].binding == desc.entries[j].binding) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        }
-    }
+    try validate_bgl_desc(desc);
     if let dev = self.raw {
         unsafe {
             let rs = try B.create_bind_group_layout(dev, desc);
@@ -1653,128 +1313,13 @@ pub fn DeviceCore.create_bind_group(
     self: &DeviceCore<B>,
     desc: &BindGroupDesc,
 ): BindGroup fails GpuError {
-    if (desc.layout.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (desc.entries.len() > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
-        if (desc.entries[i].binding >= 16) {
-            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-        }
-        for (var j: usize = i + 1; j < desc.entries.len(); j += 1) {
-            if (desc.entries[i].binding == desc.entries[j].binding) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-        }
-    }
-    let zero_pin = ParentPin { kind: ResourceKind.buffer, slot: 0, generation: 0 };
-    var parents: ParentPin[17] = [
-        zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin,
-        zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin, zero_pin,
-        zero_pin,
-    ];
-    parents[0] = ParentPin {
-        kind: ResourceKind.layout,
-        slot: desc.layout.slot,
-        generation: desc.layout.generation,
-    };
-    var pcnt: usize = 1;
-    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
-        let ent = desc.entries[i];
-        match ent.resource {
-            .buffer { key, offset: _, size: _ } => {
-                if (key.device_id.repr() != self.dev_id.repr()) {
-                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-                }
-                parents[pcnt] = ParentPin { kind: ResourceKind.buffer, slot: key.slot, generation: key.generation };
-                pcnt += 1;
-            },
-            .structured_buffer { key, offset, size, stride } => {
-                if (key.device_id.repr() != self.dev_id.repr()) {
-                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-                }
-                if (stride == 0) {
-                    return err(GpuError.invalid { what: InvalidKind.zero_size });
-                }
-                let s64 = stride as u64;
-                if ((offset % s64) != 0 || (size % s64) != 0) {
-                    return err(GpuError.invalid { what: InvalidKind.alignment });
-                }
-                parents[pcnt] = ParentPin { kind: ResourceKind.buffer, slot: key.slot, generation: key.generation };
-                pcnt += 1;
-            },
-            .texture_view { key } => {
-                if (key.device_id.repr() != self.dev_id.repr()) {
-                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-                }
-                parents[pcnt] = ParentPin { kind: ResourceKind.view, slot: key.slot, generation: key.generation };
-                pcnt += 1;
-            },
-            .sampler { key } => {
-                if (key.device_id.repr() != self.dev_id.repr()) {
-                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-                }
-                parents[pcnt] = ParentPin { kind: ResourceKind.sampler, slot: key.slot, generation: key.generation };
-                pcnt += 1;
-            },
-            .accel_struct { key } => {
-                if (key.device_id.repr() != self.dev_id.repr()) {
-                    return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-                }
-                parents[pcnt] = ParentPin { kind: ResourceKind.accel_struct, slot: key.slot, generation: key.generation };
-                pcnt += 1;
-            },
-        }
-    }
-
     if let dev = self.raw {
-        // Pin layout + all referenced resources before creating the backend descriptor set (R-G27).
-        var pinned: usize = 0;
-        {
-            var g = self.retire_q.lock();
-            for (var i: usize = 0; i < pcnt; i += 1) {
-                if (!g.get_mut().pin(parents[i].kind, parents[i].slot, parents[i].generation)) {
-                    for (var u: usize = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned += 1;
-            }
-        }
-        unsafe {
-            var rs_opt: RawSlot? = null;
-            match B.create_bind_group(dev, desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    var g = self.retire_q.lock();
-                    for (var u: usize = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
-                    }
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.group, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_bind_group(dev, rs.slot, rs.generation);
-                        var g = self.retire_q.lock();
-                        for (var u: usize = 0; u < pinned; u += 1) {
-                            discard g.get_mut().unpin(parents[u].kind, parents[u].slot, parents[u].generation);
-                        }
-                        return err(e);
-                    },
-                }
-                return ok(BindGroup {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    parent_count: pcnt as u8,
-                    parents: parents,
-                });
-            }
-        }
+        let raw = try core_create_bind_group_raw<B>(self.dev_id, dev, &self.retire_q, desc);
+        return ok(BindGroup {
+            res_key: ResourceKey { device_id: self.dev_id, slot: raw.slot.slot, generation: raw.slot.generation },
+            parent_count: raw.parent_count,
+            parents: raw.parents,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -1783,128 +1328,26 @@ pub fn DeviceCore.create_graphics_pipeline(
     self: &DeviceCore<B>,
     desc: &GraphicsPipelineDesc,
 ): GraphicsPipeline fails GpuError {
-    if (!is_valid_shader_entry(desc.vs_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if ((desc.ps_dxil.len() > 0 || desc.ps_spirv.len() > 0) && !is_valid_shader_entry(desc.ps_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
-        return err(GpuError.invalid { what: InvalidKind.alignment });
-    }
-    if (desc.sample_count != 1 && desc.sample_count != 4) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.bind_groups.count > 4 || (desc.bind_groups.bindless && desc.bind_groups.count > 3) || desc.color_targets.count > 8) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (desc.bind_groups.bindless && !self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
-    var active_rt_count: u32 = 0;
-    var has_dual_src = false;
-    if (desc.color_targets.count > 0) {
-        active_rt_count = desc.color_targets.count;
-        for (var i: u32 = 0; i < active_rt_count; i += 1) {
-            let fmt = desc.color_targets.formats[i as usize];
-            if (fmt == Format.unknown || fmt.is_depth() || fmt.is_block_compressed()) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            let bl = desc.color_targets.blends[i as usize];
-            if (bl.enabled
-                && (bl.src_color.is_dual_source() || bl.dst_color.is_dual_source()
-                    || bl.src_alpha.is_dual_source() || bl.dst_alpha.is_dual_source()))
-            {
-                has_dual_src = true;
-            }
-        }
-    } else if (desc.color_format != Format.unknown) {
-        active_rt_count = 1;
-        if (desc.color_format.is_depth() || desc.color_format.is_block_compressed()) {
+    try validate_graphics_pipeline_desc(self.dev_id, self.granted, desc);
+    if let dev = self.raw {
+        if (!pin_pipeline_deps(&self.retire_q, &desc.bind_groups, desc.cache)) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
-        if (desc.blend.enabled
-            && (desc.blend.src_color.is_dual_source() || desc.blend.dst_color.is_dual_source()
-                || desc.blend.src_alpha.is_dual_source() || desc.blend.dst_alpha.is_dual_source()))
-        {
-            has_dual_src = true;
-        }
-    }
-    if (has_dual_src && active_rt_count != 1) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (active_rt_count == 0 && !desc.depth_stencil.format.is_depth()) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-        if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-    }
-    if let ck = desc.cache {
-        if (ck.device_id.repr() != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-    }
-    if let dev = self.raw {
-        // Pin referenced bind-group layouts & optional pipeline cache during creation.
-        var pinned: u32 = 0;
-        var pinned_cache = false;
-        if (desc.bind_groups.count > 0 || desc.cache != null) {
-            var g = self.retire_q.lock();
-            for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-                if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
-                    for (var u: u32 = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned += 1;
-            }
-            if let ck = desc.cache {
-                if (!g.get_mut().pin(ResourceKind.pipeline_cache, ck.slot, ck.generation)) {
-                    for (var u: u32 = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned_cache = true;
-            }
-        }
         unsafe {
-            var rs_opt: RawSlot? = null;
-            var create_err: GpuError? = null;
-            match B.create_graphics_pipeline(dev, desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => { create_err = e; },
+            let res = B.create_graphics_pipeline(dev, desc);
+            unpin_pipeline_deps(&self.retire_q, &desc.bind_groups, desc.cache);
+            let rs = try res;
+            match self.track_resource(ResourceKind.pipeline, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_graphics_pipeline(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
             }
-            if (pinned > 0 || pinned_cache) {
-                var g = self.retire_q.lock();
-                for (var u: u32 = 0; u < pinned; u += 1) {
-                    discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                }
-                if (pinned_cache) {
-                    if let ck = desc.cache {
-                        discard g.get_mut().unpin(ResourceKind.pipeline_cache, ck.slot, ck.generation);
-                    }
-                }
-            }
-            if let e = create_err {
-                return err(e);
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.pipeline, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_graphics_pipeline(dev, rs.slot, rs.generation);
-                        return err(e);
-                    },
-                }
-                return ok(GraphicsPipeline {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    push_bytes: desc.push_constant_bytes,
-                });
-            }
+            return ok(GraphicsPipeline {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                push_bytes: desc.push_constant_bytes,
+            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -1915,89 +1358,26 @@ pub fn DeviceCore.create_compute_pipeline(
     cap: ComputeCap,
     desc: &ComputePipelineDesc,
 ): ComputePipeline fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (!is_valid_shader_entry(desc.cs_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
-        return err(GpuError.invalid { what: InvalidKind.alignment });
-    }
-    if (desc.bind_groups.count > 4 || (desc.bind_groups.bindless && desc.bind_groups.count > 3)) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (desc.bind_groups.bindless && !self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
-    for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-        if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-    }
-    if let ck = desc.cache {
-        if (ck.device_id.repr() != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-    }
+    try validate_compute_pipeline_desc(cap.device, self.dev_id, self.granted, desc);
     if let dev = self.raw {
-        var pinned: u32 = 0;
-        var pinned_cache = false;
-        if (desc.bind_groups.count > 0 || desc.cache != null) {
-            var g = self.retire_q.lock();
-            for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-                if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
-                    for (var u: u32 = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned += 1;
-            }
-            if let ck = desc.cache {
-                if (!g.get_mut().pin(ResourceKind.pipeline_cache, ck.slot, ck.generation)) {
-                    for (var u: u32 = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned_cache = true;
-            }
+        if (!pin_pipeline_deps(&self.retire_q, &desc.bind_groups, desc.cache)) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
         unsafe {
-            var rs_opt: RawSlot? = null;
-            var create_err: GpuError? = null;
-            match B.create_compute_pipeline(dev, desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => { create_err = e; },
+            let res = B.create_compute_pipeline(dev, desc);
+            unpin_pipeline_deps(&self.retire_q, &desc.bind_groups, desc.cache);
+            let rs = try res;
+            match self.track_resource(ResourceKind.compute_pipeline, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_compute_pipeline(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
             }
-            if (pinned > 0 || pinned_cache) {
-                var g = self.retire_q.lock();
-                for (var u: u32 = 0; u < pinned; u += 1) {
-                    discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                }
-                if (pinned_cache) {
-                    if let ck = desc.cache {
-                        discard g.get_mut().unpin(ResourceKind.pipeline_cache, ck.slot, ck.generation);
-                    }
-                }
-            }
-            if let e = create_err {
-                return err(e);
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.compute_pipeline, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_compute_pipeline(dev, rs.slot, rs.generation);
-                        return err(e);
-                    },
-                }
-                return ok(ComputePipeline {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    push_bytes: desc.push_constant_bytes,
-                });
-            }
+            return ok(ComputePipeline {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                push_bytes: desc.push_constant_bytes,
+            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -2348,28 +1728,7 @@ pub fn DeviceCore.retire_bind_group(
     );
 }
 
-fn destroy_retired_entry<B: Backend>(dev: B.Device, e: RetireEntry) {
-    unsafe {
-        match e.kind {
-            .buffer => { B.destroy_buffer(dev, e.slot, e.generation); },
-            .texture => { B.destroy_texture(dev, e.slot, e.generation); },
-            .view => { B.destroy_texture_view(dev, e.slot, e.generation); },
-            .sampler => { B.destroy_sampler(dev, e.slot, e.generation); },
-            .layout => { B.destroy_bind_group_layout(dev, e.slot, e.generation); },
-            .group => { B.destroy_bind_group(dev, e.slot, e.generation); },
-            .pipeline => { B.destroy_graphics_pipeline(dev, e.slot, e.generation); },
-            .compute_pipeline => { B.destroy_compute_pipeline(dev, e.slot, e.generation); },
-            .heap => { B.destroy_heap(dev, e.slot, e.generation); },
-            .query_pool => { B.destroy_query_pool(dev, e.slot, e.generation); },
-            .pipeline_cache => { B.destroy_pipeline_cache(dev, e.slot, e.generation); },
-            .bindless_tex => { B.unregister_bindless_texture(dev, e.slot, e.generation); },
-            .bindless_buf => { B.unregister_bindless_buffer(dev, e.slot, e.generation); },
-            .bindless_samp => { B.unregister_bindless_sampler(dev, e.slot, e.generation); },
-            .mesh_pipeline => { B.destroy_mesh_pipeline(dev, e.slot, e.generation); },
-            .accel_struct => { B.destroy_accel_struct(dev, e.slot, e.generation); },
-        }
-    }
-}
+// `destroy_retired_entry` lives in `core::retire_ops`.
 
 pub fn DeviceCore.buffer_device_address(self: &DeviceCore<B>, buf: &Buffer): u64 fails GpuError {
     if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
@@ -2395,113 +1754,26 @@ pub fn DeviceCore.create_mesh_pipeline(
     cap: &MeshCap,
     desc: &MeshPipelineDesc,
 ): MeshPipeline fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (!is_valid_shader_entry(desc.ms_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if ((desc.as_dxil.len() > 0 || desc.as_spirv.len() > 0) && !is_valid_shader_entry(desc.as_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if ((desc.ps_dxil.len() > 0 || desc.ps_spirv.len() > 0) && !is_valid_shader_entry(desc.ps_entry)) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
-    }
-    if (desc.push_constant_bytes > 128 || (desc.push_constant_bytes % 4) != 0) {
-        return err(GpuError.invalid { what: InvalidKind.alignment });
-    }
-    if (desc.sample_count != 1 && desc.sample_count != 4) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (desc.bind_groups.count > 4 || (desc.bind_groups.bindless && desc.bind_groups.count > 3) || desc.color_targets.count > 8) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    if (desc.bind_groups.bindless && !self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
-    var active_rt_count: u32 = 0;
-    var has_dual_src = false;
-    if (desc.color_targets.count > 0) {
-        active_rt_count = desc.color_targets.count;
-        for (var i: u32 = 0; i < active_rt_count; i += 1) {
-            let fmt = desc.color_targets.formats[i as usize];
-            if (fmt == Format.unknown || fmt.is_depth() || fmt.is_block_compressed()) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            let bl = desc.color_targets.blends[i as usize];
-            if (bl.enabled
-                && (bl.src_color.is_dual_source() || bl.dst_color.is_dual_source()
-                    || bl.src_alpha.is_dual_source() || bl.dst_alpha.is_dual_source()))
-            {
-                has_dual_src = true;
-            }
-        }
-    } else if (desc.color_format != Format.unknown) {
-        active_rt_count = 1;
-        if (desc.color_format.is_depth() || desc.color_format.is_block_compressed()) {
+    try validate_mesh_pipeline_desc(cap.device, self.dev_id, self.granted, desc);
+    if let dev = self.raw {
+        if (!pin_pipeline_deps(&self.retire_q, &desc.bind_groups, null)) {
             return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
-        if (desc.blend.enabled
-            && (desc.blend.src_color.is_dual_source() || desc.blend.dst_color.is_dual_source()
-                || desc.blend.src_alpha.is_dual_source() || desc.blend.dst_alpha.is_dual_source()))
-        {
-            has_dual_src = true;
-        }
-    }
-    if (has_dual_src && active_rt_count != 1) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    if (active_rt_count == 0 && !desc.depth_stencil.format.is_depth()) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
-    for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-        if (desc.bind_groups.dev_ids[i as usize] != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-    }
-    if let dev = self.raw {
-        var pinned: u32 = 0;
-        if (desc.bind_groups.count > 0) {
-            var g = self.retire_q.lock();
-            for (var i: u32 = 0; i < desc.bind_groups.count; i += 1) {
-                if (!g.get_mut().pin(ResourceKind.layout, desc.bind_groups.slots[i as usize], desc.bind_groups.gens[i as usize])) {
-                    for (var u: u32 = 0; u < pinned; u += 1) {
-                        discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                    }
-                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
-                }
-                pinned += 1;
-            }
-        }
         unsafe {
-            var rs_opt: RawSlot? = null;
-            var create_err: GpuError? = null;
-            match B.create_mesh_pipeline(dev, desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => { create_err = e; },
+            let res = B.create_mesh_pipeline(dev, desc);
+            unpin_pipeline_deps(&self.retire_q, &desc.bind_groups, null);
+            let rs = try res;
+            match self.track_resource(ResourceKind.mesh_pipeline, rs.slot, rs.generation) {
+                ok() => {},
+                err(e) => {
+                    B.destroy_mesh_pipeline(dev, rs.slot, rs.generation);
+                    return err(e);
+                },
             }
-            if (pinned > 0) {
-                var g = self.retire_q.lock();
-                for (var u: u32 = 0; u < pinned; u += 1) {
-                    discard g.get_mut().unpin(ResourceKind.layout, desc.bind_groups.slots[u as usize], desc.bind_groups.gens[u as usize]);
-                }
-            }
-            if let e = create_err {
-                return err(e);
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.mesh_pipeline, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_mesh_pipeline(dev, rs.slot, rs.generation);
-                        return err(e);
-                    },
-                }
-                return ok(MeshPipeline {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    push_bytes: desc.push_constant_bytes,
-                });
-            }
+            return ok(MeshPipeline {
+                res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+                push_bytes: desc.push_constant_bytes,
+            });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -2525,26 +1797,7 @@ pub fn DeviceCore.get_blas_prebuild_info(
     geoms: Slice<BlasTriangleGeometry>,
     flags: AccelStructBuildFlags,
 ): AccelStructPrebuildInfo fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (geoms.len() == 0 || geoms.len() > 16) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    for (var i: usize = 0; i < geoms.len(); i += 1) {
-        let gm = geoms[i];
-        if (gm.vertex_buffer.device_id.repr() != self.dev_id.repr()) {
-            return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-        }
-        if (gm.vertex_count == 0) {
-            return err(GpuError.invalid { what: InvalidKind.zero_size });
-        }
-        if let ik = gm.index_buffer {
-            if (ik.device_id.repr() != self.dev_id.repr()) {
-                return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-            }
-        }
-    }
+    try validate_blas_geoms(cap.device, self.dev_id, geoms);
     if let dev = self.raw {
         unsafe {
             return B.get_blas_prebuild_info(dev, geoms, flags);
@@ -2650,58 +1903,20 @@ pub fn DeviceCore.create_buffer_at_heap_key(
     offset: u64,
     desc: BufferDesc,
 ): Buffer fails GpuError {
-    if (heap_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (desc.size == 0) {
-        return err(GpuError.invalid { what: InvalidKind.zero_size });
-    }
-    if (heap_kind != HeapKind.buffers || heap_memory != desc.memory) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
     if let dev = self.raw {
-        unsafe {
-            let req = try B.buffer_alloc_requirements(dev, &desc);
-            if (req.alignment > 0 && (offset % req.alignment) != 0) {
-                return err(GpuError.invalid { what: InvalidKind.alignment });
-            }
-            if (offset > heap_size || req.size > heap_size - offset) {
-                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-            }
-            if (!self.pin_resource(ResourceKind.heap, heap_key.slot, heap_key.generation)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            var rs_opt: RawSlot? = null;
-            match B.create_buffer_placed(dev, heap_key.slot, heap_key.generation, offset, &desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    var rq = self.retire_q.lock();
-                    discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.buffer, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_buffer(dev, rs.slot, rs.generation);
-                        var rq = self.retire_q.lock();
-                        discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
-                        return err(e);
-                    },
-                }
-                return ok(Buffer {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    buf_size: desc.size,
-                    buf_usage: desc.usage,
-                    buf_memory: desc.memory,
-                    has_heap: true,
-                    heap_slot: heap_key.slot,
-                    heap_gen: heap_key.generation,
-                    heap_alloc: null,
-                });
-            }
-        }
+        let rs = try core_create_buffer_at_heap_key_raw<B>(
+            self.dev_id, dev, &self.retire_q, heap_key, heap_size, heap_memory, heap_kind, offset, &desc,
+        );
+        return ok(Buffer {
+            res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+            buf_size: desc.size,
+            buf_usage: desc.usage,
+            buf_memory: desc.memory,
+            has_heap: true,
+            heap_slot: heap_key.slot,
+            heap_gen: heap_key.generation,
+            heap_alloc: null,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -2731,64 +1946,25 @@ pub fn DeviceCore.create_texture_ex_at_heap_key(
     offset: u64,
     desc: TextureExDesc,
 ): Texture fails GpuError {
-    if (heap_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    try validate_texture_ex_desc(&desc);
-    let is_rt_ds = desc.format.is_depth() || desc.usage.contains(.depth_stencil) || desc.usage.contains(.color_attachment);
-    var need_kind = HeapKind.textures;
-    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
-    if (heap_memory != MemoryUsage.device || heap_kind != need_kind) {
-        return err(GpuError.invalid { what: InvalidKind.invalid_state });
-    }
     if let dev = self.raw {
-        unsafe {
-            let req = try B.texture_alloc_requirements(dev, &desc);
-            if (req.alignment > 0 && (offset % req.alignment) != 0) {
-                return err(GpuError.invalid { what: InvalidKind.alignment });
-            }
-            if (offset > heap_size || req.size > heap_size - offset) {
-                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-            }
-            if (!self.pin_resource(ResourceKind.heap, heap_key.slot, heap_key.generation)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            var rs_opt: RawSlot? = null;
-            match B.create_texture_placed(dev, heap_key.slot, heap_key.generation, offset, &desc) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    var rq = self.retire_q.lock();
-                    discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_resource(ResourceKind.texture, rs.slot, rs.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.destroy_texture(dev, rs.slot, rs.generation);
-                        var rq = self.retire_q.lock();
-                        discard rq.get_mut().unpin(ResourceKind.heap, heap_key.slot, heap_key.generation);
-                        return err(e);
-                    },
-                }
-                return ok(Texture {
-                    res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
-                    tex_dim: desc.dim,
-                    tex_width: desc.width,
-                    tex_height: desc.height,
-                    tex_depth_or_layers: desc.depth_or_layers,
-                    tex_mip_levels: desc.mip_levels,
-                    tex_sample_count: desc.sample_count,
-                    tex_format: desc.format,
-                    tex_usage: desc.usage,
-                    has_heap: true,
-                    heap_slot: heap_key.slot,
-                    heap_gen: heap_key.generation,
-                    heap_alloc: null,
-                });
-            }
-        }
+        let rs = try core_create_texture_at_heap_key_raw<B>(
+            self.dev_id, dev, &self.retire_q, heap_key, heap_size, heap_memory, heap_kind, offset, &desc,
+        );
+        return ok(Texture {
+            res_key: ResourceKey { device_id: self.dev_id, slot: rs.slot, generation: rs.generation },
+            tex_dim: desc.dim,
+            tex_width: desc.width,
+            tex_height: desc.height,
+            tex_depth_or_layers: desc.depth_or_layers,
+            tex_mip_levels: desc.mip_levels,
+            tex_sample_count: desc.sample_count,
+            tex_format: desc.format,
+            tex_usage: desc.usage,
+            has_heap: true,
+            heap_slot: heap_key.slot,
+            heap_gen: heap_key.generation,
+            heap_alloc: null,
+        });
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -2814,37 +1990,11 @@ pub fn DeviceCore.register_bindless_texture(
     cap: &BindlessCap,
     view: &TextureView,
 ): BindlessTextureId fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr() || view.res_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (!self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
     if let dev = self.raw {
-        unsafe {
-            if (!self.pin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            var rs_opt: RawSlot? = null;
-            match B.register_bindless_texture(dev, view.res_key.slot, view.res_key.generation) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    discard self.unpin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation);
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_child_resource(ResourceKind.bindless_tex, rs.slot, rs.generation, ResourceKind.view, view.res_key.slot, view.res_key.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.unregister_bindless_texture(dev, rs.slot, rs.generation);
-                        discard self.unpin_resource(ResourceKind.view, view.res_key.slot, view.res_key.generation);
-                        return err(e);
-                    },
-                }
-                return ok(BindlessTextureId.from_repr(rs.slot));
-            }
-        }
+        let slot = try core_register_bindless_texture_raw<B>(
+            self.dev_id, self.granted, dev, &self.retire_q, cap.device, view.res_key,
+        );
+        return ok(BindlessTextureId.from_repr(slot));
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -2884,40 +2034,11 @@ pub fn DeviceCore.register_bindless_structured_buffer(
     size: u64,
     stride: u32,
 ): BindlessBufferId fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr() || buf.res_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (!self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
-    if (offset > buf.buf_size || size > buf.buf_size - offset || size == 0) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
     if let dev = self.raw {
-        unsafe {
-            if (!self.pin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            var rs_opt: RawSlot? = null;
-            match B.register_bindless_buffer(dev, buf.res_key.slot, buf.res_key.generation, offset, size, stride) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    discard self.unpin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation);
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_child_resource(ResourceKind.bindless_buf, rs.slot, rs.generation, ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.unregister_bindless_buffer(dev, rs.slot, rs.generation);
-                        discard self.unpin_resource(ResourceKind.buffer, buf.res_key.slot, buf.res_key.generation);
-                        return err(e);
-                    },
-                }
-                return ok(BindlessBufferId.from_repr(rs.slot));
-            }
-        }
+        let slot = try core_register_bindless_buffer_raw<B>(
+            self.dev_id, self.granted, dev, &self.retire_q, cap.device, buf.res_key, buf.buf_size, offset, size, stride,
+        );
+        return ok(BindlessBufferId.from_repr(slot));
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -2944,37 +2065,11 @@ pub fn DeviceCore.register_bindless_sampler(
     cap: &BindlessCap,
     samp: &Sampler,
 ): BindlessSamplerId fails GpuError {
-    if (cap.device.repr() != self.dev_id.repr() || samp.res_key.device_id.repr() != self.dev_id.repr()) {
-        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
-    }
-    if (!self.granted.contains(.bindless)) {
-        return err(GpuError.unsupported { feature: FeatureId.bindless });
-    }
     if let dev = self.raw {
-        unsafe {
-            if (!self.pin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation)) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            var rs_opt: RawSlot? = null;
-            match B.register_bindless_sampler(dev, samp.res_key.slot, samp.res_key.generation) {
-                ok(r) => { rs_opt = r; },
-                err(e) => {
-                    discard self.unpin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation);
-                    return err(e);
-                },
-            }
-            if let rs = rs_opt {
-                match self.track_child_resource(ResourceKind.bindless_samp, rs.slot, rs.generation, ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation) {
-                    ok() => {},
-                    err(e) => {
-                        B.unregister_bindless_sampler(dev, rs.slot, rs.generation);
-                        discard self.unpin_resource(ResourceKind.sampler, samp.res_key.slot, samp.res_key.generation);
-                        return err(e);
-                    },
-                }
-                return ok(BindlessSamplerId.from_repr(rs.slot));
-            }
-        }
+        let slot = try core_register_bindless_sampler_raw<B>(
+            self.dev_id, self.granted, dev, &self.retire_q, cap.device, samp.res_key,
+        );
+        return ok(BindlessSamplerId.from_repr(slot));
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
@@ -3167,70 +2262,7 @@ pub fn DeviceCore.retire_pipeline_cache(
 // GPU serial on `queue` has completed (cascade-unpinning parent textures/layouts/heaps/resources).
 pub fn DeviceCore.collect_retired(self: &DeviceCore<B>, queue: QueueId): usize fails GpuError {
     if let dev = self.raw {
-        unsafe {
-            B.device_reap_completed(dev);
-        }
-        let done = self.completed(queue);
-        var total: usize = 0;
-        var batch = ArrayList<RetireEntry>.new();
-        while (true) {
-            batch.clear();
-            {
-                var g = self.retire_q.lock();
-                try g.get_mut().collect_ready(queue, done, &mut batch);
-            }
-            if (batch.len() == 0) {
-                break;
-            }
-            var unpinned_any = false;
-            for (var i: usize = 0; i < batch.len(); i += 1) {
-                let e = batch[i];
-                destroy_retired_entry<B>(dev, e);
-                total += 1;
-                if (e.kind == ResourceKind.heap) {
-                    var hg = self.heaps.lock();
-                    let list = hg.get_mut();
-                    for (var h: usize = 0; h < list.len(); h += 1) {
-                        if (list[h].alive && list[h].slot == e.slot && list[h].generation == e.generation) {
-                            list[h].alive = false;
-                            break;
-                        }
-                    }
-                }
-                if (e.has_parent) {
-                    if (e.parent_kind == ResourceKind.heap) {
-                        if let ah = e.heap_alloc {
-                            var hg = self.heaps.lock();
-                            let list = hg.get_mut();
-                            for (var h: usize = 0; h < list.len(); h += 1) {
-                                if (list[h].alive && list[h].slot == e.parent_slot && list[h].generation == e.parent_gen) {
-                                    discard list[h].alloc.free(ah);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    var g = self.retire_q.lock();
-                    if (g.get_mut().unpin(e.parent_kind, e.parent_slot, e.parent_gen)) {
-                        unpinned_any = true;
-                    }
-                }
-                if (e.extra_parent_count > 0) {
-                    var g = self.retire_q.lock();
-                    let n = e.extra_parent_count as usize;
-                    for (var p: usize = 0; p < n; p += 1) {
-                        let pp = e.extra_parents[p];
-                        if (g.get_mut().unpin(pp.kind, pp.slot, pp.generation)) {
-                            unpinned_any = true;
-                        }
-                    }
-                }
-            }
-            if (!unpinned_any) {
-                break;
-            }
-        }
-        return ok(total);
+        return collect_retired_batch<B>(dev, queue, &self.retire_q, &self.heaps);
     }
     return ok(0);
 }
@@ -3401,53 +2433,11 @@ pub fn CommandList.resolve_queries(
     dst: &Buffer,
     dst_offset: u64,
 ) {
-    if (self.cmd_kind == QueueKind.copy) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.queue_mismatch }); }
-        return;
-    }
-    if (pool.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (!dst.buf_usage.contains(.copy_dst) || dst.buf_memory == MemoryUsage.upload || dst.buf_memory == MemoryUsage.gpu_upload) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    let byte_len = (count as u64) * 8;
-    if (first > pool.q_count
-        || count > pool.q_count - first
-        || (dst_offset & 7) != 0
-        || dst_offset > dst.buf_size
-        || byte_len > dst.buf_size - dst_offset)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_resolve_queries(
-            self.raw,
-            pool.res_key.slot,
-            pool.res_key.generation,
-            first,
-            count,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            dst_offset,
-        );
-    }
-}
-
-fn mip_extent(base: u32, mip: u32): u32 {
-    var v = base;
-    var i: u32 = 0;
-    while (i < mip) {
-        v = v / 2;
-        if (v < 1) { v = 1; }
-        i += 1;
-    }
-    return v;
+    cmd_resolve_queries_impl<B>(
+        self.raw, self.dev_id, self.cmd_kind,
+        pool.res_key, pool.q_count, first, count,
+        dst.res_key, dst.buf_usage, dst.buf_memory, dst.buf_size, dst_offset,
+    );
 }
 
 pub fn CommandList.texture_barrier(
@@ -3466,37 +2456,10 @@ pub fn CommandList.texture_subresource_barrier(
     after: ResourceState,
     range: TextureSubresourceRange,
 ) {
-    if (tex.res_key.device_id.repr() != self.dev_id.repr()) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (range.base_mip >= tex.tex_mip_levels || range.mip_count > tex.tex_mip_levels - range.base_mip) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (tex.tex_dim == TextureDim.d3) {
-        if (range.base_layer != 0 || range.layer_count > 1) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-    } else if (range.base_layer >= tex.tex_depth_or_layers || range.layer_count > tex.tex_depth_or_layers - range.base_layer) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let tb: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
-        texture: tex.res_key,
-        before: before,
-        after: after,
-        range: range,
-    }];
-    let empty_buf: BufferBarrier[1] = [BufferBarrier {
-        buffer: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
-        before: ResourceState.common,
-        after: ResourceState.common,
-    }];
-    unsafe {
-        B.cmd_barriers(self.raw, (&tb)[0..1], (&empty_buf)[0..0]);
-    }
+    cmd_texture_subresource_barrier_impl<B>(
+        self.raw, self.dev_id, tex.res_key, tex.tex_dim, tex.tex_mip_levels, tex.tex_depth_or_layers,
+        before, after, range,
+    );
 }
 
 pub fn CommandList.buffer_barrier(
@@ -3505,24 +2468,7 @@ pub fn CommandList.buffer_barrier(
     before: ResourceState,
     after: ResourceState,
 ) {
-    if (buf.res_key.device_id.repr() != self.dev_id.repr()) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    let empty_tex: SubresourceTextureBarrier[1] = [SubresourceTextureBarrier {
-        texture: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
-        before: ResourceState.common,
-        after: ResourceState.common,
-        range: TextureSubresourceRange.all(),
-    }];
-    let bb: BufferBarrier[1] = [BufferBarrier {
-        buffer: buf.res_key,
-        before: before,
-        after: after,
-    }];
-    unsafe {
-        B.cmd_barriers(self.raw, (&empty_tex)[0..0], (&bb)[0..1]);
-    }
+    cmd_buffer_barrier_impl<B>(self.raw, self.dev_id, buf.res_key, before, after);
 }
 
 pub fn CommandList.barriers(
@@ -3530,60 +2476,7 @@ pub fn CommandList.barriers(
     tex_barriers: Slice<TextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
-    for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
-        if (tex_barriers[i].texture.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-    }
-    for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
-        if (buf_barriers[i].buffer.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-    }
-    if (tex_barriers.len() <= 16) {
-        let zero_stb = SubresourceTextureBarrier {
-            texture: ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 },
-            before: ResourceState.common,
-            after: ResourceState.common,
-            range: TextureSubresourceRange.all(),
-        };
-        var stb: SubresourceTextureBarrier[16] = [zero_stb; 16];
-        for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
-            let tb = tex_barriers[i];
-            stb[i] = SubresourceTextureBarrier {
-                texture: tb.texture,
-                before: tb.before,
-                after: tb.after,
-                range: TextureSubresourceRange.all(),
-            };
-        }
-        unsafe {
-            B.cmd_barriers(self.raw, (&stb)[0..tex_barriers.len()], buf_barriers);
-        }
-        return;
-    }
-    var dyn_stb = ArrayList<SubresourceTextureBarrier>.new();
-    match dyn_stb.try_reserve(tex_barriers.len()) {
-        ok() => {},
-        err(e) => {
-            unsafe { B.cmd_fault(self.raw, GpuError.alloc { cause: e }); }
-            return;
-        },
-    }
-    for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
-        let tb = tex_barriers[i];
-        dyn_stb.push_within_capacity(SubresourceTextureBarrier {
-            texture: tb.texture,
-            before: tb.before,
-            after: tb.after,
-            range: TextureSubresourceRange.all(),
-        });
-    }
-    unsafe {
-        B.cmd_barriers(self.raw, dyn_stb.as_slice(), buf_barriers);
-    }
+    cmd_barriers_impl<B>(self.raw, self.dev_id, tex_barriers, buf_barriers);
 }
 
 pub fn CommandList.barriers_ex(
@@ -3591,42 +2484,14 @@ pub fn CommandList.barriers_ex(
     tex_barriers: Slice<SubresourceTextureBarrier>,
     buf_barriers: Slice<BufferBarrier>,
 ) {
-    for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
-        if (tex_barriers[i].texture.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-    }
-    for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
-        if (buf_barriers[i].buffer.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-    }
-    unsafe {
-        B.cmd_barriers(self.raw, tex_barriers, buf_barriers);
-    }
+    cmd_barriers_ex_impl<B>(self.raw, self.dev_id, tex_barriers, buf_barriers);
 }
 
 pub fn CommandList.aliasing_barriers(
     self: &mut CommandList<B>,
     barriers: Slice<AliasingBarrier>,
 ) {
-    for (var i: usize = 0; i < barriers.len(); i += 1) {
-        if (barriers[i].after.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-        if let bk = barriers[i].before {
-            if (bk.device_id.repr() != self.dev_id.repr()) {
-                unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-                return;
-            }
-        }
-    }
-    unsafe {
-        B.cmd_aliasing_barriers(self.raw, barriers);
-    }
+    cmd_aliasing_barriers_impl<B>(self.raw, self.dev_id, barriers);
 }
 
 pub fn CommandList.aliasing_barrier(
@@ -3646,45 +2511,11 @@ pub fn CommandList.build_blas(
     scratch: &Buffer,
     scratch_offset: u64,
 ) {
-    if (cap.device.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr()
-        || scratch.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (dst.as_kind != AccelStructKind.bottom_level || geoms.len() == 0 || geoms.len() > 16) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    for (var i: usize = 0; i < geoms.len(); i += 1) {
-        if (geoms[i].vertex_buffer.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return;
-        }
-        if let ik = geoms[i].index_buffer {
-            if (ik.device_id.repr() != self.dev_id.repr()) {
-                unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-                return;
-            }
-        }
-    }
-    if (scratch_offset > scratch.buf_size || !scratch.buf_usage.contains(.storage)) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    unsafe {
-        B.cmd_build_blas(
-            self.raw,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            geoms,
-            flags,
-            scratch.res_key.slot,
-            scratch.res_key.generation,
-            scratch_offset,
-        );
-    }
+    cmd_build_blas_impl<B>(
+        self.raw, self.dev_id, cap.device,
+        dst.res_key, dst.as_kind, geoms, flags,
+        scratch.res_key, scratch.buf_size, scratch.buf_usage, scratch_offset,
+    );
 }
 
 pub fn CommandList.build_tlas(
@@ -3698,42 +2529,12 @@ pub fn CommandList.build_tlas(
     scratch: &Buffer,
     scratch_offset: u64,
 ) {
-    if (cap.device.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr()
-        || instances.res_key.device_id.repr() != self.dev_id.repr()
-        || scratch.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (dst.as_kind != AccelStructKind.top_level || instance_count == 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    let need_inst = (instance_count as u64) * (TLAS_INSTANCE_BYTES as u64);
-    if (instances_offset > instances.buf_size || need_inst > instances.buf_size - instances_offset) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (scratch_offset > scratch.buf_size || !scratch.buf_usage.contains(.storage)) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    unsafe {
-        B.cmd_build_tlas(
-            self.raw,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            instances.res_key.slot,
-            instances.res_key.generation,
-            instances_offset,
-            instance_count,
-            flags,
-            scratch.res_key.slot,
-            scratch.res_key.generation,
-            scratch_offset,
-        );
-    }
+    cmd_build_tlas_impl<B>(
+        self.raw, self.dev_id, cap.device,
+        dst.res_key, dst.as_kind,
+        instances.res_key, instances.buf_size, instances_offset, instance_count, flags,
+        scratch.res_key, scratch.buf_size, scratch.buf_usage, scratch_offset,
+    );
 }
 
 pub fn CommandList.accel_struct_barrier(self: &mut CommandList<B>) {
@@ -3750,30 +2551,12 @@ pub fn CommandList.copy_buffer(
     dst_offset: u64,
     size: u64,
 ) {
-    if (src.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (src_offset > src.buf_size || size > src.buf_size - src_offset
-        || dst_offset > dst.buf_size || size > dst.buf_size - dst_offset)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_buffer(
-            self.raw,
-            src.res_key.slot,
-            src.res_key.generation,
-            src_offset,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            dst_offset,
-            size,
-        );
-    }
+    cmd_copy_buffer_impl<B>(
+        self.raw, self.dev_id,
+        src.res_key, src.buf_size, src_offset,
+        dst.res_key, dst.buf_size, dst_offset,
+        size,
+    );
 }
 
 pub fn CommandList.copy_buffer_to_texture_subresource(
@@ -3788,93 +2571,13 @@ pub fn CommandList.copy_buffer_to_texture_subresource(
     slice_pitch: u64,
     buffer_offset: u64,
 ) {
-    if (src.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (!src.buf_usage.contains(.copy_src) || !dst.tex_usage.contains(.copy_dst) || dst.tex_sample_count > 1) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if (dst_sub.mip_level >= dst.tex_mip_levels) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let mw = mip_extent(dst.tex_width, dst_sub.mip_level);
-    let mh = mip_extent(dst.tex_height, dst_sub.mip_level);
-    var md: u32 = 1;
-    if (dst.tex_dim == TextureDim.d3) {
-        if (dst_sub.array_layer != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-        md = mip_extent(dst.tex_depth_or_layers, dst_sub.mip_level);
-    } else {
-        if (dst_sub.array_layer >= dst.tex_depth_or_layers || depth != 1 || dst_sub.z != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-    }
-    let unit = dst.tex_format.block_bytes();
-    if (width == 0 || height == 0 || depth == 0 || unit == 0
-        || dst_sub.x > mw || width > mw - dst_sub.x
-        || dst_sub.y > mh || height > mh - dst_sub.y
-        || dst_sub.z > md || depth > md - dst_sub.z)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (dst.tex_format.is_block_compressed()) {
-        if ((dst_sub.x & 3) != 0 || (dst_sub.y & 3) != 0
-            || ((width & 3) != 0 && (dst_sub.x + width) != mw)
-            || ((height & 3) != 0 && (dst_sub.y + height) != mh))
-        {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-            return;
-        }
-    }
-    let min_row = dst.tex_format.row_bytes(width);
-    let row_cnt = dst.tex_format.row_count(height);
-    if ((row_pitch as u64) < min_row
-        || (row_pitch % unit) != 0
-        || (row_pitch % 256) != 0
-        || (buffer_offset % 512) != 0
-        || (buffer_offset % (unit as u64)) != 0)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    let min_slice = row_cnt * (row_pitch as u64);
-    var eff_slice = slice_pitch;
-    if (eff_slice == 0) {
-        eff_slice = min_slice;
-    } else if (eff_slice < min_slice || (eff_slice % (row_pitch as u64)) != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    let total_bytes = (depth as u64) * eff_slice;
-    if (buffer_offset > src.buf_size || total_bytes > src.buf_size - buffer_offset) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_buffer_to_texture(
-            self.raw,
-            src.res_key.slot,
-            src.res_key.generation,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            dst_sub,
-            width,
-            height,
-            depth,
-            row_pitch,
-            eff_slice,
-            buffer_offset,
-        );
-    }
+    cmd_copy_buffer_to_texture_sub_impl<B>(
+        self.raw, self.dev_id,
+        src.res_key, src.buf_size, src.buf_usage,
+        dst.res_key, dst.tex_dim, dst.tex_width, dst.tex_height, dst.tex_depth_or_layers,
+        dst.tex_mip_levels, dst.tex_sample_count, dst.tex_format, dst.tex_usage,
+        dst_sub, width, height, depth, row_pitch, slice_pitch, buffer_offset,
+    );
 }
 
 pub fn CommandList.copy_buffer_to_texture_region(
@@ -3916,88 +2619,12 @@ pub fn CommandList.copy_texture_to_buffer_subresource(
     slice_pitch: u64,
     buffer_offset: u64,
 ) {
-    if (tex.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (tex.tex_sample_count > 1) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if (src_sub.mip_level >= tex.tex_mip_levels) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let mw = mip_extent(tex.tex_width, src_sub.mip_level);
-    let mh = mip_extent(tex.tex_height, src_sub.mip_level);
-    var md: u32 = 1;
-    if (tex.tex_dim == TextureDim.d3) {
-        if (src_sub.array_layer != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-        md = mip_extent(tex.tex_depth_or_layers, src_sub.mip_level);
-    } else {
-        if (src_sub.array_layer >= tex.tex_depth_or_layers || depth != 1 || src_sub.z != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-    }
-    let unit = tex.tex_format.block_bytes();
-    if (width == 0 || height == 0 || depth == 0 || unit == 0
-        || src_sub.x > mw || width > mw - src_sub.x
-        || src_sub.y > mh || height > mh - src_sub.y
-        || src_sub.z > md || depth > md - src_sub.z)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (tex.tex_format.is_block_compressed()) {
-        if ((src_sub.x & 3) != 0 || (src_sub.y & 3) != 0
-            || ((width & 3) != 0 && (src_sub.x + width) != mw)
-            || ((height & 3) != 0 && (src_sub.y + height) != mh))
-        {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-            return;
-        }
-    }
-    let min_row = tex.tex_format.row_bytes(width);
-    let row_cnt = tex.tex_format.row_count(height);
-    if ((row_pitch as u64) < min_row || (row_pitch % unit) != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    let min_slice = row_cnt * (row_pitch as u64);
-    var eff_slice = slice_pitch;
-    if (eff_slice == 0) {
-        eff_slice = min_slice;
-    } else if (eff_slice < min_slice || (eff_slice % (row_pitch as u64)) != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    let total_bytes = (depth as u64) * eff_slice;
-    if (buffer_offset > dst.buf_size || total_bytes > dst.buf_size - buffer_offset) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_texture_to_buffer(
-            self.raw,
-            tex.res_key.slot,
-            tex.res_key.generation,
-            src_sub,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            width,
-            height,
-            depth,
-            row_pitch,
-            eff_slice,
-            buffer_offset,
-        );
-    }
+    cmd_copy_texture_to_buffer_sub_impl<B>(
+        self.raw, self.dev_id,
+        tex.res_key, tex.tex_dim, tex.tex_width, tex.tex_height, tex.tex_depth_or_layers,
+        tex.tex_mip_levels, tex.tex_sample_count, tex.tex_format, src_sub,
+        dst.res_key, dst.buf_size, width, height, depth, row_pitch, slice_pitch, buffer_offset,
+    );
 }
 
 pub fn CommandList.copy_texture_to_buffer(
@@ -4022,71 +2649,14 @@ pub fn CommandList.copy_texture_to_texture_subresource(
     height: u32,
     depth: u32,
 ) {
-    if (src.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (src.tex_sample_count != dst.tex_sample_count || src.tex_format != dst.tex_format) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if (src_sub.mip_level >= src.tex_mip_levels || dst_sub.mip_level >= dst.tex_mip_levels) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let smw = mip_extent(src.tex_width, src_sub.mip_level);
-    let smh = mip_extent(src.tex_height, src_sub.mip_level);
-    let dmw = mip_extent(dst.tex_width, dst_sub.mip_level);
-    let dmh = mip_extent(dst.tex_height, dst_sub.mip_level);
-    var smd: u32 = 1;
-    var dmd: u32 = 1;
-    if (src.tex_dim == TextureDim.d3) {
-        if (src_sub.array_layer != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-        smd = mip_extent(src.tex_depth_or_layers, src_sub.mip_level);
-    } else if (src_sub.array_layer >= src.tex_depth_or_layers || src_sub.z != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (dst.tex_dim == TextureDim.d3) {
-        if (dst_sub.array_layer != 0) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-            return;
-        }
-        dmd = mip_extent(dst.tex_depth_or_layers, dst_sub.mip_level);
-    } else if (dst_sub.array_layer >= dst.tex_depth_or_layers || dst_sub.z != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    if (width == 0 || height == 0 || depth == 0
-        || src_sub.x > smw || width > smw - src_sub.x
-        || src_sub.y > smh || height > smh - src_sub.y
-        || src_sub.z > smd || depth > smd - src_sub.z
-        || dst_sub.x > dmw || width > dmw - dst_sub.x
-        || dst_sub.y > dmh || height > dmh - dst_sub.y
-        || dst_sub.z > dmd || depth > dmd - dst_sub.z)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_texture_to_texture(
-            self.raw,
-            src.res_key.slot,
-            src.res_key.generation,
-            src_sub,
-            dst.res_key.slot,
-            dst.res_key.generation,
-            dst_sub,
-            width,
-            height,
-            depth,
-        );
-    }
+    cmd_copy_texture_to_texture_sub_impl<B>(
+        self.raw, self.dev_id,
+        src.res_key, src.tex_dim, src.tex_width, src.tex_height, src.tex_depth_or_layers,
+        src.tex_mip_levels, src.tex_sample_count, src.tex_format, src_sub,
+        dst.res_key, dst.tex_dim, dst.tex_width, dst.tex_height, dst.tex_depth_or_layers,
+        dst.tex_mip_levels, dst.tex_sample_count, dst.tex_format, dst_sub,
+        width, height, depth,
+    );
 }
 
 pub fn CommandList.copy_texture_to_texture(
@@ -4138,38 +2708,12 @@ pub fn CommandList.copy_texture_to_frame_image(
     width: u32,
     height: u32,
 ) {
-    if (src.res_key.device_id.repr() != self.dev_id.repr()
-        || dst.img_tex_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (src.tex_sample_count > 1 || src.tex_format != dst.img_format || !src.tex_usage.contains(.copy_src)) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if (width == 0 || height == 0
-        || width > src.tex_width || height > src.tex_height
-        || width > dst.img_extent.width || height > dst.img_extent.height)
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let orig = TextureCopySubresource.origin();
-    unsafe {
-        B.cmd_copy_texture_to_texture(
-            self.raw,
-            src.res_key.slot,
-            src.res_key.generation,
-            orig,
-            dst.img_tex_key.slot,
-            dst.img_tex_key.generation,
-            orig,
-            width,
-            height,
-            1,
-        );
-    }
+    cmd_copy_texture_to_frame_image_impl<B>(
+        self.raw, self.dev_id,
+        src.res_key, src.tex_sample_count, src.tex_format, src.tex_usage, src.tex_width, src.tex_height,
+        dst.img_tex_key, dst.img_format, dst.img_extent,
+        width, height,
+    );
 }
 
 pub fn CommandList.copy_frame_image_to_buffer(
@@ -4181,47 +2725,12 @@ pub fn CommandList.copy_frame_image_to_buffer(
     row_pitch: u32,
     buffer_offset: u64,
 ) {
-    if (src.img_tex_key.device_id.repr() != self.dev_id.repr()
-        || dst.res_key.device_id.repr() != self.dev_id.repr())
-    {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if (!dst.buf_usage.contains(.copy_dst)) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    let bpp = src.img_format.byte_size();
-    if (width == 0 || height == 0 || width > src.img_extent.width || height > src.img_extent.height || bpp == 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    let min_row = (width as u64) * (bpp as u64);
-    if ((row_pitch as u64) < min_row || (row_pitch % bpp) != 0 || (row_pitch % 256) != 0 || (buffer_offset % 512) != 0) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    let total_bytes = (height as u64) * (row_pitch as u64);
-    if (buffer_offset > dst.buf_size || total_bytes > dst.buf_size - buffer_offset) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_copy_texture_to_buffer(
-            self.raw,
-            src.img_tex_key.slot,
-            src.img_tex_key.generation,
-            TextureCopySubresource.origin(),
-            dst.res_key.slot,
-            dst.res_key.generation,
-            width,
-            height,
-            1,
-            row_pitch,
-            total_bytes,
-            buffer_offset,
-        );
-    }
+    cmd_copy_frame_image_to_buffer_impl<B>(
+        self.raw, self.dev_id,
+        src.img_tex_key, src.img_format, src.img_extent,
+        dst.res_key, dst.buf_usage, dst.buf_size,
+        width, height, row_pitch, buffer_offset,
+    );
 }
 
 // Scoped render pass borrowing `&mut CommandList<B>` exclusively until `drop fn RenderPass`
@@ -4293,43 +2802,10 @@ pub fn CommandList.render_ex(
     self: &mut CommandList<B>,
     desc: &MultiRenderPassDesc,
 ): RenderPass<B> from self {
-    if (self.cmd_kind != QueueKind.graphics) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.queue_mismatch }); }
-        return RenderPass<B> { cl: move self };
-    }
-    if (desc.colors.len() > 8) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return RenderPass<B> { cl: move self };
-    }
-    if (desc.layer_count == 0 || (desc.colors.len() == 0 && desc.depth_stencil == null)) {
-        unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return RenderPass<B> { cl: move self };
-    }
-    for (var i: usize = 0; i < desc.colors.len(); i += 1) {
-        let ca = desc.colors[i];
-        if (ca.view.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return RenderPass<B> { cl: move self };
+    if (cmd_render_ex_validate<B>(self.raw, self.dev_id, self.cmd_kind, desc)) {
+        unsafe {
+            B.cmd_begin_render_pass(self.raw, desc);
         }
-        if let rk = ca.resolve_target {
-            if (rk.device_id.repr() != self.dev_id.repr()) {
-                unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-                return RenderPass<B> { cl: move self };
-            }
-            if (rk.slot == ca.view.slot && rk.generation == ca.view.generation) {
-                unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-                return RenderPass<B> { cl: move self };
-            }
-        }
-    }
-    if let da = desc.depth_stencil {
-        if (da.view.device_id.repr() != self.dev_id.repr()) {
-            unsafe { B.cmd_fault(self.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-            return RenderPass<B> { cl: move self };
-        }
-    }
-    unsafe {
-        B.cmd_begin_render_pass(self.raw, desc);
     }
     return RenderPass<B> { cl: move self };
 }
@@ -4543,28 +3019,6 @@ pub fn RenderPass.draw_indexed_indirect(self: &mut RenderPass<B>, buf: &Buffer, 
     }
 }
 
-fn check_multi_draw_bounds(buf: &Buffer, offset: u64, count: u32, stride: u32, min_elem: u64, dev_id: DeviceId): InvalidKind? {
-    if (buf.res_key.device_id.repr() != dev_id.repr()) {
-        return InvalidKind.device_mismatch;
-    }
-    if (!buf.buf_usage.contains(.indirect)) {
-        return InvalidKind.invalid_state;
-    }
-    if ((offset & 3) != 0 || (stride as u64) < min_elem || (stride & 3) != 0) {
-        return InvalidKind.alignment;
-    }
-    if (offset > buf.buf_size) {
-        return InvalidKind.out_of_bounds;
-    }
-    if (count > 0) {
-        let span = ((count - 1) as u64) * (stride as u64) + min_elem;
-        if (span > buf.buf_size - offset) {
-            return InvalidKind.out_of_bounds;
-        }
-    }
-    return null;
-}
-
 pub fn RenderPass.multi_draw_indirect(
     self: &mut RenderPass<B>,
     buf: &Buffer,
@@ -4572,7 +3026,7 @@ pub fn RenderPass.multi_draw_indirect(
     draw_count: u32,
     stride: u32,
 ) {
-    if let err_k = check_multi_draw_bounds(buf, offset, draw_count, stride, 16, self.cl.dev_id) {
+    if let err_k = check_multi_draw_bounds_raw(buf.res_key.device_id, buf.buf_usage, buf.buf_size, offset, draw_count, stride, 16, self.cl.dev_id) {
         unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
         return;
     }
@@ -4588,7 +3042,7 @@ pub fn RenderPass.multi_draw_indexed_indirect(
     draw_count: u32,
     stride: u32,
 ) {
-    if let err_k = check_multi_draw_bounds(buf, offset, draw_count, stride, 20, self.cl.dev_id) {
+    if let err_k = check_multi_draw_bounds_raw(buf.res_key.device_id, buf.buf_usage, buf.buf_size, offset, draw_count, stride, 20, self.cl.dev_id) {
         unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
         return;
     }
@@ -4607,39 +3061,12 @@ pub fn RenderPass.draw_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    if (cap.device.repr() != self.cl.dev_id.repr() || count_buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if let err_k = check_multi_draw_bounds(args_buf, args_offset, max_draw_count, stride, 16, self.cl.dev_id) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
-        return;
-    }
-    if (!count_buf.buf_usage.contains(.indirect)) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if ((count_offset & 3) != 0) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    if (count_offset > count_buf.buf_size || 4 > count_buf.buf_size - count_offset) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_draw_indirect_count(
-            self.cl.raw,
-            args_buf.res_key.slot,
-            args_buf.res_key.generation,
-            args_offset,
-            count_buf.res_key.slot,
-            count_buf.res_key.generation,
-            count_offset,
-            max_draw_count,
-            stride,
-        );
-    }
+    rp_draw_indirect_count_impl<B>(
+        self.cl.raw, self.cl.dev_id, cap.device,
+        args_buf.res_key, args_buf.buf_usage, args_buf.buf_size, args_offset,
+        count_buf.res_key, count_buf.buf_usage, count_buf.buf_size, count_offset,
+        max_draw_count, stride, false,
+    );
 }
 
 pub fn RenderPass.draw_indexed_indirect_count(
@@ -4652,39 +3079,12 @@ pub fn RenderPass.draw_indexed_indirect_count(
     max_draw_count: u32,
     stride: u32,
 ) {
-    if (cap.device.repr() != self.cl.dev_id.repr() || count_buf.res_key.device_id.repr() != self.cl.dev_id.repr()) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.device_mismatch }); }
-        return;
-    }
-    if let err_k = check_multi_draw_bounds(args_buf, args_offset, max_draw_count, stride, 20, self.cl.dev_id) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: err_k }); }
-        return;
-    }
-    if (!count_buf.buf_usage.contains(.indirect)) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.invalid_state }); }
-        return;
-    }
-    if ((count_offset & 3) != 0) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.alignment }); }
-        return;
-    }
-    if (count_offset > count_buf.buf_size || 4 > count_buf.buf_size - count_offset) {
-        unsafe { B.cmd_fault(self.cl.raw, GpuError.invalid { what: InvalidKind.out_of_bounds }); }
-        return;
-    }
-    unsafe {
-        B.cmd_draw_indexed_indirect_count(
-            self.cl.raw,
-            args_buf.res_key.slot,
-            args_buf.res_key.generation,
-            args_offset,
-            count_buf.res_key.slot,
-            count_buf.res_key.generation,
-            count_offset,
-            max_draw_count,
-            stride,
-        );
-    }
+    rp_draw_indirect_count_impl<B>(
+        self.cl.raw, self.cl.dev_id, cap.device,
+        args_buf.res_key, args_buf.buf_usage, args_buf.buf_size, args_offset,
+        count_buf.res_key, count_buf.buf_usage, count_buf.buf_size, count_offset,
+        max_draw_count, stride, true,
+    );
 }
 
 // Scoped compute pass gated by `ComputeCap` capability token.
@@ -5439,21 +3839,7 @@ pub fn Queue.submit_batch(
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
 }
 
-fn validate_dirty_rects(dirty_rects: Slice<DirtyRect>, ext: Extent2D) fails GpuError {
-    if (dirty_rects.len() > MAX_DIRTY_RECTS) {
-        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-    }
-    for (var i: usize = 0; i < dirty_rects.len(); i += 1) {
-        let r = dirty_rects[i];
-        if (r.width == 0 || r.height == 0) {
-            return err(GpuError.invalid { what: InvalidKind.zero_size });
-        }
-        if (r.x > ext.width || r.y > ext.height || r.width > ext.width - r.x || r.height > ext.height - r.y) {
-            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
-        }
-    }
-    return ok();
-}
+// `validate_dirty_rects` lives in `core::validation`.
 
 // Presents an acquired swapchain image (consuming the linear `FrameImage<B>`) and returns the
 // timeline Submission serial for the present.
@@ -5749,49 +4135,8 @@ fn teardown_device<B: Backend>(dev: &mut Device<B>) {
     if let raw_dev = dev.core.raw {
         dev.core.raw = null;
         // SAFETY: `&mut Device<B>` guarantees exclusive access; wait idle before destroying queues & device.
+        drain_and_destroy_all_resources<B>(raw_dev, &dev.core.retire_q);
         unsafe {
-            discard B.device_wait_idle(raw_dev);
-            var drained = ArrayList<RetireEntry>.new();
-            {
-                var g = dev.core.retire_q.lock();
-                discard g.get_mut().drain_all(&mut drained);
-            }
-            B.device_reap_completed(raw_dev);
-            // Destroy bindless -> groups -> views -> buffers/textures -> heaps/remaining so child/parent teardown order is clean.
-            for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind == ResourceKind.bindless_tex
-                    || drained[i].kind == ResourceKind.bindless_buf
-                    || drained[i].kind == ResourceKind.bindless_samp)
-                {
-                    destroy_retired_entry<B>(raw_dev, drained[i]);
-                }
-            }
-            for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind == ResourceKind.group) {
-                    destroy_retired_entry<B>(raw_dev, drained[i]);
-                }
-            }
-            for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind == ResourceKind.view) {
-                    destroy_retired_entry<B>(raw_dev, drained[i]);
-                }
-            }
-            for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind != ResourceKind.group
-                    && drained[i].kind != ResourceKind.view
-                    && drained[i].kind != ResourceKind.heap
-                    && drained[i].kind != ResourceKind.bindless_tex
-                    && drained[i].kind != ResourceKind.bindless_buf
-                    && drained[i].kind != ResourceKind.bindless_samp)
-                {
-                    destroy_retired_entry<B>(raw_dev, drained[i]);
-                }
-            }
-            for (var i: usize = 0; i < drained.len(); i += 1) {
-                if (drained[i].kind == ResourceKind.heap) {
-                    destroy_retired_entry<B>(raw_dev, drained[i]);
-                }
-            }
             if let cq = &mut dev.compute {
                 if let rcq = cq.raw {
                     cq.raw = null;

@@ -1,0 +1,211 @@
+// Deferred resource destruction, retirement sweeping, and pipeline pinning helpers for `core`.
+module core::retire_ops;
+
+import core::heaps::CoreHeapSlot;
+import error::GpuError;
+import error::InvalidKind;
+import hal::backend::Backend;
+import retire::ResourceKind;
+import retire::RetireEntry;
+import retire::RetireQueue;
+import std::collection::ArrayList;
+import std::sync::Mutex;
+import types::PipelineBindGroups;
+import types::QueueId;
+import types::ResourceKey;
+import types::Serial;
+
+pub fn destroy_retired_entry<B: Backend>(dev: B.Device, e: RetireEntry) {
+    unsafe {
+        match e.kind {
+            .buffer => { B.destroy_buffer(dev, e.slot, e.generation); },
+            .texture => { B.destroy_texture(dev, e.slot, e.generation); },
+            .view => { B.destroy_texture_view(dev, e.slot, e.generation); },
+            .sampler => { B.destroy_sampler(dev, e.slot, e.generation); },
+            .layout => { B.destroy_bind_group_layout(dev, e.slot, e.generation); },
+            .group => { B.destroy_bind_group(dev, e.slot, e.generation); },
+            .pipeline => { B.destroy_graphics_pipeline(dev, e.slot, e.generation); },
+            .compute_pipeline => { B.destroy_compute_pipeline(dev, e.slot, e.generation); },
+            .heap => { B.destroy_heap(dev, e.slot, e.generation); },
+            .query_pool => { B.destroy_query_pool(dev, e.slot, e.generation); },
+            .pipeline_cache => { B.destroy_pipeline_cache(dev, e.slot, e.generation); },
+            .bindless_tex => { B.unregister_bindless_texture(dev, e.slot, e.generation); },
+            .bindless_buf => { B.unregister_bindless_buffer(dev, e.slot, e.generation); },
+            .bindless_samp => { B.unregister_bindless_sampler(dev, e.slot, e.generation); },
+            .mesh_pipeline => { B.destroy_mesh_pipeline(dev, e.slot, e.generation); },
+            .accel_struct => { B.destroy_accel_struct(dev, e.slot, e.generation); },
+        }
+    }
+}
+
+pub fn pin_pipeline_deps(
+    retire_q: &Mutex<RetireQueue>,
+    bind_groups: &PipelineBindGroups,
+    cache: ResourceKey?,
+): bool {
+    if (bind_groups.count == 0 && cache == null) {
+        return true;
+    }
+    var g = retire_q.lock();
+    var pinned: u32 = 0;
+    for (var i: u32 = 0; i < bind_groups.count; i += 1) {
+        if (!g.get_mut().pin(ResourceKind.layout, bind_groups.slots[i as usize], bind_groups.gens[i as usize])) {
+            for (var u: u32 = 0; u < pinned; u += 1) {
+                discard g.get_mut().unpin(ResourceKind.layout, bind_groups.slots[u as usize], bind_groups.gens[u as usize]);
+            }
+            return false;
+        }
+        pinned += 1;
+    }
+    if let ck = cache {
+        if (!g.get_mut().pin(ResourceKind.pipeline_cache, ck.slot, ck.generation)) {
+            for (var u: u32 = 0; u < pinned; u += 1) {
+                discard g.get_mut().unpin(ResourceKind.layout, bind_groups.slots[u as usize], bind_groups.gens[u as usize]);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn unpin_pipeline_deps(
+    retire_q: &Mutex<RetireQueue>,
+    bind_groups: &PipelineBindGroups,
+    cache: ResourceKey?,
+) {
+    if (bind_groups.count == 0 && cache == null) {
+        return;
+    }
+    var g = retire_q.lock();
+    for (var i: u32 = 0; i < bind_groups.count; i += 1) {
+        discard g.get_mut().unpin(ResourceKind.layout, bind_groups.slots[i as usize], bind_groups.gens[i as usize]);
+    }
+    if let ck = cache {
+        discard g.get_mut().unpin(ResourceKind.pipeline_cache, ck.slot, ck.generation);
+    }
+}
+
+pub fn collect_retired_batch<B: Backend>(
+    dev: B.Device,
+    queue: QueueId,
+    retire_q: &Mutex<RetireQueue>,
+    heaps: &Mutex<ArrayList<CoreHeapSlot>>,
+): usize fails GpuError {
+    unsafe {
+        B.device_reap_completed(dev);
+    }
+    var done = Serial.from_repr(0);
+    unsafe {
+        done = B.queue_completed_serial(dev, queue);
+    }
+    var total: usize = 0;
+    var batch = ArrayList<RetireEntry>.new();
+    while (true) {
+        batch.clear();
+        {
+            var g = retire_q.lock();
+            try g.get_mut().collect_ready(queue, done, &mut batch);
+        }
+        if (batch.len() == 0) {
+            break;
+        }
+        var unpinned_any = false;
+        for (var i: usize = 0; i < batch.len(); i += 1) {
+            let e = batch[i];
+            destroy_retired_entry<B>(dev, e);
+            total += 1;
+            if (e.kind == ResourceKind.heap) {
+                var hg = heaps.lock();
+                let list = hg.get_mut();
+                for (var h: usize = 0; h < list.len(); h += 1) {
+                    if (list[h].alive && list[h].slot == e.slot && list[h].generation == e.generation) {
+                        list[h].alive = false;
+                        break;
+                    }
+                }
+            }
+            if (e.has_parent) {
+                if (e.parent_kind == ResourceKind.heap) {
+                    if let ah = e.heap_alloc {
+                        var hg = heaps.lock();
+                        let list = hg.get_mut();
+                        for (var h: usize = 0; h < list.len(); h += 1) {
+                            if (list[h].alive && list[h].slot == e.parent_slot && list[h].generation == e.parent_gen) {
+                                discard list[h].alloc.free(ah);
+                                break;
+                            }
+                        }
+                    }
+                }
+                var g = retire_q.lock();
+                if (g.get_mut().unpin(e.parent_kind, e.parent_slot, e.parent_gen)) {
+                    unpinned_any = true;
+                }
+            }
+            if (e.extra_parent_count > 0) {
+                var g = retire_q.lock();
+                let n = e.extra_parent_count as usize;
+                for (var p: usize = 0; p < n; p += 1) {
+                    let pp = e.extra_parents[p];
+                    if (g.get_mut().unpin(pp.kind, pp.slot, pp.generation)) {
+                        unpinned_any = true;
+                    }
+                }
+            }
+        }
+        if (!unpinned_any) {
+            break;
+        }
+    }
+    return ok(total);
+}
+
+pub fn drain_and_destroy_all_resources<B: Backend>(
+    raw_dev: B.Device,
+    retire_q: &Mutex<RetireQueue>,
+) {
+    unsafe {
+        discard B.device_wait_idle(raw_dev);
+        var drained = ArrayList<RetireEntry>.new();
+        {
+            var g = retire_q.lock();
+            discard g.get_mut().drain_all(&mut drained);
+        }
+        B.device_reap_completed(raw_dev);
+        // Destroy bindless -> groups -> views -> buffers/textures -> heaps/remaining so child/parent teardown order is clean.
+        for (var i: usize = 0; i < drained.len(); i += 1) {
+            if (drained[i].kind == ResourceKind.bindless_tex
+                || drained[i].kind == ResourceKind.bindless_buf
+                || drained[i].kind == ResourceKind.bindless_samp)
+            {
+                destroy_retired_entry<B>(raw_dev, drained[i]);
+            }
+        }
+        for (var i: usize = 0; i < drained.len(); i += 1) {
+            if (drained[i].kind == ResourceKind.group) {
+                destroy_retired_entry<B>(raw_dev, drained[i]);
+            }
+        }
+        for (var i: usize = 0; i < drained.len(); i += 1) {
+            if (drained[i].kind == ResourceKind.view) {
+                destroy_retired_entry<B>(raw_dev, drained[i]);
+            }
+        }
+        for (var i: usize = 0; i < drained.len(); i += 1) {
+            if (drained[i].kind != ResourceKind.group
+                && drained[i].kind != ResourceKind.view
+                && drained[i].kind != ResourceKind.heap
+                && drained[i].kind != ResourceKind.bindless_tex
+                && drained[i].kind != ResourceKind.bindless_buf
+                && drained[i].kind != ResourceKind.bindless_samp)
+            {
+                destroy_retired_entry<B>(raw_dev, drained[i]);
+            }
+        }
+        for (var i: usize = 0; i < drained.len(); i += 1) {
+            if (drained[i].kind == ResourceKind.heap) {
+                destroy_retired_entry<B>(raw_dev, drained[i]);
+            }
+        }
+    }
+}
