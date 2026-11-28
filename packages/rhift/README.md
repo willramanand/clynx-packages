@@ -69,11 +69,11 @@ Follow the guides in order alongside the runnable tutorials in [`samples/tutoria
 
 ## Repository Layout
 
-- [`src/`](src/) — Core Crux library (`lib.cx`, `core.cx`, `types.cx`, `error.cx`, `frame.cx`, `graph.cx`, `transfer.cx`, `gpu_alloc.cx`, `cache.cx`, `async_wait.cx`, `retire.cx`, and [`src/hal/`](src/hal/)).
+- [`src/`](src/) — Core Crux library (`lib.cx`, [`core.cx`](src/core.cx) + [`src/core/`](src/core/), [`types.cx`](src/types.cx) + [`src/types/`](src/types/), [`graph.cx`](src/graph.cx) + [`src/graph/`](src/graph/), `error.cx`, `frame.cx`, `transfer.cx`, `gpu_alloc.cx`, `cache.cx`, `async_wait.cx`, `retire.cx`, `slot_table.cx`, and [`src/hal/`](src/hal/) with modular [`null_backend/`](src/hal/null_backend/), [`d3d12/`](src/hal/d3d12/), [`vulkan/`](src/hal/vulkan/), and split decorator wrappers).
 - [`shaders/`](shaders/) — Precompiled Slang DXIL/SPIR-V shaders (`out/`), Crux reflection modules (`src/gen_*.cx`), and lockfile (`shaders.lock.json`).
 - [`bindings/`](bindings/) — Generated `rhift_d3d12` (`bind-c --com`) and `rhift_vulkan` bindings plus COM overlay TOML.
 - [`samples/`](samples/) — Runnable samples: [`tutorials/`](samples/tutorials/), [`lit_shadow_3d/`](samples/lit_shadow_3d/), [`consumer_smoke/`](samples/consumer_smoke/), [`triangle/`](samples/triangle/), [`vortex_demo/`](samples/vortex_demo/), and windowing/golden helpers in [`common/`](samples/common/).
-- [`capi/`](capi/) — Shared library (`rhift.dll` / `librhift.so`), C11 header (`include/rhift.h`), C++20/23 RAII header (`include/rhift.hpp`), panic allowlist, and C/C++/fuzz tests.
+- [`capi/`](capi/) — Shared library (`rhift.dll` / `librhift.so`), modular C ABI implementation ([`capi/src/`](capi/src/): `lib.cx`, `registry.cx`, `generic_state.cx`, `slots.cx`, `ops_*.cx`, `types.cx`, `d3d12_*.cx`), C11 header (`include/rhift.h`), C++20/23 RAII header (`include/rhift.hpp`), panic allowlist, and C/C++/fuzz tests.
 - [`tests/`](tests/) — Integration tests across Null, D3D12 (WARP + HW), and Vulkan 1.3, plus compile-fail fixtures in [`tests/reject/`](tests/reject/).
 - [`tools/`](tools/) — Verification scripts (`check.ps1`, `check-linux.sh`), shader compiler (`compile-shaders.py`), bindings generator (`gen-bindings.py`), and benchmarks (`bench.py`).
 - [`docs/architecture/rhift-design.md`](docs/architecture/rhift-design.md) — Architecture specification; [`docs/crux-friction.md`](docs/crux-friction.md) — Crux compiler feedback & active workarounds.
