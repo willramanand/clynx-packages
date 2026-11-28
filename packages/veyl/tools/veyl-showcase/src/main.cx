@@ -5,24 +5,24 @@ import veyl::NodeId;
 import veyl::RendererConfig;
 import veyl::RhiftRenderer;
 import veyl::SceneHost;
-import veyl::compile_ember_ash_showcase;
-import veyl::compile_fluent_showcase;
-import veyl::compile_lumen_full_showcase;
-import veyl::compile_lumen_pkg_showcase;
-import veyl::compile_material_showcase;
-import veyl::ember_ash_showcase_component_name;
-import veyl::ember_ash_showcase_uib_bytes;
+import veyl::controls::showcase::compile_ember_ash_showcase;
+import veyl::controls::showcase::compile_fluent_showcase;
+import veyl::controls::showcase::compile_lumen_full_showcase;
+import veyl::controls::showcase::compile_lumen_pkg_showcase;
+import veyl::controls::showcase::compile_material_showcase;
+import veyl::controls::showcase::ember_ash_showcase_component_name;
+import veyl::controls::showcase::ember_ash_showcase_uib_bytes;
 import veyl::empty_bundle;
 import veyl::encode_qoi;
-import veyl::fluent_showcase_component_name;
-import veyl::lumen_font_bytes;
-import veyl::lumen_font_count;
-import veyl::lumen_full_showcase_component_name;
-import veyl::lumen_full_showcase_uib_bytes;
-import veyl::lumen_hero_png_bytes;
-import veyl::lumen_orb_gif_bytes;
-import veyl::lumen_pkg_showcase_component_name;
-import veyl::material_showcase_component_name;
+import veyl::controls::showcase::fluent_showcase_component_name;
+import veyl::controls::showcase::lumen_font_bytes;
+import veyl::controls::showcase::lumen_font_count;
+import veyl::controls::showcase::lumen_full_showcase_component_name;
+import veyl::controls::showcase::lumen_full_showcase_uib_bytes;
+import veyl::controls::showcase::lumen_hero_png_bytes;
+import veyl::controls::showcase::lumen_orb_gif_bytes;
+import veyl::controls::showcase::lumen_pkg_showcase_component_name;
+import veyl::controls::showcase::material_showcase_component_name;
 import veyl::monotonic_ms;
 import veyl::monotonic_us;
 @target::os("windows")
@@ -707,6 +707,8 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                     "Overview", "Actions", "Forms", "Navigation", "Data & People", "Overlays", "Open Dialog", &mut px)) { dump_ok = false; }
                 discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_FLUENT_HC, &mut loaded_bundle);
                 if (!dump_offscreen_frame<B>(&mut host, ddir, "fluent_hc.qoi", mode_clear_color(MODE_FLUENT_HC), &mut px)) { dump_ok = false; }
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH, &mut loaded_bundle);
+                if (!dump_offscreen_frame<B>(&mut host, ddir, "ember_ash.qoi", mode_clear_color(MODE_EMBER_ASH), &mut px)) { dump_ok = false; }
 
                 let dbg = host.renderer.debug_message_count();
                 (move host).close();

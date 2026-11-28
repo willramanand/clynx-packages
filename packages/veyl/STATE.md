@@ -1,26 +1,22 @@
 # Veyl status (Crux rewrite, 2026-11-28)
 
 ## NOW
-- **P0 DONE (`e6bd530`):** C3 archived to `reference/c3/`; G0 [docs/architecture/veyl-design.md](docs/architecture/veyl-design.md) approved (D1–D10).
-- **P1–P2 COMPLETE:** Headless Crux engine + reactive runtime (`core`, `tree`, `layout`, `text`, `input`, `a11y`, `render`, `bundle`, `framework`), C11 ABI (`include/veyl/*.h`, `veyl_get_api`, Framework ABI `1.1`), `tools/bindgen/` (`c`/`cpp`/`crux`/`csharp`), 1M ABI fuzz.
-- **P3 COMPLETE (`RhiftRenderer<B>`, synced Rhift `master d0ca8d7`):** Pure-Crux `rhift` dep (`../rhift`), 10 Slang DXIL + SPIR-V 1.6 shaders, live `SwapchainSurface<B>`, persistent 3-slot `SsboRing` (`Buffer?` + `drop fn`), direct linear `GpuTextureTable` / `TransientBgPool` (`drop fn` + `memory::replace`, zero `Raw*Parts`), `Format.r8_unorm` sub-rect `GlyphAtlas`, generic `FrameGraph<B>` (`GraphRenderPass<B>` / `GraphCommandPass<B>`), WIC, `ADOPT`, `dmabuf`/`sync_fd` interop, and multi-window `Win32MultiWindowHost<B>`.
-- **P4 Framework, Layout, Controls, Input & DevTools COMPLETE (Waves A–D):**
-  - *Text & Input:* OS clipboard (`Ctrl+C/X/V`), drag & double/triple-click selection, Win32 IMM + Wayland `text_input_v3` IME preedit, BiDi/RTL + rich spans + variable font axes, piece-table `TextDocument`, and `Slice<StringView>` `Keymap` chords + `ContextStack` bubbling.
-  - *Layout, Painting & Popups:* `z-index`, `top-layer` portals, `OVERFLOW_AUTO` scrollbars, `fixed`/`sticky`, `calc()`/`min()`/`max()`/`clamp()`/`vw`/`vh`, Grid `repeat(auto-fit/auto-fill, minmax(...))`, `@container`, `box-shadow: inset`, multi-stop gradients, `clip-path`, 4× RGSS rounded SDF/Slug AA + quad bleed + optical cap-center alignment.
-  - *Controls, DnD, Async & Tooling:* 14 primitive + 8 enterprise controls, DnD, `TaskScheduler`, `hot_reload_uix`, `F12` `DevToolsInspector`, and `tools/veyl-showcase`.
-- **Design Systems, Samples & Author Docs COMPLETE:**
-  - *Design Systems (`design_systems/`):* **Lumen** (`lumen/`, 14 files), **Material 3** (`material/`, 28 files, notched/filled floating labels), and **Fluent 2** (`fluent/`, 31 files) + Light/Dark/Teal/HC themes.
-  - *Samples (`examples/samples/`) & Guides (`docs/guides/`):* `settings_app`, `tasks_app`, `system_monitor`, `hello_crux`, and authoring guides ([docs/README.md](docs/README.md)).
-- **P5, P6.1 / P6.2 WSL & Perf Waves 1–2:** Win32 desktop + COM UIA (`IUIAutomation`), Linux F15 text stack, XCB/AT-SPI2 D-Bus probe, Wayland, paint-only pseudo-class fast path, lazy media/fonts, RHPC `PipelineCache`, single-`RenderPass` batching.
-- **Crux `060d01f7` & Rhift `d0ca8d7` Sync Gate:** Windows Debug **135/135 PASS** & Release **135/135 PASS** (`check.ps1`); `veyl-showcase` Release build + D3D12 & Vulkan `--smoke` PASS (`SHOWCASE_SMOKE_OK`); `hello_crux` & `veyl-gpu-bench` `crux check --offline --locked` PASS; prior `tests/tools` **25/25 OK** (incl. `--deny-panic-from=veyl_get_api`, C11/C++17/Crux multihost).
+- **Vortex-Ready Baseline (`v0.1.0-vortex-ready`, Rhift `master 3c64e60`):**
+  - **P0–P4 & Design Systems COMPLETE:** Headless Crux engine + reactive runtime (`core`, `tree`, `layout`, `text`, `input`, `a11y`, `render`, `bundle`, `framework`), C11 ABI (`include/veyl/*.h`, `veyl_get_api` Framework ABI `1.1`), `tools/bindgen/` (`c`/`cpp`/`crux`/`csharp`), 1M ABI fuzz, **Lumen**, **Material 3**, **Fluent 2**, and **Vortex Ember & Ash** (`ember_ash/`).
+  - **Renderer & Host Modularity:** Split `rhift_renderer.cx` into 5 acyclic modules (`rhift_ssbo`, `rhift_resources`, `rhift_graph`, `rhift_renderer`, `rhift_swapchain`) and `desktop_host.cx` into `desktop_host`, `scene_text_paint`, and `desktop_host_test`; trimmed private `*_gate_marker` and `controls::showcase::*` blobs from [src/lib.cx](src/lib.cx).
+  - **Vortex Embedding Seams:** Added `EmbeddedHost<B>` ([src/render/embedded_host.cx](src/render/embedded_host.cx)), `Win32EmbeddedHost<B>`, `LinuxEmbeddedHost<B>`, `AdoptedTarget`, `RecordedUiFrame`, `RhiftRenderer.record_into_command_list`, `RhiftRenderer.render_into_texture_ex` (`LoadOp.load` + non-blocking submit), and `FocusManager.has_trap()`.
+  - **Ember & Ash Visual Audit:** Added `ember_ash.qoi` to `veyl-showcase --dump-dir`, fixed `.pt-btn-label`/`.ea-actions` sizing in [ember_ash_showcase.uix](examples/design_systems/ember_ash/ember_ash_showcase.uix), rebuilt `.uib`, and visually verified `ember_ash.png`.
+- **Full Verified Gate (`tools/check.ps1` + `tests/tools` + WSL `tools/check-linux.sh`):**
+  - Windows Debug **139/139 PASS** & Release **139/139 PASS** (sequential runs; includes `embedded_host` overlay/D3D12/Vulkan/pass-through tests); `veyl-showcase` D3D12 & Vulkan `--smoke` PASS (`SHOWCASE_SMOKE_OK`); `tests/tools` **25/25 OK** (`bindgen`, C11/C++17/Crux multihost, `--deny-panic-from=veyl_get_api`, UIA probe, shader parity).
+  - WSL Linux (`tools/check-linux.sh`): **127/127 PASS** (`rhift::Vulkan` swapchain/dmabuf, `EmbeddedHost`, `LinuxEmbeddedHost`, Ember & Ash), P6 Debug & Release `VEYL_LINUX_P6_ALL_OK`, live WSLg `WAYLAND_LIVE_OK`, and live D-Bus `ATSPI_PROBE_OK`.
 
 ## NEXT
-- Rerun WSL `tools/check-linux.sh` once Cairn's Linux compiler rebuild is verified.
-- Remaining/unexecuted: kernel/HW `dmabuf`/`sync_fd`/`syncobj` zero-copy swapchain, live wlroots compositor tests, P5.1 visual Mica/Explorer tray session, P7 macOS, P8.1 publish, and human AT.
+- Consume Veyl `v0.1.0-vortex-ready` from Vortex via `EmbeddedHost<B>` / `Win32EmbeddedHost<B>` / `LinuxEmbeddedHost<B>`.
+- Remaining/unexecuted outside scope: kernel/HW `dmabuf`/`sync_fd`/`syncobj` zero-copy swapchain, live wlroots compositor tests, P5.1 visual Mica/Explorer tray session, P7 macOS, P8.1 publish, and human AT.
 
 ## Toolchain & Friction
-- Crux compiler (`0.4.1-prototype`, `cairn main 060d01f7`, read-only): Windows `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`); Linux WSL `/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/cruxc` (`crux`).
-- Rhift (`C:/repos/rhift` at `d0ca8d7`, read-only): pure Crux package dep (`../rhift`, locked offline).
+- Crux compiler (`0.4.1-prototype`, read-only): Windows `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`); Linux WSL `/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/cruxc` (`crux`).
+- Rhift (`C:/repos/rhift` at `3c64e60`, read-only): pure Crux package dep (`../rhift`, locked offline).
 - Friction log ([docs/crux-friction.md](docs/crux-friction.md)): `P-001..P-011` closed (`P-004`/`P-009`/`P-011` limits noted).
 
 ## Rules
