@@ -1,0 +1,208 @@
+// Swapchain, windowing, color-space, dirty-rect, and external interop types.
+module types::swapchain;
+
+import std::ops;
+import types::device::Extent2D;
+import types::resource::Format;
+import types::resource::TextureUsageFlags;
+
+pub enum PresentMode impl ops::Eq {
+    fifo,
+    mailbox,
+    immediate,
+}
+
+pub fn PresentMode.eq(self: &PresentMode, other: &PresentMode): bool {
+    let a: u32 = match *self {
+        .fifo => 0,
+        .mailbox => 1,
+        .immediate => 2,
+    };
+    let b: u32 = match *other {
+        .fifo => 0,
+        .mailbox => 1,
+        .immediate => 2,
+    };
+    return a == b;
+}
+
+pub enum AlphaMode impl ops::Eq {
+    opaque,
+    premultiplied,
+}
+
+pub fn AlphaMode.eq(self: &AlphaMode, other: &AlphaMode): bool {
+    let a: u32 = match *self {
+        .opaque => 0,
+        .premultiplied => 1,
+    };
+    let b: u32 = match *other {
+        .opaque => 0,
+        .premultiplied => 1,
+    };
+    return a == b;
+}
+
+pub enum NativeWindow {
+    win32 { pub hwnd: usize, pub hinstance: usize },
+    dcomp,
+    xcb { pub connection: usize, pub window: u32 },
+    wayland { pub display: usize, pub surface: usize },
+    headless,
+}
+
+pub enum AcquireStatus impl ops::Eq {
+    ready,
+    suboptimal,
+    out_of_date,
+    occluded,
+}
+
+pub fn AcquireStatus.eq(self: &AcquireStatus, other: &AcquireStatus): bool {
+    let a: u32 = match *self {
+        .ready => 0,
+        .suboptimal => 1,
+        .out_of_date => 2,
+        .occluded => 3,
+    };
+    let b: u32 = match *other {
+        .ready => 0,
+        .suboptimal => 1,
+        .out_of_date => 2,
+        .occluded => 3,
+    };
+    return a == b;
+}
+
+pub struct SwapchainDesc {
+    pub width: u32 = 640;
+    pub height: u32 = 480;
+    pub format: Format = Format.rgba8_unorm;
+    pub buffer_count: u32 = 2;
+    pub present_mode: PresentMode = PresentMode.fifo;
+    pub alpha_mode: AlphaMode = AlphaMode.opaque;
+    pub waitable: bool = false;
+}
+
+pub enum ColorSpace impl ops::Eq {
+    srgb,
+    scrgb_linear_f16,
+    hdr10_pq,
+}
+
+pub fn ColorSpace.eq(self: &ColorSpace, other: &ColorSpace): bool {
+    let a: u32 = match *self {
+        .srgb => 0,
+        .scrgb_linear_f16 => 1,
+        .hdr10_pq => 2,
+    };
+    let b: u32 = match *other {
+        .srgb => 0,
+        .scrgb_linear_f16 => 1,
+        .hdr10_pq => 2,
+    };
+    return a == b;
+}
+
+pub struct SwapchainExDesc {
+    pub width: u32 = 640;
+    pub height: u32 = 480;
+    pub format: Format = Format.rgba8_unorm;
+    pub buffer_count: u32 = 2;
+    pub present_mode: PresentMode = PresentMode.fifo;
+    pub alpha_mode: AlphaMode = AlphaMode.opaque;
+    pub waitable: bool = false;
+    pub color_space: ColorSpace = ColorSpace.srgb;
+    pub allow_tearing: bool = false;
+}
+
+pub fn SwapchainExDesc.defaults(): SwapchainExDesc {
+    return SwapchainExDesc {
+        width: 640,
+        height: 480,
+        format: Format.rgba8_unorm,
+        buffer_count: 2,
+        present_mode: PresentMode.fifo,
+        alpha_mode: AlphaMode.opaque,
+        waitable: false,
+        color_space: ColorSpace.srgb,
+        allow_tearing: false,
+    };
+}
+
+pub fn SwapchainExDesc.from_basic(desc: SwapchainDesc): SwapchainExDesc {
+    return SwapchainExDesc {
+        width: desc.width,
+        height: desc.height,
+        format: desc.format,
+        buffer_count: desc.buffer_count,
+        present_mode: desc.present_mode,
+        alpha_mode: desc.alpha_mode,
+        waitable: desc.waitable,
+        color_space: ColorSpace.srgb,
+        allow_tearing: false,
+    };
+}
+
+// =========================================================================
+// Priority 3: Dirty-rect partial present & Linux dmabuf/syncobj interop
+// =========================================================================
+
+pub const MAX_DIRTY_RECTS: usize = 256;
+
+pub struct DirtyRect {
+    pub x: u32;
+    pub y: u32;
+    pub width: u32;
+    pub height: u32;
+}
+
+pub struct DmabufExportInfo {
+    pub fd: i32;
+    pub offset: u64;
+    pub row_pitch: u32;
+    pub size: u64;
+    pub drm_format: u32;
+    pub modifier: u64;
+}
+
+pub struct DmabufImportDesc {
+    pub fd: i32;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+    pub usage: TextureUsageFlags;
+    pub offset: u64;
+    pub row_pitch: u32;
+    pub size: u64;
+    pub modifier: u64;
+}
+
+pub enum ExternalSyncKind impl ops::Eq {
+    sync_fd,
+    opaque_fd,
+}
+
+pub fn ExternalSyncKind.eq(self: &ExternalSyncKind, other: &ExternalSyncKind): bool {
+    let a: u32 = match *self { .sync_fd => 0, .opaque_fd => 1, };
+    let b: u32 = match *other { .sync_fd => 0, .opaque_fd => 1, };
+    return a == b;
+}
+
+pub struct ExternalInteropCaps {
+    pub dmabuf_export: bool;
+    pub dmabuf_import: bool;
+    pub sync_fd_export: bool;
+    pub sync_fd_import: bool;
+    pub opaque_fd_sync: bool;
+}
+
+pub fn ExternalInteropCaps.none(): ExternalInteropCaps {
+    return ExternalInteropCaps {
+        dmabuf_export: false,
+        dmabuf_import: false,
+        sync_fd_export: false,
+        sync_fd_import: false,
+        opaque_fd_sync: false,
+    };
+}

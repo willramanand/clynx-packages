@@ -1,0 +1,307 @@
+// Device, adapter, queue, capability feature-set, and identity types.
+module types::device;
+
+import std::flags::Flags;
+import std::ops;
+import std::string::StringView;
+import std::string::utf8;
+
+pub enum DebugLevel impl ops::Eq {
+    off,
+    validation,
+    gpu_validation,
+}
+
+pub fn DebugLevel.eq(self: &DebugLevel, other: &DebugLevel): bool {
+    let a: u32 = match *self {
+        .off => 0,
+        .validation => 1,
+        .gpu_validation => 2,
+    };
+    let b: u32 = match *other {
+        .off => 0,
+        .validation => 1,
+        .gpu_validation => 2,
+    };
+    return a == b;
+}
+
+pub enum Preference {
+    auto,
+    d3d12,
+    vulkan,
+    null_backend,
+}
+
+pub enum Picked impl ops::Eq {
+    d3d12,
+    vulkan,
+    null_backend,
+}
+
+pub fn Picked.eq(self: &Picked, other: &Picked): bool {
+    let a: u32 = match *self {
+        .d3d12 => 0,
+        .vulkan => 1,
+        .null_backend => 2,
+    };
+    let b: u32 = match *other {
+        .d3d12 => 0,
+        .vulkan => 1,
+        .null_backend => 2,
+    };
+    return a == b;
+}
+
+pub enum AdapterKind impl ops::Eq {
+    discrete,
+    integrated,
+    virtual_gpu,
+    software,
+    other,
+}
+
+pub fn AdapterKind.eq(self: &AdapterKind, other: &AdapterKind): bool {
+    let a: u32 = match *self {
+        .discrete => 0,
+        .integrated => 1,
+        .virtual_gpu => 2,
+        .software => 3,
+        .other => 4,
+    };
+    let b: u32 = match *other {
+        .discrete => 0,
+        .integrated => 1,
+        .virtual_gpu => 2,
+        .software => 3,
+        .other => 4,
+    };
+    return a == b;
+}
+
+pub enum QueueKind impl ops::Eq {
+    graphics,
+    compute,
+    copy,
+}
+
+pub fn QueueKind.eq(self: &QueueKind, other: &QueueKind): bool {
+    let a: u32 = match *self {
+        .graphics => 0,
+        .compute => 1,
+        .copy => 2,
+    };
+    let b: u32 = match *other {
+        .graphics => 0,
+        .compute => 1,
+        .copy => 2,
+    };
+    return a == b;
+}
+
+pub distinct QueueId: u32;
+pub distinct Serial: u64;
+pub distinct DeviceId: u64;
+pub distinct Epoch: u64;
+pub distinct BindlessTextureId: u32;
+pub distinct BindlessBufferId: u32;
+pub distinct BindlessSamplerId: u32;
+
+pub const BINDLESS_MAX_TEXTURES: u32 = 4096;
+pub const BINDLESS_MAX_BUFFERS: u32 = 4096;
+pub const BINDLESS_MAX_SAMPLERS: u32 = 256;
+pub const BINDLESS_INVALID_INDEX: u32 = 0xFFFFFFFF;
+
+pub struct Submission {
+    pub queue: QueueId;
+    pub serial: Serial;
+}
+
+pub enum Feature {
+    depth,
+    compute,
+    indirect_count,
+    bindless,
+    timeline,
+    dynamic_rendering,
+    swapchain,
+    mesh_shader,
+    ray_query,
+    vrs,
+}
+
+pub type FeatureSet = Flags<Feature>;
+
+// Bitmask matching Feature.{depth=0, compute=1, timeline=4, dynamic_rendering=5}.
+pub const FEATURE_SET_T0_BITS: u32 = 0x33;
+
+pub fn feature_set_t0(): FeatureSet {
+    return .depth | .compute | .timeline | .dynamic_rendering;
+}
+
+pub struct Limits {
+    pub max_texture_2d: u32 = 8192;
+    pub max_color_attachments: u32 = 8;
+    pub max_push_constant_bytes: u32 = 128;
+    pub max_uniform_buffer_range: u32 = 65536;
+    pub min_uniform_buffer_align: u32 = 256;
+    pub min_storage_buffer_align: u32 = 32;
+    pub max_compute_workgroup_size_x: u32 = 1024;
+    pub max_compute_workgroup_size_y: u32 = 1024;
+    pub max_compute_workgroup_size_z: u32 = 64;
+    pub max_bind_groups: u32 = 4;
+    pub gpu_upload_heap: bool = false;
+    pub bc_compression: bool = false;
+    pub sampler_anisotropy: bool = false;
+    pub independent_blend: bool = false;
+    pub dual_source_blend: bool = false;
+    pub multi_draw_indirect: bool = false;
+    pub depth_clamp: bool = false;
+    pub wireframe: bool = false;
+    pub hdr_swapchain: bool = false;
+    pub tearing_vrr: bool = false;
+    pub max_bindless_textures: u32 = 0;
+    pub max_bindless_buffers: u32 = 0;
+    pub max_bindless_samplers: u32 = 0;
+    pub enhanced_barriers: bool = false;
+    pub async_compute_queue: bool = false;
+    pub dedicated_copy_queue: bool = false;
+    pub mesh_shader: bool = false;
+    pub task_shader: bool = false;
+    pub max_mesh_workgroup_count_x: u32 = 0;
+    pub max_mesh_workgroup_count_y: u32 = 0;
+    pub max_mesh_workgroup_count_z: u32 = 0;
+    pub ray_query: bool = false;
+    pub accel_struct_scratch_align: u32 = 256;
+    pub wave_ops: bool = false;
+    pub wave_size_min: u32 = 0;
+    pub wave_size_max: u32 = 0;
+    pub shader_f16: bool = false;
+    pub vrs_tier: u32 = 0;
+}
+
+pub struct AdapterInfo {
+    pub index: u32;
+    pub vendor: u32;
+    pub device: u32;
+    pub luid: u64?;
+    pub kind: AdapterKind;
+    pub name: u8[128];
+    pub name_len: u32;
+    pub dedicated_video_memory: u64;
+    pub limits: Limits;
+    pub supported: FeatureSet;
+}
+
+pub fn AdapterInfo.name_view(self: &AdapterInfo): StringView {
+    var n = self.name_len as usize;
+    if (n > 128) {
+        n = 128;
+    }
+    match utf8::view((&self.name)[0..n]) {
+        ok(v) => {
+            return v;
+        },
+        err(_) => {
+            return "<adapter>";
+        },
+    }
+}
+
+pub fn copy_ascii_name(src: Slice<u8>, dst: &mut u8[128]): u32 {
+    var n = src.len();
+    if (n > 128) {
+        n = 128;
+    }
+    for (var i: usize = 0; i < n; i += 1) {
+        let b = src[i];
+        if (b == 0) {
+            return i as u32;
+        }
+        if (b >= 32 && b <= 126) {
+            (*dst)[i] = b;
+        } else {
+            (*dst)[i] = 63; // '?'
+        }
+    }
+    return n as u32;
+}
+
+pub struct InstanceDesc {
+    pub debug: DebugLevel = DebugLevel.off;
+    pub gpu_crash_info: bool = false;
+    pub allow_software: bool = true;
+}
+
+pub struct QueueRequest {
+    pub compute: bool = false;
+    pub copy: bool = false;
+}
+
+pub struct DeviceDesc {
+    pub request: FeatureSet = FeatureSet { bits: FEATURE_SET_T0_BITS };
+    pub queues: QueueRequest = QueueRequest { compute: false, copy: false };
+    pub frames_in_flight: u32 = 2;
+}
+
+pub struct AdoptedDeviceDesc {
+    pub native_instance: usize = 0;
+    pub native_physical_device: usize = 0;
+    pub native_device: usize = 0;
+    pub native_graphics_queue: usize = 0;
+    pub graphics_queue_family: u32 = 0;
+    pub debug: DebugLevel = DebugLevel.off;
+    pub frames_in_flight: u32 = 2;
+}
+
+// Forward-shared core resource and swapchain types (G2.2 / G2.3).
+
+pub struct Extent2D impl ops::Eq {
+    pub width: u32;
+    pub height: u32;
+}
+
+pub fn Extent2D.eq(self: &Extent2D, other: &Extent2D): bool {
+    return self.width == other.width && self.height == other.height;
+}
+
+pub struct CacheFingerprint {
+    pub backend_id: u32;
+    pub vendor_id: u32;
+    pub device_id: u32;
+    pub driver_version: u32;
+    pub uuid: u8[16];
+}
+
+pub struct GpuCrashReport {
+    pub available: bool = false;
+    pub vendor_code: u32 = 0;
+    pub breadcrumb_count: u32 = 0;
+    pub last_completed_op: u32 = 0;
+    pub page_fault_va: u64 = 0;
+    pub summary: u8[256];
+    pub summary_len: u32 = 0;
+}
+
+pub fn GpuCrashReport.empty(): GpuCrashReport {
+    return GpuCrashReport {
+        available: false,
+        vendor_code: 0,
+        breadcrumb_count: 0,
+        last_completed_op: 0,
+        page_fault_va: 0,
+        summary: [0; 256],
+        summary_len: 0,
+    };
+}
+
+pub fn GpuCrashReport.summary_view(self: &GpuCrashReport): StringView from self {
+    var n = self.summary_len as usize;
+    if (n > 256) {
+        n = 256;
+    }
+    match utf8::view((&self.summary)[0..n]) {
+        ok(v) => { return v; },
+        err(_) => { return ""; },
+    }
+}

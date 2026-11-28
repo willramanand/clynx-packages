@@ -1,0 +1,502 @@
+// Graphics, compute, mesh pipeline descriptors, bind-group layouts, and blend/raster state.
+module types::pipeline;
+
+import std::flags::Flags;
+import std::ops;
+import std::string::StringView;
+import types::resource::CompareOp;
+import types::resource::Format;
+import types::resource::ResourceKey;
+
+
+pub enum Topology impl ops::Eq {
+    triangle_list,
+    triangle_strip,
+    line_list,
+    point_list,
+}
+
+pub fn Topology.eq(self: &Topology, other: &Topology): bool {
+    let a: u32 = match *self { .triangle_list => 0, .triangle_strip => 1, .line_list => 2, .point_list => 3, };
+    let b: u32 = match *other { .triangle_list => 0, .triangle_strip => 1, .line_list => 2, .point_list => 3, };
+    return a == b;
+}
+
+pub enum CullMode impl ops::Eq {
+    none,
+    front,
+    back,
+}
+
+pub fn CullMode.eq(self: &CullMode, other: &CullMode): bool {
+    let a: u32 = match *self { .none => 0, .front => 1, .back => 2, };
+    let b: u32 = match *other { .none => 0, .front => 1, .back => 2, };
+    return a == b;
+}
+
+pub enum FrontFace impl ops::Eq {
+    cw,
+    ccw,
+}
+
+pub fn FrontFace.eq(self: &FrontFace, other: &FrontFace): bool {
+    let a: u32 = match *self { .cw => 0, .ccw => 1, };
+    let b: u32 = match *other { .cw => 0, .ccw => 1, };
+    return a == b;
+}
+
+pub enum BlendFactor impl ops::Eq {
+    zero,
+    one,
+    src_alpha,
+    one_minus_src_alpha,
+    dst_alpha,
+    one_minus_dst_alpha,
+    src_color,
+    one_minus_src_color,
+    dst_color,
+    one_minus_dst_color,
+    constant_color,
+    one_minus_constant_color,
+    constant_alpha,
+    one_minus_constant_alpha,
+    src_alpha_saturate,
+    src1_color,
+    one_minus_src1_color,
+    src1_alpha,
+    one_minus_src1_alpha,
+}
+
+pub fn BlendFactor.to_u32(self: &BlendFactor): u32 {
+    return match *self {
+        .zero => 0,
+        .one => 1,
+        .src_alpha => 2,
+        .one_minus_src_alpha => 3,
+        .dst_alpha => 4,
+        .one_minus_dst_alpha => 5,
+        .src_color => 6,
+        .one_minus_src_color => 7,
+        .dst_color => 8,
+        .one_minus_dst_color => 9,
+        .constant_color => 10,
+        .one_minus_constant_color => 11,
+        .constant_alpha => 12,
+        .one_minus_constant_alpha => 13,
+        .src_alpha_saturate => 14,
+        .src1_color => 15,
+        .one_minus_src1_color => 16,
+        .src1_alpha => 17,
+        .one_minus_src1_alpha => 18,
+    };
+}
+
+pub fn BlendFactor.eq(self: &BlendFactor, other: &BlendFactor): bool {
+    return self.to_u32() == other.to_u32();
+}
+
+pub fn BlendFactor.is_dual_source(self: &BlendFactor): bool {
+    return match *self {
+        .src1_color => true,
+        .one_minus_src1_color => true,
+        .src1_alpha => true,
+        .one_minus_src1_alpha => true,
+        _ => false,
+    };
+}
+
+pub fn BlendFactor.uses_constant(self: &BlendFactor): bool {
+    return match *self {
+        .constant_color => true,
+        .one_minus_constant_color => true,
+        .constant_alpha => true,
+        .one_minus_constant_alpha => true,
+        _ => false,
+    };
+}
+
+pub enum BlendOp {
+    add,
+    subtract,
+    reverse_subtract,
+    min,
+    max,
+}
+
+pub struct BlendState {
+    pub enabled: bool = false;
+    pub src_color: BlendFactor = BlendFactor.one;
+    pub dst_color: BlendFactor = BlendFactor.zero;
+    pub color_op: BlendOp = BlendOp.add;
+    pub src_alpha: BlendFactor = BlendFactor.one;
+    pub dst_alpha: BlendFactor = BlendFactor.zero;
+    pub alpha_op: BlendOp = BlendOp.add;
+    pub write_mask: u8 = 0x0F;
+}
+
+pub enum StencilOp impl ops::Eq {
+    keep,
+    zero,
+    replace,
+    inc_clamp,
+    dec_clamp,
+    invert,
+    inc_wrap,
+    dec_wrap,
+}
+
+pub fn StencilOp.eq(self: &StencilOp, other: &StencilOp): bool {
+    let a: u32 = match *self {
+        .keep => 0, .zero => 1, .replace => 2, .inc_clamp => 3,
+        .dec_clamp => 4, .invert => 5, .inc_wrap => 6, .dec_wrap => 7,
+    };
+    let b: u32 = match *other {
+        .keep => 0, .zero => 1, .replace => 2, .inc_clamp => 3,
+        .dec_clamp => 4, .invert => 5, .inc_wrap => 6, .dec_wrap => 7,
+    };
+    return a == b;
+}
+
+pub struct StencilFaceState {
+    pub fail: StencilOp = StencilOp.keep;
+    pub depth_fail: StencilOp = StencilOp.keep;
+    pub pass: StencilOp = StencilOp.keep;
+    pub compare: CompareOp = CompareOp.always;
+}
+
+pub fn StencilFaceState.defaults(): StencilFaceState {
+    return StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+}
+
+pub struct StencilState {
+    pub enabled: bool = false;
+    pub read_mask: u8 = 0xFF;
+    pub write_mask: u8 = 0xFF;
+    pub front: StencilFaceState = StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+    pub back: StencilFaceState = StencilFaceState {
+        fail: StencilOp.keep,
+        depth_fail: StencilOp.keep,
+        pass: StencilOp.keep,
+        compare: CompareOp.always,
+    };
+}
+
+pub fn StencilState.defaults(): StencilState {
+    return StencilState {
+        enabled: false,
+        read_mask: 0xFF,
+        write_mask: 0xFF,
+        front: StencilFaceState.defaults(),
+        back: StencilFaceState.defaults(),
+    };
+}
+
+pub struct RasterState {
+    pub depth_bias: i32 = 0;
+    pub depth_bias_slope_scale: f32 = 0.0;
+    pub depth_bias_clamp: f32 = 0.0;
+    pub depth_clip: bool = true;
+    pub wireframe: bool = false;
+}
+
+pub fn RasterState.defaults(): RasterState {
+    return RasterState {
+        depth_bias: 0,
+        depth_bias_slope_scale: 0.0,
+        depth_bias_clamp: 0.0,
+        depth_clip: true,
+        wireframe: false,
+    };
+}
+
+pub struct ColorTargets {
+    pub count: u32 = 0;
+    pub formats: Format[8] = [Format.unknown; 8];
+    pub blends: BlendState[8] = [BlendState {
+        enabled: false,
+        src_color: BlendFactor.one,
+        dst_color: BlendFactor.zero,
+        color_op: BlendOp.add,
+        src_alpha: BlendFactor.one,
+        dst_alpha: BlendFactor.zero,
+        alpha_op: BlendOp.add,
+        write_mask: 0x0F,
+    }; 8];
+    pub independent_blend: bool = false;
+}
+
+pub fn ColorTargets.none(): ColorTargets {
+    return ColorTargets {
+        count: 0,
+        formats: [Format.unknown; 8],
+        blends: [BlendState { .. }; 8],
+        independent_blend: false,
+    };
+}
+
+pub fn ColorTargets.push(self: &mut ColorTargets, fmt: Format, blend: BlendState): bool {
+    if (self.count >= 8) {
+        return false;
+    }
+    let idx = self.count as usize;
+    self.formats[idx] = fmt;
+    self.blends[idx] = blend;
+    self.count += 1;
+    return true;
+}
+
+pub struct DepthStencilState {
+    pub format: Format = Format.unknown;
+    pub depth_test: bool = false;
+    pub depth_write: bool = false;
+    pub compare: CompareOp = CompareOp.less;
+}
+
+pub struct VertexAttribute {
+    pub location: u32;
+    pub binding: u32 = 0;
+    pub format: Format;
+    pub offset: u32;
+}
+
+pub struct VertexBinding {
+    pub binding: u32 = 0;
+    pub stride: u32;
+    pub per_instance: bool = false;
+}
+
+pub const MAX_DYNAMIC_OFFSETS: usize = 8;
+
+pub enum BindingKind impl ops::Eq {
+    uniform_buffer,
+    storage_buffer,
+    sampled_texture,
+    sampler,
+    read_only_storage_buffer,
+    dynamic_uniform_buffer,
+    dynamic_storage_buffer,
+    storage_texture,
+    accel_struct,
+}
+
+pub fn BindingKind.eq(self: &BindingKind, other: &BindingKind): bool {
+    let a: u32 = match *self {
+        .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+        .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
+        .storage_texture => 7, .accel_struct => 8,
+    };
+    let b: u32 = match *other {
+        .uniform_buffer => 0, .storage_buffer => 1, .sampled_texture => 2, .sampler => 3,
+        .read_only_storage_buffer => 4, .dynamic_uniform_buffer => 5, .dynamic_storage_buffer => 6,
+        .storage_texture => 7, .accel_struct => 8,
+    };
+    return a == b;
+}
+
+pub enum ShaderStage {
+    vertex,
+    fragment,
+    compute,
+    task,
+    mesh,
+}
+
+pub type ShaderStageFlags = Flags<ShaderStage>;
+
+pub struct BindGroupLayoutEntry {
+    pub binding: u32;
+    pub kind: BindingKind;
+    pub stages: ShaderStageFlags;
+}
+
+pub ref struct BindGroupLayoutDesc {
+    pub entries: Slice<BindGroupLayoutEntry>;
+}
+
+pub enum BindResource {
+    buffer { pub key: ResourceKey, pub offset: u64, pub size: u64 },
+    structured_buffer { pub key: ResourceKey, pub offset: u64, pub size: u64, pub stride: u32 },
+    texture_view { pub key: ResourceKey },
+    sampler { pub key: ResourceKey },
+    accel_struct { pub key: ResourceKey },
+}
+
+pub struct BindGroupEntry {
+    pub binding: u32;
+    pub resource: BindResource;
+}
+
+pub ref struct BindGroupDesc {
+    pub layout: ResourceKey;
+    pub entries: Slice<BindGroupEntry>;
+}
+
+pub struct PipelineBindGroups {
+    pub count: u32 = 0;
+    pub dev_ids: u64[4] = [0; 4];
+    pub slots: u32[4] = [0; 4];
+    pub gens: u32[4] = [0; 4];
+    pub bindless: bool = false;
+}
+
+pub fn PipelineBindGroups.none(): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 0,
+        dev_ids: [0, 0, 0, 0],
+        slots: [0, 0, 0, 0],
+        gens: [0, 0, 0, 0],
+        bindless: false,
+    };
+}
+
+pub fn PipelineBindGroups.none_bindless(): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 0,
+        dev_ids: [0, 0, 0, 0],
+        slots: [0, 0, 0, 0],
+        gens: [0, 0, 0, 0],
+        bindless: true,
+    };
+}
+
+pub fn PipelineBindGroups.one(l0: ResourceKey): PipelineBindGroups {
+    return PipelineBindGroups {
+        count: 1,
+        dev_ids: [l0.device_id.repr(), 0, 0, 0],
+        slots: [l0.slot, 0, 0, 0],
+        gens: [l0.generation, 0, 0, 0],
+        bindless: false,
+    };
+}
+
+pub fn PipelineBindGroups.with_bindless(self: PipelineBindGroups): PipelineBindGroups {
+    var out = self;
+    out.bindless = true;
+    return out;
+}
+
+pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): bool {
+    if (self.count >= 4) {
+        return false;
+    }
+    let idx = self.count as usize;
+    self.dev_ids[idx] = k.device_id.repr();
+    self.slots[idx] = k.slot;
+    self.gens[idx] = k.generation;
+    self.count += 1;
+    return true;
+}
+
+pub const MAX_SHADER_ENTRY_BYTES: usize = 64;
+
+pub fn empty_bytes(): Slice<u8> {
+    return "".bytes();
+}
+
+pub fn is_valid_shader_entry(name: StringView): bool {
+    let bs = name.bytes();
+    if (bs.len() == 0 || bs.len() > MAX_SHADER_ENTRY_BYTES) {
+        return false;
+    }
+    for (var i: usize = 0; i < bs.len(); i += 1) {
+        if (bs[i] == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub ref struct GraphicsPipelineDesc {
+    pub vs_dxil: Slice<u8>;
+    pub ps_dxil: Slice<u8>;
+    pub vs_spirv: Slice<u8>;
+    pub ps_spirv: Slice<u8>;
+    pub vs_entry: StringView = "vs_main";
+    pub ps_entry: StringView = "ps_main";
+    pub color_format: Format = Format.rgba8_unorm;
+    pub depth_stencil: DepthStencilState = DepthStencilState { .. };
+    pub blend: BlendState = BlendState { .. };
+    pub topology: Topology = Topology.triangle_list;
+    pub cull: CullMode = CullMode.back;
+    pub front_face: FrontFace = FrontFace.cw;
+    pub sample_count: u32 = 1;
+    pub push_constant_bytes: u32 = 0;
+    pub vertex_bindings: Slice<VertexBinding>;
+    pub vertex_attributes: Slice<VertexAttribute>;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub cache: ResourceKey? = null;
+    pub color_targets: ColorTargets = ColorTargets { .. };
+    pub raster: RasterState = RasterState { .. };
+    pub stencil: StencilState = StencilState { .. };
+}
+
+pub fn GraphicsPipelineDesc.depth_only(
+    vs_dxil: Slice<u8>,
+    vs_spirv: Slice<u8>,
+    depth_format: Format,
+    vertex_bindings: Slice<VertexBinding>,
+    vertex_attributes: Slice<VertexAttribute>,
+): GraphicsPipelineDesc from vs_dxil, vs_spirv, vertex_bindings, vertex_attributes {
+    return GraphicsPipelineDesc {
+        vs_dxil: vs_dxil,
+        ps_dxil: empty_bytes(),
+        vs_spirv: vs_spirv,
+        ps_spirv: empty_bytes(),
+        color_format: Format.unknown,
+        depth_stencil: DepthStencilState {
+            format: depth_format,
+            depth_test: true,
+            depth_write: true,
+            compare: CompareOp.less,
+        },
+        vertex_bindings: vertex_bindings,
+        vertex_attributes: vertex_attributes,
+        ..
+    };
+}
+
+pub ref struct ComputePipelineDesc {
+    pub cs_dxil: Slice<u8>;
+    pub cs_spirv: Slice<u8>;
+    pub cs_entry: StringView = "cs_main";
+    pub push_constant_bytes: u32 = 0;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub cache: ResourceKey? = null;
+}
+
+// =========================================================================
+// Phase 4: Tier-3 Next-Gen Types (Mesh Shaders, RayQuery BLAS/TLAS, VRS, Crash Info)
+// =========================================================================
+
+pub ref struct MeshPipelineDesc {
+    pub as_dxil: Slice<u8>;
+    pub ms_dxil: Slice<u8>;
+    pub ps_dxil: Slice<u8>;
+    pub as_spirv: Slice<u8>;
+    pub ms_spirv: Slice<u8>;
+    pub ps_spirv: Slice<u8>;
+    pub as_entry: StringView = "as_main";
+    pub ms_entry: StringView = "ms_main";
+    pub ps_entry: StringView = "ps_main";
+    pub color_format: Format = Format.rgba8_unorm;
+    pub depth_stencil: DepthStencilState = DepthStencilState { .. };
+    pub blend: BlendState = BlendState { .. };
+    pub cull: CullMode = CullMode.back;
+    pub front_face: FrontFace = FrontFace.cw;
+    pub sample_count: u32 = 1;
+    pub push_constant_bytes: u32 = 0;
+    pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
+    pub color_targets: ColorTargets = ColorTargets { .. };
+    pub raster: RasterState = RasterState { .. };
+    pub stencil: StencilState = StencilState { .. };
+}

@@ -1,0 +1,433 @@
+// FrameGraph public descriptors, access kinds, error types, and internal graph node structs.
+module graph::types;
+
+import allocator::AllocHandle;
+import allocator::OffsetAllocator;
+import core::BindGroup;
+import core::Buffer;
+import core::CommandList;
+import core::CommandPool;
+import core::ComputePipeline;
+import core::DeviceCore;
+import core::GpuHeap;
+import core::GraphCmdHandle;
+import core::GraphicsPipeline;
+import core::IndirectCountCap;
+import core::Queue;
+import core::Texture;
+import core::TextureView;
+import core::TransientBufItem;
+import core::TransientTexPair;
+import core::cmd_handle_for_graph;
+import error::GpuError;
+import error::InvalidKind;
+import hal::backend::Backend;
+import std::collection::ArrayList;
+import std::memory;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+import std::ops;
+import std::option;
+import std::string::StringView;
+import types::AliasedKind;
+import types::AliasingBarrier;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::ColorAttachment;
+import types::DepthAttachment;
+import types::DepthStencilAttachment;
+import types::DeviceId;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::Format;
+import types::GpuHeapDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MultiRenderPassDesc;
+import types::QueueId;
+import types::QueueKind;
+import types::RenderPassDesc;
+import types::ResourceKey;
+import types::ResourceState;
+import types::Scissor;
+import types::Serial;
+import types::StoreOp;
+import types::Submission;
+import types::TextureBarrier;
+import types::TextureCopySubresource;
+import types::TextureDesc;
+import types::TextureExDesc;
+import types::Viewport;
+
+pub const MAX_GRAPH_PASSES: usize = 64;
+
+pub distinct GraphTexId: u32;
+pub distinct GraphBufId: u32;
+
+pub enum PassAccessKind impl ops::Eq {
+    color_write,
+    depth_write,
+    depth_read,
+    shader_read,
+    unordered_access,
+    copy_src,
+    copy_dst,
+}
+
+pub fn PassAccessKind.eq(self: &PassAccessKind, other: &PassAccessKind): bool {
+    let a: u32 = match *self {
+        .color_write => 0,
+        .depth_write => 1,
+        .depth_read => 2,
+        .shader_read => 3,
+        .unordered_access => 4,
+        .copy_src => 5,
+        .copy_dst => 6,
+    };
+    let b: u32 = match *other {
+        .color_write => 0,
+        .depth_write => 1,
+        .depth_read => 2,
+        .shader_read => 3,
+        .unordered_access => 4,
+        .copy_src => 5,
+        .copy_dst => 6,
+    };
+    return a == b;
+}
+
+pub fn PassAccessKind.is_write(self: &PassAccessKind): bool {
+    return match *self {
+        .color_write => true,
+        .depth_write => true,
+        .unordered_access => true,
+        .copy_dst => true,
+        _ => false,
+    };
+}
+
+pub fn PassAccessKind.is_attachment(self: &PassAccessKind): bool {
+    return match *self {
+        .color_write => true,
+        .depth_write => true,
+        .depth_read => true,
+        _ => false,
+    };
+}
+
+pub fn PassAccessKind.to_state(self: &PassAccessKind): ResourceState {
+    return match *self {
+        .color_write => ResourceState.render_target,
+        .depth_write => ResourceState.depth_write,
+        .depth_read => ResourceState.depth_read,
+        .shader_read => ResourceState.shader_read,
+        .unordered_access => ResourceState.unordered_access,
+        .copy_src => ResourceState.copy_src,
+        .copy_dst => ResourceState.copy_dst,
+    };
+}
+
+pub struct TexUse {
+    pub id: GraphTexId;
+    pub access: PassAccessKind;
+    pub load: LoadOp;
+    pub store: StoreOp;
+    pub clear_color: f32[4];
+    pub clear_depth: f32;
+}
+
+pub fn TexUse.color_clear(id: GraphTexId, clear_color: f32[4]): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.color_write,
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_color: clear_color,
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.color_load(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.color_write,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.depth_clear(id: GraphTexId, clear_depth: f32): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.depth_write,
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: clear_depth,
+    };
+}
+
+pub fn TexUse.depth_read(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.depth_read,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.read(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.shader_read,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.copy_src(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.copy_src,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub fn TexUse.copy_dst(id: GraphTexId): TexUse {
+    return TexUse {
+        id: id,
+        access: PassAccessKind.copy_dst,
+        load: LoadOp.load,
+        store: StoreOp.store,
+        clear_color: [0.0, 0.0, 0.0, 1.0],
+        clear_depth: 1.0,
+    };
+}
+
+pub struct BufUse {
+    pub id: GraphBufId;
+    pub access: PassAccessKind;
+}
+
+pub fn BufUse.new(id: GraphBufId, access: PassAccessKind): BufUse {
+    return BufUse { id: id, access: access };
+}
+
+pub enum GraphError {
+    gpu wraps GpuError,
+    duplicate_pass_name,
+    invalid_resource_id,
+    read_before_write,
+    conflicting_access,
+    cycle_detected,
+    pass_limit_exceeded,
+}
+
+pub enum PassQueue impl ops::Eq {
+    graphics,
+    async_compute,
+}
+
+pub fn PassQueue.eq(self: &PassQueue, other: &PassQueue): bool {
+    let a: u32 = match *self { .graphics => 0, .async_compute => 1, };
+    let b: u32 = match *other { .graphics => 0, .async_compute => 1, };
+    return a == b;
+}
+
+pub struct GraphStats {
+    pub pass_count: u32;
+    pub executed_passes: u32;
+    pub culled_passes: u32;
+    pub barriers_emitted: u32;
+    pub transient_textures_created: u32;
+    pub transient_peak_bytes: u64;
+    pub aliased_peak_bytes: u64;
+}
+
+pub struct GraphAliasingReport {
+    pub heaps_created: u32;
+    pub transient_textures_created: u32;
+    pub transient_buffers_created: u32;
+    pub aliasing_barriers_emitted: u32;
+    pub unaliased_bytes: u64;
+    pub aliased_bytes: u64;
+}
+
+
+pub enum PassKind impl ops::Eq {
+    render,
+    command,
+    compute,
+}
+
+pub fn PassKind.eq(self: &PassKind, other: &PassKind): bool {
+    let a: u32 = match *self { .render => 0, .command => 1, .compute => 2, };
+    let b: u32 = match *other { .render => 0, .command => 1, .compute => 2, };
+    return a == b;
+}
+
+pub struct GraphTexNode {
+    pub imported: bool;
+    pub tex_key: ResourceKey;
+    pub view_key: ResourceKey;
+    pub desc: TextureDesc;
+    pub initial_state: ResourceState;
+    pub final_state: ResourceState;
+    pub current_state: ResourceState;
+    pub was_written: bool;
+    pub estimated_bytes: u64;
+    pub req_size: u64;
+    pub req_align: u64;
+    pub heap_offset: u64;
+    pub bucket: u8;
+    pub aliased: bool;
+    pub alias_before: i32;
+    pub first_pass: i32;
+    pub last_pass: i32;
+}
+
+pub struct GraphBufNode {
+    pub imported: bool;
+    pub buf_key: ResourceKey;
+    pub desc: BufferDesc;
+    pub initial_state: ResourceState;
+    pub final_state: ResourceState;
+    pub current_state: ResourceState;
+    pub was_written: bool;
+    pub estimated_bytes: u64;
+    pub req_size: u64;
+    pub req_align: u64;
+    pub heap_offset: u64;
+    pub aliased: bool;
+    pub alias_before: i32;
+    pub first_pass: i32;
+    pub last_pass: i32;
+}
+
+pub struct PassMeta {
+    pub name_offset: usize;
+    pub name_len: usize;
+    pub kind: PassKind;
+    pub queue: PassQueue;
+    pub cb_index: usize;
+    pub width: u32;
+    pub height: u32;
+    pub side_effect: bool;
+    pub is_live: bool;
+    pub tex_start: usize;
+    pub tex_count: usize;
+    pub buf_start: usize;
+    pub buf_count: usize;
+}
+
+pub fn pass_names_equal(name_pool: &ArrayList<u8>, a: &PassMeta, b: StringView): bool {
+    let bs = b.bytes();
+    if (a.name_len != bs.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < a.name_len; i += 1) {
+        if ((*name_pool)[a.name_offset + i] != bs[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn estimate_texture_bytes(desc: &TextureDesc): u64 {
+    var bpp = desc.format.byte_size() as u64;
+    if (bpp == 0) { bpp = 4; }
+    let align: u64 = 65536;
+    let max_safe: u64 = 0xFFFFFFFFFFFF0000;
+    let w = desc.width as u64;
+    let h = desc.height as u64;
+    if (w == 0 || h == 0) { return align; }
+    if (w > max_safe / h) { return max_safe; }
+    let px = w * h;
+    if (px > max_safe / bpp) { return max_safe; }
+    var sz = px * bpp;
+    if (desc.mip_levels > 1) {
+        // Standard mip pyramid upper bound (~4/3 of base mip).
+        let extra = sz / 3;
+        if (sz <= max_safe - extra) { sz += extra; }
+    }
+    return (sz + (align - 1)) & (~(align - 1));
+}
+
+
+pub struct GraphBucketItem {
+    pub is_tex: bool;
+    pub idx: usize;
+    pub first_pass: i32;
+    pub last_pass: i32;
+    pub offset: u64;
+    pub size: u64;
+    pub align: u64;
+}
+
+pub struct GraphFreedSpan {
+    pub offset: u64;
+    pub size: u64;
+    pub is_tex: bool;
+    pub idx: usize;
+}
+
+pub struct GraphCompileResult {
+    pub live_order: usize[64];
+    pub live_count: usize;
+    pub max_pass_tex: usize;
+    pub max_pass_buf: usize;
+    pub transient_tex_count: u32;
+    pub transient_buf_count: u32;
+    pub transient_peak_bytes: u64;
+    pub aliased_peak_bytes: u64;
+    pub real_unaliased_bytes: u64;
+    pub real_aliased_bytes: u64;
+    pub heaps_created: u32;
+}
+
+pub fn push_ascii(out: &mut ArrayList<u8>, s: StringView) {
+    discard out.try_extend_from_slice(s.bytes());
+}
+
+pub fn push_u64_ascii(out: &mut ArrayList<u8>, v: u64) {
+    if (v == 0) {
+        discard out.try_push(48);
+        return;
+    }
+    var buf: u8[24] = [0; 24];
+    var len: usize = 0;
+    var cur = v;
+    while (cur > 0) {
+        buf[len] = 48 + ((cur % 10) as u8);
+        cur = cur / 10;
+        len += 1;
+    }
+    while (len > 0) {
+        len -= 1;
+        discard out.try_push(buf[len]);
+    }
+}
+
+pub fn push_escaped_slice(out: &mut ArrayList<u8>, pool: &ArrayList<u8>, off: usize, len: usize) {
+    for (var i: usize = 0; i < len; i += 1) {
+        let ch = (*pool)[off + i];
+        if (ch == 34 || ch == 92) {
+            discard out.try_push(95); // sanitize quotes/backslashes
+        } else {
+            discard out.try_push(ch);
+        }
+    }
+}
