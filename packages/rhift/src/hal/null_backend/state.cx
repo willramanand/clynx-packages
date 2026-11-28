@@ -1,0 +1,482 @@
+// Shared types, handles, slot tables, and timeline primitives for the `Null` HAL backend.
+module hal::null_backend::state;
+
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import types::AcquireStatus;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ComputePipelineDesc;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::Format;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ColorSpace;
+import types::MultiRenderPassDesc;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::SubresourceTextureBarrier;
+import types::Submission;
+import types::SwapchainExDesc;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+
+pub const MAX_SERIAL: u64 = 0xFFFFFFFFFFFFFFFE;
+
+/// Typed Null instance handle; immutable adapters/state, safe to share and transfer via `Instance<Null>`.
+pub struct NullInstanceHandle impl unsafe Share, unsafe Transfer { pub ptr: NullInstance*; }
+/// Typed Null device handle; synchronized device state guarded and kept live by `Device<Null>`.
+pub struct NullDeviceHandle impl unsafe Share, unsafe Transfer { pub ptr: NullDevice*; }
+/// Typed Null queue handle; `Queue<Null>` enforces single-owner / `&mut` submission across threads.
+pub struct NullQueueHandle impl unsafe Transfer { pub ptr: NullQueue*; }
+/// Typed Null swapchain handle; `Swapchain<Null>` enforces single-owner access with refcounted device state.
+pub struct NullSwapchainHandle impl unsafe Transfer { pub ptr: NullSwapchain*; }
+/// Typed Null command pool handle; `CommandPool<Null>` enforces single-owner access.
+pub struct NullCommandPoolHandle impl unsafe Transfer { pub ptr: NullCommandPool*; }
+/// Typed Null command list handle; owns command recording state with single-owner transfer to submit.
+pub struct NullCommandListHandle impl unsafe Transfer { pub ptr: NullCommandList*; }
+
+pub struct NullInstance {
+    pub adapters_list: ArrayList<AdapterInfo>;
+    pub debug_enabled: bool;
+}
+
+pub struct NullBufferSlot {
+    pub data: ArrayList<u8>;
+    pub size: u64;
+    pub usage: BufferUsageFlags;
+    pub memory: MemoryUsage;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullTextureSlot {
+    pub width: u32;
+    pub height: u32;
+    pub depth_or_layers: u32;
+    pub mip_levels: u32;
+    pub sample_count: u32;
+    pub format: Format;
+    pub dim: TextureDim;
+    pub has_storage: bool;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullViewSlot {
+    pub tex_slot: u32;
+    pub tex_gen: u32;
+    pub sample_count: u32;
+    pub format: Format;
+    pub dim: TextureViewDim;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullSimpleSlot {
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullLayoutSlot {
+    pub count: u32;
+    pub bindings: u32[16];
+    pub kinds: BindingKind[16];
+    pub dynamic_count: u32;
+    pub dynamic_bindings: u32[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullGroupSlot {
+    pub dynamic_count: u32;
+    pub dynamic_kinds: BindingKind[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_offsets: u64[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_sizes: u64[MAX_DYNAMIC_OFFSETS];
+    pub dynamic_buf_sizes: u64[MAX_DYNAMIC_OFFSETS];
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullHeapSlot {
+    pub size: u64;
+    pub memory: MemoryUsage;
+    pub kind: HeapKind;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullQueryPoolSlot {
+    pub count: u32;
+    pub timestamps: ArrayList<u64>;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullPipelineCacheSlot {
+    pub data: ArrayList<u8>;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullAccelStructSlot {
+    pub kind: AccelStructKind;
+    pub size: u64;
+    pub address: u64;
+    pub generation: u32;
+    pub alive: bool;
+}
+
+pub struct NullResourceStore {
+    pub heaps: ArrayList<NullHeapSlot>;
+    pub free_heaps: ArrayList<u32>;
+    pub buffers: ArrayList<NullBufferSlot>;
+    pub free_buffers: ArrayList<u32>;
+    pub textures: ArrayList<NullTextureSlot>;
+    pub free_textures: ArrayList<u32>;
+    pub views: ArrayList<NullViewSlot>;
+    pub free_views: ArrayList<u32>;
+    pub samplers: ArrayList<NullSimpleSlot>;
+    pub free_samplers: ArrayList<u32>;
+    pub layouts: ArrayList<NullLayoutSlot>;
+    pub free_layouts: ArrayList<u32>;
+    pub groups: ArrayList<NullGroupSlot>;
+    pub free_groups: ArrayList<u32>;
+    pub gfx_pipelines: ArrayList<NullSimpleSlot>;
+    pub free_gfx_pipelines: ArrayList<u32>;
+    pub compute_pipelines: ArrayList<NullSimpleSlot>;
+    pub free_compute_pipelines: ArrayList<u32>;
+    pub mesh_pipelines: ArrayList<NullSimpleSlot>;
+    pub free_mesh_pipelines: ArrayList<u32>;
+    pub accels: ArrayList<NullAccelStructSlot>;
+    pub free_accels: ArrayList<u32>;
+    pub query_pools: ArrayList<NullQueryPoolSlot>;
+    pub free_query_pools: ArrayList<u32>;
+    pub pipeline_caches: ArrayList<NullPipelineCacheSlot>;
+    pub free_pipeline_caches: ArrayList<u32>;
+    pub bindless_textures: ArrayList<NullSimpleSlot>;
+    pub free_bindless_textures: ArrayList<u32>;
+    pub bindless_buffers: ArrayList<NullSimpleSlot>;
+    pub free_bindless_buffers: ArrayList<u32>;
+    pub bindless_samplers: ArrayList<NullSimpleSlot>;
+    pub free_bindless_samplers: ArrayList<u32>;
+}
+
+pub struct NullResourceStats {
+    pub live_buffers: u64;
+    pub live_textures: u64;
+    pub live_views: u64;
+    pub live_samplers: u64;
+    pub live_pipelines: u64;
+    pub draw_count: u64;
+    pub dispatch_count: u64;
+    pub barrier_count: u64;
+    pub copy_count: u64;
+    pub submit_count: u64;
+}
+
+pub struct NullFenceWaiter {
+    pub queue: QueueId;
+    pub target: u64;
+    pub event: AtomicShared<wait::WaitHandle>;
+}
+
+pub struct NullSharedState {
+    pub completed_gfx: Atomic<u64>;
+    pub completed_compute: Atomic<u64>;
+    pub completed_copy: Atomic<u64>;
+    pub signal_count: Atomic<u64>;
+    pub wait_count: Atomic<u64>;
+    pub cross_wait_count: Atomic<u64>;
+    pub debug_messages: Atomic<u64>;
+    pub lost_code: Atomic<u32>; // 0 = alive, 1.. = LostReason + 1
+    pub auto_complete: Atomic<u32>; // 1 = signal completes immediately, 0 = manual advance
+    pub live_heaps: Atomic<u64>;
+    pub live_buffers: Atomic<u64>;
+    pub live_textures: Atomic<u64>;
+    pub live_views: Atomic<u64>;
+    pub live_samplers: Atomic<u64>;
+    pub live_layouts: Atomic<u64>;
+    pub live_groups: Atomic<u64>;
+    pub live_pipelines: Atomic<u64>;
+    pub live_bindless: Atomic<u64>;
+    pub draw_count: Atomic<u64>;
+    pub dispatch_count: Atomic<u64>;
+    pub barrier_count: Atomic<u64>;
+    pub copy_count: Atomic<u64>;
+    pub submit_count: Atomic<u64>;
+    pub label_count: Atomic<u64>;
+    pub timestamp_counter: Atomic<u64>;
+    pub fence_waiters: Mutex<ArrayList<NullFenceWaiter>>;
+    pub store: Mutex<NullResourceStore>;
+}
+
+pub struct NullCommandPool {
+    pub kind: QueueKind;
+}
+
+pub struct NullCommandList {
+    pub shared: AtomicShared<NullSharedState>;
+    pub draws: u64;
+    pub dispatches: u64;
+    pub barriers: u64;
+    pub copies: u64;
+    pub in_render_pass: bool;
+    pub fault: GpuError?;
+}
+
+pub struct NullDevice {
+    pub shared: AtomicShared<NullSharedState>;
+    pub adapter_index: u32;
+    pub debug_enabled: bool;
+}
+
+pub struct NullQueue {
+    pub id: QueueId;
+    pub kind: QueueKind;
+    pub next_serial: u64;
+    pub last_submitted: u64;
+}
+
+pub struct NullSwapchainStats {
+    pub present_count: u64;
+    pub skip_count: u64;
+    pub resize_count: u64;
+    pub backstop_skip_count: u64;
+}
+
+pub struct NullSwapchain {
+    pub shared: AtomicShared<NullSharedState>;
+    pub tex_slots: ArrayList<RawSlot>;
+    pub view_slots: ArrayList<RawSlot>;
+    pub width: u32;
+    pub height: u32;
+    pub format: Format;
+    pub buffer_count: u32;
+    pub present_mode: PresentMode;
+    pub alpha_mode: AlphaMode;
+    pub color_space: ColorSpace;
+    pub tearing_enabled: bool;
+    pub next_image: u32;
+    pub held_image: u32?;
+    pub minimized: bool;
+    pub injected_status: Atomic<u32>; // 0=none, 1=suboptimal, 2=out_of_date, 3=occluded
+    pub injected_surface_lost: Atomic<u32>;
+    pub present_count: Atomic<u64>;
+    pub dirty_present_count: Atomic<u64>;
+    pub skip_count: Atomic<u64>;
+    pub resize_count: Atomic<u64>;
+    pub backstop_skip_count: Atomic<u64>;
+}
+
+pub fn null_sc_clear_slots(
+    shared: &NullSharedState,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) {
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    unsafe {
+        let vs = view_slots.as_slice();
+        let v_dst = st.views.as_mut_slice();
+        for (var i: usize = 0; i < vs.len(); i = i +% 1) {
+            let s = vs.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < v_dst.len()) {
+                let p = v_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    (*p).alive = false;
+                    discard st.free_views.try_push(s.slot);
+                }
+            }
+        }
+        let ts = tex_slots.as_slice();
+        let t_dst = st.textures.as_mut_slice();
+        for (var i: usize = 0; i < ts.len(); i = i +% 1) {
+            let s = ts.as_ptr().add(i).read();
+            let idx = s.slot as usize;
+            if (idx < t_dst.len()) {
+                let p = t_dst.as_mut_ptr().add(idx);
+                if ((*p).alive && (*p).generation == s.generation) {
+                    (*p).alive = false;
+                    discard st.free_textures.try_push(s.slot);
+                }
+            }
+        }
+    }
+    view_slots.clear();
+    tex_slots.clear();
+}
+
+drop fn NullSwapchain(self: &mut NullSwapchain) {
+    null_sc_clear_slots(self.shared.get(), &mut self.tex_slots, &mut self.view_slots);
+}
+
+pub fn lost_reason_from_code(code: u32): LostReason? {
+    return match code {
+        0 => null,
+        1 => LostReason.unknown,
+        2 => LostReason.hung,
+        3 => LostReason.reset,
+        4 => LostReason.oom,
+        5 => LostReason.driver_internal,
+        _ => LostReason.injected,
+    };
+}
+
+pub fn lost_reason_to_code(reason: LostReason): u32 {
+    return match reason {
+        .unknown => 1,
+        .hung => 2,
+        .reset => 3,
+        .oom => 4,
+        .driver_internal => 5,
+        .injected => 6,
+    };
+}
+
+pub fn completed_atomic_for(st: &NullSharedState, q_id: QueueId): &Atomic<u64> {
+    if (q_id.repr() == 1) {
+        return &st.completed_compute;
+    }
+    if (q_id.repr() == 2) {
+        return &st.completed_copy;
+    }
+    return &st.completed_gfx;
+}
+
+pub fn alloc_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+): RawSlot fails GpuError {
+    while let free_i = free_list.pop() {
+        let i = free_i as usize;
+        if (i < list.len() && !(*list)[i].alive) {
+            var gen = (*list)[i].generation +% 1;
+            if (gen == 0) { gen = 1; }
+            (*list)[i] = NullSimpleSlot { generation: gen, alive: true };
+            discard counter.fetch_add_wrapping(1);
+            return ok(RawSlot { slot: free_i, generation: gen });
+        }
+    }
+    let slot = list.len() as u32;
+    try list.try_push(NullSimpleSlot { generation: 1, alive: true });
+    discard counter.fetch_add_wrapping(1);
+    return ok(RawSlot { slot: slot, generation: 1 });
+}
+
+pub fn free_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+    slot: u32,
+    generation: u32,
+) {
+    if ((slot as usize) < list.len()) {
+        if ((*list)[slot as usize].alive && (*list)[slot as usize].generation == generation) {
+            (*list)[slot as usize].alive = false;
+            discard free_list.try_push(slot);
+            discard counter.fetch_sub_wrapping(1);
+        }
+    }
+}
+
+pub fn alloc_bounded_simple_slot(
+    list: &mut ArrayList<NullSimpleSlot>,
+    free_list: &mut ArrayList<u32>,
+    counter: &Atomic<u64>,
+    max_cap: u32,
+): RawSlot fails GpuError {
+    while let free_i = free_list.pop() {
+        let i = free_i as usize;
+        if (i < list.len() && !list[i].alive) {
+            var gen = list[i].generation +% 1;
+            if (gen == 0) { gen = 1; }
+            list[i] = NullSimpleSlot { generation: gen, alive: true };
+            discard counter.fetch_add_wrapping(1);
+            return ok(RawSlot { slot: free_i, generation: gen });
+        }
+    }
+    if ((list.len() as u32) >= max_cap) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let slot = list.len() as u32;
+    try list.try_push(NullSimpleSlot { generation: 1, alive: true });
+    discard counter.fetch_add_wrapping(1);
+    return ok(RawSlot { slot: slot, generation: 1 });
+}

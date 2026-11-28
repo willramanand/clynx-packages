@@ -42,7 +42,7 @@ rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by 
 @target::os(windows) rhift::hal::d3d12::wait_fence_slot: calls Win32 kernel32 ResetEvent/WaitForSingleObject C function pointers
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present: calls generated DXGI Present COM vtable C function pointer
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present1: calls generated DXGI Present1 COM vtable C function pointer
-rhift::hal::null_backend::Null.queue_signal: monotonic u64 serial increment guarded against u64 overflow
+rhift::hal::null_backend::device::null_queue_signal: monotonic u64 serial increment guarded against u64 overflow
 rhift::hal::vulkan::$drop.VkDeviceShared: calls Vulkan PFN_vkDestroyDevice C function pointer
 rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
 rhift::hal::vulkan::$drop.VkSwapchain: calls Vulkan PFN_vkDestroySwapchainKHR/vkDestroySurfaceKHR C function pointers

@@ -1,0 +1,696 @@
+// Swapchain lifecycle, acquire/present simulation, and fault injection for `Null`.
+module hal::null_backend::swapchain;
+
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import types::AcquireStatus;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ComputePipelineDesc;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::Format;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ColorSpace;
+import types::MultiRenderPassDesc;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::SubresourceTextureBarrier;
+import types::Submission;
+import types::SwapchainExDesc;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::null_backend::state::MAX_SERIAL;
+import hal::null_backend::state::NullAccelStructSlot;
+import hal::null_backend::state::NullBufferSlot;
+import hal::null_backend::state::NullCommandList;
+import hal::null_backend::state::NullCommandListHandle;
+import hal::null_backend::state::NullCommandPool;
+import hal::null_backend::state::NullCommandPoolHandle;
+import hal::null_backend::state::NullDevice;
+import hal::null_backend::state::NullDeviceHandle;
+import hal::null_backend::state::NullFenceWaiter;
+import hal::null_backend::state::NullGroupSlot;
+import hal::null_backend::state::NullHeapSlot;
+import hal::null_backend::state::NullInstance;
+import hal::null_backend::state::NullInstanceHandle;
+import hal::null_backend::state::NullLayoutSlot;
+import hal::null_backend::state::NullPipelineCacheSlot;
+import hal::null_backend::state::NullQueryPoolSlot;
+import hal::null_backend::state::NullQueue;
+import hal::null_backend::state::NullQueueHandle;
+import hal::null_backend::state::NullResourceStats;
+import hal::null_backend::state::NullResourceStore;
+import hal::null_backend::state::NullSharedState;
+import hal::null_backend::state::NullSimpleSlot;
+import hal::null_backend::state::NullSwapchain;
+import hal::null_backend::state::NullSwapchainHandle;
+import hal::null_backend::state::NullSwapchainStats;
+import hal::null_backend::state::NullTextureSlot;
+import hal::null_backend::state::NullViewSlot;
+import hal::null_backend::state::alloc_bounded_simple_slot;
+import hal::null_backend::state::alloc_simple_slot;
+import hal::null_backend::state::completed_atomic_for;
+import hal::null_backend::state::free_simple_slot;
+import hal::null_backend::state::lost_reason_from_code;
+import hal::null_backend::state::lost_reason_to_code;
+import hal::null_backend::state::null_sc_clear_slots;
+import hal::null_backend::commands::null_cmd_abandon;
+import hal::null_backend::device::null_queue_signal;
+import hal::null_backend::device::null_queue_submit;
+
+
+pub fn null_sc_alloc_slots(
+    shared: &NullSharedState,
+    width: u32,
+    height: u32,
+    format: Format,
+    buffer_count: u32,
+    tex_slots: &mut ArrayList<RawSlot>,
+    view_slots: &mut ArrayList<RawSlot>,
+) fails GpuError {
+    null_sc_clear_slots(shared, tex_slots, view_slots);
+    if (width == 0 || height == 0) {
+        return ok();
+    }
+    try tex_slots.try_reserve(buffer_count as usize);
+    try view_slots.try_reserve(buffer_count as usize);
+    var g = shared.store.lock();
+    let st = g.get_mut();
+    for (var b: u32 = 0; b < buffer_count; b = b +% 1) {
+        var tslot = RawSlot { slot: 0, generation: 1 };
+        var found_t = false;
+        while (st.free_textures.len() > 0) {
+            let fn_t = st.free_textures.len() -% 1;
+            var free_ti: u32 = 0;
+            unsafe {
+                free_ti = st.free_textures.as_slice().as_ptr().add(fn_t).read();
+            }
+            st.free_textures.truncate(fn_t);
+            let i = free_ti as usize;
+            unsafe {
+                if (i < st.textures.len()) {
+                    let tp = st.textures.as_mut_slice().as_mut_ptr().add(i);
+                    if (!(*tp).alive) {
+                        var gen = (*tp).generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        tp.write(NullTextureSlot {
+                            width: width,
+                            height: height,
+                            depth_or_layers: 1,
+                            mip_levels: 1,
+                            sample_count: 1,
+                            format: format,
+                            dim: TextureDim.d2,
+                            has_storage: false,
+                            generation: gen,
+                            alive: true,
+                        });
+                        tslot = RawSlot { slot: free_ti, generation: gen };
+                        found_t = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!found_t) {
+            let tlen = st.textures.len();
+            if (tlen > 0xFFFFFFFF) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            var idx: u32 = 0;
+            unsafe { idx = (&raw tlen).cast<u32>().read(); }
+            match st.textures.try_push(NullTextureSlot {
+                width: width,
+                height: height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                sample_count: 1,
+                format: format,
+                dim: TextureDim.d2,
+                has_storage: false,
+                generation: 1,
+                alive: true,
+            }) {
+                ok() => { tslot = RawSlot { slot: idx, generation: 1 }; },
+                err(e) => {
+                    unsafe {
+                        let vp = view_slots.as_slice().as_ptr();
+                        let vbase = st.views.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
+                            let s = (*vp.add(k)).slot;
+                            if ((s as usize) < st.views.len()) {
+                                (*vbase.add(s as usize)).alive = false;
+                                discard st.free_views.try_push(s);
+                            }
+                        }
+                        let tp = tex_slots.as_slice().as_ptr();
+                        let tbase = st.textures.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
+                            let s = (*tp.add(k)).slot;
+                            if ((s as usize) < st.textures.len()) {
+                                (*tbase.add(s as usize)).alive = false;
+                                discard st.free_textures.try_push(s);
+                            }
+                        }
+                    }
+                    view_slots.clear();
+                    tex_slots.clear();
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+        tex_slots.push_within_capacity(tslot);
+
+        var vslot = RawSlot { slot: 0, generation: 1 };
+        var found_v = false;
+        while (st.free_views.len() > 0) {
+            let fn_v = st.free_views.len() -% 1;
+            var free_vi: u32 = 0;
+            unsafe {
+                free_vi = st.free_views.as_slice().as_ptr().add(fn_v).read();
+            }
+            st.free_views.truncate(fn_v);
+            let i = free_vi as usize;
+            unsafe {
+                if (i < st.views.len()) {
+                    let vp = st.views.as_mut_slice().as_mut_ptr().add(i);
+                    if (!(*vp).alive) {
+                        var gen = (*vp).generation +% 1;
+                        if (gen == 0) { gen = 1; }
+                        vp.write(NullViewSlot {
+                            tex_slot: tslot.slot,
+                            tex_gen: tslot.generation,
+                            sample_count: 1,
+                            format: format,
+                            dim: TextureViewDim.d2,
+                            generation: gen,
+                            alive: true,
+                        });
+                        vslot = RawSlot { slot: free_vi, generation: gen };
+                        found_v = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!found_v) {
+            let vlen = st.views.len();
+            if (vlen > 0xFFFFFFFF) {
+                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+            }
+            var idx: u32 = 0;
+            unsafe { idx = (&raw vlen).cast<u32>().read(); }
+            match st.views.try_push(NullViewSlot {
+                tex_slot: tslot.slot,
+                tex_gen: tslot.generation,
+                sample_count: 1,
+                format: format,
+                dim: TextureViewDim.d2,
+                generation: 1,
+                alive: true,
+            }) {
+                ok() => { vslot = RawSlot { slot: idx, generation: 1 }; },
+                err(e) => {
+                    unsafe {
+                        let vp = view_slots.as_slice().as_ptr();
+                        let vbase = st.views.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < view_slots.len(); k = k +% 1) {
+                            let s = (*vp.add(k)).slot;
+                            if ((s as usize) < st.views.len()) {
+                                (*vbase.add(s as usize)).alive = false;
+                                discard st.free_views.try_push(s);
+                            }
+                        }
+                        let tp = tex_slots.as_slice().as_ptr();
+                        let tbase = st.textures.as_mut_slice().as_mut_ptr();
+                        for (var k: usize = 0; k < tex_slots.len(); k = k +% 1) {
+                            let s = (*tp.add(k)).slot;
+                            if ((s as usize) < st.textures.len()) {
+                                (*tbase.add(s as usize)).alive = false;
+                                discard st.free_textures.try_push(s);
+                            }
+                        }
+                    }
+                    view_slots.clear();
+                    tex_slots.clear();
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+        view_slots.push_within_capacity(vslot);
+    }
+    return ok();
+}
+
+pub unsafe fn null_swapchain_inject_status_raw(sc: NullSwapchainHandle, status: AcquireStatus?) {
+    unsafe {
+        let s = sc.ptr;
+        var code: u32 = 0;
+        if let st = status {
+            code = match st {
+                .ready => 0,
+                .suboptimal => 1,
+                .out_of_date => 2,
+                .occluded => 3,
+            };
+        }
+        (*s).injected_status.store(code);
+    }
+}
+
+pub unsafe fn null_swapchain_inject_surface_lost_raw(sc: NullSwapchainHandle, lost: bool) {
+    unsafe {
+        let s = sc.ptr;
+        if (lost) {
+            (*s).injected_surface_lost.store(1);
+        } else {
+            (*s).injected_surface_lost.store(0);
+        }
+    }
+}
+
+pub unsafe fn null_swapchain_stats_raw(sc: NullSwapchainHandle): NullSwapchainStats {
+    unsafe {
+        let s = sc.ptr;
+        return NullSwapchainStats {
+            present_count: (*s).present_count.load(),
+            skip_count: (*s).skip_count.load(),
+            resize_count: (*s).resize_count.load(),
+            backstop_skip_count: (*s).backstop_skip_count.load(),
+        };
+    }
+}
+
+pub unsafe fn null_create_swapchain(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    window: &NativeWindow,
+    desc: &SwapchainExDesc,
+): NullSwapchainHandle fails GpuError {
+    discard gfx_q;
+    discard window;
+    if (desc.width == 0 || desc.height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.zero_size });
+    }
+    if (desc.width > 16384 || desc.height > 16384 || desc.buffer_count < 2 || desc.buffer_count > 8) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    if (!desc.format.is_swapchain_compatible()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let d = dev.ptr;
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        var tex_slots = ArrayList<RawSlot>.new();
+        var view_slots = ArrayList<RawSlot>.new();
+        try null_sc_alloc_slots(
+            (*d).shared.get(),
+            desc.width,
+            desc.height,
+            desc.format,
+            desc.buffer_count,
+            &mut tex_slots,
+            &mut view_slots,
+        );
+        let sc = NullSwapchain {
+            shared: (*d).shared.clone(),
+            tex_slots: move tex_slots,
+            view_slots: move view_slots,
+            width: desc.width,
+            height: desc.height,
+            format: desc.format,
+            buffer_count: desc.buffer_count,
+            present_mode: desc.present_mode,
+            alpha_mode: desc.alpha_mode,
+            color_space: desc.color_space,
+            tearing_enabled: desc.allow_tearing,
+            next_image: 0,
+            held_image: null,
+            minimized: false,
+            injected_status: Atomic<u32>.new(0),
+            injected_surface_lost: Atomic<u32>.new(0),
+            present_count: Atomic<u64>.new(0),
+            dirty_present_count: Atomic<u64>.new(0),
+            skip_count: Atomic<u64>.new(0),
+            resize_count: Atomic<u64>.new(0),
+            backstop_skip_count: Atomic<u64>.new(0),
+        };
+        let ptr = try box_raw<NullSwapchain>(move sc);
+        return ok(NullSwapchainHandle { ptr: ptr });
+    }
+}
+
+pub unsafe fn null_swapchain_extent(sc: NullSwapchainHandle): Extent2D {
+    unsafe {
+        let s = sc.ptr;
+        return Extent2D { width: (*s).width, height: (*s).height };
+    }
+}
+
+pub unsafe fn null_swapchain_format(sc: NullSwapchainHandle): Format {
+    unsafe {
+        let s = sc.ptr;
+        return (*s).format;
+    }
+}
+
+pub unsafe fn null_swapchain_color_space(sc: NullSwapchainHandle): ColorSpace {
+    unsafe {
+        let s = sc.ptr;
+        return (*s).color_space;
+    }
+}
+
+pub unsafe fn null_swapchain_tearing_enabled(sc: NullSwapchainHandle): bool {
+    unsafe {
+        let s = sc.ptr;
+        return (*s).tearing_enabled;
+    }
+}
+
+pub unsafe fn null_swapchain_image_count(sc: NullSwapchainHandle): u32 {
+    unsafe {
+        let s = sc.ptr;
+        return (*s).buffer_count;
+    }
+}
+
+pub unsafe fn null_swapchain_wait_for_frame(sc: NullSwapchainHandle, timeout_ns: u64): bool fails GpuError {
+    discard timeout_ns;
+    unsafe {
+        let s = sc.ptr;
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        return ok(true);
+    }
+}
+
+pub unsafe fn null_swapchain_wait_handle(sc: NullSwapchainHandle): usize? {
+    discard sc;
+    return null;
+}
+
+pub unsafe fn null_swapchain_register_frame_wait(
+    sc: NullSwapchainHandle,
+    _cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    discard sc;
+    return ok(null);
+}
+
+pub unsafe fn null_swapchain_native_handle(sc: NullSwapchainHandle): usize? {
+    discard sc;
+    return null;
+}
+
+pub unsafe fn null_swapchain_resize(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    width: u32,
+    height: u32,
+) fails GpuError {
+    discard gfx_q;
+    if (width > 16384 || height > 16384) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    unsafe {
+        let d = dev.ptr;
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = sc.ptr;
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        if ((*s).held_image != null) {
+            (*s).held_image = null;
+            discard (*s).backstop_skip_count.fetch_add_wrapping(1);
+        }
+        if (width == 0 || height == 0) {
+            null_sc_clear_slots((*d).shared.get(), &mut (*s).tex_slots, &mut (*s).view_slots);
+            (*s).width = 0;
+            (*s).height = 0;
+            (*s).minimized = true;
+        } else {
+            try null_sc_alloc_slots(
+                (*d).shared.get(),
+                width,
+                height,
+                (*s).format,
+                (*s).buffer_count,
+                &mut (*s).tex_slots,
+                &mut (*s).view_slots,
+            );
+            (*s).width = width;
+            (*s).height = height;
+            (*s).minimized = false;
+        }
+        (*s).next_image = 0;
+        (*s).injected_status.store(0);
+        discard (*s).resize_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub unsafe fn null_swapchain_acquire(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    timeout_ns: u64,
+): RawAcquired fails GpuError {
+    discard gfx_q;
+    discard timeout_ns;
+    unsafe {
+        let d = dev.ptr;
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = sc.ptr;
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        if ((*s).held_image != null) {
+            (*s).held_image = null;
+            discard (*s).backstop_skip_count.fetch_add_wrapping(1);
+        }
+        let zero_slot = RawSlot { slot: 0, generation: 0 };
+        if ((*s).minimized || (*s).width == 0 || (*s).height == 0) {
+            return ok(RawAcquired {
+                status: AcquireStatus.occluded,
+                image_index: 0,
+                width: 0,
+                height: 0,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
+            });
+        }
+        let inj = (*s).injected_status.swap(0);
+        if (inj == 2) {
+            return ok(RawAcquired {
+                status: AcquireStatus.out_of_date,
+                image_index: 0,
+                width: (*s).width,
+                height: (*s).height,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
+            });
+        }
+        if (inj == 3) {
+            return ok(RawAcquired {
+                status: AcquireStatus.occluded,
+                image_index: 0,
+                width: (*s).width,
+                height: (*s).height,
+                tex_slot: zero_slot,
+                view_slot: zero_slot,
+            });
+        }
+        let idx = (*s).next_image;
+        var next_idx = idx +% 1;
+        if (next_idx >= (*s).buffer_count) {
+            next_idx = 0;
+        }
+        (*s).next_image = next_idx;
+        (*s).held_image = idx;
+        var st = AcquireStatus.ready;
+        if (inj == 1) {
+            st = AcquireStatus.suboptimal;
+        }
+        var tslot = zero_slot;
+        var vslot = zero_slot;
+        if ((idx as usize) < (*s).tex_slots.len()) { tslot = (*s).tex_slots[idx as usize]; }
+        if ((idx as usize) < (*s).view_slots.len()) { vslot = (*s).view_slots[idx as usize]; }
+        return ok(RawAcquired {
+            status: st,
+            image_index: idx,
+            width: (*s).width,
+            height: (*s).height,
+            tex_slot: tslot,
+            view_slot: vslot,
+        });
+    }
+}
+
+pub unsafe fn null_swapchain_present(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
+): Serial fails GpuError {
+    unsafe {
+        let s = sc.ptr;
+        if (image_index >= (*s).buffer_count) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if ((*s).injected_surface_lost.load() != 0) {
+            (*s).held_image = null;
+            return err(GpuError.surface_lost);
+        }
+        let serial = try null_queue_signal(dev, gfx_q);
+        (*s).held_image = null;
+        discard (*s).present_count.fetch_add_wrapping(1);
+        if (dirty_rects.len() > 0) {
+            discard (*s).dirty_present_count.fetch_add_wrapping(1);
+        }
+        return ok(serial);
+    }
+}
+
+pub unsafe fn null_swapchain_submit_present(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    cl: NullCommandListHandle,
+    image_index: u32,
+    dirty_rects: Slice<DirtyRect>,
+): Serial fails GpuError {
+    unsafe {
+        let s = sc.ptr;
+        if (image_index >= (*s).buffer_count) {
+            null_cmd_abandon(cl);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        if ((*s).injected_surface_lost.load() != 0) {
+            null_cmd_abandon(cl);
+            (*s).held_image = null;
+            return err(GpuError.surface_lost);
+        }
+        let serial = try null_queue_submit(dev, gfx_q, cl);
+        (*s).held_image = null;
+        discard (*s).present_count.fetch_add_wrapping(1);
+        if (dirty_rects.len() > 0) {
+            discard (*s).dirty_present_count.fetch_add_wrapping(1);
+        }
+        return ok(serial);
+    }
+}
+
+pub unsafe fn null_swapchain_dirty_present_count_raw(sc: NullSwapchainHandle): u64 {
+    unsafe {
+        return (*sc.ptr).dirty_present_count.load();
+    }
+}
+
+pub unsafe fn null_swapchain_skip(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    image_index: u32,
+) fails GpuError {
+    discard dev;
+    discard gfx_q;
+    unsafe {
+        let s = sc.ptr;
+        if (image_index >= (*s).buffer_count) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        (*s).held_image = null;
+        discard (*s).skip_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub unsafe fn null_destroy_swapchain(sc: NullSwapchainHandle) {
+    unsafe {
+        discard unbox_raw<NullSwapchain>(sc.ptr);
+    }
+}
