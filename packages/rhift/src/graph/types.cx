@@ -1,67 +1,17 @@
 // FrameGraph public descriptors, access kinds, error types, and internal graph node structs.
 module graph::types;
 
-import allocator::AllocHandle;
-import allocator::OffsetAllocator;
-import core::BindGroup;
-import core::Buffer;
-import core::CommandList;
-import core::CommandPool;
-import core::ComputePipeline;
-import core::DeviceCore;
-import core::GpuHeap;
-import core::GraphCmdHandle;
-import core::GraphicsPipeline;
-import core::IndirectCountCap;
-import core::Queue;
-import core::Texture;
-import core::TextureView;
-import core::TransientBufItem;
-import core::TransientTexPair;
-import core::cmd_handle_for_graph;
 import error::GpuError;
-import error::InvalidKind;
-import hal::backend::Backend;
 import std::collection::ArrayList;
-import std::memory;
-import std::memory::arena::Arena;
-import std::memory::arena::ArenaList;
 import std::ops;
 import std::option;
 import std::string::StringView;
-import types::AliasedKind;
-import types::AliasingBarrier;
-import types::BufferBarrier;
 import types::BufferDesc;
-import types::ColorAttachment;
-import types::DepthAttachment;
-import types::DepthStencilAttachment;
-import types::DeviceId;
-import types::DrawArgs;
-import types::DrawIndexedArgs;
-import types::Extent2D;
-import types::Format;
-import types::GpuHeapDesc;
-import types::HeapKind;
-import types::IndexFormat;
 import types::LoadOp;
-import types::MAX_DYNAMIC_OFFSETS;
-import types::MemoryUsage;
-import types::MultiRenderPassDesc;
-import types::QueueId;
-import types::QueueKind;
-import types::RenderPassDesc;
 import types::ResourceKey;
 import types::ResourceState;
-import types::Scissor;
-import types::Serial;
 import types::StoreOp;
-import types::Submission;
-import types::TextureBarrier;
-import types::TextureCopySubresource;
 import types::TextureDesc;
-import types::TextureExDesc;
-import types::Viewport;
 
 pub const MAX_GRAPH_PASSES: usize = 64;
 
@@ -266,7 +216,6 @@ pub struct GraphAliasingReport {
     pub aliased_bytes: u64;
 }
 
-
 pub enum PassKind impl ops::Eq {
     render,
     command,
@@ -365,7 +314,6 @@ pub fn estimate_texture_bytes(desc: &TextureDesc): u64 {
     }
     return (sz + (align - 1)) & (~(align - 1));
 }
-
 
 pub struct GraphBucketItem {
     pub is_tex: bool;

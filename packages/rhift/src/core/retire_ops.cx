@@ -3,7 +3,6 @@ module core::retire_ops;
 
 import core::heaps::CoreHeapSlot;
 import error::GpuError;
-import error::InvalidKind;
 import hal::backend::Backend;
 import retire::ResourceKind;
 import retire::RetireEntry;

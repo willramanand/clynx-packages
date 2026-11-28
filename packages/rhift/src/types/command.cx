@@ -4,7 +4,6 @@ module types::command;
 import std::flags::Flags;
 import std::memory;
 import std::ops;
-import types::device::Extent2D;
 import types::resource::Format;
 import types::resource::ResourceKey;
 
@@ -214,7 +213,6 @@ pub fn DispatchIndirectArgs.to_le_bytes(self: &DispatchIndirectArgs): u8[12] {
     }
     return out;
 }
-
 
 pub enum AccelStructKind impl ops::Eq {
     bottom_level,

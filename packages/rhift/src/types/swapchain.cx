@@ -2,7 +2,6 @@
 module types::swapchain;
 
 import std::ops;
-import types::device::Extent2D;
 import types::resource::Format;
 import types::resource::TextureUsageFlags;
 

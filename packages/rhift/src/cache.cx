@@ -8,7 +8,6 @@ module cache;
 
 import error::GpuError;
 import error::InvalidKind;
-import error::MemoryKind;
 import std::collection::ArrayList;
 import std::fs;
 import std::ops;

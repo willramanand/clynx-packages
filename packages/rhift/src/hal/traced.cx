@@ -3,7 +3,6 @@ module hal::traced;
 
 import error::GpuError;
 import error::LostReason;
-import error::MemoryKind;
 import hal::backend::Backend;
 import hal::backend::OpenedDevice;
 import hal::backend::RawAcquired;
@@ -66,7 +65,6 @@ import types::TextureCopySubresource;
 import types::TextureExDesc;
 import types::TextureViewExDesc;
 import types::Viewport;
-
 
 // =========================================================================
 // Traced<B> — Bounded atomic/spinlock HAL event ring decorator

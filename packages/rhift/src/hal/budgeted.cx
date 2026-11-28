@@ -14,7 +14,6 @@ import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io;
-import std::memory;
 import std::ops;
 import std::os::wait;
 import std::string::StringView;
@@ -69,7 +68,6 @@ import types::TextureExDesc;
 import types::TextureViewExDesc;
 import types::Viewport;
 
-
 // =========================================================================
 // Budgeted<B> — Soft GPU VRAM/allocation budget cap decorator
 // =========================================================================
@@ -123,7 +121,6 @@ pub fn budgeted_stats(): BudgetStats {
         denied_count: BUDGET_DENIED.load(),
     };
 }
-
 
 fn spin_lock(a: &Atomic<u32>) {
     while (true) {

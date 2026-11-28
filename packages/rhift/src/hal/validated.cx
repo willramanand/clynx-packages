@@ -26,7 +26,6 @@ import types::AccelStructKind;
 import types::AccelStructPrebuildInfo;
 import types::AdapterInfo;
 import types::AdoptedDeviceDesc;
-import types::AliasedKind;
 import types::AliasingBarrier;
 import types::AllocRequirements;
 import types::BindGroupDesc;

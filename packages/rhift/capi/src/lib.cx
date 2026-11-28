@@ -24,7 +24,6 @@ import rhift::Null;
 import rhift::Vulkan;
 import std::memory;
 import types;
-import types::BE_D3D12;
 import types::BE_NULL;
 import types::BE_VULKAN;
 import types::KIND_DEVICE;

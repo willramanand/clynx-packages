@@ -5,15 +5,12 @@
 // derives batched barriers (including same-state write hazards), and executes live passes.
 module graph;
 
-import allocator::AllocHandle;
-import allocator::OffsetAllocator;
 import core::BindGroup;
 import core::Buffer;
 import core::CommandList;
 import core::CommandPool;
 import core::ComputePipeline;
 import core::DeviceCore;
-import core::GpuHeap;
 import core::GraphCmdHandle;
 import core::GraphicsPipeline;
 import core::IndirectCountCap;
@@ -38,23 +35,18 @@ import types::AliasingBarrier;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::ColorAttachment;
-import types::DepthAttachment;
 import types::DepthStencilAttachment;
 import types::DeviceId;
 import types::DrawArgs;
 import types::DrawIndexedArgs;
 import types::Extent2D;
 import types::Format;
-import types::GpuHeapDesc;
-import types::HeapKind;
 import types::IndexFormat;
 import types::LoadOp;
 import types::MAX_DYNAMIC_OFFSETS;
 import types::MemoryUsage;
 import types::MultiRenderPassDesc;
-import types::QueueId;
 import types::QueueKind;
-import types::RenderPassDesc;
 import types::ResourceKey;
 import types::ResourceState;
 import types::Scissor;
@@ -62,11 +54,8 @@ import types::Serial;
 import types::StoreOp;
 import types::Submission;
 import types::TextureBarrier;
-import types::TextureCopySubresource;
 import types::TextureDesc;
-import types::TextureExDesc;
 import types::Viewport;
-
 
 pub import graph::types::BufUse;
 pub import graph::types::GraphAliasingReport;
@@ -203,7 +192,6 @@ pub fn GraphExecution.abandon(self: GraphExecution): GraphStats {
     return stats;
 }
 
-
 // Passed to pass closures during execution so passes can resolve transient & imported handles.
 pub struct Resolved {
     textures: ArrayList<ResolvedTexEntry>;
@@ -292,7 +280,6 @@ pub struct GraphCommandPass<B: Backend> {
 drop fn GraphCommandPass(self: &mut GraphCommandPass<B>) {
     discard self.dev_id;
 }
-
 
 pub fn GraphRenderPass.set_pipeline(self: &mut GraphRenderPass<B>, pipe: &GraphicsPipeline) {
     let k = pipe.key();
@@ -707,7 +694,6 @@ pub fn GraphComputePass.dispatch_indirect(self: &mut GraphComputePass<B>, buf: &
     }
     unsafe { B.cmd_dispatch_indirect(self.raw, k.slot, k.generation, offset); }
 }
-
 
 pub type RenderPassFn<B: Backend> = &Fn(&mut GraphRenderPass<B>, &Resolved);
 pub type ComputePassFn<B: Backend> = &Fn(&mut GraphComputePass<B>, &Resolved);
@@ -1144,7 +1130,6 @@ pub fn FrameGraph.add_async_compute_pass<ref F: Fn(&mut GraphComputePass<B>, &Re
     self.compute_cbs.push(run);
     return ok();
 }
-
 
 fn graph_record_step<B: Backend>(
     self: &mut FrameGraph<B>,
