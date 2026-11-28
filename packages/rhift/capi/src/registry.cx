@@ -1,0 +1,59 @@
+// Global backend registry and lock-free handle routing for `rhift_capi`.
+module registry;
+
+@target::os("windows")
+import d3d12_win as d3d12_mod;
+@target::os("linux")
+import d3d12_stub as d3d12_mod;
+import generic_state::BackendTable;
+import generic_state::DeviceTable;
+import rhift::Null;
+import rhift::Vulkan;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::sync::Once;
+import types;
+import types::BE_NULL;
+import types::BE_VULKAN;
+import types::RhiftDevice;
+
+pub struct CapiRegistry {
+    pub null_t: BackendTable<Null>;
+    pub vk_t: BackendTable<Vulkan>;
+    pub d3d_t: d3d12_mod::D3d12Table;
+}
+
+/// Invariant: all access to `CapiRegistry` is serialized through `Mutex<CapiRegistry>` inside `REGISTRY`.
+CapiRegistry impl unsafe Transfer;
+
+pub static REGISTRY: Once<Mutex<CapiRegistry>> = Once.new();
+
+pub fn init_registry(): Mutex<CapiRegistry> {
+    return Mutex<CapiRegistry>.new(CapiRegistry {
+        null_t: BackendTable<Null>.new(BE_NULL),
+        vk_t: BackendTable<Vulkan>.new(BE_VULKAN),
+        d3d_t: d3d12_mod::D3d12Table.new(),
+    });
+}
+
+pub fn handle_backend(raw: u64, kind: u8): u8? {
+    if let dec = types::decode_handle(raw, kind) {
+        return dec.backend;
+    }
+    return null;
+}
+
+pub fn lookup_null_dev(h: RhiftDevice): AtomicShared<Mutex<DeviceTable<Null>>>? {
+    let g = REGISTRY.get_or_init(init_registry).lock();
+    return g.get().null_t.lookup_device(h);
+}
+
+pub fn lookup_vk_dev(h: RhiftDevice): AtomicShared<Mutex<DeviceTable<Vulkan>>>? {
+    let g = REGISTRY.get_or_init(init_registry).lock();
+    return g.get().vk_t.lookup_device(h);
+}
+
+pub fn lookup_d3d_dev(h: RhiftDevice): d3d12_mod::D3d12DeviceLock? {
+    let g = REGISTRY.get_or_init(init_registry).lock();
+    return g.get().d3d_t.lookup_device(h);
+}

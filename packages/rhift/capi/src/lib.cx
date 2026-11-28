@@ -11,17 +11,18 @@ module lib;
 import d3d12_win as d3d12_mod;
 @target::os("linux")
 import d3d12_stub as d3d12_mod;
-import generic_state::BackendTable;
-import generic_state::DeviceTable;
 import generic_state::PendingCreateDev;
 import generic_state::PendingDestroyDev;
+import registry::REGISTRY;
+import registry::handle_backend;
+import registry::init_registry;
+import registry::lookup_d3d_dev;
+import registry::lookup_null_dev;
+import registry::lookup_vk_dev;
 import rhift;
 import rhift::Null;
 import rhift::Vulkan;
 import std::memory;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
-import std::sync::Once;
 import types;
 import types::BE_D3D12;
 import types::BE_NULL;
@@ -67,47 +68,6 @@ import types::RhiftTextureView;
 import types::RhiftTextureViewDesc;
 import types::RhiftVersion;
 import types::RhiftViewport;
-
-struct CapiRegistry {
-    null_t: BackendTable<Null>;
-    vk_t: BackendTable<Vulkan>;
-    d3d_t: d3d12_mod::D3d12Table;
-}
-
-/// Invariant: all access to `CapiRegistry` is serialized through `Mutex<CapiRegistry>` inside `REGISTRY`.
-CapiRegistry impl unsafe Transfer;
-
-static REGISTRY: Once<Mutex<CapiRegistry>> = Once.new();
-
-fn init_registry(): Mutex<CapiRegistry> {
-    return Mutex<CapiRegistry>.new(CapiRegistry {
-        null_t: BackendTable<Null>.new(BE_NULL),
-        vk_t: BackendTable<Vulkan>.new(BE_VULKAN),
-        d3d_t: d3d12_mod::D3d12Table.new(),
-    });
-}
-
-fn handle_backend(raw: u64, kind: u8): u8? {
-    if let dec = types::decode_handle(raw, kind) {
-        return dec.backend;
-    }
-    return null;
-}
-
-fn lookup_null_dev(h: RhiftDevice): AtomicShared<Mutex<DeviceTable<Null>>>? {
-    let g = REGISTRY.get_or_init(init_registry).lock();
-    return g.get().null_t.lookup_device(h);
-}
-
-fn lookup_vk_dev(h: RhiftDevice): AtomicShared<Mutex<DeviceTable<Vulkan>>>? {
-    let g = REGISTRY.get_or_init(init_registry).lock();
-    return g.get().vk_t.lookup_device(h);
-}
-
-fn lookup_d3d_dev(h: RhiftDevice): d3d12_mod::D3d12DeviceLock? {
-    let g = REGISTRY.get_or_init(init_registry).lock();
-    return g.get().d3d_t.lookup_device(h);
-}
 
 /// Returns the Rhift C ABI version constant (`1`).
 export C fn rhift_abi_version(): u32 {
